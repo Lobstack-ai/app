@@ -3,8 +3,8 @@
  * a trading account.
  *
  *   "Check my open positions"   a request waiting on the secure form
- *   "Sign in to Tradovate"      the form saved, and the first sign-in asking
- *   "Statements from Tradovate" a sign-in refused on a page that was not the site
+ *   "Sign in to the broker"      the form saved, and the first sign-in asking
+ *   "Statements from the broker" a sign-in refused on a page that was not the site
  *
  * And Settings › Logins, with three saved. Saving, editing, deleting and
  * Reveal all work against this in-memory list. The "password" here is a
@@ -23,8 +23,8 @@ const CHANNEL = 'ch_dm_ledger';
 
 export const LOGIN_THREADS: Thread[] = [
   { id: 'th_lg_wait', channelId: CHANNEL, title: 'Check my open positions', runtimeSessionId: 'sess_lg1', botId: BOT, status: 'open', createdAt: at(3 * MIN), lastActiveAt: at(1 * MIN), skillHintDismissedAt: null },
-  { id: 'th_lg_ask', channelId: CHANNEL, title: 'Sign in to Tradovate', runtimeSessionId: 'sess_lg2', botId: BOT, status: 'open', createdAt: at(30 * MIN), lastActiveAt: at(25 * MIN), skillHintDismissedAt: null },
-  { id: 'th_lg_refused', channelId: CHANNEL, title: 'Statements from Tradovate', runtimeSessionId: 'sess_lg3', botId: BOT, status: 'open', createdAt: at(2 * HOUR), lastActiveAt: at(2 * HOUR), skillHintDismissedAt: null },
+  { id: 'th_lg_ask', channelId: CHANNEL, title: 'Sign in to the broker', runtimeSessionId: 'sess_lg2', botId: BOT, status: 'open', createdAt: at(30 * MIN), lastActiveAt: at(25 * MIN), skillHintDismissedAt: null },
+  { id: 'th_lg_refused', channelId: CHANNEL, title: 'Statements from the broker', runtimeSessionId: 'sess_lg3', botId: BOT, status: 'open', createdAt: at(2 * HOUR), lastActiveAt: at(2 * HOUR), skillHintDismissedAt: null },
 ];
 
 const msg = (id: string, threadId: string, human: boolean, bodyMd: string, agoMs: number): Message => ({
@@ -42,17 +42,17 @@ const msg = (id: string, threadId: string, human: boolean, bodyMd: string, agoMs
 });
 
 export const LOGIN_MESSAGES: Message[] = [
-  msg('msg_lg_h1', 'th_lg_wait', true, 'Check my open positions on Tradovate and tell me the total margin in use.', 3 * MIN),
-  msg('msg_lg_b1', 'th_lg_wait', false, 'Tradovate wants me to sign in first, so I have asked you for a login.', 2 * MIN),
-  msg('msg_lg_h2', 'th_lg_ask', true, 'Sign in to my Tradeify account on Tradovate.', 30 * MIN),
-  msg('msg_lg_b2', 'th_lg_ask', false, 'Got your login saved to 🔒 trader.tradovate.com. I’m signing in…', 28 * MIN),
-  msg('msg_lg_h3', 'th_lg_refused', true, 'Download last month’s statement from Tradovate.', 2 * HOUR),
+  msg('msg_lg_h1', 'th_lg_wait', true, 'Check my open positions and tell me the total margin in use.', 3 * MIN),
+  msg('msg_lg_b1', 'th_lg_wait', false, 'The broker wants me to sign in first, so I have asked you for a login.', 2 * MIN),
+  msg('msg_lg_h2', 'th_lg_ask', true, 'Sign in to my trading account.', 30 * MIN),
+  msg('msg_lg_b2', 'th_lg_ask', false, 'Got your login saved to 🔒 trader.example.com. I’m signing in…', 28 * MIN),
+  msg('msg_lg_h3', 'th_lg_refused', true, 'Download last month’s statement from the broker.', 2 * HOUR),
   msg(
     'msg_lg_b3',
     'th_lg_refused',
     false,
-    'I did not sign in. The page I was sent to is on **tradovate-login.help**, not trader.tradovate.com, so the app would not type your login there. ' +
-      'If you meant to use a different address, open it yourself and tell me; otherwise I will start again from trader.tradovate.com.',
+    'I did not sign in. The page I was sent to is on **example-login.help**, not trader.example.com, so the app would not type your login there. ' +
+      'If you meant to use a different address, open it yourself and tell me; otherwise I will start again from trader.example.com.',
     2 * HOUR - MIN,
   ),
 ];
@@ -120,26 +120,26 @@ function tool(runId: string, n: number, agoMs: number, name: string, args: unkno
   });
 }
 
-tool('run_lg_wait', 1, 2 * MIN, 'browser_navigate', { url: 'https://trader.tradovate.com' }, { text: 'Navigated to https://trader.tradovate.com/welcome' }, true, 'browser/browser_navigate');
-tool('run_lg_wait', 2, 2 * MIN - 5_000, 'list_logins', { site: 'trader.tradovate.com' }, { ok: true, logins: [] }, true, 'harness/list_logins');
-tool('run_lg_wait', 3, 2 * MIN - 8_000, 'request_login', { site: 'trader.tradovate.com', reason: 'To read your open positions and margin.' }, null, true, 'harness/request_login');
+tool('run_lg_wait', 1, 2 * MIN, 'browser_navigate', { url: 'https://trader.example.com' }, { text: 'Navigated to https://trader.example.com/welcome' }, true, 'browser/browser_navigate');
+tool('run_lg_wait', 2, 2 * MIN - 5_000, 'list_logins', { site: 'trader.example.com' }, { ok: true, logins: [] }, true, 'harness/list_logins');
+tool('run_lg_wait', 3, 2 * MIN - 8_000, 'request_login', { site: 'trader.example.com', reason: 'To read your open positions and margin.' }, null, true, 'harness/request_login');
 
-tool('run_lg_saved', 1, 28 * MIN, 'request_login', { site: 'trader.tradovate.com', reason: 'To sign in to your Tradeify account.' }, {
+tool('run_lg_saved', 1, 28 * MIN, 'request_login', { site: 'trader.example.com', reason: 'To sign in to your trading account.' }, {
   ok: true,
   outcome: 'saved',
-  loginId: 'lgn_fx_tradovate',
-  site: 'trader.tradovate.com',
-  username: 'TDFYU4410',
+  loginId: 'lgn_fx_trader',
+  site: 'trader.example.com',
+  username: 'acme-ops',
 }, true, 'harness/request_login');
-tool('run_lg_saved', 2, 27 * MIN, 'browser_navigate', { url: 'https://trader.tradovate.com' }, { text: 'Navigated to https://trader.tradovate.com/welcome' }, true, 'browser/browser_navigate');
-tool('run_lg_saved', 3, 27 * MIN - 2_000, 'fill_login', { loginId: 'lgn_fx_tradovate' }, null, true, 'harness/fill_login');
+tool('run_lg_saved', 2, 27 * MIN, 'browser_navigate', { url: 'https://trader.example.com' }, { text: 'Navigated to https://trader.example.com/welcome' }, true, 'browser/browser_navigate');
+tool('run_lg_saved', 3, 27 * MIN - 2_000, 'fill_login', { loginId: 'lgn_fx_trader' }, null, true, 'harness/fill_login');
 
-tool('run_lg_refused', 1, 2 * HOUR, 'browser_navigate', { url: 'https://tradovate-login.help/statements' }, { text: 'Navigated to https://tradovate-login.help/statements' }, true, 'browser/browser_navigate');
-tool('run_lg_refused', 2, 2 * HOUR - 10_000, 'fill_login', { loginId: 'lgn_fx_tradovate' }, {
+tool('run_lg_refused', 1, 2 * HOUR, 'browser_navigate', { url: 'https://example-login.help/statements' }, { text: 'Navigated to https://example-login.help/statements' }, true, 'browser/browser_navigate');
+tool('run_lg_refused', 2, 2 * HOUR - 10_000, 'fill_login', { loginId: 'lgn_fx_trader' }, {
   ok: false,
   error:
-    'Refused: this page is on tradovate-login.help. The login is saved for trader.tradovate.com, and a saved login is only ever typed into its own site. ' +
-    "Open trader.tradovate.com's sign-in page, then call fill_login again.",
+    'Refused: this page is on example-login.help. The login is saved for trader.example.com, and a saved login is only ever typed into its own site. ' +
+    "Open trader.example.com's sign-in page, then call fill_login again.",
 }, false, 'harness/fill_login');
 
 export const LOGIN_APPROVALS: Approval[] = [
@@ -150,9 +150,9 @@ export const LOGIN_APPROVALS: Approval[] = [
     botId: BOT,
     requestId: 'rq_lg_first',
     kind: 'login',
-    intention: 'Sign in to trader.tradovate.com as TDFYU4410',
-    target: 'login:lgn_fx_tradovate',
-    detail: 'Site: trader.tradovate.com\nUser name: TDFYU4410\nThe app types the password. The agent never sees it.',
+    intention: 'Sign in to trader.example.com as acme-ops',
+    target: 'login:lgn_fx_trader',
+    detail: 'Site: trader.example.com\nUser name: acme-ops\nThe app types the password. The agent never sees it.',
     detailJson: JSON.stringify({ kind: 'login', server: null, reason: '', readOnly: false, canRememberForSession: true }),
     state: 'pending',
     initiator: 'person',
@@ -169,10 +169,10 @@ export const LOGIN_APPROVALS: Approval[] = [
 
 let logins: SavedLogin[] = [
   {
-    id: 'lgn_fx_tradovate',
-    site: 'trader.tradovate.com',
+    id: 'lgn_fx_trader',
+    site: 'trader.example.com',
     includeSubdomains: false,
-    username: 'TDFYU4410',
+    username: 'acme-ops',
     allowUnattended: false,
     agents: [],
     createdAt: at(28 * MIN),
@@ -210,7 +210,7 @@ let requests: LoginRequest[] = [
     botId: BOT,
     runId: 'run_lg_wait',
     threadId: 'th_lg_wait',
-    site: 'trader.tradovate.com',
+    site: 'trader.example.com',
     reason: 'To read your open positions and margin.',
     at: at(2 * MIN),
     expiresAt: new Date(Date.now() + 8 * MIN).toISOString(),

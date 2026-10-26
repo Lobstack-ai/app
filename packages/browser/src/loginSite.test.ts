@@ -9,8 +9,8 @@ const site = (raw: string): LoginSite => {
 
 describe('saving a site', () => {
   it('takes a bare host, or a pasted sign-in address, as the https origin', () => {
-    expect(parseLoginSite('Trader.Tradovate.com')).toEqual({ ok: true, site: { scheme: 'https', host: 'trader.tradovate.com', port: '' }, label: 'trader.tradovate.com' });
-    expect(parseLoginSite('https://trader.tradovate.com/welcome?next=/x#y')).toMatchObject({ ok: true, label: 'trader.tradovate.com' });
+    expect(parseLoginSite('Trader.Example.com')).toEqual({ ok: true, site: { scheme: 'https', host: 'trader.example.com', port: '' }, label: 'trader.example.com' });
+    expect(parseLoginSite('https://trader.example.com/welcome?next=/x#y')).toMatchObject({ ok: true, label: 'trader.example.com' });
     expect(parseLoginSite('https://example.com:8443/login')).toMatchObject({ ok: true, label: 'https://example.com:8443' });
   });
 
@@ -29,7 +29,7 @@ describe('saving a site', () => {
   });
 
   it('never offers "also its subdomains" for an IP, a local name or a shared suffix', () => {
-    expect(subdomainsRefusal(site('tradovate.com'))).toBeNull();
+    expect(subdomainsRefusal(site('example.com'))).toBeNull();
     expect(subdomainsRefusal(site('https://10.0.0.1'))).not.toBeNull();
     expect(subdomainsRefusal(site('http://localhost:3000'))).not.toBeNull();
     expect(subdomainsRefusal(site('co.uk'))).not.toBeNull();
@@ -38,11 +38,11 @@ describe('saving a site', () => {
 });
 
 describe('typing a login only into its own site (the anti-phishing rule)', () => {
-  const trader = site('trader.tradovate.com');
+  const trader = site('trader.example.com');
 
   it('matches the exact host', () => {
-    expect(siteMatchesPage(trader, false, 'https://trader.tradovate.com/login')).toEqual({ ok: true, host: 'trader.tradovate.com' });
-    expect(siteMatchesPage(trader, false, 'https://TRADER.tradovate.com./login').ok).toBe(true);
+    expect(siteMatchesPage(trader, false, 'https://trader.example.com/login')).toEqual({ ok: true, host: 'trader.example.com' });
+    expect(siteMatchesPage(trader, false, 'https://TRADER.example.com./login').ok).toBe(true);
   });
 
   it('refuses another host, with a sentence that names both', () => {
@@ -50,31 +50,31 @@ describe('typing a login only into its own site (the anti-phishing rule)', () =>
     expect(m.ok).toBe(false);
     if (!m.ok) {
       expect(m.reason).toMatch(/evil\.example/);
-      expect(m.reason).toMatch(/trader\.tradovate\.com/);
+      expect(m.reason).toMatch(/trader\.example\.com/);
     }
     for (const url of [
-      'https://tradovate.com/login',
-      'https://evil.trader.tradovate.com/login',
-      'https://trader.tradovate.com.evil.example/login',
-      'https://xtrader.tradovate.com/login',
+      'https://example.com/login',
+      'https://evil.trader.example.com/login',
+      'https://trader.example.com.evil.example/login',
+      'https://xtrader.example.com/login',
     ]) {
       expect(siteMatchesPage(trader, false, url).ok, url).toBe(false);
     }
   });
 
   it('with "also its subdomains", matches the host and anything under it, and nothing else', () => {
-    const root = site('tradovate.com');
-    expect(siteMatchesPage(root, true, 'https://trader.tradovate.com/').ok).toBe(true);
-    expect(siteMatchesPage(root, true, 'https://a.b.tradovate.com/').ok).toBe(true);
-    expect(siteMatchesPage(root, true, 'https://tradovate.com/').ok).toBe(true);
-    expect(siteMatchesPage(root, true, 'https://eviltradovate.com/').ok).toBe(false);
-    expect(siteMatchesPage(root, true, 'https://tradovate.com.evil.example/').ok).toBe(false);
-    expect(siteMatchesPage(root, false, 'https://trader.tradovate.com/').ok).toBe(false);
+    const root = site('example.com');
+    expect(siteMatchesPage(root, true, 'https://trader.example.com/').ok).toBe(true);
+    expect(siteMatchesPage(root, true, 'https://a.b.example.com/').ok).toBe(true);
+    expect(siteMatchesPage(root, true, 'https://example.com/').ok).toBe(true);
+    expect(siteMatchesPage(root, true, 'https://evilexample.com/').ok).toBe(false);
+    expect(siteMatchesPage(root, true, 'https://example.com.evil.example/').ok).toBe(false);
+    expect(siteMatchesPage(root, false, 'https://trader.example.com/').ok).toBe(false);
   });
 
   it('refuses an unencrypted page for an https login, and a different port', () => {
-    expect(siteMatchesPage(trader, false, 'http://trader.tradovate.com/login')).toMatchObject({ ok: false, reason: expect.stringMatching(/not encrypted/) });
-    expect(siteMatchesPage(trader, false, 'https://trader.tradovate.com:8443/login').ok).toBe(false);
+    expect(siteMatchesPage(trader, false, 'http://trader.example.com/login')).toMatchObject({ ok: false, reason: expect.stringMatching(/not encrypted/) });
+    expect(siteMatchesPage(trader, false, 'https://trader.example.com:8443/login').ok).toBe(false);
     expect(siteMatchesPage(trader, false, 'about:blank').ok).toBe(false);
     expect(siteMatchesPage(trader, false, 'not a url').ok).toBe(false);
   });

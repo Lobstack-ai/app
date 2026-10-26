@@ -15,9 +15,9 @@
  *     router page, a local dev server -- which then matches only itself.
  *   - The scheme, host and port must all be the saved ones.
  *   - "Also its subdomains" widens the host to the saved host's subdomains:
- *     saved `tradovate.com` matches `trader.tradovate.com`; saved
- *     `trader.tradovate.com` does not match `tradovate.com` or
- *     `evil.tradovate.com.example`. It is never offered for an IP address,
+ *     saved `example.com` matches `trader.example.com`; saved
+ *     `trader.example.com` does not match `example.com` or
+ *     `evil.example.com.example`. It is never offered for an IP address,
  *     for a single-label host, or for a bare public suffix (`co.uk`).
  *
  * Deliberately not "the registrable domain": telling `example.co.uk` from
@@ -63,8 +63,8 @@ export function siteLabel(site: LoginSite): string {
 }
 
 /**
- * A site as a person typed or pasted it -- `trader.tradovate.com`,
- * `https://trader.tradovate.com/login?x=1`, `http://127.0.0.1:4321` -- as the
+ * A site as a person typed or pasted it -- `trader.example.com`,
+ * `https://trader.example.com/login?x=1`, `http://127.0.0.1:4321` -- as the
  * origin it names. Paths, queries and fragments are dropped; a user name or
  * password in the address is refused rather than dropped, because it means
  * the thing pasted was not what the person thought.

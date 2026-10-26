@@ -22,7 +22,7 @@ import { TOOL_NAMES } from './toolTable.js';
  */
 
 const PASSWORD = 'Hunter2-correct-horse';
-const USER = 'TDFYU4410';
+const USER = 'acme-ops';
 
 const LOGIN = `<!doctype html><html><head><title>Sign in</title></head><body>
   <h1>Sign in to Fixture Trader</h1>
@@ -137,7 +137,7 @@ describe('filling a saved login', () => {
       const filled = await fillOverSocket(s, savedFor(base));
       expect(filled.ok).toBe(true);
       expect(filled.text).toMatch(/^Filled the sign-in form on 127\.0\.0\.1 and pressed Enter\./);
-      expect(filled.text).toContain('Welcome, TDFYU4410.');
+      expect(filled.text).toContain('Welcome, acme-ops.');
       // The site echoed it, and sent it in the address (a GET form): both masked.
       expect(filled.raw).not.toContain(PASSWORD);
       expect(filled.text).toContain('«withheld»');

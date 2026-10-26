@@ -20,7 +20,7 @@ import type { Id } from './domain.js';
 
 export interface SavedLogin {
   id: Id;
-  /** The site as a person reads it: `trader.tradovate.com`, or `http://127.0.0.1:4321`. */
+  /** The site as a person reads it: `trader.example.com`, or `http://127.0.0.1:4321`. */
   site: string;
   /** The site's subdomains too (browser loginSite.ts `siteMatchesPage`). */
   includeSubdomains: boolean;

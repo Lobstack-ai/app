@@ -28,7 +28,7 @@ const call = (over: Partial<ToolCall>): ToolCall => ({
   runId: 'run_1',
   server: 'harness',
   tool: 'request_login',
-  argsJson: JSON.stringify({ site: 'trader.tradovate.com', reason: 'x' }),
+  argsJson: JSON.stringify({ site: 'trader.example.com', reason: 'x' }),
   resultJson: null,
   isReadOnly: true,
   ok: true,
@@ -42,10 +42,10 @@ afterEach(() => loginRequests.set([]));
 describe('the secure form card', () => {
   it('while the agent waits: "Sign in to <site>", "Opens a secure form", and Open', () => {
     loginRequests.set([
-      { id: 'lgq_1', botId: 'b', runId: 'run_1', threadId: 't', site: 'trader.tradovate.com', reason: 'To read your positions.', at: '', expiresAt: '' },
+      { id: 'lgq_1', botId: 'b', runId: 'run_1', threadId: 't', site: 'trader.example.com', reason: 'To read your positions.', at: '', expiresAt: '' },
     ]);
     const html = wrap(<SecureFormCards runId="run_1" toolCalls={[call({})]} />);
-    expect(html).toContain('Sign in to trader.tradovate.com');
+    expect(html).toContain('Sign in to trader.example.com');
     expect(html).toContain('Opens a secure form');
     expect(html).toContain('>Open<');
     expect(html).toContain('To read your positions.');
@@ -56,11 +56,11 @@ describe('the secure form card', () => {
   });
 
   it('once saved: "Saved", the user name, and nothing that is not in the result', () => {
-    const saved = call({ resultJson: JSON.stringify({ ok: true, outcome: 'saved', loginId: 'lgn_1', site: 'trader.tradovate.com', username: 'TDFYU4410' }) });
+    const saved = call({ resultJson: JSON.stringify({ ok: true, outcome: 'saved', loginId: 'lgn_1', site: 'trader.example.com', username: 'acme-ops' }) });
     const html = wrap(<SecureFormCards runId="run_1" toolCalls={[saved]} />);
-    expect(html).toContain('Saved · TDFYU4410');
+    expect(html).toContain('Saved · acme-ops');
     expect(html).not.toContain('>Open<');
-    expect(finishedLoginRequest(saved.argsJson, JSON.stringify({ ok: false, outcome: 'skipped' }))).toEqual({ state: 'skipped', site: 'trader.tradovate.com' });
+    expect(finishedLoginRequest(saved.argsJson, JSON.stringify({ ok: false, outcome: 'skipped' }))).toEqual({ state: 'skipped', site: 'trader.example.com' });
   });
 
   it('no red, and no gold: the card is neutral (gold is for approvals)', () => {
@@ -83,9 +83,9 @@ describe('the sign-in approval', () => {
     botId: 'bot_1',
     requestId: 'rq_1',
     kind: 'login',
-    intention: 'Sign in to trader.tradovate.com as TDFYU4410',
+    intention: 'Sign in to trader.example.com as acme-ops',
     target: 'login:lgn_1',
-    detail: 'Site: trader.tradovate.com\nUser name: TDFYU4410\nThe app types the password. The agent never sees it.',
+    detail: 'Site: trader.example.com\nUser name: acme-ops\nThe app types the password. The agent never sees it.',
     // An engine that offers no "for this session" (Copilot): Always is still there.
     detailJson: JSON.stringify({ kind: 'login', canRememberForSession: false }),
     state: 'pending',
@@ -98,7 +98,7 @@ describe('the sign-in approval', () => {
 
   it('says what it is, offers Log In and Always for this agent, and hides the id', () => {
     const html = wrap(<ApprovalCard approval={approval} />);
-    expect(html).toContain('Sign in to trader.tradovate.com as TDFYU4410');
+    expect(html).toContain('Sign in to trader.example.com as acme-ops');
     expect(html).toContain('Wants to sign in with a saved login');
     expect(html).toContain('Log In');
     expect(html).toContain('Always for this agent');

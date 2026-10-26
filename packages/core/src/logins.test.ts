@@ -16,9 +16,9 @@ import type { PermissionAsk } from './runtime.js';
 const ask: PermissionAsk = {
   requestId: 'rq_1',
   kind: 'login',
-  intention: 'Sign in to trader.tradovate.com as TDFYU4410',
+  intention: 'Sign in to trader.example.com as acme-ops',
   target: 'login:lgn_1',
-  detail: 'Site: trader.tradovate.com',
+  detail: 'Site: trader.example.com',
   readOnly: false,
   canRememberForSession: true,
   server: null,

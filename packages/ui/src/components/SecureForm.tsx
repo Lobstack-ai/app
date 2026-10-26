@@ -227,7 +227,7 @@ export function LoginForm({
       >
         <label className="stack">
           <span className="label">Site</span>
-          <input className="field" value={site} spellCheck={false} autoCapitalize="off" placeholder="trader.tradovate.com" onChange={(e) => setSite(e.target.value)} />
+          <input className="field" value={site} spellCheck={false} autoCapitalize="off" placeholder="trader.example.com" onChange={(e) => setSite(e.target.value)} />
         </label>
         <label className="stack">
           <span className="label">User name or email</span>

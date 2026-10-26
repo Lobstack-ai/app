@@ -58,12 +58,12 @@ const noBus = { emit: () => undefined };
 describe('the list and the vault', () => {
   it('keeps the password only in the vault, encrypted; the list has the site and user name', () => {
     const logins = new LoginVault(dir, openVault(), noBus);
-    const saved = logins.save(OWNER, { site: 'https://Trader.Tradovate.com/login', username: 'TDFYU4410', password: PASSWORD });
-    expect(saved).toMatchObject({ site: 'trader.tradovate.com', username: 'TDFYU4410', includeSubdomains: false, allowUnattended: false, agents: [] });
+    const saved = logins.save(OWNER, { site: 'https://Trader.Example.com/login', username: 'acme-ops', password: PASSWORD });
+    expect(saved).toMatchObject({ site: 'trader.example.com', username: 'acme-ops', includeSubdomains: false, allowUnattended: false, agents: [] });
     expect(JSON.stringify(saved)).not.toContain(PASSWORD);
 
     for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f), 'utf8'), f).not.toContain(PASSWORD);
-    expect(readFileSync(join(dir, 'logins.json'), 'utf8')).toContain('trader.tradovate.com');
+    expect(readFileSync(join(dir, 'logins.json'), 'utf8')).toContain('trader.example.com');
 
     // A fresh daemon, the same key: the same login, the same password.
     const again = new LoginVault(dir, openVault(), noBus);
@@ -156,15 +156,15 @@ describe('the secure form', () => {
   it('waits for the person; the password goes to the vault; the agent gets id, site, user name', async () => {
     const events: Array<{ event: string; data: unknown }> = [];
     const logins = new LoginVault(dir, openVault(), { emit: (event: string, data: unknown) => void events.push({ event, data }) } as never);
-    const waiting = logins.ask({ botId: 'bot_1', runId: 'run_1', threadId: 'th_1', site: 'trader.tradovate.com', reason: 'To read your fills.', startedBy: 'Brandon' });
+    const waiting = logins.ask({ botId: 'bot_1', runId: 'run_1', threadId: 'th_1', site: 'trader.example.com', reason: 'To read your fills.', startedBy: 'Brandon' });
     const [request] = logins.requests();
-    expect(request).toMatchObject({ botId: 'bot_1', site: 'trader.tradovate.com', reason: 'To read your fills.' });
+    expect(request).toMatchObject({ botId: 'bot_1', site: 'trader.example.com', reason: 'To read your fills.' });
 
     // Somebody else may not fill in Brandon's run's form.
-    expect(() => logins.submit(SAM, { requestId: request!.id, site: 'trader.tradovate.com', username: 'x', password: PASSWORD })).toThrow(/Only Brandon/);
-    logins.submit(OWNER, { requestId: request!.id, site: 'trader.tradovate.com', username: 'TDFYU4410', password: PASSWORD, allowUnattended: false });
+    expect(() => logins.submit(SAM, { requestId: request!.id, site: 'trader.example.com', username: 'x', password: PASSWORD })).toThrow(/Only Brandon/);
+    logins.submit(OWNER, { requestId: request!.id, site: 'trader.example.com', username: 'acme-ops', password: PASSWORD, allowUnattended: false });
     const answer = await waiting;
-    expect(answer).toMatchObject({ outcome: 'saved', login: { site: 'trader.tradovate.com', username: 'TDFYU4410' } });
+    expect(answer).toMatchObject({ outcome: 'saved', login: { site: 'trader.example.com', username: 'acme-ops' } });
     expect(JSON.stringify(answer)).not.toContain(PASSWORD);
     expect(JSON.stringify(events)).not.toContain(PASSWORD);
     expect(logins.requests()).toEqual([]);
@@ -325,30 +325,30 @@ describe('a whole run, grepped for the password', () => {
     /* 1. The agent asks for a login; its run waits on the secure form. */
     const first = await h.call<{ runId: Id }>('message.send', {
       threadId: thread.id,
-      body: 'use:request_login {"site":"trader.tradovate.com","reason":"To check your open positions."}',
+      body: 'use:request_login {"site":"trader.example.com","reason":"To check your open positions."}',
     });
     const request = await until(() => h.logins.requests()[0]);
-    expect((await h.call<LoginRequest[]>('login.requests'))[0]).toMatchObject({ site: 'trader.tradovate.com', runId: first.runId });
+    expect((await h.call<LoginRequest[]>('login.requests'))[0]).toMatchObject({ site: 'trader.example.com', runId: first.runId });
 
     /* 2. The person fills it in. The password travels in this one call. */
     const { login } = await h.call<{ login: SavedLogin }>('login.submit', {
       requestId: request.id,
-      site: 'trader.tradovate.com',
-      username: 'TDFYU4410',
+      site: 'trader.example.com',
+      username: 'acme-ops',
       password: PASSWORD,
     });
     await h.orchestrator.waitFor(first.runId);
     const call1 = h.store.toolCalls.listByRun(first.runId).find((c) => c.tool === 'request_login')!;
-    expect(JSON.parse(call1.resultJson!)).toMatchObject({ ok: true, loginId: login.id, site: 'trader.tradovate.com', username: 'TDFYU4410' });
+    expect(JSON.parse(call1.resultJson!)).toMatchObject({ ok: true, loginId: login.id, site: 'trader.example.com', username: 'acme-ops' });
 
     /* 3. The agent signs in. The first time, the person is asked. */
     const second = await h.call<{ runId: Id }>('message.send', { threadId: thread.id, body: `use:fill_login {"loginId":"${login.id}"}` });
     const approval = await until(() => h.store.approvals.listPending()[0]);
-    expect(approval).toMatchObject({ kind: 'login', intention: 'Sign in to trader.tradovate.com as TDFYU4410', target: `login:${login.id}` });
+    expect(approval).toMatchObject({ kind: 'login', intention: 'Sign in to trader.example.com as acme-ops', target: `login:${login.id}` });
     expect(approval.detail).toContain('The agent never sees it.');
     await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_for_session' });
     await h.orchestrator.waitFor(second.runId);
-    expect(h.filled).toEqual([{ botId: bot.id, password: PASSWORD, site: 'trader.tradovate.com' }]);
+    expect(h.filled).toEqual([{ botId: bot.id, password: PASSWORD, site: 'trader.example.com' }]);
     expect(h.logins.list(null)[0]!.agents).toEqual([bot.id]);
 
     /* 4. "Always for this agent": a later sign-in does not ask. */
@@ -357,7 +357,7 @@ describe('a whole run, grepped for the password', () => {
     expect(h.store.approvals.listPending()).toEqual([]);
     expect(h.filled).toHaveLength(2);
     const result = JSON.parse(h.store.toolCalls.listByRun(third.runId).find((c) => c.tool === 'fill_login')!.resultJson!) as { result: string };
-    expect(result.result).toMatch(/^Filled the sign-in form on trader\.tradovate\.com/);
+    expect(result.result).toMatch(/^Filled the sign-in form on trader\.example\.com/);
 
     /* 5. Everything a window, a log or an export could ever see. */
     for (const runId of [first.runId, second.runId, third.runId]) {
@@ -376,7 +376,7 @@ describe('a whole run, grepped for the password', () => {
     expect(leaks).toEqual([]);
     // The capture is real: it holds the run, the site and the user name, just not the password.
     expect(h.wire.length).toBeGreaterThan(50);
-    expect(h.wire.some((l) => l.includes('TDFYU4410'))).toBe(true);
+    expect(h.wire.some((l) => l.includes('acme-ops'))).toBe(true);
     expect(h.wire.some((l) => l.includes('"event":"login.requests"'))).toBe(true);
 
     /* And on disk: the workspace database and its WAL, the list, the vault, the engine's sessions. */

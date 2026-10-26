@@ -91,7 +91,7 @@ export function buildLoginTools(ctx: Ctx): LocalToolSpec[] {
     parameters: {
       type: 'object',
       properties: {
-        site: { type: 'string', description: 'The site to sign in to, as in its address bar: "trader.tradovate.com".' },
+        site: { type: 'string', description: 'The site to sign in to, as in its address bar: "trader.example.com".' },
         reason: { type: 'string', description: 'One sentence the person reads: why you need to sign in. E.g. "To download your March statements."' },
       },
       required: ['site', 'reason'],
