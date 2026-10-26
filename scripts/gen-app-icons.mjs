@@ -24,7 +24,7 @@
  *   small  (16-32px)   Pixel-hinted, from the paths. The tile flat with a
  *                      one-pixel rim; the mark flat too (two tones from 24 up,
  *                      one below) and a little larger in the tile -- 60% of
- *                      its height rather than 50% -- scaled so the upright's
+ *                      its height rather than 50% (68% and 66% since 0.11.21) -- scaled so the upright's
  *                      two vertical edges, its left edge and the foot's bottom
  *                      edge land on whole pixels. Gradients and soft shadows
  *                      are what turn to mush at this size, so there are none.
@@ -151,8 +151,8 @@ async function detailedSvg(size) {
   const S = size;
   const r = S / 2;
   const d = squircle(S / 2, S / 2, r);
-  // The mark's 421x512 frame, 56% of the tile's height, as it always was.
-  const frameH = Math.round(S * 0.56);
+  // The mark's 421x512 frame, 66% of the tile's height (56% until 0.11.21: it read small on the taskbar and desktop).
+  const frameH = Math.round(S * 0.66);
   const frameW = Math.round((frameH * GRID.w) / GRID.h);
   const x = Math.round(S / 2 - frameW / 2);
   const y = Math.round(S / 2 - frameH / 2);
@@ -190,7 +190,7 @@ async function detailedSvg(size) {
  * eye reads as "sharp" or "soft" -- and with all three on the grid the only
  * antialiasing left is on the curves and the diagonals, where it belongs.
  */
-export function hintedPlacement(size, inset, ratio = 0.6) {
+export function hintedPlacement(size, inset, ratio = 0.68) {
   const tile = size - 2 * inset;
   const wanted = (tile * ratio) / (INK.bottom - INK.top);
   const stem = Math.max(3, Math.round((INK.stemRight - INK.left) * wanted));
