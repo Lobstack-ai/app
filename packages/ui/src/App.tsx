@@ -6,6 +6,7 @@ import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
 import { CanvasHost } from './components/Canvas.js';
 import { HelpRequests } from './components/canvas/HelpRequests.js';
+import { LoginRequestsListener } from './components/SecureForm.js';
 import { ComputerBar } from './components/ComputerBar.js';
 import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
@@ -499,6 +500,7 @@ export function App(): JSX.Element {
       </main>
       <CanvasHost />
       <HelpRequests />
+      <LoginRequestsListener />
     </div>
     </div>
   );

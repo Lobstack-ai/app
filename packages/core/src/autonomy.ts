@@ -180,6 +180,8 @@ export const NEVER_EARNABLE: readonly NeverEarnable[] = [
   { id: 'deletes', why: 'deleting anything', applies: (_s, c) => c === 'delete' },
   { id: 'settings', why: 'changing settings, permissions, keys or connectors', applies: (_s, c) => c === 'settings' },
   { id: 'desktop', why: 'controlling your computer', applies: (_s, c) => c === 'desktop' },
+  /* "Always for this agent" on the approval card is the one standing yes for a saved login (logins.ts). */
+  { id: 'logins', why: 'signing in with a saved login', applies: (s) => s.kind === 'login' },
   {
     id: 'risky-push',
     why: 'pushing to the default branch, or force pushing',

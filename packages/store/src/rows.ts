@@ -204,6 +204,7 @@ const APPROVAL_KINDS = [
   'computer',
   'payment',
   'setup',
+  'login',
   'custom_tool',
   'other',
 ] as const satisfies readonly ApprovalKind[];

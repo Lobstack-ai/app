@@ -99,6 +99,8 @@ import type { SecretVault } from './vault.js';
 import { redact, redactValue } from './vault.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
+import type { LoginVault } from './logins.js';
+import { buildLoginTools } from './loginTools.js';
 
 /**
  * The orchestrator.
@@ -597,6 +599,11 @@ export class Orchestrator {
        * bot's browser after each step that acted on it, for the timeline.
        */
       liveBrowser?: LiveBrowserHub | null;
+      /**
+       * Saved logins (logins.ts), one list for the daemon. With a live browser
+       * hub, every agent gets list_logins, request_login and fill_login.
+       */
+      logins?: LoginVault | null;
       /** The terminal panel's Bots tab: each `shell` command streams there as it runs. */
       terminal?: TerminalHub | null;
       /**
@@ -871,6 +878,10 @@ export class Orchestrator {
     /* Desktop: "for this session" is this app, for ten minutes (computer.ts). */
     if (approval.kind === 'computer' && decision === 'approve_for_session') {
       this.computerGrants.set(`${approval.botId}\u0000${approval.target}`, Date.now() + COMPUTER_SESSION_MS);
+    }
+    /* A saved login: "Always for this agent" is kept on the login, for this agent (logins.ts). */
+    if (approval.kind === 'login' && decision === 'approve_for_session') {
+      this.opts.logins?.allowAgent(loginIdFromTarget(approval.target), approval.botId);
     }
 
     if (!live) {
@@ -2240,6 +2251,24 @@ export class Orchestrator {
     /* request_help (B2): the person drives the browser for a step the bot must not do. See browserHelp.ts. */
     const help = this.opts.liveBrowser?.help;
     if (help) localTools.push(buildRequestHelpTool(help, { bus: this.bus, botId: bot.id, threadId: thread.id, runId: () => current().runId, isUnattended: () => current().unattended }));
+    /* Saved logins: the secure form, and signing in without the agent seeing the password (loginTools.ts). */
+    const logins = this.opts.logins;
+    const hub = this.opts.liveBrowser;
+    if (logins && hub) {
+      localTools.push(
+        ...buildLoginTools({
+          logins,
+          hub,
+          bus: this.bus,
+          botId: bot.id,
+          threadId: thread.id,
+          run: () => {
+            const r = current();
+            return { runId: r.runId, startedBy: r.startedBy, unattended: r.unattended };
+          },
+        }),
+      );
+    }
 
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
     const allowed = toolAllowlist?.length ? localTools.filter((t) => allowedUnder(toolAllowlist, t.name)) : localTools;
@@ -2919,6 +2948,10 @@ export class Orchestrator {
       publishes: publishesPublicly(ask.server),
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
       earned: this.earnedFor(bot.id, ask),
+      /* A saved login: read from the list, by the id in the target the tool derived (loginTools.ts). */
+      ...(ask.kind === 'login'
+        ? { login: this.opts.logins?.policy(loginIdFromTarget(ask.target), { botId: bot.id, startedBy: active.startedBy, unattended: active.unattended }) ?? null }
+        : {}),
     });
   }
 
@@ -3325,4 +3358,9 @@ function parseDetail(json: string | null): { server: string | null; args: unknow
   } catch {
     return { server: null, args: null };
   }
+}
+
+/** The login a `login` ask is about: its target is `login:<id>` (loginTools.ts `targetFor`). */
+function loginIdFromTarget(target: string): string {
+  return target.startsWith('login:') ? target.slice('login:'.length) : '';
 }

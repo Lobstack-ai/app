@@ -1,0 +1,411 @@
+/**
+ * Saved logins (core logins.ts): the list, the vault, and the secure form.
+ *
+ * WHERE THINGS LIVE
+ *
+ *   the password    the vault (vault.ts), under `login:<id>`, encrypted with
+ *                   the same key as every connector secret -- the one the
+ *                   desktop app keeps in the system keychain.
+ *   everything else `<dataDir>/logins.json`, owner-only: the site, the user
+ *                   name, the two switches, whose it is, and which agents the
+ *                   person said "Always" to. Not secret -- the agent is told
+ *                   the site and the user name -- but kept out of the
+ *                   workspace database, so it never rides along with a synced
+ *                   or exported workspace, and a login works in every
+ *                   workspace on this computer, as a person expects.
+ *
+ * Nothing this class returns carries a password, except `reveal` (Settings'
+ * Reveal button, for the login's own person) and `secret` (the daemon's own
+ * call, made only to send it down the live socket to the browser that types
+ * it). No log line names one: errors here are sentences about sites.
+ *
+ * WHOSE A LOGIN IS
+ *
+ * On a server several people use (people.ts), a login is the person's who
+ * saved it: only they see it in the list, only their runs can sign in with
+ * it, and a run with nobody recorded as starting it can use nobody's. A
+ * single-person install has one person, and every login is theirs.
+ *
+ * THE SECURE FORM
+ *
+ * An agent calls `request_login` (loginTools.ts) and its run WAITS, like
+ * `request_help`, while a card in the conversation says "Sign in to <site> —
+ * Opens a secure form". The person fills it in the window; the window sends
+ * the password to `login.submit` and nowhere else -- not into the thread, not
+ * into the run -- and the agent is told the new login's id, site and user
+ * name. Or the person skips it, or nobody comes in ten minutes.
+ */
+
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  ErrorCodes,
+  MAX_LOGIN_PASSWORD,
+  MAX_LOGIN_USERNAME,
+  MIN_LOGIN_PASSWORD,
+  ProtocolError,
+  approveRefusal,
+  newId,
+  nowIso,
+  samePerson,
+  type Caller,
+  type Id,
+  type LoginInput,
+  type LoginRequest,
+  type LoginRequestOutcome,
+  type SavedLogin,
+} from '@harness/core';
+import { parseLoginSite, subdomainsRefusal } from '@harness/browser/login-site';
+import type { EventBus } from './bus.js';
+import { log } from './logger.js';
+import { writeFileAtomic, type SecretVault } from './vault.js';
+
+export const LOGINS_FILE = 'logins.json';
+/** How long an agent waits for the person to fill the secure form. */
+export const LOGIN_REQUEST_TTL_MS = 10 * 60_000;
+/** The most logins one install keeps: a list longer than this is not one anybody manages. */
+const MAX_LOGINS = 500;
+const MAX_REASON = 300;
+
+interface StoredLogin extends SavedLogin {
+  /** The person who saved it: a name on a shared server, the owner's name otherwise. Null before anyone was named. */
+  owner: string | null;
+}
+
+interface LoginsFile {
+  version: 1;
+  logins: StoredLogin[];
+}
+
+const vaultRef = (id: Id): string => `login:${id}`;
+
+/** The run a login would be used in, as the orchestrator knows it. */
+export interface LoginRun {
+  botId: Id;
+  startedBy: string | null;
+  unattended: boolean;
+}
+
+interface Pending {
+  request: LoginRequest;
+  startedBy: string | null;
+  timer: ReturnType<typeof setTimeout>;
+  finish: (outcome: LoginRequestOutcome) => void;
+}
+
+const view = (l: StoredLogin): SavedLogin => ({
+  id: l.id,
+  site: l.site,
+  includeSubdomains: l.includeSubdomains,
+  username: l.username,
+  allowUnattended: l.allowUnattended,
+  agents: [...l.agents],
+  createdAt: l.createdAt,
+  updatedAt: l.updatedAt,
+  lastUsedAt: l.lastUsedAt,
+});
+
+export class LoginVault {
+  readonly file: string;
+  private cache: LoginsFile = { version: 1, logins: [] };
+  private readonly pending = new Map<Id, Pending>();
+  private readonly ttlMs: number;
+
+  constructor(
+    dataDir: string,
+    private readonly vault: SecretVault,
+    private readonly bus: Pick<EventBus, 'emit'>,
+    private readonly opts: {
+      /** True once the server has people of its own (people.ts): logins are then per person. */
+      shared?: () => boolean;
+      ttlMs?: number;
+    } = {},
+  ) {
+    this.file = join(dataDir, LOGINS_FILE);
+    this.ttlMs = opts.ttlMs ?? LOGIN_REQUEST_TTL_MS;
+    this.load();
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* The list                                                          */
+  /* ---------------------------------------------------------------- */
+
+  private load(): void {
+    if (!existsSync(this.file)) return;
+    try {
+      const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as LoginsFile;
+      if (parsed && parsed.version === 1 && Array.isArray(parsed.logins)) this.cache = parsed;
+    } catch (err) {
+      log().error('logins', 'the saved logins file could not be read; the list is empty until it is fixed', { err });
+    }
+  }
+
+  private persist(): void {
+    writeFileAtomic(this.file, JSON.stringify(this.cache, null, 2));
+    try {
+      chmodSync(this.file, 0o600);
+    } catch {
+      /* Windows: the profile directory's ACLs apply */
+    }
+    this.bus.emit('logins.changed', {});
+  }
+
+  private shared(): boolean {
+    return this.opts.shared?.() === true;
+  }
+
+  /** The caller's name as a login's owner. */
+  private ownerFor(caller: Caller | null | undefined): string | null {
+    return caller?.name ?? null;
+  }
+
+  /** Whether `name` (a caller's, or a run's starter) may see and use this login. */
+  private belongs(login: StoredLogin, name: string | null): boolean {
+    if (!this.shared()) return true;
+    return samePerson(login.owner, name);
+  }
+
+  private mine(caller: Caller | null | undefined, id: Id): StoredLogin {
+    const login = this.cache.logins.find((l) => l.id === id);
+    if (!login || !this.belongs(login, this.ownerFor(caller))) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That login is not in your list.');
+    return login;
+  }
+
+  list(caller?: Caller | null): SavedLogin[] {
+    const name = this.ownerFor(caller);
+    return this.cache.logins
+      .filter((l) => this.belongs(l, name))
+      .sort((a, b) => a.site.localeCompare(b.site) || a.username.localeCompare(b.username))
+      .map(view);
+  }
+
+  /** One login by id, for the approval card's words. No ownership check: callers check `usable`. */
+  describe(id: Id): Pick<SavedLogin, 'id' | 'site' | 'username'> | null {
+    const l = this.cache.logins.find((x) => x.id === id);
+    return l ? { id: l.id, site: l.site, username: l.username } : null;
+  }
+
+  /**
+   * Save a new login, or change one. An edit with a password encrypts the new
+   * one afresh; an edit without one keeps the saved password, re-encrypted
+   * under a new IV all the same, so "edit" never leaves an old ciphertext.
+   */
+  save(caller: Caller | null | undefined, input: LoginInput): SavedLogin {
+    const owner = this.ownerFor(caller);
+    const parsed = parseLoginSite(String(input.site ?? ''));
+    if (!parsed.ok) throw new ProtocolError(ErrorCodes.BAD_REQUEST, parsed.reason);
+    const username = String(input.username ?? '').trim();
+    if (!username) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Type the user name or email you sign in with.');
+    if (username.length > MAX_LOGIN_USERNAME) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That user name is too long.');
+    const includeSubdomains = input.includeSubdomains === true;
+    if (includeSubdomains) {
+      const why = subdomainsRefusal(parsed.site);
+      if (why) throw new ProtocolError(ErrorCodes.BAD_REQUEST, why);
+    }
+    const password = typeof input.password === 'string' ? input.password : undefined;
+    if (password !== undefined && password.length > 0) {
+      if (password.length < MIN_LOGIN_PASSWORD) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `A saved password needs at least ${MIN_LOGIN_PASSWORD} characters.`);
+      if (password.length > MAX_LOGIN_PASSWORD) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That password is too long.');
+    }
+
+    const now = nowIso();
+    const existing = input.id
+      ? this.mine(caller, input.id)
+      : /* The same site and user name again is an edit: a new password for it, not a second row. */
+        this.cache.logins.find((l) => this.belongs(l, owner) && l.site === parsed.label && l.username.toLowerCase() === username.toLowerCase());
+
+    if (!existing && !password) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Type the password.');
+    if (!existing && this.cache.logins.length >= MAX_LOGINS) throw new ProtocolError(ErrorCodes.CONFLICT, `This computer keeps at most ${MAX_LOGINS} logins.`);
+
+    const id = existing?.id ?? newId('lgn');
+    const secret = password || (existing ? this.vault.get(vaultRef(existing.id)).password : undefined);
+    if (!secret) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved password for this login cannot be read any more. Type it again.');
+    this.vault.put(vaultRef(id), { password: secret });
+
+    const keepAgents = existing
+      ? Array.isArray(input.agents)
+        ? existing.agents.filter((a) => input.agents!.includes(a))
+        : existing.agents
+      : [];
+    const next: StoredLogin = {
+      id,
+      site: parsed.label,
+      includeSubdomains,
+      username,
+      allowUnattended: input.allowUnattended === true,
+      agents: keepAgents,
+      owner: existing?.owner ?? owner,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      lastUsedAt: existing?.lastUsedAt ?? null,
+    };
+    /* A login moved to another site is not the login the agents were allowed: they ask again. */
+    if (existing && (existing.site !== next.site || existing.includeSubdomains !== next.includeSubdomains || existing.username !== next.username)) next.agents = [];
+    this.cache = { version: 1, logins: [...this.cache.logins.filter((l) => l.id !== id), next] };
+    try {
+      this.persist();
+    } catch (err) {
+      if (!existing) this.vault.remove(vaultRef(id));
+      throw err;
+    }
+    log().info('logins', existing ? 'a saved login changed' : 'a login was saved', { site: next.site });
+    return view(next);
+  }
+
+  /** Gone: from the list and from the vault, both. */
+  remove(caller: Caller | null | undefined, id: Id): boolean {
+    const login = this.mine(caller, id);
+    this.vault.remove(vaultRef(login.id));
+    this.cache = { version: 1, logins: this.cache.logins.filter((l) => l.id !== login.id) };
+    this.persist();
+    log().info('logins', 'a saved login was removed', { site: login.site });
+    return true;
+  }
+
+  /** The password, for its own person's Settings. Never logged. */
+  reveal(caller: Caller | null | undefined, id: Id): string {
+    const login = this.mine(caller, id);
+    const password = this.vault.get(vaultRef(login.id)).password;
+    if (!password) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved password for this login cannot be read. Type it again.');
+    return password;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* In a run                                                          */
+  /* ---------------------------------------------------------------- */
+
+  /** The login, if this run may use it at all. Null: not there, or somebody else's. */
+  usable(id: Id, run: Pick<LoginRun, 'startedBy'>): SavedLogin | null {
+    const login = this.cache.logins.find((l) => l.id === id);
+    if (!login || !this.belongs(login, run.startedBy)) return null;
+    return view(login);
+  }
+
+  /** What the approval gate reads (core `applyApprovalPolicy`, `login`). */
+  policy(id: Id, run: LoginRun): { always: boolean; allowUnattended: boolean } | null {
+    const login = this.usable(id, run);
+    if (!login) return null;
+    return { always: login.agents.includes(run.botId), allowUnattended: login.allowUnattended };
+  }
+
+  /** The logins a run's agent may use, for `list_logins`. Ids, sites and user names. */
+  forRun(run: Pick<LoginRun, 'startedBy'>): Array<Pick<SavedLogin, 'id' | 'site' | 'username' | 'includeSubdomains'>> {
+    return this.cache.logins
+      .filter((l) => this.belongs(l, run.startedBy))
+      .map((l) => ({ id: l.id, site: l.site, username: l.username, includeSubdomains: l.includeSubdomains }));
+  }
+
+  /** "Always for this agent", from the approval card. */
+  allowAgent(id: Id, botId: Id): void {
+    const login = this.cache.logins.find((l) => l.id === id);
+    if (!login || login.agents.includes(botId)) return;
+    login.agents = [...login.agents, botId];
+    login.updatedAt = nowIso();
+    this.persist();
+  }
+
+  /**
+   * The password, for the one call that sends it to the browser. The vault
+   * registers it for redaction as it is read, so from here on the daemon's
+   * own logs and transcripts cannot carry it either.
+   */
+  secret(id: Id): string | null {
+    return this.vault.get(vaultRef(id)).password ?? null;
+  }
+
+  touch(id: Id): void {
+    const login = this.cache.logins.find((l) => l.id === id);
+    if (!login) return;
+    login.lastUsedAt = nowIso();
+    try {
+      this.persist();
+    } catch (err) {
+      log().warn('logins', 'could not note when a login was last used', { err });
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* The secure form                                                   */
+  /* ---------------------------------------------------------------- */
+
+  requests(): LoginRequest[] {
+    return [...this.pending.values()].map((p) => p.request).sort((a, b) => (a.at < b.at ? -1 : 1));
+  }
+
+  private announce(): void {
+    this.bus.emit('login.requests', { requests: this.requests() });
+  }
+
+  /** Ask the person for a login, and wait. */
+  ask(input: { botId: Id; runId: Id; threadId: Id; site: string; reason: string; startedBy: string | null }): Promise<LoginRequestOutcome> {
+    const now = Date.now();
+    const request: LoginRequest = {
+      id: newId('lgq'),
+      botId: input.botId,
+      runId: input.runId,
+      threadId: input.threadId,
+      site: input.site.slice(0, 2048),
+      reason: input.reason.slice(0, MAX_REASON),
+      at: new Date(now).toISOString(),
+      expiresAt: new Date(now + this.ttlMs).toISOString(),
+    };
+    return new Promise<LoginRequestOutcome>((resolve) => {
+      const p: Pending = {
+        request,
+        startedBy: input.startedBy,
+        timer: setTimeout(() => p.finish({ outcome: 'expired' }), this.ttlMs),
+        finish: (outcome) => {
+          if (this.pending.get(request.id) !== p) return;
+          clearTimeout(p.timer);
+          this.pending.delete(request.id);
+          this.announce();
+          resolve(outcome);
+        },
+      };
+      this.pending.set(request.id, p);
+      this.announce();
+    });
+  }
+
+  private waiting(caller: Caller | null | undefined, requestId: Id): Pending {
+    const p = this.pending.get(requestId);
+    if (!p) throw new ProtocolError(ErrorCodes.CONFLICT, 'That request has ended: the agent stopped waiting for it.');
+    /* The person who started the run fills its form, as they approve its cards. */
+    if (caller) {
+      const refusal = approveRefusal(p.startedBy, caller);
+      if (refusal) throw new ProtocolError(ErrorCodes.FORBIDDEN, refusal.replace('approve this', 'save a login for this run'));
+    }
+    return p;
+  }
+
+  /** The secure form, filled: saved to the vault, and the waiting agent told the id, site and user name. */
+  submit(
+    caller: Caller | null | undefined,
+    input: { requestId: Id; site: string; username: string; password: string; includeSubdomains?: boolean; allowUnattended?: boolean },
+  ): SavedLogin {
+    const p = this.waiting(caller, input.requestId);
+    if (typeof input.password !== 'string' || !input.password) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Type the password.');
+    const login = this.save(caller, {
+      site: input.site,
+      username: input.username,
+      password: input.password,
+      includeSubdomains: input.includeSubdomains === true,
+      allowUnattended: input.allowUnattended === true,
+    });
+    p.finish({ outcome: 'saved', login: { id: login.id, site: login.site, username: login.username } });
+    return login;
+  }
+
+  skip(caller: Caller | null | undefined, requestId: Id): boolean {
+    const p = this.pending.get(requestId);
+    if (!p) return false;
+    this.waiting(caller, requestId);
+    p.finish({ outcome: 'skipped' });
+    return true;
+  }
+
+  /** The run ended without an answer. */
+  cancel(runId: Id): void {
+    for (const p of [...this.pending.values()]) if (p.request.runId === runId) p.finish({ outcome: 'cancelled' });
+  }
+}

@@ -17,7 +17,7 @@
 import { randomBytes } from 'node:crypto';
 import { connect, type Socket } from 'node:net';
 import { defaultProfileDir } from '@harness/browser/config';
-import { liveSocketPath, type LiveAction, type LiveFrame, type LiveInput } from '@harness/browser/live';
+import { liveSocketPath, type LiveAction, type LiveFrame, type LiveInput, type LiveLogin } from '@harness/browser/live';
 import type { BrowserAction, Id, LiveBrowserInput } from '@harness/core';
 import { BrowserHelpDesk } from './browserHelp.js';
 import type { EventBus } from './bus.js';
@@ -249,6 +249,34 @@ export class LiveBrowserHub {
       });
       socket.on('error', () => done(null));
       socket.write(`${JSON.stringify({ type: 'shot', id })}\n`);
+    });
+  }
+
+  /**
+   * Type a saved login into a bot's browser (logins.ts, loginTools.ts). A
+   * connection of its own, like `shot`: one message down with the login, one
+   * answer back with a sentence. The browser checks the page is the login's
+   * site before it types anything (browser loginSite.ts); what comes back
+   * never carries the password. Null when the bot has no browser running.
+   */
+  async fill(botId: Id, login: LiveLogin, timeoutMs = 45_000): Promise<{ ok: boolean; text: string; host: string | null } | null> {
+    const socket = await this.open(botId);
+    if (!socket) return null;
+    const id = randomBytes(6).toString('hex');
+    return new Promise((resolve) => {
+      const done = (r: { ok: boolean; text: string; host: string | null } | null): void => {
+        clearTimeout(t);
+        socket.destroy();
+        resolve(r);
+      };
+      const t = setTimeout(() => done({ ok: false, text: 'The browser did not answer in time. Look at the page with browser_current before trying again.', host: null }), timeoutMs);
+      this.lines(socket, (m) => {
+        if (m.type === 'filled' && m.id === id) {
+          done({ ok: m.ok === true, text: typeof m.text === 'string' ? m.text : '', host: typeof m.host === 'string' ? m.host : null });
+        }
+      });
+      socket.on('error', () => done(null));
+      socket.write(`${JSON.stringify({ type: 'fill', id, login })}\n`);
     });
   }
 

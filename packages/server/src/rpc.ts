@@ -128,9 +128,11 @@ import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import type { AutonomyService } from './autonomy.js';
 import { browserHandlers } from './rpcBrowser.js';
+import { loginHandlers } from './rpcLogins.js';
 import { designHandlers } from './rpcDesign.js';
 import { workflowHandlers } from './rpcWorkflows.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
+import type { LoginVault } from './logins.js';
 import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
@@ -223,6 +225,8 @@ export interface RpcDeps {
   desktopSupported?: boolean;
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
+  /** Saved logins (logins.ts). Absent on a daemon without them. */
+  logins?: LoginVault;
   /** Human checks the bots' browsers met (humanCheck.ts): the notes unattended runs left. */
   humanChecks?: HumanCheckDesk;
   /** The integrated terminal. Absent on a daemon without it. See terminal.ts. */
@@ -551,6 +555,8 @@ export const handlers: HandlerMap = {
   ...improvementHandlers,
   /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
   ...browserHandlers,
+  /* Saved logins and the secure form: see rpcLogins.ts. */
+  ...loginHandlers,
   ...designHandlers,
   ...workflowHandlers,
   /* The integrated terminal, owner only. See rpcTerminal.ts. */

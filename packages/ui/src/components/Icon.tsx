@@ -274,6 +274,22 @@ export const Eye = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** Hidden: a password shown as dots. */
+export const EyeOff = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M6.3 4C6.8 3.8 7.4 3.6 8 3.6c3.8 0 6.2 4.4 6.2 4.4s-.7 1.3-2 2.5M4.1 5.2C2.6 6.4 1.8 8 1.8 8s2.4 4.4 6.2 4.4c1 0 1.9-.3 2.7-.7" />
+    <path d="M2.5 2.5l11 11" />
+  </Svg>
+);
+
+/** A saved login: kept locked, opened only on its own site. */
+export const Lock = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="3.4" y="7" width="9.2" height="6.6" rx="1.6" />
+    <path d="M5.4 7V5.4a2.6 2.6 0 0 1 5.2 0V7" />
+  </Svg>
+);
+
 /** The person's hand on the page: Take Over. */
 export const Hand = (p: Props): JSX.Element => (
   <Svg {...p}>

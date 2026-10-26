@@ -2,6 +2,7 @@ import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtur
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
+import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
@@ -1445,6 +1446,13 @@ const toolCalls: ToolCall[] = [];
   });
 }
 
+/* Saved logins (fixtures/logins.ts): Ledger's secure form, its first sign-in, and a refusal. */
+threads.push(...LOGIN_THREADS);
+messages.push(...LOGIN_MESSAGES);
+runs.push(...LOGIN_RUNS);
+steps.push(...LOGIN_STEPS);
+toolCalls.push(...LOGIN_TOOL_CALLS);
+
 /* ------------------------------------------------------------------ */
 /* Approvals                                                           */
 /* ------------------------------------------------------------------ */
@@ -1618,6 +1626,7 @@ const approvals: Approval[] = [
     createdAt: iso(2 * MIN),
   },
 ];
+approvals.push(...LOGIN_APPROVALS);
 
 /* ------------------------------------------------------------------ */
 /* Triggers                                                            */

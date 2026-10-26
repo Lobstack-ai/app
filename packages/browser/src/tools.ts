@@ -110,8 +110,13 @@ export function registerTools(
   session: BrowserSession,
   options: RegisterOptions,
 ): void {
+  /*
+   * Every result, whatever the tool, passes through `session.mask`: once a
+   * saved login has been typed in this browser, its password is taken out of
+   * anything a tool says (session.ts, "Saved logins").
+   */
   const wrap = (run: () => Promise<ToolOutcome> | ToolOutcome) => async (): Promise<CallToolResult> =>
-    toCallToolResult(await run());
+    toCallToolResult(session.mask(await run()));
 
   const scope = `This browser may only visit: ${options.policyDescription}.`;
 

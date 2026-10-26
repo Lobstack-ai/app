@@ -16,6 +16,7 @@ import { Bookmark, Branch, Folder, Spark } from './Icon.js';
 import { SkeletonThread } from './Skeleton.js';
 import { TopBarActions } from './TopBar.js';
 import { ConversationsButton } from './Conversations.js';
+import { SecureFormCards } from './SecureForm.js';
 import './thread.css';
 
 function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
@@ -522,6 +523,7 @@ export function ThreadView(): JSX.Element {
               <div className="thread-block" key={id}>
                 <MessageRow id={id} />
                 {run ? <RunCard run={run} /> : null}
+                {run ? <SecureFormCards runId={run.id} toolCalls={state.runDetails[run.id]?.toolCalls ?? []} /> : null}
                 {run ? <ApprovalTrail approvals={approvalsForRun(run.id)} /> : null}
               </div>
             );

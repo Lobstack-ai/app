@@ -44,7 +44,7 @@ import { withRuns } from '../lib/liveRuns.js';
 /* ------------------------------------------------------------------ */
 
 /** The parts of Settings, in the order its sub-navigation lists them. */
-export type SettingsTab = 'general' | 'engine' | 'memory' | 'permissions' | 'runs' | 'phone' | 'sharing' | 'labs' | 'about';
+export type SettingsTab = 'general' | 'engine' | 'memory' | 'permissions' | 'logins' | 'runs' | 'phone' | 'sharing' | 'labs' | 'about';
 
 /** The two halves of Skills: what is installed, and what can be. */
 export type SkillsTab = 'installed' | 'library';

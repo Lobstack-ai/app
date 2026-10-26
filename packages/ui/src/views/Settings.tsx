@@ -42,6 +42,7 @@ import { PhoneTab } from './PhoneApprovals.js';
 import { Select, type SelectOption } from '../components/Select.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { RoutingLimits } from '../components/RoutingControls.js';
+import { LoginsTab } from './Logins.js';
 import './views.css';
 
 const THEMES: Array<{ value: ThemeChoice; label: string }> = [
@@ -676,6 +677,7 @@ export const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; blurb: strin
   { id: 'engine', label: 'AI Account', blurb: 'Which service answers your agents, and what each model costs.' },
   { id: 'memory', label: 'Memory', blurb: 'What your agents remember, where each note came from, and what you want forgotten.' },
   { id: 'permissions', label: 'Permissions', blurb: 'What each agent can reach, what it asks about first, and what it may spend.' },
+  { id: 'logins', label: 'Logins', blurb: 'Website logins your agents can sign in with, kept encrypted on this computer.' },
   { id: 'runs', label: 'Where It Runs', blurb: 'This computer or a server, and where the data lives.' },
   { id: 'phone', label: 'Phone Approvals', blurb: 'Answer your agents from your phone when you’re away from here.' },
   { id: 'sharing', label: 'Sharing', blurb: 'The same agents on another computer, or for a teammate.' },
@@ -729,6 +731,7 @@ export function Settings(): JSX.Element {
             {tab === 'engine' ? <EngineTab /> : null}
             {tab === 'memory' ? <MemoryTab /> : null}
             {tab === 'permissions' ? <PermissionsTab /> : null}
+            {tab === 'logins' ? <LoginsTab /> : null}
             {tab === 'runs' ? (
               <>
                 <RunsOnSection />

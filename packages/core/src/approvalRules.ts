@@ -90,6 +90,7 @@ export const APPROVAL_RULE_KINDS: ReadonlyArray<{ kind: ApprovalKind; label: str
   { kind: 'setup', label: 'Changing setup', verb: 'Change tables, routines or skills' },
   { kind: 'trigger', label: 'Triggers', verb: 'Set up or change triggers' },
   { kind: 'memory', label: 'Your memory', verb: 'Write to your memory' },
+  { kind: 'login', label: 'Signing in', verb: 'Sign in with a saved login' },
 ];
 
 /** At most this many rules on one agent: a list longer than this is not one anybody reads. */
@@ -273,7 +274,7 @@ export function ruleSentence(rule: ApprovalRule, serverLabel?: (server: string) 
   return `${ruleSubject(rule, serverLabel)} — ${APPROVAL_RULE_DECISION_LABELS[rule.decision]}`;
 }
 
-const ALWAYS_ASKS = new Set<ApprovalKind>(['trigger', 'computer', 'setup', 'memory', 'payment']);
+const ALWAYS_ASKS = new Set<ApprovalKind>(['trigger', 'computer', 'setup', 'memory', 'payment', 'login']);
 
 /**
  * What an Allow rule cannot change, said under it in the editor, or null. The
@@ -287,7 +288,7 @@ export function allowLimit(rule: Pick<ApprovalRule, 'decision' | 'kind' | 'serve
   if (server?.publishes) return 'Posting in public always asks first, whatever a rule says.';
   if (rule.kind === 'shell') return 'Commands still never run on a schedule with nobody watching.';
   if (rule.server === 'browser') return 'Clicking and typing on a site still never happens with nobody watching.';
-  if (!rule.kind && !rule.server) return 'Payments, posting in public, your computer, setup, triggers and your memory still ask first.';
+  if (!rule.kind && !rule.server) return 'Payments, posting in public, your computer, setup, triggers, your memory and signing in with a saved login still ask first.';
   return null;
 }
 

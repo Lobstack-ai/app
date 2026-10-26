@@ -175,5 +175,6 @@ describe('over a real MCP connection', () => {
 function stubSession(): BrowserSession {
   return {
     current: async () => ({ text: 'https://example.com/' }),
+    mask: (o: unknown) => o,
   } as unknown as BrowserSession;
 }

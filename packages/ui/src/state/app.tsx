@@ -1428,6 +1428,77 @@ export class Actions {
     }
   }
 
+  /* ---------------------------------------------------------------- */
+  /* Saved logins (core logins.ts). The password goes in on submit and   */
+  /* save, and comes back only from `revealLogin`, which nothing keeps.  */
+  /* ---------------------------------------------------------------- */
+
+  /** Null when the daemon keeps no logins (an older one). */
+  async listLogins(): Promise<MethodResults['login.list'] | null> {
+    try {
+      return await this.transport.request('login.list', {});
+    } catch {
+      return null;
+    }
+  }
+
+  /** Saved, or the daemon's sentence about why not. */
+  async saveLogin(input: MethodParams['login.save']): Promise<{ ok: true; login: MethodResults['login.save'] } | { ok: false; message: string }> {
+    try {
+      return { ok: true, login: await this.transport.request('login.save', input) };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async removeLogin(id: string): Promise<boolean> {
+    try {
+      await this.transport.request('login.remove', { id });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /** The saved password, for Reveal and Copy. The caller shows it and forgets it. */
+  async revealLogin(id: string): Promise<string | null> {
+    try {
+      return (await this.transport.request('login.reveal', { id })).password;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** Agents' requests for a login still waiting. Quiet when the daemon is older. */
+  async loginRequests(): Promise<MethodResults['login.requests']> {
+    try {
+      return await this.transport.request('login.requests', {});
+    } catch {
+      return [];
+    }
+  }
+
+  /** The secure form, sent. The password goes to the daemon's vault in this call and is not kept here. */
+  async submitLogin(input: MethodParams['login.submit']): Promise<{ ok: true } | { ok: false; message: string }> {
+    try {
+      await this.transport.request('login.submit', input);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async skipLogin(requestId: string): Promise<boolean> {
+    try {
+      return (await this.transport.request('login.skip', { requestId })).ok;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
   /** Hear one daemon event while a view is on screen. Returns the way to stop. */
   listen<E extends EventName>(event: E, handler: (data: EventPayloads[E]) => void): () => void {
     return this.transport.on(event, handler);
