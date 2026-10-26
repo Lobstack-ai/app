@@ -14,7 +14,8 @@
     "./tool-table": "./src/toolTable.ts",
     "./web": "./src/web.ts",
     "./live": "./src/live.ts",
-    "./human-check": "./src/humanCheck.ts"
+    "./human-check": "./src/humanCheck.ts",
+    "./login-site": "./src/loginSite.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

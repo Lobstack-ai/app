@@ -44,8 +44,11 @@ import {
   pageActionName,
   pageDescribeElements,
   pageExtractText,
+  pageMarkLoginFields,
   type DescribedElement,
 } from './page-scripts.js';
+import { randomBytes } from 'node:crypto';
+import { parseLoginSite, siteMatchesPage } from './loginSite.js';
 import { choseLabel, clickedLabel, onScreen, openedLabel, typedLabel, type ActionBox } from './actions.js';
 import { RENDER_SCALE, type LiveAction } from './live.js';
 import { WITHHELD, collapseWhitespace, containsCardNumber, looksSecret, truncate } from './redaction.js';
@@ -202,7 +205,7 @@ export class BrowserSession {
     const listener = this.actionListener;
     if (!listener) return;
     try {
-      listener({ tool, label, box, url: page.url(), at: new Date().toISOString() });
+      listener({ tool, label, box, url: this.maskText(page.url()), at: new Date().toISOString() });
     } catch {
       /* a watcher that went away mid-send */
     }
@@ -1033,6 +1036,9 @@ export class BrowserSession {
 
     return {
       text:
+        `If you have the fill_login tool, use a saved login: list_logins shows the ones saved for you; ` +
+        `on this sign-in page, fill_login types one in for you (you never see the password). If none is ` +
+        `saved for this site, request_login asks the person to save one in a secure form.\n\n` +
         `If you have the request_help tool, call it instead: the person signs in right here in this ` +
         `browser while you wait, and you carry on when they hand it back.\n\n` +
         `Otherwise, stop here and tell the person you are working for that this needs a human sign-in.\n\n` +
@@ -1059,6 +1065,109 @@ export class BrowserSession {
         `type into a password field, and a password in a chat transcript is a password that ` +
         `has leaked.${domainNote}`,
     };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Saved logins                                                      */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Every password this process has typed from the vault. Held only in memory,
+   * for the life of the process, so `mask` can take them out of anything a
+   * tool says -- a page that echoes the password, a sign-in form sent with
+   * GET that puts it in the address, a field the page turned into plain text.
+   */
+  private readonly vaultSecrets = new Set<string>();
+
+  /** Take every vault password out of a piece of text. */
+  maskText(text: string): string {
+    let out = text;
+    for (const secret of this.vaultSecrets) if (out.includes(secret)) out = out.split(secret).join(WITHHELD);
+    return out;
+  }
+
+  /** The same, for a whole tool result. Every tool's result passes through this (tools.ts). */
+  mask(outcome: ToolOutcome): ToolOutcome {
+    if (this.vaultSecrets.size === 0) return outcome;
+    return { ...outcome, text: this.maskText(outcome.text) };
+  }
+
+  /**
+   * Type a saved login into the current page. Reached only from the daemon,
+   * over the live socket (live.ts `fill`) -- never from a tool the agent calls
+   * with arguments of its own -- with the password from the vault.
+   *
+   * The page's address is checked against the saved site HERE, at the moment
+   * of typing (loginSite.ts), and again between the user name and the
+   * password, because typing the user name can move the page. The fields are
+   * found in the top frame only, so a cross-origin iframe on a matching page
+   * gets nothing. What comes back never contains the password: it is a
+   * sentence, then passed through `mask` like every other result.
+   */
+  async fillLogin(login: { site: string; includeSubdomains: boolean; username: string; password: string; submit?: boolean }): Promise<ToolOutcome & { host?: string }> {
+    const generation = this.controlGeneration;
+    let filledOn: string | undefined;
+    const result = await this.guarded('filling the sign-in form', async (): Promise<ToolOutcome> => {
+      const held = this.personHasIt();
+      if (held) return held;
+      const parsed = parseLoginSite(login.site);
+      if (!parsed.ok) return { text: `This login's site cannot be read (${parsed.reason}). Ask the person to fix it in Settings.`, isError: true };
+      const page = this.activePage();
+      if (!page) return { text: 'Your browser has no page open. Open the sign-in page with browser_navigate, then call fill_login again.', isError: true };
+      const breach = await this.ensureAllowedPage(page);
+      if (breach) return breach;
+
+      const at = (): ReturnType<typeof siteMatchesPage> => siteMatchesPage(parsed.site, login.includeSubdomains, page.mainFrame().url());
+      const first = at();
+      if (!first.ok) return { text: first.reason, isError: true };
+
+      const nonce = randomBytes(6).toString('hex');
+      const found = await page.mainFrame().evaluate(pageMarkLoginFields, nonce);
+      if (found.refusal) return { text: found.refusal, isError: true };
+      const userField = found.username ? await page.mainFrame().$(`[data-lobstack-fill="${nonce}-u"]`) : null;
+      const passField = found.password ? await page.mainFrame().$(`[data-lobstack-fill="${nonce}-p"]`) : null;
+
+      /* Remembered before anything is typed: from here on, no result may carry it. */
+      if (login.password) this.vaultSecrets.add(login.password);
+
+      if (userField && login.username) {
+        const changed = this.personHasIt(generation);
+        if (changed) return changed;
+        await userField.fill(login.username, { timeout: this.options.actionTimeoutMs });
+      }
+      if (!passField) {
+        this.report('fill_login', 'Typed the saved user name', page);
+        return {
+          text:
+            `Typed the saved user name into the sign-in form on ${first.host}. There is no password box on this page yet: ` +
+            `press the form's Next or Continue button, then call fill_login again for the password.`,
+        };
+      }
+
+      const again = at();
+      if (!again.ok) return { text: again.reason, isError: true };
+      const type = await passField.evaluate((el) => (el as HTMLInputElement).type.toLowerCase()).catch(() => '');
+      if (type !== 'password') return { text: 'The password box on this page changed before it could be filled. Run browser_find, then try fill_login again.', isError: true };
+      const changed = this.personHasIt(generation);
+      if (changed) return changed;
+      await passField.fill(login.password, { timeout: this.options.actionTimeoutMs });
+      this.report('fill_login', 'Filled the sign-in form', page);
+      filledOn = again.host;
+
+      if (!login.submit) {
+        return { text: `Filled the sign-in form on ${again.host}. Press its sign-in button to send it.` };
+      }
+      const takenOver = this.personHasIt(generation);
+      if (takenOver) return takenOver;
+      /* A sign-in usually navigates; give it a moment to, so the answer says where it landed. */
+      const navigated = page
+        .waitForEvent('framenavigated', { predicate: (f) => f === page.mainFrame(), timeout: 4_000 })
+        .catch(() => null);
+      await passField.press('Enter', { timeout: this.options.actionTimeoutMs });
+      await navigated;
+      return this.afterInteraction(page, `Filled the sign-in form on ${again.host} and pressed Enter.`);
+    });
+    return { ...result, text: this.maskText(result.text), ...(filledOn ? { host: filledOn } : {}) };
   }
 
   /* ---------------------------------------------------------------- */

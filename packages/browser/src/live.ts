@@ -15,10 +15,13 @@
  *                   input {event}        the person's click, key, text, scroll,
  *                                        drag, paste, address or history
  *                   shot {id}            a JPEG of the page now (for the timeline)
+ *                   fill {id, login}     type a saved login into the page, if
+ *                                        it is the login's site (loginSite.ts)
  *   browser → app   frame {data, w, h, url, title}
  *                   state {control, url, title, running}
  *                   action {tool, label, box, url, at}   what the bot just did
  *                   shot {id, data|null}
+ *                   filled {id, ok, text, host}   never the password
  *
  * THE TOKEN. The daemon hands each browser server a random token in its
  * environment (HARNESS_LIVE_TOKEN); a connection that does not open with it
@@ -61,6 +64,23 @@ export interface LiveSession {
    * cannot report simply shows no actions.
    */
   setActionListener?(listener: ((action: LiveAction) => void) | null): void;
+  /** Type a saved login into the current page (session.ts `fillLogin`). Optional: a session without it refuses. */
+  fillLogin?(login: LiveLogin): Promise<{ text: string; isError?: boolean; host?: string }>;
+  /** Take any typed vault password out of text the channel sends (an address that carries it). */
+  maskText?(text: string): string;
+}
+
+/**
+ * A saved login, sent by the daemon to be typed (`fill`). The only message on
+ * this socket that carries a secret, and it flows one way: nothing this
+ * channel sends back ever contains it.
+ */
+export interface LiveLogin {
+  site: string;
+  includeSubdomains: boolean;
+  username: string;
+  password: string;
+  submit?: boolean;
 }
 
 /** Where a profile's live socket is. Short and in the temp dir: macOS caps a socket path at 104 bytes. */
@@ -222,7 +242,7 @@ export class LiveChannel {
       while ((at = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, at);
         buffer = buffer.slice(at + 1);
-        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number };
+        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin };
         try {
           msg = JSON.parse(line) as typeof msg;
         } catch {
@@ -250,7 +270,7 @@ export class LiveChannel {
     socket.on('error', gone);
   }
 
-  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number }): Promise<void> {
+  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin }): Promise<void> {
     switch (msg.type) {
       case 'watch':
         this.watchers.add(socket);
@@ -284,6 +304,26 @@ export class LiveChannel {
         await next;
         return;
       }
+      case 'fill': {
+        const login = msg.login;
+        const id = msg.id ?? '';
+        const valid =
+          login && typeof login.site === 'string' && typeof login.username === 'string' && typeof login.password === 'string' && login.password.length > 0;
+        if (!valid || !this.session.fillLogin) {
+          this.send(socket, { type: 'filled', id, ok: false, text: 'This browser cannot type a saved login.' });
+          return;
+        }
+        const out = await this.session.fillLogin({
+          site: login.site,
+          includeSubdomains: login.includeSubdomains === true,
+          username: login.username,
+          password: login.password,
+          submit: login.submit === true,
+        }).catch(() => ({ text: 'The sign-in form could not be filled.', isError: true as const }));
+        const text = this.mask(out.text);
+        this.send(socket, { type: 'filled', id, ok: out.isError !== true, text, host: 'host' in out ? out.host ?? null : null });
+        return;
+      }
       case 'shot': {
         const page = this.session.activePage();
         let data: string | null = null;
@@ -304,7 +344,11 @@ export class LiveChannel {
   private async stateNow(): Promise<{ control: 'bot' | 'person'; url: string; title: string; running: boolean }> {
     const page = this.session.activePage();
     const title = page ? await page.title().catch(() => '') : '';
-    return { control: this.session.control, url: page?.url() ?? '', title, running: page !== null };
+    return { control: this.session.control, url: this.mask(page?.url() ?? ''), title: this.mask(title), running: page !== null };
+  }
+
+  private mask(text: string): string {
+    return this.session.maskText ? this.session.maskText(text) : text;
   }
 
   /** Screencast the active tab; follow it when the tools switch tabs or the browser starts. */
@@ -334,7 +378,7 @@ export class LiveChannel {
           .title()
           .catch(() => '')
           .then((title) => {
-            this.last = { data: f.data, w: f.metadata.deviceWidth, h: f.metadata.deviceHeight, url: page.url(), title };
+            this.last = { data: f.data, w: f.metadata.deviceWidth, h: f.metadata.deviceHeight, url: this.mask(page.url()), title: this.mask(title) };
             this.broadcast({ type: 'frame', ...this.last });
           });
       });

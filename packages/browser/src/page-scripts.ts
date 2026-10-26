@@ -288,6 +288,11 @@ export function pageDescribeElements(elements: Element[]): DescribedElement[] {
       if (paymentRe.test(fingerprint)) {
         paymentField = true;
         valueWithheld = true;
+      } else if (el.hasAttribute('data-lobstack-fill')) {
+        // A field the app typed a saved login into (pageMarkLoginFields).
+        // Withheld whatever its type is NOW: a page's "show password" button
+        // turns the field into type=text, and the value would read straight out.
+        valueWithheld = true;
       } else if (type === 'password' || type === 'file' || secretRe.test(fingerprint)) {
         // The value is not read at all, so it cannot leak by accident later.
         valueWithheld = true;
@@ -388,4 +393,79 @@ export function pageActionName(el: Element): { name: string; chosen: string | nu
 
   const chosen = el instanceof HTMLSelectElement ? text(el.selectedOptions[0]?.textContent ?? '') || null : null;
   return { name, chosen };
+}
+
+/* ------------------------------------------------------------------ */
+/* Saved logins                                                        */
+/* ------------------------------------------------------------------ */
+
+/** What `pageMarkLoginFields` found. Counts and words only: never a value. */
+export interface LoginFields {
+  /** A password field was marked `<nonce>-p`. */
+  password: boolean;
+  /** A user name or email field was marked `<nonce>-u`. */
+  username: boolean;
+  /** Why nothing can be filled here, in a sentence for the agent. */
+  refusal: string | null;
+}
+
+/**
+ * Find the sign-in form in THIS document (the top frame: the caller runs it
+ * on the main frame only, so a cross-origin iframe is never reached) and mark
+ * its fields with `data-lobstack-fill="<nonce>-p"` / `"<nonce>-u"`.
+ *
+ *   - The password goes only into a visible, enabled `input[type=password]`.
+ *     Two of them, or one marked `autocomplete="new-password"`, is a sign-up
+ *     or change-password form, and nothing is filled.
+ *   - The user name goes into the text, email or tel field that comes before
+ *     that password field in its form -- the one marked
+ *     `autocomplete=username` or `email` first, then one named like a user
+ *     name, then the nearest.
+ *   - No password field, but a lone user name field (the first step of a
+ *     two-step sign-in): only that is marked.
+ *
+ * The mark stays on the element after the fill, and `pageDescribeElements`
+ * withholds the value of anything carrying it.
+ *
+ * Runs in the page. Self-contained by necessity; see the module comment.
+ */
+export function pageMarkLoginFields(nonce: string): LoginFields {
+  const visible = (el: HTMLElement): boolean => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) !== 0;
+  };
+  const usable = (el: HTMLInputElement): boolean => !el.disabled && !el.readOnly && visible(el);
+  const textish = (el: HTMLInputElement): boolean => ['text', 'email', 'tel', ''].includes((el.getAttribute('type') ?? 'text').toLowerCase());
+  const nameRe = /user|e-?mail|login|account|identifier|\bid\b|phone/i;
+  const fingerprint = (el: HTMLInputElement): string =>
+    [el.name, el.id, el.getAttribute('placeholder') ?? '', el.getAttribute('aria-label') ?? '', el.autocomplete].join(' ');
+
+  const inputs = Array.from(document.querySelectorAll('input')) as HTMLInputElement[];
+  const passwords = inputs.filter((el) => el.type.toLowerCase() === 'password' && usable(el));
+  if (passwords.length > 1) {
+    return { password: false, username: false, refusal: 'This page has more than one password box, so it looks like a sign-up or change-password form. A saved login is only typed into a sign-in form.' };
+  }
+  const password = passwords[0] ?? null;
+  if (password && /new-password/i.test(password.autocomplete)) {
+    return { password: false, username: false, refusal: 'The password box on this page is for a NEW password (a sign-up or change-password form). A saved login is only typed into a sign-in form.' };
+  }
+
+  const scope: ParentNode = password?.form ?? document;
+  const before = (Array.from(scope.querySelectorAll('input')) as HTMLInputElement[]).filter(
+    (el) => textish(el) && usable(el) && (!password || (el.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
+  );
+  const user =
+    before.find((el) => /username|email/i.test(el.autocomplete)) ??
+    before.find((el) => nameRe.test(fingerprint(el))) ??
+    (password ? before[before.length - 1] : null) ??
+    null;
+
+  if (!password && !user) {
+    return { password: false, username: false, refusal: 'There is no sign-in form on this page: no password box, and no user name or email box. Open the sign-in page first.' };
+  }
+  if (password) password.setAttribute('data-lobstack-fill', `${nonce}-p`);
+  if (user) user.setAttribute('data-lobstack-fill', `${nonce}-u`);
+  return { password: password !== null, username: user !== null, refusal: null };
 }
