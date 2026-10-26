@@ -33,6 +33,13 @@ describe('a tool call, in words', () => {
     expect(humanTool('builtin', 'web_fetch')).toBe('Read a web page');
   });
 
+  it('drops a dangling preposition when the tool names no object', () => {
+    expect(humanTool('zapier', 'gmail_reply', 'ask')).toBe('Reply with Gmail');
+    expect(humanTool('gmail', 'reply')).toBe('Replied with Gmail');
+    expect(humanTool('linear', 'comment')).toBe('Commented in Linear');
+    expect(humanTool('gmail', 'reply_email', 'ask')).toBe('Reply to an email with Gmail');
+  });
+
   it('does not say the browser twice', () => {
     expect(humanTool('browser', 'browser_click')).toBe('Clicked on the page');
   });

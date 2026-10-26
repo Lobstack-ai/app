@@ -235,8 +235,11 @@ export function humanTool(server: string | null | undefined, tool: string, tense
   const verb = parts[0] ? VERBS[parts[0]] : undefined;
   if (verb) {
     const object = parts.slice(1);
-    const said = tense === 'ask' ? verb[0] : verb[1];
     const obj = withArticle(object);
+    // "Reply to", "Comment on", "Wait for" need an object; without one the
+    // preposition dangles ("Reply to with Gmail"), so it goes.
+    const verbText = tense === 'ask' ? verb[0] : verb[1];
+    const said = obj ? verbText : verbText.replace(/ (to|on|for|at)$/, '');
     // A bare verb on an app reads as the app: "Searched Notion", "Read from Notion".
     if (!obj && !own && !browser) {
       const app = appName(srv);
