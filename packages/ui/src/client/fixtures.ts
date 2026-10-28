@@ -2,6 +2,7 @@ import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtur
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
+import { MORE_CATALOG } from './fixtures/catalog.js';
 import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
 import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_STEPS, CREDENTIAL_THREADS, CREDENTIAL_TOOL_CALLS } from './fixtures/credentials.js';
 import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
@@ -2139,6 +2140,8 @@ const catalog: ConnectorCatalogEntry[] = [
     examples: ['Run any published MCP server by its command', 'Use a server that only runs here', 'Try a server you are building'],
   },
 ];
+/* The rest of a real catalogue (fixtures/catalog.ts), so Apps & skills looks like the product. */
+catalog.push(...MORE_CATALOG.filter((e) => !catalog.some((c) => c.kind === e.kind)));
 
 const routines: Routine[] = [
   {

@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { Approval, Connector, ConnectorCatalogEntry, Id } from '@harness/core';
+import type { Approval, ConnectorCatalogEntry } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById } from '../state/store.js';
-import { readConnector } from '../lib/connector.js';
 import { ConnectorTile } from './ConnectorIcon.js';
-import { ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
-import { ConnectorFields } from './ConnectorFields.js';
-import { Collapsible } from './Collapsible.js';
+import { ConnectFlow } from './ConnectFlow.js';
 import { Check, Page, Spinner } from './Icon.js';
 import './logins.css';
 import './setupcard.css';
@@ -22,7 +19,7 @@ import './setupcard.css';
  *
  * Each card IS the setup approval. Its yes is `approval.decide`, the same
  * call every approval makes; connecting goes through `connector.signIn` and
- * `connector.add`, the same calls the Apps screen makes. So there is no new
+ * `connector.add`, the same calls the Apps & skills window makes. So there is no new
  * door to the daemon, and the agent only ever asked: the click is the
  * person's. A key typed here goes from the field to the vault; the agent is
  * told the app's name and nothing else.
@@ -234,130 +231,19 @@ function AppCard({ approval, kind, asked }: { approval: Approval; kind: string; 
       }
     >
       {entry ? (
-        <ConnectHere entry={entry} agent={agent} simple={simple} onConnected={decide.yes} />
+        <ConnectFlow
+          entry={entry}
+          note={`${agent} never sees the key. It stays encrypted on this computer.`}
+          simple={simple}
+          onConnected={() => decide.yes()}
+          onOpenProblem={(connectorId) => actions.setDrawer({ kind: 'connector', connectorId })}
+        />
       ) : (
         <p className="hint stc__wait">
           <Spinner /> Reading the app library…
         </p>
       )}
     </Shell>
-  );
-}
-
-/**
- * The connect flows of the Apps screen's add drawer (Drawer.tsx `ConnectorAdd`),
- * in the card: "Sign in with <App>" where it signs in, the entry's own fields
- * where it takes a key, a folder or an address. Its end is the card's yes.
- */
-function ConnectHere({
-  entry,
-  agent,
-  simple,
-  onConnected,
-}: {
-  entry: ConnectorCatalogEntry;
-  agent: string;
-  simple: boolean;
-  onConnected: () => void;
-}): JSX.Element {
-  const actions = useActions();
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [working, setWorking] = useState(false);
-  const [problem, setProblem] = useState<{ text: string; connectorId: Id } | null>(null);
-
-  const relay = useSignInAvailable(entry.kind);
-  const canSignIn = relay === true || entry.kind === 'github';
-  const direct = signsInDirectly(entry);
-  const settingsFields = direct ? entry.fields.filter((f) => !f.secret) : [];
-  const tokenFields = direct ? entry.fields.filter((f) => f.secret) : entry.fields;
-  const settingsMissing = settingsFields.find((f) => f.required && !(values[f.key] ?? '').trim());
-  const signInConfig = Object.fromEntries(settingsFields.map((f) => [f.key, (values[f.key] ?? '').trim()]).filter(([, v]) => v));
-  const incomplete = tokenFields.some((f) => f.required && !(values[f.key] ?? '').trim()) || Boolean(settingsMissing);
-  const set = (key: string, value: string): void => setValues((v) => ({ ...v, [key]: value }));
-  const touch = (key: string): void => setTouched((t) => ({ ...t, [key]: true }));
-
-  const add = async (): Promise<void> => {
-    if (working) return;
-    if (incomplete) {
-      setTouched(Object.fromEntries(entry.fields.map((f) => [f.key, true])));
-      return;
-    }
-    const config: Record<string, unknown> = {};
-    const secrets: Record<string, string> = {};
-    for (const field of entry.fields) {
-      const value = (values[field.key] ?? '').trim();
-      if (!value) continue;
-      if (field.secret) secrets[field.key] = value;
-      else config[field.key] = value;
-    }
-    setWorking(true);
-    setProblem(null);
-    const connector: Connector | null = await actions.addConnector(entry.kind, config, secrets, entry.label);
-    setWorking(false);
-    if (!connector) return;
-    /* Typed keys leave this window's memory once they are sent. */
-    setValues((v) => Object.fromEntries(Object.entries(v).filter(([k]) => !entry.fields.find((f) => f.key === k)?.secret)));
-    if (connector.status === 'error') {
-      const reading = readConnector(connector);
-      setProblem({ text: reading.fix ?? reading.detail, connectorId: connector.id });
-      return;
-    }
-    onConnected();
-  };
-
-  const fields = tokenFields.length > 0 && entry.status !== 'requested' ? (
-    <form
-      className="stc__form"
-      autoComplete="off"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void add();
-      }}
-    >
-      <ConnectorFields entry={{ ...entry, fields: tokenFields }} values={values} setValue={set} touched={touched} touch={touch} />
-      <div className="stc__row">
-        <button type="submit" className={`btn btn--sm${canSignIn ? '' : ' btn--primary'}`} disabled={working}>
-          {working ? <Spinner /> : null}
-          {working ? 'Connecting…' : canSignIn ? 'Connect with this key' : `Connect ${entry.label}`}
-        </button>
-      </div>
-    </form>
-  ) : null;
-
-  return (
-    <>
-      {settingsFields.length > 0 ? (
-        <ConnectorFields entry={{ ...entry, fields: settingsFields }} values={values} setValue={set} touched={touched} touch={touch} />
-      ) : null}
-      {canSignIn ? (
-        <ConnectorSignIn
-          kind={entry.kind}
-          onDone={() => onConnected()}
-          {...(direct ? { config: signInConfig } : {})}
-          blocked={settingsMissing ? `Fill in ${settingsMissing.label} first.` : null}
-        />
-      ) : null}
-      {fields ? (
-        canSignIn ? (
-          <Collapsible label={simple ? 'Use a key instead' : 'Paste a token instead'} className="collapse--sub signin__fallback">
-            {fields}
-          </Collapsible>
-        ) : (
-          fields
-        )
-      ) : null}
-      {problem ? (
-        <p className="hint stc__problem" role="status">
-          {problem.text}{' '}
-          <button type="button" className="linkish" onClick={() => actions.setDrawer({ kind: 'connector', connectorId: problem.connectorId })}>
-            Open its settings
-          </button>
-        </p>
-      ) : canSignIn ? null : (
-        <p className="hint stc__note">{agent} never sees the key. It stays encrypted on this computer.</p>
-      )}
-    </>
   );
 }
 

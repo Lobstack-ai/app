@@ -38,8 +38,6 @@ describe('the breadcrumb', () => {
     const rooms: Array<[View['kind'], string]> = [
       ['routines', 'Automations'],
       ['triggers', 'Automations'],
-      ['connectors', 'Tools'],
-      ['skills', 'Tools'],
       ['runs', 'Activity'],
       ['spend', 'Activity'],
       ['tables', 'Activity'],
@@ -56,10 +54,12 @@ describe('the breadcrumb', () => {
    * Skills and Triggers were missing from the table, so the phone bar called
    * both of them "Workspace".
    */
-  it('names Skills and Triggers', async () => {
+  it('names Triggers; Skills opens its window over the page instead', async () => {
     const { store } = await booted();
+    store.setView({ kind: 'library' });
     store.setView({ kind: 'skills' });
-    expect(pageLabel(store.getSnapshot())).toBe('Skills');
+    expect(pageLabel(store.getSnapshot())).toBe('Library');
+    expect(store.getSnapshot().apps).toEqual({ filter: 'skills' });
     store.setView({ kind: 'triggers' });
     expect(pageLabel(store.getSnapshot())).toBe('Triggers');
   });

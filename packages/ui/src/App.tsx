@@ -21,8 +21,7 @@ import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Home } from './views/Home.js';
 import { Library } from './views/Library.js';
-import { Connectors } from './views/Connectors.js';
-import { Skills } from './views/Skills.js';
+import { AppsHost } from './views/apps/AppsWindow.js';
 import { Routines } from './views/Routines.js';
 import { Triggers } from './views/Triggers.js';
 import { Jobs } from './views/Jobs.js';
@@ -211,8 +210,9 @@ function Centre(): JSX.Element {
    */
   if (needsSignIn(state.auth)) return <NotSignedIn />;
 
-  // Routines, Triggers, Connectors, Skills, Runs, Spend and Tables each live
-  // in one of the rail's three rooms; the room's tabs sit over the page.
+  // Routines, Triggers, Runs, Spend and Tables each live in one of the
+  // rail's two rooms; the room's tabs sit over the page. Connectors and
+  // Skills are the Apps & skills window now (views/apps), over any view.
   const section = sectionOf(state.view.kind);
   if (section) return <SectionTabs section={section}>{page(state)}</SectionTabs>;
   return page(state);
@@ -226,10 +226,6 @@ function page(state: AppState): JSX.Element {
       return <Library />;
     case 'approvals':
       return <ApprovalInbox />;
-    case 'connectors':
-      return <Connectors />;
-    case 'skills':
-      return <Skills />;
     case 'routines':
       return <Routines />;
     case 'triggers':
@@ -249,6 +245,9 @@ function page(state: AppState): JSX.Element {
     /* Settings is a dialog over the view (SettingsWindow below); the store
        never makes it the view, so this is only a fallback. */
     case 'settings':
+    /* The same for Apps & skills (views/apps): a window, never the view. */
+    case 'connectors':
+    case 'skills':
       return <Home />;
     case 'first_bot':
       return <FirstBot />;
@@ -417,6 +416,9 @@ export function App(): JSX.Element {
         const s = actions.store.getSnapshot();
         if (s.paletteOpen) actions.store.setPalette(false);
         else if (s.settings) actions.store.closeSettings();
+        /* Focus can be outside the window (a pressed button that went away): the sheet first, then the window. */
+        else if (s.apps?.sheet) actions.store.setAppsSheet(null);
+        else if (s.apps) actions.store.closeApps();
         else if (s.drawer) actions.setDrawer(null);
         else setNavOpen(false);
       }
@@ -509,6 +511,7 @@ export function App(): JSX.Element {
       <SecureRequestsListener />
     </div>
     <SettingsWindow />
+    <AppsHost />
     </div>
   );
 }

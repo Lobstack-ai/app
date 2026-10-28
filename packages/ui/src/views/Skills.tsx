@@ -1,20 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReplayReport, Skill, SkillLibraryEntry } from '@harness/core';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReplayReport, Skill } from '@harness/core';
 import { formatReplayUsd } from '@harness/core';
-import { SKILL_CATEGORIES, SKILL_CATEGORY_LABELS } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { Check, Plus, Spinner, Trash, Pencil, ArrowOut, Page } from '../components/Icon.js';
+import { Plus, Spinner, Trash, Pencil, ArrowOut } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
-import { SkeletonCards } from '../components/Skeleton.js';
-import { EmptyState } from '../components/EmptyState.js';
-import { useSlidingIndicator } from '../lib/indicator.js';
 import { SkillHistory } from '../components/SkillHistory.js';
 import { Select } from '../components/Select.js';
 import { ReplayReportView } from '../components/ReplayReport.js';
 import './views.css';
 
 /**
- * Skills.
+ * Skills: the parts of one skill's page, and pasting one in. Browsing and
+ * adding from the library is the Apps & skills window now (views/apps).
  *
  * The whole screen is built around one sentence: the copy is the install.
  * A skill is a SKILL.md, so adding one is pasting text — there is no account to
@@ -32,7 +29,13 @@ import './views.css';
 /* One installed skill                                                 */
 /* ------------------------------------------------------------------ */
 
-function SkillRow({ skill }: { skill: Skill }): JSX.Element {
+/**
+ * One skill, as a page of the Apps & skills window: where it came from, who
+ * follows it, and everything that was on its row -- Rename, Copy SKILL.md,
+ * Remove -- over the editor (instructions, test an edit, history), which is
+ * open rather than behind a click now that the skill has a page to itself.
+ */
+export function SkillDetail({ skill, onRemoved, giveTo }: { skill: Skill; onRemoved: () => void; giveTo?: ReactNode }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [confirming, setConfirming] = useState(false);
@@ -40,53 +43,12 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(skill.title);
   const [slug, setSlug] = useState(skill.slug);
-  const [open, setOpen] = useState(false);
 
   const users = state.bots.filter((b) => !b.archived && b.skillIds.includes(skill.id));
 
-  if (confirming) {
-    return (
-      <li className="conn conn--confirming">
-        <Confirm
-          text={
-            <>
-              Remove <strong>{skill.title}</strong>?{' '}
-              {users.length > 0 ? (
-                <>
-                  {users.length === 1 ? 'One agent uses it' : `${users.length} agents use it`} (
-                  {users.map((b) => b.name).join(', ')}) and will stop following it on its next run.{' '}
-                </>
-              ) : null}
-              It is only text, so if you have the file you can paste it back.
-            </>
-          }
-          confirmLabel="Remove skill"
-          working={removing}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setRemoving(true);
-            void actions.removeSkill(skill.id).then((ok) => {
-              setRemoving(false);
-              setConfirming(false);
-              if (ok) actions.store.toast('info', `${skill.title} removed.`);
-            });
-          }}
-        />
-      </li>
-    );
-  }
-
   return (
-    <li className="skill">
+    <div className="skill skill--page">
       <div className="skill__head">
-        <button
-          type="button"
-          className="skill__name"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-        >
-          {skill.title}
-        </button>
         <span className="skill__slug">{skill.slug}</span>
         <span className="skill__meta">
           {skill.source === 'folder'
@@ -102,6 +64,7 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
             : ' · not used yet'}
         </span>
         <OverflowMenu
+          label={`More actions for ${skill.title}`}
           items={[
             {
               label: 'Rename',
@@ -130,7 +93,38 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
         />
       </div>
 
-      {skill.description ? <p className="skill__desc">{skill.description}</p> : null}
+      {confirming ? (
+        <div className="skill__confirm">
+          <Confirm
+            text={
+              <>
+                Remove <strong>{skill.title}</strong>?{' '}
+                {users.length > 0 ? (
+                  <>
+                    {users.length === 1 ? 'One agent uses it' : `${users.length} agents use it`} (
+                    {users.map((b) => b.name).join(', ')}) and will stop following it on its next run.{' '}
+                  </>
+                ) : null}
+                It is only text, so if you have the file you can paste it back.
+              </>
+            }
+            confirmLabel="Remove skill"
+            working={removing}
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => {
+              setRemoving(true);
+              void actions.removeSkill(skill.id).then((ok) => {
+                setRemoving(false);
+                setConfirming(false);
+                if (ok) {
+                  actions.store.toast('info', `${skill.title} removed.`);
+                  onRemoved();
+                }
+              });
+            }}
+          />
+        </div>
+      ) : null}
 
       {editing ? (
         <form
@@ -161,8 +155,10 @@ function SkillRow({ skill }: { skill: Skill }): JSX.Element {
         </form>
       ) : null}
 
-      {open ? <SkillBody skill={skill} /> : null}
-    </li>
+      {giveTo}
+
+      <SkillBody skill={skill} />
+    </div>
   );
 }
 
@@ -380,7 +376,7 @@ function TestEdit({ skill, body }: { skill: Skill; body: string }): JSX.Element 
  * often scripts beside it, and importing the README would produce a skill made
  * of the wrong file with no error anywhere.
  */
-function AddSkill(): JSX.Element {
+export function AddSkill({ onAdded }: { onAdded?: (skill: Skill) => void } = {}): JSX.Element {
   const actions = useActions();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -397,6 +393,7 @@ function AddSkill(): JSX.Element {
     if (!result) return;
     setText('');
     setWarnings(result.warnings);
+    onAdded?.(result.skill);
     actions.store.toast(
       'info',
       result.replaced ? `${result.skill.title} updated.` : `${result.skill.title} added.`,
@@ -489,229 +486,3 @@ function AddSkill(): JSX.Element {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* The library                                                         */
-/* ------------------------------------------------------------------ */
-
-/**
- * The skills that ship with the app, on shelves.
- *
- * A new workspace is seeded with a few of these, once; this is where the rest
- * live, and the only way a workspace made before a release gets the skills
- * that release added. Whether each one is "Added" is read from the skills
- * already on screen rather than from the daemon's flag, so removing one on the
- * other tab puts its Add button back without a refetch.
- */
-function SkillLibrary(): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const [entries, setEntries] = useState<SkillLibraryEntry[] | null>(null);
-  const [adding, setAdding] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    void actions.skillLibrary().then((list) => {
-      if (live) setEntries(list ?? []);
-    });
-    return () => {
-      live = false;
-    };
-  }, [actions]);
-
-  const have = useMemo(() => new Set(state.skills.map((s) => s.slug)), [state.skills]);
-
-  if (entries === null) return <SkeletonCards label="Reading the library" />;
-
-  const add = (entry: SkillLibraryEntry): void => {
-    setAdding(entry.slug);
-    void actions.addSkillFromLibrary(entry.slug).then((skill) => {
-      setAdding(null);
-      if (skill) {
-        actions.store.toast('info', `${skill.title} added. Give it to an agent in that agent’s settings.`);
-      }
-    });
-  };
-
-  return <SkillShelves entries={entries} have={have} adding={adding} onAdd={add} />;
-}
-
-/** The shelves themselves, without the fetching -- so a test can render them. */
-export function SkillShelves({
-  entries,
-  have,
-  adding,
-  onAdd,
-}: {
-  entries: SkillLibraryEntry[];
-  have: ReadonlySet<string>;
-  adding: string | null;
-  onAdd: (entry: SkillLibraryEntry) => void;
-}): JSX.Element {
-  /* Nineteen shelves: one at a time, or all (Brandon, 2026-10-07). */
-  const [only, setOnly] = useState<string>('all');
-  const present = SKILL_CATEGORIES.filter((c) => entries.some((e) => e.category === c));
-  return (
-    <>
-      <p className="empty__note skills__lede">
-        {entries.length} procedures that ship with the app. Add one here, then give it to the agents
-        that do that kind of work.
-      </p>
-      <div className="shelfbar" role="radiogroup" aria-label="Show a shelf">
-        {['all', ...present].map((c) => (
-          <button
-            key={c}
-            type="button"
-            role="radio"
-            aria-checked={only === c}
-            className={`shelfbar__btn${only === c ? ' is-on' : ''}`}
-            onClick={() => setOnly(c)}
-          >
-            {c === 'all' ? 'All' : SKILL_CATEGORY_LABELS[c as (typeof present)[number]]}
-            <span className="shelfbar__count">{c === 'all' ? entries.length : entries.filter((e) => e.category === c).length}</span>
-          </button>
-        ))}
-      </div>
-      {SKILL_CATEGORIES.filter((c) => only === 'all' || only === c).map((category) => {
-        const shelf = entries.filter((e) => e.category === category);
-        if (shelf.length === 0) return null;
-        return (
-          <section key={category} className="block" aria-label={SKILL_CATEGORY_LABELS[category]}>
-            <h2 className="sect-title block__title">
-              {SKILL_CATEGORY_LABELS[category]}
-              <span className="block__count">{shelf.length}</span>
-            </h2>
-            <ul className="skill-shelf">
-              {shelf.map((entry) => {
-                const added = have.has(entry.slug);
-                const busy = adding === entry.slug;
-                return (
-                  <li key={entry.slug} className="skill-card">
-                    <span className="skill-card__title">{entry.title}</span>
-                    <span className="skill-card__desc">{entry.description}</span>
-                    <button
-                      type="button"
-                      className="btn btn--sm skill-card__add"
-                      disabled={added || busy}
-                      aria-label={added ? `${entry.title} added` : `Add ${entry.title}`}
-                      onClick={() => onAdd(entry)}
-                    >
-                      {busy ? <Spinner /> : added ? <Check /> : <Plus />}
-                      {added ? 'Added' : busy ? 'Adding…' : 'Add'}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        );
-      })}
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* The view                                                            */
-/* ------------------------------------------------------------------ */
-
-export function Skills(): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const asked = state.view.kind === 'skills' ? state.view.tab : undefined;
-  const [tab, setTab] = useState<'installed' | 'library'>(asked ?? 'installed');
-  // Asked for a tab while already here (⌘K's "Browse skills" from Skills):
-  // every `setView` is a new object, so this runs once per ask.
-  useEffect(() => {
-    if (state.view.kind === 'skills' && state.view.tab) setTab(state.view.tab);
-  }, [state.view]);
-  const tabSeg = useSlidingIndicator<HTMLDivElement>(tab);
-
-  useEffect(() => {
-    void actions.refreshSkills();
-  }, [actions]);
-
-  const none = state.skills.length === 0;
-
-  return (
-    <div className="page">
-      <header className="page__head">
-        <h1 className="page__title">Skills</h1>
-        <p className="page__sub">
-          A skill is a written method for one kind of work — reviewing code, drafting a reply,
-          closing the month. Give one to an agent in its settings and it follows it every time. A
-          connector lets an agent reach an app; a skill teaches it how to do the job.
-        </p>
-      </header>
-
-      <div className="page__body">
-        <div className="segmented skills__tabs" role="radiogroup" aria-label="Show" ref={tabSeg}>
-          {(
-            [
-              ['installed', none ? 'Installed' : `Installed (${state.skills.length})`],
-              ['library', 'Library'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={tab === id}
-              className={`segmented__btn${tab === id ? ' is-on' : ''}`}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'library' ? (
-          <SkillLibrary />
-        ) : (
-          <>
-            {/*
-              With nothing installed, the empty state comes first and points at
-              the ready-made ones; pasting a SKILL.md is the advanced way in,
-              so it follows rather than leads.
-            */}
-            {none ? (
-              <section className="block">
-                <EmptyState
-                  tight
-                  glyph={<Page />}
-                  title="No skills yet."
-                  note="A skill is a written method an agent follows for one kind of work, so you don’t have to explain it every time."
-                  action={
-                    <button type="button" className="btn btn--sm" onClick={() => setTab('library')}>
-                      Browse ready-made skills
-                    </button>
-                  }
-                />
-              </section>
-            ) : null}
-
-            <section className="block">
-              <h2 className="sect-title block__title">{none ? 'Or paste your own' : 'Add a skill'}</h2>
-              <AddSkill />
-            </section>
-
-            {none ? null : (
-              <section className="block">
-                <h2 className="sect-title block__title">{`Installed (${state.skills.length})`}</h2>
-                <ul className="conn-list">
-                  {state.skills.map((skill) => (
-                    <SkillRow key={skill.id} skill={skill} />
-                  ))}
-                </ul>
-                <p className="hint">
-                  More ship with the app.{' '}
-                  <button type="button" className="linkish" onClick={() => setTab('library')}>
-                    Browse the library
-                  </button>
-                </p>
-              </section>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
-}

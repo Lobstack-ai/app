@@ -28,7 +28,7 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** The innermost layer Tab should stay in: a form opened from Settings, or Settings itself. */
-function trapRoot(panel: HTMLElement): HTMLElement {
+export function trapRoot(panel: HTMLElement): HTMLElement {
   const nested = panel.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
   return nested.length > 0 ? nested[nested.length - 1]! : panel;
 }

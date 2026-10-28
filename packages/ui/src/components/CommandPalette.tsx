@@ -110,9 +110,8 @@ export function paletteGroups(
        keyboard route to anything behind that fold, so a destination missing
        from it is a destination with no keyboard route at all. */
     view('triggers', 'Triggers', 'Work started by something happening elsewhere', <Bolt />, () => actions.setView({ kind: 'triggers' })),
-    view('connectors', 'Connectors', 'Tools your agents can reach', <Plug />, () => actions.setView({ kind: 'connectors' })),
+    view('connectors', 'Apps & skills', 'The apps your agents can reach, and what they have been taught', <Plug />, () => actions.setView({ kind: 'connectors' })),
     view('tables', 'Tables', 'Lists your agents read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
-    view('skills', 'Skills', 'What your agents have been taught', <Page />, () => actions.setView({ kind: 'skills' })),
     view('runs', 'Runs', 'Every run, its cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
     view('performance', 'Performance', 'What runs cost and how you answered, by agent', <Timeline />, () => actions.setView({ kind: 'performance' })),
@@ -138,8 +137,11 @@ export function paletteGroups(
   const doable: Entry[] = [
     act('new-bot', 'New agent', 'Set one up from a starter or from scratch', <Plus />, () => actions.setView({ kind: 'first_bot' })),
     act('new-channel', 'New channel', 'A room for several agents', <Plus />, () => actions.setView({ kind: 'new_channel' })),
-    act('add-connector', 'Add connector', 'GitHub, Slack, a database, a folder', <Plug />, () => actions.setView({ kind: 'connectors' })),
+    act('add-connector', 'Add an app', 'GitHub, Slack, a database, a folder', <Plug />, () => actions.setView({ kind: 'connectors' })),
     act('browse-skills', 'Browse skills', 'The skills library', <Page />, () => actions.setView({ kind: 'skills', tab: 'library' })),
+    act('connected-apps', 'Connected apps', 'What is connected, whether it works, who has it', <Plug />, () =>
+      actions.store.openApps({ filter: 'all', page: { kind: 'connected' } }),
+    ),
     act('settings', 'Open settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })),
     act('terminal', 'Toggle terminal', 'Shells in an agent’s working copy, and agents’ commands live (Ctrl+`)', <TerminalIcon />, () => terminalState.toggle()),
     act('new-terminal', 'New terminal', 'A shell where the agent on screen works', <TerminalIcon />, () => terminalState.requestNew()),
