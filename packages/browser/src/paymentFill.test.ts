@@ -357,3 +357,54 @@ describe('review 3: the filled page lasts until its document goes', () => {
     }
   }, 60_000);
 });
+
+describe('review 4: the filled page is tracked from the browser’s events, never from the page', () => {
+  const check = (s: BrowserSession) => over<{ open: boolean | null }>(s, { type: 'filledcheck' }, 'filledstate');
+  const cardVal = (s: BrowserSession) => s.activePage()!.evaluate(() => (document.querySelector('input[name=cardnumber]') as HTMLInputElement | null)?.value ?? null);
+
+  it('ZZA: a page script deleting any mark does not end it', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      await s.activePage()!.evaluate(() => {
+        delete (window as unknown as { __lobstackFilled?: unknown }).__lobstackFilled;
+      });
+      expect((await check(s)).open).toBe(true);
+      expect(await cardVal(s)).toContain('4242');
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('ZZB: a page that traps a property before the fill does not end it either', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await s.activePage()!.evaluate(() => {
+        Object.defineProperty(window, '__lobstackFilled', { get: () => undefined, set: () => undefined, configurable: false });
+      });
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      expect((await check(s)).open).toBe(true);
+      expect(await cardVal(s)).toContain('4242');
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('ZZC: navigating away ends it; coming back is a new, empty document', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      await s.navigate(`https://${MERCHANT}/thanks`);
+      expect((await check(s)).open).toBe(false);
+      await s.back();
+      /* Coming back is a new document: the boxes are empty (autocomplete=off keeps the browser from restoring them), and the rule is not needed. */
+      expect(await cardVal(s)).toBe('');
+      expect((await check(s)).open).toBe(false);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+});

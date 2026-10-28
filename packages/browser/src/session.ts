@@ -1223,36 +1223,39 @@ export class BrowserSession {
   /**
    * The document a card or account was filled into, until it is gone. The
    * daemon asks (`filledPageOpen`) after each browser call, and its rule that
-   * every action asks lasts exactly as long as this: until that tab's main
-   * document is replaced (a real navigation) or the tab closes. A fragment,
-   * a history push or a same-URL reload of state inside the page is the same
-   * document, and does not end it. The mark is a random value on the
-   * document's window: a new document does not have it.
+   * every action asks lasts exactly as long as this: until that tab loads a
+   * new document or closes.
+   *
+   * Tracked here, in Node, from the browser's own events -- nothing is read
+   * from the page, which could delete or fake any mark put on it. A new
+   * document fires `domcontentloaded` (once per document); a fragment, a
+   * pushState or a same-document change does not. A tab that closes fires
+   * `close`.
    */
-  private filled: { page: Page; mark: string } | null = null;
+  private filled: { page: Page; gone: boolean; off: () => void } | null = null;
 
   private async markFilled(page: Page): Promise<void> {
-    const mark = randomBytes(8).toString('hex');
-    await page.mainFrame().evaluate((m) => {
-      (window as unknown as { __lobstackFilled?: string }).__lobstackFilled = m;
-    }, mark).catch(() => undefined);
-    this.filled = { page, mark };
+    this.filled?.off();
+    const entry = { page, gone: false, off: () => undefined as void };
+    const goneNow = (): void => {
+      entry.gone = true;
+      entry.off();
+    };
+    page.on('domcontentloaded', goneNow);
+    page.on('close', goneNow);
+    entry.off = () => {
+      page.off('domcontentloaded', goneNow);
+      page.off('close', goneNow);
+    };
+    this.filled = entry;
   }
 
-  /** Is the filled document still the one in its tab? True when it cannot be told (mid-navigation): the safe answer. */
+  /** Is the filled document still the one in its tab? */
   async filledPageOpen(): Promise<boolean> {
     const f = this.filled;
     if (!f) return false;
-    if (f.page.isClosed()) {
-      this.filled = null;
-      return false;
-    }
-    const here = await f.page
-      .mainFrame()
-      .evaluate(() => (window as unknown as { __lobstackFilled?: string }).__lobstackFilled ?? null)
-      .catch(() => undefined);
-    if (here === undefined) return true;
-    if (here !== f.mark) {
+    if (f.gone || f.page.isClosed()) {
+      f.off();
       this.filled = null;
       return false;
     }
