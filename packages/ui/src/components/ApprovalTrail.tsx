@@ -4,6 +4,7 @@ import type { Approval } from '@harness/core';
 import { APPROVED_MS, ApprovalCard, useJustNow } from './ApprovalCard.js';
 import { Orb } from './Orb.js';
 import { ChevronDown, ChevronRight } from './Icon.js';
+import { isInChatSetup, SetupCards } from './SetupCard.js';
 
 /**
  * A run's approvals: the ones still waiting, then everything already decided,
@@ -39,8 +40,11 @@ import { ChevronDown, ChevronRight } from './Icon.js';
  * A single decided approval does not get a disclosure either — a fold that
  * hides one line to show one line is furniture.
  */
-export function ApprovalTrail({ approvals }: { approvals: Approval[] }): JSX.Element | null {
+export function ApprovalTrail({ approvals: all }: { approvals: Approval[] }): JSX.Element | null {
   const [open, setOpen] = useState(false);
+  /* An app or a skill the agent asked for (SetupCard.tsx): never folded, one per need per run, in the order asked. */
+  const setup = all.filter(isInChatSetup);
+  const approvals = all.filter((a) => !isInChatSetup(a));
   const pending = approvals.filter((a) => a.state === 'pending');
   const decided = approvals.filter((a) => a.state !== 'pending');
   /* A yes that just folded into the line below keeps its moment there: the
@@ -51,10 +55,11 @@ export function ApprovalTrail({ approvals }: { approvals: Approval[] }): JSX.Ele
     .sort()
     .at(-1);
   const justApproved = useJustNow(latestYes, APPROVED_MS);
-  if (approvals.length === 0) return null;
+  if (approvals.length === 0 && setup.length === 0) return null;
 
   return (
     <>
+      <SetupCards approvals={setup} />
       {pending.map((a) => (
         <ApprovalCard key={a.id} approval={a} />
       ))}

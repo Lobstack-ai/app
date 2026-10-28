@@ -8,6 +8,7 @@ import { ArrowOut, Check, Spinner } from './Icon.js';
 import { Orb, orbSeed } from './Orb.js';
 import { DiffView } from './DiffView.js';
 import { renderMarkdown } from '../lib/markdown.js';
+import { isInChatSetup, SetupCard } from './SetupCard.js';
 import './approval.css';
 import './credentials.css';
 import './autonomy.css';
@@ -596,7 +597,19 @@ export function useJustNow(at: string | null | undefined, ms: number): boolean {
  * controlled when they are passed and leave it internal when they are not.
  * `selected` is the inbox's cursor.
  */
-export function ApprovalCard({
+export function ApprovalCard(props: Parameters<typeof GenericApprovalCard>[0]): JSX.Element {
+  /* An app or a skill the agent asked for is its own card, the same in the thread and the inbox (SetupCard.tsx). */
+  if (isInChatSetup(props.approval)) {
+    return (
+      <div className="sfc-list sfc-list--inbox">
+        <SetupCard approval={props.approval} />
+      </div>
+    );
+  }
+  return <GenericApprovalCard {...props} />;
+}
+
+function GenericApprovalCard({
   approval,
   showContext = false,
   selected = false,

@@ -98,7 +98,7 @@ describe('the tool list and the families the prompt describes', () => {
     // Logins, keys and payments are built by the orchestrator from the vaults
     // (loginTools.ts, secretTools.ts, checkoutTools.ts; credentials.test.ts).
     const elsewhere = new Set<string>([
-      'shell', 'edit_file', 'write_file', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_computer_control',
+      'shell', 'edit_file', 'write_file', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control',
       ...(TOOL_FAMILIES.find((f) => f.id === 'vault')?.tools ?? []),
     ]);
     const missing = TOOL_FAMILIES.flatMap((f) => f.tools).filter((t) => !names.includes(t) && !elsewhere.has(t));

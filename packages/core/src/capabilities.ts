@@ -53,7 +53,7 @@ export interface CapabilityState {
 }
 
 /** The tools that fix a gap. */
-export const SETUP_REQUEST_TOOLS = ['request_repo_binding', 'request_connector_writes', 'request_computer_control'] as const;
+export const SETUP_REQUEST_TOOLS = ['request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control'] as const;
 
 /**
  * "## What you can do here". Short on purpose -- one line per fact, each gap
@@ -102,6 +102,13 @@ export function capabilitySummary(s: CapabilityState): string {
     } else if (c.writes === true) {
       lines.push(`- ${c.label} connector: can read and make changes; each change asks the person.`);
     }
+  }
+
+  if (has('request_connector')) {
+    lines.push(
+      '- Apps and skills: an app you do not have (list_connectors shows yours) is one card away -- call request_connector. ' +
+        'A written procedure for the job may be in the library -- list_skills with search, then attach_skill. Your run carries on after a yes.',
+    );
   }
 
   if (s.desktop === 'on') {

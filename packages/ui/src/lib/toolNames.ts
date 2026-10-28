@@ -91,6 +91,11 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   navigate: ['Open a page', 'Opened a page'],
   open_app: ['Open an app', 'Opened an app'],
   get_me: ['Look up your account', 'Looked up your account'],
+  /* In-chat setup (SetupCard.tsx): the agent asks; the person connects or adds. */
+  request_connector: ['Ask for an app', 'Asked for an app'],
+  list_connectors: ['Check its apps', 'Checked its apps'],
+  attach_skill: ['Add a skill', 'Added a skill'],
+  list_skills: ['Look for a skill', 'Looked for a skill'],
 };
 
 /** Verbs: [ask, past]. Anything not here is not read as a verb. */
