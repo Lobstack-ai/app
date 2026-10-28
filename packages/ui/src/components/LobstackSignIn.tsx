@@ -334,7 +334,7 @@ function AccountRow({
     : account.kind === 'signed-in'
       ? 'Logged in'
       : account.kind === 'stored'
-        ? `Key saved · not in use while ${engineName || 'another AI account'} answers`
+        ? `Key saved · not in use`
         : account.detail || 'Logged in, but Lobstack didn’t answer';
 
   return (
@@ -366,8 +366,13 @@ function AccountRow({
                   </button>
                 ) : null}
                 {account.kind === 'stored' ? (
-                  <button type="button" className="sx-pill" onClick={onUseGateway}>
-                    Use the Lobstack Gateway
+                  <button
+                    type="button"
+                    className="sx-pill"
+                    title={`Not in use while ${engineName || 'another AI account'} answers your agents`}
+                    onClick={onUseGateway}
+                  >
+                    Use the Gateway
                   </button>
                 ) : null}
                 <button type="button" className="sx-pill" disabled={starting} onClick={onStart}>
