@@ -22,7 +22,8 @@ describe('where the vault key is, in words', () => {
       '../components/Drawer.tsx',
       '../components/RepoPanel.tsx',
       '../components/ConnectorSignIn.tsx',
-      './Connectors.tsx',
+      './apps/AppsWindow.tsx',
+      '../components/ConnectFlow.tsx',
       '../../../server/src/connectors/catalog.ts',
     ]) {
       const text = readFileSync(new URL(file, import.meta.url), 'utf8');

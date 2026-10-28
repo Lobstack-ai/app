@@ -47,6 +47,7 @@ const ALLOWED_PARTS: Array<{ re: RegExp; why: string }> = [
  */
 const ALLOWED_FILES: Record<string, string> = {
   'views/PhoneApprovals.tsx': 'Telegram approvals: the Telegram bot you make in @BotFather',
+  'client/fixtures/catalog.ts': 'a verbatim copy of server catalogue entries: a Discord or Telegram bot is the vendor’s own thing',
 };
 
 /** Single strings, by file and exact text, that are someone else's bot. */

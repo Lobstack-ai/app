@@ -39,6 +39,7 @@ import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobsta
 import { sourceUrlOf } from '../lib/links.js';
 import { withRuns } from '../lib/liveRuns.js';
 import { settingsOpenFor, type SettingsOpen, type SettingsTab } from '../lib/settingsSections.js';
+import { appsOpenFor, type AppsOpen, type AppsPage, type AppsSheet } from '../lib/appsCatalog.js';
 
 /* ------------------------------------------------------------------ */
 /* Shape                                                               */
@@ -46,8 +47,9 @@ import { settingsOpenFor, type SettingsOpen, type SettingsTab } from '../lib/set
 
 /** Settings' parts, and the older tab ids that still open them (lib/settingsSections.ts). */
 export type { SettingsOpen, SettingsSection, SettingsTab } from '../lib/settingsSections.js';
+export type { AppsFilter, AppsOpen, AppsPage, AppsSheet } from '../lib/appsCatalog.js';
 
-/** The two halves of Skills: what is installed, and what can be. */
+/** The old Skills page's two tabs; both open the Apps & skills window on Skills now. */
 export type SkillsTab = 'installed' | 'library';
 
 /** A field of the bot profile a link can open straight to. */
@@ -67,8 +69,12 @@ export type View =
   | { kind: 'approvals' }
   | { kind: 'routines' }
   | { kind: 'triggers' }
+  /**
+   * Opens the Apps & skills window over the view (views/apps), like
+   * `settings` below: never the view itself. Kept so every link to the old
+   * Connectors and Skills pages still lands -- `skills` on the Skills chip.
+   */
   | { kind: 'connectors' }
-  /** `tab` opens the Library tab directly -- ⌘K's "Browse skills". */
   | { kind: 'skills'; tab?: SkillsTab }
   | { kind: 'spend' }
   /** What runs cost, how asks were answered, what stopped them: every agent, week by week. */
@@ -96,6 +102,7 @@ export type Drawer =
   /** Who is in a channel -- which is who can be @mentioned in it. */
   | { kind: 'channel'; channelId: Id }
   | { kind: 'connector'; connectorId: Id }
+  /** Opens the Apps & skills window with that app's add sheet: never a drawer now. */
   | { kind: 'connector_add'; connectorKind: string }
   | { kind: 'routine'; routineId: Id }
   | { kind: 'routine_new' }
@@ -260,6 +267,11 @@ export interface AppState {
    * closing it puts you back exactly where you were.
    */
   settings: SettingsOpen | null;
+  /**
+   * The Apps & skills window, when it is open: which chip, what page or sheet
+   * inside it. Over the view, like Settings; the two never show together.
+   */
+  apps: AppsOpen | null;
 
   /** The open thread. Message bodies live outside the snapshot; see below. */
   thread: Thread | null;
@@ -357,6 +369,7 @@ const EMPTY: AppState = {
   drawer: null,
   paletteOpen: false,
   settings: null,
+  apps: null,
   thread: null,
   threadLoading: false,
   focusMessageId: null,
@@ -708,14 +721,45 @@ export class Store {
       this.openSettings(view.tab);
       return;
     }
+    if (view.kind === 'connectors' || view.kind === 'skills') {
+      this.openApps(appsOpenFor(view));
+      return;
+    }
     /* Going somewhere from inside Settings -- Open Spend, a memory's run --
        means leaving it: the place is under the dialog. */
-    this.set({ view, paletteOpen: false, settings: null });
+    this.set({ view, paletteOpen: false, settings: null, apps: null });
   }
 
   /** Open Settings at a part, by its id or an older tab id. */
   openSettings(tab?: SettingsTab | null): void {
-    this.set({ settings: settingsOpenFor(tab), paletteOpen: false });
+    this.set({ settings: settingsOpenFor(tab), paletteOpen: false, apps: null });
+  }
+
+  /** Open the Apps & skills window, over whatever is on screen. */
+  openApps(open: AppsOpen = { filter: 'all' }): void {
+    this.set({ apps: { ...open }, paletteOpen: false, settings: null });
+  }
+
+  closeApps(): void {
+    if (this.#state.apps) this.set({ apps: null });
+  }
+
+  /** A chip: back to the grid with it on. */
+  setAppsFilter(filter: AppsOpen['filter']): void {
+    const apps = this.#state.apps;
+    if (apps) this.set({ apps: { ...apps, filter, page: null, sheet: null } });
+  }
+
+  /** A page inside the window (null: back to the grid). Keeps the chip. */
+  setAppsPage(page: AppsPage | null): void {
+    const apps = this.#state.apps;
+    if (apps) this.set({ apps: { ...apps, page, sheet: null } });
+  }
+
+  /** The sheet over the grid (null: closed). */
+  setAppsSheet(sheet: AppsSheet | null): void {
+    const apps = this.#state.apps;
+    if (apps) this.set({ apps: { ...apps, sheet } });
   }
 
   closeSettings(): void {
@@ -723,15 +767,20 @@ export class Store {
   }
 
   setDrawer(drawer: Drawer): void {
+    /* Adding an app is the Apps & skills window's sheet now, wherever it is asked from. */
+    if (drawer?.kind === 'connector_add') {
+      this.openApps(appsOpenFor(drawer));
+      return;
+    }
     /* The drawer sits under the dialog: opening an agent from Settings
        (Permissions, a rule) closes Settings so the agent is in front. */
-    this.set(drawer ? { drawer, settings: null } : { drawer });
+    this.set(drawer ? { drawer, settings: null, apps: null } : { drawer });
   }
 
   setPalette(open: boolean): void {
     /* The palette sits in the centre, under the dialog: opening it closes
        Settings, and its own Settings entries open the dialog again. */
-    this.set(open ? { paletteOpen: true, settings: null } : { paletteOpen: false });
+    this.set(open ? { paletteOpen: true, settings: null, apps: null } : { paletteOpen: false });
   }
 
   toggleRun(runId: Id): void {

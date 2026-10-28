@@ -13,17 +13,20 @@ import type { View } from '../state/store.js';
  * is asking when they go there:
  *
  *   Automations  -- what makes a bot start on its own (a clock, an event)
- *   Tools        -- what a bot is given to work with (services, methods)
  *   Activity     -- what has happened, and what it cost (runs, money, data)
+ *
+ * The third room, Tools (Connectors and Skills), is the Apps & skills window
+ * now (views/apps, 2026-10-27): a dialog over any view, opened by the rail's
+ * Apps row. Its view kinds still open it.
  *
  * Every page is unchanged and keeps its own view kind, so links, the command
  * palette, breadcrumbs and anything a bot opens by name still work. A room is a
  * tab bar over the pages it holds, not a new page.
  */
 
-export type SectionId = 'automations' | 'tools' | 'activity';
+export type SectionId = 'automations' | 'activity';
 
-export type SectionPageKind = 'routines' | 'triggers' | 'connectors' | 'skills' | 'runs' | 'jobs' | 'spend' | 'performance' | 'tables';
+export type SectionPageKind = 'routines' | 'triggers' | 'runs' | 'jobs' | 'spend' | 'performance' | 'tables';
 
 export interface SectionPage {
   kind: SectionPageKind;
@@ -49,15 +52,6 @@ export const SECTIONS: readonly Section[] = [
     ],
   },
   {
-    id: 'tools',
-    label: 'Tools',
-    holds: 'Connectors and skills',
-    pages: [
-      { kind: 'connectors', label: 'Connectors' },
-      { kind: 'skills', label: 'Skills' },
-    ],
-  },
-  {
     id: 'activity',
     label: 'Activity',
     holds: 'Runs, jobs, spend, performance and tables',
@@ -72,14 +66,12 @@ export const SECTIONS: readonly Section[] = [
 ];
 
 /**
- * Simple mode's words for the same rooms (lib/uiMode.ts): connectors are
- * "Apps", the thing a person connects. Only the label changes; the page, its
- * view kind and every link to it stay what they are.
+ * Simple mode's words for the same rooms (lib/uiMode.ts). Only the label
+ * changes; the page, its view kind and every link to it stay what they are.
+ * Empty since Tools left for the Apps & skills window, which says "apps" in
+ * both modes.
  */
-const SIMPLE_LABEL: Partial<Record<SectionId | SectionPageKind, string>> = {
-  tools: 'Apps',
-  connectors: 'Apps',
-};
+const SIMPLE_LABEL: Partial<Record<SectionId | SectionPageKind, string>> = {};
 
 export function roomLabel(id: SectionId | SectionPageKind, label: string, simple: boolean): string {
   return simple ? (SIMPLE_LABEL[id] ?? label) : label;

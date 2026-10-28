@@ -172,7 +172,6 @@ function SectionHead({
  */
 const ROOMS: Array<{ id: SectionId; glyph: JSX.Element }> = [
   { id: 'automations', glyph: <Bolt /> },
-  { id: 'tools', glyph: <Plug /> },
   { id: 'activity', glyph: <Timeline /> },
 ];
 
@@ -469,27 +468,28 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       </div>
 
       {/*
-        Three rooms and Settings, always open (see ROOMS). Approvals is not
+        Apps & skills, two rooms and Settings, always open (see ROOMS). Approvals is not
         here any more: it moved up under Home, where the pending badge -- the
         one ambient sign that a bot is waiting on a person -- is the second
         thing in the rail, not the last.
       */}
       <footer className="rail-foot">
         {/*
-          Simple mode: one "Connect Apps" row in place of Tools, with a few
-          app marks so it says what it is for, and it opens straight on the
-          apps (Connectors, labelled Apps). Skills stay one tab over.
+          Apps & skills, first: the window over the app (views/apps) that
+          replaced the Tools room's Connectors and Skills. Simple mode says
+          "Connect Apps" until one is, with a few app marks so it says what
+          it is for.
         */}
-        {simple ? (
-          <RailRow
-            active={sectionOf(state.view.kind)?.id === 'tools'}
-            onClick={go(() => actions.setView({ kind: 'connectors' }))}
-            tip={collapsed ? 'Connect Apps' : undefined}
-          >
-            <span className="rail-row__glyph">
-              <Plug />
-            </span>
-            <span className="rail-row__name">{state.connectors.length > 0 ? 'Apps' : 'Connect Apps'}</span>
+        <RailRow
+          active={state.apps !== null}
+          onClick={go(() => actions.setView({ kind: 'connectors' }))}
+          tip={collapsed ? (simple ? 'Connect Apps' : 'Apps & skills') : undefined}
+        >
+          <span className="rail-row__glyph">
+            <Plug />
+          </span>
+          <span className="rail-row__name">{simple ? (state.connectors.length > 0 ? 'Apps' : 'Connect Apps') : 'Apps & skills'}</span>
+          {simple ? (
             <span className="rail-apps" aria-hidden="true">
               {(state.connectors.length > 0
                 ? [...new Set(state.connectors.map((c) => c.kind))].slice(0, 3)
@@ -498,9 +498,9 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 <ConnectorTile key={kind} kind={kind} size={16} />
               ))}
             </span>
-          </RailRow>
-        ) : null}
-        {ROOMS.filter(({ id }) => !(simple && id === 'tools')).map(({ id, glyph }) => {
+          ) : null}
+        </RailRow>
+        {ROOMS.map(({ id, glyph }) => {
           const room = sectionById(id);
           return (
             <RailRow

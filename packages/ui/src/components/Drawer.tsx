@@ -697,7 +697,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
                   actions.setView({ kind: 'connectors' });
                 }}
               >
-                Browse connectors
+                {state.simple ? 'Browse apps' : 'Browse connectors'}
               </button>
             </div>
           </>
@@ -743,7 +743,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             </div>
             <p className="hint">
               What this agent can reach. Only the ones ticked here are offered to it; everything else
-              on the Connectors screen stays out of its hands, whatever its instructions say. Open a
+              in Apps &amp; skills stays out of its hands, whatever its instructions say. Open a
               connector’s tools to allow, ask about or turn off each one for this agent.
             </p>
           </>
@@ -899,7 +899,7 @@ function ToolsBlock({
  * What changes is that you can finish the job where you started it, instead of
  * being told to go and find each bot.
  */
-function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
+export function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [working, setWorking] = useState<Id | null>(null);
@@ -969,7 +969,7 @@ function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
  * the screen: the message names the command that would run or the error that
  * came back, and it is worth reading next to the configuration it belongs to.
  */
-function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
+export function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [testing, setTesting] = useState(false);
@@ -1194,265 +1194,6 @@ function ConnectorEditor({ connector }: { connector: Connector }): JSX.Element {
           </button>
         </footer>
       )}
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Connector: the add form                                             */
-/* ------------------------------------------------------------------ */
-
-/**
- * Adding a connector, from the catalogue entry's own field list.
- *
- * Two things this form insists on. Secrets say, in the open, where the value
- * is going -- the encrypted vault, never the workspace database -- because
- * that is the promise being made and a promise nobody reads is not one. And
- * the daemon tests the connector as part of adding it, so the verdict is shown
- * right here, success or the exact error, rather than a row appearing in a
- * list with a coloured dot and no explanation.
- */
-function ConnectorAdd({ entry }: { entry: ConnectorCatalogEntry }): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [working, setWorking] = useState(false);
-  const [result, setResult] = useState<Connector | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [checked, setChecked] = useState(false);
-  const [tools, setTools] = useState<string[] | null>(null);
-
-  const incomplete = entry.fields.some((f) => f.required && !(values[f.key] ?? '').trim());
-  const relayOffers = useSignInAvailable(entry.kind);
-  const canSignIn = relayOffers === true || entry.kind === 'github';
-  /*
-   * A hosted server with standard sign-in. Its plain settings (a Supabase
-   * project ref) are needed BEFORE the button, so they stay open above it;
-   * only a pasted token -- the alternative to signing in -- is folded.
-   */
-  const direct = signsInDirectly(entry);
-  const settingsFields = direct ? entry.fields.filter((f) => !f.secret) : [];
-  const tokenFields = direct ? entry.fields.filter((f) => f.secret) : entry.fields;
-  const settingsMissing = settingsFields.find((f) => f.required && !(values[f.key] ?? '').trim());
-  const signInConfig = Object.fromEntries(
-    settingsFields.map((f) => [f.key, (values[f.key] ?? '').trim()]).filter(([, v]) => v),
-  );
-  const tokenTyped = tokenFields.some((f) => f.secret && (values[f.key] ?? '').trim());
-
-  /** A deep test, as a pasted token gets: the one question anyone has is "does it work". */
-  const verify = async (connector: Connector): Promise<void> => {
-    setResult(connector);
-    setChecking(true);
-    const tested = await actions.testConnector(connector.id, { deep: true });
-    setChecking(false);
-    setChecked(true);
-    setTools(tested?.tools ?? null);
-  };
-
-  const signedIn = (connectorId: Id): void => {
-    const connector = actions.store.getSnapshot().connectors.find((c) => c.id === connectorId);
-    if (connector) void verify(connector);
-  };
-
-  const submit = async (): Promise<void> => {
-    if (incomplete || working) {
-      setTouched(Object.fromEntries(entry.fields.map((f) => [f.key, true])));
-      return;
-    }
-    const config: Record<string, unknown> = {};
-    const secrets: Record<string, string> = {};
-    for (const field of entry.fields) {
-      const value = (values[field.key] ?? '').trim();
-      if (!value) continue;
-      if (field.secret) secrets[field.key] = value;
-      else config[field.key] = value;
-    }
-    setWorking(true);
-    const connector = await actions.addConnector(entry.kind, config, secrets, entry.label);
-    setWorking(false);
-    if (!connector) return;
-    /*
-     * Tested straight away, all the way: adding used to stop at "Set up. Not
-     * checked yet." and leave the one question anyone has -- does it work --
-     * to a second button most people never pressed.
-     */
-    await verify(connector);
-  };
-
-  if (result) {
-    // The row, not the response: a check run from this panel writes its verdict
-    // back through `connector.updated`, and this must not go on saying "saved"
-    // after the daemon has said "could not start it".
-    const saved = state.connectors.find((c) => c.id === result.id) ?? result;
-    const reading = readConnector(saved);
-    const ok = saved.status !== 'error';
-
-    return (
-      <>
-        <Section title={ok ? 'Added' : 'Added, but not working yet'}>
-          <p className={`state state--${reading.tone} status-line`}>
-            <span className="state__dot" aria-hidden="true" />
-            {saved.label} — {reading.headline.toLowerCase()}
-          </p>
-          <p className={`hint hint--strong${reading.tone === 'bad' ? ' err' : ''}`} role="status">
-            {checking ? testingLine(saved) : reading.detail}
-          </p>
-          {reading.log && !checking ? <StartLogDetails log={reading.log} /> : null}
-          <div className="row-gap">
-            <button
-              type="button"
-              className="btn"
-              disabled={checking}
-              onClick={() => {
-                setChecking(true);
-                void actions.testConnector(saved.id, { deep: true }).then((r) => {
-                  setChecking(false);
-                  setChecked(true);
-                  setTools(r?.tools ?? null);
-                });
-              }}
-            >
-              {checking ? <Spinner /> : <Refresh />}
-              {checking ? 'Testing…' : 'Test connection'}
-            </button>
-          </div>
-          {reading.fix && !checking ? <p className="fix-line">{reading.fix}</p> : null}
-          {ok ? null : (
-            <div className="row-gap">
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => actions.setDrawer({ kind: 'connector', connectorId: saved.id })}
-              >
-                Fix its settings
-              </button>
-            </div>
-          )}
-        </Section>
-
-        <Section title="What it gives an agent">
-          <ToolsBlock tools={tools} samples={entry.sampleTools} checked={checked} />
-        </Section>
-
-        <Section title="Give it to an agent">
-          <GiveToBots connectorId={saved.id} />
-          <p className="hint">Nothing can use it until an agent has it.</p>
-        </Section>
-
-        <footer className="drawer__foot">
-          <button
-            type="button"
-            className="btn btn--primary btn--tall"
-            onClick={() => actions.setDrawer(null)}
-          >
-            Done
-          </button>
-          <button
-            type="button"
-            className="btn btn--tall"
-            onClick={() => actions.setDrawer({ kind: 'connector', connectorId: saved.id })}
-          >
-            Open it
-          </button>
-        </footer>
-      </>
-    );
-  }
-
-  return (
-    <>
-      <Section title="What this is">
-        <div className="drawer__lede">
-          <ConnectorTile kind={entry.kind} size={34} />
-          <p className="drawer__prose drawer__prose--tight">{entry.blurb}</p>
-        </div>
-        <p className="label">What it gives an agent</p>
-        <ToolsBlock tools={null} samples={entry.sampleTools} checked={false} />
-      </Section>
-
-      {entry.status === 'requested' ? (
-        <Section title={entry.blocker ? CONNECTOR_BLOCKER_LABELS[entry.blocker] : 'Not available yet'}>
-          <p className="hint hint--strong">{entry.pendingNote ?? `${entry.label} can’t be added yet.`}</p>
-        </Section>
-      ) : null}
-
-      {settingsFields.length > 0 ? (
-        <Section title="Settings">
-          <ConnectorFields
-            entry={{ ...entry, fields: settingsFields }}
-            values={values}
-            setValue={(key, value) => setValues((v) => ({ ...v, [key]: value }))}
-            touched={touched}
-            touch={(key) => setTouched((t) => ({ ...t, [key]: true }))}
-          />
-        </Section>
-      ) : null}
-
-      {canSignIn ? (
-        <Section title="Connect">
-          <ConnectorSignIn
-            kind={entry.kind}
-            onDone={signedIn}
-            {...(direct ? { config: signInConfig } : {})}
-            blocked={settingsMissing ? `Fill in ${settingsMissing.label} first.` : null}
-          />
-        </Section>
-      ) : null}
-
-      {entry.status === 'requested' || (direct && tokenFields.length === 0) ? null : (() => {
-        const form = (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submit();
-            }}
-          >
-            <ConnectorFields
-              entry={direct ? { ...entry, fields: tokenFields } : entry}
-              values={values}
-              setValue={(key, value) => setValues((v) => ({ ...v, [key]: value }))}
-              touched={touched}
-              touch={(key) => setTouched((t) => ({ ...t, [key]: true }))}
-            />
-            <button type="submit" className="sr-only">
-              Add
-            </button>
-          </form>
-        );
-        // With a sign-in button above, the token form is the fallback, folded.
-        return canSignIn ? (
-          <Collapsible label="Paste a token instead" className="collapse--sub signin__fallback">
-            {form}
-          </Collapsible>
-        ) : (
-          <Section title="Settings">{form}</Section>
-        );
-      })()}
-
-      <footer className="drawer__foot">
-        {/* With a sign-in button, "Add" appears once a token is being typed:
-            a disabled primary under a folded form reads as the wrong way in. */}
-        {entry.status === 'requested' || (direct && !tokenTyped) ? null : !canSignIn || Object.values(values).some((v) => v.trim()) ? (
-          <button
-            type="button"
-            className="btn btn--primary btn--tall"
-            disabled={working || incomplete}
-            onClick={() => void submit()}
-          >
-            {working ? <Spinner /> : null}
-            {working ? 'Testing…' : canSignIn ? 'Add with this token' : `Add ${entry.label}`}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="btn btn--tall"
-          disabled={working}
-          onClick={() => actions.setDrawer(null)}
-        >
-          Cancel
-        </button>
-      </footer>
     </>
   );
 }
@@ -2154,11 +1895,8 @@ export function Drawer(): JSX.Element | null {
     subtitle = state.catalog.find((c) => c.kind === connector.kind)?.blurb ?? '';
     body = <ConnectorEditor connector={connector} />;
   } else if (drawer.kind === 'connector_add') {
-    const entry = state.catalog.find((c) => c.kind === drawer.connectorKind);
-    if (!entry) return null;
-    title = `Add ${entry.label}`;
-    subtitle = entry.custom ? 'Anything that speaks MCP' : 'Connect it once; give it to the agents that need it';
-    body = <ConnectorAdd entry={entry} />;
+    /* Never set: the store opens the Apps & skills window's add sheet instead. */
+    return null;
   } else if (drawer.kind === 'workspace') {
     const workspace = state.workspaces.find((w) => w.id === drawer.workspaceId);
     if (!workspace) return null;

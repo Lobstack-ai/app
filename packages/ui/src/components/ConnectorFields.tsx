@@ -2,7 +2,7 @@ import type { ConnectorCatalogEntry } from '@harness/core';
 import { ArrowOut } from './Icon.js';
 
 /*
- * A connector's fields, from its catalogue entry: the Apps screen's add and
+ * A connector's fields, from its catalogue entry: the Apps & skills window's add and
  * edit forms, and the connect card in a conversation (SetupCard.tsx), so the
  * three can never drift apart. Moved out of Drawer.tsx unchanged.
  */

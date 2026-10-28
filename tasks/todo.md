@@ -1,3 +1,52 @@
+# Apps & skills, Grok-style: one window to browse and add (2026-10-27)
+
+Branch `claude/apps-skills-catalog`, on `claude/settings-redesign` (+ `claude/secrets-vault`) with
+`claude/in-chat-setup` merged in (442ddba). UI/UX only: the connect/install flows and RPCs are reused;
+no protocol change.
+
+- [x] **Base**: worktree from origin/claude/settings-redesign, merge origin/claude/in-chat-setup, resolve
+      (orchestrator session key, botTooling elsewhere set, fixtures, todo), commit alone; full suites green.
+- [x] **State**: `state.apps` (filter, query, page) opened over the view like Settings. `setView({kind:'connectors'})`,
+      `setView({kind:'skills', tab})` and `setDrawer({kind:'connector_add'})` open it (every caller keeps
+      working); other views, drawers, the palette and Settings close it. `lib/appsCatalog.ts` (pure): rows,
+      search, chips, recommended, sections.
+- [x] **Shared connect flow**: `components/ConnectFlow.tsx` out of SetupCard's `ConnectHere` (sign-in button,
+      token fields, settings fields, problem line) -- the card and the window's add sheet use one flow.
+- [x] **Window** `views/apps/AppsWindow.tsx`: Settings' dialog shell (scrim, ~800x700 panel, X, Esc, focus trap,
+      focus back, reduced motion); logo stack + "N connected ›"; search "Search across apps and skills" +
+      "Agent templates ↗"; chips All · Skills · categories · More ⌄ (rest + kinds of work); Recommended for you;
+      one section per category + Skills with View all; 2-column rows: logo, name, one pill (Add / ✓ Added / Soon).
+- [x] **Add sheet** (nested dialog in the window): blurb, pending note for "Soon", ConnectFlow; on success a deep
+      test, the status line, "Give it to: [agent chips]" (bot.update connectorIds / skillIds), Done.
+- [x] **Pages in the window**: Connected list (status, used by, Test, open), an app's detail (Drawer's
+      ConnectorEditor: status, tools, given to, settings, remove, Add another), a skill's detail (Skills.tsx pieces:
+      rename, copy, remove, edit, test, history, given to), Paste a SKILL.md, Add a custom app.
+- [x] **Callers**: rail (simple "Apps"/"Connect Apps", advanced "Apps & skills") replaces the Tools room; Tools
+      room out of SECTIONS (menu item "Apps & skills", `go.section.tools` still opens it); palette entries;
+      saveSkillFromThread opens the new skill; Connectors.tsx and the Skills page removed; Drawer's ConnectorAdd removed.
+- [x] **Fixtures**: a fuller catalogue (real entries from server catalog) so the window looks like the product.
+- [x] **Tests**: search, chips, recommended, add-flow states, deep links → window; old view tests updated.
+- [x] **Screenshots** 1440x900@2x dark/light simple/advanced → /tmp/claude-0/apps-catalog/; iterate.
+- [x] typecheck + core/server/ui green; commit; push `claude/apps-skills-catalog`.
+
+## Review
+
+- Replaced: the Tools room (Connectors page, Skills page with Installed/Library tabs) and Drawer's
+  `ConnectorAdd` → the Apps & skills window (`views/apps/AppsWindow.tsx`, `lib/appsCatalog.ts`, `apps.css`).
+  `setView({kind:'connectors'|'skills'})` and `setDrawer({kind:'connector_add'})` open it over the view;
+  `go.apps` / `go.section.tools` too; saveSkillFromThread opens the new skill's page.
+- Kept, moved into the window: connected list (status, used by, Test), an app's editor (Drawer `ConnectorEditor`),
+  Add another, skill rename/copy/remove/edit/test/history (`SkillDetail`), paste a SKILL.md (`AddSkill`),
+  custom MCP rows (Files & Custom), the "Any work" filter (More › For sales…), risk + pending notes in the sheet.
+- One connect flow: `components/ConnectFlow.tsx` (from SetupCard's ConnectHere) for the in-chat card and the sheet.
+- Fixtures: 46 real catalogue entries added (`client/fixtures/catalog.ts`, generated from server catalog).
+- Tests: ui 1208 (was 1181 after the merge; +30 in AppsWindow.test.tsx, old view tests rewritten/removed),
+  core 828, server 1690 (+4 skipped); `pnpm -r typecheck` clean. Screenshots: /tmp/claude-0/apps-catalog/.
+- Not changed: server-side copy that names "Connectors"/"Skills" (out of scope); the agent drawer's Connectors
+  list still opens a connector's drawer (not the window).
+
+
+
 # Settings, Grok-style: a modal with eight parts (2026-10-27)
 
 Branch `claude/settings-redesign`, on `claude/secrets-vault`. Brandon loves Grok Bot's settings.

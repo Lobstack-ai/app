@@ -28,9 +28,8 @@ describe('the palette', () => {
       'Approvals',
       'Routines',
       'Triggers',
-      'Connectors',
+      'Apps & skills',
       'Tables',
-      'Skills',
       'Runs',
       'Spend',
       'Performance',
@@ -46,8 +45,9 @@ describe('the palette', () => {
     expect(doable.map((e) => e.label)).toEqual([
       'New agent',
       'New channel',
-      'Add connector',
+      'Add an app',
       'Browse skills',
+      'Connected apps',
       'Open settings',
       'Toggle terminal',
       'New terminal',
@@ -63,11 +63,13 @@ describe('the palette', () => {
     expect(views.find((e) => e.label === 'Approvals')!.kbd).toBe('approvals');
   });
 
-  it('opens Skills on its Library tab for "Browse skills"', async () => {
+  it('opens Apps & skills on the Skills chip for "Browse skills", over the view', async () => {
     const { store, actions, history } = await setup();
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'browse');
     groups.find((g) => g.heading === 'Actions')!.entries[0]!.run();
-    expect(store.getSnapshot().view).toEqual({ kind: 'skills', tab: 'library' });
+    expect(store.getSnapshot().view).toEqual({ kind: 'home' });
+    expect(store.getSnapshot().apps).toEqual({ filter: 'skills' });
+    expect(store.getSnapshot().paletteOpen).toBe(false);
   });
 
   it('has no sidebar toggle on a phone, where there is no icon rail', async () => {
