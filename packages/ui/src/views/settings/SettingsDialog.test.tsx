@@ -58,6 +58,17 @@ describe('Settings, as a dialog', () => {
     expect(store.getSnapshot().view).toEqual({ kind: 'library' });
   });
 
+  it('closes when something in it goes somewhere: a view, or an agent’s drawer', async () => {
+    const { store } = await booted();
+    store.openSettings('permissions');
+    store.setDrawer({ kind: 'bot', botId: 'bot_ledger', focus: 'approvals' });
+    expect(store.getSnapshot().settings).toBeNull();
+    store.openSettings('ai');
+    store.setView({ kind: 'spend' });
+    expect(store.getSnapshot().settings).toBeNull();
+    expect(store.getSnapshot().view).toEqual({ kind: 'spend' });
+  });
+
   it('closes when the palette opens over it', async () => {
     const { store } = await booted();
     store.openSettings('general');

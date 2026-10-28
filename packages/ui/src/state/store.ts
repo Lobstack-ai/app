@@ -708,7 +708,9 @@ export class Store {
       this.openSettings(view.tab);
       return;
     }
-    this.set({ view, paletteOpen: false });
+    /* Going somewhere from inside Settings -- Open Spend, a memory's run --
+       means leaving it: the place is under the dialog. */
+    this.set({ view, paletteOpen: false, settings: null });
   }
 
   /** Open Settings at a part, by its id or an older tab id. */
@@ -721,7 +723,9 @@ export class Store {
   }
 
   setDrawer(drawer: Drawer): void {
-    this.set({ drawer });
+    /* The drawer sits under the dialog: opening an agent from Settings
+       (Permissions, a rule) closes Settings so the agent is in front. */
+    this.set(drawer ? { drawer, settings: null } : { drawer });
   }
 
   setPalette(open: boolean): void {
