@@ -1120,7 +1120,7 @@ export class BrowserSession {
   /**
    * Card, account, routing and IBAN numbers that were filled, matched the way
    * a page writes them back: in groups, with spaces, no-break spaces, dots or
-   * dashes (up to two such characters between digits). Kept, unlike the
+   * dashes or line breaks (up to three such characters between digits). Kept, unlike the
    * other values a fill sends, because a confirmation page that prints the
    * number is exactly what a model must not read.
    */
@@ -1129,7 +1129,7 @@ export class BrowserSession {
   private rememberNumber(value: string): void {
     const v = value.replace(/[\s.-]+/g, '');
     if (!/^[A-Za-z0-9]{6,34}$/.test(v) || (v.match(/\d/g)?.length ?? 0) < 4 || this.loosePatterns.has(v)) return;
-    this.loosePatterns.set(v, new RegExp(`(?<![A-Za-z0-9])${[...v].join('[^A-Za-z0-9\\n]{0,2}')}(?![A-Za-z0-9])`, 'gi'));
+    this.loosePatterns.set(v, new RegExp(`(?<![A-Za-z0-9])${[...v].join('[^A-Za-z0-9]{0,3}')}(?![A-Za-z0-9])`, 'gi'));
   }
 
   /** The same, for a whole tool result. Every tool's result passes through this (tools.ts). */

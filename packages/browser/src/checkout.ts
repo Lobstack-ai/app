@@ -43,7 +43,7 @@ export function checkoutHostOf(pageUrl: string): CheckoutHost {
     return { ok: false, host, reason: `This page is at ${host}, which is not a site's name. Card and bank details are only filled on a named https site.` };
   }
   if (url.username || url.password) return { ok: false, host, reason: 'This page’s address carries a user name or password, so nothing is filled on it.' };
-  return { ok: true, host, page: `https://${host}${url.pathname}` };
+  return { ok: true, host, page: `https://${host}${url.pathname}${url.search}` };
 }
 
 /**
@@ -66,9 +66,9 @@ export function checkoutMatches(approvedHost: string, pageUrl: string, approvedP
   }
   /*
    * The page too, not only the host: on a platform many sellers share
-   * (checkout.stripe.com, docs.google.com) another path on the same host is
-   * somebody else's checkout. The query and the fragment may change; the
-   * path may not.
+   * another path -- or another query (PayPal's `?token=EC-...`) -- on the
+   * same host is somebody else's checkout. The whole address must be the
+   * approved one; only the fragment may change.
    */
   if (approvedPage !== undefined && page.page !== approvedPage) {
     return {
@@ -168,7 +168,7 @@ export function readCheckoutTotal(text: string): string | null {
 export interface LivePayment {
   /** The approved page host, from the approval card the person said yes to. */
   host: string;
-  /** The approved page: origin and path. */
+  /** The approved page: origin, path and query. */
   page: string;
   /** The total the page showed on the approval card (null: none was found). The fill refuses if it changed. */
   amount: string | null;
@@ -180,7 +180,7 @@ export interface LivePayment {
 export interface CheckoutInspection {
   ok: boolean;
   host: string;
-  /** Origin and path. '' when nothing can be filled here. */
+  /** Origin, path and query. '' when nothing can be filled here. */
   page: string;
   /** Why nothing could be filled here, when `ok` is false. */
   reason: string | null;

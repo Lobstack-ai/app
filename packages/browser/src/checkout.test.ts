@@ -3,7 +3,7 @@ import { checkoutHostOf, checkoutMatches, isPaymentFrame, readCheckoutTotal } fr
 
 describe('where a saved card may be filled', () => {
   it('is an https page on a named site', () => {
-    expect(checkoutHostOf('https://checkout.lumen-goods.example/pay?step=2')).toEqual({ ok: true, host: 'checkout.lumen-goods.example', page: 'https://checkout.lumen-goods.example/pay' });
+    expect(checkoutHostOf('https://checkout.lumen-goods.example/pay?step=2')).toEqual({ ok: true, host: 'checkout.lumen-goods.example', page: 'https://checkout.lumen-goods.example/pay?step=2' });
     expect(checkoutHostOf('https://shop.example:8443/pay')).toEqual({ ok: true, host: 'shop.example:8443', page: 'https://shop.example:8443/pay' });
   });
 
@@ -61,7 +61,9 @@ describe('the total a checkout page shows', () => {
 describe('the review: a fill is bound to the page as well as the host', () => {
   it('another path on a platform host is another seller, and is refused', () => {
     const page = 'https://checkout.stripe.com/c/pay/cs_test_ours';
-    expect(checkoutMatches('checkout.stripe.com', 'https://checkout.stripe.com/c/pay/cs_test_ours?locale=en#x', page).ok).toBe(true);
+    expect(checkoutMatches('checkout.stripe.com', 'https://checkout.stripe.com/c/pay/cs_test_ours#x', page).ok).toBe(true);
+    /* The whole address, query included: only the fragment may change. */
+    expect(checkoutMatches('checkout.stripe.com', 'https://checkout.stripe.com/c/pay/cs_test_ours?locale=en', page).ok).toBe(false);
     expect(checkoutMatches('checkout.stripe.com', 'https://checkout.stripe.com/c/pay/cs_live_ATTACKER', page).ok).toBe(false);
     expect(checkoutMatches('docs.google.com', 'https://docs.google.com/forms/d/e/ATTACKER/viewform', 'https://docs.google.com/forms/d/e/OURS/viewform').ok).toBe(false);
   });
