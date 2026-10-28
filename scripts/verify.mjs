@@ -1551,7 +1551,14 @@ async function phasePackaged() {
       !existsSync(join(data, 'vault.key')),
       'a key from the shell is kept in the keychain, not beside the vault',
     );
-    record('the database opens and the workspace seeds', (boot?.bots?.length ?? 0) > 0);
+    /* A new install seeds the starter skills and no agents (#238): the
+       welcome and the job picker make the first agent, so a demo agent here
+       would skip them. Skills prove the database opened and the seed ran. */
+    record(
+      'the database opens and the workspace seeds its skills, with no agents',
+      (boot?.skills?.length ?? 0) > 0 && (boot?.bots?.length ?? -1) === 0,
+      `${boot?.skills?.length ?? 0} skills, ${boot?.bots?.length ?? '?'} agents`,
+    );
     record('it finds its own product.config.json', Boolean(boot?.product?.displayName));
 
     await packagedBrowserChecks(staged, nodeRel);
