@@ -175,7 +175,7 @@ export function buildLoginTools(ctx: Ctx): LocalToolSpec[] {
         return { ok: false, error: 'A run with nobody watching signs in only with a login the person marked "Allow in scheduled runs".' };
       }
       const password = ctx.logins.secret(id);
-      if (!password) return { ok: false, error: `The password saved for ${login.site} cannot be read. Ask the person to type it again in Settings › Logins.` };
+      if (!password) return { ok: false, error: `The password saved for ${login.site} cannot be read. Ask the person to type it again in Settings › Passwords & keys.` };
       const answer = await ctx.hub.fill(ctx.botId, {
         site: login.site,
         includeSubdomains: login.includeSubdomains,

@@ -14,7 +14,10 @@ import {
   type Effort,
   type TurnOptions,
   applyApprovalPolicy,
+  checkoutPolicy,
+  isCheckoutTarget,
   matchApprovalRule,
+  secretsInCommand,
   strictRuleOutcome,
   approveRefusal,
   billToFor,
@@ -101,6 +104,9 @@ import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
 import type { LoginVault } from './logins.js';
 import { buildLoginTools } from './loginTools.js';
+import { withKeyEnv, type CredentialVault } from './credentials.js';
+import { buildSecretTools } from './secretTools.js';
+import { buildCheckoutTools } from './checkoutTools.js';
 
 /**
  * The orchestrator.
@@ -604,6 +610,12 @@ export class Orchestrator {
        * hub, every agent gets list_logins, request_login and fill_login.
        */
       logins?: LoginVault | null;
+      /**
+       * Saved keys, cards and bank accounts (credentials.ts). Every agent gets
+       * list_secrets and request_secret; with a live browser hub, the payment
+       * tools too. Granted keys go into its commands' and connectors' environment.
+       */
+      credentials?: CredentialVault | null;
       /** The terminal panel's Bots tab: each `shell` command streams there as it runs. */
       terminal?: TerminalHub | null;
       /**
@@ -814,6 +826,10 @@ export class Orchestrator {
     const approval = this.store.approvals.require(approvalId);
     if (approval.state !== 'pending') {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'That approval has already been decided.');
+    }
+    /* A payment -- a wallet's, or a saved card filled at a checkout -- is a yes for this one, never more. */
+    if (approval.kind === 'payment' && decision === 'approve_for_session') {
+      throw new ProtocolError(ErrorCodes.FORBIDDEN, 'A payment is approved one at a time. There is no "always" for it.');
     }
 
     /*
@@ -1802,6 +1818,7 @@ export class Orchestrator {
       ...(on ? { desktopApps: grant ?? this.store.workspace.get().desktopApps ?? [] } : {}),
       unattended: active.unattended,
       tools,
+      keys: (this.opts.credentials?.secretsForRun({ botId: bot.id, startedBy: active.startedBy }) ?? []).map((k) => k.name),
     };
   }
 
@@ -1829,7 +1846,9 @@ export class Orchestrator {
     const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
     /* Turning a tool off (or on) changes the toolset, so the next message gets a session built without it. */
     const off = [...(current.toolsOff ?? [])].sort().join('|');
-    return [repo ? `${repo.id}:${repoState}` : 'none', writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`].join(';');
+    /* A key granted or taken back changes its connectors' environment and what the prompt says it has. */
+    const keys = (this.opts.credentials?.secretsForRun({ botId: bot.id, startedBy: active.startedBy }) ?? []).map((k) => k.name).sort().join('|');
+    return [repo ? `${repo.id}:${repoState}` : 'none', writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -1906,7 +1925,15 @@ export class Orchestrator {
      * server is and why it is open to every domain; its read-only tools are
      * exempt from a routine's allowlist, and its acting ones still ask.
      */
-    const specs = withBuiltinWeb(connectorSpecs, {
+    /*
+     * Saved keys granted to this agent, in the environment of its local
+     * connector processes (credentials.ts). The connector's own configuration
+     * wins a clash, and the built-in browser is not one of them: a web page
+     * drives it, and it has no use for a key.
+     */
+    const keyEnv = this.opts.credentials?.envFor({ botId: bot.id, startedBy: active.startedBy }) ?? {};
+    const keyedSpecs = withKeyEnv(connectorSpecs, keyEnv);
+    const specs = withBuiltinWeb(keyedSpecs, {
       botId: bot.id,
       threadId: thread.id,
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
@@ -2028,6 +2055,16 @@ export class Orchestrator {
               repo,
               cwd: wt.path,
               branch: wt.branch,
+              /* Granted keys, read as each command runs, for the run doing it. */
+              ...(this.opts.credentials
+                ? {
+                    secrets: () => {
+                      const who = { botId: bot.id, startedBy: current().startedBy };
+                      const vault = this.opts.credentials!;
+                      return { env: vault.envFor(who), used: (names: string[]) => vault.markUsed(who, names) };
+                    },
+                  }
+                : {}),
               ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
               ...live,
             }),
@@ -2268,6 +2305,17 @@ export class Orchestrator {
           },
         }),
       );
+    }
+
+    /* Saved keys, cards and bank accounts: the secure form, and use without the agent seeing a value (credentials.ts). */
+    const credentials = this.opts.credentials;
+    if (credentials) {
+      const run = (): { runId: Id; startedBy: string | null; unattended: boolean } => {
+        const r = current();
+        return { runId: r.runId, startedBy: r.startedBy, unattended: r.unattended };
+      };
+      localTools.push(...buildSecretTools({ credentials, bus: this.bus, botId: bot.id, threadId: thread.id, run }));
+      if (hub) localTools.push(...buildCheckoutTools({ credentials, hub, bus: this.bus, botId: bot.id, threadId: thread.id, run }));
     }
 
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
@@ -2863,6 +2911,13 @@ export class Orchestrator {
       .map(({ approval, detail }) => ({ target: approval.target, args: detail.args }));
     const novelty = compareWithPrior({ target: redact(ask.target), args: redactValue(args) }, prior);
 
+    /*
+     * A command's card names the saved keys it can read: the ones it writes
+     * ($STRIPE_KEY), and every key this agent has not used before -- each is
+     * in the command's environment, so its first use is on screen (credentials.ts).
+     */
+    const keys = ask.kind === 'shell' ? this.keysOnCard(bot.id, active, ask.target) : [];
+
     const approval = this.store.approvals.create({
       runId: active.runId,
       threadId,
@@ -2904,6 +2959,7 @@ export class Orchestrator {
         // "8 of 10 toward asking less" (bots that learn, step 4), as it stood when asked.
         // Not under an Ask rule: the rule outranks an earned permission, so counting toward one would mislead.
         towardAskingLess: outcome.ruleId ? null : this.towardAskingLessFor(bot.id, ask, money),
+        ...(keys.length ? { secrets: keys } : {}),
         ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
       }),
     });
@@ -2929,6 +2985,16 @@ export class Orchestrator {
     const bot = this.store.bots.require(botId);
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
+    /*
+     * FILLING A SAVED CARD OR BANK ACCOUNT (checkoutTools.ts): ASKS, EVERY TIME.
+     * Before the wallet's spending rules, which may let a small payment
+     * through; before session rules, Allow rules and earned permissions,
+     * none of which is read. Only a rule's refusal can change the answer.
+     */
+    if (ask.kind === 'payment' && isCheckoutTarget(ask.target)) {
+      const rule = matchApprovalRule(bot.approvalRules, ask);
+      return checkoutPolicy({ unattended: active.unattended, strict: rule ? strictRuleOutcome(rule, active.unattended, serverLabel) : null });
+    }
     if (ask.kind === 'payment') {
       /* An approval rule may make a payment ask, or refuse it; it can never approve one. */
       const rule = matchApprovalRule(bot.approvalRules, ask);
@@ -2953,6 +3019,23 @@ export class Orchestrator {
         ? { login: this.opts.logins?.policy(loginIdFromTarget(ask.target), { botId: bot.id, startedBy: active.startedBy, unattended: active.unattended }) ?? null }
         : {}),
     });
+  }
+
+  /** The saved keys a command's card shows, each marked when it is this agent's first use. */
+  private keysOnCard(botId: Id, active: ActiveRun, command: string): Array<{ name: string; first: boolean }> {
+    const vault = this.opts.credentials;
+    if (!vault) return [];
+    try {
+      const who = { botId, startedBy: active.startedBy };
+      const names = vault.secretsForRun(who).map((k) => k.name);
+      if (!names.length) return [];
+      const first = vault.firstUse(who, names);
+      const named = secretsInCommand(command, names);
+      return [...new Set([...named, ...first])].map((name) => ({ name, first: first.includes(name) }));
+    } catch (err) {
+      log().warn('orchestrator', 'could not list the saved keys for a command card', { err });
+      return [];
+    }
   }
 
   /** A server's name as the person knows it: the label of the bot's connector of that kind. */

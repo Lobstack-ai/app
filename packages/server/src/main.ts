@@ -2,6 +2,7 @@ import { usePersonZoneFile } from './routines.js';
 import type { Connector } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
 import { LoginVault } from './logins.js';
+import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
@@ -511,12 +512,20 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     { emit: (event, data) => workspaces.active().bus.emit(event, data) },
     { shared: () => people.list().length > 0 },
   );
+  /* Keys, cards and bank accounts (credentials.ts), beside the logins and kept the same way. */
+  const credentials = new CredentialVault(
+    config.dataDir,
+    vault,
+    { emit: (event, data) => workspaces.active().bus.emit(event, data) },
+    { shared: () => people.list().length > 0 },
+  );
 
   const workspaces: WorkspaceManager = new WorkspaceManager({
     // A new workspace starts with no agents, so the job-first first run shows.
     seedStarterAgents: false,
     liveBrowser,
     logins,
+    credentials,
     terminal,
     desktopDriver,
     userMemory,
@@ -660,6 +669,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     liveBrowser,
     logins,
+    credentials,
     humanChecks,
     terminal,
     renderer,

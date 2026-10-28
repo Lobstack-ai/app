@@ -1,0 +1,779 @@
+/**
+ * API keys, cards and bank accounts (core credentials.ts): the list, the
+ * vault, the grants, and the secure form. Built the way saved logins are
+ * (logins.ts), and beside them.
+ *
+ * WHERE THINGS LIVE
+ *
+ *   the values       the vault (vault.ts), encrypted with the key the desktop
+ *                    app keeps in the system keychain:
+ *                      secret:<id>  { value }
+ *                      card:<id>    { number, cardholder, postcode }
+ *                      bank:<id>    { holder, routing, account, iban, swift }
+ *   everything else  `<dataDir>/credentials.json`, owner-only: a key's name,
+ *                    description and which agents may use it; a card's
+ *                    nickname, brand, last 4 and expiry; an account's
+ *                    nickname and last 4. Out of the workspace database, so
+ *                    nothing rides along with a synced or exported workspace.
+ *
+ * There is no CVC anywhere on disk. A checkout page that asks for one gets it
+ * from the payment's approval card (`holdCvc`), for that one fill, from
+ * memory, and it is gone after the fill or in five minutes.
+ *
+ * Nothing this class returns carries a value, except the `reveal*` methods
+ * (the owner's Settings) and the run-side reads the daemon makes to hand a
+ * value to a command's environment, a connector process or the browser that
+ * types it. Every value read is registered for redaction as it is read, so
+ * the daemon's logs and transcripts cannot carry it either.
+ *
+ * WHOSE IT IS
+ *
+ * As with logins: on a server several people use, a key, card or account is
+ * the person's who saved it; only their runs can use it. A single-person
+ * install has one person.
+ *
+ * WHO MAY USE A KEY
+ *
+ * An agent the person granted it to: by saving it from that agent's request,
+ * or by ticking the agent in Settings or in the agent's own panel. Its value
+ * then goes into the environment of that agent's commands and local
+ * connectors, and nowhere else.
+ */
+
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  ErrorCodes,
+  MAX_CARDHOLDER,
+  MAX_NICKNAME,
+  MAX_POSTCODE,
+  MAX_SECRET_DESCRIPTION,
+  MAX_SECRET_VALUE,
+  MIN_SECRET_VALUE,
+  ProtocolError,
+  SWIFT_RE,
+  approveRefusal,
+  cardBrand,
+  digitsOnly,
+  ibanValid,
+  lastFour,
+  luhnValid,
+  newId,
+  normalizeSecretName,
+  nowIso,
+  parseExpiry,
+  samePerson,
+  type BankInput,
+  type CardInput,
+  type Caller,
+  type Id,
+  type SavedBankAccount,
+  type SavedCard,
+  type SavedSecret,
+  type SecretInput,
+  type SecureRequest,
+  type SecureRequestKind,
+  type SecureRequestOutcome,
+  type SecureSubmit,
+} from '@harness/core';
+import type { McpServerSpec } from '@harness/core';
+import type { EventBus } from './bus.js';
+import { log } from './logger.js';
+import { rememberExactSecretForRedaction, writeFileAtomic, type SecretVault } from './vault.js';
+
+export const CREDENTIALS_FILE = 'credentials.json';
+/** How long an agent waits for the person to fill the secure form. */
+export const SECURE_REQUEST_TTL_MS = 10 * 60_000;
+/** How long a security code typed on an approval card is held for its fill. */
+export const CVC_TTL_MS = 5 * 60_000;
+const MAX_EACH = 500;
+const MAX_REASON = 300;
+const MAX_WHERE = 300;
+
+interface Owned {
+  owner: string | null;
+}
+type StoredSecret = SavedSecret & Owned;
+type StoredCard = SavedCard & Owned;
+type StoredBank = SavedBankAccount & Owned;
+
+interface CredentialsFile {
+  version: 1;
+  secrets: StoredSecret[];
+  cards: StoredCard[];
+  banks: StoredBank[];
+}
+
+const ref = {
+  secret: (id: Id): string => `secret:${id}`,
+  card: (id: Id): string => `card:${id}`,
+  bank: (id: Id): string => `bank:${id}`,
+};
+
+export interface CredentialRun {
+  botId: Id;
+  startedBy: string | null;
+}
+
+/** A card as the browser needs it to fill a checkout. Only ever handed to the browser. */
+export interface CardSecret {
+  number: string;
+  cardholder: string;
+  postcode: string;
+  expMonth: number;
+  expYear: number;
+}
+
+/** A bank account as the browser needs it to fill a form. Only ever handed to the browser. */
+export interface BankSecret {
+  holder: string;
+  routing: string;
+  account: string;
+  iban: string;
+  swift: string;
+}
+
+interface Pending {
+  request: SecureRequest;
+  startedBy: string | null;
+  timer: ReturnType<typeof setTimeout>;
+  finish: (outcome: SecureRequestOutcome) => void;
+}
+
+const secretView = (s: StoredSecret): SavedSecret => ({
+  id: s.id,
+  name: s.name,
+  description: s.description,
+  whereFrom: s.whereFrom,
+  agents: [...s.agents],
+  usedBy: [...s.usedBy],
+  createdAt: s.createdAt,
+  updatedAt: s.updatedAt,
+  lastUsedAt: s.lastUsedAt,
+});
+
+const cardView = (c: StoredCard): SavedCard => ({
+  id: c.id,
+  nickname: c.nickname,
+  brand: c.brand,
+  last4: c.last4,
+  expMonth: c.expMonth,
+  expYear: c.expYear,
+  createdAt: c.createdAt,
+  updatedAt: c.updatedAt,
+  lastUsedAt: c.lastUsedAt,
+});
+
+const bankView = (b: StoredBank): SavedBankAccount => ({
+  id: b.id,
+  nickname: b.nickname,
+  last4: b.last4,
+  hasIban: b.hasIban,
+  createdAt: b.createdAt,
+  updatedAt: b.updatedAt,
+  lastUsedAt: b.lastUsedAt,
+});
+
+/**
+ * An agent's connector servers with its granted keys in their environment:
+ * local (stdio) processes only, never the built-in browser, and the
+ * connector's own configuration wins a clash.
+ */
+export function withKeyEnv(specs: readonly McpServerSpec[], env: Record<string, string>): McpServerSpec[] {
+  if (!Object.keys(env).length) return [...specs];
+  return specs.map((x) => (x.transport === 'stdio' && x.name !== 'browser' ? { ...x, env: { ...env, ...(x.env ?? {}) } } : x));
+}
+
+const bad = (message: string): ProtocolError => new ProtocolError(ErrorCodes.BAD_REQUEST, message);
+const oneLine = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+/** A US routing number (9 digits, ABA checksum) or a UK sort code (6 digits). */
+function routingOk(raw: string): boolean {
+  const d = digitsOnly(raw);
+  if (d.length === 6) return true;
+  if (d.length !== 9) return false;
+  const n = [...d].map(Number);
+  return (3 * (n[0]! + n[3]! + n[6]!) + 7 * (n[1]! + n[4]! + n[7]!) + (n[2]! + n[5]! + n[8]!)) % 10 === 0;
+}
+
+export class CredentialVault {
+  readonly file: string;
+  private cache: CredentialsFile = { version: 1, secrets: [], cards: [], banks: [] };
+  private readonly pending = new Map<Id, Pending>();
+  /** What each run already asked for, so one need is asked once per run. */
+  private readonly asked = new Map<Id, Set<string>>();
+  /** Security codes typed on approval cards, by `<botId>\0<target>`. Memory only. */
+  private readonly cvcs = new Map<string, { cvc: string; timer: ReturnType<typeof setTimeout> }>();
+  private readonly ttlMs: number;
+
+  constructor(
+    dataDir: string,
+    private readonly vault: SecretVault,
+    private readonly bus: Pick<EventBus, 'emit'>,
+    private readonly opts: { shared?: () => boolean; ttlMs?: number } = {},
+  ) {
+    this.file = join(dataDir, CREDENTIALS_FILE);
+    this.ttlMs = opts.ttlMs ?? SECURE_REQUEST_TTL_MS;
+    this.load();
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* The file                                                          */
+  /* ---------------------------------------------------------------- */
+
+  private load(): void {
+    if (!existsSync(this.file)) return;
+    try {
+      const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<CredentialsFile>;
+      if (parsed && parsed.version === 1) {
+        this.cache = {
+          version: 1,
+          secrets: Array.isArray(parsed.secrets) ? parsed.secrets : [],
+          cards: Array.isArray(parsed.cards) ? parsed.cards : [],
+          banks: Array.isArray(parsed.banks) ? parsed.banks : [],
+        };
+      }
+    } catch (err) {
+      log().error('credentials', 'the saved keys and cards file could not be read; the lists are empty until it is fixed', { err });
+    }
+  }
+
+  private persist(): void {
+    writeFileAtomic(this.file, JSON.stringify(this.cache, null, 2));
+    try {
+      chmodSync(this.file, 0o600);
+    } catch {
+      /* Windows: the profile directory's ACLs apply */
+    }
+    this.bus.emit('credentials.changed', {});
+  }
+
+  private shared(): boolean {
+    return this.opts.shared?.() === true;
+  }
+
+  private belongs(item: Owned, name: string | null): boolean {
+    if (!this.shared()) return true;
+    return samePerson(item.owner, name);
+  }
+
+  private find<T extends Owned & { id: Id }>(list: T[], caller: Caller | null | undefined, id: Id, what: string): T {
+    const item = list.find((x) => x.id === id);
+    if (!item || !this.belongs(item, caller?.name ?? null)) throw new ProtocolError(ErrorCodes.NOT_FOUND, `That ${what} is not in your list.`);
+    return item;
+  }
+
+  /** Read a vault entry, and register its values for redaction (the short ones too). */
+  private read(r: string): Record<string, string> {
+    const record = this.vault.get(r);
+    for (const v of Object.values(record)) rememberExactSecretForRedaction(v);
+    return record;
+  }
+
+  private write(r: string, record: Record<string, string>): void {
+    for (const v of Object.values(record)) rememberExactSecretForRedaction(v);
+    this.vault.put(r, record);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Keys                                                              */
+  /* ---------------------------------------------------------------- */
+
+  listSecrets(caller?: Caller | null): SavedSecret[] {
+    const name = caller?.name ?? null;
+    return this.cache.secrets
+      .filter((s) => this.belongs(s, name))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(secretView);
+  }
+
+  saveSecret(caller: Caller | null | undefined, input: SecretInput): SavedSecret {
+    const owner = caller?.name ?? null;
+    const named = normalizeSecretName(String(input?.name ?? ''));
+    if (!named.ok) throw bad(named.reason);
+    const value = typeof input.value === 'string' && input.value.length > 0 ? input.value : undefined;
+    if (value !== undefined) {
+      if (value.trim().length < MIN_SECRET_VALUE) throw bad(`A saved key needs at least ${MIN_SECRET_VALUE} characters.`);
+      if (value.length > MAX_SECRET_VALUE) throw bad('That value is too long to be a key.');
+      if (value.includes('\0')) throw bad('That value has a character a command cannot carry.');
+    }
+    const existing = input.id
+      ? this.find(this.cache.secrets, caller, input.id, 'key')
+      : /* The same name again is an edit: a new value for it, not a second row. */
+        this.cache.secrets.find((s) => this.belongs(s, owner) && s.name === named.name);
+    if (existing && existing.name !== named.name && this.cache.secrets.some((s) => s.id !== existing.id && this.belongs(s, owner) && s.name === named.name)) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, `You already have a key called ${named.name}.`);
+    }
+    if (!existing && !value) throw bad('Paste the value.');
+    if (!existing && this.cache.secrets.length >= MAX_EACH) throw new ProtocolError(ErrorCodes.CONFLICT, `This computer keeps at most ${MAX_EACH} keys.`);
+
+    const id = existing?.id ?? newId('sec');
+    const secret = value ?? (existing ? this.read(ref.secret(existing.id)).value : undefined);
+    if (!secret) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved value for this key cannot be read any more. Paste it again.');
+    this.write(ref.secret(id), { value: secret });
+
+    const now = nowIso();
+    const agents = Array.isArray(input.agents) ? [...new Set(input.agents.filter((a) => typeof a === 'string'))] : (existing?.agents ?? []);
+    const next: StoredSecret = {
+      id,
+      name: named.name,
+      description: input.description !== undefined ? oneLine(input.description, MAX_SECRET_DESCRIPTION) : (existing?.description ?? ''),
+      whereFrom: input.whereFrom !== undefined ? oneLine(input.whereFrom, MAX_WHERE) || null : (existing?.whereFrom ?? null),
+      agents,
+      /* A new value is a new thing to have used: every agent's first use shows again. */
+      usedBy: value ? [] : (existing?.usedBy ?? []).filter((a) => agents.includes(a)),
+      owner: existing?.owner ?? owner,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      lastUsedAt: existing?.lastUsedAt ?? null,
+    };
+    this.cache = { ...this.cache, secrets: [...this.cache.secrets.filter((s) => s.id !== id), next] };
+    try {
+      this.persist();
+    } catch (err) {
+      if (!existing) this.vault.remove(ref.secret(id));
+      throw err;
+    }
+    log().info('credentials', existing ? 'a saved key changed' : 'a key was saved', { name: next.name });
+    return secretView(next);
+  }
+
+  removeSecret(caller: Caller | null | undefined, id: Id): boolean {
+    const s = this.find(this.cache.secrets, caller, id, 'key');
+    this.vault.remove(ref.secret(s.id));
+    this.cache = { ...this.cache, secrets: this.cache.secrets.filter((x) => x.id !== s.id) };
+    this.persist();
+    log().info('credentials', 'a saved key was removed', { name: s.name });
+    return true;
+  }
+
+  revealSecret(caller: Caller | null | undefined, id: Id): string {
+    const s = this.find(this.cache.secrets, caller, id, 'key');
+    const value = this.read(ref.secret(s.id)).value;
+    if (!value) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved value for this key cannot be read. Paste it again.');
+    return value;
+  }
+
+  /** Let one agent use a key, or stop it. */
+  grant(id: Id, botId: Id, on = true): void {
+    const s = this.cache.secrets.find((x) => x.id === id);
+    if (!s) return;
+    const has = s.agents.includes(botId);
+    if (on === has) return;
+    s.agents = on ? [...s.agents, botId] : s.agents.filter((a) => a !== botId);
+    if (!on) s.usedBy = s.usedBy.filter((a) => a !== botId);
+    s.updatedAt = nowIso();
+    this.persist();
+  }
+
+  /** The keys an agent may use in this run: names and descriptions, for `list_secrets` and the prompt. */
+  secretsForRun(run: CredentialRun): SavedSecret[] {
+    return this.cache.secrets.filter((s) => this.belongs(s, run.startedBy) && s.agents.includes(run.botId)).map(secretView);
+  }
+
+  /** Every key this run's person has, granted or not: `list_secrets` says which are not yet this agent's. */
+  ownedForRun(run: Pick<CredentialRun, 'startedBy'>): SavedSecret[] {
+    return this.cache.secrets.filter((s) => this.belongs(s, run.startedBy)).map(secretView);
+  }
+
+  /**
+   * The environment a command or a connector of this agent gets: name ->
+   * value, for the keys granted to it. Read at execution, never earlier.
+   */
+  envFor(run: CredentialRun): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const s of this.cache.secrets) {
+      if (!this.belongs(s, run.startedBy) || !s.agents.includes(run.botId)) continue;
+      const value = this.read(ref.secret(s.id)).value;
+      if (value) out[s.name] = value;
+    }
+    return out;
+  }
+
+  /** Of these key names, the ones this agent has never used: its first use shows on the command's card. */
+  firstUse(run: CredentialRun, names: readonly string[]): string[] {
+    return this.secretsForRun(run)
+      .filter((s) => names.includes(s.name) && !s.usedBy.includes(run.botId))
+      .map((s) => s.name);
+  }
+
+  /** These keys were in a command or a connector this agent ran. */
+  markUsed(run: CredentialRun, names: readonly string[]): void {
+    let changed = false;
+    const now = nowIso();
+    for (const s of this.cache.secrets) {
+      if (!names.includes(s.name) || !this.belongs(s, run.startedBy) || !s.agents.includes(run.botId)) continue;
+      if (!s.usedBy.includes(run.botId)) s.usedBy = [...s.usedBy, run.botId];
+      s.lastUsedAt = now;
+      changed = true;
+    }
+    if (!changed) return;
+    try {
+      this.persist();
+    } catch (err) {
+      log().warn('credentials', 'could not note that a key was used', { err });
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Cards                                                             */
+  /* ---------------------------------------------------------------- */
+
+  listCards(caller?: Caller | null): SavedCard[] {
+    const name = caller?.name ?? null;
+    return this.cache.cards
+      .filter((c) => this.belongs(c, name))
+      .sort((a, b) => a.nickname.localeCompare(b.nickname))
+      .map(cardView);
+  }
+
+  saveCard(caller: Caller | null | undefined, input: CardInput): SavedCard {
+    const owner = caller?.name ?? null;
+    const existing = input?.id ? this.find(this.cache.cards, caller, input.id, 'card') : undefined;
+    const number = digitsOnly(String(input?.number ?? ''));
+    if (!existing || number) {
+      if (!number) throw bad('Type the card number.');
+      if (!luhnValid(number)) throw bad('That card number is not right. Check the digits.');
+    }
+    const prior = existing ? this.read(ref.card(existing.id)) : {};
+    let expMonth = existing?.expMonth ?? 0;
+    let expYear = existing?.expYear ?? 0;
+    if (input.expiry !== undefined && String(input.expiry).trim()) {
+      const e = parseExpiry(String(input.expiry));
+      if (!e.ok) throw bad(e.reason);
+      expMonth = e.month;
+      expYear = e.year;
+    } else if (!existing) {
+      throw bad('Type the expiry date as MM/YY.');
+    }
+    const brand = number ? cardBrand(number) : existing!.brand;
+    const last4 = number ? lastFour(number) : existing!.last4;
+    const cardholder = input.cardholder !== undefined ? oneLine(input.cardholder, MAX_CARDHOLDER) : (prior.cardholder ?? '');
+    const postcode = input.postcode !== undefined ? oneLine(input.postcode, MAX_POSTCODE) : (prior.postcode ?? '');
+    const nickname = oneLine(input.nickname, MAX_NICKNAME) || existing?.nickname || `${brand === 'card' ? 'Card' : brand[0]!.toUpperCase() + brand.slice(1)} ${last4}`;
+    if (!existing && this.cache.cards.length >= MAX_EACH) throw new ProtocolError(ErrorCodes.CONFLICT, `This computer keeps at most ${MAX_EACH} cards.`);
+    const fullNumber = number || prior.number;
+    if (!fullNumber) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved number for this card cannot be read any more. Type it again.');
+
+    const id = existing?.id ?? newId('crd');
+    /* No CVC, ever: there is no field for one here, and nothing else writes this ref. */
+    this.write(ref.card(id), { number: fullNumber, cardholder, postcode });
+    const now = nowIso();
+    const next: StoredCard = {
+      id,
+      nickname,
+      brand,
+      last4,
+      expMonth,
+      expYear,
+      owner: existing?.owner ?? owner,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      lastUsedAt: existing?.lastUsedAt ?? null,
+    };
+    this.cache = { ...this.cache, cards: [...this.cache.cards.filter((c) => c.id !== id), next] };
+    try {
+      this.persist();
+    } catch (err) {
+      if (!existing) this.vault.remove(ref.card(id));
+      throw err;
+    }
+    log().info('credentials', existing ? 'a saved card changed' : 'a card was saved', { last4 });
+    return cardView(next);
+  }
+
+  removeCard(caller: Caller | null | undefined, id: Id): boolean {
+    const c = this.find(this.cache.cards, caller, id, 'card');
+    this.vault.remove(ref.card(c.id));
+    this.cache = { ...this.cache, cards: this.cache.cards.filter((x) => x.id !== c.id) };
+    this.persist();
+    log().info('credentials', 'a saved card was removed', { last4: c.last4 });
+    return true;
+  }
+
+  revealCard(caller: Caller | null | undefined, id: Id): { number: string; cardholder: string; postcode: string } {
+    const c = this.find(this.cache.cards, caller, id, 'card');
+    const r = this.read(ref.card(c.id));
+    if (!r.number) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved number for this card cannot be read. Type it again.');
+    return { number: r.number, cardholder: r.cardholder ?? '', postcode: r.postcode ?? '' };
+  }
+
+  cardsForRun(run: Pick<CredentialRun, 'startedBy'>): SavedCard[] {
+    return this.cache.cards.filter((c) => this.belongs(c, run.startedBy)).map(cardView);
+  }
+
+  usableCard(id: Id, run: Pick<CredentialRun, 'startedBy'>): SavedCard | null {
+    const c = this.cache.cards.find((x) => x.id === id);
+    return c && this.belongs(c, run.startedBy) ? cardView(c) : null;
+  }
+
+  /** The card's details, for the one call that sends them to the browser. */
+  cardSecret(id: Id): CardSecret | null {
+    const c = this.cache.cards.find((x) => x.id === id);
+    if (!c) return null;
+    const r = this.read(ref.card(id));
+    if (!r.number) return null;
+    return { number: r.number, cardholder: r.cardholder ?? '', postcode: r.postcode ?? '', expMonth: c.expMonth, expYear: c.expYear };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Bank accounts                                                     */
+  /* ---------------------------------------------------------------- */
+
+  listBanks(caller?: Caller | null): SavedBankAccount[] {
+    const name = caller?.name ?? null;
+    return this.cache.banks
+      .filter((b) => this.belongs(b, name))
+      .sort((a, b) => a.nickname.localeCompare(b.nickname))
+      .map(bankView);
+  }
+
+  saveBank(caller: Caller | null | undefined, input: BankInput): SavedBankAccount {
+    const owner = caller?.name ?? null;
+    const existing = input?.id ? this.find(this.cache.banks, caller, input.id, 'bank account') : undefined;
+    const prior = existing ? this.read(ref.bank(existing.id)) : {};
+    const pick = (key: 'holder' | 'routing' | 'account' | 'iban' | 'swift', max: number): string => {
+      const given = (input as unknown as Record<string, unknown>)[key];
+      return typeof given === 'string' && given.trim() ? given.replace(/\s+/g, key === 'holder' ? ' ' : '').trim().slice(0, max) : (prior[key] ?? '');
+    };
+    const holder = pick('holder', MAX_CARDHOLDER);
+    const routing = digitsOnly(pick('routing', 20));
+    const account = digitsOnly(pick('account', 34));
+    const iban = pick('iban', 34).toUpperCase();
+    const swift = pick('swift', 11).toUpperCase();
+    if (!holder) throw bad('Type the account holder’s name.');
+    if (!iban && !(routing && account)) throw bad('Type the routing number or sort code and the account number, or an IBAN.');
+    if (routing && !routingOk(routing)) throw bad('That routing number or sort code is not right. A US routing number has 9 digits; a UK sort code has 6.');
+    if (account && (account.length < 4 || account.length > 17)) throw bad('That account number is not right. Check the digits.');
+    if (iban && !ibanValid(iban)) throw bad('That IBAN is not right. Check it against your bank’s.');
+    if (swift && !SWIFT_RE.test(swift)) throw bad('A SWIFT or BIC code has 8 or 11 letters and digits.');
+    if (!existing && this.cache.banks.length >= MAX_EACH) throw new ProtocolError(ErrorCodes.CONFLICT, `This computer keeps at most ${MAX_EACH} bank accounts.`);
+    const last4 = lastFour(account || iban);
+    const nickname = oneLine(input.nickname, MAX_NICKNAME) || existing?.nickname || `Account ${last4}`;
+
+    const id = existing?.id ?? newId('bnk');
+    this.write(ref.bank(id), { holder, routing, account, iban, swift });
+    const now = nowIso();
+    const next: StoredBank = {
+      id,
+      nickname,
+      last4,
+      hasIban: iban !== '',
+      owner: existing?.owner ?? owner,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      lastUsedAt: existing?.lastUsedAt ?? null,
+    };
+    this.cache = { ...this.cache, banks: [...this.cache.banks.filter((b) => b.id !== id), next] };
+    try {
+      this.persist();
+    } catch (err) {
+      if (!existing) this.vault.remove(ref.bank(id));
+      throw err;
+    }
+    log().info('credentials', existing ? 'a saved bank account changed' : 'a bank account was saved', { last4 });
+    return bankView(next);
+  }
+
+  removeBank(caller: Caller | null | undefined, id: Id): boolean {
+    const b = this.find(this.cache.banks, caller, id, 'bank account');
+    this.vault.remove(ref.bank(b.id));
+    this.cache = { ...this.cache, banks: this.cache.banks.filter((x) => x.id !== b.id) };
+    this.persist();
+    log().info('credentials', 'a saved bank account was removed', { last4: b.last4 });
+    return true;
+  }
+
+  revealBank(caller: Caller | null | undefined, id: Id): BankSecret {
+    const b = this.find(this.cache.banks, caller, id, 'bank account');
+    const r = this.read(ref.bank(b.id));
+    return { holder: r.holder ?? '', routing: r.routing ?? '', account: r.account ?? '', iban: r.iban ?? '', swift: r.swift ?? '' };
+  }
+
+  banksForRun(run: Pick<CredentialRun, 'startedBy'>): SavedBankAccount[] {
+    return this.cache.banks.filter((b) => this.belongs(b, run.startedBy)).map(bankView);
+  }
+
+  usableBank(id: Id, run: Pick<CredentialRun, 'startedBy'>): SavedBankAccount | null {
+    const b = this.cache.banks.find((x) => x.id === id);
+    return b && this.belongs(b, run.startedBy) ? bankView(b) : null;
+  }
+
+  bankSecret(id: Id): BankSecret | null {
+    if (!this.cache.banks.some((x) => x.id === id)) return null;
+    const r = this.read(ref.bank(id));
+    if (!r.holder) return null;
+    return { holder: r.holder, routing: r.routing ?? '', account: r.account ?? '', iban: r.iban ?? '', swift: r.swift ?? '' };
+  }
+
+  /** A card or account was just filled into a page. */
+  touchMethod(kind: 'card' | 'bank', id: Id): void {
+    const list: Array<{ id: Id; lastUsedAt: string | null }> = kind === 'card' ? this.cache.cards : this.cache.banks;
+    const item = list.find((x) => x.id === id);
+    if (!item) return;
+    item.lastUsedAt = nowIso();
+    try {
+      this.persist();
+    } catch (err) {
+      log().warn('credentials', 'could not note when a card or account was last used', { err });
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* The security code, for one fill                                   */
+  /* ---------------------------------------------------------------- */
+
+  /** Typed on the approval card for `target`, sent just before Approve. Memory only. */
+  holdCvc(botId: Id, target: string, cvc: string): void {
+    const code = digitsOnly(cvc);
+    if (code.length < 3 || code.length > 4) throw bad('A security code has 3 or 4 digits.');
+    const key = `${botId}\u0000${target}`;
+    const before = this.cvcs.get(key);
+    if (before) clearTimeout(before.timer);
+    const timer = setTimeout(() => this.cvcs.delete(key), CVC_TTL_MS);
+    timer.unref?.();
+    rememberExactSecretForRedaction(code);
+    this.cvcs.set(key, { cvc: code, timer });
+  }
+
+  /** The code for this fill, once: taking it forgets it. */
+  takeCvc(botId: Id, target: string): string | null {
+    const key = `${botId}\u0000${target}`;
+    const held = this.cvcs.get(key);
+    if (!held) return null;
+    clearTimeout(held.timer);
+    this.cvcs.delete(key);
+    return held.cvc;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* The secure form                                                   */
+  /* ---------------------------------------------------------------- */
+
+  requests(): SecureRequest[] {
+    return [...this.pending.values()].map((p) => p.request).sort((a, b) => (a.at < b.at ? -1 : 1));
+  }
+
+  private announce(): void {
+    this.bus.emit('secure.requests', { requests: this.requests() });
+  }
+
+  /**
+   * Whether this run already asked for this need. One card per need per run:
+   * asking again after "Not now" would be nagging, and a loop that asks
+   * forever would be worse.
+   */
+  alreadyAsked(runId: Id, kind: SecureRequestKind, name: string | null): boolean {
+    return this.asked.get(runId)?.has(`${kind}:${name ?? ''}`) === true;
+  }
+
+  ask(input: {
+    kind: SecureRequestKind;
+    botId: Id;
+    runId: Id;
+    threadId: Id;
+    name: string | null;
+    reason: string;
+    whereFrom: string | null;
+    startedBy: string | null;
+  }): Promise<SecureRequestOutcome> {
+    const now = Date.now();
+    const key = `${input.kind}:${input.name ?? ''}`;
+    const seen = this.asked.get(input.runId) ?? new Set<string>();
+    seen.add(key);
+    this.asked.set(input.runId, seen);
+    if (this.asked.size > 1000) this.asked.delete(this.asked.keys().next().value!);
+    const request: SecureRequest = {
+      id: newId('scq'),
+      kind: input.kind,
+      botId: input.botId,
+      runId: input.runId,
+      threadId: input.threadId,
+      name: input.name,
+      reason: input.reason.slice(0, MAX_REASON),
+      whereFrom: input.whereFrom ? input.whereFrom.slice(0, MAX_WHERE) : null,
+      at: new Date(now).toISOString(),
+      expiresAt: new Date(now + this.ttlMs).toISOString(),
+    };
+    return new Promise<SecureRequestOutcome>((resolve) => {
+      const p: Pending = {
+        request,
+        startedBy: input.startedBy,
+        timer: setTimeout(() => p.finish({ outcome: 'expired' }), this.ttlMs),
+        finish: (outcome) => {
+          if (this.pending.get(request.id) !== p) return;
+          clearTimeout(p.timer);
+          this.pending.delete(request.id);
+          this.announce();
+          resolve(outcome);
+        },
+      };
+      this.pending.set(request.id, p);
+      this.announce();
+    });
+  }
+
+  private waiting(caller: Caller | null | undefined, requestId: Id): Pending {
+    const p = this.pending.get(requestId);
+    if (!p) throw new ProtocolError(ErrorCodes.CONFLICT, 'That request has ended: the agent stopped waiting for it.');
+    if (caller) {
+      const refusal = approveRefusal(p.startedBy, caller);
+      if (refusal) throw new ProtocolError(ErrorCodes.FORBIDDEN, refusal.replace('approve this', 'save this for the run'));
+    }
+    return p;
+  }
+
+  /** The secure form, filled: saved to the vault, and the waiting agent told the name (or nickname and last 4). */
+  submit(caller: Caller | null | undefined, input: SecureSubmit): boolean {
+    const p = this.waiting(caller, String(input?.requestId ?? ''));
+    const kind = p.request.kind;
+    if (kind === 'secret') {
+      if (!input.secret) throw bad('Paste the value.');
+      const wanted = input.secret.name || p.request.name || '';
+      const named = normalizeSecretName(wanted);
+      /* Saved from this agent's request: this agent may use it. A key saved again keeps the agents it had. */
+      const before = named.ok ? this.listSecrets(caller).find((s) => s.name === named.name) : undefined;
+      if (input.secret.useSaved === true) {
+        if (!before) throw new ProtocolError(ErrorCodes.NOT_FOUND, `No key called ${named.ok ? named.name : wanted} is saved. Paste its value instead.`);
+        this.grant(before.id, p.request.botId, true);
+        p.finish({ outcome: 'saved', kind: 'secret', secret: { id: before.id, name: before.name } });
+        return true;
+      }
+      if (typeof input.secret.value !== 'string' || !input.secret.value) throw bad('Paste the value.');
+      const saved = this.saveSecret(caller, {
+        name: wanted,
+        value: input.secret.value,
+        description: input.secret.description ?? p.request.reason,
+        whereFrom: p.request.whereFrom,
+        agents: [...new Set([...(before?.agents ?? []), p.request.botId])],
+      });
+      p.finish({ outcome: 'saved', kind: 'secret', secret: { id: saved.id, name: saved.name } });
+      return true;
+    }
+    if (kind === 'card') {
+      if (!input.card) throw bad('Type the card details.');
+      const { id: _drop, ...card } = input.card;
+      const saved = this.saveCard(caller, card);
+      p.finish({ outcome: 'saved', kind: 'card', card: { id: saved.id, nickname: saved.nickname, brand: saved.brand, last4: saved.last4 } });
+      return true;
+    }
+    if (!input.bank) throw bad('Type the account details.');
+    const { id: _drop, ...bank } = input.bank;
+    const saved = this.saveBank(caller, bank);
+    p.finish({ outcome: 'saved', kind: 'bank', bank: { id: saved.id, nickname: saved.nickname, last4: saved.last4 } });
+    return true;
+  }
+
+  skip(caller: Caller | null | undefined, requestId: Id): boolean {
+    const p = this.pending.get(requestId);
+    if (!p) return false;
+    this.waiting(caller, requestId);
+    p.finish({ outcome: 'skipped' });
+    return true;
+  }
+
+  /** The run ended without an answer. */
+  cancel(runId: Id): void {
+    for (const p of [...this.pending.values()]) if (p.request.runId === runId) p.finish({ outcome: 'cancelled' });
+  }
+}

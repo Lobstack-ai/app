@@ -17,7 +17,7 @@
 import { randomBytes } from 'node:crypto';
 import { connect, type Socket } from 'node:net';
 import { defaultProfileDir } from '@harness/browser/config';
-import { liveSocketPath, type LiveAction, type LiveFrame, type LiveInput, type LiveLogin } from '@harness/browser/live';
+import { liveSocketPath, type CheckoutInspection, type LiveAction, type LiveFrame, type LiveInput, type LiveLogin, type LivePayment } from '@harness/browser/live';
 import type { BrowserAction, Id, LiveBrowserInput } from '@harness/core';
 import { BrowserHelpDesk } from './browserHelp.js';
 import type { EventBus } from './bus.js';
@@ -277,6 +277,56 @@ export class LiveBrowserHub {
       });
       socket.on('error', () => done(null));
       socket.write(`${JSON.stringify({ type: 'fill', id, login })}\n`);
+    });
+  }
+
+  /**
+   * The checkout page in a bot's browser, as the browser reads it: its host,
+   * its total, its fields (browser checkout.ts). For a payment's approval
+   * card. Null when the bot has no browser running.
+   */
+  async inspectCheckout(botId: Id, timeoutMs = 20_000): Promise<CheckoutInspection | null> {
+    const socket = await this.open(botId);
+    if (!socket) return null;
+    const id = randomBytes(6).toString('hex');
+    return new Promise((resolve) => {
+      const done = (r: CheckoutInspection | null): void => {
+        clearTimeout(t);
+        socket.destroy();
+        resolve(r);
+      };
+      const t = setTimeout(() => done({ ok: false, host: '', reason: 'The browser did not answer in time.', amount: null, needsCvc: false, fields: [] }), timeoutMs);
+      this.lines(socket, (m) => {
+        if (m.type === 'inspected' && m.id === id && m.inspection && typeof m.inspection === 'object') done(m.inspection as CheckoutInspection);
+      });
+      socket.on('error', () => done(null));
+      socket.write(`${JSON.stringify({ type: 'inspect', id })}\n`);
+    });
+  }
+
+  /**
+   * Fill a saved card or bank account into a bot's browser (checkoutTools.ts).
+   * The browser checks the page is the approved host before each field and
+   * never submits; what comes back is a sentence without a number in it.
+   */
+  async fillPayment(botId: Id, payment: LivePayment, timeoutMs = 45_000): Promise<{ ok: boolean; text: string; host: string | null } | null> {
+    const socket = await this.open(botId);
+    if (!socket) return null;
+    const id = randomBytes(6).toString('hex');
+    return new Promise((resolve) => {
+      const done = (r: { ok: boolean; text: string; host: string | null } | null): void => {
+        clearTimeout(t);
+        socket.destroy();
+        resolve(r);
+      };
+      const t = setTimeout(() => done({ ok: false, text: 'The browser did not answer in time. Look at the page with browser_current before trying again.', host: null }), timeoutMs);
+      this.lines(socket, (m) => {
+        if (m.type === 'payfilled' && m.id === id) {
+          done({ ok: m.ok === true, text: typeof m.text === 'string' ? m.text : '', host: typeof m.host === 'string' ? m.host : null });
+        }
+      });
+      socket.on('error', () => done(null));
+      socket.write(`${JSON.stringify({ type: 'fillpay', id, payment })}\n`);
     });
   }
 

@@ -502,9 +502,55 @@ export function rememberSecretForRedaction(value: string): void {
   }
 }
 
+/**
+ * A saved key the person typed (credentials.ts) can be short -- a four-digit
+ * PIN, a six-character token. Those are matched only as a whole word, so a
+ * saved "4321" blanks "PIN 4321" and leaves "14321" alone. Only the
+ * credentials store registers here: a connector's secrets keep the eight-
+ * character floor above.
+ */
+const SHORT_SECRETS = new Set<string>();
+const MIN_SHORT = 4;
+
+export function rememberExactSecretForRedaction(value: string): void {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (v.length >= MIN_TRACKED) KNOWN_SECRETS.add(v);
+  else if (v.length >= MIN_SHORT) SHORT_SECRETS.add(v);
+}
+
 /** Only for tests: nothing in the daemon ever needs to forget one. */
 export function forgetSecretsForRedaction(): void {
   KNOWN_SECRETS.clear();
+  SHORT_SECRETS.clear();
+}
+
+/**
+ * A card number anywhere in text: 13 to 19 digits, in groups or not, that
+ * pass the Luhn check. The check is what keeps an order number or a phone
+ * number from being blanked; a saved card is also redacted literally above.
+ */
+const CARD_RUN = /\b\d(?:[ -]?\d){12,18}\b/g;
+
+function luhn(digits: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let n = digits.charCodeAt(digits.length - 1 - i) - 48;
+    if (i % 2 === 1) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
+
+function redactCardNumbers(text: string): string {
+  return text.replace(CARD_RUN, (run) => {
+    const digits = run.replace(/\D/g, '');
+    /* Card numbers start 2-6 (Mastercard, Amex, Visa, Discover...); a millisecond timestamp starts with 1. */
+    if (digits.length < 13 || digits.length > 19 || !/^[2-6]/.test(digits) || !luhn(digits) || /^(\d)\1+$/.test(digits)) return run;
+    return `[card ending ${digits.slice(-4)}]`;
+  });
 }
 
 function escapeForRegExp(value: string): string {
@@ -523,7 +569,12 @@ export function redact(text: string): string {
       out = out.replace(new RegExp(escapeForRegExp(secret), 'g'), '[redacted]');
     }
   }
-  return out;
+  for (const secret of SHORT_SECRETS) {
+    if (out.includes(secret)) {
+      out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escapeForRegExp(secret)}(?![A-Za-z0-9])`, 'g'), '[redacted]');
+    }
+  }
+  return redactCardNumbers(out);
 }
 
 /** Redact inside an arbitrary JSON-serialisable value. */

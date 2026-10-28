@@ -59,6 +59,13 @@ const MAX_TIMEOUT_MS = 600_000;
 /** A heading is one line on a card, not a paragraph. */
 const MAX_WHY = 120;
 
+/**
+ * A saved key shorter than this is scrubbed by `redact` (whole words only);
+ * cutting a four-character value out of every place it appears would garble
+ * the output.
+ */
+const MIN_SCRUB = 8;
+
 /** Output kept per stream. A failing test run has to survive this intact. */
 const HEAD_CHARS = 20_000;
 const TAIL_CHARS = 20_000;
@@ -82,6 +89,13 @@ export interface ShellToolContext {
    * tab. Absent in tests and on a daemon without a terminal.
    */
   live?: (command: string, cwd: string) => ShellLive;
+  /**
+   * The saved keys this agent may use (credentials.ts), read WHEN THE COMMAND
+   * RUNS -- never earlier, so a key saved mid-run is there for the next
+   * command and a key taken back is gone from it. Their values go into the
+   * command's environment under their names; `used` is told which.
+   */
+  secrets?: () => { env: Record<string, string>; used: (names: string[]) => void };
 }
 
 const asString = (v: unknown, fallback = ''): string =>
@@ -104,6 +118,8 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
       'a `cd` in one call is forgotten by the next — write `cd sub && npm test` in a single ' +
       'command instead. ' +
       'Commit and push with git as you would by hand. ' +
+      'Keys the person saved for you (list_secrets) are in the environment: write $NAME and the value is passed in; ' +
+      'never print, echo or log one. ' +
       'Each call needs a person to approve it, and they see the exact command, so write it ' +
       'plainly and do not chain unrelated work into one line.',
     parameters: {
@@ -187,24 +203,40 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
       const plan = { file: shellFile(), argv: [shellFlag(), command] };
       const spawned = jail ? jail.wrap(plan.file, plan.argv) : { file: plan.file, args: plan.argv };
 
+      /*
+       * Saved keys, at execution. Added after `cleanEnv()`, which strips
+       * anything credential-shaped from the daemon's own environment: these
+       * are the person's, given to this agent on purpose.
+       */
+      const secrets = ctx.secrets?.() ?? null;
+      const injected = secrets?.env ?? {};
+      const names = Object.keys(injected);
+      /* A key the command printed is gone before anything else sees the output: the result, and the terminal panel. */
+      const scrub = (text: string): string => {
+        let out = text;
+        for (const v of Object.values(injected)) if (v.length >= MIN_SCRUB) out = out.split(v).join('[redacted]');
+        return out;
+      };
+
       let res;
       const live = ctx.live?.(command, ctx.cwd);
       try {
         res = await run(spawned.file, spawned.args, {
           cwd: ctx.cwd,
           timeoutMs,
-          env: cleanEnv(),
+          env: { ...cleanEnv(), ...injected },
           shell: false,
-          ...(live ? { onData: (stream: 'stdout' | 'stderr', chunk: string) => live.data(stream, chunk) } : {}),
+          ...(live ? { onData: (stream: 'stdout' | 'stderr', chunk: string) => live.data(stream, names.length ? redact(scrub(chunk)) : chunk) } : {}),
         });
       } finally {
         await jail?.close();
         live?.end(res?.code ?? null, res?.timedOut ?? false);
       }
       const deniedHosts = jail?.denied() ?? [];
+      if (names.length) secrets?.used(names);
 
-      const stdout = clamp(res.stdout);
-      const stderr = clamp(res.stderr);
+      const stdout = clamp(scrub(res.stdout));
+      const stderr = clamp(scrub(res.stderr));
 
       return {
         // `ok` is the command's own verdict. A failing test suite is a
