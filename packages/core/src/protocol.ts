@@ -117,7 +117,7 @@ import type {
  * `browser.dismissCheckNote`) and Performance (`metrics.agent`,
  * `metrics.workspace`).
  *
- * 6 from 0.11.21: saved logins (`login.list`, `login.save`, `login.remove`,
+ * 6 from 0.11.22 (0.11.21 was tagged but never published): saved logins (`login.list`, `login.save`, `login.remove`,
  * `login.reveal`, `login.requests`, `login.submit`, `login.skip`).
  *
  * 7 from 0.11.22: API keys, cards and bank accounts (`secret.*`, `card.*`,
