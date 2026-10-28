@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { approveRefusal, type Approval, type ApprovalKind, type CallNovelty } from '@harness/core';
+import { amountsDiffer, approveRefusal, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { botById } from '../state/store.js';
@@ -9,6 +9,7 @@ import { Orb, orbSeed } from './Orb.js';
 import { DiffView } from './DiffView.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import './approval.css';
+import './credentials.css';
 import './autonomy.css';
 
 function ArgsTable({ rows }: { rows: Record<string, unknown> }): JSX.Element {
@@ -41,6 +42,8 @@ interface ApprovalDetail {
   novelty?: CallNovelty;
   /** "8 of 10 toward asking less" (bots that learn, step 4), as it stood when asked. Absent: say nothing. */
   towardAskingLess?: { have: number; need: number } | null;
+  /** A command's card: the saved keys it can read, each marked the first time this agent uses it (credentials.ts). */
+  secrets?: Array<{ name: string; first: boolean }>;
   [key: string]: unknown;
 }
 
@@ -449,6 +452,84 @@ function RawDetail({ approval }: { approval: Approval }): JSX.Element | null {
   return approval.detail ? <pre className="code">{approval.detail}</pre> : null;
 }
 
+/**
+ * A saved card or bank account filled at a checkout (server checkoutTools.ts).
+ * The site and the page's total were read from the page by the browser; the
+ * stated amount is the agent's. Both amounts show when they differ, in plain
+ * words and no alarm colour: the person decides.
+ */
+function CheckoutBody({
+  detail,
+  kind,
+  cvc,
+  setCvc,
+}: {
+  detail: CheckoutDetail;
+  kind: 'card' | 'bank';
+  cvc: string;
+  setCvc: (v: string) => void;
+}): JSX.Element {
+  const differs = amountsDiffer(detail.statedAmount, detail.pageAmount);
+  const stated = detail.statedAmount !== 'not stated';
+  return (
+    <div className="cko">
+      <dl className="cko__list">
+        <div className="cko__row">
+          <dt>Site</dt>
+          <dd className="cko__site">{detail.merchant}</dd>
+        </div>
+        {stated || detail.pageAmount ? (
+          <div className="cko__row">
+            <dt>Amount</dt>
+            <dd className="cko__amount">{stated ? detail.statedAmount : detail.pageAmount}</dd>
+          </div>
+        ) : null}
+        <div className="cko__row">
+          <dt>{kind === 'card' ? 'Card' : 'Account'}</dt>
+          <dd>{detail.method}</dd>
+        </div>
+      </dl>
+      {differs ? (
+        <p className="cko__differs">
+          The page shows {detail.pageAmount}, not {detail.statedAmount}. Check the total before you say yes.
+        </p>
+      ) : null}
+      {kind === 'card' && detail.needsCvc ? (
+        <label className="cko__cvc">
+          <span className="label">Security code</span>
+          <input
+            className="field crf__mono"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={4}
+            placeholder="CVC"
+            value={cvc}
+            onChange={(e) => setCvc(e.target.value.replace(/\D+/g, '').slice(0, 4))}
+          />
+          <span className="hint">Used for this payment only, never saved.</span>
+        </label>
+      ) : null}
+      <p className="cko__note">The app fills this on {detail.merchant} only. It does not press Pay: your agent does that next, and asks you.</p>
+    </div>
+  );
+}
+
+/** A command's card: which saved keys it can read. Neutral, under the command. */
+function CommandKeys({ keys }: { keys: Array<{ name: string; first: boolean }> }): JSX.Element {
+  return (
+    <p className="cmd-keys">
+      <span>Can use your saved {keys.length === 1 ? 'key' : 'keys'}</span>
+      {keys.map((k) => (
+        <span key={k.name} className="chip crf__mono">
+          {k.name}
+          {k.first ? ' · first time' : ''}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 /** The button for a bot's request for access says what it does. Null for every other card. */
 function accessLabel(approval: Approval): string | null {
   /* Our action, so capitalised: the app logs in, the agent does not see how. */
@@ -518,6 +599,11 @@ export function ApprovalCard({
   const [decidingSelf, setDecidingSelf] = useState(false);
   const deciding = decidingSelf || busy;
   const justApproved = useJustNow(approval.state === 'granted' ? approval.decidedAt : null, APPROVED_MS);
+  /* A saved card or bank account filled at a checkout: its own body, its own button, and a security code box when the page asks. */
+  const checkoutOf = approval.kind === 'payment' ? parseCheckoutTarget(approval.target) : null;
+  const checkout = checkoutOf ? parseCheckoutDetail(approval.detail) : null;
+  const [cvc, setCvc] = useState('');
+  const [cvcNote, setCvcNote] = useState<string | null>(null);
   const bot = botById(state, approval.botId);
   const structured = structuredDetail(approval);
   const towardLess = structured?.towardAskingLess && typeof structured.towardAskingLess.have === 'number' ? structured.towardAskingLess : null;
@@ -555,6 +641,18 @@ export function ApprovalCard({
         }
       })
       .finally(() => setDecidingSelf(false));
+  };
+  /* The security code goes to the daemon first (`secure.cvc`), for this one fill; then the yes. */
+  const approveCheckout = (): void => {
+    if (deciding) return;
+    if (!cvc) return decide('approve_once');
+    setDecidingSelf(true);
+    void actions.holdCvc(approval.id, cvc).then((held) => {
+      setDecidingSelf(false);
+      if (!held.ok) return setCvcNote(held.message);
+      setCvc('');
+      decide('approve_once');
+    });
   };
   /* Setting up a new trigger: "yes" comes in two strengths, and off is the default one. */
   const creatingTrigger = approval.kind === 'trigger' && approval.target.startsWith('trigger:new:');
@@ -598,7 +696,7 @@ export function ApprovalCard({
       </header>
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
-      {approval.kind === 'trigger' || approval.kind === 'login' ? null : simple && approval.kind === 'artifact' ? (
+      {approval.kind === 'trigger' || approval.kind === 'login' || checkout ? null : simple && approval.kind === 'artifact' ? (
         outputLabel(approval.target) ? <p className="apr__target apr__target--plain">{outputLabel(approval.target)}</p> : null
       ) : (
         <p className={`apr__target${simple && toolId ? ' apr__target--plain' : ''}`} title={simple && toolId ? approval.target : undefined}>
@@ -609,7 +707,7 @@ export function ApprovalCard({
       <WhatIsNew novelty={structured?.novelty} />
 
       <p className="apr__meta">
-        <span>{KIND_ASK[approval.kind]}</span>
+        <span>{checkoutOf ? (checkoutOf.kind === 'card' ? 'Wants to fill a saved card at a checkout' : 'Wants to fill a saved bank account') : KIND_ASK[approval.kind]}</span>
         {shared && approval.startedBy ? <span>Started by {approval.startedBy}</span> : null}
         {structured?.server && approval.kind !== 'trigger' && !(simple && toolId) ? <span>{structured.server}</span> : null}
         <span>{formatRelative(approval.createdAt)}</span>
@@ -631,7 +729,9 @@ export function ApprovalCard({
         ) : null}
       </p>
 
-      <Detail approval={approval} />
+      {checkout && checkoutOf ? <CheckoutBody detail={checkout} kind={checkoutOf.kind} cvc={cvc} setCvc={setCvc} /> : <Detail approval={approval} />}
+      {approval.kind === 'shell' && structured?.secrets?.length ? <CommandKeys keys={structured.secrets} /> : null}
+      {cvcNote ? <p className="apr__notice">{cvcNote}</p> : null}
 
       {alsoOn.length > 0 ? <p className="apr__phone">Also on {alsoOn.join(' and ')}</p> : null}
 
@@ -694,14 +794,14 @@ export function ApprovalCard({
           <button
             type="button"
             className="btn btn--yes btn--tall"
-            disabled={deciding || refusal !== null}
-            onClick={() => decide('approve_once')}
+            disabled={deciding || refusal !== null || (checkout?.needsCvc === true && cvc.length > 0 && cvc.length < 3)}
+            onClick={() => (checkout ? approveCheckout() : decide('approve_once'))}
           >
             {deciding ? <Spinner /> : <Check />}
-            {deciding ? 'Deciding…' : accessLabel(approval) ?? 'Approve'}
+            {deciding ? 'Deciding…' : checkoutOf ? (checkoutOf.kind === 'card' ? 'Fill card' : 'Fill account') : accessLabel(approval) ?? 'Approve'}
           </button>
           )}
-          {canRemember && approval.kind !== 'trigger' ? (
+          {canRemember && approval.kind !== 'trigger' && approval.kind !== 'payment' ? (
             <button
               type="button"
               className="btn btn--yes-quiet btn--tall"
@@ -709,7 +809,7 @@ export function ApprovalCard({
               onClick={() => decide('approve_for_session')}
               title={
                 signIn
-                  ? 'This agent signs in with this login from now on without asking, while you are here. Settings › Logins takes it back.'
+                  ? 'This agent signs in with this login from now on without asking, while you are here. Settings › Passwords & keys takes it back.'
                   : 'Yes to this exact call for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.'
               }
             >

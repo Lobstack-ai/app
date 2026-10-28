@@ -3,6 +3,7 @@ import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
 import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
+import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_STEPS, CREDENTIAL_THREADS, CREDENTIAL_TOOL_CALLS } from './fixtures/credentials.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
 import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
@@ -1454,6 +1455,13 @@ runs.push(...LOGIN_RUNS);
 steps.push(...LOGIN_STEPS);
 toolCalls.push(...LOGIN_TOOL_CALLS);
 
+/* Keys, cards and bank accounts (fixtures/credentials.ts): a key asked for, a key used in a command, a card and its checkout. */
+threads.push(...CREDENTIAL_THREADS);
+messages.push(...CREDENTIAL_MESSAGES);
+runs.push(...CREDENTIAL_RUNS);
+steps.push(...CREDENTIAL_STEPS);
+toolCalls.push(...CREDENTIAL_TOOL_CALLS);
+
 /* ------------------------------------------------------------------ */
 /* Approvals                                                           */
 /* ------------------------------------------------------------------ */
@@ -1628,6 +1636,7 @@ const approvals: Approval[] = [
   },
 ];
 approvals.push(...LOGIN_APPROVALS);
+approvals.push(...CREDENTIAL_APPROVALS);
 
 /* ------------------------------------------------------------------ */
 /* Triggers                                                            */

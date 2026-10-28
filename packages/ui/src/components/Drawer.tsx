@@ -53,6 +53,7 @@ import './drawer.css';
 import { BotBrowserSignIn, ConnectorSignIn, signsInDirectly, useSignInAvailable } from './ConnectorSignIn.js';
 import { SkillPicker } from './SkillPicker.js';
 import { BotWallet } from './BotWallet.js';
+import { AgentKeys } from '../views/Credentials.js';
 import { Collapsible } from './Collapsible.js';
 import { usePresence, scrollMotion } from '../lib/presence.js';
 import { Tooltip } from './Tooltip.js';
@@ -800,6 +801,11 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
           <BotWallet botId={bot.id} />
         </Section>
       ) : null}
+
+      {/* Saved keys this agent may use (Settings › Passwords & keys). Ticks act at once. */}
+      <Section title="Keys" id="bot-keys">
+        <AgentKeys botId={bot.id} />
+      </Section>
 
       {/* Only while there is something to save. Learning's Keep, Reject and
           Revoke act at once; a greyed Save bar under them read as "press Save

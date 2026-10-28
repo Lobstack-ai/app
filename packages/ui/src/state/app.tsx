@@ -1499,6 +1499,93 @@ export class Actions {
     }
   }
 
+  /* ---------------------------------------------------------------- */
+  /* Keys, cards and bank accounts (core credentials.ts). Values go in  */
+  /* on save and submit, and come back only from the reveal calls,      */
+  /* which nothing keeps.                                                */
+  /* ---------------------------------------------------------------- */
+
+  /** A list, or null when the daemon keeps none (an older one). */
+  async listCredentials<M extends 'secret.list' | 'card.list' | 'bank.list'>(method: M): Promise<MethodResults[M] | null> {
+    try {
+      return await this.transport.request(method, {} as MethodParams[M]);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Saved, or the daemon's sentence about why not. */
+  async saveCredential<M extends 'secret.save' | 'card.save' | 'bank.save'>(
+    method: M,
+    input: MethodParams[M],
+  ): Promise<{ ok: true; saved: MethodResults[M] } | { ok: false; message: string }> {
+    try {
+      return { ok: true, saved: await this.transport.request(method, input) };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async removeCredential(method: 'secret.remove' | 'card.remove' | 'bank.remove', id: string): Promise<boolean> {
+    try {
+      await this.transport.request(method, { id });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /** A saved value, for Reveal. The caller shows it and forgets it. The daemon answers its owner only. */
+  async revealCredential<M extends 'secret.reveal' | 'card.reveal' | 'bank.reveal'>(
+    method: M,
+    id: string,
+  ): Promise<{ ok: true; value: MethodResults[M] } | { ok: false; message: string }> {
+    try {
+      return { ok: true, value: await this.transport.request(method, { id } as MethodParams[M]) };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Agents' requests for a key, a card or an account still waiting. Quiet when the daemon is older. */
+  async secureRequests(): Promise<MethodResults['secure.requests']> {
+    try {
+      return await this.transport.request('secure.requests', {});
+    } catch {
+      return [];
+    }
+  }
+
+  /** The secure form, sent. The value goes to the daemon's vault in this call and is not kept here. */
+  async submitSecure(input: MethodParams['secure.submit']): Promise<{ ok: true } | { ok: false; message: string }> {
+    try {
+      await this.transport.request('secure.submit', input);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async skipSecure(requestId: string): Promise<boolean> {
+    try {
+      return (await this.transport.request('secure.skip', { requestId })).ok;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /** The security code for one checkout fill, sent just before Approve. Held by the daemon in memory for that fill. */
+  async holdCvc(approvalId: string, cvc: string): Promise<{ ok: true } | { ok: false; message: string }> {
+    try {
+      await this.transport.request('secure.cvc', { approvalId, cvc });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   /** Hear one daemon event while a view is on screen. Returns the way to stop. */
   listen<E extends EventName>(event: E, handler: (data: EventPayloads[E]) => void): () => void {
     return this.transport.on(event, handler);

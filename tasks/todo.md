@@ -1,3 +1,66 @@
+# Passwords & keys: API keys, cards and bank accounts in the vault (2026-10-27)
+
+Branch `claude/secrets-vault`. Brandon: agents handle any credential like Grok Bot -- one short
+line and a secure form card in the chat, stored encrypted, the run carries on, and the model never
+sees a value. Built on the logins vault (PR #241). Not touching connectorTools/skillTools.
+
+- [x] **Core** `credentials.ts`: SavedSecret / SavedCard / SavedBankAccount (no values), inputs,
+      SecureRequest (secret | card | bank), secret-name rule, card brand + Luhn + expiry, last 4,
+      checkout detail builder/parser, `checkout:` target, `checkoutPolicy`, `secretsInCommand`
+- [x] **Protocol 7**: secret.*, card.*, bank.* (list/save/remove/reveal), secure.requests/submit/skip/cvc;
+      events `secure.requests`, `credentials.changed`; protocolSurface.json, harness.test
+- [x] **Server vault** `credentials.ts`: `credentials.json` metadata (owner-only file), values in the
+      vault under `secret:/card:/bank:<id>`, per-person ownership like logins, reveal owner-only,
+      grants per agent, first use per agent, requests that wait (one per need per run, unattended refused),
+      CVC held in memory for one fill only, never persisted
+- [x] **redact**: short saved values (4-7 chars) matched on word boundaries; Luhn-valid card numbers
+- [x] **Keys tools** `secretTools.ts`: list_secrets (names + descriptions), request_secret (card in chat,
+      waits, returns only `$NAME`, grants the asking agent)
+- [x] **Injection**: granted secrets into the env of `shell` commands (at execution) and the agent's
+      stdio connector processes (not the browser); values scrubbed from command output; the shell
+      card names the saved keys a command can read, marked the first time per agent
+- [x] **Browser** `checkout.ts` (pure): https + exact host pinning, no IPs, page total reader;
+      page script to mark card/bank fields; session `inspectCheckout` / `fillPayment` (top frame +
+      known processor frames, host re-checked before each field, never presses pay, values masked);
+      live socket `inspect` / `fillpay`
+- [x] **Checkout tools** `checkoutTools.ts`: list_payment_methods, request_payment_method,
+      fill_payment (kind `payment`, target `checkout:<card|bank>:<id>`; card from the page's real host
+      and total; handler re-checks host against the approved card; fails closed without a card)
+- [x] **Policy**: a checkout fill always asks -- no session rule, no Allow rule, no earned permission,
+      never "always allow" (decideApproval refuses it), never unattended, never from a phone
+- [x] **Prompt**: "What you can do here" names saved keys; tool family; browser-help wording
+- [x] **UI**: Settings › Passwords & keys (tab id kept `logins`): Logins, Keys, Cards, Bank accounts;
+      add/edit/delete; Reveal behind a confirm, owner only; numbers masked to last 4; agent ticks on a key;
+      Keys in the agent's drawer; in-chat secure form cards for key/card/bank; checkout approval card
+      (merchant host, both amounts when they differ, last 4, CVC box when the page asks)
+- [x] **Fixtures**: key request, key used in a command, card saved, checkout approval, Settings sections
+- [x] **Tests**: core, server, browser, ui as listed in the brief; all existing green
+- [x] **Screens**: dark + light of every card and section into /tmp/claude-0/secrets-vault/
+- [x] **Commit + push** `claude/secrets-vault`
+
+## Decisions worth knowing
+
+- **No CVC is stored** (as asked). The checkout card shows a security code box only when the page has one;
+  the code goes to the daemon (`secure.cvc`), is held in memory for that one fill (5 min max) and is gone.
+  Left empty, the fill leaves the box for the person.
+- **Approval kind stays `payment`**, target `checkout:<card|bank>:<id>`. The gate answers it before the
+  wallet's spending rules, so no allowance can auto-approve a card. `decideApproval` refuses
+  `approve_for_session` on every `payment`; phones already refuse money.
+- **Card fields inside a processor's frame** (Stripe, Braintree, Adyen, a short list) are filled; any other
+  frame never is. Bank details go into the top page only.
+- **Keys are injected into every granted agent's commands, not only ones naming `$KEY`**, so scripts that
+  read the env work. The card names the keys the command writes, plus each key's first use by that agent.
+- **Copilot engine:** its built-in shell is the SDK's; keys reach our `shell` tool and stdio connectors only.
+- **Screenshots paint over filled card boxes** (and any `cc-*` field): a number in a text box is pixels the
+  model would otherwise read.
+
+## Review
+
+Typecheck clean; core 825, browser 215 (+ real-Chromium checkout fills), server 1659, store 129, runtime 243,
+ui 1156 tests green. Screens in /tmp/claude-0/secrets-vault/.
+
+---
+
 # Agents as plugins: connectors, skills, schedules (2026-10-20)
 
 Branch `claude/agent-plugins`. Approved plan (Brandon, 2026-10-20): explain the pending
