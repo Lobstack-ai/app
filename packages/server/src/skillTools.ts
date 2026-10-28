@@ -2,11 +2,14 @@
  * A bot looking after skills: the SKILL.md procedures a bot follows.
  *
  *   list_skills    the workspace's skills (marking the ones you use) and the
- *                  library's, not yet added
+ *                  library's, not yet added; `search` finds one by the job
  *   read_skill     one skill's whole SKILL.md
  *   save_skill     write a new skill, or replace one's description and body
  *   attach_skill   start using a skill (adding it from the library first if
- *                  that is where it is)
+ *                  that is where it is). In a conversation this is the skill
+ *                  card ("Add the skill <title>"): one per skill per run, a no
+ *                  is remembered for the conversation, and a yes reopens the
+ *                  run with the skill in its instructions (2026-10-27)
  *   detach_skill   stop using one
  *   delete_skill   remove one from the workspace, and from every bot using it
  *
@@ -26,6 +29,7 @@ import { renderSkillFile, skillLibrary, slugify, unifiedDiff, type Id, type Loca
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { installStarterSkill } from './seed.js';
+import { declinedInRun, declinedInThread, UNATTENDED_SETUP_REQUEST } from './setupTools.js';
 import { addSkill, bindSkill, removeSkill, updateSkill } from './skillService.js';
 import { MAX_SKILL_CHARS } from './skills-distill.js';
 import { redact } from './vault.js';
@@ -34,6 +38,23 @@ export interface SkillToolContext {
   store: Store;
   bus: EventBus;
   botId: Id;
+  /** The conversation, for remembering a no to a skill card in it. */
+  threadId?: Id;
+  /** In a run (orchestrator): the setup rules attach_skill shares with request_connector. Absent: none of them. */
+  setup?: {
+    runId: () => Id;
+    unattended: () => boolean;
+    /** Setup cards this run already put to the person. */
+    asked: () => Set<string>;
+    /** A yes changed what the run has; it reopens with it. */
+    onChanged: (gained?: string) => void;
+  };
+}
+
+/** Words a search for a skill is matched on. */
+function skillMatches(words: string[], hay: string): boolean {
+  const h = hay.toLowerCase();
+  return words.every((w) => h.includes(w));
 }
 
 export const SKILL_TOOLS = ['list_skills', 'read_skill', 'save_skill', 'attach_skill', 'detach_skill', 'delete_skill'] as const;
@@ -117,17 +138,30 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
       name: 'list_skills',
       description:
         'List the skills in this workspace -- SKILL.md procedures agents follow -- marking the ones you use, and the ' +
-        'library\'s skills not yet added here. read_skill shows one in full.',
+        'library\'s skills not yet added here. With search, only the ones that fit a job ("invoice", "weekly report"). ' +
+        'read_skill shows one in full; attach_skill puts the one that fits to the person as a card.',
       readOnly: true,
-      parameters: { type: 'object', properties: {} },
-      handler: async () => {
+      parameters: {
+        type: 'object',
+        properties: { search: { type: 'string', description: 'The job, in a few words: "payout reconciliation", "release notes".' } },
+      },
+      handler: async (args) => {
         const mineIds = new Set(bot()?.skillIds ?? []);
         const here = store.skills.list();
+        const words = str(obj(args).search).trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const inWorkspace = here
+          .filter((s) => !words.length || skillMatches(words, `${s.slug} ${s.title} ${s.description} ${s.category} ${s.tags.join(' ')}`))
+          .map((s) => ({ name: s.slug, title: s.title, description: s.description, youUseIt: mineIds.has(s.id) }));
+        const inLibrary = skillLibrary(here.map((s) => s.slug))
+          .filter((e) => !e.installed)
+          .filter((e) => !words.length || skillMatches(words, `${e.slug} ${e.title} ${e.description} ${e.category}`))
+          .map((e) => ({ name: e.slug, title: e.title, description: e.description }));
         return {
-          inWorkspace: here.map((s) => ({ name: s.slug, title: s.title, description: s.description, youUseIt: mineIds.has(s.id) })),
-          inLibrary: skillLibrary(here.map((s) => s.slug))
-            .filter((e) => !e.installed)
-            .map((e) => ({ name: e.slug, title: e.title, description: e.description })),
+          inWorkspace,
+          inLibrary,
+          ...(words.length && inWorkspace.length + inLibrary.length === 0
+            ? { note: `No skill fits "${words.join(' ')}". Carry on without one; do not write one unless the person asks.` }
+            : {}),
         };
       },
     },
@@ -195,8 +229,10 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
     {
       name: 'attach_skill',
       description:
-        'Start using a skill yourself, from this workspace or the library (added to the workspace first). It is read at ' +
-        'the start of every conversation from then on. Always asks the person.',
+        'Start using a skill yourself, from this workspace or the library (added to the workspace first). The person ' +
+        'sees one card, "Add the skill <title>", and says yes or not now; after a yes the skill is in your instructions ' +
+        'from the next turn of this same run. Say why in one short line before you call it. It is read at the start of ' +
+        'every conversation from then on.',
       readOnly: false,
       kind: 'setup',
       parameters: { type: 'object', properties: { skill: { type: 'string', description: 'By name or title.' } }, required: ['skill'] },
@@ -205,13 +241,25 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
       detailFor: (args) => {
         const a = obj(args);
         const s = find(a.skill);
-        if (s) {
-          if ((bot()?.skillIds ?? []).includes(s.id)) throw new SkillToolError(`You already use "${s.slug}".`);
-          return redact(`${s.title}\n${s.description}`);
+        const lib = s ? undefined : fromLibrary(a.skill);
+        if (s && (bot()?.skillIds ?? []).includes(s.id)) throw new SkillToolError(`You already use "${s.slug}".`);
+        if (!s && !lib) throw new SkillToolError(`There is no skill called "${str(a.skill)}". list_skills shows them.`);
+        const slug = s?.slug ?? lib!.slug;
+        const setup = ctx.setup;
+        if (setup) {
+          if (setup.unattended()) throw new SkillToolError(UNATTENDED_SETUP_REQUEST);
+          if (declinedInThread(store, ctx.threadId, (t) => t === `attach_skill:${slug}`)) {
+            throw new SkillToolError(`The person said no to the skill "${slug}" earlier in this conversation. Do not ask again: carry on without it.`);
+          }
+          if (declinedInRun(store, setup.runId())) {
+            throw new SkillToolError('The person already said no to a suggestion in this run. Do not suggest another: carry on with what you have.');
+          }
+          if (setup.asked().has(`skill:${slug}`)) {
+            throw new SkillToolError('You already asked the person for this in this run. Do not ask again: carry on without it.');
+          }
+          setup.asked().add(`skill:${slug}`);
         }
-        const lib = fromLibrary(a.skill);
-        if (!lib) throw new SkillToolError(`There is no skill called "${str(a.skill)}". list_skills shows them.`);
-        return redact(`${lib.title} (from the library)\n${lib.description}`);
+        return s ? redact(`${s.title}\n${s.description}`) : redact(`${lib!.title} (from the library)\n${lib!.description}`);
       },
       handler: async (args) => {
         const a = obj(args);
@@ -224,6 +272,14 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
           s = installed.skill;
         }
         bindSkill(deps, botId, s.id, true);
+        if (ctx.setup) {
+          ctx.setup.onChanged(`the skill ${s.title}`);
+          return {
+            ok: true,
+            using: s.slug,
+            text: `You use the skill ${s.title} now. It is in your instructions from the next turn of this run: end this reply with one short line.`,
+          };
+        }
         return { ok: true, using: s.slug };
       },
     },

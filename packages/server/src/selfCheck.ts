@@ -164,8 +164,10 @@ export function selfCheckFor(reply: string, have: readonly string[], cap: Capabi
 }
 
 /** The turn that carries a run on after a setup card's yes changed its tools. */
-export function continueNote(cap: CapabilityState): string {
+export function continueNote(cap: CapabilityState, gained: readonly string[] = []): string {
   const got: string[] = [];
+  /* Apps and skills a card gave (request_connector, attach_skill), by name. */
+  if (gained.length) got.push([...new Set(gained)].join(', '));
   if (cap.repo.kind === 'ready') got.push(`a working copy of ${cap.repo.name} with shell and file tools`);
   if (cap.desktop === 'on') got.push(`desktop control inside ${(cap.desktopApps ?? []).join(', ') || 'the allowed apps'}`);
   if (cap.connectors.some((c) => c.writes)) got.push('write access through ' + cap.connectors.filter((c) => c.writes).map((c) => c.label).join(', '));

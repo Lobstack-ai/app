@@ -9,6 +9,8 @@
  *
  *   request_repo_binding      -> a working copy of a repository (clone, bind)
  *   request_connector_writes  -> changes through a read-only connector
+ *   request_connector         -> an app: given to this agent, or connected in
+ *                                the card and then given (2026-10-27)
  *   request_computer_control  -> the person's screen, as a last resort
  *
  * All three are `setup` approvals: they always ask, "always allow" is never
@@ -20,6 +22,8 @@
 import {
   nativeRouteFor,
   type CapabilityState,
+  type Connector,
+  type ConnectorCatalogEntry,
   type Id,
   type LocalToolSpec,
   type Repo,
@@ -27,9 +31,9 @@ import {
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { allowsWrites } from './connectors/manager.js';
-import { catalogEntry } from './connectors/catalog.js';
+import { catalogEntry, CONNECTOR_CATALOG, offeredCatalog } from './connectors/catalog.js';
 import { gitMissingMessage, hasGit, type RepoManager } from './git.js';
-import type { SecretVault } from './vault.js';
+import { redact, type SecretVault } from './vault.js';
 
 /** Throwing from `detailFor` returns the reason to the model and asks nobody (runtime.ts). */
 export class SetupRefusal extends Error {}
@@ -219,6 +223,12 @@ export interface SetupToolContext {
   store: Store;
   botId: Id;
   botName: string;
+  /** The conversation: a no to an app here is remembered for it. Absent: nothing is remembered. */
+  threadId?: Id;
+  /** The run making the call, read per call: one session serves many runs. */
+  runId?: () => Id;
+  /** Nobody is watching the run making the call, read per call. */
+  unattended?: () => boolean;
   /** Needs already asked for in this run ("repo:…", "writes:…", "computer"): one card each. */
   askedThisRun: () => Set<string>;
   /** Present when repositories can be bound here. */
@@ -230,8 +240,8 @@ export interface SetupToolContext {
     allowedApps: () => readonly string[];
     grant: (apps: readonly string[]) => void;
   };
-  /** Told when a yes changes the run's tools, so the run reopens with them. */
-  onChanged: () => void;
+  /** Told when a yes changes the run's tools, so the run reopens with them; `gained` names what, for the note. */
+  onChanged: (gained?: string) => void;
   /** For telling the window a connector changed. */
   bus?: Pick<EventBus, 'emit'>;
 }
@@ -335,6 +345,8 @@ export function buildSetupTools(ctx: SetupToolContext): LocalToolSpec[] {
     },
   });
 
+  tools.push(buildRequestConnector(ctx));
+
   if (ctx.desktop) {
     const desktop = ctx.desktop;
     tools.push({
@@ -396,4 +408,210 @@ export function buildSetupTools(ctx: SetupToolContext): LocalToolSpec[] {
 function appsOf(v: unknown): string[] {
   const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : [];
   return [...new Set(list.map((x) => String(x).trim()).filter(Boolean))].slice(0, 5);
+}
+
+/* ------------------------------------------------------------------ */
+/* Apps: request_connector                                              */
+/* ------------------------------------------------------------------ */
+
+/** Said to a run nobody is watching, which no card can reach. */
+export const UNATTENDED_SETUP_REQUEST =
+  'Nobody is watching this run, so nobody can answer a card. Say in one line what you need and why (ask_human), then stop.';
+
+/**
+ * The person said no to this, by pressing Not now, in this conversation. A
+ * policy refusal (a run with nobody watching) is not a no from anyone.
+ */
+export function declinedInThread(store: Store, threadId: Id | undefined, matches: (target: string) => boolean): boolean {
+  if (!threadId) return false;
+  return store.approvals.listByThread(threadId).some((a) => a.state === 'denied' && a.decidedBy === 'person' && matches(a.target));
+}
+
+/** A card that suggests an app or a skill (the in-chat setup cards). */
+export function isSuggestionTarget(target: string): boolean {
+  return target.startsWith('request_connector:') || target.startsWith('attach_skill:');
+}
+
+/** The person said no to a suggestion in this run already: the rule is one suggestion, never after a no. */
+export function declinedInRun(store: Store, runId: Id | undefined): boolean {
+  if (!runId) return false;
+  return store.approvals.listByRun(runId).some((a) => a.state === 'denied' && a.decidedBy === 'person' && isSuggestionTarget(a.target));
+}
+
+/**
+ * The library entry a request names: its kind or its name ("stripe",
+ * "Google Calendar"), then a name that contains it, then every word of it in
+ * what the entry is for. Throws a plain sentence when nothing, or more than
+ * one thing, fits.
+ */
+export function resolveService(input: string): ConnectorCatalogEntry {
+  const q = input.trim().toLowerCase();
+  if (!q) throw new SetupRefusal('Say which app, by name: "Stripe", "Google Calendar".');
+  const offered = offeredCatalog().filter((e) => !e.custom);
+  const exact = offered.find((e) => e.kind.toLowerCase() === q || e.label.toLowerCase() === q);
+  if (exact) return exact;
+  const named = offered.filter((e) => e.label.toLowerCase().includes(q) || q.includes(e.label.toLowerCase()));
+  if (named.length === 1) return named[0]!;
+  const words = q.split(/\s+/).filter(Boolean);
+  const found = named.length > 1
+    ? named
+    : offered.filter((e) => {
+        const hay = `${e.kind} ${e.label} ${e.blurb} ${e.category} ${e.examples.join(' ')}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      });
+  if (found.length === 1) return found[0]!;
+  if (found.length > 1) {
+    throw new SetupRefusal(
+      `"${input.trim()}" could be ${found.slice(0, 6).map((e) => e.label).join(', ')}. Pick the one the job needs and call request_connector with its name.`,
+    );
+  }
+  throw new SetupRefusal(
+    `Nothing in the app library is called "${input.trim()}". If it has an MCP server, the person can add it in Apps as a ` +
+      'custom tool; otherwise you may be able to do it in your browser. Say so in one line.',
+  );
+}
+
+/**
+ * The kinds that are this app: the entry's own, and any older entry with the
+ * same name (`stripe` from before `stripe-hosted`). A workspace that added
+ * Stripe the old way has Stripe; asking it to connect Stripe again is wrong.
+ */
+export function kindsOf(entry: ConnectorCatalogEntry): Set<string> {
+  const name = entry.label.toLowerCase();
+  return new Set([entry.kind, ...CONNECTOR_CATALOG.filter((e) => !e.custom && e.label.toLowerCase() === name).map((e) => e.kind)]);
+}
+
+/** This app's connectors in the workspace. */
+function ofApp(store: Store, entry: ConnectorCatalogEntry): Connector[] {
+  const kinds = kindsOf(entry);
+  return store.connectors.list().filter((c) => kinds.has(c.kind));
+}
+
+/** The connector a yes gives the agent: the newest of that app, a working one first. */
+function newestOfApp(store: Store, entry: ConnectorCatalogEntry): Connector | undefined {
+  const all = ofApp(store, entry);
+  const by = (a: Connector, b: Connector): number => Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  return [...all.filter((c) => c.status !== 'error').sort(by), ...all.filter((c) => c.status === 'error').sort(by)][0];
+}
+
+/**
+ * `request_connector`: one card, and the job carries on.
+ *
+ *   in the workspace, not this agent's  -> "Give <Agent> access to <App>"
+ *   not in the workspace                -> the card connects it (sign in,
+ *                                          or the entry's own fields), then
+ *                                          the same yes gives it
+ *   not offered yet (`requested`)       -> no card: the reason, so the agent
+ *                                          can suggest the way that works
+ *
+ * THE AGENT ONLY ASKS. The connecting happens in the window, through the same
+ * `connector.signIn` / `connector.add` the Apps screen uses, and the yes is
+ * the person's `approval.decide`; this handler then ticks the connector for
+ * this agent and nothing else. No setting, field or token is read here, and
+ * the result names the app and nothing more.
+ */
+function buildRequestConnector(ctx: SetupToolContext): LocalToolSpec {
+  const { store } = ctx;
+  const mode = (entry: ConnectorCatalogEntry): 'grant' | 'connect' => (ofApp(store, entry).length > 0 ? 'grant' : 'connect');
+  const safeEntry = (args: unknown): ConnectorCatalogEntry | null => {
+    try {
+      return resolveService(str(obj(args).service));
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    name: 'request_connector',
+    description:
+      'Ask the person, with one card in this conversation, for an app (a connector such as Stripe, Notion or Google ' +
+      'Calendar) the job needs. If the workspace has it, the card gives it to you in one click; if not, the person ' +
+      'connects it right in the card. Either way its tools arrive in the next turn of this same run. Say why in one ' +
+      'short line before you call it -- no steps, no menu. If the app cannot be connected yet you get the reason back ' +
+      'instead of a card: suggest the way that works. Never ask for a token or a password in chat.',
+    readOnly: false,
+    kind: 'setup',
+    parameters: {
+      type: 'object',
+      properties: {
+        service: { type: 'string', description: 'The app, by name: "Stripe", "Google Calendar", "notion".' },
+        reason: { type: 'string', description: 'One short sentence the person reads: what you will do with it.' },
+      },
+      required: ['service', 'reason'],
+    },
+    targetFor: (args) => {
+      const e = safeEntry(args);
+      return e ? `request_connector:${mode(e)}:${e.kind}` : `request_connector:connect:${str(obj(args).service).trim().toLowerCase()}`;
+    },
+    intentionFor: (args) => {
+      const e = safeEntry(args);
+      if (!e) return `Connect ${str(obj(args).service).trim() || 'an app'}`;
+      return mode(e) === 'grant' ? `Give ${ctx.botName} access to ${e.label}` : `Connect ${e.label}`;
+    },
+    detailFor: (args) => {
+      const a = obj(args);
+      if (ctx.unattended?.()) throw new SetupRefusal(UNATTENDED_SETUP_REQUEST);
+      const entry = resolveService(str(a.service));
+      const bot = store.bots.get(ctx.botId);
+      const added = ofApp(store, entry);
+      const mine = added.find((c) => bot?.connectorIds.includes(c.id));
+      if (mine) {
+        throw new SetupRefusal(
+          mine.status === 'error'
+            ? `You already have ${mine.label}, but it is not working: say so in one line; the person can check it in Apps → ${mine.label}.`
+            : `You already have ${mine.label}. Use its tools.`,
+        );
+      }
+      if (entry.status === 'requested') {
+        throw new SetupRefusal(
+          `${entry.label} cannot be connected yet${entry.pendingNote ? `: ${entry.pendingNote}` : '.'} No card was shown. ` +
+            'Suggest the way that works now in one line, and request that app instead if it fits.',
+        );
+      }
+      const kinds = kindsOf(entry);
+      const forKind = (t: string): boolean => t.startsWith('request_connector:') && kinds.has(t.split(':').slice(2).join(':'));
+      if (declinedInThread(store, ctx.threadId, forKind)) {
+        throw new SetupRefusal(`The person said no to ${entry.label} earlier in this conversation. Do not ask again: carry on without it.`);
+      }
+      if (declinedInRun(store, ctx.runId?.())) {
+        throw new SetupRefusal('The person already said no to a suggestion in this run. Do not suggest another: carry on with what you have.');
+      }
+      once(ctx, `connector:${entry.label.toLowerCase()}`);
+      ctx.askedThisRun().add(`connector:${entry.label.toLowerCase()}`);
+      const reason = redact(str(a.reason).replace(/\s+/g, ' ').trim()).slice(0, 300);
+      const how =
+        added.length > 0
+          ? `${added[0]!.label} is already connected in this workspace. Approve to give it to ${ctx.botName}; ${ctx.botName} carries on by itself.`
+          : `Connect ${entry.label} here. ${ctx.botName} never sees the sign-in or any key: it is kept encrypted on this computer. ` +
+            `Once it is connected, ${ctx.botName} has it and carries on by itself.`;
+      return `${reason || `${ctx.botName} needs ${entry.label} for this.`}\n\n${how}`;
+    },
+    handler: async (args) => {
+      const entry = resolveService(str(obj(args).service));
+      const bot = store.bots.get(ctx.botId);
+      if (!bot) return { ok: false, text: 'This agent has been removed.' };
+      const have = ofApp(store, entry).find((c) => bot.connectorIds.includes(c.id));
+      if (have) {
+        /* Ticked in the window already (the person did it by hand): the run still reopens with it. */
+        ctx.onChanged(have.label);
+        return { ok: true, app: have.label, text: `${have.label} is yours. Its tools arrive in the next turn of this run: end this reply with one short line.` };
+      }
+      const pick = newestOfApp(store, entry);
+      if (!pick) {
+        return {
+          ok: false,
+          app: entry.label,
+          text: `${entry.label} was not connected, so nothing changed. Carry on without it, or say in one line what you cannot do without it.`,
+        };
+      }
+      const updated = store.bots.update(bot.id, { connectorIds: [...bot.connectorIds, pick.id] });
+      ctx.bus?.emit('bot.updated', { bot: updated });
+      ctx.onChanged(pick.label);
+      return {
+        ok: true,
+        app: pick.label,
+        text: `${pick.label} is connected and given to you. Its tools arrive in the next turn of this run: end this reply with one short line.`,
+      };
+    },
+  };
 }
