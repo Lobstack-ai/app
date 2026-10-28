@@ -107,7 +107,7 @@ import type { LoginVault } from './logins.js';
 import { buildLoginTools } from './loginTools.js';
 import { withKeyEnv, type CredentialVault } from './credentials.js';
 import { buildSecretTools } from './secretTools.js';
-import { buildCheckoutTools } from './checkoutTools.js';
+import { CheckoutHolds, buildCheckoutTools } from './checkoutTools.js';
 
 /**
  * The orchestrator.
@@ -899,7 +899,7 @@ export class Orchestrator {
     /* A checkout fill: its security code is armed by a yes and forgotten by a no; a no lets the page go. */
     if (approval.kind === 'payment' && isCheckoutTarget(approval.target)) {
       this.opts.credentials?.settleCvc(approval.id, decision !== 'deny', { botId: approval.botId, target: approval.target });
-      if (decision === 'deny') void this.opts.liveBrowser?.holdPayment(approval.botId, false);
+      if (decision === 'deny') this.checkoutHolds.release(approval.botId, parseDetail(approval.detailJson).args);
     }
     /* A saved login: "Always for this agent" is kept on the login, for this agent (logins.ts). */
     if (approval.kind === 'login' && decision === 'approve_for_session') {
@@ -1132,8 +1132,10 @@ export class Orchestrator {
   private readonly computerGrants = new Map<string, number>();
   /** Agents that filled a saved card or account on a page: their next action on a page asks (`mustAsk`). */
   private readonly filledCheckout = new Set<Id>();
-  /** Agents whose browser is held while a checkout card waits, so a run's end can let go. */
-  private readonly paymentHeld = new Set<Id>();
+  /** The holds on agents' browsers while checkout cards wait, one per card (checkoutTools.ts). */
+  private readonly checkoutHolds = new CheckoutHolds({
+    holdPayment: (botId: Id, on: boolean, hold?: string) => this.opts.liveBrowser?.holdPayment(botId, on, hold) ?? Promise.resolve(false),
+  });
 
   attachDesktop(desktop: DesktopService): void {
     this.desktop = desktop;
@@ -2064,22 +2066,23 @@ export class Orchestrator {
           const live = terminal
             ? { live: (command: string, cwd: string) => terminal.botCommand({ botId: bot.id, botName: bot.name, threadId: thread.id, command, cwd }) }
             : {};
+          /* Granted keys, read as each command runs, for the run doing it: only the keys this
+             command names, or that the person set for every command (credentials.ts `keysForCommand`). */
+          const vault = this.opts.credentials;
+          const secrets = vault
+            ? {
+                secrets: (command: string) => {
+                  const who = { botId: bot.id, startedBy: current().startedBy };
+                  return { env: vault.envFor(who, vault.keysForCommand(who, command)), used: (names: string[]) => vault.markUsed(who, names) };
+                },
+              }
+            : {};
           repoTools = [
             buildShellTool({
               repo,
               cwd: wt.path,
               branch: wt.branch,
-              /* Granted keys, read as each command runs, for the run doing it. */
-              ...(this.opts.credentials
-                ? {
-                    /* Only the keys this command names, or that the person set for every command (credentials.ts `keysForCommand`). */
-                    secrets: (command: string) => {
-                      const who = { botId: bot.id, startedBy: current().startedBy };
-                      const vault = this.opts.credentials!;
-                      return { env: vault.envFor(who, vault.keysForCommand(who, command)), used: (names: string[]) => vault.markUsed(who, names) };
-                    },
-                  }
-                : {}),
+              ...secrets,
               ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
               ...live,
             }),
@@ -2332,7 +2335,7 @@ export class Orchestrator {
       localTools.push(...buildSecretTools({ credentials, bus: this.bus, botId: bot.id, threadId: thread.id, run }));
       if (hub) {
         localTools.push(
-          ...buildCheckoutTools({ credentials, hub, bus: this.bus, botId: bot.id, threadId: thread.id, run, onFilled: () => void this.filledCheckout.add(bot.id) }),
+          ...buildCheckoutTools({ credentials, hub, holds: this.checkoutHolds, bus: this.bus, botId: bot.id, threadId: thread.id, run, onFilled: () => void this.filledCheckout.add(bot.id) }),
         );
       }
     }
@@ -2715,13 +2718,19 @@ export class Orchestrator {
         if (!open) return;
         active.openToolSteps.delete(event.toolCallId);
         /*
-         * The page a card was filled on is left behind only when the agent
-         * goes somewhere else (navigate, back, another tab). A click -- even
-         * one a person approved -- does not end it: it may not have been the
-         * submit, and the next one must still ask.
+         * The page a card was filled on is left behind only when its own
+         * document goes: a real navigation of that tab, or the tab closing.
+         * The browser knows (session.ts `filledPageOpen`); no tool's name
+         * decides it -- a fragment link, a same-URL navigate, another tab
+         * opened or closed leave the filled page where it was. Asked after
+         * every browser call, while the rule is in force; until a clear "gone"
+         * comes back, every action keeps asking.
          */
-        if (event.ok && this.filledCheckout.has(active.botId) && open.server === 'browser' && /(^|[./])browser_(navigate|back|new_tab|close_tab)$/.test(open.tool ?? '')) {
-          this.filledCheckout.delete(active.botId);
+        if (this.filledCheckout.has(active.botId) && open.server === 'browser' && this.opts.liveBrowser) {
+          const botId = active.botId;
+          void this.opts.liveBrowser.filledPageOpen(botId).then((stillThere) => {
+            if (stillThere === false) this.filledCheckout.delete(botId);
+          });
         }
 
         /*
@@ -2837,6 +2846,8 @@ export class Orchestrator {
      * through and is refused exactly as in a real run.
      */
     if (active.dryRun && outcome.action !== 'auto_deny' && actsInDryRun(ask)) {
+      /* Nothing is filled in a dry run, so its card's hold goes now. */
+      if (ask.kind === 'payment' && isCheckoutTarget(ask.target)) this.checkoutHolds.release(bot.id, ask.args);
       const result = simulatedResult(
         { intention: redact(ask.intention), target: redact(ask.target), detail: redact(ask.detail) },
         outcome,
@@ -2905,10 +2916,9 @@ export class Orchestrator {
     /*
      * A checkout card's page was held by its tool before the card was built
      * (checkoutTools.ts `detailFor`), so nothing could move it in between.
-     * Noted here so the run's end lets go; a refusal lets go now.
+     * A refusal lets go now; the run's end lets go of any left.
      */
-    if (ask.kind === 'payment' && isCheckoutTarget(ask.target)) this.paymentHeld.add(bot.id);
-    if (outcome.action === 'auto_deny' && ask.kind === 'payment' && isCheckoutTarget(ask.target)) void this.opts.liveBrowser?.holdPayment(bot.id, false);
+    if (outcome.action === 'auto_deny' && ask.kind === 'payment' && isCheckoutTarget(ask.target)) this.checkoutHolds.release(bot.id, ask.args);
 
     if (outcome.action === 'auto_deny') {
       record('denied', outcome.reason);
@@ -3346,7 +3356,7 @@ export class Orchestrator {
     this.runs.delete(active.runId);
     this.desktop?.released(active.runId);
     /* A checkout card that never got its answer must not leave the agent's browser held. */
-    if (this.paymentHeld.delete(active.botId)) void this.opts.liveBrowser?.holdPayment(active.botId, false);
+    this.checkoutHolds.releaseRun(active.runId);
 
     // Release anything the run is still holding. Without this, a run that
     // fails while an approval is pending leaves the bot showing "needs you"

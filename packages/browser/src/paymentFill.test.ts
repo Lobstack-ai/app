@@ -85,6 +85,8 @@ async function open(): Promise<BrowserSession> {
     [`https://${MERCHANT}/nested`]: NESTED,
     'https://ads.lumen-goods-partner.example/wrapper': AD_WRAPPER,
     [`https://${MERCHANT}/echo`]: ECHO,
+    [`https://${MERCHANT}/pay#review`]: CHECKOUT,
+    [`https://${MERCHANT}/thanks`]: ECHO,
   };
   await s.activePage()!.context().route('**/*', (route) => {
     const body = routes[route.request().url()];
@@ -294,6 +296,113 @@ describe('the review: a fill is bound to the page, the total, and the checkoutâ€
       expect(s.activePage()!.url()).toBe(`https://${MERCHANT}/pay`);
       await over(s, { type: 'hold', on: false }, 'held');
       expect((await s.navigate('https://evil.example/pay')).isError).toBeFalsy();
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+});
+
+describe('review 3: the filled page lasts until its document goes', () => {
+  const check = (s: BrowserSession) => over<{ open: boolean | null }>(s, { type: 'filledcheck' }, 'filledstate');
+
+  it('a fragment or a same-document change keeps it; a real navigation ends it', async () => {
+    const s = await open();
+    try {
+      expect((await check(s)).open).toBe(false);
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      expect((await check(s)).open).toBe(true);
+      /* Same document: a fragment, a history entry pushed by the page. */
+      await s.activePage()!.evaluate(() => {
+        location.hash = 'review';
+        history.pushState({}, '', '/pay?step=confirm');
+      });
+      expect((await check(s)).open).toBe(true);
+      /* Another tab opened and closed leaves it as it was. */
+      await s.newTab(`https://${MERCHANT}/thanks`);
+      await s.closeTab(1);
+      expect((await check(s)).open).toBe(true);
+      /* A new document in that tab: gone. */
+      await s.navigate(`https://${MERCHANT}/thanks`);
+      expect((await check(s)).open).toBe(false);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('closing the filled tab ends it', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      await s.activePage()!.close();
+      expect((await check(s)).open).toBe(false);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('4: holds are per card: letting go of one leaves the other', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await over(s, { type: 'hold', on: true, hold: 'h1' }, 'held');
+      await over(s, { type: 'hold', on: true, hold: 'h2' }, 'held');
+      await over(s, { type: 'hold', on: false, hold: 'h2' }, 'held');
+      expect((await s.navigate('https://evil.example/pay')).isError).toBe(true);
+      await over(s, { type: 'hold', on: false, hold: 'h1' }, 'held');
+      expect((await s.navigate('https://evil.example/pay')).isError).toBeFalsy();
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+});
+
+describe('review 4: the filled page is tracked from the browserâ€™s events, never from the page', () => {
+  const check = (s: BrowserSession) => over<{ open: boolean | null }>(s, { type: 'filledcheck' }, 'filledstate');
+  const cardVal = (s: BrowserSession) => s.activePage()!.evaluate(() => (document.querySelector('input[name=cardnumber]') as HTMLInputElement | null)?.value ?? null);
+
+  it('ZZA: a page script deleting any mark does not end it', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      await s.activePage()!.evaluate(() => {
+        delete (window as unknown as { __lobstackFilled?: unknown }).__lobstackFilled;
+      });
+      expect((await check(s)).open).toBe(true);
+      expect(await cardVal(s)).toContain('4242');
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('ZZB: a page that traps a property before the fill does not end it either', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await s.activePage()!.evaluate(() => {
+        Object.defineProperty(window, '__lobstackFilled', { get: () => undefined, set: () => undefined, configurable: false });
+      });
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      expect((await check(s)).open).toBe(true);
+      expect(await cardVal(s)).toContain('4242');
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('ZZC: navigating away ends it; coming back is a new, empty document', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      await s.navigate(`https://${MERCHANT}/thanks`);
+      expect((await check(s)).open).toBe(false);
+      await s.back();
+      /* Coming back is a new document: the boxes are empty (autocomplete=off keeps the browser from restoring them), and the rule is not needed. */
+      expect(await cardVal(s)).toBe('');
+      expect((await check(s)).open).toBe(false);
     } finally {
       await s.close();
     }

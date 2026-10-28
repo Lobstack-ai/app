@@ -243,14 +243,18 @@ export class BrowserSession {
    * the page: the card they are reading names this page. Lifted by the daemon
    * once the fill is done or refused, and by itself after twenty minutes.
    */
-  private holdUntil = 0;
+  /* One hold per waiting card (by its hold id), each lifted on its own: a second card refused does not free the first. */
+  private readonly holds = new Map<string, number>();
 
-  setPaymentHold(on: boolean): void {
-    this.holdUntil = on ? Date.now() + 20 * 60_000 : 0;
+  setPaymentHold(on: boolean, id = 'default'): void {
+    if (on) this.holds.set(id, Date.now() + 20 * 60_000);
+    else this.holds.delete(id);
   }
 
   private paymentHeld(): ToolOutcome | null {
-    if (Date.now() >= this.holdUntil) return null;
+    const now = Date.now();
+    for (const [id, until] of this.holds) if (until <= now) this.holds.delete(id);
+    if (this.holds.size === 0) return null;
     return {
       text:
         'A payment on this page is waiting for the person to approve it. Do not navigate, click or type until it is ' +
@@ -1216,6 +1220,48 @@ export class BrowserSession {
     return { ...result, text: this.maskText(result.text), ...(filledOn ? { host: filledOn } : {}) };
   }
 
+  /**
+   * The document a card or account was filled into, until it is gone. The
+   * daemon asks (`filledPageOpen`) after each browser call, and its rule that
+   * every action asks lasts exactly as long as this: until that tab loads a
+   * new document or closes.
+   *
+   * Tracked here, in Node, from the browser's own events -- nothing is read
+   * from the page, which could delete or fake any mark put on it. A new
+   * document fires `domcontentloaded` (once per document); a fragment, a
+   * pushState or a same-document change does not. A tab that closes fires
+   * `close`.
+   */
+  private filled: { page: Page; gone: boolean; off: () => void } | null = null;
+
+  private async markFilled(page: Page): Promise<void> {
+    this.filled?.off();
+    const entry = { page, gone: false, off: () => undefined as void };
+    const goneNow = (): void => {
+      entry.gone = true;
+      entry.off();
+    };
+    page.on('domcontentloaded', goneNow);
+    page.on('close', goneNow);
+    entry.off = () => {
+      page.off('domcontentloaded', goneNow);
+      page.off('close', goneNow);
+    };
+    this.filled = entry;
+  }
+
+  /** Is the filled document still the one in its tab? */
+  async filledPageOpen(): Promise<boolean> {
+    const f = this.filled;
+    if (!f) return false;
+    if (f.gone || f.page.isClosed()) {
+      f.off();
+      this.filled = null;
+      return false;
+    }
+    return true;
+  }
+
   /* ---------------------------------------------------------------- */
   /* Saved cards and bank accounts (checkout.ts)                       */
   /* ---------------------------------------------------------------- */
@@ -1404,6 +1450,7 @@ export class BrowserSession {
         filled.push(role);
       }
       filledOn = first.host;
+      await this.markFilled(page);
       this.report('fill_payment', pay.card ? 'Filled the saved card' : 'Filled the saved bank account', page);
 
       const words: Record<string, string> = {

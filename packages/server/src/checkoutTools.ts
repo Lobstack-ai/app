@@ -41,6 +41,7 @@ import {
   type LocalToolSpec,
   type RunStatus,
 } from '@harness/core';
+import { randomBytes } from 'node:crypto';
 import type { EventBus } from './bus.js';
 import type { CredentialVault } from './credentials.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
@@ -55,12 +56,67 @@ export const UNATTENDED_PAYMENT =
 interface Ctx {
   credentials: CredentialVault;
   hub: Pick<LiveBrowserHub, 'inspectCheckout' | 'fillPayment'> & Partial<Pick<LiveBrowserHub, 'holdPayment'>>;
+  /** One per daemon: the orchestrator lets go of a card's hold on the paths that never reach the handler. */
+  holds?: CheckoutHolds;
   /** A card or account was filled on this host: the next submit on the page must ask (orchestrator). */
   onFilled?: (host: string) => void;
   bus: Pick<EventBus, 'onAny'>;
   botId: Id;
   threadId: Id;
   run: () => { runId: Id; startedBy: string | null; unattended: boolean };
+}
+
+/**
+ * The holds on agents' browsers while checkout cards wait, one per card.
+ *
+ * A hold is taken when a card is built (`detailFor`) and let go exactly once,
+ * by whichever way that card ends: its fill ran (the handler), nobody will
+ * be asked (`detailFor` refused, the gate refused, a dry run), the person
+ * said no, or the run ended. Each is its own hold in the browser, so a
+ * second card that is refused never frees the first's page.
+ *
+ * Cards are matched to holds by agent and arguments -- the one thing every
+ * one of those paths has -- first in, first out.
+ */
+export class CheckoutHolds {
+  private entries: Array<{ botId: Id; runId: Id; key: string; hold: string }> = [];
+
+  constructor(private readonly hub: Partial<Pick<LiveBrowserHub, 'holdPayment'>>) {}
+
+  private static key(args: unknown): string {
+    try {
+      return JSON.stringify(args ?? null);
+    } catch {
+      return '';
+    }
+  }
+
+  async take(botId: Id, runId: Id, args: unknown): Promise<void> {
+    const hold = randomBytes(6).toString('hex');
+    this.entries.push({ botId, runId, key: CheckoutHolds.key(args), hold });
+    await this.hub.holdPayment?.(botId, true, hold);
+  }
+
+  /** Let go of one hold for this agent and these arguments (the oldest). */
+  release(botId: Id, args: unknown): void {
+    const key = CheckoutHolds.key(args);
+    const at = this.entries.findIndex((e) => e.botId === botId && e.key === key);
+    if (at < 0) return;
+    const [e] = this.entries.splice(at, 1);
+    void this.hub.holdPayment?.(botId, false, e!.hold);
+  }
+
+  /** The run ended: every hold it still has goes. */
+  releaseRun(runId: Id): void {
+    for (const e of this.entries.filter((x) => x.runId === runId)) {
+      this.entries = this.entries.filter((x) => x !== e);
+      void this.hub.holdPayment?.(e.botId, false, e.hold);
+    }
+  }
+
+  get size(): number {
+    return this.entries.length;
+  }
 }
 
 /** A card was refused before anybody saw it: the reason goes back to the model. */
@@ -71,6 +127,7 @@ const methodIdOf = (args: unknown): string => str((args as { methodId?: unknown 
 const kindOfId = (id: string): 'card' | 'bank' | null => (id.startsWith('crd_') ? 'card' : id.startsWith('bnk_') ? 'bank' : null);
 
 export function buildCheckoutTools(ctx: Ctx): LocalToolSpec[] {
+  const holds = ctx.holds ?? new CheckoutHolds(ctx.hub);
   const describe = (id: string): { kind: 'card' | 'bank'; label: string; method: string } | null => {
     const run = ctx.run();
     const kind = kindOfId(id);
@@ -235,9 +292,9 @@ export function buildCheckoutTools(ctx: Ctx): LocalToolSpec[] {
        * until the fill is done or refused, nothing the agent does can move or
        * change it. Let go here if no card will be shown.
        */
-      await ctx.hub.holdPayment?.(ctx.botId, true);
+      await holds.take(ctx.botId, ctx.run().runId, args);
       const release = (why: string): never => {
-        void ctx.hub.holdPayment?.(ctx.botId, false);
+        holds.release(ctx.botId, args);
         throw new CheckoutRefusal(why);
       };
       const page = await ctx.hub.inspectCheckout(ctx.botId);
@@ -258,7 +315,7 @@ export function buildCheckoutTools(ctx: Ctx): LocalToolSpec[] {
       try {
         return await fill(args, shown);
       } finally {
-        void ctx.hub.holdPayment?.(ctx.botId, false);
+        holds.release(ctx.botId, args);
       }
     },
   };

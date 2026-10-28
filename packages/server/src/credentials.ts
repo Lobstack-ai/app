@@ -107,6 +107,11 @@ interface CredentialsFile {
   banks: StoredBank[];
 }
 
+/** Kept encrypted, never registered for redaction. */
+const PLAIN_FIELDS: readonly string[] = ['cardholder', 'holder', 'postcode', 'swift'];
+/** Also matched as grouped numbers ("4242 4242 4242 4242"). */
+const NUMBER_FIELDS: readonly string[] = ['number', 'routing', 'account', 'iban'];
+
 const ref = {
   secret: (id: Id): string => `secret:${id}`,
   card: (id: Id): string => `card:${id}`,
@@ -298,16 +303,28 @@ export class CredentialVault {
     return item;
   }
 
-  /** Read a vault entry, and register its values for redaction (the short ones too). */
+  /**
+   * Read a vault entry. Which of its values are redacted everywhere: a key's
+   * value; a card's or account's numbers (also as grouped numbers). Never a
+   * holder's name, a postcode or a SWIFT code -- encrypted, but not secrets
+   * to blank out of every file and log.
+   */
   private read(r: string): Record<string, string> {
-    const record = this.vault.get(r);
-    for (const v of Object.values(record)) rememberExactSecretForRedaction(v);
+    const record = this.vault.get(r, { plain: PLAIN_FIELDS });
+    this.register(record);
     return record;
   }
 
   private write(r: string, record: Record<string, string>): void {
-    for (const v of Object.values(record)) rememberExactSecretForRedaction(v);
-    this.vault.put(r, record);
+    this.register(record);
+    this.vault.put(r, record, { plain: PLAIN_FIELDS });
+  }
+
+  private register(record: Record<string, string>): void {
+    for (const [k, v] of Object.entries(record)) {
+      if (PLAIN_FIELDS.includes(k)) continue;
+      rememberExactSecretForRedaction(v, { number: NUMBER_FIELDS.includes(k) });
+    }
   }
 
   /* ---------------------------------------------------------------- */
