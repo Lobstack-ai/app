@@ -18,7 +18,7 @@ import { seedIfEmpty } from './seed.js';
 import { loadConfig } from './config.js';
 import { CredentialVault, withKeyEnv } from './credentials.js';
 import { buildSecretTools, UNATTENDED_SECRET_REQUEST } from './secretTools.js';
-import { buildCheckoutTools, UNATTENDED_PAYMENT } from './checkoutTools.js';
+import { CheckoutHolds, buildCheckoutTools, UNATTENDED_PAYMENT } from './checkoutTools.js';
 import { buildShellTool } from './shellTool.js';
 import { LiveBrowserHub } from './liveBrowser.js';
 import { setLogger, log, type Logger } from './logger.js';
@@ -698,5 +698,49 @@ describe('review 2nd pass', () => {
   it.skip('known gap (best effort): line-wrapped base64, folded hex, a key cut in two, JSON-escaped slashes', async () => {
     expect(await run({ K: LONG }, 'printf %s "$K" | base64')).not.toContain(Buffer.from(LONG).toString('base64').slice(0, 40));
     expect(await run({ K: LONG }, 'printf %s "$K" | cut -c1-40')).not.toContain(LONG.slice(0, 40));
+  });
+});
+
+describe('review 3rd pass', () => {
+  it('2: a holder’s name, a postcode and a SWIFT code are not redacted; nor is a key that looks like a number', () => {
+    const c = new CredentialVault(dir, openVault(), noBus);
+    c.saveCard(OWNER, { nickname: 'W', number: CARD_DIGITS, expiry: '12/30', cardholder: 'Brandon Crenshaw', postcode: '60463' });
+    c.saveBank(OWNER, { nickname: 'B', holder: 'Pat Q Example', routing: ROUTING, account: ACCOUNT, swift: 'DEUTDEFF500' });
+    c.saveSecret(OWNER, { name: 'DOOR_CODE', value: 'ab1234' });
+    expect(redact('"author": "Brandon Crenshaw"')).toBe('"author": "Brandon Crenshaw"');
+    expect(redact('zip 60463, holder Pat Q Example, bic DEUTDEFF500')).toBe('zip 60463, holder Pat Q Example, bic DEUTDEFF500');
+    expect(redact('build ab1234 done')).toBe('build ab1234 done');
+    /* The numbers still are, grouped or not. */
+    expect(redact('acct 0001 2345 6789')).not.toContain('2345');
+  });
+
+  it('8: an armed code expires in a minute if its fill never runs', async () => {
+    const { vi } = await import('vitest');
+    vi.useFakeTimers();
+    try {
+      const c = new CredentialVault(dir, openVault(), noBus);
+      c.holdCvc('apr_X', 'bot_1', 'checkout:card:crd_1', '321');
+      c.settleCvc('apr_X', true, { botId: 'bot_1', target: 'checkout:card:crd_1' });
+      vi.advanceTimersByTime(61_000);
+      expect(c.takeCvc('bot_1', 'checkout:card:crd_1')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('4: each card has its own hold; one let go never frees another’s', async () => {
+    const calls: Array<[string, boolean, string | undefined]> = [];
+    const holds = new CheckoutHolds({ holdPayment: async (b: Id, on: boolean, hold?: string) => (calls.push([b, on, hold]), true) });
+    await holds.take('bot_1', 'run_1', { methodId: 'crd_1', amount: '$48.00' });
+    await holds.take('bot_1', 'run_1', { methodId: 'crd_1', amount: '$9.00' });
+    holds.release('bot_1', { methodId: 'crd_1', amount: '$9.00' });
+    const [first, second] = calls.filter((c) => c[1]).map((c) => c[2]);
+    expect(calls.filter((c) => !c[1]).map((c) => c[2])).toEqual([second]);
+    expect(first).not.toBe(second);
+    /* Let go once only, and the run's end lets go of what is left. */
+    holds.release('bot_1', { methodId: 'crd_1', amount: '$9.00' });
+    holds.releaseRun('run_1');
+    expect(calls.filter((c) => !c[1]).map((c) => c[2])).toEqual([second, first]);
+    expect(holds.size).toBe(0);
   });
 });

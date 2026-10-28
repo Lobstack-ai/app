@@ -49,11 +49,26 @@ import { log } from './logger.js';
  * on its next write, losing every secret. Kept at 1, an older build merely
  * cannot read v2 entries.
  */
+/**
+ * Fields of an entry that are kept encrypted but are not secrets to blank out
+ * of every log and file: a cardholder's or account holder's name, a SWIFT
+ * code. Registering "Brandon Crenshaw" for redaction would rewrite every
+ * file that names its author.
+ */
+export interface VaultFieldOptions {
+  plain?: readonly string[];
+}
+
+const secretValues = (record: Record<string, string>, opts?: VaultFieldOptions): string[] =>
+  Object.entries(record)
+    .filter(([k]) => !opts?.plain?.includes(k))
+    .map(([, v]) => v);
+
 export interface SecretVault {
   /** Store a set of secrets under a reference. Overwrites. */
-  put(ref: string, secrets: Record<string, string>): void;
+  put(ref: string, secrets: Record<string, string>, opts?: VaultFieldOptions): void;
   /** Read secrets back. Returns an empty object when the ref is unknown. */
-  get(ref: string): Record<string, string>;
+  get(ref: string, opts?: VaultFieldOptions): Record<string, string>;
   /** Forget a reference entirely. */
   remove(ref: string): void;
   has(ref: string): boolean;
@@ -396,11 +411,11 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
       return unreadable;
     },
 
-    put(ref, secrets) {
+    put(ref, secrets, opts) {
       // Every stored value becomes redactable. This is the only place secrets
       // enter the process from the outside, so it is the only place that has
       // to remember them.
-      for (const value of Object.values(secrets)) rememberSecretForRedaction(value);
+      for (const value of secretValues(secrets, opts)) rememberSecretForRedaction(value);
       const before = file.entries[ref];
       file.entries[ref] = encrypt(ref, secrets, preferred);
       try {
@@ -413,7 +428,7 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
       reported.delete(ref);
     },
 
-    get(ref) {
+    get(ref, opts) {
       const entry = file.entries[ref];
       if (!entry) return {};
       // A failed tag returns {} rather than throwing, so the connector reports
@@ -423,7 +438,7 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
       if (!record) return {};
       // Secrets stored by a previous run are read back here rather than
       // written, so this is where they become redactable.
-      for (const value of Object.values(record)) rememberSecretForRedaction(value);
+      for (const value of secretValues(record, opts)) rememberSecretForRedaction(value);
       return record;
     },
 
@@ -449,8 +464,8 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
 export function memoryVault(): SecretVault {
   const map = new Map<string, Record<string, string>>();
   return {
-    put: (ref, s) => {
-      for (const value of Object.values(s)) rememberSecretForRedaction(value);
+    put: (ref, s, opts) => {
+      for (const value of secretValues(s, opts)) rememberSecretForRedaction(value);
       map.set(ref, { ...s });
     },
     get: (ref) => ({ ...(map.get(ref) ?? {}) }),
@@ -538,13 +553,14 @@ export function encodedForms(value: string): string[] {
  * was given it (shellTool.ts `scrubberFor`). A security code is never
  * registered here at all; the browser masks it during its one fill.
  */
-export function rememberExactSecretForRedaction(value: string): void {
+export function rememberExactSecretForRedaction(value: string, opts: { number?: boolean } = {}): void {
   const v = typeof value === 'string' ? value.trim() : '';
   if (v.length >= MIN_TRACKED) {
     KNOWN_SECRETS.add(v);
     for (const f of encodedForms(v)) KNOWN_SECRETS.add(f);
   }
-  if (/^[A-Za-z0-9]{6,34}$/.test(v) && (v.match(/\d/g)?.length ?? 0) >= 4 && !LOOSE_SECRETS.has(v)) LOOSE_SECRETS.set(v, looseSecretPattern(v));
+  /* The grouped-number pattern is for card, account, routing and IBAN numbers only: a key like "ab1234" is not one. */
+  if (opts.number === true && /^[A-Za-z0-9]{6,34}$/.test(v) && (v.match(/\d/g)?.length ?? 0) >= 4 && !LOOSE_SECRETS.has(v)) LOOSE_SECRETS.set(v, looseSecretPattern(v));
 }
 
 /** Only for tests: nothing in the daemon ever needs to forget one. */
