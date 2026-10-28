@@ -20,7 +20,6 @@ describe('the breadcrumb', () => {
     const plain: View['kind'][] = [
       'library',
       'approvals',
-      'settings',
       'first_bot',
       'new_channel',
       'new_workspace',

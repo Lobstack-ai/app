@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { SearchKeyProvider, SearchSettingsView } from '@harness/core';
 import { useActions } from '../state/app.js';
-import { Spinner } from './Icon.js';
+import { Group, Pill, Row } from '../views/settings/ui.js';
 
 /*
- * Settings › Engine › Web search: where your agents' searches go, in order,
+ * Settings › AI & Usage › Web search: where your agents' searches go, in order,
  * and your own keys for the two search APIs that come first.
  *
  * A key is write-only from here. The daemon answers with whether one is
@@ -61,65 +61,48 @@ export function WebSearchKeys(): JSX.Element {
   };
 
   return (
-    <section className="sect" aria-label="Web search">
-      <h3 className="sect__title">Web search</h3>
-      <p className="hint">
-        Your agents try these in order and use the first that answers:{' '}
-        {searchOrder(view).map((step, i, all) => (
-          <span key={step}>
-            {i + 1}. {step}
-            {i < all.length - 1 ? '; ' : '.'}
-          </span>
-        ))}
-      </p>
+    <Group
+      label="Web search"
+      note="Agents never answer “are you human” checks: the app asks you to pass one, and a run nobody watches leaves a note under Home."
+    >
+      <Row name="Search order" hint={searchOrder(view).map((step, i) => `${i + 1}. ${step}`).join(' · ')} />
       {PROVIDERS.map((p) => {
         const stored = view?.[p.id];
         return (
-          <div key={p.id} className="searchkey">
-            <label className="stack">
-              <span className="label">
-                {p.name} key<span className="label__opt"> optional</span>
-              </span>
-              <input
-                className="field field--mono field--short"
-                type="password"
-                autoComplete="new-password"
-                spellCheck={false}
-                placeholder={stored?.hasKey ? `Saved ${stored.keyHint}` : p.placeholder}
-                value={drafts[p.id]}
-                onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: e.target.value }))}
-              />
-            </label>
-            <div className="searchkey__actions">
-              <button
-                type="button"
-                className="btn btn--sm"
-                disabled={busy !== null || !drafts[p.id].trim()}
-                onClick={() => void save(p.id, drafts[p.id].trim())}
-              >
-                {busy === p.id ? <Spinner /> : null}
-                Save
-              </button>
-              {stored?.hasKey ? (
-                <button type="button" className="btn btn--sm btn--quiet" disabled={busy !== null} onClick={() => void save(p.id, '')}>
-                  Forget it
-                </button>
-              ) : null}
-            </div>
-            <p className="hint">
-              Get one at {p.where}. Searches on it are billed by {p.name} to you, not by Lobstack.
-            </p>
-          </div>
+          <Row
+            key={p.id}
+            name={`${p.name} key`}
+            hint={stored?.hasKey ? `Saved ${stored.keyHint} · billed by ${p.name} to you` : `Optional · from ${p.where}`}
+            control={
+              <>
+                <input
+                  className="field field--mono sx-field"
+                  type="password"
+                  aria-label={`${p.name} key`}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  placeholder={stored?.hasKey ? `Saved ${stored.keyHint}` : p.placeholder}
+                  value={drafts[p.id]}
+                  onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: e.target.value }))}
+                />
+                <Pill
+                  busy={busy === p.id}
+                  disabled={busy !== null || !drafts[p.id].trim()}
+                  onClick={() => void save(p.id, drafts[p.id].trim())}
+                >
+                  Save
+                </Pill>
+                {stored?.hasKey ? (
+                  <Pill disabled={busy !== null} onClick={() => void save(p.id, '')}>
+                    Forget it
+                  </Pill>
+                ) : null}
+              </>
+            }
+          />
         );
       })}
-      {error ? <p className="err">{error}</p> : null}
-      <p className="hint">
-        <strong>When a site asks to check you are human.</strong> Your agents never answer these checks. When one appears
-        while an agent searches or reads, the agent waits and the app asks you: open the page in the agent’s browser,
-        complete the check, then press Continue — or Skip, and the agent uses another source. A run nobody is watching
-        does not wait; it leaves a note under Home › Needs you so you can pass the check once for next time. After you
-        pass a check, that agent’s browser opens in a window, because the site’s pass belongs to a visible browser.
-      </p>
-    </section>
+      {error ? <p className="err sx-card__msg">{error}</p> : null}
+    </Group>
   );
 }

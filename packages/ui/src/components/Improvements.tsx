@@ -382,7 +382,7 @@ export function ImprovementsView({
         <p className="hint">
           {suggestOn
             ? `No suggestions right now. After work, ${who} looks back and suggests what to remember, with the messages it learned from. Nothing changes until you keep it.`
-            : 'Agents that learn is off in Settings › Labs.'}
+            : 'Agents that learn is off in Settings › General › Early features.'}
         </p>
       ) : (
         groups.map((g) => (

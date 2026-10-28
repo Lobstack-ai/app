@@ -515,7 +515,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           );
         })}
         <RailRow
-          active={state.view.kind === 'settings'}
+          active={state.settings !== null}
           onClick={go(() => actions.setView({ kind: 'settings' }))}
           tip={collapsed ? <TipWithKey label="Settings" shortcut="settings" /> : undefined}
         >

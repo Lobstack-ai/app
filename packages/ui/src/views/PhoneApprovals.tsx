@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { qrEncode, qrPath, type PhoneRelayView, type PhoneWindow, type TelegramApprovalsView } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { Spinner } from '../components/Icon.js';
+import { PhoneIcon, Spinner } from '../components/Icon.js';
 import { Confirm } from '../components/Menu.js';
 import { formatRelative } from '../lib/format.js';
-import { useSlidingIndicator } from '../lib/indicator.js';
+import type { SelectOption } from '../components/Select.js';
+import { Group, Pill, PillSelect, Row } from './settings/ui.js';
 import './phone.css';
 
 /**
@@ -35,43 +36,38 @@ export function PhoneTab(): JSX.Element {
 
   if (!phone) {
     return (
-      <p className="hint">
-        <Spinner size={12} /> Loading…
-      </p>
+      <Group id="devices" label="Manage devices">
+        <p className="sx-empty">
+          <Spinner size={12} /> Loading…
+        </p>
+      </Group>
     );
   }
 
   return (
     <>
-      <section className="sect">
-        <p className="hint phone__lede">
-          When an agent stops to ask and you’re away, answer from your phone. Each card is locked to your phone before it
-          leaves this computer, so lobstack.ai carries it and can’t read it.
-        </p>
-        <ul className="phone__rules">
-          <li>Payments show on the phone, but you approve them here.</li>
-          <li>Scheduled runs never ask your phone.</li>
-          <li>“Allow in this conversation” stays on this computer.</li>
-          <li>Nothing is sent until you pair a phone.</li>
-        </ul>
-        {phone.available && phone.notifications === 'unavailable' ? <NoPush /> : null}
+      <Group
+        id="devices"
+        label="Manage devices"
+        note="Payments show on the phone, but you approve them here. Scheduled runs never ask your phone."
+      >
+        <Row name="This computer" hint="Online now" lead={<span className="sx-dot is-on" aria-hidden="true" />} />
+        {phone.phones.length > 0 ? <Phones phone={phone} /> : null}
         {!phone.available ? (
-          <div className="phone__gate">
-            <p className="hint hint--strong">{phone.reason}</p>
-            <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}>
-              Go to AI Account
-            </button>
-          </div>
+          <Row
+            name="Phone approvals"
+            hint={phone.reason}
+            lead={<PhoneIcon size={15} />}
+            control={<Pill onClick={() => actions.setView({ kind: 'settings', tab: 'ai' })}>Go to AI &amp; Usage</Pill>}
+          />
         ) : (
           <Pairing phone={phone} />
         )}
-      </section>
-
-      {phone.phones.length > 0 ? <Phones phone={phone} /> : null}
+        {phone.available && phone.notifications === 'unavailable' ? <NoPush /> : null}
+        <WindowRow value={phone.window} disabled={!phone.available && !phone.telegram?.chat} />
+      </Group>
 
       {phone.telegram ? <TelegramSection telegram={phone.telegram} /> : null}
-
-      <WindowSection value={phone.window} disabled={!phone.available && !phone.telegram?.chat} />
     </>
   );
 }
@@ -79,7 +75,7 @@ export function PhoneTab(): JSX.Element {
 /** lobstack.ai has no push keys: say so before anyone pairs, and what still works. */
 function NoPush(): JSX.Element {
   return (
-    <div className="phone__notice" role="status">
+    <div className="phone__notice sx-card__msg" role="status">
       <p className="phone__panel-title">Your phone won’t buzz yet: notifications aren’t switched on for lobstack.ai.</p>
       <p className="hint">Pairing still works. Open lobstack.ai/approve on your phone to see what’s waiting.</p>
     </div>
@@ -117,23 +113,22 @@ function Pairing({ phone }: { phone: PhoneRelayView }): JSX.Element {
 
   if (!p) {
     return (
-      <>
-        <div className="phone__actions">
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void run(() => actions.phone('phone.pair', {}))}>
-            {busy ? <Spinner /> : null}
+      <Row
+        name="Answer from your phone"
+        hint="Each card is locked to your phone, so lobstack.ai carries it and can’t read it."
+        lead={<PhoneIcon size={15} />}
+        control={
+          <Pill primary busy={busy} onClick={() => void run(() => actions.phone('phone.pair', {}))}>
             Pair a phone
-          </button>
-        </div>
-        <p className="hint phone__iphone">
-          iPhone: notifications need iOS 16.4 or later and Lobstack on the Home Screen. Safari alone works, but won’t buzz.
-        </p>
-      </>
+          </Pill>
+        }
+      />
     );
   }
 
   if (p.step === 'failed') {
     return (
-      <div className="phone__panel" role="alert">
+      <div className="phone__panel sx-card__msg" role="alert">
         <p className="phone__panel-title">{p.message}</p>
         <div className="phone__actions">
           <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void run(() => actions.phone('phone.pair', {}))}>
@@ -147,7 +142,7 @@ function Pairing({ phone }: { phone: PhoneRelayView }): JSX.Element {
   if (p.step === 'waiting') return <QrPanel url={p.url} expiresAt={p.expiresAt} pairingId={p.pairingId} shortCode={p.shortCode} />;
 
   return (
-    <div className="phone__panel">
+    <div className="phone__panel sx-card__msg">
       <p className="phone__panel-title">
         Pair {p.label}? Code <span className="phone__code-inline">{p.code}</span>
       </p>
@@ -189,7 +184,7 @@ function QrPanel({
   const code = useMemo(() => qrEncode(url), [url]);
   const box = code.size + 8;
   return (
-    <div className="phone__panel phone__panel--qr">
+    <div className="phone__panel phone__panel--qr sx-card__msg">
       <div className="phone__qr-col">
         <svg
           className="phone__qr"
@@ -215,7 +210,7 @@ function QrPanel({
         <ol className="phone__steps">
           <li>{shortCode ? 'Scan the QR code, or type the code at lobstack.ai/approve.' : 'Scan the QR code with your phone’s camera.'}</li>
           <li>Log in with the same Lobstack account.</li>
-          <li>iPhone: add Lobstack to the Home Screen, then pair there.</li>
+          <li>iPhone: add Lobstack to the Home Screen, then pair there. Notifications need iOS 16.4 or later.</li>
           <li>Check both screens show the same code, then press Pair.</li>
         </ol>
         <p className="hint" aria-live="off">
@@ -252,63 +247,54 @@ function Phones({ phone }: { phone: PhoneRelayView }): JSX.Element {
   const actions = useActions();
   const [removing, setRemoving] = useState<string | null>(null);
   return (
-    <section className="sect">
-      <h3 className="sect__title">Paired phones</h3>
-      <ul className="phone__list">
-        {phone.phones.map((p) => (
-          <li key={p.phoneId} className="phone__row">
-            <div className="phone__row-text">
-              <span className="phone__row-name">{p.label}</span>
-              <span className="phone__row-meta">
-                Paired {formatRelative(p.pairedAt)}
-                {pushWords(p.push, phone.notifications) ? ` · ${pushWords(p.push, phone.notifications)}` : ''}
-              </span>
-            </div>
-            {removing === p.phoneId ? (
-              <Confirm
-                text="It stops getting cards straight away."
-                confirmLabel="Remove"
-                onConfirm={() => {
-                  setRemoving(null);
-                  void actions.phone('phone.remove', { phoneId: p.phoneId });
-                }}
-                onCancel={() => setRemoving(null)}
-              />
-            ) : (
-              <button type="button" className="btn btn--sm btn--quiet" onClick={() => setRemoving(p.phoneId)}>
-                Remove
-              </button>
-            )}
+    <ul className="sx-list" aria-label="Paired phones">
+      {phone.phones.map((p) => {
+        const words = pushWords(p.push, phone.notifications);
+        return (
+          <li key={p.phoneId}>
+            <Row
+              name={p.label}
+              hint={`Paired ${formatRelative(p.pairedAt)}${words ? ` · ${words}` : ''}`}
+              lead={<span className={`sx-dot${p.push === 'on' && phone.notifications !== 'unavailable' ? ' is-on' : ''}`} aria-hidden="true" />}
+              control={removing === p.phoneId ? null : <Pill onClick={() => setRemoving(p.phoneId)}>Remove</Pill>}
+            >
+              {removing === p.phoneId ? (
+                <Confirm
+                  text="It stops getting cards straight away."
+                  confirmLabel="Remove"
+                  onConfirm={() => {
+                    setRemoving(null);
+                    void actions.phone('phone.remove', { phoneId: p.phoneId });
+                  }}
+                  onCancel={() => setRemoving(null)}
+                />
+              ) : null}
+            </Row>
           </li>
-        ))}
-      </ul>
-    </section>
+        );
+      })}
+    </ul>
   );
 }
 
-function WindowSection({ value, disabled }: { value: PhoneWindow; disabled: boolean }): JSX.Element {
+const WINDOW_OPTIONS: SelectOption<PhoneWindow>[] = WINDOWS.map((w) => ({ value: w.value, label: w.label }));
+
+function WindowRow({ value, disabled }: { value: PhoneWindow; disabled: boolean }): JSX.Element {
   const actions = useActions();
-  const seg = useSlidingIndicator<HTMLDivElement>(value);
   return (
-    <section className="sect">
-      <span className="label">How long a card waits on the phone or in Telegram</span>
-      <div className="segmented" role="radiogroup" aria-label="How long a card waits on the phone or in Telegram" ref={seg}>
-        {WINDOWS.map((w) => (
-          <button
-            key={w.value}
-            type="button"
-            role="radio"
-            aria-checked={value === w.value}
-            disabled={disabled}
-            className={`segmented__btn${value === w.value ? ' is-on' : ''}`}
-            onClick={() => void actions.phone('phone.setWindow', { window: w.value })}
-          >
-            {w.label}
-          </button>
-        ))}
-      </div>
-      <p className="hint">After that, the card stays here on this computer but can’t be answered from the phone or Telegram.</p>
-    </section>
+    <Row
+      name="A card waits"
+      hint="On the phone or in Telegram; after that, answer it here"
+      control={
+        <PillSelect<PhoneWindow>
+          value={value}
+          options={WINDOW_OPTIONS}
+          ariaLabel="How long a card waits on the phone or in Telegram"
+          disabled={disabled}
+          onChange={(w) => void actions.phone('phone.setWindow', { window: w })}
+        />
+      }
+    />
   );
 }
 
@@ -340,61 +326,48 @@ function TelegramSection({ telegram }: { telegram: TelegramApprovalsView }): JSX
   const waiting = p && new Date(p.expiresAt).getTime() > now ? p : null;
 
   return (
-    <section className="sect">
-      <h3 className="sect__title">Telegram</h3>
-      <p className="hint phone__lede">
-        Prefer Telegram? Approval requests can go to a Telegram chat instead of, or as well as, the phone app, with
-        Approve and Deny buttons under each one.
-      </p>
-      <ul className="phone__rules">
-        <li>Only the person who pairs the chat can answer. In a group, nobody else’s press counts.</li>
-        <li>Payments show in Telegram, but you approve them here.</li>
-        <li>Use a new bot made just for this, not one your bots post through.</li>
-      </ul>
-
+    <Group
+      label="Telegram"
+      note="Only the person who pairs the chat can answer. Payments show in Telegram, but you approve them here."
+    >
       {telegram.problem ? (
-        <div className="phone__notice" role="status">
+        <div className="phone__notice sx-card__msg" role="status">
           <p className="phone__panel-title">{telegram.problem}</p>
         </div>
       ) : null}
 
       {telegram.chat ? (
-        <ul className="phone__list">
-          <li className="phone__row">
-            <div className="phone__row-text">
-              <span className="phone__row-name">
-                {telegram.bot ?? 'Telegram'} · {telegram.chat.name}
-              </span>
-              <span className="phone__row-meta">
-                Paired {formatRelative(telegram.chat.pairedAt)} · answered by {telegram.chat.person}
-              </span>
-            </div>
-            {removing ? (
-              <Confirm
-                text="Requests stop going to Telegram straight away, and buttons already sent stop working."
-                confirmLabel="Turn off"
-                onConfirm={() => {
-                  setRemoving(false);
-                  void actions.phone('phone.telegramRemove', {});
-                }}
-                onCancel={() => setRemoving(false)}
-              />
-            ) : (
-              <div className="phone__actions phone__actions--row">
-                <button type="button" className="btn btn--sm btn--quiet" disabled={busy || !!waiting} onClick={() => void connect('')}>
+        <Row
+          name={`${telegram.bot ?? 'Telegram'} · ${telegram.chat.name}`}
+          hint={`Paired ${formatRelative(telegram.chat.pairedAt)} · answered by ${telegram.chat.person}`}
+          lead={<span className="sx-dot is-on" aria-hidden="true" />}
+          control={
+            removing ? null : (
+              <>
+                <Pill disabled={busy || !!waiting} onClick={() => void connect('')}>
                   Pair another chat
-                </button>
-                <button type="button" className="btn btn--sm btn--quiet" onClick={() => setRemoving(true)}>
-                  Turn off
-                </button>
-              </div>
-            )}
-          </li>
-        </ul>
+                </Pill>
+                <Pill onClick={() => setRemoving(true)}>Turn off</Pill>
+              </>
+            )
+          }
+        >
+          {removing ? (
+            <Confirm
+              text="Requests stop going to Telegram straight away, and buttons already sent stop working."
+              confirmLabel="Turn off"
+              onConfirm={() => {
+                setRemoving(false);
+                void actions.phone('phone.telegramRemove', {});
+              }}
+              onCancel={() => setRemoving(false)}
+            />
+          ) : null}
+        </Row>
       ) : null}
 
       {waiting ? (
-        <div className="phone__panel">
+        <div className="phone__panel sx-card__msg">
           <p className="phone__panel-title">Send this code to {telegram.bot ?? 'your bot'}</p>
           <p className="phone__code" aria-label={`Code ${waiting.code.split('').join(' ')}`}>
             {waiting.code}
@@ -422,16 +395,21 @@ function TelegramSection({ telegram }: { telegram: TelegramApprovalsView }): JSX
           </div>
         </div>
       ) : !telegram.chat && telegram.bot ? (
-        <div className="phone__actions">
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void connect('')}>
-            {busy ? <Spinner /> : null}
-            Pair a chat with {telegram.bot}
-          </button>
-          {!removing ? (
-            <button type="button" className="btn btn--quiet" onClick={() => setRemoving(true)}>
-              Use another bot
-            </button>
-          ) : (
+        <Row
+          name={`Pair a chat with ${telegram.bot}`}
+          hint="Approve and Deny buttons under each request"
+          control={
+            removing ? null : (
+              <>
+                <Pill primary busy={busy} onClick={() => void connect('')}>
+                  Pair a chat
+                </Pill>
+                <Pill onClick={() => setRemoving(true)}>Use another bot</Pill>
+              </>
+            )
+          }
+        >
+          {removing ? (
             <Confirm
               text="The saved bot token is forgotten."
               confirmLabel="Forget it"
@@ -441,40 +419,39 @@ function TelegramSection({ telegram }: { telegram: TelegramApprovalsView }): JSX
               }}
               onCancel={() => setRemoving(false)}
             />
-          )}
-        </div>
+          ) : null}
+        </Row>
       ) : !telegram.chat ? (
         <form
-          className="phone__telegram-form"
           onSubmit={(e) => {
             e.preventDefault();
             if (token.trim()) void connect(token);
           }}
         >
-          <label className="stack">
-            <span className="label">Bot token</span>
-            <input
-              className="field field--mono"
-              type="password"
-              autoComplete="new-password"
-              spellCheck={false}
-              placeholder="123456789:AA…"
-              value={token}
-              disabled={busy}
-              onChange={(e) => setToken(e.target.value)}
-            />
-          </label>
-          <p className="hint">
-            In Telegram, message @BotFather, send /newbot, and paste the token it gives you. It stays on this computer.
-          </p>
-          <div className="phone__actions">
-            <button type="submit" className="btn btn--primary" disabled={busy || !token.trim()}>
-              {busy ? <Spinner /> : null}
-              Connect Telegram
-            </button>
-          </div>
+          <Row
+            name="Bot token"
+            hint="From @BotFather: send /newbot, paste the token. A new bot just for this."
+            control={
+              <>
+                <input
+                  className="field field--mono sx-field sx-field--narrow"
+                  type="password"
+                  aria-label="Bot token"
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  placeholder="123456789:AA…"
+                  value={token}
+                  disabled={busy}
+                  onChange={(e) => setToken(e.target.value)}
+                />
+                <Pill type="submit" primary busy={busy} disabled={!token.trim()}>
+                  Connect Telegram
+                </Pill>
+              </>
+            }
+          />
         </form>
       ) : null}
-    </section>
+    </Group>
   );
 }

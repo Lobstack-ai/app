@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Connector } from '@harness/core';
 import { FixtureTransport } from '../client/fixtures.js';
 import { PermissionsView, permissionCell } from './Permissions.js';
-import { SETTINGS_TABS } from './Settings.js';
+import { SETTINGS_SECTIONS } from './Settings.js';
 
 async function fixture() {
   const t = new FixtureTransport();
@@ -14,7 +14,7 @@ async function fixture() {
 
 describe('Settings → Permissions', () => {
   it('is a part of Settings, named in Title Case', () => {
-    expect(SETTINGS_TABS.find((t) => t.id === 'permissions')?.label).toBe('Permissions');
+    expect(SETTINGS_SECTIONS.find((t) => t.id === 'permissions')?.label).toBe('Permissions');
   });
 
   it('agents by connectors, with each agent’s preset, rules and cap', async () => {

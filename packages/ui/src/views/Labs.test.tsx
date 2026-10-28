@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { LabsTab } from './Labs.js';
+import { DesktopControlGroup } from './Labs.js';
+import { EarlyFeaturesGroup } from './settings/General.js';
 import { ComputerBar } from '../components/ComputerBar.js';
 import { BrowserTab } from '../components/canvas/BrowserTab.js';
 
@@ -15,33 +16,30 @@ async function wrap(el: JSX.Element): Promise<string> {
   return renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{el}</RuntimeProvider>);
 }
 
-describe('Labs and computer use in the app', () => {
-  it('Labs says what the daemon enforces, and the switch starts off', async () => {
-    const html = await wrap(<LabsTab />);
-    expect(html).toContain('Desktop control (Labs)');
-    // The first switch is desktop control; the fixture workspace has payments on, not it.
-    const switches = [...html.matchAll(/<input type="checkbox"[^>]*>/g)].map((m) => m[0]);
-    expect(switches[0]).not.toMatch(/checked/);
-    expect(html).toContain('inside the apps you list below');
-    expect(html).toContain('after you say yes for that');
-    expect(html).toContain('Stop Computer Use Now');
-  });
-
-  it('Agent Payments is a second Labs switch, and says when a change takes effect', async () => {
-    const html = await wrap(<LabsTab />);
-    expect(html).toContain('Agent Payments');
-    expect(html).toContain('Agent payments (Labs)');
-    expect(html).toContain('Test money only.');
+describe('Early features and computer use in the app', () => {
+  it('Early features: desktop control, agents that learn and agent payments, each one switch', async () => {
+    const html = await wrap(<EarlyFeaturesGroup />);
+    expect(html).toContain('id="sx-early"');
+    expect(html).toContain('Early features');
+    const switches = [...html.matchAll(/<button[^>]*role="switch"[^>]*>/g)].map((m) => m[0]);
+    expect(switches).toHaveLength(3);
+    // Desktop control starts off; the fixture workspace has learning on.
+    expect(switches[0]).toContain('aria-checked="false"');
+    expect(switches[1]).toContain('aria-checked="true"');
+    expect(html).toContain('Desktop control');
+    expect(html).toContain('Agents that learn');
+    expect(html).toContain('Agent payments');
     expect(html).toContain('applies to new conversations');
+    expect(html).toContain('Money, deleting and new recipients always ask');
+    expect(html).not.toContain('Suggest improvements');
   });
 
-  it('Bots that learn is one switch, on, that says nothing changes until you keep it', async () => {
-    const html = await wrap(<LabsTab />);
-    expect(html).toMatch(/<input type="checkbox" checked=""[^>]*\/><span class="check__label">Agents that learn<\/span>/);
-    expect(html).not.toContain('Suggest improvements');
-    expect(html).not.toContain('Let agents earn autonomy');
-    expect(html).toContain('Nothing changes until you press Keep');
-    expect(html).toContain('undone for 7 days');
+  it('desktop control lives under Computer: the apps, the kill switch and the record', async () => {
+    const html = await wrap(<DesktopControlGroup />);
+    expect(html).toContain('Apps agents may use');
+    expect(html).toContain('Stop Now');
+    expect(html).toContain('Show the Record');
+    expect(html).toContain('General › Early features');
   });
 
   it('no bar while no bot has the computer', async () => {

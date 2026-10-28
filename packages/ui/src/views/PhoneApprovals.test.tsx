@@ -49,13 +49,13 @@ describe('Settings › Phone approvals', () => {
     const html = render(<PhoneTab />, base);
     expect(html).toContain('lobstack.ai carries it and can’t read it');
     expect(html).not.toMatch(/sealed|window/i);
-    expect(html).toContain('iOS 16.4 or later and Lobstack on the Home Screen');
-    expect(html).toContain('Safari alone works, but won’t buzz.');
+    expect(html).toContain('Manage devices');
+    expect(html).toContain('This computer');
     expect(html).not.toContain('won’t buzz yet');
     expect(html).toContain('Payments show on the phone, but you approve them here.');
     expect(html).toContain('Scheduled runs never ask your phone.');
     expect(html).toContain('Pair a phone</button>');
-    expect(html).toContain('Until the run ends');
+    expect(html).toContain('aria-label="How long a card waits on the phone or in Telegram"');
     expect(html).not.toContain('Paired phones');
   });
 
@@ -136,7 +136,7 @@ describe('Settings › Phone approvals › Telegram', () => {
     const html = render(<PhoneTab />, { ...base, available: false, reason: 'Log In with Lobstack first, in Settings › AI Account.', telegram: tg });
     expect(html).toContain('Telegram</h3>');
     expect(html).toContain('type="password"');
-    expect(html).toContain('message @BotFather, send /newbot');
+    expect(html).toContain('From @BotFather: send /newbot');
     expect(html).toContain('Connect Telegram</button>');
     expect(html).toContain('Only the person who pairs the chat can answer.');
     expect(html).toContain('Payments show in Telegram, but you approve them here.');
