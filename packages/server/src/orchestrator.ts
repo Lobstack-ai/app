@@ -2066,22 +2066,23 @@ export class Orchestrator {
           const live = terminal
             ? { live: (command: string, cwd: string) => terminal.botCommand({ botId: bot.id, botName: bot.name, threadId: thread.id, command, cwd }) }
             : {};
+          /* Granted keys, read as each command runs, for the run doing it: only the keys this
+             command names, or that the person set for every command (credentials.ts `keysForCommand`). */
+          const vault = this.opts.credentials;
+          const secrets = vault
+            ? {
+                secrets: (command: string) => {
+                  const who = { botId: bot.id, startedBy: current().startedBy };
+                  return { env: vault.envFor(who, vault.keysForCommand(who, command)), used: (names: string[]) => vault.markUsed(who, names) };
+                },
+              }
+            : {};
           repoTools = [
             buildShellTool({
               repo,
               cwd: wt.path,
               branch: wt.branch,
-              /* Granted keys, read as each command runs, for the run doing it. */
-              ...(this.opts.credentials
-                ? {
-                    /* Only the keys this command names, or that the person set for every command (credentials.ts `keysForCommand`). */
-                    secrets: (command: string) => {
-                      const who = { botId: bot.id, startedBy: current().startedBy };
-                      const vault = this.opts.credentials!;
-                      return { env: vault.envFor(who, vault.keysForCommand(who, command)), used: (names: string[]) => vault.markUsed(who, names) };
-                    },
-                  }
-                : {}),
+              ...secrets,
               ...(repo.networkAllow === null ? {} : { allowNetwork: repo.networkAllow }),
               ...live,
             }),
