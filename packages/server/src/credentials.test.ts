@@ -177,11 +177,11 @@ describe('who may use a key', () => {
 });
 
 describe('redaction of saved values', () => {
-  it('blanks a short saved key as a whole word only, and any Luhn-valid card number', () => {
+  it('never blanks a short saved key everywhere (only in its own command’s output), and blanks any Luhn-valid card number', () => {
     const c = new CredentialVault(dir, openVault(), noBus);
     c.saveSecret(OWNER, { name: 'DOOR_PIN', value: '4321' });
-    expect(redact('PIN is 4321.')).toBe('PIN is [redacted].');
-    expect(redact('order 143210')).toBe('order 143210');
+    expect(redact('PIN is 4321.')).toBe('PIN is 4321.');
+    expect(redact('HTTP 200 OK')).toBe('HTTP 200 OK');
     expect(redact(`paid with ${CARD} today`)).toBe('paid with [card ending 4242] today');
     expect(redact('at 1730000000000 ms')).toBe('at 1730000000000 ms');
     expect(redact('call 4242 4242 4242 4241')).toBe('call 4242 4242 4242 4241');
@@ -568,7 +568,7 @@ describe('review 4: saved numbers, however they are written', () => {
     const c = new CredentialVault(dir, openVault(), noBus);
     c.saveCard(OWNER, { nickname: 'W', number: CARD_DIGITS, expiry: '12/34', cardholder: 'Pat Q', postcode: '60601' });
     c.saveBank(OWNER, { nickname: 'B', holder: 'Pat Q', routing: ROUTING, account: ACCOUNT, iban: 'DE89370400440532013000' });
-    for (const t of ['4242 4242 4242 4242', '4242.4242.4242.4242', '4242  4242  4242  4242', 'IBAN DE89 3704 0044 0532 0130 00', 'acct 0001-2345-6789']) {
+    for (const t of ['4242 4242 4242 4242', '4242.4242.4242.4242', '4242  4242  4242  4242', '4242\n4242\n4242\n4242', '4242 - 4242 - 4242 - 4242', 'IBAN DE89 3704 0044 0532 0130 00', 'acct 0001-2345-6789']) {
       expect(redact(t), t).not.toMatch(/4242.{0,2}4242|3704 0044|0001-2345-6789/);
     }
     expect(redact(Buffer.from(CARD_DIGITS).toString('base64'))).toBe('[redacted]');
@@ -578,10 +578,10 @@ describe('review 4: saved numbers, however they are written', () => {
 });
 
 describe('review 8: a security code', () => {
-  it('is redacted as a whole word, and one typed on a denied card is never used later', () => {
+  it('is never registered for redaction (it would blank "HTTP 200" for good), and one typed on a denied card is never used later', () => {
     const c = new CredentialVault(dir, openVault(), noBus);
-    c.holdCvc('apr_a', 'bot_1', 'checkout:card:crd_1', CVC);
-    expect(redact(`code ${CVC} entered`)).toBe('code [redacted] entered');
+    c.holdCvc('apr_a', 'bot_1', 'checkout:card:crd_1', '200');
+    expect(redact('HTTP 200 OK')).toBe('HTTP 200 OK');
     c.settleCvc('apr_a', false);
     /* Approval B for the same card, approved without a code. */
     c.settleCvc('apr_b', true);
@@ -656,5 +656,47 @@ describe('review 1, 2, 6: what the gate and the session key see', () => {
     expect(gate.capabilityKey(bot, as('Sam'))).not.toBe(brandon);
     h.credentials.saveSecret(null, { id: k.id, name: 'STRIPE_KEY', value: 'sk_test_FAKE_rotated_value_000' });
     expect(gate.capabilityKey(bot, as('Brandon'))).not.toBe(brandon);
+  });
+});
+
+describe('review 2nd pass', () => {
+  it('8: an approved code whose fill never ran is not taken by a later approval', () => {
+    const c = new CredentialVault(dir, openVault(), noBus);
+    const card = { botId: 'bot_1', target: 'checkout:card:crd_1' };
+    c.holdCvc('apr_A', card.botId, card.target, '987');
+    c.settleCvc('apr_A', false, card);
+    expect(c.takeCvc(card.botId, card.target)).toBeNull();
+    c.holdCvc('apr_B', card.botId, card.target, '555');
+    c.settleCvc('apr_B', true, card); /* approved, but the fill never ran (the engine died) */
+    c.settleCvc('apr_C', true, card); /* a later approval, no code typed */
+    expect(c.takeCvc(card.botId, card.target)).toBeNull();
+    /* And an approval's own code is its fill's. */
+    c.holdCvc('apr_D', card.botId, card.target, '321');
+    c.settleCvc('apr_D', true, card);
+    expect(c.takeCvc(card.botId, card.target)).toBe('321');
+  });
+
+  it('N4: a key goes into a connector’s arguments only where its config wrote it there', () => {
+    const specs: McpServerSpec[] = [
+      { name: 'a', transport: 'stdio', command: 'node', args: ['server.js'], env: { TOKEN: '$OTHER_KEY' } },
+      { name: 'b', transport: 'stdio', command: 'node', args: ['server.js', '--token=$OTHER_KEY'] },
+    ];
+    const [a, b] = withKeyEnv(specs, [{ name: 'OTHER_KEY', value: 'fake-other-value', connectors: [] }]);
+    expect(a!.args).toEqual(['server.js']);
+    expect(a!.env).toEqual({ OTHER_KEY: 'fake-other-value', TOKEN: 'fake-other-value' });
+    expect(b!.args).toEqual(['server.js', '--token=fake-other-value']);
+  });
+
+  /*
+   * 1: the command scrub is best effort, and says so (shellTool.ts
+   * `scrubberFor`; the card: "This command can send these anywhere"). These
+   * shapes are known to get through and are not chased; kept as a record.
+   */
+  const LONG = 'sk-ant-api03-' + 'Ab9_'.repeat(24) + 'XYZ';
+  const run = async (env: Record<string, string>, command: string): Promise<string> =>
+    JSON.stringify(await buildShellTool({ repo: { name: 'd' } as Repo, cwd: dir, branch: 'main', secrets: () => ({ env, used: () => undefined }) }).handler({ command }));
+  it.skip('known gap (best effort): line-wrapped base64, folded hex, a key cut in two, JSON-escaped slashes', async () => {
+    expect(await run({ K: LONG }, 'printf %s "$K" | base64')).not.toContain(Buffer.from(LONG).toString('base64').slice(0, 40));
+    expect(await run({ K: LONG }, 'printf %s "$K" | cut -c1-40')).not.toContain(LONG.slice(0, 40));
   });
 });

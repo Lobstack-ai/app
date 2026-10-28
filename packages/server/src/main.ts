@@ -8,7 +8,7 @@ import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createRuntime } from '@harness/runtime';
+import { createRuntime, setConnectorResultFilter } from '@harness/runtime';
 import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
@@ -21,7 +21,7 @@ import { readModelFile } from './voice/model.js';
 import { readRuntimeFile } from './voice/runtime.js';
 import type { RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
-import { openFileVault } from './vault.js';
+import { openFileVault, redact } from './vault.js';
 import { readLaunchSecrets, watchForShellExit } from './launchSecrets.js';
 import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml } from './connectors/mcpAuth.js';
 import { relayOrigin } from './connectors/signIn.js';
@@ -512,6 +512,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     { emit: (event, data) => workspaces.active().bus.emit(event, data) },
     { shared: () => people.list().length > 0 },
   );
+  /* Every connector result is redacted before an engine hands it to the model: saved keys, their encodings, saved numbers. */
+  setConnectorResultFilter(redact);
   /* Keys, cards and bank accounts (credentials.ts), beside the logins and kept the same way. */
   const credentials = new CredentialVault(
     config.dataDir,

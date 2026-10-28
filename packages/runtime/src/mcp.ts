@@ -128,6 +128,22 @@ export class TailBuffer {
 }
 
 /**
+ * The daemon's own redaction (server vault.ts `redact`: long saved values,
+ * their encodings, saved numbers however grouped, known token shapes), run
+ * on every connector result before an engine hands it to the model. Set once
+ * by the daemon at start; absent in a process with no vault, where only the
+ * spec's own values are taken out. The Copilot engine runs its MCP servers
+ * inside its own CLI, so this pool -- and this filter -- is not on its path.
+ */
+let connectorResultFilter: ((text: string) => string) | null = null;
+
+export function setConnectorResultFilter(filter: ((text: string) => string) | null): void {
+  connectorResultFilter = filter;
+}
+
+const filtered = (text: string): string => (connectorResultFilter ? connectorResultFilter(text) : text);
+
+/**
  * Remove the spec's own secret values from anything a server printed.
  * Every env value and header value long enough to be a credential, and the
  * token after `Bearer`, are replaced -- a server echoing its config on a crash
@@ -489,11 +505,11 @@ export class McpPool {
        * values come out of every result, as they already do from its errors.
        */
       /* `raw` is for `onConnectorResult` (media capture): the blocks before they were flattened to labels. */
-      return { ok: !(result as { isError?: boolean }).isError, text: redactWithSpec(text, entry.spec), images, raw: result };
+      return { ok: !(result as { isError?: boolean }).isError, text: filtered(redactWithSpec(text, entry.spec)), images, raw: result };
     } catch (err) {
       return {
         ok: false,
-        text: redactWithSpec(`Error: ${err instanceof Error ? err.message : String(err)}`, entry.spec),
+        text: filtered(redactWithSpec(`Error: ${err instanceof Error ? err.message : String(err)}`, entry.spec)),
         images: [],
       };
     }

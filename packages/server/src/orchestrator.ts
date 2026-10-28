@@ -898,12 +898,8 @@ export class Orchestrator {
     }
     /* A checkout fill: its security code is armed by a yes and forgotten by a no; a no lets the page go. */
     if (approval.kind === 'payment' && isCheckoutTarget(approval.target)) {
-      this.opts.credentials?.settleCvc(approval.id, decision !== 'deny');
+      this.opts.credentials?.settleCvc(approval.id, decision !== 'deny', { botId: approval.botId, target: approval.target });
       if (decision === 'deny') void this.opts.liveBrowser?.holdPayment(approval.botId, false);
-    }
-    /* The submit after a fill was put to a person: later actions go back to the agent's usual setting. */
-    if (decision !== 'deny' && this.filledCheckout.has(approval.botId) && parseDetail(approval.detailJson).server === 'browser') {
-      this.filledCheckout.delete(approval.botId);
     }
     /* A saved login: "Always for this agent" is kept on the login, for this agent (logins.ts). */
     if (approval.kind === 'login' && decision === 'approve_for_session') {
@@ -2718,6 +2714,15 @@ export class Orchestrator {
         const open = active.openToolSteps.get(event.toolCallId);
         if (!open) return;
         active.openToolSteps.delete(event.toolCallId);
+        /*
+         * The page a card was filled on is left behind only when the agent
+         * goes somewhere else (navigate, back, another tab). A click -- even
+         * one a person approved -- does not end it: it may not have been the
+         * submit, and the next one must still ask.
+         */
+        if (event.ok && this.filledCheckout.has(active.botId) && open.server === 'browser' && /(^|[./])browser_(navigate|back|new_tab|close_tab)$/.test(open.tool ?? '')) {
+          this.filledCheckout.delete(active.botId);
+        }
 
         /*
          * A dry run's call that was not made. Most engines say so on the event;
@@ -2897,6 +2902,14 @@ export class Orchestrator {
       return;
     }
 
+    /*
+     * A checkout card's page was held by its tool before the card was built
+     * (checkoutTools.ts `detailFor`), so nothing could move it in between.
+     * Noted here so the run's end lets go; a refusal lets go now.
+     */
+    if (ask.kind === 'payment' && isCheckoutTarget(ask.target)) this.paymentHeld.add(bot.id);
+    if (outcome.action === 'auto_deny' && ask.kind === 'payment' && isCheckoutTarget(ask.target)) void this.opts.liveBrowser?.holdPayment(bot.id, false);
+
     if (outcome.action === 'auto_deny') {
       record('denied', outcome.reason);
       live.session.decide(ask.requestId, { decision: 'deny', feedback: outcome.reason });
@@ -3002,11 +3015,6 @@ export class Orchestrator {
       threadId,
     });
 
-    /* A checkout card names this page: the agent's browser may not move or change it while the person reads it. */
-    if (ask.kind === 'payment' && isCheckoutTarget(ask.target) && this.opts.liveBrowser) {
-      this.paymentHeld.add(bot.id);
-      void this.opts.liveBrowser.holdPayment(bot.id, true);
-    }
 
     const run = this.store.runs.setStatus(active.runId, 'awaiting_approval');
     this.bus.emit('approval.requested', { approval });

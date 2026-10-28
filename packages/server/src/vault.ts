@@ -502,28 +502,19 @@ export function rememberSecretForRedaction(value: string): void {
   }
 }
 
-/**
- * A saved key the person typed (credentials.ts) can be short -- a four-digit
- * PIN, a six-character token. Those are matched only as a whole word, so a
- * saved "4321" blanks "PIN 4321" and leaves "14321" alone. Only the
- * credentials store registers here: a connector's secrets keep the eight-
- * character floor above.
- */
-const SHORT_SECRETS = new Set<string>();
-const MIN_SHORT = 4;
 
 /**
  * A saved number -- a card, an account, a routing number, an IBAN -- written
  * the way people and pages write them: in groups, with spaces, no-break
- * spaces, dots or dashes. Each is matched digit by digit with up to two
- * other characters between, as a whole word.
+ * spaces, dots, dashes or line breaks. Each is matched character by
+ * character with up to three other characters between, as a whole word.
  */
 const LOOSE_SECRETS = new Map<string, RegExp>();
 
-/** Up to two characters that are not letters or digits between each character of the value. */
+/** Up to three characters that are not letters or digits (a line break included) between each character of the value. */
 export function looseSecretPattern(value: string): RegExp {
   const chars = [...value].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return new RegExp(`(?<![A-Za-z0-9])${chars.join('[^A-Za-z0-9\\n]{0,2}')}(?![A-Za-z0-9])`, 'gi');
+  return new RegExp(`(?<![A-Za-z0-9])${chars.join('[^A-Za-z0-9]{0,3}')}(?![A-Za-z0-9])`, 'gi');
 }
 
 /** The ways a value is written down when a command passes it on: base64, base64url, hex, URL-encoded. */
@@ -538,21 +529,27 @@ export function encodedForms(value: string): string[] {
 /**
  * Remember a value the person saved (credentials.ts), as exactly as it can
  * be found: the value itself, its encodings, and -- for a number -- the
- * number written in groups. `min` lets a security code (3 digits) count.
+ * number written in groups.
+ *
+ * NOT a short value. "200", "4321", a postcode or a six-character key would
+ * be blanked out of every log line, file and tool result for the life of the
+ * daemon ("HTTP [redacted] OK"), so a value under eight characters is
+ * redacted only where it is known to be: in the output of a command that
+ * was given it (shellTool.ts `scrubberFor`). A security code is never
+ * registered here at all; the browser masks it during its one fill.
  */
-export function rememberExactSecretForRedaction(value: string, min = MIN_SHORT): void {
+export function rememberExactSecretForRedaction(value: string): void {
   const v = typeof value === 'string' ? value.trim() : '';
   if (v.length >= MIN_TRACKED) {
     KNOWN_SECRETS.add(v);
     for (const f of encodedForms(v)) KNOWN_SECRETS.add(f);
-  } else if (v.length >= min) SHORT_SECRETS.add(v);
+  }
   if (/^[A-Za-z0-9]{6,34}$/.test(v) && (v.match(/\d/g)?.length ?? 0) >= 4 && !LOOSE_SECRETS.has(v)) LOOSE_SECRETS.set(v, looseSecretPattern(v));
 }
 
 /** Only for tests: nothing in the daemon ever needs to forget one. */
 export function forgetSecretsForRedaction(): void {
   KNOWN_SECRETS.clear();
-  SHORT_SECRETS.clear();
   LOOSE_SECRETS.clear();
 }
 
@@ -561,7 +558,7 @@ export function forgetSecretsForRedaction(): void {
  * pass the Luhn check. The check is what keeps an order number or a phone
  * number from being blanked; a saved card is also redacted literally above.
  */
-const CARD_RUN = /(?<![A-Za-z0-9])\d(?:[ \u00a0\u202f.\-]{0,2}\d){12,18}(?![A-Za-z0-9])/g;
+const CARD_RUN = /(?<![A-Za-z0-9])\d(?:[ \u00a0\u202f.\-\n\r\t]{0,3}\d){12,18}(?![A-Za-z0-9])/g;
 
 function luhn(digits: string): boolean {
   let sum = 0;
@@ -599,11 +596,6 @@ export function redact(text: string): string {
   for (const secret of KNOWN_SECRETS) {
     if (out.includes(secret)) {
       out = out.replace(new RegExp(escapeForRegExp(secret), 'g'), '[redacted]');
-    }
-  }
-  for (const secret of SHORT_SECRETS) {
-    if (out.includes(secret)) {
-      out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escapeForRegExp(secret)}(?![A-Za-z0-9])`, 'g'), '[redacted]');
     }
   }
   for (const re of LOOSE_SECRETS.values()) out = out.replace(re, '[redacted]');

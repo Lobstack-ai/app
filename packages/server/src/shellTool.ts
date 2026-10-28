@@ -64,10 +64,19 @@ const MAX_WHY = 120;
  * four-character value out of every place it appears would garble the output.
  */
 const MIN_SCRUB = 8;
+/* A key shorter than MIN_SCRUB is scrubbed as a whole word here, in the output of the command that got it, and nowhere else (vault.ts). */
 
 const escapeRe = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * BEST EFFORT, AND SAID SO. A command that was given a key can send it
+ * anywhere and print it in any shape: wrapped base64, a hex dump folded at
+ * 60 columns, the key cut in two, JSON with its slashes escaped. No scrub
+ * catches every one, and this one does not try to. The protection is the
+ * person's approval of the command -- its card says the command "can send
+ * these anywhere" -- and this scrub only keeps the common, accidental
+ * echoes out of the transcript.
+ *
  * Everything a command could print that carries a key it was given: the
  * value, reversed, and its base64, base64url, hex and URL-encoded forms --
  * including base64 of the key inside a longer string (`curl -u $KEY:` prints

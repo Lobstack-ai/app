@@ -230,9 +230,19 @@ export function buildCheckoutTools(ctx: Ctx): LocalToolSpec[] {
       if (!d) throw new CheckoutRefusal('No saved card or bank account with that methodId is yours to use. Call list_payment_methods.');
       const amount = str((args as { amount?: unknown } | null)?.amount, 40);
       if (d.kind === 'card' && !amount) throw new CheckoutRefusal('Say the amount you are paying, with its currency, as the page shows it ("$48.00").');
+      /*
+       * Held FIRST, then read: from the moment the page is read for the card
+       * until the fill is done or refused, nothing the agent does can move or
+       * change it. Let go here if no card will be shown.
+       */
+      await ctx.hub.holdPayment?.(ctx.botId, true);
+      const release = (why: string): never => {
+        void ctx.hub.holdPayment?.(ctx.botId, false);
+        throw new CheckoutRefusal(why);
+      };
       const page = await ctx.hub.inspectCheckout(ctx.botId);
-      if (!page) throw new CheckoutRefusal('Your browser is not open. Open the checkout page with browser_navigate, then call fill_payment again.');
-      if (!page.ok) throw new CheckoutRefusal(page.reason ?? 'Nothing can be filled on this page.');
+      if (!page) return release('Your browser is not open. Open the checkout page with browser_navigate, then call fill_payment again.');
+      if (!page.ok) return release(page.reason ?? 'Nothing can be filled on this page.');
       return checkoutDetailText({
         merchant: page.host,
         page: page.page,
@@ -243,50 +253,54 @@ export function buildCheckoutTools(ctx: Ctx): LocalToolSpec[] {
         needsCvc: d.kind === 'card' && page.needsCvc,
       });
     },
+    /* Every way out of a fill lets the page go: the hold was taken when the card was built. */
     handler: async (args, shown) => {
-      const id = methodIdOf(args);
-      const kind = kindOfId(id);
-      const run = ctx.run();
-      /* The gate decided already; these are the locks behind it, for an engine that did not ask. */
-      if (run.unattended) return { ok: false, error: UNATTENDED_PAYMENT };
-      const approved = parseCheckoutDetail(shown?.detail);
-      if (!approved) return { ok: false, error: 'A card or bank account is only filled after the person approves it on its card. Nothing was filled.' };
-      const d = describe(id);
-      if (!kind || !d) return { ok: false, error: 'No saved card or bank account with that methodId is yours to use. Call list_payment_methods.' };
-      if (approved.method !== d.method) return { ok: false, error: 'The payment method changed after it was approved. Nothing was filled.' };
-
-      const target = checkoutTarget(kind, id);
-      let values: string[] = [];
-      let answer: { ok: boolean; text: string; host: string | null } | null;
-      /* The page was held while the person decided (orchestrator); it is let go whatever happens here. */
       try {
-      if (kind === 'card') {
-        const card = ctx.credentials.cardSecret(id);
-        /* Taken whatever happens next: a security code is for this one fill. */
-        const cvc = ctx.credentials.takeCvc(ctx.botId, target);
-        if (!card) return { ok: false, error: 'This card cannot be read any more. Ask the person to add it again in Settings › Passwords & keys.' };
-        values = [card.number, card.cardholder, card.postcode, cvc ?? ''];
-        answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, page: approved.page, amount: approved.pageAmount, card: { ...card, cvc } });
-      } else {
-        const bank = ctx.credentials.bankSecret(id);
-        if (!bank) return { ok: false, error: 'This bank account cannot be read any more. Ask the person to add it again in Settings › Passwords & keys.' };
-        values = [bank.holder, bank.routing, bank.account, bank.iban, bank.swift];
-        answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, page: approved.page, amount: approved.pageAmount, bank });
-      }
+        return await fill(args, shown);
       } finally {
         void ctx.hub.holdPayment?.(ctx.botId, false);
       }
-      if (!answer) return { ok: false, error: 'Your browser is not open. Open the checkout page with browser_navigate, then call fill_payment again.' };
-      if (answer.ok) {
-        ctx.credentials.touchMethod(kind, id);
-        ctx.onFilled?.(approved.merchant);
-      }
-      /* Masked by the browser; redacted again here, in case. */
-      let out = redact(answer.text);
-      for (const v of values) if (v && v.length >= 3) out = out.split(v).join('[redacted]');
-      return answer.ok ? { ok: true, filledOn: answer.host, result: out } : { ok: false, error: out };
     },
   };
+
+  async function fill(args: unknown, shown?: { detail: string }): Promise<unknown> {
+    const id = methodIdOf(args);
+    const kind = kindOfId(id);
+    const run = ctx.run();
+    /* The gate decided already; these are the locks behind it, for an engine that did not ask. */
+    if (run.unattended) return { ok: false, error: UNATTENDED_PAYMENT };
+    const approved = parseCheckoutDetail(shown?.detail);
+    if (!approved) return { ok: false, error: 'A card or bank account is only filled after the person approves it on its card. Nothing was filled.' };
+    const d = describe(id);
+    if (!kind || !d) return { ok: false, error: 'No saved card or bank account with that methodId is yours to use. Call list_payment_methods.' };
+    if (approved.method !== d.method) return { ok: false, error: 'The payment method changed after it was approved. Nothing was filled.' };
+
+    const target = checkoutTarget(kind, id);
+    let values: string[] = [];
+    let answer: { ok: boolean; text: string; host: string | null } | null;
+    if (kind === 'card') {
+      const card = ctx.credentials.cardSecret(id);
+      /* Taken whatever happens next: a security code is for this one fill. */
+      const cvc = ctx.credentials.takeCvc(ctx.botId, target);
+      if (!card) return { ok: false, error: 'This card cannot be read any more. Ask the person to add it again in Settings › Passwords & keys.' };
+      values = [card.number, card.cardholder, card.postcode, cvc ?? ''];
+      answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, page: approved.page, amount: approved.pageAmount, card: { ...card, cvc } });
+    } else {
+      const bank = ctx.credentials.bankSecret(id);
+      if (!bank) return { ok: false, error: 'This bank account cannot be read any more. Ask the person to add it again in Settings › Passwords & keys.' };
+      values = [bank.holder, bank.routing, bank.account, bank.iban, bank.swift];
+      answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, page: approved.page, amount: approved.pageAmount, bank });
+    }
+    if (!answer) return { ok: false, error: 'Your browser is not open. Open the checkout page with browser_navigate, then call fill_payment again.' };
+    if (answer.ok) {
+      ctx.credentials.touchMethod(kind, id);
+      ctx.onFilled?.(approved.merchant);
+    }
+    /* Masked by the browser; redacted again here, in case. */
+    let out = redact(answer.text);
+    for (const v of values) if (v && v.length >= 3) out = out.split(v).join('[redacted]');
+    return answer.ok ? { ok: true, filledOn: answer.host, result: out } : { ok: false, error: out };
+  }
 
   return [listMethods, requestMethod, fillPayment];
 }

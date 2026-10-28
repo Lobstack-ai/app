@@ -87,6 +87,8 @@ export const CREDENTIALS_FILE = 'credentials.json';
 export const SECURE_REQUEST_TTL_MS = 10 * 60_000;
 /** How long a security code typed on an approval card is held for its fill. */
 export const CVC_TTL_MS = 5 * 60_000;
+/** How long an approved code waits for its fill, which runs the moment the yes lands. */
+export const ARMED_TTL_MS = 60_000;
 const MAX_EACH = 500;
 const MAX_REASON = 300;
 const MAX_WHERE = 300;
@@ -206,7 +208,12 @@ export function withKeyEnv(specs: readonly McpServerSpec[], keys: readonly Conne
     const env: Record<string, string> = {};
     for (const k of given) env[k.name] = k.value;
     for (const [n, v] of Object.entries(x.env ?? {})) env[n] = fill(v, given);
-    return { ...x, env, ...(x.args ? { args: x.args.map((a) => fill(a, given)) } : {}) };
+    /*
+     * The environment first: that is where a value belongs. An argument gets
+     * a value only where the connector's own configuration wrote `$NAME`
+     * there -- an argument is visible to every process on the machine.
+     */
+    return { ...x, env, ...(x.args?.some((a) => given.some((k) => named(a, k.name))) ? { args: x.args.map((a) => fill(a, given)) } : {}) };
   });
 }
 
@@ -229,7 +236,9 @@ export class CredentialVault {
   /** What each run already asked for, so one need is asked once per run. */
   private readonly asked = new Map<Id, Set<string>>();
   /** Security codes typed on approval cards, by approval id. Memory only. */
-  private readonly cvcs = new Map<Id, { cvc: string; botId: Id; target: string; armed: boolean; timer: ReturnType<typeof setTimeout> }>();
+  private readonly cvcs = new Map<Id, { cvc: string; botId: Id; target: string; timer: ReturnType<typeof setTimeout> }>();
+  /** For each agent and card, the approval whose fill is running now (`settleCvc`). */
+  private readonly currentFill = new Map<string, Id>();
   private readonly ttlMs: number;
 
   constructor(
@@ -684,7 +693,8 @@ export class CredentialVault {
   /**
    * Typed on one approval card, sent just before Approve. Memory only, and
    * kept by that approval: a code typed on a card that was then denied is
-   * never used by a later one.
+   * never used by a later one. Not registered for redaction: three digits
+   * would blank "HTTP 200" everywhere. The browser masks it during its fill.
    */
   holdCvc(approvalId: Id, botId: Id, target: string, cvc: string): void {
     const code = digitsOnly(cvc);
@@ -692,18 +702,31 @@ export class CredentialVault {
     this.dropCvc(approvalId);
     const timer = setTimeout(() => this.dropCvc(approvalId), CVC_TTL_MS);
     timer.unref?.();
-    rememberExactSecretForRedaction(code, 3);
-    this.cvcs.set(approvalId, { cvc: code, botId, target, armed: false, timer });
+    this.cvcs.set(approvalId, { cvc: code, botId, target, timer });
   }
 
-  /** The approval was answered: a yes arms its code for its own fill; a no forgets it. */
-  settleCvc(approvalId: Id, approved: boolean): void {
+  /**
+   * The approval was answered. A yes makes it THE fill for its agent and card:
+   * only its own code (if it has one) can be taken, every other code for that
+   * agent and card is forgotten, and an armed code whose fill never runs is
+   * gone in a minute. A no forgets its code.
+   */
+  settleCvc(approvalId: Id, approved: boolean, owner?: { botId: Id; target: string }): void {
     const held = this.cvcs.get(approvalId);
-    if (!held) return;
-    if (!approved) return this.dropCvc(approvalId);
-    /* Only one armed code per agent and card: the newest yes. */
-    for (const [id, other] of this.cvcs) if (id !== approvalId && other.botId === held.botId && other.target === held.target) this.dropCvc(id);
-    held.armed = true;
+    if (!approved) {
+      this.dropCvc(approvalId);
+      return;
+    }
+    const who = owner ?? (held ? { botId: held.botId, target: held.target } : null);
+    if (!who) return;
+    const key = `${who.botId}\u0000${who.target}`;
+    for (const [id, other] of [...this.cvcs]) if (id !== approvalId && other.botId === who.botId && other.target === who.target) this.dropCvc(id);
+    this.currentFill.set(key, approvalId);
+    if (held) {
+      clearTimeout(held.timer);
+      held.timer = setTimeout(() => this.dropCvc(approvalId), ARMED_TTL_MS);
+      held.timer.unref?.();
+    }
   }
 
   dropCvc(approvalId: Id): void {
@@ -713,15 +736,16 @@ export class CredentialVault {
     this.cvcs.delete(approvalId);
   }
 
-  /** The code for the fill now running, once: only an approved card's, and taking it forgets it. */
+  /** The code for the fill now running: only the approval last said yes to for this agent and card, once. */
   takeCvc(botId: Id, target: string): string | null {
-    for (const [id, held] of this.cvcs) {
-      if (held.armed && held.botId === botId && held.target === target) {
-        this.dropCvc(id);
-        return held.cvc;
-      }
-    }
-    return null;
+    const key = `${botId}\u0000${target}`;
+    const id = this.currentFill.get(key);
+    this.currentFill.delete(key);
+    if (!id) return null;
+    const held = this.cvcs.get(id);
+    if (!held) return null;
+    this.dropCvc(id);
+    return held.cvc;
   }
 
   /* ---------------------------------------------------------------- */
