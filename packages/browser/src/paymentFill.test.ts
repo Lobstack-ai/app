@@ -1,0 +1,218 @@
+import { connect } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { DomainPolicy } from './policy.js';
+import { BrowserSession } from './session.js';
+import { LiveChannel } from './live.js';
+import type { CheckoutInspection, LivePayment } from './checkout.js';
+
+/*
+ * SAVED CARDS AND BANK ACCOUNTS IN A REAL CHROMIUM.
+ *
+ * The checkout pages are served by Playwright's router at made-up https
+ * addresses on `.example`, so the page's address is a real https URL with no
+ * certificate to fake. The daemon's half is a plain socket client, as for
+ * logins (loginFill.test.ts): `inspect`, then `fillpay`.
+ *
+ * Every number here is a standard test value: the 4242 test card, a test
+ * routing number.
+ */
+
+const MERCHANT = 'checkout.lumen-goods.example';
+const CARD = { number: '4242424242424242', cardholder: 'Jane Example', postcode: '94107', expMonth: 12, expYear: 2034, cvc: '987' };
+const BANK = { holder: 'Jane Example', routing: '110000000', account: '000123456789', iban: '', swift: '' };
+
+const CHECKOUT = `<!doctype html><html><head><title>Checkout</title></head><body>
+  <h1>Lumen Goods</h1>
+  <p>Linen tote $36.00</p><p>Subtotal $36.00</p><p>Shipping $8.00</p><p>Tax $4.00</p><p>Total $48.00</p>
+  <form id="f" onsubmit="document.title='SUBMITTED'; return false;">
+    <label>Name on card <input name="ccname" autocomplete="cc-name"></label>
+    <label>Card number <input name="cardnumber" autocomplete="cc-number" inputmode="numeric"></label>
+    <label>Expiry (MM / YY) <input name="exp" autocomplete="cc-exp" placeholder="MM / YY"></label>
+    <label>CVC <input name="cvc" autocomplete="cc-csc"></label>
+    <label>ZIP <input name="zip" autocomplete="postal-code"></label>
+    <button type="submit">Pay $48.00</button>
+  </form></body></html>`;
+
+/* Card fields in a payment processor's frame, the way hosted fields are. */
+const FRAMED = `<!doctype html><html><head><title>Checkout</title></head><body>
+  <p>Order total</p><p>$19.99</p>
+  <iframe src="https://js.stripe.com/v3/elements-inner-card.html" width="500" height="200"></iframe>
+  <iframe src="https://ads.lumen-goods-partner.example/frame" width="300" height="100"></iframe>
+</body></html>`;
+const STRIPE_FRAME = `<!doctype html><html><body>
+  <input name="cardnumber" autocomplete="cc-number"><input name="exp-date" autocomplete="cc-exp"><input name="cvc" autocomplete="cc-csc">
+</body></html>`;
+const AD_FRAME = `<!doctype html><html><body><input name="cardnumber" placeholder="Card number"></body></html>`;
+
+const PAYROLL = `<!doctype html><html><head><title>Direct deposit</title></head><body><form>
+  <label>Account holder <input name="holder"></label>
+  <label>Routing number <input name="routing"></label>
+  <label>Account number <input name="account_number"></label>
+  <label>Confirm account number <input name="account_confirm"></label>
+  <button type="submit">Save</button></form></body></html>`;
+
+const dirs: string[] = [];
+const channels: LiveChannel[] = [];
+afterAll(async () => {
+  for (const c of channels) await c.stop();
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+
+async function open(): Promise<BrowserSession> {
+  const dir = mkdtempSync(join(tmpdir(), 'pay-fill-'));
+  dirs.push(dir);
+  const s = new BrowserSession({ userDataDir: dir, policy: new DomainPolicy('*'), headless: true, navigationTimeoutMs: 20_000, canShowWindow: () => false });
+  await s.navigate('about:blank');
+  const routes: Record<string, string> = {
+    [`https://${MERCHANT}/pay`]: CHECKOUT,
+    [`https://${MERCHANT}/framed`]: FRAMED,
+    'https://js.stripe.com/v3/elements-inner-card.html': STRIPE_FRAME,
+    'https://ads.lumen-goods-partner.example/frame': AD_FRAME,
+    'https://payroll.northwind.example/deposit': PAYROLL,
+    'https://evil.example/pay': CHECKOUT,
+    'http://checkout.lumen-goods.example/pay': CHECKOUT,
+  };
+  await s.activePage()!.context().route('**/*', (route) => {
+    const body = routes[route.request().url()];
+    return body ? route.fulfill({ status: 200, contentType: 'text/html', body }) : route.fulfill({ status: 404, body: '' });
+  });
+  return s;
+}
+
+/** The daemon's side: hello with the token, one message, one answer. */
+async function over<T>(s: BrowserSession, msg: Record<string, unknown>, answer: string): Promise<T & { raw: string }> {
+  const path = join(tmpdir(), `pf-${Date.now()}-${Math.random().toString(36).slice(2)}.sock`);
+  const live = new LiveChannel(s, path, 'test-token');
+  channels.push(live);
+  await live.start();
+  return new Promise((resolve, reject) => {
+    const sock = connect(path);
+    let buf = '';
+    sock.setEncoding('utf8');
+    sock.on('data', (c: string) => {
+      buf += c;
+      for (const line of buf.split('\n')) {
+        if (!line) continue;
+        try {
+          const m = JSON.parse(line) as T & { type: string };
+          if (m.type === answer) {
+            sock.destroy();
+            resolve({ ...m, raw: buf });
+          }
+        } catch {
+          /* partial */
+        }
+      }
+    });
+    sock.on('error', reject);
+    sock.write(`${JSON.stringify({ type: 'hello', token: 'test-token' })}\n`);
+    sock.write(`${JSON.stringify({ id: 'x1', ...msg })}\n`);
+  });
+}
+
+const inspect = (s: BrowserSession) => over<{ inspection: CheckoutInspection }>(s, { type: 'inspect' }, 'inspected');
+const fill = (s: BrowserSession, payment: LivePayment) => over<{ ok: boolean; text: string; host: string | null }>(s, { type: 'fillpay', payment }, 'payfilled');
+const value = (s: BrowserSession, sel: string) => s.activePage()!.locator(sel).inputValue();
+
+describe('filling a saved card', () => {
+  it('reads the checkout for the card, fills on the approved host, never submits, and no read tool says the number', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      const { inspection } = await inspect(s);
+      expect(inspection).toMatchObject({ ok: true, host: MERCHANT, amount: '$48.00', needsCvc: true });
+      expect(inspection.fields).toEqual(expect.arrayContaining(['cardNumber', 'cardExp', 'cardCvc', 'postcode', 'cardName']));
+
+      const filled = await fill(s, { host: MERCHANT, card: CARD });
+      expect(filled.ok).toBe(true);
+      expect(filled.text).toMatch(/^Filled card number, name on the card, expiry, security code, postcode on checkout\.lumen-goods\.example\. Nothing was submitted\./);
+      expect(filled.raw).not.toContain(CARD.number);
+      expect(await value(s, 'input[name=cardnumber]')).toBe(CARD.number);
+      expect(await value(s, 'input[name=exp]')).toBe('12/34');
+      expect(await value(s, 'input[name=cvc]')).toBe('987');
+      /* The fill does not press Pay. */
+      expect(await s.activePage()!.title()).toBe('Checkout');
+
+      const reads = [await s.read(), await s.current(), await s.find('*')].map((o) => s.mask(o).text);
+      for (const r of reads) {
+        expect(r).not.toContain(CARD.number);
+        expect(r).not.toContain('4242 4242');
+      }
+      /* A screenshot paints over the filled boxes: its pixels do not depend on the number in them. */
+      const page = s.activePage()!;
+      await page.mouse.click(1, 1);
+      const shot = (await s.screenshot()).image!.data;
+      await page.locator('input[name=cardnumber]').evaluate((el) => ((el as HTMLInputElement).value = '5555555555554444'));
+      expect((await s.screenshot()).image!.data).toBe(shot);
+      /* ...and the comparison can fail: a box nobody filled is drawn as it is. */
+      await page.locator('h1').evaluate((el) => (el.textContent = 'Changed'));
+      expect((await s.screenshot()).image!.data).not.toBe(shot);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('refuses another host and an unencrypted page, and fills nothing', async () => {
+    const s = await open();
+    try {
+      await s.navigate('https://evil.example/pay');
+      const elsewhere = await fill(s, { host: MERCHANT, card: CARD });
+      expect(elsewhere.ok).toBe(false);
+      expect(elsewhere.text).toMatch(/^Refused: this page is on evil\.example, and the person approved filling on checkout\.lumen-goods\.example/);
+      expect(await value(s, 'input[name=cardnumber]')).toBe('');
+
+      await s.navigate(`http://${MERCHANT}/pay`);
+      const plain = await fill(s, { host: MERCHANT, card: CARD });
+      expect(plain.ok).toBe(false);
+      expect(plain.text).toMatch(/not encrypted/);
+      expect(await value(s, 'input[name=cardnumber]')).toBe('');
+      const { inspection } = await inspect(s);
+      expect(inspection.ok).toBe(false);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('fills a payment processor’s frame on the page, never any other frame', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/framed`);
+      const page = s.activePage()!;
+      await page.waitForLoadState('load');
+      const { inspection } = await inspect(s);
+      expect(inspection).toMatchObject({ ok: true, amount: '$19.99' });
+      const filled = await fill(s, { host: MERCHANT, card: { ...CARD, cvc: null } });
+      expect(filled.ok).toBe(true);
+      expect(filled.text).toMatch(/The security code box was left empty/);
+      const stripe = page.frames().find((f) => f.url().startsWith('https://js.stripe.com'))!;
+      const ad = page.frames().find((f) => f.url().includes('partner'))!;
+      expect(await stripe.locator('input[name=cardnumber]').inputValue()).toBe(CARD.number);
+      expect(await ad.locator('input[name=cardnumber]').inputValue()).toBe('');
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+});
+
+describe('filling a saved bank account', () => {
+  it('fills the account form, twice where it asks twice, and submits nothing', async () => {
+    const s = await open();
+    try {
+      await s.navigate('https://payroll.northwind.example/deposit');
+      const filled = await fill(s, { host: 'payroll.northwind.example', bank: BANK });
+      expect(filled.ok).toBe(true);
+      expect(filled.raw).not.toContain(BANK.account);
+      expect(await value(s, 'input[name=routing]')).toBe(BANK.routing);
+      expect(await value(s, 'input[name=account_number]')).toBe(BANK.account);
+      expect(await value(s, 'input[name=account_confirm]')).toBe(BANK.account);
+      expect(await value(s, 'input[name=holder]')).toBe(BANK.holder);
+      const all = s.mask(await s.find('*')).text;
+      expect(all).not.toContain(BANK.account);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+});

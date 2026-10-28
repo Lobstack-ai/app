@@ -15,7 +15,8 @@
     "./web": "./src/web.ts",
     "./live": "./src/live.ts",
     "./human-check": "./src/humanCheck.ts",
-    "./login-site": "./src/loginSite.ts"
+    "./login-site": "./src/loginSite.ts",
+    "./checkout": "./src/checkout.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

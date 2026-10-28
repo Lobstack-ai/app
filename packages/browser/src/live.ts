@@ -17,11 +17,18 @@
  *                   shot {id}            a JPEG of the page now (for the timeline)
  *                   fill {id, login}     type a saved login into the page, if
  *                                        it is the login's site (loginSite.ts)
+ *                   inspect {id}         the checkout in front: host, total,
+ *                                        fields (checkout.ts). No value.
+ *                   fillpay {id, payment} fill a saved card or bank account, if
+ *                                        the page is the approved host. Never
+ *                                        submits.
  *   browser → app   frame {data, w, h, url, title}
  *                   state {control, url, title, running}
  *                   action {tool, label, box, url, at}   what the bot just did
  *                   shot {id, data|null}
  *                   filled {id, ok, text, host}   never the password
+ *                   inspected {id, inspection}
+ *                   payfilled {id, ok, text, host} never a number
  *
  * THE TOKEN. The daemon hands each browser server a random token in its
  * environment (HARNESS_LIVE_TOKEN); a connection that does not open with it
@@ -46,6 +53,8 @@
  */
 
 import { createHash } from 'node:crypto';
+import type { CheckoutInspection, LivePayment } from './checkout.js';
+export type { CheckoutInspection, LivePayment } from './checkout.js';
 import { chmodSync, existsSync, unlinkSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -68,6 +77,12 @@ export interface LiveSession {
   fillLogin?(login: LiveLogin): Promise<{ text: string; isError?: boolean; host?: string }>;
   /** Take any typed vault password out of text the channel sends (an address that carries it). */
   maskText?(text: string): string;
+  /** Boxes a still picture paints over: fields filled from the vault, card fields (session.ts). */
+  secretFieldMasks?(page: Page): import('playwright-core').Locator[];
+  /** The checkout in front, for a payment's approval card (session.ts `inspectCheckout`). */
+  inspectCheckout?(): Promise<CheckoutInspection>;
+  /** Fill a saved card or bank account into it (session.ts `fillPayment`). */
+  fillPayment?(payment: LivePayment): Promise<{ text: string; isError?: boolean; host?: string }>;
 }
 
 /**
@@ -242,7 +257,7 @@ export class LiveChannel {
       while ((at = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, at);
         buffer = buffer.slice(at + 1);
-        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin };
+        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment };
         try {
           msg = JSON.parse(line) as typeof msg;
         } catch {
@@ -270,7 +285,7 @@ export class LiveChannel {
     socket.on('error', gone);
   }
 
-  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin }): Promise<void> {
+  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment }): Promise<void> {
     switch (msg.type) {
       case 'watch':
         this.watchers.add(socket);
@@ -324,12 +339,36 @@ export class LiveChannel {
         this.send(socket, { type: 'filled', id, ok: out.isError !== true, text, host: 'host' in out ? out.host ?? null : null });
         return;
       }
+      case 'inspect': {
+        const id = msg.id ?? '';
+        if (!this.session.inspectCheckout) {
+          this.send(socket, { type: 'inspected', id, inspection: { ok: false, host: '', reason: 'This browser cannot read a checkout.', amount: null, needsCvc: false, fields: [] } });
+          return;
+        }
+        const inspection = await this.session.inspectCheckout().catch(
+          (): CheckoutInspection => ({ ok: false, host: '', reason: 'The checkout page could not be read.', amount: null, needsCvc: false, fields: [] }),
+        );
+        this.send(socket, { type: 'inspected', id, inspection: { ...inspection, reason: inspection.reason === null ? null : this.mask(inspection.reason) } });
+        return;
+      }
+      case 'fillpay': {
+        const id = msg.id ?? '';
+        const pay = msg.payment;
+        const valid = pay && typeof pay.host === 'string' && pay.host.length > 0 && (pay.card || pay.bank);
+        if (!valid || !this.session.fillPayment) {
+          this.send(socket, { type: 'payfilled', id, ok: false, text: 'This browser cannot fill a saved card or bank account.' });
+          return;
+        }
+        const out = await this.session.fillPayment(pay).catch(() => ({ text: 'The checkout could not be filled.', isError: true as const }));
+        this.send(socket, { type: 'payfilled', id, ok: out.isError !== true, text: this.mask(out.text), host: 'host' in out ? out.host ?? null : null });
+        return;
+      }
       case 'shot': {
         const page = this.session.activePage();
         let data: string | null = null;
         if (page) {
           data = await page
-            .screenshot({ type: 'jpeg', quality: 55, timeout: 5_000 })
+            .screenshot({ type: 'jpeg', quality: 55, timeout: 5_000, ...(this.session.secretFieldMasks ? { mask: this.session.secretFieldMasks(page) } : {}) })
             .then((b) => b.toString('base64'))
             .catch(() => null);
         }

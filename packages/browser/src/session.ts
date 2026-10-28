@@ -32,7 +32,7 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import type { BrowserContext, ElementHandle, Page, Response, Route } from 'playwright-core';
+import type { BrowserContext, ElementHandle, Frame, Locator, Page, Response, Route } from 'playwright-core';
 import { resolveExecutablePath } from './config.js';
 import { canShowWindow, launchPersistent, launchTargets, markPrefersWindow, prefersWindow, type LaunchTarget } from './launch.js';
 import { detectChallenge, humanCheckSkipped, type Challenge } from './challenge.js';
@@ -45,8 +45,10 @@ import {
   pageDescribeElements,
   pageExtractText,
   pageMarkLoginFields,
+  pageMarkPaymentFields,
   type DescribedElement,
 } from './page-scripts.js';
+import { checkoutHostOf, checkoutMatches, isPaymentFrame, readCheckoutTotal, type CheckoutInspection, type LivePayment } from './checkout.js';
 import { randomBytes } from 'node:crypto';
 import { parseLoginSite, siteMatchesPage } from './loginSite.js';
 import { choseLabel, clickedLabel, onScreen, openedLabel, typedLabel, type ActionBox } from './actions.js';
@@ -979,13 +981,15 @@ export class BrowserSession {
       if (breach) return breach;
 
       let mimeType = 'image/png';
-      let buffer = await page.screenshot({ fullPage, type: 'png' });
+      /* A card number in a filled box is plain digits on screen: painted over before the model sees the picture. */
+      const mask = this.secretFieldMasks(page);
+      let buffer = await page.screenshot({ fullPage, type: 'png', mask });
 
       if (buffer.byteLength > SCREENSHOT_BYTE_BUDGET) {
         // A full-page PNG of a long page can run to tens of megabytes, which
         // no transport wants. Losing some fidelity beats losing the result.
         mimeType = 'image/jpeg';
-        buffer = await page.screenshot({ fullPage, type: 'jpeg', quality: 70 });
+        buffer = await page.screenshot({ fullPage, type: 'jpeg', quality: 70, mask });
       }
 
       return {
@@ -1166,6 +1170,190 @@ export class BrowserSession {
       await passField.press('Enter', { timeout: this.options.actionTimeoutMs });
       await navigated;
       return this.afterInteraction(page, `Filled the sign-in form on ${again.host} and pressed Enter.`);
+    });
+    return { ...result, text: this.maskText(result.text), ...(filledOn ? { host: filledOn } : {}) };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Saved cards and bank accounts (checkout.ts)                       */
+  /* ---------------------------------------------------------------- */
+
+  /** The main frame, and the payment processors' frames on it: where card fields may be. */
+  private paymentFrames(page: Page): Frame[] {
+    const main = page.mainFrame();
+    return [main, ...page.frames().filter((f) => f !== main && isPaymentFrame(f.url()))];
+  }
+
+  /**
+   * The boxes a screenshot paints over: every field the app filled from the
+   * vault (`data-lobstack-fill`) and every card field a page names for
+   * autofill, in the page and in a payment processor's frame on it. A
+   * password box draws dots by itself; a card number box draws the number.
+   */
+  secretFieldMasks(page: Page): Locator[] {
+    const selector = '[data-lobstack-fill], input[autocomplete^="cc-"]';
+    return this.paymentFrames(page).map((f) => f.locator(selector));
+  }
+
+  /**
+   * What the checkout page in front says, for the approval card: its real
+   * host, its total, whether it asks for a security code, and which kinds of
+   * field it has. Read by this browser, so the card shows the page and not
+   * the agent's account of it. Reads no value.
+   */
+  async inspectCheckout(): Promise<CheckoutInspection> {
+    const page = this.activePage();
+    const none = (reason: string, host = ''): CheckoutInspection => ({ ok: false, host, reason, amount: null, needsCvc: false, fields: [] });
+    if (!page) return none('Your browser has no page open. Open the checkout page first.');
+    try {
+      const breach = await this.ensureAllowedPage(page);
+      if (breach) return none(this.maskText(breach.text));
+      const where = checkoutHostOf(page.mainFrame().url());
+      if (!where.ok) return none(where.reason, where.host);
+      const nonce = randomBytes(6).toString('hex');
+      const roles = new Set<string>();
+      for (const kind of ['card', 'bank'] as const) {
+        for (const frame of this.paymentFrames(page)) {
+          const found = await frame.evaluate(pageMarkPaymentFields, { nonce: `probe${nonce}`, kind }).catch(() => ({ roles: [] as string[] }));
+          for (const r of found.roles) roles.add(r);
+        }
+      }
+      const text = await page.mainFrame().evaluate(() => (document.body as HTMLElement | null)?.innerText ?? '').catch(() => '');
+      return {
+        ok: true,
+        host: where.host,
+        reason: null,
+        amount: readCheckoutTotal(this.maskText(text)),
+        needsCvc: roles.has('cardCvc'),
+        fields: [...roles],
+      };
+    } catch {
+      return none('The checkout page could not be read. Look at it with browser_current, then try again.');
+    }
+  }
+
+  /**
+   * Fill a saved card or bank account into the checkout page in front.
+   * Reached only from the daemon, over the live socket (live.ts `fillpay`),
+   * with the details from the vault and the host the person approved.
+   *
+   * The page must be https and on exactly the approved host -- checked here
+   * at the moment of filling and again before each field. Card fields are
+   * looked for in the page and in a payment processor's frame on it, nowhere
+   * else. NOTHING IS SUBMITTED: no Enter, no click. Paying is the agent's next
+   * step, and it asks on its own.
+   */
+  async fillPayment(pay: LivePayment): Promise<ToolOutcome & { host?: string }> {
+    const generation = this.controlGeneration;
+    let filledOn: string | undefined;
+    const values: string[] = [];
+    if (pay.card) values.push(pay.card.number, pay.card.cardholder, pay.card.postcode, pay.card.cvc ?? '');
+    if (pay.bank) values.push(pay.bank.holder, pay.bank.routing, pay.bank.account, pay.bank.iban, pay.bank.swift);
+    /* Remembered before anything is typed: from here on, no result may carry them. */
+    for (const v of values) if (v && v.length >= 3) this.vaultSecrets.add(v);
+
+    const result = await this.guarded('filling the checkout', async (): Promise<ToolOutcome> => {
+      const held = this.personHasIt();
+      if (held) return held;
+      if (!pay.card && !pay.bank) return { text: 'Nothing to fill.', isError: true };
+      const page = this.activePage();
+      if (!page) return { text: 'Your browser has no page open. Open the checkout page, then call fill_payment again.', isError: true };
+      const breach = await this.ensureAllowedPage(page);
+      if (breach) return breach;
+      const at = (): ReturnType<typeof checkoutMatches> => checkoutMatches(pay.host, page.mainFrame().url());
+      const first = at();
+      if (!first.ok) return { text: first.reason, isError: true };
+
+      const kind: 'card' | 'bank' = pay.card ? 'card' : 'bank';
+      const nonce = randomBytes(6).toString('hex');
+      const marked = new Map<string, { frame: Frame; shortYear: boolean }>();
+      for (const frame of this.paymentFrames(page)) {
+        /* Bank details never go into a card processor's frame: only the page itself. */
+        if (kind === 'bank' && frame !== page.mainFrame()) continue;
+        const found = await frame.evaluate(pageMarkPaymentFields, { nonce, kind } as { nonce: string; kind: 'card' | 'bank' }).catch(() => ({ roles: [] as string[], shortYear: false }));
+        for (const role of found.roles) if (!marked.has(role)) marked.set(role, { frame, shortYear: found.shortYear });
+      }
+
+      const plan: Array<[string, string]> = [];
+      if (pay.card) {
+        const c = pay.card;
+        if (!marked.has('cardNumber')) {
+          return {
+            text:
+              `There is no card number box on this page that the app can fill (on ${first.host}, or in a payment processor's frame on it). ` +
+              'Nothing was filled. Use request_help so the person can type the card in themselves.',
+            isError: true,
+          };
+        }
+        const mm = String(c.expMonth).padStart(2, '0');
+        const yyyy = String(c.expYear);
+        plan.push(['cardNumber', c.number]);
+        if (marked.has('cardName') && c.cardholder) plan.push(['cardName', c.cardholder]);
+        if (marked.has('cardExp')) plan.push(['cardExp', `${mm}/${yyyy.slice(-2)}`]);
+        if (marked.has('cardExpMonth')) plan.push(['cardExpMonth', mm]);
+        if (marked.has('cardExpYear')) plan.push(['cardExpYear', marked.get('cardExpYear')!.shortYear ? yyyy.slice(-2) : yyyy]);
+        if (marked.has('cardCvc') && c.cvc) plan.push(['cardCvc', c.cvc]);
+        if (marked.has('postcode') && c.postcode) plan.push(['postcode', c.postcode]);
+      } else if (pay.bank) {
+        const b = pay.bank;
+        if (!marked.has('bankAccount') && !marked.has('bankIban')) {
+          return { text: `There is no account number or IBAN box on this page (${first.host}). Nothing was filled.`, isError: true };
+        }
+        if (marked.has('bankHolder') && b.holder) plan.push(['bankHolder', b.holder]);
+        if (marked.has('bankRouting') && b.routing) plan.push(['bankRouting', b.routing]);
+        if (marked.has('bankAccount') && b.account) plan.push(['bankAccount', b.account]);
+        if (marked.has('bankAccountConfirm') && b.account) plan.push(['bankAccountConfirm', b.account]);
+        if (marked.has('bankIban') && b.iban) plan.push(['bankIban', b.iban]);
+        if (marked.has('bankSwift') && b.swift) plan.push(['bankSwift', b.swift]);
+      }
+
+      const filled: string[] = [];
+      for (const [role, value] of plan) {
+        /* The page can move as a field is typed into: it must still be the approved host. */
+        const again = at();
+        if (!again.ok) return { text: `${again.reason} (${filled.length} of ${plan.length} fields had been filled.)`, isError: true };
+        const changed = this.personHasIt(generation);
+        if (changed) return changed;
+        const target = marked.get(role)!;
+        const handle = await target.frame.$(`[data-lobstack-fill="${nonce}-${role}"]`);
+        if (!handle) continue;
+        const tag = await handle.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
+        if (tag === 'select') {
+          const options = role === 'cardExpMonth' ? [value, String(Number(value))] : role === 'cardExpYear' ? [value, value.slice(-2)] : [value];
+          let chosen = false;
+          for (const o of options) {
+            const picked = await handle.selectOption(o, { timeout: this.options.actionTimeoutMs }).catch(() => [] as string[]);
+            if (picked.length) {
+              chosen = true;
+              break;
+            }
+            const byLabel = await handle.selectOption({ label: o }, { timeout: this.options.actionTimeoutMs }).catch(() => [] as string[]);
+            if (byLabel.length) {
+              chosen = true;
+              break;
+            }
+          }
+          if (chosen) filled.push(role);
+          continue;
+        }
+        await handle.fill(value, { timeout: this.options.actionTimeoutMs });
+        filled.push(role);
+      }
+      filledOn = first.host;
+      this.report('fill_payment', pay.card ? 'Filled the saved card' : 'Filled the saved bank account', page);
+
+      const words: Record<string, string> = {
+        cardNumber: 'card number', cardName: 'name on the card', cardExp: 'expiry', cardExpMonth: 'expiry month', cardExpYear: 'expiry year',
+        cardCvc: 'security code', postcode: 'postcode', bankHolder: 'account holder', bankRouting: 'routing number or sort code',
+        bankAccount: 'account number', bankAccountConfirm: 'account number again', bankIban: 'IBAN', bankSwift: 'SWIFT/BIC',
+      };
+      const what = filled.map((r) => words[r] ?? r).join(', ');
+      const leftCvc = pay.card && marked.has('cardCvc') && !pay.card.cvc ? ' The security code box was left empty: the person types it.' : '';
+      return {
+        text:
+          `Filled ${what} on ${first.host}.${leftCvc} Nothing was submitted. Check the page with browser_current, then press its ` +
+          'pay or submit button as its own step -- that asks the person again.',
+      };
     });
     return { ...result, text: this.maskText(result.text), ...(filledOn ? { host: filledOn } : {}) };
   }
