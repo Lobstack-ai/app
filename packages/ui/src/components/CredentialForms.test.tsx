@@ -8,8 +8,8 @@ import { FixtureTransport } from '../client/fixtures.js';
 import { finishedSecureRequest, secureRequests } from '../lib/secureRequests.js';
 import { ApprovalCard } from './ApprovalCard.js';
 import { CardForm, SecureRequestCards, groupCardNumber } from './CredentialForms.js';
-import { PASSWORDS_SECTIONS, PasswordsTab } from '../views/Credentials.js';
-import { SETTINGS_TABS } from '../views/Settings.js';
+import { VAULT_FILTERS, VaultTab, filterVault, vaultCounts, vaultItems } from '../views/Credentials.js';
+import { settingsOpenFor } from '../lib/settingsSections.js';
 
 /*
  * The secure forms for keys, cards and bank accounts; the checkout approval;
@@ -183,14 +183,47 @@ describe('review: "Use the saved one" says who it gives the key to', () => {
   });
 });
 
-describe('Settings › Passwords & keys', () => {
-  it('is one tab, still reached by its old id, with the four sections', () => {
-    const tab = SETTINGS_TABS.find((t) => t.id === 'logins');
-    expect(tab?.label).toBe('Passwords & keys');
-    expect(PASSWORDS_SECTIONS.map((s) => s.label)).toEqual(['Logins', 'Keys', 'Cards', 'Bank accounts']);
-    const html = wrap(<PasswordsTab />);
+describe('Settings › Vault', () => {
+  const lists = {
+    logins: [{ id: 'l1', site: 'https://www.github.com', username: 'dana', includeSubdomains: false, allowUnattended: false, agents: [], lastUsedAt: null }],
+    keys: [
+      { id: 'k1', name: 'STRIPE_KEY', description: 'test mode', agents: ['bot_a'], allCommands: false, connectors: [], lastUsedAt: null },
+      { id: 'k2', name: 'SENTRY_TOKEN', description: '', agents: [], allCommands: false, connectors: [], lastUsedAt: null },
+    ],
+    cards: [{ id: 'c1', nickname: 'Work Visa', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2034, lastUsedAt: null }],
+    banks: [],
+  } as unknown as Parameters<typeof vaultItems>[0];
+
+  it('is reached by every old id: logins and Passwords & keys land on the Vault', () => {
+    expect(settingsOpenFor('logins')).toEqual({ section: 'vault' });
+    expect(settingsOpenFor('vault')).toEqual({ section: 'vault' });
+  });
+
+  it('is one list with a filter per kind, each with its count', () => {
+    expect(VAULT_FILTERS.map((f) => f.label)).toEqual(['All', 'Logins', 'Keys', 'Cards', 'Bank accounts']);
+    const items = vaultItems(lists, (id) => (id === 'bot_a' ? 'Repo Watcher' : null));
+    expect(vaultCounts(items)).toEqual({ all: 4, login: 1, key: 2, card: 1, bank: 0 });
+    expect(filterVault(items, 'key', '').map((i) => i.title)).toEqual(['STRIPE_KEY', 'SENTRY_TOKEN']);
+    expect(filterVault(items, 'all', 'git').map((i) => i.title)).toEqual(['github.com']);
+    expect(filterVault(items, 'card', '4242').map((i) => i.title)).toEqual(['Work Visa']);
+    expect(filterVault(items, 'bank', '')).toEqual([]);
+  });
+
+  it('says a name and a masked line, never more than the last 4 digits', () => {
+    const items = vaultItems(lists, (id) => (id === 'bot_a' ? 'Repo Watcher' : null));
+    expect(items.find((i) => i.id === 'c1')?.sub).toBe('Visa •••• 4242 · Expires 12/34');
+    expect(items.find((i) => i.id === 'k1')?.sub).toBe('test mode · used by Repo Watcher');
+    expect(items.find((i) => i.id === 'k2')?.sub).toBe('no agent yet');
+    expect(items.find((i) => i.id === 'l1')?.sub).toBe('dana');
+  });
+
+  it('renders the filter tabs, the search and New item in the title row', () => {
+    const html = wrap(<VaultTab />);
+    expect(html).toContain('>Vault</h2>');
+    expect(html).toContain('New item');
+    expect(html).toContain('aria-label="Search the vault"');
+    for (const f of VAULT_FILTERS) expect(html).toContain(`>${f.label}<`);
     expect(html).toContain(SECRETS_PROMISE);
-    for (const s of PASSWORDS_SECTIONS) expect(html).toContain(`>${s.label}<`);
   });
 
   it('says "agents", never "bots", in its words', () => {

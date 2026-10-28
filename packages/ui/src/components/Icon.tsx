@@ -642,3 +642,62 @@ export const LinkIcon = (p: Props): JSX.Element => (
     <path d="M9.4 6.6a2.6 2.6 0 0 0-3.7 0L3.4 8.9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" />
   </Svg>
 );
+
+/* Settings' parts (views/settings): the ones the set did not have yet. */
+
+/** A screen on a stand: this computer. */
+export const Monitor = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="1.8" y="2.6" width="12.4" height="8.4" rx="1.6" />
+    <path d="M6 13.6h4M8 11v2.6" />
+  </Svg>
+);
+
+/** A shield: what agents may do. */
+export const Shield = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4z" />
+  </Svg>
+);
+
+/** Two people: shared with others. */
+export const People = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <circle cx="6" cy="5.6" r="2.3" />
+    <path d="M1.8 13.4c.4-2.3 2.1-3.7 4.2-3.7s3.8 1.4 4.2 3.7" />
+    <path d="M10.4 3.5a2.3 2.3 0 0 1 0 4.3M11.6 9.9c1.4.4 2.4 1.6 2.6 3.5" />
+  </Svg>
+);
+
+/** A notebook: what agents remember. */
+export const Notebook = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="3.2" y="1.8" width="9.6" height="12.4" rx="1.6" />
+    <path d="M6 1.8v12.4M8.4 5h2.2M8.4 7.6h2.2" />
+  </Svg>
+);
+
+/** An arrow into a tray: get the next version. */
+export const UpdateIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M8 2.4v7.2M5 6.8 8 9.8l3-3" />
+    <path d="M2.6 10.6v1.4A1.6 1.6 0 0 0 4.2 13.6h7.6a1.6 1.6 0 0 0 1.6-1.6v-1.4" />
+  </Svg>
+);
+
+/** A gauge: what has been used. */
+export const Gauge = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2.4 11.6a5.8 5.8 0 1 1 11.2 0" />
+    <path d="M8 9.6 10.6 6" />
+    <circle cx="8" cy="9.8" r=".6" />
+  </Svg>
+);
+
+/** A phone: a paired device. */
+export const PhoneIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="4.4" y="1.6" width="7.2" height="12.8" rx="1.6" />
+    <path d="M7.2 12h1.6" />
+  </Svg>
+);

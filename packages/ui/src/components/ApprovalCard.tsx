@@ -837,7 +837,7 @@ export function ApprovalCard({
               onClick={() => decide('approve_for_session')}
               title={
                 signIn
-                  ? 'This agent signs in with this login from now on without asking, while you are here. Settings › Passwords & keys takes it back.'
+                  ? 'This agent signs in with this login from now on without asking, while you are here. Settings › Vault takes it back.'
                   : 'Yes to this exact call for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.'
               }
             >

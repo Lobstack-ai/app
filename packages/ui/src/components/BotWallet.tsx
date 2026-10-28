@@ -155,7 +155,7 @@ export function WalletPanel({
           computer and is never shown to the agent.
         </p>
         {view.enabled ? null : (
-          <p className="hint">Agent payments are off. Turn them on in Settings → Labs to create one.</p>
+          <p className="hint">Agent payments are off. Turn them on in Settings › General › Early features to create one.</p>
         )}
         <div className="row-gap">
           <button

@@ -133,7 +133,7 @@ describe('the editor line', () => {
 describe('Settings › Sharing', () => {
   it('explains that sharing needs Log In with Lobstack', () => {
     const html = render(<SharedSection />, EMPTY_SHARING);
-    expect(html).toContain('Sharing needs Sign in');
+    expect(html).toContain('Sharing needs Log In with Lobstack');
     expect(html).toContain('conversations stay on each computer');
   });
 

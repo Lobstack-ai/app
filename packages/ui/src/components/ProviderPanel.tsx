@@ -59,9 +59,15 @@ export function ProviderPanel({
   title = 'AI account',
   collapsible = false,
   signIn = true,
+  dense = false,
 }: {
   title?: string;
   collapsible?: boolean;
+  /**
+   * Settings' AI & Usage: the row above already says which account and
+   * whether it is logged in, and every hint is held to one line.
+   */
+  dense?: boolean;
   /**
    * Offer "Log In with Lobstack" above the Gateway's key field. The sign-in
    * gate turns it off: its own, larger button already leads that page.
@@ -182,12 +188,14 @@ export function ProviderPanel({
 
   const body = (
     <>
-      <p className="prov__now">
-        Running on <strong>{engineLabel(state.engine)}</strong>
-        <span className={`chip ${signedIn ? 'chip--ok' : 'chip--bad'}`}>
-          {signedIn ? 'logged in' : 'not logged in'}
-        </span>
-      </p>
+      {dense ? null : (
+        <p className="prov__now">
+          Running on <strong>{engineLabel(state.engine)}</strong>
+          <span className={`chip ${signedIn ? 'chip--ok' : 'chip--bad'}`}>
+            {signedIn ? 'logged in' : 'not logged in'}
+          </span>
+        </p>
+      )}
 
       {/*
         * What the engine said, verbatim, and only ever verbatim.
@@ -258,7 +266,9 @@ export function ProviderPanel({
         </div>
       ) : null}
 
-      {choice === 'copilot' ? (
+      {choice === 'copilot' && dense ? (
+        <p className="hint">Nothing to enter: the Copilot CLI holds the login. Not logged in? Run copilot in a terminal once.</p>
+      ) : choice === 'copilot' ? (
         <p className="hint hint--strong">
           Nothing to enter. The Copilot CLI holds the credential and this app reads the one it
           stored — there is no second login, and this window never sees your password or your
@@ -272,6 +282,7 @@ export function ProviderPanel({
           {offerSignIn ? (
             <>
               <LobstackSignIn
+                variant={dense ? 'row' : 'inline'}
                 onUseKey={() => {
                   setKeyOpen(true);
                   setFocusKey(true);
@@ -339,7 +350,11 @@ export function ProviderPanel({
                 />
               </label>
               <p className="hint">
-                {choice === 'lobstack'
+                {dense
+                  ? choice === 'lobstack'
+                    ? 'Empty means the Gateway’s own host.'
+                    : 'Empty means the vendor’s own host; or an OpenAI-compatible endpoint.'
+                  : choice === 'lobstack'
                   ? 'Empty means the Gateway’s own host. The HOST only — if you paste the ' +
                     'https://www.lobstack.ai/api/gateway/v1 the docs give you for an SDK, the path is dropped.'
                   : 'Empty means the vendor’s own host. This is where an OpenAI-compatible endpoint goes — Azure, OpenRouter, Together, or a local Ollama or LM Studio.'}
@@ -380,11 +395,15 @@ export function ProviderPanel({
           {note}
         </p>
       ) : null}
+      {dense ? (
+        <p className="hint">Switching ends conversations running now. Your threads stay.</p>
+      ) : (
       <p className="hint">
         Switching ends every conversation that is running right now. Your threads survive — the
         transcript is ours — but an agent that was midway through a long piece of work starts its
         next turn without the old account’s own memory of it.
       </p>
+      )}
     </>
   );
 

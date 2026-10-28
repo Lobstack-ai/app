@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BRAND_LABELS,
   SECRETS_PROMISE,
@@ -6,70 +6,175 @@ import {
   type MethodResults,
   type SavedBankAccount,
   type SavedCard,
+  type SavedLogin,
   type SavedSecret,
 } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative } from '../lib/format.js';
 import { copyText } from '../lib/clipboard.js';
-import { useSlidingIndicator } from '../lib/indicator.js';
-import { BankIcon, CardIcon, CopyIcon, Eye, KeyIcon, Pencil, Plus, Trash } from '../components/Icon.js';
+import { BankIcon, CardIcon, ChevronDown, ChevronRight, CopyIcon, Eye, Globe, KeyIcon, Plus, Search, Trash } from '../components/Icon.js';
+import { OverflowMenu } from '../components/Menu.js';
 import { BankForm, CardForm, SecretForm, groupCardNumber } from '../components/CredentialForms.js';
-import { LoginsTab } from './Logins.js';
+import { LoginForm } from '../components/SecureForm.js';
+import { SavedExtras } from './Logins.js';
+import { SectionHead } from './settings/ui.js';
 import '../components/logins.css';
 import '../components/credentials.css';
 
 /*
- * Settings › Passwords & keys: everything an agent can use without seeing it.
+ * Settings › Vault: everything an agent can use without seeing it, in one list.
  *
- *   Logins         website logins (Logins.tsx)
+ *   Logins         website logins, typed in only on the site they were saved for
  *   Keys           API keys and other secret values, used by name in commands
  *   Cards          payment cards, filled at a checkout after a yes each time
  *   Bank accounts  filled into payroll or direct deposit forms, the same way
  *
- * The tab's id is still `logins`, so every link to Settings › Logins lands
- * here. Lists show names, nicknames and the last 4 digits. Reveal is behind
- * a confirm, asks the daemon only while this window has focus, answers the
- * workspace owner only, and forgets the value after thirty seconds or when
- * the window loses focus.
+ * Grok's vault is the shape (Brandon, 2026-10-27): "New item" at the top,
+ * filter tabs with counts and a search on one row, then one list. A row says
+ * the name and a masked line -- the last 4 digits at most -- and opens the
+ * item's own form, where Reveal is: behind a confirm, asked of the daemon
+ * only while this window has focus, answered to the workspace owner only,
+ * forgotten after thirty seconds or when the window loses focus. Every link
+ * to Settings › Logins or Passwords & keys lands here (settingsSections.ts).
  */
-
-export type PasswordsSection = 'logins' | 'keys' | 'cards' | 'banks';
-
-export const PASSWORDS_SECTIONS: ReadonlyArray<{ id: PasswordsSection; label: string }> = [
-  { id: 'logins', label: 'Logins' },
-  { id: 'keys', label: 'Keys' },
-  { id: 'cards', label: 'Cards' },
-  { id: 'banks', label: 'Bank accounts' },
-];
 
 const REVEAL_MS = 30_000;
 
-export function PasswordsTab({ initial = 'logins' }: { initial?: PasswordsSection }): JSX.Element {
-  const [section, setSection] = useState<PasswordsSection>(initial);
-  const seg = useSlidingIndicator<HTMLDivElement>(section);
+export type VaultKind = 'login' | 'key' | 'card' | 'bank';
+export type VaultFilter = 'all' | VaultKind;
+
+export const VAULT_FILTERS: ReadonlyArray<{ id: VaultFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'login', label: 'Logins' },
+  { id: 'key', label: 'Keys' },
+  { id: 'card', label: 'Cards' },
+  { id: 'bank', label: 'Bank accounts' },
+];
+
+const NEW_ITEMS: ReadonlyArray<{ kind: VaultKind; label: string }> = [
+  { kind: 'login', label: 'Login' },
+  { kind: 'key', label: 'Key' },
+  { kind: 'card', label: 'Card' },
+  { kind: 'bank', label: 'Bank account' },
+];
+
+/** One line of the list, whatever it is. Never a value: names, nicknames, last 4. */
+export interface VaultItem {
+  kind: VaultKind;
+  id: string;
+  title: string;
+  sub: string;
+  mono?: boolean;
+  /** What the search box matches. */
+  haystack: string;
+  /** "the login for github.com": what Delete and Edit say they act on. */
+  what: string;
+}
+
+export interface VaultLists {
+  logins: readonly SavedLogin[] | null;
+  keys: readonly SavedSecret[] | null;
+  cards: readonly SavedCard[] | null;
+  banks: readonly SavedBankAccount[] | null;
+}
+
+const expiryText = (c: Pick<SavedCard, 'expMonth' | 'expYear'>): string => `${String(c.expMonth).padStart(2, '0')}/${String(c.expYear).slice(-2)}`;
+const expired = (c: Pick<SavedCard, 'expMonth' | 'expYear'>): boolean => new Date(Date.UTC(c.expYear, c.expMonth, 1)).getTime() <= Date.now();
+
+const bare = (site: string): string => site.replace(/^https?:\/\//, '').replace(/^www\./, '');
+const used = (at: string | null | undefined): string | null => (at ? `used ${formatRelative(at)}` : null);
+const line = (...parts: Array<string | null | false | undefined>): string => parts.filter(Boolean).join(' · ');
+
+/** Every saved thing as one list, in the order the filters list the kinds. */
+export function vaultItems(lists: VaultLists, agentName: (id: string) => string | null = () => null): VaultItem[] {
+  const items: VaultItem[] = [];
+  for (const l of lists.logins ?? []) {
+    items.push({
+      kind: 'login',
+      id: l.id,
+      title: bare(l.site),
+      sub: line(l.username, l.includeSubdomains && 'and its subdomains', used(l.lastUsedAt)),
+      haystack: `${l.site} ${l.username}`.toLowerCase(),
+      what: `the login for ${l.site}`,
+    });
+  }
+  for (const k of lists.keys ?? []) {
+    const who =
+      k.agents.length === 0
+        ? 'no agent yet'
+        : k.agents.length === 1
+          ? `used by ${agentName(k.agents[0]!) ?? '1 agent'}`
+          : `used by ${k.agents.length} agents`;
+    items.push({
+      kind: 'key',
+      id: k.id,
+      title: k.name,
+      mono: true,
+      sub: line(k.description || null, who),
+      haystack: `${k.name} ${k.description}`.toLowerCase(),
+      what: `the key ${k.name}`,
+    });
+  }
+  for (const c of lists.cards ?? []) {
+    items.push({
+      kind: 'card',
+      id: c.id,
+      title: c.nickname,
+      sub: line(`${BRAND_LABELS[c.brand]} ${maskedLast4(c.last4)}`, `Expires ${expiryText(c)}`, expired(c) && 'expired'),
+      haystack: `${c.nickname} ${c.last4}`.toLowerCase(),
+      what: `the card ${c.nickname}`,
+    });
+  }
+  for (const b of lists.banks ?? []) {
+    items.push({
+      kind: 'bank',
+      id: b.id,
+      title: b.nickname,
+      sub: line(`Account ${maskedLast4(b.last4)}`, b.hasIban && 'IBAN saved'),
+      haystack: `${b.nickname} ${b.last4}`.toLowerCase(),
+      what: `the bank account ${b.nickname}`,
+    });
+  }
+  return items;
+}
+
+/** How many of each, for the filter tabs. */
+export function vaultCounts(items: readonly VaultItem[]): Record<VaultFilter, number> {
+  const counts: Record<VaultFilter, number> = { all: items.length, login: 0, key: 0, card: 0, bank: 0 };
+  for (const i of items) counts[i.kind] += 1;
+  return counts;
+}
+
+export function filterVault(items: readonly VaultItem[], filter: VaultFilter, query: string): VaultItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((i) => (filter === 'all' || i.kind === filter) && (!q || i.haystack.includes(q)));
+}
+
+const EMPTY: Record<VaultFilter, string> = {
+  all: 'Nothing saved yet. When an agent needs a password or a key, it asks you in the conversation.',
+  login: 'No logins saved yet.',
+  key: 'No keys saved yet. When an agent needs one, it asks you in the conversation.',
+  card: 'No cards saved yet.',
+  bank: 'No bank accounts saved yet.',
+};
+
+const DELETE_NOTE: Record<VaultKind, string> = {
+  login: 'Delete it? Agents can no longer sign in with it.',
+  key: 'Delete it? Agents can no longer use it.',
+  card: 'Delete it? Agents can no longer pay with it.',
+  bank: 'Delete it? Agents can no longer fill it in.',
+};
+
+function KindIcon({ item }: { item: VaultItem }): JSX.Element {
+  if (item.kind === 'login') {
+    const letter = (item.title[0] ?? '?').toUpperCase();
+    return <span className="sx-vicon sx-vicon--letter">{letter}</span>;
+  }
   return (
-    <>
-      <p className="hint hint--strong crs__promise">{SECRETS_PROMISE}</p>
-      <div className="segmented crs__tabs" role="radiogroup" aria-label="Show" ref={seg}>
-        {PASSWORDS_SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            role="radio"
-            aria-checked={section === s.id}
-            className={`segmented__btn${section === s.id ? ' is-on' : ''}`}
-            onClick={() => setSection(s.id)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
-      {section === 'logins' ? <LoginsTab /> : null}
-      {section === 'keys' ? <KeysSection /> : null}
-      {section === 'cards' ? <CardsSection /> : null}
-      {section === 'banks' ? <BanksSection /> : null}
-    </>
+    <span className="sx-vicon">
+      {item.kind === 'key' ? <KeyIcon size={15} /> : item.kind === 'card' ? <CardIcon size={15} /> : <BankIcon size={15} />}
+    </span>
   );
 }
 
@@ -92,91 +197,350 @@ function useList<M extends 'secret.list' | 'card.list' | 'bank.list'>(method: M)
 }
 
 /* ------------------------------------------------------------------ */
-/* One row, and the parts every section shares                          */
+/* The list                                                            */
 /* ------------------------------------------------------------------ */
 
-function Row({
-  icon,
-  title,
-  mono,
-  sub,
-  chips,
-  what,
-  onEdit,
-  onDelete,
-  deleteNote,
-}: {
-  icon: JSX.Element;
-  title: string;
-  mono?: boolean;
-  sub: string;
-  chips: Array<string | null | false>;
-  what: string;
-  onEdit: () => void;
-  onDelete: () => void;
-  deleteNote: string;
-}): JSX.Element {
-  const [confirming, setConfirming] = useState(false);
-  const shown = chips.filter((c): c is string => typeof c === 'string' && c !== '');
+/** The logins list, reloaded whenever the daemon says it changed. */
+function useLogins(): { list: SavedLogin[] | null; load: () => void } {
+  const actions = useActions();
+  const [list, setList] = useState<SavedLogin[] | null>(null);
+  const load = useCallback((): void => {
+    void actions.listLogins().then((l) => setList(l ?? []));
+  }, [actions]);
+  useEffect(() => {
+    load();
+    return actions.listen('logins.changed', load);
+  }, [actions, load]);
+  return { list, load };
+}
+
+type Editing =
+  | { kind: 'login'; item: SavedLogin | 'new' }
+  | { kind: 'key'; item: SavedSecret | 'new' }
+  | { kind: 'card'; item: SavedCard | 'new' }
+  | { kind: 'bank'; item: SavedBankAccount | 'new' };
+
+export function VaultTab({ initial = 'all' }: { initial?: VaultFilter }): JSX.Element {
+  const actions = useActions();
+  const state = useAppState();
+  const logins = useLogins();
+  const keys = useList('secret.list');
+  const cards = useList('card.list');
+  const banks = useList('bank.list');
+  const [filter, setFilter] = useState<VaultFilter>(initial);
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+
+  const items = useMemo(
+    () =>
+      vaultItems(
+        { logins: logins.list, keys: keys.list, cards: cards.list, banks: banks.list },
+        (id) => botById(state, id)?.name ?? null,
+      ),
+    [logins.list, keys.list, cards.list, banks.list, state],
+  );
+  const counts = vaultCounts(items);
+  const shown = filterVault(items, filter, query);
+  const loaded = logins.list !== null && keys.loaded && cards.loaded && banks.loaded;
+
+  const open = (item: VaultItem): void => {
+    if (item.kind === 'login') {
+      const l = logins.list?.find((x) => x.id === item.id);
+      if (l) setEditing({ kind: 'login', item: l });
+    } else if (item.kind === 'key') {
+      const k = keys.list?.find((x) => x.id === item.id);
+      if (k) setEditing({ kind: 'key', item: k });
+    } else if (item.kind === 'card') {
+      const c = cards.list?.find((x) => x.id === item.id);
+      if (c) setEditing({ kind: 'card', item: c });
+    } else {
+      const b = banks.list?.find((x) => x.id === item.id);
+      if (b) setEditing({ kind: 'bank', item: b });
+    }
+  };
+
+  const remove = (item: VaultItem): void => {
+    setConfirming(null);
+    if (item.kind === 'login') void actions.removeLogin(item.id).then((ok) => ok && logins.load());
+    else if (item.kind === 'key') void actions.removeCredential('secret.remove', item.id).then((ok) => ok && keys.load());
+    else if (item.kind === 'card') void actions.removeCredential('card.remove', item.id).then((ok) => ok && cards.load());
+    else void actions.removeCredential('bank.remove', item.id).then((ok) => ok && banks.load());
+  };
+
   return (
-    <li className="lgs__row">
-      <span className="lgs__initial" aria-hidden="true">
-        {icon}
-      </span>
-      <span className="lgs__who">
-        <span className={`lgs__site${mono ? ' crf__mono' : ''}`}>{title}</span>
-        <span className="lgs__user">{sub}</span>
-        {shown.length ? (
-          <span className="lgs__chips">
-            {shown.map((c) => (
-              <span className="chip" key={c}>
-                {c}
-              </span>
-            ))}
-          </span>
-        ) : null}
-      </span>
-      {confirming ? (
-        <span className="lgs__confirm" role="group" aria-label={`Delete ${what}`}>
-          {deleteNote}
-          <button
-            type="button"
-            className="btn btn--danger-solid btn--sm"
-            onClick={() => {
-              setConfirming(false);
-              onDelete();
-            }}
-          >
-            Delete
-          </button>
-          <button type="button" className="btn btn--quiet btn--sm" onClick={() => setConfirming(false)}>
-            Keep
-          </button>
-        </span>
-      ) : (
-        <span className="lgs__actions">
-          <button type="button" className="btn btn--quiet btn--sm" aria-label={`Edit ${what}`} onClick={onEdit}>
-            <Pencil size={13} />
-            Edit
-          </button>
-          <button type="button" className="btn btn--quiet btn--sm" aria-label={`Delete ${what}`} onClick={() => setConfirming(true)}>
-            <Trash size={13} />
-          </button>
-        </span>
-      )}
-    </li>
+    <>
+      <SectionHead
+        title="Vault"
+        action={
+          <OverflowMenu
+            label="New item"
+            triggerClassName="sx-pill"
+            trigger={
+              <>
+                <Plus size={12} />
+                New item
+                <ChevronDown size={12} />
+              </>
+            }
+            items={NEW_ITEMS.map((n) => ({
+              label: n.label,
+              glyph: n.kind === 'login' ? <Globe size={14} /> : n.kind === 'key' ? <KeyIcon size={14} /> : n.kind === 'card' ? <CardIcon size={14} /> : <BankIcon size={14} />,
+              onSelect: () => setEditing({ kind: n.kind, item: 'new' } as Editing),
+            }))}
+          />
+        }
+      />
+
+      <div className="sx-vbar">
+        <div className="sx-filters" role="radiogroup" aria-label="Show">
+          {VAULT_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="radio"
+              aria-checked={filter === f.id}
+              className={`sx-filter${filter === f.id ? ' is-on' : ''}`}
+              onClick={() => setFilter(f.id)}
+            >
+              {f.label}
+              <span className="sx-filter__n num">{counts[f.id]}</span>
+            </button>
+          ))}
+        </div>
+        <label className="sx-search">
+          <Search size={13} />
+          <input type="search" placeholder="Search" aria-label="Search the vault" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      </div>
+
+      <section className="sx-group" aria-label="Saved items">
+        <div className="sx-card">
+          {!loaded ? null : shown.length === 0 ? (
+            <p className="sx-empty">{query.trim() ? `Nothing matches “${query.trim()}”.` : EMPTY[filter]}</p>
+          ) : (
+            <ul className="sx-list" aria-label={VAULT_FILTERS.find((f) => f.id === filter)?.label}>
+              {shown.map((item) => {
+                const key = `${item.kind}:${item.id}`;
+                return (
+                  <li key={key} className="sx-vrow">
+                    {confirming === key ? (
+                      <div className="sx-vrow__confirm" role="group" aria-label={`Delete ${item.what}`}>
+                        <KindIcon item={item} />
+                        <span className="sx-vrow__note">{DELETE_NOTE[item.kind]}</span>
+                        <button type="button" className="btn btn--danger-solid btn--sm" onClick={() => remove(item)}>
+                          Delete
+                        </button>
+                        <button type="button" className="btn btn--quiet btn--sm" onClick={() => setConfirming(null)}>
+                          Keep
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button type="button" className="sx-item" aria-label={`Edit ${item.what}`} onClick={() => open(item)}>
+                          <KindIcon item={item} />
+                          <span className="sx-item__text">
+                            <span className={`sx-item__title${item.mono ? ' crf__mono' : ''}`}>{item.title}</span>
+                            <span className="sx-item__sub">{item.sub}</span>
+                          </span>
+                          <ChevronRight size={14} className="sx-item__chev" />
+                        </button>
+                        <button
+                          type="button"
+                          className="sx-vrow__del"
+                          aria-label={`Delete ${item.what}`}
+                          onClick={() => setConfirming(key)}
+                        >
+                          <Trash size={13} />
+                        </button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        <p className="sx-note">{SECRETS_PROMISE}</p>
+      </section>
+
+      {editing ? (
+        <VaultEditor
+          editing={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(kind) => {
+            setEditing(null);
+            if (kind === 'login') logins.load();
+            else if (kind === 'key') keys.load();
+            else if (kind === 'card') cards.load();
+            else banks.load();
+          }}
+          reloadLogins={logins.load}
+        />
+      ) : null}
+    </>
   );
 }
 
-function Bar({ placeholder, query, setQuery, label, onNew }: { placeholder: string; query: string; setQuery: (q: string) => void; label: string; onNew: () => void }): JSX.Element {
+/** The form for one item -- the same forms an agent's request opens in chat. */
+function VaultEditor({
+  editing,
+  onClose,
+  onSaved,
+  reloadLogins,
+}: {
+  editing: Editing;
+  onClose: () => void;
+  onSaved: (kind: VaultKind) => void;
+  reloadLogins: () => void;
+}): JSX.Element {
+  const actions = useActions();
+
+  if (editing.kind === 'login') {
+    const it = editing.item;
+    return (
+      <LoginForm
+        key={it === 'new' ? 'new' : it.id}
+        title={it === 'new' ? 'New login' : `Edit ${it.site}`}
+        lede={it === 'new' ? 'Your agents never see the password. It is kept encrypted on this computer.' : undefined}
+        editing={it !== 'new'}
+        initial={it === 'new' ? {} : it}
+        onClose={onClose}
+        extra={it === 'new' ? null : <SavedExtras login={it} onChanged={reloadLogins} />}
+        onSave={async (form) => {
+          const base = it === 'new' ? {} : { id: it.id };
+          const result = await actions.saveLogin({ ...base, ...form, ...(form.password ? {} : { password: undefined }) });
+          if (!result.ok) return result;
+          onSaved('login');
+          return { ok: true };
+        }}
+      />
+    );
+  }
+
+  if (editing.kind === 'key') {
+    const it = editing.item;
+    return (
+      <SecretForm
+        key={it === 'new' ? 'new' : it.id}
+        title={it === 'new' ? 'New key' : `Edit ${it.name}`}
+        lede={it === 'new' ? 'Your agents never see the value. It is kept encrypted on this computer.' : undefined}
+        editing={it !== 'new'}
+        initial={it === 'new' ? {} : it}
+        agentPicker
+        onClose={onClose}
+        extra={
+          it === 'new' ? null : (
+            <RevealStrip
+              label="Saved value"
+              masked="••••••••••••"
+              confirmText="Show the value on screen for 30 seconds?"
+              fetch={async () => {
+                const r = await actions.revealCredential('secret.reveal', it.id);
+                return r.ok ? { ok: true, text: r.value.value } : r;
+              }}
+            />
+          )
+        }
+        onSave={async (form) => {
+          const base = it === 'new' ? {} : { id: it.id };
+          const result = await actions.saveCredential('secret.save', {
+            ...base,
+            name: form.name,
+            ...(form.value ? { value: form.value } : {}),
+            description: form.description,
+            ...(form.agents ? { agents: form.agents } : {}),
+            ...(form.allCommands !== undefined ? { allCommands: form.allCommands } : {}),
+            ...(form.connectors ? { connectors: form.connectors } : {}),
+          });
+          if (!result.ok) return result;
+          onSaved('key');
+          return { ok: true };
+        }}
+      />
+    );
+  }
+
+  if (editing.kind === 'card') {
+    const it = editing.item;
+    return (
+      <CardForm
+        key={it === 'new' ? 'new' : it.id}
+        title={it === 'new' ? 'New card' : `Edit ${it.nickname}`}
+        lede={it === 'new' ? 'Your agents never see the number. It is kept encrypted on this computer.' : undefined}
+        initial={it === 'new' ? {} : it}
+        onClose={onClose}
+        extra={
+          it === 'new' ? null : (
+            <RevealStrip
+              label="Card number"
+              masked={`•••• •••• •••• ${it.last4}`}
+              confirmText="Show the full card number on screen for 30 seconds?"
+              fetch={async () => {
+                const r = await actions.revealCredential('card.reveal', it.id);
+                return r.ok ? { ok: true, text: groupCardNumber(r.value.number) } : r;
+              }}
+            />
+          )
+        }
+        onSave={async (form) => {
+          const base = it === 'new' ? {} : { id: it.id };
+          const result = await actions.saveCredential('card.save', {
+            ...base,
+            nickname: form.nickname,
+            ...(form.number ? { number: form.number } : {}),
+            ...(form.cardholder ? { cardholder: form.cardholder } : {}),
+            ...(form.postcode ? { postcode: form.postcode } : {}),
+            expiry: form.expiry,
+          });
+          if (!result.ok) return result;
+          onSaved('card');
+          return { ok: true };
+        }}
+      />
+    );
+  }
+
+  const it = editing.item;
   return (
-    <div className="lgs__bar">
-      <input className="field" type="search" aria-label={placeholder} placeholder={placeholder} value={query} onChange={(e) => setQuery(e.target.value)} />
-      <button type="button" className="btn btn--primary" onClick={onNew}>
-        <Plus size={13} />
-        {label}
-      </button>
-    </div>
+    <BankForm
+      key={it === 'new' ? 'new' : it.id}
+      title={it === 'new' ? 'New bank account' : `Edit ${it.nickname}`}
+      lede={it === 'new' ? 'Your agents never see the numbers. They are kept encrypted on this computer.' : undefined}
+      initial={it === 'new' ? {} : it}
+      onClose={onClose}
+      extra={
+        it === 'new' ? null : (
+          <RevealStrip
+            label="Account number"
+            masked={`•••• ${it.last4}`}
+            confirmText="Show the full account details on screen for 30 seconds?"
+            fetch={async () => {
+              const r = await actions.revealCredential('bank.reveal', it.id);
+              if (!r.ok) return r;
+              const v = r.value;
+              return { ok: true, text: [v.routing && `Routing ${v.routing}`, v.account && `Account ${v.account}`, v.iban && `IBAN ${v.iban}`, v.swift && `SWIFT ${v.swift}`].filter(Boolean).join(' · ') };
+            }}
+          />
+        )
+      }
+      onSave={async (form) => {
+        const base = it === 'new' ? {} : { id: it.id };
+        const keep = (v: string): string | undefined => (v ? v : undefined);
+        const result = await actions.saveCredential('bank.save', {
+          ...base,
+          nickname: form.nickname,
+          ...(keep(form.holder) ? { holder: form.holder } : {}),
+          ...(keep(form.routing) ? { routing: form.routing } : {}),
+          ...(keep(form.account) ? { account: form.account } : {}),
+          ...(keep(form.iban) ? { iban: form.iban } : {}),
+          ...(keep(form.swift) ? { swift: form.swift } : {}),
+        });
+        if (!result.ok) return result;
+        onSaved('bank');
+        return { ok: true };
+      }}
+    />
   );
 }
 
@@ -267,266 +631,6 @@ export function RevealStrip({
       ) : null}
       {note ? <p className="hint">{note}</p> : null}
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Keys                                                                */
-/* ------------------------------------------------------------------ */
-
-export function KeysSection(): JSX.Element {
-  const actions = useActions();
-  const state = useAppState();
-  const { list, loaded, load } = useList('secret.list');
-  const [query, setQuery] = useState('');
-  const [editing, setEditing] = useState<SavedSecret | 'new' | null>(null);
-  const q = query.trim().toLowerCase();
-  const all = list ?? [];
-  const shown = all.filter((s) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q));
-  const agentsLine = (s: SavedSecret): string =>
-    s.agents.length === 0 ? 'No agent can use it yet' : s.agents.length === 1 ? `Used by ${botById(state, s.agents[0]!)?.name ?? '1 agent'}` : `Used by ${s.agents.length} agents`;
-
-  return (
-    <section className="sect">
-      <p className="hint">
-        API keys and tokens your agents use by name. An agent writes <span className="crf__mono">$STRIPE_KEY</span> in a command
-        and the app passes the value in when it runs. Only the agents ticked on a key can use it.
-      </p>
-      <Bar placeholder="Search keys" query={query} setQuery={setQuery} label="New key" onNew={() => setEditing('new')} />
-      {!loaded ? null : all.length === 0 ? (
-        <p className="lgs__empty">No keys saved yet. When an agent needs one, it asks you in the conversation.</p>
-      ) : shown.length === 0 ? (
-        <p className="lgs__empty">No key matches “{query}”.</p>
-      ) : (
-        <ul className="lgs__list">
-          {shown.map((s) => (
-            <Row
-              key={s.id}
-              icon={<KeyIcon size={14} />}
-              title={s.name}
-              mono
-              sub={s.description || 'No description'}
-              chips={[agentsLine(s), s.allCommands && 'every command', s.connectors.length > 0 && `${s.connectors.length} connector${s.connectors.length === 1 ? '' : 's'}`, s.lastUsedAt ? `used ${formatRelative(s.lastUsedAt)}` : null]}
-              what={`the key ${s.name}`}
-              onEdit={() => setEditing(s)}
-              deleteNote="Delete it? Agents can no longer use it."
-              onDelete={() => void actions.removeCredential('secret.remove', s.id).then((ok) => ok && load())}
-            />
-          ))}
-        </ul>
-      )}
-      {editing ? (
-        <SecretForm
-          key={editing === 'new' ? 'new' : editing.id}
-          title={editing === 'new' ? 'New key' : `Edit ${editing.name}`}
-          lede={editing === 'new' ? 'Your agents never see the value. It is kept encrypted on this computer.' : undefined}
-          editing={editing !== 'new'}
-          initial={editing === 'new' ? {} : editing}
-          agentPicker
-          onClose={() => setEditing(null)}
-          extra={
-            editing === 'new' ? null : (
-              <RevealStrip
-                label="Saved value"
-                masked="••••••••••••"
-                confirmText="Show the value on screen for 30 seconds?"
-                fetch={async () => {
-                  const r = await actions.revealCredential('secret.reveal', editing.id);
-                  return r.ok ? { ok: true, text: r.value.value } : r;
-                }}
-              />
-            )
-          }
-          onSave={async (form) => {
-            const base = editing === 'new' ? {} : { id: editing.id };
-            const result = await actions.saveCredential('secret.save', {
-              ...base,
-              name: form.name,
-              ...(form.value ? { value: form.value } : {}),
-              description: form.description,
-              ...(form.agents ? { agents: form.agents } : {}),
-              ...(form.allCommands !== undefined ? { allCommands: form.allCommands } : {}),
-              ...(form.connectors ? { connectors: form.connectors } : {}),
-            });
-            if (!result.ok) return result;
-            setEditing(null);
-            load();
-            return { ok: true };
-          }}
-        />
-      ) : null}
-    </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Cards                                                               */
-/* ------------------------------------------------------------------ */
-
-const expiryText = (c: Pick<SavedCard, 'expMonth' | 'expYear'>): string => `${String(c.expMonth).padStart(2, '0')}/${String(c.expYear).slice(-2)}`;
-const expired = (c: Pick<SavedCard, 'expMonth' | 'expYear'>): boolean => new Date(Date.UTC(c.expYear, c.expMonth, 1)).getTime() <= Date.now();
-
-export function CardsSection(): JSX.Element {
-  const actions = useActions();
-  const { list, loaded, load } = useList('card.list');
-  const [editing, setEditing] = useState<SavedCard | 'new' | null>(null);
-  const [query, setQuery] = useState('');
-  const all = list ?? [];
-  const q = query.trim().toLowerCase();
-  const shown = all.filter((c) => !q || c.nickname.toLowerCase().includes(q) || c.last4.includes(q));
-
-  return (
-    <section className="sect">
-      <p className="hint">
-        Cards your agents can pay with at a checkout. They see the nickname and the last 4 digits. Every payment asks you first,
-        on a card that shows the site and the amount, and the agent presses Pay only after that.
-      </p>
-      <Bar placeholder="Search cards" query={query} setQuery={setQuery} label="New card" onNew={() => setEditing('new')} />
-      {!loaded ? null : all.length === 0 ? (
-        <p className="lgs__empty">No cards saved yet.</p>
-      ) : shown.length === 0 ? (
-        <p className="lgs__empty">No card matches “{query}”.</p>
-      ) : (
-        <ul className="lgs__list">
-          {shown.map((c) => (
-            <Row
-              key={c.id}
-              icon={<CardIcon size={14} />}
-              title={c.nickname}
-              sub={`${BRAND_LABELS[c.brand]} ${maskedLast4(c.last4)} · Expires ${expiryText(c)}`}
-              chips={[expired(c) && 'expired', c.lastUsedAt ? `used ${formatRelative(c.lastUsedAt)}` : null]}
-              what={`the card ${c.nickname}`}
-              onEdit={() => setEditing(c)}
-              deleteNote="Delete it? Agents can no longer pay with it."
-              onDelete={() => void actions.removeCredential('card.remove', c.id).then((ok) => ok && load())}
-            />
-          ))}
-        </ul>
-      )}
-      {editing ? (
-        <CardForm
-          key={editing === 'new' ? 'new' : editing.id}
-          title={editing === 'new' ? 'New card' : `Edit ${editing.nickname}`}
-          lede={editing === 'new' ? 'Your agents never see the number. It is kept encrypted on this computer.' : undefined}
-          initial={editing === 'new' ? {} : editing}
-          onClose={() => setEditing(null)}
-          extra={
-            editing === 'new' ? null : (
-              <RevealStrip
-                label="Card number"
-                masked={`•••• •••• •••• ${editing.last4}`}
-                confirmText="Show the full card number on screen for 30 seconds?"
-                fetch={async () => {
-                  const r = await actions.revealCredential('card.reveal', editing.id);
-                  return r.ok ? { ok: true, text: groupCardNumber(r.value.number) } : r;
-                }}
-              />
-            )
-          }
-          onSave={async (form) => {
-            const base = editing === 'new' ? {} : { id: editing.id };
-            const result = await actions.saveCredential('card.save', {
-              ...base,
-              nickname: form.nickname,
-              ...(form.number ? { number: form.number } : {}),
-              ...(form.cardholder ? { cardholder: form.cardholder } : {}),
-              ...(form.postcode ? { postcode: form.postcode } : {}),
-              expiry: form.expiry,
-            });
-            if (!result.ok) return result;
-            setEditing(null);
-            load();
-            return { ok: true };
-          }}
-        />
-      ) : null}
-    </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Bank accounts                                                       */
-/* ------------------------------------------------------------------ */
-
-export function BanksSection(): JSX.Element {
-  const actions = useActions();
-  const { list, loaded, load } = useList('bank.list');
-  const [editing, setEditing] = useState<SavedBankAccount | 'new' | null>(null);
-  const [query, setQuery] = useState('');
-  const all = list ?? [];
-  const q = query.trim().toLowerCase();
-  const shown = all.filter((b) => !q || b.nickname.toLowerCase().includes(q) || b.last4.includes(q));
-
-  return (
-    <section className="sect">
-      <p className="hint">
-        Accounts your agents can fill into a payroll or direct deposit form. They see the nickname and the last 4 digits, and
-        every fill asks you first, on a card that shows the site.
-      </p>
-      <Bar placeholder="Search bank accounts" query={query} setQuery={setQuery} label="New bank account" onNew={() => setEditing('new')} />
-      {!loaded ? null : all.length === 0 ? (
-        <p className="lgs__empty">No bank accounts saved yet.</p>
-      ) : shown.length === 0 ? (
-        <p className="lgs__empty">No bank account matches “{query}”.</p>
-      ) : (
-        <ul className="lgs__list">
-          {shown.map((b) => (
-            <Row
-              key={b.id}
-              icon={<BankIcon size={14} />}
-              title={b.nickname}
-              sub={`Account ${maskedLast4(b.last4)}`}
-              chips={[b.hasIban && 'IBAN saved', b.lastUsedAt ? `used ${formatRelative(b.lastUsedAt)}` : null]}
-              what={`the bank account ${b.nickname}`}
-              onEdit={() => setEditing(b)}
-              deleteNote="Delete it? Agents can no longer fill it in."
-              onDelete={() => void actions.removeCredential('bank.remove', b.id).then((ok) => ok && load())}
-            />
-          ))}
-        </ul>
-      )}
-      {editing ? (
-        <BankForm
-          key={editing === 'new' ? 'new' : editing.id}
-          title={editing === 'new' ? 'New bank account' : `Edit ${editing.nickname}`}
-          lede={editing === 'new' ? 'Your agents never see the numbers. They are kept encrypted on this computer.' : undefined}
-          initial={editing === 'new' ? {} : editing}
-          onClose={() => setEditing(null)}
-          extra={
-            editing === 'new' ? null : (
-              <RevealStrip
-                label="Account number"
-                masked={`•••• ${editing.last4}`}
-                confirmText="Show the full account details on screen for 30 seconds?"
-                fetch={async () => {
-                  const r = await actions.revealCredential('bank.reveal', editing.id);
-                  if (!r.ok) return r;
-                  const v = r.value;
-                  return { ok: true, text: [v.routing && `Routing ${v.routing}`, v.account && `Account ${v.account}`, v.iban && `IBAN ${v.iban}`, v.swift && `SWIFT ${v.swift}`].filter(Boolean).join(' · ') };
-                }}
-              />
-            )
-          }
-          onSave={async (form) => {
-            const base = editing === 'new' ? {} : { id: editing.id };
-            const keep = (v: string): string | undefined => (v ? v : undefined);
-            const result = await actions.saveCredential('bank.save', {
-              ...base,
-              nickname: form.nickname,
-              ...(keep(form.holder) ? { holder: form.holder } : {}),
-              ...(keep(form.routing) ? { routing: form.routing } : {}),
-              ...(keep(form.account) ? { account: form.account } : {}),
-              ...(keep(form.iban) ? { iban: form.iban } : {}),
-              ...(keep(form.swift) ? { swift: form.swift } : {}),
-            });
-            if (!result.ok) return result;
-            setEditing(null);
-            load();
-            return { ok: true };
-          }}
-        />
-      ) : null}
-    </section>
   );
 }
 

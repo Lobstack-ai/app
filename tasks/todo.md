@@ -1,3 +1,43 @@
+# Settings, Grok-style: a modal with eight parts (2026-10-27)
+
+Branch `claude/settings-redesign`, on `claude/secrets-vault`. Brandon loves Grok Bot's settings.
+UI/UX only: every setting and behaviour stays; things move, regroup and are restyled. No server,
+browser or security code.
+
+- [ ] **Open/close**: Settings stops being a page and becomes a modal over the app. `store.setView({kind:'settings', tab})`
+      opens it (every caller keeps working) and leaves the view underneath alone; `closeSettings()`;
+      Esc, the X and the backdrop close it; ⌘, toggles; the rail's gear shows it open; the palette closes it.
+- [ ] **Sections + old ids**: `views/settings/sections.ts` -- 8 sections (General, AI & Usage, Memory, Permissions,
+      Vault, Computer, Sharing, Updates) with line icons; `settingsSection()` maps old ids
+      (engine→ai, logins→vault, runs/phone→computer, labs→general#early, about→updates) with an anchor to scroll to.
+- [ ] **Shell**: `SettingsDialog` -- dim backdrop, ~900x700 rounded panel, nav pill left, title right, `role=dialog`,
+      `aria-modal`, labelled, focus trap, focus restored on close, reduced motion respected.
+- [ ] **Primitives**: Group (muted label over a rounded card), Row (name + one-line hint, control right), Switch,
+      pill buttons, a compact Select pill. Scoped CSS `settings.css`, tokens only, dark + light.
+- [ ] **General**: Account (Lobstack: avatar, name, key; Log In / Switch / Log out), Workspace (name, bill to, logo),
+      Appearance (theme dropdown), Show advanced, Conversations (keep, export), Message routing, Early features
+      (desktop control, agents that learn, agent payments).
+- [ ] **AI & Usage**: which service answers (ProviderPanel, dense), usage meter card (Gateway balance / month spend),
+      plan links (Manage plan, Top up, Spend), model routing, web search, model prices (folded).
+- [ ] **Memory**: About you + everything agents remember, taste, shared knowledge, memory budget -- one-line hints.
+- [ ] **Permissions**: "Always Ask" / "Allow without Asking" (and "Don't allow" when any) rule lists gathered from
+      every agent, Add Rule opens that agent's Approvals; each agent as a row with its preset and monthly cap;
+      the agent × connector map folded below.
+- [ ] **Vault**: one list -- filter tabs with counts (All, Logins, Keys, Cards, Bank accounts), search on the same row,
+      "New item ⌄" menu in the title row (Login / Key / Card / Bank account) opening the existing forms, rows with
+      icon, title, masked subtitle, chevron to edit; delete in the row behind its confirm; reveal stays in the forms.
+- [ ] **Computer**: Your computer (runs on, connect to a server, desktop-control apps, kill switch, record),
+      Manage devices (this computer + paired phones with a dot status, pair a phone, Telegram, card wait),
+      people with access, where your data lives.
+- [ ] **Sharing**: today's Sharing, regrouped (team, export, import).
+- [ ] **Updates**: Automatic Updates row where it exists, Version card with Check / Restart to update, report a problem.
+- [ ] **Simple mode**: model routing, prices, message routing, memory budget, server and data paths out of sight.
+- [ ] **Callers** to new ids; palette lists the eight (+ Early features); Rail active state.
+- [ ] **Tests**: old structure/copy tests updated; new: modal (dialog semantics, Esc, nav), old-id mapping,
+      Vault filters/counts. `pnpm -r typecheck` + ui tests green.
+- [ ] **Screenshots** every section, dark/light, simple/advanced, `?fixtures=1` → /tmp/claude-0/settings-redesign/; iterate.
+- [ ] Commit, push `claude/settings-redesign`.
+
 # Passwords & keys: API keys, cards and bank accounts in the vault (2026-10-27)
 
 Branch `claude/secrets-vault`. Brandon: agents handle any credential like Grok Bot -- one short

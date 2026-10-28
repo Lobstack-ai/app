@@ -4,6 +4,7 @@ import { useActions, useAppState } from '../state/app.js';
 import { Alert, Check, Spinner } from '../components/Icon.js';
 import { formatDay } from '../lib/format.js';
 import { SharedSection } from './SharedSection.js';
+import { Group, Pill, Row, SectionHead } from './settings/ui.js';
 import './sharing.css';
 
 /**
@@ -20,6 +21,7 @@ import './sharing.css';
 export function SharingTab(): JSX.Element {
   return (
     <>
+      <SectionHead title="Sharing" />
       <SharedSection />
       <ExportSection />
       <ImportSection />
@@ -53,63 +55,50 @@ function ExportSection(): JSX.Element {
   }
 
   return (
-    <section className="sect">
-      <h3 className="sect__title">Export agents to a file</h3>
-      <p className="hint pack__lede">
-        The file holds each agent’s instructions, skills, routines and approval setting, so a teammate or
-        another computer can have the same agents. It never holds your sign-ins, your conversations, or the
-        notes an agent keeps about you.
-      </p>
-
-      {bots.length === 0 ? (
-        <p className="hint">There are no agents in this workspace yet.</p>
-      ) : (
-        <ul className="pack__picks" aria-label="Agents to export">
-          {bots.map((b) => (
-            <li key={b.id}>
-              <label className="pack__pick">
-                <input
-                  type="checkbox"
-                  checked={!left.has(b.id)}
-                  onChange={(e) => {
-                    const next = new Set(left);
-                    if (e.target.checked) next.delete(b.id);
-                    else next.add(b.id);
-                    setLeft(next);
-                    setDone(null);
-                  }}
-                />
-                <span className="pack__pick-name">{b.name}</span>
-                {b.role ? <span className="pack__pick-role">{b.role}</span> : null}
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <label className="pack__pick pack__pick--option">
-        <input type="checkbox" checked={knowledge} onChange={(e) => setKnowledge(e.target.checked)} />
-        <span className="pack__pick-name">Include the knowledge page</span>
-      </label>
-
-      <div className="pack__actions">
-        <button
-          type="button"
-          className="btn btn--primary"
-          disabled={busy || chosen.length === 0}
-          onClick={() => void run()}
-        >
-          {busy ? <Spinner size={14} /> : null}
-          Export agents to a file…
-        </button>
-        {done ? (
-          <span className="saved" role="status">
-            <Check size={12} />
-            {done}
-          </span>
-        ) : null}
-      </div>
-    </section>
+    <Group
+      label="Export to a file"
+      note="Instructions, skills, routines and approval settings. Never sign-ins, conversations or what agents know about you."
+    >
+      <Row
+        name="Export agents"
+        hint={done ?? 'For a teammate, or another computer'}
+        control={
+          <Pill primary busy={busy} disabled={chosen.length === 0} onClick={() => void run()}>
+            Export agents to a file…
+          </Pill>
+        }
+      >
+        {bots.length === 0 ? (
+          <p className="hint">There are no agents in this workspace yet.</p>
+        ) : (
+          <ul className="pack__picks" aria-label="Agents to export">
+            {bots.map((b) => (
+              <li key={b.id}>
+                <label className="pack__pick">
+                  <input
+                    type="checkbox"
+                    checked={!left.has(b.id)}
+                    onChange={(e) => {
+                      const next = new Set(left);
+                      if (e.target.checked) next.delete(b.id);
+                      else next.add(b.id);
+                      setLeft(next);
+                      setDone(null);
+                    }}
+                  />
+                  <span className="pack__pick-name">{b.name}</span>
+                  {b.role ? <span className="pack__pick-role">{b.role}</span> : null}
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+        <label className="pack__pick pack__pick--option">
+          <input type="checkbox" checked={knowledge} onChange={(e) => setKnowledge(e.target.checked)} />
+          <span className="pack__pick-name">Include the knowledge page</span>
+        </label>
+      </Row>
+    </Group>
   );
 }
 
@@ -154,13 +143,7 @@ function ImportSection(): JSX.Element {
   }
 
   return (
-    <section className="sect">
-      <h3 className="sect__title">Import from a file</h3>
-      <p className="hint pack__lede">
-        Adds the agents in a file to this workspace. You see what changes first. Anything that would make an agent
-        ask you less, or switch a routine on, stays as it is unless you choose otherwise.
-      </p>
-
+    <Group label="Import from a file">
       <input
         ref={input}
         type="file"
@@ -168,43 +151,45 @@ function ImportSection(): JSX.Element {
         hidden
         onChange={(e) => void pick(e.target.files?.[0])}
       />
-
-      {state.step === 'preview' || state.step === 'importing' ? (
-        <PackPreview
-          filename={state.filename}
-          summary={state.summary}
-          yes={yes}
-          onChoose={(id, apply) => {
-            const next = new Set(yes);
-            if (apply) next.add(id);
-            else next.delete(id);
-            setYes(next);
-          }}
-          busy={state.step === 'importing'}
-          onImport={() => void confirm()}
-          onCancel={() => setState({ step: 'idle' })}
-        />
-      ) : state.step === 'done' ? (
-        <PackDone summary={state.summary} onClose={() => setState({ step: 'idle' })} />
-      ) : (
-        <div className="pack__actions">
-          <button
-            type="button"
-            className="btn"
-            disabled={state.step === 'reading'}
-            onClick={() => input.current?.click()}
-          >
-            {state.step === 'reading' ? <Spinner size={14} /> : null}
-            Import from a file…
-          </button>
-          {state.step === 'problem' ? (
+      <Row
+        name="Import agents"
+        hint={
+          state.step === 'problem' ? (
             <span className="pack__problem" role="alert">
               {state.message}
             </span>
-          ) : null}
-        </div>
-      )}
-    </section>
+          ) : (
+            'You see every change first, and nothing loosens unless you choose'
+          )
+        }
+        control={
+          state.step === 'preview' || state.step === 'importing' || state.step === 'done' ? null : (
+            <Pill busy={state.step === 'reading'} onClick={() => input.current?.click()}>
+              Import from a file…
+            </Pill>
+          )
+        }
+      >
+        {state.step === 'preview' || state.step === 'importing' ? (
+          <PackPreview
+            filename={state.filename}
+            summary={state.summary}
+            yes={yes}
+            onChoose={(id, apply) => {
+              const next = new Set(yes);
+              if (apply) next.add(id);
+              else next.delete(id);
+              setYes(next);
+            }}
+            busy={state.step === 'importing'}
+            onImport={() => void confirm()}
+            onCancel={() => setState({ step: 'idle' })}
+          />
+        ) : state.step === 'done' ? (
+          <PackDone summary={state.summary} onClose={() => setState({ step: 'idle' })} />
+        ) : null}
+      </Row>
+    </Group>
   );
 }
 

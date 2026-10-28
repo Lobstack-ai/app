@@ -31,7 +31,7 @@ import { Performance } from './views/Performance.js';
 import { Runs } from './views/Runs.js';
 import { RunView } from './views/RunView.js';
 import { Tables } from './views/Tables.js';
-import { Settings } from './views/Settings.js';
+import { SettingsWindow } from './views/Settings.js';
 import { FirstBot } from './views/FirstBot.js';
 import { NewChannel } from './views/NewChannel.js';
 import { NewWorkspace } from './views/NewWorkspace.js';
@@ -246,8 +246,10 @@ function page(state: AppState): JSX.Element {
       return <RunView runId={state.view.runId} />;
     case 'tables':
       return <Tables />;
+    /* Settings is a dialog over the view (SettingsWindow below); the store
+       never makes it the view, so this is only a fallback. */
     case 'settings':
-      return <Settings />;
+      return <Home />;
     case 'first_bot':
       return <FirstBot />;
     case 'new_channel':
@@ -388,7 +390,8 @@ export function App(): JSX.Element {
             railState.toggle();
             break;
           case 'settings':
-            actions.setView({ kind: 'settings' });
+            if (actions.store.getSnapshot().settings) actions.store.closeSettings();
+            else actions.setView({ kind: 'settings' });
             break;
           case 'drawer':
             actions.setDrawer(null);
@@ -413,6 +416,7 @@ export function App(): JSX.Element {
       if (e.key === 'Escape') {
         const s = actions.store.getSnapshot();
         if (s.paletteOpen) actions.store.setPalette(false);
+        else if (s.settings) actions.store.closeSettings();
         else if (s.drawer) actions.setDrawer(null);
         else setNavOpen(false);
       }
@@ -504,6 +508,7 @@ export function App(): JSX.Element {
       <LoginRequestsListener />
       <SecureRequestsListener />
     </div>
+    <SettingsWindow />
     </div>
   );
 }

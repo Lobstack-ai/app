@@ -85,7 +85,7 @@ describe('the Improvements list', () => {
   it('says what happens when there is nothing, and when suggestions are off', () => {
     const empty = { proposed: [], history: [], links: {}, spentTodayUsd: 0 };
     expect(render(empty)).toContain('Nothing changes until you keep it');
-    expect(render(empty, { suggestOn: false })).toContain('Agents that learn is off in Settings › Labs.');
+    expect(render(empty, { suggestOn: false })).toContain('Agents that learn is off in Settings › General › Early features.');
   });
 });
 
