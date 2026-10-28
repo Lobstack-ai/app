@@ -1,3 +1,35 @@
+# In-chat setup: apps and skills the agent asks for, done in the card (2026-10-27)
+
+Branch `claude/in-chat-setup`. Brandon wants Grok-Bot seamlessness: when a job needs an app
+(connector) or a skill, the agent says one short line and shows a card; the person finishes it
+right there; the run carries on by itself. The agent only *requests* -- the person's click is
+what connects or grants.
+
+Shape: both are `setup` approvals (setupTools.ts pattern), so no new RPC. The card is the
+approval rendered differently: connect flows reuse ConnectorSignIn / ConnectorFields /
+`connector.add`; the yes is `approval.decide`; the handler ticks the connector (or installs and
+binds the skill) and sets `toolsChanged`, so the orchestrator reopens the session and continues.
+
+- [ ] Server: `request_connector` (service, reason) in setupTools.ts
+  - [ ] grant: workspace has it, agent doesn't -> "Give <Agent> access to <App>"; yes ticks it
+  - [ ] connect: not in workspace -> card connects inline; yes ticks the new connector
+  - [ ] requested / not offered / unknown -> no card, plain reason back to the model
+  - [ ] one card per service per run; declined in this thread is not asked again; a no in
+        this run stops further suggestions; unattended refused per call
+  - [ ] result carries names only (no token, no field value, no config)
+- [ ] `list_connectors`: point at request_connector instead of person steps (when it can ask)
+- [ ] Skills: `search` on list_skills; attach_skill joins the setup rules (once per run,
+      decline remembered, unattended refused) and reopens the run with the skill loaded
+- [ ] Prompt: proactive rule (needed OR clearly saves steps; at most one per run; never after a
+      no; one short line + the card; no menus); capabilities line; tool families
+- [ ] UI: SetupCards (connect / give access / skill) in the thread and the inbox, the
+      SecureForm look; simple-mode words; dark + light; no red; gold only on approved
+- [ ] Fixtures: a scene with connect (waiting -> signed in -> continued), give access, skill
+- [ ] Tests: server (three outcomes, once per run, decline remembered, unattended, no secret
+      in results); ui (cards, simple and advanced); all existing green
+- [ ] Screenshots dark + light of each state -> /tmp/claude-0/in-chat-setup/
+- [ ] Commit in logical commits, push claude/in-chat-setup
+
 # Agents as plugins: connectors, skills, schedules (2026-10-20)
 
 Branch `claude/agent-plugins`. Approved plan (Brandon, 2026-10-20): explain the pending

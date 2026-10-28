@@ -95,7 +95,7 @@ describe('the tool list and the families the prompt describes', () => {
     // shell, edit_file and write_file are built beside the repository, and the
     // payment tools by the orchestrator when Labs payments are on, not here.
     // The access requests are built by setupTools.ts beside them (setupTools.test.ts).
-    const elsewhere = new Set<string>(['shell', 'edit_file', 'write_file', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_computer_control']);
+    const elsewhere = new Set<string>(['shell', 'edit_file', 'write_file', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control']);
     const missing = TOOL_FAMILIES.flatMap((f) => f.tools).filter((t) => !names.includes(t) && !elsewhere.has(t));
     expect(missing).toEqual([]);
   });
