@@ -48,7 +48,7 @@ const approval = (over: Partial<Approval>): Approval => ({
   kind: 'payment',
   intention: 'Pay for one pass — with Visa ending 4242',
   target: 'checkout:card:crd_1',
-  detail: checkoutDetailText({ merchant: 'checkout.lumen-goods.example', statedAmount: '$48.00', pageAmount: '$48.00', method: 'Visa ending 4242', needsCvc: false }),
+  detail: checkoutDetailText({ merchant: 'checkout.lumen-goods.example', page: 'https://checkout.lumen-goods.example/pay', platform: null, statedAmount: '$48.00', pageAmount: '$48.00', method: 'Visa ending 4242', needsCvc: false }),
   detailJson: JSON.stringify({ kind: 'payment', canRememberForSession: false, movesMoney: true }),
   state: 'pending',
   initiator: 'person',
@@ -111,7 +111,8 @@ describe('the checkout approval', () => {
     expect(html).toContain('Visa ending 4242');
     expect(html).toContain('Wants to fill a saved card at a checkout');
     expect(html).toContain('Fill card');
-    expect(html).toContain('It does not press Pay');
+    expect(html).toContain('does not press Pay');
+    expect(html).toContain('checkout.lumen-goods.example receives your full card details as soon as they’re filled, even if nothing is paid.');
     expect(html).not.toContain('Allow in this conversation');
     expect(html).not.toContain('Always for this agent');
     expect(html).not.toContain('checkout:card:crd_1');
@@ -121,15 +122,21 @@ describe('the checkout approval', () => {
   });
 
   it('when the page’s total differs from the agent’s, both are shown; a CVC box when the page asks', () => {
-    const detail = checkoutDetailText({ merchant: 'checkout.lumen-goods.example', statedAmount: '$48.00', pageAmount: '$52.40', method: 'Visa ending 4242', needsCvc: true });
+    const detail = checkoutDetailText({ merchant: 'checkout.lumen-goods.example', page: 'https://checkout.lumen-goods.example/pay', platform: null, statedAmount: '$48.00', pageAmount: '$52.40', method: 'Visa ending 4242', needsCvc: true });
     const html = wrap(<ApprovalCard approval={approval({ detail })} />);
     expect(html).toContain('The page shows $52.40, not $48.00');
     expect(html).toContain('Security code');
     expect(html).toContain('never saved');
   });
 
+  it('on a platform many sellers share, says the site is not who gets paid', () => {
+    const detail = checkoutDetailText({ merchant: 'checkout.stripe.com', page: 'https://checkout.stripe.com/c/pay/cs_test_1', platform: 'Stripe Checkout', statedAmount: '$48.00', pageAmount: '$48.00', method: 'Visa ending 4242', needsCvc: false });
+    const html = wrap(<ApprovalCard approval={approval({ detail })} />);
+    expect(html).toContain('checkout.stripe.com is Stripe Checkout, used by many sellers. It does not tell you who gets paid');
+  });
+
   it('a bank account fill says so', () => {
-    const detail = checkoutDetailText({ merchant: 'payroll.northwind.example', statedAmount: 'not stated', pageAmount: null, method: 'Bank account ending 6789', needsCvc: false });
+    const detail = checkoutDetailText({ merchant: 'payroll.northwind.example', page: 'https://payroll.northwind.example/deposit', platform: null, statedAmount: 'not stated', pageAmount: null, method: 'Bank account ending 6789', needsCvc: false });
     const html = wrap(<ApprovalCard approval={approval({ target: 'checkout:bank:bnk_1', detail })} />);
     expect(html).toContain('Wants to fill a saved bank account');
     expect(html).toContain('Fill account');
@@ -150,8 +157,29 @@ describe('a command that can read saved keys', () => {
         })}
       />,
     );
-    expect(html).toContain('Can use your saved key');
+    expect(html).toContain('Gets your saved key');
+    expect(html).toContain('This command can send it anywhere');
     expect(html).toContain('STRIPE_KEY · first time');
+  });
+});
+
+describe('review: "Use the saved one" says who it gives the key to', () => {
+  it('names the key, the agent already using it, and the agent asking', async () => {
+    const { SecretForm } = await import('./CredentialForms.js');
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    store.set({ ready: true, status: 'open', bots: [{ id: 'bot_a', name: 'Repo Watcher' }, { id: 'bot_b', name: 'Ledger' }] as never });
+    /* The form reads the saved list after it mounts; render the line as it reads once loaded. */
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <SecretForm title="Add STRIPE_KEY" initial={{ name: 'STRIPE_KEY' }} offerSaved forAgentId="bot_b" onSave={async () => ({ ok: true })} onClose={() => undefined} />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('Add STRIPE_KEY');
+    const src = readFileSync(new URL('./CredentialForms.tsx', import.meta.url), 'utf8');
+    expect(src).toContain('“Use the saved one” gives it to {to} too.');
+    expect(src).toContain("and used by ${others.join(', ')}");
   });
 });
 

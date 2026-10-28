@@ -45,7 +45,12 @@ export function SecureRequestsListener(): null {
     void actions.secureRequests().then((list) => {
       if (live) secureRequests.set(list);
     });
-    const off = actions.listen('secure.requests', ({ requests }) => secureRequests.set(requests));
+    /* On a server several people use the event carries nothing; each window asks for its own requests. */
+    const off = actions.listen('secure.requests', () => {
+      void actions.secureRequests().then((list) => {
+        if (live) secureRequests.set(list);
+      });
+    });
     return () => {
       live = false;
       off();
@@ -135,6 +140,7 @@ function WaitingCard({ request }: { request: SecureRequest }): JSX.Element {
           initial={{ name: request.name ?? '' }}
           {...(request.whereFrom ? { whereFrom: request.whereFrom } : {})}
           offerSaved
+          forAgentId={request.botId}
           onClose={() => setOpen(false)}
           onSave={async (form) => {
             const sent = await actions.submitSecure({
@@ -259,6 +265,8 @@ export interface SecretFormValues {
   value: string;
   description: string;
   agents?: string[];
+  allCommands?: boolean;
+  connectors?: string[];
   useSaved?: boolean;
 }
 
@@ -269,6 +277,7 @@ export function SecretForm({
   editing,
   whereFrom,
   offerSaved,
+  forAgentId,
   agentPicker,
   onSave,
   onClose,
@@ -276,12 +285,14 @@ export function SecretForm({
 }: {
   title: string;
   lede?: JSX.Element | string;
-  initial: Partial<Pick<SavedSecret, 'name' | 'description' | 'agents'>>;
+  initial: Partial<Pick<SavedSecret, 'name' | 'description' | 'agents' | 'allCommands' | 'connectors'>>;
   editing?: boolean;
   /** Where the agent said to get one. */
   whereFrom?: string;
   /** In a request: a key with this name already saved can be given to the agent without typing it again. */
   offerSaved?: boolean;
+  /** In a request: the agent asking, so "Use the saved one" can say who gets it. */
+  forAgentId?: string;
   /** Settings: which agents may use it. */
   agentPicker?: boolean;
   onSave: (values: SecretFormValues) => Promise<SaveResult>;
@@ -295,6 +306,8 @@ export function SecretForm({
   const [value, setValue] = useState('');
   const [description, setDescription] = useState(initial.description ?? '');
   const [agents, setAgents] = useState<string[]>(initial.agents ?? []);
+  const [allCommands, setAllCommands] = useState(initial.allCommands === true);
+  const [connectors, setConnectors] = useState<string[]>(initial.connectors ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedSecret[]>([]);
@@ -318,7 +331,7 @@ export function SecretForm({
   };
   const save = (): void => {
     if (!ready) return;
-    void send({ name: name.trim(), value, description: description.trim(), ...(agentPicker ? { agents } : {}) });
+    void send({ name: name.trim(), value, description: description.trim(), ...(agentPicker ? { agents, allCommands, connectors } : {}) });
   };
 
   return (
@@ -334,7 +347,16 @@ export function SecretForm({
         {existing ? (
           <div className="crf__saved">
             <span>
-              <span className="crf__mono">{existing.name}</span> is already saved.
+              {(() => {
+                const others = existing.agents.filter((a) => a !== forAgentId).map((a) => state.bots.find((b) => b.id === a)?.name ?? 'another agent');
+                const to = state.bots.find((b) => b.id === forAgentId)?.name ?? 'this agent';
+                return (
+                  <>
+                    <span className="crf__mono">{existing.name}</span> is already saved
+                    {others.length ? ` and used by ${others.join(', ')}` : ''}. “Use the saved one” gives it to {to} too.
+                  </>
+                );
+              })()}
             </span>
             <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => void send({ name: existing.name, value: '', description: '', useSaved: true })}>
               Use the saved one
@@ -362,6 +384,30 @@ export function SecretForm({
               <label key={b.id} className="check check--wide">
                 <input type="checkbox" checked={agents.includes(b.id)} onChange={(e) => setAgents((list) => (e.target.checked ? [...list, b.id] : list.filter((a) => a !== b.id)))} />
                 <span className="check__label">{b.name}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        {agentPicker ? (
+          <>
+            <label className="check check--wide crf__every">
+              <input type="checkbox" checked={allCommands} onChange={(e) => setAllCommands(e.target.checked)} />
+              <span className="check__label">Pass it to every command</span>
+            </label>
+            <p className="hint">
+              {allCommands
+                ? 'Every command these agents run gets it, even one that does not name it, and each such command asks you first.'
+                : 'Off: a command gets it only when it names it, like $' + (named.ok ? named.name : 'NAME') + '. Each one asks you first.'}
+            </p>
+          </>
+        ) : null}
+        {agentPicker && state.connectors.some((c) => c.transport === 'stdio') ? (
+          <fieldset className="crf__agents">
+            <legend className="label">Connectors that get it</legend>
+            {[...new Map(state.connectors.filter((c) => c.transport === 'stdio').map((c) => [c.kind, c.label])).entries()].map(([kind, label]) => (
+              <label key={kind} className="check check--wide">
+                <input type="checkbox" checked={connectors.includes(kind)} onChange={(e) => setConnectors((list) => (e.target.checked ? [...list, kind] : list.filter((k) => k !== kind)))} />
+                <span className="check__label">{label}</span>
               </label>
             ))}
           </fieldset>

@@ -174,7 +174,7 @@ export const CREDENTIAL_APPROVALS: Approval[] = [
     intention: 'List this week’s Stripe payouts',
     target: COMMAND,
     detail: COMMAND,
-    detailJson: JSON.stringify({ kind: 'shell', server: null, readOnly: false, canRememberForSession: true, secrets: [{ name: 'STRIPE_KEY', first: true }] }),
+    detailJson: JSON.stringify({ kind: 'shell', server: null, readOnly: false, canRememberForSession: false, secrets: [{ name: 'STRIPE_KEY', first: true }] }),
     state: 'pending',
     initiator: 'person',
     decidedBy: null,
@@ -191,7 +191,7 @@ export const CREDENTIAL_APPROVALS: Approval[] = [
     kind: 'payment',
     intention: 'Pay for one standard pass — with Visa ending 4242',
     target: 'checkout:card:crd_fx_work',
-    detail: checkoutDetailText({ merchant: MERCHANT, statedAmount: '$48.00', pageAmount: '$52.40', method: 'Visa ending 4242', needsCvc: true }),
+    detail: checkoutDetailText({ merchant: MERCHANT, page: `https://${MERCHANT}/pay`, platform: null, statedAmount: '$48.00', pageAmount: '$52.40', method: 'Visa ending 4242', needsCvc: true }),
     detailJson: JSON.stringify({ kind: 'payment', server: null, readOnly: false, canRememberForSession: false, movesMoney: true }),
     state: 'pending',
     initiator: 'person',
@@ -207,9 +207,9 @@ export const CREDENTIAL_APPROVALS: Approval[] = [
 /* ------------------------------------------------------------------ */
 
 let secrets: SavedSecret[] = [
-  { id: 'sec_fx_stripe', name: 'STRIPE_KEY', description: 'Stripe secret key, test mode', whereFrom: 'Stripe › Developers › API keys', agents: [REPO], usedBy: [], createdAt: at(49 * MIN), updatedAt: at(49 * MIN), lastUsedAt: null },
-  { id: 'sec_fx_openai', name: 'OPENAI_API_KEY', description: 'For the summariser script', whereFrom: null, agents: [REPO, LEDGER], usedBy: [REPO], createdAt: at(9 * DAY), updatedAt: at(2 * DAY), lastUsedAt: at(5 * HOUR) },
-  { id: 'sec_fx_sentry', name: 'SENTRY_AUTH_TOKEN', description: 'Release uploads', whereFrom: null, agents: [], usedBy: [], createdAt: at(30 * DAY), updatedAt: at(30 * DAY), lastUsedAt: null },
+  { id: 'sec_fx_stripe', name: 'STRIPE_KEY', description: 'Stripe secret key, test mode', whereFrom: 'Stripe › Developers › API keys', agents: [REPO], usedBy: [], allCommands: false, connectors: [], createdAt: at(49 * MIN), updatedAt: at(49 * MIN), lastUsedAt: null },
+  { id: 'sec_fx_openai', name: 'OPENAI_API_KEY', description: 'For the summariser script', whereFrom: null, agents: [REPO, LEDGER], usedBy: [REPO], allCommands: false, connectors: [], createdAt: at(9 * DAY), updatedAt: at(2 * DAY), lastUsedAt: at(5 * HOUR) },
+  { id: 'sec_fx_sentry', name: 'SENTRY_AUTH_TOKEN', description: 'Release uploads', whereFrom: null, agents: [], usedBy: [], allCommands: false, connectors: [], createdAt: at(30 * DAY), updatedAt: at(30 * DAY), lastUsedAt: null },
 ];
 const secretValues = new Map<string, string>(secrets.map((s) => [s.id, `fake-${s.name.toLowerCase()}-not-a-real-value`]));
 
@@ -263,6 +263,8 @@ function saveSecret(p: Record<string, unknown>, grantTo?: string): SavedSecret {
     whereFrom: before?.whereFrom ?? null,
     agents: grantTo && !agents.includes(grantTo) ? [...agents, grantTo] : agents,
     usedBy: before?.usedBy ?? [],
+    allCommands: typeof p['allCommands'] === 'boolean' ? p['allCommands'] : (before?.allCommands ?? false),
+    connectors: Array.isArray(p['connectors']) ? (p['connectors'] as string[]) : (before?.connectors ?? []),
     createdAt: before?.createdAt ?? now(),
     updatedAt: now(),
     lastUsedAt: before?.lastUsedAt ?? null,

@@ -306,7 +306,7 @@ export function KeysSection(): JSX.Element {
               title={s.name}
               mono
               sub={s.description || 'No description'}
-              chips={[agentsLine(s), s.lastUsedAt ? `used ${formatRelative(s.lastUsedAt)}` : null]}
+              chips={[agentsLine(s), s.allCommands && 'every command', s.connectors.length > 0 && `${s.connectors.length} connector${s.connectors.length === 1 ? '' : 's'}`, s.lastUsedAt ? `used ${formatRelative(s.lastUsedAt)}` : null]}
               what={`the key ${s.name}`}
               onEdit={() => setEditing(s)}
               deleteNote="Delete it? Agents can no longer use it."
@@ -345,6 +345,8 @@ export function KeysSection(): JSX.Element {
               ...(form.value ? { value: form.value } : {}),
               description: form.description,
               ...(form.agents ? { agents: form.agents } : {}),
+              ...(form.allCommands !== undefined ? { allCommands: form.allCommands } : {}),
+              ...(form.connectors ? { connectors: form.connectors } : {}),
             });
             if (!result.ok) return result;
             setEditing(null);

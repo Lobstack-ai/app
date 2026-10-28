@@ -489,6 +489,12 @@ function CheckoutBody({
           <dd>{detail.method}</dd>
         </div>
       </dl>
+      {detail.platform ? (
+        <p className="cko__differs">
+          {detail.merchant} is {detail.platform}, used by many sellers. It does not tell you who gets paid: check the payee on
+          the page before you say yes.
+        </p>
+      ) : null}
       {differs ? (
         <p className="cko__differs">
           The page shows {detail.pageAmount}, not {detail.statedAmount}. Check the total before you say yes.
@@ -510,7 +516,10 @@ function CheckoutBody({
           <span className="hint">Used for this payment only, never saved.</span>
         </label>
       ) : null}
-      <p className="cko__note">The app fills this on {detail.merchant} only. It does not press Pay: your agent does that next, and asks you.</p>
+      <p className="cko__note">
+        {detail.merchant} receives your full {kind === 'card' ? 'card' : 'account'} details as soon as they’re filled, even if
+        nothing is paid. The app fills them on this page only and does not press Pay: your agent does that next, and asks you.
+      </p>
     </div>
   );
 }
@@ -518,15 +527,18 @@ function CheckoutBody({
 /** A command's card: which saved keys it can read. Neutral, under the command. */
 function CommandKeys({ keys }: { keys: Array<{ name: string; first: boolean }> }): JSX.Element {
   return (
-    <p className="cmd-keys">
-      <span>Can use your saved {keys.length === 1 ? 'key' : 'keys'}</span>
-      {keys.map((k) => (
-        <span key={k.name} className="chip crf__mono">
-          {k.name}
-          {k.first ? ' · first time' : ''}
-        </span>
-      ))}
-    </p>
+    <div className="cmd-keys">
+      <p className="cmd-keys__line">
+        <span>Gets your saved {keys.length === 1 ? 'key' : 'keys'}</span>
+        {keys.map((k) => (
+          <span key={k.name} className="chip crf__mono">
+            {k.name}
+            {k.first ? ' · first time' : ''}
+          </span>
+        ))}
+      </p>
+      <p className="cmd-keys__warn">This command can send {keys.length === 1 ? 'it' : 'these'} anywhere. Approve only if you trust what it does with {keys.length === 1 ? 'it' : 'them'}.</p>
+    </div>
   );
 }
 
