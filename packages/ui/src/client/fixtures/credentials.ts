@@ -191,7 +191,7 @@ export const CREDENTIAL_APPROVALS: Approval[] = [
     kind: 'payment',
     intention: 'Pay for one standard pass — with Visa ending 4242',
     target: 'checkout:card:crd_fx_work',
-    detail: checkoutDetailText({ merchant: MERCHANT, page: `https://${MERCHANT}/pay`, platform: null, statedAmount: '$48.00', pageAmount: '$52.40', method: 'Visa ending 4242', needsCvc: true }),
+    detail: checkoutDetailText({ merchant: MERCHANT, page: `https://${MERCHANT}/pay?pass=standard&qty=1`, platform: null, statedAmount: '$48.00', pageAmount: '$52.40', method: 'Visa ending 4242', needsCvc: true }),
     detailJson: JSON.stringify({ kind: 'payment', server: null, readOnly: false, canRememberForSession: false, movesMoney: true }),
     state: 'pending',
     initiator: 'person',

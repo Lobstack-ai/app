@@ -476,7 +476,12 @@ function CheckoutBody({
       <dl className="cko__list">
         <div className="cko__row">
           <dt>Site</dt>
-          <dd className="cko__site">{detail.merchant}</dd>
+          <dd className="cko__site">
+            {detail.merchant}
+            <span className="cko__path" title={detail.page}>
+              {pathOf(detail.page)}
+            </span>
+          </dd>
         </div>
         {stated || detail.pageAmount ? (
           <div className="cko__row">
@@ -522,6 +527,17 @@ function CheckoutBody({
       </p>
     </div>
   );
+}
+
+/** The page's path and query, shown under its site: on a shared host they say whose checkout it is. */
+function pathOf(page: string): string {
+  try {
+    const u = new URL(page);
+    const p = `${u.pathname}${u.search}`;
+    return p.length > 72 ? `${p.slice(0, 71)}…` : p;
+  } catch {
+    return '';
+  }
 }
 
 /** A command's card: which saved keys it can read. Neutral, under the command. */
