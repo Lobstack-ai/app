@@ -36,6 +36,7 @@ import {
   checkoutDetailText,
   checkoutTarget,
   parseCheckoutDetail,
+  platformOf,
   type Id,
   type LocalToolSpec,
   type RunStatus,
@@ -53,7 +54,9 @@ export const UNATTENDED_PAYMENT =
 
 interface Ctx {
   credentials: CredentialVault;
-  hub: Pick<LiveBrowserHub, 'inspectCheckout' | 'fillPayment'>;
+  hub: Pick<LiveBrowserHub, 'inspectCheckout' | 'fillPayment'> & Partial<Pick<LiveBrowserHub, 'holdPayment'>>;
+  /** A card or account was filled on this host: the next submit on the page must ask (orchestrator). */
+  onFilled?: (host: string) => void;
   bus: Pick<EventBus, 'onAny'>;
   botId: Id;
   threadId: Id;
@@ -232,6 +235,8 @@ export function buildCheckoutTools(ctx: Ctx): LocalToolSpec[] {
       if (!page.ok) throw new CheckoutRefusal(page.reason ?? 'Nothing can be filled on this page.');
       return checkoutDetailText({
         merchant: page.host,
+        page: page.page,
+        platform: platformOf(page.host),
         statedAmount: amount || 'not stated',
         pageAmount: page.amount,
         method: d.method,
@@ -253,21 +258,29 @@ export function buildCheckoutTools(ctx: Ctx): LocalToolSpec[] {
       const target = checkoutTarget(kind, id);
       let values: string[] = [];
       let answer: { ok: boolean; text: string; host: string | null } | null;
+      /* The page was held while the person decided (orchestrator); it is let go whatever happens here. */
+      try {
       if (kind === 'card') {
         const card = ctx.credentials.cardSecret(id);
         /* Taken whatever happens next: a security code is for this one fill. */
         const cvc = ctx.credentials.takeCvc(ctx.botId, target);
         if (!card) return { ok: false, error: 'This card cannot be read any more. Ask the person to add it again in Settings › Passwords & keys.' };
         values = [card.number, card.cardholder, card.postcode, cvc ?? ''];
-        answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, card: { ...card, cvc } });
+        answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, page: approved.page, amount: approved.pageAmount, card: { ...card, cvc } });
       } else {
         const bank = ctx.credentials.bankSecret(id);
         if (!bank) return { ok: false, error: 'This bank account cannot be read any more. Ask the person to add it again in Settings › Passwords & keys.' };
         values = [bank.holder, bank.routing, bank.account, bank.iban, bank.swift];
-        answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, bank });
+        answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, page: approved.page, amount: approved.pageAmount, bank });
+      }
+      } finally {
+        void ctx.hub.holdPayment?.(ctx.botId, false);
       }
       if (!answer) return { ok: false, error: 'Your browser is not open. Open the checkout page with browser_navigate, then call fill_payment again.' };
-      if (answer.ok) ctx.credentials.touchMethod(kind, id);
+      if (answer.ok) {
+        ctx.credentials.touchMethod(kind, id);
+        ctx.onFilled?.(approved.merchant);
+      }
       /* Masked by the browser; redacted again here, in case. */
       let out = redact(answer.text);
       for (const v of values) if (v && v.length >= 3) out = out.split(v).join('[redacted]');

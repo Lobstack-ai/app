@@ -17,6 +17,8 @@
  *                   shot {id}            a JPEG of the page now (for the timeline)
  *                   fill {id, login}     type a saved login into the page, if
  *                                        it is the login's site (loginSite.ts)
+ *                   hold {id, on}        hold the agent's page actions while a
+ *                                        payment card waits (session.ts)
  *                   inspect {id}         the checkout in front: host, total,
  *                                        fields (checkout.ts). No value.
  *                   fillpay {id, payment} fill a saved card or bank account, if
@@ -79,6 +81,8 @@ export interface LiveSession {
   maskText?(text: string): string;
   /** Boxes a still picture paints over: fields filled from the vault, card fields (session.ts). */
   secretFieldMasks?(page: Page): import('playwright-core').Locator[];
+  /** Hold (or let go of) the agent's own page actions while a payment card is waiting (session.ts). */
+  setPaymentHold?(on: boolean): void;
   /** The checkout in front, for a payment's approval card (session.ts `inspectCheckout`). */
   inspectCheckout?(): Promise<CheckoutInspection>;
   /** Fill a saved card or bank account into it (session.ts `fillPayment`). */
@@ -257,7 +261,7 @@ export class LiveChannel {
       while ((at = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, at);
         buffer = buffer.slice(at + 1);
-        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment };
+        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment; on?: boolean };
         try {
           msg = JSON.parse(line) as typeof msg;
         } catch {
@@ -285,7 +289,7 @@ export class LiveChannel {
     socket.on('error', gone);
   }
 
-  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment }): Promise<void> {
+  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment; on?: boolean }): Promise<void> {
     switch (msg.type) {
       case 'watch':
         this.watchers.add(socket);
@@ -342,19 +346,24 @@ export class LiveChannel {
       case 'inspect': {
         const id = msg.id ?? '';
         if (!this.session.inspectCheckout) {
-          this.send(socket, { type: 'inspected', id, inspection: { ok: false, host: '', reason: 'This browser cannot read a checkout.', amount: null, needsCvc: false, fields: [] } });
+          this.send(socket, { type: 'inspected', id, inspection: { ok: false, host: '', page: '', reason: 'This browser cannot read a checkout.', amount: null, needsCvc: false, fields: [] } });
           return;
         }
         const inspection = await this.session.inspectCheckout().catch(
-          (): CheckoutInspection => ({ ok: false, host: '', reason: 'The checkout page could not be read.', amount: null, needsCvc: false, fields: [] }),
+          (): CheckoutInspection => ({ ok: false, host: '', page: '', reason: 'The checkout page could not be read.', amount: null, needsCvc: false, fields: [] }),
         );
         this.send(socket, { type: 'inspected', id, inspection: { ...inspection, reason: inspection.reason === null ? null : this.mask(inspection.reason) } });
+        return;
+      }
+      case 'hold': {
+        this.session.setPaymentHold?.(msg.on === true);
+        this.send(socket, { type: 'held', id: msg.id ?? '', ok: Boolean(this.session.setPaymentHold) });
         return;
       }
       case 'fillpay': {
         const id = msg.id ?? '';
         const pay = msg.payment;
-        const valid = pay && typeof pay.host === 'string' && pay.host.length > 0 && (pay.card || pay.bank);
+        const valid = pay && typeof pay.host === 'string' && pay.host.length > 0 && typeof pay.page === 'string' && pay.page.length > 0 && (pay.card || pay.bank);
         if (!valid || !this.session.fillPayment) {
           this.send(socket, { type: 'payfilled', id, ok: false, text: 'This browser cannot fill a saved card or bank account.' });
           return;

@@ -45,6 +45,12 @@ const FRAMED = `<!doctype html><html><head><title>Checkout</title></head><body>
 const STRIPE_FRAME = `<!doctype html><html><body>
   <input name="cardnumber" autocomplete="cc-number"><input name="exp-date" autocomplete="cc-exp"><input name="cvc" autocomplete="cc-csc">
 </body></html>`;
+/* A processor's frame inside somebody else's frame: never filled. */
+const NESTED = `<!doctype html><html><head><title>Checkout</title></head><body><p>Total $5.00</p>
+  <iframe src="https://ads.lumen-goods-partner.example/wrapper" width="500" height="250"></iframe></body></html>`;
+const AD_WRAPPER = `<!doctype html><html><body><iframe src="https://js.stripe.com/v3/elements-inner-card.html" width="480" height="200"></iframe></body></html>`;
+/* A careless confirmation page: it prints the number back, grouped and with no-break spaces. */
+const ECHO = `<!doctype html><html><head><title>Thanks</title></head><body><p id="echo">Charged to 4242\u00a04242\u00a04242\u00a04242 · acct 0001-2345-6789</p></body></html>`;
 const AD_FRAME = `<!doctype html><html><body><input name="cardnumber" placeholder="Card number"></body></html>`;
 
 const PAYROLL = `<!doctype html><html><head><title>Direct deposit</title></head><body><form>
@@ -74,6 +80,11 @@ async function open(): Promise<BrowserSession> {
     'https://payroll.northwind.example/deposit': PAYROLL,
     'https://evil.example/pay': CHECKOUT,
     'http://checkout.lumen-goods.example/pay': CHECKOUT,
+    [`https://${MERCHANT}/other-seller`]: CHECKOUT,
+    [`https://${MERCHANT}/pricier`]: CHECKOUT.replace('Total $48.00', 'Total $480.00'),
+    [`https://${MERCHANT}/nested`]: NESTED,
+    'https://ads.lumen-goods-partner.example/wrapper': AD_WRAPPER,
+    [`https://${MERCHANT}/echo`]: ECHO,
   };
   await s.activePage()!.context().route('**/*', (route) => {
     const body = routes[route.request().url()];
@@ -126,7 +137,7 @@ describe('filling a saved card', () => {
       expect(inspection).toMatchObject({ ok: true, host: MERCHANT, amount: '$48.00', needsCvc: true });
       expect(inspection.fields).toEqual(expect.arrayContaining(['cardNumber', 'cardExp', 'cardCvc', 'postcode', 'cardName']));
 
-      const filled = await fill(s, { host: MERCHANT, card: CARD });
+      const filled = await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
       expect(filled.ok).toBe(true);
       expect(filled.text).toMatch(/^Filled card number, name on the card, expiry, security code, postcode on checkout\.lumen-goods\.example\. Nothing was submitted\./);
       expect(filled.raw).not.toContain(CARD.number);
@@ -159,13 +170,13 @@ describe('filling a saved card', () => {
     const s = await open();
     try {
       await s.navigate('https://evil.example/pay');
-      const elsewhere = await fill(s, { host: MERCHANT, card: CARD });
+      const elsewhere = await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
       expect(elsewhere.ok).toBe(false);
       expect(elsewhere.text).toMatch(/^Refused: this page is on evil\.example, and the person approved filling on checkout\.lumen-goods\.example/);
       expect(await value(s, 'input[name=cardnumber]')).toBe('');
 
       await s.navigate(`http://${MERCHANT}/pay`);
-      const plain = await fill(s, { host: MERCHANT, card: CARD });
+      const plain = await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
       expect(plain.ok).toBe(false);
       expect(plain.text).toMatch(/not encrypted/);
       expect(await value(s, 'input[name=cardnumber]')).toBe('');
@@ -184,7 +195,7 @@ describe('filling a saved card', () => {
       await page.waitForLoadState('load');
       const { inspection } = await inspect(s);
       expect(inspection).toMatchObject({ ok: true, amount: '$19.99' });
-      const filled = await fill(s, { host: MERCHANT, card: { ...CARD, cvc: null } });
+      const filled = await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/framed`, amount: '$19.99', card: { ...CARD, cvc: null } });
       expect(filled.ok).toBe(true);
       expect(filled.text).toMatch(/The security code box was left empty/);
       const stripe = page.frames().find((f) => f.url().startsWith('https://js.stripe.com'))!;
@@ -202,7 +213,7 @@ describe('filling a saved bank account', () => {
     const s = await open();
     try {
       await s.navigate('https://payroll.northwind.example/deposit');
-      const filled = await fill(s, { host: 'payroll.northwind.example', bank: BANK });
+      const filled = await fill(s, { host: 'payroll.northwind.example', page: 'https://payroll.northwind.example/deposit', amount: null, bank: BANK });
       expect(filled.ok).toBe(true);
       expect(filled.raw).not.toContain(BANK.account);
       expect(await value(s, 'input[name=routing]')).toBe(BANK.routing);
@@ -211,6 +222,78 @@ describe('filling a saved bank account', () => {
       expect(await value(s, 'input[name=holder]')).toBe(BANK.holder);
       const all = s.mask(await s.find('*')).text;
       expect(all).not.toContain(BANK.account);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+});
+
+describe('the review: a fill is bound to the page, the total, and the checkout’s own frames', () => {
+  it('refuses another path on the approved host, and a total that changed since the card', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/other-seller`);
+      const path = await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      expect(path.ok).toBe(false);
+      expect(path.text).toMatch(/^Refused: this is https:\/\/checkout\.lumen-goods\.example\/other-seller/);
+      expect(await value(s, 'input[name=cardnumber]')).toBe('');
+
+      await s.navigate(`https://${MERCHANT}/pricier`);
+      const pricier = await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pricier`, amount: '$48.00', card: CARD });
+      expect(pricier.ok).toBe(false);
+      expect(pricier.text).toMatch(/total is now \$480\.00/);
+      expect(await value(s, 'input[name=cardnumber]')).toBe('');
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('never fills a processor frame that is not the checkout page’s own child', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/nested`);
+      await s.activePage()!.waitForLoadState('load');
+      await s.activePage()!.waitForTimeout(300);
+      const out = await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/nested`, amount: '$5.00', card: CARD });
+      expect(out.ok).toBe(false);
+      const stripe = s.activePage()!.frames().find((f) => f.url().startsWith('https://js.stripe.com'))!;
+      expect(await stripe.locator('input[name=cardnumber]').inputValue()).toBe('');
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('a page that prints a filled number back, grouped or with no-break spaces, reads as withheld', async () => {
+    const s = await open();
+    try {
+      await s.navigate('https://payroll.northwind.example/deposit');
+      await fill(s, { host: 'payroll.northwind.example', page: 'https://payroll.northwind.example/deposit', amount: null, bank: BANK });
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      await s.navigate(`https://${MERCHANT}/echo`);
+      const read = s.mask(await s.read()).text;
+      expect(read).not.toMatch(/4242.4242/);
+      expect(read).not.toContain('0001-2345-6789');
+      expect(s.maskText('IBAN DE89 3704 0044 0532 0130 00')).toContain('DE89 3704'); // never filled here: not masked
+      /* The element that shows it is painted over in a screenshot. */
+      expect(s.secretFieldMasks(s.activePage()!).length).toBeGreaterThan(1);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('holds the agent’s own page actions while a payment card waits, and lets go', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      const held = await over<{ ok: boolean }>(s, { type: 'hold', on: true }, 'held');
+      expect(held.ok).toBe(true);
+      const nav = await s.navigate('https://evil.example/pay');
+      expect(nav.isError).toBe(true);
+      expect(nav.text).toMatch(/waiting for the person to approve/);
+      expect(s.activePage()!.url()).toBe(`https://${MERCHANT}/pay`);
+      await over(s, { type: 'hold', on: false }, 'held');
+      expect((await s.navigate('https://evil.example/pay')).isError).toBeFalsy();
     } finally {
       await s.close();
     }

@@ -29,7 +29,8 @@
  *    makes an agent give up on a tool entirely.
  */
 
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { BrowserContext, ElementHandle, Frame, Locator, Page, Response, Route } from 'playwright-core';
@@ -48,7 +49,7 @@ import {
   pageMarkPaymentFields,
   type DescribedElement,
 } from './page-scripts.js';
-import { checkoutHostOf, checkoutMatches, isPaymentFrame, readCheckoutTotal, type CheckoutInspection, type LivePayment } from './checkout.js';
+import { checkoutHostOf, checkoutMatches, isPaymentFrame, readCheckoutTotal, sameTotal, type CheckoutInspection, type LivePayment } from './checkout.js';
 import { randomBytes } from 'node:crypto';
 import { parseLoginSite, siteMatchesPage } from './loginSite.js';
 import { choseLabel, clickedLabel, onScreen, openedLabel, typedLabel, type ActionBox } from './actions.js';
@@ -236,6 +237,28 @@ export class BrowserSession {
     return pages[Math.min(Math.max(this.activeIndex, 0), pages.length - 1)] ?? null;
   }
 
+  /**
+   * While a person is deciding whether to fill a saved card or bank account
+   * on this page (live.ts `hold`), nothing the agent does may move or change
+   * the page: the card they are reading names this page. Lifted by the daemon
+   * once the fill is done or refused, and by itself after twenty minutes.
+   */
+  private holdUntil = 0;
+
+  setPaymentHold(on: boolean): void {
+    this.holdUntil = on ? Date.now() + 20 * 60_000 : 0;
+  }
+
+  private paymentHeld(): ToolOutcome | null {
+    if (Date.now() >= this.holdUntil) return null;
+    return {
+      text:
+        'A payment on this page is waiting for the person to approve it. Do not navigate, click or type until it is ' +
+        'decided: wait for fill_payment to return. Reading (browser_current, browser_read) still works.',
+      isError: true,
+    };
+  }
+
   /** The refusal every acting tool gives while the person has the browser. */
   private personHasIt(generation = this.controlGeneration): ToolOutcome | null {
     if (this.driver !== 'person' && generation === this.controlGeneration) return null;
@@ -309,6 +332,7 @@ export class BrowserSession {
 
     // The Edge or Chrome already on this machine first; see launch.ts for the
     // whole order and why a missing one simply hands over to the next.
+    noBrowserAutofill(this.options.userDataDir);
     const targets = launchTargets({ explicit: this.options.executablePath });
     const ordered = this.launchedWith
       ? [this.launchedWith, ...targets.filter((t) => t.label !== this.launchedWith?.label)]
@@ -609,6 +633,8 @@ export class BrowserSession {
   async navigate(rawUrl: string, check: CheckOptions = {}): Promise<ToolOutcome> {
     const generation = this.controlGeneration;
     const held = this.personHasIt();
+    const holding = this.paymentHeld();
+    if (holding) return holding;
     if (held) return held;
     const url = normaliseUrl(rawUrl);
     const decision = this.policy.allows(url);
@@ -1087,12 +1113,28 @@ export class BrowserSession {
   maskText(text: string): string {
     let out = text;
     for (const secret of this.vaultSecrets) if (out.includes(secret)) out = out.split(secret).join(WITHHELD);
+    for (const re of this.loosePatterns.values()) out = out.replace(re, WITHHELD);
     return out;
+  }
+
+  /**
+   * Card, account, routing and IBAN numbers that were filled, matched the way
+   * a page writes them back: in groups, with spaces, no-break spaces, dots or
+   * dashes (up to two such characters between digits). Kept, unlike the
+   * other values a fill sends, because a confirmation page that prints the
+   * number is exactly what a model must not read.
+   */
+  private readonly loosePatterns = new Map<string, RegExp>();
+
+  private rememberNumber(value: string): void {
+    const v = value.replace(/[\s.-]+/g, '');
+    if (!/^[A-Za-z0-9]{6,34}$/.test(v) || (v.match(/\d/g)?.length ?? 0) < 4 || this.loosePatterns.has(v)) return;
+    this.loosePatterns.set(v, new RegExp(`(?<![A-Za-z0-9])${[...v].join('[^A-Za-z0-9\\n]{0,2}')}(?![A-Za-z0-9])`, 'gi'));
   }
 
   /** The same, for a whole tool result. Every tool's result passes through this (tools.ts). */
   mask(outcome: ToolOutcome): ToolOutcome {
-    if (this.vaultSecrets.size === 0) return outcome;
+    if (this.vaultSecrets.size === 0 && this.loosePatterns.size === 0) return outcome;
     return { ...outcome, text: this.maskText(outcome.text) };
   }
 
@@ -1181,7 +1223,8 @@ export class BrowserSession {
   /** The main frame, and the payment processors' frames on it: where card fields may be. */
   private paymentFrames(page: Page): Frame[] {
     const main = page.mainFrame();
-    return [main, ...page.frames().filter((f) => f !== main && isPaymentFrame(f.url()))];
+    /* Only a processor's frame the checkout page itself put there: a child of the main frame, never one nested in an ad or another site's frame. */
+    return [main, ...page.frames().filter((f) => f !== main && f.parentFrame() === main && isPaymentFrame(f.url()))];
   }
 
   /**
@@ -1192,7 +1235,10 @@ export class BrowserSession {
    */
   secretFieldMasks(page: Page): Locator[] {
     const selector = '[data-lobstack-fill], input[autocomplete^="cc-"]';
-    return this.paymentFrames(page).map((f) => f.locator(selector));
+    const frames = this.paymentFrames(page);
+    /* And any element whose text is a filled number, however the page grouped it. */
+    const echoes = [...this.loosePatterns.values()].flatMap((re) => frames.map((f) => f.getByText(new RegExp(re.source, 'i'))));
+    return [...frames.map((f) => f.locator(selector)), ...echoes];
   }
 
   /**
@@ -1203,7 +1249,7 @@ export class BrowserSession {
    */
   async inspectCheckout(): Promise<CheckoutInspection> {
     const page = this.activePage();
-    const none = (reason: string, host = ''): CheckoutInspection => ({ ok: false, host, reason, amount: null, needsCvc: false, fields: [] });
+    const none = (reason: string, host = ''): CheckoutInspection => ({ ok: false, host, page: '', reason, amount: null, needsCvc: false, fields: [] });
     if (!page) return none('Your browser has no page open. Open the checkout page first.');
     try {
       const breach = await this.ensureAllowedPage(page);
@@ -1222,6 +1268,7 @@ export class BrowserSession {
       return {
         ok: true,
         host: where.host,
+        page: where.page,
         reason: null,
         amount: readCheckoutTotal(this.maskText(text)),
         needsCvc: roles.has('cardCvc'),
@@ -1251,6 +1298,7 @@ export class BrowserSession {
     if (pay.bank) values.push(pay.bank.holder, pay.bank.routing, pay.bank.account, pay.bank.iban, pay.bank.swift);
     /* Remembered before anything is typed: from here on, no result may carry them. */
     for (const v of values) if (v && v.length >= 3) this.vaultSecrets.add(v);
+    for (const n of pay.card ? [pay.card.number] : pay.bank ? [pay.bank.routing, pay.bank.account, pay.bank.iban] : []) if (n) this.rememberNumber(n);
 
     const result = await this.guarded('filling the checkout', async (): Promise<ToolOutcome> => {
       const held = this.personHasIt();
@@ -1260,9 +1308,19 @@ export class BrowserSession {
       if (!page) return { text: 'Your browser has no page open. Open the checkout page, then call fill_payment again.', isError: true };
       const breach = await this.ensureAllowedPage(page);
       if (breach) return breach;
-      const at = (): ReturnType<typeof checkoutMatches> => checkoutMatches(pay.host, page.mainFrame().url());
+      const at = (): ReturnType<typeof checkoutMatches> => checkoutMatches(pay.host, page.mainFrame().url(), pay.page);
       const first = at();
       if (!first.ok) return { text: first.reason, isError: true };
+      /* The total the person approved is still the total on the page. */
+      const total = readCheckoutTotal(this.maskText(await page.mainFrame().evaluate(() => (document.body as HTMLElement | null)?.innerText ?? '').catch(() => '')));
+      if (!sameTotal(pay.amount, total)) {
+        return {
+          text:
+            `Refused: the page's total is now ${total ?? 'not shown'}, and the person approved ${pay.amount ?? 'a page with no total'}. Nothing was filled. ` +
+            'Call fill_payment again so the person sees the new total.',
+          isError: true,
+        };
+      }
 
       const kind: 'card' | 'bank' = pay.card ? 'card' : 'bank';
       const nonce = randomBytes(6).toString('hex');
@@ -1315,8 +1373,14 @@ export class BrowserSession {
         const changed = this.personHasIt(generation);
         if (changed) return changed;
         const target = marked.get(role)!;
+        /* A processor's frame must still be that processor's, on this page. */
+        if (target.frame !== page.mainFrame() && (target.frame.isDetached() || target.frame.parentFrame() !== page.mainFrame() || !isPaymentFrame(target.frame.url()))) {
+          return { text: `Refused: the payment frame on this page changed before the ${role === 'cardNumber' ? 'card number' : 'card details'} went in. Nothing more was filled.`, isError: true };
+        }
         const handle = await target.frame.$(`[data-lobstack-fill="${nonce}-${role}"]`);
         if (!handle) continue;
+        /* The browser keeps nothing it was given: no autofill entry for this box. */
+        await handle.evaluate((el) => el.setAttribute('autocomplete', 'off')).catch(() => undefined);
         const tag = await handle.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
         if (tag === 'select') {
           const options = role === 'cardExpMonth' ? [value, String(Number(value))] : role === 'cardExpYear' ? [value, value.slice(-2)] : [value];
@@ -1355,7 +1419,14 @@ export class BrowserSession {
           'pay or submit button as its own step -- that asks the person again.',
       };
     });
-    return { ...result, text: this.maskText(result.text), ...(filledOn ? { host: filledOn } : {}) };
+    const answer = { ...result, text: this.maskText(result.text), ...(filledOn ? { host: filledOn } : {}) };
+    /*
+     * The values themselves are not kept past the fill: the security code at
+     * all, the rest as the number patterns above (rememberNumber), which go on
+     * masking a page that prints the number back.
+     */
+    for (const v of values) this.vaultSecrets.delete(v);
+    return answer;
   }
 
   /* ---------------------------------------------------------------- */
@@ -1366,6 +1437,8 @@ export class BrowserSession {
     const generation = this.controlGeneration;
     return this.guarded(`clicking [${ref}]`, async () => {
       const held = this.personHasIt();
+      const holding = this.paymentHeld();
+      if (holding) return holding;
       if (held) return held;
       const resolved = await this.resolveRef(ref);
       if ('error' in resolved) return resolved.error;
@@ -1385,6 +1458,8 @@ export class BrowserSession {
     const generation = this.controlGeneration;
     return this.guarded(`typing into [${ref}]`, async () => {
       const held = this.personHasIt();
+      const holding = this.paymentHeld();
+      if (holding) return holding;
       if (held) return held;
       const resolved = await this.resolveRef(ref);
       if ('error' in resolved) return resolved.error;
@@ -1442,6 +1517,8 @@ export class BrowserSession {
     const generation = this.controlGeneration;
     return this.guarded(`selecting in [${ref}]`, async () => {
       const held = this.personHasIt();
+      const holding = this.paymentHeld();
+      if (holding) return holding;
       if (held) return held;
       const resolved = await this.resolveRef(ref);
       if ('error' in resolved) return resolved.error;
@@ -1488,6 +1565,8 @@ export class BrowserSession {
   async back(): Promise<ToolOutcome> {
     const generation = this.controlGeneration;
     const held = this.personHasIt();
+    const holding = this.paymentHeld();
+    if (holding) return holding;
     if (held) return held;
     return this.guarded('going back', async () => {
       const page = await this.currentPage();
@@ -1507,6 +1586,8 @@ export class BrowserSession {
   async reload(): Promise<ToolOutcome> {
     const generation = this.controlGeneration;
     const held = this.personHasIt();
+    const holding = this.paymentHeld();
+    if (holding) return holding;
     if (held) return held;
     return this.guarded('reloading', async () => {
       const page = await this.currentPage();
@@ -1525,6 +1606,8 @@ export class BrowserSession {
   async newTab(url?: string): Promise<ToolOutcome> {
     const generation = this.controlGeneration;
     const held = this.personHasIt();
+    const holding = this.paymentHeld();
+    if (holding) return holding;
     if (held) return held;
     const target = url ? normaliseUrl(url) : null;
     if (target) {
@@ -1565,6 +1648,8 @@ export class BrowserSession {
   async closeTab(index: number): Promise<ToolOutcome> {
     const generation = this.controlGeneration;
     const held = this.personHasIt();
+    const holding = this.paymentHeld();
+    if (holding) return holding;
     if (held) return held;
     return this.guarded(`closing tab ${index}`, async () => {
       const context = await this.ensureContext();
@@ -1899,4 +1984,38 @@ function formatRef(element: DescribedElement): string {
       ? ` = ${JSON.stringify(element.value)}`
       : '';
   return `[${element.index}] ${element.role}${label}${value}`;
+}
+
+/**
+ * The agent's browser keeps no card, address or password of its own. A fill
+ * from the vault would otherwise be offered back -- and saved -- by Chrome's
+ * autofill, in a profile directory with no encryption of ours. Set in the
+ * profile's Preferences before each launch; a profile Chrome is using is
+ * not touched until the next launch.
+ */
+export function noBrowserAutofill(userDataDir: string): void {
+  const dir = joinPath(userDataDir, 'Default');
+  const file = joinPath(dir, 'Preferences');
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    let prefs: Record<string, unknown> = {};
+    if (existsSync(file)) {
+      try {
+        prefs = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+      } catch {
+        return; /* Chrome's file, damaged or half-written: leave it to Chrome. */
+      }
+    }
+    const obj = (k: string): Record<string, unknown> => {
+      const v = prefs[k];
+      return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+    };
+    prefs['autofill'] = { ...obj('autofill'), profile_enabled: false, credit_card_enabled: false, enabled: false };
+    prefs['profile'] = { ...obj('profile'), password_manager_enabled: false };
+    prefs['credentials_enable_service'] = false;
+    prefs['payments'] = { ...obj('payments'), can_make_payment_enabled: false };
+    writeFileSync(file, JSON.stringify(prefs), { mode: 0o600 });
+  } catch {
+    /* A profile we cannot write is one Chrome cannot either; the fill still sets autocomplete=off on each box. */
+  }
 }

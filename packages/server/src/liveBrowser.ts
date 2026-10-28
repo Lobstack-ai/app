@@ -295,12 +295,36 @@ export class LiveBrowserHub {
         socket.destroy();
         resolve(r);
       };
-      const t = setTimeout(() => done({ ok: false, host: '', reason: 'The browser did not answer in time.', amount: null, needsCvc: false, fields: [] }), timeoutMs);
+      const t = setTimeout(() => done({ ok: false, host: '', page: '', reason: 'The browser did not answer in time.', amount: null, needsCvc: false, fields: [] }), timeoutMs);
       this.lines(socket, (m) => {
         if (m.type === 'inspected' && m.id === id && m.inspection && typeof m.inspection === 'object') done(m.inspection as CheckoutInspection);
       });
       socket.on('error', () => done(null));
       socket.write(`${JSON.stringify({ type: 'inspect', id })}\n`);
+    });
+  }
+
+  /**
+   * Hold (or let go of) a bot's own page actions while a payment card about
+   * its page is waiting (browser session.ts `setPaymentHold`). Best effort:
+   * a bot with no browser has nothing to hold. Resolves when answered.
+   */
+  async holdPayment(botId: Id, on: boolean, timeoutMs = 5_000): Promise<boolean> {
+    const socket = await this.open(botId);
+    if (!socket) return false;
+    const id = randomBytes(6).toString('hex');
+    return new Promise((resolve) => {
+      const done = (ok: boolean): void => {
+        clearTimeout(t);
+        socket.destroy();
+        resolve(ok);
+      };
+      const t = setTimeout(() => done(false), timeoutMs);
+      this.lines(socket, (m) => {
+        if (m.type === 'held' && m.id === id) done(m.ok === true);
+      });
+      socket.on('error', () => done(false));
+      socket.write(`${JSON.stringify({ type: 'hold', id, on })}\n`);
     });
   }
 

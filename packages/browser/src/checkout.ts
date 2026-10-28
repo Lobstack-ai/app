@@ -24,7 +24,7 @@
 
 import { isIpOrLocal } from './loginSite.js';
 
-export type CheckoutHost = { ok: true; host: string } | { ok: false; host: string; reason: string };
+export type CheckoutHost = { ok: true; host: string; page: string } | { ok: false; host: string; reason: string };
 
 /** The page's host as the approval card shows it: `shop.example`, or `shop.example:8443`. */
 export function checkoutHostOf(pageUrl: string): CheckoutHost {
@@ -43,14 +43,14 @@ export function checkoutHostOf(pageUrl: string): CheckoutHost {
     return { ok: false, host, reason: `This page is at ${host}, which is not a site's name. Card and bank details are only filled on a named https site.` };
   }
   if (url.username || url.password) return { ok: false, host, reason: 'This page’s address carries a user name or password, so nothing is filled on it.' };
-  return { ok: true, host };
+  return { ok: true, host, page: `https://${host}${url.pathname}` };
 }
 
 /**
  * Whether the page at `pageUrl` is the host the person approved. `reason` is
  * the sentence the agent reads.
  */
-export function checkoutMatches(approvedHost: string, pageUrl: string): CheckoutHost {
+export function checkoutMatches(approvedHost: string, pageUrl: string, approvedPage?: string): CheckoutHost {
   const page = checkoutHostOf(pageUrl);
   if (!page.ok) return page;
   const approved = String(approvedHost ?? '').trim().toLowerCase();
@@ -64,7 +64,39 @@ export function checkoutMatches(approvedHost: string, pageUrl: string): Checkout
         'If the checkout moved, call fill_payment again on the new page so the person can see where it is.',
     };
   }
+  /*
+   * The page too, not only the host: on a platform many sellers share
+   * (checkout.stripe.com, docs.google.com) another path on the same host is
+   * somebody else's checkout. The query and the fragment may change; the
+   * path may not.
+   */
+  if (approvedPage !== undefined && page.page !== approvedPage) {
+    return {
+      ok: false,
+      host: page.host,
+      reason:
+        `Refused: this is ${page.page}, and the person approved filling on ${approvedPage}. Nothing was filled. ` +
+        'If the checkout moved, call fill_payment again on the new page so the person can see it.',
+    };
+  }
   return page;
+}
+
+/** The two totals are the same amount (or neither page showed one). Written out here: this package does not import core. */
+export function sameTotal(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return a === b;
+  const num = (s: string): number | null => {
+    const m = /(\d[\d,.\s]*)/.exec(s);
+    if (!m) return null;
+    let t = m[1]!.replace(/\s/g, '');
+    if (/,\d{2}$/.test(t) && !/\.\d{2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+    else t = t.replace(/,/g, '');
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  };
+  const x = num(a);
+  const y = num(b);
+  return x !== null && y !== null ? Math.abs(x - y) < 0.005 : a.trim() === b.trim();
 }
 
 /** Payment processors whose frames on a checkout page hold the card fields. */
@@ -136,6 +168,10 @@ export function readCheckoutTotal(text: string): string | null {
 export interface LivePayment {
   /** The approved page host, from the approval card the person said yes to. */
   host: string;
+  /** The approved page: origin and path. */
+  page: string;
+  /** The total the page showed on the approval card (null: none was found). The fill refuses if it changed. */
+  amount: string | null;
   card?: { number: string; cardholder: string; postcode: string; expMonth: number; expYear: number; cvc?: string | null };
   bank?: { holder: string; routing: string; account: string; iban: string; swift: string };
 }
@@ -144,6 +180,8 @@ export interface LivePayment {
 export interface CheckoutInspection {
   ok: boolean;
   host: string;
+  /** Origin and path. '' when nothing can be filled here. */
+  page: string;
   /** Why nothing could be filled here, when `ok` is false. */
   reason: string | null;
   /** The page's total, or null. */
