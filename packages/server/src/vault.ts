@@ -512,16 +512,48 @@ export function rememberSecretForRedaction(value: string): void {
 const SHORT_SECRETS = new Set<string>();
 const MIN_SHORT = 4;
 
-export function rememberExactSecretForRedaction(value: string): void {
+/**
+ * A saved number -- a card, an account, a routing number, an IBAN -- written
+ * the way people and pages write them: in groups, with spaces, no-break
+ * spaces, dots or dashes. Each is matched digit by digit with up to two
+ * other characters between, as a whole word.
+ */
+const LOOSE_SECRETS = new Map<string, RegExp>();
+
+/** Up to two characters that are not letters or digits between each character of the value. */
+export function looseSecretPattern(value: string): RegExp {
+  const chars = [...value].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`(?<![A-Za-z0-9])${chars.join('[^A-Za-z0-9\\n]{0,2}')}(?![A-Za-z0-9])`, 'gi');
+}
+
+/** The ways a value is written down when a command passes it on: base64, base64url, hex, URL-encoded. */
+export function encodedForms(value: string): string[] {
+  const b = Buffer.from(value, 'utf8');
+  const b64 = b.toString('base64');
+  return [...new Set([b64, b64.replace(/=+$/, ''), b.toString('base64url'), b.toString('hex'), b.toString('hex').toUpperCase(), encodeURIComponent(value)])].filter(
+    (f) => f !== value && f.length >= MIN_TRACKED,
+  );
+}
+
+/**
+ * Remember a value the person saved (credentials.ts), as exactly as it can
+ * be found: the value itself, its encodings, and -- for a number -- the
+ * number written in groups. `min` lets a security code (3 digits) count.
+ */
+export function rememberExactSecretForRedaction(value: string, min = MIN_SHORT): void {
   const v = typeof value === 'string' ? value.trim() : '';
-  if (v.length >= MIN_TRACKED) KNOWN_SECRETS.add(v);
-  else if (v.length >= MIN_SHORT) SHORT_SECRETS.add(v);
+  if (v.length >= MIN_TRACKED) {
+    KNOWN_SECRETS.add(v);
+    for (const f of encodedForms(v)) KNOWN_SECRETS.add(f);
+  } else if (v.length >= min) SHORT_SECRETS.add(v);
+  if (/^[A-Za-z0-9]{6,34}$/.test(v) && (v.match(/\d/g)?.length ?? 0) >= 4 && !LOOSE_SECRETS.has(v)) LOOSE_SECRETS.set(v, looseSecretPattern(v));
 }
 
 /** Only for tests: nothing in the daemon ever needs to forget one. */
 export function forgetSecretsForRedaction(): void {
   KNOWN_SECRETS.clear();
   SHORT_SECRETS.clear();
+  LOOSE_SECRETS.clear();
 }
 
 /**
@@ -529,7 +561,7 @@ export function forgetSecretsForRedaction(): void {
  * pass the Luhn check. The check is what keeps an order number or a phone
  * number from being blanked; a saved card is also redacted literally above.
  */
-const CARD_RUN = /\b\d(?:[ -]?\d){12,18}\b/g;
+const CARD_RUN = /(?<![A-Za-z0-9])\d(?:[ \u00a0\u202f.\-]{0,2}\d){12,18}(?![A-Za-z0-9])/g;
 
 function luhn(digits: string): boolean {
   let sum = 0;
@@ -574,6 +606,7 @@ export function redact(text: string): string {
       out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escapeForRegExp(secret)}(?![A-Za-z0-9])`, 'g'), '[redacted]');
     }
   }
+  for (const re of LOOSE_SECRETS.values()) out = out.replace(re, '[redacted]');
   return redactCardNumbers(out);
 }
 

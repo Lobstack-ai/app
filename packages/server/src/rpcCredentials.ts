@@ -70,7 +70,8 @@ export const credentialHandlers: { [M in Methods]: Handler<M> } = {
     return vaultOf(deps).revealBank(deps.caller ?? null, idOf(p?.id));
   },
 
-  'secure.requests': (_p, deps) => deps.credentials?.requests() ?? [],
+  /* Only the caller's own: on a shared server, the requests from runs they started. */
+  'secure.requests': (_p, deps) => deps.credentials?.requests(deps.caller ?? null) ?? [],
   'secure.submit': (p, deps) => {
     if (!p || typeof p.requestId !== 'string') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Which request?');
     return { ok: vaultOf(deps).submit(deps.caller ?? null, p) };
@@ -94,7 +95,7 @@ export const credentialHandlers: { [M in Methods]: Handler<M> } = {
       const refusal = approveRefusal(run ? (run.startedBy ?? null) : (approval.startedBy ?? null), deps.caller);
       if (refusal) throw new ProtocolError(ErrorCodes.FORBIDDEN, refusal);
     }
-    vaultOf(deps).holdCvc(approval.botId, approval.target, String(p?.cvc ?? ''));
+    vaultOf(deps).holdCvc(approval.id, approval.botId, approval.target, String(p?.cvc ?? ''));
     return { ok: true };
   },
 };

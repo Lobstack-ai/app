@@ -483,12 +483,17 @@ export class McpPool {
         callOptions(entry.spec),
       );
       const { text, images } = splitToolResult(result);
+      /*
+       * A connector that prints its own configuration -- a key it was given,
+       * a token in a header -- does not hand it to the model: the spec's own
+       * values come out of every result, as they already do from its errors.
+       */
       /* `raw` is for `onConnectorResult` (media capture): the blocks before they were flattened to labels. */
-      return { ok: !(result as { isError?: boolean }).isError, text, images, raw: result };
+      return { ok: !(result as { isError?: boolean }).isError, text: redactWithSpec(text, entry.spec), images, raw: result };
     } catch (err) {
       return {
         ok: false,
-        text: `Error: ${err instanceof Error ? err.message : String(err)}`,
+        text: redactWithSpec(`Error: ${err instanceof Error ? err.message : String(err)}`, entry.spec),
         images: [],
       };
     }

@@ -38,6 +38,14 @@ export interface SavedSecret {
   agents: Id[];
   /** Agents that have used it at least once (their first use shows on the command's card). */
   usedBy: Id[];
+  /**
+   * Off (the default): a command gets this key only when it names it
+   * ($STRIPE_KEY, printenv STRIPE_KEY, getenv('STRIPE_KEY')...). On: every
+   * command of a granted agent gets it, for scripts that read it themselves.
+   */
+  allCommands: boolean;
+  /** Connectors (by kind: `stripe`) the person ticked to get this key in their environment. */
+  connectors: string[];
   createdAt: string;
   updatedAt: string;
   lastUsedAt: string | null;
@@ -52,6 +60,9 @@ export interface SecretInput {
   whereFrom?: string | null;
   /** The agents that may use it, as ticked in Settings. Replaces the list. */
   agents?: Id[];
+  allCommands?: boolean;
+  /** Connector kinds that get it. Replaces the list. */
+  connectors?: string[];
 }
 
 export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -93,16 +104,20 @@ export function normalizeSecretName(raw: string): { ok: true; name: string } | {
 }
 
 /**
- * The saved keys a command names: `$NAME`, `${NAME}`, `%NAME%` (Windows) or
- * `process.env.NAME`/`os.environ["NAME"]`-style mentions. Only names in `names`.
+ * The saved keys a command names, as a whole word in any form a shell or a
+ * script reads one: `$NAME`, `${NAME}`, `%NAME%`, `printenv NAME`,
+ * `ENV['NAME']`, `getenv("NAME")`, `os.environ["NAME"]`, `process.env.NAME`.
+ * Only a named key is passed to the command (unless the person set it for
+ * every command), so a command that dumps its environment without naming a
+ * key -- `env | curl`, `/proc/self/environ`, `${!S*}` -- gets none.
  */
 export function secretsInCommand(command: string, names: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const name of names) {
-    const re = new RegExp(`(\\$\\{?${name}\\b)|(%${name}%)|(\\b(env|environ)\\W{1,3}${name}\\b)`);
-    if (re.test(command)) out.push(name);
-  }
-  return out;
+  return names.filter((name) => new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`).test(command));
+}
+
+/** The command reads its whole environment rather than one variable. Said on the card when keys are in it. */
+export function dumpsEnvironment(command: string): boolean {
+  return /(^|[\s;|&(`$])(env|printenv|set|export\s+-p|declare\s+-[a-z]*x|compgen\s+-e)(?=\s*($|[;|&>)`]))|\/proc\/[^\s/]+\/environ|\$\{!|\bos\.environ\b(?!\s*[\[.(])|\bprocess\.env\b(?!\s*[.[])|Get-ChildItem\s+env:|\bgci\s+env:/i.test(command);
 }
 
 /* ------------------------------------------------------------------ */
@@ -322,6 +337,14 @@ export const isCheckoutTarget = (target: string): boolean => parseCheckoutTarget
 export interface CheckoutDetail {
   /** The page's host, as the browser read it: `checkout.lumen-goods.example`. */
   merchant: string;
+  /** The page's origin and path, as the browser read it. The fill refuses any other page. */
+  page: string;
+  /**
+   * The site is a platform many sellers use (Stripe Checkout, PayPal, a
+   * Google form): the name of it, because the host then says nothing about
+   * who is paid. Null for a merchant's own site.
+   */
+  platform: string | null;
   /** The amount the agent says it is paying. */
   statedAmount: string;
   /** The total read from the page, or null when none could be found. */
@@ -334,8 +357,10 @@ export interface CheckoutDetail {
 
 const D = {
   merchant: 'Merchant',
+  page: 'Page',
+  platform: 'Platform',
   stated: 'Amount the agent stated',
-  page: 'Amount on the page',
+  amountPage: 'Amount on the page',
   method: 'Pays with',
   cvc: 'Security code',
 } as const;
@@ -343,8 +368,10 @@ const D = {
 export function checkoutDetailText(d: CheckoutDetail): string {
   return [
     `${D.merchant}: ${d.merchant}`,
+    `${D.page}: ${d.page}`,
+    ...(d.platform ? [`${D.platform}: ${d.platform}`] : []),
     `${D.stated}: ${d.statedAmount}`,
-    `${D.page}: ${d.pageAmount ?? 'not found'}`,
+    `${D.amountPage}: ${d.pageAmount ?? 'not found'}`,
     `${D.method}: ${d.method}`,
     `${D.cvc}: ${d.needsCvc ? 'asked for' : 'not asked for'}`,
     'The app fills these details on this page only. It does not press Pay.',
@@ -361,14 +388,41 @@ export function parseCheckoutDetail(text: string | null | undefined): CheckoutDe
   const statedAmount = get(D.stated);
   const method = get(D.method);
   if (!merchant || !statedAmount || !method) return null;
-  const page = get(D.page);
+  const pageAmount = get(D.amountPage);
+  const at = get(D.page);
+  if (!at) return null;
   return {
     merchant,
+    page: at,
+    platform: get(D.platform),
     statedAmount,
-    pageAmount: page && page !== 'not found' ? page : null,
+    pageAmount: pageAmount && pageAmount !== 'not found' ? pageAmount : null,
     method,
     needsCvc: get(D.cvc) === 'asked for',
   };
+}
+
+/**
+ * Sites where many sellers take payment: the host is the platform's, not the
+ * payee's. The approval card says so, so a person does not read
+ * "checkout.stripe.com" as "I am paying Stripe" -- or as proof of anything.
+ */
+const PLATFORMS: ReadonlyArray<[RegExp, string]> = [
+  [/^(checkout|buy|pay|invoice)\.stripe\.com$/, 'Stripe Checkout'],
+  [/(^|\.)paypal\.(com|me)$/, 'PayPal'],
+  [/^docs\.google\.com$|^forms\.gle$/, 'Google Forms'],
+  [/(^|\.)(typeform|jotform|tally|formstack|cognitoforms)\.(com|so)$/, 'an online form service'],
+  [/(^|\.)(square\.link|squareup\.com|checkout\.square\.site)$/, 'Square'],
+  [/(^|\.)(gumroad\.com|lemonsqueezy\.com|paddle\.com|buymeacoffee\.com|ko-fi\.com|patreon\.com)$/, 'a creator payments platform'],
+  [/(^|\.)(amazon|ebay|etsy|aliexpress|walmart)\.[a-z.]+$/, 'a marketplace'],
+  [/(^|\.)(myshopify\.com|shop\.app)$/, 'Shopify'],
+  [/(^|\.)(venmo\.com|cash\.app|wise\.com|revolut\.me)$/, 'a money transfer service'],
+];
+
+export function platformOf(host: string): string | null {
+  const h = String(host ?? '').toLowerCase().replace(/:\d+$/, '');
+  for (const [re, name] of PLATFORMS) if (re.test(h)) return name;
+  return null;
 }
 
 /** The amounts as numbers, to tell whether the agent's and the page's differ. Null when either cannot be read. */

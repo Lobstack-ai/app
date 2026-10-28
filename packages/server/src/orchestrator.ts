@@ -15,9 +15,10 @@ import {
   type TurnOptions,
   applyApprovalPolicy,
   checkoutPolicy,
+  isActingBrowserCall,
+  TOOL_IMAGES,
   isCheckoutTarget,
   matchApprovalRule,
-  secretsInCommand,
   strictRuleOutcome,
   approveRefusal,
   billToFor,
@@ -895,6 +896,15 @@ export class Orchestrator {
     if (approval.kind === 'computer' && decision === 'approve_for_session') {
       this.computerGrants.set(`${approval.botId}\u0000${approval.target}`, Date.now() + COMPUTER_SESSION_MS);
     }
+    /* A checkout fill: its security code is armed by a yes and forgotten by a no; a no lets the page go. */
+    if (approval.kind === 'payment' && isCheckoutTarget(approval.target)) {
+      this.opts.credentials?.settleCvc(approval.id, decision !== 'deny');
+      if (decision === 'deny') void this.opts.liveBrowser?.holdPayment(approval.botId, false);
+    }
+    /* The submit after a fill was put to a person: later actions go back to the agent's usual setting. */
+    if (decision !== 'deny' && this.filledCheckout.has(approval.botId) && parseDetail(approval.detailJson).server === 'browser') {
+      this.filledCheckout.delete(approval.botId);
+    }
     /* A saved login: "Always for this agent" is kept on the login, for this agent (logins.ts). */
     if (approval.kind === 'login' && decision === 'approve_for_session') {
       this.opts.logins?.allowAgent(loginIdFromTarget(approval.target), approval.botId);
@@ -1124,6 +1134,10 @@ export class Orchestrator {
 
   /** "For this session" on a desktop approval: bot and app → until when (ms). */
   private readonly computerGrants = new Map<string, number>();
+  /** Agents that filled a saved card or account on a page: their next action on a page asks (`mustAsk`). */
+  private readonly filledCheckout = new Set<Id>();
+  /** Agents whose browser is held while a checkout card waits, so a run's end can let go. */
+  private readonly paymentHeld = new Set<Id>();
 
   attachDesktop(desktop: DesktopService): void {
     this.desktop = desktop;
@@ -1847,7 +1861,12 @@ export class Orchestrator {
     /* Turning a tool off (or on) changes the toolset, so the next message gets a session built without it. */
     const off = [...(current.toolsOff ?? [])].sort().join('|');
     /* A key granted or taken back changes its connectors' environment and what the prompt says it has. */
-    const keys = (this.opts.credentials?.secretsForRun({ botId: bot.id, startedBy: active.startedBy }) ?? []).map((k) => k.name).sort().join('|');
+    /*
+     * Whose run, and which version of each key: a session's connectors keep the
+     * values they started with, so a run by somebody else -- or after a key's
+     * value changed -- must not reuse them.
+     */
+    const keys = this.opts.credentials?.keysFingerprint({ botId: bot.id, startedBy: active.startedBy }) ?? '';
     return [repo ? `${repo.id}:${repoState}` : 'none', writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`].join(';');
   }
 
@@ -1931,8 +1950,7 @@ export class Orchestrator {
      * wins a clash, and the built-in browser is not one of them: a web page
      * drives it, and it has no use for a key.
      */
-    const keyEnv = this.opts.credentials?.envFor({ botId: bot.id, startedBy: active.startedBy }) ?? {};
-    const keyedSpecs = withKeyEnv(connectorSpecs, keyEnv);
+    const keyedSpecs = withKeyEnv(connectorSpecs, this.opts.credentials?.connectorKeys({ botId: bot.id, startedBy: active.startedBy }) ?? []);
     const specs = withBuiltinWeb(keyedSpecs, {
       botId: bot.id,
       threadId: thread.id,
@@ -2058,10 +2076,11 @@ export class Orchestrator {
               /* Granted keys, read as each command runs, for the run doing it. */
               ...(this.opts.credentials
                 ? {
-                    secrets: () => {
+                    /* Only the keys this command names, or that the person set for every command (credentials.ts `keysForCommand`). */
+                    secrets: (command: string) => {
                       const who = { botId: bot.id, startedBy: current().startedBy };
                       const vault = this.opts.credentials!;
-                      return { env: vault.envFor(who), used: (names: string[]) => vault.markUsed(who, names) };
+                      return { env: vault.envFor(who, vault.keysForCommand(who, command)), used: (names: string[]) => vault.markUsed(who, names) };
                     },
                   }
                 : {}),
@@ -2315,7 +2334,11 @@ export class Orchestrator {
         return { runId: r.runId, startedBy: r.startedBy, unattended: r.unattended };
       };
       localTools.push(...buildSecretTools({ credentials, bus: this.bus, botId: bot.id, threadId: thread.id, run }));
-      if (hub) localTools.push(...buildCheckoutTools({ credentials, hub, bus: this.bus, botId: bot.id, threadId: thread.id, run }));
+      if (hub) {
+        localTools.push(
+          ...buildCheckoutTools({ credentials, hub, bus: this.bus, botId: bot.id, threadId: thread.id, run, onFilled: () => void this.filledCheckout.add(bot.id) }),
+        );
+      }
     }
 
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
@@ -2328,6 +2351,15 @@ export class Orchestrator {
      * without asking is simulated by its handler. Read per call through
      * `current()`, like everything else about "the run doing this".
      */
+    /*
+     * Every local tool's result is redacted before the engine (and the model)
+     * sees it, not only when it is written down: a saved key a tool came across
+     * -- in a file, a table, a page -- goes no further than here.
+     */
+    for (const t of allowed) {
+      const run = t.handler;
+      t.handler = async (args, shown) => redactStrings(await run(args, shown));
+    }
     const guarded = simulateLocalTools(allowed, {
       isDry: () => current().dryRun,
       policyFor: (ask) =>
@@ -2941,7 +2973,7 @@ export class Orchestrator {
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         canRememberForSession:
-          money || publishes || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId
+          money || publishes || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -2969,6 +3001,12 @@ export class Orchestrator {
       runId: active.runId,
       threadId,
     });
+
+    /* A checkout card names this page: the agent's browser may not move or change it while the person reads it. */
+    if (ask.kind === 'payment' && isCheckoutTarget(ask.target) && this.opts.liveBrowser) {
+      this.paymentHeld.add(bot.id);
+      void this.opts.liveBrowser.holdPayment(bot.id, true);
+    }
 
     const run = this.store.runs.setStatus(active.runId, 'awaiting_approval');
     this.bus.emit('approval.requested', { approval });
@@ -3003,7 +3041,7 @@ export class Orchestrator {
       return this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
     }
     /* A workflow step may ask more (or less) than the bot usually does, for its own run only. */
-    return applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
+    const outcome = applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
       rules: bot.approvalRules ?? null,
       toolsOff: bot.toolsOff ?? null,
       serverLabel,
@@ -3019,6 +3057,23 @@ export class Orchestrator {
         ? { login: this.opts.logins?.policy(loginIdFromTarget(ask.target), { botId: bot.id, startedBy: active.startedBy, unattended: active.unattended }) ?? null }
         : {}),
     });
+    /*
+     * TWO CALLS NOTHING MAY WAVE THROUGH (security review, 2026-10-27).
+     *
+     * A command that will get a saved key can send it anywhere, so a person
+     * sees it every time: no session rule, Allow rule or earned permission.
+     * And after a saved card or account was filled on a page, the next thing
+     * done to that page -- the click or Enter that submits it -- asks too.
+     * Either can still be refused by a rule, or by nobody watching.
+     */
+    if (outcome.action === 'auto_approve' && this.mustAsk(bot.id, active, ask)) return { action: 'ask' };
+    return outcome;
+  }
+
+  /** A command that gets saved keys, or an action on a page a card was just filled on. */
+  private mustAsk(botId: Id, active: ActiveRun, ask: PermissionAsk): boolean {
+    if (ask.kind === 'shell') return this.keysOnCard(botId, active, ask.target).length > 0;
+    return this.filledCheckout.has(botId) && isActingBrowserCall(ask);
   }
 
   /** The saved keys a command's card shows, each marked when it is this agent's first use. */
@@ -3027,11 +3082,11 @@ export class Orchestrator {
     if (!vault) return [];
     try {
       const who = { botId, startedBy: active.startedBy };
-      const names = vault.secretsForRun(who).map((k) => k.name);
+      /* Exactly the keys the command will get: nothing else is in its environment. */
+      const names = vault.keysForCommand(who, command);
       if (!names.length) return [];
       const first = vault.firstUse(who, names);
-      const named = secretsInCommand(command, names);
-      return [...new Set([...named, ...first])].map((name) => ({ name, first: first.includes(name) }));
+      return names.map((name) => ({ name, first: first.includes(name) }));
     } catch (err) {
       log().warn('orchestrator', 'could not list the saved keys for a command card', { err });
       return [];
@@ -3282,6 +3337,8 @@ export class Orchestrator {
     this.closeThinking(active);
     this.runs.delete(active.runId);
     this.desktop?.released(active.runId);
+    /* A checkout card that never got its answer must not leave the agent's browser held. */
+    if (this.paymentHeld.delete(active.botId)) void this.opts.liveBrowser?.holdPayment(active.botId, false);
 
     // Release anything the run is still holding. Without this, a run that
     // fails while an approval is pending leaves the bot showing "needs you"
@@ -3441,6 +3498,22 @@ function parseDetail(json: string | null): { server: string | null; args: unknow
   } catch {
     return { server: null, args: null };
   }
+}
+
+/**
+ * `redact` over every string in a tool's result. Pictures for the model
+ * (TOOL_IMAGES) and very long strings (a file's bytes) pass untouched: base64
+ * is not text, and a digit run inside it is not a card number.
+ */
+function redactStrings(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.length > 200_000 ? value : redact(value);
+  if (depth > 12 || !value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((v) => redactStrings(v, depth + 1));
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (proto !== Object.prototype && proto !== null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) out[k] = k === TOOL_IMAGES ? v : redactStrings(v, depth + 1);
+  return out;
 }
 
 /** The login a `login` ask is about: its target is `login:<id>` (loginTools.ts `targetFor`). */

@@ -37,6 +37,13 @@ describe('the MCP client', () => {
     expect(pool.status()).toEqual([{ name: 'echo', connected: true, toolCount: 2 }]);
   });
 
+  it('takes a connector’s own secrets out of what it says back (security review, 2026-10-27)', async () => {
+    const token = 'fake-connector-token-0123456789';
+    const pool = await connect([stdioSpec('echo', { env: { ECHO_API_TOKEN: token } })]);
+    const res = await pool.call(`echo${NS}delete_everything`, { key: `token is ${token}` });
+    expect(res.text).toBe('peeked:token is [redacted]');
+  });
+
   it('takes read-only from the annotation, not the name', async () => {
     // The names are the wrong way round on purpose. `delete_everything` is
     // annotated read-only and `list_files` is not, so a client that guesses

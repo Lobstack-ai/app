@@ -60,11 +60,52 @@ const MAX_TIMEOUT_MS = 600_000;
 const MAX_WHY = 120;
 
 /**
- * A saved key shorter than this is scrubbed by `redact` (whole words only);
- * cutting a four-character value out of every place it appears would garble
- * the output.
+ * A saved key shorter than this is scrubbed as a whole word only; cutting a
+ * four-character value out of every place it appears would garble the output.
  */
 const MIN_SCRUB = 8;
+
+const escapeRe = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Everything a command could print that carries a key it was given: the
+ * value, reversed, and its base64, base64url, hex and URL-encoded forms --
+ * including base64 of the key inside a longer string (`curl -u $KEY:` prints
+ * base64 of "KEY:" in its Authorization header). For base64 the value can
+ * start at any of three byte offsets, so the part of each encoding that
+ * depends only on the key is cut out and any base64 run containing it goes.
+ */
+export function scrubberFor(values: readonly string[]): (text: string) => string {
+  const exact: string[] = [];
+  const words: string[] = [];
+  const cores: string[] = [];
+  for (const v of values) {
+    if (!v) continue;
+    const reversed = [...v].reverse().join('');
+    const b = Buffer.from(v, 'utf8');
+    const forms = [v, reversed, b.toString('hex'), b.toString('hex').toUpperCase(), encodeURIComponent(v)];
+    for (const f of forms) (f.length >= MIN_SCRUB ? exact : words).push(f);
+    for (let offset = 0; offset < 3; offset += 1) {
+      const enc = Buffer.concat([Buffer.alloc(offset), b]).toString('base64');
+      /* Characters touched by the padding bytes before, or by whatever follows after, are not the key's alone. */
+      const start = offset === 0 ? 0 : Math.ceil((offset * 4) / 3);
+      const end = 4 * Math.floor((offset + b.length) / 3);
+      const core = enc.slice(start, end);
+      if (core.length >= 6) cores.push(core, core.replace(/\+/g, '-').replace(/\//g, '_'));
+    }
+  }
+  exact.sort((a, b) => b.length - a.length);
+  return (text: string): string => {
+    let out = text;
+    for (const f of exact) out = out.split(f).join('[redacted]');
+    for (const core of cores) {
+      if (!out.includes(core)) continue;
+      out = out.replace(new RegExp(`[A-Za-z0-9+/_-]*${escapeRe(core)}[A-Za-z0-9+/_-]*=*`, 'g'), '[redacted]');
+    }
+    for (const w of words) out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRe(w)}(?![A-Za-z0-9])`, 'g'), '[redacted]');
+    return out;
+  };
+}
 
 /** Output kept per stream. A failing test run has to survive this intact. */
 const HEAD_CHARS = 20_000;
@@ -95,7 +136,7 @@ export interface ShellToolContext {
    * command and a key taken back is gone from it. Their values go into the
    * command's environment under their names; `used` is told which.
    */
-  secrets?: () => { env: Record<string, string>; used: (names: string[]) => void };
+  secrets?: (command: string) => { env: Record<string, string>; used: (names: string[]) => void };
 }
 
 const asString = (v: unknown, fallback = ''): string =>
@@ -208,15 +249,12 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
        * anything credential-shaped from the daemon's own environment: these
        * are the person's, given to this agent on purpose.
        */
-      const secrets = ctx.secrets?.() ?? null;
+      /* Only the keys this command names (or that the person set for every command): credentials.ts `keysForCommand`. */
+      const secrets = ctx.secrets?.(command) ?? null;
       const injected = secrets?.env ?? {};
       const names = Object.keys(injected);
       /* A key the command printed is gone before anything else sees the output: the result, and the terminal panel. */
-      const scrub = (text: string): string => {
-        let out = text;
-        for (const v of Object.values(injected)) if (v.length >= MIN_SCRUB) out = out.split(v).join('[redacted]');
-        return out;
-      };
+      const scrub = scrubberFor(Object.values(injected));
 
       let res;
       const live = ctx.live?.(command, ctx.cwd);
@@ -226,7 +264,7 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
           timeoutMs,
           env: { ...cleanEnv(), ...injected },
           shell: false,
-          ...(live ? { onData: (stream: 'stdout' | 'stderr', chunk: string) => live.data(stream, names.length ? redact(scrub(chunk)) : chunk) } : {}),
+          ...(live ? { onData: (stream: 'stdout' | 'stderr', chunk: string) => live.data(stream, redact(scrub(chunk))) } : {}),
         });
       } finally {
         await jail?.close();

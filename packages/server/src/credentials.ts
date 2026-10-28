@@ -61,6 +61,7 @@ import {
   newId,
   normalizeSecretName,
   nowIso,
+  secretsInCommand,
   parseExpiry,
   samePerson,
   type BankInput,
@@ -147,6 +148,8 @@ const secretView = (s: StoredSecret): SavedSecret => ({
   whereFrom: s.whereFrom,
   agents: [...s.agents],
   usedBy: [...s.usedBy],
+  allCommands: s.allCommands === true,
+  connectors: [...(s.connectors ?? [])],
   createdAt: s.createdAt,
   updatedAt: s.updatedAt,
   lastUsedAt: s.lastUsedAt,
@@ -174,14 +177,37 @@ const bankView = (b: StoredBank): SavedBankAccount => ({
   lastUsedAt: b.lastUsedAt,
 });
 
+/** A key as a connector may get it: its name, its value, and the connectors the person ticked for it. */
+export interface ConnectorKey {
+  name: string;
+  value: string;
+  connectors: readonly string[];
+}
+
 /**
- * An agent's connector servers with its granted keys in their environment:
- * local (stdio) processes only, never the built-in browser, and the
+ * An agent's connector servers with its granted keys in their environment.
+ *
+ * A key goes only to a local (stdio) connector that asks for it: one the
+ * person ticked for that key, or one whose own configuration names it
+ * (`$NAME` or `${NAME}` in an env value or an argument, which is then
+ * filled in). Never the built-in browser, and never a remote connector. The
  * connector's own configuration wins a clash.
  */
-export function withKeyEnv(specs: readonly McpServerSpec[], env: Record<string, string>): McpServerSpec[] {
-  if (!Object.keys(env).length) return [...specs];
-  return specs.map((x) => (x.transport === 'stdio' && x.name !== 'browser' ? { ...x, env: { ...env, ...(x.env ?? {}) } } : x));
+export function withKeyEnv(specs: readonly McpServerSpec[], keys: readonly ConnectorKey[]): McpServerSpec[] {
+  if (!keys.length) return [...specs];
+  const named = (text: string, name: string): boolean => new RegExp(`\\$\\{?${name}\\b`).test(text);
+  const fill = (text: string, ks: readonly ConnectorKey[]): string =>
+    ks.reduce((t, k) => t.replace(new RegExp(`\\$\\{${k.name}\\}|\\$${k.name}\\b`, 'g'), () => k.value), text);
+  return specs.map((x) => {
+    if (x.transport !== 'stdio' || x.name === 'browser') return x;
+    const config = [...Object.values(x.env ?? {}), ...(x.args ?? [])].join('\n');
+    const given = keys.filter((k) => k.connectors.includes(x.name) || named(config, k.name));
+    if (!given.length) return x;
+    const env: Record<string, string> = {};
+    for (const k of given) env[k.name] = k.value;
+    for (const [n, v] of Object.entries(x.env ?? {})) env[n] = fill(v, given);
+    return { ...x, env, ...(x.args ? { args: x.args.map((a) => fill(a, given)) } : {}) };
+  });
 }
 
 const bad = (message: string): ProtocolError => new ProtocolError(ErrorCodes.BAD_REQUEST, message);
@@ -202,8 +228,8 @@ export class CredentialVault {
   private readonly pending = new Map<Id, Pending>();
   /** What each run already asked for, so one need is asked once per run. */
   private readonly asked = new Map<Id, Set<string>>();
-  /** Security codes typed on approval cards, by `<botId>\0<target>`. Memory only. */
-  private readonly cvcs = new Map<string, { cvc: string; timer: ReturnType<typeof setTimeout> }>();
+  /** Security codes typed on approval cards, by approval id. Memory only. */
+  private readonly cvcs = new Map<Id, { cvc: string; botId: Id; target: string; armed: boolean; timer: ReturnType<typeof setTimeout> }>();
   private readonly ttlMs: number;
 
   constructor(
@@ -322,6 +348,10 @@ export class CredentialVault {
       agents,
       /* A new value is a new thing to have used: every agent's first use shows again. */
       usedBy: value ? [] : (existing?.usedBy ?? []).filter((a) => agents.includes(a)),
+      allCommands: input.allCommands !== undefined ? input.allCommands === true : existing?.allCommands === true,
+      connectors: Array.isArray(input.connectors)
+        ? [...new Set(input.connectors.filter((c) => typeof c === 'string' && /^[a-z0-9_-]{1,64}$/i.test(c)))]
+        : [...(existing?.connectors ?? [])],
       owner: existing?.owner ?? owner,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -380,14 +410,42 @@ export class CredentialVault {
    * The environment a command or a connector of this agent gets: name ->
    * value, for the keys granted to it. Read at execution, never earlier.
    */
-  envFor(run: CredentialRun): Record<string, string> {
+  envFor(run: CredentialRun, only?: readonly string[]): Record<string, string> {
     const out: Record<string, string> = {};
     for (const s of this.cache.secrets) {
       if (!this.belongs(s, run.startedBy) || !s.agents.includes(run.botId)) continue;
+      if (only && !only.includes(s.name)) continue;
       const value = this.read(ref.secret(s.id)).value;
       if (value) out[s.name] = value;
     }
     return out;
+  }
+
+  /**
+   * The keys one command gets: the granted keys it names, and any the person
+   * set for every command. Nothing else is in its environment.
+   */
+  keysForCommand(run: CredentialRun, command: string): string[] {
+    const mine = this.secretsForRun(run);
+    const named = secretsInCommand(command, mine.map((s) => s.name));
+    return mine.filter((s) => named.includes(s.name) || s.allCommands).map((s) => s.name);
+  }
+
+  /** The granted keys with the connectors each may go to (`withKeyEnv`). Values read now. */
+  connectorKeys(run: CredentialRun): ConnectorKey[] {
+    const out: ConnectorKey[] = [];
+    for (const s of this.cache.secrets) {
+      if (!this.belongs(s, run.startedBy) || !s.agents.includes(run.botId)) continue;
+      const value = this.read(ref.secret(s.id)).value;
+      if (value) out.push({ name: s.name, value, connectors: s.connectors ?? [] });
+    }
+    return out;
+  }
+
+  /** What a session's connectors were opened with, for the session key: whose, and which version of each key. */
+  keysFingerprint(run: CredentialRun): string {
+    const mine = this.cache.secrets.filter((s) => this.belongs(s, run.startedBy) && s.agents.includes(run.botId));
+    return `${run.startedBy ?? ''}:${mine.map((s) => `${s.id}@${s.updatedAt}`).sort().join(',')}`;
   }
 
   /** Of these key names, the ones this agent has never used: its first use shows on the command's card. */
@@ -623,39 +681,68 @@ export class CredentialVault {
   /* The security code, for one fill                                   */
   /* ---------------------------------------------------------------- */
 
-  /** Typed on the approval card for `target`, sent just before Approve. Memory only. */
-  holdCvc(botId: Id, target: string, cvc: string): void {
+  /**
+   * Typed on one approval card, sent just before Approve. Memory only, and
+   * kept by that approval: a code typed on a card that was then denied is
+   * never used by a later one.
+   */
+  holdCvc(approvalId: Id, botId: Id, target: string, cvc: string): void {
     const code = digitsOnly(cvc);
     if (code.length < 3 || code.length > 4) throw bad('A security code has 3 or 4 digits.');
-    const key = `${botId}\u0000${target}`;
-    const before = this.cvcs.get(key);
-    if (before) clearTimeout(before.timer);
-    const timer = setTimeout(() => this.cvcs.delete(key), CVC_TTL_MS);
+    this.dropCvc(approvalId);
+    const timer = setTimeout(() => this.dropCvc(approvalId), CVC_TTL_MS);
     timer.unref?.();
-    rememberExactSecretForRedaction(code);
-    this.cvcs.set(key, { cvc: code, timer });
+    rememberExactSecretForRedaction(code, 3);
+    this.cvcs.set(approvalId, { cvc: code, botId, target, armed: false, timer });
   }
 
-  /** The code for this fill, once: taking it forgets it. */
-  takeCvc(botId: Id, target: string): string | null {
-    const key = `${botId}\u0000${target}`;
-    const held = this.cvcs.get(key);
-    if (!held) return null;
+  /** The approval was answered: a yes arms its code for its own fill; a no forgets it. */
+  settleCvc(approvalId: Id, approved: boolean): void {
+    const held = this.cvcs.get(approvalId);
+    if (!held) return;
+    if (!approved) return this.dropCvc(approvalId);
+    /* Only one armed code per agent and card: the newest yes. */
+    for (const [id, other] of this.cvcs) if (id !== approvalId && other.botId === held.botId && other.target === held.target) this.dropCvc(id);
+    held.armed = true;
+  }
+
+  dropCvc(approvalId: Id): void {
+    const held = this.cvcs.get(approvalId);
+    if (!held) return;
     clearTimeout(held.timer);
-    this.cvcs.delete(key);
-    return held.cvc;
+    this.cvcs.delete(approvalId);
+  }
+
+  /** The code for the fill now running, once: only an approved card's, and taking it forgets it. */
+  takeCvc(botId: Id, target: string): string | null {
+    for (const [id, held] of this.cvcs) {
+      if (held.armed && held.botId === botId && held.target === target) {
+        this.dropCvc(id);
+        return held.cvc;
+      }
+    }
+    return null;
   }
 
   /* ---------------------------------------------------------------- */
   /* The secure form                                                   */
   /* ---------------------------------------------------------------- */
 
-  requests(): SecureRequest[] {
-    return [...this.pending.values()].map((p) => p.request).sort((a, b) => (a.at < b.at ? -1 : 1));
+  /** The requests waiting on this caller: on a shared server, only runs they started. */
+  requests(caller?: Caller | null): SecureRequest[] {
+    const name = caller?.name ?? null;
+    return [...this.pending.values()]
+      .filter((p) => !this.shared() || caller === undefined || samePerson(p.startedBy, name))
+      .map((p) => p.request)
+      .sort((a, b) => (a.at < b.at ? -1 : 1));
   }
 
+  /**
+   * Every window hears this. On a shared server it carries nothing, and each
+   * window asks `secure.requests` for its own (as `credentials.changed`).
+   */
   private announce(): void {
-    this.bus.emit('secure.requests', { requests: this.requests() });
+    this.bus.emit('secure.requests', { requests: this.shared() ? [] : this.requests() });
   }
 
   /**
