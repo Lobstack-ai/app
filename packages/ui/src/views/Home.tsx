@@ -192,13 +192,13 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
             // code it is waiting on). Never a second button once there is a key.
             <LobstackSignIn
               variant={engine ? 'compact' : 'inline'}
-              onUseKey={() => actions.setView({ kind: 'settings', tab: 'engine' })}
+              onUseKey={() => actions.setView({ kind: 'settings', tab: 'ai' })}
             />
           ) : (
             <button
               type="button"
               className="btn btn--sm"
-              onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}
+              onClick={() => actions.setView({ kind: 'settings', tab: 'ai' })}
             >
               Choose an AI account
             </button>

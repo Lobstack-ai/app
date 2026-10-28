@@ -46,7 +46,11 @@ import './signin.css';
  * second press -- here, in another view, in another window -- joins the first.
  */
 
-type Variant = 'hero' | 'inline' | 'compact';
+/**
+ * `row`: Settings › General › Account, Grok's shape -- an avatar, who, and
+ * pill buttons on the right. The balance lives in AI & Usage's meter there.
+ */
+type Variant = 'hero' | 'inline' | 'compact' | 'row';
 
 export function LobstackSignIn({
   variant = 'inline',
@@ -72,7 +76,7 @@ export function LobstackSignIn({
    * failed read leaves it null and the card shows no balance lines.
    */
   const [balance, setBalance] = useState<LobstackBalance | null>(null);
-  const balanceKey = account.kind === 'signed-in' && variant !== 'compact' ? account.keyHint || 'key' : '';
+  const balanceKey = account.kind === 'signed-in' && variant !== 'compact' && variant !== 'row' ? account.keyHint || 'key' : '';
   useEffect(() => {
     setBalance(null);
     if (!balanceKey) return;
@@ -197,6 +201,21 @@ export function LobstackSignInView({
   /** The account's balance (provider.balance), when it was read. */
   balance?: LobstackBalance | null;
 } & SignInHandlers): JSX.Element {
+  if (variant === 'row' && phase.kind !== 'waiting') {
+    return (
+      <AccountRow
+        account={account}
+        phase={phase}
+        engineName={engineName}
+        confirmingSignOut={confirmingSignOut}
+        signingOut={signingOut}
+        checking={checking}
+        problem={problem}
+        {...h}
+      />
+    );
+  }
+
   if (phase.kind === 'waiting') {
     return (
       <Waiting
@@ -268,6 +287,127 @@ export function LobstackSignInView({
         </p>
       )}
     </div>
+  );
+}
+
+/** The first letter of who, for the avatar. */
+export function accountInitial(orgName: string): string {
+  const name = orgName.trim();
+  return name ? name[0]!.toUpperCase() : 'L';
+}
+
+/**
+ * Settings' account row. The same states as the card, said in one line each:
+ * nobody (Log In), signed in, holding a key another engine is not using, or
+ * holding one the Gateway did not answer for.
+ */
+function AccountRow({
+  account,
+  phase,
+  engineName,
+  confirmingSignOut,
+  signingOut,
+  checking,
+  problem,
+  onStart,
+  onRetry,
+  onUseGateway,
+  onSignOut,
+  onSignOutCancel,
+  onSignOutConfirm,
+}: {
+  account: LobstackAccount;
+  phase: SignInPhase;
+  engineName: string;
+  confirmingSignOut: boolean;
+  signingOut: boolean;
+  checking: boolean;
+  problem: string | null;
+} & SignInHandlers): JSX.Element {
+  const starting = phase.kind === 'starting';
+  const signedOut = account.kind === 'none';
+  const name = signedOut || !account.orgName.trim() ? 'Lobstack account' : accountName(account.orgName);
+  const status = signedOut
+    ? phase.kind === 'failed'
+      ? phase.message
+      : 'Not logged in. Opens lobstack.ai in your browser.'
+    : account.kind === 'signed-in'
+      ? 'Logged in'
+      : account.kind === 'stored'
+        ? `Key saved · not in use while ${engineName || 'another AI account'} answers`
+        : account.detail || 'Logged in, but Lobstack didn’t answer';
+
+  return (
+    <div className={`lsi-row${signedOut ? ' lsi-row--out' : ''}`}>
+      <div className="lsi-row__line">
+        <span className="lsi-row__avatar" aria-hidden="true">
+          {signedOut ? <LobstackGlyph /> : accountInitial(account.orgName)}
+        </span>
+        <span className="lsi-row__text">
+          <span className="lsi-row__name">{name}</span>
+          <span className="lsi-row__sub">
+            {status}
+            {!signedOut && account.keyHint ? <span className="lsi-row__key">{account.keyHint}</span> : null}
+          </span>
+        </span>
+        {confirmingSignOut ? null : (
+          <span className="lsi-row__actions">
+            {signedOut ? (
+              <button type="button" className="sx-pill sx-pill--primary" disabled={starting} onClick={onStart}>
+                {starting ? <Spinner size={12} /> : null}
+                {phase.kind === 'failed' ? 'Try again' : 'Log In'}
+              </button>
+            ) : (
+              <>
+                {account.kind === 'unverified' ? (
+                  <button type="button" className="sx-pill" disabled={checking} onClick={onRetry}>
+                    {checking ? <Spinner size={12} /> : null}
+                    Retry
+                  </button>
+                ) : null}
+                {account.kind === 'stored' ? (
+                  <button type="button" className="sx-pill" onClick={onUseGateway}>
+                    Use the Lobstack Gateway
+                  </button>
+                ) : null}
+                <button type="button" className="sx-pill" disabled={starting} onClick={onStart}>
+                  {starting ? <Spinner size={12} /> : null}
+                  {account.kind === 'unverified' ? 'Log In again' : 'Switch account'}
+                </button>
+                <button type="button" className="sx-pill" onClick={onSignOut}>
+                  Log out
+                </button>
+              </>
+            )}
+          </span>
+        )}
+      </div>
+      {confirmingSignOut ? (
+        <Confirm
+          text="Log out on this computer? The key is forgotten here and stays listed in the Console until you revoke it."
+          confirmLabel="Log out"
+          working={signingOut}
+          onCancel={onSignOutCancel}
+          onConfirm={onSignOutConfirm}
+        />
+      ) : null}
+      {phase.kind === 'connected' && phase.note ? <p className="hint err">{phase.note}</p> : null}
+      {problem ? (
+        <p className="err" role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** The mark in the avatar before anyone is logged in: a plain person glyph. */
+function LobstackGlyph(): JSX.Element {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true" focusable="false">
+      <circle cx="8" cy="5.8" r="2.6" />
+      <path d="M3 13.6c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" />
+    </svg>
   );
 }
 

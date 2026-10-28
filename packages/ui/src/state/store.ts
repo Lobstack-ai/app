@@ -38,13 +38,14 @@ import type { ConnectionStatus } from '../client/transport.js';
 import { IDLE, afterResult, afterStarted, type SignInPhase } from '../lib/lobstackSignIn.js';
 import { sourceUrlOf } from '../lib/links.js';
 import { withRuns } from '../lib/liveRuns.js';
+import { settingsOpenFor, type SettingsOpen, type SettingsTab } from '../lib/settingsSections.js';
 
 /* ------------------------------------------------------------------ */
 /* Shape                                                               */
 /* ------------------------------------------------------------------ */
 
-/** The parts of Settings, in the order its sub-navigation lists them. */
-export type SettingsTab = 'general' | 'engine' | 'memory' | 'permissions' | 'logins' | 'runs' | 'phone' | 'sharing' | 'labs' | 'about';
+/** Settings' parts, and the older tab ids that still open them (lib/settingsSections.ts). */
+export type { SettingsOpen, SettingsSection, SettingsTab } from '../lib/settingsSections.js';
 
 /** The two halves of Skills: what is installed, and what can be. */
 export type SkillsTab = 'installed' | 'library';
@@ -79,7 +80,11 @@ export type View =
   | { kind: 'run'; runId: Id }
   /** The workspace's tables. `tableId` opens one. */
   | { kind: 'tables'; tableId?: Id }
-  /** `tab` opens one part of Settings directly -- a readiness fix, say. */
+  /**
+   * Opens the Settings dialog over whatever is on screen, at one part -- a
+   * readiness fix, say. Never the view itself: `setView` turns it into
+   * `settings` below and leaves the view where it was.
+   */
   | { kind: 'settings'; tab?: SettingsTab }
   /** `job` opens straight on one starter job's ready agent (lib/starterJobs.ts). */
   | { kind: 'first_bot'; job?: string };
@@ -249,6 +254,12 @@ export interface AppState {
   view: View;
   drawer: Drawer;
   paletteOpen: boolean;
+  /**
+   * The Settings dialog, when it is open: which part, and a group in it to
+   * bring into view. It sits over the view rather than replacing it, so
+   * closing it puts you back exactly where you were.
+   */
+  settings: SettingsOpen | null;
 
   /** The open thread. Message bodies live outside the snapshot; see below. */
   thread: Thread | null;
@@ -345,6 +356,7 @@ const EMPTY: AppState = {
   view: { kind: 'home' },
   drawer: null,
   paletteOpen: false,
+  settings: null,
   thread: null,
   threadLoading: false,
   focusMessageId: null,
@@ -692,7 +704,20 @@ export class Store {
   }
 
   setView(view: View): void {
+    if (view.kind === 'settings') {
+      this.openSettings(view.tab);
+      return;
+    }
     this.set({ view, paletteOpen: false });
+  }
+
+  /** Open Settings at a part, by its id or an older tab id. */
+  openSettings(tab?: SettingsTab | null): void {
+    this.set({ settings: settingsOpenFor(tab), paletteOpen: false });
+  }
+
+  closeSettings(): void {
+    if (this.#state.settings) this.set({ settings: null });
   }
 
   setDrawer(drawer: Drawer): void {
@@ -700,7 +725,9 @@ export class Store {
   }
 
   setPalette(open: boolean): void {
-    this.set({ paletteOpen: open });
+    /* The palette sits in the centre, under the dialog: opening it closes
+       Settings, and its own Settings entries open the dialog again. */
+    this.set(open ? { paletteOpen: true, settings: null } : { paletteOpen: false });
   }
 
   toggleRun(runId: Id): void {

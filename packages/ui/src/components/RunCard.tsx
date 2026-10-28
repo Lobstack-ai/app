@@ -397,7 +397,7 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
                   <button
                     type="button"
                     className="linkish"
-                    onClick={() => actions.setView({ kind: 'settings', tab: 'engine' })}
+                    onClick={() => actions.setView({ kind: 'settings', tab: 'ai' })}
                   >
                     Add your own key or Copilot
                   </button>

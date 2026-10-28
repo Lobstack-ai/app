@@ -15,7 +15,7 @@ import { usePresence } from '../lib/presence.js';
 import './palette.css';
 import { terminalState } from '../lib/terminalState.js';
 import { canvasState } from '../lib/canvasState.js';
-import { SETTINGS_TABS } from '../views/Settings.js';
+import { SETTINGS_PLACES } from '../views/settings/sections.js';
 import { codeContext, toggleCanvas } from '../lib/codeContext.js';
 
 export interface Entry {
@@ -117,13 +117,13 @@ export function paletteGroups(
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
     view('performance', 'Performance', 'What runs cost and how you answered, by agent', <Timeline />, () => actions.setView({ kind: 'performance' })),
     view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
-    view('settings', 'Settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
+    view('settings', 'Settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })),
   ];
   /* Each settings tab by name, once you type: "Labs" or "Memory" found
      nothing, though that is where a switch a page mentions lives. Not in the
      list before you type, which is the short list of places. */
-  const settingsTabs: Entry[] = SETTINGS_TABS.map((t) =>
-    view(`settings-${t.id}`, `Settings › ${t.label}`, t.blurb, <Gear />, () => actions.setView({ kind: 'settings', tab: t.id })),
+  const settingsTabs: Entry[] = SETTINGS_PLACES.map((t) =>
+    view(`settings-${t.key}`, `Settings › ${t.label}`, t.hint, <Gear />, () => actions.setView({ kind: 'settings', tab: t.tab })),
   );
 
   const act = (
@@ -140,7 +140,7 @@ export function paletteGroups(
     act('new-channel', 'New channel', 'A room for several agents', <Plus />, () => actions.setView({ kind: 'new_channel' })),
     act('add-connector', 'Add connector', 'GitHub, Slack, a database, a folder', <Plug />, () => actions.setView({ kind: 'connectors' })),
     act('browse-skills', 'Browse skills', 'The skills library', <Page />, () => actions.setView({ kind: 'skills', tab: 'library' })),
-    act('settings', 'Open settings', 'Workspace and engine', <Gear />, () => actions.setView({ kind: 'settings' })),
+    act('settings', 'Open settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })),
     act('terminal', 'Toggle terminal', 'Shells in an agent’s working copy, and agents’ commands live (Ctrl+`)', <TerminalIcon />, () => terminalState.toggle()),
     act('new-terminal', 'New terminal', 'A shell where the agent on screen works', <TerminalIcon />, () => terminalState.requestNew()),
     act('canvas', 'Toggle canvas', 'Files, an agent’s browser, automations and code, beside the conversation', <CanvasIcon />, () => toggleCanvas(state), 'canvas'),

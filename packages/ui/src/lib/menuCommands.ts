@@ -49,7 +49,7 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
   switch (id) {
     /* ── Lobstack ── */
     case 'app.about':
-      actions.setView({ kind: 'settings', tab: 'about' });
+      actions.setView({ kind: 'settings', tab: 'updates' });
       return;
     case 'app.update': {
       if (!isDesktopShell()) {
@@ -61,7 +61,7 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
       if (found) {
         actions.store.toast('info', `Lobstack ${found.version} is ready to install.`, {
           label: 'Install',
-          run: () => actions.setView({ kind: 'settings', tab: 'about' }),
+          run: () => actions.setView({ kind: 'settings', tab: 'updates' }),
         });
       } else {
         const v = state.daemonVersion ? ` (${state.daemonVersion})` : '';
@@ -73,10 +73,10 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
       actions.setView({ kind: 'settings' });
       return;
     case 'app.account':
-      actions.setView({ kind: 'settings', tab: 'engine' });
+      actions.setView({ kind: 'settings', tab: 'ai' });
       return;
     case 'app.signIn':
-      actions.setView({ kind: 'settings', tab: 'engine' });
+      actions.setView({ kind: 'settings', tab: 'ai' });
       void actions.engineSignIn();
       return;
     case 'app.signOut':

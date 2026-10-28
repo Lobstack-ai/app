@@ -121,7 +121,9 @@ describe('settings tabs in the palette', () => {
     const { store, actions, history } = await setup();
     const goTo = (q: string): string[] =>
       paletteGroups(store.getSnapshot(), actions, history, wide, q).find((g) => g.heading === 'Go to')?.entries.map((e) => e.label) ?? [];
-    expect(goTo('labs')).toContain('Settings › Labs');
-    expect(goTo('')).not.toContain('Settings › Labs');
+    expect(goTo('labs')).toContain('Settings › Early features');
+    expect(goTo('keys')).toContain('Settings › Vault');
+    expect(goTo('phone')).toContain('Settings › Devices');
+    expect(goTo('')).not.toContain('Settings › Early features');
   });
 });

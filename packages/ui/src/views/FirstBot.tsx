@@ -956,7 +956,7 @@ export function LabsNeed({ need, on }: { need: 'payments'; on: boolean }): JSX.E
       <p className="hint hint--strong">
         {need === 'payments' && on
           ? 'Agent Payments is on. Once the agent exists, open its profile, go to Wallet and create its wallet, then fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'
-          : 'This job pays for things, which needs Agent Payments: turn it on in Settings → Labs. Then open the agent’s profile, go to Wallet and create its wallet, fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'}
+          : 'This job pays for things, which needs Agent Payments: turn it on in Settings › General › Early features. Then open the agent’s profile, go to Wallet and create its wallet, fund it from the testnet faucets shown there and set its spending rules. Test money only, on Monad testnet.'}
       </p>
     </section>
   );

@@ -4,6 +4,7 @@ import { useActions, useAppState } from '../state/app.js';
 import { Select, type SelectOption } from '../components/Select.js';
 import { Bookmark, Plus } from '../components/Icon.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
+import { Group, Pill } from './settings/ui.js';
 import './memory.css';
 
 /**
@@ -165,16 +166,12 @@ export function MemoryList(): JSX.Element {
 
   return (
     <div className="mem">
-      <section className="sect">
-        <div className="mem__head">
-          <h3 className="sect__title">About you</h3>
-          <div className="mem__head-actions">
-            <button type="button" className="btn btn--sm" onClick={() => void exportAll()}>
-              Export
-            </button>
-            <button type="button" className="btn btn--sm" onClick={() => fileInput.current?.click()}>
-              Import
-            </button>
+      <Group
+        label="About you"
+        action={
+          <>
+            <Pill onClick={() => void exportAll()}>Export</Pill>
+            <Pill onClick={() => fileInput.current?.click()}>Import</Pill>
             <input
               ref={fileInput}
               type="file"
@@ -186,12 +183,10 @@ export function MemoryList(): JSX.Element {
                 if (f) void importFile(f);
               }}
             />
-          </div>
-        </div>
-        <p className="hint">
-          Kept on this computer and read by every agent in every workspace. Never synced, never shared. An agent
-          asks you before it adds anything here.
-        </p>
+          </>
+        }
+        note="On this computer only, read by every agent in every workspace. An agent asks before adding to it."
+      >
         {userAvailable ? (
           <>
             <AddLine scope="user" placeholder="Add something about you: “Based in Chicago”, “Prefers short answers”" />
@@ -203,12 +198,11 @@ export function MemoryList(): JSX.Element {
             </ul>
           </>
         ) : (
-          <p className="hint err">Your personal memory file could not be opened, so this section is unavailable. The log says why.</p>
+          <p className="hint err sx-card__msg">Your personal memory file could not be opened. The log says why.</p>
         )}
-      </section>
+      </Group>
 
-      <section className="sect">
-        <h3 className="sect__title">Everything agents remember</h3>
+      <Group label="Everything agents remember">
         <div className="mem__filters">
           <input
             className="field mem__search"
@@ -218,8 +212,8 @@ export function MemoryList(): JSX.Element {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <Select value={scope} options={scopeOptions} onChange={setScope} ariaLabel="Where" className="mem__select" />
-          <Select value={kind} options={kindOptions} onChange={setKind} ariaLabel="Kind" className="mem__select" />
+          <Select value={scope} options={scopeOptions} onChange={setScope} ariaLabel="Where" className="mem__select sx-sel" />
+          <Select value={kind} options={kindOptions} onChange={setKind} ariaLabel="Kind" className="mem__select sx-sel" />
           <label className="mem__toggle">
             <input type="checkbox" checked={showForgotten} onChange={(e) => setShowForgotten(e.target.checked)} />
             Show forgotten
@@ -235,7 +229,7 @@ export function MemoryList(): JSX.Element {
             <Row key={it.id} item={it} whose={whose(it)} by={by(it)} />
           ))}
         </ul>
-      </section>
+      </Group>
     </div>
   );
 }

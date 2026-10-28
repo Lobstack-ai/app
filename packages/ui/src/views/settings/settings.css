@@ -1,0 +1,965 @@
+/*
+ * Settings, as a dialog over the app (SettingsDialog.tsx), in Grok's shape:
+ * a dimmed app, a rounded panel, a list with icons on the left, and on the
+ * right one part as a few labelled cards of one-line rows.
+ *
+ * Tokens only (tokens.css rule 1). Depth is background steps: the panel is
+ * --surface, a card is --surface-raised, a control on a card is
+ * --surface-active. Rows are separated by space, never by rules. Ink, not a
+ * hue, marks what is on; gold stays with approvals.
+ */
+
+/* ---------------- the layer ---------------- */
+
+.sx {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-6);
+}
+
+/* Toasts still land above the dialog: "Saved" and "Removed" are said there. */
+body:has(.sx) .toasts {
+  z-index: 75;
+}
+
+.sx__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--overlay);
+  animation: sx-fade-in var(--dur) var(--ease);
+}
+
+.sx__panel {
+  position: relative;
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  width: min(900px, 100%);
+  height: min(700px, 100%);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  outline: none;
+  animation: sx-in var(--dur-slow) var(--ease);
+}
+
+@keyframes sx-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+
+@keyframes sx-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.995);
+  }
+}
+
+@keyframes sx-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.sx[data-state='closed'] {
+  pointer-events: none;
+}
+
+.sx[data-state='closed'] .sx__panel {
+  animation: sx-out var(--dur-fast) var(--ease-exit) forwards;
+}
+
+.sx[data-state='closed'] .sx__scrim {
+  animation: fade-out var(--dur-fast) var(--ease-exit) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sx__panel,
+  .sx__scrim,
+  .sx[data-state='closed'] .sx__panel,
+  .sx[data-state='closed'] .sx__scrim {
+    animation: none;
+  }
+}
+
+/* ---------------- the list on the left ---------------- */
+
+.sx__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s-4) var(--s-3);
+  border-right: 1px solid var(--border-quiet);
+  overflow-y: auto;
+}
+
+.sx__tab {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: var(--h-md);
+  padding: 0 var(--s-3);
+  border-radius: var(--r-control);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  text-align: left;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.sx__tab svg {
+  flex: none;
+  color: var(--text-faint);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.sx__tab:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sx__tab.is-on {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.sx__tab:hover svg,
+.sx__tab.is-on svg {
+  color: var(--text);
+}
+
+.sx__tab:focus-visible,
+.sx__close:focus-visible,
+.sx-pill:focus-visible,
+.sx-item:focus-visible,
+.sx-filter:focus-visible,
+.sx-vrow__del:focus-visible,
+.sx-switch:focus-visible {
+  outline: 2px solid var(--edge-focus);
+  outline-offset: 2px;
+}
+
+.sx__close {
+  position: absolute;
+  top: var(--s-3);
+  right: var(--s-3);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-full);
+  color: var(--text-muted);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.sx__close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* ---------------- the part on the right ---------------- */
+
+.sx__body {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s-6) var(--s-8) var(--s-10);
+  scroll-padding-top: var(--s-6);
+}
+
+.sx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 32px;
+  margin: 0 0 var(--s-6);
+  padding-right: var(--s-10);
+}
+
+.sx-head__title {
+  margin: 0;
+  font-size: var(--t-xl);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.sx-head__action {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.sx-group {
+  margin: 0 0 var(--s-6);
+  scroll-margin-top: var(--s-4);
+}
+
+.sx-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 30px;
+  margin: 0 0 var(--s-2);
+  padding: 0 var(--s-1);
+}
+
+.sx-group__label {
+  margin: 0;
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.sx-group__action {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.sx-card {
+  padding: var(--s-1) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+}
+
+.sx-card__body {
+  padding: var(--s-3) 0;
+}
+
+.sx-card__msg {
+  margin: 0;
+  padding: var(--s-3) 0;
+}
+
+.sx-note {
+  margin: var(--s-2) var(--s-1) 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+.sx-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  padding: var(--s-4) 0;
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+/* ---------------- a row ---------------- */
+
+.sx-row {
+  padding: var(--s-3) 0;
+}
+
+.sx-row__line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 32px;
+}
+
+.sx-row__lead {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 16px;
+  color: var(--text-muted);
+}
+
+.sx-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.sx-row__name {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  line-height: var(--lh-tight);
+  color: var(--text);
+}
+
+.sx-row__hint {
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.sx-row__hint .saved {
+  margin: 0;
+}
+
+.sx-row__control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  flex: none;
+  max-width: 62%;
+}
+
+.sx-row__body {
+  padding-top: var(--s-3);
+}
+
+.sx-row__body > .hint:first-child {
+  margin-top: 0;
+}
+
+/* ---------------- controls ---------------- */
+
+.sx-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  color: var(--text);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.sx-pill:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--surface-active), var(--text) 9%);
+}
+
+.sx-pill:active:not(:disabled) {
+  transform: var(--press);
+}
+
+.sx-pill--primary {
+  background: var(--accent-key);
+  color: var(--accent-ink);
+}
+
+.sx-pill--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.sx-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* The dropdown a row carries: Select (components/Select.tsx) as a pill. */
+.sel.sx-sel {
+  width: auto;
+  max-width: 15rem;
+  height: 30px;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  border-color: transparent;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+}
+
+.sel.sx-sel:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--surface-active), var(--text) 9%);
+}
+
+.sel.sx-sel .sel__value {
+  flex: none;
+}
+
+/* A short field on a row's right: a name, a key. */
+.sx-field.field {
+  width: 15rem;
+  min-height: 32px;
+  padding: var(--s-1) var(--s-3);
+  background: var(--surface);
+  font-size: var(--t-sm);
+}
+
+.sx-field--num.field {
+  width: 8rem;
+  text-align: right;
+}
+
+.sx-textarea.field {
+  width: 100%;
+  min-height: 9rem;
+  background: var(--surface);
+  font-size: var(--t-sm);
+  line-height: var(--lh-body);
+  resize: vertical;
+}
+
+.sx-switch {
+  flex: none;
+}
+
+.sx-switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* A status dot: ink when it is on, a hollow ring when it is not. Never green. */
+.sx-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  border: 1.5px solid var(--text-faint);
+}
+
+.sx-dot.is-on {
+  border-color: var(--text);
+  background: var(--text);
+}
+
+.sx-dot.is-waiting {
+  border-color: var(--text);
+}
+
+.sx-form {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.sx-form .field {
+  background: var(--surface);
+}
+
+.sx-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.sx-path {
+  font-size: var(--t-xs);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.sx-logo {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.sx-logo img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.sx-logo.is-empty {
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+}
+
+/* ---------------- lists of things ---------------- */
+
+.sx-list {
+  margin: 0 calc(-1 * var(--s-2));
+  padding: var(--s-1) 0;
+  list-style: none;
+}
+
+.sx-list > li > .sx-row {
+  padding-left: var(--s-2);
+  padding-right: var(--s-2);
+}
+
+.sx-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  min-width: 0;
+  padding: var(--s-2) var(--s-2);
+  min-height: 52px;
+  border-radius: var(--r-md);
+  text-align: left;
+  color: var(--text);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.sx-item:hover {
+  background: var(--surface-active);
+}
+
+.sx-item__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.sx-item__title {
+  overflow: hidden;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sx-item__sub {
+  overflow: hidden;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sx-item__aside {
+  flex: none;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.sx-item__chev {
+  flex: none;
+  color: var(--text-faint);
+}
+
+/* ---------------- the vault ---------------- */
+
+.sx-vbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  margin: 0 0 var(--s-3);
+}
+
+.sx-filters {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: var(--s-1);
+}
+
+.sx-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-full);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.sx-filter:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sx-filter.is-on {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.sx-filter__n {
+  color: var(--text-faint);
+}
+
+.sx-filter.is-on .sx-filter__n {
+  color: var(--text-muted);
+}
+
+.sx-search {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 32px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.sx-search:focus-within {
+  border-color: var(--edge-focus);
+}
+
+.sx-search input {
+  width: 8rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-sm);
+  outline: none;
+}
+
+.sx-search input::placeholder {
+  color: var(--text-faint);
+}
+
+.sx-vrow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.sx-vrow > .sx-item {
+  flex: 1;
+}
+
+.sx-vicon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  background: var(--surface-active);
+  color: var(--text-muted);
+}
+
+.sx-vicon--letter {
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.sx-vrow__del {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-full);
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.sx-vrow__del:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.sx-vrow__confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text);
+}
+
+.sx-vrow__note {
+  flex: 1;
+  min-width: 10rem;
+}
+
+/* ---------------- the usage meter ---------------- */
+
+.sx-meter {
+  padding: var(--s-4) 0 var(--s-3);
+}
+
+.sx-meter__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.sx-meter__big {
+  margin: var(--s-2) 0 var(--s-3);
+  font-size: var(--t-display);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.sx-meter__bar {
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  overflow: hidden;
+}
+
+.sx-meter__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--text);
+}
+
+.sx-meter__resets {
+  display: block;
+  margin-top: var(--s-2);
+}
+
+/* ---------------- older parts, inside a card ---------------- */
+
+.sx .btn {
+  border-radius: var(--r-full);
+}
+
+.sx-card .hint {
+  margin-bottom: 0;
+}
+
+.sx-card .confirm {
+  margin: var(--s-2) 0 0;
+}
+
+/* The account row (LobstackSignIn, variant "row"). */
+.lsi-row {
+  padding: var(--s-3) 0;
+}
+
+.lsi-row__line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.lsi-row__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  color: var(--text);
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+}
+
+.lsi-row--out .lsi-row__avatar {
+  color: var(--text-muted);
+}
+
+.lsi-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.lsi-row__name {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.lsi-row__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.lsi-row__key {
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.lsi-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  flex: none;
+}
+
+.lsi-row .confirm {
+  margin-top: var(--s-3);
+}
+
+/* The AI account, opened under its row. */
+.sx .prov {
+  margin: 0;
+}
+
+.sx-row__body .prov-choice.is-on {
+  background: var(--surface-active);
+}
+
+.sx-row__body .prov-choice:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.sx-row__body .field,
+.sx-card__body .field {
+  background: var(--surface);
+}
+
+/* Memory's lists sit straight in the card. */
+.sx .mem .mem__list {
+  margin: 0;
+}
+
+.sx .mem__filters {
+  padding: var(--s-3) 0 var(--s-1);
+}
+
+.sx .mem__add {
+  padding: var(--s-3) 0 0;
+}
+
+/* A folded list in a bare group draws its own card. */
+.sx-bare > .collapse {
+  margin: 0;
+  padding: var(--s-1) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+}
+
+/* ---------------- narrow windows ---------------- */
+
+@media (max-width: 760px) {
+  .sx {
+    padding: 0;
+  }
+
+  .sx__panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .sx__nav {
+    flex-direction: row;
+    gap: var(--s-1);
+    padding: var(--s-3) var(--s-12) var(--s-3) var(--s-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--border-quiet);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sx__tab {
+    flex: none;
+    height: var(--h-sm);
+    border-radius: var(--r-full);
+  }
+
+  .sx__body {
+    padding: var(--s-5) var(--s-4) var(--s-10);
+  }
+
+  .sx-head {
+    padding-right: 0;
+  }
+
+  .sx-row__line {
+    flex-wrap: wrap;
+  }
+
+  .sx-row__text {
+    min-width: 10rem;
+  }
+
+  .sx-row__control {
+    max-width: 100%;
+  }
+
+  .sx-field.field {
+    width: 100%;
+  }
+
+  .sx-search,
+  .sx-search input {
+    width: 100%;
+  }
+}
+
+/* ---------------- second pass, from the screenshots ---------------- */
+
+.sx-bare .collapse__label {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.sx .mem__filters {
+  flex-wrap: nowrap;
+}
+
+.sx .mem__filters .mem__search {
+  flex: 1 1 auto;
+  max-width: none;
+  min-width: 0;
+  background: var(--surface);
+}
+
+.sx .mem__filters .mem__select {
+  min-width: 0;
+}
+
+.sx .mem__add .field {
+  background: var(--surface);
+}
+
+.sx .mem__row {
+  border-bottom: 0;
+}
+
+.sx-row__control .sx-field--narrow.field {
+  width: 11rem;
+}
+
+@media (max-width: 760px) {
+  .sx .mem__filters {
+    flex-wrap: wrap;
+  }
+}
+
+.lsi-row__line {
+  flex-wrap: wrap;
+}
+
+.lsi-row__text {
+  min-width: 14rem;
+}
+
+.lsi-row__actions {
+  flex: 0 1 auto;
+}
+
+.sx .pack__picks {
+  max-width: none;
+  background: var(--surface);
+}

@@ -6,10 +6,11 @@ import { ROLE_MEANS, ROLE_WORD, sharingStatus } from '../lib/sharing.js';
 import { Alert, Check, Refresh, Spinner } from '../components/Icon.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { Select } from '../components/Select.js';
+import { Group, Pill, Row } from './settings/ui.js';
 import '../components/sharedui.css';
 
 /**
- * Settings › Sharing, the top half: this workspace and your Lobstack team.
+ * Settings › Sharing, the top part: this workspace and your Lobstack team.
  *
  * Not shared: what sharing does, the Share button, and "Shared with you".
  * Shared: whether it is in step, what needs doing here (Readiness), the
@@ -23,33 +24,30 @@ export function SharedSection(): JSX.Element {
 
   if (!view.signedIn && !view.shared) {
     return (
-      <section className="sect">
-        <h3 className="sect__title">Share with your team</h3>
-        <p className="hint pack__lede">
-          Share this workspace with your Lobstack team and everyone gets the same agents, skills and routines, kept in
-          step. Each person connects their own accounts, and conversations stay on each computer. Sharing needs Sign in
-          with Lobstack.
-        </p>
-        <LobstackSignIn variant="compact" />
-      </section>
+      <Group label="Your team" note="Sharing needs Log In with Lobstack.">
+        <Row
+          name="Share with your team"
+          hint="The same agents, skills and routines, kept in step; conversations stay on each computer"
+        />
+        <LobstackSignIn variant="row" />
+      </Group>
     );
   }
 
   if (!view.shared) {
     return (
-      <section className="sect">
-        <h3 className="sect__title">Share with your team</h3>
-        <p className="hint pack__lede">
-          Your team gets the same agents, skills, templates, knowledge page and routines, kept in step through
-          lobstack.ai. Sign-ins, conversations and what agents remember stay on this computer.
-        </p>
-        <div className="pack__actions">
-          <button type="button" className="btn btn--primary" onClick={() => actions.openShareDialog(true)}>
-            Share this workspace…
-          </button>
-        </div>
+      <Group label="Your team">
+        <Row
+          name="Share this workspace"
+          hint="Agents, skills and routines kept in step; sign-ins and conversations stay on this computer"
+          control={
+            <Pill primary onClick={() => actions.openShareDialog(true)}>
+              Share this workspace…
+            </Pill>
+          }
+        />
         <SharedWithYou />
-      </section>
+      </Group>
     );
   }
 
@@ -143,33 +141,31 @@ function SharedDetails(): JSX.Element {
 
   return (
     <>
-      <section className="sect">
-        <h3 className="sect__title">Shared with {shared.team.name}</h3>
-        <div className="shs__status">
-          <span className={`shs__dot${shared.problem ? ' is-bad' : shared.waiting > 0 ? ' is-waiting' : ''}`} aria-hidden="true" />
-          <span className="shs__line">
-            <strong>{shared.name}</strong> · {YOU_ARE[shared.role]} · {sharingStatus(view)}
-          </span>
-          <button
-            type="button"
-            className="btn btn--sm btn--quiet"
-            disabled={syncing}
-            onClick={() => {
-              setSyncing(true);
-              void actions.syncShared().finally(() => setSyncing(false));
-            }}
-          >
-            {syncing ? <Spinner size={12} /> : <Refresh size={12} />}
-            Check now
-          </button>
-        </div>
-        <p className="hint">
+      <Group label={`Shared with ${shared.team.name}`}>
+        <Row
+          name={shared.name}
+          hint={`${YOU_ARE[shared.role]} · ${sharingStatus(view)}`}
+          lead={<span className={`sx-dot${shared.problem ? '' : shared.waiting > 0 ? ' is-waiting' : ' is-on'}`} aria-hidden="true" />}
+          control={
+            <Pill
+              busy={syncing}
+              onClick={() => {
+                setSyncing(true);
+                void actions.syncShared().finally(() => setSyncing(false));
+              }}
+            >
+              {syncing ? null : <Refresh size={12} />}
+              Check now
+            </Pill>
+          }
+        />
+        <p className="hint sx-card__msg">
           You {ROLE_MEANS[shared.role]}. A teammate’s change can never make an agent on this computer ask you less: it
           arrives as a suggestion.
         </p>
 
         {view.needs.length > 0 ? (
-          <div className="pack__group">
+          <div className="pack__group sx-card__msg">
             <h4 className="pack__group-title">Before these agents can work here</h4>
             <ul className="pack__needs">
               {view.needs.map((line) => (
@@ -183,7 +179,7 @@ function SharedDetails(): JSX.Element {
         ) : null}
 
         {view.suggestions.length > 0 ? (
-          <div className="pack__group">
+          <div className="pack__group sx-card__msg">
             <h4 className="pack__group-title">Your call</h4>
             <ul className="pack__choices">
               {view.suggestions.map((s) => (
@@ -206,89 +202,90 @@ function SharedDetails(): JSX.Element {
             </ul>
           </div>
         ) : null}
-      </section>
+      </Group>
 
-      <section className="sect">
-        <h3 className="sect__title">People</h3>
+      <Group label="People" note="Roles are changed on lobstack.ai, in your team’s settings.">
         {membersProblem ? (
-          <p className="pack__problem" role="alert">
+          <p className="pack__problem sx-card__msg" role="alert">
             {membersProblem}
           </p>
         ) : !members ? (
-          <p className="shd__waiting">
+          <p className="shd__waiting sx-card__msg">
             <Spinner size={14} /> Asking lobstack.ai…
           </p>
         ) : (
           <>
-            <ul className="shs__people">
-              {members.members.map((m) => (
-                <li key={`${m.name}-${m.email ?? ''}`} className="shs__person">
+            {members.members.map((m) => (
+              <Row
+                key={`${m.name}-${m.email ?? ''}`}
+                lead={
                   <span className="shs__avatar" aria-hidden="true">
                     {Array.from(m.name)[0]?.toUpperCase() ?? '?'}
                   </span>
-                  <span className="shs__who">
-                    <span className="shs__name">
-                      {m.name}
-                      {m.you ? <span className="shs__you"> (you)</span> : null}
-                    </span>
-                    {m.email ? <span className="shs__email">{m.email}</span> : null}
-                  </span>
-                  <span className="shs__role">{ROLE_WORD[m.role]}</span>
-                </li>
-              ))}
-              {members.invites.map((i) => (
-                <li key={`invite-${i.email}`} className="shs__person is-invited">
+                }
+                name={
+                  <>
+                    {m.name}
+                    {m.you ? <span className="shs__you"> (you)</span> : null}
+                  </>
+                }
+                hint={m.email ?? undefined}
+                control={<span className="shs__role">{ROLE_WORD[m.role]}</span>}
+              />
+            ))}
+            {members.invites.map((i) => (
+              <Row
+                key={`invite-${i.email}`}
+                lead={
                   <span className="shs__avatar" aria-hidden="true">
                     @
                   </span>
-                  <span className="shs__who">
-                    <span className="shs__name">{i.email}</span>
-                    <span className="shs__email">Invited, not joined yet</span>
-                  </span>
-                  <span className="shs__role">{ROLE_WORD[i.role as keyof typeof ROLE_WORD] ?? i.role}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="hint">Roles are changed on lobstack.ai, in your team’s settings.</p>
-            {members.canInvite ? <InviteForm onInvited={() => void loadMembers()} /> : null}
+                }
+                name={i.email}
+                hint="Invited, not joined yet"
+                control={<span className="shs__role">{ROLE_WORD[i.role as keyof typeof ROLE_WORD] ?? i.role}</span>}
+              />
+            ))}
+            {members.canInvite ? (
+              <div className="sx-card__msg">
+                <InviteForm onInvited={() => void loadMembers()} />
+              </div>
+            ) : null}
           </>
         )}
-      </section>
+      </Group>
 
-      <section className="sect">
-        <h3 className="sect__title">{admin ? 'Leave or stop sharing' : 'Leave'}</h3>
-        <p className="hint">
-          Either way, everyone keeps a copy of these agents on their own computer. Leave stops this computer receiving
-          changes.{admin ? ' Stop sharing ends it for everyone.' : ''}
-        </p>
-        {confirm ? (
-          <div className="shs__confirm" role="alertdialog" aria-label="Confirm">
-            <span>
-              {confirm === 'stop'
-                ? `Stop sharing ${shared.name} with ${shared.team.name}? Nobody gets changes after this.`
-                : `Leave ${shared.name}? This computer keeps its copy and stops getting changes.`}
-            </span>
-            <button type="button" className="btn btn--quiet btn--sm" disabled={ending} onClick={() => setConfirm(null)}>
-              Cancel
-            </button>
-            <button type="button" className="btn btn--danger-solid btn--sm" disabled={ending} onClick={() => void end()}>
-              {ending ? <Spinner size={12} /> : null}
-              {confirm === 'stop' ? 'Stop sharing' : 'Leave'}
-            </button>
-          </div>
-        ) : (
-          <div className="pack__actions">
-            <button type="button" className="btn btn--danger" onClick={() => setConfirm('leave')}>
-              Leave
-            </button>
-            {admin ? (
-              <button type="button" className="btn btn--danger" onClick={() => setConfirm('stop')}>
-                Stop sharing
+      <Group label={admin ? 'Leave or stop sharing' : 'Leave'}>
+        <Row
+          name={admin ? 'Leave, or stop sharing for everyone' : 'Leave this shared workspace'}
+          hint="Either way, everyone keeps a copy of these agents on their own computer."
+          control={
+            confirm ? null : (
+              <>
+                <Pill onClick={() => setConfirm('leave')}>Leave</Pill>
+                {admin ? <Pill onClick={() => setConfirm('stop')}>Stop sharing</Pill> : null}
+              </>
+            )
+          }
+        >
+          {confirm ? (
+            <div className="shs__confirm" role="alertdialog" aria-label="Confirm">
+              <span>
+                {confirm === 'stop'
+                  ? `Stop sharing ${shared.name} with ${shared.team.name}? Nobody gets changes after this.`
+                  : `Leave ${shared.name}? This computer keeps its copy and stops getting changes.`}
+              </span>
+              <button type="button" className="btn btn--quiet btn--sm" disabled={ending} onClick={() => setConfirm(null)}>
+                Cancel
               </button>
-            ) : null}
-          </div>
-        )}
-      </section>
+              <button type="button" className="btn btn--danger-solid btn--sm" disabled={ending} onClick={() => void end()}>
+                {ending ? <Spinner size={12} /> : null}
+                {confirm === 'stop' ? 'Stop sharing' : 'Leave'}
+              </button>
+            </div>
+          ) : null}
+        </Row>
+      </Group>
     </>
   );
 }
