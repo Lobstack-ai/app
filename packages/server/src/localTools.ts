@@ -98,6 +98,13 @@ export interface LocalToolContext {
   /** Whether the run making the call has nobody watching. Read at call time. */
   isUnattended?: () => boolean;
   /**
+   * The run's setup cards (setupTools.ts), shared with attach_skill: what this
+   * run already asked, and the hook a yes calls so the run reopens with what
+   * it gave. Absent (a test harness, an engine with no orchestrator): the
+   * skill card asks as before and nothing reopens.
+   */
+  setupRun?: { asked: () => Set<string>; onChanged: (gained?: string) => void } | null;
+  /**
    * Run one of this bot's routines now, attended -- `Scheduler.run`, as the
    * Routines screen's "Run now". Absent: `run_routine` is not offered.
    */
@@ -1295,7 +1302,24 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   tools.push(...buildRoutineTools({ store: ctx.store, bus: ctx.bus, botId: ctx.bot.id }));
 
   /* Skills: list, read, write, attach and detach on itself, delete. See skillTools.ts. */
-  tools.push(...buildSkillTools({ store: ctx.store, bus: ctx.bus, botId: ctx.bot.id }));
+  tools.push(
+    ...buildSkillTools({
+      store: ctx.store,
+      bus: ctx.bus,
+      botId: ctx.bot.id,
+      threadId: ctx.threadId,
+      ...(ctx.setupRun
+        ? {
+            setup: {
+              runId: () => ctx.runId,
+              unattended: () => ctx.isUnattended?.() ?? false,
+              asked: ctx.setupRun.asked,
+              onChanged: ctx.setupRun.onChanged,
+            },
+          }
+        : {}),
+    }),
+  );
 
   /* Files it made and files in this thread: list and read. See libraryTools.ts. */
   if (ctx.readArtifactText) {
@@ -1329,7 +1353,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   );
 
   /* What it is connected to, and how the person connects the rest. See connectorTools.ts. */
-  tools.push(...buildConnectorTools({ store: ctx.store, bot: ctx.bot }));
+  tools.push(...buildConnectorTools({ store: ctx.store, bot: ctx.bot, canRequest: () => Boolean(ctx.setupRun) && !(ctx.isUnattended?.() ?? false) }));
 
   /* Its own spend and budget. See spendTools.ts. */
   tools.push(...buildSpendTools({ store: ctx.store, bot: ctx.bot }));

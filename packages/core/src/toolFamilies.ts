@@ -107,16 +107,16 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
     title: 'Skills',
     tools: ['list_skills', 'read_skill', 'save_skill', 'attach_skill', 'detach_skill', 'delete_skill'],
     purpose:
-      'Written procedures an agent follows for one kind of job. When a job keeps coming back, look for a skill that fits ' +
-      'and offer to start using it (attach_skill); the person approves.',
+      'Written procedures an agent follows for one kind of job. When a job needs one or keeps coming back, find it ' +
+      '(list_skills with search) and put it to the person with attach_skill: one card, and the run carries on.',
   },
   {
     id: 'connectors',
     title: 'Connectors',
     tools: ['list_connectors'],
     purpose:
-      'What you are connected to and what is missing. You cannot connect anything yourself: when a job needs a ' +
-      'service you lack, list_connectors says exactly what the person does, and you tell them that.',
+      'What you are connected to and what is missing. You cannot connect anything yourself: when a job needs an app ' +
+      'you lack, request_connector puts one card to the person, who connects or gives it there.',
   },
   {
     id: 'memory',
@@ -163,10 +163,11 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
   {
     id: 'access',
     title: 'Asking for access',
-    tools: ['request_repo_binding', 'request_connector_writes', 'request_computer_control'],
+    tools: ['request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control'],
     purpose:
       'One card the person answers with one click: a working copy of a repository, changes through a read-only ' +
-      'connector, or (last resort) their screen. Ask once for exactly what the work needs; the run continues after a yes.',
+      'connector, an app (connected or given in the card), or (last resort) their screen. Ask once for exactly what ' +
+      'the work needs; the run continues after a yes.',
   },
   {
     id: 'computer',

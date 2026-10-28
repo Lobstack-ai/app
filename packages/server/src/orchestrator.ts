@@ -300,6 +300,8 @@ interface ActiveRun {
   asked: Set<string>;
   /** A setup card's yes changed what this run can do; the session reopens with the new tools. */
   toolsChanged: boolean;
+  /** What those yeses gave, by name ("Stripe", "the skill Weekly report"), for the note that carries the run on. */
+  gained: string[];
   /** The person's own message asked the bot to use their computer or screen: that is the yes. */
   askedForScreen: boolean;
 }
@@ -745,6 +747,7 @@ export class Orchestrator {
       media: captureMemory(),
       asked: new Set(),
       toolsChanged: false,
+      gained: [],
       askedForScreen: !(input.unattended ?? false) && (input.initiator ?? 'person') === 'person' && asksForScreen(input.prompt),
     };
     this.runs.set(run.id, active);
@@ -1292,7 +1295,7 @@ export class Orchestrator {
         const fresh = this.store.bots.get(bot.id) ?? bot;
         liveNow = await this.ensureSession(thread, fresh, active, input.toolAllowlist);
         log().info('orchestrator', 'a setup card changed the run’s tools; continuing with them', { runId: active.runId });
-        await liveNow.session.send(continueNote(liveNow.capability), [], turn);
+        await liveNow.session.send(continueNote(liveNow.capability, active.gained), [], turn);
       }
       /*
        * One corrective turn per run when the reply is wrong about its own
@@ -1829,7 +1832,9 @@ export class Orchestrator {
     const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
     /* Turning a tool off (or on) changes the toolset, so the next message gets a session built without it. */
     const off = [...(current.toolsOff ?? [])].sort().join('|');
-    return [repo ? `${repo.id}:${repoState}` : 'none', writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`].join(';');
+    /* Skills are in the system prompt, which a session keeps: one added mid-thread (attach_skill's card) reopens it. */
+    const skills = [...(current.skillIds ?? [])].sort().join(',');
+    return [repo ? `${repo.id}:${repoState}` : 'none', writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `skills:${skills}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -2065,6 +2070,13 @@ export class Orchestrator {
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
+      setupRun: {
+        asked: () => current().asked,
+        onChanged: (gained) => {
+          current().toolsChanged = true;
+          if (gained) current().gained.push(gained);
+        },
+      },
       runRoutine: this.opts.runRoutine ? (routineId) => this.opts.runRoutine!(routineId, current().startedBy) : null,
       jobs: this.jobs && this.store.jobs.forThread(thread.id) ? this.jobs : null,
       store: this.store,
@@ -2211,6 +2223,9 @@ export class Orchestrator {
           store: this.store,
           botId: bot.id,
           botName: bot.name,
+          threadId: thread.id,
+          runId: () => current().runId,
+          unattended: () => current().unattended,
           askedThisRun: () => current().asked,
           ...(repos && vault && !repoReady
             ? { bind: (ref) => bindRepoForBot({ store: this.store, vault, repos, bus: this.bus }, bot.id, ref) }
@@ -2224,8 +2239,9 @@ export class Orchestrator {
                 },
               }
             : {}),
-          onChanged: () => {
+          onChanged: (gained) => {
             current().toolsChanged = true;
+            if (gained) current().gained.push(gained);
           },
           bus: this.bus,
         }),

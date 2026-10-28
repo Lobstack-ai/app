@@ -3,6 +3,7 @@ import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
 import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
+import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
 import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
@@ -1454,6 +1455,13 @@ runs.push(...LOGIN_RUNS);
 steps.push(...LOGIN_STEPS);
 toolCalls.push(...LOGIN_TOOL_CALLS);
 
+/* In-chat setup (fixtures/setup.ts): Triage asks for Notion, Linear, Stripe and a skill with one card each. */
+threads.push(...SETUP_THREADS);
+messages.push(...SETUP_MESSAGES);
+runs.push(...SETUP_RUNS);
+steps.push(...SETUP_STEPS);
+toolCalls.push(...SETUP_TOOL_CALLS);
+
 /* ------------------------------------------------------------------ */
 /* Approvals                                                           */
 /* ------------------------------------------------------------------ */
@@ -1628,6 +1636,7 @@ const approvals: Approval[] = [
   },
 ];
 approvals.push(...LOGIN_APPROVALS);
+approvals.push(...SETUP_APPROVALS);
 
 /* ------------------------------------------------------------------ */
 /* Triggers                                                            */
@@ -3006,6 +3015,21 @@ export class FixtureTransport implements Transport {
         case 'connector.signInOptions':
           return { providers: ['github', 'slack', 'notion', 'linear'], relay: 'https://www.lobstack.ai' };
         case 'connector.signIn':
+          /* The in-chat setup scene's sign-in finishes after a beat, so its card can be seen to carry on. */
+          if (p['kind'] === SETUP_SIGNIN_KIND) {
+            const claimId = `sgn_demo_${(this.#seq += 1)}`;
+            this.#later(1_400, () => {
+              const connector = this.#addConnector(SETUP_SIGNIN_KIND);
+              this.#emit('connector.signInResult', { claimId, status: 'done', connectorId: connector.id });
+            });
+            return {
+              claimId,
+              url: 'https://mcp.notion.com/authorize?demo=1',
+              code: '',
+              expiresAt: new Date(Date.now() + 600_000).toISOString(),
+              mode: 'mcp',
+            };
+          }
           // Waits forever: the demo has no relay to finish against.
           return {
             claimId: 'sgn_demo',
@@ -3885,6 +3909,15 @@ export class FixtureTransport implements Transport {
       }
       this.#emit('approval.resolved', { approval });
 
+      /* An in-chat setup card's yes (fixtures/setup.ts): the run carries on and says so. */
+      const after = decision === 'deny' ? undefined : SETUP_CONTINUES[approval.id];
+      const said = after ? messages.find((m) => m.id === runs.find((r) => r.id === approval.runId)?.messageId) : undefined;
+      if (after && said) {
+        this.#later(800, () => {
+          said.bodyMd = after;
+          this.#emit('message.updated', { message: { ...said } });
+        });
+      }
       const run = runs.find((r) => r.id === approval.runId);
       if (run) {
         run.status = decision === 'deny' ? 'done' : 'running';

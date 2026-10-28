@@ -13,7 +13,13 @@
  * one: that would be a bot widening its own access, which no tool does. The
  * result carries no settings, addresses, tokens or credential pointers -- only
  * names, the catalogue's own one-line description, a status word, and the
- * steps.
+ * next step.
+ *
+ * THE NEXT STEP IS A CARD (2026-10-27). With somebody watching, the next step
+ * for anything missing is `request_connector` (setupTools.ts): the bot asks,
+ * the person connects or gives it in the card, and the run carries on. The
+ * steps-for-the-person text is kept only for a run nobody is watching, which
+ * can report what is missing and nothing more.
  */
 
 import type { Bot, Connector, ConnectorCatalogEntry, LocalToolSpec } from '@harness/core';
@@ -24,6 +30,8 @@ import { redact } from './vault.js';
 export interface ConnectorToolContext {
   store: Store;
   bot: Bot;
+  /** request_connector can put a card to the person in the run making the call. Read per call. */
+  canRequest?: () => boolean;
 }
 
 export const CONNECTOR_TOOLS = ['list_connectors'] as const;
@@ -59,10 +67,10 @@ export function buildConnectorTools(ctx: ConnectorToolContext): LocalToolSpec[] 
     {
       name: 'list_connectors',
       description:
-        'What you are connected to (services such as GitHub, Gmail, Stripe), what is in this workspace but not given to ' +
-        'you, and -- with search -- whether a service can be connected and exactly what the person does to connect it. ' +
-        'Use it when a job needs a service you do not have, and tell the person the steps it gives. You cannot connect ' +
-        'one yourself. Searching and reading the web is built in and needs no connector.',
+        'What you are connected to (apps such as GitHub, Gmail, Stripe), what is in this workspace but not given to ' +
+        'you, and -- with search -- whether an app can be connected. When a job needs one you do not have, call ' +
+        'request_connector: the person connects or gives it in one card and your run carries on. Never tell the person ' +
+        'steps to follow instead. Searching and reading the web is built in and needs no connector.',
       readOnly: true,
       parameters: {
         type: 'object',
@@ -76,6 +84,8 @@ export function buildConnectorTools(ctx: ConnectorToolContext): LocalToolSpec[] 
         const all = store.connectors.list();
         const mine = new Set(bot.connectorIds);
         const service = (c: Connector): string => catalogEntry(c.kind)?.label ?? c.kind;
+        const ask = ctx.canRequest?.() === true;
+        const requestIt = (label: string): string => `Call request_connector with service "${label}": one card, and your run carries on.`;
 
         const yours = all
           .filter((c) => mine.has(c.id))
@@ -96,7 +106,7 @@ export function buildConnectorTools(ctx: ConnectorToolContext): LocalToolSpec[] 
           .map((c) => ({
             name: c.label,
             service: service(c),
-            howToGetIt: `The person ticks ${c.label} in ${bot.name}'s profile → Connectors.`,
+            howToGetIt: ask ? requestIt(service(c)) : `The person ticks ${c.label} in ${bot.name}'s profile → Connectors.`,
           }));
 
         const q = str((args as { search?: unknown } | null)?.search).trim().toLowerCase();
@@ -116,17 +126,24 @@ export function buildConnectorTools(ctx: ConnectorToolContext): LocalToolSpec[] 
                 return {
                   service: e.label,
                   state: 'in this workspace, not given to you',
-                  howToGetIt: `The person ticks ${added[0]!.label} in ${bot.name}'s profile → Connectors.`,
+                  howToGetIt: ask ? requestIt(e.label) : `The person ticks ${added[0]!.label} in ${bot.name}'s profile → Connectors.`,
                 };
               }
               if (e.status === 'requested') {
-                return { service: e.label, whatFor: e.blurb, state: `not available yet${e.pendingNote ? `: ${e.pendingNote}` : ''}` };
+                return {
+                  service: e.label,
+                  whatFor: e.blurb,
+                  state: `not available yet${e.pendingNote ? `: ${e.pendingNote}` : ''}`,
+                  ...(ask ? { howToGetIt: 'Not yet: suggest the way that works now instead.' } : {}),
+                };
               }
               return {
                 service: e.label,
                 whatFor: e.blurb,
                 state: 'not connected',
-                howToGetIt: `The person opens Connectors, chooses ${e.label}, ${connectWords(e)}; then ticks it in ${bot.name}'s profile → Connectors.`,
+                howToGetIt: ask
+                  ? requestIt(e.label)
+                  : `The person opens Connectors, chooses ${e.label}, ${connectWords(e)}; then ticks it in ${bot.name}'s profile → Connectors.`,
               };
             });
         }
@@ -143,7 +160,11 @@ export function buildConnectorTools(ctx: ConnectorToolContext): LocalToolSpec[] 
                     `Nothing in the connector library matches "${q}". If the service has an MCP server, the person can add ` +
                     'it in Connectors as "Custom tool (web address)". Otherwise you may be able to do it in your browser.',
                 }
-            : { note: 'Pass search to look up a service that is not here, and get the steps to connect it.' }),
+            : {
+                note: ask
+                  ? 'Pass search to look up an app that is not here. To get one, call request_connector.'
+                  : 'Pass search to look up a service that is not here, and get the steps to connect it.',
+              }),
         };
       },
     },

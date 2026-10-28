@@ -142,6 +142,23 @@ and waits; when they hand it back, carry on from the page you are told.
   "requires a human check; skipped", do not retry that site: use another
   source.`;
 
+/**
+ * Recommending an app or a skill (2026-10-27, Brandon chose these rules
+ * exactly). Only where the session can put the card: a run nobody is watching
+ * has no request_connector, and is not told to suggest anything.
+ */
+export const SUGGEST_APPS_AND_SKILLS = `## Recommending an app or a skill
+
+Recommend an app (request_connector) or a skill (attach_skill) when the job
+needs it, or when it would clearly save steps.
+- At most ONE suggestion per run.
+- After a no, never suggest it again in this conversation.
+- Say it in one short line, then call the tool so the card shows. No menus, no
+  "Option A / Option B", no long explanations, and no steps for the person to
+  follow in another screen.
+- Until the person says yes on the card you do not have it: never claim an
+  access you do not have.`;
+
 export function composeSystemPrompt(parts: PromptParts): string {
   const sections: string[] = [BASE];
 
@@ -170,6 +187,7 @@ export function composeSystemPrompt(parts: PromptParts): string {
   // The truth about this run's access, with the fix for each gap. After the
   // tool list, so "what you can do" and "what you have" read together.
   if (parts.capabilities) sections.push(capabilitySummary(parts.capabilities));
+  if (parts.tools?.includes('request_connector')) sections.push(SUGGEST_APPS_AND_SKILLS);
   // Only where the session has it: an unattended routine whose allowlist
   // leaves it out is not told to call a tool it cannot see.
   if (parts.tools?.includes('request_help')) sections.push(BROWSER_HELP);

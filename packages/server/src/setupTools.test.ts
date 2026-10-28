@@ -137,7 +137,7 @@ describe('the setup tools', () => {
 
   it('are setup approvals: always asked, never "always allow"', () => {
     const t = tools();
-    expect([...t.byName.keys()].sort()).toEqual(['request_computer_control', 'request_connector_writes', 'request_repo_binding']);
+    expect([...t.byName.keys()].sort()).toEqual(['request_computer_control', 'request_connector', 'request_connector_writes', 'request_repo_binding']);
     for (const tool of t.byName.values()) expect(tool.kind).toBe('setup');
   });
 
@@ -186,7 +186,7 @@ describe('the setup tools', () => {
 
   it('only offers what can be had: no bind without repositories, no screen without desktop control', () => {
     const t = tools({ bind: undefined, desktop: undefined } as never);
-    expect([...t.byName.keys()]).toEqual(['request_connector_writes']);
+    expect([...t.byName.keys()]).toEqual(['request_connector_writes', 'request_connector']);
   });
 });
 
