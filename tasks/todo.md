@@ -10,25 +10,33 @@ approval rendered differently: connect flows reuse ConnectorSignIn / ConnectorFi
 `connector.add`; the yes is `approval.decide`; the handler ticks the connector (or installs and
 binds the skill) and sets `toolsChanged`, so the orchestrator reopens the session and continues.
 
-- [ ] Server: `request_connector` (service, reason) in setupTools.ts
-  - [ ] grant: workspace has it, agent doesn't -> "Give <Agent> access to <App>"; yes ticks it
-  - [ ] connect: not in workspace -> card connects inline; yes ticks the new connector
-  - [ ] requested / not offered / unknown -> no card, plain reason back to the model
-  - [ ] one card per service per run; declined in this thread is not asked again; a no in
+- [x] Server: `request_connector` (service, reason) in setupTools.ts
+  - [x] grant: workspace has it, agent doesn't -> "Give <Agent> access to <App>"; yes ticks it
+  - [x] connect: not in workspace -> card connects inline; yes ticks the new connector
+  - [x] requested / not offered / unknown -> no card, plain reason back to the model
+  - [x] one card per service per run; declined in this thread is not asked again; a no in
         this run stops further suggestions; unattended refused per call
-  - [ ] result carries names only (no token, no field value, no config)
-- [ ] `list_connectors`: point at request_connector instead of person steps (when it can ask)
-- [ ] Skills: `search` on list_skills; attach_skill joins the setup rules (once per run,
+  - [x] result carries names only (no token, no field value, no config)
+- [x] `list_connectors`: point at request_connector instead of person steps (when it can ask)
+- [x] Skills: `search` on list_skills; attach_skill joins the setup rules (once per run,
       decline remembered, unattended refused) and reopens the run with the skill loaded
-- [ ] Prompt: proactive rule (needed OR clearly saves steps; at most one per run; never after a
+- [x] Prompt: proactive rule (needed OR clearly saves steps; at most one per run; never after a
       no; one short line + the card; no menus); capabilities line; tool families
-- [ ] UI: SetupCards (connect / give access / skill) in the thread and the inbox, the
+- [x] UI: SetupCards (connect / give access / skill) in the thread and the inbox, the
       SecureForm look; simple-mode words; dark + light; no red; gold only on approved
-- [ ] Fixtures: a scene with connect (waiting -> signed in -> continued), give access, skill
-- [ ] Tests: server (three outcomes, once per run, decline remembered, unattended, no secret
+- [x] Fixtures: a scene with connect (waiting -> signed in -> continued), give access, skill
+- [x] Tests: server (three outcomes, once per run, decline remembered, unattended, no secret
       in results); ui (cards, simple and advanced); all existing green
-- [ ] Screenshots dark + light of each state -> /tmp/claude-0/in-chat-setup/
-- [ ] Commit in logical commits, push claude/in-chat-setup
+- [x] Screenshots dark + light of each state -> /tmp/claude-0/in-chat-setup/
+- [x] Commit in logical commits, push claude/in-chat-setup
+
+## Review (2026-10-27)
+
+- No new RPC, no PROTOCOL_VERSION bump: the card is the setup approval (`approval.decide`), connecting is
+  `connector.signIn` / `connector.add`, and the server's handler does the ticking.
+- Tests: server +18 (inChatSetup.test.ts, including four end-to-end runs on the mock engine), ui +7
+  (SetupCard.test.tsx); core 815, server 1656, ui 1153 all green; `pnpm -r typecheck` clean.
+- Screenshots: /tmp/claude-0/in-chat-setup/ (advanced and simple, dark and light).
 
 # Agents as plugins: connectors, skills, schedules (2026-10-20)
 
