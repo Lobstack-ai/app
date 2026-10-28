@@ -1,0 +1,63 @@
+Scope: all 9 workspace projects
+Lockfile is up to date, resolution step is skipped
+Packages: +414
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Progress: resolved 0, reused 0, downloaded 25, added 8
+Progress: resolved 0, reused 0, downloaded 48, added 16
+Progress: resolved 0, reused 0, downloaded 59, added 20
+Progress: resolved 0, reused 0, downloaded 63, added 22
+Progress: resolved 0, reused 0, downloaded 71, added 24
+Progress: resolved 0, reused 0, downloaded 105, added 36
+Progress: resolved 0, reused 0, downloaded 130, added 44
+Progress: resolved 0, reused 0, downloaded 139, added 48
+Progress: resolved 0, reused 0, downloaded 142, added 48
+Progress: resolved 0, reused 0, downloaded 171, added 54
+Progress: resolved 0, reused 0, downloaded 242, added 96
+Progress: resolved 0, reused 0, downloaded 280, added 111
+Progress: resolved 0, reused 0, downloaded 305, added 120
+Progress: resolved 0, reused 0, downloaded 306, added 120
+Progress: resolved 0, reused 0, downloaded 366, added 132
+Progress: resolved 0, reused 0, downloaded 395, added 141
+Progress: resolved 0, reused 0, downloaded 411, added 372
+Progress: resolved 0, reused 0, downloaded 411, added 414, done
+node_modules/koffi install$ node ./cnoke.cjs -P . -D src/koffi --prebuild --release
+node_modules/better-sqlite3 install$ prebuild-install || node-gyp rebuild --release
+node_modules/esbuild postinstall$ node install.js
+node_modules/vite/node_modules/esbuild postinstall$ node install.js
+node_modules/vite/node_modules/esbuild postinstall: Done
+node_modules/esbuild postinstall: Done
+node_modules/koffi install: Done
+node_modules/better-sqlite3 install: Done
+
+Done in 18.6s using pnpm v10.28.0
+
+> agent-harness@0.11.21 verify /Users/runner/work/app/app
+> node scripts/verify.mjs --phase=pkg
+
+
+  [1mPhase verification[0m
+
+[36mPKG[0m  [1mThe installed app does not need the workspace[0m
+     [32m✓[0m  the daemon packages
+     [32m✓[0m  a Node runtime ships with it
+     [32m✓[0m  so does its database module
+     [32m✓[0m  and the terminal's pseudo-terminal, which the shipped runtime loads[2m  @lydell/node-pty-darwin-arm64[0m
+     [32m✓[0m  and npx, which every connector needs
+     [32m✓[0m  and the browser driver, with no browser to download
+     [32m✓[0m  it starts with no workspace anywhere above it
+     [32m✓[0m  the shell's origin alone does not get in; its token does[2m  any local program can send Origin: tauri://localhost[0m
+     [32m✓[0m  the vault key never reached disk[2m  a key from the shell is kept in the keychain, not beside the vault[0m
+     [31m✗[0m  the database opens and the workspace seeds
+     [32m✓[0m  it finds its own product.config.json
+     [32m✓[0m  the packaged browser server starts, cheaply, with the web tools[2m  335 ms to list 16 tools[0m
+     [32m✓[0m  web_fetch reads a page with no browser at all
+     [32m✓[0m  and it drives a real browser found on this machine, with nothing downloaded
+     [32m✓[0m  the packaged built-in server starts, and every wallet tool is read-only[2m  list_addresses, get_balances[0m
+     [32m✓[0m  and the packaged daemon is gone once verify is done with it[2m  port 8796[0m
+
+  [1m15 passed[0m[31m, 1 failed[0m
+
+  [31m✗[0m PKG  the database opens and the workspace seeds
+
+ ELIFECYCLE  Command failed with exit code 1.
