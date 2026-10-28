@@ -69,6 +69,7 @@ import type { Scorecard, ScoredRun } from './outcomes.js';
 import type { AgentPerformance, WorkspacePerformance } from './metrics.js';
 import type { ComputerAction } from './computer.js';
 import type { LoginInput, LoginRequest, SavedLogin } from './logins.js';
+import type { BankInput, CardInput, SavedBankAccount, SavedCard, SavedSecret, SecretInput, SecureRequest, SecureSubmit } from './credentials.js';
 import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, CatchUpPolicy, DesignInfo, KeyModifier, PagePoint, WorkflowRun, WorkflowStep } from './canvas.js';
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
@@ -119,11 +120,15 @@ import type {
  * 6 from 0.11.21: saved logins (`login.list`, `login.save`, `login.remove`,
  * `login.reveal`, `login.requests`, `login.submit`, `login.skip`).
  *
+ * 7 from 0.11.22: API keys, cards and bank accounts (`secret.*`, `card.*`,
+ * `bank.*`: list, save, remove, reveal) and the secure form for them
+ * (`secure.requests`, `secure.submit`, `secure.skip`, `secure.cvc`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -788,6 +793,38 @@ export interface MethodParams {
   'login.submit': { requestId: Id; site: string; username: string; password: string; includeSubdomains?: boolean; allowUnattended?: boolean };
   /** The person would rather not save a login: the agent is told and carries on without. */
   'login.skip': { requestId: Id };
+  /**
+   * API keys, cards and bank accounts (core credentials.ts). Each answers for
+   * the caller's own only. None of these answers carries a value, a full card
+   * number or a full account number, except the three `*.reveal` methods,
+   * which answer the workspace owner only.
+   */
+  'secret.list': Record<string, never>;
+  /** New (no id) or an edit. No value on an edit keeps the saved one. `agents` replaces who may use it. */
+  'secret.save': SecretInput;
+  'secret.remove': { id: Id };
+  'secret.reveal': { id: Id };
+  'card.list': Record<string, never>;
+  /** No number on an edit keeps the saved one. Never a CVC: it is asked for on the payment's card. */
+  'card.save': CardInput;
+  'card.remove': { id: Id };
+  /** The full number, for the owner's own Settings. */
+  'card.reveal': { id: Id };
+  'bank.list': Record<string, never>;
+  'bank.save': BankInput;
+  'bank.remove': { id: Id };
+  'bank.reveal': { id: Id };
+  /** Agents' requests for a key, a card or a bank account still waiting. */
+  'secure.requests': Record<string, never>;
+  /** The secure form, filled. The value goes from here to the vault and nowhere else. */
+  'secure.submit': SecureSubmit;
+  'secure.skip': { requestId: Id };
+  /**
+   * The security code for ONE checkout fill, typed on its approval card and
+   * sent just before Approve. Held in memory for that fill only, then
+   * forgotten; never written to disk, never in a transcript.
+   */
+  'secure.cvc': { approvalId: Id; cvc: string };
   /** Which ways the agents can search, and whether a key is saved for each. Never a key. */
   'search.get': Record<string, never>;
   /** Save (or, with '', forget) the person's own key for a search API. Admin only. */
@@ -1469,6 +1506,22 @@ export interface MethodResults {
   'login.requests': LoginRequest[];
   'login.submit': { login: SavedLogin };
   'login.skip': { ok: boolean };
+  'secret.list': SavedSecret[];
+  'secret.save': SavedSecret;
+  'secret.remove': { ok: boolean };
+  'secret.reveal': { value: string };
+  'card.list': SavedCard[];
+  'card.save': SavedCard;
+  'card.remove': { ok: boolean };
+  'card.reveal': { number: string; cardholder: string; postcode: string };
+  'bank.list': SavedBankAccount[];
+  'bank.save': SavedBankAccount;
+  'bank.remove': { ok: boolean };
+  'bank.reveal': { holder: string; routing: string; account: string; iban: string; swift: string };
+  'secure.requests': SecureRequest[];
+  'secure.submit': { ok: boolean };
+  'secure.skip': { ok: boolean };
+  'secure.cvc': { ok: boolean };
   'search.get': SearchSettingsView;
   'search.set': SearchSettingsView;
   'computer.stop': { stopped: number };
@@ -2138,6 +2191,10 @@ export interface EventPayloads {
    * window hears this, and each asks `login.list` for its own.
    */
   'logins.changed': Record<string, never>;
+  /** The agents' requests for a key, a card or a bank account, whole, whenever one is made or ends. */
+  'secure.requests': { requests: SecureRequest[] };
+  /** Somebody's keys, cards or bank accounts changed. No list: each window asks for its own. */
+  'credentials.changed': Record<string, never>;
   /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
   'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */

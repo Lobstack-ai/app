@@ -57,3 +57,4 @@ export * from './replay.js';
 export * from './autonomy.js';
 export * from './approvalRules.js';
 export * from './logins.js';
+export * from './credentials.js';
