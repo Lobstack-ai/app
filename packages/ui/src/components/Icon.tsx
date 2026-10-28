@@ -290,6 +290,29 @@ export const Lock = (p: Props): JSX.Element => (
   </Svg>
 );
 
+/** A saved key: an API key or token the agent uses by name. */
+export const KeyIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <circle cx="5.4" cy="10.6" r="2.6" />
+    <path d="M7.3 8.7l5.9-5.9M11.2 4.8l1.6 1.6M9.6 6.4l1.3 1.3" />
+  </Svg>
+);
+
+/** A saved payment card. */
+export const CardIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <rect x="2" y="3.8" width="12" height="8.4" rx="1.6" />
+    <path d="M2 6.6h12M4.4 9.8h2.4" />
+  </Svg>
+);
+
+/** A saved bank account. */
+export const BankIcon = (p: Props): JSX.Element => (
+  <Svg {...p}>
+    <path d="M2.4 6.2L8 3l5.6 3.2M3 13h10M4.2 7.4v4M6.7 7.4v4M9.3 7.4v4M11.8 7.4v4" />
+  </Svg>
+);
+
 /** The person's hand on the page: Take Over. */
 export const Hand = (p: Props): JSX.Element => (
   <Svg {...p}>

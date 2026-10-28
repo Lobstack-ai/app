@@ -48,6 +48,8 @@ export interface CapabilityState {
   unattended: boolean;
   /** The local tools this run was given, by name. */
   tools: readonly string[];
+  /** The saved keys this agent may use (credentials.ts), by name. Never a value. */
+  keys?: readonly string[];
 }
 
 /** The tools that fix a gap. */
@@ -77,6 +79,19 @@ export function capabilitySummary(s: CapabilityState): string {
     lines.push('- Repository: none is bound, so you have no command line. To work on code, call request_repo_binding with the repo (owner/name or URL).');
   } else {
     lines.push('- Repository: none is bound, so you have no command line in this run.');
+  }
+
+  const keys = s.keys ?? [];
+  if (keys.length) {
+    lines.push(
+      `- Saved keys: ${keys.map((k) => `$${k}`).join(', ')} ${keys.length === 1 ? 'is' : 'are'} in the environment of your shell commands and local connectors. Write the name; never print a value.` +
+        (has('request_secret') ? ' For another, call request_secret.' : ''),
+    );
+  } else if (has('request_secret')) {
+    lines.push('- Saved keys: none yet. When a job needs an API key or token, write one short line and call request_secret.');
+  }
+  if (has('fill_payment')) {
+    lines.push('- Paying: fill_payment fills a saved card or bank account on the checkout page; every fill asks the person, and you press Pay yourself afterwards.');
   }
 
   for (const c of s.connectors) {

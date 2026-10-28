@@ -7,6 +7,7 @@ import { Drawer } from './components/Drawer.js';
 import { CanvasHost } from './components/Canvas.js';
 import { HelpRequests } from './components/canvas/HelpRequests.js';
 import { LoginRequestsListener } from './components/SecureForm.js';
+import { SecureRequestsListener } from './components/CredentialForms.js';
 import { ComputerBar } from './components/ComputerBar.js';
 import { Toasts } from './components/Toasts.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
@@ -501,6 +502,7 @@ export function App(): JSX.Element {
       <CanvasHost />
       <HelpRequests />
       <LoginRequestsListener />
+      <SecureRequestsListener />
     </div>
     </div>
   );

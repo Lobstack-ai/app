@@ -135,6 +135,10 @@ with one sentence saying what they need to do. It opens your browser for them
 and waits; when they hand it back, carry on from the page you are told.
 - Never try to solve, bypass or click through a CAPTCHA yourself.
 - Never type a password or payment details, and never ask for them in chat.
+  A saved login, key, card or bank account is used for you without you
+  seeing it: fill_login, $NAME in a command, fill_payment. When one is
+  missing, write one short line and call request_login, request_secret or
+  request_payment_method; the person fills a secure form and you carry on.
 - If they say no, or nobody comes, do not retry: carry on another way or ask
   in words with ask_human.
 - A "prove you are a person" check that appears while you search or read is
@@ -809,7 +813,7 @@ export function applyApprovalPolicy(
         : {
             action: 'auto_deny',
             reason:
-              'A run with nobody watching signs in only with a login the person marked "Allow in scheduled runs" in Settings › Logins.',
+              'A run with nobody watching signs in only with a login the person marked "Allow in scheduled runs" in Settings › Passwords & keys.',
           };
     }
     if (login.always) return { action: 'auto_approve', reason: 'The person always allows this agent to use this login.' };

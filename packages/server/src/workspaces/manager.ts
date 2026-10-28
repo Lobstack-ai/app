@@ -36,6 +36,7 @@
 
 import type { LiveBrowserHub } from '../liveBrowser.js';
 import type { LoginVault } from '../logins.js';
+import type { CredentialVault } from '../credentials.js';
 import type { TerminalHub } from '../terminal.js';
 import type { Renderer } from '@harness/browser/render';
 import type { EventName, EventPayloads, WorkspaceSummary } from '@harness/core';
@@ -127,6 +128,8 @@ export interface WorkspaceManagerOptions {
   liveBrowser?: LiveBrowserHub | null;
   /** Saved logins, one list for the whole install. See logins.ts. */
   logins?: LoginVault | null;
+  /** Saved keys, cards and bank accounts, one list for the whole install. See credentials.ts. */
+  credentials?: CredentialVault | null;
   /** The integrated terminal, one for the whole daemon; bots' commands stream into it. See terminal.ts. */
   terminal?: TerminalHub | null;
   /** This computer's desktop driver (E8.2), shared by every workspace. Null where there is none. */
@@ -517,6 +520,7 @@ export class WorkspaceManager {
       ...(this.opts.userMemory ? { userMemory: this.opts.userMemory } : {}),
       ...(this.opts.liveBrowser ? { liveBrowser: this.opts.liveBrowser } : {}),
       ...(this.opts.logins ? { logins: this.opts.logins } : {}),
+      ...(this.opts.credentials ? { credentials: this.opts.credentials } : {}),
       ...(this.opts.terminal ? { terminal: this.opts.terminal } : {}),
       ...(this.opts.triggerTools
         ? { triggerTools: () => this.opts.triggerTools!({ id, store, bus }) }

@@ -469,3 +469,99 @@ export function pageMarkLoginFields(nonce: string): LoginFields {
   if (user) user.setAttribute('data-lobstack-fill', `${nonce}-u`);
   return { password: password !== null, username: user !== null, refusal: null };
 }
+
+/* ------------------------------------------------------------------ */
+/* Saved cards and bank accounts (checkout.ts)                          */
+/* ------------------------------------------------------------------ */
+
+/** The fields a checkout fill knows how to fill. */
+export type PaymentRole =
+  | 'cardNumber' | 'cardName' | 'cardExp' | 'cardExpMonth' | 'cardExpYear' | 'cardCvc' | 'postcode'
+  | 'bankHolder' | 'bankRouting' | 'bankAccount' | 'bankAccountConfirm' | 'bankIban' | 'bankSwift';
+
+/**
+ * Find the card or bank fields in THIS document and mark each with
+ * `data-lobstack-fill="<nonce>-<role>"`. Returns the roles marked, and for
+ * each two-digit-year or select field what it takes. Values are never read.
+ *
+ * The browser autofill names come first (`autocomplete="cc-number"` and the
+ * rest are what a checkout built to be filled uses); then the field's name,
+ * id, placeholder and label. One field per role: the first visible, enabled
+ * one. The mark stays, and `pageDescribeElements` withholds what it holds.
+ *
+ * Runs in the page. Self-contained by necessity; see the module comment.
+ */
+export function pageMarkPaymentFields(arg: { nonce: string; kind: 'card' | 'bank' }): { roles: string[]; shortYear: boolean } {
+  const { nonce, kind } = arg;
+  const visible = (el: HTMLElement): boolean => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) !== 0;
+  };
+  const labelOf = (el: HTMLElement): string => {
+    const id = el.getAttribute('id');
+    const forLabel = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent ?? '' : '';
+    const wrapping = el.closest('label')?.textContent ?? '';
+    return [
+      el.getAttribute('name') ?? '',
+      id ?? '',
+      el.getAttribute('placeholder') ?? '',
+      el.getAttribute('aria-label') ?? '',
+      el.getAttribute('data-elements-stable-field-name') ?? '',
+      forLabel,
+      wrapping,
+    ].join(' ');
+  };
+  const fields = (Array.from(document.querySelectorAll('input, select')) as Array<HTMLInputElement | HTMLSelectElement>).filter((el) => {
+    const type = (el.getAttribute('type') ?? 'text').toLowerCase();
+    if (el instanceof HTMLInputElement && ['hidden', 'submit', 'button', 'checkbox', 'radio', 'password', 'file', 'image', 'reset'].includes(type)) return false;
+    return !el.disabled && !(el instanceof HTMLInputElement && el.readOnly) && visible(el);
+  });
+
+  const rules: Array<{ role: string; ac: RegExp; words: RegExp; not?: RegExp }> =
+    kind === 'card'
+      ? [
+          { role: 'cardNumber', ac: /cc-number/, words: /card.?(number|no\b|num)|cardnumber|ccnum|cc-?number|\bpan\b|credit.?card|debit.?card/i },
+          { role: 'cardName', ac: /cc-name/, words: /name.?on.?card|card.?holder|cardholder|holder.?name/i },
+          { role: 'cardExpMonth', ac: /cc-exp-month/, words: /exp\w*.?month|\bmonth\b|\bmm\b(?!\s*\/)/i, not: /mm\s*\/\s*yy/i },
+          { role: 'cardExpYear', ac: /cc-exp-year/, words: /exp\w*.?year|\byear\b|\byy(yy)?\b(?!\s*\/)/i, not: /\/\s*yy/i },
+          { role: 'cardExp', ac: /^cc-exp$/, words: /expir|exp.?date|mm\s*\/\s*yy|valid.?thru/i },
+          { role: 'cardCvc', ac: /cc-csc/, words: /cvc|cvv|csc|security.?code|card.?code|verification/i },
+          { role: 'postcode', ac: /postal-code/, words: /\bzip\b|zip.?code|postal|post.?code|postcode/i },
+        ]
+      : [
+          { role: 'bankHolder', ac: /^$/, words: /account.?holder|name.?on.?(the.?)?account|account.?name|beneficiary/i },
+          { role: 'bankRouting', ac: /^$/, words: /routing|\baba\b|sort.?code|\bbsb\b|transit/i },
+          { role: 'bankAccountConfirm', ac: /^$/, words: /(confirm|re-?enter|repeat|verify).{0,12}account/i },
+          { role: 'bankAccount', ac: /^$/, words: /account.?(number|no\b|num)|\bacct\b|account$/i, not: /routing|holder|name|iban|confirm|re-?enter|repeat|verify/i },
+          { role: 'bankIban', ac: /^$/, words: /\biban\b/i },
+          { role: 'bankSwift', ac: /^$/, words: /swift|\bbic\b/i },
+        ];
+
+  const taken = new Set<Element>();
+  const roles: string[] = [];
+  let shortYear = false;
+  for (const rule of rules) {
+    const ac = (el: Element): string => (el.getAttribute('autocomplete') ?? '').toLowerCase().trim();
+    const byAc = rule.ac.source !== '^$' ? fields.find((el) => !taken.has(el) && rule.ac.test(ac(el))) : undefined;
+    const byWords =
+      byAc ??
+      fields.find((el) => {
+        if (taken.has(el)) return false;
+        /* A field the autofill names as something else is that thing. */
+        if (/^cc-|postal-code/.test(ac(el)) && !rule.ac.test(ac(el))) return false;
+        const words = labelOf(el as HTMLElement);
+        return rule.words.test(words) && !(rule.not && rule.not.test(words));
+      });
+    if (!byWords) continue;
+    taken.add(byWords);
+    byWords.setAttribute('data-lobstack-fill', `${nonce}-${rule.role}`);
+    roles.push(rule.role);
+    if (rule.role === 'cardExpYear' && byWords instanceof HTMLInputElement) {
+      const max = Number(byWords.getAttribute('maxlength') ?? '0');
+      shortYear = max === 2 || /\byy\b/i.test(byWords.getAttribute('placeholder') ?? '');
+    }
+  }
+  return { roles, shortYear };
+}

@@ -170,6 +170,24 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
       'the work needs; the run continues after a yes.',
   },
   {
+    id: 'vault',
+    title: 'Logins, keys and payments',
+    tools: [
+      'list_logins',
+      'request_login',
+      'fill_login',
+      'list_secrets',
+      'request_secret',
+      'list_payment_methods',
+      'request_payment_method',
+      'fill_payment',
+    ],
+    purpose:
+      'The person\'s saved logins, keys, cards and bank accounts, which you use without ever seeing a value. When one is ' +
+      'missing, say so in one short line and call its request tool: a secure form in the chat, and the run carries on. ' +
+      'Every fill_payment asks the person, and it never presses Pay.',
+  },
+  {
     id: 'computer',
     title: "The person's computer",
     tools: ['computer_screenshot', 'computer_click', 'computer_type', 'computer_key', 'computer_scroll', 'computer_open_app'],

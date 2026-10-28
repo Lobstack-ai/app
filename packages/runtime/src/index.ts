@@ -17,7 +17,7 @@ import { createMockRuntime, type MockRuntimeOptions } from './mock.js';
 export { createByokRuntime, VENDOR_BASE_URL as BYOK_VENDOR_BASE_URL, type ByokRuntimeOptions, type ByokVendor } from './byok.js';
 export { createCopilotRuntime, resolveCopilotCli, type CopilotRuntimeOptions } from './copilot.js';
 export { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.js';
-export { McpPool, flattenToolResult, splitWireName, redactWithSpec, NS, type McpTool, type McpServerStatus, type StartLog } from './mcp.js';
+export { McpPool, flattenToolResult, splitWireName, redactWithSpec, setConnectorResultFilter, NS, type McpTool, type McpServerStatus, type StartLog } from './mcp.js';
 export { describeStartFailure, formatStartLog, type StartFailure } from './startFailure.js';
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
 
