@@ -82,7 +82,9 @@ export interface LiveSession {
   /** Boxes a still picture paints over: fields filled from the vault, card fields (session.ts). */
   secretFieldMasks?(page: Page): import('playwright-core').Locator[];
   /** Hold (or let go of) the agent's own page actions while a payment card is waiting (session.ts). */
-  setPaymentHold?(on: boolean): void;
+  setPaymentHold?(on: boolean, id?: string): void;
+  /** Whether the document a card was filled into is still open (session.ts `filledPageOpen`). */
+  filledPageOpen?(): Promise<boolean>;
   /** The checkout in front, for a payment's approval card (session.ts `inspectCheckout`). */
   inspectCheckout?(): Promise<CheckoutInspection>;
   /** Fill a saved card or bank account into it (session.ts `fillPayment`). */
@@ -261,7 +263,7 @@ export class LiveChannel {
       while ((at = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, at);
         buffer = buffer.slice(at + 1);
-        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment; on?: boolean };
+        let msg: { type?: string; token?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment; on?: boolean; hold?: string };
         try {
           msg = JSON.parse(line) as typeof msg;
         } catch {
@@ -289,7 +291,7 @@ export class LiveChannel {
     socket.on('error', gone);
   }
 
-  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment; on?: boolean }): Promise<void> {
+  private async handle(socket: Socket, msg: { type?: string; event?: LiveInput; id?: string; width?: number; height?: number; login?: LiveLogin; payment?: LivePayment; on?: boolean; hold?: string }): Promise<void> {
     switch (msg.type) {
       case 'watch':
         this.watchers.add(socket);
@@ -355,8 +357,13 @@ export class LiveChannel {
         this.send(socket, { type: 'inspected', id, inspection: { ...inspection, reason: inspection.reason === null ? null : this.mask(inspection.reason) } });
         return;
       }
+      case 'filledcheck': {
+        const open = this.session.filledPageOpen ? await this.session.filledPageOpen().catch(() => true) : null;
+        this.send(socket, { type: 'filledstate', id: msg.id ?? '', open });
+        return;
+      }
       case 'hold': {
-        this.session.setPaymentHold?.(msg.on === true);
+        this.session.setPaymentHold?.(msg.on === true, typeof msg.hold === 'string' && msg.hold ? msg.hold : undefined);
         this.send(socket, { type: 'held', id: msg.id ?? '', ok: Boolean(this.session.setPaymentHold) });
         return;
       }

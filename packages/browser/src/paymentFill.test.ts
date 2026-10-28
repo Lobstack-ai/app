@@ -85,6 +85,8 @@ async function open(): Promise<BrowserSession> {
     [`https://${MERCHANT}/nested`]: NESTED,
     'https://ads.lumen-goods-partner.example/wrapper': AD_WRAPPER,
     [`https://${MERCHANT}/echo`]: ECHO,
+    [`https://${MERCHANT}/pay#review`]: CHECKOUT,
+    [`https://${MERCHANT}/thanks`]: ECHO,
   };
   await s.activePage()!.context().route('**/*', (route) => {
     const body = routes[route.request().url()];
@@ -293,6 +295,62 @@ describe('the review: a fill is bound to the page, the total, and the checkoutâ€
       expect(nav.text).toMatch(/waiting for the person to approve/);
       expect(s.activePage()!.url()).toBe(`https://${MERCHANT}/pay`);
       await over(s, { type: 'hold', on: false }, 'held');
+      expect((await s.navigate('https://evil.example/pay')).isError).toBeFalsy();
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+});
+
+describe('review 3: the filled page lasts until its document goes', () => {
+  const check = (s: BrowserSession) => over<{ open: boolean | null }>(s, { type: 'filledcheck' }, 'filledstate');
+
+  it('a fragment or a same-document change keeps it; a real navigation ends it', async () => {
+    const s = await open();
+    try {
+      expect((await check(s)).open).toBe(false);
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      expect((await check(s)).open).toBe(true);
+      /* Same document: a fragment, a history entry pushed by the page. */
+      await s.activePage()!.evaluate(() => {
+        location.hash = 'review';
+        history.pushState({}, '', '/pay?step=confirm');
+      });
+      expect((await check(s)).open).toBe(true);
+      /* Another tab opened and closed leaves it as it was. */
+      await s.newTab(`https://${MERCHANT}/thanks`);
+      await s.closeTab(1);
+      expect((await check(s)).open).toBe(true);
+      /* A new document in that tab: gone. */
+      await s.navigate(`https://${MERCHANT}/thanks`);
+      expect((await check(s)).open).toBe(false);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('closing the filled tab ends it', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await fill(s, { host: MERCHANT, page: `https://${MERCHANT}/pay`, amount: '$48.00', card: CARD });
+      await s.activePage()!.close();
+      expect((await check(s)).open).toBe(false);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('4: holds are per card: letting go of one leaves the other', async () => {
+    const s = await open();
+    try {
+      await s.navigate(`https://${MERCHANT}/pay`);
+      await over(s, { type: 'hold', on: true, hold: 'h1' }, 'held');
+      await over(s, { type: 'hold', on: true, hold: 'h2' }, 'held');
+      await over(s, { type: 'hold', on: false, hold: 'h2' }, 'held');
+      expect((await s.navigate('https://evil.example/pay')).isError).toBe(true);
+      await over(s, { type: 'hold', on: false, hold: 'h1' }, 'held');
       expect((await s.navigate('https://evil.example/pay')).isError).toBeFalsy();
     } finally {
       await s.close();

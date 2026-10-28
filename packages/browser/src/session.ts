@@ -243,14 +243,18 @@ export class BrowserSession {
    * the page: the card they are reading names this page. Lifted by the daemon
    * once the fill is done or refused, and by itself after twenty minutes.
    */
-  private holdUntil = 0;
+  /* One hold per waiting card (by its hold id), each lifted on its own: a second card refused does not free the first. */
+  private readonly holds = new Map<string, number>();
 
-  setPaymentHold(on: boolean): void {
-    this.holdUntil = on ? Date.now() + 20 * 60_000 : 0;
+  setPaymentHold(on: boolean, id = 'default'): void {
+    if (on) this.holds.set(id, Date.now() + 20 * 60_000);
+    else this.holds.delete(id);
   }
 
   private paymentHeld(): ToolOutcome | null {
-    if (Date.now() >= this.holdUntil) return null;
+    const now = Date.now();
+    for (const [id, until] of this.holds) if (until <= now) this.holds.delete(id);
+    if (this.holds.size === 0) return null;
     return {
       text:
         'A payment on this page is waiting for the person to approve it. Do not navigate, click or type until it is ' +
@@ -1216,6 +1220,45 @@ export class BrowserSession {
     return { ...result, text: this.maskText(result.text), ...(filledOn ? { host: filledOn } : {}) };
   }
 
+  /**
+   * The document a card or account was filled into, until it is gone. The
+   * daemon asks (`filledPageOpen`) after each browser call, and its rule that
+   * every action asks lasts exactly as long as this: until that tab's main
+   * document is replaced (a real navigation) or the tab closes. A fragment,
+   * a history push or a same-URL reload of state inside the page is the same
+   * document, and does not end it. The mark is a random value on the
+   * document's window: a new document does not have it.
+   */
+  private filled: { page: Page; mark: string } | null = null;
+
+  private async markFilled(page: Page): Promise<void> {
+    const mark = randomBytes(8).toString('hex');
+    await page.mainFrame().evaluate((m) => {
+      (window as unknown as { __lobstackFilled?: string }).__lobstackFilled = m;
+    }, mark).catch(() => undefined);
+    this.filled = { page, mark };
+  }
+
+  /** Is the filled document still the one in its tab? True when it cannot be told (mid-navigation): the safe answer. */
+  async filledPageOpen(): Promise<boolean> {
+    const f = this.filled;
+    if (!f) return false;
+    if (f.page.isClosed()) {
+      this.filled = null;
+      return false;
+    }
+    const here = await f.page
+      .mainFrame()
+      .evaluate(() => (window as unknown as { __lobstackFilled?: string }).__lobstackFilled ?? null)
+      .catch(() => undefined);
+    if (here === undefined) return true;
+    if (here !== f.mark) {
+      this.filled = null;
+      return false;
+    }
+    return true;
+  }
+
   /* ---------------------------------------------------------------- */
   /* Saved cards and bank accounts (checkout.ts)                       */
   /* ---------------------------------------------------------------- */
@@ -1404,6 +1447,7 @@ export class BrowserSession {
         filled.push(role);
       }
       filledOn = first.host;
+      await this.markFilled(page);
       this.report('fill_payment', pay.card ? 'Filled the saved card' : 'Filled the saved bank account', page);
 
       const words: Record<string, string> = {

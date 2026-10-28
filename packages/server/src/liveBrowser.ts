@@ -309,7 +309,7 @@ export class LiveBrowserHub {
    * its page is waiting (browser session.ts `setPaymentHold`). Best effort:
    * a bot with no browser has nothing to hold. Resolves when answered.
    */
-  async holdPayment(botId: Id, on: boolean, timeoutMs = 5_000): Promise<boolean> {
+  async holdPayment(botId: Id, on: boolean, hold = 'default', timeoutMs = 5_000): Promise<boolean> {
     const socket = await this.open(botId);
     if (!socket) return false;
     const id = randomBytes(6).toString('hex');
@@ -324,7 +324,30 @@ export class LiveBrowserHub {
         if (m.type === 'held' && m.id === id) done(m.ok === true);
       });
       socket.on('error', () => done(false));
-      socket.write(`${JSON.stringify({ type: 'hold', id, on })}\n`);
+      socket.write(`${JSON.stringify({ type: 'hold', id, on, hold })}\n`);
+    });
+  }
+
+  /**
+   * Whether the document a card was filled into is still open in the bot's
+   * browser (session.ts `filledPageOpen`). Null when it cannot be asked.
+   */
+  async filledPageOpen(botId: Id, timeoutMs = 5_000): Promise<boolean | null> {
+    const socket = await this.open(botId);
+    if (!socket) return null;
+    const id = randomBytes(6).toString('hex');
+    return new Promise((resolve) => {
+      const done = (v: boolean | null): void => {
+        clearTimeout(t);
+        socket.destroy();
+        resolve(v);
+      };
+      const t = setTimeout(() => done(null), timeoutMs);
+      this.lines(socket, (m) => {
+        if (m.type === 'filledstate' && m.id === id) done(typeof m.open === 'boolean' ? m.open : null);
+      });
+      socket.on('error', () => done(null));
+      socket.write(`${JSON.stringify({ type: 'filledcheck', id })}\n`);
     });
   }
 
