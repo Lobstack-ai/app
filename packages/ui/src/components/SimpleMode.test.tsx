@@ -27,23 +27,32 @@ const channel: Channel = {
   createdAt: '2026-10-25T09:00:00.000Z',
 };
 
-function render(node: ReactNode, simple: boolean): string {
+function render(node: ReactNode, simple: boolean, channels: Channel[] = [channel]): string {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
-  store.set({ ready: true, status: 'open', channels: [channel], bots: [], repos: [], reposLoaded: true, simple });
+  store.set({ ready: true, status: 'open', channels, bots: [], repos: [], reposLoaded: true, simple });
   return renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{node}</RuntimeProvider>);
 }
 
 describe('the rail', () => {
-  it('in simple mode: agents, no Channels, and one Connect Apps row in place of Tools', () => {
-    const html = render(<Rail />, true);
+  it('in simple mode: agents, no Channels until there is one, and one Connect Apps row in place of Tools', () => {
+    const html = render(<Rail />, true, []);
     expect(html).toContain('Agents');
     expect(html).not.toContain('Channels');
     expect(html).toContain('Connect Apps');
     expect(html).not.toContain('>Tools<');
     // Automations, Activity and Settings stay.
     for (const label of ['Automations', 'Activity', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
+  });
+
+  /* A channel is a team with a home now (agent channels, step 6): the ones you have are one click away, but making one is still advanced. */
+  it('in simple mode: the channels that exist, with no way to add one from here', () => {
+    const html = render(<Rail />, true);
+    expect(html).toContain('Channels');
+    expect(html).toContain('>eng<');
+    expect(html).not.toContain('New channel');
+    expect(html).not.toContain('No channels yet');
   });
 
   it('in advanced mode: Channels, and Apps & Skills where Tools was', () => {

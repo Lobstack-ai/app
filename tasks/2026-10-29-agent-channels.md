@@ -310,6 +310,50 @@ Shown on the channel home and as a "Waiting on you (N)" button in channel
 conversation headers opening a tray (approve/deny inline, answer choices
 inline, or jump to the conversation).
 
+**As built (steps 6-8):**
+- Core `channelHome.ts` is the pure half: `openQuestion` (the last flow
+  message -- no `partOf`, no system notices -- is an agent's, not still being
+  written, not to a teammate (`askedBotId`), with a non-offer `ask` or ending
+  in "?"; the question is the ask's, else the last line's last sentence, one
+  line, ≤ 200 chars), `waitingItems` (approvals first, then questions, newest
+  first in each), `memberActivities` (a run on your yes wins, else the newest
+  live run in the channel), `channelOverview`. The daemon
+  (`server/channelOverview.ts`) and the fixtures load rows and call it.
+  Items carry `threadTitle`; questions carry `at`. Members:
+  `{ botId, activity, waiting }` (`waiting` = how many items are theirs);
+  `activity` is `{ runId, threadId, threadTitle, state: 'working'|'waiting',
+  label, call }` -- `label` is the latest tool step's raw summary and the
+  window says it with `stepLabel` (the words live in the UI). Threads are
+  `{ thread, lastBy: 'person' | botId | null }`, archived ones left out;
+  questions are looked for in the 20 recent ones (each read with the new
+  `messages.tailByThread`, 12 rows), approvals in all. A DM has no home.
+- The rail, its right-click Open and the palette open the home
+  (`actions.openChannelHome`); `openChannel` (latest conversation) is DMs'.
+  Simple mode's rail lists the channels that exist (no "+", no empty row):
+  a team has to be one click away; making one stays Advanced.
+- Home: purpose (click to edit, Enter saves), "Ask the team" (thread.create
+  for the lead, then message.send with no botId), The team cards (lead
+  first, "Lead" tag; click = its conversation, else its DM), Waiting on you
+  (`ApprovalCard showContext`; questions with choice pills or an answer box,
+  sent to that agent via `actions.answerIn`), Conversations (who spoke
+  last); aside: Brief (edit/remove; a question's remove is "Answered";
+  bylines in Advanced only) and "How this team works" with Agents speak up
+  (the Members drawer keeps its switch). A marked STEP 10 SLOT comment where
+  the Daily summary switch goes. Re-read on channel/thread/message/run/
+  approval/presence events (300 ms debounce) and `step.created` for the
+  runs shown; no polling.
+- Conversation header (`ChannelTeamBar`): faces with a channel-scoped pip,
+  lead first, "+N" past four; the agent mark's workspace-wide ring is
+  hidden there (and on the cards), since it can contradict the pip. A card
+  per face (status, step, Open, "Message X directly"). "Waiting on you (N)"
+  chip opens the tray (same list); its words go at ≤ 1520px, the count
+  stays. The "2 agents working" count (ChannelActivity) is now on the home
+  only: in a conversation the strip says it per member.
+- Fixtures: #ops has `apr_ops_export` (Repo Watcher, run_tl_p2 now
+  `awaiting_approval`) and Ledger's month-end "Want me to re-run…?" waiting;
+  Ledger and Inbox Triage working (the existing demos keep both busy, so it
+  is two working, not one), Repo Watcher needs you, Pipeline free.
+
 ## 9. Team templates
 
 `core/src/teams.ts`: `TeamTemplate { id, name, blurb, purpose, agents: templateId[], lead: templateId, facts: string[], digest: boolean }`.

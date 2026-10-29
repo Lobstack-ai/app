@@ -179,6 +179,8 @@ export interface ThreadRepo {
 
 export interface MessageRepo {
   listByThread(threadId: Id): Message[];
+  /** The last `limit` messages of a thread, oldest first: the end of the conversation without reading all of it. */
+  tailByThread(threadId: Id, limit: number): Message[];
   get(id: Id): Message | undefined;
   create(input: {
     threadId: Id;

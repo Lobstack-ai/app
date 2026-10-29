@@ -145,17 +145,20 @@ function SectionHead({
 }: {
   title: string;
   addLabel: string;
-  onAdd: () => void;
+  /** None: a list you can open but not add to from here (Simple's Channels). */
+  onAdd?: () => void;
   collapsed?: boolean;
 }): JSX.Element {
   return (
     <div className="rail-section__head">
       <h2 className="rail-section__title">{title}</h2>
-      <Tooltip tip={addLabel} side={collapsed ? 'right' : 'top'}>
-        <button type="button" className="rail-section__add" onClick={onAdd} aria-label={addLabel}>
-          <Plus size={14} />
-        </button>
-      </Tooltip>
+      {onAdd ? (
+        <Tooltip tip={addLabel} side={collapsed ? 'right' : 'top'}>
+          <button type="button" className="rail-section__add" onClick={onAdd} aria-label={addLabel}>
+            <Plus size={14} />
+          </button>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }
@@ -423,15 +426,23 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           * already having one. Now that one can be made from here, an empty
           * list with a way out of it is the more useful state.
           */}
-        {/* Simple mode: agents only. Channels (several agents in one room)
-            are an advanced idea; any that exist are still reachable from
-            ⌘K and Home, and come back with Show advanced. */}
-        {simple ? null : (
+        {/*
+          * Simple mode: the channels you have, and nothing more.
+          *
+          * It used to have no Channels section at all: several agents in one
+          * room was an advanced idea. A channel is a team now, with a home
+          * that says who is on it and what is waiting on you (agent channels,
+          * step 6), and a team someone made -- or that a starter set up for
+          * them -- has to be one click away, not only behind ⌘K. So Simple
+          * lists the channels that exist and stops there: no "+", no empty
+          * row inviting a first one. Making channels stays with Show advanced.
+          */}
+        {simple && channels.length === 0 ? null : (
         <section className="rail-section">
           <SectionHead
             title="Channels"
             addLabel="New channel"
-            onAdd={go(() => actions.setView({ kind: 'new_channel' }))}
+            onAdd={simple ? undefined : go(() => actions.setView({ kind: 'new_channel' }))}
             collapsed={collapsed}
           />
           {channels.length === 0 ? (
@@ -450,7 +461,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   (state.view.kind === 'thread' && state.thread?.channelId === channel.id) ||
                   (state.view.kind === 'channel' && state.view.channelId === channel.id)
                 }
-                onClick={go(() => void actions.openChannel(channel.id))}
+                onClick={go(() => actions.openChannelHome(channel.id))}
                 onContextMenu={(e) =>
                   openMenu(e, { kind: 'channel', id: channel.id, name: channel.name })
                 }
@@ -554,7 +565,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               onSelect: go(() =>
                 menu.target.kind === 'bot'
                   ? void actions.openBot(menu.target.id)
-                  : void actions.openChannel(menu.target.id),
+                  : actions.openChannelHome(menu.target.id),
               ),
             },
             {

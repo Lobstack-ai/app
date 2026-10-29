@@ -96,6 +96,7 @@ import { resolveMentions } from './dispatch.js';
 import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { offerAfter } from './channelOffer.js';
+import { channelOverview } from './channelOverview.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -800,6 +801,9 @@ export const handlers: HandlerMap = {
     deps.bus.emit('channel.updated', { channel: deps.store.channels.require(p.channelId) });
     return { ok: true };
   },
+
+  /* The channel home, its team strip and its "Waiting on you" tray (steps 6-8): one read, re-read on events. */
+  'channel.overview': (p, deps) => channelOverview(deps.store, p.channelId),
 
   /* ---------------- threads ---------------- */
 

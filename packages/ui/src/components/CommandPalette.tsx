@@ -89,7 +89,7 @@ export function paletteGroups(
       label: displayChannelName(channel.name),
       hint: `${channel.memberBotIds.length} agents`,
       glyph: glyph(<Hash />),
-      run: () => void actions.openChannel(channel.id),
+      run: () => actions.openChannelHome(channel.id),
     }));
 
   const view = (

@@ -956,6 +956,92 @@ export class Actions {
     }
   }
 
+  /** A channel's home (agent channels, step 6): the rail and the palette open this, not its latest conversation. */
+  openChannelHome(channelId: Id): void {
+    this.store.setView({ kind: 'channel', channelId });
+  }
+
+  /**
+   * The channel home's one read (steps 6-8). Quiet on failure: it is re-read
+   * on every event the home and the team strip care about, and a toast per
+   * event would be a flood; the caller keeps what it last had.
+   */
+  async channelOverview(channelId: Id): Promise<MethodResults['channel.overview'] | null> {
+    try {
+      return await this.transport.request('channel.overview', { channelId });
+    } catch {
+      return null;
+    }
+  }
+
+  /** "What this team is for", from the channel home's header. */
+  async setChannelPurpose(channelId: Id, purpose: string): Promise<Channel | null> {
+    try {
+      const channel = await this.transport.request('channel.update', { channelId, purpose });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** The person's edit of a channel's brief: the lists as they want them (`channel.setBrief`). */
+  async setChannelBrief(channelId: Id, brief: MethodParams['channel.setBrief']['brief']): Promise<Channel | null> {
+    try {
+      const channel = await this.transport.request('channel.setBrief', { channelId, brief });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /**
+   * "Ask the team" (the channel home): a new conversation in the channel,
+   * with this as its first message and nobody named, so the channel picks
+   * who answers (step 1). The thread has to be opened for somebody --
+   * `thread.create` needs a member -- and that is the lead, who is also
+   * the pick's last resort; the pick still decides who answers.
+   */
+  async askTeam(channelId: Id, body: string): Promise<boolean> {
+    const state = this.store.getSnapshot();
+    const channel = state.channels.find((c) => c.id === channelId);
+    const members = (channel?.memberBotIds ?? []).filter((id) => state.bots.some((b) => b.id === id && !b.archived));
+    const opener = channel?.leadBotId && members.includes(channel.leadBotId) ? channel.leadBotId : members[0];
+    if (!opener || !body.trim()) return false;
+    try {
+      const thread = await this.transport.request('thread.create', { channelId, botId: opener });
+      await this.openThread(thread.id);
+      await this.send(body);
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /**
+   * Answer an agent's question in a conversation that may not be the open
+   * one (the channel home, the "Waiting on you" tray): sent to that agent,
+   * as the question card in the conversation would.
+   */
+  async answerIn(threadId: Id, body: string, botId: Id): Promise<boolean> {
+    if (!body.trim()) return false;
+    try {
+      const { message, botMessage } = await this.transport.request('message.send', { threadId, body, botId });
+      if (this.store.getSnapshot().thread?.id === threadId) {
+        this.store.handle('message.created', { message });
+        if (botMessage) this.store.handle('message.created', { message: botMessage });
+      }
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
   /** Every thread in a channel, newest activity first. Null means it failed. */
   async threadsIn(channelId: Id): Promise<Thread[] | null> {
     try {

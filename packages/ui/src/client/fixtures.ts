@@ -46,6 +46,8 @@ import type {
   Workspace,
 } from '@harness/core';
 import {
+  channelOverview as buildChannelOverview,
+  latestToolStep,
   RELAY_PAIRING_TTL_MS,
   EMPTY_SHARING,
   TRIGGER_CATALOG_INFO,
@@ -1392,7 +1394,8 @@ const runs: Run[] = [
     messageId: 'msg_tl_p2',
     threadId: 'th_ops_team_live',
     botId: 'bot_repo',
-    status: 'running',
+    /* Stopped on your yes (apr_ops_export): the #ops home's "Waiting on you" approval. */
+    status: 'awaiting_approval',
     prompt: 'Check the payout-export job is scheduled for Friday',
     error: null,
     tokensIn: 4_200,
@@ -2192,6 +2195,34 @@ const approvals: Approval[] = [
     decidedAt: null,
     createdAt: iso(11 * MIN),
   },
+  /*
+   * The channel home (agent channels, steps 6-8): Repo Watcher's part of the
+   * payday check found Tuesday's export missing and asks to re-run it, so
+   * #ops has an approval waiting -- beside Ledger's month-end question.
+   */
+  {
+    id: 'apr_ops_export',
+    runId: 'run_tl_p2',
+    threadId: 'th_ops_team_live',
+    botId: 'bot_repo',
+    requestId: 'rq_5e01c9',
+    kind: 'mcp',
+    intention: 'Re-run Tuesday’s payout export so Friday’s payouts are on record',
+    target: 'github/rerun_workflow',
+    detail: JSON.stringify({ owner: 'northwind', repo: 'payouts', workflow: 'payout-export.yml', run: 'tue-22' }, null, 2),
+    detailJson: JSON.stringify({
+      kind: 'mcp',
+      server: 'github',
+      target: 'github/rerun_workflow',
+      readOnly: false,
+      canRememberForSession: true,
+    }),
+    state: 'pending',    initiator: 'handoff',
+    decidedBy: null,
+    rememberRule: null,
+    decidedAt: null,
+    createdAt: iso(30 * 1000),
+  },
   {
     id: 'apr_branch',
     runId: 'run_2',
@@ -2962,7 +2993,7 @@ const presence: BotPresence[] = [
   {
     botId: 'bot_repo',
     state: 'needs_you',
-    pendingApprovals: 2,
+    pendingApprovals: 3,
     activeRuns: 0,
     spendMtdUsd: 6.42,
     budgetPaused: false,
@@ -3520,6 +3551,8 @@ export class FixtureTransport implements Transport {
           );
         case 'channel.update':
           return this.#updateChannel(p as MethodParams['channel.update']);
+        case 'channel.overview':
+          return this.#channelOverview(String(p['channelId']));
         case 'channel.archive': {
           const channel = channels.find((c) => c.id === p['channelId']);
           if (channel) {
@@ -5006,6 +5039,31 @@ export class FixtureTransport implements Transport {
     if (p.proactive !== undefined) channel.proactive = Boolean(p.proactive);
     this.#emit('channel.updated', { channel });
     return channel;
+  }
+
+  /**
+   * The channel home's one read, from the fixture rows through core's
+   * `channelOverview` -- the same rules the daemon's server/channelOverview.ts
+   * applies. #ops has an approval (Repo Watcher's export re-run) and a
+   * question (Ledger's month-end "Want me to re-run…?") waiting, Ledger and
+   * Inbox Triage at work, Repo Watcher stopped on you and Pipeline free.
+   */
+  #channelOverview(channelId: string): MethodResults['channel.overview'] {
+    const channel = channels.find((c) => c.id === channelId);
+    if (!channel) throw new RequestError('not_found', `channel not found: ${channelId}`);
+    if (channel.kind !== 'channel') throw new RequestError('BAD_REQUEST', 'Only a channel has a home, not a direct message.');
+    const inChannel = threads.filter((t) => t.channelId === channel.id);
+    const ids = new Set(inChannel.map((t) => t.id));
+    const histories = new Map(inChannel.map((t) => [t.id, messages.filter((m) => m.threadId === t.id)] as const));
+    return buildChannelOverview({
+      channel,
+      memberIds: channel.memberBotIds.filter((id) => bots.some((b) => b.id === id && !b.archived)),
+      threads: inChannel,
+      histories,
+      approvals: approvals.filter((a) => a.state === 'pending' && ids.has(a.threadId)),
+      liveRuns: runs.filter((r) => ids.has(r.threadId) && (r.status === 'running' || r.status === 'awaiting_approval')),
+      latestStep: (runId) => latestToolStep(steps.filter((s) => s.runId === runId), toolCalls.filter((t) => t.runId === runId)),
+    });
   }
 
   /** `channel.setBrief` with the daemon's rules (core `personBrief`): one line each, no repeats, caps, theirs once touched. */

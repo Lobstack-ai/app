@@ -1,0 +1,369 @@
+/*
+ * A channel's home (ChannelPage.tsx). Laid out as Home is -- a main column
+ * and an aside, by the width the page has (home.css) -- with the pieces only
+ * a team has: the purpose under the title, the ask box, the team's cards and
+ * the brief. Tokens only.
+ */
+
+/* ---- What this team is for ---------------------------------------- */
+
+.chome-purpose {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  max-width: var(--measure);
+  margin: var(--s-2) 0 0;
+  padding: 2px var(--s-2);
+  margin-left: calc(-1 * var(--s-2));
+  border-radius: var(--r-md);
+  text-align: left;
+  color: var(--text-muted);
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.chome-purpose svg {
+  flex: none;
+  margin-top: 6px;
+  opacity: 0;
+  color: var(--text-faint);
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.chome-purpose:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.chome-purpose:hover svg,
+.chome-purpose:focus-visible svg,
+.chome-purpose.is-empty svg {
+  opacity: 1;
+}
+
+.chome-purpose.is-empty {
+  color: var(--text-faint);
+}
+
+.chome-purpose.is-editing {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin-left: 0;
+}
+
+.chome-purpose.is-editing:hover {
+  background: none;
+}
+
+.chome-purpose__input {
+  display: block;
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--edge-on);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  resize: none;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-quiet);
+}
+
+.chome-purpose__hint {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+/* ---- Ask the team ---------------------------------------------------- */
+
+.chome-ask__box {
+  max-width: none;
+  margin: 0;
+}
+
+.chome-ask__hint {
+  margin: var(--s-2) 0 0;
+  padding: 0 var(--s-1);
+  font-size: var(--t-xs);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+/* ---- The team's cards ------------------------------------------------- */
+
+.tcards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tcard {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  width: 100%;
+  height: 100%;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.tcard:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
+.tcard:active {
+  transform: var(--press-card);
+}
+
+/* Waiting on you: the white ring that breathes, as everywhere else. */
+.tcard.is-waiting {
+  border-color: var(--warn-line);
+}
+
+.tcard__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.tcard__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.tcard__name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tcard__role {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.tcard__status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  min-width: 0;
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.tcard__status .team-pip--inline {
+  margin-top: calc((1em * 1.45 - 7px) / 2);
+}
+
+.tcard__status.is-free {
+  color: var(--text-muted);
+  font-weight: var(--w-normal);
+}
+
+.tcard__headline {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: var(--lh-ui);
+}
+
+.tcard__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: calc(7px + var(--s-2));
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/* ---- The brief -------------------------------------------------------- */
+
+.chome-brief__lede {
+  margin: calc(-1 * var(--s-2)) 0 var(--s-4);
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.brief-group + .brief-group {
+  margin-top: var(--s-5);
+}
+
+.brief-group__title {
+  margin: 0 0 var(--s-1);
+  font-size: var(--t-xs);
+  font-weight: var(--w-semi);
+  color: var(--text-muted);
+}
+
+.brief-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brief-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.brief-item--empty {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.brief-item__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.brief-item__text {
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.brief-item__by {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.brief-item__tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.brief-item:hover .brief-item__tools,
+.brief-item:focus-within .brief-item__tools {
+  opacity: 1;
+}
+
+/* No hover on a touch screen: the tools stay. */
+@media (hover: none) {
+  .brief-item__tools {
+    opacity: 1;
+  }
+}
+
+.brief-item__tool {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.brief-item__tool:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.brief-item__input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px var(--s-2);
+  margin: -4px 0;
+  border: 1px solid var(--edge-on);
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  outline: none;
+}
+
+.brief-group__add {
+  margin-top: var(--s-2);
+  color: var(--text-muted);
+  font-weight: var(--w-normal);
+}
+
+.brief-group__add:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* ---- The channel's switches ----------------------------------------- */
+
+.chome-switch {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-control);
+  background: var(--surface-wash);
+  cursor: pointer;
+}
+
+.chome-switch + .chome-switch {
+  margin-top: var(--s-2);
+}
+
+.chome-switch__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chome-switch__label {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.chome-switch__hint {
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.chome-switch .switch {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ---- Conversations ---------------------------------------------------- */
+
+.chome .thr__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

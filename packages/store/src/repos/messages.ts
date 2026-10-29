@@ -8,6 +8,9 @@ export function makeMessageRepo(db: Database): MessageRepo {
     'SELECT * FROM message WHERE thread_id = ? ORDER BY created_at ASC, rowid ASC',
   );
   const selectOne = db.prepare('SELECT * FROM message WHERE id = ?');
+  const selectTail = db.prepare(
+    'SELECT * FROM message WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?',
+  );
   const insert = db.prepare(
     `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id,
                           asked_bot_id, refusal_reason, refusal_bot_id,
@@ -44,6 +47,10 @@ export function makeMessageRepo(db: Database): MessageRepo {
   return {
     listByThread(threadId) {
       return (selectByThread.all(threadId) as MessageRow[]).map(toMessage);
+    },
+    tailByThread(threadId, limit) {
+      const n = Math.min(200, Math.max(1, Math.floor(limit)));
+      return (selectTail.all(threadId, n) as MessageRow[]).map(toMessage).reverse();
     },
     get,
     create(input) {

@@ -53,6 +53,7 @@ import type {
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
+import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
 import type { ReplayChange, ReplayReport, ScoreMark } from './replay.js';
 import type { AutonomyGrant } from './autonomy.js';
@@ -533,6 +534,12 @@ export interface MethodParams {
   };
   /** Delete a channel that stopped being useful -- not a DM, which goes with its bot. */
   'channel.archive': { channelId: Id };
+  /**
+   * A channel's home in one read (agent channels, steps 6-8, core
+   * channelHome.ts): its recent conversations, what is waiting on the person
+   * there, and what each member is doing in it right now.
+   */
+  'channel.overview': { channelId: Id };
   /**
    * The person's edit of a channel's brief: the whole brief as they want it.
    * Text is cut to one line, repeats and empties go, each list is held to its
@@ -1420,6 +1427,7 @@ export interface MethodResults {
   'channel.create': Channel;
   'channel.update': Channel;
   'channel.archive': { ok: true };
+  'channel.overview': ChannelOverview;
 
   'thread.list': Thread[];
   'thread.get': ThreadView;

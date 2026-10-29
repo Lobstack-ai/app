@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
 import { read as readAttachment } from './attachments.js';
 import { openStore, type Store } from '@harness/store';
-import type { AgentRuntime, Approval, EventName, Id, McpServerSpec, Message, Relay, Run, Skill } from '@harness/core';
-import { SEED_SKILL_SLUGS, STARTER_SKILLS } from '@harness/core';
+import type { AgentRuntime, Approval, ChannelOverview, EventName, Id, McpServerSpec, Message, Relay, Run, Skill } from '@harness/core';
+import { offerAsk, SEED_SKILL_SLUGS, STARTER_SKILLS } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { Dispatcher, resolveMentions } from './dispatch.js';
@@ -5547,5 +5547,83 @@ describe('agents that speak up', () => {
     expect(next.dispatched.map((d) => d.botId)).toEqual([u.ledger]);
     expect(next.message.route?.picked?.source).toBe('sticky');
     await h.orchestrator.waitFor(next.runId!);
+  });
+});
+
+/* ================================================================== */
+/* The channel home: what is waiting, who is busy (agent channels, 6-8) */
+/* ================================================================== */
+
+describe('channel.overview', () => {
+  type Overview = ChannelOverview;
+  async function team(name: string): Promise<{ channelId: Id; threadId: Id; research: Id; ledger: Id }> {
+    const research = h.store.bots.findByName('Research')!.id;
+    const ledger = h.store.bots.findByName('Ledger')?.id ?? h.store.bots.create({ name: 'Ledger', role: 'keeps the books', systemPrompt: '' }).id;
+    const channel = await h.call<{ id: Id }>('channel.create', { name, memberBotIds: [research, ledger] });
+    const thread = await h.call<{ id: Id }>('thread.create', { channelId: channel.id, botId: research, title: `Notes for ${name}` });
+    return { channelId: channel.id, threadId: thread.id, research, ledger };
+  }
+  const overview = (channelId: Id) => h.call<Overview>('channel.overview', { channelId });
+
+  it("lists this channel's pending approval, not another channel's, and the member stopped on it", async () => {
+    const a = await team('ops');
+    const b = await team('eng');
+    const first = await h.call<{ runId: Id }>('message.send', { threadId: a.threadId, botId: a.research, body: 'write the summary to notes.md' });
+    await waitForApprovals(1);
+    const second = await h.call<{ runId: Id }>('message.send', { threadId: b.threadId, botId: b.research, body: 'write the summary to notes.md' });
+    const both = await waitForApprovals(2);
+    const mine = both.find((x) => x.threadId === a.threadId)!;
+
+    const o = await overview(a.channelId);
+    expect(o.channel.id).toBe(a.channelId);
+    expect(o.waiting).toEqual([{ kind: 'approval', approval: expect.objectContaining({ id: mine.id }), threadTitle: 'Notes for ops' }]);
+    const research = o.members.find((m) => m.botId === a.research)!;
+    expect(research.waiting).toBe(1);
+    expect(research.activity).toMatchObject({ runId: first.runId, threadId: a.threadId, threadTitle: 'Notes for ops', state: 'waiting' });
+    expect(o.members.find((m) => m.botId === a.ledger)).toEqual({ botId: a.ledger, activity: null, waiting: 0 });
+    expect(o.threads.map((t) => t.thread.id)).toEqual([a.threadId]);
+    /* Its reply is being written: it is the one speaking. */
+    expect(o.threads[0]!.lastBy).toBe(a.research);
+
+    for (const x of both) await h.call('approval.decide', { approvalId: x.id, decision: 'approve_once' });
+    await h.orchestrator.waitFor(first.runId);
+    await h.orchestrator.waitFor(second.runId);
+    const after = await overview(a.channelId);
+    expect(after.waiting.filter((w) => w.kind === 'approval')).toHaveLength(0);
+    expect(after.members.every((m) => m.activity === null)).toBe(true);
+  });
+
+  it('lists a question until the person answers it, never an offer', async () => {
+    const t = await team('ops');
+    h.store.messages.create({ threadId: t.threadId, authorKind: 'human', authorId: 'user', bodyMd: 'Send the payout summary.' });
+    const asked = h.store.messages.create({ threadId: t.threadId, authorKind: 'bot', authorId: t.ledger, bodyMd: 'It is ready.\n\nWhere should it go?', triggerDepth: 1 });
+    h.store.messages.setAsk(asked.id, { question: 'Where should it go?', choices: ['Email it', 'Post it here'] });
+
+    let o = await overview(t.channelId);
+    expect(o.waiting).toEqual([
+      expect.objectContaining({ kind: 'question', messageId: asked.id, threadId: t.threadId, botId: t.ledger, question: 'Where should it go?', choices: ['Email it', 'Post it here'] }),
+    ]);
+    expect(o.members.find((m) => m.botId === t.ledger)?.waiting).toBe(1);
+    expect(o.threads[0]!.lastBy).toBe(t.ledger);
+
+    h.store.messages.create({ threadId: t.threadId, authorKind: 'human', authorId: 'user', bodyMd: 'Email it' });
+    o = await overview(t.channelId);
+    expect(o.waiting).toEqual([]);
+
+    /* An offer is a hand put up, not a question the work waits on. */
+    const offer = h.store.messages.create({ threadId: t.threadId, authorKind: 'bot', authorId: t.research, bodyMd: 'I can file it too. Want me to?', triggerDepth: 1 });
+    h.store.messages.setAsk(offer.id, offerAsk('I can file it too. Want me to?'));
+    expect((await overview(t.channelId)).waiting).toEqual([]);
+
+    /* A plain reply that ends on a question counts, answered in words. */
+    h.store.messages.create({ threadId: t.threadId, authorKind: 'human', authorId: 'user', bodyMd: 'Not now' });
+    h.store.messages.create({ threadId: t.threadId, authorKind: 'bot', authorId: t.ledger, bodyMd: 'Filed. Shall I do the same next week?', triggerDepth: 1 });
+    expect((await overview(t.channelId)).waiting).toEqual([expect.objectContaining({ kind: 'question', question: 'Shall I do the same next week?', choices: [] })]);
+  });
+
+  it('a DM has no home', async () => {
+    const { threadId } = await openThread('Research');
+    const channelId = h.store.threads.require(threadId).channelId;
+    await expect(overview(channelId)).rejects.toThrow(/Only a channel has a home/);
   });
 });
