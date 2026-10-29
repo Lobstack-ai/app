@@ -133,7 +133,7 @@ async function main() {
   await shot('connector-tiles');
 
   // A dropdown near the bottom of the window, to prove it flips upward.
-  await page.getByRole('button', { name: 'Routines' }).first().click();
+  await page.getByRole('button', { name: 'Schedules' }).first().click();
   await page.waitForTimeout(400);
   const newRoutine = page.getByRole('button', { name: /new routine|add routine/i }).first();
   if (await newRoutine.count()) {

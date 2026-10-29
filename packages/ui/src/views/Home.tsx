@@ -458,7 +458,7 @@ function NeedsYou(): JSX.Element {
               <li key={m.id} className="hrow">
                 {routine ? <BotSigil id={routine.botId} size={22} /> : <span className="hrow__dot" />}
                 <span className="hrow__main">
-                  <span className="hrow__title">{routine?.name ?? 'A routine'} didn’t run</span>
+                  <span className="hrow__title">{routine?.name ?? 'A schedule'} didn’t run</span>
                   <span className="hrow__meta">
                     Missed {m.occurrences} time{m.occurrences === 1 ? '' : 's'} while the app was closed · last{' '}
                     {formatRelative(m.lastAt)}

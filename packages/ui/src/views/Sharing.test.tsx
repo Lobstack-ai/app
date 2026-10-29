@@ -70,7 +70,7 @@ describe('the import preview', () => {
 
 describe('the words', () => {
   it('counts by kind', () => {
-    expect(countWords(summary.entries)).toBe('2 agents, 1 skill and 1 routine');
+    expect(countWords(summary.entries)).toBe('2 agents, 1 skill and 1 schedule');
     expect(countWords([])).toBe('nothing');
   });
 
@@ -78,7 +78,7 @@ describe('the words', () => {
     expect(afterLines({ ...summary, switchedOff: ['a', 'b'], missingSkills: ['x'] })).toEqual([
       '2 bots need GitHub: connect yours',
       'Coder works on a repository: pick yours',
-      '2 routines and triggers arrive switched off. Turn them on when you want them to run here.',
+      '2 schedules and events arrive switched off. Turn them on when you want them to run here.',
       'No skill called x is here or in the library',
     ]);
   });

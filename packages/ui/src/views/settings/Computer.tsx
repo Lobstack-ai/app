@@ -129,7 +129,7 @@ function RunsOnGroup(): JSX.Element {
             ? `The workspace at ${remote?.url}; it keeps working while this machine sleeps`
             : state.storage?.remote
               ? 'A server on the network'
-              : 'This computer · routines run while the app is open'
+              : 'This computer · schedules run while the app is open'
         }
         lead={<span className="sx-dot is-on" aria-hidden="true" />}
         control={

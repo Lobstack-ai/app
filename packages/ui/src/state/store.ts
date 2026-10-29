@@ -1002,7 +1002,7 @@ export class Store {
         this.set({
           issuedUrls: [...this.#state.issuedUrls.filter((i) => i.triggerId !== issued.triggerId), issued],
         });
-        this.toast('info', `An agent set up “${issued.name}”. Its webhook address is on the Triggers page, shown once.`);
+        this.toast('info', `An agent set up “${issued.name}”. Its webhook address is on the Events page, shown once.`);
         break;
       }
       case 'routine.removed': {

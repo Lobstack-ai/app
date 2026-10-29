@@ -81,7 +81,7 @@ export function RoutineRecipe({
 
   return (
     <div className={`recipe${edit ? ' recipe--edit' : ''}`}>
-      <Flow label={steps ? 'What this workflow does' : 'What this routine does'}>
+      <Flow label={steps ? 'What this workflow does' : 'What this schedule does'}>
         <FlowItem label="When">
           {edit ? (
             <ScheduleBuilder

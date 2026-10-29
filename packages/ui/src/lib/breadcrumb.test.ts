@@ -54,14 +54,14 @@ describe('the breadcrumb', () => {
    * Skills and Triggers were missing from the table, so the phone bar called
    * both of them "Workspace".
    */
-  it('names Triggers; Skills opens its window over the page instead', async () => {
+  it('names Events; Skills opens its window over the page instead', async () => {
     const { store } = await booted();
     store.setView({ kind: 'library' });
     store.setView({ kind: 'skills' });
     expect(pageLabel(store.getSnapshot())).toBe('Library');
     expect(store.getSnapshot().apps).toEqual({ filter: 'skills' });
     store.setView({ kind: 'triggers' });
-    expect(pageLabel(store.getSnapshot())).toBe('Triggers');
+    expect(pageLabel(store.getSnapshot())).toBe('Events');
   });
 
   it('reads "Workspace › Home" on Home, and the workspace crumb goes nowhere there', async () => {

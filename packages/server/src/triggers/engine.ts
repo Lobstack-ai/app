@@ -257,7 +257,7 @@ export class TriggerEngine {
     if (!test && !trigger.enabled) return this.refuse(trigger, event, opts, 'disabled');
 
     const bot = store.bots.get(trigger.botId);
-    if (!bot || bot.archived) return this.refuse(trigger, event, opts, 'paused', 'The agent this trigger runs was deleted.');
+    if (!bot || bot.archived) return this.refuse(trigger, event, opts, 'paused', 'The agent for this event was deleted.');
     const presence = store.presence().find((p) => p.botId === bot.id);
     if (presence?.budgetPaused) return this.refuse(trigger, event, opts, 'paused', `${bot.name} is over its monthly budget.`);
 
@@ -269,7 +269,7 @@ export class TriggerEngine {
         event,
         opts,
         'filtered',
-        test ? 'The sample event did not pass this trigger’s filter, so nothing ran.' : undefined,
+        test ? 'The sample event did not pass this event’s filter, so nothing ran.' : undefined,
       );
     }
 

@@ -315,7 +315,7 @@ export function RunCard({ run }: { run: Run }): JSX.Element | null {
   if (stepCount > 0) parts.push(`${stepCount} step${stepCount === 1 ? '' : 's'}`);
   if (elapsed > 0) parts.push(formatDuration(elapsed));
   if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
-  if (run.routineId) parts.push('routine');
+  if (run.routineId) parts.push('on a schedule');
   // Who it was for, when somebody said: this line is what an invoice is built from.
   if (run.client) parts.push(`for ${run.client}`);
   // Who started it, on a server several people use -- and so who can approve

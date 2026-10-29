@@ -71,7 +71,7 @@ export function buildRunRoutineTool(ctx: RunRoutineContext): LocalToolSpec[] {
     {
       name: 'run_routine',
       description:
-        'Run one of your own routines now, as "Run now" in Routines does: in its own thread, as you, with its own ' +
+        'Run one of your own routines now, as "Run now" in Schedules does: in its own thread, as you, with its own ' +
         'instruction and tools. Its results land in that thread, not here. Only when the person asks.',
       readOnly: false,
       parameters: {
@@ -80,7 +80,7 @@ export function buildRunRoutineTool(ctx: RunRoutineContext): LocalToolSpec[] {
         required: ['routine'],
       },
       targetFor: (args) => `run_routine:${str(obj(args).routine).trim().toLowerCase()}`,
-      intentionFor: (args) => `Run the routine ${str(obj(args).routine)} now`,
+      intentionFor: (args) => `Run the schedule ${str(obj(args).routine)} now`,
       detailFor: (args) => {
         const why = refusal();
         if (why) throw new RunRoutineError(why);

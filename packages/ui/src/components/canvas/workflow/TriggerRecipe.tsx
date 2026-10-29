@@ -73,7 +73,7 @@ export function TriggerRecipe({
 
   return (
     <div className={`recipe${edit ? ' recipe--edit' : ''}`}>
-      <Flow label="What this trigger does">
+      <Flow label="What this event does">
         <FlowItem label="When">
           {d ? (
             <div className="recipe__form">

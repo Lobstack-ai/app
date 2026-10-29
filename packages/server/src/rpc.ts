@@ -663,7 +663,7 @@ export const handlers: HandlerMap = {
     if (paused > 0) {
       deps.bus.emit('notice', {
         level: 'info',
-        message: `Paused ${paused === 1 ? 'one routine or trigger' : `${paused} routines and triggers`} that ${
+        message: `Paused ${paused === 1 ? 'one schedule or event' : `${paused} schedules and events`} that ${
           bot?.name ?? 'this agent'
         } ran. Move them to another agent to turn them back on.`,
       });
@@ -1996,7 +1996,7 @@ export const handlers: HandlerMap = {
     if (trigger.source !== 'github') {
       throw new ProtocolError(
         ErrorCodes.BAD_REQUEST,
-        'Only a GitHub trigger has a secret this app makes. For a webhook, paste the sender’s own secret instead.',
+        'Only a GitHub event has a secret this app makes. For a webhook, paste the sender’s own secret instead.',
       );
     }
     const secret = mintTriggerSecret();
@@ -2012,7 +2012,7 @@ export const handlers: HandlerMap = {
 
   'trigger.test': async (p, deps) => {
     const engine = deps.triggers?.engineFor(deps.store);
-    if (!engine) throw new ProtocolError(ErrorCodes.CONFLICT, 'Triggers are not running in this workspace.');
+    if (!engine) throw new ProtocolError(ErrorCodes.CONFLICT, 'Events are not running in this workspace.');
     const out = await engine.test(p.triggerId, { dryRun: p.dryRun === true });
     if (out.outcome === 'ran') {
       return {
@@ -2067,17 +2067,17 @@ export const handlers: HandlerMap = {
    */
   'trigger.saveFromThread': (p, deps) => {
     const entry = triggerEntry(p.kind);
-    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'No such kind of trigger.');
+    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'No such kind of event.');
 
     const name = p.name.trim();
-    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A trigger needs a name.');
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'An event needs a name.');
 
     const thread = deps.store.threads.require(p.threadId);
     const done = deps.store.runs.listByThread(p.threadId).filter((r) => r.status === 'done');
     if (done.length === 0) {
       throw new ProtocolError(
         ErrorCodes.CONFLICT,
-        'Nothing in this thread finished successfully, so there is no trigger to save yet.',
+        'Nothing in this thread finished successfully, so there is no event to save yet.',
       );
     }
 
@@ -2100,11 +2100,11 @@ export const handlers: HandlerMap = {
   'routine.create': (p, deps) => {
     const name = p.name.trim();
     const instruction = (p.instructionMd ?? '').trim();
-    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs a name.');
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A schedule needs a name.');
     // A workflow's steps carry the work; its instruction is only its description.
     const steps = stepsOrRefuse(deps.store, p.steps);
     if (!instruction && !steps) {
-      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs an instruction.');
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A schedule needs an instruction.');
     }
     const bot = deps.store.bots.get(p.botId);
     if (!bot || bot.archived) {
@@ -2144,7 +2144,7 @@ export const handlers: HandlerMap = {
 
   'routine.saveFromThread': (p, deps) => {
     const name = p.name.trim();
-    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A routine needs a name.');
+    if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A schedule needs a name.');
     const timezone = assertTimeZone(p.timezone) ?? daemonTimeZone();
     const routine = distilRoutine(deps.store, p.threadId, name, p.scheduleCron ?? null, timezone);
     const armed = routine.scheduleCron
@@ -3582,9 +3582,9 @@ function triggerService(deps: RpcDeps): TriggerServiceDeps {
 /** Why a Test did not run, in words. */
 const TEST_REFUSALS: Partial<Record<string, string>> = {
   paused: 'The agent cannot run right now: it was deleted or is over its budget.',
-  rate: 'This trigger has reached its limit for this minute. Try again in a minute.',
-  daily: 'This trigger has reached its limit for today.',
-  filtered: 'The sample event did not pass this trigger’s filter, so nothing ran.',
+  rate: 'This event has reached its limit for this minute. Try again in a minute.',
+  daily: 'This event has reached its limit for today.',
+  filtered: 'The sample event did not pass this event’s filter, so nothing ran.',
 };
 
 function eventUrl(deps: RpcDeps, triggerId: Id): string | null {

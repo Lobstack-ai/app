@@ -320,12 +320,12 @@ async function flowApprovals() {
 async function flowRoutines() {
   await beginFlow(
     'routines',
-    'Routines',
+    'Schedules',
     'Turning something that worked once into something that runs on a schedule.',
   );
 
-  await nav('Routines');
-  await shot('list', 'Routines, each with its agent, its schedule in plain English, and its next run.');
+  await nav('Schedules');
+  await shot('list', 'Schedules, each with its agent, its schedule in plain English, and its next run.');
 
   const create = page.getByRole('button', { name: /New routine/i }).first();
   if (await create.count()) {

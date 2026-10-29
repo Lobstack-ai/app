@@ -105,11 +105,11 @@ export function paletteGroups(
     view('home', 'Home', 'What is running and what needs you', <HomeIcon />, () => actions.setView({ kind: 'home' }), 'home'),
     view('library', 'Library', 'Every document your agents have written', <LibraryIcon />, () => actions.setView({ kind: 'library' }), 'library'),
     view('approvals', 'Approvals', 'Everything waiting on you', <Inbox />, () => actions.setView({ kind: 'approvals' }), 'approvals'),
-    view('routines', 'Routines', 'Scheduled work', <Clock />, () => actions.setView({ kind: 'routines' })),
+    view('routines', 'Schedules', 'Work on a clock', <Clock />, () => actions.setView({ kind: 'routines' })),
     /* Triggers was reachable only through the rail's fold. This list is the
        keyboard route to anything behind that fold, so a destination missing
        from it is a destination with no keyboard route at all. */
-    view('triggers', 'Triggers', 'Work started by something happening elsewhere', <Bolt />, () => actions.setView({ kind: 'triggers' })),
+    view('triggers', 'Events', 'Work started by something happening elsewhere', <Bolt />, () => actions.setView({ kind: 'triggers' })),
     view('connectors', 'Apps & Skills', 'The apps your agents can reach, and what they have been taught', <Plug />, () => actions.setView({ kind: 'connectors' })),
     view('tables', 'Tables', 'Lists your agents read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
     view('runs', 'Runs', 'Everything your agents did, what it cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),

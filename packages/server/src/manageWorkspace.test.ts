@@ -161,7 +161,7 @@ describe('routines', () => {
     expect(after.scheduleCron).toBe('0 7 * * 1-5');
     expect(after.nextRunAt).not.toBeNull();
     expect(events).toContain('routine.updated');
-    expect(upd.intentionFor!({ routine: 'Morning research', enabled: false })).toBe('Pause the routine Morning research');
+    expect(upd.intentionFor!({ routine: 'Morning research', enabled: false })).toBe('Pause the schedule Morning research');
     await call(upd, { routine: 'Morning research', enabled: false });
     expect(store.routines.require(mine.id)).toMatchObject({ enabled: false, nextRunAt: null });
     expect(() => upd.detailFor!({ routine: 'Morning research' })).toThrow(/Say what to change/);

@@ -27,8 +27,8 @@ export function MissedRoutines(): JSX.Element | null {
       <div className="upd__body">
         <span className="upd__title">
           {misses.length === 1
-            ? '1 routine was missed while the app was closed'
-            : `${misses.length} routines were missed while the app was closed`}
+            ? '1 schedule was missed while the app was closed'
+            : `${misses.length} schedules were missed while the app was closed`}
         </span>
         <ul className="missed">
           {misses.map((m) => (
@@ -62,7 +62,7 @@ function MissRow({ miss, name }: { miss: RoutineMiss; name: string | undefined }
   return (
     <li className="missed__row">
       <span className="missed__what">
-        <span className="missed__name">{name ?? 'A routine'}</span>
+        <span className="missed__name">{name ?? 'A schedule'}</span>
         <span className="upd__notes">{describeMiss(miss)}</span>
       </span>
       <button
@@ -81,7 +81,7 @@ function MissRow({ miss, name }: { miss: RoutineMiss; name: string | undefined }
         type="button"
         className="upd__dismiss"
         title="Dismiss"
-        aria-label={`Dismiss the missed ${name ?? 'routine'}`}
+        aria-label={`Dismiss the missed ${name ?? 'schedule'}`}
         onClick={() => void actions.dismissMissedRoutine(miss.id)}
       >
         <Cross />

@@ -109,7 +109,7 @@ export function ShareDialog({ onClose }: { onClose: () => void }): JSX.Element {
           <ul className="shd__list">
             <li>Agents: their instructions, skills and approval setting</li>
             <li>Skills, templates and the knowledge page</li>
-            <li>Routines, which arrive switched off on other computers</li>
+            <li>Schedules, which arrive switched off on other computers</li>
           </ul>
         </div>
         <div className="shd__col">

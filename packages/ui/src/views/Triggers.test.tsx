@@ -4,7 +4,7 @@ import { TRIGGER_CATALOG_INFO, type Routine, type Trigger } from '@harness/core'
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store, type AppState } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { Triggers } from './Triggers.js';
+import { SourceSettings, Triggers, fromTrigger } from './Triggers.js';
 
 /**
  * What this screen SAYS, which is the part that decides whether it reads as
@@ -76,7 +76,7 @@ describe('the page', () => {
     expect(html).toContain('no payments');
   });
 
-  it('says a schedule is a routine, and lists schedules beside triggers', () => {
+  it('says what a schedule is, and lists schedules beside events', () => {
     const routine = {
       id: 'rtn_1',
       botId: 'bot_1',
@@ -90,7 +90,7 @@ describe('the page', () => {
       nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
       createdAt: new Date().toISOString(),
     } satisfies Routine;
-    expect(render()).toContain('A schedule is a routine');
+    expect(render()).toContain('A schedule is one instruction');
     const html = render([], { routines: [routine] });
     expect(html).toContain('Morning sweep');
     expect(html).toContain('On a schedule');
@@ -130,7 +130,7 @@ describe('a trigger row', () => {
 
   it('explains a refusal instead of showing a code', () => {
     const html = render([trigger({ lastRefusal: 'unmatched', lastRefusalAt: new Date().toISOString() })]);
-    expect(html).toContain('Not this trigger');
+    expect(html).toContain('Not the kind this one listens for');
     expect(html).not.toContain('>unmatched<');
   });
 
@@ -170,5 +170,30 @@ describe('a webhook address a bot made', () => {
     expect(html).toContain('https://www.lobstack.ai/api/hooks/inb_1.tok');
     expect(html).toContain('The agent was not told this address');
     expect(html).toContain('Copy');
+  });
+});
+
+describe('simple mode', () => {
+  const settings = (simple: boolean): string => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    store.set({ ready: true, status: 'open', simple, connectors: [], bots: [] });
+    const draft = fromTrigger(trigger({ source: 'connector', kind: 'connector' as Trigger['kind'], config: { connectorId: 'c1', tool: 'list_issues' } }));
+    return renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <SourceSettings draft={draft} set={() => {}} tables={[]} signedIn />
+      </RuntimeProvider>,
+    );
+  };
+
+  it('hides the raw JSON arguments of an app check', () => {
+    expect(settings(false)).toContain('Arguments (JSON)');
+    expect(settings(true)).not.toContain('Arguments (JSON)');
+  });
+
+  it('still lists a webhook made in Advanced', () => {
+    const html = render([trigger({ id: 'trg_w', name: 'Shop orders', source: 'webhook', kind: 'webhook' as Trigger['kind'] })], { simple: true });
+    expect(html).toContain('Shop orders');
   });
 });

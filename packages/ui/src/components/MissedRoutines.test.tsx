@@ -39,7 +39,7 @@ function render(misses: RoutineMiss[]): string {
 describe('the missed-routines notice', () => {
   it('names each routine, how many times it was missed, and when', () => {
     const html = render([miss()]);
-    expect(html).toContain('1 routine was missed while the app was closed');
+    expect(html).toContain('1 schedule was missed while the app was closed');
     expect(html).toContain('Hourly digest');
     expect(html).toContain('Missed 5 times');
     expect(html).toContain('Run now');

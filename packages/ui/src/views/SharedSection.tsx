@@ -27,7 +27,7 @@ export function SharedSection(): JSX.Element {
       <Group label="Your team" note="Sharing needs Log In with Lobstack.">
         <Row
           name="Share with your team"
-          hint="The same agents, skills and routines, kept in step; conversations stay on each computer"
+          hint="The same agents, skills and schedules, kept in step; conversations stay on each computer"
         />
         <LobstackSignIn variant="row" />
       </Group>
@@ -39,7 +39,7 @@ export function SharedSection(): JSX.Element {
       <Group label="Your team">
         <Row
           name="Share this workspace"
-          hint="Agents, skills and routines kept in step; sign-ins and conversations stay on this computer"
+          hint="Agents, skills and schedules kept in step; sign-ins and conversations stay on this computer"
           control={
             <Pill primary onClick={() => actions.openShareDialog(true)}>
               Share this workspace…

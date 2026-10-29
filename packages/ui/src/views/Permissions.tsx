@@ -264,7 +264,7 @@ export function PermissionsTab(): JSX.Element {
 
       <Group
         label="Each agent"
-        note="Payments, posting in public, your computer, setup and triggers always ask first, whatever is set here."
+        note="Payments, posting in public, your computer, setup and events always ask first, whatever is set here."
       >
         {bots.length === 0 ? (
           <p className="sx-empty">No agents yet.</p>

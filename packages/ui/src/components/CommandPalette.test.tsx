@@ -18,7 +18,7 @@ const wide = { band: 'wide' as const, collapsed: false };
 
 describe('the palette', () => {
   /* Triggers was reachable only through the rail's fold. */
-  it('lists Triggers, with the rest of the views', async () => {
+  it('lists Events, with the rest of the views', async () => {
     const { store, actions, history } = await setup();
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, '');
     const goTo = groups.find((g) => g.heading === 'Go to')!.entries.map((e) => e.label);
@@ -26,8 +26,8 @@ describe('the palette', () => {
       'Home',
       'Library',
       'Approvals',
-      'Routines',
-      'Triggers',
+      'Schedules',
+      'Events',
       'Apps & Skills',
       'Tables',
       'Runs',
@@ -97,9 +97,9 @@ describe('the palette', () => {
     const { store, actions, history } = await setup();
     history.visit({ key: 'library', view: { kind: 'library' }, label: 'Library' });
     store.setView({ kind: 'home' });
-    const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'trig');
+    const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'even');
     expect(groups.map((g) => g.heading)).toEqual(['Go to']);
-    expect(groups[0]!.entries.map((e) => e.label)).toEqual(['Triggers']);
+    expect(groups[0]!.entries.map((e) => e.label)).toEqual(['Events']);
   });
 });
 

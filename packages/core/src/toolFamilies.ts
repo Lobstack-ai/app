@@ -355,7 +355,7 @@ export function restrictionSection(r: Restriction): string {
       `This run is the routine${named}. A routine is held to the tools of the conversation it was learned from, plus ` +
       'lookups. If the work needs a tool that is not here, do everything else, then say plainly which tool was missing ' +
       'and why. The person can ask you for that part in an ordinary conversation, where you have every tool, or save ' +
-      'the routine again from a conversation where you used it (its Allowed tools, in Routines, then include it).',
+      'the routine again from a conversation where you used it (its Allowed tools, in Schedules, then include it).',
     trigger:
       `This run was started by the trigger${named}, which is held to the tools of the conversation it was saved from, ` +
       'plus lookups. If the work needs a tool that is not here, do everything else, then say plainly which tool was ' +

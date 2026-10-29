@@ -102,7 +102,7 @@ export function cleanRepo(raw: string | null | undefined): string | null {
 
 function cleanName(raw: unknown): string {
   const name = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
-  if (!name) bad('A trigger needs a name.');
+  if (!name) bad('An event needs a name.');
   if (name.length > 80) bad('Keep the name under 80 characters.');
   return name;
 }
@@ -252,7 +252,7 @@ export async function createTrigger(
   if (source === 'webhook') {
     const c = config as unknown as WebhookConfig;
     if (c.signature !== 'none' && !signingSecret) {
-      problem = 'Add the sender’s signing secret on the Triggers page. Until then every event is refused.';
+      problem = 'Add the sender’s signing secret on the Events page. Until then every event is refused.';
     }
     inbox = await makeInbox(deps, name);
   }
@@ -323,7 +323,7 @@ export interface TriggerPatch {
 export function updateTrigger(deps: TriggerServiceDeps, triggerId: Id, p: TriggerPatch): Trigger {
   const { store } = deps;
   const current = store.triggers.get(triggerId);
-  if (!current) return bad('No such trigger.');
+  if (!current) return bad('No such event.');
   const patch: Parameters<typeof store.triggers.update>[1] = {};
 
   if (p.name !== undefined) patch.name = cleanName(p.name);
@@ -345,7 +345,7 @@ export function updateTrigger(deps: TriggerServiceDeps, triggerId: Id, p: Trigge
     if (p.actorLogin !== undefined) patch.actorLogin = cleanLogin(p.actorLogin);
     /* The same rule as on create, so an edit cannot reach a state create refuses. */
     if (entry?.requires.actorLogin && patch.actorLogin === null) {
-      bad('This kind of trigger cannot tell whose it is without a GitHub login.');
+      bad('This kind of event cannot tell whose it is without a GitHub login.');
     }
   } else if (p.config !== undefined) {
     const merged = { ...current.config, ...(p.config ?? {}) };
@@ -374,7 +374,7 @@ export function updateTrigger(deps: TriggerServiceDeps, triggerId: Id, p: Trigge
     if (p.enabled) {
       const bot = store.bots.get(patch.botId ?? current.botId);
       if (!bot || bot.archived) {
-        throw new ProtocolError(ErrorCodes.CONFLICT, 'The agent this trigger ran was deleted. Choose another agent, then turn it on.');
+        throw new ProtocolError(ErrorCodes.CONFLICT, 'The agent this event ran was deleted. Choose another agent, then turn it on.');
       }
     }
     patch.enabled = p.enabled;
@@ -387,7 +387,7 @@ export function updateTrigger(deps: TriggerServiceDeps, triggerId: Id, p: Trigge
 
 export async function removeTrigger(deps: TriggerServiceDeps, triggerId: Id): Promise<{ ok: true; problem: string | null }> {
   const trigger = deps.store.triggers.get(triggerId);
-  if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such trigger.');
+  if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such event.');
   /* The secret goes with it. A credential nothing points at is one nobody will ever rotate. */
   deps.vault.remove(trigger.secretRef);
   deps.store.triggers.remove(trigger.id);
@@ -401,7 +401,7 @@ export async function removeTrigger(deps: TriggerServiceDeps, triggerId: Id): Pr
       if (!client) throw new Error('not signed in');
       await client.remove(trigger.inboxId);
     } catch {
-      problem = 'The trigger is gone. Its lobstack.ai address could not be switched off just now; it stops being read either way.';
+      problem = 'The event is gone. Its lobstack.ai address could not be switched off just now; it stops being read either way.';
     }
   }
   return { ok: true, problem };
@@ -409,8 +409,8 @@ export async function removeTrigger(deps: TriggerServiceDeps, triggerId: Id): Pr
 
 export async function rotateUrl(deps: TriggerServiceDeps, triggerId: Id): Promise<{ url: string }> {
   const trigger = deps.store.triggers.get(triggerId);
-  if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such trigger.');
-  if (!trigger.inboxId) bad('This trigger does not receive webhooks through lobstack.ai.');
+  if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such event.');
+  if (!trigger.inboxId) bad('This event does not receive webhooks through lobstack.ai.');
   const client = deps.inbox();
   if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first (Settings).');
   try {

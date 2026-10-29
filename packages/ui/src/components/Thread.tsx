@@ -31,10 +31,10 @@ function SaveAsRoutine({ threadId, title }: { threadId: string; title: string })
         type="button"
         className="thread-head__chip thread-head__chip--save"
         onClick={() => setOpen(true)}
-        title="Save as routine"
+        title="Save as schedule"
       >
         <Bookmark />
-        <span className="thread-head__chip-name">Save as routine</span>
+        <span className="thread-head__chip-name">Save as schedule</span>
       </button>
     );
   }
@@ -44,7 +44,7 @@ function SaveAsRoutine({ threadId, title }: { threadId: string; title: string })
         className="field"
         value={name}
         autoFocus
-        aria-label="Routine name"
+        aria-label="Schedule name"
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') setOpen(false);

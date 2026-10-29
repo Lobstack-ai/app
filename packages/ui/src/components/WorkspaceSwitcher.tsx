@@ -288,7 +288,7 @@ export function WorkspaceSwitcher({
 
           {/* The consequence of running every workspace, said out loud. */}
           <p className="wss__foot">
-            All of these are running. Routines fire and agents finish their work in
+            All of these are running. Schedules run and agents finish their work in
             whichever one you are not looking at.
           </p>
         </div>

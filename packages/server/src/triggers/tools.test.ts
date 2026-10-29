@@ -103,7 +103,7 @@ describe('create_trigger, through a run', () => {
     await runPrompt('Ops', CREATE('Auth failures'));
     const approval = await pendingApproval();
     expect(approval.kind).toBe('trigger');
-    expect(approval.intention).toBe('Set up a trigger: Auth failures');
+    expect(approval.intention).toBe('Set up an event: Auth failures');
     for (const words of [
       'When: Spend today passes $5.00',
       'Filter: Only when spent is more than “6”',
@@ -230,7 +230,7 @@ describe('the tools, called directly', () => {
     const all = tools();
     expect(all.update_trigger!.kind).toBe('trigger');
     expect(all.delete_trigger!.kind).toBe('trigger');
-    expect(all.update_trigger!.intentionFor!({ trigger_id: t!.id, on: true })).toBe('Turn on the trigger B');
+    expect(all.update_trigger!.intentionFor!({ trigger_id: t!.id, on: true })).toBe('Turn on the event B');
     expect(await all.update_trigger!.detailFor!({ trigger_id: t!.id, on: true })).toContain('After this it will be ON.');
     await all.update_trigger!.handler({ trigger_id: t!.id, on: true, max_per_minute: 99 });
     const after = kit.store.triggers.require(t!.id);

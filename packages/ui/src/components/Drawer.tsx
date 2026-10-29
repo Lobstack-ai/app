@@ -502,7 +502,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <h4 className="sub-title">Rules</h4>
         <p className="drawer__prose">
           Checked from the top before the preset. The first rule that fits a call decides it. Payments, posting in public,
-          your computer, setup, triggers and your memory always ask first, whatever a rule says.
+          your computer, setup, events and your memory always ask first, whatever a rule says.
         </p>
         <ApprovalRulesEditor
           rules={draft.approvalRules ?? []}
@@ -1227,7 +1227,7 @@ function RoutineForm({
 
   return (
     <>
-      <Section title="Routine">
+      <Section title="Schedule">
         <label className="stack">
           <span className="label">Name</span>
           <input
@@ -1273,7 +1273,7 @@ function RoutineForm({
             >
               the thread it was learned from
             </button>
-            . Edit it freely — the routine sends this, not the original conversation.
+            . Edit it freely — the schedule sends this, not the original conversation.
           </p>
         ) : (
           <p className="hint">
@@ -1307,7 +1307,7 @@ function RoutineForm({
       <Section title="Allowed tools">
         {allowlist.length === 0 ? (
           <p className="hint hint--strong">
-            No extra restriction. This routine can reach whatever its agent can reach, and asks for
+            No extra restriction. This schedule can reach whatever its agent can reach, and asks for
             approval on the same things it asks about in a conversation — the agent&rsquo;s
             connectors and its approval policy are what bound it.
           </p>
@@ -1435,7 +1435,7 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
                 gone. Threads it already ran stay where they are. There is no undo.
               </>
             }
-            confirmLabel="Delete routine"
+            confirmLabel="Delete schedule"
             working={deleting}
             onCancel={() => setConfirming(false)}
             onConfirm={() => {
@@ -1559,7 +1559,7 @@ function RoutineCreate(): JSX.Element {
           onClick={() => void create()}
         >
           {saving ? <Spinner /> : null}
-          {saving ? 'Creating…' : 'Create routine'}
+          {saving ? 'Creating…' : 'Create schedule'}
         </button>
         <button
           type="button"
@@ -1769,7 +1769,7 @@ function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element 
         </p>
         {!isActive ? (
           <p className="hint">
-            This is not the workspace you are in. It is running anyway — its routines fire and its
+            This is not the workspace you are in. It is running anyway — its schedules run and its
             agents finish their work whether or not it is on screen.
           </p>
         ) : null}
@@ -1799,7 +1799,7 @@ function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element 
               </button>
               <p className="hint">
                 Permanent. Its database is removed from disk with every agent, channel, thread,
-                message, run, connector, skill and routine in it. There is no undo and no archive.
+                message, run, connector, skill and schedule in it. There is no undo and no archive.
               </p>
             </>
           ) : (
@@ -1904,7 +1904,7 @@ export function Drawer(): JSX.Element | null {
     subtitle = workspace.active ? 'The workspace you are in' : 'Another workspace';
     body = <WorkspaceEditor workspaceId={drawer.workspaceId} />;
   } else if (drawer.kind === 'routine_new') {
-    title = 'New routine';
+    title = 'New schedule';
     subtitle = 'Work on a clock';
     body = <RoutineCreate />;
   } else {

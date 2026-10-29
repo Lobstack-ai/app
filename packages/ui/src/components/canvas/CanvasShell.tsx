@@ -46,9 +46,9 @@ function nameOf(item: CanvasItem, state: ReturnType<typeof useAppState>): string
     case 'browser':
       return `${botById(state, item.botId)?.name ?? 'An agent'}’s browser`;
     case 'routine':
-      return state.routines.find((r) => r.id === item.routineId)?.name ?? 'Routine';
+      return state.routines.find((r) => r.id === item.routineId)?.name ?? 'Schedule';
     case 'trigger':
-      return state.triggers.find((t) => t.id === item.triggerId)?.name ?? 'Trigger';
+      return state.triggers.find((t) => t.id === item.triggerId)?.name ?? 'Event';
     case 'run':
       return 'Browser steps';
     case 'workflowRun':

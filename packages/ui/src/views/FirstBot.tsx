@@ -1108,7 +1108,7 @@ function Runs({
           <p className="hint">
             On a schedule nobody is watching, so it only reads and posts what it found to its own thread, whatever
             you set above: anything it would send or change is left for you to do when you are there. Change the
-            time or turn it off in Routines.
+            time or turn it off in Schedules.
           </p>
         </>
       ) : null}

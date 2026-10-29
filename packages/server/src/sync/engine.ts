@@ -311,7 +311,7 @@ export class SharedSync {
       const r = localOf(item.id) ? ws.store.routines.get(localOf(item.id)!) : undefined;
       if (r && !r.enabled) off += 1;
     }
-    if (off > 0) lines.push(off === 1 ? '1 routine is off on this computer' : `${off} routines are off on this computer`);
+    if (off > 0) lines.push(off === 1 ? '1 schedule is off on this computer' : `${off} schedules are off on this computer`);
     return lines;
   }
 

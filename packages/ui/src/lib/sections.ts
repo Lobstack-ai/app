@@ -45,10 +45,10 @@ export const SECTIONS: readonly Section[] = [
   {
     id: 'automations',
     label: 'Automations',
-    holds: 'Routines and triggers',
+    holds: 'Schedules and events',
     pages: [
-      { kind: 'routines', label: 'Routines' },
-      { kind: 'triggers', label: 'Triggers' },
+      { kind: 'routines', label: 'Schedules' },
+      { kind: 'triggers', label: 'Events' },
     ],
   },
   {

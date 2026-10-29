@@ -174,7 +174,7 @@ describe('share this workspace', () => {
     expect(html).toContain('Share this workspace');
     expect(html).toContain('Your sign-ins and app connections');
     expect(html).toContain('Conversations and what agents remember');
-    expect(html).toContain('Routines, which arrive switched off on other computers');
+    expect(html).toContain('Schedules, which arrive switched off on other computers');
     expect(html).toContain('Sharing needs Log In with Lobstack');
   });
 });

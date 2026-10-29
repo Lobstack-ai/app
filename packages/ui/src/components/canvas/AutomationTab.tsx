@@ -182,7 +182,7 @@ function RoutineTab({ routineId }: { routineId: Id }): JSX.Element {
   const leave = (): void => setEdit(null);
   const escapeAnchor = useEscapeToLeave(edit !== null, dirty, leave);
 
-  if (!routine) return <Gone what="Routine" />;
+  if (!routine) return <Gone what="Schedule" />;
 
   const steps = routine.steps && routine.steps.length > 0 ? routine.steps : null;
   const problem = ((): string | null => {
@@ -245,7 +245,7 @@ function RoutineTab({ routineId }: { routineId: Id }): JSX.Element {
               routine.name
             )
           }
-          meta={edit ? 'Editing' : `${steps ? `Workflow · ${steps.length} steps` : 'Routine'} · ${routine.enabled ? cronToEnglish(routine.scheduleCron) : 'Off'}`}
+          meta={edit ? 'Editing' : `${steps ? `Workflow · ${steps.length} steps` : 'Schedule'} · ${routine.enabled ? cronToEnglish(routine.scheduleCron) : 'Off'}`}
         />
         {edit ? null : <ViewSwitch view={view} onChange={setView} />}
         <button type="button" className={`btn btn--sm btn--quiet auto__edit${edit ? ' is-on' : ''}`} aria-pressed={edit !== null} onClick={() => (edit ? leave() : begin())} disabled={edit !== null && dirty} title={edit && dirty ? 'Save or cancel your changes first' : undefined}>
@@ -315,11 +315,11 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
 
   if (!trigger) {
     return listed ? (
-      <Gone what="Trigger" />
+      <Gone what="Event" />
     ) : (
       <>
         <PaneBar>
-          <PaneTitle glyph={<Bolt size={15} />} name="Trigger" meta="Loading…" />
+          <PaneTitle glyph={<Bolt size={15} />} name="Event" meta="Loading…" />
         </PaneBar>
         <PaneBody>
           <span />
@@ -366,7 +366,7 @@ function TriggerTab({ triggerId }: { triggerId: Id }): JSX.Element {
               trigger.name
             )
           }
-          meta={edit ? 'Editing' : `Trigger · ${trigger.enabled ? 'On' : 'Off'}`}
+          meta={edit ? 'Editing' : `Event · ${trigger.enabled ? 'On' : 'Off'}`}
         />
         {edit ? null : <ViewSwitch view={view} onChange={setView} />}
         <button

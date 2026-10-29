@@ -1059,7 +1059,7 @@ export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): 
     }
     const kind = triggerEntry(item.data.triggerKind);
     if (!kind) {
-      entry(item, 'skipped', 'This app does not know that kind of trigger.');
+      entry(item, 'skipped', 'This app does not know that kind of event.');
       return;
     }
     if ((kind.requires.actorLogin && !item.data.actorLogin) || (kind.requires.repoFilter && !item.data.repoFilter)) {

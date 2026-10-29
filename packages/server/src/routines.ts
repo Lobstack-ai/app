@@ -52,7 +52,7 @@ export function distilRoutine(
   if (runs.length === 0) {
     throw new ProtocolError(
       ErrorCodes.CONFLICT,
-      'Nothing in this thread finished successfully, so there is no routine to save yet.',
+      'Nothing in this thread finished successfully, so there is no schedule to save yet.',
     );
   }
 
@@ -529,7 +529,7 @@ export class Scheduler {
   async catchUp(missId: Id, startedBy: string | null = null): Promise<{ runId: Id }> {
     const miss = this.store.routineMisses.get(missId);
     if (!miss || miss.resolvedAt) {
-      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That missed routine has already been dealt with.');
+      throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That missed schedule has already been dealt with.');
     }
     const started = await this.run(miss.routineId, {
       unattended: false,
@@ -632,7 +632,7 @@ export class Scheduler {
       } catch (err) {
         this.bus.emit('notice', {
           level: 'error',
-          message: `Routine "${routine.name}" could not start: ${
+          message: `Schedule "${routine.name}" could not start: ${
             err instanceof Error ? err.message : 'unknown error'
           }`,
         });
@@ -694,7 +694,7 @@ export class Scheduler {
     this.bus.emit('thread.updated', { thread });
 
     const workflow = isWorkflow(routine);
-    const what = workflow ? `Workflow: ${routine.name}` : `Routine: ${routine.name}`;
+    const what = workflow ? `Workflow: ${routine.name}` : `Schedule: ${routine.name}`;
     const lines = [opts.note ?? (opts.unattended ? '_Started on schedule._' : '_Started manually._')];
     if (workflow) lines.push(`${routine.steps!.length} steps, one after another.`);
     if (opts.dryRun) lines.push('_A dry run: it looks things up for real and only describes what it would change._');

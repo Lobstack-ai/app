@@ -57,7 +57,7 @@ function ExportSection(): JSX.Element {
   return (
     <Group
       label="Export to a file"
-      note="Instructions, skills, routines and approval settings. Never sign-ins, conversations or what agents know about you."
+      note="Instructions, skills, schedules and approval settings. Never sign-ins, conversations or what agents know about you."
     >
       <Row
         name="Export agents"
@@ -202,8 +202,8 @@ const KIND_WORD: Record<PackItemKind, [string, string]> = {
   skill: ['skill', 'skills'],
   template: ['template', 'templates'],
   knowledge: ['knowledge page', 'knowledge pages'],
-  routine: ['routine', 'routines'],
-  trigger: ['trigger', 'triggers'],
+  routine: ['schedule', 'schedules'],
+  trigger: ['event', 'events'],
   connector: ['app', 'apps'],
 };
 
@@ -212,8 +212,8 @@ const KIND_TAG: Record<PackItemKind, string> = {
   skill: 'Skill',
   template: 'Template',
   knowledge: 'Knowledge',
-  routine: 'Routine',
-  trigger: 'Trigger',
+  routine: 'Schedule',
+  trigger: 'Event',
   connector: 'App',
 };
 
@@ -235,7 +235,7 @@ export function afterLines(summary: PackImportSummary): string[] {
     lines.push(
       n === 1
         ? `${summary.switchedOff[0]} arrives switched off. Turn it on when you want it to run here.`
-        : `${n} routines and triggers arrive switched off. Turn them on when you want them to run here.`,
+        : `${n} schedules and events arrive switched off. Turn them on when you want them to run here.`,
     );
   }
   for (const slug of summary.missingSkills) lines.push(`No skill called ${slug} is here or in the library`);

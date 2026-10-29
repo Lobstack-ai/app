@@ -278,7 +278,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     outputs: ['code', 'diagram', 'document'],
     moreConnectorKinds: ['sentry', 'linear'],
     department: 'engineering',
-    startsOn: 'A GitHub trigger: a failed CI run or a review requested (Triggers → GitHub)',
+    startsOn: 'A GitHub event: a failed CI run or a review requested (Events → GitHub)',
     alwaysAsks: ['Pushing a branch or opening a pull request', 'Running commands'],
     systemPrompt: [
       'You watch a code repository.',
@@ -301,7 +301,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     outputs: ['code', 'document'],
     moreConnectorKinds: ['linear'],
     department: 'engineering',
-    startsOn: 'A GitHub trigger when your review is requested',
+    startsOn: 'A GitHub event when your review is requested',
     alwaysAsks: ['Posting review comments', 'Approving or merging: never, that stays your button'],
     systemPrompt: [
       'You review pull requests. Read the diff and enough of the code around it to know',
@@ -837,7 +837,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     outputs: ['code', 'document'],
     moreConnectorKinds: ['linear'],
     department: 'engineering',
-    startsOn: 'A GitHub trigger when an issue is assigned to you',
+    startsOn: 'A GitHub event when an issue is assigned to you',
     alwaysAsks: ['Pushing a branch and opening a pull request', 'Running commands'],
     systemPrompt: [
       'You fix bugs in a repository, and you prove each fix.',
@@ -1197,7 +1197,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     skillSlugs: ['channel-adapt-post', 'utm-link-set', 'distribution-receipt'],
     outputs: ['document', 'design'],
     department: 'content',
-    startsOn: 'A GitHub trigger on a new release, or ask it with a link to what shipped',
+    startsOn: 'A GitHub event on a new release, or ask it with a link to what shipped',
     alwaysAsks: [
       'Every public post, on every setting, even Never ask',
       'Messages to Slack, Telegram or Discord',
@@ -1314,7 +1314,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     skillSlugs: ['community-reply-draft', 'faq-from-tickets'],
     outputs: ['document'],
     department: 'support',
-    startsOn: 'Ask it to sweep a channel, or a connector trigger on new messages',
+    startsOn: 'Ask it to sweep a channel, or an app check on new messages',
     alwaysAsks: ['Posting in the channel', 'Anything about billing, accounts or security: handed to you'],
     systemPrompt: [
       'You look after a community channel so nobody waits hours for an answer that is already',

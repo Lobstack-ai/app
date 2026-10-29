@@ -275,7 +275,7 @@ export function LoginForm({
         </label>
         <p className="hint lgf__hint">
           {unattended
-            ? 'A routine or a trigger may sign in with this while nobody is watching.'
+            ? 'A schedule or an event may sign in with this while nobody is watching.'
             : 'Off: an agent signs in with this only while you are here to say yes.'}
         </p>
         {extra}
