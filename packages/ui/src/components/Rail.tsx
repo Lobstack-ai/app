@@ -110,7 +110,7 @@ function statusLine(state: AppState): { text: string; tone: string } | null {
     case 'reconnecting':
       return { text: 'Reconnecting…', tone: 'wait' };
     case 'failed':
-      return { text: 'Can’t reach the daemon', tone: 'bad' };
+      return { text: 'Can’t reach the background service', tone: 'bad' };
     default:
       return null;
   }
@@ -483,12 +483,12 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         <RailRow
           active={state.apps !== null}
           onClick={go(() => actions.setView({ kind: 'connectors' }))}
-          tip={collapsed ? (simple ? 'Connect Apps' : 'Apps & skills') : undefined}
+          tip={collapsed ? (simple ? 'Connect Apps' : 'Apps & Skills') : undefined}
         >
           <span className="rail-row__glyph">
             <Plug />
           </span>
-          <span className="rail-row__name">{simple ? (state.connectors.length > 0 ? 'Apps' : 'Connect Apps') : 'Apps & skills'}</span>
+          <span className="rail-row__name">{simple ? (state.connectors.length > 0 ? 'Apps' : 'Connect Apps') : 'Apps & Skills'}</span>
           {simple ? (
             <span className="rail-apps" aria-hidden="true">
               {(state.connectors.length > 0

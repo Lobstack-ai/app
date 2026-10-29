@@ -275,7 +275,7 @@ function StepRow({
             <Refresh />
             Resume from here
           </button>
-          <span className="hint">Forks the run and continues from step {index}.</span>
+          <span className="hint">Starts again from step {index}, keeping what came before.</span>
         </div>
       ) : null}
     </li>
@@ -290,7 +290,7 @@ function StepRow({
  * answer. Expanded it becomes an indented list of steps, and a tool step can
  * open once more onto what was actually sent and returned.
  */
-export function RunCard({ run }: { run: Run }): JSX.Element {
+export function RunCard({ run }: { run: Run }): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const simple = useSimple();
@@ -324,6 +324,68 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
   // Said on the collapsed line, not only inside the trace: the point is that
   // somebody notices before approving what the bot asks for next.
   const flagged = (detail?.toolCalls ?? []).filter((t) => t.injection).length;
+
+  // Simple mode shows the reply and nothing about how it was made: no step
+  // count, no clock, no model, no trace to open (Brandon, 2026-10-29: "a chat
+  // reply is just clean prose"). While it works, one quiet line says what it
+  // is doing in plain words; when it needs you or stopped, it says so; when
+  // it broke, it says what to do. Advanced keeps everything below.
+  if (simple) {
+    const latest = [...steps].reverse().find((s) => s.kind === 'tool');
+    // Before the first tool call the reply's own "Working" placeholder is the
+    // status; a second line saying the same would be noise. A tool with no
+    // plain name ("Used request login") reads as machinery, so it is just
+    // "Working on it…".
+    const plain = latest ? stepLabel(latest.summary, detail?.toolCalls.find((t) => t.stepId === latest.id)) : null;
+    const now =
+      run.status === 'running' || run.status === 'queued'
+        ? plain
+          ? plain.startsWith('Used ')
+            ? 'Working on it…'
+            : `${plain}…`
+          : null
+        : run.status === 'done' || run.status === 'failed'
+          ? null
+          : status.label;
+    const replay = !live && steps.some((s) => s.screenshotSha);
+    const browsing = live && steps.some((s) => s.summary.startsWith('browser/browser_'));
+    if (!now && !replay && flagged === 0 && !run.error) return null;
+    return (
+      <section className={`run run--${run.status} run--simple`}>
+        {now || replay || live ? (
+          <div className="run__head">
+            {now ? (
+              <p className={`run__line run__line--${status.tone} run__line--plain`} aria-live="polite">
+                <span className={live ? 'shimmer run__status' : 'run__status'}>{now}</span>
+              </p>
+            ) : null}
+            {browsing ? (
+              <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
+                Watch the Browser
+              </button>
+            ) : null}
+            {replay ? (
+              <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
+                Replay the Browser
+              </button>
+            ) : null}
+            {live ? (
+              <button type="button" className="run__stop" onClick={() => void actions.interrupt(run.id)}>
+                Stop
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {flagged > 0 ? (
+          <p className="run__flag">
+            Something the agent read contained text that looks like an instruction to it. Read its next
+            request carefully before you approve it.
+          </p>
+        ) : null}
+        <RunError run={run} />
+      </section>
+    );
+  }
 
   return (
     <section className={`run run--${run.status}${open ? ' is-open' : ''}`}>
@@ -379,7 +441,74 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
         </p>
       ) : null}
 
-      {run.error ? (
+      <RunError run={run} />
+
+      {open ? (
+        <div className="run__body">
+          {stepCount === 0 ? (
+            <p className="run__loading">
+              {live ? 'Getting started…' : 'Nothing was recorded for this one.'}
+            </p>
+          ) : (
+            <ol className="steps">
+              {steps.map((step, i) => (
+                <StepRow
+                  key={step.id}
+                  step={step}
+                  index={i + 1}
+                  toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
+                  runId={run.id}
+                />
+              ))}
+            </ol>
+          )}
+          <p className="run__foot">
+            {/* Token counts and where the price came from are accounting for
+                people who read accounting; simple mode keeps the cost (in the
+                line above) and the way into the whole run. */}
+            {simple ? null : (
+              <>
+                {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
+                {formatTokens(run.tokensCached)} cached ·{' '}
+                {metered ? 'cost metered by the Lobstack Gateway' : 'cost estimated from published rates'}
+                {' · '}
+              </>
+            )}
+            <button
+              type="button"
+              className="linkish run__open"
+              onClick={() => actions.setView({ kind: 'run', runId: run.id })}
+            >
+              Open run
+            </button>
+          </p>
+          {runSaving ? (
+            <p
+              className={`run__saving run__saving--${
+                runSaving.label === 'saved' ? 'named' : 'ceiling'
+              }`}
+            >
+              <span className="run__saving-figure">
+                {runSaving.label} {formatUsd(runSaving.usd)} over {stepCount} step
+                {stepCount === 1 ? '' : 's'}
+              </span>
+              {runSaving.note ? <span className="run__saving-note">{runSaving.note}</span> : null}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * What broke, and the one thing that fixes it. The same in both modes: a
+ * failure is something a person has to act on.
+ */
+function RunError({ run }: { run: Run }): JSX.Element | null {
+  const actions = useActions();
+  if (!run.error) return null;
+  return (
         <p className="run__error">
           {run.error}
           {/* The error says what broke; the bot's profile opens on a readiness
@@ -434,63 +563,6 @@ export function RunCard({ run }: { run: Run }): JSX.Element {
             </>
           ) : null}
         </p>
-      ) : null}
-
-      {open ? (
-        <div className="run__body">
-          {stepCount === 0 ? (
-            <p className="run__loading">
-              {live ? 'Waiting for the first step…' : 'This run recorded no steps.'}
-            </p>
-          ) : (
-            <ol className="steps">
-              {steps.map((step, i) => (
-                <StepRow
-                  key={step.id}
-                  step={step}
-                  index={i + 1}
-                  toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
-                  runId={run.id}
-                />
-              ))}
-            </ol>
-          )}
-          <p className="run__foot">
-            {/* Token counts and where the price came from are accounting for
-                people who read accounting; simple mode keeps the cost (in the
-                line above) and the way into the whole run. */}
-            {simple ? null : (
-              <>
-                {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
-                {formatTokens(run.tokensCached)} cached ·{' '}
-                {metered ? 'cost metered by the Lobstack Gateway' : 'cost estimated from published rates'}
-                {' · '}
-              </>
-            )}
-            <button
-              type="button"
-              className="linkish run__open"
-              onClick={() => actions.setView({ kind: 'run', runId: run.id })}
-            >
-              Open run
-            </button>
-          </p>
-          {runSaving ? (
-            <p
-              className={`run__saving run__saving--${
-                runSaving.label === 'saved' ? 'named' : 'ceiling'
-              }`}
-            >
-              <span className="run__saving-figure">
-                {runSaving.label} {formatUsd(runSaving.usd)} over {stepCount} step
-                {stepCount === 1 ? '' : 's'}
-              </span>
-              {runSaving.note ? <span className="run__saving-note">{runSaving.note}</span> : null}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
   );
 }
 

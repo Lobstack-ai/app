@@ -188,7 +188,7 @@ describe('a daemon that does not speak this window’s protocol', () => {
     // The daemon's own release, not "an older version": it is the thing the
     // person has to go and quit.
     expect(state.bootError).toContain('0.3.1');
-    expect(state.bootError).toContain('protocol');
+    expect(state.bootError).toContain('different versions');
   });
 
   it('applies nothing from a bootstrap it does not trust', async () => {

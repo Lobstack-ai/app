@@ -403,7 +403,7 @@ export function SecretForm({
         ) : null}
         {agentPicker && state.connectors.some((c) => c.transport === 'stdio') ? (
           <fieldset className="crf__agents">
-            <legend className="label">Connectors that get it</legend>
+            <legend className="label">Apps that get it</legend>
             {[...new Map(state.connectors.filter((c) => c.transport === 'stdio').map((c) => [c.kind, c.label])).entries()].map(([kind, label]) => (
               <label key={kind} className="check check--wide">
                 <input type="checkbox" checked={connectors.includes(kind)} onChange={(e) => setConnectors((list) => (e.target.checked ? [...list, kind] : list.filter((k) => k !== kind)))} />

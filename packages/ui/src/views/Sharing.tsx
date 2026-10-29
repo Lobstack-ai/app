@@ -204,7 +204,7 @@ const KIND_WORD: Record<PackItemKind, [string, string]> = {
   knowledge: ['knowledge page', 'knowledge pages'],
   routine: ['routine', 'routines'],
   trigger: ['trigger', 'triggers'],
-  connector: ['connector', 'connectors'],
+  connector: ['app', 'apps'],
 };
 
 const KIND_TAG: Record<PackItemKind, string> = {
@@ -214,7 +214,7 @@ const KIND_TAG: Record<PackItemKind, string> = {
   knowledge: 'Knowledge',
   routine: 'Routine',
   trigger: 'Trigger',
-  connector: 'Connector',
+  connector: 'App',
 };
 
 /** "2 bots and 3 skills". */

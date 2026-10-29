@@ -245,7 +245,7 @@ export function PerformanceView({
           Nothing to show yet. Once {who} finishes runs, this shows what each finished run cost and how long it took,
           how you answered its requests, and what stopped it — week by week, for the last eight weeks.
         </p>
-        <p className="hint">Worked out on this computer from the run ledger and your answers. Nothing here is sent anywhere.</p>
+        <p className="hint">Worked out on this computer from your agents’ history and your answers. Nothing here is sent anywhere.</p>
       </div>
     );
   }

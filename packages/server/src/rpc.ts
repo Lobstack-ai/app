@@ -2021,8 +2021,8 @@ export const handlers: HandlerMap = {
         threadId: out.threadId,
         message:
           p.dryRun === true
-            ? 'A dry run started with a sample event. The agent is working in a new thread; nothing it would change is changed.'
-            : 'It ran with a sample event. The agent is working in a new thread.',
+            ? 'A dry run started with a sample event. The agent is working in a new conversation; nothing it would change is changed.'
+            : 'It ran with a sample event. The agent is working in a new conversation.',
       };
     }
     return {

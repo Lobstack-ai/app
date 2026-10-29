@@ -157,7 +157,7 @@ export function RelayStrip({ message }: { message: Message }): JSX.Element | nul
                 ? `${name(failed.botId)} didn’t finish, so ${name(next.botId)} hasn’t started.`
                 : `${name(failed.botId)} didn’t finish.`
               : asked && next
-                ? `${name(asked.botId)} asked you something. Answer it in this thread, then start ${name(next.botId)}.`
+                ? `${name(asked.botId)} asked you something. Answer it in this conversation, then start ${name(next.botId)}.`
                 : next
                   ? `${name(next.botId)} is waiting to start.`
                   : 'Nothing is left to run.'}

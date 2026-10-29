@@ -115,7 +115,7 @@ export function ShareDialog({ onClose }: { onClose: () => void }): JSX.Element {
         <div className="shd__col">
           <h3 className="shd__col-title">Stays on this computer</h3>
           <ul className="shd__list">
-            <li>Your sign-ins and connector tokens</li>
+            <li>Your sign-ins and app connections</li>
             <li>Conversations and what agents remember</li>
             <li>Approvals: they go to whoever runs the agent</li>
           </ul>

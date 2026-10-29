@@ -129,7 +129,7 @@ function RunsOnGroup(): JSX.Element {
             ? `The workspace at ${remote?.url}; it keeps working while this machine sleeps`
             : state.storage?.remote
               ? 'A server on the network'
-              : 'This computer · routines fire while the app is open'
+              : 'This computer · routines run while the app is open'
         }
         lead={<span className="sx-dot is-on" aria-hidden="true" />}
         control={
@@ -286,7 +286,7 @@ export function PeopleSection({
           </Pill>
         ) : null
       }
-      note="Each person signs in with their own token. Only whoever started a run can approve it; anyone can deny or stop it."
+      note="Each person signs in with their own token. Only whoever started a task can approve it; anyone can deny or stop it."
     >
       <Row name={<>{list.owner}{access.you.name === list.owner ? <span className="people__you"> (you)</span> : null}</>} hint="Admin · the server’s own token" />
       {list.people.map((p) =>
@@ -393,7 +393,7 @@ export function PeopleSection({
  */
 export function vaultKeyCopy(source: 'keychain' | 'file' | 'environment'): string {
   if (source === 'keychain') return 'Encrypted on this computer; the key is kept in your system keychain.';
-  if (source === 'environment') return 'Encrypted on this computer, with a key given to the daemon when it started.';
+  if (source === 'environment') return 'Encrypted on this computer, with a key given to Lobstack’s background service when it started.';
   return 'Encrypted on this computer; the key is kept in a protected file next to them, so a copy of this folder includes both.';
 }
 

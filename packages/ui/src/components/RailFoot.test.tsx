@@ -41,7 +41,7 @@ describe('the rail', () => {
     const html = render();
     const foot = html.slice(html.indexOf('<footer'));
     expect(foot).not.toContain('>Tools<');
-    for (const label of ['Apps &amp; skills', 'Automations', 'Activity', 'Settings']) {
+    for (const label of ['Apps &amp; Skills', 'Automations', 'Activity', 'Settings']) {
       expect(pos(foot, label)).toBeGreaterThan(-1);
     }
     expect(foot).not.toContain('>More<');

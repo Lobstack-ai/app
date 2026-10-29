@@ -626,18 +626,18 @@ export const SOURCE_TITLES: Record<TriggerSource, string> = {
   folder: 'A folder',
   table: 'A table',
   app: 'Something in the app',
-  connector: 'A connector check',
+  connector: 'An app check',
   web: 'A web page',
 };
 
 export const SOURCE_BLURBS: Record<TriggerSource, string> = {
   github: 'A build goes red, an issue is assigned, a review is requested.',
-  webhook: 'Anything that can send a webhook: a form, Stripe, the Lobstack Console, your own code.',
+  webhook: 'Another app or form sends a message to an address Lobstack gives you: Stripe, a sign-up form, the Lobstack Console, your own code.',
   folder: 'A file is added or changed in a folder on this computer.',
   table: 'A row is added or changed in one of your tables.',
-  app: 'A run fails, an approval waits too long, or spend passes an amount today.',
-  connector: 'Ask a connector on a schedule (new Linear issues, new mail) and fire when the answer changes.',
-  web: 'Check a web page on a schedule and fire when its text changes.',
+  app: 'An agent’s task fails, an approval waits too long, or spending today passes an amount.',
+  connector: 'Check an app on a schedule (new Linear issues, new mail) and start when the answer changes.',
+  web: 'Check a web page on a schedule and start when its text changes.',
 };
 
 export interface TriggerWordsInput {

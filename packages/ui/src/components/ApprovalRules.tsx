@@ -326,7 +326,7 @@ export function RuleForm({
             <span className="label">On</span>
             <Select<string>
               value={server}
-              ariaLabel="Which connector"
+              ariaLabel="Which app"
               onChange={(v) => {
                 setServer(v);
                 setTool('');

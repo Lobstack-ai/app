@@ -47,7 +47,7 @@ describe('the rail', () => {
   it('in advanced mode: Channels, and Apps & skills where Tools was', () => {
     const html = render(<Rail />, false);
     expect(html).toContain('Channels');
-    expect(html).toContain('>Apps &amp; skills<');
+    expect(html).toContain('>Apps &amp; Skills<');
     expect(html).not.toContain('>Tools<');
     expect(html).not.toContain('Connect Apps');
   });

@@ -28,7 +28,7 @@ describe('the palette', () => {
       'Approvals',
       'Routines',
       'Triggers',
-      'Apps & skills',
+      'Apps & Skills',
       'Tables',
       'Runs',
       'Spend',

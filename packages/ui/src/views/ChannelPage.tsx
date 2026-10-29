@@ -44,7 +44,7 @@ function Threads({ channel }: { channel: Channel }): JSX.Element {
     };
   }, [actions, channel.id]);
 
-  if (loading) return <SkeletonRows rows={3} lead="none" ruled label="Reading threads" />;
+  if (loading) return <SkeletonRows rows={3} lead="none" ruled label="Loading conversations" />;
 
   if (!threads || threads.length === 0) {
     return (
@@ -54,7 +54,7 @@ function Threads({ channel }: { channel: Channel }): JSX.Element {
         title="Nothing has been said here yet."
         note={
           <>
-            Start a thread and address an agent in it with an <strong>@</strong> — or let the one it
+            Start a conversation and address an agent in it with an <strong>@</strong> — or let the one it
             opens with answer.
           </>
         }
@@ -150,7 +150,7 @@ export function ChannelPage({ channelId }: { channelId: Id }): JSX.Element {
       <div className="page__body">
         <section className="block">
           <div className="block__bar">
-            <h2 className="sect-title block__title">Threads</h2>
+            <h2 className="sect-title block__title">Conversations</h2>
           </div>
           <Threads channel={channel} />
         </section>

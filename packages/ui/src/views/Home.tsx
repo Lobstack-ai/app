@@ -512,7 +512,7 @@ const OUTCOME: Record<string, string> = {
   done: 'Finished',
   failed: 'Failed',
   cancelled: 'Stopped',
-  blocked: 'Blocked',
+  blocked: 'Waiting on you',
   running: 'Working',
   queued: 'Queued',
   awaiting_approval: 'Needs you',

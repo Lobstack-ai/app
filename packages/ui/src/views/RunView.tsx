@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatUsd } from '@harness/core';
 import type { Id, RunTimeline, TimelineEntry } from '@harness/core';
-import { useActions } from '../state/app.js';
+import { useActions, useSimple } from '../state/app.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatDuration, formatTokens } from '../lib/format.js';
 import { STATUS } from '../components/RunCard.js';
@@ -118,6 +118,7 @@ function Step({
 
 export function RunView({ runId }: { runId: Id }): JSX.Element {
   const actions = useActions();
+  const simple = useSimple();
   const [timeline, setTimeline] = useState<RunTimeline | null>(null);
   const [missing, setMissing] = useState(false);
 
@@ -204,18 +205,23 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
             {word ? <span className={`tl__basis tl__basis--${t.costLabel}`}>{word}</span> : null}
           </div>
           <dl className="tl__facts">
-            <div>
-              <dt>Tokens in</dt>
-              <dd>{formatTokens(t.tokensIn)}</dd>
-            </div>
-            <div>
-              <dt>Tokens out</dt>
-              <dd>{formatTokens(t.tokensOut)}</dd>
-            </div>
-            <div>
-              <dt>Cached</dt>
-              <dd>{formatTokens(t.tokensCached)}</dd>
-            </div>
+            {/* Token counts are for Advanced; simple keeps the cost and the time. */}
+            {simple ? null : (
+              <>
+                <div>
+                  <dt>Tokens in</dt>
+                  <dd>{formatTokens(t.tokensIn)}</dd>
+                </div>
+                <div>
+                  <dt>Tokens out</dt>
+                  <dd>{formatTokens(t.tokensOut)}</dd>
+                </div>
+                <div>
+                  <dt>Cached</dt>
+                  <dd>{formatTokens(t.tokensCached)}</dd>
+                </div>
+              </>
+            )}
             <div>
               <dt>Took</dt>
               <dd>{formatDuration(t.wallMs)}</dd>
@@ -236,7 +242,7 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
         {t.error ? <p className="tl__run-error">{t.error}</p> : null}
 
         {t.entries.length === 0 ? (
-          <p className="empty__note">This run recorded no steps.</p>
+          <p className="empty__note">Nothing was recorded for this one.</p>
         ) : (
           <>
             <div className="tl__head" aria-hidden="true">

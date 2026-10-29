@@ -682,7 +682,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <BotBrowserSignIn bot={bot} />
       </Section>
 
-      <Section title="Connectors" id="bot-connectors">
+      <Section title="Apps" id="bot-connectors">
         {state.connectors.length === 0 ? (
           <>
             <p className="hint hint--strong">
@@ -915,7 +915,7 @@ export function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
     const after = botById(actions.store.getSnapshot(), botId);
     if (!after || after.connectorIds.includes(connectorId)) return; // it did not take
     const label = actions.store.getSnapshot().connectors.find((c) => c.id === connectorId)?.label;
-    actions.store.toast('info', `${after.name} can no longer use ${label ?? 'this connector'}.`, {
+    actions.store.toast('info', `${after.name} can no longer use ${label ?? 'this app'}.`, {
       label: 'Undo',
       run: () => {
         const now = botById(actions.store.getSnapshot(), botId);
@@ -1138,7 +1138,7 @@ export function ConnectorEditor({ connector }: { connector: Connector }): JSX.El
               storedSecrets={Boolean(connector.credentialRef)}
             />
           ) : (
-            <p className="hint">This kind of connector is no longer in the catalogue, so its settings can’t be edited.</p>
+            <p className="hint">This app is no longer in the catalogue, so its settings can’t be edited.</p>
           )}
           <div className="row-gap">
             <button type="submit" className="btn btn--primary" disabled={!dirty || saving || !entry}>
@@ -1250,7 +1250,7 @@ function RoutineForm({
           />
         </label>
         <p className="hint">
-          It runs in a thread of its own, as this agent, under this agent&rsquo;s approval policy. You
+          It runs in a conversation of its own, as this agent, under this agent&rsquo;s approval policy. You
           can move it to another agent at any time.
         </p>
       </Section>
@@ -1652,7 +1652,7 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
         ) : null}
       </Section>
 
-      <Section title="Threads">
+      <Section title="Conversations">
         <button
           type="button"
           className="btn"
@@ -1961,7 +1961,7 @@ export function Drawer(): JSX.Element | null {
  */
 function testingLine(connector: Connector): string {
   if (connector.transport === 'stdio' && connector.checkOutcome !== 'reachable') {
-    return 'Testing — downloading the connector (first time only), then starting it…';
+    return 'Testing — downloading the app (first time only), then starting it…';
   }
   return 'Testing — checking the credentials, then starting it…';
 }

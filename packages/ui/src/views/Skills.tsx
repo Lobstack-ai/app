@@ -54,7 +54,7 @@ export function SkillDetail({ skill, onRemoved, giveTo }: { skill: Skill; onRemo
           {skill.source === 'folder'
             ? 'from a folder'
             : skill.source === 'thread'
-              ? 'distilled from a thread'
+              ? 'learned from a conversation'
               : skill.source === 'starter'
                 ? 'shipped with the app'
                 : 'pasted'}
