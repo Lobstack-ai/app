@@ -25,7 +25,7 @@ function limitOf(raw: unknown, fallback = 50): number {
 }
 
 function requireRoutine(deps: RpcDeps, routineId: string): void {
-  if (!deps.store.routines.get(routineId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That routine no longer exists.');
+  if (!deps.store.routines.get(routineId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That schedule no longer exists.');
 }
 
 export const workflowHandlers: { [M in Methods]: Handler<M> } = {
@@ -34,7 +34,7 @@ export const workflowHandlers: { [M in Methods]: Handler<M> } = {
     return deps.store.automationRuns.forRoutine(p.routineId, limitOf(p.limit));
   },
   'trigger.runs': (p, deps) => {
-    if (!deps.store.triggers.get(p.triggerId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That trigger no longer exists.');
+    if (!deps.store.triggers.get(p.triggerId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That event no longer exists.');
     return deps.store.automationRuns.forTrigger(p.triggerId, limitOf(p.limit));
   },
   'workflow.get': (p, deps) => deps.scheduler.workflows.get(p.workflowRunId),

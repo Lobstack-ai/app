@@ -1275,7 +1275,7 @@ export class ConnectorManager {
           .filter((name) => name.startsWith(prefix))
           .map((name) => name.slice(prefix.length));
         if (allowed.length === 0) {
-          skipped.push(`${connector.label}: no tools allowed by this routine`);
+          skipped.push(`${connector.label}: no tools allowed by this schedule`);
           continue;
         }
         built.spec.tools = allowed;
@@ -1522,7 +1522,7 @@ export class ConnectorManager {
       const found = pool.tools().find((t) => t.tool === tool);
       if (!found) return { ok: false, text: `${label} has no tool called ${tool}.`, label };
       if (!found.readOnly) {
-        return { ok: false, text: `${tool} is not marked read-only by ${label}, so a trigger will not call it.`, label };
+        return { ok: false, text: `${tool} is not marked read-only by ${label}, so an app check will not call it.`, label };
       }
       const result = await pool.callReadOnly(found.wireName, args);
       return { ok: result.ok, text: result.text, label };

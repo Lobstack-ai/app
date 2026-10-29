@@ -249,14 +249,14 @@ export function stepPrompt(input: {
  */
 export const TRIGGER_OUTCOME_WORDS: Readonly<Record<string, string>> = {
   ran: 'Started a run',
-  unmatched: 'Not this trigger’s event',
+  unmatched: 'Not the kind this one listens for',
   duplicate: 'A repeat of one already handled',
   signature: 'Signature did not match',
   malformed: 'Body was not readable',
   rate: 'Too many, too fast',
   daily: 'Over the daily limit',
   paused: 'The agent could not run',
-  disabled: 'This trigger is off',
+  disabled: 'This event is off',
   filtered: 'Did not pass the filter',
   error: 'Could not check',
   baseline: 'First look',

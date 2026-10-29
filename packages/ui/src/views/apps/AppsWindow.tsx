@@ -33,11 +33,12 @@ import './apps.css';
 
 /*
  * APPS & SKILLS, A WINDOW OVER THE APP (Brandon, 2026-10-27: Grok Bot's
- * "Apps & skills" is the model).
+ * "Apps & skills" is the model; 2026-10-29: its few plain tabs too).
  *
  * It replaces the Tools room's two pages, Connectors and Skills. One search
- * across both, a row of category chips, "Recommended for you", then a section
- * per category: two columns of rows that are a logo, a name and one pill.
+ * across both, a row of group tabs (a few, the rest under More), "Recommended
+ * for you", then a short section per group: two columns of rows that are a
+ * logo, a name and one pill, and "View all".
  * Nothing on a row explains itself; the blurb, the examples and the sample
  * tools are what the search reads.
  *
@@ -182,7 +183,7 @@ export function AppsWindow({
         {justAdded && !open.page ? (
           <SkillAddedBar skillId={justAdded.skillId} name={justAdded.name} onClose={() => setJustAdded(null)} />
         ) : null}
-        <button type="button" className="sx__close ax__close" aria-label="Close apps and skills" onClick={close}>
+        <button type="button" className="sx__close ax__close" aria-label="Close Apps &amp; Skills" onClick={close}>
           <Cross size={14} />
         </button>
         {open.sheet ? <Sheet sheet={open.sheet} skills={skills} onSkillAdded={setJustAdded} /> : null}
@@ -218,7 +219,7 @@ function Browse({
   const body = useRef<HTMLDivElement>(null);
   const filter = open.filter;
 
-  const chips = useMemo(() => chipsFor(apps), [apps]);
+  const chips = useMemo(() => chipsFor(apps, skills), [apps, skills]);
   const recommended = useMemo(
     () => recommendedFor({ apps, skills, bots: state.bots, catalog: state.catalog }),
     [apps, skills, state.bots, state.catalog],
@@ -238,7 +239,7 @@ function Browse({
     store.setAppsFilter(id);
   };
 
-  const inMore = [...chips.more, ...chips.work].find((c) => c.id === filter);
+  const inMore = chips.more.find((c) => c.id === filter);
   const searching = deferred.trim().length > 0;
   const custom = state.catalog.find((e) => e.kind === 'http-mcp' && e.status !== 'requested');
 
@@ -246,7 +247,7 @@ function Browse({
     <>
       <header className="ax-top">
         <h2 className="ax-top__title" id="ax-title">
-          Apps &amp; skills
+          Apps &amp; Skills
         </h2>
         <ConnectedButton connectors={state.connectors} onOpen={() => store.setAppsPage({ kind: 'connected' })} />
       </header>
@@ -288,7 +289,7 @@ function Browse({
           <ChipButton key={c.id} on={!searching && filter === c.id} label={c.label} onClick={() => pick(c.id)} />
         ))}
         {inMore ? <ChipButton on={!searching} label={inMore.label} onClick={() => pick(inMore.id)} /> : null}
-        {chips.more.length + chips.work.length > 0 ? (
+        {chips.more.length > 0 ? (
           <OverflowMenu
             label="More categories"
             triggerClassName="sx-filter ax-chip ax-chip--more"
@@ -299,7 +300,7 @@ function Browse({
                 <ChevronDown size={12} />
               </>
             }
-            items={[...chips.more, ...chips.work].map((c) => ({ label: c.label, onSelect: () => pick(c.id) }))}
+            items={chips.more.filter((c) => c.id !== filter).map((c) => ({ label: c.label, onSelect: () => pick(c.id) }))}
           />
         ) : null}
       </div>
@@ -805,7 +806,7 @@ function PageHead({ title, sub, lead, action }: { title: string; sub?: ReactNode
   const actions = useActions();
   return (
     <header className="ax-page__head">
-      <button type="button" className="ax-back" aria-label="Back to apps and skills" onClick={() => actions.store.setAppsPage(null)}>
+      <button type="button" className="ax-back" aria-label="Back to Apps &amp; Skills" onClick={() => actions.store.setAppsPage(null)}>
         <ChevronLeft size={14} />
       </button>
       {lead}

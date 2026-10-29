@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   type Effort, MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
-import { useActions, useAppState, useSimple } from '../state/app.js';
+import { useActions, useAppState, useMessage, useSimple } from '../state/app.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
 import { filesFrom, human, readFiles, type PendingAttachment } from '../lib/attach.js';
 import { displayChannelName } from '../lib/channel.js';
@@ -75,8 +75,8 @@ function blockedReason(
   bot: Bot | undefined,
   paused: boolean,
 ): string | null {
-  if (status === 'failed') return 'The daemon is not reachable. Nothing will send until it is back.';
-  if (status !== 'open') return 'Reconnecting to the daemon. Your message will send once it is back.';
+  if (status === 'failed') return 'Lobstack’s background service is not reachable. Nothing will send until it is back.';
+  if (status !== 'open') return 'Reconnecting. Your message will send once Lobstack is back.';
   if (paused && bot) {
     return `${bot.name} is paused: it has spent its monthly budget. Raise the budget in its profile to continue.`;
   }
@@ -409,7 +409,12 @@ export function Composer(): JSX.Element {
         ? `${named.length} agents will take turns, each building on the last.`
         : null;
 
-  const placeholder = delegating
+  /* The agent just asked something: the box is where your answer goes. */
+  const last = useMessage(state.messageIds[state.messageIds.length - 1] ?? '');
+  const answering = !isChannel && last?.authorKind === 'bot' && Boolean(last.ask);
+  const placeholder = answering
+    ? 'Type your answer, or talk about something else'
+    : delegating
     ? `Describe the task. ${bot?.name ?? 'The agent'} plans it first; you approve.`
     : isChannel
       ? `Message ${channel ? displayChannelName(channel.name) : 'the channel'} — @ to pick an agent`

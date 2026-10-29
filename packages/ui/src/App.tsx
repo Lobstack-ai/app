@@ -212,7 +212,7 @@ function Centre(): JSX.Element {
 
   // Routines, Triggers, Runs, Spend and Tables each live in one of the
   // rail's two rooms; the room's tabs sit over the page. Connectors and
-  // Skills are the Apps & skills window now (views/apps), over any view.
+  // Skills are the Apps & Skills window now (views/apps), over any view.
   const section = sectionOf(state.view.kind);
   if (section) return <SectionTabs section={section}>{page(state)}</SectionTabs>;
   return page(state);
@@ -245,7 +245,7 @@ function page(state: AppState): JSX.Element {
     /* Settings is a dialog over the view (SettingsWindow below); the store
        never makes it the view, so this is only a fallback. */
     case 'settings':
-    /* The same for Apps & skills (views/apps): a window, never the view. */
+    /* The same for Apps & Skills (views/apps): a window, never the view. */
     case 'connectors':
     case 'skills':
       return <Home />;

@@ -271,7 +271,7 @@ describe('notifications', () => {
     routine('0 * * * *', 'UTC');
     await at('2026-09-30T13:31:00.000Z');
     await at('2026-09-30T16:30:05.000Z');
-    expect(sent.map((n) => n.title)).toEqual(['A routine was missed']);
+    expect(sent.map((n) => n.title)).toEqual(['A schedule was missed']);
     expect(sent[0]!.body).toContain('Morning digest');
     await scheduler.catchUp(kit.store.routineMisses.listOpen()[0]!.id);
     expect(sent).toHaveLength(1);

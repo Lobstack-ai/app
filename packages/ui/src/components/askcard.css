@@ -1,0 +1,75 @@
+/* An agent's question with choices. See AskCard.tsx. Tokens only; ink, never red. */
+
+.ask {
+  max-width: var(--measure);
+  margin: var(--s-2) 0 var(--s-1);
+  padding: var(--s-3) var(--s-3) var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.ask__q {
+  margin: 0 var(--s-1) var(--s-2);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.ask__choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.ask__choice {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-2) var(--s-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.ask__choice:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.ask__choice:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.ask__letter {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+.ask.is-answered .ask__choice {
+  cursor: default;
+  color: var(--text-faint);
+}
+
+.ask.is-answered .ask__choice.is-picked {
+  color: var(--text);
+}
+
+.ask__choice.is-picked .ask__letter {
+  border-color: var(--text);
+  color: var(--text);
+}

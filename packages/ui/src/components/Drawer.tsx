@@ -502,7 +502,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <h4 className="sub-title">Rules</h4>
         <p className="drawer__prose">
           Checked from the top before the preset. The first rule that fits a call decides it. Payments, posting in public,
-          your computer, setup, triggers and your memory always ask first, whatever a rule says.
+          your computer, setup, events and your memory always ask first, whatever a rule says.
         </p>
         <ApprovalRulesEditor
           rules={draft.approvalRules ?? []}
@@ -682,7 +682,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         <BotBrowserSignIn bot={bot} />
       </Section>
 
-      <Section title="Connectors" id="bot-connectors">
+      <Section title="Apps" id="bot-connectors">
         {state.connectors.length === 0 ? (
           <>
             <p className="hint hint--strong">
@@ -743,7 +743,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             </div>
             <p className="hint">
               What this agent can reach. Only the ones ticked here are offered to it; everything else
-              in Apps &amp; skills stays out of its hands, whatever its instructions say. Open a
+              in Apps &amp; Skills stays out of its hands, whatever its instructions say. Open a
               connector’s tools to allow, ask about or turn off each one for this agent.
             </p>
           </>
@@ -915,7 +915,7 @@ export function GiveToBots({ connectorId }: { connectorId: Id }): JSX.Element {
     const after = botById(actions.store.getSnapshot(), botId);
     if (!after || after.connectorIds.includes(connectorId)) return; // it did not take
     const label = actions.store.getSnapshot().connectors.find((c) => c.id === connectorId)?.label;
-    actions.store.toast('info', `${after.name} can no longer use ${label ?? 'this connector'}.`, {
+    actions.store.toast('info', `${after.name} can no longer use ${label ?? 'this app'}.`, {
       label: 'Undo',
       run: () => {
         const now = botById(actions.store.getSnapshot(), botId);
@@ -1138,7 +1138,7 @@ export function ConnectorEditor({ connector }: { connector: Connector }): JSX.El
               storedSecrets={Boolean(connector.credentialRef)}
             />
           ) : (
-            <p className="hint">This kind of connector is no longer in the catalogue, so its settings can’t be edited.</p>
+            <p className="hint">This app is no longer in the catalogue, so its settings can’t be edited.</p>
           )}
           <div className="row-gap">
             <button type="submit" className="btn btn--primary" disabled={!dirty || saving || !entry}>
@@ -1175,7 +1175,7 @@ export function ConnectorEditor({ connector }: { connector: Connector }): JSX.El
                 Its saved token is deleted too. There is no undo.
               </>
             }
-            confirmLabel="Remove connector"
+            confirmLabel="Remove app"
             working={removing}
             onCancel={() => setConfirming(false)}
             onConfirm={() => {
@@ -1190,7 +1190,7 @@ export function ConnectorEditor({ connector }: { connector: Connector }): JSX.El
       ) : (
         <footer className="drawer__foot">
           <button type="button" className="btn btn--danger btn--tall" onClick={() => setConfirming(true)}>
-            Remove connector
+            Remove app
           </button>
         </footer>
       )}
@@ -1227,7 +1227,7 @@ function RoutineForm({
 
   return (
     <>
-      <Section title="Routine">
+      <Section title="Schedule">
         <label className="stack">
           <span className="label">Name</span>
           <input
@@ -1250,7 +1250,7 @@ function RoutineForm({
           />
         </label>
         <p className="hint">
-          It runs in a thread of its own, as this agent, under this agent&rsquo;s approval policy. You
+          It runs in a conversation of its own, as this agent, under this agent&rsquo;s approval policy. You
           can move it to another agent at any time.
         </p>
       </Section>
@@ -1273,7 +1273,7 @@ function RoutineForm({
             >
               the thread it was learned from
             </button>
-            . Edit it freely — the routine sends this, not the original conversation.
+            . Edit it freely — the schedule sends this, not the original conversation.
           </p>
         ) : (
           <p className="hint">
@@ -1307,7 +1307,7 @@ function RoutineForm({
       <Section title="Allowed tools">
         {allowlist.length === 0 ? (
           <p className="hint hint--strong">
-            No extra restriction. This routine can reach whatever its agent can reach, and asks for
+            No extra restriction. This schedule can reach whatever its agent can reach, and asks for
             approval on the same things it asks about in a conversation — the agent&rsquo;s
             connectors and its approval policy are what bound it.
           </p>
@@ -1435,7 +1435,7 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
                 gone. Threads it already ran stay where they are. There is no undo.
               </>
             }
-            confirmLabel="Delete routine"
+            confirmLabel="Delete schedule"
             working={deleting}
             onCancel={() => setConfirming(false)}
             onConfirm={() => {
@@ -1559,7 +1559,7 @@ function RoutineCreate(): JSX.Element {
           onClick={() => void create()}
         >
           {saving ? <Spinner /> : null}
-          {saving ? 'Creating…' : 'Create routine'}
+          {saving ? 'Creating…' : 'Create schedule'}
         </button>
         <button
           type="button"
@@ -1652,7 +1652,7 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
         ) : null}
       </Section>
 
-      <Section title="Threads">
+      <Section title="Conversations">
         <button
           type="button"
           className="btn"
@@ -1769,7 +1769,7 @@ function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element 
         </p>
         {!isActive ? (
           <p className="hint">
-            This is not the workspace you are in. It is running anyway — its routines fire and its
+            This is not the workspace you are in. It is running anyway — its schedules run and its
             agents finish their work whether or not it is on screen.
           </p>
         ) : null}
@@ -1799,7 +1799,7 @@ function WorkspaceEditor({ workspaceId }: { workspaceId: string }): JSX.Element 
               </button>
               <p className="hint">
                 Permanent. Its database is removed from disk with every agent, channel, thread,
-                message, run, connector, skill and routine in it. There is no undo and no archive.
+                message, run, connector, skill and schedule in it. There is no undo and no archive.
               </p>
             </>
           ) : (
@@ -1895,7 +1895,7 @@ export function Drawer(): JSX.Element | null {
     subtitle = state.catalog.find((c) => c.kind === connector.kind)?.blurb ?? '';
     body = <ConnectorEditor connector={connector} />;
   } else if (drawer.kind === 'connector_add') {
-    /* Never set: the store opens the Apps & skills window's add sheet instead. */
+    /* Never set: the store opens the Apps & Skills window's add sheet instead. */
     return null;
   } else if (drawer.kind === 'workspace') {
     const workspace = state.workspaces.find((w) => w.id === drawer.workspaceId);
@@ -1904,7 +1904,7 @@ export function Drawer(): JSX.Element | null {
     subtitle = workspace.active ? 'The workspace you are in' : 'Another workspace';
     body = <WorkspaceEditor workspaceId={drawer.workspaceId} />;
   } else if (drawer.kind === 'routine_new') {
-    title = 'New routine';
+    title = 'New schedule';
     subtitle = 'Work on a clock';
     body = <RoutineCreate />;
   } else {
@@ -1961,7 +1961,7 @@ export function Drawer(): JSX.Element | null {
  */
 function testingLine(connector: Connector): string {
   if (connector.transport === 'stdio' && connector.checkOutcome !== 'reachable') {
-    return 'Testing — downloading the connector (first time only), then starting it…';
+    return 'Testing — downloading the app (first time only), then starting it…';
   }
   return 'Testing — checking the credentials, then starting it…';
 }

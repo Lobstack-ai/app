@@ -46,7 +46,7 @@ export function NewWorkspace(): JSX.Element {
       <header className="page__head first__head">
         <h1 className="page__title first__title">New workspace</h1>
         <p className="first__lead">
-          A workspace is a separate world: its own agents, channels, connectors, skills, routines and
+          A workspace is a separate world: its own agents, channels, connectors, skills, schedules and
           history, in its own database. Nothing in one can see anything in another.
         </p>
       </header>
@@ -80,9 +80,9 @@ export function NewWorkspace(): JSX.Element {
         <section className="block">
           <h2 className="sect-title block__title">What you get</h2>
           <p className="hint">
-            It starts the way this one did — a few starter agents and a <strong>#general</strong> —
-            so there is something to talk to immediately. Your connectors and skills do not come
-            with it: they belong to the workspace they were added to.
+            It starts simple, with a few starter skills. You give your first agent a job and it
+            introduces itself. Your apps and skills do not come with it: they belong to the
+            workspace they were added to.
           </p>
           {/*
             * The thing a user will otherwise discover by being surprised.
@@ -93,7 +93,7 @@ export function NewWorkspace(): JSX.Element {
             * which is exactly the combination worth printing.
             */}
           <p className="hint">
-            Both workspaces keep running. A routine in one still fires while you are working in the
+            Both workspaces keep running. A schedule in one still runs while you are working in the
             other, and the switcher shows a count when something there is waiting on you.
           </p>
         </section>

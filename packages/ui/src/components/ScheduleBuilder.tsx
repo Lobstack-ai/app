@@ -8,6 +8,7 @@ import {
   type ScheduleDraft,
   type SchedulePreset,
 } from '../lib/cron.js';
+import { useSimple } from '../state/app.js';
 import { Select } from './Select.js';
 import { TimeField } from './TimeField.js';
 import './schedule.css';
@@ -38,14 +39,17 @@ export function ScheduleBuilder({
   draft: ScheduleDraft;
   onChange: (draft: ScheduleDraft) => void;
 }): JSX.Element {
+  const simple = useSimple();
   const cron = cronFromDraft(draft);
+  // Simple mode does not offer raw cron; a schedule already written that way still shows as it is.
+  const presets = simple && draft.preset !== 'custom' ? PRESETS.filter((p) => p.value !== 'custom') : PRESETS;
   const readable = cron ? isValidCron(cron) : true;
   const next = readable ? nextRun(cron) : null;
 
   return (
     <div className="sched">
       <div className="sched__presets" role="radiogroup" aria-label="Schedule">
-        {PRESETS.map((p) => (
+        {presets.map((p) => (
           <button
             key={p.value}
             type="button"
@@ -98,7 +102,7 @@ export function ScheduleBuilder({
       <div className="sched__result">
         {cron ? (
           <>
-            <code className="sched__cron">{cron}</code>
+            {simple ? null : <code className="sched__cron">{cron}</code>}
             <span className="sched__english">{cronToEnglish(cron)}</span>
             <span className={`sched__next${readable ? '' : ' sched__bad'}`}>
               {readable && next
@@ -108,7 +112,7 @@ export function ScheduleBuilder({
           </>
         ) : (
           <span className="sched__english">
-            No schedule. This routine runs only when you press Run now.
+            No schedule. It runs only when you press Run now.
           </span>
         )}
       </div>

@@ -70,7 +70,7 @@ export function WorkflowRunTab({ workflowRunId }: { workflowRunId: string }): JS
           <PaneTitle glyph={<Steps size={15} />} name="Workflow run" />
         </PaneBar>
         <PaneBody>
-          <PaneEmpty title="This run is not here any more">It may belong to a routine that was deleted.</PaneEmpty>
+          <PaneEmpty title="This run is not here any more">It may belong to a schedule that was deleted.</PaneEmpty>
         </PaneBody>
       </>
     );

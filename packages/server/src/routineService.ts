@@ -95,7 +95,7 @@ export function updateRoutine(deps: RoutineServiceDeps, routineId: Id, input: Ro
     if (!bot || bot.archived) {
       throw new ProtocolError(
         ErrorCodes.CONFLICT,
-        'The agent that ran this routine was deleted. Choose another agent, then turn it on.',
+        'The agent that ran this schedule was deleted. Choose another agent, then turn it on.',
       );
     }
   }

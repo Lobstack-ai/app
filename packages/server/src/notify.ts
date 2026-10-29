@@ -197,7 +197,7 @@ export function attachNotifier(
         .filter((n): n is string => Boolean(n))
         .slice(0, 3);
       void notifier.send({
-        title: misses.length === 1 ? 'A routine was missed' : `${misses.length} routines were missed`,
+        title: misses.length === 1 ? 'A schedule was missed' : `${misses.length} schedules were missed`,
         body: `${names.join(', ')} did not run while the app was closed or the computer was asleep. Open the app to catch up.`,
         priority: 'low',
       });

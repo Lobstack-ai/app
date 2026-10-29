@@ -94,7 +94,7 @@ describe('a routine without steps', () => {
     expect(run).toMatchObject({ status: 'done', routineId: plain.id, workflowRunId: null });
     expect(starts).toHaveLength(1);
     expect(starts[0]!.promptForModel).toBe('Summarise overnight mail.');
-    expect(kit.store.messages.listByThread(run.threadId)[0]!.bodyMd).toMatch(/^\*\*Routine: Digest\*\*/);
+    expect(kit.store.messages.listByThread(run.threadId)[0]!.bodyMd).toMatch(/^\*\*Schedule: Digest\*\*/);
     expect(kit.store.workflowRuns.listByRoutine(plain.id, 10)).toEqual([]);
     expect(updates()).toEqual([]);
   });

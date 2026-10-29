@@ -320,7 +320,7 @@ async function main() {
     'a pending approval — the write did not suspend, so there is nothing to film',
   );
 
-  await nav('Routines');
+  await nav('Schedules');
   const newRoutine = page.getByRole('button', { name: /New routine/i }).first();
   await expect(newRoutine, 'the New routine button');
   await newRoutine.click();
@@ -450,7 +450,7 @@ async function main() {
   }
 
   /* 4 — a routine on its clock, with its next run spelled out. */
-  await nav('Routines');
+  await nav('Schedules');
   await settle(4480);
 
   /* 5 — what it knows how to do. A skill is a folder of Markdown; installing one

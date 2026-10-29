@@ -99,7 +99,7 @@ export function verifyLobstack(req: SignedRequest, secret: string): SignatureVer
 
 export function verifySignature(kind: WebhookSignature, req: SignedRequest, secret: string | null): SignatureVerdict {
   if (kind === 'none') return { ok: true };
-  if (!secret) return { ok: false, reason: 'This trigger checks signatures but has no signing secret saved.' };
+  if (!secret) return { ok: false, reason: 'This event checks signatures but has no signing secret saved.' };
   if (kind === 'github') return verifyGithub(req, secret);
   if (kind === 'stripe') return verifyStripe(req, secret);
   return verifyLobstack(req, secret);

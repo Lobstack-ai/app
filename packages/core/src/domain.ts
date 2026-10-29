@@ -672,6 +672,20 @@ export interface Message {
    * message from a bot. Migration 50.
    */
   relay?: Relay | null;
+  /**
+   * The question this message asks the person, when the agent asked with
+   * choices (`ask_human`). The question is also the end of `bodyMd`, so the
+   * message reads the same anywhere; this is what turns the choices into
+   * buttons. Null for every other message. Migration 51.
+   */
+  ask?: MessageAsk | null;
+}
+
+/** A question an agent put to the person, with the answers it expects. */
+export interface MessageAsk {
+  question: string;
+  /** 2-4 short answers, likeliest first. The person can always type their own. */
+  choices: string[];
 }
 
 /* ------------------------------------------------------------------ */

@@ -21,7 +21,7 @@ import {
   type TriggerFilter,
   type TriggerSource,
 } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { cronToEnglish, describeWhen } from '../lib/cron.js';
@@ -59,15 +59,15 @@ import './triggers.css';
 type Source = TriggerSource;
 
 const OUTCOME: Record<string, string> = {
-  ran: 'Started a run',
-  unmatched: 'Not this trigger’s event',
+  ran: 'Started the agent',
+  unmatched: 'Not the kind this one listens for',
   duplicate: 'A repeat of one already handled',
-  signature: 'Signature did not match',
-  malformed: 'Body was not readable',
+  signature: 'Could not confirm who sent it',
+  malformed: 'Could not read what arrived',
   rate: 'Too many, too fast',
   daily: 'Over the daily limit',
   paused: 'The agent could not run',
-  disabled: 'This trigger is off',
+  disabled: 'This event is off',
   filtered: 'Did not pass the filter',
   error: 'Could not check',
   baseline: 'First look',
@@ -122,7 +122,7 @@ function Issued({
         </label>
       ) : (
         <p className="hint err">
-          This daemon only listens on this computer, so GitHub cannot deliver to it directly. Make the trigger with
+          This daemon only listens on this computer, so GitHub cannot deliver to it directly. Make the event with
           “Receive through lobstack.ai” on, or start the daemon with <code>--host</code> and <code>--public-url</code>.
         </p>
       )}
@@ -276,10 +276,10 @@ function TriggerRow({
           text={
             <>
               Remove <strong>{trigger.name}</strong>?{' '}
-              {trigger.inboxId ? 'Its webhook address stops working. ' : ''}Threads it already started stay. There is no undo.
+              {trigger.inboxId ? 'Its webhook address stops working. ' : ''}Conversations it already started stay. There is no undo.
             </>
           }
-          confirmLabel="Remove trigger"
+          confirmLabel="Remove event"
           working={busy}
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
@@ -404,7 +404,7 @@ function TriggerRow({
         <Issued url={issued.url} secret={issued.secret ?? null} source={trigger.source} onDone={() => setIssued(null)} />
       ) : null}
 
-      <Collapsible label="Event log" summary="the last 50, and the run each started" level="h3">
+      <Collapsible label="Event log" summary="the last 50, and what each one started" level="h3">
         <EventLog triggerId={trigger.id} refresh={refresh} />
       </Collapsible>
     </li>
@@ -490,6 +490,7 @@ export function SourceSettings({
 }): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
+  const simple = useSimple();
   const c = draft.config;
   const setC = (patch: Record<string, unknown>): void => set({ config: { ...c, ...patch } });
   const [tools, setTools] = useState<{ loading: boolean; list: Array<{ name: string; description: string }>; error: string | null }>({
@@ -633,7 +634,7 @@ export function SourceSettings({
               onChange={(event) => set({ config: { event }, ...(draft.templateTouched ? {} : { template: defaultTemplate('app', { event }) }) })}
               placeholder="Choose…"
               options={[
-                { value: 'run_failed', label: 'A run fails' },
+                { value: 'run_failed', label: 'An agent’s task fails' },
                 { value: 'approval_waiting', label: 'An approval has waited too long' },
                 { value: 'spend_over', label: 'Spend today passes an amount' },
               ]}
@@ -667,7 +668,7 @@ export function SourceSettings({
       return (
         <div className="trg-form">
           <label className="stack">
-            <span className="label">Connector</span>
+            <span className="label">App</span>
             <Select<string>
               value={String(c.connectorId ?? '')}
               onChange={(connectorId) => {
@@ -692,22 +693,24 @@ export function SourceSettings({
               <input className="field field--mono" value={String(c.tool ?? '')} placeholder="list_issues" spellCheck={false} onChange={(e) => setC({ tool: e.currentTarget.value })} />
             )}
           </label>
-          {tools.loading ? <p className="hint">Asking the connector for its read-only tools…</p> : null}
+          {tools.loading ? <p className="hint">Asking the app what it can look up…</p> : null}
           {tools.error ? <p className="hint err">{tools.error}</p> : null}
-          <label className="stack">
-            <span className="label">Arguments (JSON)</span>
-            <textarea
-              className="field field--mono"
-              rows={2}
-              value={typeof c.args === 'string' ? c.args : JSON.stringify(c.args ?? {})}
-              onChange={(e) => setC({ args: e.currentTarget.value })}
-            />
-          </label>
+          {simple ? null : (
+            <label className="stack">
+              <span className="label">Arguments (JSON)</span>
+              <textarea
+                className="field field--mono"
+                rows={2}
+                value={typeof c.args === 'string' ? c.args : JSON.stringify(c.args ?? {})}
+                onChange={(e) => setC({ args: e.currentTarget.value })}
+              />
+            </label>
+          )}
           <label className="stack">
             <span className="label">Check every (minutes)</span>
             <input className="field field--short" type="number" min={CHECK_EVERY.connector.min} max={CHECK_EVERY.connector.max} value={String(c.everyMinutes ?? CHECK_EVERY.connector.default)} onChange={(e) => setC({ everyMinutes: Number(e.currentTarget.value) })} />
           </label>
-          <p className="hint">Only tools the connector marks read-only are offered. The first check remembers the answer; it fires when the answer changes.</p>
+          <p className="hint">Only things the app says are safe to read are offered. The first check remembers the answer; the agent starts when the answer changes.</p>
         </div>
       );
     case 'web':
@@ -814,7 +817,7 @@ function Preview({ draft }: { draft: Draft }): JSX.Element | null {
               .join('\n')}
           </mark>
         </div>
-        <p className="hint">GitHub triggers pass where to look, never what an issue says. The agent reads it itself.</p>
+        <p className="hint">GitHub events pass where to look, never what an issue says. The agent reads it itself.</p>
       </div>
     );
   }
@@ -855,6 +858,9 @@ function NewTrigger({
 }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const simple = useSimple();
+  // Simple mode does not offer a raw webhook; one made in Advanced still lists, edits and removes.
+  const order = simple ? ORDER.filter((s) => s !== 'webhook') : ORDER;
   const bots = state.bots.filter((b) => !b.archived);
   const [step, setStep] = useState(editing ? 1 : 0);
   const [busy, setBusy] = useState(false);
@@ -994,7 +1000,7 @@ function NewTrigger({
   return (
     <div className="block trg-new">
       <div className="trg-new__head">
-        <h2 className="sect-title block__title">{editing ? `Edit “${editing.name}”` : 'New trigger'}</h2>
+        <h2 className="sect-title block__title">{editing ? `Edit “${editing.name}”` : 'New event'}</h2>
         <ol className="trg-steps" aria-label="Steps">
           {STEPS.map((label, i) => (
             <li key={label} className={i === step ? 'is-current' : i < step ? 'is-done' : ''} aria-current={i === step ? 'step' : undefined}>
@@ -1010,7 +1016,7 @@ function NewTrigger({
       {step === 0 ? (
         <>
           <div className="trg-sources" role="radiogroup" aria-label="What wakes it">
-            {ORDER.map((source) => (
+            {order.map((source) => (
               <button
                 key={source}
                 type="button"
@@ -1025,7 +1031,7 @@ function NewTrigger({
             ))}
             <button type="button" role="radio" aria-checked={false} className="trg-source" onClick={() => chooseSource('schedule')}>
               <span className="trg-source__title">A schedule</span>
-              <span className="trg-source__blurb">Every morning, every Friday, every hour. Made as a routine.</span>
+              <span className="trg-source__blurb">Every morning, every Friday, every hour. Made as a schedule.</span>
             </button>
           </div>
           <SourceSettings draft={draft} set={set} tables={tables} signedIn={signedIn} />
@@ -1086,7 +1092,7 @@ function NewTrigger({
           <div className="trg-radio" role="radiogroup" aria-label="Where it posts">
             <label className="trg-check">
               <input type="radio" name="post" checked={draft.postChannelId === null} onChange={() => set({ postChannelId: null })} />
-              <span>{botById(state, draft.botId)?.name ?? 'The agent'}’s direct messages, a new thread each time</span>
+              <span>{botById(state, draft.botId)?.name ?? 'The agent'}’s direct messages, a new conversation each time</span>
             </label>
             <label className="trg-check">
               <input
@@ -1127,7 +1133,7 @@ function NewTrigger({
           </div>
           <p className="hint">
             The most anything can be is {TRIGGER_CAPS.perMinute} a minute and {TRIGGER_CAPS.perDay} a day, and an agent gets{' '}
-            {TRIGGER_CAPS.perBotPerMinute} a minute across all of its triggers. Past a limit, events are skipped and the log says so.
+            {TRIGGER_CAPS.perBotPerMinute} a minute across all of its events. Past a limit, events are skipped and the log says so.
           </p>
           <label className="trg-check">
             <input type="checkbox" checked={draft.enabled} onChange={(e) => set({ enabled: e.currentTarget.checked })} />
@@ -1237,14 +1243,14 @@ export function Triggers(): JSX.Element {
         <TopBarActions>
           <button type="button" className="btn btn--sm btn--primary" onClick={() => setAdding(true)}>
             <Plus />
-            New trigger
+            New event
           </button>
         </TopBarActions>
       ) : null}
       <header className="page__head">
-        <h1 className="page__title">Triggers</h1>
+        <h1 className="page__title">Events</h1>
         <p className="page__sub">
-          Something happens, an agent gets to work. Each run has a thread of its own and runs with nobody watching: no commands,
+          Something happens, an agent gets to work. Each one gets a conversation of its own and runs with nobody watching: no commands,
           no clicks on websites, no payments.
         </p>
       </header>
@@ -1268,7 +1274,7 @@ export function Triggers(): JSX.Element {
               ? 'Webhooks are waiting on lobstack.ai, but this app is not logged in. Log In with Lobstack in Settings to collect them.'
               : inbox.problem
                 ? inbox.problem
-                : `Collecting webhooks from lobstack.ai for ${inbox.webhookTriggers === 1 ? 'one trigger' : `${inbox.webhookTriggers} triggers`}.`}
+                : `Collecting webhooks from lobstack.ai for ${inbox.webhookTriggers === 1 ? 'one event' : `${inbox.webhookTriggers} events`}.`}
           </p>
         ) : null}
 
@@ -1280,8 +1286,8 @@ export function Triggers(): JSX.Element {
           {triggers.length === 0 && !open ? (
             <EmptyState
               glyph={<Bolt />}
-              title="No triggers yet."
-              note="A webhook arrives, a file lands in a folder, a row is added, a page changes, a run fails — and an agent starts on it, in a thread of its own."
+              title="No events yet."
+              note="Another app sends word, a file lands in a folder, a row is added, a page changes, a task fails — and an agent starts on it, in a conversation of its own."
               extra={
                 <p className="empty__note">
                   You can also ask an agent to set one up (“tell me when a new order comes in”). It shows you exactly what it
@@ -1291,7 +1297,7 @@ export function Triggers(): JSX.Element {
               action={
                 <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
                   <Plus />
-                  New trigger
+                  New event
                 </button>
               }
             />
@@ -1314,13 +1320,13 @@ export function Triggers(): JSX.Element {
                 New schedule
               </button>
               <button type="button" className="btn btn--inline" onClick={() => actions.setView({ kind: 'routines' })}>
-                All routines
+                All schedules
                 <ArrowOut size={11} />
               </button>
             </span>
           </div>
           {schedules.length === 0 ? (
-            <p className="hint">No routines on a schedule. A schedule is a routine: one instruction, carried out on a clock.</p>
+            <p className="hint">No schedules yet. A schedule is one instruction, carried out on a clock.</p>
           ) : (
             <ul className="trg-list">
               {schedules.map((r) => (

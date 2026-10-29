@@ -454,9 +454,9 @@ export function buildRoutineTools(ctx: RoutineToolContext): LocalToolSpec[] {
       targetFor: (args) => `update_routine:${str(obj(args).routine).trim().toLowerCase()}`,
       intentionFor: (args) => {
         const a = obj(args);
-        if (a.enabled === false && Object.keys(a).length <= 2) return `Pause the routine ${str(a.routine)}`;
-        if (a.enabled === true && Object.keys(a).length <= 2) return `Turn on the routine ${str(a.routine)}`;
-        return `Change the routine ${str(a.routine)}`;
+        if (a.enabled === false && Object.keys(a).length <= 2) return `Pause the schedule ${str(a.routine)}`;
+        if (a.enabled === true && Object.keys(a).length <= 2) return `Turn on the schedule ${str(a.routine)}`;
+        return `Change the schedule ${str(a.routine)}`;
       },
       detailFor: (args) => {
         const a = obj(args);
@@ -498,7 +498,7 @@ export function buildRoutineTools(ctx: RoutineToolContext): LocalToolSpec[] {
         required: ['routine'],
       },
       targetFor: (args) => `delete_routine:${str(obj(args).routine).trim().toLowerCase()}`,
-      intentionFor: (args) => `Delete the routine ${str(obj(args).routine)}`,
+      intentionFor: (args) => `Delete the schedule ${str(obj(args).routine)}`,
       detailFor: (args) => {
         const r = mine(obj(args).routine);
         return redact(`${r.name}\nSchedule: ${scheduleWords(r)} · ${r.enabled ? 'on' : 'off'}\n\n${r.instructionMd}\n\nThis cannot be undone.`);

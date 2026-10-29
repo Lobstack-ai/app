@@ -1642,22 +1642,33 @@ describe('a reused session acts for the run it is in', () => {
     return { threadId, first, second: run };
   }
 
-  it('ask_human parents the question to the current run, at its depth, and marks that run', async () => {
+  it('ask_human writes the question into the reply of the run that asked, not the first run', async () => {
     const { threadId: t, first, second } = await twoRuns({
       prompt: 'ask',
       promptForModel: 'Need a decision.\nuse:ask_human {"question":"Which region?"}',
-      // A deeper trigger than the first run's, so a captured depth shows.
       triggerDepth: 3,
     });
 
-    const question = h.store.messages.listByThread(t).find((m) => m.bodyMd.includes('Which region?'));
-    expect(question, 'ask_human posted its question').toBeDefined();
-    expect(question!.parentId).toBe(second.messageId);
-    expect(question!.parentId).not.toBe(first.messageId);
-    expect(question!.triggerDepth).toBe(4);
+    // One message holds the question, and it is the asking run's own reply.
+    const holding = h.store.messages.listByThread(t).filter((m) => m.bodyMd.includes('Which region?'));
+    expect(holding.map((m) => m.id)).toEqual([second.messageId]);
+    expect(h.store.messages.get(first.messageId)?.bodyMd).not.toContain('Which region?');
+    expect(h.store.messages.get(second.messageId)?.bodyMd).not.toMatch(/_No reply\._|needs an answer/);
+    // No choices given: a plain question, no buttons.
+    expect(h.store.messages.get(second.messageId)?.ask ?? null).toBeNull();
+  });
 
-    // The run that asked is the one that says so, not the first run.
-    expect(h.store.messages.get(second.messageId)?.bodyMd).not.toMatch(/_No reply\._/);
+  it('ask_human with choices puts them on the reply as buttons', async () => {
+    const { second } = await twoRuns({
+      prompt: 'ask',
+      promptForModel:
+        'use:ask_human ' + JSON.stringify({ question: 'Where should it go?', choices: ['Email', 'Post in #ops', 'Email'] }),
+      triggerDepth: 0,
+    });
+    const reply = h.store.messages.get(second.messageId);
+    expect(reply?.bodyMd).toContain('Where should it go?');
+    // Duplicates dropped; two or more distinct choices make buttons.
+    expect(reply?.ask).toEqual({ question: 'Where should it go?', choices: ['Email', 'Post in #ops'] });
   });
 
   it('ask_teammate posts under the current run, at its depth', async () => {

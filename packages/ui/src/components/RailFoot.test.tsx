@@ -37,11 +37,11 @@ describe('the rail', () => {
     expect(pos(html, 'Approvals')).toBeLessThan(html.indexOf('Agents'));
   });
 
-  it('ends in Apps & skills, two rooms and Settings, with nothing folded', () => {
+  it('ends in Apps & Skills, two rooms and Settings, with nothing folded', () => {
     const html = render();
     const foot = html.slice(html.indexOf('<footer'));
     expect(foot).not.toContain('>Tools<');
-    for (const label of ['Apps &amp; skills', 'Automations', 'Activity', 'Settings']) {
+    for (const label of ['Apps &amp; Skills', 'Automations', 'Activity', 'Settings']) {
       expect(pos(foot, label)).toBeGreaterThan(-1);
     }
     expect(foot).not.toContain('>More<');

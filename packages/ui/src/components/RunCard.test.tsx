@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_CREDIT_USED, outOfCreditMessage, type Run } from '@harness/core';
+import { FREE_CREDIT_USED, outOfCreditMessage, type Run, type Step } from '@harness/core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
@@ -26,8 +26,10 @@ function failed(error: string): Run {
   };
 }
 
-function render(run: Run): string {
+function render(run: Run, opts: { simple?: boolean; steps?: Step[] } = {}): string {
   const store = new Store();
+  if (opts.simple) store.set({ simple: true });
+  if (opts.steps) store.set({ runDetails: { [run.id]: { run, steps: opts.steps, toolCalls: [] } } });
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
   const html = renderToStaticMarkup(
@@ -76,5 +78,43 @@ describe('why this model, under a finished reply', () => {
   it('says nothing for a run from before it was recorded, or one that failed', () => {
     expect(render(done(null))).not.toContain('run__why');
     expect(render({ ...failed('boom'), route: { engine: 'lobstack', model: 'x' } })).not.toContain('run__why');
+  });
+});
+
+describe('simple mode: the reply, and nothing about how it was made', () => {
+  const step = (id: string, summary: string): Step =>
+    ({ id, runId: 'run_1', ordinal: 0, kind: 'tool', summary, model: 'gpt-6-luna', costUsd: 0.01, createdAt: '2026-10-13T12:00:00.000Z' }) as unknown as Step;
+  const done: Run = {
+    ...failed(''),
+    status: 'done',
+    error: null,
+    costUsd: 0.02,
+    route: { engine: 'byok', model: 'gpt-6-luna' },
+  };
+
+  it('a finished reply shows no status, steps, time or model', () => {
+    const html = render(done, { simple: true, steps: [step('s1', 'filesystem/read_file'), step('s2', 'web/search')] });
+    expect(html).toBe('');
+  });
+
+  it('advanced keeps the line and the model', () => {
+    const html = render(done, { steps: [step('s1', 'filesystem/read_file')] });
+    expect(html).toContain('Done');
+    expect(html).toContain('1 step');
+    expect(html).toContain('Answered by');
+  });
+
+  it('while working, says what it is doing in plain words, with Stop', () => {
+    const html = render({ ...done, status: 'running', endedAt: null }, { simple: true, steps: [step('s1', 'filesystem/read_file')] });
+    expect(html).toContain('Read a file…');
+    expect(html).toContain('Stop');
+    expect(html).not.toContain('step');
+    expect(html).not.toContain('filesystem');
+  });
+
+  it('a failure still says what broke and what to do', () => {
+    const html = render(failed('Something broke'), { simple: true });
+    expect(html).toContain('Something broke');
+    expect(html).toContain('What to fix');
   });
 });

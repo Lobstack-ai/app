@@ -7,6 +7,7 @@ import { FixtureTransport } from '../../client/fixtures.js';
 import { runMenuCommand } from '../../lib/menuCommands.js';
 import {
   COMMON_KINDS,
+  appGroup,
   appItems,
   appsOpenFor,
   chipsFor,
@@ -76,7 +77,7 @@ describe('old links land in the window', () => {
     expect(appsOpenFor({ kind: 'connector_add', connectorKind: 'x' })).toEqual({ filter: 'all', sheet: { kind: 'add', connectorKind: 'x' } });
   });
 
-  it('the menu’s Apps & skills, and the old Tools room id, open it', async () => {
+  it('the menu’s Apps & Skills, and the old Tools room id, open it', async () => {
     const { store, actions } = await booted();
     await runMenuCommand('go.apps', { actions });
     expect(store.getSnapshot().apps).toEqual({ filter: 'all' });
@@ -116,23 +117,23 @@ describe('old links land in the window', () => {
   it('a chip or a page keeps the window, and a chip leaves the page', async () => {
     const { store } = await booted();
     store.openApps({ filter: 'all', page: { kind: 'connected' } });
-    store.setAppsFilter('cat:code');
-    expect(store.getSnapshot().apps).toEqual({ filter: 'cat:code', page: null, sheet: null });
+    store.setAppsFilter('group:code');
+    expect(store.getSnapshot().apps).toEqual({ filter: 'group:code', page: null, sheet: null });
     store.setAppsSheet({ kind: 'add', connectorKind: 'github' });
     store.setAppsPage({ kind: 'paste' });
-    expect(store.getSnapshot().apps).toEqual({ filter: 'cat:code', page: { kind: 'paste' }, sheet: null });
+    expect(store.getSnapshot().apps).toEqual({ filter: 'group:code', page: { kind: 'paste' }, sheet: null });
   });
 });
 
 /* ------------------------------------------------------------------ */
 
 describe('search', () => {
-  it('reads the name, the category, the blurb, the examples and the tools, though rows show only the name', async () => {
+  it('reads the name, the category and group, the blurb, the examples and the tools, though rows show only the name', async () => {
     const { store } = await booted();
     const apps = appItems(store.getSnapshot().catalog, store.getSnapshot().connectors);
     const github = apps.find((a) => a.key === 'github')!;
     expect(matchesSearch(github, 'github')).toBe(true);
-    expect(matchesSearch(github, 'code dev')).toBe(true); // Code & Dev Tools
+    expect(matchesSearch(github, 'code dev')).toBe(true); // Code & Dev Tools, its fine category
     expect(matchesSearch(github, 'pull requests')).toBe(true); // the blurb
     expect(matchesSearch(github, 'issue')).toBe(true); // a sample tool
     expect(matchesSearch(github, 'github slack')).toBe(false); // every word
@@ -143,7 +144,7 @@ describe('search', () => {
     const s = store.getSnapshot();
     const apps = appItems(s.catalog, s.connectors);
     const skills = skillItems(library, s.skills);
-    const out = sectionsFor({ filter: 'cat:code', query: 'invoice', apps, skills, recommended: [] });
+    const out = sectionsFor({ filter: 'group:code', query: 'invoice', apps, skills, recommended: [] });
     expect(out.map((x) => x.title)).toEqual(['Apps', 'Skills']);
     expect(out[0]!.items.map((i) => i.key)).toContain('stripe-hosted');
     expect(out[1]!.items.map((i) => i.name)).toContain('Invoice follow-up');
@@ -163,37 +164,47 @@ describe('search', () => {
 
 /* ------------------------------------------------------------------ */
 
-describe('chips', () => {
-  it('All and Skills, four categories, then More with the rest and the kinds of work', async () => {
-    const { store } = await booted();
+describe('tabs', () => {
+  it('All and Skills, three plain groups, then More with the rest (Brandon, 2026-10-29: like Grok Bot)', async () => {
+    const { store, library } = await booted();
     const apps = appItems(store.getSnapshot().catalog, store.getSnapshot().connectors);
-    const chips = chipsFor(apps);
-    expect(chips.head.map((c) => c.label)).toEqual(['All', 'Skills', 'Work & Docs', 'Email & Calendar', 'Chat & Messaging', 'Code & Dev Tools']);
-    expect(chips.more.map((c) => c.id)).toContain('cat:payments');
-    expect(chips.more.map((c) => c.id)).not.toContain('cat:code');
-    expect(chips.work.map((c) => c.label)).toContain('For sales');
+    const skills = skillItems(library, store.getSnapshot().skills);
+    const chips = chipsFor(apps, skills);
+    expect(chips.head.map((c) => c.label)).toEqual(['All', 'Skills', 'Productivity', 'Communication', 'Code']);
+    expect(chips.more.map((c) => c.label)).toEqual(['Writing', 'Marketing', 'Sales & Support', 'Research', 'Design', 'Data', 'Finance']);
+    // Few enough that the More menu never scrolls or clips.
+    expect(chips.head.length + chips.more.length).toBeLessThanOrEqual(12);
+    // Every app sits in one of them.
+    const shown = new Set([...chips.head, ...chips.more].map((c) => c.id));
+    for (const a of apps) expect(shown.has(`group:${appGroup(a)}`), a.key).toBe(true);
   });
 
-  it('a category chip is that category in full; Skills is your skills, then the library by shelf', async () => {
+  it('a group’s tab is its apps in full, then its skills; Skills is your skills, then the library by group', async () => {
     const b = await booted();
-    const html = render(b, { filter: 'cat:messaging' });
+    const html = render(b, { filter: 'group:communication' });
     const got = sections(html);
-    expect(got).toHaveLength(1);
-    expect(got[0]!.title).toBe('Chat & Messaging');
-    expect(got[0]!.rows).toEqual(expect.arrayContaining(['Slack', 'Discord', 'Telegram']));
-    expect(html).toMatch(/class="sx-filter ax-chip is-on" aria-pressed="true">Chat &amp; Messaging</);
+    expect(got[0]!.title).toBe('Apps');
+    expect(got[0]!.rows).toEqual(expect.arrayContaining(['Slack', 'Discord', 'Telegram', 'Gmail']));
+    expect(html).toMatch(/class="sx-filter ax-chip is-on" aria-pressed="true">Communication</);
+    const finance = sections(render(b, { filter: 'group:finance' }));
+    expect(finance.map((s) => s.title)).toEqual(['Apps', 'Skills']);
+    expect(finance[1]!.rows).toContain('Invoice follow-up');
 
     const skills = sections(render(b, { filter: 'skills' }));
     expect(skills[0]!.title).toBe('Your skills');
     expect(skills[0]!.rows).toContain('Release notes');
-    expect(skills.map((s) => s.title)).toContain('Writing');
+    const titles = skills.map((s) => s.title);
+    expect(titles).toContain('Writing');
+    expect(titles).not.toContain('Engineering');
+    expect(titles).not.toContain('Operations');
     expect(render(b, { filter: 'skills' })).toContain('Paste a SKILL.md');
   });
 
-  it('a chip from More shows beside the others while it is on', async () => {
+  it('a tab from More shows beside the others while it is on', async () => {
     const b = await booted();
-    const html = render(b, { filter: 'cat:payments' });
-    expect(html).toMatch(/is-on" aria-pressed="true">Payments &amp; Commerce</);
+    const html = render(b, { filter: 'group:finance' });
+    expect(html).toMatch(/is-on" aria-pressed="true">Finance</);
+    expect(sections(html)[0]!.rows).toEqual(expect.arrayContaining(['Stripe']));
   });
 });
 
@@ -230,14 +241,17 @@ describe('recommended for you', () => {
     expect(templateFor({ name: 'Nobody', role: 'nothing' }, templates)).toBeUndefined();
   });
 
-  it('All leads with it, then Skills, then each category, three rows of two with View all', async () => {
+  it('All leads with it, then Skills, then a short preview of each group with View all', async () => {
     const b = await booted();
     const got = sections(render(b, { filter: 'all' }));
     expect(got[0]!.title).toBe('Recommended for you');
     expect(got[1]!.title).toBe('Skills');
-    expect(got.map((s) => s.title)).toContain('Chat & Messaging');
+    expect(got.slice(2).map((s) => s.title)).toEqual(['Productivity', 'Communication', 'Marketing', 'Sales & Support', 'Research', 'Design', 'Code', 'Data', 'Finance']);
     for (const s of got) expect(s.rows.length).toBeLessThanOrEqual(6);
-    expect(render(b, { filter: 'all' })).toContain('aria-label="View all: Recommended for you"');
+    for (const s of got.slice(2)) expect(s.rows.length, s.title).toBeLessThanOrEqual(4);
+    const html = render(b, { filter: 'all' });
+    expect(html).toContain('aria-label="View all: Recommended for you"');
+    expect(html).toContain('aria-label="View all: Productivity"');
   });
 });
 
@@ -250,16 +264,16 @@ describe('the window', () => {
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-labelledby="ax-title"');
-    expect(html).toContain('id="ax-title">Apps &amp; skills</h2>');
+    expect(html).toContain('id="ax-title">Apps &amp; Skills</h2>');
     expect(text(html)).toContain(`${b.store.getSnapshot().connectors.length} connected`);
     expect(html).toContain('placeholder="Search across apps and skills"');
     expect(text(html)).toContain('Agent templates');
-    expect(html).toContain('aria-label="Close apps and skills"');
+    expect(html).toContain('aria-label="Close Apps &amp; Skills"');
   });
 
   it('rows are a logo, a name and one pill: Add, Added, or Soon', async () => {
     const b = await booted();
-    const html = render(b, { filter: 'cat:calendar' });
+    const html = render(b, { filter: 'group:communication' });
     expect(html).toContain('aria-label="Gmail: added, open it"');
     expect(html).toContain('aria-label="Google Calendar: coming soon"');
     expect(html).toContain('aria-label="Add Calendly"');
@@ -287,7 +301,7 @@ describe('the window', () => {
   it('lists what is connected, with its state and who has it', async () => {
     const b = await booted();
     const html = render(b, { filter: 'all', page: { kind: 'connected' } });
-    expect(html).toContain('Back to apps and skills');
+    expect(html).toContain('Back to Apps &amp; Skills');
     for (const c of b.store.getSnapshot().connectors) expect(html).toContain(c.label.replace(/&/g, '&amp;'));
     expect(text(html)).toMatch(/Used by|No agent has it yet/);
     b.store.set({ connectors: [] });
@@ -298,7 +312,7 @@ describe('the window', () => {
     const b = await booted();
     const slack = b.store.getSnapshot().connectors.find((c) => c.kind === 'slack')!;
     const html = render(b, { filter: 'all', page: { kind: 'app', connectorId: slack.id } });
-    for (const part of ['Status', 'What it gives an agent', 'Given to', 'Settings', 'Remove connector', 'Add another']) expect(text(html)).toContain(part);
+    for (const part of ['Status', 'What it gives an agent', 'Given to', 'Settings', 'Remove app', 'Add another']) expect(text(html)).toContain(part);
   });
 
   it('opens a skill on its page: who has it, and the editor', async () => {
@@ -315,9 +329,9 @@ describe('the window', () => {
     expect(text(render(b, { filter: 'skills', page: { kind: 'paste' } }))).toContain('Add skill');
   });
 
-  it('calls a custom server a custom tool, on Files & Custom', async () => {
+  it('calls a custom server a custom tool, under Productivity', async () => {
     const b = await booted();
-    const html = render(b, { filter: 'cat:other' });
+    const html = render(b, { filter: 'group:productivity' });
     expect(html).toContain('Custom tool (command on this computer)');
     expect(html).not.toContain('Any MCP server');
   });

@@ -66,9 +66,9 @@ function botName(store: Store, id: Id | null | undefined): string {
 function postWords(store: Store, botId: Id, channelId: unknown): string {
   if (typeof channelId === 'string' && channelId) {
     const channel = store.channels.get(channelId);
-    return channel ? `#${channel.name.replace(/^#/, '')}, a new thread each time` : 'a channel that does not exist';
+    return channel ? `#${channel.name.replace(/^#/, '')}, a new conversation each time` : 'a channel that does not exist';
   }
-  return `${botName(store, botId)}’s direct messages, a new thread each time`;
+  return `${botName(store, botId)}’s direct messages, a new conversation each time`;
 }
 
 /** The card, in words. Every field a person would want before saying yes. */
@@ -207,7 +207,7 @@ export function buildTriggerTools(ctx: TriggerToolContext): LocalToolSpec[] {
         },
         required: ['name', 'source', 'config', 'prompt'],
       },
-      intentionFor: (args) => `Set up a trigger: ${str(asObj(args).name) || 'unnamed'}`,
+      intentionFor: (args) => `Set up an event: ${str(asObj(args).name) || 'unnamed'}`,
       targetFor: (args) => `trigger:new:${str(asObj(args).source)}:${str(asObj(args).name)}`,
       detailFor: (args) => describeArgs(store, ctx.botId, args),
       handler: async (args) => {
@@ -245,7 +245,7 @@ export function buildTriggerTools(ctx: TriggerToolContext): LocalToolSpec[] {
             note: [
               made.trigger.enabled
                 ? 'It is on.'
-                : 'It is off. The person can turn it on from the Triggers page when they are ready.',
+                : 'It is off. The person can turn it on from the Events page when they are ready.',
               made.url ? 'Its webhook address is shown to the person in the app, not to you. Tell them to copy it from there.' : '',
               made.problem ?? '',
             ]
@@ -282,7 +282,7 @@ export function buildTriggerTools(ctx: TriggerToolContext): LocalToolSpec[] {
       intentionFor: (args) => {
         const t = store.triggers.get(str(asObj(args).trigger_id));
         const on = asObj(args).on;
-        return `${on === true ? 'Turn on' : on === false ? 'Turn off' : 'Change'} the trigger ${t?.name ?? str(asObj(args).trigger_id)}`;
+        return `${on === true ? 'Turn on' : on === false ? 'Turn off' : 'Change'} the event ${t?.name ?? str(asObj(args).trigger_id)}`;
       },
       targetFor: (args) => `trigger:${str(asObj(args).trigger_id)}`,
       detailFor: (args) => {
@@ -320,7 +320,7 @@ export function buildTriggerTools(ctx: TriggerToolContext): LocalToolSpec[] {
       readOnly: false,
       kind: 'trigger',
       parameters: { type: 'object', properties: { trigger_id: { type: 'string' } }, required: ['trigger_id'] },
-      intentionFor: (args) => `Remove the trigger ${store.triggers.get(str(asObj(args).trigger_id))?.name ?? str(asObj(args).trigger_id)}`,
+      intentionFor: (args) => `Remove the event ${store.triggers.get(str(asObj(args).trigger_id))?.name ?? str(asObj(args).trigger_id)}`,
       targetFor: (args) => `trigger:${str(asObj(args).trigger_id)}`,
       detailFor: (args) => {
         const t = store.triggers.get(str(asObj(args).trigger_id));

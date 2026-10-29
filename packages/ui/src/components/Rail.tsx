@@ -110,7 +110,7 @@ function statusLine(state: AppState): { text: string; tone: string } | null {
     case 'reconnecting':
       return { text: 'Reconnecting…', tone: 'wait' };
     case 'failed':
-      return { text: 'Can’t reach the daemon', tone: 'bad' };
+      return { text: 'Can’t reach the background service', tone: 'bad' };
     default:
       return null;
   }
@@ -468,14 +468,14 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       </div>
 
       {/*
-        Apps & skills, two rooms and Settings, always open (see ROOMS). Approvals is not
+        Apps & Skills, two rooms and Settings, always open (see ROOMS). Approvals is not
         here any more: it moved up under Home, where the pending badge -- the
         one ambient sign that a bot is waiting on a person -- is the second
         thing in the rail, not the last.
       */}
       <footer className="rail-foot">
         {/*
-          Apps & skills, first: the window over the app (views/apps) that
+          Apps & Skills, first: the window over the app (views/apps) that
           replaced the Tools room's Connectors and Skills. Simple mode says
           "Connect Apps" until one is, with a few app marks so it says what
           it is for.
@@ -483,12 +483,12 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         <RailRow
           active={state.apps !== null}
           onClick={go(() => actions.setView({ kind: 'connectors' }))}
-          tip={collapsed ? (simple ? 'Connect Apps' : 'Apps & skills') : undefined}
+          tip={collapsed ? (simple ? 'Connect Apps' : 'Apps & Skills') : undefined}
         >
           <span className="rail-row__glyph">
             <Plug />
           </span>
-          <span className="rail-row__name">{simple ? (state.connectors.length > 0 ? 'Apps' : 'Connect Apps') : 'Apps & skills'}</span>
+          <span className="rail-row__name">{simple ? (state.connectors.length > 0 ? 'Apps' : 'Connect Apps') : 'Apps & Skills'}</span>
           {simple ? (
             <span className="rail-apps" aria-hidden="true">
               {(state.connectors.length > 0

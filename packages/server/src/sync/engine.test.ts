@@ -230,7 +230,7 @@ describe('share, add, edit, pull', () => {
     expect(view.shared?.team.name).toBe('Lobstack Eng');
     expect(view.shared?.role).toBe('member');
     expect(view.needs).toContain('Coder needs GitHub: connect yours');
-    expect(view.needs).toContain('1 routine is off on this computer');
+    expect(view.needs).toContain('1 schedule is off on this computer');
     expect(maaz.ws(maazWs).store.connectors.list().filter((c) => c.kind === 'http-mcp')).toHaveLength(0);
     const add = view.suggestions.find((s) => s.field === 'add')!;
     expect(add.message).toMatch(/custom connector, Internal tools: https:\/\/mcp\.internal\.example\/sse\. Check it before you add it\./);

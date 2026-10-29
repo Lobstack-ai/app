@@ -51,7 +51,7 @@ describe('a routine’s recipe', () => {
 
   it('a routine that is gone says so instead of drawing an empty recipe', async () => {
     const { wrap } = await setup();
-    expect(text(wrap(<AutomationTab kind="routine" id="rtn_nope" />))).toContain('This routine is gone');
+    expect(text(wrap(<AutomationTab kind="routine" id="rtn_nope" />))).toContain('This schedule is gone');
   });
 });
 

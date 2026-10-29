@@ -223,7 +223,7 @@ export class WorkflowRunner implements WorkflowHooks {
     }
     const routine = this.store.routines.get(wf.routineId);
     if (!routine || !isWorkflow(routine)) {
-      throw new ProtocolError(ErrorCodes.CONFLICT, 'This routine has no steps any more, so there is nothing to resume.');
+      throw new ProtocolError(ErrorCodes.CONFLICT, 'This schedule has no steps any more, so there is nothing to resume.');
     }
     if (this.isRunning(routine.id) || this.store.runs.active().some((r) => r.routineId === routine.id)) {
       throw new ProtocolError(ErrorCodes.CONFLICT, `“${routine.name}” is running right now. Wait for it to finish, or stop it, first.`);
@@ -357,7 +357,7 @@ export class WorkflowRunner implements WorkflowHooks {
     const step = wf.steps[index];
     if (!step) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That step is not in this workflow.');
     const routine = this.store.routines.get(wf.routineId);
-    if (!routine) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'This routine was deleted.');
+    if (!routine) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'This schedule was deleted.');
     const botId = step.botId ?? routine.botId;
     const bot = this.store.bots.get(botId);
     if (!bot || bot.archived) {

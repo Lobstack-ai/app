@@ -77,7 +77,7 @@ describe('no secret saved', () => {
   it('a trigger that checks signatures but has no secret refuses, and says why', () => {
     expect(verifySignature('stripe', { body: BODY, headers: {}, receivedAt: RECEIVED }, null)).toEqual({
       ok: false,
-      reason: 'This trigger checks signatures but has no signing secret saved.',
+      reason: 'This event checks signatures but has no signing secret saved.',
     });
     expect(verifySignature('none', { body: BODY, headers: {}, receivedAt: RECEIVED }, null)).toEqual({ ok: true });
   });

@@ -137,7 +137,7 @@ export interface LocalToolContext {
    * that the PERSON did not answer, sitting directly above a question they
    * have not been given the chance to answer yet.
    */
-  noteAskedHuman?: (question: string) => void;
+  noteAskedHuman?: (question: string, choices: string[]) => void;
   /** Start a run on another bot. Injected to avoid a cycle with the orchestrator. */
   startHandoffRun: (input: {
     toBotId: Id;
@@ -1243,53 +1243,54 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   tools.push({
     name: 'ask_human',
     description:
-      'Ask the person a question and stop. Use this when you genuinely cannot proceed -- an ' +
-      'ambiguous requirement, a missing credential, a choice that is not yours to make. Do not ' +
-      'use it to ask permission for a tool call; the workspace already does that. After calling ' +
-      'this, end your turn.',
+      'Ask the person a question, with the answers you expect as buttons, and stop. Use it when the ' +
+      'answer is likely one of a few distinct options. The question is shown as your reply in the ' +
+      'conversation, in your own words, and the choices as buttons under it; the person can still ' +
+      'type something else. A question with no obvious options does not need this tool: just ask it ' +
+      'in your reply. Do not use it to ask permission for a tool call; the workspace already does ' +
+      'that. After calling this, end your turn without writing anything else.',
     readOnly: true,
     parameters: {
       type: 'object',
       properties: {
-        question: { type: 'string', description: 'One clear question.' },
-        why: {
+        question: {
           type: 'string',
-          description: 'One line on why you cannot continue without an answer.',
+          description: 'One short question, worded as you would say it to a colleague.',
+        },
+        choices: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '2-4 short answers (a few words each), likeliest first. Leave out "Other": the person can always type.',
         },
       },
       required: ['question'],
     },
     handler: async (args) => {
-      const a = (args ?? {}) as { question?: unknown; why?: unknown };
+      const a = (args ?? {}) as { question?: unknown; choices?: unknown };
       const question = asString(a.question).trim();
-      const why = asString(a.why).trim();
       if (!question) return { ok: false, error: 'question was empty.' };
+      const choices = (Array.isArray(a.choices) ? a.choices : [])
+        .map((c) => asString(c).replace(/\s+/g, ' ').trim())
+        .filter((c, i, all) => c.length > 0 && c.length <= 80 && all.indexOf(c) === i)
+        .slice(0, 4);
 
-      const message = ctx.store.messages.create({
-        threadId: ctx.threadId,
-        authorKind: 'system',
-        authorId: 'system',
-        bodyMd: redact(
-          `**${ctx.bot.name} needs an answer**\n\n${question}${why ? `\n\n_${why}_` : ''}`,
-        ),
-        parentId: ctx.runMessageId,
-        // Same depth as the rest of this run's output. It addresses a person,
-        // not a bot, so nothing chains off it -- but a message with a depth of
-        // 0 sitting in the middle of a deep exchange would be a lie in a column
-        // the loop brake reads.
-        triggerDepth: ctx.messageDepth,
-      });
-      ctx.bus.emit('message.created', { message });
-      // So the run does not end up labelled "No reply".
-      ctx.noteAskedHuman?.(question);
-      ctx.bus.emit('notice', {
-        level: 'info',
-        message: `${ctx.bot.name} needs an answer in this thread.`,
-      });
+      /*
+       * No message of its own. This used to post a system line, "**<name> needs
+       * an answer**", under a reply that said the agent was waiting -- two
+       * messages for one question, neither of them a person talking. The
+       * question is now written into the agent's own reply when the run ends
+       * (orchestrator `finish`), with the choices on that message as buttons.
+       */
+      ctx.noteAskedHuman?.(redact(question), choices.length >= 2 ? choices.map(redact) : []);
+      ctx.bus.emit('notice', { level: 'info', message: `${ctx.bot.name} asked you something.` });
       return {
         ok: true,
         asked: question,
-        note: 'The question has been posted. End your turn now and wait for a reply.',
+        ...(choices.length >= 2 ? { choices } : {}),
+        note:
+          'The person sees this question as your reply' +
+          (choices.length >= 2 ? ', with the choices as buttons' : '') +
+          '. End your turn now. Do not repeat the question or add anything else.',
         at: nowIso(),
       };
     },

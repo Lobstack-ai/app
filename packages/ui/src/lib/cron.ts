@@ -72,7 +72,7 @@ function cap(s: string): string {
 
 /** Render a 5-field cron in plain English, or hand back the expression unchanged. */
 export function cronToEnglish(expr: string | null | undefined): string {
-  if (!expr || !expr.trim()) return 'Manual trigger only';
+  if (!expr || !expr.trim()) return 'Only when you run it';
   const parts = expr.trim().split(/\s+/);
   if (parts.length !== 5) return expr;
   const minute = parts[0] as string;

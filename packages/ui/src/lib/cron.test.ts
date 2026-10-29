@@ -11,8 +11,8 @@ import {
 
 describe('cronToEnglish', () => {
   it('handles a null schedule', () => {
-    expect(cronToEnglish(null)).toBe('Manual trigger only');
-    expect(cronToEnglish('')).toBe('Manual trigger only');
+    expect(cronToEnglish(null)).toBe('Only when you run it');
+    expect(cronToEnglish('')).toBe('Only when you run it');
   });
 
   it('reads the shapes people actually schedule', () => {

@@ -35,7 +35,7 @@ export const ROLE_WORD: Record<SharedRole, string> = {
 export const ROLE_MEANS: Record<SharedRole, string> = {
   owner: 'can share, invite, delete and stop sharing',
   admin: 'can share, invite, delete and stop sharing',
-  member: 'can change agents, skills and routines',
+  member: 'can change agents, skills and schedules',
   viewer: 'receives changes; changes made here stay here',
 };
 

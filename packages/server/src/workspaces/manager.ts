@@ -505,7 +505,7 @@ export class WorkspaceManager {
     let scheduler: Scheduler | null = null;
     const orchestrator = new Orchestrator(store, this.opts.runtime, bus, connectors, {
       runRoutine: (routineId, startedBy) => {
-        if (!scheduler) return Promise.reject(new Error('Routines are not running yet.'));
+        if (!scheduler) return Promise.reject(new Error('Schedules are not running yet.'));
         return scheduler.run(routineId, { unattended: false, startedBy });
       },
       workDir: this.opts.workDir,

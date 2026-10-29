@@ -48,7 +48,7 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
       if (ok) {
         actions.store.toast(
           'info',
-          `“${routine.name}” started. It runs in a thread of its own; ${
+          `“${routine.name}” started. It runs in a conversation of its own; ${
             bot?.name ?? 'the agent'
           } will ask if it needs you.`,
         );
@@ -66,7 +66,7 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
               gone. Threads it already ran stay where they are. There is no undo.
             </>
           }
-          confirmLabel="Delete routine"
+          confirmLabel="Delete schedule"
           working={deleting}
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
@@ -169,16 +169,16 @@ export function Routines(): JSX.Element {
           onClick={() => actions.setDrawer({ kind: 'routine_new' })}
         >
           <Plus />
-          New routine
+          New schedule
         </button>
       </TopBarActions>
       <header className="page__head">
-        <h1 className="page__title">Routines</h1>
+        <h1 className="page__title">Schedules</h1>
         <p className="page__sub">
-          One instruction, carried out on a clock. Write one, or save a thread that worked. Schedules
-          also appear on{' '}
+          One instruction, carried out on a clock. Write one, or save a conversation that worked.
+          Schedules also appear on{' '}
           <button type="button" className="btn btn--inline" onClick={() => actions.setView({ kind: 'triggers' })}>
-            Triggers
+            Events
           </button>
           , with everything else that wakes an agent.
         </p>
@@ -188,15 +188,15 @@ export function Routines(): JSX.Element {
         {routines.length === 0 ? (
           <EmptyState
             glyph={<Clock />}
-            title="No routines yet."
+            title="No schedules yet."
             note="An agent doing one job on a schedule — a morning inbox sweep, a Friday report, a nightly check. It asks for approval the same way it does when you’re talking to it."
             extra={
               <ol className="ways">
                 <li>
-                  <strong>Write one:</strong> press <em>New routine</em>, pick an agent, say what and when.
+                  <strong>Write one:</strong> press <em>New schedule</em>, pick an agent, say what and when.
                 </li>
                 <li>
-                  <strong>Or save a conversation that worked:</strong> <em>Save as routine</em> in its
+                  <strong>Or save a conversation that worked:</strong> <em>Save as schedule</em> in its
                   header turns what actually happened into the instruction, limited to the tools it used.
                 </li>
               </ol>
@@ -208,7 +208,7 @@ export function Routines(): JSX.Element {
                 onClick={() => actions.setDrawer({ kind: 'routine_new' })}
               >
                 <Plus />
-                New routine
+                New schedule
               </button>
             }
           />

@@ -11,7 +11,7 @@ import './views.css';
 
 /**
  * Skills: the parts of one skill's page, and pasting one in. Browsing and
- * adding from the library is the Apps & skills window now (views/apps).
+ * adding from the library is the Apps & Skills window now (views/apps).
  *
  * The whole screen is built around one sentence: the copy is the install.
  * A skill is a SKILL.md, so adding one is pasting text — there is no account to
@@ -30,7 +30,7 @@ import './views.css';
 /* ------------------------------------------------------------------ */
 
 /**
- * One skill, as a page of the Apps & skills window: where it came from, who
+ * One skill, as a page of the Apps & Skills window: where it came from, who
  * follows it, and everything that was on its row -- Rename, Copy SKILL.md,
  * Remove -- over the editor (instructions, test an edit, history), which is
  * open rather than behind a click now that the skill has a page to itself.
@@ -54,7 +54,7 @@ export function SkillDetail({ skill, onRemoved, giveTo }: { skill: Skill; onRemo
           {skill.source === 'folder'
             ? 'from a folder'
             : skill.source === 'thread'
-              ? 'distilled from a thread'
+              ? 'learned from a conversation'
               : skill.source === 'starter'
                 ? 'shipped with the app'
                 : 'pasted'}

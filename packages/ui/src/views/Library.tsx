@@ -246,7 +246,7 @@ export function Library(): JSX.Element {
               note={
                 kind === 'apps'
                   ? 'Ask an agent to build a small tool — a calculator, a checklist, a chart with controls — and it opens beside the conversation, running sandboxed with no network.'
-                  : 'Ask any agent for something “as a document” — a brief, a report, meeting notes — and it lands here as a page you can export to Word or PDF. Routines that write a report on a schedule keep every version.'
+                  : 'Ask any agent for something “as a document” — a brief, a report, meeting notes — and it lands here as a page you can export to Word or PDF. Schedules that write a report keep every version.'
               }
             />
           )

@@ -1,5 +1,5 @@
 /*
- * Apps & skills (AppsWindow.tsx), on Settings' dialog shell (settings.css
+ * Apps & Skills (AppsWindow.tsx), on Settings' dialog shell (settings.css
  * `.sx`): one column instead of a list and a part. Grok's shape -- a title
  * and "N connected" at the top, one search with a pill beside it, a row of
  * chips, then sections of two-column rows that are a logo, a name and one
@@ -182,10 +182,16 @@
   color: var(--text);
 }
 
+/* More: the groups without a tab -- seven at most, so it never needs to scroll or clip. */
 .ax .menu__pop {
-  max-height: 340px;
-  overflow-y: auto;
-  min-width: 13rem;
+  min-width: 12rem;
+  padding: var(--s-1);
+}
+
+.ax .menu__pop .menu__item {
+  height: 34px;
+  padding: 0 var(--s-3);
+  font-size: var(--t-ui);
 }
 
 /* ---------------- the grid ---------------- */

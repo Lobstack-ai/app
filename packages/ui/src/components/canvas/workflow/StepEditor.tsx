@@ -333,7 +333,7 @@ export function StepEditor({
                         onChange={(v) => set(step.id, { botId: v || null })}
                         options={botOptions}
                       />
-                      <p className="wf-pop__hint">It works in the same thread and reads what the steps before it said.</p>
+                      <p className="wf-pop__hint">It works in the same conversation and reads what the steps before it said.</p>
                     </>
                   )}
                 </ChipPopover>

@@ -609,7 +609,7 @@ describe('trigger.test with dryRun', () => {
       message: string;
     };
     expect(out.outcome).toBe('ran');
-    expect(out.message).toBe('A dry run started with a sample event. The agent is working in a new thread; nothing it would change is changed.');
+    expect(out.message).toBe('A dry run started with a sample event. The agent is working in a new conversation; nothing it would change is changed.');
     const run = await kit.orchestrator.waitFor(out.runId);
     expect(run.dryRun).toBe(true);
     // Still an event run: nobody watching, as the real thing would be.

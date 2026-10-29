@@ -427,6 +427,17 @@ const threads: Thread[] = [
     skillHintDismissedAt: null,
   },
   {
+    id: 'th_ops_ask',
+    channelId: 'ch_dm_ledger',
+    title: 'Send the payout summary',
+    runtimeSessionId: null,
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(12 * MIN),
+    lastActiveAt: iso(5 * 1000),
+    skillHintDismissedAt: null,
+  },
+  {
     id: 'th_ops_deploy',
     channelId: 'ch_ops',
     title: 'Who is deploying this afternoon?',
@@ -467,6 +478,34 @@ const DIFF = [
 ].join('\n');
 
 const messages: Message[] = [
+  /* An agent asking a question with choices (ask_human): its reply, with the answers as buttons. */
+  {
+    id: 'msg_ask_h1',
+    threadId: 'th_ops_ask',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Send this week’s payout summary to the team.',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(11 * MIN),
+  },
+  {
+    id: 'msg_ask_b1',
+    threadId: 'th_ops_ask',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: 'The summary is ready: 14 payouts, $38,420 in total, all matched to invoices.\n\nWhere should it go?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_ask_h1',
+    triggerDepth: 1,
+    createdAt: iso(10 * MIN),
+    ask: { question: 'Where should it go?', choices: ['Email it to the finance team', 'Post it in #ops', 'Save it as a document'] },
+  },
   /* A relay (server relay.ts): two agents named in one message, taking turns. */
   {
     id: 'msg_rl_h1',
@@ -1618,7 +1657,7 @@ const approvals: Approval[] = [
       'When: A webhook sent to its own lobstack.ai address, signed by Stripe',
       'Filter: Only when json.type is “checkout.session.completed”',
       'Agent: Triage',
-      'Posts to: #ops, a new thread each time',
+      'Posts to: #ops, a new conversation each time',
       'Limits: At most 6 a minute and 100 a day',
       'It runs with nobody watching: no commands, no clicks on websites, no payments.',
       '',
@@ -2140,7 +2179,7 @@ const catalog: ConnectorCatalogEntry[] = [
     examples: ['Run any published MCP server by its command', 'Use a server that only runs here', 'Try a server you are building'],
   },
 ];
-/* The rest of a real catalogue (fixtures/catalog.ts), so Apps & skills looks like the product. */
+/* The rest of a real catalogue (fixtures/catalog.ts), so Apps & Skills looks like the product. */
 catalog.push(...MORE_CATALOG.filter((e) => !catalog.some((c) => c.kind === e.kind)));
 
 const routines: Routine[] = [
@@ -2788,7 +2827,7 @@ export class FixtureTransport implements Transport {
         case 'trigger.connectorTools':
           return { tools: [{ name: 'search_threads', description: 'Search mail threads' }, { name: 'list_labels', description: 'List labels' }] };
         case 'trigger.test':
-          return { outcome: 'ran', runId: 'run_triage', threadId: 'th_triage_morning', message: 'It ran with a sample event. The agent is working in a new thread.' };
+          return { outcome: 'ran', runId: 'run_triage', threadId: 'th_triage_morning', message: 'It ran with a sample event. The agent is working in a new conversation.' };
         case 'trigger.rotateUrl':
           return { url: 'https://www.lobstack.ai/api/hooks/inb_console.9Qm2vT7xKc4LwP8sR1yZ' };
         case 'trigger.update': {

@@ -674,7 +674,7 @@ export function AgentKeys({ botId }: { botId: string }): JSX.Element | null {
           </span>
         </label>
       ))}
-      <p className="hint">A ticked key is passed to this agent’s commands and connectors by name. It never sees the value.</p>
+      <p className="hint">A ticked key is passed to this agent’s commands and apps by name. It never sees the value.</p>
     </div>
   );
 }
