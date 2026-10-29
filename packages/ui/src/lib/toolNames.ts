@@ -176,7 +176,8 @@ const COUNTABLE = new Set([
   'workflow', 'run', 'database', 'query', 'screenshot', 'app', 'command', 'tab', 'session', 'account', 'user',
 ]);
 
-const VOWEL = /^[aeiou]/i;
+/* A vowel sound: "an issue", but "a user", "a unit", "a one-off". */
+const VOWEL = /^(?!u[bcfhklmnrst][aeiou]|uni|use|usu|one)[aeiou]/i;
 
 function words(tool: string): string[] {
   return tool

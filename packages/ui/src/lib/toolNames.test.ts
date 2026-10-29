@@ -90,6 +90,7 @@ describe('a step, in simple mode', () => {
 describe('plural objects', () => {
   it('get no article, whichever word is plural', () => {
     expect(humanTool('github', 'list_workflow_runs')).toBe('Listed workflow runs in GitHub');
+    expect(humanTool('slack', 'get_user_status')).toBe('Looked up a user status in Slack');
     expect(humanTool('github', 'list_pull_requests')).toBe('Listed pull requests in GitHub');
     expect(humanTool('github', 'list_issues')).toBe('Listed issues in GitHub');
     expect(humanTool('github', 'get_workflow_run')).toBe('Looked up a workflow run in GitHub');
