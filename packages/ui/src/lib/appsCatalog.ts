@@ -1,15 +1,18 @@
 import {
   BOT_TEMPLATES,
+  CATALOG_GROUPS,
+  CATALOG_GROUP_LABELS,
   CONNECTOR_CATEGORIES,
+  CONNECTOR_GROUP,
   CONNECTOR_USE_CASES,
   SKILL_CATEGORIES,
   SKILL_CATEGORY_LABELS,
+  SKILL_GROUP,
   type Bot,
   type BotTemplate,
+  type CatalogGroup,
   type Connector,
   type ConnectorCatalogEntry,
-  type ConnectorCategory,
-  type ConnectorUseCase,
   type Id,
   type Skill,
   type SkillLibraryEntry,
@@ -21,8 +24,14 @@ import { offeredEntry, sameService } from './connector.js';
  *
  * Connectors and Skills were two pages in the Tools room, each with its own
  * shelves and paragraphs. They are one window over the app now: a search
- * across both, a row of category chips, "Recommended for you", and a section
- * per category of two-column rows -- a logo, a name, one pill.
+ * across both, a row of group tabs, "Recommended for you", and a section
+ * per group of two-column rows -- a logo, a name, one pill.
+ *
+ * Groups, not categories (Brandon, 2026-10-29: "too clustered with
+ * categories"). The catalogue files every app on one of twenty-two shelves and
+ * every skill on one of nineteen; the window shows the ten plain groups in
+ * core's `CATALOG_GROUPS` instead -- three as tabs, the rest under More, as
+ * Grok Bot's Connect Apps does. A group's tab holds its apps and its skills.
  *
  * This file is the window's arithmetic, without React: which rows there are,
  * which a search or a chip keeps, what is recommended and in what order, and
@@ -35,11 +44,11 @@ import { offeredEntry, sameService } from './connector.js';
 /* ------------------------------------------------------------------ */
 
 /**
- * The chip that is on. `cat:` is a catalogue category, `use:` a kind of work
- * (the old "Any work" bar, now under More), `skills` every skill,
- * `recommended` the whole of "Recommended for you" (its View all).
+ * The tab that is on. `group:` is one of core's plain groups, apps and skills
+ * both; `skills` every skill; `recommended` the whole of "Recommended for you"
+ * (its View all).
  */
-export type AppsFilter = 'all' | 'skills' | 'recommended' | `cat:${ConnectorCategory}` | `use:${ConnectorUseCase}`;
+export type AppsFilter = 'all' | 'skills' | 'recommended' | `group:${CatalogGroup}`;
 
 /** A page inside the window, in place of the grid (a back arrow returns). */
 export type AppsPage =
@@ -108,7 +117,7 @@ export const isAdded = (item: AppsItem): boolean => (item.type === 'app' ? item.
 /**
  * Every app a person can browse: the catalogue, less the kinds only kept so
  * old rows still open (`legacy`) and the Browser, which every agent has.
- * Custom servers are rows like the rest, on Files & Custom.
+ * Custom servers are rows like the rest, under Productivity.
  */
 export function appItems(catalog: readonly ConnectorCatalogEntry[], connectors: readonly Connector[]): AppItem[] {
   return catalog
@@ -162,6 +171,12 @@ export function skillItems(library: readonly SkillLibraryEntry[], skills: readon
 const CATEGORY_LABEL = new Map<string, string>(CONNECTOR_CATEGORIES.map((c) => [c.id, c.label]));
 const USE_LABEL = new Map<string, string>(CONNECTOR_USE_CASES.map((u) => [u.id, u.label]));
 
+/** The plain group an app is shown under. */
+export const appGroup = (item: AppItem): CatalogGroup => CONNECTOR_GROUP[item.entry.category] ?? 'productivity';
+
+/** The plain group a skill is shown under; one of yours has none. */
+export const skillGroup = (item: SkillItem): CatalogGroup | null => (item.category === 'yours' ? null : SKILL_GROUP[item.category]);
+
 export function skillCategoryLabel(category: SkillItem['category']): string {
   return category === 'yours' ? 'Your skills' : SKILL_CATEGORY_LABELS[category];
 }
@@ -179,6 +194,7 @@ function haystack(item: AppsItem): string {
       e.kind,
       e.blurb,
       CATEGORY_LABEL.get(e.category) ?? '',
+      CATALOG_GROUP_LABELS[CONNECTOR_GROUP[e.category]] ?? '',
       ...e.examples,
       ...e.sampleTools.map((t) => t.replace(/[_-]+/g, ' ')),
       ...(e.useCases ?? []).map((u) => USE_LABEL.get(u) ?? u),
@@ -186,7 +202,8 @@ function haystack(item: AppsItem): string {
       .join(' ')
       .toLowerCase();
   }
-  return [item.name, item.key.replace(/-/g, ' '), item.description, skillCategoryLabel(item.category), 'skill']
+  const group = skillGroup(item);
+  return [item.name, item.key.replace(/-/g, ' '), item.description, skillCategoryLabel(item.category), group ? CATALOG_GROUP_LABELS[group] : '', 'skill']
     .join(' ')
     .toLowerCase();
 }
@@ -219,26 +236,28 @@ export interface Chip {
   label: string;
 }
 
-/** The categories that earn a chip of their own, in this order; the rest are under More. */
-const HEAD_CATEGORIES: readonly ConnectorCategory[] = ['work', 'calendar', 'messaging', 'code'];
+/**
+ * The groups that earn a tab of their own, in this order; the rest are under
+ * More. Grok shows four or five tabs and folds the rest -- All and Skills
+ * come first here, so three groups.
+ */
+export const HEAD_GROUPS: readonly CatalogGroup[] = ['productivity', 'communication', 'code'];
+
+const groupChip = (g: CatalogGroup): Chip => ({ id: `group:${g}`, label: CATALOG_GROUP_LABELS[g] });
 
 /**
- * All and Skills first, then four categories, then More: the categories left,
- * and the kinds of work. Only categories with something in them.
+ * All and Skills first, then the head groups, then More: the groups left.
+ * Only groups with something in them, an app or a skill.
  */
-export function chipsFor(apps: readonly AppItem[]): { head: Chip[]; more: Chip[]; work: Chip[] } {
-  const present = CONNECTOR_CATEGORIES.filter((c) => apps.some((a) => a.entry.category === c.id));
-  const head = HEAD_CATEGORIES.map((id) => present.find((c) => c.id === id)).filter((c): c is (typeof present)[number] => Boolean(c));
-  const more = present.filter((c) => !head.includes(c));
-  const work = CONNECTOR_USE_CASES.filter((u) => apps.some((a) => (a.entry.useCases ?? []).includes(u.id)));
+export function chipsFor(apps: readonly AppItem[], skills: readonly SkillItem[] = []): { head: Chip[]; more: Chip[] } {
+  const present = CATALOG_GROUPS.map((g) => g.id).filter(
+    (g) => apps.some((a) => appGroup(a) === g) || skills.some((s) => skillGroup(s) === g),
+  );
+  const head = HEAD_GROUPS.filter((g) => present.includes(g));
+  const more = present.filter((g) => !head.includes(g));
   return {
-    head: [
-      { id: 'all', label: 'All' },
-      { id: 'skills', label: 'Skills' },
-      ...head.map((c) => ({ id: `cat:${c.id}` as AppsFilter, label: c.label })),
-    ],
-    more: more.map((c) => ({ id: `cat:${c.id}` as AppsFilter, label: c.label })),
-    work: work.map((u) => ({ id: `use:${u.id}` as AppsFilter, label: `For ${u.label.toLowerCase()}` })),
+    head: [{ id: 'all', label: 'All' }, { id: 'skills', label: 'Skills' }, ...head.map(groupChip)],
+    more: more.map(groupChip),
   };
 }
 
@@ -246,8 +265,7 @@ export function filterLabel(filter: AppsFilter): string {
   if (filter === 'all') return 'All';
   if (filter === 'skills') return 'Skills';
   if (filter === 'recommended') return 'Recommended for you';
-  if (filter.startsWith('cat:')) return CATEGORY_LABEL.get(filter.slice(4)) ?? 'Apps';
-  return `For ${(USE_LABEL.get(filter.slice(4)) ?? '').toLowerCase()}`;
+  return CATALOG_GROUP_LABELS[filter.slice(6) as CatalogGroup] ?? 'Apps';
 }
 
 /* ------------------------------------------------------------------ */
@@ -323,8 +341,11 @@ export interface AppsSection {
   viewAll?: AppsFilter;
 }
 
-/** How many rows a section shows before "View all" (three rows of two). */
+/** How many rows a section shows before "View all" (three rows of two) -- Recommended and Skills. */
 export const SECTION_PREVIEW = 6;
+
+/** A group's preview on All: two rows of two, then "View all". Calm beats complete. */
+export const GROUP_PREVIEW = 4;
 
 const TIER_RANK = { core: 0, standard: 1, specialist: 2 } as const;
 
@@ -345,9 +366,9 @@ function skillShelves(skills: readonly SkillItem[]): AppsSection[] {
   const yours = skills.filter((s) => s.skillId !== null);
   /* Added first, as their own shelf: what you have is what you came to change. */
   if (yours.length > 0) shelves.push({ id: 'skills:added', title: 'Your skills', items: yours });
-  for (const c of SKILL_CATEGORIES) {
-    const items = skills.filter((s) => s.category === c && !s.skillId);
-    if (items.length > 0) shelves.push({ id: `skills:${c}`, title: SKILL_CATEGORY_LABELS[c], items });
+  for (const g of CATALOG_GROUPS) {
+    const items = skills.filter((s) => !s.skillId && skillGroup(s) === g.id);
+    if (items.length > 0) shelves.push({ id: `skills:${g.id}`, title: g.label, items });
   }
   return shelves;
 }
@@ -357,7 +378,8 @@ function skillShelves(skills: readonly SkillItem[]): AppsSection[] {
  *
  * Searching looks across everything, whatever chip is on, and returns two
  * sections at most: Apps and Skills. With no search, All is Recommended, then
- * Skills, then a preview of each category; a chip is that one thing, in full.
+ * Skills, then a short preview of each group; a group's tab is its apps, then
+ * its skills, in full.
  */
 export function sectionsFor({
   filter,
@@ -382,15 +404,14 @@ export function sectionsFor({
   }
   if (filter === 'skills') return skillShelves(skills);
   if (filter === 'recommended') return recommended.length > 0 ? [{ id: 'recommended', title: 'Recommended for you', items: [...recommended] }] : [];
-  if (filter.startsWith('cat:')) {
-    const id = filter.slice(4);
-    const items = sortApps(apps.filter((a) => a.entry.category === id));
-    return items.length > 0 ? [{ id: filter, title: filterLabel(filter), items }] : [];
-  }
-  if (filter.startsWith('use:')) {
-    const id = filter.slice(4) as ConnectorUseCase;
-    const items = sortApps(apps.filter((a) => (a.entry.useCases ?? []).includes(id)));
-    return items.length > 0 ? [{ id: filter, title: filterLabel(filter), items }] : [];
+  if (filter.startsWith('group:')) {
+    const id = filter.slice(6) as CatalogGroup;
+    const a = sortApps(apps.filter((x) => appGroup(x) === id));
+    const s = skills.filter((x) => skillGroup(x) === id);
+    return [
+      ...(a.length > 0 ? [{ id: `${filter}:apps`, title: 'Apps', items: a }] : []),
+      ...(s.length > 0 ? [{ id: `${filter}:skills`, title: 'Skills', items: s }] : []),
+    ];
   }
   const out: AppsSection[] = [];
   if (recommended.length > 0) {
@@ -410,14 +431,16 @@ export function sectionsFor({
       ...(skillPreview.length > SECTION_PREVIEW ? { viewAll: 'skills' as const } : {}),
     });
   }
-  for (const c of CONNECTOR_CATEGORIES) {
-    const items = sortApps(apps.filter((a) => a.entry.category === c.id));
+  for (const g of CATALOG_GROUPS) {
+    const items = sortApps(apps.filter((a) => appGroup(a) === g.id));
     if (items.length === 0) continue;
+    const id = `group:${g.id}` as const;
+    const hasSkills = skills.some((s) => skillGroup(s) === g.id);
     out.push({
-      id: `cat:${c.id}`,
-      title: c.label,
-      items: items.slice(0, SECTION_PREVIEW),
-      ...(items.length > SECTION_PREVIEW ? { viewAll: `cat:${c.id}` as AppsFilter } : {}),
+      id,
+      title: g.label,
+      items: items.slice(0, GROUP_PREVIEW),
+      ...(items.length > GROUP_PREVIEW || hasSkills ? { viewAll: id } : {}),
     });
   }
   return out;

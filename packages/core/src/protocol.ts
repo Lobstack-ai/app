@@ -2031,14 +2031,19 @@ export const CONNECTOR_BLOCKER_LABELS: Record<ConnectorBlocker, string> = {
 };
 
 /**
- * The shelf names, in the order the library shows them, in Title Case.
+ * The fine-grained shelf each catalogue entry is filed on, in Title Case.
  *
  * Brandon, 2026-10-07: "Work & docs" read as a sentence, and ten shelves held
- * sixty services -- "Payments & sales" put Stripe beside nothing a salesperson
- * uses, and "Crypto & wallets" was about to hold trading, payment rails and
- * chain data at once. So: more shelves, each one thing a person goes looking
- * for. Grouped as the library reads, top to bottom: everyday work, selling,
- * finding things out, building, money, and the rest.
+ * sixty services, so the catalogue grew to twenty-two shelves, each one thing
+ * a person goes looking for.
+ *
+ * Brandon reversed that on 2026-10-29: the Apps & Skills window was "too
+ * clustered with categories" -- twenty-two tabs, a More menu that ran off the
+ * window. Grok Bot's Connect Apps has about ten plain groups, a few as tabs
+ * and the rest under More, and that is the model now. So these ids stay on
+ * every entry (they are data, and the website's catalogue export reads them),
+ * but nothing in the app shows them as a heading any more: it shows the
+ * `CATALOG_GROUPS` below, through `CONNECTOR_GROUP`.
  */
 export const CONNECTOR_CATEGORIES: ReadonlyArray<{ id: ConnectorCategory; label: string }> = [
   { id: 'work', label: 'Work & Docs' },
@@ -2064,6 +2069,70 @@ export const CONNECTOR_CATEGORIES: ReadonlyArray<{ id: ConnectorCategory; label:
   { id: 'people', label: 'Hiring & People' },
   { id: 'other', label: 'Files & Custom' },
 ];
+
+/**
+ * The plain groups everything in Lobstack is browsed by: apps, skills and
+ * agent templates alike (Brandon, 2026-10-29: "simplify like Grok Bot").
+ *
+ * One word where one word does, in words a person running a shop would use --
+ * never "engineering", "operations" or "inbound". The order is the order the
+ * window shows them in. Not every group has to have something in it for every
+ * list: apps have no Writing, the skill library has no Communication.
+ */
+export type CatalogGroup =
+  | 'productivity'
+  | 'communication'
+  | 'writing'
+  | 'marketing'
+  | 'sales'
+  | 'research'
+  | 'design'
+  | 'code'
+  | 'data'
+  | 'finance';
+
+export const CATALOG_GROUPS: ReadonlyArray<{ id: CatalogGroup; label: string }> = [
+  { id: 'productivity', label: 'Productivity' },
+  { id: 'communication', label: 'Communication' },
+  { id: 'writing', label: 'Writing' },
+  { id: 'marketing', label: 'Marketing' },
+  { id: 'sales', label: 'Sales & Support' },
+  { id: 'research', label: 'Research' },
+  { id: 'design', label: 'Design' },
+  { id: 'code', label: 'Code' },
+  { id: 'data', label: 'Data' },
+  { id: 'finance', label: 'Finance' },
+];
+
+/** Which plain group each fine-grained shelf is shown under. */
+export const CONNECTOR_GROUP: Record<ConnectorCategory, CatalogGroup> = {
+  work: 'productivity',
+  projects: 'productivity',
+  automation: 'productivity',
+  people: 'productivity',
+  other: 'productivity',
+  calendar: 'communication',
+  messaging: 'communication',
+  social: 'marketing',
+  marketing: 'marketing',
+  crm: 'sales',
+  leads: 'sales',
+  search: 'research',
+  scraping: 'research',
+  design: 'design',
+  media: 'design',
+  code: 'code',
+  cloud: 'code',
+  data: 'data',
+  payments: 'finance',
+  banking: 'finance',
+  trading: 'finance',
+  crypto: 'finance',
+};
+
+export const CATALOG_GROUP_LABELS: Record<CatalogGroup, string> = Object.fromEntries(
+  CATALOG_GROUPS.map((g) => [g.id, g.label]),
+) as Record<CatalogGroup, string>;
 
 /* ------------------------------------------------------------------ */
 /* Events                                                              */

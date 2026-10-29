@@ -44,10 +44,10 @@ describe('the rail', () => {
     for (const label of ['Automations', 'Activity', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
   });
 
-  it('in advanced mode: Channels, and Apps & skills where Tools was', () => {
+  it('in advanced mode: Channels, and Apps & Skills where Tools was', () => {
     const html = render(<Rail />, false);
     expect(html).toContain('Channels');
-    expect(html).toContain('>Apps &amp; skills<');
+    expect(html).toContain('>Apps &amp; Skills<');
     expect(html).not.toContain('>Tools<');
     expect(html).not.toContain('Connect Apps');
   });
@@ -76,7 +76,7 @@ describe('Settings → Show advanced', () => {
 });
 
 describe('rooms keep their names in simple mode', () => {
-  it('relabels nothing now that Tools is the Apps & skills window', () => {
+  it('relabels nothing now that Tools is the Apps & Skills window', () => {
     expect(roomLabel('automations', 'Automations', true)).toBe('Automations');
     expect(roomLabel('runs', 'Runs', true)).toBe('Runs');
   });

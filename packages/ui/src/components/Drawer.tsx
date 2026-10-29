@@ -743,7 +743,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             </div>
             <p className="hint">
               What this agent can reach. Only the ones ticked here are offered to it; everything else
-              in Apps &amp; skills stays out of its hands, whatever its instructions say. Open a
+              in Apps &amp; Skills stays out of its hands, whatever its instructions say. Open a
               connector’s tools to allow, ask about or turn off each one for this agent.
             </p>
           </>
@@ -1895,7 +1895,7 @@ export function Drawer(): JSX.Element | null {
     subtitle = state.catalog.find((c) => c.kind === connector.kind)?.blurb ?? '';
     body = <ConnectorEditor connector={connector} />;
   } else if (drawer.kind === 'connector_add') {
-    /* Never set: the store opens the Apps & skills window's add sheet instead. */
+    /* Never set: the store opens the Apps & Skills window's add sheet instead. */
     return null;
   } else if (drawer.kind === 'workspace') {
     const workspace = state.workspaces.find((w) => w.id === drawer.workspaceId);

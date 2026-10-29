@@ -15,7 +15,7 @@ import type { View } from '../state/store.js';
  *   Automations  -- what makes a bot start on its own (a clock, an event)
  *   Activity     -- what has happened, and what it cost (runs, money, data)
  *
- * The third room, Tools (Connectors and Skills), is the Apps & skills window
+ * The third room, Tools (Connectors and Skills), is the Apps & Skills window
  * now (views/apps, 2026-10-27): a dialog over any view, opened by the rail's
  * Apps row. Its view kinds still open it.
  *
@@ -68,7 +68,7 @@ export const SECTIONS: readonly Section[] = [
 /**
  * Simple mode's words for the same rooms (lib/uiMode.ts). Only the label
  * changes; the page, its view kind and every link to it stay what they are.
- * Empty since Tools left for the Apps & skills window, which says "apps" in
+ * Empty since Tools left for the Apps & Skills window, which says "apps" in
  * both modes.
  */
 const SIMPLE_LABEL: Partial<Record<SectionId | SectionPageKind, string>> = {};

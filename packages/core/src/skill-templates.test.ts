@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   SEED_SKILL_SLUGS,
   SKILL_CATEGORIES,
+  SKILL_GROUP,
   STARTER_SKILLS,
   skillLibrary,
   starterSkill,
   type StarterSkill,
 } from './skill-templates.js';
 import { parseSkillFile, renderSkillFile } from './skills.js';
+import { CATALOG_GROUPS } from './protocol.js';
 
 /**
  * The starter set is text that the daemon parses and then charges the user for
@@ -171,6 +173,13 @@ describe('the skill library', () => {
   it('marks what the workspace already has, by slug', () => {
     const lib = skillLibrary(['code-review', 'something-pasted']);
     expect(lib.filter((e) => e.installed).map((e) => e.slug)).toEqual(['code-review']);
+  });
+
+  it('shows its shelves under a few plain groups', () => {
+    const groups = new Set(CATALOG_GROUPS.map((g) => g.id));
+    const used = new Set(SKILL_CATEGORIES.map((c) => SKILL_GROUP[c]));
+    for (const g of used) expect(groups.has(g), g).toBe(true);
+    expect(used.size).toBeLessThanOrEqual(10);
   });
 
   it('is ordered by shelf', () => {

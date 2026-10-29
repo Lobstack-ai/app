@@ -19,7 +19,7 @@ import './setupcard.css';
  *
  * Each card IS the setup approval. Its yes is `approval.decide`, the same
  * call every approval makes; connecting goes through `connector.signIn` and
- * `connector.add`, the same calls the Apps & skills window makes. So there is no new
+ * `connector.add`, the same calls the Apps & Skills window makes. So there is no new
  * door to the daemon, and the agent only ever asked: the click is the
  * person's. A key typed here goes from the field to the vault; the agent is
  * told the app's name and nothing else.

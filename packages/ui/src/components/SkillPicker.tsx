@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SKILL_CATEGORIES, SKILL_CATEGORY_LABELS, isSkillCategory, type Id, type Skill, type SkillLibraryEntry } from '@harness/core';
+import { CATALOG_GROUPS, CATALOG_GROUP_LABELS, SKILL_GROUP, isSkillCategory, type CatalogGroup, type Id, type Skill, type SkillLibraryEntry } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { Cross, Plus, Search, Spinner } from './Icon.js';
 import './skillpicker.css';
@@ -16,7 +16,8 @@ import './skillpicker.css';
  *  - What the bot has comes first, each with its "when to use this" line and a
  *    remove button, because that is what the person is deciding about.
  *  - Add opens a search over the workspace's other skills and the library's
- *    uninstalled ones, grouped by shelf. A library skill is installed and
+ *    uninstalled ones, by plain group (Writing, Research, Finance...). A
+ *    library skill is installed and
  *    attached in one press.
  *  - Nothing is saved until the drawer's own Save, like every other field on
  *    the bot: this edits the draft it is given.
@@ -42,14 +43,20 @@ export function SkillPicker({ selected, onChange }: { selected: Id[]; onChange: 
   }, [adding, actions, library]);
 
   const q = query.trim().toLowerCase();
-  const matches = (title: string, description: string, category: string): boolean =>
-    (shelf === 'all' || category === shelf) &&
-    (!q || title.toLowerCase().includes(q) || description.toLowerCase().includes(q) || category.includes(q));
+  /* The library's nineteen shelves are shown as core's few plain groups (Brandon, 2026-10-29). */
+  const groupOf = (category: string): CatalogGroup | null => (isSkillCategory(category) ? SKILL_GROUP[category] : null);
+  const matches = (title: string, description: string, category: string): boolean => {
+    const group = groupOf(category);
+    const words = `${title} ${description} ${category} ${group ? CATALOG_GROUP_LABELS[group] : ''}`.toLowerCase();
+    return (shelf === 'all' || group === shelf) && (!q || words.includes(q));
+  };
 
   const workspaceOthers = state.skills.filter((s) => !selected.includes(s.id) && matches(s.title, s.description, s.category));
   const libraryNew = (library ?? []).filter((e) => !e.installed && matches(e.title, e.description, e.category));
-  const shelves = SKILL_CATEGORIES.filter(
-    (c) => state.skills.some((s) => s.category === c && !selected.includes(s.id)) || (library ?? []).some((e) => !e.installed && e.category === c),
+  const shelves = CATALOG_GROUPS.map((g) => g.id).filter(
+    (g) =>
+      state.skills.some((s) => groupOf(s.category) === g && !selected.includes(s.id)) ||
+      (library ?? []).some((e) => !e.installed && groupOf(e.category) === g),
   );
 
   function add(id: Id): void {
@@ -74,8 +81,10 @@ export function SkillPicker({ selected, onChange }: { selected: Id[]; onChange: 
     }
   }
 
-  const shelfLabel = (c: string): string =>
-    isSkillCategory(c) ? SKILL_CATEGORY_LABELS[c] : c ? c[0]!.toUpperCase() + c.slice(1) : 'Other';
+  const shelfLabel = (c: string): string => {
+    const group = groupOf(c) ?? (CATALOG_GROUPS.some((g) => g.id === c) ? (c as CatalogGroup) : null);
+    return group ? CATALOG_GROUP_LABELS[group] : c ? c[0]!.toUpperCase() + c.slice(1) : 'Other';
+  };
 
   return (
     <div className="skp">
