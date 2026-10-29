@@ -80,9 +80,9 @@ export function NewWorkspace(): JSX.Element {
         <section className="block">
           <h2 className="sect-title block__title">What you get</h2>
           <p className="hint">
-            It starts the way this one did — a few starter agents and a <strong>#general</strong> —
-            so there is something to talk to immediately. Your connectors and skills do not come
-            with it: they belong to the workspace they were added to.
+            It starts simple, with a few starter skills. You give your first agent a job and it
+            introduces itself. Your apps and skills do not come with it: they belong to the
+            workspace they were added to.
           </p>
           {/*
             * The thing a user will otherwise discover by being surprised.

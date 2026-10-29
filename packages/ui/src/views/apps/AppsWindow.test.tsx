@@ -312,7 +312,7 @@ describe('the window', () => {
     const b = await booted();
     const slack = b.store.getSnapshot().connectors.find((c) => c.kind === 'slack')!;
     const html = render(b, { filter: 'all', page: { kind: 'app', connectorId: slack.id } });
-    for (const part of ['Status', 'What it gives an agent', 'Given to', 'Settings', 'Remove connector', 'Add another']) expect(text(html)).toContain(part);
+    for (const part of ['Status', 'What it gives an agent', 'Given to', 'Settings', 'Remove app', 'Add another']) expect(text(html)).toContain(part);
   });
 
   it('opens a skill on its page: who has it, and the editor', async () => {

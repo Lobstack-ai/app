@@ -1175,7 +1175,7 @@ export function ConnectorEditor({ connector }: { connector: Connector }): JSX.El
                 Its saved token is deleted too. There is no undo.
               </>
             }
-            confirmLabel="Remove connector"
+            confirmLabel="Remove app"
             working={removing}
             onCancel={() => setConfirming(false)}
             onConfirm={() => {
@@ -1190,7 +1190,7 @@ export function ConnectorEditor({ connector }: { connector: Connector }): JSX.El
       ) : (
         <footer className="drawer__foot">
           <button type="button" className="btn btn--danger btn--tall" onClick={() => setConfirming(true)}>
-            Remove connector
+            Remove app
           </button>
         </footer>
       )}
