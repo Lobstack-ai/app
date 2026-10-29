@@ -1,0 +1,240 @@
+# Agent channels as a team
+
+Brandon, 2026-10-29: "how can we drastically enhance Agent channels? UX +
+intelligence" → approved all ten, "build them all one by one so it's done
+properly and efficiently".
+
+Today a channel only works if you know which agent to @. Several @ take turns
+and each posts its own reply. The aim: a channel behaves like a team with a
+lead. Plain words throughout (Simple mode is the default); "agents", never
+"bots", in anything a person reads.
+
+This file is the spec every step builds from. Facts about today's code are in
+the map at the bottom.
+
+## Shared foundation (built in step 1, used by all)
+
+**Channel fields** — migration 52 on `channel`:
+
+| column | type | meaning |
+|---|---|---|
+| `purpose` | TEXT not null default '' | one or two sentences: what this team is for |
+| `brief_json` | TEXT null | `ChannelBrief` (step 3) |
+| `lead_bot_id` | TEXT null, FK bot ON DELETE SET NULL | who coordinates; null = first member |
+| `proactive` | INTEGER not null default 0 | step 5 |
+| `digest_routine_id` | TEXT null | step 10 |
+
+`Channel` in core/domain.ts gains `purpose: string`, `brief: ChannelBrief | null`,
+`leadBotId: Id | null`, `proactive: boolean`, `digestRoutineId: Id | null`.
+Every place that builds a Channel (rows.ts, fixtures, tests) gets defaults.
+
+**Protocol** — `PROTOCOL_VERSION` 7 → 8 once, with one history line naming all
+methods added in this work. `protocolSurface.json` updated. New event
+`channel.updated { channel }` emitted by every write to a channel (also by the
+existing `channel.update` / `channel.archive`), so open windows stay in step.
+`channel.update` takes the new optional fields (`purpose`, `leadBotId`,
+`proactive`) besides `memberBotIds`.
+
+## 1. The channel picks who answers
+
+Where: `rpc.ts 'message.send'`. Today: no @ → `thread.botId`.
+
+New, only for `channel.kind === 'channel'` with 2+ non-archived members and no
+explicit target (no `p.botId`, no mention):
+
+1. **Sticky**: if the last bot message in this thread is from member X and the
+   person's message reads as a follow-up (short, or replies to an ask card, or
+   has no new topic per the scorer), X answers. Source `sticky`.
+2. **Rules** (`core/src/channelPick.ts`, pure, tested): score each member from
+   its name, role, `systemPrompt` keywords and its connectors' kinds/labels
+   against the message words. A clear winner (top ≥ 2× second and ≥ a floor)
+   wins. Source `rules`.
+3. **Light model** when rules are not clear: `askLightModel` with the lead's
+   model, prompt listing members (name — role — apps), "reply with one line of
+   JSON `{"agent":"<name>","why":"<≤12 words>"}`", 1500 ms timeout. Charged
+   under `router` like today. Source `model`.
+4. Fallback: the lead (`leadBotId ?? memberBotIds[0]`). Source `lead`.
+
+The choice is recorded on the person's message: `RouteDecision` gains
+`picked?: { botId: Id; source: 'sticky'|'rules'|'model'|'lead'; why: string }`
+(lives in existing `route_json`, no migration).
+
+UI: under the person's message in a channel, a quiet line
+"**Ledger** is taking this · Switch" (Simple and Advanced). Switch opens a small
+menu of the other members. Choosing one calls new RPC
+`message.reassign { messageId, botId }`: stops the current run on that message
+if still running (cancel), records `picked` with source `person`, and starts
+the chosen agent on the same message. Allowed only for the latest human message
+in the thread.
+
+When the pick decides the message needs several members (model answer may
+return `"agents":[a,b]` with `"together":true`), step 2 takes over.
+
+## 2. A lead and one combined answer
+
+Today several @ → relay (turns, one reply each). `split_work` runs in parallel
+but in each agent's DM, with nothing visible in the channel.
+
+New:
+- **Team run.** When a channel message needs several members (several @, or
+  the step-1 model says `together`), the lead of that request (first named,
+  else `leadBotId ?? first member`) answers, with an instruction appended to
+  its turn: the members named / suggested, and "split the work with
+  split_work, then write one combined answer".
+- **split_work in a channel** (`localTools.ts` + `orchestrator.startHandoffRun`):
+  when the parent run's thread is in a `channel` and the target is a member,
+  the child runs in the **same thread** instead of the target's DM. Each child
+  message has `parentId = lead's message`, `handoffFromBotId = lead`, and a new
+  `Message.partOf: Id | null` (= lead's run message id; migration 52 adds
+  `part_of` to `message`). No "handed this over" system message in that case.
+- **UI**: messages with `partOf` are not shown in the flow. Under the lead's
+  reply, a folded card "Worked on by Ledger and Pipeline" with one row per part
+  (agent, one-line status, open to read the full part). While parts run, the
+  card shows each one live (working / done / needs you) using `stepLabel`.
+- **Relay stays** for ordered work: the relay planner (`server/relay.ts`
+  planPrompt) also returns `together: boolean`; when the person's wording is
+  ordered ("then", "after", "once X is done") or the plan says dependent, it is
+  a relay as today; otherwise a team run.
+- Caps unchanged (MAX_SPLIT_TASKS 3, depth, fanout). A member that refuses
+  (`unavailable`) shows in the card, the lead says which part it didn't get.
+
+## 3. A shared brief per channel
+
+```ts
+interface ChannelBrief {
+  facts: BriefItem[];       // pinned things true about this team's work
+  decisions: BriefItem[];   // what was decided
+  questions: BriefItem[];   // open questions; resolved ones drop off
+  updatedAt: IsoDate;
+}
+interface BriefItem { id: Id; text: string; by: 'person' | Id /*bot*/; at: IsoDate; messageId?: Id | null }
+```
+Caps: 20 facts, 20 decisions, 10 questions, 280 chars each; oldest drop first
+(facts and decisions pinned by the person never drop).
+
+- **Every agent reads it**: for runs in a `channel` thread, `promptFor` adds a
+  "## This channel" block (purpose, facts, decisions, open questions), before
+  the conversation context. Budget ~2,500 chars.
+- **Agents keep it**: tool `update_brief { add?: {kind:'fact'|'decision'|'question', text}, resolve?: id }`,
+  only in channel runs, read-only-class (no approval; it is the team's notes).
+  Prompt: record a decision when one is made, a fact when one is learned that
+  others will need, a question when the team is waiting on one; don't
+  duplicate.
+- **Mark as Decision** on a message (exists) also adds a decision item.
+- RPC `channel.setBrief { channelId, brief }` for the person's edits.
+
+## 4. Agents ask teammates before the person
+
+- `ask_teammate` gains `wait?: boolean` (default false). With `wait: true` in
+  an attended run, it waits up to 120 s for the teammate's run
+  (`orchestrator.awaitRuns`) and returns their reply text; on timeout says it
+  is still going.
+- `ask_human` in a channel run: description + prompt say check the brief and,
+  when a teammate's job covers it, `ask_teammate` with `wait:true` first. The
+  handler does not block it (no hard rule), but the channel prompt block lists
+  who knows what (teammates' roles) to make it easy.
+- Questions the team raises go into the brief's `questions`.
+
+## 5. Agents that speak up (opt-in)
+
+- Per-channel switch `proactive` (channel home, off by default; on for team
+  templates).
+- After a person's message in a channel is answered by X, for each other
+  member (max 1 offer per message, max 1 per member per thread, never during a
+  team run that already includes them): rules score from step 1 ≥ floor, then
+  light model `{"offer": true|false, "line": "<one sentence, first person, ends with a question>"}`.
+- An offer is a bot message from that member with `ask = { question: line,
+  choices: ['Yes, go ahead', 'Not now'] }` and `offer: true` (in the ask JSON).
+  "Yes, go ahead" → routes to that member (AskCard already sends its botId).
+  "Not now" → nothing runs; that member makes no more offers in this thread.
+  "Not now" must not start a run: message.send with body exactly "Not now"
+  to an offer ask is recorded and not dispatched.
+
+## 6. Channel home
+
+`ChannelPage` becomes the home; the rail and palette open it for
+`kind: 'channel'` (DMs keep opening the conversation). Sections:
+- Header: name, purpose (inline editable), Members button.
+- **Ask the team** box: a composer; sending starts a new conversation in the
+  channel with that message (step-1 pick decides who answers) and opens it.
+- **The team**: one card per member: avatar, name, role, live line (working on
+  "<thread title>: <stepLabel>", waiting on you, or free), lead marked.
+- **Waiting on you** (step 8).
+- **Brief**: decisions, facts, open questions; add/remove inline.
+- **Conversations**: recent, as today.
+- **Daily summary** toggle (step 10), **Agents speak up** toggle (step 5).
+
+Backed by one RPC `channel.overview { channelId }` →
+`{ channel, threads (recent 20), waiting: WaitingItem[], members: { botId, activity: { threadId, threadTitle, label } | null }[] }`.
+
+## 7. Live team strip
+
+In a channel conversation's header: member avatars with a presence pip
+(working / needs you / free) from presence + live runs in this channel. Click →
+small popover: what it's doing (thread title + step label) and Open. Uses data
+already in the store plus `channel.overview` members.
+
+## 8. Waiting on you, per channel
+
+`WaitingItem = { kind: 'approval', approval } | { kind: 'question', messageId, threadId, botId, question, choices }`
+- approvals: pending approvals whose thread is in the channel;
+- questions: latest message in a channel thread is a bot message with `ask`
+  (or ending in "?") and no human reply after it.
+
+Shown on the channel home and as a "Waiting on you (N)" button in channel
+conversation headers opening a tray (approve/deny inline, answer choices
+inline, or jump to the conversation).
+
+## 9. Team templates
+
+`core/src/teams.ts`: `TeamTemplate { id, name, blurb, purpose, agents: templateId[], lead: templateId, facts: string[], digest: boolean }`.
+Four: **Sales** (prospecting, CRM follow-up, outreach), **Finance** (books,
+invoices, spend), **Support** (inbox triage, answers, escalation), **Marketing**
+(content, social, campaigns). Use existing `BOT_TEMPLATES` ids; add a template
+only if one is missing.
+
+RPC `team.create { templateId, name? }`: creates the agents (as `bot.create`
+does, skipping a template whose agent already exists by name), the channel
+with purpose, lead, starter facts, proactive on, digest on (step 10). Apps are
+not connected here — agents ask for them in the chat when needed (existing
+request_connector flow). UI: NewChannel gets "Start from a team" cards above
+the blank form, and the Agent templates screen links to it.
+
+## 10. Daily digest
+
+Channel home toggle "Daily summary at 9:00 AM" → creates a routine on the lead
+(`postChannelId = channel`, weekdays 9:00 local, `toolAllowlist =
+['read_channel']`, instruction: write a short summary of the last day in this
+channel: done, stuck, next; under 120 words; skip the post if nothing
+happened — reply exactly `NOTHING` and the scheduler posts nothing). Store the
+id in `digest_routine_id`; off → delete the routine. Scheduler: a routine reply
+that is exactly `NOTHING` deletes its message and thread instead of posting.
+
+## Order and PRs
+
+Steps run one at a time on `claude/agent-channels` (stacked on
+`claude/plain-polish` / #255). PR A = steps 1–4 (intelligence), PR B = 5–10.
+Each step: tsc for core/store/server/ui, the tests it touches, and the full
+ui + server suites before a PR. No CI until a PR is opened.
+
+## Checks per step (Definition of done)
+
+- Unit tests for pure logic (pick scorer, brief caps, waiting items).
+- Harness tests (server/harness.test.ts style, mock engine `use:tool {json}`)
+  for dispatch behaviour.
+- Fixtures (`ui/src/client/fixtures.ts`) implement every new RPC and carry
+  demo data so the screens can be filmed.
+- A screenshot of each new screen from fixtures.
+
+## Map of today (2026-10-29)
+
+See the Explore report summarised in the session; key refs:
+- who answers: `server/rpc.ts:783-984`; relay plan `server/relay.ts:206-237`;
+  turns `server/dispatch.ts:329-405`; split_work `server/localTools.ts:1040-1233`;
+  handoff thread `server/orchestrator.ts:3282-3316`.
+- prompt: `core/prompt.ts:175` (stable), per-turn `orchestrator.ts:1549-1593`.
+- light model `server/lightModel.ts:21`, router `core/router.ts:248`.
+- presence `store/store.ts:178-220`; ChannelPage `ui/views/ChannelPage.tsx`;
+  openChannel `ui/state/app.tsx:866-896`; ChannelEditor `ui/components/Drawer.tsx:1598`.
+- templates `core/templates.ts`; routines `server/routines.ts:668`, `server/postTarget.ts:12`.
+- protocol `core/protocol.ts:131`, `server/protocolSurface.test.ts`, fixtures `ui/src/client/fixtures.ts:2554`.
