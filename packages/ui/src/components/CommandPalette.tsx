@@ -112,9 +112,9 @@ export function paletteGroups(
     view('triggers', 'Triggers', 'Work started by something happening elsewhere', <Bolt />, () => actions.setView({ kind: 'triggers' })),
     view('connectors', 'Apps & Skills', 'The apps your agents can reach, and what they have been taught', <Plug />, () => actions.setView({ kind: 'connectors' })),
     view('tables', 'Tables', 'Lists your agents read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
-    view('runs', 'Runs', 'Every run, its cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
+    view('runs', 'Runs', 'Everything your agents did, what it cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
-    view('performance', 'Performance', 'What runs cost and how you answered, by agent', <Timeline />, () => actions.setView({ kind: 'performance' })),
+    view('performance', 'Performance', 'What each agent’s work costs and how you answered it', <Timeline />, () => actions.setView({ kind: 'performance' })),
     view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
     view('settings', 'Settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })),
   ];

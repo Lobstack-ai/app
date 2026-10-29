@@ -66,9 +66,9 @@ function botName(store: Store, id: Id | null | undefined): string {
 function postWords(store: Store, botId: Id, channelId: unknown): string {
   if (typeof channelId === 'string' && channelId) {
     const channel = store.channels.get(channelId);
-    return channel ? `#${channel.name.replace(/^#/, '')}, a new thread each time` : 'a channel that does not exist';
+    return channel ? `#${channel.name.replace(/^#/, '')}, a new conversation each time` : 'a channel that does not exist';
   }
-  return `${botName(store, botId)}’s direct messages, a new thread each time`;
+  return `${botName(store, botId)}’s direct messages, a new conversation each time`;
 }
 
 /** The card, in words. Every field a person would want before saying yes. */

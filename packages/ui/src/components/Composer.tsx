@@ -75,8 +75,8 @@ function blockedReason(
   bot: Bot | undefined,
   paused: boolean,
 ): string | null {
-  if (status === 'failed') return 'The daemon is not reachable. Nothing will send until it is back.';
-  if (status !== 'open') return 'Reconnecting to the daemon. Your message will send once it is back.';
+  if (status === 'failed') return 'Lobstack’s background service is not reachable. Nothing will send until it is back.';
+  if (status !== 'open') return 'Reconnecting. Your message will send once Lobstack is back.';
   if (paused && bot) {
     return `${bot.name} is paused: it has spent its monthly budget. Raise the budget in its profile to continue.`;
   }

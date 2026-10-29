@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { EFFORT_LABEL, type Effort, type Step } from '@harness/core';
 import { ChevronDown, ChevronRight } from './Icon.js';
+import { useSimple } from '../state/app.js';
 import './thinking.css';
 
 /**
@@ -30,7 +31,9 @@ export function ThinkingBlock({ steps, effort, live }: { steps: readonly Step[];
   const [always, setAlways] = useState(readOpen);
   const [open, setOpen] = useState(always);
   const id = useId();
-  if (steps.length === 0) return null;
+  const simple = useSimple();
+  // Simple mode shows the reply, not the reasoning behind it (Advanced keeps it).
+  if (steps.length === 0 || simple) return null;
   const text = steps.map((s) => s.reasoning!.trim()).join('\n\n');
   const label = live ? 'Thinking…' : 'Thinking';
 

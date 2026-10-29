@@ -144,7 +144,7 @@ export function TriggerRecipe({
               value={d.postChannelId ?? ''}
               onChange={(v) => set({ postChannelId: v || null })}
               options={[
-                { value: '', label: `${bot?.name ?? 'The agent'}’s direct messages, a new thread each time` },
+                { value: '', label: `${bot?.name ?? 'The agent'}’s direct messages, a new conversation each time` },
                 ...postChannels(state.channels, d.botId, d.postChannelId).map((ch) => ({ value: ch.id, label: `#${ch.name.replace(/^#/, '')}` })),
               ]}
             />

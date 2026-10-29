@@ -1657,7 +1657,7 @@ const approvals: Approval[] = [
       'When: A webhook sent to its own lobstack.ai address, signed by Stripe',
       'Filter: Only when json.type is “checkout.session.completed”',
       'Agent: Triage',
-      'Posts to: #ops, a new thread each time',
+      'Posts to: #ops, a new conversation each time',
       'Limits: At most 6 a minute and 100 a day',
       'It runs with nobody watching: no commands, no clicks on websites, no payments.',
       '',
@@ -2827,7 +2827,7 @@ export class FixtureTransport implements Transport {
         case 'trigger.connectorTools':
           return { tools: [{ name: 'search_threads', description: 'Search mail threads' }, { name: 'list_labels', description: 'List labels' }] };
         case 'trigger.test':
-          return { outcome: 'ran', runId: 'run_triage', threadId: 'th_triage_morning', message: 'It ran with a sample event. The agent is working in a new thread.' };
+          return { outcome: 'ran', runId: 'run_triage', threadId: 'th_triage_morning', message: 'It ran with a sample event. The agent is working in a new conversation.' };
         case 'trigger.rotateUrl':
           return { url: 'https://www.lobstack.ai/api/hooks/inb_console.9Qm2vT7xKc4LwP8sR1yZ' };
         case 'trigger.update': {

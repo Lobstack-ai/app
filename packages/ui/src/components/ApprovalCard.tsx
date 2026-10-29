@@ -62,7 +62,7 @@ const KIND_ASK: Record<ApprovalKind, string> = {
   write: 'Wants to change a file',
   shell: 'Wants to run a command',
   mcp: 'Wants to use a tool',
-  url: 'Wants to fetch a URL',
+  url: 'Wants to open a web page',
   /* Not "wants to write a file" -- it has already made the file, where it
      works, and nobody has seen it. What it is asking for is to put it in
      front of you. */
@@ -566,7 +566,7 @@ function accessLabel(approval: Approval): string | null {
   if (approval.kind !== 'setup') return null;
   if (approval.target.startsWith('request_repo_binding:')) return 'Add repository';
   if (approval.target.startsWith('request_connector_writes:')) return 'Allow changes';
-  if (approval.target === 'request_computer_control') return 'Yes, for this run';
+  if (approval.target === 'request_computer_control') return 'Yes, for this task';
   return null;
 }
 
@@ -851,7 +851,7 @@ function GenericApprovalCard({
               title={
                 signIn
                   ? 'This agent signs in with this login from now on without asking, while you are here. Settings › Vault takes it back.'
-                  : 'Yes to this exact call for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.'
+                  : 'Yes to this exact request for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.'
               }
             >
               {signIn ? 'Always for this agent' : 'Allow in this conversation'}

@@ -70,11 +70,11 @@ function whyAlone(a: Approval): string {
   if (a.decidedBy === 'policy') {
     if (isEarned(a)) return 'Approved by a permission this agent earned and you kept. It asks again if it ever gets this wrong.';
     return a.initiator === 'routine'
-      ? 'A schedule fired and the policy answered. Nobody saw this.'
-      : 'The policy answered this without asking anyone.';
+      ? 'A schedule started it and your rules answered. Nobody saw this.'
+      : 'Your rules answered this without asking anyone.';
   }
   if (a.initiator === 'routine') return 'Started by a schedule, not by a person.';
-  if (a.initiator === 'handoff') return 'An agent handed this work into a thread nobody has open.';
+  if (a.initiator === 'handoff') return 'An agent handed this work into a conversation nobody has open.';
   return 'An agent asked for this, not a person.';
 }
 
@@ -413,7 +413,7 @@ export function ApprovalInbox(): JSX.Element {
             <kbd>d</kbd> deny
           </span>
           <span>
-            <kbd>Enter</kbd> open thread
+            <kbd>Enter</kbd> open conversation
           </span>
         </footer>
       )}

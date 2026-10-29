@@ -48,7 +48,7 @@ function Row({ routine }: { routine: Routine }): JSX.Element {
       if (ok) {
         actions.store.toast(
           'info',
-          `“${routine.name}” started. It runs in a thread of its own; ${
+          `“${routine.name}” started. It runs in a conversation of its own; ${
             bot?.name ?? 'the agent'
           } will ask if it needs you.`,
         );

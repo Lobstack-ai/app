@@ -110,7 +110,7 @@ function statusLine(state: AppState): { text: string; tone: string } | null {
     case 'reconnecting':
       return { text: 'Reconnecting…', tone: 'wait' };
     case 'failed':
-      return { text: 'Can’t reach the daemon', tone: 'bad' };
+      return { text: 'Can’t reach the background service', tone: 'bad' };
     default:
       return null;
   }

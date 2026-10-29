@@ -295,8 +295,8 @@ export function PermissionsTab(): JSX.Element {
       </Group>
 
       {state.connectors.length > 0 && bots.length > 0 ? (
-        <Group label="By connector" bare>
-          <Collapsible label="Agents and connectors" count={state.connectors.length} summary="who can reach what">
+        <Group label="By app" bare>
+          <Collapsible label="Agents and apps" count={state.connectors.length} summary="who can reach what">
             <PermissionsView
               bots={bots}
               connectors={state.connectors}

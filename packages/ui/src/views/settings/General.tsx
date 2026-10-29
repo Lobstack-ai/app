@@ -75,7 +75,7 @@ function WorkspaceGroup(): JSX.Element {
       />
       <Row
         name="Bill to"
-        hint={billTo.state === 'idle' ? 'The client every run is recorded against' : <Saved state={billTo.state} />}
+        hint={billTo.state === 'idle' ? 'Who your agents’ work is billed to' : <Saved state={billTo.state} />}
         control={
           <>
             <input

@@ -274,7 +274,7 @@ export function Spend(): JSX.Element {
           <h1 className="page__title">Spend</h1>
         </header>
         <div className="page__body">
-          <p className="empty__note">Reading the ledger…</p>
+          <p className="empty__note">Adding it up…</p>
         </div>
       </div>
     );

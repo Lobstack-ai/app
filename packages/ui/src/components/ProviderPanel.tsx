@@ -396,7 +396,7 @@ export function ProviderPanel({
         </p>
       ) : null}
       {dense ? (
-        <p className="hint">Switching ends conversations running now. Your threads stay.</p>
+        <p className="hint">Switching stops any agent that is working now. Your conversations stay.</p>
       ) : (
       <p className="hint">
         Switching ends every conversation that is running right now. Your threads survive — the

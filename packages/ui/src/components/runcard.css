@@ -52,6 +52,21 @@
   color: var(--danger);
 }
 
+/* Simple mode's status line is words, not a button: no hover, no pointer. */
+.run__line--plain {
+  margin: 0;
+  cursor: default;
+}
+
+.run__line--plain:hover {
+  background: none;
+  color: var(--text-muted);
+}
+
+.run__line--plain.run__line--wait:hover {
+  color: var(--warn);
+}
+
 .run__caret {
   display: grid;
   place-items: center;

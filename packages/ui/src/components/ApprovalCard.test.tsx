@@ -38,7 +38,7 @@ const base: Approval = {
     'When: A webhook sent to its own lobstack.ai address, signed by Stripe',
     'Filter: Only when json.type is “checkout.session.completed”',
     'Bot: Triage',
-    'Posts to: #ops, a new thread each time',
+    'Posts to: #ops, a new conversation each time',
     'Limits: At most 6 a minute and 100 a day',
     'It runs with nobody watching: no commands, no clicks on websites, no payments.',
     '',

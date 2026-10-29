@@ -59,11 +59,11 @@ import './triggers.css';
 type Source = TriggerSource;
 
 const OUTCOME: Record<string, string> = {
-  ran: 'Started a run',
+  ran: 'Started the agent',
   unmatched: 'Not this trigger’s event',
   duplicate: 'A repeat of one already handled',
-  signature: 'Signature did not match',
-  malformed: 'Body was not readable',
+  signature: 'Could not confirm who sent it',
+  malformed: 'Could not read what arrived',
   rate: 'Too many, too fast',
   daily: 'Over the daily limit',
   paused: 'The agent could not run',
@@ -276,7 +276,7 @@ function TriggerRow({
           text={
             <>
               Remove <strong>{trigger.name}</strong>?{' '}
-              {trigger.inboxId ? 'Its webhook address stops working. ' : ''}Threads it already started stay. There is no undo.
+              {trigger.inboxId ? 'Its webhook address stops working. ' : ''}Conversations it already started stay. There is no undo.
             </>
           }
           confirmLabel="Remove trigger"
@@ -404,7 +404,7 @@ function TriggerRow({
         <Issued url={issued.url} secret={issued.secret ?? null} source={trigger.source} onDone={() => setIssued(null)} />
       ) : null}
 
-      <Collapsible label="Event log" summary="the last 50, and the run each started" level="h3">
+      <Collapsible label="Event log" summary="the last 50, and what each one started" level="h3">
         <EventLog triggerId={trigger.id} refresh={refresh} />
       </Collapsible>
     </li>
@@ -633,7 +633,7 @@ export function SourceSettings({
               onChange={(event) => set({ config: { event }, ...(draft.templateTouched ? {} : { template: defaultTemplate('app', { event }) }) })}
               placeholder="Choose…"
               options={[
-                { value: 'run_failed', label: 'A run fails' },
+                { value: 'run_failed', label: 'An agent’s task fails' },
                 { value: 'approval_waiting', label: 'An approval has waited too long' },
                 { value: 'spend_over', label: 'Spend today passes an amount' },
               ]}
@@ -667,7 +667,7 @@ export function SourceSettings({
       return (
         <div className="trg-form">
           <label className="stack">
-            <span className="label">Connector</span>
+            <span className="label">App</span>
             <Select<string>
               value={String(c.connectorId ?? '')}
               onChange={(connectorId) => {
@@ -692,7 +692,7 @@ export function SourceSettings({
               <input className="field field--mono" value={String(c.tool ?? '')} placeholder="list_issues" spellCheck={false} onChange={(e) => setC({ tool: e.currentTarget.value })} />
             )}
           </label>
-          {tools.loading ? <p className="hint">Asking the connector for its read-only tools…</p> : null}
+          {tools.loading ? <p className="hint">Asking the app what it can look up…</p> : null}
           {tools.error ? <p className="hint err">{tools.error}</p> : null}
           <label className="stack">
             <span className="label">Arguments (JSON)</span>
@@ -707,7 +707,7 @@ export function SourceSettings({
             <span className="label">Check every (minutes)</span>
             <input className="field field--short" type="number" min={CHECK_EVERY.connector.min} max={CHECK_EVERY.connector.max} value={String(c.everyMinutes ?? CHECK_EVERY.connector.default)} onChange={(e) => setC({ everyMinutes: Number(e.currentTarget.value) })} />
           </label>
-          <p className="hint">Only tools the connector marks read-only are offered. The first check remembers the answer; it fires when the answer changes.</p>
+          <p className="hint">Only things the app says are safe to read are offered. The first check remembers the answer; the agent starts when the answer changes.</p>
         </div>
       );
     case 'web':
@@ -1086,7 +1086,7 @@ function NewTrigger({
           <div className="trg-radio" role="radiogroup" aria-label="Where it posts">
             <label className="trg-check">
               <input type="radio" name="post" checked={draft.postChannelId === null} onChange={() => set({ postChannelId: null })} />
-              <span>{botById(state, draft.botId)?.name ?? 'The agent'}’s direct messages, a new thread each time</span>
+              <span>{botById(state, draft.botId)?.name ?? 'The agent'}’s direct messages, a new conversation each time</span>
             </label>
             <label className="trg-check">
               <input
@@ -1244,7 +1244,7 @@ export function Triggers(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Triggers</h1>
         <p className="page__sub">
-          Something happens, an agent gets to work. Each run has a thread of its own and runs with nobody watching: no commands,
+          Something happens, an agent gets to work. Each one gets a conversation of its own and runs with nobody watching: no commands,
           no clicks on websites, no payments.
         </p>
       </header>
@@ -1281,7 +1281,7 @@ export function Triggers(): JSX.Element {
             <EmptyState
               glyph={<Bolt />}
               title="No triggers yet."
-              note="A webhook arrives, a file lands in a folder, a row is added, a page changes, a run fails — and an agent starts on it, in a thread of its own."
+              note="Another app sends word, a file lands in a folder, a row is added, a page changes, a task fails — and an agent starts on it, in a conversation of its own."
               extra={
                 <p className="empty__note">
                   You can also ask an agent to set one up (“tell me when a new order comes in”). It shows you exactly what it
