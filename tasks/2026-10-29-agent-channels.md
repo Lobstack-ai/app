@@ -236,6 +236,45 @@ Caps: 20 facts, 20 decisions, 10 questions, 280 chars each; oldest drop first
   "Not now" must not start a run: message.send with body exactly "Not now"
   to an offer ask is recorded and not dispatched.
 
+**As built (step 5):**
+- Core `channelOffer.ts`: `offerCandidates` (rules score ≥ `PICK_FLOOR` on the
+  person's message, excluded members out, best `MAX_OFFER_ASKS` = 2 only --
+  a big channel costs two small calls, not eight), `offerPrompt`,
+  `parseOfferAnswer`, `offerAsk`, `offeredIn`, `openOffer`, `declinedOffer`,
+  `acceptedOffer`. A line is first person, ends with "?", ≤ 20 words, one
+  line, no @ or markdown, and at most TWO sentences ("I can draft
+  follow-ups to the two late customers. Want me to?" is the demo line).
+  `offer` must be the boolean `true`.
+- Server `channelOffer.ts` `offerAfter`: `message.send` fires it after
+  dispatch, off the send path; it `waitFor`s the answer's run, then reads
+  everything again. No offer unless: the run is `done` and `initiator:
+  'person'`; the channel is a `channel` with `proactive` on (re-read, also
+  just before posting); the answer has a body and no `ask` of its own; the
+  answer is still the last message in the flow. Excluded: everyone on the
+  message (the pick / the named / the whole team run), the answerer, and
+  every member that offered in the thread before. Each candidate's OWN light
+  model, `OFFER_MODEL_TIMEOUT_MS` 2000 (`RpcDeps.offerModelTimeoutMs`; 0 =
+  nobody offers), charged under `router`. Posted as a bot message, `parentId`
+  = the person's message, `ask = offerAsk(line)`, emitted `message.created`;
+  it starts nothing. Not after a relay: ordered work the person laid out,
+  still going when its first turn ends.
+- `MessageAsk.offer?: true` lives in `ask_json`; rows.ts keeps it.
+- "Not now" (`declinedOffer`: exact body, no attachments, the last flow
+  message is an open offer, and `p.botId` -- when sent -- is the offerer) is
+  recorded with `parentId` = the offer and dispatched to nobody;
+  `message.send` then returns `botMessage: null, runId: null, dispatched: []`
+  (the result type allows it now; the protocol 8 history line says so).
+- The step-1 pick skips offers for "sticky": writing past an offer carries on
+  with whoever answered. A typed (not clicked) "Yes, go ahead" under an open
+  offer is picked for the offerer (`sticky`, "Taking up its offer").
+- UI: AskCard with `ask.offer` has no box and no letters, the line as a plain
+  sentence and the two answers as small pills. The channel's Members drawer
+  has "Agents speak up" (switch "Let agents offer to help", the one-line
+  hint) via `channel.update { proactive }`. Fixtures: #ops is proactive and
+  has Pipeline (`bot_sales`) as a member; thread "Who is late paying?" shows
+  Ledger's answer and Pipeline's offer; fixtures' `message.send` records a
+  "Not now" without a reply.
+
 ## 6. Channel home
 
 `ChannelPage` becomes the home; the rail and palette open it for

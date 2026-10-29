@@ -5390,3 +5390,162 @@ describe('ask_teammate can wait for the answer', () => {
     }
   });
 });
+
+/* ================================================================== */
+/* Agents that speak up (agent channels, step 5)                       */
+/* ================================================================== */
+
+describe('agents that speak up', () => {
+  const YES = '{"offer":true,"line":"I can draft follow-ups to the two late customers. Want me to?"}';
+  const ASK = 'Which customers still owe us on their invoices?';
+
+  /** The light model, mocked the way channelPick.test.ts does: every side call answers `reply`. */
+  function lightModel(reply: string): { prompts: string[] } {
+    const prompts: string[] = [];
+    h.deps.runtime = {
+      startSession: async () => {
+        let handler: (e: { type: string; text?: string }) => void = () => undefined;
+        return {
+          on: (fn: typeof handler) => {
+            handler = fn;
+          },
+          send: async (prompt: string) => {
+            prompts.push(prompt);
+            handler({ type: 'message', text: reply });
+            handler({ type: 'idle' });
+          },
+          close: async () => undefined,
+        };
+      },
+    } as unknown as RpcDeps['runtime'];
+    h.deps.offerModelTimeoutMs = 500;
+    return { prompts };
+  }
+
+  /** Ledger answers the books (first member, so the lead); Pipeline follows up with customers. */
+  async function team(proactive = true): Promise<{ channelId: Id; threadId: Id; ledger: Id; pipeline: Id }> {
+    const ledger = h.store.bots.create({ name: 'Ledger', role: 'keeps the books: invoices and payments', systemPrompt: '', approvalPolicy: 'ask_on_write' });
+    const pipeline = h.store.bots.create({ name: 'Pipeline', role: 'follows up with customers and leads', systemPrompt: '', approvalPolicy: 'ask_on_write' });
+    const channel = await h.call<{ id: Id }>('channel.create', { name: 'ops', memberBotIds: [ledger.id, pipeline.id] });
+    if (proactive) await h.call('channel.update', { channelId: channel.id, proactive: true });
+    const thread = await h.call<{ id: Id }>('thread.create', { channelId: channel.id, botId: ledger.id });
+    return { channelId: channel.id, threadId: thread.id, ledger: ledger.id, pipeline: pipeline.id };
+  }
+  type Sent = { message: Message; botMessage: Message | null; runId: Id | null; dispatched: Array<{ botId: Id; runId: Id }> };
+
+  const offersIn = (threadId: Id): Message[] => h.store.messages.listByThread(threadId).filter((m) => m.ask?.offer);
+  /** Until `done`, or `ms` -- what a "nothing was offered" check waits before it looks. */
+  async function settle(done: () => boolean, ms: number): Promise<void> {
+    const end = Date.now() + ms;
+    while (Date.now() < end && !done()) await new Promise((r) => setTimeout(r, 10));
+  }
+  /** Send, wait for the answer, and give an offer the time it would take. */
+  async function ask(threadId: Id, body: string, botId?: Id): Promise<Sent> {
+    const sent = await h.call<Sent>('message.send', { threadId, body, ...(botId ? { botId } : {}) });
+    if (sent.runId) await h.orchestrator.waitFor(sent.runId);
+    const before = offersIn(threadId).length;
+    await settle(() => offersIn(threadId).length > before, 300);
+    return sent;
+  }
+
+  it('after the answer, the member whose area it touches offers, as itself, with two choices', async () => {
+    const t = await team();
+    const model = lightModel(YES);
+    const sent = await ask(t.threadId, ASK);
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([t.ledger]);
+    const offers = offersIn(t.threadId);
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({
+      authorKind: 'bot',
+      authorId: t.pipeline,
+      bodyMd: 'I can draft follow-ups to the two late customers. Want me to?',
+      ask: { choices: ['Yes, go ahead', 'Not now'], offer: true },
+    });
+    /* It comes after the answer, and started nothing. */
+    const flow = h.store.messages.listByThread(t.threadId);
+    expect(flow.at(-1)?.id).toBe(offers[0]!.id);
+    expect(h.store.runs.active()).toHaveLength(0);
+    expect(model.prompts).toHaveLength(1);
+    expect(model.prompts[0]).toContain('You are Pipeline');
+    expect(eventsNamed('message.created').some((e) => (e as { message: Message }).message.id === offers[0]!.id)).toBe(true);
+  });
+
+  it('nothing with the switch off, in a DM, or when everyone is already on it', async () => {
+    const off = await team(false);
+    const model = lightModel(YES);
+    await ask(off.threadId, ASK);
+    expect(offersIn(off.threadId)).toHaveLength(0);
+
+    const { threadId } = await openThread('Research');
+    await ask(threadId, ASK);
+    expect(offersIn(threadId)).toHaveLength(0);
+
+    /* A team run of both ("both" is parallel wording): nobody is left to offer. */
+    const on = await team();
+    const both = await h.call<Sent>('message.send', { threadId: on.threadId, body: `@Ledger @Pipeline both look at this: ${ASK}` });
+    expect(both.dispatched.map((d) => d.botId)).toEqual([on.ledger]);
+    expect(both.message.relay ?? null).toBeNull();
+    /* The team instruction's wording makes the mock engine send and write; turned down, the run ends done. */
+    for (const a of await waitForApprovals(2)) await h.call('approval.decide', { approvalId: a.id, decision: 'deny' });
+    expect((await h.orchestrator.waitFor(both.runId!)).status).toBe('done');
+    await settle(() => offersIn(on.threadId).length > 0, 300);
+    expect(offersIn(on.threadId)).toHaveLength(0);
+    expect(model.prompts).toHaveLength(0);
+  });
+
+  it('"Not now" is recorded, starts nobody, and that member offers no more here', async () => {
+    const t = await team();
+    const model = lightModel(YES);
+    await ask(t.threadId, ASK);
+    const [offer] = offersIn(t.threadId);
+    const runsBefore = h.store.runs.listByThread(t.threadId).length;
+
+    const no = await h.call<Sent>('message.send', { threadId: t.threadId, body: 'Not now', botId: t.pipeline });
+    expect(no.botMessage).toBeNull();
+    expect(no.runId).toBeNull();
+    expect(no.dispatched).toEqual([]);
+    expect(no.message).toMatchObject({ authorKind: 'human', bodyMd: 'Not now', parentId: offer!.id });
+    expect(h.store.runs.active()).toHaveLength(0);
+    expect(h.store.runs.listByThread(t.threadId)).toHaveLength(runsBefore);
+
+    /* The same kind of message again: Ledger answers, Pipeline stays quiet. */
+    await ask(t.threadId, 'And which customers are late on the September invoices?');
+    expect(offersIn(t.threadId)).toHaveLength(1);
+    expect(model.prompts).toHaveLength(1);
+  });
+
+  it('"Yes, go ahead" starts the member who offered', async () => {
+    const t = await team();
+    lightModel(YES);
+    await ask(t.threadId, ASK);
+    const yes = await h.call<Sent>('message.send', { threadId: t.threadId, body: 'Yes, go ahead', botId: t.pipeline });
+    expect(yes.dispatched.map((d) => d.botId)).toEqual([t.pipeline]);
+    await h.orchestrator.waitFor(yes.runId!);
+
+    /* Typed rather than clicked, it still goes to the one who offered. */
+    const u = await team();
+    lightModel(YES);
+    await ask(u.threadId, ASK);
+    const typed = await h.call<Sent>('message.send', { threadId: u.threadId, body: 'Yes, go ahead' });
+    expect(typed.dispatched.map((d) => d.botId)).toEqual([u.pipeline]);
+    expect(typed.message.route?.picked).toMatchObject({ botId: u.pipeline, why: 'Taking up its offer' });
+    await h.orchestrator.waitFor(typed.runId!);
+  });
+
+  it('a normal message after an offer goes on as normal', async () => {
+    const t = await team();
+    lightModel('{"offer":false}');
+    await ask(t.threadId, ASK);
+    expect(offersIn(t.threadId)).toHaveLength(0);
+
+    const u = await team();
+    lightModel(YES);
+    await ask(u.threadId, ASK);
+    expect(offersIn(u.threadId)).toHaveLength(1);
+    /* Not the exact choice: dispatched, and to whoever answered, not the one who offered. */
+    const next = await h.call<Sent>('message.send', { threadId: u.threadId, body: 'Not now, but how much do they owe in total?' });
+    expect(next.dispatched.map((d) => d.botId)).toEqual([u.ledger]);
+    expect(next.message.route?.picked?.source).toBe('sticky');
+    await h.orchestrator.waitFor(next.runId!);
+  });
+});

@@ -815,7 +815,8 @@ function readAsk(json: string | null): MessageAsk | null {
     const v = JSON.parse(json) as MessageAsk;
     if (!v || typeof v.question !== 'string' || !Array.isArray(v.choices)) return null;
     const choices = v.choices.filter((c): c is string => typeof c === 'string' && c.trim().length > 0);
-    return choices.length >= 2 ? { question: v.question, choices } : null;
+    if (choices.length < 2) return null;
+    return v.offer === true ? { question: v.question, choices, offer: true } : { question: v.question, choices };
   } catch {
     return null;
   }

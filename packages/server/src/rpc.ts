@@ -54,6 +54,7 @@ import {
   parsePack,
   serialisePack,
   CHAT,
+  declinedOffer,
   CREATE_KINDS,
   looksLikeCorrection,
   withoutSlash,
@@ -94,6 +95,7 @@ import { applyPack, fileLinkStore, importSummary, packFromWorkspace, type PackDe
 import { resolveMentions } from './dispatch.js';
 import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
+import { offerAfter } from './channelOffer.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -221,6 +223,12 @@ export interface RpcDeps {
    * answers when the rules are not sure -- which is what tests use.
    */
   pickModelTimeoutMs?: number;
+  /**
+   * How long each member's light model gets to decide whether to offer help
+   * after an answer, in a channel with "Agents speak up" on (channelOffer.ts).
+   * Absent: its default. 0 asks no model, so nobody offers.
+   */
+  offerModelTimeoutMs?: number;
   /** How `media.preview` downloads; tests reach a local server with `allowPrivate`. */
   mediaDownload?: import('./media.js').DownloadOptions;
   /**
@@ -959,6 +967,35 @@ export const handlers: HandlerMap = {
       );
     }
 
+    /*
+     * "Not now" to an agent's offer (agent channels, step 5): recorded, so the
+     * thread shows what the person chose and that member offers no more here,
+     * and sent to nobody -- an offer turned down is not a question for anyone.
+     * Exact (core `declinedOffer`): the body is the choice and the last thing
+     * said is that member's open offer; any other message goes on as normal.
+     */
+    if (channel.kind === 'channel') {
+      const declined = declinedOffer({
+        body,
+        history: deps.store.messages.listByThread(thread.id),
+        botId: p.botId ?? null,
+        attachments: inbound.length,
+      });
+      if (declined) {
+        const message = deps.store.messages.create({
+          threadId: p.threadId,
+          authorKind: 'human',
+          authorId: 'user',
+          bodyMd: body,
+          parentId: declined.id,
+          triggerDepth: 0,
+        });
+        deps.bus.emit('message.created', { message });
+        deps.store.threads.touch(p.threadId);
+        return { message, botMessage: null, runId: null, dispatched: [] };
+      }
+    }
+
     const mentioned = resolveMentions(deps.store, body, channel.memberBotIds);
     const targets = [...new Set([...(p.botId ? [p.botId] : []), ...mentioned])];
 
@@ -1115,6 +1152,21 @@ export const handlers: HandlerMap = {
     const botMessage = deps.store.messages.get(first.messageId);
     if (!botMessage) {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The run started without a message to fill.');
+    }
+
+    /*
+     * Agents that speak up (step 5): once this answer is in, maybe one other
+     * member offers the next step in its own area. Waits on the answer's run
+     * off the send path, so it never delays the answer, and leaves out
+     * everyone already on this message. Not after a relay: that is ordered
+     * work the person laid out, still going when its first turn ends.
+     */
+    if (channel.kind === 'channel' && channel.proactive && !relayed) {
+      void offerAfter(
+        { store: deps.store, runtime: deps.runtime, bus: deps.bus, waitFor: (id) => deps.orchestrator.waitFor(id) },
+        { messageId: message.id, runId: first.runId, exclude: team ? [team.lead, ...team.with] : botIds },
+        deps.offerModelTimeoutMs,
+      );
     }
     return { message, botMessage, runId: first.runId, dispatched };
   },

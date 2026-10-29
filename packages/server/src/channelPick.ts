@@ -8,6 +8,7 @@
  */
 
 import {
+  acceptedOffer,
   isFollowUp,
   parsePickAnswer,
   pickByRules,
@@ -37,7 +38,7 @@ export function leadOf(channel: Channel, members: Bot[]): Bot | undefined {
 }
 
 /** A bot as the pick sees it: name, role, instructions, and its apps' kinds and labels. */
-function asMember(store: Store, bot: Bot): PickMember {
+export function asMember(store: Store, bot: Bot): PickMember {
   const apps = bot.connectorIds
     .map((id) => store.connectors.get(id))
     .filter((c): c is NonNullable<typeof c> => Boolean(c))
@@ -64,8 +65,21 @@ export async function pickAnswerer(
   const members = bots.map((b) => asMember(deps.store, b));
   const history = deps.store.messages.listByThread(input.thread.id).filter((m) => !m.partOf);
 
-  /* 1. Sticky: the member who answered last keeps a follow-up. */
-  const lastBot = [...history].reverse().find((m) => m.authorKind === 'bot');
+  /*
+   * 0. A typed "Yes, go ahead" under an open offer (step 5): the member who
+   * offered takes it, not whoever answered before it.
+   */
+  const accepted = acceptedOffer({ body: input.text, history });
+  if (accepted && bots.some((b) => b.id === accepted.authorId)) {
+    return { botId: accepted.authorId, source: 'sticky', why: 'Taking up its offer' };
+  }
+
+  /*
+   * 1. Sticky: the member who answered last keeps a follow-up. An offer
+   * (step 5) is not an answer: a person who writes past one is carrying on
+   * with whoever answered them, not saying yes to it.
+   */
+  const lastBot = [...history].reverse().find((m) => m.authorKind === 'bot' && !m.ask?.offer);
   if (lastBot && bots.some((b) => b.id === lastBot.authorId)) {
     const repliesToAsk = history.at(-1)?.id === lastBot.id && Boolean(lastBot.ask);
     if (isFollowUp({ text: input.text, lastBotId: lastBot.authorId, repliesToAsk, members })) {

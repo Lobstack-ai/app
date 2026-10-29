@@ -1652,6 +1652,27 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
         ) : null}
       </Section>
 
+      {channel.kind === 'channel' ? (
+        <Section title="Agents speak up">
+          <label className="check check--wide">
+            <input
+              type="checkbox"
+              className="switch"
+              role="switch"
+              checked={channel.proactive}
+              disabled={working === 'proactive'}
+              onChange={(e) => {
+                setWorking('proactive');
+                void actions.setChannelProactive(channel.id, e.target.checked).finally(() => setWorking(null));
+              }}
+            />
+            <span className="check__label">Let agents offer to help</span>
+            {working === 'proactive' ? <Spinner /> : null}
+          </label>
+          <p className="hint">An agent can offer to help when something is in its area. At most one offer per message.</p>
+        </Section>
+      ) : null}
+
       <Section title="Conversations">
         <button
           type="button"

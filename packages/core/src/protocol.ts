@@ -128,7 +128,8 @@ import type {
  * channel picks who answers and Switch (`message.reassign`), the channel home
  * (`channel.overview`), the shared brief (`channel.setBrief`) and team
  * templates (`team.create`); `channel.update` takes purpose, lead and
- * proactive, and `channel.updated` is a new event.
+ * proactive, and `channel.updated` is a new event. `message.send` may answer
+ * with no bot message (a "Not now" to an agent's offer starts nobody).
  *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
@@ -1439,8 +1440,13 @@ export interface MethodResults {
    */
   'message.send': {
     message: Message;
-    botMessage: Message;
-    runId: Id;
+    /**
+     * The first answer's pending bubble. Null, with `runId` null and nothing
+     * dispatched, only for a "Not now" to an agent's offer: recorded, sent to
+     * nobody (agent channels, step 5).
+     */
+    botMessage: Message | null;
+    runId: Id | null;
     dispatched: DispatchedRun[];
   };
 

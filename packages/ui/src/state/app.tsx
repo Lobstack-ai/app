@@ -941,6 +941,21 @@ export class Actions {
     }
   }
 
+  /**
+   * "Agents speak up" for a channel (agent channels, step 5): after an
+   * answer, another member may offer to help with the next step.
+   */
+  async setChannelProactive(channelId: Id, proactive: boolean): Promise<Channel | null> {
+    try {
+      const channel = await this.transport.request('channel.update', { channelId, proactive });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   /** Every thread in a channel, newest activity first. Null means it failed. */
   async threadsIn(channelId: Id): Promise<Thread[] | null> {
     try {
@@ -999,7 +1014,8 @@ export class Actions {
       // screen without waiting for `message.created` to race it. The store
       // makes the id idempotent, so the event that follows is a no-op.
       this.store.handle('message.created', { message });
-      this.store.handle('message.created', { message: botMessage });
+      // None for a "Not now" to an agent's offer: recorded, and nobody answers it.
+      if (botMessage) this.store.handle('message.created', { message: botMessage });
     } catch (err) {
       this.#fail(err);
     }

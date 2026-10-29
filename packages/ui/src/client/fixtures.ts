@@ -94,6 +94,9 @@ import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import { VENDORS } from '../lib/provider.js';
 import {
   CHANNEL_TEAM_DEFAULTS,
+  acceptedOffer,
+  declinedOffer,
+  offerAsk,
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
   isFollowUp,
@@ -376,7 +379,8 @@ const channels: Channel[] = [
     purpose: 'Keep the money side of Northwind running: invoices, payouts, and what customers ask about them.',
     leadBotId: 'bot_ledger',
     brief: OPS_BRIEF,
-    memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger'],
+    proactive: true,
+    memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger', 'bot_sales'],
     archived: false,
     createdAt: iso(80 * DAY),
   },
@@ -523,6 +527,18 @@ const threads: Thread[] = [
     lastActiveAt: iso(10 * 1000),
     skillHintDismissedAt: null,
   },
+  /* Agents that speak up (agent channels, step 5): Ledger answered, Pipeline (bot_sales, fixtures/departments.ts) offers the next step. */
+  {
+    id: 'th_ops_offer',
+    channelId: 'ch_ops',
+    title: 'Who is late paying?',
+    runtimeSessionId: null,
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(6 * MIN),
+    lastActiveAt: iso(3 * MIN),
+    skillHintDismissedAt: null,
+  },
   /* The same, still going: one part back, one still working, the lead waiting on it. */
   {
     id: 'th_ops_team_live',
@@ -564,7 +580,60 @@ const DIFF = [
   '   return app;',
 ].join('\n');
 
+const OFFER_LINE = 'I can draft follow-ups to the two late customers. Want me to?';
+
 const messages: Message[] = [
+  /* Agents that speak up: the person's question, Ledger's answer, Pipeline's offer. */
+  {
+    id: 'msg_of_h1',
+    threadId: 'th_ops_offer',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Which customers are late paying their invoices?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(5 * MIN),
+    route: { intent: 'chat', confidence: 1, source: 'default', reason: 'A conversation', botId: 'bot_ledger', picked: { botId: 'bot_ledger', source: 'rules', why: 'Mentions invoice' } },
+  },
+  {
+    id: 'msg_of_b1',
+    threadId: 'th_ops_offer',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: [
+      'Two customers are past the due date:',
+      '',
+      '| Invoice | Customer | Amount | Due |',
+      '|---|---|---|---|',
+      '| INV-2298 | Northside Florist | $840 | 6 Oct |',
+      '| INV-2310 | Kettle & Co | $1,700 | 14 Oct |',
+      '',
+      'Northside is three weeks late, so by the team’s rule it gets a friendly reminder first.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_of_h1',
+    triggerDepth: 1,
+    createdAt: iso(4 * MIN),
+  },
+  {
+    id: 'msg_of_b2',
+    threadId: 'th_ops_offer',
+    authorKind: 'bot',
+    authorId: 'bot_sales',
+    bodyMd: OFFER_LINE,
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_of_h1',
+    triggerDepth: 1,
+    createdAt: iso(3 * MIN),
+    ask: offerAsk(OFFER_LINE),
+  },
   /* An agent asking a question with choices (ask_human): its reply, with the answers as buttons. */
   {
     id: 'msg_ask_h1',
@@ -4375,7 +4444,10 @@ export class FixtureTransport implements Transport {
       }),
     }));
     const history = messages.filter((m) => m.threadId === thread.id && !m.partOf);
-    const lastBot = [...history].reverse().find((m) => m.authorKind === 'bot');
+    /* As the daemon: a typed "Yes, go ahead" goes to whoever offered; an offer is not an answer to stick to. */
+    const accepted = acceptedOffer({ body, history });
+    if (accepted && members.some((b) => b.id === accepted.authorId)) return { botId: accepted.authorId, source: 'sticky', why: 'Taking up its offer' };
+    const lastBot = [...history].reverse().find((m) => m.authorKind === 'bot' && !m.ask?.offer);
     if (lastBot && members.some((b) => b.id === lastBot.authorId)) {
       const repliesToAsk = history.at(-1)?.id === lastBot.id && Boolean(lastBot.ask);
       if (isFollowUp({ text: body, lastBotId: lastBot.authorId, repliesToAsk, members: pickMembers })) {
@@ -4390,6 +4462,26 @@ export class FixtureTransport implements Transport {
 
   #send(threadId: string, body: string, botId?: string): MethodResults['message.send'] {
     const thread = threads.find((t) => t.id === threadId) ?? (threads[0] as Thread);
+    /* "Not now" to an agent's offer: recorded, sent to nobody (the daemon's rule, core declinedOffer). */
+    const declined = declinedOffer({ body, history: messages.filter((m) => m.threadId === threadId), botId: botId ?? null });
+    if (declined) {
+      this.#seq += 1;
+      const human: Message = {
+        id: `msg_h${this.#seq}`,
+        threadId,
+        authorKind: 'human',
+        authorId: 'user',
+        bodyMd: body.trim(),
+        handoffFromBotId: null,
+        askedBotId: null,
+        refusal: null,
+        parentId: declined.id,
+        triggerDepth: 0,
+        createdAt: new Date().toISOString(),
+      };
+      messages.push(human);
+      return { message: human, botMessage: null, runId: null, dispatched: [] };
+    }
     const picked = botId ? null : this.#pick(thread, body);
     const bot =
       bots.find((b) => b.id === (botId ?? picked?.botId ?? thread.botId)) ?? (bots[0] as Bot);

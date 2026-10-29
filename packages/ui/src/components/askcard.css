@@ -73,3 +73,46 @@
   border-color: var(--text);
   color: var(--text);
 }
+
+/* An offer (ask.offer): a teammate putting a hand up, so no box and small answers in a row. */
+
+.ask.is-offer {
+  margin: var(--s-1) 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ask.is-offer .ask__q {
+  margin: 0 0 var(--s-2);
+  font-weight: var(--w-normal);
+}
+
+.ask.is-offer .ask__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.ask.is-offer .ask__choice {
+  width: auto;
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.ask.is-offer .ask__choice:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.ask.is-offer.is-answered .ask__choice:not(.is-picked) {
+  border-color: transparent;
+  color: var(--text-faint);
+}
+
+.ask.is-offer .ask__choice.is-picked {
+  border-color: var(--text-muted);
+  color: var(--text);
+}

@@ -737,6 +737,12 @@ export interface MessageAsk {
   question: string;
   /** 2-4 short answers, likeliest first. The person can always type their own. */
   choices: string[];
+  /**
+   * An agent offering to help, not a question blocking its work (agent
+   * channels, step 5, channelOffer.ts): drawn quieter, and its "Not now" is
+   * recorded without starting anyone. Absent on every other ask.
+   */
+  offer?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
