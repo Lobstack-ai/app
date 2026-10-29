@@ -1960,6 +1960,20 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE message ADD COLUMN relay_json TEXT');
     },
   },
+  {
+    version: 51,
+    name: 'message_ask',
+    /*
+     * An agent's question with choices (`ask_human`), as JSON on the agent's
+     * own reply, so the chat can show the choices as buttons. It used to be a
+     * separate system message ("<name> needs an answer") under a reply that
+     * said it was waiting; Brandon, 2026-10-29: ask like a person, in the
+     * conversation, with the answers as options when there are some.
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE message ADD COLUMN ask_json TEXT');
+    },
+  },
 ];
 
 /**

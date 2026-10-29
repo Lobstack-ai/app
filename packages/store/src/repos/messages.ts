@@ -19,6 +19,7 @@ export function makeMessageRepo(db: Database): MessageRepo {
   const setBodyStmt = db.prepare('UPDATE message SET body_md = ? WHERE id = ? RETURNING *');
   const setRouteStmt = db.prepare('UPDATE message SET route_json = ? WHERE id = ? RETURNING *');
   const setRelayStmt = db.prepare('UPDATE message SET relay_json = ? WHERE id = ? RETURNING *');
+  const setAskStmt = db.prepare('UPDATE message SET ask_json = ? WHERE id = ? RETURNING *');
   /* LIKE on the stored JSON: relays are rare, and this runs once, at boot. */
   const selectOpenRelays = db.prepare(
     `SELECT * FROM message
@@ -67,6 +68,11 @@ export function makeMessageRepo(db: Database): MessageRepo {
     },
     setRelay(id, relay) {
       const row = setRelayStmt.get(relay ? JSON.stringify(relay) : null, id) as MessageRow | undefined;
+      if (!row) throw new Error(`message not found: ${id}`);
+      return toMessage(row);
+    },
+    setAsk(id, ask) {
+      const row = setAskStmt.get(ask ? JSON.stringify(ask) : null, id) as MessageRow | undefined;
       if (!row) throw new Error(`message not found: ${id}`);
       return toMessage(row);
     },

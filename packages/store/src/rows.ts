@@ -23,6 +23,7 @@ import {
   type ArtifactKind,
   type RouteDecision,
   type Relay,
+  type MessageAsk,
   type RelayState,
   type RelayStepStatus,
   type AuthorKind,
@@ -321,6 +322,8 @@ export interface MessageRow {
   route_json?: string | null;
   /** Migration 50. JSON of a Relay; set by `messages.setRelay`. */
   relay_json?: string | null;
+  /** Migration 51. JSON of a MessageAsk; set by `messages.setAsk`. */
+  ask_json?: string | null;
 }
 
 export interface AttachmentRow {
@@ -749,7 +752,21 @@ export function toMessage(r: MessageRow): Message {
     jobId: nullableStr(r.job_id ?? null),
     route: readRoute(r.route_json ?? null),
     relay: readRelay(r.relay_json ?? null),
+    ask: readAsk(r.ask_json ?? null),
   };
+}
+
+/** A question with choices as stored, or null. Malformed reads as no choices. */
+function readAsk(json: string | null): MessageAsk | null {
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json) as MessageAsk;
+    if (!v || typeof v.question !== 'string' || !Array.isArray(v.choices)) return null;
+    const choices = v.choices.filter((c): c is string => typeof c === 'string' && c.trim().length > 0);
+    return choices.length >= 2 ? { question: v.question, choices } : null;
+  } catch {
+    return null;
+  }
 }
 
 const RELAY_STATES: readonly RelayState[] = ['running', 'held', 'done', 'stopped'];

@@ -258,6 +258,8 @@ interface ActiveRun {
    * completion path can say what actually occurred.
    */
   askedHuman: string | null;
+  /** The answers `ask_human` offered with it, shown as buttons. Empty for none. */
+  askChoices: string[];
   /** Whether a human is expected to be watching. Drives unattended denial. */
   unattended: boolean;
   /** This run's approval policy when it is not the bot's own: a workflow step's. See `StartRunInput.approvalPolicy`. */
@@ -745,6 +747,7 @@ export class Orchestrator {
       settle,
       openToolSteps: new Map(),
       askedHuman: null,
+      askChoices: [],
       unattended: input.unattended ?? false,
       approvalPolicy: input.approvalPolicy ?? null,
       initiator: input.initiator ?? 'person',
@@ -2168,8 +2171,9 @@ export class Orchestrator {
       },
       renderer: this.opts.renderer ?? null,
       readThreadImage: (name) => this.threadImage(thread.id, name),
-      noteAskedHuman: (question: string) => {
+      noteAskedHuman: (question: string, choices: string[]) => {
         current().askedHuman = question;
+        current().askChoices = choices;
       },
       startHandoffRun: (h) => {
         const run = current();
@@ -3410,7 +3414,22 @@ export class Orchestrator {
     this.runtime.finishRun?.(active.runId, status);
 
     const message = this.store.messages.get(active.messageId);
-    if (message && !message.bodyMd.trim()) {
+    if (message && active.askedHuman && status !== 'cancelled' && status !== 'failed') {
+      /*
+       * The question is the agent's reply, said the way a person says it.
+       * Whatever the agent wrote before asking stays, and the question follows
+       * it unless the text already contains it. The choices ride on the same
+       * message, so the chat shows them as buttons under it.
+       */
+      const question = active.askedHuman.trim();
+      const said = message.bodyMd.trimEnd();
+      const body = !said.trim() ? question : said.includes(question) ? message.bodyMd : `${said}\n\n${question}`;
+      let updated = body === message.bodyMd ? message : this.store.messages.setBody(active.messageId, body);
+      if (active.askChoices.length >= 2) {
+        updated = this.store.messages.setAsk(active.messageId, { question, choices: active.askChoices });
+      }
+      if (updated !== message) this.bus.emit('message.updated', { message: updated });
+    } else if (message && !message.bodyMd.trim()) {
       /*
        * A run that asked a person something is not a run with nothing to say.
        *

@@ -52,6 +52,7 @@ import type {
   Message,
   RouteDecision,
   Relay,
+  MessageAsk,
   ComputerAction,
   FeedbackEvent,
   FeedbackKind,
@@ -189,6 +190,8 @@ export interface MessageRepo {
   setRoute(id: Id, route: RouteDecision | null): Message;
   /** Where a relay to several agents is (migration 50). Null clears it. */
   setRelay(id: Id, relay: Relay | null): Message;
+  /** The question an agent asked with choices (migration 51). Null clears it. */
+  setAsk(id: Id, ask: MessageAsk | null): Message;
   /** Messages whose relay is still running or held, for recovery after a restart. */
   listOpenRelays(): Message[];
 }

@@ -14,9 +14,12 @@
  *    with the welcome already done.
  *
  * One refinement: a person who already has a recorded workspace on this
- * device and makes another one is not a new person. The new workspace takes
- * the mode they are using now and skips the welcome -- a power user's second
- * workspace should not greet them with "Meet your agents".
+ * device and makes another one is not a new person, so the new workspace
+ * skips the welcome -- a second workspace should not greet them with "Meet
+ * your agents". It still starts simple. It used to copy the mode of the
+ * workspace they came from, so anyone who had turned Show advanced on got
+ * every new workspace in advanced. Brandon, 2026-10-29: Advanced should be
+ * off by default.
  *
  * WHERE IT LIVES
  *
@@ -93,13 +96,11 @@ export function resolveUiMode(workspaceId: string, isNew: boolean, recentId?: st
   const known = storedUiMode(workspaceId);
   if (known) return known;
   const all = readAll();
-  const others = Object.keys(all).filter((id) => id !== workspaceId && valid(all[id]));
-  const from = (recentId && valid(all[recentId]) ? all[recentId] : undefined) ?? (others.length > 0 ? all[others[others.length - 1]!] : undefined);
+  const returning =
+    (recentId != null && valid(all[recentId])) || Object.keys(all).some((id) => id !== workspaceId && valid(all[id]));
   const record: UiModeRecord = !isNew
     ? { mode: 'advanced', welcome: 'done' }
-    : from
-      ? { mode: from.mode, welcome: 'done' }
-      : { mode: 'simple', welcome: 'due' };
+    : { mode: 'simple', welcome: returning ? 'done' : 'due' };
   save(workspaceId, record);
   return record;
 }

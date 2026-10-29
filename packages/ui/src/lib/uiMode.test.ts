@@ -51,9 +51,9 @@ describe('who starts simple', () => {
     expect(resolveUiMode('ws_old', true)).toEqual({ mode: 'advanced', welcome: 'done' });
   });
 
-  it('a second workspace made by somebody already here takes their mode and skips the welcome', () => {
+  it('a second workspace made by somebody already here starts simple and skips the welcome', () => {
     resolveUiMode('ws_old', false);
-    expect(resolveUiMode('ws_second', true, 'ws_old')).toEqual({ mode: 'advanced', welcome: 'done' });
+    expect(resolveUiMode('ws_second', true, 'ws_old')).toEqual({ mode: 'simple', welcome: 'done' });
     setUiMode('ws_simple_person', 'simple');
     expect(resolveUiMode('ws_third', true, 'ws_simple_person')).toEqual({ mode: 'simple', welcome: 'done' });
   });

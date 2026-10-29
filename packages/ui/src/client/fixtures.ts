@@ -427,6 +427,17 @@ const threads: Thread[] = [
     skillHintDismissedAt: null,
   },
   {
+    id: 'th_ops_ask',
+    channelId: 'ch_dm_ledger',
+    title: 'Send the payout summary',
+    runtimeSessionId: null,
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(12 * MIN),
+    lastActiveAt: iso(5 * 1000),
+    skillHintDismissedAt: null,
+  },
+  {
     id: 'th_ops_deploy',
     channelId: 'ch_ops',
     title: 'Who is deploying this afternoon?',
@@ -467,6 +478,34 @@ const DIFF = [
 ].join('\n');
 
 const messages: Message[] = [
+  /* An agent asking a question with choices (ask_human): its reply, with the answers as buttons. */
+  {
+    id: 'msg_ask_h1',
+    threadId: 'th_ops_ask',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Send this week’s payout summary to the team.',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(11 * MIN),
+  },
+  {
+    id: 'msg_ask_b1',
+    threadId: 'th_ops_ask',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: 'The summary is ready: 14 payouts, $38,420 in total, all matched to invoices.\n\nWhere should it go?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_ask_h1',
+    triggerDepth: 1,
+    createdAt: iso(10 * MIN),
+    ask: { question: 'Where should it go?', choices: ['Email it to the finance team', 'Post it in #ops', 'Save it as a document'] },
+  },
   /* A relay (server relay.ts): two agents named in one message, taking turns. */
   {
     id: 'msg_rl_h1',

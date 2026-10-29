@@ -19,6 +19,7 @@ import { linkAction } from '../lib/links.js';
 import { browserFor } from '../lib/openUrl.js';
 import { RouteChip } from './RouteChip.js';
 import { RelayStrip, relayPlaceOf } from './RelayStrip.js';
+import { AskCard, bodyWithoutAsk } from './AskCard.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
 import { useHighlighterVersion } from '../lib/preview/highlight.js';
@@ -69,7 +70,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   /* A reply that is one turn of a relay is placed by its parent's relay. */
   const parent = useMessage(message?.parentId ?? '');
   const resolveImage = useFileResolver();
-  const body = message?.bodyMd ?? '';
+  /* A question with choices is shown in its card, not twice. */
+  const body = message ? bodyWithoutAsk(message) : '';
   /* The full highlighter loads the first time a reply has code in it. */
   const hv = useHighlighterVersion(body.includes('```'));
   const html = useMemo(
@@ -192,12 +194,14 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
       {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run?.effort ?? null} live={!message.bodyMd && run?.status === 'running'} /> : null}
       <div className="msg__body" hidden={Boolean(message.jobId && !human)}>
         {message.bodyMd ? (
+          body.trim() ? (
           <div
             className="prose"
             ref={prose}
             onClick={(e) => openMessageLink(e, actions)}
             dangerouslySetInnerHTML={{ __html: html }}
           />
+          ) : null
         ) : hasAttachments ? null : (
           <p className="msg__thinking">
             <span className="dots">
@@ -209,6 +213,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           </p>
         )}
       </div>
+      {!human && message.ask ? <AskCard message={message} /> : null}
       {human && message.relay ? <RelayStrip message={message} /> : null}
       {/* The brief at the top of a job's own thread carries the job's card under it. */}
       {message.jobId && human ? <JobCard jobId={message.jobId} /> : null}
