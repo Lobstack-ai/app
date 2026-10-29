@@ -1,4 +1,4 @@
-import type { Bot, Message } from '@harness/core';
+import { joinNames, type Bot, type Message } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
 import { OverflowMenu, type MenuItem } from './Menu.js';
@@ -46,6 +46,10 @@ export function PickLine({ message }: { message: Message }): JSX.Element | null 
     });
   const items: MenuItem[] = others.map((b) => ({ label: b.name, onSelect: () => switchTo(b.id) }));
   const name = bot?.name ?? 'An agent';
+  /* The pick said several, together (step 2): the lead takes it with them. */
+  const withThem = picked.together
+    ? (picked.agents ?? []).filter((id) => id !== picked.botId).map((id) => botById(state, id)?.name).filter((n): n is string => Boolean(n))
+    : [];
   const tip = picked.source === 'person' ? 'You chose who answers this' : `${picked.why}. Picked because nobody was named.`;
 
   return (
@@ -53,6 +57,7 @@ export function PickLine({ message }: { message: Message }): JSX.Element | null 
       <Tooltip tip={tip} side="bottom">
         <span className="msg__pick-who" tabIndex={0}>
           <b>{name}</b> {latest ? 'is taking this' : 'took this'}
+          {withThem.length > 0 ? ` with ${joinNames(withThem)}` : ''}
         </span>
       </Tooltip>
       {latest && items.length > 0 ? (

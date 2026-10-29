@@ -115,6 +115,40 @@ New:
 - Caps unchanged (MAX_SPLIT_TASKS 3, depth, fanout). A member that refuses
   (`unavailable`) shows in the card, the lead says which part it didn't get.
 
+**As built (step 2):**
+- The wording rule is core `teamRun.ts` (`teamWording`, `worksTogether`):
+  ordered words ("then", "after", "once", "first", "before", "next", "based
+  on") are always a relay; otherwise the planner's `together`; with no model
+  answer, a team only for "both", "each", "together", "in parallel", "at the
+  same time" -- or "and" when nothing points back at a result ("it", "them",
+  "those", "the list"). Bare "and" is not enough on its own because the
+  pinned relay bug ("find 50 businesses and plan what we build for them")
+  has one. `RelayPlan` gains `together` and `firstNamed`.
+- Team runs only in a `channel`; several @ in a DM stay a relay. Named: the
+  first named leads. Picked (`together` + `agents`): the channel's lead if it
+  is one of them, else the first the model named; `picked.botId` is set to the
+  lead and the pick line reads "Ledger is taking this with Pipeline".
+- The lead's turn is the request plus `teamPrompt` (relay.ts). No relay or
+  route record is written for a named team run.
+- In a channel, split_work takes ONE task as well (a team of two: the lead
+  does its part, its one teammate the other) and one part per member (a
+  second for the same member is refused: it would collide on the
+  one-run-per-thread guard). Non-members were never teammates in a channel,
+  so a task for one is refused ("not in this conversation"), as before.
+- Parts run via `orchestrator.handoff({ inPlace })`: same thread, trigger =
+  the lead's run message, `partOf`/`handoffFromBotId` on the run message
+  (`StartRunInput.partOf`, `.handoffFromBotId`), initiator `handoff`. No
+  "handed this over" message and no job (`adoptHandoff` skipped): a part
+  comes back now, into the lead's turn and the card, not later as a review.
+- `promptFor` leaves `partOf` messages out of the conversation context: the
+  combined answer stands for them.
+- The channel line in the system prompt's "Your teammates" section is shown
+  to every channel member with split_work (`PromptParts.inChannel`), since
+  whoever is named first leads.
+- UI: `TeamParts.tsx` under any bot reply with parts; `Thread.tsx` skips
+  `partOf` rows (and their run cards). Composer: "Message the team"; the
+  two-agent hint says "X leads; … work on it together" for parallel wording.
+
 ## 3. A shared brief per channel
 
 ```ts

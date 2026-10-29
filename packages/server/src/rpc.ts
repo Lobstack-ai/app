@@ -90,7 +90,7 @@ import type { Dispatcher } from './dispatch.js';
 import { installStarterSkill } from './seed.js';
 import { applyPack, fileLinkStore, importSummary, packFromWorkspace, type PackDeps } from './packs.js';
 import { resolveMentions } from './dispatch.js';
-import { newRelay, planRelay } from './relay.js';
+import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -943,9 +943,20 @@ export const handlers: HandlerMap = {
      * before: `pickAnswerer` returns null for the first and is not asked for
      * the second.
      */
-    const picked = targets.length === 0
+    let picked = targets.length === 0
       ? await pickAnswerer({ store: deps.store, runtime: deps.runtime }, { thread, channel, text: body }, deps.pickModelTimeoutMs)
       : null;
+    /*
+     * The pick said several members, together (step 2): a team run. The
+     * channel's lead leads it when it is one of them, else the first the model
+     * named -- and the pick names the lead, so the line under the message says
+     * who is taking it.
+     */
+    const pickedTeam = picked?.together && (picked.agents?.length ?? 0) >= 2 ? picked.agents! : null;
+    if (picked && pickedTeam) {
+      const lead = channel.leadBotId && pickedTeam.includes(channel.leadBotId) ? channel.leadBotId : pickedTeam[0]!;
+      picked = { ...picked, botId: lead };
+    }
     const botIds = targets.length > 0 ? targets : [picked?.botId ?? thread.botId];
 
     /*
@@ -1015,15 +1026,44 @@ export const handlers: HandlerMap = {
           ? withoutSlash(body)
           : undefined;
     /*
-     * Several agents named: they take turns (relay.ts). The plan -- who goes
-     * first and each one's part -- is made before anything starts, and the
-     * message carries it so the thread can show the queue.
+     * Several agents named: they take turns (relay.ts), unless their parts do
+     * not depend on each other. The plan -- who goes first, each one's part,
+     * and whether they can work together -- is made before anything starts.
      */
-    const dispatched =
+    const plan =
       botIds.length > 1
+        ? await planRelay({ store: deps.store, runtime: deps.runtime }, { thread, botIds, text: body }, deps.relayPlanTimeoutMs)
+        : null;
+    /*
+     * A team run (agent channels, step 2): in a channel, work that can happen
+     * at the same time starts ONLY the lead -- the first one named, or the
+     * pick's lead -- told who is on it with it and to split the work with
+     * split_work and answer once. Their parts run here, folded under its
+     * answer. A DM has nobody to split with, so it keeps the relay.
+     */
+    const team =
+      channel.kind !== 'channel'
+        ? null
+        : plan?.together
+          ? { lead: plan.firstNamed, with: botIds.filter((id) => id !== plan.firstNamed) }
+          : pickedTeam && picked
+            ? { lead: picked.botId, with: pickedTeam.filter((id) => id !== picked!.botId) }
+            : null;
+    const relayed = Boolean(plan) && !team;
+    const dispatched = team
+      ? await deps.dispatcher.fromHuman(message, [team.lead], {
+          startedBy: callerName(deps),
+          ...(isEffort(p.effort) ? { effort: p.effort } : {}),
+          promptForModel: teamPrompt({
+            ask: promptForModel ?? body,
+            teammates: team.with.map((id) => deps.store.bots.get(id)?.name ?? 'a teammate'),
+            person: callerName(deps)?.trim() || 'The person',
+          }),
+        })
+      : plan
         ? await deps.dispatcher.startRelay(
             message,
-            newRelay(await planRelay({ store: deps.store, runtime: deps.runtime }, { thread, botIds, text: body }, deps.relayPlanTimeoutMs), {
+            newRelay(plan, {
               startedBy: callerName(deps),
               ...(isEffort(p.effort) ? { effort: p.effort } : {}),
               ask: promptForModel ?? null,
@@ -1035,7 +1075,7 @@ export const handlers: HandlerMap = {
             ...(promptForModel ? { promptForModel } : {}),
           });
     /* The relay was written onto the message after it was read above. */
-    if (botIds.length > 1) message = deps.store.messages.get(message.id) ?? message;
+    if (relayed) message = deps.store.messages.get(message.id) ?? message;
     if (route !== CHAT && dispatched[0]) {
       message = deps.store.messages.setRoute(message.id, { ...route, runId: dispatched[0].runId });
     }

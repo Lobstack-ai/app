@@ -519,6 +519,8 @@ export function ThreadView(): JSX.Element {
             <BotIntro bot={bot} />
           ) : null}
           {state.messageIds.map((id) => {
+            /* A teammate's part of an answer is shown folded under that answer (TeamParts), not in the flow. */
+            if (actions.store.getMessage(id)?.partOf) return null;
             const run = runByMessage.get(id);
             return (
               <div className="thread-block" key={id}>

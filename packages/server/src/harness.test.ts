@@ -3859,8 +3859,9 @@ describe('handoff_to_bot is rated, metered and scoped', () => {
     expect(out.refused.map((r) => r.bot)).toEqual(['Nobody']);
   });
 
-  it('will not accept one task, because that is a handoff', async () => {
-    const { threadId } = await openChannelThread();
+  it('will not accept one task outside a channel, because that is a handoff', async () => {
+    /* In a DM. In a channel one part is enough: the lead does the other (step 2). */
+    const { threadId } = await openThread('Triage');
     const call = JSON.stringify({ tasks: [{ bot: 'Research', task: 'just the one' }] });
     const { runId } = await h.orchestrator.startRun({
       threadId,
@@ -3883,8 +3884,11 @@ describe('handoff_to_bot is rated, metered and scoped', () => {
      * `startHandoffRun` -- the same path `handoff_to_bot` uses -- so every cap
      * applies without being restated in the tool. Three tasks fills the run's
      * slots, and a handoff attempted after it in the same turn gets nothing.
+     *
+     * In a DM, where two tasks for the same agent are two threads; a channel
+     * gives each member one part.
      */
-    const { threadId } = await openChannelThread();
+    const { threadId } = await openThread('Triage');
     const call = JSON.stringify({
       tasks: [
         { bot: 'Research', task: 'one' },
@@ -5140,5 +5144,88 @@ describe('the channel picks who answers', () => {
     const later = await h.call<Sent>('message.send', { threadId: t.threadId, body: '@Ledger thanks' });
     await h.orchestrator.waitFor(later.runId);
     await expect(h.call('message.reassign', { messageId: sent.message.id, botId: t.pipeline })).rejects.toThrow(/latest message/);
+  });
+});
+
+/* ================================================================== */
+/* A lead and one combined answer (agent channels, step 2)             */
+/* ================================================================== */
+
+describe('a team run: the lead splits the work and answers once', () => {
+  async function team(): Promise<{ channelId: Id; threadId: Id; ledger: Id; pipeline: Id }> {
+    const ledger = h.store.bots.create({ name: 'Ledger', role: 'keeps the books', systemPrompt: '', approvalPolicy: 'ask_on_write' });
+    const pipeline = h.store.bots.create({ name: 'Pipeline', role: 'finds leads', systemPrompt: '', approvalPolicy: 'ask_on_write' });
+    const channel = await h.call<{ id: Id }>('channel.create', { name: 'sales', memberBotIds: [ledger.id, pipeline.id] });
+    const thread = await h.call<{ id: Id }>('thread.create', { channelId: channel.id, botId: ledger.id });
+    return { channelId: channel.id, threadId: thread.id, ledger: ledger.id, pipeline: pipeline.id };
+  }
+  type Sent = { message: Message; runId: Id; dispatched: Array<{ botId: Id; runId: Id }> };
+  const split = (tasks: Array<{ bot: string; task: string }>): string => `use:split_work ${JSON.stringify({ tasks })}`;
+
+  it('several named together: only the lead starts, and the parts land in this thread folded under it', async () => {
+    const t = await team();
+    const sent = await h.call<Sent>('message.send', {
+      threadId: t.threadId,
+      body: `@Ledger check the books and @Pipeline check the open deals ${split([{ bot: 'Pipeline', task: 'check the open deals' }])}`,
+    });
+    /* No relay: the lead alone, with the others to split with. */
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([t.ledger]);
+    expect(sent.message.relay ?? null).toBeNull();
+    await h.orchestrator.waitFor(sent.runId);
+
+    const leadMessage = h.store.runs.require(sent.runId).messageId;
+    const thread = h.store.messages.listByThread(t.threadId);
+    const parts = thread.filter((m) => m.partOf);
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ authorId: t.pipeline, partOf: leadMessage, parentId: leadMessage, handoffFromBotId: t.ledger });
+    expect(parts[0]!.bodyMd).toBeTruthy();
+    /* The result came back to the lead, as split_work always did. */
+    const call = h.store.toolCalls.listByRun(sent.runId).find((c) => c.tool === 'split_work')!;
+    const out = JSON.parse(call.resultJson ?? 'null') as { ok: boolean; results: Array<{ bot: string; ok: boolean; result: string; threadId: Id }> };
+    expect(out.ok).toBe(true);
+    expect(out.results[0]).toMatchObject({ bot: 'Pipeline', ok: true, threadId: t.threadId });
+    expect(out.results[0]!.result).toBeTruthy();
+
+    /* Not a handoff: no DM thread, no "handed this over", no job card. */
+    expect(h.store.threads.listByChannel(h.store.channels.dmFor(t.pipeline, 'Pipeline').id)).toHaveLength(0);
+    expect(thread.some((m) => /handed this over/.test(m.bodyMd))).toBe(false);
+    expect(thread.some((m) => m.jobId)).toBe(false);
+  });
+
+  it('ordered wording is still a relay', async () => {
+    const t = await team();
+    const sent = await h.call<Sent>('message.send', {
+      threadId: t.threadId,
+      body: '@Ledger pull the unpaid invoices, then @Pipeline follow up with those customers',
+    });
+    expect(sent.message.relay?.steps.map((s) => s.botId)).toEqual([t.ledger, t.pipeline]);
+    const relay = await waitForRelay(sent.message.id);
+    expect(relay.state).toBe('done');
+    expect(h.store.messages.listByThread(t.threadId).some((m) => m.partOf)).toBe(false);
+  });
+
+  it('a member cannot be given two parts, and a non-member none', async () => {
+    const t = await team();
+    const { runId } = await h.orchestrator.startRun({
+      threadId: t.threadId,
+      botId: t.ledger,
+      prompt: 'split it',
+      promptForModel: split([
+        { bot: 'Pipeline', task: 'one piece' },
+        { bot: 'Pipeline', task: 'another piece' },
+        { bot: 'Triage', task: 'not in this channel' },
+      ]),
+    });
+    await h.orchestrator.waitFor(runId);
+    const out = JSON.parse(
+      h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'split_work')!.resultJson ?? 'null',
+    ) as { ok: boolean; results: unknown[]; refused: Array<{ bot: string; error: string }> };
+    expect(out.results).toHaveLength(1);
+    expect(out.refused.map((r) => r.bot)).toEqual(['Pipeline', 'Triage']);
+    expect(out.refused[0]!.error).toMatch(/already has a part/);
+    expect(out.refused[1]!.error).toMatch(/not in this conversation/);
+    /* Triage was not quietly sent to its DM instead. */
+    expect(h.store.threads.listByChannel(h.store.channels.dmFor(named('Triage').id, 'Triage').id)).toHaveLength(0);
+    expect(h.store.messages.listByThread(t.threadId).filter((m) => m.partOf)).toHaveLength(1);
   });
 });

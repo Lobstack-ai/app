@@ -405,6 +405,14 @@ export interface StartRunInput {
    * side calls rather than bot work. Nothing it carries is saved.
    */
   replay?: ReplayOverride;
+  /**
+   * This run is one part of a teammate's answer in a channel (split_work,
+   * agent channels step 2): the lead's run message it belongs to. Written on
+   * the run's message as `partOf`, so the thread folds it under that answer.
+   */
+  partOf?: Id | null;
+  /** Who asked for this part. Written on the run's message as `handoffFromBotId`. */
+  handoffFromBotId?: Id | null;
 }
 
 /**
@@ -709,6 +717,8 @@ export class Orchestrator {
       bodyMd: '',
       parentId: input.trigger?.messageId ?? null,
       triggerDepth: messageDepth,
+      ...(input.partOf ? { partOf: input.partOf } : {}),
+      ...(input.handoffFromBotId ? { handoffFromBotId: input.handoffFromBotId } : {}),
     });
     this.bus.emit('message.created', { message: botMessage });
 
@@ -1580,6 +1590,9 @@ export class Orchestrator {
       // second line later is paid-for duplication. The run's own placeholder
       // message is empty and drops out with every other empty body.
       .filter((m) => m.id !== triggerId)
+      // A teammate's part of an answer is folded under that answer, and the
+      // answer combines it; quoting both would be the same work twice.
+      .filter((m) => !m.partOf)
       .map((m) => ({
         authorKind: m.authorKind,
         authorName:
@@ -2397,6 +2410,7 @@ export class Orchestrator {
       bot,
       workspace,
       teammates,
+      inChannel: channel?.kind === 'channel',
       skills,
       tools: allowed.map((t) => t.name),
       userMemory: sysMemory.userSection,
@@ -3203,6 +3217,11 @@ export class Orchestrator {
     startedBy: string | null;
     /** Who the task is billed to. See `ActiveRun.client`. */
     client: string | null;
+    /**
+     * Work it here, in the conversation it came from, as one part of the
+     * caller's answer (split_work in a channel). See below.
+     */
+    inPlace?: boolean;
   }): Promise<{ threadId: Id; runId: Id }> {
     const target = this.store.bots.require(input.toBotId);
     const from = this.store.bots.require(input.fromBotId);
@@ -3277,6 +3296,47 @@ export class Orchestrator {
         });
         throw new ProtocolError(ErrorCodes.CONFLICT, admitted.detail);
       }
+    }
+
+    /*
+     * A PART, NOT A HANDOFF: split_work in a channel (agent channels, step 2).
+     *
+     * In a channel the person is watching a team, and a teammate's piece of
+     * the answer belongs where they are looking, not in a DM they never open.
+     * So the part runs in this same thread, as a reply to the lead's message,
+     * marked `partOf` it -- the thread folds it under the lead's answer and
+     * the lead gets its result back through awaitRuns exactly as before.
+     *
+     * No "handed this over" message: the card under the answer says who
+     * worked on what, and a line per part would be the flow the fold exists
+     * to keep clean. And no job: a job is work that comes back LATER as a
+     * review card, and a part comes back NOW, into the lead's turn and the
+     * card under its answer. A job card as well would be the same work shown
+     * twice, with an Accept button on something the lead is already using.
+     *
+     * Every cap above still applied: admission is charged to this thread.
+     */
+    if (input.inPlace) {
+      const body =
+        `**${from.name} asked you for a part of this**\n\n${input.task}` +
+        (input.context ? `\n\n**Context**\n${input.context}` : '') +
+        `\n\nAnswer your part only, completely. ${from.name} gets your answer and puts ` +
+        `together the combined reply; yours is shown folded under it.`;
+      const { runId } = await this.startRun({
+        threadId: input.fromThreadId,
+        botId: target.id,
+        prompt: input.task,
+        promptForModel: body,
+        trigger: { messageId: input.fromMessageId, depth: input.messageDepth },
+        partOf: input.fromMessageId,
+        handoffFromBotId: from.id,
+        unattended: input.unattended,
+        initiator: 'handoff',
+        handoffDepth: input.depth,
+        startedBy: input.startedBy,
+        client: input.client,
+      });
+      return { threadId: input.fromThreadId, runId };
     }
 
     const channel = this.store.channels.dmFor(target.id, target.name);

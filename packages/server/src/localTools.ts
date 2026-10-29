@@ -144,6 +144,8 @@ export interface LocalToolContext {
     fromBotId: Id;
     task: string;
     context: string;
+    /** Run it in this thread as a part of the caller's answer (split_work in a channel). */
+    inPlace?: boolean;
   }) => Promise<{ threadId: Id; runId: Id }>;
   /**
    * Invoke a teammate on a message already posted in this thread.
@@ -1037,16 +1039,40 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
    * child that did not finish in time is reported as still running, with the
    * thread to look in, because it has NOT been cancelled.
    */
+  /*
+   * IN A CHANNEL, THE PARTS STAY IN THE CHANNEL (agent channels, step 2).
+   *
+   * There the person is watching a team, so each teammate's part runs in this
+   * thread and is folded under the caller's answer (`startHandoffRun` with
+   * `inPlace`; orchestrator.handoff says why). Only members are teammates in a
+   * channel, so a part can only ever go to someone in the room. One part per
+   * teammate there: a teammate works one thing at a time in one conversation,
+   * and a second part for them would collide with the first.
+   *
+   * And ONE part is enough there. A team of two is the commonest team: the
+   * lead does its own part and hands the other to its one teammate, which a
+   * DM-bound handoff_to_bot cannot do -- it would vanish into a DM with no
+   * result coming back. Outside a channel one piece is still a handoff.
+   */
+  const inChannel = channel?.kind === 'channel';
+  const minTasks = inChannel ? 1 : 2;
   if (teammates.length > 0 && ctx.awaitRuns) {
     const awaitRuns = ctx.awaitRuns;
     tools.push({
       name: 'split_work',
       description:
         'Split independent work across several agents AT ONCE and wait for all of them. ' +
-        'Each gets its own private thread and its own instruction, they run in parallel, ' +
+        (inChannel
+          ? 'Each works on its own instruction in this conversation, one piece per agent; their parts ' +
+            'are shown folded under your answer. They run in parallel, '
+          : 'Each gets its own private thread and its own instruction, they run in parallel, ') +
         'and you get every result back before your next turn. ' +
         'Use this when the pieces do not depend on each other -- three repositories to ' +
-        'check, four documents to read. Do not use it for one job (use handoff_to_bot) or ' +
+        'check, four documents to read. ' +
+        (inChannel
+          ? 'When a request spans your teammates\' jobs, give each of them their piece and do your own; ' +
+            'then write one combined answer. Do not use it '
+          : 'Do not use it for one job (use handoff_to_bot) or ') +
         'to ask about what is being discussed here (use ask_teammate). ' +
         'Tasks that depend on each other must not be split: they cannot see one another. ' +
         'Available agents: ' +
@@ -1057,11 +1083,12 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         properties: {
           tasks: {
             type: 'array',
-            minItems: 2,
+            minItems: minTasks,
             maxItems: MAX_SPLIT_TASKS,
-            description:
-              `Between 2 and ${MAX_SPLIT_TASKS} independent pieces of work. One piece is a ` +
-              'handoff, not a split.',
+            description: inChannel
+              ? `Between 1 and ${MAX_SPLIT_TASKS} independent pieces of work, one per agent.`
+              : `Between 2 and ${MAX_SPLIT_TASKS} independent pieces of work. One piece is a ` +
+                'handoff, not a split.',
             items: {
               type: 'object',
               properties: {
@@ -1076,9 +1103,11 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
                 },
                 context: {
                   type: 'string',
-                  description:
-                    'Everything they need that they cannot see. They start with no ' +
-                    'knowledge of this thread and cannot see the other tasks.',
+                  description: inChannel
+                    ? 'Anything they need beyond this conversation, which they can read. ' +
+                      'They cannot see the other tasks.'
+                    : 'Everything they need that they cannot see. They start with no ' +
+                      'knowledge of this thread and cannot see the other tasks.',
                 },
               },
               required: ['bot', 'task'],
@@ -1090,7 +1119,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       handler: async (args) => {
         const a = (args ?? {}) as { tasks?: unknown };
         const raw = Array.isArray(a.tasks) ? a.tasks : [];
-        if (raw.length < 2) {
+        if (raw.length < minTasks) {
           return {
             ok: false,
             error:
@@ -1151,6 +1180,14 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
             refused.push({ bot: target.name, task, error: 'task was empty.' });
             continue;
           }
+          if (inChannel && started.some((s) => s.bot === target.name)) {
+            refused.push({
+              bot: target.name,
+              task,
+              error: `${target.name} already has a part of this. Give each agent one piece, or do this one yourself.`,
+            });
+            continue;
+          }
 
           try {
             const result = await ctx.startHandoffRun({
@@ -1158,6 +1195,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
               fromBotId: ctx.bot.id,
               task,
               context,
+              ...(inChannel ? { inPlace: true } : {}),
             });
             started.push({ bot: target.name, task, runId: result.runId, threadId: result.threadId });
           } catch (err) {
@@ -1202,7 +1240,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
               threadId: s.threadId,
               note:
                 `${s.bot} is still working and has NOT been stopped. Their answer will ` +
-                `appear in their own thread.`,
+                (inChannel ? `appear under yours in this conversation.` : `appear in their own thread.`),
             };
           }
           return {

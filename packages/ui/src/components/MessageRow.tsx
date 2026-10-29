@@ -19,6 +19,7 @@ import { linkAction } from '../lib/links.js';
 import { browserFor } from '../lib/openUrl.js';
 import { RouteChip } from './RouteChip.js';
 import { PickLine } from './PickLine.js';
+import { TeamParts } from './TeamParts.js';
 import { RelayStrip, relayPlaceOf } from './RelayStrip.js';
 import { AskCard, bodyWithoutAsk } from './AskCard.js';
 import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePreview.js';
@@ -215,6 +216,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         )}
       </div>
       {!human && message.ask ? <AskCard message={message} /> : null}
+      {/* A lead's answer in a channel: the teammates' parts, folded under it (agent channels, step 2). */}
+      {!human ? <TeamParts messageId={message.id} /> : null}
       {human && message.route?.picked && !message.relay ? <PickLine message={message} /> : null}
       {human && message.relay ? <RelayStrip message={message} /> : null}
       {/* The brief at the top of a job's own thread carries the job's card under it. */}

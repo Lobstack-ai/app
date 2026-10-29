@@ -11,7 +11,7 @@ import { createDictation, withTranscript, type DictationState } from '../lib/dic
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
 import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
-import { DEFAULT_EFFORT } from '@harness/core';
+import { DEFAULT_EFFORT, joinNames, teamWording } from '@harness/core';
 import { EffortPicker, engineHasEffort } from './EffortPicker.js';
 import './composer.css';
 
@@ -402,8 +402,16 @@ export function Composer(): JSX.Element {
     }
     return found.sort((a, b) => a.at - b.at).map((f) => f.bot);
   }, [isChannel, channel, text, state.bots]);
-  const turns =
-    named.length === 2
+  /*
+   * Unless the parts plainly do not depend on each other ("and", "both",
+   * "each"): then the first one named leads and they work on it together
+   * (step 2). The same wording rule the daemon falls back on; its light model
+   * may still read it the other way.
+   */
+  const together = named.length > 1 && teamWording(text.replace(/@\S+/g, ' ')) === 'parallel';
+  const turns = together
+    ? `${named[0]!.name} leads; ${joinNames(named.map((b) => b.name))} work on it together and you get one answer.`
+    : named.length === 2
       ? `${named[0]!.name} and ${named[1]!.name} will take turns, each building on the last.`
       : named.length > 2
         ? `${named.length} agents will take turns, each building on the last.`
@@ -417,7 +425,8 @@ export function Composer(): JSX.Element {
     : delegating
     ? `Describe the task. ${bot?.name ?? 'The agent'} plans it first; you approve.`
     : isChannel
-      ? `Message ${channel ? displayChannelName(channel.name) : 'the channel'} — @ to pick an agent`
+      ? /* The channel picks who answers now (agent channels, step 1); @ still names someone. */
+        'Message the team'
       : `Message ${bot?.name ?? 'this agent'}`;
 
   return (
