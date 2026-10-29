@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -92,6 +92,7 @@
     "memory.restore",
     "memory.update",
     "message.markDecision",
+    "message.reassign",
     "message.reroute",
     "message.send",
     "metrics.agent",

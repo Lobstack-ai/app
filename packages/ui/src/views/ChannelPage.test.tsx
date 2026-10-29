@@ -1,3 +1,4 @@
+import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Channel } from '@harness/core';
@@ -34,6 +35,7 @@ function render(memberBotIds: string[]): string {
     workspaceId: 'ws',
     kind: 'channel',
     name: 'incidents',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds,
     archived: false,
     createdAt: new Date().toISOString(),

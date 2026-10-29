@@ -11,10 +11,10 @@ export function makeMessageRepo(db: Database): MessageRepo {
   const insert = db.prepare(
     `INSERT INTO message (id, thread_id, author_kind, author_id, body_md, handoff_from_bot_id,
                           asked_bot_id, refusal_reason, refusal_bot_id,
-                          parent_id, trigger_depth, created_at, job_id)
+                          parent_id, trigger_depth, created_at, job_id, part_of)
      VALUES (@id, @thread_id, @author_kind, @author_id, @body_md, @handoff_from_bot_id,
              @asked_bot_id, @refusal_reason, @refusal_bot_id,
-             @parent_id, @trigger_depth, @created_at, @job_id)`,
+             @parent_id, @trigger_depth, @created_at, @job_id, @part_of)`,
   );
   const setBodyStmt = db.prepare('UPDATE message SET body_md = ? WHERE id = ? RETURNING *');
   const setRouteStmt = db.prepare('UPDATE message SET route_json = ? WHERE id = ? RETURNING *');
@@ -62,6 +62,7 @@ export function makeMessageRepo(db: Database): MessageRepo {
         triggerDepth: input.triggerDepth ?? 0,
         createdAt: nowIso(),
         jobId: input.jobId ?? null,
+        partOf: input.partOf ?? null,
       };
       insert.run(fromMessage(message));
       return message;

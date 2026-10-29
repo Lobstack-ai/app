@@ -70,6 +70,23 @@ in the thread.
 When the pick decides the message needs several members (model answer may
 return `"agents":[a,b]` with `"together":true`), step 2 takes over.
 
+**As built (step 1):**
+- `Message.partOf` is optional (`partOf?: Id | null`), like the other fields
+  later migrations added (`route`, `relay`, `ask`). `CHANNEL_TEAM_DEFAULTS` in
+  core is the five channel defaults, for fixtures and tests.
+- Follow-up = 6 words or fewer, or the agent's last message asked something
+  and nothing came after it, or no other member reaches the rules floor.
+  Rules: name 3, apps 2.5, role 2, instructions 0.75 per word, each divided by
+  how many members have the word; floor 2, margin 2×.
+- The model step is not behind Settings' "route with the light model" (the
+  relay planner is not either); `RpcDeps.pickModelTimeoutMs` (0 in tests).
+- A picked plain chat now has a `route` record (`{...CHAT, botId, runId,
+  picked}`); the intent chip stays quiet for it.
+- `channel.create` and the sync engine's `#general` update emit
+  `channel.updated` too. A lead who is removed from the members is cleared.
+- `message.reassign` refuses a message that was handed off as a job
+  (CONFLICT); a message with no pick can still be switched if it is the latest.
+
 ## 2. A lead and one combined answer
 
 Today several @ → relay (turns, one reply each). `split_work` runs in parallel

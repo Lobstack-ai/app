@@ -124,11 +124,17 @@ import type {
  * `bank.*`: list, save, remove, reveal) and the secure form for them
  * (`secure.requests`, `secure.submit`, `secure.skip`, `secure.cvc`).
  *
+ * 8 for agent channels as a team (tasks/2026-10-29-agent-channels.md): the
+ * channel picks who answers and Switch (`message.reassign`), the channel home
+ * (`channel.overview`), the shared brief (`channel.setBrief`) and team
+ * templates (`team.create`); `channel.update` takes purpose, lead and
+ * proactive, and `channel.updated` is a new event.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -513,7 +519,17 @@ export interface MethodParams {
   'bot.browserSignIn': { botId: Id; url: string; humanCheck?: boolean };
 
   'channel.create': { name: string; memberBotIds: Id[] };
-  'channel.update': { channelId: Id; memberBotIds: Id[] };
+  /**
+   * Change a channel. Every field but the id is optional: only what is sent
+   * changes. `leadBotId` must be a member (or null for "the first member").
+   */
+  'channel.update': {
+    channelId: Id;
+    memberBotIds?: Id[];
+    purpose?: string;
+    leadBotId?: Id | null;
+    proactive?: boolean;
+  };
   /** Delete a channel that stopped being useful -- not a DM, which goes with its bot. */
   'channel.archive': { channelId: Id };
 
@@ -700,6 +716,13 @@ export interface MethodParams {
    * job) and does the new one. Recorded on the message, for E7.
    */
   'message.reroute': { messageId: Id; intent: Intent; kind?: CreateKind };
+  /**
+   * "Switch" under a person's message in a channel: another member answers
+   * it instead of the one the channel picked. Only the latest message from a
+   * person in the conversation; stops the first pick's run if it is still
+   * going.
+   */
+  'message.reassign': { messageId: Id; botId: Id };
   /** A thumb on a bot's reply or file, with an optional word on why (E7). */
   'feedback.thumb': { messageId?: Id; artifactId?: Id; up: boolean; note?: string };
   /** Taste for a bot, or the person's own (no botId): what is proposed and what is kept. */
@@ -1456,6 +1479,7 @@ export interface MethodResults {
   'artifact.restore': Artifact;
   'media.preview': { url: string; sha256: string; mediaType: string; name: string; bytes: number };
   'message.reroute': { message: Message; botMessage: Message | null };
+  'message.reassign': { message: Message; botMessage: Message | null };
   'feedback.thumb': FeedbackEvent;
   'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };
   'taste.keep': { proposal: TasteProposal; item: MemoryItem };
@@ -2269,6 +2293,8 @@ export interface EventPayloads {
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };
+  /** A channel was made or changed: members, purpose, lead, brief, archived. The whole channel. */
+  'channel.updated': { channel: Channel };
   'artifact.created': { artifact: Artifact };
   /**
    * A table, its rows or who may use it changed -- by a person in another

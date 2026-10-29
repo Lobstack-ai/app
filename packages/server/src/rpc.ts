@@ -91,6 +91,7 @@ import { installStarterSkill } from './seed.js';
 import { applyPack, fileLinkStore, importSummary, packFromWorkspace, type PackDeps } from './packs.js';
 import { resolveMentions } from './dispatch.js';
 import { newRelay, planRelay } from './relay.js';
+import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -212,6 +213,12 @@ export interface RpcDeps {
    * a tool call.
    */
   relayPlanTimeoutMs?: number;
+  /**
+   * How long a channel's pick waits for the lead's light model
+   * (channelPick.ts). Absent: its default. 0 skips the model -- the lead
+   * answers when the rules are not sure -- which is what tests use.
+   */
+  pickModelTimeoutMs?: number;
   /** How `media.preview` downloads; tests reach a local server with `allowPrivate`. */
   mediaDownload?: import('./media.js').DownloadOptions;
   /**
@@ -682,6 +689,7 @@ export const handlers: HandlerMap = {
       name,
       memberBotIds: p.memberBotIds,
     });
+    deps.bus.emit('channel.updated', { channel });
     return channel;
   },
 
@@ -694,10 +702,32 @@ export const handlers: HandlerMap = {
    * until the daemon restarts. Revoking access has to revoke the thing access
    * bought.
    */
+  /*
+   * The team fields (purpose, lead, proactive) change only when sent, so the
+   * members dialog and the channel home can each send just their own. A lead
+   * must be a member: a lead outside the channel would answer messages in a
+   * conversation it cannot see.
+   */
   'channel.update': async (p, deps) => {
     const before = deps.store.channels.require(p.channelId);
-    const removed = before.memberBotIds.filter((id) => !p.memberBotIds.includes(id));
-    const channel = deps.store.channels.setMembers(p.channelId, p.memberBotIds);
+    const members = p.memberBotIds ?? before.memberBotIds;
+    if (p.purpose !== undefined && typeof p.purpose !== 'string') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A purpose is a sentence or two.');
+    }
+    if (p.leadBotId != null && !members.includes(p.leadBotId)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'The lead has to be a member of the channel.');
+    }
+    const removed = before.memberBotIds.filter((id) => !members.includes(id));
+    let channel = p.memberBotIds ? deps.store.channels.setMembers(p.channelId, p.memberBotIds) : before;
+    /* A lead who just left stops leading: the first member does, until someone is chosen. */
+    const leadLeft = channel.leadBotId != null && !members.includes(channel.leadBotId) && p.leadBotId === undefined;
+    if (p.purpose !== undefined || p.leadBotId !== undefined || p.proactive !== undefined || leadLeft) {
+      channel = deps.store.channels.update(p.channelId, {
+        ...(p.purpose !== undefined ? { purpose: p.purpose.trim().slice(0, 500) } : {}),
+        ...(p.leadBotId !== undefined ? { leadBotId: p.leadBotId } : leadLeft ? { leadBotId: null } : {}),
+        ...(p.proactive !== undefined ? { proactive: Boolean(p.proactive) } : {}),
+      });
+    }
 
     if (removed.length > 0) {
       for (const thread of deps.store.threads.listByChannel(p.channelId)) {
@@ -706,6 +736,7 @@ export const handlers: HandlerMap = {
         }
       }
     }
+    deps.bus.emit('channel.updated', { channel });
     return channel;
   },
 
@@ -730,6 +761,7 @@ export const handlers: HandlerMap = {
       }
     }
     deps.store.channels.archive(p.channelId);
+    deps.bus.emit('channel.updated', { channel: deps.store.channels.require(p.channelId) });
     return { ok: true };
   },
 
@@ -901,17 +933,32 @@ export const handlers: HandlerMap = {
 
     const mentioned = resolveMentions(deps.store, body, channel.memberBotIds);
     const targets = [...new Set([...(p.botId ? [p.botId] : []), ...mentioned])];
-    const botIds = targets.length > 0 ? targets : [thread.botId];
+
+    /*
+     * Nobody named, in a channel of two or more: the channel picks who answers
+     * (channelPick.ts) -- the one who answered last for a follow-up, else whose
+     * job it plainly is, else the lead's light model, else the lead. It used to
+     * be whoever the conversation was opened with, however little the message
+     * had to do with them. A DM, and a message that names someone, are as
+     * before: `pickAnswerer` returns null for the first and is not asked for
+     * the second.
+     */
+    const picked = targets.length === 0
+      ? await pickAnswerer({ store: deps.store, runtime: deps.runtime }, { thread, channel, text: body }, deps.pickModelTimeoutMs)
+      : null;
+    const botIds = targets.length > 0 ? targets : [picked?.botId ?? thread.botId];
 
     /*
      * Chat, delegate or create (router.ts). Decided before the message is
      * written, so it arrives with its chip; for the same bot that was going
-     * to answer anyway.
+     * to answer anyway -- the picked one, as the single target. The pick rides
+     * on the same record, so a plain chat that was picked is written too.
      */
-    const route = await routeFor(
+    const read = await routeFor(
       { store: deps.store, runtime: deps.runtime, canDelegate: Boolean(deps.jobs) },
       { thread, botIds, text: body, attachments: inbound.length },
     );
+    const route: RouteDecision = picked ? { ...read, botId: picked.botId, picked } : read;
 
     const created = deps.store.messages.create({
       threadId: p.threadId,
@@ -1002,6 +1049,54 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The run started without a message to fill.');
     }
     return { message, botMessage, runId: first.runId, dispatched };
+  },
+
+  /*
+   * Switch: another member answers. Only the latest message from a person,
+   * because an earlier one has been answered and talked past -- starting
+   * someone on it now would reply to a conversation that has moved on. The
+   * first pick's run is stopped if it is still going; what it wrote stays,
+   * marked stopped, the same as Stop would leave it.
+   */
+  'message.reassign': async (p, deps) => {
+    const message = deps.store.messages.get(p.messageId);
+    if (!message || message.authorKind !== 'human') throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That message is not there to switch.');
+    const thread = deps.store.threads.require(message.threadId);
+    const channel = deps.store.channels.require(thread.channelId);
+    if (channel.kind !== 'channel') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Only a channel has someone else to switch to.');
+    if (!isActiveMember(deps.store, channel, p.botId)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That agent is not a member of this channel.');
+    }
+    const latest = deps.store.messages.listByThread(thread.id).filter((m) => m.authorKind === 'human').at(-1);
+    if (latest?.id !== message.id) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, 'Only your latest message can go to someone else. Ask them in a new message.');
+    }
+    const before: RouteDecision = message.route ?? { ...CHAT, botId: thread.botId };
+    if (before.intent === 'delegate') {
+      throw new ProtocolError(ErrorCodes.CONFLICT, 'That was handed off as a job. Change it from the job’s card.');
+    }
+    if ((before.picked?.botId ?? before.botId) === p.botId) return { message, botMessage: null };
+
+    if (before.runId && deps.store.runs.active().some((r) => r.id === before.runId)) {
+      await deps.orchestrator.interrupt(before.runId);
+      await deps.orchestrator.waitFor(before.runId).catch(() => undefined);
+    }
+    const { runId, messageId } = await deps.orchestrator.startRun({
+      threadId: message.threadId,
+      botId: p.botId,
+      prompt: message.bodyMd,
+      promptForModel: before.intent === 'create' && before.kind ? createPrompt(message.bodyMd, before.kind) : withoutSlash(message.bodyMd),
+      trigger: { messageId: message.id, depth: message.triggerDepth },
+      startedBy: callerName(deps),
+    });
+    const routed = deps.store.messages.setRoute(message.id, {
+      ...before,
+      botId: p.botId,
+      runId,
+      picked: { botId: p.botId, source: 'person', why: 'You switched it' },
+    });
+    deps.bus.emit('message.updated', { message: routed });
+    return { message: routed, botMessage: deps.store.messages.get(messageId) ?? null };
   },
 
   'message.reroute': async (p, deps) => {

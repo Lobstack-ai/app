@@ -1,3 +1,4 @@
+import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Message, Run, Skill, Step, Thread } from '@harness/core';
@@ -112,6 +113,7 @@ function render(opts: {
         workspaceId: 'ws',
         kind: 'dm',
         name: 'Ana',
+        ...CHANNEL_TEAM_DEFAULTS,
         memberBotIds: ['bot_1'],
         archived: false,
         createdAt: ISO,

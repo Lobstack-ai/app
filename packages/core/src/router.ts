@@ -66,6 +66,24 @@ export interface RouteDecision {
   botId?: string;
   runId?: string;
   jobId?: string;
+  /**
+   * In a channel, when nobody was named: who was picked to answer and how
+   * (channelPick.ts). Absent everywhere else, and when the person named
+   * someone -- then nobody picked.
+   */
+  picked?: PickedAgent;
+}
+
+/** Who a channel picked to answer a message nobody was named in, and why. */
+export interface PickedAgent {
+  botId: string;
+  /** sticky: answered last and this is a follow-up; rules; model; lead: nobody stood out; person: Switch. */
+  source: 'sticky' | 'rules' | 'model' | 'lead' | 'person';
+  /** A few words, for the line's tooltip. */
+  why: string;
+  /** The light model said this needs several members together (step 2 acts on it). */
+  together?: boolean;
+  agents?: string[];
 }
 
 /** Under this, the model's answer is not acted on: it is chat. */

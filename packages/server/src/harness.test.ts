@@ -91,6 +91,7 @@ async function makeHarness(): Promise<Harness> {
     repos: {} as unknown as RpcDeps['repos'],
     workspaceDir: dir,
     relayPlanTimeoutMs: 0,
+    pickModelTimeoutMs: 0,
   };
 
   return {
@@ -160,9 +161,9 @@ describe('bootstrap', () => {
      * should have moved and did not. A 0.4.x window then met a 0.3.1 daemon
      * and threw `attachments is not iterable` instead of saying which two
      * versions were in the room. 3 for 0.11.14: the learning methods. 4 for
-     * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts.
+     * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts. 8 for agent channels as a team.
      */
-    expect(boot.protocolVersion).toBe(7);
+    expect(boot.protocolVersion).toBe(8);
     // Sent so the client can name what it reached, not just its protocol.
     expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');
@@ -5024,5 +5025,120 @@ describe('bots files, over the protocol', () => {
   it('says plainly when a file is not a bots file', async () => {
     await expect(h.call('pack.preview', { text: '{"hello":1}' })).rejects.toThrow(/not exported from the Lobstack app/);
     await expect(h.call('pack.import', { text: 'nope' })).rejects.toThrow(/not an agents file/);
+  });
+});
+
+/* ================================================================== */
+/* The channel picks who answers (agent channels, step 1)              */
+/* ================================================================== */
+
+describe('the channel picks who answers', () => {
+  /** A two-agent team, opened with Ledger, so the pick is visible whenever it is not Ledger. */
+  async function team(): Promise<{ channelId: Id; threadId: Id; ledger: Id; pipeline: Id }> {
+    const ledger = h.store.bots.create({
+      name: 'Ledger',
+      role: 'keeps the books: invoices, payments and spend',
+      systemPrompt: 'You look after the accounts.',
+      approvalPolicy: 'ask_on_write',
+    });
+    const pipeline = h.store.bots.create({
+      name: 'Pipeline',
+      role: 'finds leads and keeps the CRM up to date',
+      systemPrompt: 'You do prospecting and follow up with leads.',
+      approvalPolicy: 'ask_on_write',
+    });
+    const channel = await h.call<{ id: Id }>('channel.create', { name: 'sales', memberBotIds: [ledger.id, pipeline.id] });
+    const thread = await h.call<{ id: Id }>('thread.create', { channelId: channel.id, botId: ledger.id });
+    return { channelId: channel.id, threadId: thread.id, ledger: ledger.id, pipeline: pipeline.id };
+  }
+  type Sent = { message: Message; runId: Id; dispatched: Array<{ botId: Id; runId: Id }> };
+
+  it('gives a message to the member whose job it is, and records why', async () => {
+    const t = await team();
+    const sent = await h.call<Sent>('message.send', { threadId: t.threadId, body: 'Find three new leads from the conference list' });
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([t.pipeline]);
+    expect(sent.message.route?.picked).toMatchObject({ botId: t.pipeline, source: 'rules' });
+    expect(sent.message.route?.intent).toBe('chat');
+    expect(sent.message.route?.runId).toBe(sent.runId);
+    expect(h.store.messages.get(sent.message.id)?.route?.picked?.botId).toBe(t.pipeline);
+    await h.orchestrator.waitFor(sent.runId);
+  });
+
+  it('keeps a follow-up with whoever answered last', async () => {
+    const t = await team();
+    const first = await h.call<Sent>('message.send', { threadId: t.threadId, body: 'Find three new leads from the conference list' });
+    await h.orchestrator.waitFor(first.runId);
+    const next = await h.call<Sent>('message.send', { threadId: t.threadId, body: 'and the second one?' });
+    expect(next.dispatched.map((d) => d.botId)).toEqual([t.pipeline]);
+    expect(next.message.route?.picked).toMatchObject({ botId: t.pipeline, source: 'sticky' });
+    await h.orchestrator.waitFor(next.runId);
+  });
+
+  it('falls back to the lead when nobody stands out, and a lead change reaches every window', async () => {
+    const t = await team();
+    const before = h.events.length;
+    await h.call('channel.update', { channelId: t.channelId, leadBotId: t.pipeline, purpose: 'Win and bill customers' });
+    const updated = h.events.slice(before).filter((e) => e.event === 'channel.updated');
+    expect(updated).toHaveLength(1);
+    expect((updated[0]!.data as { channel: { leadBotId: Id; purpose: string; memberBotIds: Id[] } }).channel).toMatchObject({
+      leadBotId: t.pipeline,
+      purpose: 'Win and bill customers',
+      memberBotIds: [t.ledger, t.pipeline],
+    });
+
+    const sent = await h.call<Sent>('message.send', { threadId: t.threadId, body: 'What should we do about the offsite next month?' });
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([t.pipeline]);
+    expect(sent.message.route?.picked).toMatchObject({ botId: t.pipeline, source: 'lead' });
+    await h.orchestrator.waitFor(sent.runId);
+  });
+
+  it('refuses a lead who is not a member', async () => {
+    const t = await team();
+    const triage = named('Triage').id;
+    await expect(h.call('channel.update', { channelId: t.channelId, leadBotId: triage })).rejects.toThrow(/lead has to be a member/);
+  });
+
+  it('a mention still wins, and nothing is picked', async () => {
+    const t = await team();
+    const sent = await h.call<Sent>('message.send', { threadId: t.threadId, body: '@Ledger find three new leads from the conference list' });
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([t.ledger]);
+    expect(sent.message.route?.picked).toBeUndefined();
+    await h.orchestrator.waitFor(sent.runId);
+  });
+
+  it('leaves a DM as it was', async () => {
+    const { botId, threadId } = await openThread('Research');
+    const sent = await h.call<Sent>('message.send', { threadId, body: 'Find three new leads from the conference list' });
+    expect(sent.dispatched.map((d) => d.botId)).toEqual([botId]);
+    expect(sent.message.route ?? null).toBeNull();
+    await h.orchestrator.waitFor(sent.runId);
+  });
+
+  it('Switch stops the first pick and starts the one chosen, on the latest message only', async () => {
+    const t = await team();
+    /* "write" holds the run on an approval, so it is still going when the person switches. */
+    const sent = await h.call<Sent>('message.send', { threadId: t.threadId, body: 'Write the new leads from the conference into the CRM' });
+    expect(sent.dispatched[0]!.botId).toBe(t.pipeline);
+    await waitForApproval();
+
+    await expect(h.call('message.reassign', { messageId: sent.message.id, botId: named('Triage').id })).rejects.toThrow(/not a member/);
+
+    const out = await h.call<{ message: Message; botMessage: Message | null }>('message.reassign', { messageId: sent.message.id, botId: t.ledger });
+    expect(h.store.runs.require(sent.runId).status).toBe('cancelled');
+    expect(out.message.route?.picked).toEqual({ botId: t.ledger, source: 'person', why: 'You switched it' });
+    expect(out.botMessage?.authorId).toBe(t.ledger);
+    expect(out.message.route?.runId).not.toBe(sent.runId);
+    const updated = eventsNamed('message.updated') as Array<{ message: Message }>;
+    expect(updated.some((u) => u.message.id === sent.message.id && u.message.route?.picked?.source === 'person')).toBe(true);
+    /* Ledger's run asks too ("Write"); answer it so the run ends. */
+    const second = await waitForApproval();
+    expect(h.store.runs.require(second.runId).botId).toBe(t.ledger);
+    await h.call('approval.decide', { approvalId: second.id, decision: 'deny' });
+    await h.orchestrator.waitFor(out.message.route!.runId!);
+
+    /* Once a newer message is in, the older one is not switched. */
+    const later = await h.call<Sent>('message.send', { threadId: t.threadId, body: '@Ledger thanks' });
+    await h.orchestrator.waitFor(later.runId);
+    await expect(h.call('message.reassign', { messageId: sent.message.id, botId: t.pipeline })).rejects.toThrow(/latest message/);
   });
 });

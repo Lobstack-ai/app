@@ -524,6 +524,51 @@ export interface Channel {
   /** A DM can't be archived -- it disappears with its bot instead. */
   archived: boolean;
   createdAt: IsoDate;
+  /*
+   * A channel as a team (tasks/2026-10-29-agent-channels.md). Migration 52.
+   * Empty / null / false on a DM and on every channel made before it, which
+   * is exactly how those behaved.
+   */
+  /** One or two sentences: what this team is for. */
+  purpose: string;
+  /** The team's shared notes: facts, decisions, open questions. Null until anything is written. */
+  brief: ChannelBrief | null;
+  /** Who coordinates and who answers when nobody stands out. Null: the first member. */
+  leadBotId: Id | null;
+  /** Members may offer to help with a message somebody else answered. */
+  proactive: boolean;
+  /** The lead's daily summary routine for this channel, when it is on. */
+  digestRoutineId: Id | null;
+}
+
+/** The team fields of a channel nobody has set up as a team: how every channel was before migration 52. */
+export const CHANNEL_TEAM_DEFAULTS: Pick<Channel, 'purpose' | 'brief' | 'leadBotId' | 'proactive' | 'digestRoutineId'> = {
+  purpose: '',
+  brief: null,
+  leadBotId: null,
+  proactive: false,
+  digestRoutineId: null,
+};
+
+/** A channel's shared brief: what every member reads before it answers there. */
+export interface ChannelBrief {
+  /** Pinned things true about this team's work. */
+  facts: BriefItem[];
+  /** What was decided. */
+  decisions: BriefItem[];
+  /** Open questions; resolved ones drop off. */
+  questions: BriefItem[];
+  updatedAt: IsoDate;
+}
+
+export interface BriefItem {
+  id: Id;
+  text: string;
+  /** 'person', or the id of the agent that wrote it. */
+  by: 'person' | Id;
+  at: IsoDate;
+  /** The message it came from, when it came from one. */
+  messageId?: Id | null;
 }
 
 export type ThreadStatus = 'open' | 'archived';
@@ -679,6 +724,12 @@ export interface Message {
    * buttons. Null for every other message. Migration 51.
    */
   ask?: MessageAsk | null;
+  /**
+   * Set on a member's part of a team run in a channel: the lead's message
+   * this part belongs to. Such a message is drawn inside the lead's reply,
+   * not in the flow. Null for every other message. Migration 52.
+   */
+  partOf?: Id | null;
 }
 
 /** A question an agent put to the person, with the answers it expects. */

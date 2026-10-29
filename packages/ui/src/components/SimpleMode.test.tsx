@@ -1,3 +1,4 @@
+import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Channel } from '@harness/core';
@@ -20,6 +21,7 @@ const channel: Channel = {
   workspaceId: 'ws',
   kind: 'channel',
   name: '#eng',
+  ...CHANNEL_TEAM_DEFAULTS,
   memberBotIds: [],
   archived: false,
   createdAt: '2026-10-25T09:00:00.000Z',

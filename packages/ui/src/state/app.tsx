@@ -87,6 +87,7 @@ const EVENTS: EventName[] = [
   'routine.removed',
   'bot.updated',
   'thread.updated',
+  'channel.updated',
   'artifact.created',
   'provider.changed',
   'provider.signInStarted',
@@ -901,10 +902,8 @@ export class Actions {
    * Make a channel, and put it in the rail without asking for the workspace
    * again.
    *
-   * There is no `channel.created` event in the protocol, so this reply is the
-   * only notice this client gets -- and the only notice any client gets. A
-   * second window will not see the new channel until it reconnects; that is a
-   * gap in the protocol, not something this method can paper over.
+   * The reply is put in at once rather than waiting for `channel.updated`,
+   * which reaches every other window too, so the view can open on it.
    *
    * The failure comes back rather than being toasted, for the same reason the
    * routine form's does: "there is already a channel called #eng" is a sentence
@@ -1128,10 +1127,10 @@ export class Actions {
    * Delete a channel.
    *
    * Mirrors `archiveBot`: the daemon closes every member's live session on
-   * every thread in the channel before flagging it, and there is no
-   * `channel.archived` event (channels have never had one — see
-   * `createChannel`'s note above), so this client patches its own copy the
-   * same way `createChannel`/`setChannelMembers` already do.
+   * every thread in the channel before flagging it, then sends
+   * `channel.updated`; this client patches its own copy at once anyway, the
+   * same way `createChannel`/`setChannelMembers` do, so the view moves off it
+   * without waiting.
    */
   async deleteChannel(channelId: Id): Promise<void> {
     try {

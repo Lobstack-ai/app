@@ -93,8 +93,11 @@ import {
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import { VENDORS } from '../lib/provider.js';
 import {
+  CHANNEL_TEAM_DEFAULTS,
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
+  isFollowUp,
+  pickByRules,
   composeMemorySections,
   fitMemory,
 } from '@harness/core';
@@ -301,6 +304,7 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'dm',
     name: 'Repo Watcher',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_repo'],
     archived: false,
     createdAt: iso(96 * DAY),
@@ -310,6 +314,7 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'dm',
     name: 'Inbox Triage',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_triage'],
     archived: false,
     createdAt: iso(88 * DAY),
@@ -319,6 +324,7 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'dm',
     name: 'Ledger',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_ledger'],
     archived: false,
     createdAt: iso(40 * DAY),
@@ -328,6 +334,7 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'channel',
     name: '#eng',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_repo', 'bot_triage'],
     archived: false,
     createdAt: iso(80 * DAY),
@@ -337,6 +344,7 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'channel',
     name: '#ops',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger'],
     archived: false,
     createdAt: iso(80 * DAY),
@@ -446,6 +454,18 @@ const threads: Thread[] = [
     status: 'open',
     createdAt: iso(2 * DAY),
     lastActiveAt: iso(2 * DAY),
+    skillHintDismissedAt: null,
+  },
+  /* The channel picks who answers (agent channels, step 1): nobody named, each message went to whose job it is. */
+  {
+    id: 'th_ops_pick',
+    channelId: 'ch_ops',
+    title: 'Unpaid invoices from September',
+    runtimeSessionId: null,
+    botId: 'bot_repo',
+    status: 'open',
+    createdAt: iso(10 * MIN),
+    lastActiveAt: iso(90 * 1000),
     skillHintDismissedAt: null,
   },
 ];
@@ -882,6 +902,91 @@ const messages: Message[] = [
     parentId: null,
     triggerDepth: 0,
     createdAt: iso(2 * DAY),
+  },
+  {
+    id: 'msg_pk_h1',
+    threadId: 'th_ops_pick',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Which of the September invoices are still unpaid?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(9 * MIN),
+    route: {
+      intent: 'chat',
+      confidence: 1,
+      source: 'default',
+      reason: 'A conversation',
+      botId: 'bot_ledger',
+      picked: { botId: 'bot_ledger', source: 'rules', why: 'Mentions unpaid and invoice' },
+    },
+  },
+  {
+    id: 'msg_pk_b1',
+    threadId: 'th_ops_pick',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: [
+      'Three are still open, $6,840 in all:',
+      '',
+      '| Invoice | Customer | Amount | Due |',
+      '|---|---|---|---|',
+      '| INV-2291 | Acme Dental | $3,200 | 30 Sep |',
+      '| INV-2304 | Northside Florist | $1,940 | 7 Oct |',
+      '| INV-2310 | Kettle & Co | $1,700 | 14 Oct |',
+      '',
+      'Acme is the only one more than three weeks late.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_pk_h1',
+    triggerDepth: 1,
+    createdAt: iso(8 * MIN),
+  },
+  {
+    id: 'msg_pk_h2',
+    threadId: 'th_ops_pick',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Can someone write to the Acme contact and let them know theirs is overdue? Keep it friendly.',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(2 * MIN),
+    route: {
+      intent: 'chat',
+      confidence: 1,
+      source: 'default',
+      reason: 'A conversation',
+      botId: 'bot_triage',
+      picked: { botId: 'bot_triage', source: 'model', why: 'Writing to a customer is Inbox Triage’s job' },
+    },
+  },
+  {
+    id: 'msg_pk_b2',
+    threadId: 'th_ops_pick',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: [
+      'Here is a draft to Dana at Acme Dental:',
+      '',
+      '> Hi Dana, a quick note that invoice INV-2291 for $3,200 was due on 30 September and is still open on our side.',
+      '> If it has already gone out, thank you, and please ignore this. If not, could you let me know when to expect it?',
+      '',
+      'I have not sent it. Say the word and it goes from support@.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_pk_h2',
+    triggerDepth: 1,
+    createdAt: iso(90 * 1000),
   },
 ];
 
@@ -2889,12 +2994,17 @@ export class FixtureTransport implements Transport {
             (p['memberBotIds'] as string[] | undefined) ?? [],
           );
         case 'channel.update':
-          return this.#setChannelMembers(
-            String(p['channelId']),
-            (p['memberBotIds'] as string[] | undefined) ?? [],
-          );
-        case 'channel.archive':
+          return this.#updateChannel(p as MethodParams['channel.update']);
+        case 'channel.archive': {
+          const channel = channels.find((c) => c.id === p['channelId']);
+          if (channel) {
+            channel.archived = true;
+            this.#emit('channel.updated', { channel });
+          }
           return { ok: true };
+        }
+        case 'message.reassign':
+          return this.#reassign(String(p['messageId']), String(p['botId']));
         case 'workspace.update':
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
         case 'memory.list': {
@@ -3782,10 +3892,48 @@ export class FixtureTransport implements Transport {
   }
 
   /** Post a message and play a short, plausible run back over the event stream. */
+  /**
+   * Who answers a message nobody was named in, the way the daemon picks
+   * (server/channelPick.ts): sticky, rules, then the lead. No light model here.
+   */
+  #pick(thread: Thread, body: string): NonNullable<Message['route']>['picked'] | null {
+    const channel = channels.find((c) => c.id === thread.channelId);
+    if (!channel || channel.kind !== 'channel') return null;
+    const members = channel.memberBotIds
+      .map((id) => bots.find((b) => b.id === id))
+      .filter((b): b is Bot => Boolean(b) && !b!.archived);
+    if (members.length < 2) return null;
+    const lower = body.toLowerCase();
+    if (members.some((b) => lower.includes(`@${b.name.toLowerCase()}`))) return null;
+    const pickMembers = members.map((b) => ({
+      id: b.id,
+      name: b.name,
+      role: b.role,
+      systemPrompt: b.systemPrompt,
+      apps: b.connectorIds.flatMap((id) => {
+        const c = connectors.find((x) => x.id === id);
+        return c ? [c.kind, c.label] : [];
+      }),
+    }));
+    const history = messages.filter((m) => m.threadId === thread.id && !m.partOf);
+    const lastBot = [...history].reverse().find((m) => m.authorKind === 'bot');
+    if (lastBot && members.some((b) => b.id === lastBot.authorId)) {
+      const repliesToAsk = history.at(-1)?.id === lastBot.id && Boolean(lastBot.ask);
+      if (isFollowUp({ text: body, lastBotId: lastBot.authorId, repliesToAsk, members: pickMembers })) {
+        return { botId: lastBot.authorId, source: 'sticky', why: repliesToAsk ? 'Answering its question' : 'Carrying on from its last reply' };
+      }
+    }
+    const rules = pickByRules(body, pickMembers);
+    if (rules) return { botId: rules.botId, source: 'rules', why: rules.why };
+    const lead = members.find((b) => b.id === channel.leadBotId) ?? members[0]!;
+    return { botId: lead.id, source: 'lead', why: channel.leadBotId === lead.id ? 'Leads this channel' : 'First in this channel' };
+  }
+
   #send(threadId: string, body: string, botId?: string): MethodResults['message.send'] {
     const thread = threads.find((t) => t.id === threadId) ?? (threads[0] as Thread);
+    const picked = botId ? null : this.#pick(thread, body);
     const bot =
-      bots.find((b) => b.id === (botId ?? thread.botId)) ?? (bots[0] as Bot);
+      bots.find((b) => b.id === (botId ?? picked?.botId ?? thread.botId)) ?? (bots[0] as Bot);
     this.#seq += 1;
     const n = this.#seq;
     const human: Message = {
@@ -3800,9 +3948,54 @@ export class FixtureTransport implements Transport {
       parentId: null,
       triggerDepth: 0,
       createdAt: new Date().toISOString(),
+      ...(picked ? { route: { intent: 'chat' as const, confidence: 1, source: 'default' as const, reason: 'A conversation', botId: bot.id, picked } } : {}),
     };
     messages.push(human);
+    const { reply, run } = this.#reply(threadId, bot, body, n);
+    if (human.route) human.route.runId = run.id;
 
+    // `dispatched` is the whole answer now that one message can address several
+    // bots; this fixture starts exactly one, so it carries the one entry that
+    // `runId` and `botMessage` are the first of.
+    return {
+      message: human,
+      botMessage: reply,
+      runId: run.id,
+      dispatched: [{ botId: bot.id, runId: run.id, messageId: reply.id }],
+    };
+  }
+
+  /**
+   * Switch: another member answers the person's latest message
+   * (`message.reassign`), with the daemon's checks.
+   */
+  #reassign(messageId: string, botId: string): MethodResults['message.reassign'] {
+    const m = messages.find((x) => x.id === messageId);
+    if (!m || m.authorKind !== 'human') throw new RequestError('NOT_FOUND', 'That message is not there to switch.');
+    const thread = threads.find((t) => t.id === m.threadId);
+    const channel = channels.find((c) => c.id === thread?.channelId);
+    if (!thread || !channel || channel.kind !== 'channel') throw new RequestError('BAD_REQUEST', 'Only a channel has someone else to switch to.');
+    const bot = bots.find((b) => b.id === botId && !b.archived);
+    if (!bot || !channel.memberBotIds.includes(botId)) throw new RequestError('BAD_REQUEST', 'That agent is not a member of this channel.');
+    const latest = messages.filter((x) => x.threadId === thread.id && x.authorKind === 'human').at(-1);
+    if (latest?.id !== m.id) throw new RequestError('CONFLICT', 'Only your latest message can go to someone else. Ask them in a new message.');
+    const before = m.route ?? { intent: 'chat' as const, confidence: 1, source: 'default' as const, reason: 'A conversation', botId: thread.botId };
+    if ((before.picked?.botId ?? before.botId) === botId) return { message: m, botMessage: null };
+    const running = runs.find((r) => r.id === before.runId && (r.status === 'running' || r.status === 'awaiting_approval'));
+    if (running) {
+      running.status = 'cancelled';
+      running.endedAt = new Date().toISOString();
+      this.#emit('run.updated', { run: running });
+    }
+    this.#seq += 1;
+    const { reply, run } = this.#reply(thread.id, bot, m.bodyMd, this.#seq);
+    m.route = { ...before, botId, runId: run.id, picked: { botId, source: 'person', why: 'You switched it' } };
+    this.#emit('message.updated', { message: m });
+    return { message: m, botMessage: reply };
+  }
+
+  /** A streamed reply from `bot`, with a short trace, as a mock run produces. */
+  #reply(threadId: string, bot: Bot, body: string, n: number): { reply: Message; run: Run } {
     const reply: Message = {
       id: `msg_b${n}`,
       threadId,
@@ -3886,6 +4079,7 @@ export class FixtureTransport implements Transport {
     ];
     chunks.forEach((text, i) => {
       this.#later(600 + i * 260, () => {
+        if (run.status === 'cancelled') return;
         reply.bodyMd += text;
         this.#emit('message.delta', { messageId: reply.id, threadId, text });
       });
@@ -3913,6 +4107,8 @@ export class FixtureTransport implements Transport {
     };
     steps.push(finalStep);
     this.#later(600 + chunks.length * 260 + 200, () => {
+      /* Switched away from (`message.reassign`): it stops where it was. */
+      if (run.status === 'cancelled') return;
       this.#emit('step.created', { step: finalStep, toolCall: null });
       run.status = 'done';
       run.endedAt = new Date().toISOString();
@@ -3934,16 +4130,7 @@ export class FixtureTransport implements Transport {
       this.#emit('run.updated', { run });
       this.#emit('message.updated', { message: reply });
     });
-
-    // `dispatched` is the whole answer now that one message can address several
-    // bots; this fixture starts exactly one, so it carries the one entry that
-    // `runId` and `botMessage` are the first of.
-    return {
-      message: human,
-      botMessage: reply,
-      runId: run.id,
-      dispatched: [{ botId: bot.id, runId: run.id, messageId: reply.id }],
-    };
+    return { reply, run };
   }
 
   #decide(
@@ -4207,6 +4394,7 @@ export class FixtureTransport implements Transport {
       workspaceId: workspace.id,
       kind: 'dm',
       name: bot.name,
+      ...CHANNEL_TEAM_DEFAULTS,
       memberBotIds: [bot.id],
       createdAt: new Date().toISOString(),
       archived: false,
@@ -4230,10 +4418,8 @@ export class FixtureTransport implements Transport {
    * Two details are copied deliberately rather than approximated. The name is
    * trimmed and loses a leading `#`, because that is exactly what `rpc.ts`
    * does, and a fixture that stored `#design` while the daemon stored `design`
-   * would hide a display bug until someone ran the real thing. And nothing is
-   * emitted: the protocol has no `channel.created` event, so the reply is the
-   * only notice a client gets -- a fixture that broadcast one would make the
-   * rail look self-updating in a demo and stale in production.
+   * would hide a display bug until someone ran the real thing. And it emits
+   * `channel.updated`, as the daemon does for every write to a channel.
    */
   #createChannel(name: string, memberBotIds: string[]): Channel {
     const clean = name.trim().replace(/^#/, '');
@@ -4244,19 +4430,30 @@ export class FixtureTransport implements Transport {
       workspaceId: workspace.id,
       kind: 'channel',
       name: clean,
+      ...CHANNEL_TEAM_DEFAULTS,
       memberBotIds: [...memberBotIds],
       archived: false,
       createdAt: new Date().toISOString(),
     };
     channels.push(channel);
+    this.#emit('channel.updated', { channel });
     return channel;
   }
 
-  /** Replace the member list, as `store.channels.setMembers` does. */
-  #setChannelMembers(channelId: string, memberBotIds: string[]): Channel {
-    const channel = channels.find((c) => c.id === channelId);
-    if (!channel) throw new RequestError('not_found', `channel not found: ${channelId}`);
-    channel.memberBotIds = [...memberBotIds];
+  /** `channel.update` with the daemon's rules: only what is sent changes, and a lead must be a member. */
+  #updateChannel(p: MethodParams['channel.update']): Channel {
+    const channel = channels.find((c) => c.id === p.channelId);
+    if (!channel) throw new RequestError('not_found', `channel not found: ${p.channelId}`);
+    const members = p.memberBotIds ?? channel.memberBotIds;
+    if (p.leadBotId != null && !members.includes(p.leadBotId)) {
+      throw new RequestError('BAD_REQUEST', 'The lead has to be a member of the channel.');
+    }
+    channel.memberBotIds = [...members];
+    if (p.purpose !== undefined) channel.purpose = p.purpose.trim().slice(0, 500);
+    if (p.leadBotId !== undefined) channel.leadBotId = p.leadBotId;
+    else if (channel.leadBotId && !members.includes(channel.leadBotId)) channel.leadBotId = null;
+    if (p.proactive !== undefined) channel.proactive = Boolean(p.proactive);
+    this.#emit('channel.updated', { channel });
     return channel;
   }
 
@@ -5238,7 +5435,7 @@ bots.push({
   createdAt: iso(12 * DAY),
   updatedAt: iso(2 * DAY),
 });
-channels.push({ id: 'ch_dm_studio', workspaceId: workspace.id, kind: 'dm', name: 'Hailey', memberBotIds: ['bot_studio'], archived: false, createdAt: iso(12 * DAY) });
+channels.push({ id: 'ch_dm_studio', workspaceId: workspace.id, kind: 'dm', name: 'Hailey', ...CHANNEL_TEAM_DEFAULTS, memberBotIds: ['bot_studio'], archived: false, createdAt: iso(12 * DAY) });
 threads.push({
   id: 'th_studio_sunset',
   channelId: 'ch_dm_studio',

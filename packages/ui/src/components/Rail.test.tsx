@@ -1,3 +1,4 @@
+import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Channel } from '@harness/core';
@@ -29,6 +30,7 @@ function channel(patch: Partial<Channel> = {}): Channel {
     workspaceId: 'ws',
     kind: 'channel',
     name: '#eng',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_repo'],
     archived: false,
     createdAt: new Date().toISOString(),
