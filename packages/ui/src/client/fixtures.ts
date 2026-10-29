@@ -100,6 +100,11 @@ import {
   pickByRules,
   composeMemorySections,
   fitMemory,
+  addBriefItem,
+  briefText,
+  personBrief,
+  removeBriefItems,
+  type ChannelBrief,
 } from '@harness/core';
 import productConfig from '../../../../product.config.json';
 import {
@@ -298,6 +303,29 @@ const bots: Bot[] = [
   },
 ];
 
+/**
+ * #ops's shared brief (agent channels, step 3): what the person pinned, what
+ * the agents noted -- two of them in the month-end check (run_tm_lead's
+ * update_brief steps) -- and what the team is waiting on.
+ */
+const OPS_BRIEF: ChannelBrief = {
+  facts: [
+    { id: 'brf_ops_f1', text: 'Invoices go out on the 1st; payment is due in 30 days.', by: 'person', at: iso(30 * DAY), messageId: null },
+    { id: 'brf_ops_f2', text: 'Payouts run every Friday at 10:00 from Stripe.', by: 'person', at: iso(30 * DAY), messageId: null },
+    { id: 'brf_ops_f3', text: 'Billing questions arrive at support@; Inbox Triage answers the simple ones.', by: 'bot_triage', at: iso(9 * DAY), messageId: null },
+    { id: 'brf_ops_f4', text: 'The payout export runs nightly at 02:00 and is paused during deploys.', by: 'bot_ledger', at: iso(39 * MIN), messageId: null },
+  ],
+  decisions: [
+    { id: 'brf_ops_d1', text: 'Anything more than three weeks late gets a friendly reminder before anyone calls.', by: 'person', at: iso(12 * DAY), messageId: null },
+    { id: 'brf_ops_d2', text: 'Invoice copies go out as a Stripe link, not an attachment.', by: 'bot_ledger', at: iso(3 * DAY), messageId: null },
+  ],
+  questions: [
+    { id: 'brf_ops_q1', text: "Re-run Tuesday's skipped payout export now, or catch it up in Friday's?", by: 'bot_ledger', at: iso(39 * MIN), messageId: null },
+    { id: 'brf_ops_q2', text: 'Can Kettle & Co move the INV-2310 due date to 31 Oct?', by: 'bot_triage', at: iso(38 * MIN), messageId: null },
+  ],
+  updatedAt: iso(38 * MIN),
+};
+
 const channels: Channel[] = [
   {
     id: 'ch_dm_repo',
@@ -345,6 +373,9 @@ const channels: Channel[] = [
     kind: 'channel',
     name: '#ops',
     ...CHANNEL_TEAM_DEFAULTS,
+    purpose: 'Keep the money side of Northwind running: invoices, payouts, and what customers ask about them.',
+    leadBotId: 'bot_ledger',
+    brief: OPS_BRIEF,
     memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger'],
     archived: false,
     createdAt: iso(80 * DAY),
@@ -478,6 +509,18 @@ const threads: Thread[] = [
     status: 'open',
     createdAt: iso(40 * MIN),
     lastActiveAt: iso(31 * MIN),
+    skillHintDismissedAt: null,
+  },
+  /* The shared brief (agent channels, step 3): Inbox Triage is noting an open question for the team as it works. */
+  {
+    id: 'th_ops_brief',
+    channelId: 'ch_ops',
+    title: 'Kettle & Co want a later due date',
+    runtimeSessionId: null,
+    botId: 'bot_triage',
+    status: 'open',
+    createdAt: iso(2 * MIN),
+    lastActiveAt: iso(10 * 1000),
     skillHintDismissedAt: null,
   },
   /* The same, still going: one part back, one still working, the lead waiting on it. */
@@ -1099,6 +1142,33 @@ const messages: Message[] = [
     createdAt: iso(4 * MIN),
   },
   {
+    id: 'msg_br_h1',
+    threadId: 'th_ops_brief',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Kettle & Co emailed again about INV-2310. Can you deal with it?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(2 * MIN),
+    route: { intent: 'chat', confidence: 1, source: 'default', reason: 'A conversation', botId: 'bot_triage', runId: 'run_br', picked: { botId: 'bot_triage', source: 'rules', why: 'Mentions emailed and due' } },
+  },
+  {
+    id: 'msg_br_bot',
+    threadId: 'th_ops_brief',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: '',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_br_h1',
+    triggerDepth: 1,
+    createdAt: iso(2 * MIN - 1_000),
+  },
+  {
     id: 'msg_tl_lead',
     threadId: 'th_ops_team_live',
     authorKind: 'bot',
@@ -1196,6 +1266,23 @@ const runs: Run[] = [
     endedAt: iso(38 * MIN - 5_000),
     routineId: null,
     initiator: 'handoff',
+  },
+  {
+    id: 'run_br',
+    messageId: 'msg_br_bot',
+    threadId: 'th_ops_brief',
+    botId: 'bot_triage',
+    status: 'running',
+    prompt: 'Kettle & Co emailed again about INV-2310. Can you deal with it?',
+    error: null,
+    tokensIn: 2_100,
+    tokensOut: 90,
+    tokensCached: 0,
+    costUsd: 0.0031,
+    startedAt: iso(2 * MIN),
+    endedAt: null,
+    routineId: null,
+    initiator: 'person',
   },
   {
     id: 'run_tl_lead',
@@ -1434,6 +1521,101 @@ interface StepSeed {
 }
 
 const stepSeeds: StepSeed[] = [
+  /* Inbox Triage, live: read the email, then put the question to the team's brief. */
+  {
+    runId: 'run_br',
+    kind: 'tool',
+    summary: 'gmail/read_email',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 900,
+    agoMs: 100 * 1000,
+    tool: { server: 'gmail', tool: 'read_email', readOnly: true, ok: true, args: { id: 'kettle-2310' }, result: { from: 'Kettle & Co', subject: 'INV-2310 due date' } },
+  },
+  {
+    runId: 'run_br',
+    kind: 'tool',
+    summary: 'harness/update_brief',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 20,
+    agoMs: 10 * 1000,
+    tool: {
+      server: 'harness',
+      tool: 'update_brief',
+      readOnly: true,
+      ok: true,
+      args: { add: { kind: 'question', text: 'Can Kettle & Co move the INV-2310 due date to 31 Oct?' } },
+      result: { ok: true, added: { id: 'brf_ops_q2', kind: 'question' } },
+    },
+  },
+  /* The month-end lead: split the work, then noted what the team will need (agent channels, step 3). */
+  {
+    runId: 'run_tm_lead',
+    kind: 'tool',
+    summary: 'harness/split_work',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 61_000,
+    agoMs: 40 * MIN - 5_000,
+    tool: {
+      server: 'harness',
+      tool: 'split_work',
+      readOnly: false,
+      ok: true,
+      args: { tasks: [{ bot: 'Inbox Triage', task: 'Find customer emails about invoices this week' }, { bot: 'Repo Watcher', task: 'Check the payout-export job ran every night this week' }] },
+      result: { ok: true, results: [{ bot: 'Inbox Triage', ok: true }, { bot: 'Repo Watcher', ok: true }] },
+    },
+  },
+  {
+    runId: 'run_tm_lead',
+    kind: 'tool',
+    summary: 'harness/update_brief',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 20,
+    agoMs: 39 * MIN + 10_000,
+    tool: {
+      server: 'harness',
+      tool: 'update_brief',
+      readOnly: true,
+      ok: true,
+      args: { add: { kind: 'fact', text: 'The payout export runs nightly at 02:00 and is paused during deploys.' } },
+      result: { ok: true, added: { id: 'brf_ops_f4', kind: 'fact' } },
+    },
+  },
+  {
+    runId: 'run_tm_lead',
+    kind: 'tool',
+    summary: 'harness/update_brief',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 20,
+    agoMs: 39 * MIN + 5_000,
+    tool: {
+      server: 'harness',
+      tool: 'update_brief',
+      readOnly: true,
+      ok: true,
+      args: { add: { kind: 'question', text: "Re-run Tuesday's skipped payout export now, or catch it up in Friday's?" } },
+      result: { ok: true, added: { id: 'brf_ops_q1', kind: 'question' } },
+    },
+  },
   /* The live team part: Repo Watcher is looking at the export job's runs. */
   {
     runId: 'run_tl_p2',
@@ -3411,8 +3593,11 @@ export class FixtureTransport implements Transport {
           const m = messages.find((x) => x.id === p['messageId'])!;
           m.decidedAt = p['decided'] ? new Date().toISOString() : null;
           this.#emit('message.updated', { message: m });
+          this.#decisionInBrief(m, Boolean(p['decided']));
           return m;
         }
+        case 'channel.setBrief':
+          return this.#setBrief(p as unknown as MethodParams['channel.setBrief']);
         case 'bot.memoryPreview': {
           // The same two core functions the daemon uses, so the demo trims
           // exactly as a real workspace would.
@@ -4729,6 +4914,39 @@ export class FixtureTransport implements Transport {
     if (p.proactive !== undefined) channel.proactive = Boolean(p.proactive);
     this.#emit('channel.updated', { channel });
     return channel;
+  }
+
+  /** `channel.setBrief` with the daemon's rules (core `personBrief`): one line each, no repeats, caps, theirs once touched. */
+  #setBrief(p: MethodParams['channel.setBrief']): Channel {
+    const channel = channels.find((c) => c.id === p.channelId);
+    if (!channel) throw new RequestError('not_found', `channel not found: ${p.channelId}`);
+    if (channel.kind !== 'channel') throw new RequestError('BAD_REQUEST', 'Only a channel has a brief, not a direct message.');
+    this.#seq += 1;
+    const seq = this.#seq;
+    let n = 0;
+    channel.brief = personBrief(channel.brief, p.brief, new Date().toISOString(), () => `brf_new_${seq}_${++n}`);
+    this.#emit('channel.updated', { channel });
+    return channel;
+  }
+
+  /** "Mark as Decision" in a channel notes it in the brief; unmarking takes it out (server briefTool.ts). */
+  #decisionInBrief(m: Message, decided: boolean): void {
+    const thread = threads.find((t) => t.id === m.threadId);
+    const channel = thread ? channels.find((c) => c.id === thread.channelId) : undefined;
+    if (!channel || channel.kind !== 'channel') return;
+    const at = new Date().toISOString();
+    if (!decided) {
+      const next = removeBriefItems(channel.brief, (i, kind) => kind === 'decision' && i.messageId === m.id, at);
+      if (next === channel.brief) return;
+      channel.brief = next;
+    } else {
+      if (channel.brief?.decisions.some((d) => d.messageId === m.id)) return;
+      this.#seq += 1;
+      const r = addBriefItem(channel.brief, { kind: 'decision', text: briefText(m.bodyMd.replace(/[*_`#>]+/g, ' ')), by: 'person', at, id: `brf_new_${this.#seq}`, messageId: m.id });
+      if (!r.ok) return;
+      channel.brief = r.brief;
+    }
+    this.#emit('channel.updated', { channel });
   }
 
   #updateBot(botId: string, patch: Partial<Bot>): Bot {

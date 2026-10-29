@@ -40,6 +40,7 @@ export * from './jobs.js';
 export * from './router.js';
 export * from './channelPick.js';
 export * from './teamRun.js';
+export * from './channelBrief.js';
 export { diffLines, splitLines, unifiedDiff } from './lineDiff.js';
 export * from './taste.js';
 export * from './computer.js';

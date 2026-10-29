@@ -95,6 +95,7 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   request_connector: ['Ask for an app', 'Asked for an app'],
   list_connectors: ['Check its apps', 'Checked its apps'],
   attach_skill: ['Add a skill', 'Added a skill'],
+  update_brief: ['Update the channel brief', 'Updated the channel brief'],
   list_skills: ['Look for a skill', 'Looked for a skill'],
 };
 
@@ -200,12 +201,25 @@ const DEFINITE = new Set(['latest', 'last', 'current', 'next', 'recent', 'first'
 /** Verbs that do something through an app ("with Gmail"); the rest happen in it ("in Notion"). */
 const THROUGH = new Set(['send', 'forward', 'reply', 'pay', 'charge', 'generate', 'transfer', 'refund', 'book', 'invite', 'share']);
 
+/**
+ * Whether a word reads as a plural: "runs", "issues", "branches" -- not
+ * "status", "address", "analysis", whose -s is their own.
+ */
+function plural(word: string): boolean {
+  return word.length > 2 && word.endsWith('s') && !/(ss|us|is)$/.test(word);
+}
+
 function withArticle(object: string[]): string {
   if (object.length === 0) return '';
   const head = object[0]!;
   if (DEFINITE.has(head)) return `the ${object.join(' ')}`;
-  // "pull request", "email" -> countable singular gets an article; plurals and mass nouns do not.
-  if (COUNTABLE.has(head) && !head.endsWith('s')) {
+  /*
+   * "pull request", "email" -> a countable singular gets an article; plurals
+   * and mass nouns do not. A compound's number is its LAST word: "workflow
+   * runs" is plural though "workflow" is countable ("Listed workflow runs",
+   * not "Listed a workflow runs").
+   */
+  if (COUNTABLE.has(head) && !object.some(plural)) {
     return `${VOWEL.test(head) ? 'an' : 'a'} ${object.join(' ')}`;
   }
   return object.join(' ');
@@ -280,13 +294,34 @@ export function splitToolId(id: string): { server: string; tool: string } | null
 }
 
 /**
+ * `update_brief`, said by what it did: the same tool notes a decision, adds a
+ * question or settles one, and "Updated brief" would hide which (agent
+ * channels, step 3). Read from the call's arguments.
+ */
+function briefStep(argsJson: string | undefined): string {
+  let a: { add?: { kind?: unknown }; resolve?: unknown } = {};
+  try {
+    a = (JSON.parse(argsJson ?? '{}') ?? {}) as typeof a;
+  } catch {
+    /* Unreadable arguments: the plain sentence below. */
+  }
+  const kind = a.add?.kind;
+  if (kind === 'decision') return 'Noted a decision for the team';
+  if (kind === 'fact') return 'Noted a fact for the team';
+  if (kind === 'question') return 'Added an open question';
+  if (typeof a.resolve === 'string') return 'Marked a question answered';
+  return 'Updated the channel brief';
+}
+
+/**
  * What a step says in simple mode. A step's summary is the raw `server/tool`
  * when the runtime wrote it (orchestrator.ts) -- that one is humanised -- and
  * a sentence when a person or a plan wrote it, which is kept.
  */
-export function stepLabel(summary: string, call?: { server: string; tool: string } | null): string {
+export function stepLabel(summary: string, call?: { server: string; tool: string; argsJson?: string } | null): string {
   const raw = summary.trim();
   if (call && (raw === `${call.server}/${call.tool}` || raw === call.tool || raw === '')) {
+    if (call.tool === 'update_brief' && OWN.has(call.server.toLowerCase())) return briefStep(call.argsJson);
     return humanTool(call.server, call.tool, 'past');
   }
   const id = splitToolId(raw);

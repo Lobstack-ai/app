@@ -174,6 +174,32 @@ Caps: 20 facts, 20 decisions, 10 questions, 280 chars each; oldest drop first
 - **Mark as Decision** on a message (exists) also adds a decision item.
 - RPC `channel.setBrief { channelId, brief }` for the person's edits.
 
+**As built (step 3):**
+- Core `channelBrief.ts`: `addBriefItem` / `removeBriefItems` / `personBrief`
+  / `briefBlock`. Near-identical = same words once case and punctuation go, or
+  ≥ 80% shared words (both ≥ 4 distinct). An agent's note that only fits by
+  dropping a person-pinned one is refused (`full`); only the person's own add
+  prunes the person's oldest. Ids are `brf_…`.
+- The block lists who is on the team ("Ledger (lead): keeps the books",
+  "(you)"), the notes with their ids (so a question can be resolved), and the
+  how-to line; when over budget, questions, then decisions, then facts, the
+  person's and newest first, and the rest counted. It is in every channel
+  turn, even with no notes yet (the team list is what step 4 needs). Its fixed
+  words avoid the ones the mock engine acts on (read, list, write, send...).
+- `update_brief` (server `briefTool.ts`) is `readOnly` (no card on any setting
+  but "always ask", like `propose_plan`), writes nothing in a dry run, and
+  only resolves questions: facts and decisions are the person's to remove.
+  Agent notes have no `messageId`; "Mark as Decision" notes carry it, by
+  `person`, and unmarking removes exactly that note.
+- `channel.setBrief` takes `{ facts?, decisions?, questions? }` of
+  `{ id?, text }`: an item sent back unchanged keeps its author; one written
+  or reworded is the person's. No protocol bump (8 already names it).
+- Simple mode says the step from its arguments (`stepLabel` reads
+  `argsJson`): "Noted a decision for the team", "Noted a fact for the team",
+  "Added an open question", "Marked a question answered" -- the live line under
+  a working agent. Demo: #ops has a purpose, Ledger as lead and a brief; the
+  thread "Kettle & Co want a later due date" shows the live step.
+
 ## 4. Agents ask teammates before the person
 
 - `ask_teammate` gains `wait?: boolean` (default false). With `wait: true` in
@@ -185,6 +211,15 @@ Caps: 20 facts, 20 decisions, 10 questions, 280 chars each; oldest drop first
   handler does not block it (no hard rule), but the channel prompt block lists
   who knows what (teammates' roles) to make it easy.
 - Questions the team raises go into the brief's `questions`.
+
+**As built (step 4):**
+- `ask_teammate { wait: true }` waits `ASK_WAIT_MS` (120 s) through
+  `awaitRuns` and returns `{ ok, asked, reply }`; past the deadline
+  `{ ok, asked, note: still working }` and the teammate carries on; a teammate
+  run that failed returns `ok: false` with why. Without a person watching it
+  does not wait (the tool is not offered then anyway). All refusals as before.
+- ask_human's description gains the channel line only in a channel run; the
+  "## This channel" block carries the same rule.
 
 ## 5. Agents that speak up (opt-in)
 

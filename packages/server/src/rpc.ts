@@ -11,6 +11,8 @@ import {
   composeMemorySections,
   fitMemory,
   newId,
+  nowIso,
+  personBrief,
   PROTOCOL_VERSION,
   ProtocolError,
   TRIGGER_CATALOG_INFO,
@@ -146,7 +148,7 @@ import type { ReviewService } from './review.js';
 import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
 import { distilSkill } from './skills-distill.js';
-import { rememberSecretForRedaction, type SecretVault } from './vault.js';
+import { redact, rememberSecretForRedaction, type SecretVault } from './vault.js';
 import { PaymentService } from './payments/service.js';
 import {
   ReportSendError,
@@ -738,6 +740,32 @@ export const handlers: HandlerMap = {
     }
     deps.bus.emit('channel.updated', { channel });
     return channel;
+  },
+
+  /*
+   * The person's edit of the brief (the channel home, step 6). Core's
+   * `personBrief` does the rules -- one line each, no repeats, caps, theirs
+   * once they touched it -- so an edit can never leave a brief the prompt
+   * block or update_brief would not have made. Redacted like everything an
+   * agent's prompt will carry.
+   */
+  'channel.setBrief': (p, deps) => {
+    const channel = deps.store.channels.require(p.channelId);
+    if (channel.kind !== 'channel') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Only a channel has a brief, not a direct message.');
+    }
+    if (!p.brief || typeof p.brief !== 'object') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A brief is its facts, decisions and questions.');
+    }
+    const clean = (list: unknown): unknown =>
+      Array.isArray(list)
+        ? list.map((i) => (i && typeof i === 'object' ? { ...(i as object), text: redact(String((i as { text?: unknown }).text ?? '')) } : i))
+        : list;
+    const incoming = { facts: clean(p.brief.facts), decisions: clean(p.brief.decisions), questions: clean(p.brief.questions) };
+    const brief = personBrief(channel.brief, incoming, nowIso(), () => newId('brf'));
+    const updated = deps.store.channels.update(channel.id, { brief });
+    deps.bus.emit('channel.updated', { channel: updated });
+    return updated;
   },
 
   /**

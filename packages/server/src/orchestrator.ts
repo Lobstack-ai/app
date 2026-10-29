@@ -24,6 +24,7 @@ import {
   billToFor,
   clientTagFor,
   composeConversationContext,
+  briefBlock,
   composeSystemPrompt,
   fitMemory,
   scanForInjection,
@@ -1601,8 +1602,21 @@ export class Orchestrator {
         bodyMd: m.bodyMd,
       }));
 
+    /*
+     * The channel's brief, read fresh every turn (agent channels, step 3): a
+     * note a teammate made a minute ago in another thread is in this turn. It
+     * goes before the conversation so the transcript reads in its light.
+     */
+    const brief = briefBlock({
+      purpose: channel.purpose,
+      brief: channel.brief,
+      members: channel.memberBotIds
+        .map((id) => this.store.bots.get(id))
+        .filter((b): b is Bot => Boolean(b) && !b!.archived)
+        .map((b) => ({ name: b.name, role: b.role, lead: b.id === (channel.leadBotId ?? channel.memberBotIds[0]), self: b.id === bot.id })),
+    });
     const context = composeConversationContext(turns);
-    return context ? `${instruction}\n\n${context}` : instruction;
+    return [instruction, brief, context].filter(Boolean).join('\n\n');
   }
 
   private async ensureSession(
@@ -2141,6 +2155,7 @@ export class Orchestrator {
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
+      isDryRun: () => current().dryRun,
       setupRun: {
         asked: () => current().asked,
         onChanged: (gained) => {

@@ -532,6 +532,21 @@ export interface MethodParams {
   };
   /** Delete a channel that stopped being useful -- not a DM, which goes with its bot. */
   'channel.archive': { channelId: Id };
+  /**
+   * The person's edit of a channel's brief: the whole brief as they want it.
+   * Text is cut to one line, repeats and empties go, each list is held to its
+   * cap; what they wrote or reworded is theirs (`by: 'person'`), what they
+   * left alone keeps its author. Emits `channel.updated`.
+   */
+  'channel.setBrief': {
+    channelId: Id;
+    /** Each item: its id when it was already there (send `BriefItem`s back as they came), and its words. */
+    brief: {
+      facts?: Array<{ id?: Id; text: string }>;
+      decisions?: Array<{ id?: Id; text: string }>;
+      questions?: Array<{ id?: Id; text: string }>;
+    };
+  };
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
@@ -1480,6 +1495,7 @@ export interface MethodResults {
   'media.preview': { url: string; sha256: string; mediaType: string; name: string; bytes: number };
   'message.reroute': { message: Message; botMessage: Message | null };
   'message.reassign': { message: Message; botMessage: Message | null };
+  'channel.setBrief': Channel;
   'feedback.thumb': FeedbackEvent;
   'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };
   'taste.keep': { proposal: TasteProposal; item: MemoryItem };

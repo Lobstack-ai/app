@@ -72,9 +72,28 @@ describe('a step, in simple mode', () => {
     expect(stepLabel('Model call')).toBe('Model call');
   });
 
+  it("says what update_brief did, from the call's arguments", () => {
+    const call = (args: unknown) => ({ server: 'harness', tool: 'update_brief', argsJson: JSON.stringify(args) });
+    expect(stepLabel('harness/update_brief', call({ add: { kind: 'decision', text: 'x' } }))).toBe('Noted a decision for the team');
+    expect(stepLabel('harness/update_brief', call({ add: { kind: 'fact', text: 'x' } }))).toBe('Noted a fact for the team');
+    expect(stepLabel('harness/update_brief', call({ add: { kind: 'question', text: 'x' } }))).toBe('Added an open question');
+    expect(stepLabel('harness/update_brief', call({ resolve: 'brf_1' }))).toBe('Marked a question answered');
+    expect(stepLabel('harness/update_brief', { server: 'harness', tool: 'update_brief', argsJson: 'nope' })).toBe('Updated the channel brief');
+  });
+
   it('splits only what is shaped like a tool id', () => {
     expect(splitToolId('github/create_branch')).toEqual({ server: 'github', tool: 'create_branch' });
     expect(splitToolId('2 files in services/api')).toBeNull();
+  });
+});
+
+describe('plural objects', () => {
+  it('get no article, whichever word is plural', () => {
+    expect(humanTool('github', 'list_workflow_runs')).toBe('Listed workflow runs in GitHub');
+    expect(humanTool('github', 'list_pull_requests')).toBe('Listed pull requests in GitHub');
+    expect(humanTool('github', 'list_issues')).toBe('Listed issues in GitHub');
+    expect(humanTool('github', 'get_workflow_run')).toBe('Looked up a workflow run in GitHub');
+    expect(humanTool('github', 'create_pull_request')).toBe('Created a pull request in GitHub');
   });
 });
 

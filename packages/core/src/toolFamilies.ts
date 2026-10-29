@@ -77,11 +77,12 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
   {
     id: 'conversations',
     title: 'People and channels',
-    tools: ['ask_teammate', 'handoff_to_bot', 'split_work', 'list_channels', 'read_channel', 'post_to_channel', 'ask_human'],
+    tools: ['ask_teammate', 'handoff_to_bot', 'split_work', 'list_channels', 'read_channel', 'post_to_channel', 'update_brief', 'ask_human'],
     purpose:
-      'ask_teammate to speak to a colleague here; handoff_to_bot to give one a whole job; split_work for independent ' +
-      'pieces at once. read_channel to catch up on a channel you are in; post_to_channel to start a thread or reply ' +
-      'there -- it wakes nobody, so writing @name in it does not reach them. ask_human only when you truly cannot go on.',
+      'ask_teammate to speak to a colleague here (wait:true to get their answer back first); handoff_to_bot to give ' +
+      'one a whole job; split_work for independent pieces at once. read_channel to catch up on a channel you are in; ' +
+      'post_to_channel to start a thread or reply there -- it wakes nobody, so writing @name in it does not reach ' +
+      "them. In a channel, update_brief keeps the team's notes. ask_human only when you truly cannot go on.",
   },
   {
     id: 'automations',

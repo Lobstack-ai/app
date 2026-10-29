@@ -5229,3 +5229,164 @@ describe('a team run: the lead splits the work and answers once', () => {
     expect(h.store.messages.listByThread(t.threadId).filter((m) => m.partOf)).toHaveLength(1);
   });
 });
+
+/* ================================================================== */
+/* The shared brief, and asking a teammate first (agent channels, 3-4) */
+/* ================================================================== */
+
+describe("a channel's shared brief", () => {
+  async function team(): Promise<{ channelId: Id; threadId: Id; ledger: Id; pipeline: Id }> {
+    const ledger = h.store.bots.create({ name: 'Ledger', role: 'keeps the books', systemPrompt: '', approvalPolicy: 'ask_on_write' });
+    const pipeline = h.store.bots.create({ name: 'Pipeline', role: 'finds leads', systemPrompt: '', approvalPolicy: 'ask_on_write' });
+    const channel = await h.call<{ id: Id }>('channel.create', { name: 'sales', memberBotIds: [ledger.id, pipeline.id] });
+    await h.call('channel.update', { channelId: channel.id, purpose: 'Win and bill customers' });
+    const thread = await h.call<{ id: Id }>('thread.create', { channelId: channel.id, botId: ledger.id });
+    return { channelId: channel.id, threadId: thread.id, ledger: ledger.id, pipeline: pipeline.id };
+  }
+  const brief = (channelId: Id) => h.store.channels.require(channelId).brief;
+  async function turn(threadId: Id, botId: Id, line: string): Promise<Id> {
+    const { runId } = await h.orchestrator.startRun({ threadId, botId, prompt: 'go', promptForModel: line });
+    await h.orchestrator.waitFor(runId);
+    return runId;
+  }
+  const result = (runId: Id, tool: string) =>
+    JSON.parse(h.store.toolCalls.listByRun(runId).find((c) => c.tool === tool)?.resultJson ?? 'null') as Record<string, unknown>;
+
+  it('update_brief adds and resolves, needs no approval, and the next turn reads it', async () => {
+    const t = await team();
+    const before = h.events.length;
+    const first = await turn(t.threadId, t.ledger, `Noting it.\nuse:update_brief ${JSON.stringify({ add: { kind: 'decision', text: 'Invoices go out on the 1st' } })}`);
+    expect(h.store.approvals.listPending()).toHaveLength(0);
+    expect(result(first, 'update_brief')).toMatchObject({ ok: true, added: { kind: 'decision', text: 'Invoices go out on the 1st' } });
+    expect(brief(t.channelId)?.decisions).toEqual([expect.objectContaining({ text: 'Invoices go out on the 1st', by: t.ledger })]);
+    expect(h.events.slice(before).some((e) => e.event === 'channel.updated')).toBe(true);
+
+    /* The same decision again is not noted twice. */
+    const again = await turn(t.threadId, t.ledger, `Again.\nuse:update_brief ${JSON.stringify({ add: { kind: 'decision', text: 'invoices go out on the 1st.' } })}`);
+    expect(result(again, 'update_brief')).toMatchObject({ ok: true, already: { text: 'Invoices go out on the 1st' } });
+    expect(brief(t.channelId)?.decisions).toHaveLength(1);
+
+    await turn(t.threadId, t.ledger, `Asking.\nuse:update_brief ${JSON.stringify({ add: { kind: 'question', text: 'Which plan does Acme want' } })}`);
+    const question = brief(t.channelId)!.questions[0]!;
+
+    /* Pipeline's next turn has the brief, fresh, before the conversation. */
+    await turn(t.threadId, t.pipeline, 'Hello there');
+    const prompt = h.runtime.lastTurn.last!.prompt;
+    expect(prompt).toContain('## This channel\nPurpose: Win and bill customers');
+    expect(prompt).toContain('- Ledger (lead): keeps the books');
+    expect(prompt).toContain('- Pipeline (you): finds leads');
+    expect(prompt).toContain('Invoices go out on the 1st');
+    expect(prompt).toContain(`[${question.id}] Which plan does Acme want`);
+    expect(prompt.indexOf('## This channel')).toBeLessThan(prompt.lastIndexOf('Noting it.'));
+
+    /* A fact or decision cannot be "resolved"; an open question can. */
+    const decision = brief(t.channelId)!.decisions[0]!;
+    const wrong = await turn(t.threadId, t.pipeline, `Done.\nuse:update_brief ${JSON.stringify({ resolve: decision.id })}`);
+    expect(result(wrong, 'update_brief')).toMatchObject({ ok: false });
+    const resolved = await turn(t.threadId, t.pipeline, `Answered.\nuse:update_brief ${JSON.stringify({ resolve: question.id })}`);
+    expect(result(resolved, 'update_brief')).toMatchObject({ ok: true, resolved: question.id });
+    expect(brief(t.channelId)?.questions).toHaveLength(0);
+    expect(brief(t.channelId)?.decisions).toHaveLength(1);
+
+    await turn(t.threadId, t.ledger, 'Hello again');
+    expect(h.runtime.lastTurn.last!.prompt).not.toContain('Which plan does Acme want');
+  });
+
+  it('is not offered outside a channel', async () => {
+    const { botId, threadId } = await openThread('Research');
+    const runId = await turn(threadId, botId, `Try.\nuse:update_brief ${JSON.stringify({ add: { kind: 'fact', text: 'x' } })}`);
+    expect(h.store.toolCalls.listByRun(runId).some((c) => c.tool === 'update_brief')).toBe(false);
+    expect(h.runtime.lastTurn.last!.prompt).not.toContain('## This channel');
+  });
+
+  it('Mark as Decision in a channel notes it in the brief, and unmarking takes it out', async () => {
+    const t = await team();
+    const said = h.store.messages.create({
+      threadId: t.threadId,
+      authorKind: 'human',
+      authorId: 'user',
+      bodyMd: `**We go with the annual plan for Acme.** ${'More detail. '.repeat(40)}`,
+    });
+    await h.call('message.markDecision', { messageId: said.id, decided: true });
+    await h.call('message.markDecision', { messageId: said.id, decided: true });
+    const decisions = brief(t.channelId)!.decisions;
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]).toMatchObject({ by: 'person', messageId: said.id });
+    expect(decisions[0]!.text.startsWith('We go with the annual plan for Acme.')).toBe(true);
+    expect(decisions[0]!.text.length).toBeLessThanOrEqual(280);
+
+    await h.call('message.markDecision', { messageId: said.id, decided: false });
+    expect(brief(t.channelId)!.decisions).toHaveLength(0);
+
+    /* A DM has no brief: marking there changes no channel. */
+    const { threadId } = await openThread('Research');
+    const dmSaid = h.store.messages.create({ threadId, authorKind: 'human', authorId: 'user', bodyMd: 'We ship Friday' });
+    await h.call('message.markDecision', { messageId: dmSaid.id, decided: true });
+    expect(h.store.channels.list().every((c) => !c.brief?.decisions.some((d) => d.messageId === dmSaid.id))).toBe(true);
+  });
+
+  it("channel.setBrief takes the person's edit, made theirs and held to the caps", async () => {
+    const t = await team();
+    await turn(t.threadId, t.ledger, `Noting.\nuse:update_brief ${JSON.stringify({ add: { kind: 'fact', text: 'Acme pays in 30 days' } })}`);
+    const agentFact = brief(t.channelId)!.facts[0]!;
+    const before = h.events.length;
+    const channel = await h.call<{ brief: NonNullable<ReturnType<typeof brief>> }>('channel.setBrief', {
+      channelId: t.channelId,
+      brief: {
+        facts: [agentFact, ...Array.from({ length: 24 }, (_, i) => ({ text: `Fact number ${i} the person keeps` }))],
+        decisions: [{ text: 'y'.repeat(500) }],
+        questions: [{ text: '  ' }],
+      },
+    });
+    expect(channel.brief.facts).toHaveLength(20);
+    /* The agent's untouched note was the droppable one, so it went first. */
+    expect(channel.brief.facts.some((f) => f.id === agentFact.id)).toBe(false);
+    expect(channel.brief.facts.every((f) => f.by === 'person')).toBe(true);
+    expect(channel.brief.decisions[0]!.text.length).toBeLessThanOrEqual(280);
+    expect(channel.brief.questions).toHaveLength(0);
+    expect(h.events.slice(before).some((e) => e.event === 'channel.updated')).toBe(true);
+    expect(brief(t.channelId)).toEqual(channel.brief);
+
+    const dm = h.store.channels.dmFor(named('Research').id, 'Research');
+    await expect(h.call('channel.setBrief', { channelId: dm.id, brief: { facts: [] } })).rejects.toThrow(/Only a channel/);
+  });
+});
+
+describe('ask_teammate can wait for the answer', () => {
+  async function team(): Promise<{ threadId: Id; ledger: Id; pipeline: Id }> {
+    const ledger = h.store.bots.create({ name: 'Ledger', role: 'keeps the books', systemPrompt: '', approvalPolicy: 'ask_on_write' });
+    const pipeline = h.store.bots.create({ name: 'Pipeline', role: 'finds leads', systemPrompt: '', approvalPolicy: 'ask_on_write' });
+    const channel = await h.call<{ id: Id }>('channel.create', { name: 'sales', memberBotIds: [ledger.id, pipeline.id] });
+    const thread = await h.call<{ id: Id }>('thread.create', { channelId: channel.id, botId: ledger.id });
+    return { threadId: thread.id, ledger: ledger.id, pipeline: pipeline.id };
+  }
+  const ask = (wait?: boolean) =>
+    `Checking.\nuse:ask_teammate ${JSON.stringify({ bot: 'Pipeline', message: 'How many leads came in this week?', ...(wait === undefined ? {} : { wait }) })}`;
+
+  it("wait:true returns the teammate's reply into the asking turn", async () => {
+    const t = await team();
+    const { runId } = await h.orchestrator.startRun({ threadId: t.threadId, botId: t.ledger, prompt: 'go', promptForModel: ask(true) });
+    await h.orchestrator.waitFor(runId);
+    const theirs = h.store.runs.listByThread(t.threadId).find((r) => r.botId === t.pipeline)!;
+    /* Their run had finished by the time the asking turn did. */
+    expect(h.store.runs.require(theirs.id).status).toBe('done');
+    const reply = h.store.messages.get(theirs.messageId)!.bodyMd.trim();
+    expect(reply).toBeTruthy();
+    const out = JSON.parse(h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'ask_teammate')!.resultJson ?? 'null') as Record<string, unknown>;
+    expect(out).toMatchObject({ ok: true, asked: 'Pipeline', reply });
+  });
+
+  it('wait:false (the default) is as before: they answer in the thread, nothing comes back', async () => {
+    const t = await team();
+    for (const wait of [undefined, false]) {
+      const { runId } = await h.orchestrator.startRun({ threadId: t.threadId, botId: t.ledger, prompt: 'go', promptForModel: ask(wait) });
+      await h.orchestrator.waitFor(runId);
+      const out = JSON.parse(h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'ask_teammate')!.resultJson ?? 'null') as Record<string, unknown>;
+      expect(out).toMatchObject({ ok: true, asked: 'Pipeline' });
+      expect(out.reply).toBeUndefined();
+      expect(String(out.note)).toMatch(/Do not wait for them/);
+      const theirs = h.store.runs.listByThread(t.threadId).filter((r) => r.botId === t.pipeline).pop()!;
+      await h.orchestrator.waitFor(theirs.id);
+    }
+  });
+});

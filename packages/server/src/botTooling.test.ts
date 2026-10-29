@@ -98,6 +98,8 @@ describe('the tool list and the families the prompt describes', () => {
     // Logins, keys and payments are built by the orchestrator from the vaults
     // (loginTools.ts, secretTools.ts, checkoutTools.ts; credentials.test.ts).
     const elsewhere = new Set<string>([
+      // update_brief only in a channel thread; this world is a DM (harness.test.ts covers it).
+      'update_brief',
       'shell', 'edit_file', 'write_file', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control',
       ...(TOOL_FAMILIES.find((f) => f.id === 'vault')?.tools ?? []),
     ]);
