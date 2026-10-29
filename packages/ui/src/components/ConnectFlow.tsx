@@ -14,7 +14,7 @@ import './setupcard.css';
  * address, and a pasted key folded under the sign-in as the fallback.
  *
  * One flow for the two places an app is added -- the in-chat setup card
- * (SetupCard.tsx) and the Apps & skills window's add sheet -- so they can
+ * (SetupCard.tsx) and the Apps & Skills window's add sheet -- so they can
  * never drift apart. It calls `connector.signIn` / `connector.add`, the calls
  * the old add drawer made; `onConnected` gets the connector it saved.
  */

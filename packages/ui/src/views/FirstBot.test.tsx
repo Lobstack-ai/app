@@ -171,7 +171,9 @@ function wrap(node: JSX.Element, skills: Skill[] = []): string {
 describe('the template catalogue, once it has been asked for', () => {
   it('puts every group heading on the page with its templates under it', () => {
     const html = wrap(<Catalogue onPick={() => {}} onBack={() => {}} />);
-    for (const g of BOT_TEMPLATE_GROUPS) expect(html, g.id).toContain(g.title);
+    for (const g of BOT_TEMPLATE_GROUPS) expect(html, g.id).toContain(g.title.replace(/&/g, '&amp;'));
+    // Plain headings, the Apps & Skills window's words (Brandon, 2026-10-29).
+    expect(BOT_TEMPLATE_GROUPS.map((g) => g.title)).toEqual(['Productivity', 'Sales & Marketing', 'Customer Support', 'Research', 'Finance', 'People & Legal', 'Code']);
     for (const t of BOT_TEMPLATES) expect(html, t.id).toContain(t.blurb);
   });
 

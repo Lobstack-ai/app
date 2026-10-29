@@ -1851,7 +1851,7 @@ export class Actions {
    * Distil the thread into a skill a bot reads on every future turn.
    *
    * Mirrors `saveRoutineFromThread` in shape, and differs in destination on
-   * purpose: it opens the new skill in Apps & skills rather than Routines, and the toast
+   * purpose: it opens the new skill in Apps & Skills rather than Routines, and the toast
    * says what a routine's never has to — that the description is empty and
    * the skill will not fire for anyone until it is written, because that
    * line is the one thing distillation cannot infer from a transcript.

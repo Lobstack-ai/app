@@ -53,12 +53,14 @@ const [{ offeredCatalog }, core, marks, skillsMod] = await Promise.all([
   load('packages/ui/src/components/brandMarks.ts'),
   load('packages/core/src/skills.ts'),
 ]);
-const { STARTER_SKILLS } = await load('packages/core/src/skill-templates.ts');
+const { STARTER_SKILLS, SKILL_GROUP } = await load('packages/core/src/skill-templates.ts');
 const { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS } = await load('packages/core/src/templates.ts');
 
 const appVersion = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const categories = core.CONNECTOR_CATEGORIES.map((c) => ({ id: c.id, label: c.label }));
 const categoryLabel = Object.fromEntries(categories.map((c) => [c.id, c.label]));
+/* The plain groups the app browses by (2026-10-29); the fine categories above stay as data. */
+const groups = core.CATALOG_GROUPS.map((g) => ({ id: g.id, label: g.label }));
 
 const connectors = offeredCatalog().map((e) => {
   const icon = marks.brandMark(e.kind);
@@ -68,6 +70,8 @@ const connectors = offeredCatalog().map((e) => {
     blurb: e.blurb,
     category: e.category,
     categoryLabel: categoryLabel[e.category] ?? e.category,
+    group: core.CONNECTOR_GROUP[e.category],
+    groupLabel: core.CATALOG_GROUP_LABELS[core.CONNECTOR_GROUP[e.category]],
     auth: e.auth,
     status: e.status,
     ...(e.pendingNote ? { pendingNote: e.pendingNote } : {}),
@@ -94,6 +98,7 @@ const skills = STARTER_SKILLS.map((s) => {
     title: p.title,
     description: p.description,
     ...(p.category ? { category: p.category } : {}),
+    ...(p.category && SKILL_GROUP[p.category] ? { group: SKILL_GROUP[p.category], groupLabel: core.CATALOG_GROUP_LABELS[SKILL_GROUP[p.category]] } : {}),
     tags: p.tags ?? [],
     body: p.body,
     file: s.file,
@@ -127,5 +132,5 @@ const agents = BOT_TEMPLATES.map((t) => ({
 const useCases = core.CONNECTOR_USE_CASES.map((u) => ({ id: u.id, label: u.label }));
 
 process.stdout.write(
-  `${JSON.stringify({ generatedAt: new Date().toISOString(), appVersion, categories, useCases, connectors, skills, agents }, null, 2)}\n`,
+  `${JSON.stringify({ generatedAt: new Date().toISOString(), appVersion, categories, groups, useCases, connectors, skills, agents }, null, 2)}\n`,
 );

@@ -28,7 +28,7 @@ describe('the palette', () => {
       'Approvals',
       'Routines',
       'Triggers',
-      'Apps & skills',
+      'Apps & Skills',
       'Tables',
       'Runs',
       'Spend',
@@ -63,7 +63,7 @@ describe('the palette', () => {
     expect(views.find((e) => e.label === 'Approvals')!.kbd).toBe('approvals');
   });
 
-  it('opens Apps & skills on the Skills chip for "Browse skills", over the view', async () => {
+  it('opens Apps & Skills on the Skills chip for "Browse skills", over the view', async () => {
     const { store, actions, history } = await setup();
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'browse');
     groups.find((g) => g.heading === 'Actions')!.entries[0]!.run();

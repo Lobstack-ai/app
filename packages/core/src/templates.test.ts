@@ -34,6 +34,14 @@ describe('the bot template catalogue', () => {
     }
   });
 
+  it('keeps the headings few and plain (Brandon, 2026-10-29: simplify like Grok Bot)', () => {
+    expect(BOT_TEMPLATE_GROUPS.length).toBeLessThanOrEqual(8);
+    for (const g of BOT_TEMPLATE_GROUPS) {
+      expect(g.title, g.id).not.toMatch(/engineering|operations|inbound|follow-?through|bot/i);
+      expect(g.title.split(/\s+/).length, g.id).toBeLessThanOrEqual(3);
+    }
+  });
+
   it('offers more than one job per group heading', () => {
     // A heading over a single entry is a heading that earns nothing; grouping
     // exists to let a reader skip, and you cannot skip one line.
@@ -211,7 +219,7 @@ describe('every template, including the ones added later', () => {
 describe('the x402 Payments Agent', () => {
   it('sits with the money jobs, starts with the payments skills, and says it needs Agent Payments', () => {
     const t = botTemplate('x402-payments');
-    expect(t?.group).toBe('money');
+    expect(t?.group).toBe('finance');
     expect(t?.labs).toBe('payments');
     expect(t?.connectorKinds).toEqual(['x402-bazaar']);
     expect(t?.skillSlugs).toEqual(['x402-paid-call', 'find-paid-api']);

@@ -49,7 +49,7 @@ import { appsOpenFor, type AppsOpen, type AppsPage, type AppsSheet } from '../li
 export type { SettingsOpen, SettingsSection, SettingsTab } from '../lib/settingsSections.js';
 export type { AppsFilter, AppsOpen, AppsPage, AppsSheet } from '../lib/appsCatalog.js';
 
-/** The old Skills page's two tabs; both open the Apps & skills window on Skills now. */
+/** The old Skills page's two tabs; both open the Apps & Skills window on Skills now. */
 export type SkillsTab = 'installed' | 'library';
 
 /** A field of the bot profile a link can open straight to. */
@@ -70,7 +70,7 @@ export type View =
   | { kind: 'routines' }
   | { kind: 'triggers' }
   /**
-   * Opens the Apps & skills window over the view (views/apps), like
+   * Opens the Apps & Skills window over the view (views/apps), like
    * `settings` below: never the view itself. Kept so every link to the old
    * Connectors and Skills pages still lands -- `skills` on the Skills chip.
    */
@@ -102,7 +102,7 @@ export type Drawer =
   /** Who is in a channel -- which is who can be @mentioned in it. */
   | { kind: 'channel'; channelId: Id }
   | { kind: 'connector'; connectorId: Id }
-  /** Opens the Apps & skills window with that app's add sheet: never a drawer now. */
+  /** Opens the Apps & Skills window with that app's add sheet: never a drawer now. */
   | { kind: 'connector_add'; connectorKind: string }
   | { kind: 'routine'; routineId: Id }
   | { kind: 'routine_new' }
@@ -268,7 +268,7 @@ export interface AppState {
    */
   settings: SettingsOpen | null;
   /**
-   * The Apps & skills window, when it is open: which chip, what page or sheet
+   * The Apps & Skills window, when it is open: which chip, what page or sheet
    * inside it. Over the view, like Settings; the two never show together.
    */
   apps: AppsOpen | null;
@@ -735,7 +735,7 @@ export class Store {
     this.set({ settings: settingsOpenFor(tab), paletteOpen: false, apps: null });
   }
 
-  /** Open the Apps & skills window, over whatever is on screen. */
+  /** Open the Apps & Skills window, over whatever is on screen. */
   openApps(open: AppsOpen = { filter: 'all' }): void {
     this.set({ apps: { ...open }, paletteOpen: false, settings: null });
   }
@@ -767,7 +767,7 @@ export class Store {
   }
 
   setDrawer(drawer: Drawer): void {
-    /* Adding an app is the Apps & skills window's sheet now, wherever it is asked from. */
+    /* Adding an app is the Apps & Skills window's sheet now, wherever it is asked from. */
     if (drawer?.kind === 'connector_add') {
       this.openApps(appsOpenFor(drawer));
       return;

@@ -88,6 +88,7 @@
  */
 
 import { parseSkillFile } from './skills.js';
+import type { CatalogGroup } from './protocol.js';
 
 /**
  * One starter skill, as the file it is.
@@ -2836,6 +2837,33 @@ export const SKILL_CATEGORY_LABELS: Record<SkillCategory, string> = {
   people: 'Hiring & People',
   legal: 'Legal & Contracts',
   personal: 'Personal Productivity',
+};
+
+/**
+ * The plain group each library shelf is shown under (Brandon, 2026-10-29: too
+ * many categories, simplify like Grok Bot). The nineteen shelves stay in each
+ * file's `metadata.category`, which is data; the app shows these nine.
+ */
+export const SKILL_GROUP: Record<SkillCategory, CatalogGroup> = {
+  writing: 'writing',
+  communication: 'writing',
+  research: 'research',
+  data: 'data',
+  prospecting: 'sales',
+  sales: 'sales',
+  support: 'sales',
+  marketing: 'marketing',
+  social: 'marketing',
+  design: 'design',
+  engineering: 'code',
+  finance: 'finance',
+  payments: 'finance',
+  crypto: 'finance',
+  personal: 'productivity',
+  operations: 'productivity',
+  product: 'productivity',
+  people: 'productivity',
+  legal: 'productivity',
 };
 
 export function isSkillCategory(value: string): value is SkillCategory {

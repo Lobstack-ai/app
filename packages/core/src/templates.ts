@@ -32,19 +32,23 @@ import type { ConnectorUseCase } from './protocol.js';
 /**
  * Which heading a template sits under on the create screen.
  *
- * Grouping exists because a flat list of a dozen is a wall: the user is
- * scanning for the shape of their own problem, and seven headings let them skip
- * most of the list without reading it.
+ * Grouping exists because a flat list of forty is a wall: the user is
+ * scanning for the shape of their own problem, and a few headings let them
+ * skip most of the list without reading it.
+ *
+ * Brandon, 2026-10-29: too many categories across Lobstack, simplify like
+ * Grok Bot. The headings were eight clever phrases ("What came in", "Meetings
+ * and follow-through"); they are seven plain ones now, the same words the Apps
+ * & Skills window uses (`CATALOG_GROUPS`), so a person meets one vocabulary.
  */
 export type BotTemplateGroupId =
-  | 'inbound'
-  | 'code'
-  | 'answers'
-  | 'recurring'
-  | 'followthrough'
-  | 'growth'
-  | 'money'
-  | 'team';
+  | 'productivity'
+  | 'sales'
+  | 'support'
+  | 'research'
+  | 'finance'
+  | 'people'
+  | 'code';
 
 export interface BotTemplateGroup {
   id: BotTemplateGroupId;
@@ -166,44 +170,39 @@ export interface BotTemplate {
 
 export const BOT_TEMPLATE_GROUPS: BotTemplateGroup[] = [
   {
-    id: 'inbound',
-    title: 'What came in',
-    blurb: 'Work that arrives whether you asked for it or not.',
+    id: 'productivity',
+    title: 'Productivity',
+    blurb: 'Meetings, follow-ups, and the jobs that repeat every week.',
   },
   {
-    id: 'code',
-    title: 'In a codebase',
-    blurb: 'Reading changes, judging them, and writing down what happened.',
+    id: 'sales',
+    title: 'Sales & Marketing',
+    blurb: 'Getting found, getting read, and starting the conversation.',
   },
   {
-    id: 'answers',
-    title: 'Finding things out',
+    id: 'support',
+    title: 'Customer Support',
+    blurb: 'Answering customers and keeping up with what they say.',
+  },
+  {
+    id: 'research',
+    title: 'Research',
     blurb: 'Questions with an answer somewhere, if someone goes and looks.',
   },
   {
-    id: 'recurring',
-    title: 'Work that repeats',
-    blurb: 'The same job on a schedule, often while nobody is watching.',
-  },
-  {
-    id: 'followthrough',
-    title: 'Meetings and follow-through',
-    blurb: 'Turning what was said into what is owed, and then chasing it.',
-  },
-  {
-    id: 'growth',
-    title: 'Getting customers',
-    blurb: 'Being found, being read, and starting the conversation.',
-  },
-  {
-    id: 'money',
-    title: 'Money in and out',
+    id: 'finance',
+    title: 'Finance',
     blurb: 'What came in, what went out, and who still owes what.',
   },
   {
-    id: 'team',
-    title: 'People and contracts',
-    blurb: 'Hiring, a new person’s first week, and the paperwork that comes with both.',
+    id: 'people',
+    title: 'People & Legal',
+    blurb: 'Hiring, a new person’s first week, and contracts.',
+  },
+  {
+    id: 'code',
+    title: 'Code',
+    blurb: 'Reading changes, fixing bugs, and writing down what happened.',
   },
 ];
 
@@ -211,7 +210,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   /* ---------------- what came in ---------------- */
   {
     id: 'triage',
-    group: 'inbound',
+    group: 'support',
     name: 'Triage',
     role: 'reads what came in and tells you what needs you',
     blurb: 'Sorts a mailbox, a channel or a tracker, and says what actually needs a person.',
@@ -243,7 +242,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'reply-drafter',
-    group: 'inbound',
+    group: 'support',
     name: 'Replies',
     role: 'drafts the answers you would write if you had the time',
     blurb: 'Reads a thread, writes the reply, and leaves it for you to send.',
@@ -375,7 +374,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   /* ---------------- finding things out ---------------- */
   {
     id: 'research',
-    group: 'answers',
+    group: 'research',
     name: 'Research',
     role: 'looks things up and comes back with an answer, not a reading list',
     blurb: 'Goes and finds out, then says what it found and how sure it is.',
@@ -398,7 +397,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'analyst',
-    group: 'answers',
+    group: 'research',
     name: 'Numbers',
     role: 'answers questions with a query, and shows the query',
     blurb: 'Reads the schema, writes the SQL, and hands back both the number and the working.',
@@ -422,7 +421,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'librarian',
-    group: 'answers',
+    group: 'research',
     name: 'Librarian',
     role: 'answers from your own documents, and quotes them',
     blurb: 'Searches what you have written and answers only from it.',
@@ -447,7 +446,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   /* ---------------- work that repeats ---------------- */
   {
     id: 'ops',
-    group: 'recurring',
+    group: 'productivity',
     name: 'Ops',
     role: 'runs the recurring work you would rather not remember',
     blurb: 'Checks, cleanups and scheduled jobs, run conservatively while you are away.',
@@ -478,7 +477,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'weekly-report',
-    group: 'recurring',
+    group: 'productivity',
     name: 'Weekly report',
     role: 'pulls the same figures every week and writes the same shape of update',
     blurb: 'A recurring update whose value is that it never changes shape.',
@@ -511,7 +510,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'watchdog',
-    group: 'recurring',
+    group: 'productivity',
     name: 'Watchdog',
     role: 'checks the pages that matter and tells you when they change',
     blurb: 'Visits the pages you name, compares them with last time, reports by exception.',
@@ -546,7 +545,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   /* ---------------- meetings and follow-through ---------------- */
   {
     id: 'meeting-notes',
-    group: 'followthrough',
+    group: 'productivity',
     name: 'Meeting notes',
     role: 'turns a transcript into decisions, owners and dates',
     blurb: 'Reads a recording or a transcript and writes down only what was settled.',
@@ -570,7 +569,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'chaser',
-    group: 'followthrough',
+    group: 'productivity',
     name: 'Chaser',
     role: 'keeps track of who owes what, and asks',
     blurb: 'Holds one list of what is outstanding and nudges the people holding it up.',
@@ -603,7 +602,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'oncall',
-    group: 'recurring',
+    group: 'code',
     name: 'On call',
     role: 'watches what broke in production and says what it actually is',
     blurb: 'Reads new errors, groups the ones that are the same bug, and names the change that caused them.',
@@ -708,7 +707,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'standup',
-    group: 'followthrough',
+    group: 'productivity',
     name: 'Standup',
     role: 'writes the update from what actually happened, not from what people remember',
     blurb: 'Collects the week’s real activity and turns it into a short, honest summary.',
@@ -746,7 +745,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
 
   {
     id: 'sparring-partner',
-    group: 'answers',
+    group: 'research',
     name: 'Sparring partner',
     role: 'asks the hard questions about a plan before reality does',
     blurb: 'Questions a plan one point at a time until nothing important is left open.',
@@ -771,7 +770,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'fact-checker',
-    group: 'answers',
+    group: 'research',
     name: 'Fact check',
     role: 'checks every claim in a draft against a real source',
     blurb: 'Finds each checkable claim, verifies it, and marks what it could not confirm.',
@@ -796,7 +795,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'customer-voice',
-    group: 'inbound',
+    group: 'support',
     name: 'Customer voice',
     role: 'reads what customers say and tells you what it adds up to',
     blurb: 'Turns tickets, reviews and survey answers into themes with counts and quotes.',
@@ -900,7 +899,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   /* ---------------- getting customers ---------------- */
   {
     id: 'seo',
-    group: 'growth',
+    group: 'sales',
     name: 'SEO',
     role: 'checks how findable your pages are and what to fix first',
     blurb: 'Audits pages for search and AI answers, and compares them with named competitors.',
@@ -932,7 +931,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'content',
-    group: 'growth',
+    group: 'sales',
     name: 'Content',
     role: 'drafts the posts and articles, and leaves publishing to you',
     blurb: 'Drafts an article, then the social posts that go with it, in your voice.',
@@ -955,7 +954,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'lifecycle-email',
-    group: 'growth',
+    group: 'sales',
     name: 'Email sequences',
     role: 'writes the emails that go out after someone signs up',
     blurb: 'Drafts onboarding, nurture and win-back sequences with one ask per email.',
@@ -978,7 +977,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'prospecting',
-    group: 'growth',
+    group: 'sales',
     name: 'Prospecting',
     role: 'researches an account and drafts the first email',
     blurb: 'One sourced page on the account, then a short first email, left for you to send.',
@@ -1002,7 +1001,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
 
   {
     id: 'creative-director',
-    group: 'growth',
+    group: 'sales',
     name: 'Creative director',
     role: 'designs brand kits, posters, social posts and decks',
     blurb: 'Makes the visual work itself -- a brand kit, a launch poster, a set of social cards, a deck -- as files you can use.',
@@ -1029,7 +1028,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'deck-builder',
-    group: 'growth',
+    group: 'sales',
     name: 'Decks',
     role: 'turns a story or a pile of notes into a presentation',
     blurb: 'Writes the storyline, then builds the deck as an editable PowerPoint file and a PDF.',
@@ -1055,7 +1054,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   /* ---------------- money in and out ---------------- */
   {
     id: 'revenue',
-    group: 'money',
+    group: 'finance',
     name: 'Revenue',
     role: 'reports what came in, what churned and what failed',
     blurb: 'A read-only revenue summary against last period, on a schedule if you want it.',
@@ -1087,7 +1086,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'spend',
-    group: 'money',
+    group: 'finance',
     name: 'Spend',
     role: 'tells you where the money went and what changed',
     blurb: 'Categorises a card or bank export and flags new subscriptions and price rises.',
@@ -1109,7 +1108,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'collections',
-    group: 'money',
+    group: 'finance',
     name: 'Collections',
     role: 'keeps track of unpaid invoices and drafts the reminders',
     blurb: 'Lists overdue invoices by age and drafts a reminder for each, without sending.',
@@ -1147,7 +1146,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'x402-payments',
-    group: 'money',
+    group: 'finance',
     name: 'x402 Payments Agent',
     role: 'pays for the services a job needs, with x402, inside the rules you set',
     blurb: 'Finds pay-per-call APIs, pays for them from its own wallet with x402, and shows you every receipt.',
@@ -1182,7 +1181,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
 
   {
     id: 'launch-distributor',
-    group: 'growth',
+    group: 'sales',
     name: 'Launch Distributor',
     role: 'turns one release or post into a post for every channel, and publishes each one you approve',
     blurb: 'Writes a native post per channel from one update, tags every link, publishes what you approve, and keeps a receipt.',
@@ -1218,7 +1217,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'growth-analyst',
-    group: 'growth',
+    group: 'sales',
     name: 'Growth analyst',
     role: 'reads where traffic and signups came from, and what to do more of',
     blurb: 'A weekly read of traffic, signups and search, per channel and per page, with what to repeat and what to fix.',
@@ -1250,7 +1249,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'pipeline',
-    group: 'growth',
+    group: 'sales',
     name: 'Pipeline',
     role: 'drafts the follow-up after every sales call, from what was actually said',
     blurb: 'Reads the call notes or the transcript and drafts each follow-up. Nothing is sent until you approve it.',
@@ -1274,7 +1273,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'help-desk',
-    group: 'inbound',
+    group: 'support',
     name: 'Help Desk',
     role: 'sorts the support inbox, drafts the routine replies, and puts the urgent ones in front of you',
     blurb: 'Goes through the overnight inbox, drafts what is routine, links known bugs, and flags what needs a person.',
@@ -1305,7 +1304,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'community',
-    group: 'inbound',
+    group: 'support',
     name: 'Community',
     role: 'welcomes people in your community channels and answers what the docs already answer',
     blurb: 'Drafts replies in Discord, Telegram or Slack from your docs, and hands money, bugs and accounts to you.',
@@ -1330,7 +1329,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'ledger',
-    group: 'money',
+    group: 'finance',
     name: 'Ledger',
     role: 'reconciles payouts against the bank and finds the one thing that is off',
     blurb: 'Matches Stripe payouts against the bank feed, finds duplicates and short deposits. Any refund waits for you.',
@@ -1361,7 +1360,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'people-ops',
-    group: 'team',
+    group: 'people',
     name: 'People Ops',
     role: 'plans a new person’s first week and keeps hiring moving',
     blurb: 'Follows your onboarding checklist, books the walkthroughs, and summarises candidates against the role.',
@@ -1385,7 +1384,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: 'counsel',
-    group: 'team',
+    group: 'people',
     name: 'Counsel',
     role: 'checks contract redlines against your own playbook and drafts the reply',
     blurb: 'Accepts what is inside your terms, holds what is not, and drafts the reply for you. Not legal advice.',
