@@ -125,7 +125,7 @@ import type {
  * `bank.*`: list, save, remove, reveal) and the secure form for them
  * (`secure.requests`, `secure.submit`, `secure.skip`, `secure.cvc`).
  *
- * 8 for agent channels as a team (tasks/2026-10-29-agent-channels.md): the
+ * 8 from 0.11.23, for agent channels as a team (tasks/2026-10-29-agent-channels.md): the
  * channel picks who answers and Switch (`message.reassign`), the channel home
  * (`channel.overview`), the shared brief (`channel.setBrief`) and team
  * templates (`team.create`) and the daily summary (`channel.setDigest`);
