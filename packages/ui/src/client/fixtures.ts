@@ -47,6 +47,10 @@ import type {
 } from '@harness/core';
 import {
   botTemplate,
+  DIGEST_CRON,
+  DIGEST_TOOLS,
+  digestInstruction,
+  digestName,
   freeChannelName,
   teamTemplate,
   channelOverview as buildChannelOverview,
@@ -385,6 +389,8 @@ const channels: Channel[] = [
     leadBotId: 'bot_ledger',
     brief: OPS_BRIEF,
     proactive: true,
+    /* The daily summary is on (step 10): `rtn_digest_ops`, Ledger's, and yesterday's post is th_ops_digest. */
+    digestRoutineId: 'rtn_digest_ops',
     memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger', 'bot_sales'],
     archived: false,
     createdAt: iso(80 * DAY),
@@ -544,6 +550,18 @@ const threads: Thread[] = [
     lastActiveAt: iso(3 * MIN),
     skillHintDismissedAt: null,
   },
+  /* The daily summary (agent channels, step 10): this morning's, posted by Ledger on schedule. */
+  {
+    id: 'th_ops_digest',
+    channelId: 'ch_ops',
+    title: 'Daily summary for #ops',
+    runtimeSessionId: null,
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(50 * MIN),
+    lastActiveAt: iso(49 * MIN),
+    skillHintDismissedAt: null,
+  },
   /* The same, still going: one part back, one still working, the lead waiting on it. */
   {
     id: 'th_ops_team_live',
@@ -588,6 +606,45 @@ const DIFF = [
 const OFFER_LINE = 'I can draft follow-ups to the two late customers. Want me to?';
 
 const messages: Message[] = [
+  /* The daily summary: the scheduler's notice, then Ledger's post. */
+  {
+    id: 'msg_dg_s1',
+    threadId: 'th_ops_digest',
+    authorKind: 'system',
+    authorId: 'system',
+    bodyMd: '**Schedule: Daily summary for #ops**\n\n_Started on schedule._',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 1,
+    createdAt: iso(50 * MIN),
+  },
+  {
+    id: 'msg_dg_b1',
+    threadId: 'th_ops_digest',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: [
+      '**Done**',
+      '- Friendly reminders went to Northside Florist (INV-2298) and Kettle & Co (INV-2310).',
+      '- Tuesday’s payout matched the bank to the cent.',
+      '',
+      '**Stuck**',
+      '- Kettle & Co want a later due date. Waiting on you for a yes or no.',
+      '- Repo Watcher’s export re-run needs your OK.',
+      '',
+      '**Next**',
+      '- The month-end check on Friday.',
+      '- If Northside hasn’t paid by Thursday, a second reminder.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_dg_s1',
+    triggerDepth: 1,
+    createdAt: iso(49 * MIN),
+  },
   /* Agents that speak up: the person's question, Ledger's answer, Pipeline's offer. */
   {
     id: 'msg_of_h1',
@@ -2847,6 +2904,23 @@ const catalog: ConnectorCatalogEntry[] = [
 catalog.push(...MORE_CATALOG.filter((e) => !catalog.some((c) => c.kind === e.kind)));
 
 const routines: Routine[] = [
+  /* #ops's daily summary (step 10): made by the channel home's switch, the words core's. */
+  {
+    id: 'rtn_digest_ops',
+    botId: 'bot_ledger',
+    name: digestName({ name: '#ops' }),
+    instructionMd: digestInstruction({ name: '#ops' }),
+    toolAllowlist: [...DIGEST_TOOLS],
+    sourceThreadId: null,
+    scheduleCron: DIGEST_CRON,
+    timezone: 'America/Chicago',
+    postChannelId: 'ch_ops',
+    catchUp: 'once',
+    enabled: true,
+    lastRunAt: iso(50 * MIN),
+    nextRunAt: iso(-23 * HOUR),
+    createdAt: iso(9 * DAY),
+  },
   {
     id: 'rtn_sweep',
     botId: 'bot_triage',
@@ -3540,6 +3614,7 @@ export class FixtureTransport implements Transport {
         case 'routine.run':
           return this.#runRoutine(String(p['routineId']));
         case 'routine.remove':
+          this.#removeRoutine(String(p['routineId']));
           return { ok: true };
         case 'bot.create':
           return this.#createBot(p as unknown as MethodParams['bot.create']);
@@ -3556,12 +3631,16 @@ export class FixtureTransport implements Transport {
           return this.#updateChannel(p as MethodParams['channel.update']);
         case 'team.create':
           return this.#createTeam(p as unknown as MethodParams['team.create']);
+        case 'channel.setDigest':
+          return this.#setDigest(p as unknown as MethodParams['channel.setDigest']);
         case 'channel.overview':
           return this.#channelOverview(String(p['channelId']));
         case 'channel.archive': {
           const channel = channels.find((c) => c.id === p['channelId']);
           if (channel) {
             channel.archived = true;
+            // Its daily summary goes with it, as on the daemon (server/channelDigest.ts).
+            if (channel.digestRoutineId) this.#removeRoutine(channel.digestRoutineId);
             this.#emit('channel.updated', { channel });
           }
           return { ok: true };
@@ -5032,9 +5111,10 @@ export class FixtureTransport implements Transport {
   /**
    * `team.create` with the daemon's rules (server rpc.ts): each agent from its
    * template unless one with that name is here (Finance reuses the demo's
-   * Ledger), a deleted name numbered, the starter skills the workspace has,
-   * no apps; the channel named after the team and made unique, the agents as
-   * members, lead first, purpose, starter facts by the person, offers on.
+   * Ledger), a deleted name numbered, the starter skills (from the library
+   * when missing), no apps; the channel named after the team and made unique,
+   * the agents as members, lead first, purpose, starter facts by the person,
+   * offers on, and the daily summary when the team says so.
    * The same events: `bot.updated` per new agent, then one `channel.updated`.
    */
   #createTeam(p: MethodParams['team.create']): MethodResults['team.create'] {
@@ -5052,7 +5132,10 @@ export class FixtureTransport implements Transport {
       }
       let name = t.name;
       for (let n = 2; bots.some((b) => b.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${t.name} ${n}`;
-      const skillIds = t.skillSlugs.map((slug) => skills.find((sk) => sk.slug === slug)?.id).filter((x): x is string => Boolean(x));
+      // The workspace's copy, else from the library, as the daemon does.
+      const skillIds = t.skillSlugs
+        .map((slug) => skills.find((sk) => sk.slug === slug)?.id ?? (starterSkill(slug) ? this.#addSkillFromLibrary(slug).skill.id : undefined))
+        .filter((x): x is string => Boolean(x));
       made.push(
         this.#createBot({
           name,
@@ -5082,6 +5165,7 @@ export class FixtureTransport implements Transport {
       createdAt: at,
     };
     channels.push(channel);
+    if (team.digest) return { channel: this.#setDigest({ channelId: channel.id, on: true }), bots: made };
     this.#emit('channel.updated', { channel });
     return { channel, bots: made };
   }
@@ -5099,8 +5183,58 @@ export class FixtureTransport implements Transport {
     if (p.leadBotId !== undefined) channel.leadBotId = p.leadBotId;
     else if (channel.leadBotId && !members.includes(channel.leadBotId)) channel.leadBotId = null;
     if (p.proactive !== undefined) channel.proactive = Boolean(p.proactive);
+    // The daily summary goes with the lead.
+    const digest = routines.find((r) => r.id === channel.digestRoutineId);
+    const lead = channel.leadBotId && channel.memberBotIds.includes(channel.leadBotId) ? channel.leadBotId : channel.memberBotIds[0];
+    if (digest && lead && digest.botId !== lead) this.#updateRoutine(digest.id, { botId: lead });
     this.#emit('channel.updated', { channel });
     return channel;
+  }
+
+  /**
+   * `channel.setDigest` with the daemon's rules (server/channelDigest.ts):
+   * on = a schedule on the lead, weekdays 9:00, posting here, reading only;
+   * off = it is deleted. Twice is once.
+   */
+  #setDigest(p: MethodParams['channel.setDigest']): Channel {
+    const channel = channels.find((c) => c.id === p.channelId);
+    if (!channel) throw new RequestError('not_found', `channel not found: ${p.channelId}`);
+    if (channel.kind !== 'channel') throw new RequestError('BAD_REQUEST', 'Only a channel has a daily summary, not a direct message.');
+    const current = routines.find((r) => r.id === channel.digestRoutineId);
+    if (!p.on) {
+      if (current) this.#removeRoutine(current.id);
+      channel.digestRoutineId = null;
+      this.#emit('channel.updated', { channel });
+      return channel;
+    }
+    if (current) return channel;
+    const lead = channel.leadBotId && channel.memberBotIds.includes(channel.leadBotId) ? channel.leadBotId : channel.memberBotIds[0];
+    if (!lead) throw new RequestError('BAD_REQUEST', 'Add an agent to this team first: the lead writes the summary.');
+    const routine = this.#createRoutine({
+      botId: lead,
+      name: digestName(channel),
+      instructionMd: digestInstruction(channel),
+      toolAllowlist: [...DIGEST_TOOLS],
+      scheduleCron: DIGEST_CRON,
+      postChannelId: channel.id,
+      ...(p.timezone ? { timezone: p.timezone } : {}),
+    });
+    Object.assign(routine, { timezone: p.timezone ?? null, postChannelId: channel.id, catchUp: 'once' as const, nextRunAt: iso(-20 * HOUR) });
+    channel.digestRoutineId = routine.id;
+    this.#emit('channel.updated', { channel });
+    return channel;
+  }
+
+  /** `routine.remove`: gone for every window, and a channel's summary lets go of it (routineService.ts). */
+  #removeRoutine(routineId: string): void {
+    const i = routines.findIndex((r) => r.id === routineId);
+    if (i >= 0) routines.splice(i, 1);
+    this.#emit('routine.removed', { routineId });
+    for (const channel of channels) {
+      if (channel.digestRoutineId !== routineId) continue;
+      channel.digestRoutineId = null;
+      this.#emit('channel.updated', { channel });
+    }
   }
 
   /**

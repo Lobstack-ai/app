@@ -975,6 +975,23 @@ export class Actions {
     }
   }
 
+  /**
+   * The channel home's "Daily summary" switch (step 10): a schedule on the
+   * lead, weekdays at 9:00 in this window's zone, or none. The schedule itself
+   * arrives by `routine.updated` / `routine.removed`, like any other.
+   */
+  async setChannelDigest(channelId: Id, on: boolean): Promise<Channel | null> {
+    try {
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const channel = await this.transport.request('channel.setDigest', { channelId, on, ...(timezone ? { timezone } : {}) });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   /** A channel's home (agent channels, step 6): the rail and the palette open this, not its latest conversation. */
   openChannelHome(channelId: Id): void {
     this.store.setView({ kind: 'channel', channelId });

@@ -115,6 +115,7 @@ import {
 } from './routines.js';
 import { channelProblem } from './postTarget.js';
 import { catchUpOrRefuse, removeRoutine, stepsOrRefuse, updateRoutine } from './routineService.js';
+import { keepDigest, setDigest } from './channelDigest.js';
 import { addSkill, removeSkill, updateSkill } from './skillService.js';
 import type { TriggerHub } from './triggers/hub.js';
 import {
@@ -679,12 +680,24 @@ export const handlers: HandlerMap = {
      * edit, not a rewrite. Left on, each would fail at every due time.
      */
     let paused = 0;
+    const pausedIds = new Set<Id>();
     for (const routine of deps.store.routines.listByBot(p.botId)) {
       if (!routine.enabled) continue;
       deps.bus.emit('routine.updated', {
         routine: deps.store.routines.update(routine.id, { enabled: false, nextRunAt: null }),
       });
+      pausedIds.add(routine.id);
       paused += 1;
+    }
+    /*
+     * Except a channel's daily summary: it belongs to the channel, not to the
+     * agent, so it moves to whoever leads now and carries on (channelDigest.ts).
+     */
+    for (const channel of deps.store.channels.list()) {
+      const id = channel.digestRoutineId;
+      if (channel.kind !== 'channel' || !id || deps.store.routines.get(id)?.botId !== p.botId) continue;
+      keepDigest(deps, channel.id, { resume: pausedIds.has(id) });
+      if (pausedIds.has(id) && deps.store.routines.get(id)?.enabled) paused -= 1;
     }
     for (const trigger of deps.store.triggers.list()) {
       if (trigger.botId !== p.botId || !trigger.enabled) continue;
@@ -721,17 +734,18 @@ export const handlers: HandlerMap = {
    * A team from a template (agent channels, step 9; core teams.ts).
    *
    * Each agent is made from its agent template the way the Agent templates
-   * screen makes one -- name, role, brief, approval setting, and the starter
-   * skills the workspace already has -- through `makeBot`, so it gets its DM
-   * like any other. An agent with the template's name that is here and not
+   * screen makes one -- name, role, brief, approval setting, and its starter
+   * skills (from the library when the workspace lacks one) -- through
+   * `makeBot`, so it gets its DM like any other. An agent with the template's name that is here and not
    * deleted is REUSED: a person who already has a Ledger wants it on the
    * Finance team, not a second Ledger beside it. A deleted one keeps its name
    * (`bot.create` refuses it too), so the new one is "Ledger 2".
    *
    * No apps are connected: which of the person's connectors an agent should
    * hold is their call, and an agent asks for an app in the chat when a job
-   * needs it (request_connector). No schedules either: a team's daily
-   * summary is the one schedule it gets (step 10).
+   * needs it (request_connector). No agent schedules either: a team's daily
+   * summary (step 10, when the template's `digest` says so) is the one
+   * schedule it gets.
    */
   'team.create': (p, deps) => {
     const team = typeof p.templateId === 'string' ? teamTemplate(p.templateId) : undefined;
@@ -753,8 +767,21 @@ export const handlers: HandlerMap = {
       }
       let name = t.name;
       for (let n = 2; deps.store.bots.findByName(name); n += 1) name = `${t.name} ${n}`;
+      /*
+       * The template's starter skills, as the Agent templates screen gives
+       * them: the workspace's own copy when it has one, else added from the
+       * library through the same path as `skill.addFromLibrary` (idempotent by
+       * slug, so two agents wanting one skill share it). A slug the library
+       * does not ship is skipped, as that screen skips it.
+       */
       const skillIds = t.skillSlugs
-        .map((slug) => deps.store.skills.bySlug(slug)?.id)
+        .map((slug) => {
+          const here = deps.store.skills.bySlug(slug);
+          if (here) return here.id;
+          const added = installStarterSkill(deps.store, slug);
+          if (added?.added) deps.bus.emit('skill.updated', { skill: added.skill });
+          return added?.skill.id;
+        })
         .filter((sid): sid is Id => Boolean(sid));
       bots.push(
         makeBot(deps, {
@@ -780,13 +807,12 @@ export const handlers: HandlerMap = {
       proactive: true,
     });
     const brief = personBrief(null, { facts: team.facts.map((text) => ({ text })) }, nowIso(), () => newId('brf'));
-    const channel = deps.store.channels.update(channel0.id, { brief });
-    /*
-     * STEP 10 HOOKS IN HERE: when `team.digest` is true, turn the daily
-     * summary on for this channel the way the channel home's switch does
-     * (a routine on the lead, `digestRoutineId` set) before emitting.
-     */
-    deps.bus.emit('channel.updated', { channel });
+    deps.store.channels.update(channel0.id, { brief });
+    // The daily summary, on as the channel home's switch turns it on (it emits `channel.updated`).
+    const channel = team.digest
+      ? setDigest(deps, channel0.id, true)
+      : deps.store.channels.require(channel0.id);
+    if (!team.digest) deps.bus.emit('channel.updated', { channel });
     return { channel, bots };
   },
 
@@ -833,9 +859,14 @@ export const handlers: HandlerMap = {
         }
       }
     }
+    /* A new lead, or the lead gone from the team: the daily summary goes with the lead. */
+    channel = keepDigest(deps, p.channelId);
     deps.bus.emit('channel.updated', { channel });
     return channel;
   },
+
+  /* The channel home's "Daily summary" switch (step 10): a routine on the lead, or none. */
+  'channel.setDigest': (p, deps) => setDigest(deps, p.channelId, p.on === true, p.timezone),
 
   /*
    * The person's edit of the brief (the channel home, step 6). Core's
@@ -884,7 +915,8 @@ export const handlers: HandlerMap = {
       }
     }
     deps.store.channels.archive(p.channelId);
-    deps.bus.emit('channel.updated', { channel: deps.store.channels.require(p.channelId) });
+    // Its daily summary goes with it: a schedule posting into a deleted channel would land in a DM.
+    deps.bus.emit('channel.updated', { channel: keepDigest(deps, p.channelId) });
     return { ok: true };
   },
 

@@ -14,6 +14,7 @@ import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
 import { DEFAULT_EFFORT, joinNames, teamWording } from '@harness/core';
 import { EffortPicker, engineHasEffort } from './EffortPicker.js';
 import './composer.css';
+import { roleLine } from '../lib/format.js';
 
 const LINE_HEIGHT = 25;
 /*
@@ -449,7 +450,7 @@ export function Composer(): JSX.Element {
               >
                 <BotSigil id={candidate.id} name={candidate.name} size={24} />
                 <span className="mentions__name">{candidate.name}</span>
-                <span className="mentions__role">{candidate.role}</span>
+                <span className="mentions__role">{roleLine(candidate.role)}</span>
               </button>
             </li>
           ))}

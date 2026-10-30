@@ -17,6 +17,7 @@ import { terminalState } from '../lib/terminalState.js';
 import { canvasState } from '../lib/canvasState.js';
 import { SETTINGS_PLACES } from '../views/settings/sections.js';
 import { codeContext, toggleCanvas } from '../lib/codeContext.js';
+import { roleLine } from '../lib/format.js';
 
 export interface Entry {
   id: string;
@@ -74,7 +75,7 @@ export function paletteGroups(
       return {
         id: bot.id,
         label: bot.name,
-        hint: bot.role,
+        hint: roleLine(bot.role),
         botId: bot.id,
         glyph: <BotSigil id={bot.id} name={bot.name} size={24} />,
         ...(waiting > 0 ? { badge: waiting } : {}),

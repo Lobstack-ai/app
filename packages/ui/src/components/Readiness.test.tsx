@@ -59,7 +59,7 @@ describe('the readiness list', () => {
 describe('a new conversation', () => {
   it('opens on who the bot is, what it can do, and things to ask', () => {
     const html = render(<BotIntro bot={bot} />, true);
-    expect(html).toContain('reviews pull requests');
+    expect(html).toContain('Reviews pull requests'); // the stored role is lower-case; its own line starts with a capital (roleLine)
     expect(html).toContain('What it can do');
     expect(html).toContain('Try asking');
     expect(html).toContain('class="starter"');

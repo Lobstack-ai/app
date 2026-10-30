@@ -379,8 +379,10 @@ the blank form, and the Agent templates screen links to it.
   `digest: true`.
 - `team.create` (rpc.ts) shares `makeBot` with `bot.create` (bot + DM +
   `bot.updated`; one `presence.updated` after). Each agent: the template's
-  name, role, brief, approval setting and the starter skills the workspace
-  already has (no library installs, no apps, no template schedule). A live
+  name, role, brief, approval setting and its starter skills -- the
+  workspace's copy, else installed from the library through
+  `installStarterSkill` as the Agent templates screen does (changed in step
+  10; no apps, no template schedule). A live
   agent with the same name (case-blind) is reused as it is; a DELETED one's
   name is not reusable (`bot.create` refuses it too), so the new agent is
   "Spend 2". Channel names are unique against deleted channels too. The
@@ -411,6 +413,51 @@ channel: done, stuck, next; under 120 words; skip the post if nothing
 happened — reply exactly `NOTHING` and the scheduler posts nothing). Store the
 id in `digest_routine_id`; off → delete the routine. Scheduler: a routine reply
 that is exactly `NOTHING` deletes its message and thread instead of posting.
+
+**As built (step 10):**
+- Core `channelDigest.ts`: `DIGEST_CRON` (`0 9 * * 1-5`), `DIGEST_TOOLS`
+  (`read_channel` only -- `update_brief` would pass unattended, but the
+  summary reports on the day; the notes are kept as the work happens, and a
+  morning job re-filing questions would only make duplicates), `digestName`
+  ("Daily summary for #ops"), `digestInstruction` (read the channel with
+  read_channel, done / stuck / next, under 120 words, plain words, exactly
+  `NOTHING` on a quiet day), `isNothingReply` (trimmed, case-blind).
+- RPC `channel.setDigest { channelId, on, timezone? }` -> Channel (protocol 8's
+  history line names it). On: a routine on `leadOf` (lead while an active
+  member, else the first), `postChannelId` = the channel, the window's zone
+  (else `personTimeZone()`), `catchUp: 'once'`, armed, `digestRoutineId` set.
+  Off: `removeRoutine`. Twice is once. A DM or a channel with nobody on it is
+  refused.
+- Server `channelDigest.ts` `keepDigest` runs after `channel.update` (new
+  lead, or the lead left: the routine moves), `channel.archive` (deleted with
+  it) and `bot.archive` (the lead deleted: it moves to the next lead and,
+  having been paused only by the deletion, runs again; the "Paused N" notice
+  does not count it). It also clears an id whose routine is gone. And
+  `removeRoutine` (Schedules page, an agent's delete_routine, the switch)
+  clears every channel's `digestRoutineId` pointing at it, with
+  `channel.updated`.
+- Scheduler: a plain routine's UNATTENDED run (schedule or catch-up) that ends
+  `done` with an `isNothingReply` answer has its thread ARCHIVED, not
+  deleted, with `thread.updated`. Change from the line above: the run row
+  hangs off its message and thread `ON DELETE CASCADE`, and Spend, Performance
+  and the run ledger read the run table, so deleting would take a quiet day's
+  cost off the books. Archived threads are in no list a person sees and take
+  no more turns. Run by hand it stays (the person is watching it); a
+  workflow's last step is not judged. `Scheduler.idle()` waits for these
+  checks too.
+- `team.create` turns it on when the template's `digest` is true (all four).
+- UI: the channel home's "How this team works" has "Daily summary" (hint:
+  "Each weekday at 9:00 AM, the lead posts what got done, what's stuck and
+  what's next. Nothing is posted on a quiet day.") via
+  `actions.setChannelDigest` (sends `Intl` zone). System notices render as
+  one plain line (`noticeText` in MessageRow: the scheduler's `**…**` and
+  `_…_` showed as typed). Roles shown on a line of their own go through
+  `roleLine` (lib/format.ts): first letter capitalised, data unchanged.
+- Fixtures: #ops has `digestRoutineId: 'rtn_digest_ops'` (Ledger's) and the
+  thread "Daily summary for #ops" with the notice and Ledger's post;
+  `channel.setDigest`, `routine.remove` (now really removes, and lets go of
+  a channel's summary), lead moves on `channel.update`, archive deletes it,
+  `team.create` installs library skills and turns it on.
 
 ## Order and PRs
 

@@ -65,6 +65,23 @@ function openMessageLink(e: React.MouseEvent, actions: Actions): void {
   followLink(act, (text) => actions.store.toast('error', text), browserFor(e));
 }
 
+/**
+ * A system notice as one plain line. The scheduler writes its notices in
+ * Markdown ("**Schedule: Daily summary for #ops**", then "_Started on
+ * schedule._" as a second paragraph) and this row shows text, not Markdown,
+ * so the asterisks and underscores used to show as typed. Bold and italic
+ * markers go, paragraphs are joined with a dot; backticks stay for CodeText.
+ */
+export function noticeText(body: string): string {
+  return body
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/(^|\s)_(\S(?:.*?\S)?)_(?=[\s.,;:!?]|$)/gm, '$1$2')
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
@@ -108,7 +125,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
       <RefusedRow message={message} />
     ) : (
       <article className="msg msg--system">
-        <span className="msg--system__text"><CodeText text={message.bodyMd} /></span>
+        <span className="msg--system__text"><CodeText text={noticeText(message.bodyMd)} /></span>
       </article>
     );
   }

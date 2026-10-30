@@ -30,7 +30,7 @@ import {
   type ScheduleDraft,
   localTimeZone,
 } from '../lib/cron.js';
-import { formatRelative, parseJsonObject } from '../lib/format.js';
+import { formatRelative, parseJsonObject, roleLine } from '../lib/format.js';
 import { botPatch } from '../lib/botPatch.js';
 import { dropNote, readNotes, togglePin } from '../lib/notes.js';
 import { readConnector, toolLabel } from '../lib/connector.js';
@@ -1898,7 +1898,7 @@ export function Drawer(): JSX.Element | null {
     const bot = botById(state, drawer.botId);
     if (!bot) return null;
     title = bot.name;
-    subtitle = bot.role;
+    subtitle = roleLine(bot.role);
     shared = <SharedLine kind="bot" localId={bot.id} name={bot.name} />;
     body = <BotEditor bot={bot} focus={drawer.focus} />;
   } else if (drawer.kind === 'channel') {

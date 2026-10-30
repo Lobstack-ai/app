@@ -42,6 +42,7 @@
     "channel.create",
     "channel.overview",
     "channel.setBrief",
+    "channel.setDigest",
     "channel.update",
     "computer.audit",
     "computer.resume",

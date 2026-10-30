@@ -4,7 +4,7 @@ import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById, channelMembers } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { displayChannelName } from '../lib/channel.js';
-import { formatRelative } from '../lib/format.js';
+import { formatRelative, roleLine } from '../lib/format.js';
 import { channelLead, memberStatus } from '../lib/channelTeam.js';
 import { BotSigil } from '../components/Sigil.js';
 import { ArrowUp, Check, Hash, Pencil, Plus, Speech, Trash } from '../components/Icon.js';
@@ -196,7 +196,7 @@ function Team({ channel, overview }: { channel: Channel; overview: ChannelOvervi
                         <span className="tcard__name-text">{bot.name}</span>
                         {bot.id === lead ? <span className="team-lead">Lead</span> : null}
                       </span>
-                      {bot.role ? <span className="tcard__role">{bot.role}</span> : null}
+                      {bot.role ? <span className="tcard__role">{roleLine(bot.role)}</span> : null}
                       {s ? (
                         <span className={`tcard__status is-${s.tone}`}>
                           <span className={`team-pip team-pip--${s.tone} team-pip--inline`} aria-hidden="true" />
@@ -418,6 +418,7 @@ function Brief({ channel }: { channel: Channel }): JSX.Element {
 function TeamSettings({ channel }: { channel: Channel }): JSX.Element {
   const actions = useActions();
   const [busy, setBusy] = useState(false);
+  const [digestBusy, setDigestBusy] = useState(false);
   return (
     <section className="hsect" aria-label="How this team works">
       <h2 className="sect__title">How this team works</h2>
@@ -440,10 +441,30 @@ function TeamSettings({ channel }: { channel: Channel }): JSX.Element {
         />
       </label>
       {/*
-        STEP 10 SLOT: the "Daily summary at 9:00 AM" switch goes here, as a
-        second `.chome-switch` (channel.digestRoutineId on = a routine on the
-        lead). Not drawn until it is built: a dead switch would be a promise.
+        The daily summary (step 10): on = a schedule on the lead
+        (`channel.digestRoutineId`). Deleted on the Schedules page, the daemon
+        clears the id, so this reads off again by itself.
       */}
+      <label className="chome-switch">
+        <span className="chome-switch__text">
+          <span className="chome-switch__label">Daily summary</span>
+          <span className="chome-switch__hint">
+            Each weekday at 9:00 AM, the lead posts what got done, what’s stuck and what’s next. Nothing is posted on a quiet day.
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          className="switch"
+          role="switch"
+          checked={channel.digestRoutineId !== null}
+          disabled={digestBusy}
+          aria-label="Daily summary"
+          onChange={(e) => {
+            setDigestBusy(true);
+            void actions.setChannelDigest(channel.id, e.target.checked).finally(() => setDigestBusy(false));
+          }}
+        />
+      </label>
     </section>
   );
 }

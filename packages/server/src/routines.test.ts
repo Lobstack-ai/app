@@ -26,8 +26,8 @@ afterEach(async () => {
   await kit?.close();
 });
 
-async function setup(startIso: string): Promise<void> {
-  kit = await makeKit({ start: startIso });
+async function setup(startIso: string, reply?: (prompt: string) => string): Promise<void> {
+  kit = await makeKit({ start: startIso, ...(reply ? { reply } : {}) });
   clock.now = new Date(startIso);
   scheduler = new Scheduler(kit.store, kit.orchestrator, kit.bus, {
     intervalMs: 3_600_000,
@@ -285,5 +285,41 @@ describe('notifications', () => {
     kit.bus.emit('run.updated', { run: run as never });
     kit.bus.emit('run.updated', { run: { ...run, id: 'r2', botId: 'other', initiator: 'person' } as never });
     expect(sent.map((n) => n.title)).toEqual(['Ops could not finish']);
+  });
+});
+
+describe('a run with nothing to post', () => {
+  /* The mock answers NOTHING to an instruction that says "quiet", and its own summary otherwise. */
+  const quiet = (prompt: string): string => (prompt.includes('quiet') ? '  nothing \n' : 'Done: two invoices sent.');
+
+  it('answered NOTHING on schedule: its conversation is out of sight, and the run still counts', async () => {
+    await setup('2026-09-30T13:50:00.000Z', quiet);
+    const r = routine('0 14 * * *', 'UTC', { instructionMd: 'Summarise the day; reply NOTHING if it was quiet.' });
+    const [runId] = await at('2026-09-30T14:00:10.000Z');
+    await scheduler.idle();
+    const run = kit.store.runs.require(runId!);
+    expect(run.status).toBe('done');
+    expect(run.routineId).toBe(r.id);
+    const thread = kit.store.threads.require(run.threadId);
+    expect(thread.status).toBe('archived');
+    expect(kit.events.some((e) => e.event === 'thread.updated' && (e.data as { thread: { id: string; status: string } }).thread.status === 'archived')).toBe(true);
+    /* Spend counts it: the run row is still there, with its bot. */
+    expect(kit.store.spendSummary().byBot.find((b) => b.botId === run.botId)?.runs).toBeGreaterThanOrEqual(1);
+    expect(kit.store.routines.require(r.id).lastRunAt).toBeTruthy();
+  });
+
+  it('any other answer, or a run started by hand, stays where it is', async () => {
+    await setup('2026-09-30T13:50:00.000Z', quiet);
+    const busy = routine('0 14 * * *', 'UTC', { instructionMd: 'Summarise the day.' });
+    const [runId] = await at('2026-09-30T14:00:10.000Z');
+    await scheduler.idle();
+    expect(kit.store.threads.require(kit.store.runs.require(runId!).threadId).status).toBe('open');
+
+    const byHand = routine('0 15 * * *', 'UTC', { instructionMd: 'Reply NOTHING if it was quiet.' });
+    const started = await scheduler.run(byHand.id, { unattended: false });
+    await kit.orchestrator.waitFor(started.runId);
+    await scheduler.idle();
+    expect(kit.store.threads.require(kit.store.runs.require(started.runId).threadId).status).toBe('open');
+    expect(busy.id).not.toBe(byHand.id);
   });
 });

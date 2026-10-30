@@ -6,7 +6,7 @@ import { createMockRuntime } from '@harness/runtime';
 import { read as readAttachment } from './attachments.js';
 import { openStore, type Store } from '@harness/store';
 import type { AgentRuntime, Approval, Bot, Channel, ChannelOverview, EventName, Id, McpServerSpec, Message, Relay, Run, Skill } from '@harness/core';
-import { botTemplate, offerAsk, SEED_SKILL_SLUGS, STARTER_SKILLS, teamTemplate } from '@harness/core';
+import { botTemplate, DIGEST_CRON, digestName, offerAsk, SEED_SKILL_SLUGS, STARTER_SKILLS, teamTemplate } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { Dispatcher, resolveMentions } from './dispatch.js';
@@ -5650,7 +5650,6 @@ describe('team templates (agent channels, step 9)', () => {
       purpose: team.purpose,
       leadBotId: made.bots[0]!.id,
       proactive: true,
-      digestRoutineId: null,
       memberBotIds: made.bots.map((b) => b.id),
     });
     expect(ch.brief?.facts.map((f) => f.text)).toEqual(team.facts);
@@ -5690,5 +5689,124 @@ describe('team templates (agent channels, step 9)', () => {
 
   it('refuses a team it does not know', async () => {
     await expect(h.call('team.create', { templateId: 'nope' })).rejects.toThrow(/no team like that/);
+  });
+});
+
+describe('the daily summary (agent channels, step 10)', () => {
+  type Made = { channel: Channel; bots: Bot[] };
+
+  async function team(): Promise<{ channelId: Id; ledger: Id; pipeline: Id }> {
+    const ledger = await h.call<Bot>('bot.create', { name: 'Ledger', role: 'keeps the books', systemPrompt: '' });
+    const pipeline = await h.call<Bot>('bot.create', { name: 'Pipeline', role: 'sales', systemPrompt: '' });
+    const ch = await h.call<Channel>('channel.create', { name: 'ops', memberBotIds: [ledger.id, pipeline.id] });
+    await h.call('channel.update', { channelId: ch.id, leadBotId: ledger.id });
+    return { channelId: ch.id, ledger: ledger.id, pipeline: pipeline.id };
+  }
+  const digestOf = (channelId: Id) => {
+    const id = h.store.channels.require(channelId).digestRoutineId;
+    return id ? h.store.routines.get(id) : undefined;
+  };
+
+  it('on: a routine on the lead, weekdays at 9 in the person’s zone, posting here, reading only', async () => {
+    const t = await team();
+    const ch = await h.call<Channel>('channel.setDigest', { channelId: t.channelId, on: true, timezone: 'America/Chicago' });
+    expect(ch.digestRoutineId).toBeTruthy();
+    const r = h.store.routines.require(ch.digestRoutineId!);
+    expect(r).toMatchObject({
+      botId: t.ledger,
+      name: digestName({ name: 'ops' }),
+      scheduleCron: DIGEST_CRON,
+      timezone: 'America/Chicago',
+      postChannelId: t.channelId,
+      toolAllowlist: ['read_channel'],
+      enabled: true,
+    });
+    expect(r.name).toBe('Daily summary for #ops');
+    expect(r.instructionMd).toMatch(/NOTHING/);
+    expect(r.instructionMd).toMatch(/120 words/);
+    expect(r.nextRunAt).toBeTruthy();
+    /* Twice is once. */
+    const again = await h.call<Channel>('channel.setDigest', { channelId: t.channelId, on: true });
+    expect(again.digestRoutineId).toBe(ch.digestRoutineId);
+    expect(h.store.routines.list().filter((x) => x.postChannelId === t.channelId)).toHaveLength(1);
+  });
+
+  it('off deletes the routine and clears the id', async () => {
+    const t = await team();
+    const on = await h.call<Channel>('channel.setDigest', { channelId: t.channelId, on: true });
+    const before = h.events.length;
+    const off = await h.call<Channel>('channel.setDigest', { channelId: t.channelId, on: false });
+    expect(off.digestRoutineId).toBeNull();
+    expect(h.store.routines.get(on.digestRoutineId!)).toBeUndefined();
+    const events = h.events.slice(before).map((e) => e.event);
+    expect(events).toContain('routine.removed');
+    expect(events).toContain('channel.updated');
+  });
+
+  it('moves to the new lead, and to the first member when the lead leaves', async () => {
+    const t = await team();
+    await h.call('channel.setDigest', { channelId: t.channelId, on: true });
+    await h.call('channel.update', { channelId: t.channelId, leadBotId: t.pipeline });
+    expect(digestOf(t.channelId)?.botId).toBe(t.pipeline);
+    await h.call('channel.update', { channelId: t.channelId, memberBotIds: [t.ledger] });
+    expect(digestOf(t.channelId)?.botId).toBe(t.ledger);
+  });
+
+  it('a deleted lead hands it on and it keeps running; a deleted channel takes it with it', async () => {
+    const t = await team();
+    await h.call('channel.setDigest', { channelId: t.channelId, on: true });
+    await h.call('bot.archive', { botId: t.ledger });
+    expect(digestOf(t.channelId)).toMatchObject({ botId: t.pipeline, enabled: true });
+
+    const id = h.store.channels.require(t.channelId).digestRoutineId!;
+    await h.call('channel.archive', { channelId: t.channelId });
+    expect(h.store.routines.get(id)).toBeUndefined();
+    expect(h.store.channels.require(t.channelId).digestRoutineId).toBeNull();
+  });
+
+  it('deleted on the Schedules page, the channel lets go of it', async () => {
+    const t = await team();
+    const on = await h.call<Channel>('channel.setDigest', { channelId: t.channelId, on: true });
+    const before = h.events.length;
+    await h.call('routine.remove', { routineId: on.digestRoutineId });
+    expect(h.store.channels.require(t.channelId).digestRoutineId).toBeNull();
+    const updated = h.events.slice(before).filter((e) => e.event === 'channel.updated');
+    expect((updated.at(-1)!.data as { channel: Channel }).channel.digestRoutineId).toBeNull();
+  });
+
+  it('refuses a DM, and a channel with nobody to write it', async () => {
+    const ledger = await h.call<Bot>('bot.create', { name: 'Ledger', role: '', systemPrompt: '' });
+    const dm = h.store.channels.dmFor(ledger.id, ledger.name);
+    await expect(h.call('channel.setDigest', { channelId: dm.id, on: true })).rejects.toThrow(/Only a channel/);
+    const empty = await h.call<Channel>('channel.create', { name: 'empty', memberBotIds: [] });
+    await expect(h.call('channel.setDigest', { channelId: empty.id, on: true })).rejects.toThrow(/Add an agent/);
+  });
+
+  it('team.create turns it on for a template that says so', async () => {
+    expect(teamTemplate('finance')!.digest).toBe(true);
+    const made = await h.call<Made>('team.create', { templateId: 'finance' });
+    const r = digestOf(made.channel.id);
+    expect(made.channel.digestRoutineId).toBe(r?.id);
+    expect(r).toMatchObject({ botId: made.bots[0]!.id, postChannelId: made.channel.id, name: 'Daily summary for #finance' });
+  });
+
+  it('team.create adds the starter skills that are only in the library, as the Agent templates screen does', async () => {
+    const team = teamTemplate('marketing')!;
+    const wanted = team.agents.flatMap((id) => botTemplate(id)!.skillSlugs).filter((slug) => STARTER_SKILLS.some((s) => s.slug === slug));
+    expect(wanted.length).toBeGreaterThan(0);
+    for (const slug of wanted) {
+      const here = h.store.skills.bySlug(slug);
+      if (here) h.store.skills.remove(here.id);
+    }
+    const before = h.events.length;
+    const made = await h.call<Made>('team.create', { templateId: 'marketing' });
+    for (const [i, bot] of made.bots.entries()) {
+      const t = botTemplate([team.lead, ...team.agents.filter((x) => x !== team.lead)][i]!)!;
+      const slugs = t.skillSlugs.filter((slug) => STARTER_SKILLS.some((s) => s.slug === slug));
+      const ids = slugs.map((slug) => h.store.skills.bySlug(slug)?.id);
+      expect(ids.every(Boolean)).toBe(true);
+      expect(h.store.bots.require(bot.id).skillIds).toEqual(expect.arrayContaining(ids as Id[]));
+    }
+    expect(h.events.slice(before).filter((e) => e.event === 'skill.updated').length).toBe(new Set(wanted).size);
   });
 });

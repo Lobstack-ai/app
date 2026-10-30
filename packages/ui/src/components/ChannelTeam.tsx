@@ -3,7 +3,7 @@ import type { ChannelOverview, EventName, Id, WaitingItem } from '@harness/core'
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { channelLead, memberStatus, stripMembers, type MemberStatus } from '../lib/channelTeam.js';
-import { formatRelative } from '../lib/format.js';
+import { formatRelative, roleLine } from '../lib/format.js';
 import { displayChannelName } from '../lib/channel.js';
 import { ApprovalCard } from './ApprovalCard.js';
 import { BotSigil } from './Sigil.js';
@@ -358,7 +358,7 @@ function MemberPopover({ overview, botId, lead, onDone }: { overview: ChannelOve
             {bot?.name ?? 'An agent'}
             {botId === lead ? <span className="team-lead">Lead</span> : null}
           </span>
-          {bot?.role ? <span className="team-pop__role">{bot.role}</span> : null}
+          {bot?.role ? <span className="team-pop__role">{roleLine(bot.role)}</span> : null}
         </span>
       </div>
       <p className={`team-pop__status is-${s.tone}`}>

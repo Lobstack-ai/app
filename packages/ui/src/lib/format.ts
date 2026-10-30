@@ -103,3 +103,17 @@ export function formatBytes(bytes: number): string {
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${bytes} B`;
 }
+
+/**
+ * An agent's role shown on a line of its own: the first letter capitalised.
+ *
+ * Roles are stored as the template wrote them -- lower-case, so they also read
+ * inside a sentence ("this agent keeps track of unpaid invoices") -- and an
+ * agent made from a template carries that. On a card or under a name the line
+ * starts a sentence of its own, so it gets a capital here, in one place,
+ * rather than by changing what is stored.
+ */
+export function roleLine(role: string | null | undefined): string {
+  const text = (role ?? '').trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+}

@@ -128,8 +128,9 @@ import type {
  * 8 for agent channels as a team (tasks/2026-10-29-agent-channels.md): the
  * channel picks who answers and Switch (`message.reassign`), the channel home
  * (`channel.overview`), the shared brief (`channel.setBrief`) and team
- * templates (`team.create`); `channel.update` takes purpose, lead and
- * proactive, and `channel.updated` is a new event. `message.send` may answer
+ * templates (`team.create`) and the daily summary (`channel.setDigest`);
+ * `channel.update` takes purpose, lead and proactive, and `channel.updated`
+ * is a new event. `message.send` may answer
  * with no bot message (a "Not now" to an agent's offer starts nobody).
  *
  * Bumping this is a breaking change on purpose. A window and a daemon that
@@ -565,6 +566,15 @@ export interface MethodParams {
    * `bots` is the team, lead first, reused ones included.
    */
   'team.create': { templateId: string; name?: string };
+  /**
+   * A channel's daily summary on or off (agent channels, step 10, core
+   * channelDigest.ts). On: a schedule on the channel's lead, weekdays at
+   * 9:00 in `timezone` (the window's own; else the person's last known
+   * zone), posting in the channel, `digestRoutineId` set. Off: that
+   * schedule is deleted. Emits `routine.updated` / `routine.removed` and
+   * `channel.updated`. Asking for what is already so changes nothing.
+   */
+  'channel.setDigest': { channelId: Id; on: boolean; timezone?: string };
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
@@ -1521,6 +1531,7 @@ export interface MethodResults {
   'message.reassign': { message: Message; botMessage: Message | null };
   'channel.setBrief': Channel;
   'team.create': { channel: Channel; bots: Bot[] };
+  'channel.setDigest': Channel;
   'feedback.thumb': FeedbackEvent;
   'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };
   'taste.keep': { proposal: TasteProposal; item: MemoryItem };

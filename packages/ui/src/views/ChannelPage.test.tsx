@@ -108,6 +108,13 @@ describe('a channel home', () => {
     expect(html).toContain('Month-end check');
   });
 
+  it('has the daily summary switch, on for #ops, and yesterday’s summary among its conversations', async () => {
+    const html = (await ops(true)).html((o, c) => <ChannelHome channel={c} overview={o} />);
+    expect(html).toMatch(/aria-label="Daily summary"[^>]*checked=""|checked=""[^>]*aria-label="Daily summary"/);
+    expect(html).toContain('Nothing is posted on a quiet day.');
+    expect(html).toContain('Daily summary for #ops');
+  });
+
   /*
    * The daemon will create a memberless channel and the CLI or another client
    * can, so this screen has to make sense of one -- and it cannot offer a box
