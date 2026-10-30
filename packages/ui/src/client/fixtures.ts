@@ -115,6 +115,7 @@ import {
   addBriefItem,
   briefText,
   personBrief,
+  starterBrief,
   removeBriefItems,
   type ChannelBrief,
 } from '@harness/core';
@@ -562,6 +563,18 @@ const threads: Thread[] = [
     lastActiveAt: iso(49 * MIN),
     skillHintDismissedAt: null,
   },
+  /* Waiting on you, with choices (review fix): Inbox Triage asked on a card; answer it from the home or the tray. */
+  {
+    id: 'th_ops_choice',
+    channelId: 'ch_ops',
+    title: 'Ferris Bakery wants paper invoices',
+    runtimeSessionId: null,
+    botId: 'bot_triage',
+    status: 'open',
+    createdAt: iso(30 * MIN),
+    lastActiveAt: iso(28 * MIN),
+    skillHintDismissedAt: null,
+  },
   /* The same, still going: one part back, one still working, the lead waiting on it. */
   {
     id: 'th_ops_team_live',
@@ -695,6 +708,33 @@ const messages: Message[] = [
     triggerDepth: 1,
     createdAt: iso(3 * MIN),
     ask: offerAsk(OFFER_LINE),
+  },
+  {
+    id: 'msg_ch_h1',
+    threadId: 'th_ops_choice',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Ferris Bakery emailed about their invoices. Can you sort it out?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(30 * MIN),
+  },
+  {
+    id: 'msg_ch_b1',
+    threadId: 'th_ops_choice',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: 'Ferris Bakery would like their invoices on paper from next month; they find the emailed ones get lost.\n\nHow should they get invoices from now on?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_ch_h1',
+    triggerDepth: 1,
+    createdAt: iso(28 * MIN),
+    ask: { question: 'How should they get invoices from now on?', choices: ['Paper, by post', 'Email, as now', 'Both'] },
   },
   /* An agent asking a question with choices (ask_human): its reply, with the answers as buttons. */
   {
@@ -3175,6 +3215,26 @@ const FIXTURE_LOG = [
  * What `?report=fail` makes Send answer, so the failure state can be looked at
  * without a network. Anything else succeeds.
  */
+/**
+ * The fixtures' live answer to anything without a demo of its own: short,
+ * plain, and about the agent's job and what was asked -- a demo of a sales
+ * team should not answer in lockfiles. Streamed in these pieces.
+ */
+export function genericReply(bot: Pick<Bot, 'name' | 'role'>, body: string): string[] {
+  const asked = body.replace(/@[\w-]+/g, '').replace(/\s+/g, ' ').trim();
+  const first = (asked.split(/(?<=[.!?])\s/)[0] ?? asked).replace(/[?.!]+$/, '').trim();
+  const topic = first.length <= 70 ? first : `${first.slice(0, 69).replace(/\s+\S*$/, '')}…`;
+  const role = bot.role.split(/[:;,(]|\s[-–—]\s/)[0]!.trim();
+  const job = role ? role.charAt(0).toLowerCase() + role.slice(1) : '';
+  return [
+    topic ? `I had a look at “${topic}”. ` : 'I had a look. ',
+    job ? `I checked it against my part of the work (${job}): ` : '',
+    'nothing here needs you right now, ',
+    'and I’ll say so in this conversation if that changes.\n\n',
+    'I haven’t changed anything.',
+  ].filter(Boolean);
+}
+
 function fixtureReportOutcome(search = globalThis.location?.search ?? ''): 'ok' | 'fail' {
   return new URLSearchParams(search).get('report') === 'fail' ? 'fail' : 'ok';
 }
@@ -4524,7 +4584,8 @@ export class FixtureTransport implements Transport {
     const thread: Thread = {
       id: `th_new_${this.#seq}`,
       channelId,
-      title: 'New thread',
+      /* Untitled until its first message, as the daemon makes it (see `#titleFrom`). */
+      title: '',
       runtimeSessionId: null,
       botId,
       status: 'open',
@@ -4619,6 +4680,7 @@ export class FixtureTransport implements Transport {
       ...(picked ? { route: { intent: 'chat' as const, confidence: 1, source: 'default' as const, reason: 'A conversation', botId: bot.id, picked } } : {}),
     };
     messages.push(human);
+    this.#titleFrom(thread, body);
     const { reply, run } = this.#reply(threadId, bot, body, n);
     if (human.route) human.route.runId = run.id;
 
@@ -4627,10 +4689,22 @@ export class FixtureTransport implements Transport {
     // `runId` and `botMessage` are the first of.
     return {
       message: human,
-      botMessage: reply,
+      botMessage: { ...reply },
       runId: run.id,
       dispatched: [{ botId: bot.id, runId: run.id, messageId: reply.id }],
     };
+  }
+
+  /**
+   * An untitled conversation takes its title from its first message, as the
+   * daemon's `maybeTitle` does (orchestrator.ts): the first line, cut at 60.
+   */
+  #titleFrom(thread: Thread, body: string): void {
+    if (thread.title.trim() && thread.title !== 'New thread') return;
+    const line = body.split('\n').map((l) => l.trim()).find(Boolean)?.replace(/^[#*>\s-]+/, '').replace(/\s+/g, ' ') ?? '';
+    if (!line) return;
+    thread.title = line.length <= 60 ? line : `${line.slice(0, 59)}…`;
+    this.#emit('thread.updated', { thread: { ...thread } });
   }
 
   /**
@@ -4659,7 +4733,7 @@ export class FixtureTransport implements Transport {
     const { reply, run } = this.#reply(thread.id, bot, m.bodyMd, this.#seq);
     m.route = { ...before, botId, runId: run.id, picked: { botId, source: 'person', why: 'You switched it' } };
     this.#emit('message.updated', { message: m });
-    return { message: m, botMessage: reply };
+    return { message: m, botMessage: { ...reply } };
   }
 
   /** A streamed reply from `bot`, with a short trace, as a mock run produces. */
@@ -4698,8 +4772,13 @@ export class FixtureTransport implements Transport {
     };
     runs.push(run);
 
+    /*
+     * Copies, never `reply` itself: the window keeps what it is given, and a
+     * delta below both grows `reply.bodyMd` and is appended by the window --
+     * handing it the same object said every chunk twice.
+     */
     this.#later(30, () => {
-      this.#emit('message.created', { message: reply });
+      this.#emit('message.created', { message: { ...reply } });
       this.#emit('run.updated', { run });
     });
 
@@ -4738,13 +4817,7 @@ export class FixtureTransport implements Transport {
     toolCalls.push(call);
     this.#later(320, () => this.#emit('step.created', { step, toolCall: call }));
 
-    const chunks = [
-      'Looking at it now. ',
-      'The short answer is **yes**, with one caveat: ',
-      'the lockfile still pins the old transitive range, ',
-      'so the bump only takes effect after `pnpm install --lockfile-only`.\n\n',
-      'I have not changed anything yet.',
-    ];
+    const chunks = genericReply(bot, body);
     chunks.forEach((text, i) => {
       this.#later(600 + i * 260, () => {
         if (run.status === 'cancelled') return;
@@ -4796,7 +4869,7 @@ export class FixtureTransport implements Transport {
         requestId: `req_fx${n}`,
       };
       this.#emit('run.updated', { run });
-      this.#emit('message.updated', { message: reply });
+      this.#emit('message.updated', { message: { ...reply } });
     });
     return { reply, run };
   }
@@ -5160,7 +5233,7 @@ export class FixtureTransport implements Transport {
       purpose: team.purpose,
       leadBotId: made[0]?.id ?? null,
       proactive: true,
-      brief: personBrief(null, { facts: team.facts.map((text) => ({ text })) }, at, () => `brf_team_${seq}_${++n}`),
+      brief: starterBrief(team.facts, at, () => `brf_team_${seq}_${++n}`),
       archived: false,
       createdAt: at,
     };

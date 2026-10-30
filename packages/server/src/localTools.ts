@@ -63,7 +63,7 @@ import { buildRunRoutineTool } from './runRoutineTool.js';
  * a `maxItems` in a tool schema is a hint to a model, and coupling it to the
  * number that actually enforces would suggest the schema is the control.
  */
-const MAX_SPLIT_TASKS = 3;
+export const MAX_SPLIT_TASKS = 3;
 
 /**
  * How long `split_work` waits before reporting the rest as still running.
@@ -1457,7 +1457,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
 
   /* The channel's shared brief, only in a channel. See briefTool.ts. */
   if (channel?.kind === 'channel') {
-    tools.push(buildBriefTool({ store: ctx.store, bus: ctx.bus, bot: ctx.bot, channelId: channel.id, ...(ctx.isDryRun ? { isDryRun: ctx.isDryRun } : {}) }));
+    tools.push(buildBriefTool({ store: ctx.store, bus: ctx.bus, bot: ctx.bot, channelId: channel.id, runId: () => ctx.runId, ...(ctx.isDryRun ? { isDryRun: ctx.isDryRun } : {}) }));
   }
 
   /* What it is connected to, and how the person connects the rest. See connectorTools.ts. */

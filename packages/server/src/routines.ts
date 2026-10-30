@@ -721,7 +721,7 @@ export class Scheduler {
           dryRun: opts.dryRun ?? false,
         })
       : await this.startPlain(routine, thread.id, bot.id, opts);
-    if (!workflow && opts.unattended && !opts.dryRun) {
+    if (!workflow && opts.unattended && !opts.dryRun && this.isDigest(routine.id)) {
       const watch = this.quietIfNothing(started.runId, thread.id);
       this.watching.add(watch);
       void watch.finally(() => this.watching.delete(watch));
@@ -747,9 +747,8 @@ export class Scheduler {
   }
 
   /**
-   * A scheduled run that answered exactly `NOTHING` had nothing to post
-   * (core channelDigest.ts): a channel's daily summary on a quiet day, or any
-   * routine told "say NOTHING if there is nothing new". Its conversation --
+   * A channel's daily summary that answered exactly `NOTHING` had nothing to
+   * post (core channelDigest.ts): a quiet day. Its conversation --
    * the "Schedule:" notice, the one-word reply -- is taken out of sight
    * instead of left as noise in the channel and the rail.
    *
@@ -764,11 +763,24 @@ export class Scheduler {
    * person opened the conversation to watch it; hiding it under them would
    * read as a crash. Not for a workflow: a last step saying NOTHING does not
    * mean the steps before it did nothing.
+   *
+   * Only for a routine that is some channel's `digestRoutineId` (review fix):
+   * any other routine's instruction is the person's, and a one-word reply to
+   * it is an answer to keep, not a signal to hide the thread. And not when
+   * the conversation is more than the notice and the reply -- a person wrote
+   * in it -- or the run did something beyond looking (a call that is not
+   * read-only): hiding the thread would hide that.
    */
+  private isDigest(routineId: Id): boolean {
+    return this.store.channels.list().some((c) => c.digestRoutineId === routineId);
+  }
+
   private async quietIfNothing(runId: Id, threadId: Id): Promise<void> {
     try {
       const run = await this.orchestrator.waitFor(runId);
       if (run.status !== 'done' || !isNothingReply(this.store.messages.get(run.messageId)?.bodyMd)) return;
+      if (this.store.messages.listByThread(threadId).some((m) => m.authorKind === 'human')) return;
+      if (this.store.toolCalls.listByRun(runId).some((c) => !c.isReadOnly)) return;
       await this.orchestrator.closeSession(threadId);
       this.store.threads.archive(threadId);
       const thread = this.store.threads.get(threadId);

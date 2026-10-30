@@ -74,7 +74,7 @@ function run(id: string, messageId: string, botId: string, status: Run['status']
   };
 }
 
-function render(): string {
+function render(extra: Message[] = [], askP1 = false): string {
   const store = new Store();
   const actions = new Actions(store, new FixtureTransport());
   store.set({
@@ -141,8 +141,17 @@ function render(): string {
     messages: [
       message('msg_h', { authorKind: 'human', authorId: 'user', bodyMd: '@Ledger @Pipeline @Triage check the books and the deals', triggerDepth: 0 }),
       message('msg_lead', { parentId: 'msg_h' }),
-      message('msg_p1', { authorId: 'bot_pipeline', bodyMd: 'PIPELINE PART: four deals close this month.', partOf: 'msg_lead', parentId: 'msg_lead', handoffFromBotId: 'bot_ledger', triggerDepth: 2 }),
+      message('msg_p1', {
+        authorId: 'bot_pipeline',
+        bodyMd: 'PIPELINE PART: four deals close this month.',
+        partOf: 'msg_lead',
+        parentId: 'msg_lead',
+        handoffFromBotId: 'bot_ledger',
+        triggerDepth: 2,
+        ...(askP1 ? { ask: { question: 'Which region first?', choices: ['North', 'South'] } } : {}),
+      }),
       message('msg_p2', { authorId: 'bot_triage', partOf: 'msg_lead', parentId: 'msg_lead', handoffFromBotId: 'bot_ledger', triggerDepth: 2 }),
+      ...extra,
     ],
     runs: [run('run_lead', 'msg_lead', 'bot_ledger', 'running'), run('run_p1', 'msg_p1', 'bot_pipeline', 'done'), run('run_p2', 'msg_p2', 'bot_triage', 'running')],
     steps: [step],
@@ -173,6 +182,17 @@ describe('a lead’s answer, with its teammates’ parts folded under it', () =>
 
   it('says what a working part is doing, in plain words', () => {
     expect(render()).toMatch(/Searched[^<]*…/);
+  });
+
+  it("a part's question is answerable in its row, until the person writes", () => {
+    const open = render([], true);
+    expect(open).toMatch(/team-part__ask/);
+    expect(open).toMatch(/aria-label="Which region first\?"/);
+    expect(open).not.toMatch(/class="ask is-answered"/);
+    expect(open.match(/<button[^>]*class="ask__choice"[^>]*>/g)?.every((b) => !b.includes('disabled'))).toBe(true);
+    const answered = render([message('msg_h2', { authorKind: 'human', authorId: 'user', bodyMd: 'North', triggerDepth: 0 })], true);
+    expect(answered).toMatch(/class="ask is-answered"/);
+    expect(answered).toMatch(/ask__choice is-picked/);
   });
 
   it('the channel’s box says "Message the team"', () => {

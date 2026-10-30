@@ -234,7 +234,7 @@ function form(draft: Draft, taken = false, skills: Skill[] = []): string {
 describe('the form that actually makes the bot', () => {
   it('fills itself in from a template and says which one', () => {
     const html = form(draftOf('repo-watcher'));
-    expect(html).toContain('Starting from “Repo watcher”');
+    expect(html).toContain('Starting from “Repo Watcher”');
     expect(html).toContain('never push to the default branch');
   });
 

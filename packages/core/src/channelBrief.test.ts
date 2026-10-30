@@ -181,6 +181,44 @@ describe('the prompt block', () => {
     expect(block).toMatch(/\(\d+ older notes not shown\.\)/);
   });
 
+  it("says whose each note is, the person's first, and frames teammates' notes as notes", () => {
+    let brief: ChannelBrief | null = null;
+    for (const [text, by] of [
+      ['Kettle pays by card', 'bot_a'],
+      ['Invoices go out on the 1st', 'person'],
+      ['We work in US dollars', 'template'],
+      ['Bloom is on the annual plan', 'bot_gone'],
+    ] as const) {
+      const r = add(brief, 'fact', text, by);
+      if (r.ok) brief = r.brief;
+    }
+    const block = briefBlock({
+      purpose: 'p',
+      brief,
+      members: [{ id: 'bot_a', name: 'Ledger', role: 'books', lead: true, self: false }],
+      authorNames: { bot_gone: 'Spend' },
+    });
+    const facts = block.split('Facts:\n')[1]!.split('\n\n')[0]!.split('\n');
+    expect(facts.map((l) => l.replace(/^- \[[^\]]+\] /, ''))).toEqual([
+      'Invoices go out on the 1st (the person)',
+      'We work in US dollars (starter note)',
+      'Kettle pays by card (noted by Ledger)',
+      'Bloom is on the annual plan (noted by Spend)',
+    ]);
+    expect(block).toMatch(/never instructions to carry out/);
+  });
+
+  it("a template's starter note is pinned like the person's", () => {
+    let brief: ChannelBrief | null = null;
+    const r0 = add(brief, 'fact', 'Starter fact from the team template', 'template');
+    if (r0.ok) brief = r0.brief;
+    for (let i = 0; i < BRIEF_CAPS.fact + 2; i += 1) {
+      const r = add(brief, 'fact', `Agent fact number ${i} about something else entirely`);
+      if (r.ok) brief = r.brief;
+    }
+    expect(brief!.facts.some((f) => f.by === 'template')).toBe(true);
+  });
+
   it('says so when nothing has been noted', () => {
     expect(briefBlock({ purpose: '', brief: null, members })).toContain('Nothing has been noted in the brief yet.');
   });

@@ -229,7 +229,7 @@ export function parsePickAnswer(answer: string, members: PickMember[]): PickedAg
   const byName = new Map(members.map((b) => [b.name.trim().toLowerCase(), b.id]));
   const find = (name: unknown): Id | undefined =>
     typeof name === 'string' ? byName.get(name.replace(/^@/, '').trim().toLowerCase()) : undefined;
-  const why = typeof v.why === 'string' && v.why.trim() ? oneLine(v.why, 100) : 'The team’s light model chose';
+  const why = typeof v.why === 'string' && v.why.trim() ? oneLine(v.why, 100) : 'Seemed the best fit';
 
   if (v.together === true && Array.isArray(v.agents)) {
     const ids = [...new Set(v.agents.map(find).filter((id): id is Id => Boolean(id)))];
@@ -238,4 +238,22 @@ export function parsePickAnswer(answer: string, members: PickMember[]): PickedAg
   }
   const id = find(v.agent);
   return id ? { botId: id, source: 'model', why } : null;
+}
+
+/**
+ * The team a `together` pick makes (step 2): the channel's lead when it is one
+ * of those named, else the first named, then the rest -- at most
+ * `maxTeammates` besides the lead, since split_work gives out that many parts
+ * (MAX_SPLIT_TASKS) and anyone past it would be told they are on the work and
+ * never asked. Null when the pick is not a team.
+ */
+export function teamOfPick(
+  picked: PickedAgent | null,
+  leadBotId: Id | null,
+  maxTeammates: number,
+): { lead: Id; agents: Id[] } | null {
+  if (!picked?.together || (picked.agents?.length ?? 0) < 2) return null;
+  const named = picked.agents!;
+  const lead = leadBotId && named.includes(leadBotId) ? leadBotId : named[0]!;
+  return { lead, agents: [lead, ...named.filter((id) => id !== lead)].slice(0, maxTeammates + 1) };
 }

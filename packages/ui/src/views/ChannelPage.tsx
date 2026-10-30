@@ -309,6 +309,8 @@ function Brief({ channel }: { channel: Channel }): JSX.Element {
     send(next);
   };
   const byline = (item: BriefItem): string => {
+    /* A team template's starter fact: the person chose it but never typed it. */
+    if (item.by === 'template') return 'Starter note';
     const who = item.by === 'person' ? 'You' : botById(state, item.by)?.name ?? 'An agent';
     return `${who} · ${formatRelative(item.at)}`;
   };

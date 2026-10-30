@@ -15,7 +15,7 @@ export type MemberTone = 'working' | 'waiting' | 'free';
 
 export interface MemberStatus {
   tone: MemberTone;
-  /** "Working on Month-end check", "Waiting on you", "Free". */
+  /** "Working on “Month-end check”", "Waiting on you", "Free". */
   headline: string;
   /** The step it is on, in plain words, or where it is waiting. Null when there is nothing to add. */
   detail: string | null;
@@ -24,15 +24,17 @@ export interface MemberStatus {
 }
 
 const untitled = (title: string): string => title.trim() || 'a new conversation';
+/** A conversation's title in quotes, so a title that is a sentence reads as one: In “Is everything ready for payday?”. */
+export const quotedTitle = (title: string): string => (title.trim() ? `“${title.trim()}”` : 'a new conversation');
 
 export function memberStatus(member: ChannelMemberOverview, waitingThreadId: Id | null = null): MemberStatus {
   const a = member.activity;
   if (a && a.state === 'waiting') {
-    return { tone: 'waiting', headline: 'Waiting on you', detail: `In ${untitled(a.threadTitle)}`, threadId: a.threadId };
+    return { tone: 'waiting', headline: 'Waiting on you', detail: `In ${quotedTitle(a.threadTitle)}`, threadId: a.threadId };
   }
   if (a) {
     const step = a.label.trim() ? stepLabel(a.label, a.call) : null;
-    return { tone: 'working', headline: `Working on ${untitled(a.threadTitle)}`, detail: step, threadId: a.threadId };
+    return { tone: 'working', headline: `Working on ${quotedTitle(a.threadTitle)}`, detail: step, threadId: a.threadId };
   }
   if (member.waiting > 0) {
     return {

@@ -9,6 +9,7 @@
  */
 
 import {
+  endingQuestion,
   offerAsk,
   offerCandidates,
   offeredIn,
@@ -58,6 +59,12 @@ export async function offerAfter(
     const message = deps.store.messages.get(input.messageId);
     const answer = deps.store.messages.get(run.messageId);
     if (!message || message.authorKind !== 'human' || !answer || answer.ask || !answer.bodyMd.trim()) return null;
+    /*
+     * An answer that ends by asking the person in prose ("Want me to re-run
+     * it?") is a question too: an offer under it would turn their "Not now"
+     * to that question into a declined offer, and nothing would run.
+     */
+    if (endingQuestion(answer.bodyMd)) return null;
 
     const thread = deps.store.threads.get(message.threadId);
     const channel = thread ? deps.store.channels.get(thread.channelId) : undefined;

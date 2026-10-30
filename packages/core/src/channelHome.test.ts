@@ -93,6 +93,15 @@ describe('an open question', () => {
     expect(openQuestion([lead, part, notice])?.messageId).toBe(lead.id);
   });
 
+  it("a teammate's part that asked on a card is waiting, until the person writes", () => {
+    const lead = msg('th', 'bot', 'Books are fine; Pipeline needs one thing from you.');
+    const part = msg('th', 'bot', 'Which region first?', { authorId: 'bot_sales', partOf: lead.id, ask: { question: 'Which region first?', choices: ['North', 'South'] } });
+    expect(openQuestion([msg('th', 'human', 'Check both'), lead, part])).toMatchObject({ messageId: part.id, botId: 'bot_sales', choices: ['North', 'South'] });
+    expect(openQuestion([lead, part, msg('th', 'human', 'North')])).toBeNull();
+    /* A part that only ends in "?" is the lead's to pass on. */
+    expect(openQuestion([lead, { ...part, ask: null }])).toBeNull();
+  });
+
   it('who spoke last', () => {
     expect(lastSpeaker([])).toBeNull();
     expect(lastSpeaker([msg('th', 'bot', 'hi'), msg('th', 'human', 'yo')])).toBe('person');

@@ -29,7 +29,7 @@ function answering(reply: string): AgentRuntime & { prompts: string[] } {
 const YES = '{"offer":true,"line":"I can draft follow-ups to the two late customers. Want me to?"}';
 
 /** #ops, proactive: a person asked who is late paying, Ledger answered. */
-function answered(opts: { initiator?: Run['initiator']; status?: Run['status']; proactive?: boolean } = {}) {
+function answered(opts: { initiator?: Run['initiator']; status?: Run['status']; proactive?: boolean; answer?: string } = {}) {
   const store = openStore({ file: ':memory:', workspaceName: 'Test' });
   const ledger = store.bots.create({ name: 'Ledger', role: 'keeps the books: invoices and payments', systemPrompt: '' });
   const pipeline = store.bots.create({ name: 'Pipeline', role: 'follows up with customers and leads', systemPrompt: '' });
@@ -37,7 +37,7 @@ function answered(opts: { initiator?: Run['initiator']; status?: Run['status']; 
   if (opts.proactive !== false) store.channels.update(channel.id, { proactive: true });
   const thread = store.threads.create({ channelId: channel.id, botId: ledger.id });
   const human = store.messages.create({ threadId: thread.id, authorKind: 'human', authorId: 'user', bodyMd: 'Which customers are late on their invoices?' });
-  const answer = store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: ledger.id, bodyMd: 'Kettle & Co and Northside Florist.', parentId: human.id, triggerDepth: 1 });
+  const answer = store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: ledger.id, bodyMd: opts.answer ?? 'Kettle & Co and Northside Florist.', parentId: human.id, triggerDepth: 1 });
   const run = { id: 'run_x', messageId: answer.id, status: opts.status ?? 'done', initiator: opts.initiator ?? 'person' } as Run;
   return { store, ledger, pipeline, thread, human, answer, run };
 }
@@ -93,6 +93,14 @@ describe('offerAfter', () => {
     ).toBeNull();
     expect(runtime.prompts).toHaveLength(0);
     u.store.close();
+
+    /* Asked in prose, not on a card: the person's "Not now" is theirs to give to that question. */
+    const v = answered({ answer: 'Kettle & Co and Northside Florist are late.\n\nWant me to chase them today?' });
+    expect(
+      await offerAfter({ store: v.store, runtime, bus: new EventBus(), waitFor: async () => v.run }, { messageId: v.human.id, runId: v.run.id, exclude: [v.ledger.id] }, 500),
+    ).toBeNull();
+    expect(runtime.prompts).toHaveLength(0);
+    v.store.close();
   });
 
   it('a no, or a line that is not an offer, posts nothing', async () => {

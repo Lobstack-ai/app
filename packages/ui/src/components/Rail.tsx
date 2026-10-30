@@ -1,9 +1,10 @@
 import type { PresenceState } from '@harness/core';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 import {
   activeBotId,
+  channelById,
   knownRepos,
   presenceFor,
   realChannels,
@@ -68,9 +69,12 @@ function RailRow({
   onClick,
   onContextMenu,
   tip,
+  channelId,
   children,
 }: {
   active: boolean;
+  /** A channel's row: found by it to keep the open channel in sight. */
+  channelId?: string;
   onClick: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   /**
@@ -88,6 +92,7 @@ function RailRow({
       onClick={onClick}
       onContextMenu={onContextMenu}
       aria-current={active ? 'true' : undefined}
+      data-rail-channel={channelId}
     >
       {children}
     </button>
@@ -99,6 +104,23 @@ function RailRow({
   ) : (
     row
   );
+}
+
+/**
+ * Where a scrolling list should be for a row to be in sight, moving as little
+ * as possible: unchanged when the row is already in view, else just enough
+ * to bring it in with a small margin at the edge it came in from. Rects are
+ * in the same (viewport) coordinates.
+ */
+export function nearestScroll(
+  scrollTop: number,
+  box: { top: number; bottom: number },
+  row: { top: number; bottom: number },
+  margin = 8,
+): number {
+  if (row.top >= box.top && row.bottom <= box.bottom) return scrollTop;
+  if (row.top < box.top) return Math.max(0, scrollTop - (box.top - row.top) - margin);
+  return scrollTop + (row.bottom - box.bottom) + margin;
 }
 
 function statusLine(state: AppState): { text: string; tone: string } | null {
@@ -190,7 +212,37 @@ type RailTarget =
 export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const active = activeBotId(state);
+  /*
+   * The agent row is lit for its own conversations only -- a DM. In a
+   * channel's conversation the channel row is the one lit; the agent it was
+   * opened with (`thread.botId`) is one of a team there, not where you are.
+   */
+  const inChannel = state.thread ? channelById(state, state.thread.channelId)?.kind === 'channel' : false;
+  const active = inChannel ? null : activeBotId(state);
+  /*
+   * The channel you are in, kept in sight in the rail: a team just made from
+   * a template lands at the foot of a long list, and a short window would
+   * open its home with its row out of view. Only the rail's own list moves,
+   * and only as far as it takes (`nearestScroll`) -- `scrollIntoView` would
+   * also move every scrolling box around it and can push the workspace's
+   * name off the top.
+   */
+  const scroller = useRef<HTMLDivElement>(null);
+  const activeChannelId =
+    state.view.kind === 'channel' ? state.view.channelId : state.view.kind === 'thread' && inChannel ? (state.thread?.channelId ?? null) : null;
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || !activeChannelId) return undefined;
+    const raf = requestAnimationFrame(() => {
+      const row = box.querySelector<HTMLElement>(`[data-rail-channel="${CSS.escape(activeChannelId)}"]`);
+      if (!row) return;
+      const b = box.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      const next = nearestScroll(box.scrollTop, { top: b.top, bottom: b.bottom }, { top: r.top, bottom: r.bottom });
+      if (next !== box.scrollTop) box.scrollTop = next;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeChannelId, state.channels.length]);
   const pending = totalPending(state);
   const conn = statusLine(state);
   const channels = realChannels(state);
@@ -264,7 +316,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           list it opens beside the rail is not clipped by the scroller. */}
       {collapsed ? <WorkspaceSwitcher compact onNavigate={onNavigate} /> : null}
 
-      <div className="rail-scroll">
+      <div className="rail-scroll" ref={scroller}>
         {/* Above Bots, because every list below it belongs to the workspace
             this names -- and to no other. */}
         {collapsed ? null : <WorkspaceSwitcher onNavigate={onNavigate} />}
@@ -457,6 +509,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             channels.map((channel) => (
               <RailRow
                 key={channel.id}
+                channelId={channel.id}
                 active={
                   (state.view.kind === 'thread' && state.thread?.channelId === channel.id) ||
                   (state.view.kind === 'channel' && state.view.channelId === channel.id)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { botTemplate } from './templates.js';
+import { BOT_TEMPLATES, botTemplate } from './templates.js';
 import { freeChannelName, TEAM_TEMPLATES, teamAgentNames, teamTemplate } from './teams.js';
 
 /* Words a person running a shop should never have to read on a card or in the brief. */
@@ -52,6 +52,14 @@ describe('team templates', () => {
     expect(teamTemplate('finance')?.lead).toBe('ledger');
     expect(teamTemplate('nope')).toBeUndefined();
     expect(teamAgentNames(teamTemplate('finance')!)[0]).toBe('Ledger');
+  });
+});
+
+describe('agent template names', () => {
+  it('are Title Case, like the agents people already have ("Email Sequences", "Creative Director")', () => {
+    for (const t of BOT_TEMPLATES) {
+      for (const word of t.name.split(' ')) expect(word[0] === word[0]!.toUpperCase() || /^x\d/.test(word), t.name).toBe(true);
+    }
   });
 });
 

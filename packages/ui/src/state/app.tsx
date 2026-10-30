@@ -850,6 +850,11 @@ export class Actions {
     }
   }
 
+  /** Bring a message of the open conversation into view. */
+  focusMessage(messageId: Id): void {
+    this.store.set({ focusMessageId: messageId });
+  }
+
   /** Open a conversation and bring one message into view (search results, history links). */
   async openThreadAt(threadId: Id, messageId: Id | null = null): Promise<void> {
     await this.openThread(threadId);

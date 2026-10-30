@@ -91,3 +91,8 @@
   padding-top: var(--s-1);
   overflow-wrap: anywhere;
 }
+
+/* A part's own question, answerable in its row (the part is not in the flow). */
+.team-part__ask {
+  margin: 0 var(--s-1) var(--s-2) calc(32px + var(--s-4));
+}

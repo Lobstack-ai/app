@@ -564,8 +564,12 @@ export interface ChannelBrief {
 export interface BriefItem {
   id: Id;
   text: string;
-  /** 'person', or the id of the agent that wrote it. */
-  by: 'person' | Id;
+  /**
+   * 'person'; 'template' for a team template's starter note (team.create --
+   * the person chose the template, so it is pinned like theirs, but it is
+   * not something they wrote); or the id of the agent that wrote it.
+   */
+  by: 'person' | 'template' | Id;
   at: IsoDate;
   /** The message it came from, when it came from one. */
   messageId?: Id | null;

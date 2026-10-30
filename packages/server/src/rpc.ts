@@ -13,6 +13,7 @@ import {
   newId,
   nowIso,
   personBrief,
+  starterBrief,
   teamTemplate,
   freeChannelName,
   botTemplate,
@@ -59,6 +60,7 @@ import {
   serialisePack,
   CHAT,
   declinedOffer,
+  teamOfPick,
   CREATE_KINDS,
   looksLikeCorrection,
   withoutSlash,
@@ -70,6 +72,7 @@ import {
   sanitizeToolsOff,
 } from '@harness/core';
 import { createPrompt, personRoute, routeFor } from './router.js';
+import { MAX_SPLIT_TASKS } from './localTools.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readdir } from 'node:fs/promises';
@@ -806,7 +809,7 @@ export const handlers: HandlerMap = {
       leadBotId: bots[0]!.id,
       proactive: true,
     });
-    const brief = personBrief(null, { facts: team.facts.map((text) => ({ text })) }, nowIso(), () => newId('brf'));
+    const brief = starterBrief(team.facts, nowIso(), () => newId('brf'));
     deps.store.channels.update(channel0.id, { brief });
     // The daily summary, on as the channel home's switch turns it on (it emits `channel.updated`).
     const channel = team.digest
@@ -1139,11 +1142,9 @@ export const handlers: HandlerMap = {
      * named -- and the pick names the lead, so the line under the message says
      * who is taking it.
      */
-    const pickedTeam = picked?.together && (picked.agents?.length ?? 0) >= 2 ? picked.agents! : null;
-    if (picked && pickedTeam) {
-      const lead = channel.leadBotId && pickedTeam.includes(channel.leadBotId) ? channel.leadBotId : pickedTeam[0]!;
-      picked = { ...picked, botId: lead };
-    }
+    const teamPick = teamOfPick(picked, channel.leadBotId, MAX_SPLIT_TASKS);
+    const pickedTeam = teamPick?.agents ?? null;
+    if (picked && teamPick) picked = { ...picked, botId: teamPick.lead, agents: teamPick.agents };
     const botIds = targets.length > 0 ? targets : [picked?.botId ?? thread.botId];
 
     /*
@@ -1232,7 +1233,7 @@ export const handlers: HandlerMap = {
       channel.kind !== 'channel'
         ? null
         : plan?.together
-          ? { lead: plan.firstNamed, with: botIds.filter((id) => id !== plan.firstNamed) }
+          ? { lead: plan.firstNamed, with: botIds.filter((id) => id !== plan.firstNamed).slice(0, MAX_SPLIT_TASKS) }
           : pickedTeam && picked
             ? { lead: picked.botId, with: pickedTeam.filter((id) => id !== picked!.botId) }
             : null;
@@ -1319,9 +1320,19 @@ export const handlers: HandlerMap = {
     }
     if ((before.picked?.botId ?? before.botId) === p.botId) return { message, botMessage: null };
 
-    if (before.runId && deps.store.runs.active().some((r) => r.id === before.runId)) {
-      await deps.orchestrator.interrupt(before.runId);
-      await deps.orchestrator.waitFor(before.runId).catch(() => undefined);
+    /*
+     * Can the new agent start? Asked BEFORE the current answer is stopped: an
+     * agent already busy in this thread, or out of budget, would otherwise
+     * leave the message stopped with nobody on it. The run being stopped, and
+     * its teammates' parts (stopped with it), do not count as "busy".
+     */
+    const stopping = before.runId && deps.store.runs.active().some((r) => r.id === before.runId) ? before.runId : null;
+    deps.orchestrator.assertCanStart(message.threadId, p.botId, stopping ? [stopping, ...deps.orchestrator.partsOf(stopping)] : []);
+    if (stopping) {
+      const parts = deps.orchestrator.partsOf(stopping);
+      await deps.orchestrator.interrupt(stopping);
+      await deps.orchestrator.waitFor(stopping).catch(() => undefined);
+      for (const part of parts) await deps.orchestrator.waitFor(part).catch(() => undefined);
     }
     const { runId, messageId } = await deps.orchestrator.startRun({
       threadId: message.threadId,

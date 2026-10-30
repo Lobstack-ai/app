@@ -132,6 +132,10 @@ export function openQuestion(
   history: readonly Message[],
   live: ReadonlySet<Id> = new Set(),
 ): { messageId: Id; botId: Id; question: string; choices: string[]; at: IsoDate } | null {
+  return flowQuestion(history, live) ?? partQuestion(history, live);
+}
+
+function flowQuestion(history: readonly Message[], live: ReadonlySet<Id>): ReturnType<typeof openQuestion> {
   const last = spoken(history).at(-1);
   if (!last || last.authorKind !== 'bot') return null;
   if (live.has(last.id) || last.askedBotId) return null;
@@ -143,6 +147,25 @@ export function openQuestion(
   }
   const question = endingQuestion(last.bodyMd);
   return question ? { messageId: last.id, botId: last.authorId, question, choices: [], at: last.createdAt } : null;
+}
+
+/**
+ * A teammate's part of a team answer that asked the person on a card (review
+ * fix). Parts are folded under the lead's answer, so they are never "the last
+ * message" -- but their question is still the person's to answer, and the
+ * card for it is in the folded row. Open until the person writes anything
+ * after it; only a card's ask counts (a part ending in "?" is the lead's to
+ * pass on, in its combined answer).
+ */
+function partQuestion(history: readonly Message[], live: ReadonlySet<Id>): ReturnType<typeof openQuestion> {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const m = history[i]!;
+    if (m.authorKind === 'human') return null;
+    if (!m.partOf || m.authorKind !== 'bot' || !m.ask || m.ask.offer || m.askedBotId || live.has(m.id)) continue;
+    const question = plainLine(m.ask.question) || endingQuestion(m.bodyMd);
+    if (question) return { messageId: m.id, botId: m.authorId, question, choices: [...m.ask.choices], at: m.createdAt };
+  }
+  return null;
 }
 
 /** Who spoke last in a conversation: 'person', an agent's id, or null before anyone has. */

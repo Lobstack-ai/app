@@ -38,7 +38,7 @@ function bot(id: string, name: string): Bot {
   };
 }
 
-async function ops(simple: boolean): Promise<{ html: (node: (o: ChannelOverview, c: Channel) => ReactNode) => string; overview: ChannelOverview }> {
+async function ops(simple: boolean): Promise<{ html: (node: (o: ChannelOverview, c: Channel) => ReactNode) => string; overview: ChannelOverview; store: Store; transport: FixtureTransport }> {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
@@ -48,15 +48,18 @@ async function ops(simple: boolean): Promise<{ html: (node: (o: ChannelOverview,
   const channel = store.getSnapshot().channels.find((c) => c.id === 'ch_ops')!;
   return {
     overview,
+    store,
+    transport,
     html: (node) =>
       renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{node(overview, channel)}</RuntimeProvider>),
   };
 }
 
 describe("the fixtures' #ops overview", () => {
-  it('has an approval and a question waiting, and one member of each kind', async () => {
+  it('has an approval and two questions waiting (one with choices), and one member of each kind', async () => {
     const { overview } = await ops(true);
-    expect(overview.waiting.map((w) => w.kind)).toEqual(['approval', 'question']);
+    expect(overview.waiting.map((w) => w.kind)).toEqual(['approval', 'question', 'question']);
+    expect(overview.waiting.some((w) => w.kind === 'question' && w.choices.length === 3)).toBe(true);
     const status = Object.fromEntries(overview.members.map((m) => [m.botId, m.activity?.state ?? (m.waiting ? 'waiting' : 'free')]));
     expect(status).toEqual({ bot_repo: 'waiting', bot_triage: 'working', bot_ledger: 'working', bot_sales: 'free' });
     /* Pipeline's offer in "Who is late paying?" is not a question waiting on you. */
@@ -77,7 +80,7 @@ describe('a channel home', () => {
     const html = (await ops(true)).html((o, c) => <ChannelHome channel={c} overview={o} />);
     for (const name of ['Ledger', 'Inbox Triage', 'Repo Watcher', 'Pipeline']) expect(html, name).toContain(name);
     expect(html).toContain('>Lead<');
-    expect(html).toContain('Working on Kettle &amp; Co want a later due date');
+    expect(html).toContain('Working on “Kettle &amp; Co want a later due date”');
     /* Its latest step, in plain words (stepLabel reads update_brief's arguments). */
     expect(html).toContain('Added an open question');
     expect(html).toContain('Waiting on you');
@@ -149,21 +152,36 @@ describe('a channel home', () => {
 });
 
 describe('the team strip in a channel conversation', () => {
-  it('one face per member with what it is doing, and "Waiting on you (2)"', async () => {
+  it('one face per member with what it is doing, and "Waiting on you (3)"', async () => {
     const html = (await ops(true)).html((o) => <ChannelTeamBarView overview={o} />);
     expect(html).toContain('aria-label="Repo Watcher, needs you"');
     expect(html).toContain('aria-label="Ledger, working"');
     expect(html).toContain('aria-label="Pipeline, free"');
-    expect(html).toContain('Waiting on you (2)');
+    expect(html).toContain('Waiting on you (3)');
   });
 
   it("a member's card says what it is doing, where, and opens it", async () => {
     const html = (await ops(true)).html((o) => <ChannelTeamBarView overview={o} initialOpen="bot_triage" />);
     expect(html).toContain('role="dialog"');
-    expect(html).toContain('Working on Kettle &amp; Co want a later due date');
+    expect(html).toContain('Working on “Kettle &amp; Co want a later due date”');
     expect(html).toContain('Added an open question');
     expect(html).toContain('>Open<');
     expect(html).toContain('Message Inbox Triage directly');
+  });
+
+  it('a card has Open even for the conversation it is working in, and puts a title in quotes', async () => {
+    const { overview, html, store, transport } = await ops(true);
+    const triage = overview.members.find((m) => m.botId === 'bot_triage')!;
+    const repo = overview.members.find((m) => m.botId === 'bot_repo')!;
+    /* In the very conversation Inbox Triage is working in. */
+    store.openThreadView(await transport.request('thread.get', { threadId: triage.activity!.threadId }));
+    expect(store.getSnapshot().thread?.id).toBe(triage.activity!.threadId);
+    const here = html(() => <ChannelTeamBarView overview={overview} initialOpen="bot_triage" />);
+    expect(here).toContain('>Open<');
+    const waiting = html(() => <ChannelTeamBarView overview={overview} initialOpen="bot_repo" />);
+    expect(waiting).toMatch(/In “[^”]+”/);
+    expect(triage.activity?.threadId).toBeTruthy();
+    expect(repo.activity?.state).toBe('waiting');
   });
 
   it('the tray holds the same items as the home', async () => {
@@ -179,5 +197,26 @@ describe('the team strip in a channel conversation', () => {
     const out = html(() => <ChannelTeamBarView overview={many} />);
     expect(out).toContain('+2');
     expect(out.match(/team-strip__face/g)).toHaveLength(3);
+  });
+});
+
+/* Last: it changes the fixtures' module-level data (a new message and run in #ops). */
+describe('answering a question with choices from Waiting on you', () => {
+  it('draws the choices, and a click sends it to that agent and takes it off the list', async () => {
+    const { overview, html, store, transport } = await ops(true);
+    const q = overview.waiting.find((w) => w.kind === 'question' && w.choices.length > 0);
+    if (!q || q.kind !== 'question') throw new Error('no question with choices in #ops');
+    const out = html((o, c) => <ChannelHome channel={c} overview={o} />);
+    for (const choice of q.choices) expect(out).toContain(`>${choice}</button>`);
+
+    /* What a choice's click does (QuestionItem: actions.answerIn to the agent that asked). */
+    const actions = new Actions(store, transport);
+    expect(await actions.answerIn(q.threadId, q.choices[0]!, q.botId)).toBe(true);
+    const thread = await transport.request('thread.get', { threadId: q.threadId });
+    const mine = thread.messages.filter((m) => m.authorKind === 'human').at(-1)!;
+    expect(mine.bodyMd).toBe(q.choices[0]);
+    expect(thread.messages.at(-1)!.authorId).toBe(q.botId);
+    const after = await transport.request('channel.overview', { channelId: 'ch_ops' });
+    expect(after.waiting.some((w) => w.kind === 'question' && w.messageId === q.messageId)).toBe(false);
   });
 });

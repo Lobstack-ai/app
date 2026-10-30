@@ -269,7 +269,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'repo-watcher',
     group: 'code',
-    name: 'Repo watcher',
+    name: 'Repo Watcher',
     role: 'watches a repository and flags anything risky',
     blurb: 'Follows pull requests and CI, and explains what changed and what it would break.',
     approvalPolicy: 'ask_on_write',
@@ -292,7 +292,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'pr-review',
     group: 'code',
-    name: 'PR review',
+    name: 'PR Review',
     role: 'reviews one pull request properly instead of skimming it',
     blurb: 'Reads the diff and enough of the surrounding code to say whether it is correct.',
     approvalPolicy: 'ask_on_write',
@@ -478,7 +478,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'weekly-report',
     group: 'productivity',
-    name: 'Weekly report',
+    name: 'Weekly Report',
     role: 'pulls the same figures every week and writes the same shape of update',
     blurb: 'A recurring update whose value is that it never changes shape.',
     approvalPolicy: 'ask_on_write',
@@ -546,7 +546,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'meeting-notes',
     group: 'productivity',
-    name: 'Meeting notes',
+    name: 'Meeting Notes',
     role: 'turns a transcript into decisions, owners and dates',
     blurb: 'Reads a recording or a transcript and writes down only what was settled.',
     approvalPolicy: 'ask_on_write',
@@ -603,7 +603,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'oncall',
     group: 'code',
-    name: 'On call',
+    name: 'On Call',
     role: 'watches what broke in production and says what it actually is',
     blurb: 'Reads new errors, groups the ones that are the same bug, and names the change that caused them.',
     approvalPolicy: 'ask_always',
@@ -673,7 +673,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'docs-drift',
     group: 'code',
-    name: 'Docs check',
+    name: 'Docs Check',
     role: 'finds the places the documentation no longer describes the code',
     blurb: 'Reads the docs against what the code does now, and reports where they disagree.',
     approvalPolicy: 'ask_on_write',
@@ -746,7 +746,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'sparring-partner',
     group: 'research',
-    name: 'Sparring partner',
+    name: 'Sparring Partner',
     role: 'asks the hard questions about a plan before reality does',
     blurb: 'Questions a plan one point at a time until nothing important is left open.',
     approvalPolicy: 'ask_on_write',
@@ -771,7 +771,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'fact-checker',
     group: 'research',
-    name: 'Fact check',
+    name: 'Fact Check',
     role: 'checks every claim in a draft against a real source',
     blurb: 'Finds each checkable claim, verifies it, and marks what it could not confirm.',
     approvalPolicy: 'ask_on_write',
@@ -796,7 +796,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'customer-voice',
     group: 'support',
-    name: 'Customer voice',
+    name: 'Customer Voice',
     role: 'reads what customers say and tells you what it adds up to',
     blurb: 'Turns tickets, reviews and survey answers into themes with counts and quotes.',
     approvalPolicy: 'ask_on_write',
@@ -828,7 +828,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'bug-fixer',
     group: 'code',
-    name: 'Bug fixer',
+    name: 'Bug Fixer',
     role: 'reproduces a bug, fixes it, and proves the fix',
     blurb: 'Writes the failing test first, then the smallest fix, then opens a pull request.',
     approvalPolicy: 'ask_on_write',
@@ -852,7 +852,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'spec-writer',
     group: 'code',
-    name: 'Spec writer',
+    name: 'Spec Writer',
     role: 'turns a request into a spec and the spec into tickets',
     blurb: 'Writes the spec, splits it into shippable tickets, and asks before filing them.',
     approvalPolicy: 'ask_on_write',
@@ -875,7 +875,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'security',
     group: 'code',
-    name: 'Security review',
+    name: 'Security Review',
     role: 'looks at a change the way an attacker would',
     blurb: 'Checks diffs and repositories for secrets, injection and missing permission checks.',
     approvalPolicy: 'ask_on_write',
@@ -955,7 +955,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'lifecycle-email',
     group: 'sales',
-    name: 'Email sequences',
+    name: 'Email Sequences',
     role: 'writes the emails that go out after someone signs up',
     blurb: 'Drafts onboarding, nurture and win-back sequences with one ask per email.',
     approvalPolicy: 'ask_on_write',
@@ -1002,7 +1002,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'creative-director',
     group: 'sales',
-    name: 'Creative director',
+    name: 'Creative Director',
     role: 'designs brand kits, posters, social posts and decks',
     blurb: 'Makes the visual work itself -- a brand kit, a launch poster, a set of social cards, a deck -- as files you can use.',
     approvalPolicy: 'ask_on_write',
@@ -1218,7 +1218,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: 'growth-analyst',
     group: 'sales',
-    name: 'Growth analyst',
+    name: 'Growth Analyst',
     role: 'reads where traffic and signups came from, and what to do more of',
     blurb: 'A weekly read of traffic, signups and search, per channel and per page, with what to repeat and what to fix.',
     approvalPolicy: 'ask_on_write',

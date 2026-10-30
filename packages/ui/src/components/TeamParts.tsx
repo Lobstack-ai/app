@@ -8,6 +8,7 @@ import { stepLabel } from '../lib/toolNames.js';
 import { BotSigil } from './Sigil.js';
 import { LiveOrb } from './LiveOrb.js';
 import { ChevronDown, ChevronRight } from './Icon.js';
+import { AskCard } from './AskCard.js';
 import './teamparts.css';
 
 /*
@@ -116,6 +117,12 @@ function PartRow({ id }: { id: Id }): JSX.Element | null {
         </span>
       </button>
       {open && readable ? <div className="team-part__body prose" dangerouslySetInnerHTML={{ __html: html }} /> : null}
+      {/* A part that asked the person on a card: answerable here, since the part is not in the flow (review fix). */}
+      {message.ask ? (
+        <div className="team-part__ask">
+          <AskCard message={message} />
+        </div>
+      ) : null}
     </li>
   );
 }

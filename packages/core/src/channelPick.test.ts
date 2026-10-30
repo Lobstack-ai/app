@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFollowUp, parsePickAnswer, pickByRules, pickPrompt, scoreMembers, stemWord, topicWords, type PickMember } from './channelPick.js';
+import { isFollowUp, parsePickAnswer, pickByRules, pickPrompt, scoreMembers, stemWord, teamOfPick, topicWords, type PickMember } from './channelPick.js';
 
 const ledger: PickMember = {
   id: 'b_ledger',
@@ -105,6 +105,17 @@ describe('the light model', () => {
       together: true,
       agents: ['b_pipe', 'b_ledger'],
     });
+  });
+
+  it('says "Seemed the best fit" when the model gave no reason', () => {
+    expect(parsePickAnswer('{"agent":"Ledger"}', team)?.why).toBe('Seemed the best fit');
+  });
+
+  it('a team pick is the lead and at most as many teammates as split_work takes', () => {
+    const picked = { botId: 'a', source: 'model' as const, why: 'x', together: true, agents: ['a', 'b', 'c', 'd', 'e'] };
+    expect(teamOfPick(picked, 'c', 3)).toEqual({ lead: 'c', agents: ['c', 'a', 'b', 'd'] });
+    expect(teamOfPick(picked, null, 3)).toEqual({ lead: 'a', agents: ['a', 'b', 'c', 'd'] });
+    expect(teamOfPick({ ...picked, together: false }, null, 3)).toBeNull();
   });
 
   it('refuses a stranger, no JSON, or broken JSON', () => {

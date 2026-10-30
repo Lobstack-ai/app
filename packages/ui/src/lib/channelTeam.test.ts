@@ -11,7 +11,7 @@ const working = (extra: Partial<NonNullable<ChannelMemberOverview['activity']>> 
 describe("a member's live line", () => {
   it('working: where, and the step in plain words', () => {
     const s = memberStatus(working());
-    expect(s).toMatchObject({ tone: 'working', headline: 'Working on Month-end check', threadId: 'th' });
+    expect(s).toMatchObject({ tone: 'working', headline: 'Working on “Month-end check”', threadId: 'th' });
     expect(s.detail).toBeTruthy();
     expect(s.detail).not.toContain('gmail/');
     expect(memberStatus(working({ label: '', call: null })).detail).toBeNull();
@@ -19,7 +19,7 @@ describe("a member's live line", () => {
   });
 
   it('a run stopped on your yes beats work; an open question beats free', () => {
-    expect(memberStatus({ ...working({ state: 'waiting' }), waiting: 1 })).toMatchObject({ tone: 'waiting', headline: 'Waiting on you', detail: 'In Month-end check' });
+    expect(memberStatus({ ...working({ state: 'waiting' }), waiting: 1 })).toMatchObject({ tone: 'waiting', headline: 'Waiting on you', detail: 'In “Month-end check”' });
     expect(memberStatus({ ...working(), waiting: 2 }).tone).toBe('working');
     expect(memberStatus({ botId: 'b', activity: null, waiting: 2 }, 'th_q')).toEqual({ tone: 'waiting', headline: 'Waiting on you', detail: '2 things to answer', threadId: 'th_q' });
     expect(memberStatus({ botId: 'b', activity: null, waiting: 0 })).toEqual({ tone: 'free', headline: 'Free', detail: null, threadId: null });

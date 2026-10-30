@@ -15,7 +15,12 @@ import { Tooltip } from './Tooltip.js';
  *
  * Switch is offered on the latest message from the person only, which is the
  * one rule `message.reassign` enforces. An earlier message has been talked
- * past, and the line there just says who took it.
+ * past, and the line there just says who took it. Nor on a message that was
+ * handed off as a job (`intent: 'delegate'`): reassign refuses those, and the
+ * job's own card is where it is changed.
+ *
+ * A <div>, not a <p>: the Switch menu's popover is block content, and a <div>
+ * inside a <p> is invalid nesting React warns about.
  */
 export function PickLine({ message }: { message: Message }): JSX.Element | null {
   const actions = useActions();
@@ -44,7 +49,7 @@ export function PickLine({ message }: { message: Message }): JSX.Element | null 
       actions.store.handle('message.updated', { message: out.message });
       if (out.botMessage) actions.store.handle('message.created', { message: out.botMessage });
     });
-  const items: MenuItem[] = others.map((b) => ({ label: b.name, onSelect: () => switchTo(b.id) }));
+  const items: MenuItem[] = message.route?.intent === 'delegate' ? [] : others.map((b) => ({ label: b.name, onSelect: () => switchTo(b.id) }));
   const name = bot?.name ?? 'An agent';
   /* The pick said several, together (step 2): the lead takes it with them. */
   const withThem = picked.together
@@ -53,7 +58,7 @@ export function PickLine({ message }: { message: Message }): JSX.Element | null 
   const tip = picked.source === 'person' ? 'You chose who answers this' : `${picked.why}. Picked because nobody was named.`;
 
   return (
-    <p className="msg__pick">
+    <div className="msg__pick">
       <Tooltip tip={tip} side="bottom">
         <span className="msg__pick-who" tabIndex={0}>
           <b>{name}</b> {latest ? 'is taking this' : 'took this'}
@@ -74,6 +79,6 @@ export function PickLine({ message }: { message: Message }): JSX.Element | null 
           />
         </>
       ) : null}
-    </p>
+    </div>
   );
 }

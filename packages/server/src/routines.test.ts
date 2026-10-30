@@ -292,9 +292,17 @@ describe('a run with nothing to post', () => {
   /* The mock answers NOTHING to an instruction that says "quiet", and its own summary otherwise. */
   const quiet = (prompt: string): string => (prompt.includes('quiet') ? '  nothing \n' : 'Done: two invoices sent.');
 
+  /* A channel's daily summary: the only routine whose NOTHING hides its conversation. */
+  const digestOf = (r: Routine): void => {
+    const bot = kit.store.bots.findByName('Ops')!;
+    const channel = kit.store.channels.create({ kind: 'channel', name: `team-${r.id.slice(-6)}`, memberBotIds: [bot.id] });
+    kit.store.channels.update(channel.id, { digestRoutineId: r.id });
+  };
+
   it('answered NOTHING on schedule: its conversation is out of sight, and the run still counts', async () => {
     await setup('2026-09-30T13:50:00.000Z', quiet);
     const r = routine('0 14 * * *', 'UTC', { instructionMd: 'Summarise the day; reply NOTHING if it was quiet.' });
+    digestOf(r);
     const [runId] = await at('2026-09-30T14:00:10.000Z');
     await scheduler.idle();
     const run = kit.store.runs.require(runId!);
@@ -321,5 +329,31 @@ describe('a run with nothing to post', () => {
     await scheduler.idle();
     expect(kit.store.threads.require(kit.store.runs.require(started.runId).threadId).status).toBe('open');
     expect(busy.id).not.toBe(byHand.id);
+  });
+
+  it("a routine that is not a channel's summary keeps its NOTHING", async () => {
+    await setup('2026-09-30T13:50:00.000Z', quiet);
+    routine('0 14 * * *', 'UTC', { instructionMd: 'Reply NOTHING if it was quiet.' });
+    const [runId] = await at('2026-09-30T14:00:10.000Z');
+    await scheduler.idle();
+    expect(kit.store.runs.require(runId!).status).toBe('done');
+    expect(kit.store.threads.require(kit.store.runs.require(runId!).threadId).status).toBe('open');
+  });
+
+  it('a summary thread a person wrote in stays, NOTHING or not', async () => {
+    await setup('2026-09-30T13:50:00.000Z', quiet);
+    const r = routine('0 14 * * *', 'UTC', { instructionMd: 'Summarise the day; reply NOTHING if it was quiet.' });
+    digestOf(r);
+    /* The person writes in the conversation as soon as the schedule opens it. */
+    const off = kit.bus.onAny((event, data) => {
+      const m = (data as { message?: { threadId: Id; authorKind: string } }).message;
+      if (event === 'message.created' && m?.authorKind === 'system') {
+        kit.store.messages.create({ threadId: m.threadId, authorKind: 'human', authorId: 'user', bodyMd: 'Anything on Acme?' });
+      }
+    });
+    const [runId] = await at('2026-09-30T14:00:10.000Z');
+    off();
+    await scheduler.idle();
+    expect(kit.store.threads.require(kit.store.runs.require(runId!).threadId).status).toBe('open');
   });
 });

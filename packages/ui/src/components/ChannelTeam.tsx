@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChannelOverview, EventName, Id, WaitingItem } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
-import { channelLead, memberStatus, stripMembers, type MemberStatus } from '../lib/channelTeam.js';
+import { channelLead, memberStatus, quotedTitle, stripMembers, type MemberStatus } from '../lib/channelTeam.js';
 import { formatRelative, roleLine } from '../lib/format.js';
 import { displayChannelName } from '../lib/channel.js';
 import { ApprovalCard } from './ApprovalCard.js';
@@ -138,7 +138,7 @@ function QuestionItem({ item, onOpen }: { item: Extract<WaitingItem, { kind: 'qu
           <strong>{name}</strong> asks
           <span className="wait-q__where">
             {' '}
-            in {item.threadTitle || 'a conversation'} · {formatRelative(item.at)}
+            in {item.threadTitle.trim() ? quotedTitle(item.threadTitle) : 'a conversation'} · {formatRelative(item.at)}
           </span>
         </span>
         <button type="button" className="hlink wait-q__open" onClick={open}>
@@ -367,13 +367,24 @@ function MemberPopover({ overview, botId, lead, onDone }: { overview: ChannelOve
       </p>
       {s.detail ? <p className="team-pop__detail">{s.detail}</p> : null}
       <div className="team-pop__actions">
-        {s.threadId && !here ? (
+        {/*
+         * Open: the conversation it is working (or waiting) in. When that is
+         * this one, Open brings its message into view instead -- the button is
+         * there either way, so the card always has a way to what it describes.
+         */}
+        {s.threadId ? (
           <button
             type="button"
             className="btn btn--sm btn--primary"
             onClick={() => {
               onDone();
-              void actions.openThread(s.threadId!);
+              const runId = member.activity?.runId;
+              const messageId = runId ? (state.runs.find((r) => r.id === runId) ?? state.liveRuns[runId])?.messageId ?? null : null;
+              if (here) {
+                if (messageId) actions.focusMessage(messageId);
+              } else {
+                void actions.openThreadAt(s.threadId!, messageId);
+              }
             }}
           >
             Open
