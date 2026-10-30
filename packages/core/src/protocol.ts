@@ -555,6 +555,16 @@ export interface MethodParams {
       questions?: Array<{ id?: Id; text: string }>;
     };
   };
+  /**
+   * A team in one click (agent channels, step 9, core teams.ts): its agents,
+   * each made the way `bot.create` makes one (with its DM) unless an agent
+   * with that name is already here, then the channel -- named after the team
+   * or `name`, made unique -- with the agents as members, its purpose, its
+   * lead, the starter facts in its brief and "agents speak up" on. No apps
+   * are connected: an agent asks for one in the chat when it needs it.
+   * `bots` is the team, lead first, reused ones included.
+   */
+  'team.create': { templateId: string; name?: string };
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
@@ -1510,6 +1520,7 @@ export interface MethodResults {
   'message.reroute': { message: Message; botMessage: Message | null };
   'message.reassign': { message: Message; botMessage: Message | null };
   'channel.setBrief': Channel;
+  'team.create': { channel: Channel; bots: Bot[] };
   'feedback.thumb': FeedbackEvent;
   'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };
   'taste.keep': { proposal: TasteProposal; item: MemoryItem };

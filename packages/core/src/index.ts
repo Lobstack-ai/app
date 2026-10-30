@@ -43,6 +43,7 @@ export * from './teamRun.js';
 export * from './channelBrief.js';
 export * from './channelOffer.js';
 export * from './channelHome.js';
+export * from './teams.js';
 export { diffLines, splitLines, unifiedDiff } from './lineDiff.js';
 export * from './taste.js';
 export * from './computer.js';

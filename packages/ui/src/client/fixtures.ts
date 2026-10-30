@@ -46,6 +46,9 @@ import type {
   Workspace,
 } from '@harness/core';
 import {
+  botTemplate,
+  freeChannelName,
+  teamTemplate,
   channelOverview as buildChannelOverview,
   latestToolStep,
   RELAY_PAIRING_TTL_MS,
@@ -3551,6 +3554,8 @@ export class FixtureTransport implements Transport {
           );
         case 'channel.update':
           return this.#updateChannel(p as MethodParams['channel.update']);
+        case 'team.create':
+          return this.#createTeam(p as unknown as MethodParams['team.create']);
         case 'channel.overview':
           return this.#channelOverview(String(p['channelId']));
         case 'channel.archive': {
@@ -5022,6 +5027,63 @@ export class FixtureTransport implements Transport {
     channels.push(channel);
     this.#emit('channel.updated', { channel });
     return channel;
+  }
+
+  /**
+   * `team.create` with the daemon's rules (server rpc.ts): each agent from its
+   * template unless one with that name is here (Finance reuses the demo's
+   * Ledger), a deleted name numbered, the starter skills the workspace has,
+   * no apps; the channel named after the team and made unique, the agents as
+   * members, lead first, purpose, starter facts by the person, offers on.
+   * The same events: `bot.updated` per new agent, then one `channel.updated`.
+   */
+  #createTeam(p: MethodParams['team.create']): MethodResults['team.create'] {
+    const team = teamTemplate(p.templateId);
+    if (!team) throw new RequestError('BAD_REQUEST', 'There is no team like that to start from.');
+    const order = [team.lead, ...team.agents.filter((id) => id !== team.lead)];
+    const made: Bot[] = [];
+    for (const id of order) {
+      const t = botTemplate(id);
+      if (!t) continue;
+      const same = bots.find((b) => !b.archived && b.name.trim().toLowerCase() === t.name.toLowerCase());
+      if (same) {
+        made.push(same);
+        continue;
+      }
+      let name = t.name;
+      for (let n = 2; bots.some((b) => b.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${t.name} ${n}`;
+      const skillIds = t.skillSlugs.map((slug) => skills.find((sk) => sk.slug === slug)?.id).filter((x): x is string => Boolean(x));
+      made.push(
+        this.#createBot({
+          name,
+          role: t.role,
+          systemPrompt: t.systemPrompt,
+          approvalPolicy: t.approvalPolicy,
+          ...(skillIds.length > 0 ? { skillIds } : {}),
+        }),
+      );
+    }
+    this.#seq += 1;
+    const seq = this.#seq;
+    let n = 0;
+    const at = new Date().toISOString();
+    const channel: Channel = {
+      id: `ch_new_${seq}`,
+      workspaceId: workspace.id,
+      kind: 'channel',
+      name: freeChannelName(p.name?.trim() || team.name, channels.filter((c) => c.kind === 'channel').map((c) => c.name)),
+      ...CHANNEL_TEAM_DEFAULTS,
+      memberBotIds: made.map((b) => b.id),
+      purpose: team.purpose,
+      leadBotId: made[0]?.id ?? null,
+      proactive: true,
+      brief: personBrief(null, { facts: team.facts.map((text) => ({ text })) }, at, () => `brf_team_${seq}_${++n}`),
+      archived: false,
+      createdAt: at,
+    };
+    channels.push(channel);
+    this.#emit('channel.updated', { channel });
+    return { channel, bots: made };
   }
 
   /** `channel.update` with the daemon's rules: only what is sent changes, and a lead must be a member. */

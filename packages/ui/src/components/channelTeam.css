@@ -464,3 +464,28 @@
   font-size: var(--t-sm);
   color: var(--text-muted);
 }
+
+/*
+ * A channel conversation's bar carries the team strip and "Waiting on you"
+ * besides Conversations, Repository and the two save chips, and the title --
+ * the one thing in the bar that says where you are -- paid for all of them:
+ * at 1440 in Advanced it was down to "Is eve" (review of steps 6-8). So with
+ * the strip there, the lower-value chips give up their words below 1680px,
+ * the band the app-wide Terminal and Canvas chips already use (topbar.css),
+ * the same icon-only trade they make at 1280/1360 everywhere else. Each keeps
+ * its name in `title` and `aria-label`. And the title keeps more than the
+ * usual 6rem floor: enough words to recognise the conversation.
+ */
+@media (max-width: 1680px) {
+  .topbar:has(.team-bar) .convs .thread-head__chip-name,
+  .topbar:has(.team-bar) .thread-head__chip--repo .thread-head__chip-name,
+  .topbar:has(.team-bar) .thread-head__chip--save .thread-head__chip-name {
+    display: none;
+  }
+}
+
+@media (min-width: 761px) {
+  .topbar:has(.team-bar) .crumbs__item.is-last {
+    min-width: 10rem;
+  }
+}

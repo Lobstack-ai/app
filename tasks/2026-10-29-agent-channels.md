@@ -369,6 +369,39 @@ not connected here — agents ask for them in the chat when needed (existing
 request_connector flow). UI: NewChannel gets "Start from a team" cards above
 the blank form, and the Agent templates screen links to it.
 
+**As built (step 9):**
+- Core `teams.ts`: `TEAM_TEMPLATES` (Sales: Pipeline lead, Prospecting,
+  Decks; Finance: Ledger lead, Collections, Spend; Support: Help Desk lead,
+  Replies, Customer voice; Marketing: Content lead, Launch Distributor, Email
+  sequences, Creative director) -- no new agent template was needed;
+  `teamTemplate`, `teamAgentNames` (lead first), `freeChannelName` (the
+  client's channel rule; `sales`, then `sales-2`...). All four have
+  `digest: true`.
+- `team.create` (rpc.ts) shares `makeBot` with `bot.create` (bot + DM +
+  `bot.updated`; one `presence.updated` after). Each agent: the template's
+  name, role, brief, approval setting and the starter skills the workspace
+  already has (no library installs, no apps, no template schedule). A live
+  agent with the same name (case-blind) is reused as it is; a DELETED one's
+  name is not reusable (`bot.create` refuses it too), so the new agent is
+  "Spend 2". Channel names are unique against deleted channels too. The
+  channel is made with members lead first, purpose, `leadBotId`, `proactive:
+  true`, and the facts by 'person' (`personBrief`); one `channel.updated`
+  after the brief. A `STEP 10 HOOKS IN HERE` comment marks where `digest`
+  turns the summary on. Result `{ channel, bots }`, lead first.
+- UI: NewChannel's "Start from a team" (four cards, agents as chips, the
+  lead's at full ink) above "Or make an empty channel"; one click =
+  `actions.createTeam` -> fresh bootstrap -> the channel home. In Simple mode
+  the page is "Start a team" and only the cards (an empty channel stays
+  Advanced, as in step 6; the crumb says "Start a team" too). The Agent
+  templates screen has a "Set up a whole team" card under the jobs, which is
+  Simple's way in: that screen is already one click from the rail's "+" and
+  Home's "More jobs" in both modes, and a team is what someone looking for
+  agents for sales or the books came for -- nothing new on Home.
+- Header fix from the 6-8 review: with the team strip in the bar,
+  Conversations, Repository and the two save chips go icon-only below
+  1680px (title + aria-label keep their names), and the title's floor is
+  10rem.
+
 ## 10. Daily digest
 
 Channel home toggle "Daily summary at 9:00 AM" → creates a routine on the lead

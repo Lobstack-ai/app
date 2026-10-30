@@ -13,6 +13,9 @@ import {
   newId,
   nowIso,
   personBrief,
+  teamTemplate,
+  freeChannelName,
+  botTemplate,
   PROTOCOL_VERSION,
   ProtocolError,
   TRIGGER_CATALOG_INFO,
@@ -26,6 +29,7 @@ import {
   type Id,
   type MethodName,
   type MethodParams,
+  type Bot,
   type MethodResults,
   type ThreadView,
   type WorkspaceSwitch,
@@ -552,6 +556,29 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
 /* Handlers                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * An agent and its DM, as `bot.create` and `team.create` both make one. The
+ * caller has checked the name; presence is the caller's to emit, once.
+ */
+function makeBot(deps: RpcDeps, p: MethodParams['bot.create']): Bot {
+  const bot = deps.store.bots.create({
+    name: p.name,
+    role: p.role ?? '',
+    systemPrompt: p.systemPrompt ?? '',
+    ...(p.approvalPolicy ? { approvalPolicy: p.approvalPolicy } : {}),
+    ...(p.connectorIds ? { connectorIds: p.connectorIds } : {}),
+    // `skillIds` was declared on the method and accepted by the repo but
+    // dropped here, so a bot created with skills ticked came back with none
+    // and the user had to re-tick them in the drawer to find out.
+    ...(p.skillIds ? { skillIds: p.skillIds } : {}),
+    ...(p.avatar ? { avatar: p.avatar } : {}),
+  });
+  // Every bot gets a DM immediately, so the rail is never a dead end.
+  deps.store.channels.dmFor(bot.id, bot.name);
+  deps.bus.emit('bot.updated', { bot });
+  return bot;
+}
+
 export const handlers: HandlerMap = {
   'system.bootstrap': (p, deps) => {
     rememberPersonZone(p?.timeZone);
@@ -599,21 +626,7 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.CONFLICT, `There is already an agent called ${name}.`);
     }
     refuseBadAvatar(p.avatar);
-    const bot = deps.store.bots.create({
-      name,
-      role: p.role ?? '',
-      systemPrompt: p.systemPrompt ?? '',
-      ...(p.approvalPolicy ? { approvalPolicy: p.approvalPolicy } : {}),
-      ...(p.connectorIds ? { connectorIds: p.connectorIds } : {}),
-      // `skillIds` was declared on the method and accepted by the repo but
-      // dropped here, so a bot created with skills ticked came back with none
-      // and the user had to re-tick them in the drawer to find out.
-      ...(p.skillIds ? { skillIds: p.skillIds } : {}),
-      ...(p.avatar ? { avatar: p.avatar } : {}),
-    });
-    // Every bot gets a DM immediately, so the rail is never a dead end.
-    deps.store.channels.dmFor(bot.id, bot.name);
-    deps.bus.emit('bot.updated', { bot });
+    const bot = makeBot(deps, { ...p, name });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
     return bot;
   },
@@ -702,6 +715,79 @@ export const handlers: HandlerMap = {
     });
     deps.bus.emit('channel.updated', { channel });
     return channel;
+  },
+
+  /**
+   * A team from a template (agent channels, step 9; core teams.ts).
+   *
+   * Each agent is made from its agent template the way the Agent templates
+   * screen makes one -- name, role, brief, approval setting, and the starter
+   * skills the workspace already has -- through `makeBot`, so it gets its DM
+   * like any other. An agent with the template's name that is here and not
+   * deleted is REUSED: a person who already has a Ledger wants it on the
+   * Finance team, not a second Ledger beside it. A deleted one keeps its name
+   * (`bot.create` refuses it too), so the new one is "Ledger 2".
+   *
+   * No apps are connected: which of the person's connectors an agent should
+   * hold is their call, and an agent asks for an app in the chat when a job
+   * needs it (request_connector). No schedules either: a team's daily
+   * summary is the one schedule it gets (step 10).
+   */
+  'team.create': (p, deps) => {
+    const team = typeof p.templateId === 'string' ? teamTemplate(p.templateId) : undefined;
+    if (!team) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is no team like that to start from.');
+    if (p.name !== undefined && typeof p.name !== 'string') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A channel name is a word or two.');
+    }
+    const live = deps.store.bots.list();
+    const order = [team.lead, ...team.agents.filter((id) => id !== team.lead)];
+    const bots: Bot[] = [];
+    let made = 0;
+    for (const id of order) {
+      const t = botTemplate(id);
+      if (!t) continue;
+      const same = live.find((b) => b.name.trim().toLowerCase() === t.name.toLowerCase());
+      if (same) {
+        bots.push(same);
+        continue;
+      }
+      let name = t.name;
+      for (let n = 2; deps.store.bots.findByName(name); n += 1) name = `${t.name} ${n}`;
+      const skillIds = t.skillSlugs
+        .map((slug) => deps.store.skills.bySlug(slug)?.id)
+        .filter((sid): sid is Id => Boolean(sid));
+      bots.push(
+        makeBot(deps, {
+          name,
+          role: t.role,
+          systemPrompt: t.systemPrompt,
+          approvalPolicy: t.approvalPolicy,
+          ...(skillIds.length > 0 ? { skillIds } : {}),
+        }),
+      );
+      made += 1;
+    }
+    if (bots.length === 0) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That team has no agents to start with.');
+    if (made > 0) deps.bus.emit('presence.updated', { presence: deps.store.presence() });
+
+    const taken = deps.store.channels.list({ includeArchived: true }).filter((c) => c.kind === 'channel').map((c) => c.name);
+    const channel0 = deps.store.channels.create({
+      kind: 'channel',
+      name: freeChannelName(p.name?.trim() || team.name, taken),
+      memberBotIds: bots.map((b) => b.id),
+      purpose: team.purpose,
+      leadBotId: bots[0]!.id,
+      proactive: true,
+    });
+    const brief = personBrief(null, { facts: team.facts.map((text) => ({ text })) }, nowIso(), () => newId('brf'));
+    const channel = deps.store.channels.update(channel0.id, { brief });
+    /*
+     * STEP 10 HOOKS IN HERE: when `team.digest` is true, turn the daily
+     * summary on for this channel the way the channel home's switch does
+     * (a routine on the lead, `digestRoutineId` set) before emitting.
+     */
+    deps.bus.emit('channel.updated', { channel });
+    return { channel, bots };
   },
 
   /**

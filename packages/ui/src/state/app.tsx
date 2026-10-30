@@ -924,6 +924,25 @@ export class Actions {
   }
 
   /**
+   * A team from a template (agent channels, step 9): its agents and its
+   * channel in one call, then the channel's home. A fresh bootstrap, as
+   * `createBot` does, so the new agents' DMs and presence are in the rail
+   * before the home asks about them.
+   */
+  async createTeam(templateId: string, name?: string): Promise<{ ok: true; channel: Channel } | { ok: false; message: string }> {
+    try {
+      const { channel } = await this.transport.request('team.create', { templateId, ...(name ? { name } : {}) });
+      const b = await this.transport.request('system.bootstrap', bootstrapParams());
+      this.store.applyBootstrap(b);
+      this.store.putChannel(channel);
+      this.openChannelHome(channel.id);
+      return { ok: true, channel };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
    * Change who is in a channel.
    *
    * This is the only thing that decides who can be reached with an `@mention`

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
 import { read as readAttachment } from './attachments.js';
 import { openStore, type Store } from '@harness/store';
-import type { AgentRuntime, Approval, ChannelOverview, EventName, Id, McpServerSpec, Message, Relay, Run, Skill } from '@harness/core';
-import { offerAsk, SEED_SKILL_SLUGS, STARTER_SKILLS } from '@harness/core';
+import type { AgentRuntime, Approval, Bot, Channel, ChannelOverview, EventName, Id, McpServerSpec, Message, Relay, Run, Skill } from '@harness/core';
+import { botTemplate, offerAsk, SEED_SKILL_SLUGS, STARTER_SKILLS, teamTemplate } from '@harness/core';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { Dispatcher, resolveMentions } from './dispatch.js';
@@ -5625,5 +5625,70 @@ describe('channel.overview', () => {
     const { threadId } = await openThread('Research');
     const channelId = h.store.threads.require(threadId).channelId;
     await expect(overview(channelId)).rejects.toThrow(/Only a channel has a home/);
+  });
+});
+
+describe('team templates (agent channels, step 9)', () => {
+  type Made = { channel: Channel; bots: Bot[] };
+
+  it('makes the agents and the channel, with purpose, lead, starter facts and offers on', async () => {
+    const before = h.events.length;
+    const made = await h.call<Made>('team.create', { templateId: 'finance' });
+    const team = teamTemplate('finance')!;
+
+    expect(made.bots.map((b) => b.name)).toEqual(['Ledger', 'Collections', 'Spend']);
+    for (const [i, bot] of made.bots.entries()) {
+      expect(h.store.bots.get(bot.id)?.role).toBe(botTemplate(team.agents[i]!)?.role);
+      /* Each one has its DM, as bot.create gives it. */
+      expect(h.store.channels.list().some((c) => c.kind === 'dm' && c.memberBotIds[0] === bot.id)).toBe(true);
+    }
+
+    const ch = h.store.channels.require(made.channel.id);
+    expect(ch).toMatchObject({
+      kind: 'channel',
+      name: 'finance',
+      purpose: team.purpose,
+      leadBotId: made.bots[0]!.id,
+      proactive: true,
+      digestRoutineId: null,
+      memberBotIds: made.bots.map((b) => b.id),
+    });
+    expect(ch.brief?.facts.map((f) => f.text)).toEqual(team.facts);
+    expect(ch.brief?.facts.every((f) => f.by === 'person')).toBe(true);
+
+    const events = h.events.slice(before);
+    expect(events.filter((e) => e.event === 'bot.updated')).toHaveLength(3);
+    const updated = events.filter((e) => e.event === 'channel.updated');
+    expect(updated.length).toBeGreaterThanOrEqual(1);
+    expect((updated.at(-1)!.data as { channel: Channel }).channel.brief?.facts).toHaveLength(team.facts.length);
+  });
+
+  it('reuses an agent that is already here by name, and gives a deleted one’s name a number', async () => {
+    const mine = h.store.bots.create({ name: 'ledger', role: 'my own books', systemPrompt: 'Mine.' });
+    const old = h.store.bots.create({ name: 'Spend', role: 'old', systemPrompt: '' });
+    h.store.bots.archive(old.id);
+    const count = h.store.bots.list().length;
+
+    const made = await h.call<Made>('team.create', { templateId: 'finance' });
+    expect(made.bots[0]!.id).toBe(mine.id);
+    expect(h.store.bots.require(mine.id).role).toBe('my own books');
+    expect(made.bots.map((b) => b.name)).toEqual(['ledger', 'Collections', 'Spend 2']);
+    expect(h.store.bots.list().length).toBe(count + 2);
+    expect(made.channel.leadBotId).toBe(mine.id);
+  });
+
+  it('never takes a channel name that is taken, and uses the name it is given', async () => {
+    const a = await h.call<Made>('team.create', { templateId: 'sales' });
+    const b = await h.call<Made>('team.create', { templateId: 'sales' });
+    expect([a.channel.name, b.channel.name]).toEqual(['sales', 'sales-2']);
+    /* The second time every agent is reused: one team of agents, two rooms. */
+    expect(b.bots.map((x) => x.id)).toEqual(a.bots.map((x) => x.id));
+
+    const c = await h.call<Made>('team.create', { templateId: 'support', name: '#Customer Care' });
+    expect(c.channel.name).toBe('customer-care');
+  });
+
+  it('refuses a team it does not know', async () => {
+    await expect(h.call('team.create', { templateId: 'nope' })).rejects.toThrow(/no team like that/);
   });
 });

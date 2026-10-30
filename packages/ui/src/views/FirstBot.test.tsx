@@ -154,6 +154,12 @@ describe('a starter job, made into a ready agent', () => {
     const html = wrap(<JobPicker onPick={() => {}} onBlank={() => {}} onBrowse={() => {}} />);
     expect(html.indexOf(STARTER_JOBS[0]!.ask)).toBeLessThan(html.indexOf('Start blank'));
   });
+
+  it('offers a whole team only when it has somewhere to go', () => {
+    expect(wrap(<JobPicker onPick={() => {}} onBlank={() => {}} onBrowse={() => {}} />)).not.toContain('Set up a whole team');
+    const html = wrap(<JobPicker onPick={() => {}} onBlank={() => {}} onBrowse={() => {}} onTeam={() => {}} />);
+    expect(html).toContain('Set up a whole team');
+  });
 });
 
 /* ------------------------------------------------------------------ */

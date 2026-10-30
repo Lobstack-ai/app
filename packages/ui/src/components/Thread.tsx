@@ -33,6 +33,7 @@ function SaveAsRoutine({ threadId, title }: { threadId: string; title: string })
         className="thread-head__chip thread-head__chip--save"
         onClick={() => setOpen(true)}
         title="Save as schedule"
+        aria-label="Save as schedule"
       >
         <Bookmark />
         <span className="thread-head__chip-name">Save as schedule</span>
@@ -95,6 +96,7 @@ function SaveAsSkill({ threadId, title }: { threadId: string; title: string }): 
         className="thread-head__chip thread-head__chip--save"
         onClick={() => setOpen(true)}
         title="Save as skill"
+        aria-label="Save as skill"
       >
         <Spark />
         <span className="thread-head__chip-name">Save as skill</span>
@@ -437,6 +439,7 @@ export function ThreadView(): JSX.Element {
             }${repoChip.bad ? ' is-bad' : ''}`}
             aria-expanded={repoOpen}
             aria-controls={REPO_PANEL_ID}
+            aria-label={`Repository: ${repoChip.text}`}
             onClick={() => setRepoOpen((v) => !v)}
             title={
               boundRepo
