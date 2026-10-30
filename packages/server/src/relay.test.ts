@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Relay } from '@harness/core';
 import { openStore } from '@harness/store';
-import { mentionSpans, parsePlan, planByOrder, relayPrompt, waitingStepFor, withoutMentions } from './relay.js';
+import { mentionSpans, parsePlan, planByOrder, relayPrompt, teamPrompt, waitingStepFor, withoutMentions } from './relay.js';
 
 const bots = [
   { id: 'b_pro', name: 'Prospecting' },
@@ -64,6 +64,39 @@ describe('parsePlan: the light model is trusted only with exactly one step per a
     expect(parsePlan('{"steps":[{"agent":"Prospecting"},{"agent":"Somebody","part":"b"}]}', two)).toBeNull();
     expect(parsePlan('{"steps":[{"agent":"Prospecting"},{"agent":"Prospecting"}]}', two)).toBeNull();
     expect(parsePlan('I would start with prospecting.', two)).toBeNull();
+  });
+});
+
+describe('together: a team run or a relay (agent channels, step 2)', () => {
+  it('without the model, the report that found relays stays a relay', () => {
+    const body =
+      '@Prospecting Can you source 50 local businesses in Chicago that need AI, and @Product Engineer ' +
+      'determine a problem we can solve for those 50 businesses then plan out the automations.';
+    expect(planByOrder(body, bots, ['b_pro', 'b_eng']).together).toBe(false);
+  });
+
+  it('without the model, clearly parallel wording is a team, led by the first named', () => {
+    const plan = planByOrder('@Ana check the pricing page and @Prospecting check the competitors', bots, ['b_pro', 'b_ana']);
+    expect(plan.together).toBe(true);
+    expect(plan.firstNamed).toBe('b_ana');
+  });
+
+  it('reads the model’s "together", and leaves it unsaid when the model did not say', () => {
+    const two = bots.slice(0, 2);
+    const steps = '"steps":[{"agent":"Prospecting","part":"a"},{"agent":"Product Engineer","part":"b"}]';
+    expect(parsePlan(`{"together":true,${steps}}`, two)?.together).toBe(true);
+    expect(parsePlan(`{"together":false,${steps}}`, two)?.together).toBe(false);
+    expect(parsePlan(`{${steps}}`, two)?.together).toBeNull();
+  });
+
+  it('tells the lead who is on it, to split the work, and to answer once', () => {
+    const text = teamPrompt({ ask: 'Check the books and the deals', teammates: ['Pipeline'], person: 'Brandon' });
+    expect(text.startsWith('Check the books and the deals')).toBe(true);
+    expect(text).toMatch(/Brandon wants Pipeline and you on this together/);
+    expect(text).toMatch(/split_work: one task for Pipeline/);
+    expect(text).toMatch(/ONE combined answer/);
+    expect(text).toMatch(/folded under your answer/);
+    expect(teamPrompt({ ask: 'x', teammates: ['A', 'B'], person: 'The person' })).toMatch(/one task for each of A and B/);
   });
 });
 

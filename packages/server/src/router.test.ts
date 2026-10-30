@@ -47,7 +47,7 @@ describe('the router, end to end', () => {
     const t = await setup();
     const out = await t.send('What is the difference between a payout and a transfer?');
     expect(out.message.route ?? null).toBeNull();
-    expect(out.botMessage.threadId).toBe(t.thread.id);
+    expect(out.botMessage?.threadId).toBe(t.thread.id);
     await t.settle();
     await t.close();
   });
@@ -70,7 +70,7 @@ describe('the router, end to end', () => {
     expect(route).toMatchObject({ intent: 'delegate', source: 'rule' });
     const job = t.store.jobs.get(route.jobId!)!;
     expect(job.brief).toContain('three main competitors');
-    expect(out.botMessage.jobId).toBe(job.id);
+    expect(out.botMessage?.jobId).toBe(job.id);
     expect(job.originThreadId).toBe(t.thread.id);
     await t.settle();
     await t.close();

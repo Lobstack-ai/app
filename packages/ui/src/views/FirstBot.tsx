@@ -356,6 +356,7 @@ export function FirstBot(): JSX.Element {
               setStage({ at: 'form', back: { at: 'pick' } });
             }}
             onBrowse={() => setStage({ at: 'browse' })}
+            onTeam={() => actions.setView({ kind: 'new_channel' })}
           />
         ) : stage.at === 'browse' ? (
           <Catalogue
@@ -440,12 +441,15 @@ export function JobPicker({
   onPick,
   onBlank,
   onBrowse,
+  onTeam,
   chat = false,
   making = null,
 }: {
   onPick: (job: StarterJob) => void;
   onBlank: () => void;
   onBrowse: () => void;
+  /** "Set up a whole team": New channel's team cards. Absent, no card. */
+  onTeam?: () => void;
   /** Simple mode's first agent: picking a job makes it, and it introduces itself. */
   chat?: boolean;
   /** The job being made into an agent right now, if any. */
@@ -467,6 +471,22 @@ export function JobPicker({
           </button>
         ))}
       </div>
+
+      {/*
+        A whole team, one quiet card under the jobs (agent channels, step 9):
+        someone setting up agents for sales or the books usually wants the
+        set, not one. It goes to New channel's "Start from a team", which in
+        Simple mode is the only way there -- the rail lists channels only once
+        one exists (step 6), so this card is Simple's door to a team.
+      */}
+      {onTeam ? (
+        <button type="button" className="job jobs__team" disabled={making !== null} onClick={onTeam}>
+          <span className="job__ask">Set up a whole team</span>
+          <span className="job__blurb">
+            Sales, Finance, Support or Marketing: a few agents in one channel, with a lead who hands out the work.
+          </span>
+        </button>
+      ) : null}
 
       <div className="row-gap jobs__other">
         <button type="button" className="btn" onClick={onBlank}>

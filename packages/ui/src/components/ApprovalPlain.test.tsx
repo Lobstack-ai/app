@@ -85,6 +85,32 @@ describe('an email on the approval card, in simple mode', () => {
   });
 });
 
+describe('a call that is not a message, in simple mode', () => {
+  const rerun: Approval = {
+    ...email,
+    id: 'apr_rerun',
+    intention: 'Re-run Tuesday’s payout export',
+    target: 'github/rerun_workflow',
+    detail: JSON.stringify({ owner: 'northwind', repo: 'payouts', workflow: 'payout-export.yml', run: 'tue-22' }, null, 2),
+    detailJson: JSON.stringify({ kind: 'mcp', server: 'github', target: 'github/rerun_workflow', readOnly: false }),
+  };
+
+  it('says what it does in one plain line; the arguments are folded behind Show details', () => {
+    const html = render(rerun, true);
+    expect(html).toContain('Re-run Tuesday’s payout export');
+    expect(html).toContain('apr__target--plain');
+    expect(html).toMatch(/aria-expanded="false"[^>]*>Show details</);
+    expect(html).not.toContain('<dt>Owner</dt>');
+    expect(html).not.toContain('payout-export.yml');
+  });
+
+  it('an email still shows what it says, with only the JSON folded', () => {
+    const html = render(email, true);
+    expect(html).toContain('<dt>To</dt>');
+    expect(html).toMatch(/aria-expanded="false"[^>]*>Show details</);
+  });
+});
+
 describe('the same card in advanced mode', () => {
   it('is what it always was: the raw target and the Arguments block', () => {
     const html = render(email, false);

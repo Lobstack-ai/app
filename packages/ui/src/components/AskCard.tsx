@@ -9,6 +9,17 @@
  *
  * Once anybody has replied the card stays, quiet, with the answer that was
  * picked marked, so a thread read later shows what was asked and chosen.
+ *
+ * An OFFER (agent channels, step 5: `ask.offer`, "I can draft follow-ups.
+ * Want me to?") is drawn quieter: no box, the line as a plain sentence, the
+ * two answers as small buttons in a row. It is a teammate putting a hand up,
+ * not a question the work is stuck on, so it should not look like one.
+ *
+ * A teammate's PART of a team answer (`partOf`) is drawn in the lead's
+ * "Worked on by" card, not in the flow, and other parts and the person's
+ * messages can come after it there. So for a part the card is open until the
+ * person writes anything after it, and their first message after it is the
+ * answer marked.
  */
 
 import type { Message } from '@harness/core';
@@ -33,11 +44,20 @@ export function AskCard({ message }: { message: Message }): JSX.Element | null {
   const ask = message.ask;
   if (!ask || ask.choices.length < 2) return null;
 
-  const open = at >= 0 && !next;
-  const picked = next?.authorKind === 'human' ? next.bodyMd.trim() : null;
+  let open = at >= 0 && !next;
+  let picked = next?.authorKind === 'human' ? next.bodyMd.trim() : null;
+  if (message.partOf && at >= 0) {
+    const reply = state.messageIds
+      .slice(at + 1)
+      .map((id) => actions.store.getMessage(id))
+      .find((m) => m?.authorKind === 'human');
+    open = !reply;
+    picked = reply ? reply.bodyMd.trim() : null;
+  }
+  const offer = ask.offer === true;
 
   return (
-    <div className={`ask${open ? '' : ' is-answered'}`} role="group" aria-label={ask.question}>
+    <div className={`ask${offer ? ' is-offer' : ''}${open ? '' : ' is-answered'}`} role="group" aria-label={ask.question}>
       <p className="ask__q">{ask.question}</p>
       <ol className="ask__choices">
         {ask.choices.map((choice, i) => (
@@ -48,7 +68,7 @@ export function AskCard({ message }: { message: Message }): JSX.Element | null {
               disabled={!open}
               onClick={() => void actions.send(choice, message.authorKind === 'bot' ? message.authorId : undefined)}
             >
-              <span className="ask__letter" aria-hidden="true">{LETTERS[i]}</span>
+              {offer ? null : <span className="ask__letter" aria-hidden="true">{LETTERS[i]}</span>}
               <span className="ask__text">{choice}</span>
             </button>
           </li>

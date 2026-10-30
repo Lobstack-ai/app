@@ -44,6 +44,12 @@ export interface PromptParts {
   /** Other bots in the same channel, so handoff targets are addressable. */
   teammates: Array<{ name: string; role: string }>;
   /**
+   * The run is in a shared channel (kind `channel`), not a DM. There a request
+   * that spans teammates' jobs is split and answered once (agent channels,
+   * step 2), and the teammates section says so.
+   */
+  inChannel?: boolean;
+  /**
    * Skills bound to this bot, in the order they should be read.
    *
    * Only the fields a prompt needs, so a caller cannot accidentally widen this
@@ -232,10 +238,19 @@ export function composeSystemPrompt(parts: PromptParts): string {
 
   if (parts.teammates.length > 0) {
     const list = parts.teammates.map((t) => `- ${t.name} — ${t.role || 'no stated role'}`).join('\n');
+    // A channel is a team: a request that spans several jobs is split and
+    // answered once, with each part folded under the answer. Only where the
+    // session has split_work to do it with.
+    const team =
+      parts.inChannel && (parts.tools?.includes('split_work') ?? true)
+        ? `\n\nWhen a request spans your teammates' jobs, split it with split_work and then ` +
+          `write ONE combined answer. Each teammate's part is shown folded under your ` +
+          `answer, so combine what they found rather than pasting it back.`
+        : '';
     sections.push(
       `## Your teammates\n\n` +
         `Speak to any of these in this conversation with ask_teammate, or hand a whole ` +
-        `piece of work to one with handoff_to_bot:\n\n${list}`,
+        `piece of work to one with handoff_to_bot:\n\n${list}${team}`,
     );
   }
 

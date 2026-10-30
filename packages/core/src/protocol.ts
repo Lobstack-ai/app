@@ -53,6 +53,7 @@ import type {
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
+import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
 import type { ReplayChange, ReplayReport, ScoreMark } from './replay.js';
 import type { AutonomyGrant } from './autonomy.js';
@@ -124,11 +125,19 @@ import type {
  * `bank.*`: list, save, remove, reveal) and the secure form for them
  * (`secure.requests`, `secure.submit`, `secure.skip`, `secure.cvc`).
  *
+ * 8 for agent channels as a team (tasks/2026-10-29-agent-channels.md): the
+ * channel picks who answers and Switch (`message.reassign`), the channel home
+ * (`channel.overview`), the shared brief (`channel.setBrief`) and team
+ * templates (`team.create`) and the daily summary (`channel.setDigest`);
+ * `channel.update` takes purpose, lead and proactive, and `channel.updated`
+ * is a new event. `message.send` may answer
+ * with no bot message (a "Not now" to an agent's offer starts nobody).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -513,9 +522,59 @@ export interface MethodParams {
   'bot.browserSignIn': { botId: Id; url: string; humanCheck?: boolean };
 
   'channel.create': { name: string; memberBotIds: Id[] };
-  'channel.update': { channelId: Id; memberBotIds: Id[] };
+  /**
+   * Change a channel. Every field but the id is optional: only what is sent
+   * changes. `leadBotId` must be a member (or null for "the first member").
+   */
+  'channel.update': {
+    channelId: Id;
+    memberBotIds?: Id[];
+    purpose?: string;
+    leadBotId?: Id | null;
+    proactive?: boolean;
+  };
   /** Delete a channel that stopped being useful -- not a DM, which goes with its bot. */
   'channel.archive': { channelId: Id };
+  /**
+   * A channel's home in one read (agent channels, steps 6-8, core
+   * channelHome.ts): its recent conversations, what is waiting on the person
+   * there, and what each member is doing in it right now.
+   */
+  'channel.overview': { channelId: Id };
+  /**
+   * The person's edit of a channel's brief: the whole brief as they want it.
+   * Text is cut to one line, repeats and empties go, each list is held to its
+   * cap; what they wrote or reworded is theirs (`by: 'person'`), what they
+   * left alone keeps its author. Emits `channel.updated`.
+   */
+  'channel.setBrief': {
+    channelId: Id;
+    /** Each item: its id when it was already there (send `BriefItem`s back as they came), and its words. */
+    brief: {
+      facts?: Array<{ id?: Id; text: string }>;
+      decisions?: Array<{ id?: Id; text: string }>;
+      questions?: Array<{ id?: Id; text: string }>;
+    };
+  };
+  /**
+   * A team in one click (agent channels, step 9, core teams.ts): its agents,
+   * each made the way `bot.create` makes one (with its DM) unless an agent
+   * with that name is already here, then the channel -- named after the team
+   * or `name`, made unique -- with the agents as members, its purpose, its
+   * lead, the starter facts in its brief and "agents speak up" on. No apps
+   * are connected: an agent asks for one in the chat when it needs it.
+   * `bots` is the team, lead first, reused ones included.
+   */
+  'team.create': { templateId: string; name?: string };
+  /**
+   * A channel's daily summary on or off (agent channels, step 10, core
+   * channelDigest.ts). On: a schedule on the channel's lead, weekdays at
+   * 9:00 in `timezone` (the window's own; else the person's last known
+   * zone), posting in the channel, `digestRoutineId` set. Off: that
+   * schedule is deleted. Emits `routine.updated` / `routine.removed` and
+   * `channel.updated`. Asking for what is already so changes nothing.
+   */
+  'channel.setDigest': { channelId: Id; on: boolean; timezone?: string };
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
@@ -700,6 +759,13 @@ export interface MethodParams {
    * job) and does the new one. Recorded on the message, for E7.
    */
   'message.reroute': { messageId: Id; intent: Intent; kind?: CreateKind };
+  /**
+   * "Switch" under a person's message in a channel: another member answers
+   * it instead of the one the channel picked. Only the latest message from a
+   * person in the conversation; stops the first pick's run if it is still
+   * going.
+   */
+  'message.reassign': { messageId: Id; botId: Id };
   /** A thumb on a bot's reply or file, with an optional word on why (E7). */
   'feedback.thumb': { messageId?: Id; artifactId?: Id; up: boolean; note?: string };
   /** Taste for a bot, or the person's own (no botId): what is proposed and what is kept. */
@@ -1381,6 +1447,7 @@ export interface MethodResults {
   'channel.create': Channel;
   'channel.update': Channel;
   'channel.archive': { ok: true };
+  'channel.overview': ChannelOverview;
 
   'thread.list': Thread[];
   'thread.get': ThreadView;
@@ -1401,8 +1468,13 @@ export interface MethodResults {
    */
   'message.send': {
     message: Message;
-    botMessage: Message;
-    runId: Id;
+    /**
+     * The first answer's pending bubble. Null, with `runId` null and nothing
+     * dispatched, only for a "Not now" to an agent's offer: recorded, sent to
+     * nobody (agent channels, step 5).
+     */
+    botMessage: Message | null;
+    runId: Id | null;
     dispatched: DispatchedRun[];
   };
 
@@ -1456,6 +1528,10 @@ export interface MethodResults {
   'artifact.restore': Artifact;
   'media.preview': { url: string; sha256: string; mediaType: string; name: string; bytes: number };
   'message.reroute': { message: Message; botMessage: Message | null };
+  'message.reassign': { message: Message; botMessage: Message | null };
+  'channel.setBrief': Channel;
+  'team.create': { channel: Channel; bots: Bot[] };
+  'channel.setDigest': Channel;
   'feedback.thumb': FeedbackEvent;
   'taste.list': { proposals: TasteProposal[]; kept: MemoryItem[]; events: FeedbackEvent[] };
   'taste.keep': { proposal: TasteProposal; item: MemoryItem };
@@ -2269,6 +2345,8 @@ export interface EventPayloads {
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };
+  /** A channel was made or changed: members, purpose, lead, brief, archived. The whole channel. */
+  'channel.updated': { channel: Channel };
   'artifact.created': { artifact: Artifact };
   /**
    * A table, its rows or who may use it changed -- by a person in another

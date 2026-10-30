@@ -8,6 +8,7 @@ import { ApprovalTrail } from './ApprovalTrail.js';
 import { Composer } from './Composer.js';
 import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
+import { ChannelTeamBar } from './ChannelTeam.js';
 import { BotSigil } from './Sigil.js';
 import { BotIntro } from './Readiness.js';
 import { ChatIntro } from './ChatIntro.js';
@@ -32,6 +33,7 @@ function SaveAsRoutine({ threadId, title }: { threadId: string; title: string })
         className="thread-head__chip thread-head__chip--save"
         onClick={() => setOpen(true)}
         title="Save as schedule"
+        aria-label="Save as schedule"
       >
         <Bookmark />
         <span className="thread-head__chip-name">Save as schedule</span>
@@ -94,6 +96,7 @@ function SaveAsSkill({ threadId, title }: { threadId: string; title: string }): 
         className="thread-head__chip thread-head__chip--save"
         onClick={() => setOpen(true)}
         title="Save as skill"
+        aria-label="Save as skill"
       >
         <Spark />
         <span className="thread-head__chip-name">Save as skill</span>
@@ -405,20 +408,12 @@ export function ThreadView(): JSX.Element {
       */}
       <TopBarActions>
         <ConversationsButton />
-        {/* In a channel the trail names the channel, so the bot who has been
-            answering is a chip here -- once the thread has started; see
-            above for why not before. */}
-        {bot && channel && channel.kind === 'channel' ? (
-          <button
-            type="button"
-            className="thread-head__chip thread-head__chip--bot"
-            onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id })}
-            title="Open agent profile"
-          >
-            <BotSigil id={bot.id} name={bot.name} size={18} />
-            <span className="thread-head__chip-name">{bot.name}</span>
-          </button>
-        ) : null}
+        {/* In a channel the trail names the channel, and the team is here:
+            every member with what it is doing in this channel, and what is
+            waiting on you in it (agent channels, steps 7-8). It used to be a
+            chip for the one agent the conversation was opened with, which in
+            a team says little about who is answering. */}
+        {channel && channel.kind === 'channel' ? <ChannelTeamBar channelId={channel.id} /> : null}
         {/*
           Where this bot runs commands, and whether that is working.
 
@@ -444,6 +439,7 @@ export function ThreadView(): JSX.Element {
             }${repoChip.bad ? ' is-bad' : ''}`}
             aria-expanded={repoOpen}
             aria-controls={REPO_PANEL_ID}
+            aria-label={`Repository: ${repoChip.text}`}
             onClick={() => setRepoOpen((v) => !v)}
             title={
               boundRepo
@@ -519,6 +515,8 @@ export function ThreadView(): JSX.Element {
             <BotIntro bot={bot} />
           ) : null}
           {state.messageIds.map((id) => {
+            /* A teammate's part of an answer is shown folded under that answer (TeamParts), not in the flow. */
+            if (actions.store.getMessage(id)?.partOf) return null;
             const run = runByMessage.get(id);
             return (
               <div className="thread-block" key={id}>

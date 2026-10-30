@@ -18,6 +18,7 @@ import {
   restoreStep,
   stepProblems,
 } from './steps.js';
+import { roleLine } from '../../../lib/format.js';
 
 /* ------------------------------------------------------------------ */
 /* Read                                                                */
@@ -235,7 +236,7 @@ export function StepEditor({
       label: `The workflow’s agent${workflowBot ? ` (${workflowBot.name})` : ''}`,
       glyph: <BotSigil id={workflowBot?.id} name={workflowBot?.name} size={16} />,
     },
-    ...bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: b.role } : {}) })),
+    ...bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: roleLine(b.role) } : {}) })),
   ];
 
   return (

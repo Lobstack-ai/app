@@ -634,3 +634,24 @@ describe('documents', () => {
     expect(prompt).toMatch(/tables for/);
   });
 });
+
+describe('a channel is a team (agent channels, step 2)', () => {
+  const parts = (inChannel: boolean, tools?: string[]) => ({
+    bot: { name: 'Ledger', role: 'keeps the books', systemPrompt: '', profileMd: '' },
+    workspace: { name: 'Acme', knowledgeMd: '' },
+    teammates: [{ name: 'Pipeline', role: 'finds leads' }],
+    inChannel,
+    ...(tools ? { tools } : {}),
+  });
+
+  it('tells a channel member to split a request that spans jobs and answer once', () => {
+    const prompt = composeSystemPrompt(parts(true, ['split_work', 'ask_teammate']));
+    expect(prompt).toMatch(/split it with split_work and then\s+write ONE combined answer/);
+    expect(prompt).toMatch(/folded under your\s+answer/);
+  });
+
+  it('says nothing of it in a DM, or without split_work', () => {
+    expect(composeSystemPrompt(parts(false, ['split_work']))).not.toMatch(/ONE combined answer/);
+    expect(composeSystemPrompt(parts(true, ['ask_teammate']))).not.toMatch(/ONE combined answer/);
+  });
+});

@@ -17,6 +17,7 @@ import {
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { RpcDeps } from './rpc.js';
+import { markDecisionInBrief } from './briefTool.js';
 
 type Handler<M extends MethodName> = (
   params: MethodParams[M],
@@ -133,6 +134,8 @@ export const historyHandlers: { [M in Methods]: Handler<M> } = {
     if (!deps.store.messages.get(p.messageId)) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That message no longer exists.');
     const message = deps.store.history.markDecision(p.messageId, Boolean(p.decided));
     deps.bus.emit('message.updated', { message });
+    /* In a channel the decision is the team's too: it goes into (or comes out of) the brief. */
+    markDecisionInBrief(deps.store, deps.bus, message, Boolean(p.decided));
     return message;
   },
 

@@ -4,7 +4,7 @@ import type { Attachment, Bot, Message, Thread } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { MessageRow } from './MessageRow.js';
+import { MessageRow, noticeText } from './MessageRow.js';
 
 /**
  * Bot-to-bot, where a person can see it.
@@ -280,5 +280,18 @@ describe('keeping a reply as a document', () => {
     expect(worthKeeping('## Findings\n\nOne.')).toBe(true);
     expect(worthKeeping('| a | b |\n|---|---|\n| 1 | 2 |')).toBe(true);
     expect(worthKeeping('x'.repeat(1300))).toBe(true);
+  });
+});
+
+describe('noticeText', () => {
+  it('shows the scheduler’s Markdown notice as one plain line', () => {
+    expect(noticeText('**Schedule: Daily summary for #ops**\n\n_Started on schedule._')).toBe('Schedule: Daily summary for #ops · Started on schedule.');
+    expect(noticeText('**Workflow: Close the month**\n\n_Started manually._\n\n3 steps, one after another.')).toBe(
+      'Workflow: Close the month · Started manually. · 3 steps, one after another.',
+    );
+  });
+
+  it('leaves names with underscores and code alone', () => {
+    expect(noticeText('Ran `read_file` on payout_export.csv')).toBe('Ran `read_file` on payout_export.csv');
   });
 });

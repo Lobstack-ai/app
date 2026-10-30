@@ -11,6 +11,12 @@ import {
   composeMemorySections,
   fitMemory,
   newId,
+  nowIso,
+  personBrief,
+  starterBrief,
+  teamTemplate,
+  freeChannelName,
+  botTemplate,
   PROTOCOL_VERSION,
   ProtocolError,
   TRIGGER_CATALOG_INFO,
@@ -24,6 +30,7 @@ import {
   type Id,
   type MethodName,
   type MethodParams,
+  type Bot,
   type MethodResults,
   type ThreadView,
   type WorkspaceSwitch,
@@ -52,6 +59,8 @@ import {
   parsePack,
   serialisePack,
   CHAT,
+  declinedOffer,
+  teamOfPick,
   CREATE_KINDS,
   looksLikeCorrection,
   withoutSlash,
@@ -63,6 +72,7 @@ import {
   sanitizeToolsOff,
 } from '@harness/core';
 import { createPrompt, personRoute, routeFor } from './router.js';
+import { MAX_SPLIT_TASKS } from './localTools.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readdir } from 'node:fs/promises';
@@ -90,7 +100,10 @@ import type { Dispatcher } from './dispatch.js';
 import { installStarterSkill } from './seed.js';
 import { applyPack, fileLinkStore, importSummary, packFromWorkspace, type PackDeps } from './packs.js';
 import { resolveMentions } from './dispatch.js';
-import { newRelay, planRelay } from './relay.js';
+import { newRelay, planRelay, teamPrompt } from './relay.js';
+import { isActiveMember, pickAnswerer } from './channelPick.js';
+import { offerAfter } from './channelOffer.js';
+import { channelOverview } from './channelOverview.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -105,6 +118,7 @@ import {
 } from './routines.js';
 import { channelProblem } from './postTarget.js';
 import { catchUpOrRefuse, removeRoutine, stepsOrRefuse, updateRoutine } from './routineService.js';
+import { keepDigest, setDigest } from './channelDigest.js';
 import { addSkill, removeSkill, updateSkill } from './skillService.js';
 import type { TriggerHub } from './triggers/hub.js';
 import {
@@ -145,7 +159,7 @@ import type { ReviewService } from './review.js';
 import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
 import { distilSkill } from './skills-distill.js';
-import { rememberSecretForRedaction, type SecretVault } from './vault.js';
+import { redact, rememberSecretForRedaction, type SecretVault } from './vault.js';
 import { PaymentService } from './payments/service.js';
 import {
   ReportSendError,
@@ -212,6 +226,18 @@ export interface RpcDeps {
    * a tool call.
    */
   relayPlanTimeoutMs?: number;
+  /**
+   * How long a channel's pick waits for the lead's light model
+   * (channelPick.ts). Absent: its default. 0 skips the model -- the lead
+   * answers when the rules are not sure -- which is what tests use.
+   */
+  pickModelTimeoutMs?: number;
+  /**
+   * How long each member's light model gets to decide whether to offer help
+   * after an answer, in a channel with "Agents speak up" on (channelOffer.ts).
+   * Absent: its default. 0 asks no model, so nobody offers.
+   */
+  offerModelTimeoutMs?: number;
   /** How `media.preview` downloads; tests reach a local server with `allowPrivate`. */
   mediaDownload?: import('./media.js').DownloadOptions;
   /**
@@ -534,6 +560,29 @@ async function bootstrap(deps: RpcDeps): Promise<Bootstrap> {
 /* Handlers                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * An agent and its DM, as `bot.create` and `team.create` both make one. The
+ * caller has checked the name; presence is the caller's to emit, once.
+ */
+function makeBot(deps: RpcDeps, p: MethodParams['bot.create']): Bot {
+  const bot = deps.store.bots.create({
+    name: p.name,
+    role: p.role ?? '',
+    systemPrompt: p.systemPrompt ?? '',
+    ...(p.approvalPolicy ? { approvalPolicy: p.approvalPolicy } : {}),
+    ...(p.connectorIds ? { connectorIds: p.connectorIds } : {}),
+    // `skillIds` was declared on the method and accepted by the repo but
+    // dropped here, so a bot created with skills ticked came back with none
+    // and the user had to re-tick them in the drawer to find out.
+    ...(p.skillIds ? { skillIds: p.skillIds } : {}),
+    ...(p.avatar ? { avatar: p.avatar } : {}),
+  });
+  // Every bot gets a DM immediately, so the rail is never a dead end.
+  deps.store.channels.dmFor(bot.id, bot.name);
+  deps.bus.emit('bot.updated', { bot });
+  return bot;
+}
+
 export const handlers: HandlerMap = {
   'system.bootstrap': (p, deps) => {
     rememberPersonZone(p?.timeZone);
@@ -581,21 +630,7 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.CONFLICT, `There is already an agent called ${name}.`);
     }
     refuseBadAvatar(p.avatar);
-    const bot = deps.store.bots.create({
-      name,
-      role: p.role ?? '',
-      systemPrompt: p.systemPrompt ?? '',
-      ...(p.approvalPolicy ? { approvalPolicy: p.approvalPolicy } : {}),
-      ...(p.connectorIds ? { connectorIds: p.connectorIds } : {}),
-      // `skillIds` was declared on the method and accepted by the repo but
-      // dropped here, so a bot created with skills ticked came back with none
-      // and the user had to re-tick them in the drawer to find out.
-      ...(p.skillIds ? { skillIds: p.skillIds } : {}),
-      ...(p.avatar ? { avatar: p.avatar } : {}),
-    });
-    // Every bot gets a DM immediately, so the rail is never a dead end.
-    deps.store.channels.dmFor(bot.id, bot.name);
-    deps.bus.emit('bot.updated', { bot });
+    const bot = makeBot(deps, { ...p, name });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
     return bot;
   },
@@ -648,12 +683,24 @@ export const handlers: HandlerMap = {
      * edit, not a rewrite. Left on, each would fail at every due time.
      */
     let paused = 0;
+    const pausedIds = new Set<Id>();
     for (const routine of deps.store.routines.listByBot(p.botId)) {
       if (!routine.enabled) continue;
       deps.bus.emit('routine.updated', {
         routine: deps.store.routines.update(routine.id, { enabled: false, nextRunAt: null }),
       });
+      pausedIds.add(routine.id);
       paused += 1;
+    }
+    /*
+     * Except a channel's daily summary: it belongs to the channel, not to the
+     * agent, so it moves to whoever leads now and carries on (channelDigest.ts).
+     */
+    for (const channel of deps.store.channels.list()) {
+      const id = channel.digestRoutineId;
+      if (channel.kind !== 'channel' || !id || deps.store.routines.get(id)?.botId !== p.botId) continue;
+      keepDigest(deps, channel.id, { resume: pausedIds.has(id) });
+      if (pausedIds.has(id) && deps.store.routines.get(id)?.enabled) paused -= 1;
     }
     for (const trigger of deps.store.triggers.list()) {
       if (trigger.botId !== p.botId || !trigger.enabled) continue;
@@ -682,7 +729,94 @@ export const handlers: HandlerMap = {
       name,
       memberBotIds: p.memberBotIds,
     });
+    deps.bus.emit('channel.updated', { channel });
     return channel;
+  },
+
+  /**
+   * A team from a template (agent channels, step 9; core teams.ts).
+   *
+   * Each agent is made from its agent template the way the Agent templates
+   * screen makes one -- name, role, brief, approval setting, and its starter
+   * skills (from the library when the workspace lacks one) -- through
+   * `makeBot`, so it gets its DM like any other. An agent with the template's name that is here and not
+   * deleted is REUSED: a person who already has a Ledger wants it on the
+   * Finance team, not a second Ledger beside it. A deleted one keeps its name
+   * (`bot.create` refuses it too), so the new one is "Ledger 2".
+   *
+   * No apps are connected: which of the person's connectors an agent should
+   * hold is their call, and an agent asks for an app in the chat when a job
+   * needs it (request_connector). No agent schedules either: a team's daily
+   * summary (step 10, when the template's `digest` says so) is the one
+   * schedule it gets.
+   */
+  'team.create': (p, deps) => {
+    const team = typeof p.templateId === 'string' ? teamTemplate(p.templateId) : undefined;
+    if (!team) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is no team like that to start from.');
+    if (p.name !== undefined && typeof p.name !== 'string') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A channel name is a word or two.');
+    }
+    const live = deps.store.bots.list();
+    const order = [team.lead, ...team.agents.filter((id) => id !== team.lead)];
+    const bots: Bot[] = [];
+    let made = 0;
+    for (const id of order) {
+      const t = botTemplate(id);
+      if (!t) continue;
+      const same = live.find((b) => b.name.trim().toLowerCase() === t.name.toLowerCase());
+      if (same) {
+        bots.push(same);
+        continue;
+      }
+      let name = t.name;
+      for (let n = 2; deps.store.bots.findByName(name); n += 1) name = `${t.name} ${n}`;
+      /*
+       * The template's starter skills, as the Agent templates screen gives
+       * them: the workspace's own copy when it has one, else added from the
+       * library through the same path as `skill.addFromLibrary` (idempotent by
+       * slug, so two agents wanting one skill share it). A slug the library
+       * does not ship is skipped, as that screen skips it.
+       */
+      const skillIds = t.skillSlugs
+        .map((slug) => {
+          const here = deps.store.skills.bySlug(slug);
+          if (here) return here.id;
+          const added = installStarterSkill(deps.store, slug);
+          if (added?.added) deps.bus.emit('skill.updated', { skill: added.skill });
+          return added?.skill.id;
+        })
+        .filter((sid): sid is Id => Boolean(sid));
+      bots.push(
+        makeBot(deps, {
+          name,
+          role: t.role,
+          systemPrompt: t.systemPrompt,
+          approvalPolicy: t.approvalPolicy,
+          ...(skillIds.length > 0 ? { skillIds } : {}),
+        }),
+      );
+      made += 1;
+    }
+    if (bots.length === 0) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That team has no agents to start with.');
+    if (made > 0) deps.bus.emit('presence.updated', { presence: deps.store.presence() });
+
+    const taken = deps.store.channels.list({ includeArchived: true }).filter((c) => c.kind === 'channel').map((c) => c.name);
+    const channel0 = deps.store.channels.create({
+      kind: 'channel',
+      name: freeChannelName(p.name?.trim() || team.name, taken),
+      memberBotIds: bots.map((b) => b.id),
+      purpose: team.purpose,
+      leadBotId: bots[0]!.id,
+      proactive: true,
+    });
+    const brief = starterBrief(team.facts, nowIso(), () => newId('brf'));
+    deps.store.channels.update(channel0.id, { brief });
+    // The daily summary, on as the channel home's switch turns it on (it emits `channel.updated`).
+    const channel = team.digest
+      ? setDigest(deps, channel0.id, true)
+      : deps.store.channels.require(channel0.id);
+    if (!team.digest) deps.bus.emit('channel.updated', { channel });
+    return { channel, bots };
   },
 
   /**
@@ -694,10 +828,32 @@ export const handlers: HandlerMap = {
    * until the daemon restarts. Revoking access has to revoke the thing access
    * bought.
    */
+  /*
+   * The team fields (purpose, lead, proactive) change only when sent, so the
+   * members dialog and the channel home can each send just their own. A lead
+   * must be a member: a lead outside the channel would answer messages in a
+   * conversation it cannot see.
+   */
   'channel.update': async (p, deps) => {
     const before = deps.store.channels.require(p.channelId);
-    const removed = before.memberBotIds.filter((id) => !p.memberBotIds.includes(id));
-    const channel = deps.store.channels.setMembers(p.channelId, p.memberBotIds);
+    const members = p.memberBotIds ?? before.memberBotIds;
+    if (p.purpose !== undefined && typeof p.purpose !== 'string') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A purpose is a sentence or two.');
+    }
+    if (p.leadBotId != null && !members.includes(p.leadBotId)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'The lead has to be a member of the channel.');
+    }
+    const removed = before.memberBotIds.filter((id) => !members.includes(id));
+    let channel = p.memberBotIds ? deps.store.channels.setMembers(p.channelId, p.memberBotIds) : before;
+    /* A lead who just left stops leading: the first member does, until someone is chosen. */
+    const leadLeft = channel.leadBotId != null && !members.includes(channel.leadBotId) && p.leadBotId === undefined;
+    if (p.purpose !== undefined || p.leadBotId !== undefined || p.proactive !== undefined || leadLeft) {
+      channel = deps.store.channels.update(p.channelId, {
+        ...(p.purpose !== undefined ? { purpose: p.purpose.trim().slice(0, 500) } : {}),
+        ...(p.leadBotId !== undefined ? { leadBotId: p.leadBotId } : leadLeft ? { leadBotId: null } : {}),
+        ...(p.proactive !== undefined ? { proactive: Boolean(p.proactive) } : {}),
+      });
+    }
 
     if (removed.length > 0) {
       for (const thread of deps.store.threads.listByChannel(p.channelId)) {
@@ -706,7 +862,39 @@ export const handlers: HandlerMap = {
         }
       }
     }
+    /* A new lead, or the lead gone from the team: the daily summary goes with the lead. */
+    channel = keepDigest(deps, p.channelId);
+    deps.bus.emit('channel.updated', { channel });
     return channel;
+  },
+
+  /* The channel home's "Daily summary" switch (step 10): a routine on the lead, or none. */
+  'channel.setDigest': (p, deps) => setDigest(deps, p.channelId, p.on === true, p.timezone),
+
+  /*
+   * The person's edit of the brief (the channel home, step 6). Core's
+   * `personBrief` does the rules -- one line each, no repeats, caps, theirs
+   * once they touched it -- so an edit can never leave a brief the prompt
+   * block or update_brief would not have made. Redacted like everything an
+   * agent's prompt will carry.
+   */
+  'channel.setBrief': (p, deps) => {
+    const channel = deps.store.channels.require(p.channelId);
+    if (channel.kind !== 'channel') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Only a channel has a brief, not a direct message.');
+    }
+    if (!p.brief || typeof p.brief !== 'object') {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A brief is its facts, decisions and questions.');
+    }
+    const clean = (list: unknown): unknown =>
+      Array.isArray(list)
+        ? list.map((i) => (i && typeof i === 'object' ? { ...(i as object), text: redact(String((i as { text?: unknown }).text ?? '')) } : i))
+        : list;
+    const incoming = { facts: clean(p.brief.facts), decisions: clean(p.brief.decisions), questions: clean(p.brief.questions) };
+    const brief = personBrief(channel.brief, incoming, nowIso(), () => newId('brf'));
+    const updated = deps.store.channels.update(channel.id, { brief });
+    deps.bus.emit('channel.updated', { channel: updated });
+    return updated;
   },
 
   /**
@@ -730,8 +918,13 @@ export const handlers: HandlerMap = {
       }
     }
     deps.store.channels.archive(p.channelId);
+    // Its daily summary goes with it: a schedule posting into a deleted channel would land in a DM.
+    deps.bus.emit('channel.updated', { channel: keepDigest(deps, p.channelId) });
     return { ok: true };
   },
+
+  /* The channel home, its team strip and its "Waiting on you" tray (steps 6-8): one read, re-read on events. */
+  'channel.overview': (p, deps) => channelOverview(deps.store, p.channelId),
 
   /* ---------------- threads ---------------- */
 
@@ -899,19 +1092,72 @@ export const handlers: HandlerMap = {
       );
     }
 
+    /*
+     * "Not now" to an agent's offer (agent channels, step 5): recorded, so the
+     * thread shows what the person chose and that member offers no more here,
+     * and sent to nobody -- an offer turned down is not a question for anyone.
+     * Exact (core `declinedOffer`): the body is the choice and the last thing
+     * said is that member's open offer; any other message goes on as normal.
+     */
+    if (channel.kind === 'channel') {
+      const declined = declinedOffer({
+        body,
+        history: deps.store.messages.listByThread(thread.id),
+        botId: p.botId ?? null,
+        attachments: inbound.length,
+      });
+      if (declined) {
+        const message = deps.store.messages.create({
+          threadId: p.threadId,
+          authorKind: 'human',
+          authorId: 'user',
+          bodyMd: body,
+          parentId: declined.id,
+          triggerDepth: 0,
+        });
+        deps.bus.emit('message.created', { message });
+        deps.store.threads.touch(p.threadId);
+        return { message, botMessage: null, runId: null, dispatched: [] };
+      }
+    }
+
     const mentioned = resolveMentions(deps.store, body, channel.memberBotIds);
     const targets = [...new Set([...(p.botId ? [p.botId] : []), ...mentioned])];
-    const botIds = targets.length > 0 ? targets : [thread.botId];
+
+    /*
+     * Nobody named, in a channel of two or more: the channel picks who answers
+     * (channelPick.ts) -- the one who answered last for a follow-up, else whose
+     * job it plainly is, else the lead's light model, else the lead. It used to
+     * be whoever the conversation was opened with, however little the message
+     * had to do with them. A DM, and a message that names someone, are as
+     * before: `pickAnswerer` returns null for the first and is not asked for
+     * the second.
+     */
+    let picked = targets.length === 0
+      ? await pickAnswerer({ store: deps.store, runtime: deps.runtime }, { thread, channel, text: body }, deps.pickModelTimeoutMs)
+      : null;
+    /*
+     * The pick said several members, together (step 2): a team run. The
+     * channel's lead leads it when it is one of them, else the first the model
+     * named -- and the pick names the lead, so the line under the message says
+     * who is taking it.
+     */
+    const teamPick = teamOfPick(picked, channel.leadBotId, MAX_SPLIT_TASKS);
+    const pickedTeam = teamPick?.agents ?? null;
+    if (picked && teamPick) picked = { ...picked, botId: teamPick.lead, agents: teamPick.agents };
+    const botIds = targets.length > 0 ? targets : [picked?.botId ?? thread.botId];
 
     /*
      * Chat, delegate or create (router.ts). Decided before the message is
      * written, so it arrives with its chip; for the same bot that was going
-     * to answer anyway.
+     * to answer anyway -- the picked one, as the single target. The pick rides
+     * on the same record, so a plain chat that was picked is written too.
      */
-    const route = await routeFor(
+    const read = await routeFor(
       { store: deps.store, runtime: deps.runtime, canDelegate: Boolean(deps.jobs) },
       { thread, botIds, text: body, attachments: inbound.length },
     );
+    const route: RouteDecision = picked ? { ...read, botId: picked.botId, picked } : read;
 
     const created = deps.store.messages.create({
       threadId: p.threadId,
@@ -968,15 +1214,44 @@ export const handlers: HandlerMap = {
           ? withoutSlash(body)
           : undefined;
     /*
-     * Several agents named: they take turns (relay.ts). The plan -- who goes
-     * first and each one's part -- is made before anything starts, and the
-     * message carries it so the thread can show the queue.
+     * Several agents named: they take turns (relay.ts), unless their parts do
+     * not depend on each other. The plan -- who goes first, each one's part,
+     * and whether they can work together -- is made before anything starts.
      */
-    const dispatched =
+    const plan =
       botIds.length > 1
+        ? await planRelay({ store: deps.store, runtime: deps.runtime }, { thread, botIds, text: body }, deps.relayPlanTimeoutMs)
+        : null;
+    /*
+     * A team run (agent channels, step 2): in a channel, work that can happen
+     * at the same time starts ONLY the lead -- the first one named, or the
+     * pick's lead -- told who is on it with it and to split the work with
+     * split_work and answer once. Their parts run here, folded under its
+     * answer. A DM has nobody to split with, so it keeps the relay.
+     */
+    const team =
+      channel.kind !== 'channel'
+        ? null
+        : plan?.together
+          ? { lead: plan.firstNamed, with: botIds.filter((id) => id !== plan.firstNamed).slice(0, MAX_SPLIT_TASKS) }
+          : pickedTeam && picked
+            ? { lead: picked.botId, with: pickedTeam.filter((id) => id !== picked!.botId) }
+            : null;
+    const relayed = Boolean(plan) && !team;
+    const dispatched = team
+      ? await deps.dispatcher.fromHuman(message, [team.lead], {
+          startedBy: callerName(deps),
+          ...(isEffort(p.effort) ? { effort: p.effort } : {}),
+          promptForModel: teamPrompt({
+            ask: promptForModel ?? body,
+            teammates: team.with.map((id) => deps.store.bots.get(id)?.name ?? 'a teammate'),
+            person: callerName(deps)?.trim() || 'The person',
+          }),
+        })
+      : plan
         ? await deps.dispatcher.startRelay(
             message,
-            newRelay(await planRelay({ store: deps.store, runtime: deps.runtime }, { thread, botIds, text: body }, deps.relayPlanTimeoutMs), {
+            newRelay(plan, {
               startedBy: callerName(deps),
               ...(isEffort(p.effort) ? { effort: p.effort } : {}),
               ask: promptForModel ?? null,
@@ -988,7 +1263,7 @@ export const handlers: HandlerMap = {
             ...(promptForModel ? { promptForModel } : {}),
           });
     /* The relay was written onto the message after it was read above. */
-    if (botIds.length > 1) message = deps.store.messages.get(message.id) ?? message;
+    if (relayed) message = deps.store.messages.get(message.id) ?? message;
     if (route !== CHAT && dispatched[0]) {
       message = deps.store.messages.setRoute(message.id, { ...route, runId: dispatched[0].runId });
     }
@@ -1001,7 +1276,80 @@ export const handlers: HandlerMap = {
     if (!botMessage) {
       throw new ProtocolError(ErrorCodes.INTERNAL, 'The run started without a message to fill.');
     }
+
+    /*
+     * Agents that speak up (step 5): once this answer is in, maybe one other
+     * member offers the next step in its own area. Waits on the answer's run
+     * off the send path, so it never delays the answer, and leaves out
+     * everyone already on this message. Not after a relay: that is ordered
+     * work the person laid out, still going when its first turn ends.
+     */
+    if (channel.kind === 'channel' && channel.proactive && !relayed) {
+      void offerAfter(
+        { store: deps.store, runtime: deps.runtime, bus: deps.bus, waitFor: (id) => deps.orchestrator.waitFor(id) },
+        { messageId: message.id, runId: first.runId, exclude: team ? [team.lead, ...team.with] : botIds },
+        deps.offerModelTimeoutMs,
+      );
+    }
     return { message, botMessage, runId: first.runId, dispatched };
+  },
+
+  /*
+   * Switch: another member answers. Only the latest message from a person,
+   * because an earlier one has been answered and talked past -- starting
+   * someone on it now would reply to a conversation that has moved on. The
+   * first pick's run is stopped if it is still going; what it wrote stays,
+   * marked stopped, the same as Stop would leave it.
+   */
+  'message.reassign': async (p, deps) => {
+    const message = deps.store.messages.get(p.messageId);
+    if (!message || message.authorKind !== 'human') throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That message is not there to switch.');
+    const thread = deps.store.threads.require(message.threadId);
+    const channel = deps.store.channels.require(thread.channelId);
+    if (channel.kind !== 'channel') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Only a channel has someone else to switch to.');
+    if (!isActiveMember(deps.store, channel, p.botId)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That agent is not a member of this channel.');
+    }
+    const latest = deps.store.messages.listByThread(thread.id).filter((m) => m.authorKind === 'human').at(-1);
+    if (latest?.id !== message.id) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, 'Only your latest message can go to someone else. Ask them in a new message.');
+    }
+    const before: RouteDecision = message.route ?? { ...CHAT, botId: thread.botId };
+    if (before.intent === 'delegate') {
+      throw new ProtocolError(ErrorCodes.CONFLICT, 'That was handed off as a job. Change it from the job’s card.');
+    }
+    if ((before.picked?.botId ?? before.botId) === p.botId) return { message, botMessage: null };
+
+    /*
+     * Can the new agent start? Asked BEFORE the current answer is stopped: an
+     * agent already busy in this thread, or out of budget, would otherwise
+     * leave the message stopped with nobody on it. The run being stopped, and
+     * its teammates' parts (stopped with it), do not count as "busy".
+     */
+    const stopping = before.runId && deps.store.runs.active().some((r) => r.id === before.runId) ? before.runId : null;
+    deps.orchestrator.assertCanStart(message.threadId, p.botId, stopping ? [stopping, ...deps.orchestrator.partsOf(stopping)] : []);
+    if (stopping) {
+      const parts = deps.orchestrator.partsOf(stopping);
+      await deps.orchestrator.interrupt(stopping);
+      await deps.orchestrator.waitFor(stopping).catch(() => undefined);
+      for (const part of parts) await deps.orchestrator.waitFor(part).catch(() => undefined);
+    }
+    const { runId, messageId } = await deps.orchestrator.startRun({
+      threadId: message.threadId,
+      botId: p.botId,
+      prompt: message.bodyMd,
+      promptForModel: before.intent === 'create' && before.kind ? createPrompt(message.bodyMd, before.kind) : withoutSlash(message.bodyMd),
+      trigger: { messageId: message.id, depth: message.triggerDepth },
+      startedBy: callerName(deps),
+    });
+    const routed = deps.store.messages.setRoute(message.id, {
+      ...before,
+      botId: p.botId,
+      runId,
+      picked: { botId: p.botId, source: 'person', why: 'You switched it' },
+    });
+    deps.bus.emit('message.updated', { message: routed });
+    return { message: routed, botMessage: deps.store.messages.get(messageId) ?? null };
   },
 
   'message.reroute': async (p, deps) => {

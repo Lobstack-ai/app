@@ -8,20 +8,21 @@ import './channelActivity.css';
 /**
  * The channel header's live count: an orb and "2 agents working".
  *
- * In the top bar beside the breadcrumb, on a channel's page and in any thread
- * in a channel, and only while something in that channel is going. An agent
+ * In the top bar beside the breadcrumb, on a channel's home, and only while
+ * something in that channel is going. An agent
  * stopped on your yes turns the orb to waiting and says so ("1 agent waiting
  * on you"). When the last run ends the orb calms and the chip fades. DMs have
  * no count: there is one agent, and its orb is beside its name in the sidebar.
  */
 export function ChannelActivity(): JSX.Element | null {
   const state = useAppState();
-  const channelId: Id | null =
-    state.view.kind === 'channel'
-      ? state.view.channelId
-      : state.view.kind === 'thread' && state.thread
-        ? state.thread.channelId
-        : null;
+  /*
+   * On the channel's home only. In a channel conversation the team strip
+   * (ChannelTeam.tsx, agent channels step 7) says the same per member --
+   * who is working, who needs you -- and the count beside it was the same
+   * news twice, in a bar that has no room to spare.
+   */
+  const channelId: Id | null = state.view.kind === 'channel' ? state.view.channelId : null;
   const channel = channelId ? state.channels.find((c) => c.id === channelId) : undefined;
   if (!channelId || channel?.kind !== 'channel') return null;
   // Keyed, so moving to another channel starts clean rather than settling the last one's count.

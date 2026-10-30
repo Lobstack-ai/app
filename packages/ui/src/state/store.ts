@@ -705,12 +705,10 @@ export class Store {
   }
 
   /**
-   * A channel this client just made or just changed.
-   *
-   * The protocol has no `channel.created` or `channel.updated` event, so the
-   * reply to `channel.create` / `channel.update` is the only notice this client
-   * ever gets that the list moved. Patching it here is what keeps the rail from
-   * needing a reconnect to show a channel that already exists.
+   * A channel made or changed: from the reply to this client's own
+   * `channel.create` / `channel.update`, or from `channel.updated`, which the
+   * daemon sends every window for every write to a channel. Both can arrive
+   * for one change; an upsert makes the second a no-op.
    */
   putChannel(channel: Channel): void {
     this.set({ channels: upsert(this.#state.channels, channel) });
@@ -1021,6 +1019,12 @@ export class Store {
       case 'thread.updated': {
         const { thread } = data as EventPayloads['thread.updated'];
         if (this.#state.thread?.id === thread.id) this.set({ thread });
+        return;
+      }
+      /* Made or changed, here or in another window: the rail, the header and the channel page all read this list. */
+      case 'channel.updated': {
+        const { channel } = data as EventPayloads['channel.updated'];
+        this.putChannel(channel);
         return;
       }
       /*

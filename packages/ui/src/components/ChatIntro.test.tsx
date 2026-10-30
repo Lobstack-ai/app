@@ -1,3 +1,4 @@
+import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Thread } from '@harness/core';
@@ -73,7 +74,7 @@ function setup(): { store: Store; actions: Actions; transport: FixtureTransport;
     status: 'open',
     simple: true,
     bots: [bot],
-    channels: [{ id: 'ch_1', workspaceId: 'ws', kind: 'dm', name: bot.name, memberBotIds: [bot.id], archived: false, createdAt: ISO }],
+    channels: [{ id: 'ch_1', workspaceId: 'ws', kind: 'dm', name: bot.name, ...CHANNEL_TEAM_DEFAULTS, memberBotIds: [bot.id], archived: false, createdAt: ISO }],
     view: { kind: 'thread', threadId: thread.id },
   });
   store.openThreadView({ thread, messages: [], runs: [], steps: [], toolCalls: [], approvals: [], artifacts: [], attachments: [] });

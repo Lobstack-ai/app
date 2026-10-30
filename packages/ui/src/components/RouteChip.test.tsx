@@ -40,4 +40,13 @@ describe('the intent chip', () => {
     expect(html).toContain('is-quiet');
     expect(html).toContain('Chat');
   });
+
+  it('stays quiet on a chat that was only recorded for its channel pick', async () => {
+    const html = await wrap(
+      <RouteChip
+        message={{ ...base, route: { intent: 'chat', confidence: 1, source: 'default', reason: 'A conversation', botId: 'b', picked: { botId: 'b', source: 'rules', why: 'Mentions leads' } } }}
+      />,
+    );
+    expect(html).toContain('is-quiet');
+  });
 });

@@ -17,6 +17,7 @@ import { buildSkillTools } from './skillTools.js';
 import { buildLibraryTools } from './libraryTools.js';
 import { buildTriggerTools, type TriggerToolHost } from './triggers/tools.js';
 import { buildChannelTools } from './channelTools.js';
+import { buildBriefTool } from './briefTool.js';
 import { buildConnectorTools } from './connectorTools.js';
 import { buildSpendTools } from './spendTools.js';
 import { buildRunRoutineTool } from './runRoutineTool.js';
@@ -62,7 +63,7 @@ import { buildRunRoutineTool } from './runRoutineTool.js';
  * a `maxItems` in a tool schema is a hint to a model, and coupling it to the
  * number that actually enforces would suggest the schema is the control.
  */
-const MAX_SPLIT_TASKS = 3;
+export const MAX_SPLIT_TASKS = 3;
 
 /**
  * How long `split_work` waits before reporting the rest as still running.
@@ -78,6 +79,16 @@ const MAX_SPLIT_TASKS = 3;
  * their own threads, and the caller is told where to look.
  */
 const SPLIT_WAIT_MS = 180_000;
+
+/**
+ * How long `ask_teammate` with `wait: true` waits for the colleague's reply.
+ *
+ * Shorter than split_work's: this is one question, not a share of the work,
+ * and the asker's turn -- with the person watching it -- is held open the
+ * whole time. Past it the colleague carries on in the thread and the asker is
+ * told so.
+ */
+export const ASK_WAIT_MS = 120_000;
 
 /**
  * `runId`, `runMessageId` and `messageDepth` describe the run making the CALL,
@@ -97,6 +108,8 @@ export interface LocalToolContext {
   triggerHost?: TriggerToolHost | null;
   /** Whether the run making the call has nobody watching. Read at call time. */
   isUnattended?: () => boolean;
+  /** Whether the run making the call is a dry run. Read at call time; `update_brief` writes nothing then. */
+  isDryRun?: () => boolean;
   /**
    * The run's setup cards (setupTools.ts), shared with attach_skill: what this
    * run already asked, and the hook a yes calls so the run reopens with what
@@ -144,6 +157,8 @@ export interface LocalToolContext {
     fromBotId: Id;
     task: string;
     context: string;
+    /** Run it in this thread as a part of the caller's answer (split_work in a channel). */
+    inPlace?: boolean;
   }) => Promise<{ threadId: Id; runId: Id }>;
   /**
    * Invoke a teammate on a message already posted in this thread.
@@ -818,7 +833,9 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         'This is NOT handoff_to_bot: that takes a job away into a private thread nobody ' +
         'here can see and nothing comes back. Ask here; hand off only to delegate. ' +
         'Say it once and stop -- they will answer on their own, and repeating yourself ' +
-        'starts a second run. Available agents: ' +
+        'starts a second run. With wait:true you wait (up to two minutes) for their reply ' +
+        'and get it back here, to use in your own answer -- for a question whose answer you ' +
+        'need before you can go on. Available agents: ' +
         teammates.map((b) => `${b.name} (${b.role || 'no stated role'})`).join('; '),
       readOnly: false,
       parameters: {
@@ -835,11 +852,17 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
               'What you want to say to them, written as you would say it out loud in the ' +
               'channel. They can see the conversation, so do not re-explain it.',
           },
+          wait: {
+            type: 'boolean',
+            description:
+              'true: wait for their reply and get it back (up to two minutes). Default false: ' +
+              'they answer in the thread while you finish your own reply.',
+          },
         },
         required: ['bot', 'message'],
       },
       handler: async (args) => {
-        const a = (args ?? {}) as { bot?: unknown; message?: unknown };
+        const a = (args ?? {}) as { bot?: unknown; message?: unknown; wait?: unknown };
         const name = asString(a.bot).trim();
         const text = asString(a.message).trim();
 
@@ -897,6 +920,44 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
             note:
               'Your message is in the thread, but nobody was invoked. Carry on without ' +
               'them and say what you could not get an answer on.',
+          };
+        }
+
+        /*
+         * wait:true (agent channels, step 4): a teammate whose job covers the
+         * question is asked before the person is, and the answer comes back
+         * into this turn. The same `awaitRuns` split_work uses, so the same
+         * rules hold: one deadline, and a teammate still going when it passes
+         * is left to finish in the thread, never cancelled. Only with a person
+         * watching -- the tool is not offered otherwise, and this is the second
+         * lock for a session an unattended run reused.
+         */
+        if (a.wait === true && ctx.awaitRuns && !(ctx.isUnattended?.() ?? false)) {
+          const [back] = await ctx.awaitRuns([outcome.runId], ASK_WAIT_MS);
+          if (!back || back.status === 'unfinished') {
+            return {
+              ok: true,
+              asked: target.name,
+              note:
+                `${target.name} is still working on it; their answer will land in this thread. ` +
+                `Do not ask again -- carry on with what you have and say you asked them.`,
+              at: nowIso(),
+            };
+          }
+          if (back.status !== 'done') {
+            return {
+              ok: false,
+              posted: true,
+              error: `${target.name} could not finish an answer${back.summary ? `: ${back.summary.slice(0, 300)}` : '.'}`,
+              note: 'Carry on without them and say what you could not get an answer on.',
+            };
+          }
+          return {
+            ok: true,
+            asked: target.name,
+            reply: back.summary,
+            note: `This is ${target.name}'s answer, also in the thread. Use it in your reply; do not repeat it word for word.`,
+            at: nowIso(),
           };
         }
 
@@ -1037,16 +1098,40 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
    * child that did not finish in time is reported as still running, with the
    * thread to look in, because it has NOT been cancelled.
    */
+  /*
+   * IN A CHANNEL, THE PARTS STAY IN THE CHANNEL (agent channels, step 2).
+   *
+   * There the person is watching a team, so each teammate's part runs in this
+   * thread and is folded under the caller's answer (`startHandoffRun` with
+   * `inPlace`; orchestrator.handoff says why). Only members are teammates in a
+   * channel, so a part can only ever go to someone in the room. One part per
+   * teammate there: a teammate works one thing at a time in one conversation,
+   * and a second part for them would collide with the first.
+   *
+   * And ONE part is enough there. A team of two is the commonest team: the
+   * lead does its own part and hands the other to its one teammate, which a
+   * DM-bound handoff_to_bot cannot do -- it would vanish into a DM with no
+   * result coming back. Outside a channel one piece is still a handoff.
+   */
+  const inChannel = channel?.kind === 'channel';
+  const minTasks = inChannel ? 1 : 2;
   if (teammates.length > 0 && ctx.awaitRuns) {
     const awaitRuns = ctx.awaitRuns;
     tools.push({
       name: 'split_work',
       description:
         'Split independent work across several agents AT ONCE and wait for all of them. ' +
-        'Each gets its own private thread and its own instruction, they run in parallel, ' +
+        (inChannel
+          ? 'Each works on its own instruction in this conversation, one piece per agent; their parts ' +
+            'are shown folded under your answer. They run in parallel, '
+          : 'Each gets its own private thread and its own instruction, they run in parallel, ') +
         'and you get every result back before your next turn. ' +
         'Use this when the pieces do not depend on each other -- three repositories to ' +
-        'check, four documents to read. Do not use it for one job (use handoff_to_bot) or ' +
+        'check, four documents to read. ' +
+        (inChannel
+          ? 'When a request spans your teammates\' jobs, give each of them their piece and do your own; ' +
+            'then write one combined answer. Do not use it '
+          : 'Do not use it for one job (use handoff_to_bot) or ') +
         'to ask about what is being discussed here (use ask_teammate). ' +
         'Tasks that depend on each other must not be split: they cannot see one another. ' +
         'Available agents: ' +
@@ -1057,11 +1142,12 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
         properties: {
           tasks: {
             type: 'array',
-            minItems: 2,
+            minItems: minTasks,
             maxItems: MAX_SPLIT_TASKS,
-            description:
-              `Between 2 and ${MAX_SPLIT_TASKS} independent pieces of work. One piece is a ` +
-              'handoff, not a split.',
+            description: inChannel
+              ? `Between 1 and ${MAX_SPLIT_TASKS} independent pieces of work, one per agent.`
+              : `Between 2 and ${MAX_SPLIT_TASKS} independent pieces of work. One piece is a ` +
+                'handoff, not a split.',
             items: {
               type: 'object',
               properties: {
@@ -1076,9 +1162,11 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
                 },
                 context: {
                   type: 'string',
-                  description:
-                    'Everything they need that they cannot see. They start with no ' +
-                    'knowledge of this thread and cannot see the other tasks.',
+                  description: inChannel
+                    ? 'Anything they need beyond this conversation, which they can read. ' +
+                      'They cannot see the other tasks.'
+                    : 'Everything they need that they cannot see. They start with no ' +
+                      'knowledge of this thread and cannot see the other tasks.',
                 },
               },
               required: ['bot', 'task'],
@@ -1090,7 +1178,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       handler: async (args) => {
         const a = (args ?? {}) as { tasks?: unknown };
         const raw = Array.isArray(a.tasks) ? a.tasks : [];
-        if (raw.length < 2) {
+        if (raw.length < minTasks) {
           return {
             ok: false,
             error:
@@ -1151,6 +1239,14 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
             refused.push({ bot: target.name, task, error: 'task was empty.' });
             continue;
           }
+          if (inChannel && started.some((s) => s.bot === target.name)) {
+            refused.push({
+              bot: target.name,
+              task,
+              error: `${target.name} already has a part of this. Give each agent one piece, or do this one yourself.`,
+            });
+            continue;
+          }
 
           try {
             const result = await ctx.startHandoffRun({
@@ -1158,6 +1254,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
               fromBotId: ctx.bot.id,
               task,
               context,
+              ...(inChannel ? { inPlace: true } : {}),
             });
             started.push({ bot: target.name, task, runId: result.runId, threadId: result.threadId });
           } catch (err) {
@@ -1202,7 +1299,7 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
               threadId: s.threadId,
               note:
                 `${s.bot} is still working and has NOT been stopped. Their answer will ` +
-                `appear in their own thread.`,
+                (inChannel ? `appear under yours in this conversation.` : `appear in their own thread.`),
             };
           }
           return {
@@ -1248,7 +1345,12 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       'conversation, in your own words, and the choices as buttons under it; the person can still ' +
       'type something else. A question with no obvious options does not need this tool: just ask it ' +
       'in your reply. Do not use it to ask permission for a tool call; the workspace already does ' +
-      'that. After calling this, end your turn without writing anything else.',
+      'that. After calling this, end your turn without writing anything else.' +
+      (channel?.kind === 'channel'
+        ? ' In this channel, first check the brief ("## This channel"), and when a teammate\'s job covers ' +
+          'the question, ask them with ask_teammate and wait:true. Ask the person only for what only they ' +
+          'can decide or know.'
+        : ''),
     readOnly: true,
     parameters: {
       type: 'object',
@@ -1352,6 +1454,11 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
       messageDepth: () => ctx.messageDepth,
     }),
   );
+
+  /* The channel's shared brief, only in a channel. See briefTool.ts. */
+  if (channel?.kind === 'channel') {
+    tools.push(buildBriefTool({ store: ctx.store, bus: ctx.bus, bot: ctx.bot, channelId: channel.id, runId: () => ctx.runId, ...(ctx.isDryRun ? { isDryRun: ctx.isDryRun } : {}) }));
+  }
 
   /* What it is connected to, and how the person connects the rest. See connectorTools.ts. */
   tools.push(...buildConnectorTools({ store: ctx.store, bot: ctx.bot, canRequest: () => Boolean(ctx.setupRun) && !(ctx.isUnattended?.() ?? false) }));

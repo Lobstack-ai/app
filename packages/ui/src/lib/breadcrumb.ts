@@ -128,6 +128,9 @@ export function crumbsFor(state: AppState): Crumb[] {
     ];
   }
 
+  /* Simple mode's New channel is only the team cards (NewChannel.tsx), and its heading says so. */
+  if (view.kind === 'new_channel' && state.simple) return [ws, { id: view.kind, label: 'Start a team' }];
+
   return [ws, ...room, { id: view.kind, label: VIEW_LABEL[view.kind] }];
 }
 

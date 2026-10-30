@@ -45,6 +45,8 @@ export interface KitOptions {
   callConnector?: (connectorId: string, tool: string, args: Record<string, unknown>) => Promise<ConnectorAnswer>;
   inbox?: () => InboxClient | null;
   start?: string;
+  /** What the mock engine answers, instead of its own summary (runtime mock.ts `reply`). */
+  reply?: (prompt: string, notes: string[], turn: number) => string;
 }
 
 export async function makeKit(opts: KitOptions = {}): Promise<Kit> {
@@ -52,7 +54,7 @@ export async function makeKit(opts: KitOptions = {}): Promise<Kit> {
   const store = openStore({ file: ':memory:', workspaceName: 'Test' });
   const bus = new EventBus();
   const vault = memoryVault();
-  const runtime = createMockRuntime({ speed: 0, persistDir: join(dir, 'sessions') });
+  const runtime = createMockRuntime({ speed: 0, persistDir: join(dir, 'sessions'), ...(opts.reply ? { reply: opts.reply } : {}) });
   await runtime.start();
   const clock = {
     now: new Date(opts.start ?? '2026-09-30T12:00:00.000Z'),

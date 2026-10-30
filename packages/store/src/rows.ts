@@ -31,7 +31,9 @@ import {
   type CostBasis,
   type Bot,
   type ApprovalPolicy,
+  type BriefItem,
   type Channel,
+  type ChannelBrief,
   type ChannelKind,
   type Connector,
   type ConnectorStatus,
@@ -285,6 +287,12 @@ export interface ChannelRow {
   member_bot_ids: string;
   archived: number;
   created_at: string;
+  /** Migration 52; absent on a row from before it. */
+  purpose?: string | null;
+  brief_json?: string | null;
+  lead_bot_id?: string | null;
+  proactive?: number | null;
+  digest_routine_id?: string | null;
 }
 
 export interface ThreadRow {
@@ -324,6 +332,8 @@ export interface MessageRow {
   relay_json?: string | null;
   /** Migration 51. JSON of a MessageAsk; set by `messages.setAsk`. */
   ask_json?: string | null;
+  /** Migration 52. The lead's message a team-run part belongs to. */
+  part_of?: string | null;
 }
 
 export interface AttachmentRow {
@@ -671,6 +681,11 @@ export function toChannel(r: ChannelRow): Channel {
     memberBotIds: parseStringArray(r.member_bot_ids),
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
+    purpose: typeof r.purpose === 'string' ? r.purpose : '',
+    brief: readBrief(r.brief_json ?? null),
+    leadBotId: nullableStr(r.lead_bot_id ?? null),
+    proactive: intToBool(r.proactive ?? 0),
+    digestRoutineId: nullableStr(r.digest_routine_id ?? null),
   };
 }
 
@@ -683,7 +698,43 @@ export function fromChannel(c: Channel): ChannelRow {
     member_bot_ids: toJsonText(c.memberBotIds, '[]'),
     archived: boolToInt(c.archived),
     created_at: c.createdAt,
+    purpose: c.purpose,
+    brief_json: c.brief ? JSON.stringify(c.brief) : null,
+    lead_bot_id: c.leadBotId,
+    proactive: boolToInt(c.proactive),
+    digest_routine_id: c.digestRoutineId,
   };
+}
+
+/** One list of a brief as stored: items with an id and words; anything else dropped. */
+function readBriefItems(v: unknown): BriefItem[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((i): i is BriefItem => Boolean(i) && typeof i.id === 'string' && typeof i.text === 'string' && i.text.trim().length > 0)
+    .map((i) => ({
+      id: i.id,
+      text: i.text,
+      by: typeof i.by === 'string' && i.by ? i.by : 'person',
+      at: typeof i.at === 'string' ? i.at : '',
+      messageId: typeof i.messageId === 'string' ? i.messageId : null,
+    }));
+}
+
+/** A stored brief, or null when there is none or it does not read. */
+function readBrief(json: string | null): ChannelBrief | null {
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json) as Partial<ChannelBrief> | null;
+    if (!v || typeof v !== 'object') return null;
+    return {
+      facts: readBriefItems(v.facts),
+      decisions: readBriefItems(v.decisions),
+      questions: readBriefItems(v.questions),
+      updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : '',
+    };
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -753,6 +804,7 @@ export function toMessage(r: MessageRow): Message {
     route: readRoute(r.route_json ?? null),
     relay: readRelay(r.relay_json ?? null),
     ask: readAsk(r.ask_json ?? null),
+    partOf: nullableStr(r.part_of ?? null),
   };
 }
 
@@ -763,7 +815,8 @@ function readAsk(json: string | null): MessageAsk | null {
     const v = JSON.parse(json) as MessageAsk;
     if (!v || typeof v.question !== 'string' || !Array.isArray(v.choices)) return null;
     const choices = v.choices.filter((c): c is string => typeof c === 'string' && c.trim().length > 0);
-    return choices.length >= 2 ? { question: v.question, choices } : null;
+    if (choices.length < 2) return null;
+    return v.offer === true ? { question: v.question, choices, offer: true } : { question: v.question, choices };
   } catch {
     return null;
   }
@@ -843,6 +896,7 @@ export function fromMessage(m: Message): MessageRow {
     trigger_depth: m.triggerDepth,
     created_at: m.createdAt,
     job_id: m.jobId ?? null,
+    part_of: m.partOf ?? null,
   };
 }
 

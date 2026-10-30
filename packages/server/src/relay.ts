@@ -1,4 +1,4 @@
-import type { AgentRuntime, Bot, Id, Message, Relay, RelayStep, Thread } from '@harness/core';
+import { joinNames, worksTogether, type AgentRuntime, type Bot, type Id, type Message, type Relay, type RelayStep, type Thread } from '@harness/core';
 import type { Store } from '@harness/store';
 import { askLightModel } from './lightModel.js';
 
@@ -25,6 +25,16 @@ import { askLightModel } from './lightModel.js';
  * person named them in is the plan -- which is what that sentence nearly always
  * means anyway -- and each agent's part is the stretch of the message after its
  * own @mention.
+ *
+ * NOT EVERY PAIR IS A PIPELINE (agent channels, step 2)
+ *
+ * "@Ledger check the books and @Pipeline check the deals" has nothing to hand
+ * on, and making Pipeline wait for Ledger only made the person wait. So the
+ * plan also says whether the agents can work `together`: in a channel that is
+ * a team run instead -- the first one named leads, splits the work with
+ * split_work, and writes one combined answer (`teamPrompt`). The rule is
+ * core's `worksTogether`: ordered wording is always a relay, then the model's
+ * word, and without the model only clearly parallel wording is a team.
  */
 
 /** Long enough for a light model to answer a short planning question; short enough not to be felt. */
@@ -34,7 +44,14 @@ export interface RelayPlan {
   steps: Array<{ botId: Id; part: string }>;
   plannedBy: 'model' | 'order';
   why: string | null;
+  /** Nobody needs another's result: in a channel, a team run rather than a relay. */
+  together: boolean;
+  /** Who was named first: the lead when it is a team run. */
+  firstNamed: Id;
 }
+
+/** The model's reading of a plan, before the wording has its say on `together`. */
+export type ParsedPlan = Omit<RelayPlan, 'together' | 'firstNamed'> & { together: boolean | null };
 
 /* ------------------------------------------------------------------ */
 /* Each agent's part, from the message itself                          */
@@ -132,6 +149,8 @@ export function planByOrder(body: string, bots: Array<Pick<Bot, 'id' | 'name'>>,
     }),
     plannedBy: 'order',
     why: null,
+    together: worksTogether(whole, null),
+    firstNamed: order[0] ?? botIds[0]!,
   };
 }
 
@@ -149,13 +168,15 @@ function planPrompt(text: string, bots: Bot[]): string {
     .map((b) => `- ${b.name}${b.role.trim() ? `: ${clip(b.role.replace(/\s+/g, ' '), 200)}` : ''}`)
     .join('\n');
   return [
-    'A person addressed several AI agents in one message. They will work ONE AFTER ANOTHER,',
-    'and each agent is handed what the agent before it produced. Decide the order the work',
-    'has to happen in, and each agent\'s part, in under 25 words each.',
+    'A person addressed several AI agents in one message. First decide whether their parts',
+    'can be done AT THE SAME TIME (nobody needs another agent\'s result: "together": true) or',
+    'must be done ONE AFTER ANOTHER, each agent handed what the one before it produced',
+    '("together": false). When in doubt, false.',
     '',
-    'Put first whoever produces what the others need (finding, gathering, researching),',
-    'and later whoever reviews, plans, builds on, or decides from it. When nothing depends',
-    'on anything, keep the order they were named in.',
+    'Then decide the order and each agent\'s part, in under 25 words each. Put first whoever',
+    'produces what the others need (finding, gathering, researching), and later whoever',
+    'reviews, plans, builds on, or decides from it. When nothing depends on anything, keep',
+    'the order they were named in.',
     '',
     'Agents:',
     roster,
@@ -166,13 +187,13 @@ function planPrompt(text: string, bots: Bot[]): string {
     '"""',
     '',
     'Reply with one line of JSON and nothing else:',
-    '{"steps":[{"agent":"<exact agent name>","part":"<their part>"}],"why":"<one short sentence>"}',
+    '{"together":false,"steps":[{"agent":"<exact agent name>","part":"<their part>"}],"why":"<one short sentence>"}',
     'Every agent above exactly once.',
   ].join('\n');
 }
 
 /** The model's answer as a plan, or null when it is not exactly one step per agent. */
-export function parsePlan(answer: string, bots: Array<Pick<Bot, 'id' | 'name'>>): RelayPlan | null {
+export function parsePlan(answer: string, bots: Array<Pick<Bot, 'id' | 'name'>>): ParsedPlan | null {
   const start = answer.indexOf('{');
   const end = answer.lastIndexOf('}');
   if (start < 0 || end <= start) return null;
@@ -195,7 +216,13 @@ export function parsePlan(answer: string, bots: Array<Pick<Bot, 'id' | 'name'>>)
   }
   if (steps.length !== bots.length) return null;
   const why = (parsed as { why?: unknown }).why;
-  return { steps, plannedBy: 'model', why: typeof why === 'string' && why.trim() ? clip(why, 200) : null };
+  const together = (parsed as { together?: unknown }).together;
+  return {
+    steps,
+    plannedBy: 'model',
+    why: typeof why === 'string' && why.trim() ? clip(why, 200) : null,
+    together: typeof together === 'boolean' ? together : null,
+  };
 }
 
 /**
@@ -229,6 +256,8 @@ export async function planRelay(
   /* An empty part from the model is filled from the message rather than left blank. */
   return {
     ...byModel,
+    together: worksTogether(withoutMentions(input.text, mentionSpans(input.text, bots)), byModel.together),
+    firstNamed: byOrder.firstNamed,
     steps: byModel.steps.map((s) => ({
       botId: s.botId,
       part: s.part || byOrder.steps.find((o) => o.botId === s.botId)?.part || '',
@@ -345,6 +374,30 @@ export function relayPrompt(input: {
     lines.push('', 'You are last: answer the request as a whole, using what was handed to you.');
   }
   return lines.join('\n');
+}
+
+/**
+ * A team run: what the lead is told, after the person's request.
+ *
+ * Only the lead starts. It names who is on it with it, says to split the work
+ * with split_work and answer once, and why not to paste the parts back: they
+ * are already shown, folded under the answer (the thread's "Worked on by").
+ */
+export function teamPrompt(input: { ask: string; teammates: string[]; person: string }): string {
+  const names = joinNames(input.teammates);
+  return [
+    input.ask.trim(),
+    '',
+    '---',
+    '',
+    `**This is a team request, and you lead it.** ${input.person} wants ${names} and you on this together. ` +
+      `Split the work with split_work: one task for ${input.teammates.length === 1 ? names : `each of ${names}`}, ` +
+      'worded so they can do it without asking you anything. Do your own part yourself. ' +
+      `When their results come back, give ${input.person} ONE combined answer.`,
+    '',
+    'Each teammate\'s part is shown folded under your answer, so do not paste their replies back whole: ' +
+      'combine them, and say plainly which part you did not get.',
+  ].join('\n');
 }
 
 /** The step a bot is at in a running relay, if it is waiting for its turn. */

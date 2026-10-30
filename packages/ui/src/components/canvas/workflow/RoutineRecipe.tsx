@@ -12,6 +12,7 @@ import { CATCH_UP, catchUpWords, postsTo, routineAsks, routineWhen } from './rec
 import { StepEditor, StepRead } from './StepEditor.js';
 import { splitIntoSteps } from './steps.js';
 import type { RoutineDraft } from './patch.js';
+import { roleLine } from '../../../lib/format.js';
 
 /*
  * A routine as its recipe (A1), and the same cards as editors (W2).
@@ -34,7 +35,7 @@ export function BotLine({ bot, note }: { bot: Bot | undefined; note?: string | n
       <BotSigil id={bot?.id} name={bot?.name} size={28} />
       <span className="flow__bot-id">
         <span className="flow__headline">{bot && !bot.archived ? bot.name : 'A deleted agent'}</span>
-        <span className="flow__detail">{note ?? bot?.role ?? ''}</span>
+        <span className="flow__detail">{note ?? roleLine(bot?.role)}</span>
       </span>
     </div>
   );
@@ -99,7 +100,7 @@ export function RoutineRecipe({
               ariaLabel="Which agent runs it"
               value={d.botId}
               onChange={(v) => setDraft({ botId: v })}
-              options={bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: b.role } : {}) }))}
+              options={bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: roleLine(b.role) } : {}) }))}
             />
           ) : (
             <BotLine

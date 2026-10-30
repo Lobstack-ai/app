@@ -1,0 +1,98 @@
+/*
+ * "Worked on by …" under a lead's answer (TeamParts.tsx). The same quiet wash
+ * as a relay under a person's message: it is where the answer came from, not
+ * a second answer, so it does not compete with the reply above it.
+ */
+
+.team-parts {
+  margin-top: var(--s-3);
+  max-width: var(--measure);
+  border-radius: var(--r-lg);
+  background: var(--surface-wash);
+  padding: var(--s-2) var(--s-3) var(--s-2);
+  font-size: var(--t-sm);
+}
+
+.team-parts__head {
+  margin: 0;
+  padding: var(--s-1) var(--s-1) var(--s-2);
+  color: var(--text-muted);
+  font-weight: var(--w-medium);
+}
+
+.team-parts__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Chevron, sigil, name, status: one line, the status giving way first. */
+.team-part__row {
+  display: grid;
+  grid-template-columns: 14px 18px auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-2) var(--s-1);
+  border-radius: var(--r-md);
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.team-part__row:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.team-part__row:disabled {
+  cursor: default;
+}
+
+.team-part__chev {
+  display: inline-flex;
+  color: var(--text-faint);
+}
+
+.team-part__who {
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+}
+
+.team-part__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.team-part.is-done .team-part__status {
+  color: var(--accent-key);
+}
+
+.team-part.is-wait .team-part__status {
+  color: var(--warn);
+}
+
+.team-part.is-bad .team-part__status {
+  color: var(--text-faint);
+}
+
+.team-part__body {
+  margin: 0 var(--s-1) var(--s-2) calc(32px + var(--s-4));
+  padding-top: var(--s-1);
+  overflow-wrap: anywhere;
+}
+
+/* A part's own question, answerable in its row (the part is not in the flow). */
+.team-part__ask {
+  margin: 0 var(--s-1) var(--s-2) calc(32px + var(--s-4));
+}

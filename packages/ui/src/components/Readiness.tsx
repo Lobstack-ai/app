@@ -12,6 +12,7 @@ import { fillComposer } from '../lib/composerFill.js';
 import { starterPrompts } from '../lib/starters.js';
 import { BotSigil } from './Sigil.js';
 import './readiness.css';
+import { roleLine } from '../lib/format.js';
 
 /** The readiness of one bot, recomputed from the store on every change. */
 export function useBotReadiness(bot: Bot | undefined): ReadinessItem[] {
@@ -139,7 +140,7 @@ export function BotIntro({ bot }: { bot: Bot }): JSX.Element {
         <BotSigil id={bot.id} name={bot.name} size={48} />
         <div className="intro__name">
           <h2 className="intro__title">{bot.name}</h2>
-          {bot.role ? <p className="intro__role">{bot.role}</p> : null}
+          {bot.role ? <p className="intro__role">{roleLine(bot.role)}</p> : null}
         </div>
         <button
           type="button"

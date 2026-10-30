@@ -5,6 +5,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { NewChannel } from './NewChannel.js';
+import { TEAM_TEMPLATES, teamAgentNames } from '@harness/core';
 
 function bot(id: string, name: string): Bot {
   return {
@@ -28,11 +29,11 @@ function bot(id: string, name: string): Bot {
   };
 }
 
-function render(bots: Bot[], channels: Channel[] = []): string {
+function render(bots: Bot[], channels: Channel[] = [], simple = false): string {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
-  store.set({ ready: true, status: 'open', bots, channels, view: { kind: 'new_channel' } });
+  store.set({ ready: true, status: 'open', bots, channels, simple, view: { kind: 'new_channel' } });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
       <NewChannel />
@@ -66,5 +67,37 @@ describe('the new-channel form', () => {
     const html = render([]);
     expect(html).toContain('No agents yet.');
     expect(html).toContain('cannot be addressed');
+  });
+});
+
+describe('start from a team (agent channels, step 9)', () => {
+  it('offers the four teams above the blank form, each with its agents', () => {
+    const html = render([bot('bot_a', 'Ada')]);
+    expect(html).toContain('Start from a team');
+    for (const team of TEAM_TEMPLATES) {
+      expect(html).toContain(`>${team.name}</span>`);
+      for (const n of teamAgentNames(team)) expect(html).toContain(n);
+    }
+    expect(html.indexOf('Start from a team')).toBeLessThan(html.indexOf('Or make an empty channel'));
+    expect(html).not.toMatch(/\bbots?\b/i);
+  });
+
+  it('is only the teams in Simple mode', () => {
+    const html = render([bot('bot_a', 'Ada')], [], true);
+    expect(html).toContain('Start a team');
+    expect(html).toContain('Finance');
+    expect(html).not.toContain('Create channel');
+    expect(html).not.toContain('Who is in it');
+  });
+
+  it('team.create in the fixtures makes the channel the daemon would', async () => {
+    const transport = new FixtureTransport();
+    const made = await transport.request('team.create', { templateId: 'finance' });
+    expect(made.channel).toMatchObject({ kind: 'channel', name: 'finance', proactive: true, leadBotId: made.bots[0]!.id });
+    expect(made.bots[0]!.name).toBe('Ledger');
+    expect(made.channel.brief?.facts.map((f) => f.text)).toEqual(TEAM_TEMPLATES[1]!.facts);
+    const again = await transport.request('team.create', { templateId: 'finance' });
+    expect(again.channel.name).toBe('finance-2');
+    expect(again.bots.map((b) => b.id)).toEqual(made.bots.map((b) => b.id));
   });
 });

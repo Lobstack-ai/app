@@ -50,6 +50,7 @@ export function ConversationsButton(): JSX.Element | null {
         aria-haspopup="dialog"
         onClick={() => setOpen((v) => !v)}
         title="Past conversations, and a new one"
+        aria-label="Conversations"
       >
         <Speech />
         <span className="thread-head__chip-name">Conversations</span>

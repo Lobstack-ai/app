@@ -1,10 +1,11 @@
+import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Channel } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { Rail } from './Rail.js';
+import { nearestScroll, Rail } from './Rail.js';
 
 /**
  * Rendered, not mounted -- the same trick ProviderPanel.test.tsx uses, and for
@@ -29,6 +30,7 @@ function channel(patch: Partial<Channel> = {}): Channel {
     workspaceId: 'ws',
     kind: 'channel',
     name: '#eng',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_repo'],
     archived: false,
     createdAt: new Date().toISOString(),
@@ -155,5 +157,48 @@ describe('a bot that is not ready', () => {
   it('shows the ordinary idle dot for a bot with nothing wrong', () => {
     const html = render([], [bot()]);
     expect(html).not.toContain('pip--blocked');
+  });
+});
+
+describe('which row is lit', () => {
+  it('in a channel conversation only the channel, not the agent it was opened with', () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    const ISO = new Date().toISOString();
+    store.set({ ready: true, status: 'open', channels: [channel()], bots: [bot()], repos: [], reposLoaded: true });
+    store.openThreadView({
+      thread: { id: 'th_1', channelId: 'ch_eng', title: 'Deploy', runtimeSessionId: null, botId: 'bot_repo', status: 'open', createdAt: ISO, lastActiveAt: ISO, skillHintDismissedAt: null },
+      messages: [],
+      runs: [],
+      steps: [],
+      toolCalls: [],
+      approvals: [],
+      artifacts: [],
+      attachments: [],
+    });
+    store.set({ view: { kind: 'thread', threadId: 'th_1' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <Rail />
+      </RuntimeProvider>,
+    );
+    expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-current="true"[^>]*>(?:(?!<\/button>).)*eng/s);
+  });
+});
+
+describe('keeping the open channel in sight', () => {
+  const box = { top: 100, bottom: 600 };
+  it('does not move when the row is in view', () => {
+    expect(nearestScroll(40, box, { top: 300, bottom: 340 })).toBe(40);
+  });
+  it('moves just enough, never past the top', () => {
+    expect(nearestScroll(200, box, { top: 640, bottom: 680 })).toBe(200 + 80 + 8);
+    expect(nearestScroll(200, box, { top: 60, bottom: 100 })).toBe(200 - 40 - 8);
+    expect(nearestScroll(10, box, { top: 20, bottom: 60 })).toBe(0);
+  });
+  it('the channel rows carry their id to be found by', () => {
+    expect(render([channel()])).toContain('data-rail-channel="ch_eng"');
   });
 });

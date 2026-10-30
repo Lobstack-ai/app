@@ -1,0 +1,491 @@
+/*
+ * A channel as a team, live (ChannelTeam.tsx): the team strip and the
+ * "Waiting on you" tray in a channel conversation's header, the waiting
+ * list they share with the channel home, and the pip that says working,
+ * needs you or free. Tokens only.
+ */
+
+/* ---- The pip ------------------------------------------------------ */
+
+/*
+ * The rail's presence dot, for one channel. Working is the accent, pulsing;
+ * needs you is the white ring that breathes, the same as every other "needs
+ * you"; free is a quiet dot. Never the only thing saying which: every pip
+ * sits beside words or has them in its label.
+ */
+.team-pip {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.team-pip--inline {
+  position: static;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  box-shadow: none;
+}
+
+.team-pip--working {
+  background: var(--accent-key);
+  animation: pulse var(--loop-pulse) ease-in-out infinite;
+}
+
+.team-pip--waiting {
+  background: var(--bg);
+  box-shadow: 0 0 0 2px var(--bg), inset 0 0 0 1.5px var(--warn);
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
+}
+
+.team-pip--inline.team-pip--waiting {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+}
+
+.team-pip--free {
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-pip--working,
+  .team-pip--waiting {
+    animation: none;
+  }
+}
+
+/* ---- The bar: strip, then the tray button --------------------------- */
+
+.team-bar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+}
+
+.team-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-strip__face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.team-strip__face:hover,
+.team-strip__face.is-open,
+.team-strip__more:hover,
+.team-strip__more.is-open {
+  background: var(--surface-hover);
+}
+
+.team-strip__face .team-pip {
+  right: 0;
+  bottom: 0;
+}
+
+/*
+ * The pip is this channel's news; the ring the agent mark carries elsewhere
+ * is the workspace's (busy in another channel, waiting in its DM). Here it
+ * would contradict the pip beside it, so it goes.
+ */
+.team-strip .sigil[data-state],
+.team-pop .sigil[data-state],
+.tcard .sigil[data-state] {
+  box-shadow: inset 0 0 0 1px var(--agent-rim);
+  animation: none;
+}
+
+/* A free member's face recedes a little: the working ones are the news. */
+.team-strip__face.is-free .sigil {
+  opacity: 0.72;
+}
+
+.team-strip__more {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.team-waiting {
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+
+.team-waiting__n {
+  /* One word-space from "Waiting on you", not the chip's gap. */
+  margin-left: calc(4px - var(--s-2));
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The bar's chips give up their words at 1360px together (conversations.css);
+ * this one sooner, at 1520px, since the strip beside it already took the
+ * breadcrumb's room -- and it keeps its count.
+ */
+@media (max-width: 1520px) {
+  .team-waiting .thread-head__chip-name {
+    display: none;
+  }
+
+  .team-waiting__n {
+    margin-left: 0;
+  }
+}
+
+.team-waiting:hover,
+.team-waiting.is-open {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+/* ---- Popovers ------------------------------------------------------ */
+
+.team-pop {
+  position: absolute;
+  top: calc(100% + var(--s-1));
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  animation: menu-in var(--dur) var(--ease);
+}
+
+.team-pop--member {
+  width: min(300px, calc(100vw - var(--s-8)));
+  gap: var(--s-2);
+}
+
+.team-pop--more {
+  width: min(280px, calc(100vw - var(--s-8)));
+  padding: var(--s-1);
+}
+
+.team-pop--tray {
+  width: min(500px, calc(100vw - var(--s-8)));
+  max-height: min(600px, 75vh);
+  padding: var(--s-3) var(--s-3) var(--s-2);
+}
+
+.team-pop__title {
+  margin: 0 0 var(--s-2);
+  padding: 0 var(--s-1);
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.team-pop__scroll {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--s-1));
+  padding: 0 var(--s-1);
+}
+
+.team-pop__who {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.team-pop__names {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.team-pop__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.team-pop__role {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.team-pop__status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.team-pop__status.is-free {
+  color: var(--text-muted);
+}
+
+.team-pop__detail {
+  margin: 0;
+  padding-left: calc(7px + var(--s-2));
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.team-pop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+/* "Lead", beside a name: a quiet tag, not a badge. */
+.team-lead {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  line-height: 18px;
+}
+
+.team-more {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-more__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-2);
+  border-radius: var(--r-md);
+  text-align: left;
+}
+
+.team-more__row:hover {
+  background: var(--surface-hover);
+}
+
+.team-more__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.team-more__tone {
+  flex: none;
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+.team-more__tone.is-waiting {
+  color: var(--warn);
+}
+
+/* ---- Waiting on you ------------------------------------------------ */
+
+.wait-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The approval card brings its own frame and spacing; here it sits flush. */
+.wait-item--approval .apr,
+.wait-item--approval .sfc-list {
+  margin: 0;
+  max-width: none;
+}
+
+/* In the tray it is a card inside a popover: flat, a little tighter, and its buttons wrap rather than run off the edge. */
+.team-pop .wait-item--approval .apr {
+  padding: var(--s-4);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.team-pop .apr__actions {
+  flex-wrap: wrap;
+}
+
+.wait-q {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.wait-q.is-sent {
+  background: var(--surface-quiet);
+}
+
+.wait-q__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.wait-q__who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.wait-q__who strong {
+  color: var(--text);
+  font-weight: var(--w-semi);
+}
+
+.wait-q__where {
+  color: var(--text-faint);
+}
+
+.wait-q__open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--t-sm);
+}
+
+.wait-q__text {
+  margin: 0;
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  color: var(--text);
+}
+
+.wait-q__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.wait-q__choice {
+  padding: 5px var(--s-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  color: var(--text);
+  font-size: var(--t-sm);
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.wait-q__choice:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--edge-on);
+}
+
+.wait-q__choice:active:not(:disabled) {
+  transform: var(--press);
+}
+
+.wait-q__reply {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 3px 3px 3px var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+
+.wait-q__reply:focus-within {
+  border-color: var(--edge-on);
+}
+
+.wait-q__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: var(--t-ui);
+  outline: none;
+}
+
+.wait-q__input::placeholder {
+  color: var(--text-faint);
+}
+
+.wait-q__send {
+  width: 28px;
+  height: 28px;
+}
+
+.wait-q__sent {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/*
+ * A channel conversation's bar carries the team strip and "Waiting on you"
+ * besides Conversations, Repository and the two save chips, and the title --
+ * the one thing in the bar that says where you are -- paid for all of them:
+ * at 1440 in Advanced it was down to "Is eve" (review of steps 6-8). So with
+ * the strip there, the lower-value chips give up their words below 1680px,
+ * the band the app-wide Terminal and Canvas chips already use (topbar.css),
+ * the same icon-only trade they make at 1280/1360 everywhere else. Each keeps
+ * its name in `title` and `aria-label`. And the title keeps more than the
+ * usual 6rem floor: enough words to recognise the conversation.
+ */
+@media (max-width: 1680px) {
+  .topbar:has(.team-bar) .convs .thread-head__chip-name,
+  .topbar:has(.team-bar) .thread-head__chip--repo .thread-head__chip-name,
+  .topbar:has(.team-bar) .thread-head__chip--save .thread-head__chip-name {
+    display: none;
+  }
+}
+
+@media (min-width: 761px) {
+  .topbar:has(.team-bar) .crumbs__item.is-last {
+    min-width: 10rem;
+  }
+}

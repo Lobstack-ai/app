@@ -30,7 +30,7 @@ import {
   type ScheduleDraft,
   localTimeZone,
 } from '../lib/cron.js';
-import { formatRelative, parseJsonObject } from '../lib/format.js';
+import { formatRelative, parseJsonObject, roleLine } from '../lib/format.js';
 import { botPatch } from '../lib/botPatch.js';
 import { dropNote, readNotes, togglePin } from '../lib/notes.js';
 import { readConnector, toolLabel } from '../lib/connector.js';
@@ -1652,6 +1652,27 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
         ) : null}
       </Section>
 
+      {channel.kind === 'channel' ? (
+        <Section title="Agents speak up">
+          <label className="check check--wide">
+            <input
+              type="checkbox"
+              className="switch"
+              role="switch"
+              checked={channel.proactive}
+              disabled={working === 'proactive'}
+              onChange={(e) => {
+                setWorking('proactive');
+                void actions.setChannelProactive(channel.id, e.target.checked).finally(() => setWorking(null));
+              }}
+            />
+            <span className="check__label">Let agents offer to help</span>
+            {working === 'proactive' ? <Spinner /> : null}
+          </label>
+          <p className="hint">An agent can offer to help when something is in its area. At most one offer per message.</p>
+        </Section>
+      ) : null}
+
       <Section title="Conversations">
         <button
           type="button"
@@ -1877,7 +1898,7 @@ export function Drawer(): JSX.Element | null {
     const bot = botById(state, drawer.botId);
     if (!bot) return null;
     title = bot.name;
-    subtitle = bot.role;
+    subtitle = roleLine(bot.role);
     shared = <SharedLine kind="bot" localId={bot.id} name={bot.name} />;
     body = <BotEditor bot={bot} focus={drawer.focus} />;
   } else if (drawer.kind === 'channel') {

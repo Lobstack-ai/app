@@ -38,12 +38,14 @@ export function RouteChip({ message }: { message: Message }): JSX.Element {
       onSelect: () => reroute('create', k),
     })),
   ];
-  const label = route && (route.intent !== 'chat' || route.source === 'person') ? routeLabel(route) : 'Chat';
-  const tip = route ? `${route.reason}. Change how this is handled.` : 'Handle this differently: delegate it, or make something from it';
+  /* A plain chat that was only recorded for its channel pick (`route.picked`) stays quiet, like one never routed. */
+  const routed = Boolean(route && (route.intent !== 'chat' || route.source === 'person'));
+  const label = routed ? routeLabel(route!) : 'Chat';
+  const tip = routed ? `${route!.reason}. Change how this is handled.` : 'Handle this differently: delegate it, or make something from it';
 
   return (
     <Tooltip tip={tip} side="bottom">
-      <span className={`msg__route${route ? '' : ' is-quiet'}`}>
+      <span className={`msg__route${routed ? '' : ' is-quiet'}`}>
         <OverflowMenu
           items={items}
           label={`${label}. Change how this message is handled`}

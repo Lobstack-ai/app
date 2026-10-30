@@ -1974,6 +1974,30 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE message ADD COLUMN ask_json TEXT');
     },
   },
+  {
+    version: 52,
+    name: 'channel_team',
+    /*
+     * A channel as a team (tasks/2026-10-29-agent-channels.md): what it is
+     * for, its shared brief, its lead, whether members speak up, and its daily
+     * summary routine. Defaults are how every channel behaved before: no
+     * purpose, no brief, the first member leads, nobody offers, no summary.
+     *
+     * `message.part_of`: a member's part of a team run, pointing at the lead's
+     * message it belongs to. Null for every message before it. Both in one
+     * migration because they are one piece of work.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE channel ADD COLUMN purpose TEXT NOT NULL DEFAULT '';
+        ALTER TABLE channel ADD COLUMN brief_json TEXT;
+        ALTER TABLE channel ADD COLUMN lead_bot_id TEXT REFERENCES bot(id) ON DELETE SET NULL;
+        ALTER TABLE channel ADD COLUMN proactive INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE channel ADD COLUMN digest_routine_id TEXT;
+        ALTER TABLE message ADD COLUMN part_of TEXT;
+      `);
+    },
+  },
 ];
 
 /**

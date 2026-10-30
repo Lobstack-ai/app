@@ -11,6 +11,7 @@
  * Engineering and Finance add a thread to Repo Watcher and Ledger rather than
  * a second agent each.
  */
+import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import type { Approval, Bot, Channel, Message, Run, Step, Thread, ToolCall } from '@harness/core';
 
 const MIN = 60_000;
@@ -431,6 +432,7 @@ export function seedScenes(
         workspaceId: into.workspaceId,
         kind: 'dm',
         name: s.agent.name,
+        ...CHANNEL_TEAM_DEFAULTS,
         memberBotIds: [botId],
         archived: false,
         createdAt: iso(30 * DAY),

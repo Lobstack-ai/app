@@ -24,6 +24,7 @@ import {
   billToFor,
   clientTagFor,
   composeConversationContext,
+  briefBlock,
   composeSystemPrompt,
   fitMemory,
   scanForInjection,
@@ -108,6 +109,7 @@ import { buildLoginTools } from './loginTools.js';
 import { withKeyEnv, type CredentialVault } from './credentials.js';
 import { buildSecretTools } from './secretTools.js';
 import { CheckoutHolds, buildCheckoutTools } from './checkoutTools.js';
+import { activeMembers, leadOf } from './channelPick.js';
 
 /**
  * The orchestrator.
@@ -405,6 +407,14 @@ export interface StartRunInput {
    * side calls rather than bot work. Nothing it carries is saved.
    */
   replay?: ReplayOverride;
+  /**
+   * This run is one part of a teammate's answer in a channel (split_work,
+   * agent channels step 2): the lead's run message it belongs to. Written on
+   * the run's message as `partOf`, so the thread folds it under that answer.
+   */
+  partOf?: Id | null;
+  /** Who asked for this part. Written on the run's message as `handoffFromBotId`. */
+  handoffFromBotId?: Id | null;
 }
 
 /**
@@ -650,22 +660,38 @@ export class Orchestrator {
    * Returns as soon as the run is registered; the work continues in the
    * background and reaches the client as events.
    */
-  async startRun(input: StartRunInput): Promise<{ runId: Id; messageId: Id }> {
-    const thread = this.store.threads.require(input.threadId);
-    const bot = this.store.bots.require(input.botId);
+  /**
+   * Throws what `startRun` would refuse for this (thread, bot) before it
+   * writes anything: the agent or thread archived, the agent already working
+   * in this thread, its budget spent. For a caller that must stop something
+   * else first only when the new run can really start (`message.reassign`:
+   * switching to an agent that cannot answer must not leave the message with
+   * nobody). `ignoring`: runs the caller is about to stop, which do not count
+   * as "already working".
+   */
+  assertCanStart(threadId: Id, botId: Id, ignoring: readonly Id[] = []): void {
+    const thread = this.store.threads.require(threadId);
+    const bot = this.store.bots.require(botId);
+    this.checkCanStart(thread, bot, new Set(ignoring));
+  }
 
+  /** The active runs that are parts of this run's team answer (their message's `partOf` is its message). */
+  partsOf(runId: Id): Id[] {
+    const lead = this.runs.get(runId) ?? null;
+    const messageId = lead?.messageId ?? this.store.runs.get(runId)?.messageId;
+    if (!messageId) return [];
+    return [...this.runs.values()]
+      .filter((r) => r.runId !== runId && this.store.messages.get(r.messageId)?.partOf === messageId)
+      .map((r) => r.runId);
+  }
+
+  private checkCanStart(thread: Thread, bot: Bot, ignoring: ReadonlySet<Id> = new Set()): void {
     if (bot.archived) {
       throw new ProtocolError(ErrorCodes.CONFLICT, `${bot.name} is archived.`);
     }
 
     if (thread.status === 'archived') {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'This thread is archived.');
-    }
-
-    // A replay changes what the bot is told; outside a Dry Run that would be a
-    // real run on words nobody saved.
-    if (input.replay && !input.dryRun) {
-      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A replay only runs as a Dry Run.');
     }
 
     // One run at a time per (thread, BOT). A bot is a colleague, not a thread
@@ -678,7 +704,7 @@ export class Orchestrator {
     // there was nothing for them to corrupt. The real invariant the sentence
     // above describes is one run per session, and a session is a pair.
     for (const live of this.runs.values()) {
-      if (live.threadId === thread.id && live.botId === bot.id) {
+      if (live.threadId === thread.id && live.botId === bot.id && !ignoring.has(live.runId)) {
         throw new ProtocolError(
           ErrorCodes.CONFLICT,
           `${bot.name} is still working on the previous message in this thread.`,
@@ -695,6 +721,18 @@ export class Orchestrator {
           `Raise or clear the cap in the agent's settings to continue.`,
       );
     }
+  }
+
+  async startRun(input: StartRunInput): Promise<{ runId: Id; messageId: Id }> {
+    const thread = this.store.threads.require(input.threadId);
+    const bot = this.store.bots.require(input.botId);
+    this.checkCanStart(thread, bot);
+
+    // A replay changes what the bot is told; outside a Dry Run that would be a
+    // real run on words nobody saved.
+    if (input.replay && !input.dryRun) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A replay only runs as a Dry Run.');
+    }
 
     // One above the message that caused this run, so a chain of bots addressing
     // each other counts up towards MAX_TRIGGER_DEPTH. No trigger means nobody
@@ -709,6 +747,8 @@ export class Orchestrator {
       bodyMd: '',
       parentId: input.trigger?.messageId ?? null,
       triggerDepth: messageDepth,
+      ...(input.partOf ? { partOf: input.partOf } : {}),
+      ...(input.handoffFromBotId ? { handoffFromBotId: input.handoffFromBotId } : {}),
     });
     this.bus.emit('message.created', { message: botMessage });
 
@@ -958,12 +998,18 @@ export class Orchestrator {
     if (!active) {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That run is not active.');
     }
+    // Its teammates' parts of a team answer (agent channels, step 2) go with
+    // it: they run in place for this answer only, and nobody would read them.
+    const parts = this.partsOf(runId);
     active.cancelled = true;
     const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
     // finishRun releases every pending approval this run holds, so interrupt
     // does not need its own copy of that logic -- one terminal path, not two.
     await live?.session.interrupt().catch(() => undefined);
     this.finishRun(active, 'cancelled', null);
+    for (const part of parts) {
+      if (this.runs.has(part)) await this.interrupt(part).catch(() => undefined);
+    }
   }
 
   /**
@@ -1560,15 +1606,21 @@ export class Orchestrator {
     const all = this.store.messages.listByThread(thread.id);
 
     // Where this bot's last turn ended. `listByThread` is ordered, so the index
-    // of that run's message is the boundary.
+    // of that run's message is the boundary -- except for a part of a team run
+    // (agent channels, step 2): its message comes after the lead's, which was
+    // still being written then, so the boundary is just BEFORE the lead's
+    // message. Otherwise the combined answer its part went into would never
+    // reach it.
     const previous = this.store.runs
       .listByThread(thread.id)
       .filter((r) => r.botId === bot.id && r.id !== active.runId);
     const seenThrough = new Set(previous.map((r) => r.messageId));
     let from = 0;
     for (let i = all.length - 1; i >= 0; i -= 1) {
-      if (seenThrough.has(all[i]!.id)) {
-        from = i + 1;
+      const m = all[i]!;
+      if (seenThrough.has(m.id)) {
+        const lead = m.partOf ? all.findIndex((x) => x.id === m.partOf) : -1;
+        from = lead >= 0 && lead < i ? lead : i + 1;
         break;
       }
     }
@@ -1580,6 +1632,9 @@ export class Orchestrator {
       // second line later is paid-for duplication. The run's own placeholder
       // message is empty and drops out with every other empty body.
       .filter((m) => m.id !== triggerId)
+      // A teammate's part of an answer is folded under that answer, and the
+      // answer combines it; quoting both would be the same work twice.
+      .filter((m) => !m.partOf)
       .map((m) => ({
         authorKind: m.authorKind,
         authorName:
@@ -1588,8 +1643,27 @@ export class Orchestrator {
         bodyMd: m.bodyMd,
       }));
 
+    /*
+     * The channel's brief, read fresh every turn (agent channels, step 3): a
+     * note a teammate made a minute ago in another thread is in this turn. It
+     * goes before the conversation so the transcript reads in its light.
+     */
+    const members = activeMembers(this.store, channel);
+    const lead = leadOf(channel, members);
+    const authorNames: Record<Id, string> = {};
+    for (const item of [...(channel.brief?.facts ?? []), ...(channel.brief?.decisions ?? []), ...(channel.brief?.questions ?? [])]) {
+      if (item.by === 'person' || item.by === 'template' || authorNames[item.by]) continue;
+      const name = this.store.bots.get(item.by)?.name;
+      if (name) authorNames[item.by] = name;
+    }
+    const brief = briefBlock({
+      purpose: channel.purpose,
+      brief: channel.brief,
+      members: members.map((b) => ({ id: b.id, name: b.name, role: b.role, lead: b.id === lead?.id, self: b.id === bot.id })),
+      authorNames,
+    });
     const context = composeConversationContext(turns);
-    return context ? `${instruction}\n\n${context}` : instruction;
+    return [instruction, brief, context].filter(Boolean).join('\n\n');
   }
 
   private async ensureSession(
@@ -2128,6 +2202,7 @@ export class Orchestrator {
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
+      isDryRun: () => current().dryRun,
       setupRun: {
         asked: () => current().asked,
         onChanged: (gained) => {
@@ -2397,6 +2472,7 @@ export class Orchestrator {
       bot,
       workspace,
       teammates,
+      inChannel: channel?.kind === 'channel',
       skills,
       tools: allowed.map((t) => t.name),
       userMemory: sysMemory.userSection,
@@ -3203,6 +3279,11 @@ export class Orchestrator {
     startedBy: string | null;
     /** Who the task is billed to. See `ActiveRun.client`. */
     client: string | null;
+    /**
+     * Work it here, in the conversation it came from, as one part of the
+     * caller's answer (split_work in a channel). See below.
+     */
+    inPlace?: boolean;
   }): Promise<{ threadId: Id; runId: Id }> {
     const target = this.store.bots.require(input.toBotId);
     const from = this.store.bots.require(input.fromBotId);
@@ -3277,6 +3358,47 @@ export class Orchestrator {
         });
         throw new ProtocolError(ErrorCodes.CONFLICT, admitted.detail);
       }
+    }
+
+    /*
+     * A PART, NOT A HANDOFF: split_work in a channel (agent channels, step 2).
+     *
+     * In a channel the person is watching a team, and a teammate's piece of
+     * the answer belongs where they are looking, not in a DM they never open.
+     * So the part runs in this same thread, as a reply to the lead's message,
+     * marked `partOf` it -- the thread folds it under the lead's answer and
+     * the lead gets its result back through awaitRuns exactly as before.
+     *
+     * No "handed this over" message: the card under the answer says who
+     * worked on what, and a line per part would be the flow the fold exists
+     * to keep clean. And no job: a job is work that comes back LATER as a
+     * review card, and a part comes back NOW, into the lead's turn and the
+     * card under its answer. A job card as well would be the same work shown
+     * twice, with an Accept button on something the lead is already using.
+     *
+     * Every cap above still applied: admission is charged to this thread.
+     */
+    if (input.inPlace) {
+      const body =
+        `**${from.name} asked you for a part of this**\n\n${input.task}` +
+        (input.context ? `\n\n**Context**\n${input.context}` : '') +
+        `\n\nAnswer your part only, completely. ${from.name} gets your answer and puts ` +
+        `together the combined reply; yours is shown folded under it.`;
+      const { runId } = await this.startRun({
+        threadId: input.fromThreadId,
+        botId: target.id,
+        prompt: input.task,
+        promptForModel: body,
+        trigger: { messageId: input.fromMessageId, depth: input.messageDepth },
+        partOf: input.fromMessageId,
+        handoffFromBotId: from.id,
+        unattended: input.unattended,
+        initiator: 'handoff',
+        handoffDepth: input.depth,
+        startedBy: input.startedBy,
+        client: input.client,
+      });
+      return { threadId: input.fromThreadId, runId };
     }
 
     const channel = this.store.channels.dmFor(target.id, target.name);

@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { PackEntry, PackImportSummary, PackItemKind, PackSuggestion } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { Alert, Check, Spinner } from '../components/Icon.js';
-import { formatDay } from '../lib/format.js';
+import { formatDay, roleLine } from '../lib/format.js';
 import { SharedSection } from './SharedSection.js';
 import { Group, Pill, Row, SectionHead } from './settings/ui.js';
 import './sharing.css';
@@ -87,7 +87,7 @@ function ExportSection(): JSX.Element {
                     }}
                   />
                   <span className="pack__pick-name">{b.name}</span>
-                  {b.role ? <span className="pack__pick-role">{b.role}</span> : null}
+                  {b.role ? <span className="pack__pick-role">{roleLine(b.role)}</span> : null}
                 </label>
               </li>
             ))}

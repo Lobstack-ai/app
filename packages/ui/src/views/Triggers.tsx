@@ -25,7 +25,7 @@ import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { cronToEnglish, describeWhen } from '../lib/cron.js';
-import { formatRelative } from '../lib/format.js';
+import { formatRelative, roleLine } from '../lib/format.js';
 import { canvasState } from '../lib/canvasState.js';
 import { ArrowOut, Bolt, Check, Clock, Plus, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
@@ -1051,7 +1051,7 @@ function NewTrigger({
                 value: b.id,
                 label: b.name,
                 glyph: <BotSigil id={b.id} name={b.name} size={16} />,
-                ...(b.role ? { note: b.role } : {}),
+                ...(b.role ? { note: roleLine(b.role) } : {}),
               }))}
             />
           </label>

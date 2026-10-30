@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -40,6 +40,9 @@
     "card.save",
     "channel.archive",
     "channel.create",
+    "channel.overview",
+    "channel.setBrief",
+    "channel.setDigest",
     "channel.update",
     "computer.audit",
     "computer.resume",
@@ -92,6 +95,7 @@
     "memory.restore",
     "memory.update",
     "message.markDecision",
+    "message.reassign",
     "message.reroute",
     "message.send",
     "metrics.agent",
@@ -216,6 +220,7 @@
     "taste.keep",
     "taste.learn",
     "taste.list",
+    "team.create",
     "terminal.botHistory",
     "terminal.close",
     "terminal.input",

@@ -15,13 +15,25 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
     "SELECT * FROM channel WHERE workspace_id = ? AND kind = 'dm' ORDER BY created_at ASC",
   );
   const insert = db.prepare(
-    `INSERT INTO channel (id, workspace_id, kind, name, member_bot_ids, archived, created_at)
-     VALUES (@id, @workspace_id, @kind, @name, @member_bot_ids, @archived, @created_at)`,
+    `INSERT INTO channel (id, workspace_id, kind, name, member_bot_ids, archived, created_at,
+                          purpose, brief_json, lead_bot_id, proactive, digest_routine_id)
+     VALUES (@id, @workspace_id, @kind, @name, @member_bot_ids, @archived, @created_at,
+             @purpose, @brief_json, @lead_bot_id, @proactive, @digest_routine_id)`,
   );
   const setMembersStmt = db.prepare(
     'UPDATE channel SET member_bot_ids = ? WHERE id = ? RETURNING *',
   );
   const archiveStmt = db.prepare('UPDATE channel SET archived = 1 WHERE id = ?');
+  /* Only what the patch names changes: each column keeps its value when its flag is 0. */
+  const updateStmt = db.prepare(
+    `UPDATE channel SET
+       purpose           = CASE WHEN @has_purpose THEN @purpose ELSE purpose END,
+       brief_json        = CASE WHEN @has_brief THEN @brief_json ELSE brief_json END,
+       lead_bot_id       = CASE WHEN @has_lead THEN @lead_bot_id ELSE lead_bot_id END,
+       proactive         = CASE WHEN @has_proactive THEN @proactive ELSE proactive END,
+       digest_routine_id = CASE WHEN @has_digest THEN @digest_routine_id ELSE digest_routine_id END
+     WHERE id = @id RETURNING *`,
+  );
 
   function get(id: Id): Channel | undefined {
     const row = selectOne.get(id) as ChannelRow | undefined;
@@ -34,7 +46,14 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
     return channel;
   }
 
-  function create(input: { kind: Channel['kind']; name: string; memberBotIds: Id[] }): Channel {
+  function create(input: {
+    kind: Channel['kind'];
+    name: string;
+    memberBotIds: Id[];
+    purpose?: string;
+    leadBotId?: Id | null;
+    proactive?: boolean;
+  }): Channel {
     const channel: Channel = {
       id: newId('ch'),
       workspaceId,
@@ -43,6 +62,11 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
       memberBotIds: input.memberBotIds,
       archived: false,
       createdAt: nowIso(),
+      purpose: input.purpose ?? '',
+      brief: null,
+      leadBotId: input.leadBotId ?? null,
+      proactive: input.proactive ?? false,
+      digestRoutineId: null,
     };
     insert.run(fromChannel(channel));
     return channel;
@@ -73,6 +97,23 @@ export function makeChannelRepo(db: Database, workspaceId: string): ChannelRepo 
       );
       if (existing) return existing;
       return create({ kind: 'dm', name: botName, memberBotIds: [botId] });
+    },
+    update(id, patch) {
+      const row = updateStmt.get({
+        id,
+        has_purpose: patch.purpose !== undefined ? 1 : 0,
+        purpose: patch.purpose ?? '',
+        has_brief: patch.brief !== undefined ? 1 : 0,
+        brief_json: patch.brief ? JSON.stringify(patch.brief) : null,
+        has_lead: patch.leadBotId !== undefined ? 1 : 0,
+        lead_bot_id: patch.leadBotId ?? null,
+        has_proactive: patch.proactive !== undefined ? 1 : 0,
+        proactive: patch.proactive ? 1 : 0,
+        has_digest: patch.digestRoutineId !== undefined ? 1 : 0,
+        digest_routine_id: patch.digestRoutineId ?? null,
+      }) as ChannelRow | undefined;
+      if (!row) throw new Error(`channel not found: ${id}`);
+      return toChannel(row);
     },
     archive(id) {
       archiveStmt.run(id);

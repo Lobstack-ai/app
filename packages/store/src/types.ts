@@ -137,8 +137,20 @@ export interface ChannelRepo {
   list(opts?: { includeArchived?: boolean }): Channel[];
   get(id: Id): Channel | undefined;
   require(id: Id): Channel;
-  create(input: { kind: Channel['kind']; name: string; memberBotIds: Id[] }): Channel;
+  create(input: {
+    kind: Channel['kind'];
+    name: string;
+    memberBotIds: Id[];
+    purpose?: string;
+    leadBotId?: Id | null;
+    proactive?: boolean;
+  }): Channel;
   setMembers(id: Id, memberBotIds: Id[]): Channel;
+  /** Change the team fields (migration 52). Only the fields present change. */
+  update(
+    id: Id,
+    patch: Partial<Pick<Channel, 'purpose' | 'brief' | 'leadBotId' | 'proactive' | 'digestRoutineId'>>,
+  ): Channel;
   /** The DM channel for a bot, created on demand. */
   dmFor(botId: Id, botName: string): Channel;
   archive(id: Id): void;
@@ -167,6 +179,8 @@ export interface ThreadRepo {
 
 export interface MessageRepo {
   listByThread(threadId: Id): Message[];
+  /** The last `limit` messages of a thread, oldest first: the end of the conversation without reading all of it. */
+  tailByThread(threadId: Id, limit: number): Message[];
   get(id: Id): Message | undefined;
   create(input: {
     threadId: Id;
@@ -183,6 +197,8 @@ export interface MessageRepo {
     triggerDepth?: number;
     /** The delegated job this message is the card for. */
     jobId?: Id | null;
+    /** A member's part of a team run: the lead's message it belongs to (migration 52). */
+    partOf?: Id | null;
   }): Message;
   setBody(id: Id, bodyMd: string): Message;
   appendBody(id: Id, chunk: string): Message;

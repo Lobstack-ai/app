@@ -305,10 +305,25 @@ function callArgs(approval: Approval): Record<string, unknown> | null {
   return parseJsonObject(approval.detail);
 }
 
+/** Whether the plain fields read as a message someone will get: who it goes to, or its words. */
+export function isMessageCall(tool: string, fields: readonly PlainField[]): boolean {
+  return MESSAGE_TOOL.test(tool) && fields.some((f) => f.label === 'To' || f.label === 'Message');
+}
+
 /**
- * Simple mode's card body for a tool call: the fields, plainly, and the JSON
- * one click away. Nothing is dropped -- "Show details" is the same table and
- * payload advanced mode shows.
+ * Simple mode's card body for a tool call.
+ *
+ * A MESSAGE (an email, a Slack post): the fields, plainly -- To, Subject,
+ * the words in full -- since what it says is what the person is deciding
+ * about; the JSON one click away.
+ *
+ * ANYTHING ELSE (a workflow re-run, a branch): the card's title and its one
+ * plain line ("Use GitHub: rerun workflow") say what it does; the arguments
+ * (Owner, Repo, Workflow, `payout-export.yml`) are the machinery, so they are
+ * behind "Show details", folded by default (review fix: they were on the card
+ * with a "Show details" under them, as if more were hidden than shown).
+ * Nothing is dropped either way: opened, it is the plain fields and the same
+ * table and payload Advanced shows. The link says what a click will do.
  */
 function PlainCall({ approval, children }: { approval: Approval; children: JSX.Element | null }): JSX.Element | null {
   const [open, setOpen] = useState(false);
@@ -316,22 +331,32 @@ function PlainCall({ approval, children }: { approval: Approval; children: JSX.E
   const tool = splitToolId(approval.target)?.tool ?? approval.target;
   const fields = args ? plainFields(tool, args) : [];
   if (fields.length === 0) return children;
+  const message = isMessageCall(tool, fields);
+  const table = (
+    <dl className="apr__plain">
+      {fields.map((f, i) => (
+        <div key={`${f.label}-${i}`} className={`apr__field${f.long ? ' is-long' : ''}`}>
+          <dt>{f.label}</dt>
+          <dd>{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+  const hidden = message ? children : (
+    <>
+      {table}
+      {children}
+    </>
+  );
   return (
     <div className="apr__plain-wrap">
-      <dl className="apr__plain">
-        {fields.map((f, i) => (
-          <div key={`${f.label}-${i}`} className={`apr__field${f.long ? ' is-long' : ''}`}>
-            <dt>{f.label}</dt>
-            <dd>{f.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {children ? (
+      {message ? table : null}
+      {hidden ? (
         <>
           <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             {open ? 'Hide details' : 'Show details'}
           </button>
-          {open ? <div className="apr__raw">{children}</div> : null}
+          {open ? <div className="apr__raw">{hidden}</div> : null}
         </>
       ) : null}
     </div>

@@ -389,6 +389,7 @@ async function harness(): Promise<Harness> {
     repos: {} as unknown as RpcDeps['repos'],
     workspaceDir: dir,
     relayPlanTimeoutMs: 0,
+    pickModelTimeoutMs: 0,
   };
   const call = async <T>(method: string, params: unknown = {}): Promise<T> => {
     const out = (await dispatch(method, params, deps)) as T;

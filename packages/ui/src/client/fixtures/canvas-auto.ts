@@ -8,6 +8,7 @@
  * The routines live in the fixture client's own list (`bindFixtureRoutines`
  * hands it over), so `routine.update` and a bootstrap see the same rows.
  */
+import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import type {
   AutomationRun,
   Channel,
@@ -42,6 +43,7 @@ export const AUTO_CHANNELS: Channel[] = [
     workspaceId: 'default',
     kind: 'channel',
     name: '#sales',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_triage', 'bot_ledger'],
     archived: false,
     createdAt: iso(30 * DAY),

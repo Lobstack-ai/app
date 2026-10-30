@@ -438,7 +438,7 @@ export class SharedSync {
     }
     // #general has the starters in it; the team's bots belong there instead.
     const general = ws.store.channels.list().find((c) => c.kind === 'channel' && c.name === 'general');
-    if (general) ws.store.channels.setMembers(general.id, ws.store.bots.list().map((b) => b.id));
+    if (general) ws.bus.emit('channel.updated', { channel: ws.store.channels.setMembers(general.id, ws.store.bots.list().map((b) => b.id)) });
     this.opts.host.announce();
     if (this.running) this.schedule(id, this.nextDelay(id));
     return id;

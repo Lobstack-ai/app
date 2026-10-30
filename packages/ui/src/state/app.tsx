@@ -87,6 +87,7 @@ const EVENTS: EventName[] = [
   'routine.removed',
   'bot.updated',
   'thread.updated',
+  'channel.updated',
   'artifact.created',
   'provider.changed',
   'provider.signInStarted',
@@ -849,6 +850,11 @@ export class Actions {
     }
   }
 
+  /** Bring a message of the open conversation into view. */
+  focusMessage(messageId: Id): void {
+    this.store.set({ focusMessageId: messageId });
+  }
+
   /** Open a conversation and bring one message into view (search results, history links). */
   async openThreadAt(threadId: Id, messageId: Id | null = null): Promise<void> {
     await this.openThread(threadId);
@@ -901,10 +907,8 @@ export class Actions {
    * Make a channel, and put it in the rail without asking for the workspace
    * again.
    *
-   * There is no `channel.created` event in the protocol, so this reply is the
-   * only notice this client gets -- and the only notice any client gets. A
-   * second window will not see the new channel until it reconnects; that is a
-   * gap in the protocol, not something this method can paper over.
+   * The reply is put in at once rather than waiting for `channel.updated`,
+   * which reaches every other window too, so the view can open on it.
    *
    * The failure comes back rather than being toasted, for the same reason the
    * routine form's does: "there is already a channel called #eng" is a sentence
@@ -918,6 +922,25 @@ export class Actions {
       const channel = await this.transport.request('channel.create', { name, memberBotIds });
       this.store.putChannel(channel);
       this.store.setView({ kind: 'channel', channelId: channel.id });
+      return { ok: true, channel };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * A team from a template (agent channels, step 9): its agents and its
+   * channel in one call, then the channel's home. A fresh bootstrap, as
+   * `createBot` does, so the new agents' DMs and presence are in the rail
+   * before the home asks about them.
+   */
+  async createTeam(templateId: string, name?: string): Promise<{ ok: true; channel: Channel } | { ok: false; message: string }> {
+    try {
+      const { channel } = await this.transport.request('team.create', { templateId, ...(name ? { name } : {}) });
+      const b = await this.transport.request('system.bootstrap', bootstrapParams());
+      this.store.applyBootstrap(b);
+      this.store.putChannel(channel);
+      this.openChannelHome(channel.id);
       return { ok: true, channel };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
@@ -939,6 +962,124 @@ export class Actions {
     } catch (err) {
       this.#fail(err);
       return null;
+    }
+  }
+
+  /**
+   * "Agents speak up" for a channel (agent channels, step 5): after an
+   * answer, another member may offer to help with the next step.
+   */
+  async setChannelProactive(channelId: Id, proactive: boolean): Promise<Channel | null> {
+    try {
+      const channel = await this.transport.request('channel.update', { channelId, proactive });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /**
+   * The channel home's "Daily summary" switch (step 10): a schedule on the
+   * lead, weekdays at 9:00 in this window's zone, or none. The schedule itself
+   * arrives by `routine.updated` / `routine.removed`, like any other.
+   */
+  async setChannelDigest(channelId: Id, on: boolean): Promise<Channel | null> {
+    try {
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const channel = await this.transport.request('channel.setDigest', { channelId, on, ...(timezone ? { timezone } : {}) });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** A channel's home (agent channels, step 6): the rail and the palette open this, not its latest conversation. */
+  openChannelHome(channelId: Id): void {
+    this.store.setView({ kind: 'channel', channelId });
+  }
+
+  /**
+   * The channel home's one read (steps 6-8). Quiet on failure: it is re-read
+   * on every event the home and the team strip care about, and a toast per
+   * event would be a flood; the caller keeps what it last had.
+   */
+  async channelOverview(channelId: Id): Promise<MethodResults['channel.overview'] | null> {
+    try {
+      return await this.transport.request('channel.overview', { channelId });
+    } catch {
+      return null;
+    }
+  }
+
+  /** "What this team is for", from the channel home's header. */
+  async setChannelPurpose(channelId: Id, purpose: string): Promise<Channel | null> {
+    try {
+      const channel = await this.transport.request('channel.update', { channelId, purpose });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /** The person's edit of a channel's brief: the lists as they want them (`channel.setBrief`). */
+  async setChannelBrief(channelId: Id, brief: MethodParams['channel.setBrief']['brief']): Promise<Channel | null> {
+    try {
+      const channel = await this.transport.request('channel.setBrief', { channelId, brief });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
+  /**
+   * "Ask the team" (the channel home): a new conversation in the channel,
+   * with this as its first message and nobody named, so the channel picks
+   * who answers (step 1). The thread has to be opened for somebody --
+   * `thread.create` needs a member -- and that is the lead, who is also
+   * the pick's last resort; the pick still decides who answers.
+   */
+  async askTeam(channelId: Id, body: string): Promise<boolean> {
+    const state = this.store.getSnapshot();
+    const channel = state.channels.find((c) => c.id === channelId);
+    const members = (channel?.memberBotIds ?? []).filter((id) => state.bots.some((b) => b.id === id && !b.archived));
+    const opener = channel?.leadBotId && members.includes(channel.leadBotId) ? channel.leadBotId : members[0];
+    if (!opener || !body.trim()) return false;
+    try {
+      const thread = await this.transport.request('thread.create', { channelId, botId: opener });
+      await this.openThread(thread.id);
+      await this.send(body);
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /**
+   * Answer an agent's question in a conversation that may not be the open
+   * one (the channel home, the "Waiting on you" tray): sent to that agent,
+   * as the question card in the conversation would.
+   */
+  async answerIn(threadId: Id, body: string, botId: Id): Promise<boolean> {
+    if (!body.trim()) return false;
+    try {
+      const { message, botMessage } = await this.transport.request('message.send', { threadId, body, botId });
+      if (this.store.getSnapshot().thread?.id === threadId) {
+        this.store.handle('message.created', { message });
+        if (botMessage) this.store.handle('message.created', { message: botMessage });
+      }
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
     }
   }
 
@@ -1000,7 +1141,8 @@ export class Actions {
       // screen without waiting for `message.created` to race it. The store
       // makes the id idempotent, so the event that follows is a no-op.
       this.store.handle('message.created', { message });
-      this.store.handle('message.created', { message: botMessage });
+      // None for a "Not now" to an agent's offer: recorded, and nobody answers it.
+      if (botMessage) this.store.handle('message.created', { message: botMessage });
     } catch (err) {
       this.#fail(err);
     }
@@ -1128,10 +1270,10 @@ export class Actions {
    * Delete a channel.
    *
    * Mirrors `archiveBot`: the daemon closes every member's live session on
-   * every thread in the channel before flagging it, and there is no
-   * `channel.archived` event (channels have never had one — see
-   * `createChannel`'s note above), so this client patches its own copy the
-   * same way `createChannel`/`setChannelMembers` already do.
+   * every thread in the channel before flagging it, then sends
+   * `channel.updated`; this client patches its own copy at once anyway, the
+   * same way `createChannel`/`setChannelMembers` do, so the view moves off it
+   * without waiting.
    */
   async deleteChannel(channelId: Id): Promise<void> {
     try {

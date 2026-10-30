@@ -46,6 +46,15 @@ import type {
   Workspace,
 } from '@harness/core';
 import {
+  botTemplate,
+  DIGEST_CRON,
+  DIGEST_TOOLS,
+  digestInstruction,
+  digestName,
+  freeChannelName,
+  teamTemplate,
+  channelOverview as buildChannelOverview,
+  latestToolStep,
   RELAY_PAIRING_TTL_MS,
   EMPTY_SHARING,
   TRIGGER_CATALOG_INFO,
@@ -93,10 +102,22 @@ import {
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import { VENDORS } from '../lib/provider.js';
 import {
+  CHANNEL_TEAM_DEFAULTS,
+  acceptedOffer,
+  declinedOffer,
+  offerAsk,
   DEFAULT_SHELL_NETWORK_ALLOW,
   MODEL_CATALOG,
+  isFollowUp,
+  pickByRules,
   composeMemorySections,
   fitMemory,
+  addBriefItem,
+  briefText,
+  personBrief,
+  starterBrief,
+  removeBriefItems,
+  type ChannelBrief,
 } from '@harness/core';
 import productConfig from '../../../../product.config.json';
 import {
@@ -295,12 +316,36 @@ const bots: Bot[] = [
   },
 ];
 
+/**
+ * #ops's shared brief (agent channels, step 3): what the person pinned, what
+ * the agents noted -- two of them in the month-end check (run_tm_lead's
+ * update_brief steps) -- and what the team is waiting on.
+ */
+const OPS_BRIEF: ChannelBrief = {
+  facts: [
+    { id: 'brf_ops_f1', text: 'Invoices go out on the 1st; payment is due in 30 days.', by: 'person', at: iso(30 * DAY), messageId: null },
+    { id: 'brf_ops_f2', text: 'Payouts run every Friday at 10:00 from Stripe.', by: 'person', at: iso(30 * DAY), messageId: null },
+    { id: 'brf_ops_f3', text: 'Billing questions arrive at support@; Inbox Triage answers the simple ones.', by: 'bot_triage', at: iso(9 * DAY), messageId: null },
+    { id: 'brf_ops_f4', text: 'The payout export runs nightly at 02:00 and is paused during deploys.', by: 'bot_ledger', at: iso(39 * MIN), messageId: null },
+  ],
+  decisions: [
+    { id: 'brf_ops_d1', text: 'Anything more than three weeks late gets a friendly reminder before anyone calls.', by: 'person', at: iso(12 * DAY), messageId: null },
+    { id: 'brf_ops_d2', text: 'Invoice copies go out as a Stripe link, not an attachment.', by: 'bot_ledger', at: iso(3 * DAY), messageId: null },
+  ],
+  questions: [
+    { id: 'brf_ops_q1', text: "Re-run Tuesday's skipped payout export now, or catch it up in Friday's?", by: 'bot_ledger', at: iso(39 * MIN), messageId: null },
+    { id: 'brf_ops_q2', text: 'Can Kettle & Co move the INV-2310 due date to 31 Oct?', by: 'bot_triage', at: iso(38 * MIN), messageId: null },
+  ],
+  updatedAt: iso(38 * MIN),
+};
+
 const channels: Channel[] = [
   {
     id: 'ch_dm_repo',
     workspaceId: workspace.id,
     kind: 'dm',
     name: 'Repo Watcher',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_repo'],
     archived: false,
     createdAt: iso(96 * DAY),
@@ -310,6 +355,7 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'dm',
     name: 'Inbox Triage',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_triage'],
     archived: false,
     createdAt: iso(88 * DAY),
@@ -319,6 +365,7 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'dm',
     name: 'Ledger',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_ledger'],
     archived: false,
     createdAt: iso(40 * DAY),
@@ -328,6 +375,7 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'channel',
     name: '#eng',
+    ...CHANNEL_TEAM_DEFAULTS,
     memberBotIds: ['bot_repo', 'bot_triage'],
     archived: false,
     createdAt: iso(80 * DAY),
@@ -337,7 +385,14 @@ const channels: Channel[] = [
     workspaceId: workspace.id,
     kind: 'channel',
     name: '#ops',
-    memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger'],
+    ...CHANNEL_TEAM_DEFAULTS,
+    purpose: 'Keep the money side of Northwind running: invoices, payouts, and what customers ask about them.',
+    leadBotId: 'bot_ledger',
+    brief: OPS_BRIEF,
+    proactive: true,
+    /* The daily summary is on (step 10): `rtn_digest_ops`, Ledger's, and yesterday's post is th_ops_digest. */
+    digestRoutineId: 'rtn_digest_ops',
+    memberBotIds: ['bot_repo', 'bot_triage', 'bot_ledger', 'bot_sales'],
     archived: false,
     createdAt: iso(80 * DAY),
   },
@@ -448,6 +503,90 @@ const threads: Thread[] = [
     lastActiveAt: iso(2 * DAY),
     skillHintDismissedAt: null,
   },
+  /* The channel picks who answers (agent channels, step 1): nobody named, each message went to whose job it is. */
+  {
+    id: 'th_ops_pick',
+    channelId: 'ch_ops',
+    title: 'Unpaid invoices from September',
+    runtimeSessionId: null,
+    botId: 'bot_repo',
+    status: 'open',
+    createdAt: iso(10 * MIN),
+    lastActiveAt: iso(90 * 1000),
+    skillHintDismissedAt: null,
+  },
+  /* A lead and one combined answer (agent channels, step 2): Ledger led, the parts are folded under its reply. */
+  {
+    id: 'th_ops_team',
+    channelId: 'ch_ops',
+    title: 'Month-end check',
+    runtimeSessionId: null,
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(40 * MIN),
+    lastActiveAt: iso(31 * MIN),
+    skillHintDismissedAt: null,
+  },
+  /* The shared brief (agent channels, step 3): Inbox Triage is noting an open question for the team as it works. */
+  {
+    id: 'th_ops_brief',
+    channelId: 'ch_ops',
+    title: 'Kettle & Co want a later due date',
+    runtimeSessionId: null,
+    botId: 'bot_triage',
+    status: 'open',
+    createdAt: iso(2 * MIN),
+    lastActiveAt: iso(10 * 1000),
+    skillHintDismissedAt: null,
+  },
+  /* Agents that speak up (agent channels, step 5): Ledger answered, Pipeline (bot_sales, fixtures/departments.ts) offers the next step. */
+  {
+    id: 'th_ops_offer',
+    channelId: 'ch_ops',
+    title: 'Who is late paying?',
+    runtimeSessionId: null,
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(6 * MIN),
+    lastActiveAt: iso(3 * MIN),
+    skillHintDismissedAt: null,
+  },
+  /* The daily summary (agent channels, step 10): this morning's, posted by Ledger on schedule. */
+  {
+    id: 'th_ops_digest',
+    channelId: 'ch_ops',
+    title: 'Daily summary for #ops',
+    runtimeSessionId: null,
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(50 * MIN),
+    lastActiveAt: iso(49 * MIN),
+    skillHintDismissedAt: null,
+  },
+  /* Waiting on you, with choices (review fix): Inbox Triage asked on a card; answer it from the home or the tray. */
+  {
+    id: 'th_ops_choice',
+    channelId: 'ch_ops',
+    title: 'Ferris Bakery wants paper invoices',
+    runtimeSessionId: null,
+    botId: 'bot_triage',
+    status: 'open',
+    createdAt: iso(30 * MIN),
+    lastActiveAt: iso(28 * MIN),
+    skillHintDismissedAt: null,
+  },
+  /* The same, still going: one part back, one still working, the lead waiting on it. */
+  {
+    id: 'th_ops_team_live',
+    channelId: 'ch_ops',
+    title: 'Is everything ready for payday?',
+    runtimeSessionId: null,
+    botId: 'bot_ledger',
+    status: 'open',
+    createdAt: iso(4 * MIN),
+    lastActiveAt: iso(20 * 1000),
+    skillHintDismissedAt: null,
+  },
 ];
 
 const DIFF = [
@@ -477,7 +616,126 @@ const DIFF = [
   '   return app;',
 ].join('\n');
 
+const OFFER_LINE = 'I can draft follow-ups to the two late customers. Want me to?';
+
 const messages: Message[] = [
+  /* The daily summary: the scheduler's notice, then Ledger's post. */
+  {
+    id: 'msg_dg_s1',
+    threadId: 'th_ops_digest',
+    authorKind: 'system',
+    authorId: 'system',
+    bodyMd: '**Schedule: Daily summary for #ops**\n\n_Started on schedule._',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 1,
+    createdAt: iso(50 * MIN),
+  },
+  {
+    id: 'msg_dg_b1',
+    threadId: 'th_ops_digest',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: [
+      '**Done**',
+      '- Friendly reminders went to Northside Florist (INV-2298) and Kettle & Co (INV-2310).',
+      '- Tuesday’s payout matched the bank to the cent.',
+      '',
+      '**Stuck**',
+      '- Kettle & Co want a later due date. Waiting on you for a yes or no.',
+      '- Repo Watcher’s export re-run needs your OK.',
+      '',
+      '**Next**',
+      '- The month-end check on Friday.',
+      '- If Northside hasn’t paid by Thursday, a second reminder.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_dg_s1',
+    triggerDepth: 1,
+    createdAt: iso(49 * MIN),
+  },
+  /* Agents that speak up: the person's question, Ledger's answer, Pipeline's offer. */
+  {
+    id: 'msg_of_h1',
+    threadId: 'th_ops_offer',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Which customers are late paying their invoices?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(5 * MIN),
+    route: { intent: 'chat', confidence: 1, source: 'default', reason: 'A conversation', botId: 'bot_ledger', picked: { botId: 'bot_ledger', source: 'rules', why: 'Mentions invoice' } },
+  },
+  {
+    id: 'msg_of_b1',
+    threadId: 'th_ops_offer',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: [
+      'Two customers are past the due date:',
+      '',
+      '| Invoice | Customer | Amount | Due |',
+      '|---|---|---|---|',
+      '| INV-2298 | Northside Florist | $840 | 6 Oct |',
+      '| INV-2310 | Kettle & Co | $1,700 | 14 Oct |',
+      '',
+      'Northside is three weeks late, so by the team’s rule it gets a friendly reminder first.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_of_h1',
+    triggerDepth: 1,
+    createdAt: iso(4 * MIN),
+  },
+  {
+    id: 'msg_of_b2',
+    threadId: 'th_ops_offer',
+    authorKind: 'bot',
+    authorId: 'bot_sales',
+    bodyMd: OFFER_LINE,
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_of_h1',
+    triggerDepth: 1,
+    createdAt: iso(3 * MIN),
+    ask: offerAsk(OFFER_LINE),
+  },
+  {
+    id: 'msg_ch_h1',
+    threadId: 'th_ops_choice',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Ferris Bakery emailed about their invoices. Can you sort it out?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(30 * MIN),
+  },
+  {
+    id: 'msg_ch_b1',
+    threadId: 'th_ops_choice',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: 'Ferris Bakery would like their invoices on paper from next month; they find the emailed ones get lost.\n\nHow should they get invoices from now on?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_ch_h1',
+    triggerDepth: 1,
+    createdAt: iso(28 * MIN),
+    ask: { question: 'How should they get invoices from now on?', choices: ['Paper, by post', 'Email, as now', 'Both'] },
+  },
   /* An agent asking a question with choices (ask_human): its reply, with the answers as buttons. */
   {
     id: 'msg_ask_h1',
@@ -883,6 +1141,245 @@ const messages: Message[] = [
     triggerDepth: 0,
     createdAt: iso(2 * DAY),
   },
+  {
+    id: 'msg_pk_h1',
+    threadId: 'th_ops_pick',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Which of the September invoices are still unpaid?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(9 * MIN),
+    route: {
+      intent: 'chat',
+      confidence: 1,
+      source: 'default',
+      reason: 'A conversation',
+      botId: 'bot_ledger',
+      picked: { botId: 'bot_ledger', source: 'rules', why: 'Mentions unpaid and invoice' },
+    },
+  },
+  {
+    id: 'msg_pk_b1',
+    threadId: 'th_ops_pick',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: [
+      'Three are still open, $6,840 in all:',
+      '',
+      '| Invoice | Customer | Amount | Due |',
+      '|---|---|---|---|',
+      '| INV-2291 | Acme Dental | $3,200 | 30 Sep |',
+      '| INV-2304 | Northside Florist | $1,940 | 7 Oct |',
+      '| INV-2310 | Kettle & Co | $1,700 | 14 Oct |',
+      '',
+      'Acme is the only one more than three weeks late.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_pk_h1',
+    triggerDepth: 1,
+    createdAt: iso(8 * MIN),
+  },
+  {
+    id: 'msg_pk_h2',
+    threadId: 'th_ops_pick',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Can someone write to the Acme contact and let them know theirs is overdue? Keep it friendly.',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(2 * MIN),
+    route: {
+      intent: 'chat',
+      confidence: 1,
+      source: 'default',
+      reason: 'A conversation',
+      botId: 'bot_triage',
+      picked: { botId: 'bot_triage', source: 'model', why: 'Writing to a customer is Inbox Triage’s job' },
+    },
+  },
+  {
+    id: 'msg_pk_b2',
+    threadId: 'th_ops_pick',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: [
+      'Here is a draft to Dana at Acme Dental:',
+      '',
+      '> Hi Dana, a quick note that invoice INV-2291 for $3,200 was due on 30 September and is still open on our side.',
+      '> If it has already gone out, thank you, and please ignore this. If not, could you let me know when to expect it?',
+      '',
+      'I have not sent it. Say the word and it goes from support@.',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_pk_h2',
+    triggerDepth: 1,
+    createdAt: iso(90 * 1000),
+  },
+  /* Team run, done: three parts' worth of work, one answer. */
+  {
+    id: 'msg_tm_h1',
+    threadId: 'th_ops_team',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: '@Ledger @Inbox Triage @Repo Watcher month-end check: what is still owed, what are customers asking about, and did the payout export run each night?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(40 * MIN),
+  },
+  {
+    id: 'msg_tm_lead',
+    threadId: 'th_ops_team',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: [
+      'Month end looks mostly in order. Three things need you:',
+      '',
+      '1. **$6,840 is still owed** on three invoices. Acme Dental (INV-2291, $3,200) is the only one more than three weeks late.',
+      '2. **Two customers are waiting on a reply** about invoices: Northside Florist asked for a copy of INV-2304, and Kettle & Co asked to move their due date.',
+      '3. **The payout export skipped Tuesday night.** It ran every other night; Tuesday’s payouts went out but were not written to the export.',
+      '',
+      'Want me to re-run Tuesday’s export and draft the two replies?',
+    ].join('\n'),
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_tm_h1',
+    triggerDepth: 1,
+    createdAt: iso(39 * MIN),
+  },
+  {
+    id: 'msg_tm_p1',
+    threadId: 'th_ops_team',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: [
+      'Two open threads about invoices in support@:',
+      '',
+      '| From | Asking | Waiting since |',
+      '|---|---|---|',
+      '| Northside Florist | A copy of INV-2304 | Monday |',
+      '| Kettle & Co | Move the INV-2310 due date to 31 Oct | Wednesday |',
+      '',
+      'Nothing else this week mentions billing.',
+    ].join('\n'),
+    handoffFromBotId: 'bot_ledger',
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_tm_lead',
+    partOf: 'msg_tm_lead',
+    triggerDepth: 2,
+    createdAt: iso(38 * MIN),
+  },
+  {
+    id: 'msg_tm_p2',
+    threadId: 'th_ops_team',
+    authorKind: 'bot',
+    authorId: 'bot_repo',
+    bodyMd: 'The `payout-export` job ran on six of the last seven nights. Tuesday’s run was skipped: the scheduler was paused for the 22:00 deploy and not resumed until 06:10.',
+    handoffFromBotId: 'bot_ledger',
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_tm_lead',
+    partOf: 'msg_tm_lead',
+    triggerDepth: 2,
+    createdAt: iso(38 * MIN - 5_000),
+  },
+  /* Team run, still going. */
+  {
+    id: 'msg_tl_h1',
+    threadId: 'th_ops_team_live',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: '@Ledger @Inbox Triage @Repo Watcher is everything ready for payday on Friday? Check the payouts and the export both.',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(4 * MIN),
+  },
+  {
+    id: 'msg_br_h1',
+    threadId: 'th_ops_brief',
+    authorKind: 'human',
+    authorId: 'user',
+    bodyMd: 'Kettle & Co emailed again about INV-2310. Can you deal with it?',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: null,
+    triggerDepth: 0,
+    createdAt: iso(2 * MIN),
+    route: { intent: 'chat', confidence: 1, source: 'default', reason: 'A conversation', botId: 'bot_triage', runId: 'run_br', picked: { botId: 'bot_triage', source: 'rules', why: 'Mentions emailed and due' } },
+  },
+  {
+    id: 'msg_br_bot',
+    threadId: 'th_ops_brief',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: '',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_br_h1',
+    triggerDepth: 1,
+    createdAt: iso(2 * MIN - 1_000),
+  },
+  {
+    id: 'msg_tl_lead',
+    threadId: 'th_ops_team_live',
+    authorKind: 'bot',
+    authorId: 'bot_ledger',
+    bodyMd: '',
+    handoffFromBotId: null,
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_tl_h1',
+    triggerDepth: 1,
+    createdAt: iso(4 * MIN - 2_000),
+  },
+  {
+    id: 'msg_tl_p1',
+    threadId: 'th_ops_team_live',
+    authorKind: 'bot',
+    authorId: 'bot_triage',
+    bodyMd: 'No one has written in about Friday’s payouts. One supplier, Brightline, asked on Tuesday whether their bank details change took effect; it did, on 21 Oct.',
+    handoffFromBotId: 'bot_ledger',
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_tl_lead',
+    partOf: 'msg_tl_lead',
+    triggerDepth: 2,
+    createdAt: iso(3 * MIN),
+  },
+  {
+    id: 'msg_tl_p2',
+    threadId: 'th_ops_team_live',
+    authorKind: 'bot',
+    authorId: 'bot_repo',
+    bodyMd: '',
+    handoffFromBotId: 'bot_ledger',
+    askedBotId: null,
+    refusal: null,
+    parentId: 'msg_tl_lead',
+    partOf: 'msg_tl_lead',
+    triggerDepth: 2,
+    createdAt: iso(3 * MIN - 1_000),
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -890,6 +1387,126 @@ const messages: Message[] = [
 /* ------------------------------------------------------------------ */
 
 const runs: Run[] = [
+  {
+    id: 'run_tm_lead',
+    messageId: 'msg_tm_lead',
+    threadId: 'th_ops_team',
+    botId: 'bot_ledger',
+    status: 'done',
+    prompt: 'Month-end check',
+    error: null,
+    tokensIn: 4_200,
+    tokensOut: 380,
+    tokensCached: 0,
+    costUsd: 0.0094,
+    startedAt: iso(40 * MIN),
+    endedAt: iso(39 * MIN),
+    routineId: null,
+    initiator: 'person',
+  },
+  {
+    id: 'run_tm_p1',
+    messageId: 'msg_tm_p1',
+    threadId: 'th_ops_team',
+    botId: 'bot_triage',
+    status: 'done',
+    prompt: 'Find customer emails about invoices this week',
+    error: null,
+    tokensIn: 4_200,
+    tokensOut: 380,
+    tokensCached: 0,
+    costUsd: 0.0094,
+    startedAt: iso(40 * MIN - 20_000),
+    endedAt: iso(38 * MIN),
+    routineId: null,
+    initiator: 'handoff',
+  },
+  {
+    id: 'run_tm_p2',
+    messageId: 'msg_tm_p2',
+    threadId: 'th_ops_team',
+    botId: 'bot_repo',
+    status: 'done',
+    prompt: 'Check the payout-export job ran every night this week',
+    error: null,
+    tokensIn: 4_200,
+    tokensOut: 380,
+    tokensCached: 0,
+    costUsd: 0.0094,
+    startedAt: iso(40 * MIN - 20_000),
+    endedAt: iso(38 * MIN - 5_000),
+    routineId: null,
+    initiator: 'handoff',
+  },
+  {
+    id: 'run_br',
+    messageId: 'msg_br_bot',
+    threadId: 'th_ops_brief',
+    botId: 'bot_triage',
+    status: 'running',
+    prompt: 'Kettle & Co emailed again about INV-2310. Can you deal with it?',
+    error: null,
+    tokensIn: 2_100,
+    tokensOut: 90,
+    tokensCached: 0,
+    costUsd: 0.0031,
+    startedAt: iso(2 * MIN),
+    endedAt: null,
+    routineId: null,
+    initiator: 'person',
+  },
+  {
+    id: 'run_tl_lead',
+    messageId: 'msg_tl_lead',
+    threadId: 'th_ops_team_live',
+    botId: 'bot_ledger',
+    status: 'running',
+    prompt: 'Is everything ready for payday?',
+    error: null,
+    tokensIn: 4_200,
+    tokensOut: 380,
+    tokensCached: 0,
+    costUsd: 0.0094,
+    startedAt: iso(4 * MIN),
+    endedAt: null,
+    routineId: null,
+    initiator: 'person',
+  },
+  {
+    id: 'run_tl_p1',
+    messageId: 'msg_tl_p1',
+    threadId: 'th_ops_team_live',
+    botId: 'bot_triage',
+    status: 'done',
+    prompt: 'Check for customer or supplier emails about Friday payouts',
+    error: null,
+    tokensIn: 4_200,
+    tokensOut: 380,
+    tokensCached: 0,
+    costUsd: 0.0094,
+    startedAt: iso(4 * MIN - 10_000),
+    endedAt: iso(3 * MIN),
+    routineId: null,
+    initiator: 'handoff',
+  },
+  {
+    id: 'run_tl_p2',
+    messageId: 'msg_tl_p2',
+    threadId: 'th_ops_team_live',
+    botId: 'bot_repo',
+    /* Stopped on your yes (apr_ops_export): the #ops home's "Waiting on you" approval. */
+    status: 'awaiting_approval',
+    prompt: 'Check the payout-export job is scheduled for Friday',
+    error: null,
+    tokensIn: 4_200,
+    tokensOut: 380,
+    tokensCached: 0,
+    costUsd: 0.0094,
+    startedAt: iso(4 * MIN - 10_000),
+    endedAt: null,
+    routineId: null,
+    initiator: 'handoff',
+  },
   {
     id: 'run_rl1',
     messageId: 'msg_rl_b1',
@@ -1076,6 +1693,122 @@ interface StepSeed {
 }
 
 const stepSeeds: StepSeed[] = [
+  /* Inbox Triage, live: read the email, then put the question to the team's brief. */
+  {
+    runId: 'run_br',
+    kind: 'tool',
+    summary: 'gmail/read_email',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 900,
+    agoMs: 100 * 1000,
+    tool: { server: 'gmail', tool: 'read_email', readOnly: true, ok: true, args: { id: 'kettle-2310' }, result: { from: 'Kettle & Co', subject: 'INV-2310 due date' } },
+  },
+  {
+    runId: 'run_br',
+    kind: 'tool',
+    summary: 'harness/update_brief',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 20,
+    agoMs: 10 * 1000,
+    tool: {
+      server: 'harness',
+      tool: 'update_brief',
+      readOnly: true,
+      ok: true,
+      args: { add: { kind: 'question', text: 'Can Kettle & Co move the INV-2310 due date to 31 Oct?' } },
+      result: { ok: true, added: { id: 'brf_ops_q2', kind: 'question' } },
+    },
+  },
+  /* The month-end lead: split the work, then noted what the team will need (agent channels, step 3). */
+  {
+    runId: 'run_tm_lead',
+    kind: 'tool',
+    summary: 'harness/split_work',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 61_000,
+    agoMs: 40 * MIN - 5_000,
+    tool: {
+      server: 'harness',
+      tool: 'split_work',
+      readOnly: false,
+      ok: true,
+      args: { tasks: [{ bot: 'Inbox Triage', task: 'Find customer emails about invoices this week' }, { bot: 'Repo Watcher', task: 'Check the payout-export job ran every night this week' }] },
+      result: { ok: true, results: [{ bot: 'Inbox Triage', ok: true }, { bot: 'Repo Watcher', ok: true }] },
+    },
+  },
+  {
+    runId: 'run_tm_lead',
+    kind: 'tool',
+    summary: 'harness/update_brief',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 20,
+    agoMs: 39 * MIN + 10_000,
+    tool: {
+      server: 'harness',
+      tool: 'update_brief',
+      readOnly: true,
+      ok: true,
+      args: { add: { kind: 'fact', text: 'The payout export runs nightly at 02:00 and is paused during deploys.' } },
+      result: { ok: true, added: { id: 'brf_ops_f4', kind: 'fact' } },
+    },
+  },
+  {
+    runId: 'run_tm_lead',
+    kind: 'tool',
+    summary: 'harness/update_brief',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 20,
+    agoMs: 39 * MIN + 5_000,
+    tool: {
+      server: 'harness',
+      tool: 'update_brief',
+      readOnly: true,
+      ok: true,
+      args: { add: { kind: 'question', text: "Re-run Tuesday's skipped payout export now, or catch it up in Friday's?" } },
+      result: { ok: true, added: { id: 'brf_ops_q1', kind: 'question' } },
+    },
+  },
+  /* The live team part: Repo Watcher is looking at the export job's runs. */
+  {
+    runId: 'run_tl_p2',
+    kind: 'tool',
+    summary: 'github/get_workflow_run',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 640,
+    agoMs: 40 * 1000,
+    tool: {
+      server: 'github',
+      tool: 'get_workflow_run',
+      readOnly: true,
+      ok: null,
+      args: { workflow: 'payout-export.yml' },
+      result: null,
+    },
+  },
   {
     runId: 'run_1',
     kind: 'think',
@@ -1281,7 +2014,7 @@ const stepSeeds: StepSeed[] = [
     agoMs: 19 * MIN,
     tool: {
       server: 'github',
-      tool: 'list_workflow_runs',
+      tool: 'get_workflow_run',
       readOnly: true,
       ok: true,
       args: { owner: 'northwind', repo: 'api-gateway', workflow: 'ci.yml', status: 'failure' },
@@ -1561,6 +2294,34 @@ const approvals: Approval[] = [
     rememberRule: null,
     decidedAt: null,
     createdAt: iso(11 * MIN),
+  },
+  /*
+   * The channel home (agent channels, steps 6-8): Repo Watcher's part of the
+   * payday check found Tuesday's export missing and asks to re-run it, so
+   * #ops has an approval waiting -- beside Ledger's month-end question.
+   */
+  {
+    id: 'apr_ops_export',
+    runId: 'run_tl_p2',
+    threadId: 'th_ops_team_live',
+    botId: 'bot_repo',
+    requestId: 'rq_5e01c9',
+    kind: 'mcp',
+    intention: 'Re-run Tuesday’s payout export so Friday’s payouts are on record',
+    target: 'github/rerun_workflow',
+    detail: JSON.stringify({ owner: 'northwind', repo: 'payouts', workflow: 'payout-export.yml', run: 'tue-22' }, null, 2),
+    detailJson: JSON.stringify({
+      kind: 'mcp',
+      server: 'github',
+      target: 'github/rerun_workflow',
+      readOnly: false,
+      canRememberForSession: true,
+    }),
+    state: 'pending',    initiator: 'handoff',
+    decidedBy: null,
+    rememberRule: null,
+    decidedAt: null,
+    createdAt: iso(30 * 1000),
   },
   {
     id: 'apr_branch',
@@ -2183,6 +2944,23 @@ const catalog: ConnectorCatalogEntry[] = [
 catalog.push(...MORE_CATALOG.filter((e) => !catalog.some((c) => c.kind === e.kind)));
 
 const routines: Routine[] = [
+  /* #ops's daily summary (step 10): made by the channel home's switch, the words core's. */
+  {
+    id: 'rtn_digest_ops',
+    botId: 'bot_ledger',
+    name: digestName({ name: '#ops' }),
+    instructionMd: digestInstruction({ name: '#ops' }),
+    toolAllowlist: [...DIGEST_TOOLS],
+    sourceThreadId: null,
+    scheduleCron: DIGEST_CRON,
+    timezone: 'America/Chicago',
+    postChannelId: 'ch_ops',
+    catchUp: 'once',
+    enabled: true,
+    lastRunAt: iso(50 * MIN),
+    nextRunAt: iso(-23 * HOUR),
+    createdAt: iso(9 * DAY),
+  },
   {
     id: 'rtn_sweep',
     botId: 'bot_triage',
@@ -2332,7 +3110,7 @@ const presence: BotPresence[] = [
   {
     botId: 'bot_repo',
     state: 'needs_you',
-    pendingApprovals: 2,
+    pendingApprovals: 3,
     activeRuns: 0,
     spendMtdUsd: 6.42,
     budgetPaused: false,
@@ -2437,6 +3215,26 @@ const FIXTURE_LOG = [
  * What `?report=fail` makes Send answer, so the failure state can be looked at
  * without a network. Anything else succeeds.
  */
+/**
+ * The fixtures' live answer to anything without a demo of its own: short,
+ * plain, and about the agent's job and what was asked -- a demo of a sales
+ * team should not answer in lockfiles. Streamed in these pieces.
+ */
+export function genericReply(bot: Pick<Bot, 'name' | 'role'>, body: string): string[] {
+  const asked = body.replace(/@[\w-]+/g, '').replace(/\s+/g, ' ').trim();
+  const first = (asked.split(/(?<=[.!?])\s/)[0] ?? asked).replace(/[?.!]+$/, '').trim();
+  const topic = first.length <= 70 ? first : `${first.slice(0, 69).replace(/\s+\S*$/, '')}…`;
+  const role = bot.role.split(/[:;,(]|\s[-–—]\s/)[0]!.trim();
+  const job = role ? role.charAt(0).toLowerCase() + role.slice(1) : '';
+  return [
+    topic ? `I had a look at “${topic}”. ` : 'I had a look. ',
+    job ? `I checked it against my part of the work (${job}): ` : '',
+    'nothing here needs you right now, ',
+    'and I’ll say so in this conversation if that changes.\n\n',
+    'I haven’t changed anything.',
+  ].filter(Boolean);
+}
+
 function fixtureReportOutcome(search = globalThis.location?.search ?? ''): 'ok' | 'fail' {
   return new URLSearchParams(search).get('report') === 'fail' ? 'fail' : 'ok';
 }
@@ -2876,6 +3674,7 @@ export class FixtureTransport implements Transport {
         case 'routine.run':
           return this.#runRoutine(String(p['routineId']));
         case 'routine.remove':
+          this.#removeRoutine(String(p['routineId']));
           return { ok: true };
         case 'bot.create':
           return this.#createBot(p as unknown as MethodParams['bot.create']);
@@ -2889,12 +3688,25 @@ export class FixtureTransport implements Transport {
             (p['memberBotIds'] as string[] | undefined) ?? [],
           );
         case 'channel.update':
-          return this.#setChannelMembers(
-            String(p['channelId']),
-            (p['memberBotIds'] as string[] | undefined) ?? [],
-          );
-        case 'channel.archive':
+          return this.#updateChannel(p as MethodParams['channel.update']);
+        case 'team.create':
+          return this.#createTeam(p as unknown as MethodParams['team.create']);
+        case 'channel.setDigest':
+          return this.#setDigest(p as unknown as MethodParams['channel.setDigest']);
+        case 'channel.overview':
+          return this.#channelOverview(String(p['channelId']));
+        case 'channel.archive': {
+          const channel = channels.find((c) => c.id === p['channelId']);
+          if (channel) {
+            channel.archived = true;
+            // Its daily summary goes with it, as on the daemon (server/channelDigest.ts).
+            if (channel.digestRoutineId) this.#removeRoutine(channel.digestRoutineId);
+            this.#emit('channel.updated', { channel });
+          }
           return { ok: true };
+        }
+        case 'message.reassign':
+          return this.#reassign(String(p['messageId']), String(p['botId']));
         case 'workspace.update':
           return this.#updateWorkspace(p['patch'] as Partial<Workspace>);
         case 'memory.list': {
@@ -3027,8 +3839,11 @@ export class FixtureTransport implements Transport {
           const m = messages.find((x) => x.id === p['messageId'])!;
           m.decidedAt = p['decided'] ? new Date().toISOString() : null;
           this.#emit('message.updated', { message: m });
+          this.#decisionInBrief(m, Boolean(p['decided']));
           return m;
         }
+        case 'channel.setBrief':
+          return this.#setBrief(p as unknown as MethodParams['channel.setBrief']);
         case 'bot.memoryPreview': {
           // The same two core functions the daemon uses, so the demo trims
           // exactly as a real workspace would.
@@ -3769,7 +4584,8 @@ export class FixtureTransport implements Transport {
     const thread: Thread = {
       id: `th_new_${this.#seq}`,
       channelId,
-      title: 'New thread',
+      /* Untitled until its first message, as the daemon makes it (see `#titleFrom`). */
+      title: '',
       runtimeSessionId: null,
       botId,
       status: 'open',
@@ -3782,10 +4598,71 @@ export class FixtureTransport implements Transport {
   }
 
   /** Post a message and play a short, plausible run back over the event stream. */
+  /**
+   * Who answers a message nobody was named in, the way the daemon picks
+   * (server/channelPick.ts): sticky, rules, then the lead. No light model here.
+   */
+  #pick(thread: Thread, body: string): NonNullable<Message['route']>['picked'] | null {
+    const channel = channels.find((c) => c.id === thread.channelId);
+    if (!channel || channel.kind !== 'channel') return null;
+    const members = channel.memberBotIds
+      .map((id) => bots.find((b) => b.id === id))
+      .filter((b): b is Bot => Boolean(b) && !b!.archived);
+    if (members.length < 2) return null;
+    const lower = body.toLowerCase();
+    if (members.some((b) => lower.includes(`@${b.name.toLowerCase()}`))) return null;
+    const pickMembers = members.map((b) => ({
+      id: b.id,
+      name: b.name,
+      role: b.role,
+      systemPrompt: b.systemPrompt,
+      apps: b.connectorIds.flatMap((id) => {
+        const c = connectors.find((x) => x.id === id);
+        return c ? [c.kind, c.label] : [];
+      }),
+    }));
+    const history = messages.filter((m) => m.threadId === thread.id && !m.partOf);
+    /* As the daemon: a typed "Yes, go ahead" goes to whoever offered; an offer is not an answer to stick to. */
+    const accepted = acceptedOffer({ body, history });
+    if (accepted && members.some((b) => b.id === accepted.authorId)) return { botId: accepted.authorId, source: 'sticky', why: 'Taking up its offer' };
+    const lastBot = [...history].reverse().find((m) => m.authorKind === 'bot' && !m.ask?.offer);
+    if (lastBot && members.some((b) => b.id === lastBot.authorId)) {
+      const repliesToAsk = history.at(-1)?.id === lastBot.id && Boolean(lastBot.ask);
+      if (isFollowUp({ text: body, lastBotId: lastBot.authorId, repliesToAsk, members: pickMembers })) {
+        return { botId: lastBot.authorId, source: 'sticky', why: repliesToAsk ? 'Answering its question' : 'Carrying on from its last reply' };
+      }
+    }
+    const rules = pickByRules(body, pickMembers);
+    if (rules) return { botId: rules.botId, source: 'rules', why: rules.why };
+    const lead = members.find((b) => b.id === channel.leadBotId) ?? members[0]!;
+    return { botId: lead.id, source: 'lead', why: channel.leadBotId === lead.id ? 'Leads this channel' : 'First in this channel' };
+  }
+
   #send(threadId: string, body: string, botId?: string): MethodResults['message.send'] {
     const thread = threads.find((t) => t.id === threadId) ?? (threads[0] as Thread);
+    /* "Not now" to an agent's offer: recorded, sent to nobody (the daemon's rule, core declinedOffer). */
+    const declined = declinedOffer({ body, history: messages.filter((m) => m.threadId === threadId), botId: botId ?? null });
+    if (declined) {
+      this.#seq += 1;
+      const human: Message = {
+        id: `msg_h${this.#seq}`,
+        threadId,
+        authorKind: 'human',
+        authorId: 'user',
+        bodyMd: body.trim(),
+        handoffFromBotId: null,
+        askedBotId: null,
+        refusal: null,
+        parentId: declined.id,
+        triggerDepth: 0,
+        createdAt: new Date().toISOString(),
+      };
+      messages.push(human);
+      return { message: human, botMessage: null, runId: null, dispatched: [] };
+    }
+    const picked = botId ? null : this.#pick(thread, body);
     const bot =
-      bots.find((b) => b.id === (botId ?? thread.botId)) ?? (bots[0] as Bot);
+      bots.find((b) => b.id === (botId ?? picked?.botId ?? thread.botId)) ?? (bots[0] as Bot);
     this.#seq += 1;
     const n = this.#seq;
     const human: Message = {
@@ -3800,9 +4677,67 @@ export class FixtureTransport implements Transport {
       parentId: null,
       triggerDepth: 0,
       createdAt: new Date().toISOString(),
+      ...(picked ? { route: { intent: 'chat' as const, confidence: 1, source: 'default' as const, reason: 'A conversation', botId: bot.id, picked } } : {}),
     };
     messages.push(human);
+    this.#titleFrom(thread, body);
+    const { reply, run } = this.#reply(threadId, bot, body, n);
+    if (human.route) human.route.runId = run.id;
 
+    // `dispatched` is the whole answer now that one message can address several
+    // bots; this fixture starts exactly one, so it carries the one entry that
+    // `runId` and `botMessage` are the first of.
+    return {
+      message: human,
+      botMessage: { ...reply },
+      runId: run.id,
+      dispatched: [{ botId: bot.id, runId: run.id, messageId: reply.id }],
+    };
+  }
+
+  /**
+   * An untitled conversation takes its title from its first message, as the
+   * daemon's `maybeTitle` does (orchestrator.ts): the first line, cut at 60.
+   */
+  #titleFrom(thread: Thread, body: string): void {
+    if (thread.title.trim() && thread.title !== 'New thread') return;
+    const line = body.split('\n').map((l) => l.trim()).find(Boolean)?.replace(/^[#*>\s-]+/, '').replace(/\s+/g, ' ') ?? '';
+    if (!line) return;
+    thread.title = line.length <= 60 ? line : `${line.slice(0, 59)}…`;
+    this.#emit('thread.updated', { thread: { ...thread } });
+  }
+
+  /**
+   * Switch: another member answers the person's latest message
+   * (`message.reassign`), with the daemon's checks.
+   */
+  #reassign(messageId: string, botId: string): MethodResults['message.reassign'] {
+    const m = messages.find((x) => x.id === messageId);
+    if (!m || m.authorKind !== 'human') throw new RequestError('NOT_FOUND', 'That message is not there to switch.');
+    const thread = threads.find((t) => t.id === m.threadId);
+    const channel = channels.find((c) => c.id === thread?.channelId);
+    if (!thread || !channel || channel.kind !== 'channel') throw new RequestError('BAD_REQUEST', 'Only a channel has someone else to switch to.');
+    const bot = bots.find((b) => b.id === botId && !b.archived);
+    if (!bot || !channel.memberBotIds.includes(botId)) throw new RequestError('BAD_REQUEST', 'That agent is not a member of this channel.');
+    const latest = messages.filter((x) => x.threadId === thread.id && x.authorKind === 'human').at(-1);
+    if (latest?.id !== m.id) throw new RequestError('CONFLICT', 'Only your latest message can go to someone else. Ask them in a new message.');
+    const before = m.route ?? { intent: 'chat' as const, confidence: 1, source: 'default' as const, reason: 'A conversation', botId: thread.botId };
+    if ((before.picked?.botId ?? before.botId) === botId) return { message: m, botMessage: null };
+    const running = runs.find((r) => r.id === before.runId && (r.status === 'running' || r.status === 'awaiting_approval'));
+    if (running) {
+      running.status = 'cancelled';
+      running.endedAt = new Date().toISOString();
+      this.#emit('run.updated', { run: running });
+    }
+    this.#seq += 1;
+    const { reply, run } = this.#reply(thread.id, bot, m.bodyMd, this.#seq);
+    m.route = { ...before, botId, runId: run.id, picked: { botId, source: 'person', why: 'You switched it' } };
+    this.#emit('message.updated', { message: m });
+    return { message: m, botMessage: { ...reply } };
+  }
+
+  /** A streamed reply from `bot`, with a short trace, as a mock run produces. */
+  #reply(threadId: string, bot: Bot, body: string, n: number): { reply: Message; run: Run } {
     const reply: Message = {
       id: `msg_b${n}`,
       threadId,
@@ -3837,8 +4772,13 @@ export class FixtureTransport implements Transport {
     };
     runs.push(run);
 
+    /*
+     * Copies, never `reply` itself: the window keeps what it is given, and a
+     * delta below both grows `reply.bodyMd` and is appended by the window --
+     * handing it the same object said every chunk twice.
+     */
     this.#later(30, () => {
-      this.#emit('message.created', { message: reply });
+      this.#emit('message.created', { message: { ...reply } });
       this.#emit('run.updated', { run });
     });
 
@@ -3877,15 +4817,10 @@ export class FixtureTransport implements Transport {
     toolCalls.push(call);
     this.#later(320, () => this.#emit('step.created', { step, toolCall: call }));
 
-    const chunks = [
-      'Looking at it now. ',
-      'The short answer is **yes**, with one caveat: ',
-      'the lockfile still pins the old transitive range, ',
-      'so the bump only takes effect after `pnpm install --lockfile-only`.\n\n',
-      'I have not changed anything yet.',
-    ];
+    const chunks = genericReply(bot, body);
     chunks.forEach((text, i) => {
       this.#later(600 + i * 260, () => {
+        if (run.status === 'cancelled') return;
         reply.bodyMd += text;
         this.#emit('message.delta', { messageId: reply.id, threadId, text });
       });
@@ -3913,6 +4848,8 @@ export class FixtureTransport implements Transport {
     };
     steps.push(finalStep);
     this.#later(600 + chunks.length * 260 + 200, () => {
+      /* Switched away from (`message.reassign`): it stops where it was. */
+      if (run.status === 'cancelled') return;
       this.#emit('step.created', { step: finalStep, toolCall: null });
       run.status = 'done';
       run.endedAt = new Date().toISOString();
@@ -3932,18 +4869,9 @@ export class FixtureTransport implements Transport {
         requestId: `req_fx${n}`,
       };
       this.#emit('run.updated', { run });
-      this.#emit('message.updated', { message: reply });
+      this.#emit('message.updated', { message: { ...reply } });
     });
-
-    // `dispatched` is the whole answer now that one message can address several
-    // bots; this fixture starts exactly one, so it carries the one entry that
-    // `runId` and `botMessage` are the first of.
-    return {
-      message: human,
-      botMessage: reply,
-      runId: run.id,
-      dispatched: [{ botId: bot.id, runId: run.id, messageId: reply.id }],
-    };
+    return { reply, run };
   }
 
   #decide(
@@ -4207,6 +5135,7 @@ export class FixtureTransport implements Transport {
       workspaceId: workspace.id,
       kind: 'dm',
       name: bot.name,
+      ...CHANNEL_TEAM_DEFAULTS,
       memberBotIds: [bot.id],
       createdAt: new Date().toISOString(),
       archived: false,
@@ -4230,10 +5159,8 @@ export class FixtureTransport implements Transport {
    * Two details are copied deliberately rather than approximated. The name is
    * trimmed and loses a leading `#`, because that is exactly what `rpc.ts`
    * does, and a fixture that stored `#design` while the daemon stored `design`
-   * would hide a display bug until someone ran the real thing. And nothing is
-   * emitted: the protocol has no `channel.created` event, so the reply is the
-   * only notice a client gets -- a fixture that broadcast one would make the
-   * rail look self-updating in a demo and stale in production.
+   * would hide a display bug until someone ran the real thing. And it emits
+   * `channel.updated`, as the daemon does for every write to a channel.
    */
   #createChannel(name: string, memberBotIds: string[]): Channel {
     const clean = name.trim().replace(/^#/, '');
@@ -4244,20 +5171,201 @@ export class FixtureTransport implements Transport {
       workspaceId: workspace.id,
       kind: 'channel',
       name: clean,
+      ...CHANNEL_TEAM_DEFAULTS,
       memberBotIds: [...memberBotIds],
       archived: false,
       createdAt: new Date().toISOString(),
     };
     channels.push(channel);
+    this.#emit('channel.updated', { channel });
     return channel;
   }
 
-  /** Replace the member list, as `store.channels.setMembers` does. */
-  #setChannelMembers(channelId: string, memberBotIds: string[]): Channel {
+  /**
+   * `team.create` with the daemon's rules (server rpc.ts): each agent from its
+   * template unless one with that name is here (Finance reuses the demo's
+   * Ledger), a deleted name numbered, the starter skills (from the library
+   * when missing), no apps; the channel named after the team and made unique,
+   * the agents as members, lead first, purpose, starter facts by the person,
+   * offers on, and the daily summary when the team says so.
+   * The same events: `bot.updated` per new agent, then one `channel.updated`.
+   */
+  #createTeam(p: MethodParams['team.create']): MethodResults['team.create'] {
+    const team = teamTemplate(p.templateId);
+    if (!team) throw new RequestError('BAD_REQUEST', 'There is no team like that to start from.');
+    const order = [team.lead, ...team.agents.filter((id) => id !== team.lead)];
+    const made: Bot[] = [];
+    for (const id of order) {
+      const t = botTemplate(id);
+      if (!t) continue;
+      const same = bots.find((b) => !b.archived && b.name.trim().toLowerCase() === t.name.toLowerCase());
+      if (same) {
+        made.push(same);
+        continue;
+      }
+      let name = t.name;
+      for (let n = 2; bots.some((b) => b.name.toLowerCase() === name.toLowerCase()); n += 1) name = `${t.name} ${n}`;
+      // The workspace's copy, else from the library, as the daemon does.
+      const skillIds = t.skillSlugs
+        .map((slug) => skills.find((sk) => sk.slug === slug)?.id ?? (starterSkill(slug) ? this.#addSkillFromLibrary(slug).skill.id : undefined))
+        .filter((x): x is string => Boolean(x));
+      made.push(
+        this.#createBot({
+          name,
+          role: t.role,
+          systemPrompt: t.systemPrompt,
+          approvalPolicy: t.approvalPolicy,
+          ...(skillIds.length > 0 ? { skillIds } : {}),
+        }),
+      );
+    }
+    this.#seq += 1;
+    const seq = this.#seq;
+    let n = 0;
+    const at = new Date().toISOString();
+    const channel: Channel = {
+      id: `ch_new_${seq}`,
+      workspaceId: workspace.id,
+      kind: 'channel',
+      name: freeChannelName(p.name?.trim() || team.name, channels.filter((c) => c.kind === 'channel').map((c) => c.name)),
+      ...CHANNEL_TEAM_DEFAULTS,
+      memberBotIds: made.map((b) => b.id),
+      purpose: team.purpose,
+      leadBotId: made[0]?.id ?? null,
+      proactive: true,
+      brief: starterBrief(team.facts, at, () => `brf_team_${seq}_${++n}`),
+      archived: false,
+      createdAt: at,
+    };
+    channels.push(channel);
+    if (team.digest) return { channel: this.#setDigest({ channelId: channel.id, on: true }), bots: made };
+    this.#emit('channel.updated', { channel });
+    return { channel, bots: made };
+  }
+
+  /** `channel.update` with the daemon's rules: only what is sent changes, and a lead must be a member. */
+  #updateChannel(p: MethodParams['channel.update']): Channel {
+    const channel = channels.find((c) => c.id === p.channelId);
+    if (!channel) throw new RequestError('not_found', `channel not found: ${p.channelId}`);
+    const members = p.memberBotIds ?? channel.memberBotIds;
+    if (p.leadBotId != null && !members.includes(p.leadBotId)) {
+      throw new RequestError('BAD_REQUEST', 'The lead has to be a member of the channel.');
+    }
+    channel.memberBotIds = [...members];
+    if (p.purpose !== undefined) channel.purpose = p.purpose.trim().slice(0, 500);
+    if (p.leadBotId !== undefined) channel.leadBotId = p.leadBotId;
+    else if (channel.leadBotId && !members.includes(channel.leadBotId)) channel.leadBotId = null;
+    if (p.proactive !== undefined) channel.proactive = Boolean(p.proactive);
+    // The daily summary goes with the lead.
+    const digest = routines.find((r) => r.id === channel.digestRoutineId);
+    const lead = channel.leadBotId && channel.memberBotIds.includes(channel.leadBotId) ? channel.leadBotId : channel.memberBotIds[0];
+    if (digest && lead && digest.botId !== lead) this.#updateRoutine(digest.id, { botId: lead });
+    this.#emit('channel.updated', { channel });
+    return channel;
+  }
+
+  /**
+   * `channel.setDigest` with the daemon's rules (server/channelDigest.ts):
+   * on = a schedule on the lead, weekdays 9:00, posting here, reading only;
+   * off = it is deleted. Twice is once.
+   */
+  #setDigest(p: MethodParams['channel.setDigest']): Channel {
+    const channel = channels.find((c) => c.id === p.channelId);
+    if (!channel) throw new RequestError('not_found', `channel not found: ${p.channelId}`);
+    if (channel.kind !== 'channel') throw new RequestError('BAD_REQUEST', 'Only a channel has a daily summary, not a direct message.');
+    const current = routines.find((r) => r.id === channel.digestRoutineId);
+    if (!p.on) {
+      if (current) this.#removeRoutine(current.id);
+      channel.digestRoutineId = null;
+      this.#emit('channel.updated', { channel });
+      return channel;
+    }
+    if (current) return channel;
+    const lead = channel.leadBotId && channel.memberBotIds.includes(channel.leadBotId) ? channel.leadBotId : channel.memberBotIds[0];
+    if (!lead) throw new RequestError('BAD_REQUEST', 'Add an agent to this team first: the lead writes the summary.');
+    const routine = this.#createRoutine({
+      botId: lead,
+      name: digestName(channel),
+      instructionMd: digestInstruction(channel),
+      toolAllowlist: [...DIGEST_TOOLS],
+      scheduleCron: DIGEST_CRON,
+      postChannelId: channel.id,
+      ...(p.timezone ? { timezone: p.timezone } : {}),
+    });
+    Object.assign(routine, { timezone: p.timezone ?? null, postChannelId: channel.id, catchUp: 'once' as const, nextRunAt: iso(-20 * HOUR) });
+    channel.digestRoutineId = routine.id;
+    this.#emit('channel.updated', { channel });
+    return channel;
+  }
+
+  /** `routine.remove`: gone for every window, and a channel's summary lets go of it (routineService.ts). */
+  #removeRoutine(routineId: string): void {
+    const i = routines.findIndex((r) => r.id === routineId);
+    if (i >= 0) routines.splice(i, 1);
+    this.#emit('routine.removed', { routineId });
+    for (const channel of channels) {
+      if (channel.digestRoutineId !== routineId) continue;
+      channel.digestRoutineId = null;
+      this.#emit('channel.updated', { channel });
+    }
+  }
+
+  /**
+   * The channel home's one read, from the fixture rows through core's
+   * `channelOverview` -- the same rules the daemon's server/channelOverview.ts
+   * applies. #ops has an approval (Repo Watcher's export re-run) and a
+   * question (Ledger's month-end "Want me to re-run…?") waiting, Ledger and
+   * Inbox Triage at work, Repo Watcher stopped on you and Pipeline free.
+   */
+  #channelOverview(channelId: string): MethodResults['channel.overview'] {
     const channel = channels.find((c) => c.id === channelId);
     if (!channel) throw new RequestError('not_found', `channel not found: ${channelId}`);
-    channel.memberBotIds = [...memberBotIds];
+    if (channel.kind !== 'channel') throw new RequestError('BAD_REQUEST', 'Only a channel has a home, not a direct message.');
+    const inChannel = threads.filter((t) => t.channelId === channel.id);
+    const ids = new Set(inChannel.map((t) => t.id));
+    const histories = new Map(inChannel.map((t) => [t.id, messages.filter((m) => m.threadId === t.id)] as const));
+    return buildChannelOverview({
+      channel,
+      memberIds: channel.memberBotIds.filter((id) => bots.some((b) => b.id === id && !b.archived)),
+      threads: inChannel,
+      histories,
+      approvals: approvals.filter((a) => a.state === 'pending' && ids.has(a.threadId)),
+      liveRuns: runs.filter((r) => ids.has(r.threadId) && (r.status === 'running' || r.status === 'awaiting_approval')),
+      latestStep: (runId) => latestToolStep(steps.filter((s) => s.runId === runId), toolCalls.filter((t) => t.runId === runId)),
+    });
+  }
+
+  /** `channel.setBrief` with the daemon's rules (core `personBrief`): one line each, no repeats, caps, theirs once touched. */
+  #setBrief(p: MethodParams['channel.setBrief']): Channel {
+    const channel = channels.find((c) => c.id === p.channelId);
+    if (!channel) throw new RequestError('not_found', `channel not found: ${p.channelId}`);
+    if (channel.kind !== 'channel') throw new RequestError('BAD_REQUEST', 'Only a channel has a brief, not a direct message.');
+    this.#seq += 1;
+    const seq = this.#seq;
+    let n = 0;
+    channel.brief = personBrief(channel.brief, p.brief, new Date().toISOString(), () => `brf_new_${seq}_${++n}`);
+    this.#emit('channel.updated', { channel });
     return channel;
+  }
+
+  /** "Mark as Decision" in a channel notes it in the brief; unmarking takes it out (server briefTool.ts). */
+  #decisionInBrief(m: Message, decided: boolean): void {
+    const thread = threads.find((t) => t.id === m.threadId);
+    const channel = thread ? channels.find((c) => c.id === thread.channelId) : undefined;
+    if (!channel || channel.kind !== 'channel') return;
+    const at = new Date().toISOString();
+    if (!decided) {
+      const next = removeBriefItems(channel.brief, (i, kind) => kind === 'decision' && i.messageId === m.id, at);
+      if (next === channel.brief) return;
+      channel.brief = next;
+    } else {
+      if (channel.brief?.decisions.some((d) => d.messageId === m.id)) return;
+      this.#seq += 1;
+      const r = addBriefItem(channel.brief, { kind: 'decision', text: briefText(m.bodyMd.replace(/[*_`#>]+/g, ' ')), by: 'person', at, id: `brf_new_${this.#seq}`, messageId: m.id });
+      if (!r.ok) return;
+      channel.brief = r.brief;
+    }
+    this.#emit('channel.updated', { channel });
   }
 
   #updateBot(botId: string, patch: Partial<Bot>): Bot {
@@ -5238,7 +6346,7 @@ bots.push({
   createdAt: iso(12 * DAY),
   updatedAt: iso(2 * DAY),
 });
-channels.push({ id: 'ch_dm_studio', workspaceId: workspace.id, kind: 'dm', name: 'Hailey', memberBotIds: ['bot_studio'], archived: false, createdAt: iso(12 * DAY) });
+channels.push({ id: 'ch_dm_studio', workspaceId: workspace.id, kind: 'dm', name: 'Hailey', ...CHANNEL_TEAM_DEFAULTS, memberBotIds: ['bot_studio'], archived: false, createdAt: iso(12 * DAY) });
 threads.push({
   id: 'th_studio_sunset',
   channelId: 'ch_dm_studio',

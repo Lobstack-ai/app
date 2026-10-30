@@ -122,4 +122,13 @@ export function removeRoutine(deps: RoutineServiceDeps, routineId: Id): void {
   // Its open misses went with it (ON DELETE CASCADE); a banner offering to
   // catch up on a routine that no longer exists would be a dead button.
   if (hadMiss) deps.bus.emit('routine.missed', { misses: deps.store.routineMisses.listOpen() });
+  /*
+   * A channel's daily summary deleted here, on the Schedules page or by an
+   * agent: the channel lets go of it, so its home's switch reads off instead
+   * of on over a routine that is gone (channelDigest.ts).
+   */
+  for (const channel of deps.store.channels.list({ includeArchived: true })) {
+    if (channel.digestRoutineId !== routineId) continue;
+    deps.bus.emit('channel.updated', { channel: deps.store.channels.update(channel.id, { digestRoutineId: null }) });
+  }
 }

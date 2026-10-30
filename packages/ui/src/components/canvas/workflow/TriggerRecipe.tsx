@@ -8,6 +8,7 @@ import { BotSigil } from '../../Sigil.js';
 import { AutoGrow, Flow, FlowItem, FlowWords } from './parts.js';
 import { postsTo, triggerAsks, triggerWhen } from './recipe.js';
 import { BotLine, postChannels } from './RoutineRecipe.js';
+import { roleLine } from '../../../lib/format.js';
 
 /*
  * A trigger as its recipe: when, who, does, asks before, posts to. There is
@@ -92,7 +93,7 @@ export function TriggerRecipe({
               ariaLabel="Which agent does the work"
               value={d.botId}
               onChange={(botId) => set({ botId, postChannelId: null })}
-              options={bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: b.role } : {}) }))}
+              options={bots.map((b) => ({ value: b.id, label: b.name, glyph: <BotSigil id={b.id} name={b.name} size={16} />, ...(b.role ? { note: roleLine(b.role) } : {}) }))}
             />
           ) : (
             <BotLine bot={bot} />

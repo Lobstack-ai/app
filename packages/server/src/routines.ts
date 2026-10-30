@@ -3,6 +3,7 @@ import {
   MISSED_COUNT_CAP,
   ProtocolError,
   ErrorCodes,
+  isNothingReply,
   isWorkflow,
   type CatchUpPolicy,
   type Id,
@@ -320,6 +321,8 @@ export class Scheduler {
   private readonly catchUpSpacingMs: number;
   /** Catch-ups started on waking, still working through their runs. See `idle`. */
   private readonly catchingUp = new Set<Promise<void>>();
+  /** Scheduled runs being watched for a `NOTHING` answer. See `quietIfNothing`. */
+  private readonly watching = new Set<Promise<void>>();
   /** Set by `stop`: a catch-up in progress starts nothing more. */
   private stopped = false;
   /** Routines with steps run here. See workflows.ts. */
@@ -471,7 +474,9 @@ export class Scheduler {
 
   /** Settles when every catch-up started on waking has finished. For tests, and for a clean stop. */
   async idle(): Promise<void> {
-    while (this.catchingUp.size > 0) await Promise.all([...this.catchingUp]);
+    while (this.catchingUp.size > 0 || this.watching.size > 0) {
+      await Promise.all([...this.catchingUp, ...this.watching]);
+    }
   }
 
   /**
@@ -716,6 +721,11 @@ export class Scheduler {
           dryRun: opts.dryRun ?? false,
         })
       : await this.startPlain(routine, thread.id, bot.id, opts);
+    if (!workflow && opts.unattended && !opts.dryRun && this.isDigest(routine.id)) {
+      const watch = this.quietIfNothing(started.runId, thread.id);
+      this.watching.add(watch);
+      void watch.finally(() => this.watching.delete(watch));
+    }
 
     /*
      * Re-read: the routine may have been edited or switched off while the run
@@ -734,6 +744,50 @@ export class Scheduler {
     }
 
     return { runId: started.runId, workflowRunId: started.workflowRunId ?? null };
+  }
+
+  /**
+   * A channel's daily summary that answered exactly `NOTHING` had nothing to
+   * post (core channelDigest.ts): a quiet day. Its conversation --
+   * the "Schedule:" notice, the one-word reply -- is taken out of sight
+   * instead of left as noise in the channel and the rail.
+   *
+   * Archived, not deleted. The run row hangs off its message and thread
+   * (ON DELETE CASCADE), and the run is what Spend, Performance and the run
+   * ledger count: a quiet day still cost a model call, and a deleted thread
+   * would take that cost off the books. An archived thread is left out of
+   * every list a person sees (the conversation list, the channel home) and
+   * takes no more turns, which is what "nothing was posted" has to mean.
+   *
+   * Only on schedule (or a catch-up, also unattended). Run by hand, the
+   * person opened the conversation to watch it; hiding it under them would
+   * read as a crash. Not for a workflow: a last step saying NOTHING does not
+   * mean the steps before it did nothing.
+   *
+   * Only for a routine that is some channel's `digestRoutineId` (review fix):
+   * any other routine's instruction is the person's, and a one-word reply to
+   * it is an answer to keep, not a signal to hide the thread. And not when
+   * the conversation is more than the notice and the reply -- a person wrote
+   * in it -- or the run did something beyond looking (a call that is not
+   * read-only): hiding the thread would hide that.
+   */
+  private isDigest(routineId: Id): boolean {
+    return this.store.channels.list().some((c) => c.digestRoutineId === routineId);
+  }
+
+  private async quietIfNothing(runId: Id, threadId: Id): Promise<void> {
+    try {
+      const run = await this.orchestrator.waitFor(runId);
+      if (run.status !== 'done' || !isNothingReply(this.store.messages.get(run.messageId)?.bodyMd)) return;
+      if (this.store.messages.listByThread(threadId).some((m) => m.authorKind === 'human')) return;
+      if (this.store.toolCalls.listByRun(runId).some((c) => !c.isReadOnly)) return;
+      await this.orchestrator.closeSession(threadId);
+      this.store.threads.archive(threadId);
+      const thread = this.store.threads.get(threadId);
+      if (thread) this.bus.emit('thread.updated', { thread });
+    } catch (err) {
+      log().warn('scheduler', 'could not tidy away a run that had nothing to post', { err, runId });
+    }
   }
 
   /** A routine without steps: one run, its instruction the whole of it, as always. */

@@ -1005,6 +1005,44 @@
   color: var(--text-faint);
 }
 
+/*
+ * Who the channel picked to answer (PickLine.tsx): one quiet line under the
+ * person's message. Faint text, the name in ink, Switch as a plain text button.
+ */
+.msg__pick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: var(--s-1) 0 0;
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  line-height: 1.4;
+}
+
+.msg__pick-who b {
+  color: var(--text-muted);
+  font-weight: var(--w-semi);
+}
+
+.msg__pick-switch {
+  padding: 0;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 2px;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.msg__pick-switch:hover,
+.msg__pick-switch[aria-expanded='true'] {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
 /* Thumbs on a bot's reply (E7): there on hover, and stay once given. */
 .msg__thumbs {
   display: inline-flex;
