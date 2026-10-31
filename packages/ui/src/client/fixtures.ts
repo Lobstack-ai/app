@@ -6672,6 +6672,41 @@ const LIBRARY_ARTIFACTS: Array<{ artifact: Artifact; botId: string; threadId: st
     botId: 'bot_ledger',
     threadId: 'th_ledger_payout',
   },
+  /*
+   * The same reconciliation as Word and PDF, written by the same run: they
+   * fold into its row as "Also as Word, PDF" rather than being rows of their
+   * own (core/library.ts `groupVersions`).
+   */
+  ...(
+    [
+      ['art_payout_docx', 'payout-reconciliation.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 21_480],
+      ['art_payout_pdf', 'payout-reconciliation.pdf', 'application/pdf', 64_210],
+    ] as const
+  ).map(([id, name, mediaType, bytes]) => ({
+    artifact: {
+      id,
+      runId: 'run_ledger',
+      messageId: null,
+      kind: 'file' as const,
+      title: 'September payout reconciliation',
+      uri: '',
+      name,
+      mediaType,
+      bytes,
+      sha256: id.padEnd(64, '0'),
+      metaJson: '{}',
+      createdAt: iso(25 * HOUR),
+    },
+    botId: 'bot_ledger',
+    threadId: 'th_ledger_payout',
+  })),
+  /* The board pack's chart, deck, workbook and diagram: a picture with a real
+     thumbnail, and one row of each kind the Library names in a word. */
+  ...BOARD_PACK_ARTIFACTS.filter((a) => /\.(png|pptx|xlsx|mmd)$/.test(a.name)).map((artifact) => ({
+    artifact,
+    botId: 'bot_ledger',
+    threadId: 'th_board_pack',
+  })),
   {
     artifact: {
       id: 'art_csv',

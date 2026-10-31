@@ -770,9 +770,9 @@ export function Catalogue({
                      * With no id at all -- which is what this passed -- BotSigil
                      * renders its neutral placeholder, so all of these cards
                      * showed the same generic tile and the grid was a wall of
-                     * identical marks. `t.id` is a stable string, `sigilShape`
+                     * identical marks. `t.id` is a stable string, `autoAvatar`
                      * is a pure function of one, so each template now has its
-                     * own figure and hue and the grid can be scanned.
+                     * own character and the grid can be scanned.
                      *
                      * It is NOT a preview of the bot's mark, and cannot be: a
                      * bot's mark comes from the bot's own id so that it survives
