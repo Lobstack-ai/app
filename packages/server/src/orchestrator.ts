@@ -61,7 +61,6 @@ import {
   BROWSER_SERVER,
   COMPUTER_SESSION_MS,
   type DesktopAction,
-  isEditableText,
   allowedUnder,
   type Restriction,
   type ConnectorResult,
