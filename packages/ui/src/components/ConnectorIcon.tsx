@@ -227,8 +227,7 @@ const BY_KIND: Record<string, (p: Props) => JSX.Element> = {
   /*
    * A glyph for what the connector does, not a freehand copy of a trademark
    * (see above). Kinds with a mark in brandMarks.ts draw that instead; these
-   * stay as the fallback, and are all that pen.dev, ZoomInfo, Scrap.io, ClimbX and the fifth batch's
-   * unbranded seven (Typefully, beehiiv, Customer.io, Ahrefs, Fireflies, Gong, Salesloft) have.
+   * stay as the fallback, and are all that pen.dev, ZoomInfo, ClimbX and Fireflies have.
    */
   heygen: Film,
   higgsfield: Film,

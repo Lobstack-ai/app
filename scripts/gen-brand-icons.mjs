@@ -79,9 +79,18 @@ const DEV_ICONS = {
  * Some multi-colour marks carry a near-black part meant to flip on dark
  * backgrounds: AWS's "aws" lettering is #252F3E beside the orange smile, and
  * AWS publishes it white on dark. For these, only the dark parts inherit the
- * tile's ink; the brand colours stay.
+ * tile's ink; the brand colours stay. Scrap.io and Salesloft are the same
+ * case: their sites' white-on-dark logos turn the near-black part white.
  */
-const INHERIT_DARK_PARTS = new Set(['aws']);
+const INHERIT_DARK_PARTS = new Set(['aws', 'scrapio', 'salesloft']);
+
+/*
+ * A one-colour mark that only reads as dark by the luminance test below, and
+ * whose vendor shows it in that colour on dark backgrounds too. Gong's purple
+ * (#7121DB) sits just under the cut-off, and gong.io's dark header keeps the
+ * mark purple, so it keeps its fill rather than taking the tile's ink.
+ */
+const KEEP_OWN_COLOUR = new Set(['gong']);
 
 /** Connector kind -> simple-icons export, for brands developer-icons lacks. */
 const SIMPLE_ICONS = {
@@ -145,9 +154,9 @@ const SIMPLE_ICONS = {
  * monday.com, MetaMask, Phantom, Coinbase, Coinbase Wallet and eBay are in
  * neither source (or only as a wordmark), and come from the third source
  * below, as do the vendor-published marks the README there lists (HeyGen,
- * Higgsfield, Attio and the rest). pen.dev, ZoomInfo and Scrap.io keep the
- * generic glyphs ConnectorIcon.tsx draws for what they do, never an imitation
- * of their marks.
+ * Higgsfield, Attio and the rest). pen.dev, ZoomInfo, ClimbX and Fireflies
+ * keep the generic glyphs ConnectorIcon.tsx draws for what they do, never an
+ * imitation of their marks (the README there says why each has no file).
  */
 const ALIASES = {
   'linear-hosted': 'linear',
@@ -299,9 +308,14 @@ for (const [kind, exportName] of Object.entries(SIMPLE_ICONS)) {
 for (const file of readdirSync(VENDORED_DIR).filter((f) => f.endsWith('.svg')).sort()) {
   const kind = file.replace(/\.svg$/, '');
   if (entries.some((e) => e.kind === kind)) throw new Error(`${kind} is in two sources`);
-  const icon = inheritIfMonoDark(readVendored(file));
+  const read = readVendored(file);
+  const icon = KEEP_OWN_COLOUR.has(kind)
+    ? read
+    : INHERIT_DARK_PARTS.has(kind)
+      ? inheritDarkParts(read)
+      : inheritIfMonoDark(read);
   entries.push({ kind, ...icon });
-  console.log(`  ${kind.padEnd(12)} brand-svgs       ${file.padEnd(14)} ${icon.paths.length} path(s)`);
+  console.log(`  ${kind.padEnd(12)} brand-svgs      ${file.padEnd(14)} ${icon.paths.length} path(s)`);
 }
 entries.sort((a, b) => a.kind.localeCompare(b.kind));
 
