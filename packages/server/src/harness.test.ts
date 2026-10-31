@@ -161,9 +161,9 @@ describe('bootstrap', () => {
      * should have moved and did not. A 0.4.x window then met a 0.3.1 daemon
      * and threw `attachments is not iterable` instead of saying which two
      * versions were in the room. 3 for 0.11.14: the learning methods. 4 for
-     * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts. 8 for agent channels as a team.
+     * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts. 8 for agent channels as a team. 9 for the browser window, at the person's word (browser.window).
      */
-    expect(boot.protocolVersion).toBe(8);
+    expect(boot.protocolVersion).toBe(9);
     // Sent so the client can name what it reached, not just its protocol.
     expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');

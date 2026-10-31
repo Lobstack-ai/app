@@ -36,7 +36,7 @@
  * lands in step 4 on the next launch.
  */
 
-import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserContext, BrowserType } from 'playwright-core';
@@ -370,13 +370,21 @@ function firstLine(message: string): string {
 /**
  * A profile whose browser opens in a window from now on.
  *
- * Written when a person passes a human check for this profile in a real
- * window. A site's "you passed" (Cloudflare's `cf_clearance`, say) belongs to
+ * Written when a person passes a human check in a window THEY opened for it
+ * ("Open in a window" on the check, or the sign-in window from a Needs You
+ * note). A site's "you passed" (Cloudflare's `cf_clearance`, say) belongs to
  * the browser that passed it -- a visible Chrome is not the same browser to it
  * as a headless one -- so a profile that went headless again would be asked
- * again on its next visit. Delete the file to go back to headless.
+ * again on its next visit. The person closing that window, or "Keep it in
+ * the canvas", removes the file (session.ts).
+ *
+ * A new name (2026-10-30). `.lobstack-show-window` was written whenever a
+ * check passed in a window, and until then a check opened that window by
+ * itself -- so a profile could end up opening a window on every run without
+ * anyone having asked for one (Brandon: "it opens the Canvas but then opens
+ * an actual browser"). That file is no longer read.
  */
-export const WINDOW_MARKER = '.lobstack-show-window';
+export const WINDOW_MARKER = '.lobstack-window-chosen';
 
 export function prefersWindow(userDataDir: string, exists: (p: string) => boolean = existsSync): boolean {
   return exists(join(userDataDir, WINDOW_MARKER));
@@ -386,12 +394,35 @@ export function markPrefersWindow(userDataDir: string): void {
   try {
     writeFileSync(
       join(userDataDir, WINDOW_MARKER),
-      'A person passed a human check for this profile in a window, so it opens in one. Delete this file to run it headless.\n',
+      'A person opened a window for a human check on this profile and passed it, so it opens in one. Delete this file to keep it in the canvas.\n',
       { mode: 0o600 },
     );
   } catch {
     /* Headless next time, and the site asks again. Not worth failing a call over. */
   }
+}
+
+export function forgetWindow(userDataDir: string): void {
+  try {
+    rmSync(join(userDataDir, WINDOW_MARKER), { force: true });
+  } catch {
+    /* Read-only profile: it opens in a window again next time, which the canvas says. */
+  }
+}
+
+/**
+ * Whether the agent's browser starts in a window on this computer.
+ *
+ * Never by default: the browser lives in the canvas, drawn from the page
+ * (live.ts), and the person acts on it there. A window only when somebody
+ * asked for one -- `--headed` / HARNESS_BROWSER_HEADED (a developer), the
+ * person's "Open in a window" in this process (`wanted`), or a profile whose
+ * person chose a window for a check before (`chosen`) -- and only where a
+ * window can appear at all.
+ */
+export function startsInWindow(opts: { headless: boolean; wanted: boolean; chosen: boolean; canShow: boolean }): boolean {
+  if (!opts.headless) return true;
+  return (opts.wanted || opts.chosen) && opts.canShow;
 }
 
 /**

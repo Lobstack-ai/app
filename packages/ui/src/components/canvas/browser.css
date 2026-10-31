@@ -11,16 +11,24 @@
 /* The bars                                                          */
 /* ---------------------------------------------------------------- */
 
-.btab__who {
+/* Live: the picture is the browser now, not a recording. A small breathing dot in ink; colour is for errors and yeses. */
+.btab__live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
-  font-size: var(--t-sm);
-  color: var(--text-faint);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
-.btab__who.is-yours {
-  color: var(--text);
-  font-weight: var(--w-medium);
+.btab__live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--text);
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 
 .btab__chrome {
@@ -543,6 +551,66 @@
   display: none;
 }
 
+/* Who has the page while the agent drives, and the last thing it did. The slot the control bar takes when the person drives. */
+.btab__now {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  flex: none;
+  min-width: 0;
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--border-quiet);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+}
+
+.btab__now-who {
+  flex: none;
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.btab__now-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.btab__now-what.is-quiet {
+  color: var(--text-faint);
+}
+
+/* The browser has a window on the computer too: said for as long as it does, with the way back. */
+.btab__windowed {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--border-quiet);
+  background: var(--surface);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.btab__windowed > svg {
+  flex: none;
+  color: var(--text);
+}
+
+.btab__windowed p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.btab__yours .btn {
+  flex: none;
+}
+
 /* ---------------------------------------------------------------- */
 /* A bot asking for the person (B2)                                  */
 /* ---------------------------------------------------------------- */
@@ -601,6 +669,31 @@
   font-size: var(--t-xs);
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
+}
+
+.bhelp__how {
+  margin: 2px 0 0;
+  font-size: var(--t-xs);
+  line-height: var(--lh-ui);
+  color: var(--text-faint);
+}
+
+/* "Open it in a window": a quiet way out, not a second primary. */
+.bhelp__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: var(--w-medium);
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.bhelp__link:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .bhelp__actions {

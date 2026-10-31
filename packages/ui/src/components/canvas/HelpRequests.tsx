@@ -4,6 +4,7 @@ import { useActions, useAppState } from '../../state/app.js';
 import { canvasState } from '../../lib/canvasState.js';
 import { browserHelp, useHelpRequest } from './browserHelp.js';
 import { checkNotes } from './checkNotes.js';
+import { OpenedRuns, isBrowserStep, shouldOpenBrowser } from './browserAutoOpen.js';
 import './browser.css';
 
 /*
@@ -18,6 +19,10 @@ import './browser.css';
  * Asks for the requests still waiting when it starts, for a window opened
  * after one was made. That ask is quiet when it fails: a daemon that does
  * not know the method yet is not news to the person.
+ *
+ * Also where the canvas opens on an agent that starts browsing, once per run
+ * (browserAutoOpen.ts): the same "the browser is over here" job, before
+ * anybody needs to be asked anything.
  */
 export function HelpRequests(): null {
   const actions = useActions();
@@ -49,6 +54,20 @@ export function HelpRequests(): null {
     const offNotes = actions.listen('browser.checkNotes', ({ notes }) => checkNotes.set(notes));
     const offHelp = actions.listen('browser.help', ({ request }) => heard(request));
     const offEnded = actions.listen('browser.helpEnded', ({ botId, runId }) => browserHelp.end(botId, runId));
+    const opened = new OpenedRuns();
+    const onStep = ({ step }: { step: { runId: string; summary: string } }): void => {
+      if (!isBrowserStep(step.summary) || opened.has(step.runId)) return;
+      const run = actions.store.getSnapshot().runs.find((r) => r.id === step.runId);
+      const live = run !== undefined && (run.status === 'running' || run.status === 'queued');
+      const canvas = canvasState.getSnapshot();
+      const key = run ? `browser:${run.botId}` : '';
+      const watching = canvas.items.some((i) => i.key === key);
+      const open = shouldOpenBrowser({ seen: watching, onScreen: live, open: canvas.items.length > 0 && !canvas.hidden, wide: canvas.band === 'wide' });
+      if (run && live) opened.add(run.id);
+      if (open && run) canvasState.watchBrowser(run.botId);
+    };
+    const offStep = actions.listen('step.created', onStep);
+    const offStepUpdated = actions.listen('step.updated', onStep);
     /* A request that lapsed while this window slept, or whose ending was missed. */
     const tick = globalThis.setInterval(() => browserHelp.expire(), 15_000);
     return () => {
@@ -56,6 +75,8 @@ export function HelpRequests(): null {
       offHelp();
       offEnded();
       offNotes();
+      offStep();
+      offStepUpdated();
       globalThis.clearInterval(tick);
       /* Another workspace's bots are not asking this one. */
       browserHelp.clear();
