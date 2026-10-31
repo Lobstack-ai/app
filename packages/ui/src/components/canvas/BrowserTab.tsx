@@ -5,7 +5,7 @@ import { botById } from '../../state/store.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
 import { BotSigil } from '../Sigil.js';
 import { Tooltip } from '../Tooltip.js';
-import { ArrowLeft, ArrowRight, ChevronDown, Clock, Cursor, Eye, Globe, Hand, Refresh, Spinner, Steps, TextCursor } from '../Icon.js';
+import { ArrowLeft, ArrowOut, ArrowRight, ChevronDown, Clock, Cursor, Eye, Globe, Hand, Refresh, Spinner, Steps, TextCursor } from '../Icon.js';
 import { PaneBar, PaneBody, PaneTitle } from './Pane.js';
 import {
   ClickGroup,
@@ -48,8 +48,16 @@ import './browser.css';
  * Take Over hands the person the page: every click, key, scroll, drag and
  * paste goes to it, and the bot's acting tools are refused until they Hand
  * Back -- so a bot and a person never fight over one mouse. A bot that needs
- * a person (a login, a one-time code) asks, and the request sits at the top
- * of the page with the way to answer it.
+ * a person (a login, a one-time code, a human check) asks, and the request
+ * sits at the top of the page with the way to answer it.
+ *
+ * ONE BROWSER, HERE (Brandon, 2026-10-30). The agent's browser has no window
+ * on the computer: this tab is where it is seen and where the person acts on
+ * it. A human check used to open a real window as well, so a person saw the
+ * canvas open and then a second browser appear. Now a window opens only when
+ * the person presses "Open in a Window" -- offered for a check, for a site
+ * that will not let a person through without one -- and the status line says
+ * so for as long as it is open.
  */
 
 const STEPS_SHOWN = 8;
@@ -139,6 +147,9 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [area, setArea] = useState<Area | null>(null);
   const [stepsShown, setStepsShown] = useState(readStepsShown);
+  /* Whether the browser also has a window on this computer, and whether one can be opened (browser.state). */
+  const [windowed, setWindowed] = useState(false);
+  const [canWindow, setCanWindow] = useState(false);
 
   const main = useRef<HTMLDivElement>(null);
   const frameBox = useRef<HTMLDivElement>(null);
@@ -188,10 +199,12 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
         setLoading((l) => (l && !l.done ? { ...l, done: true } : l));
       }
     });
-    const offState = actions.listen('browser.state', ({ botId: b, control: c, url, running: r }) => {
+    const offState = actions.listen('browser.state', ({ botId: b, control: c, url, running: r, window: w, canWindow: cw }) => {
       if (b !== botId || !live) return;
       setControl(c);
       setRunning(r);
+      setWindowed(w === true);
+      setCanWindow(cw === true);
       if (url) setPage((p) => (p.url ? p : { ...p, url }));
     });
     const offAction = actions.listen('browser.action', ({ botId: b, action }) => {
@@ -427,6 +440,16 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
     if (r?.ok) browserHelp.end(botId, request.runId);
   };
 
+  /* "Open in a Window" / "Keep It in the Canvas": the person's choice, said back in words. */
+  const moveTo = async (window: boolean): Promise<void> => {
+    setBusy(true);
+    flush();
+    const r = await actions.ask('browser.window', { botId, on: window });
+    setBusy(false);
+    /* Done is said by the status line over the page; only a refusal needs words of its own. */
+    if (r && !r.ok && r.text) actions.store.toast('warn', r.text);
+  };
+
   const go = (event: LiveBrowserInput): void => {
     send(event);
     seq.current += 1;
@@ -445,7 +468,10 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
           meta={page.title || splitAddress(page.url).host || (running === false ? 'Not open' : 'Connecting…')}
         />
         {running ? (
-          <span className={`btab__who${mine ? ' is-yours' : ''}`}>{mine ? 'You’re driving' : `${name} is driving`}</span>
+          <span className="btab__live" title={`What ${name}’s browser shows right now`}>
+            <span className="btab__live-dot" aria-hidden="true" />
+            Live
+          </span>
         ) : null}
       </PaneBar>
 
@@ -471,15 +497,15 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
             <Steps size={15} />
           </button>
         </Tooltip>
-        {running ? (
+        {running && !mine ? (
           <button
             type="button"
             className={`btn btn--sm btab__take${takeOverPrimary ? ' btn--primary' : ''}`}
             disabled={busy}
-            onClick={() => void take(mine ? 'handback' : 'takeover')}
+            onClick={() => void take('takeover')}
           >
-            {mine ? null : <Hand size={14} />}
-            {mine ? 'Hand Back' : 'Take Over'}
+            <Hand size={14} />
+            Take Over
           </button>
         ) : null}
       </div>
@@ -493,19 +519,44 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
               botId={botId}
               now={now}
               busy={busy}
+              windowed={windowed}
+              canWindow={canWindow}
               onTakeOver={() => void take('takeover')}
               onDecline={() => void decline(help)}
               onContinue={() => void proceed(help)}
+              onWindow={() => void moveTo(true)}
             />
           ) : null}
           {mine ? (
             <div className="btab__yours" role="status">
               <Hand size={15} />
               <p>
-                <strong>You have the browser.</strong> {name} waits until you hand it back.
+                <strong>You’re in control.</strong> {name} is waiting until you hand it back.
                 {help ? <span className="btab__yours-why"> It asked: {help.reason}</span> : null}
               </p>
               <span className="btab__yours-esc">Esc lets go of the keyboard</span>
+              {help?.kind === 'human_check' && canWindow && !windowed ? (
+                <Tooltip tip="For a site that won’t let you through in here. Opens this browser in its own window on your computer, still signed in.">
+                  <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={() => void moveTo(true)}>
+                    <ArrowOut size={13} />
+                    Open in a Window
+                  </button>
+                </Tooltip>
+              ) : null}
+              <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={() => void take('handback')}>
+                Hand Back
+              </button>
+            </div>
+          ) : running && !asking ? (
+            <NowLine name={name} step={steps[0]?.action ?? null} now={now} />
+          ) : null}
+          {windowed && !asking ? (
+            <div className="btab__windowed" role="status">
+              <ArrowOut size={14} />
+              <p>Also open in its own window on your computer, because you asked. Closing that window brings it back here.</p>
+              <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={() => void moveTo(false)}>
+                Keep It in the Canvas
+              </button>
             </div>
           ) : null}
 
@@ -667,9 +718,10 @@ function Address({ url, editable, onGo }: { url: string; editable: boolean; onGo
  * A bot asking for the person, at the top of its page: calm, and impossible to miss.
  *
  * A human check (a site asking the browser to prove it is a person) reads
- * differently: the person completes it -- in the browser window that opened,
- * or here with Take Over -- and presses Continue; Skip tells the agent to
- * move on without that site.
+ * differently: the person completes it here with Take Over and presses
+ * Continue; Skip tells the agent to move on without that site. Some sites
+ * only let a person through in a browser with a real window, so the card
+ * offers one -- the only way a window ever opens -- and says what it does.
  */
 function HelpPanel({
   request,
@@ -677,18 +729,24 @@ function HelpPanel({
   botId,
   now,
   busy,
+  windowed,
+  canWindow,
   onTakeOver,
   onDecline,
   onContinue,
+  onWindow,
 }: {
   request: BrowserHelpRequest;
   name: string;
   botId: Id;
   now: number;
   busy: boolean;
+  windowed: boolean;
+  canWindow: boolean;
   onTakeOver: () => void;
   onDecline: () => void;
   onContinue: () => void;
+  onWindow: () => void;
 }): JSX.Element {
   const check = request.kind === 'human_check';
   return (
@@ -698,8 +756,18 @@ function HelpPanel({
         <p className="bhelp__title">{check ? `${name} needs a human check` : `${name} needs you`}</p>
         <p className="bhelp__reason">{request.reason}</p>
         {check ? (
-          <p className="bhelp__wait">
-            Do it in the browser window that opened, or here with Take Over. {name} never answers these itself.
+          <p className="bhelp__how">
+            {windowed
+              ? `It’s also open in a window on your computer: do it there, or here with Take Over. ${name} never answers these itself.`
+              : `Press Take Over to do it yourself. ${name} never answers these itself.`}
+          </p>
+        ) : null}
+        {check && canWindow && !windowed ? (
+          <p className="bhelp__how">
+            Keeps asking? Some sites only trust a browser with its own window.{' '}
+            <button type="button" className="bhelp__link" disabled={busy} onClick={onWindow}>
+              Open it in a window
+            </button>
           </p>
         ) : null}
         <p className="bhelp__wait" title={`${name} carries on without you after that.`}>
@@ -721,6 +789,31 @@ function HelpPanel({
         ) : null}
       </div>
     </section>
+  );
+}
+
+/** How long the last step reads as what the agent is doing now, rather than what it did a while ago. */
+const NOW_MS = 20_000;
+
+/**
+ * One line over the page while the agent drives: that it is the agent's
+ * hands on it, and the last thing it did in words. Takes the place the
+ * "You're in control" bar takes when the person drives, so that slot always
+ * says who has the page.
+ */
+function NowLine({ name, step, now }: { name: string; step: BrowserAction | null; now: number }): JSX.Element {
+  const fresh = step !== null && Math.max(now, Date.now()) - Date.parse(step.at) < NOW_MS;
+  return (
+    <div className="btab__now" role="status">
+      <span className="btab__now-who">{name} is using the browser</span>
+      {fresh ? (
+        <span className="btab__now-what" title={step.label}>
+          {step.label}
+        </span>
+      ) : (
+        <span className="btab__now-what is-quiet">Take Over any time to use it yourself.</span>
+      )}
+    </div>
   );
 }
 

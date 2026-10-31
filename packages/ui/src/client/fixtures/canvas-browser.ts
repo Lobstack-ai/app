@@ -13,6 +13,12 @@
  *
  *   ?help=1      the request is already waiting when the app starts
  *   ?help=later  it arrives as an event three seconds after the app starts
+ *   ?help=check  a human check instead: the bank shows "Verify you are
+ *                human" and the card offers Take Over, Continue, and a
+ *                window for a site that will not let a person through here
+ *
+ * The browser has no window on the computer unless the person opens one
+ * ("Open in a Window"); here that only flips what the canvas says.
  *
  * The pages are drawn here, on a canvas, as JPEGs: two fictional sites, so no
  * real company's screens appear in a screenshot. The run's pictures are put
@@ -69,9 +75,10 @@ const BOX = {
   verify: { x: 476, y: 420, w: 328, h: 46 },
   last7: { x: 252, y: 186, w: 112, h: 34 },
   download: { x: 1108, y: 104, w: 140, h: 38 },
+  humanBox: { x: 500, y: 316, w: 280, h: 64 },
 } satisfies Record<string, PageBox>;
 
-type SceneName = 'pay-home' | 'pay-payouts' | 'bank-login' | 'bank-code' | 'bank-statement' | 'elsewhere';
+type SceneName = 'pay-home' | 'pay-payouts' | 'bank-login' | 'bank-code' | 'bank-check' | 'bank-statement' | 'elsewhere';
 
 interface SceneState {
   date?: string;
@@ -81,6 +88,8 @@ interface SceneState {
   user?: string;
   code?: string;
   verified?: boolean;
+  /** The human check's box, ticked by the person. */
+  ticked?: boolean;
   last7?: boolean;
   host?: string;
 }
@@ -90,6 +99,7 @@ const SCENES: Record<SceneName, { url: (s: SceneState) => string; title: string 
   'pay-payouts': { url: (s) => `https://dashboard.paylane.example/payouts${s.filtered ? '?date=2026-09-29&status=settled' : ''}`, title: 'Payouts · Paylane' },
   'bank-login': { url: () => 'https://portal.harborbank.example/signin', title: 'Sign in · Harbor Business' },
   'bank-code': { url: () => 'https://portal.harborbank.example/signin/verify', title: 'Verify it’s you · Harbor Business' },
+  'bank-check': { url: () => 'https://portal.harborbank.example/verify', title: 'Just a moment… · Harbor Business' },
   'bank-statement': { url: (s) => `https://portal.harborbank.example/accounts/4471/activity${s.last7 ? '?range=7d' : ''}`, title: 'Account activity · Harbor Business' },
   elsewhere: { url: (s) => `https://${s.host ?? 'example.com'}/`, title: 'A page' },
 };
@@ -332,7 +342,7 @@ function drawHarbor(g: CanvasRenderingContext2D, scene: SceneName, s: SceneState
   }
 
   /* The sign-in card */
-  rr(g, 420, 150, 440, scene === 'bank-code' ? 420 : 460, 16);
+  rr(g, 420, 150, 440, scene === 'bank-code' || scene === 'bank-check' ? 420 : 460, 16);
   g.fillStyle = '#ffffff';
   g.fill();
   g.strokeStyle = '#dbe2ea';
@@ -345,6 +355,28 @@ function drawHarbor(g: CanvasRenderingContext2D, scene: SceneName, s: SceneState
     field(g, BOX.password, s.user ? '••••••••••••' : '', 'Password', 'Password');
     button(g, BOX.signIn, 'Sign in', navy);
     text(g, 'Forgot your user ID?', 476, 540, 13.5, navy, 500);
+    return;
+  }
+  if (scene === 'bank-check') {
+    /* A made-up human check, in the shape every site's takes: a box only a person ticks. */
+    text(g, 'Just a moment…', 476, 210, 26, '#0f172a', 650);
+    text(g, 'Confirm you are a person to continue to Harbor.', 476, 248, 14, '#475569');
+    const b = BOX.humanBox;
+    rr(g, b.x, b.y, b.w, b.h, 8);
+    g.fillStyle = '#f8fafc';
+    g.fill();
+    g.strokeStyle = '#cbd5e1';
+    g.lineWidth = 1;
+    g.stroke();
+    rr(g, b.x + 18, b.y + 20, 24, 24, 4);
+    g.fillStyle = s.ticked ? navy : '#ffffff';
+    g.fill();
+    g.strokeStyle = s.ticked ? navy : '#94a3b8';
+    g.lineWidth = 1.5;
+    g.stroke();
+    if (s.ticked) text(g, '✓', b.x + 30, b.y + 33, 16, '#ffffff', 700, 'center');
+    text(g, 'I am human', b.x + 58, b.y + 33, 15, '#0f172a', 500);
+    text(g, 'Protected by a check the agent never answers itself.', 476, 430, 13, '#64748b');
     return;
   }
   /* The one-time code */
@@ -593,6 +625,8 @@ interface Session {
   helped: boolean;
   /** How big the pane shows the picture, in device pixels; live frames are drawn for it. */
   view: { width: number; height: number } | null;
+  /** The person opened it in a window on the computer too (browser.window). */
+  windowed: boolean;
 }
 
 const session: Session = {
@@ -606,6 +640,7 @@ const session: Session = {
   help: null,
   helped: false,
   view: null,
+  windowed: false,
 };
 
 function urlOf(): string {
@@ -634,17 +669,21 @@ function act(ctx: CanvasFixtureContext, tool: string, label: string, box: PageBo
 }
 
 function askForHelp(ctx: CanvasFixtureContext): BrowserHelpRequest {
+  const check = param('help') === 'check';
   const request: BrowserHelpRequest = {
     botId: BROWSING_BOT,
     runId: LIVE_RUN,
     threadId: BROWSING_THREAD,
-    reason: 'Harbor sent a 6-digit code to your phone. Type it in and press Verify, then hand the browser back.',
+    reason: check
+      ? 'portal.harborbank.example wants a human check — complete it in the browser here, then Continue.'
+      : 'Harbor sent a 6-digit code to your phone. Type it in and press Verify, then hand the browser back.',
     at: new Date().toISOString(),
     expiresAt: new Date(Date.now() + 10 * MIN).toISOString(),
+    ...(check ? { kind: 'human_check' as const, host: 'portal.harborbank.example', url: 'https://portal.harborbank.example/verify' } : {}),
   };
   session.help = request;
-  session.scene = 'bank-code';
-  session.state = { code: '' };
+  session.scene = check ? 'bank-check' : 'bank-code';
+  session.state = check ? {} : { code: '' };
   ctx.emit('browser.help', { request });
   return request;
 }
@@ -730,7 +769,7 @@ function stop(): void {
 }
 
 function state(ctx: CanvasFixtureContext): void {
-  ctx.emit('browser.state', { botId: BROWSING_BOT, control: session.control, url: urlOf(), running: true });
+  ctx.emit('browser.state', { botId: BROWSING_BOT, control: session.control, url: urlOf(), running: true, window: session.windowed, canWindow: !session.windowed });
 }
 
 /** The person's input, while they have the page: enough of a page to answer it. */
@@ -748,6 +787,7 @@ function input(ctx: CanvasFixtureContext, e: LiveBrowserInput): void {
     case 'click':
       if (session.scene === 'bank-code' && inside(BOX.verify, e.x, e.y) && (session.state.code ?? '').length === 6) go('bank-statement', {});
       if (session.scene === 'bank-statement' && inside(BOX.last7, e.x, e.y)) session.state = { last7: !session.state.last7 };
+      if (session.scene === 'bank-check' && inside(BOX.humanBox, e.x, e.y)) session.state = { ticked: true };
       break;
     case 'navigate':
       go('elsewhere', { host: new URL(e.url).host });
@@ -789,7 +829,7 @@ export function canvasBrowserFixture(method: string, params: Record<string, unkn
       return undefined;
     case 'browser.helpRequests': {
       const ask = param('help');
-      if (!announced && (ask === '1' || ask === 'later')) {
+      if (!announced && (ask === '1' || ask === 'later' || ask === 'check')) {
         announced = true;
         if (ask === 'later') {
           ctx.later(3_000, () => askForHelp(ctx));
@@ -840,6 +880,27 @@ export function canvasBrowserFixture(method: string, params: Record<string, unkn
       if (botId !== BROWSING_BOT) return undefined;
       if (session.control === 'person') input(ctx, params['event'] as LiveBrowserInput);
       return { ok: session.control === 'person' };
+    case 'browser.window': {
+      if (botId !== BROWSING_BOT) return undefined;
+      const on = params['on'] === true;
+      session.windowed = on;
+      ctx.later(40, () => state(ctx));
+      const result: MethodResults['browser.window'] = on
+        ? { ok: true, text: 'It is open in a window on this computer too. Do what the site asks there or here; closing the window brings it back to the canvas.' }
+        : { ok: true, text: 'It is back in the canvas.' };
+      return result;
+    }
+    case 'browser.continueHelp':
+      if (botId !== BROWSING_BOT) return undefined;
+      session.scene = 'bank-statement';
+      session.state = {};
+      endHelp(ctx, 'handed_back');
+      if (session.watching) {
+        stop();
+        heartbeat(ctx);
+        runScript(ctx, 900);
+      }
+      return { ok: true };
     case 'browser.declineHelp':
       if (botId !== BROWSING_BOT) return undefined;
       endHelp(ctx, 'declined');

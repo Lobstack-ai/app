@@ -214,6 +214,19 @@ export class CanvasState {
     this.#put({ kind: 'browser', key: `browser:${botId}`, botId }, true, true);
   }
 
+  /**
+   * An agent started browsing (canvas/browserAutoOpen.ts): its browser shows
+   * in the canvas without taking the keyboard -- in front when the canvas was
+   * closed or empty, behind (marked unseen) when the person is reading
+   * another tab there.
+   */
+  watchBrowser(botId: string): void {
+    const key = `browser:${botId}`;
+    const s = this.#snap;
+    const front = s.active === null || s.hidden || s.active === key;
+    this.#put({ kind: 'browser', key, botId }, front, false, true);
+  }
+
   openRoutine(routineId: string): void {
     this.#put({ kind: 'routine', key: `routine:${routineId}`, routineId }, true, true);
   }

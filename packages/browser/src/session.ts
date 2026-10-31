@@ -35,7 +35,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { BrowserContext, ElementHandle, Frame, Locator, Page, Response, Route } from 'playwright-core';
 import { resolveExecutablePath } from './config.js';
-import { canShowWindow, launchPersistent, launchTargets, markPrefersWindow, prefersWindow, type LaunchTarget } from './launch.js';
+import { canShowWindow, forgetWindow, launchPersistent, launchTargets, markPrefersWindow, prefersWindow, startsInWindow, type LaunchTarget } from './launch.js';
 import { detectChallenge, humanCheckSkipped, type Challenge } from './challenge.js';
 import { NOBODY_TO_ASK, resolveHumanCheck, type HumanCheckAsker, type HumanCheckResult } from './humanCheck.js';
 import { isPrivateAddress, type BrowsedPage } from './web.js';
@@ -89,7 +89,7 @@ export interface SessionOptions {
    * be asked, and a check is reported as skipped at once.
    */
   humanCheck?: HumanCheckAsker;
-  /** Whether a real window can be opened for a check. Defaults to launch.ts `canShowWindow`. */
+  /** Whether a real window can be opened at the person's request. Defaults to launch.ts `canShowWindow`. */
   canShowWindow?: () => boolean;
 }
 
@@ -130,10 +130,20 @@ export class BrowserSession {
   };
   private readonly asker: HumanCheckAsker;
   private readonly canShow: () => boolean;
-  /** Set once a window was opened for a check: this process stays in a window from then on. */
+  /**
+   * Set when the person asked for a window (`moveBrowser`): this process
+   * stays in one until they close it or ask to keep it in the canvas. Nothing
+   * else sets it -- the browser never opens a window by itself.
+   */
   private windowWanted = false;
   /** Whether the running browser has a window. */
   private headedNow = false;
+  /**
+   * The page a human check is waiting on, while one is (handToPerson). A
+   * window opened meanwhile is a new browser, so `moveBrowser` puts the new
+   * page here and says it moved.
+   */
+  private checking: { page: Page; moved: boolean } | null = null;
   /**
    * The one tab search pages and browser reads load in (Brandon, 2026-10-20:
    * reuse one tab rather than opening many). Not the active tab, so a page
@@ -344,13 +354,13 @@ export class BrowserSession {
     // Loaded here, not at the top of the file: every bot's run starts this
     // server, and most never open a page. The web tools need none of it.
     const { chromium } = await import('playwright-core');
-    /*
-     * In a window when a person passed a check for this profile in one (the
-     * site's pass belongs to that browser), or one was opened for a check in
-     * this process -- and only where a window can appear at all.
-     */
-    const headless =
-      this.options.headless && !((this.windowWanted || prefersWindow(this.options.userDataDir)) && this.canShow());
+    /* In the canvas only, unless the person asked for a window (launch.ts `startsInWindow`). */
+    const headless = !startsInWindow({
+      headless: this.options.headless,
+      wanted: this.windowWanted,
+      chosen: prefersWindow(this.options.userDataDir),
+      canShow: this.canShow(),
+    });
     const { context, target } = await launchPersistent(
       chromium,
       this.options.userDataDir,
@@ -399,6 +409,15 @@ export class BrowserSession {
       // Chromium died, or somebody closed the window. Drop it; the next call
       // launches a fresh one rather than throwing "target closed" forever.
       if (this.context === context) {
+        /*
+         * A person closing the window they opened means "not in a window":
+         * the next start is back in the canvas, and so is every run after.
+         * (A relaunch of ours clears `this.context` first, so never lands here.)
+         */
+        if (this.headedNow && this.options.headless) {
+          this.windowWanted = false;
+          forgetWindow(this.options.userDataDir);
+        }
         this.context = null;
         this.refs = null;
         this.activeIndex = 0;
@@ -837,92 +856,145 @@ export class BrowserSession {
     const abandon = (): void => ticket.cancel();
     check.signal?.addEventListener('abort', abandon, { once: true });
     const restore = this.activeIndex;
-    let current = page;
-    let relaunched = false;
+    const waiting = { page, moved: false };
+    this.checking = waiting;
     try {
       const result = await resolveHumanCheck({
         ticket,
-        show: async () => {
-          const shown = await this.showForCheck(current);
-          current = shown.page;
-          relaunched = shown.relaunched;
-        },
+        show: async () => this.showForCheck(waiting.page),
         recheck: async () => {
+          const current = waiting.page;
           if (current.isClosed()) return false;
           await current.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => undefined);
           const clear = async (): Promise<boolean> =>
             detectChallenge({ html: await current.content().catch(() => ''), url: current.url() }) === null;
           if (await clear()) return true;
-          /* Passed elsewhere -- in the window, or by Take Over on another tab -- and this tab still shows the old page: load it once more. */
+          /* Passed elsewhere -- in a window, or by Take Over on another tab -- and this tab still shows the old page: load it once more. */
           await current.reload({ waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs }).catch(() => undefined);
           return clear();
         },
         onWaiting: check.onWaiting,
       });
-      if (result.passed && this.headedNow) markPrefersWindow(this.options.userDataDir);
+      /* Passed in a window the person opened for it: the site's pass belongs to a windowed browser, so this profile keeps one (launch.ts). */
+      if (result.passed && this.headedNow && this.windowWanted) markPrefersWindow(this.options.userDataDir);
       console.error(`[harness-browser] human check on ${found.host}: ${result.passed ? 'passed' : result.why}`);
-      return { result, page: current };
+      return { result, page: waiting.page };
     } finally {
+      this.checking = null;
       check.signal?.removeEventListener('abort', abandon);
-      /* The agent's own tab is the active one again; a relaunch put it first. */
-      this.activeIndex = relaunched ? 0 : restore;
+      /* The agent's own tab is the active one again; a move to or from a window put it first. */
+      this.activeIndex = waiting.moved ? 0 : restore;
     }
   }
 
   /**
-   * Put a check page in front of the person: the active tab, so the live
-   * pane shows it and Take Over drives it, and in a real window when this
-   * computer has a screen and the browser has none yet. Same profile, so what
-   * the person passes is what the agent's browser holds afterwards.
+   * Put a check page in front of the person: the active tab, so the canvas
+   * shows it and Take Over drives it there. No window opens for it (Brandon,
+   * 2026-10-30: one browser, in the canvas). A site that will not let a
+   * person through in here gets "Open in a window" on the card, which is
+   * `moveBrowser` -- the person's choice, never the browser's.
    */
-  private async showForCheck(page: Page): Promise<{ page: Page; relaunched: boolean }> {
-    let target = page;
-    let relaunched = false;
-    if (!this.headedNow && this.canShow()) {
-      const checkUrl = page.url();
-      const reader = page === this.readerTab;
-      const publicOnly = this.publicOnly.has(page);
-      const active = this.activePage();
-      const agentUrl = active && active !== page ? active.url() : '';
-      if (await this.relaunchInWindow()) {
-        relaunched = true;
-        const context = await this.ensureContext();
-        const first = this.livePages(context)[0] ?? (await context.newPage());
-        if (agentUrl && agentUrl !== 'about:blank' && this.policy.allows(agentUrl).ok) {
-          await first.goto(agentUrl, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs }).catch(() => undefined);
-        }
-        target = reader || agentUrl ? await context.newPage() : first;
-        if (reader) this.readerTab = target;
-        if (publicOnly) this.publicOnly.add(target);
-        await target.goto(checkUrl, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs }).catch(() => undefined);
-      }
-    }
+  private async showForCheck(page: Page): Promise<void> {
     const context = this.context;
-    if (context) {
-      const index = this.livePages(context).indexOf(target);
-      if (index >= 0) this.activeIndex = index;
-      await target.bringToFront().catch(() => undefined);
-    }
-    return { page: target, relaunched };
+    if (!context) return;
+    const index = this.livePages(context).indexOf(page);
+    if (index >= 0) this.activeIndex = index;
   }
 
-  /** Close the headless browser and start it again in a window. False, and headless again, when a window will not open. */
-  private async relaunchInWindow(): Promise<boolean> {
+  /** Whether the running browser has a window on this computer. */
+  get windowed(): boolean {
+    return this.headedNow;
+  }
+
+  /** Whether "Open in a window" can do anything here: no window yet, and a screen to put one on. */
+  canOpenWindow(): boolean {
+    return !this.headedNow && this.canShow();
+  }
+
+  /**
+   * The person's "Open in a window" (true) or "Keep it in the canvas" (false).
+   *
+   * Moving is a relaunch on the same profile -- Chromium cannot give a
+   * running headless browser a window -- so cookies and sign-ins carry over
+   * and what was on screen is loaded again; a half-typed form does not. It
+   * is only done while the agent is not mid-step: a human check is waiting
+   * (its tool call is paused), or the person has taken over. Otherwise
+   * "keep it in the canvas" takes effect from the next start, and "open"
+   * asks the person to take over first.
+   */
+  async moveBrowser(toWindow: boolean): Promise<ToolOutcome> {
+    if (toWindow) {
+      if (this.headedNow) return { text: 'It is already open in a window on this computer.' };
+      if (!this.canShow()) return { text: 'This computer has no screen to open a window on, so the browser stays in the canvas.', isError: true };
+    } else {
+      forgetWindow(this.options.userDataDir);
+      this.windowWanted = false;
+      if (!this.headedNow) return { text: 'It is in the canvas.' };
+    }
+    const quiet = this.checking !== null || this.driver === 'person';
+    if (!this.context || !quiet) {
+      return toWindow
+        ? { text: 'Take over first: the agent is using its browser right now.', isError: true }
+        : { text: 'It stays in the canvas from its next start. The window closes when this run is done with it.' };
+    }
+
+    const check = this.checking;
+    const checkPage = check && !check.page.isClosed() ? check.page : null;
+    const checkUrl = checkPage?.url() ?? '';
+    const reader = checkPage !== null && checkPage === this.readerTab;
+    const publicOnly = checkPage !== null && this.publicOnly.has(checkPage);
+    const active = this.activePage();
+    const activeUrl = active && active !== checkPage ? active.url() : '';
+    const person = this.driver === 'person';
+
+    const moved = await this.relaunch(toWindow);
+    const context = await this.ensureContext();
+    const load = (p: Page, url: string): Promise<unknown> =>
+      p.goto(url, { waitUntil: 'domcontentloaded', timeout: this.options.navigationTimeoutMs }).catch(() => undefined);
+    const first = this.livePages(context)[0] ?? (await context.newPage());
+    /* The person's own page is theirs wherever it is; the agent's only where the list allows. */
+    if (activeUrl && activeUrl !== 'about:blank' && (person || this.policy.allows(activeUrl).ok)) await load(first, activeUrl);
+    let shown = first;
+    if (check && checkUrl) {
+      shown = reader || activeUrl ? await context.newPage() : first;
+      if (reader) this.readerTab = shown;
+      if (publicOnly) this.publicOnly.add(shown);
+      await load(shown, checkUrl);
+      check.page = shown;
+      check.moved = true;
+    }
+    const index = this.livePages(context).indexOf(shown);
+    if (index >= 0) this.activeIndex = index;
+    if (!moved) {
+      return toWindow
+        ? { text: 'A window would not open on this computer, so the browser stays in the canvas.', isError: true }
+        : { text: 'This browser is set to always open in a window here (HARNESS_BROWSER_HEADED).', isError: true };
+    }
+    if (toWindow) await shown.bringToFront().catch(() => undefined);
+    return {
+      text: toWindow
+        ? 'It is open in a window on this computer too. Do what the site asks there or here; closing the window brings it back to the canvas.'
+        : 'It is back in the canvas.',
+    };
+  }
+
+  /** Close the browser and start it again, in a window or not. Whether it ended up as asked. */
+  private async relaunch(toWindow: boolean): Promise<boolean> {
     const old = this.context;
     this.context = null;
     this.refs = null;
     this.readerTab = null;
     this.activeIndex = 0;
     await old?.close().catch(() => undefined);
-    this.windowWanted = true;
+    this.windowWanted = toWindow;
     try {
       await this.ensureContext();
-      return this.headedNow;
+      return this.headedNow === toWindow;
     } catch (error) {
-      console.error(`[harness-browser] could not open a window for the check: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+      console.error(`[harness-browser] could not ${toWindow ? 'open a window' : 'restart in the canvas'}: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
       this.windowWanted = false;
       await this.ensureContext();
-      return false;
+      return !toWindow;
     }
   }
 

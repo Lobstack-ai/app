@@ -11,6 +11,8 @@ import { RunFilmstrip } from './RunFilmstrip.js';
 import { BrowserHelpChip, HelpRequests, hearHelp, type HelpDeps } from './HelpRequests.js';
 import { browserHelp, timeLeft } from './browserHelp.js';
 import { shotsOf } from './browserSteps.js';
+import { OpenedRuns, isBrowserStep, shouldOpenBrowser } from './browserAutoOpen.js';
+import { canvasState } from '../../lib/canvasState.js';
 
 async function setup() {
   const store = new Store();
@@ -75,16 +77,19 @@ describe('a request for help, in the window', () => {
         kind: 'human_check',
         host: 'clutch.co',
         url: 'https://clutch.co/profile/x',
-        reason: 'clutch.co wants a human check — open it, complete the check, then Continue.',
+        reason: 'clutch.co wants a human check — complete it in the browser here, then Continue.',
       }),
     );
     const html = wrap(<BrowserTab botId={BROWSING_BOT} />);
     expect(html).toContain('Ledger needs a human check');
-    expect(html).toContain('clutch.co wants a human check — open it, complete the check, then Continue.');
+    expect(html).toContain('clutch.co wants a human check — complete it in the browser here, then Continue.');
     expect(html).toContain('Skip');
     expect(html).not.toContain('Not Now');
     expect(html).toMatch(/btn--primary"[^>]*>Continue</);
     expect(html).toContain('never answers these itself');
+    // No window opened by itself, so the card never points at one.
+    expect(html).not.toContain('window that opened');
+    expect(html).toContain('Press Take Over to do it yourself');
   });
 
   it('hears a request once, though the list on start repeats the event', () => {
@@ -190,5 +195,52 @@ describe('the listener', () => {
   it('renders nothing of its own', async () => {
     const { wrap } = await setup();
     expect(wrap(<HelpRequests />)).toBe('');
+  });
+});
+
+describe('the canvas opens on an agent that starts browsing', () => {
+  it('once per run, for a live run on screen, and only where the canvas is a pane or already open', () => {
+    expect(shouldOpenBrowser({ seen: false, onScreen: true, open: false, wide: true })).toBe(true);
+    expect(shouldOpenBrowser({ seen: false, onScreen: true, open: true, wide: false })).toBe(true);
+    // A sheet over the conversation on a phone: the run's Watch the Browser is the way in.
+    expect(shouldOpenBrowser({ seen: false, onScreen: true, open: false, wide: false })).toBe(false);
+    // Already had its turn, or the person closed the tab: never again for this run.
+    expect(shouldOpenBrowser({ seen: true, onScreen: true, open: true, wide: true })).toBe(false);
+    expect(shouldOpenBrowser({ seen: false, onScreen: false, open: true, wide: true })).toBe(false);
+  });
+
+  it('counts the browser tools, not the sign-in note or anything else', () => {
+    expect(isBrowserStep('browser/browser_navigate')).toBe(true);
+    expect(isBrowserStep('browser/browser_click')).toBe(true);
+    expect(isBrowserStep('browser/browser_signin_required')).toBe(false);
+    expect(isBrowserStep('browser/web_search')).toBe(false);
+    expect(isBrowserStep('files/read')).toBe(false);
+  });
+
+  it('remembers a bounded number of runs', () => {
+    const runs = new OpenedRuns(2);
+    runs.add('a');
+    runs.add('b');
+    runs.add('b');
+    expect(runs.has('a')).toBe(true);
+    runs.add('c');
+    expect(runs.has('a')).toBe(false);
+    expect(runs.has('c')).toBe(true);
+  });
+
+  it('puts the browser in front of a closed canvas without the keyboard, and behind a tab the person is reading', () => {
+    canvasState.close();
+    canvasState.watchBrowser(BROWSING_BOT);
+    let snap = canvasState.getSnapshot();
+    expect(snap.active).toBe(`browser:${BROWSING_BOT}`);
+    expect(snap.focus).toBe(false);
+    expect(snap.hidden).toBe(false);
+
+    canvasState.openRun(REPLAY_RUN);
+    canvasState.watchBrowser('bot_other');
+    snap = canvasState.getSnapshot();
+    expect(snap.active).toBe(`run:${REPLAY_RUN}`);
+    expect(snap.unseen).toContain('browser:bot_other');
+    canvasState.close();
   });
 });

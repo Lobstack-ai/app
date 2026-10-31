@@ -3,8 +3,8 @@
  *
  * When a page in the agent's browser asks it to prove it is a person -- a
  * Cloudflare "Just a moment...", DuckDuckGo's "bots use DuckDuckGo too", a
- * reCAPTCHA wall -- the tool call that met it PAUSES. The page is shown (the
- * live pane, and a real window when this computer has a screen), the app puts
+ * reCAPTCHA wall -- the tool call that met it PAUSES. The page is shown in
+ * the canvas (no window opens by itself; see session.ts), the app puts
  * a Needs You card up ("<host> wants a human check -- open it, complete the
  * check, then Continue"), and:
  *
@@ -17,8 +17,8 @@
  *                 note is left in Needs You for later, without waiting
  *
  * Nothing in this package answers a check. The browser does nothing on the
- * page while it waits; the person does it in their own window, or by Take
- * Over in the pane.
+ * page while it waits; the person does it by Take Over in the canvas, or in
+ * a window they chose to open for a site that will not let them through there.
  *
  * HOW THE ASK TRAVELS. The browser server is a process the ENGINE starts over
  * stdio, so it cannot call the daemon's methods. The daemon gives it the path
@@ -67,7 +67,7 @@ export type HumanCheckAsker = (request: HumanCheckRequest) => HumanCheckTicket;
  */
 export async function resolveHumanCheck(deps: {
   ticket: HumanCheckTicket;
-  /** Put the page in front of the person: the pane, and a window when there is a screen. */
+  /** Put the page in front of the person, in the canvas. */
   show: () => Promise<void>;
   /** After Continue: true when the page is no longer a check. */
   recheck: () => Promise<boolean>;
@@ -80,7 +80,7 @@ export async function resolveHumanCheck(deps: {
   try {
     await deps.show();
   } catch {
-    /* The pane still shows the page; a window that would not open is not a reason to stop asking. */
+    /* Showing the page failed; the card is up all the same, and Take Over still finds a page. */
   }
   const tick = deps.onWaiting ? setInterval(deps.onWaiting, deps.everyMs ?? 15_000) : null;
   let answer: HumanCheckAnswer;

@@ -37,7 +37,7 @@ afterAll(async () => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-function session(asker: HumanCheckAsker): BrowserSession {
+function session(asker: HumanCheckAsker, canShowWindow = false): BrowserSession {
   const dir = mkdtempSync(join(tmpdir(), 'hc-session-'));
   dirs.push(dir);
   return new BrowserSession({
@@ -46,7 +46,7 @@ function session(asker: HumanCheckAsker): BrowserSession {
     headless: true,
     navigationTimeoutMs: 20_000,
     humanCheck: asker,
-    canShowWindow: () => false,
+    canShowWindow: () => canShowWindow,
   });
 }
 
@@ -168,4 +168,78 @@ describe('a human check in the agent’s browser', () => {
       await s.close();
     }
   }, 60_000);
+
+  it('opens no window by itself, even on a computer with a screen: the check is shown in the canvas', async () => {
+    passed = false;
+    let windowedWhileAsked: boolean | null = null;
+    let s!: BrowserSession;
+    const asker: HumanCheckAsker = (request) => {
+      const inner = person('continue', () => (passed = true))(request);
+      return { ...inner, answered: inner.answered.then((a) => ((windowedWhileAsked = s.windowed), a)) };
+    };
+    s = session(asker, true);
+    try {
+      const r = await s.navigate(`${base}/check?q=canvas`);
+      expect(r.text).toContain('thoughtbot services');
+      expect(windowedWhileAsked).toBe(false);
+      expect(s.windowed).toBe(false);
+      /* One browser, one tab: nothing was relaunched or opened beside it. */
+      expect((await s.tabs()).text).toMatch(/^1 tab/);
+    } finally {
+      await s.close();
+    }
+  }, 60_000);
+
+  it('a window only at the person’s word, and only while the agent is not mid-step', async () => {
+    passed = true;
+    const noScreen = session(person('skip'), false);
+    const screen = session(person('skip'), true);
+    try {
+      await noScreen.navigate(`${base}/one`);
+      expect(noScreen.canOpenWindow()).toBe(false);
+      expect(await noScreen.moveBrowser(true)).toMatchObject({ isError: true, text: expect.stringMatching(/no screen/) });
+
+      await screen.navigate(`${base}/one`);
+      expect(screen.canOpenWindow()).toBe(true);
+      /* The agent has the browser and no check is waiting: nothing moves under it. */
+      expect(await screen.moveBrowser(true)).toMatchObject({ isError: true, text: expect.stringMatching(/Take over first/) });
+      expect(screen.windowed).toBe(false);
+      /* Keeping it in the canvas is always fine, and changes nothing here. */
+      expect(await screen.moveBrowser(false)).toMatchObject({ text: 'It is in the canvas.' });
+    } finally {
+      await noScreen.close();
+      await screen.close();
+    }
+  }, 60_000);
+
+  /* Needs a screen: run under xvfb-run to see the window open and close. */
+  it.skipIf(!process.env.DISPLAY)('Open in a window during a check moves the page there, and back to the canvas', async () => {
+    passed = false;
+    let s!: BrowserSession;
+    const asker: HumanCheckAsker = () => ({
+      opened: Promise.resolve('waiting'),
+      answered: (async () => {
+        await new Promise((r) => setTimeout(r, 100));
+        const out = await s.moveBrowser(true);
+        expect(out.isError).toBeFalsy();
+        expect(s.windowed).toBe(true);
+        passed = true;
+        return 'continue' as const;
+      })(),
+      cancel: () => undefined,
+    });
+    s = session(asker, true);
+    try {
+      const r = await s.navigate(`${base}/check?q=window`);
+      expect(r.text).toContain('thoughtbot services');
+      expect(s.windowed).toBe(true);
+      s.setControl('person');
+      expect(await s.moveBrowser(false)).toMatchObject({ text: 'It is back in the canvas.' });
+      expect(s.windowed).toBe(false);
+      s.setControl('bot');
+      expect((await s.current()).text).toContain('/check?q=window');
+    } finally {
+      await s.close();
+    }
+  }, 90_000);
 });

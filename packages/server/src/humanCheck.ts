@@ -57,7 +57,7 @@ export function answerFor(outcome: HelpOutcome): CheckAnswer {
 
 /** The sentence on the card. The same words the browser package uses. */
 export function checkReason(host: string): string {
-  return `${host} wants a human check — open it, complete the check, then Continue.`;
+  return `${host} wants a human check — complete it in the browser here, then Continue.`;
 }
 
 const MAX_NOTES = 20;

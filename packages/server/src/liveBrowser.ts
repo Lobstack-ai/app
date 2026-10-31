@@ -173,7 +173,7 @@ export class LiveBrowserHub {
         const state: DriverState = { control, url: String(m.url ?? ''), title: String(m.title ?? '') };
         const before = this.drivers.get(botId)?.control;
         this.drivers.set(botId, state);
-        this.bus.emit('browser.state', { botId, control, url: state.url, running: m.running !== false });
+        this.bus.emit('browser.state', { botId, control, url: state.url, running: m.running !== false, window: m.window === true, canWindow: m.canWindow === true });
         if (before !== control) for (const l of this.controlListeners) l(botId, state);
       } else if (m.type === 'action') {
         const { tool, label, box, url, at } = m as unknown as LiveAction;
@@ -348,6 +348,31 @@ export class LiveBrowserHub {
       });
       socket.on('error', () => done(null));
       socket.write(`${JSON.stringify({ type: 'filledcheck', id })}\n`);
+    });
+  }
+
+  /**
+   * The person's "Open in a window" (on) or "Keep it in the canvas" (off) for
+   * a bot's browser (browser session.ts `moveBrowser`). A connection of its
+   * own, like `fill`: a window is a relaunch, which can take a few seconds.
+   * The watchers hear the new state over their own link.
+   */
+  async window(botId: Id, on: boolean, timeoutMs = 60_000): Promise<{ ok: boolean; text: string }> {
+    const socket = await this.open(botId);
+    if (!socket) return { ok: false, text: 'The agent’s browser is not open right now.' };
+    const id = randomBytes(6).toString('hex');
+    return new Promise((resolve) => {
+      const done = (r: { ok: boolean; text: string }): void => {
+        clearTimeout(t);
+        socket.destroy();
+        resolve(r);
+      };
+      const t = setTimeout(() => done({ ok: false, text: 'The browser did not answer in time.' }), timeoutMs);
+      this.lines(socket, (m) => {
+        if (m.type === 'windowed' && m.id === id) done({ ok: m.ok === true, text: typeof m.text === 'string' ? m.text : '' });
+      });
+      socket.on('error', () => done({ ok: false, text: 'The agent’s browser closed.' }));
+      socket.write(`${JSON.stringify({ type: 'window', id, on })}\n`);
     });
   }
 

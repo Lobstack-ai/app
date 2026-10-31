@@ -106,6 +106,55 @@ describe('the live browser hub', () => {
   }, 30_000);
 });
 
+describe('a window, at the person’s word', () => {
+  it('relays Open in a window and Keep it in the canvas, and says in the state where the browser is', async () => {
+    const profile = tmp('hub-window-');
+    let windowed = false;
+    const asked: boolean[] = [];
+    const session = {
+      control: 'bot' as const,
+      setControl: () => undefined,
+      activePage: () => null,
+      get windowed() {
+        return windowed;
+      },
+      canOpenWindow: () => !windowed,
+      moveBrowser: async (on: boolean) => {
+        asked.push(on);
+        windowed = on;
+        return { text: on ? 'It is open in a window on this computer too.' : 'It is back in the canvas.' };
+      },
+    };
+    const path = liveSocketPath(profile);
+    const live = new LiveChannel(session, path, 'tok');
+    await live.start();
+    const events: Array<{ event: string; data: unknown }> = [];
+    const store = openStore({ file: ':memory:' });
+    const ada = store.bots.create({ name: 'Ada', role: '', systemPrompt: '' });
+    const hub = new LiveBrowserHub({ emit: (event: string, data: unknown) => void events.push({ event, data }) } as never, () => ['p'], { pathFor: () => path, token: 'tok' });
+    const deps = { store, liveBrowser: hub } as unknown as RpcDeps;
+    const call = <T,>(m: string, p: unknown) => dispatch(m, p, deps) as Promise<T>;
+    try {
+      expect(await call('browser.watch', { botId: ada.id })).toEqual({ ok: true });
+      await wait(200);
+      expect(events.find((e) => e.event === 'browser.state')?.data).toMatchObject({ window: false, canWindow: true });
+
+      expect(await call('browser.window', { botId: ada.id, on: true })).toEqual({ ok: true, text: 'It is open in a window on this computer too.' });
+      await wait(200);
+      expect(events.filter((e) => e.event === 'browser.state').at(-1)?.data).toMatchObject({ window: true, canWindow: false });
+      expect(await call('browser.window', { botId: ada.id, on: false })).toMatchObject({ ok: true });
+      expect(asked).toEqual([true, false]);
+      await expect(call('browser.window', { botId: ada.id, on: 'yes' })).rejects.toThrow(/keep it in the canvas/);
+
+      const nobody = new LiveBrowserHub({ emit: () => undefined } as never, () => ['n'], { pathFor: () => join(tmpdir(), 'no-such-window.sock') });
+      expect(await nobody.window(ada.id, true)).toEqual({ ok: false, text: 'The agent’s browser is not open right now.' });
+    } finally {
+      hub.close();
+      await live.stop();
+    }
+  }, 20_000);
+});
+
 describe('a picture of the browser after each step that acted on it', () => {
   it('lands on the step, not in the model’s context or the thread', async () => {
     const dir = tmp('shots-');

@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -34,6 +34,7 @@
     "browser.unwatch",
     "browser.view",
     "browser.watch",
+    "browser.window",
     "card.list",
     "card.remove",
     "card.reveal",

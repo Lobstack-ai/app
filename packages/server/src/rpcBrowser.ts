@@ -155,10 +155,15 @@ export function checkBrowserInput(raw: unknown): LiveBrowserInput {
   }
 }
 
-type Methods = Methods0 | 'browser.view' | 'browser.continueHelp' | 'browser.checkNotes' | 'browser.dismissCheckNote';
+type Methods = Methods0 | 'browser.view' | 'browser.continueHelp' | 'browser.window' | 'browser.checkNotes' | 'browser.dismissCheckNote';
 export const browserHandlers: { [M in Methods]: Handler<M> } = {
   /* Human checks (humanCheck.ts): Continue on the card, and the notes unattended runs left. */
   'browser.continueHelp': (p, deps) => ({ ok: hub(deps).help.proceed(bot(deps, p.botId)) }),
+  /* The person's "Open in a window" / "Keep it in the canvas" (browser session.ts `moveBrowser`). */
+  'browser.window': async (p, deps) => {
+    if (typeof p.on !== 'boolean') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Open in a window, or keep it in the canvas.');
+    return hub(deps).window(bot(deps, p.botId), p.on);
+  },
   'browser.checkNotes': (_p, deps) => deps.humanChecks?.list() ?? [],
   'browser.dismissCheckNote': (p, deps) => ({ ok: deps.humanChecks?.dismiss(String(p.id ?? '')) ?? false }),
   /* A bot's request for help (B2). See browserHelp.ts. */
