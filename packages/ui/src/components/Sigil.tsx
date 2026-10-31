@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { autoAvatar, avatarHue, readAvatar } from '@harness/core';
+import { autoAvatar, readAvatar } from '@harness/core';
 import { useOptionalAppState } from '../state/app.js';
 import { StockFigure } from './avatars.js';
 import './sigil.css';
@@ -7,10 +7,10 @@ import './sigil.css';
 /**
  * An agent's face.
  *
- * 2026-10-30: every agent is one of Lobstack's characters (avatars.tsx) --
- * the one it picked, or, until it picks, the one its id lands on
- * (`autoAvatar`, a pure function of the id, so it survives a rename and two
- * clients agree without syncing anything). An uploaded picture wins over
+ * 2026-10-30: every agent is Lob, Lobstack's mascot (avatars.tsx), in a head
+ * shape and colour of its own -- the ones it picked, or, until it picks, the
+ * ones its id lands on (`autoAvatar`, a pure function of the id, so it
+ * survives a rename and two clients agree without syncing anything). An uploaded picture wins over
  * both. The tile is a rounded square rather than a circle on purpose: in a
  * product where people and agents both appear, round is a person.
  *
@@ -80,7 +80,7 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
     );
   }
 
-  const character = picture.kind === 'stock' ? picture.id : id ? autoAvatar(id) : null;
+  const character = picture.kind === 'stock' ? { id: picture.id, hue: picture.hue } : id ? autoAvatar(id) : null;
 
   // No id and no picture means no identity yet -- a placeholder in the
   // new-agent form, a message whose author has been deleted. A neutral tile.
@@ -99,13 +99,14 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
 
   return (
     <span
-      className={`sigil sigil--char av-h${avatarHue(character)}${extra}`}
+      className={`sigil sigil--char av-h${character.hue}${extra}`}
       style={{ width: size, height: size }}
       role="img"
       aria-label={label}
-      data-character={character}
+      data-character={character.id}
+      data-hue={character.hue}
     >
-      <StockFigure id={character} size={size} />
+      <StockFigure id={character.id} size={size} />
     </span>
   );
 }

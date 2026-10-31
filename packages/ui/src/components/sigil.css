@@ -4,8 +4,8 @@
  * The tile is a rounded square, not a circle: in a product where people and
  * agents both appear in the same list, round should mean a person.
  *
- * 2026-10-30: a character in its own hue (avatars.tsx), and nothing round
- * the tile. There used to be a ring for the agent's state -- solid, or
+ * 2026-10-30: Lob, the mascot, in the agent's head shape and hue
+ * (avatars.tsx), and nothing round the tile. There used to be a ring for the agent's state -- solid, or
  * breathing -- drawn as an outer box-shadow, which read as a glow on every
  * avatar and doubled the presence dot beside the name. State is that dot now
  * (rail.css `.pip`), and the face is only a face.
@@ -66,10 +66,10 @@
 }
 
 /* ---------------------------------------------------------------- */
-/* The characters                                                    */
+/* Lob                                                               */
 /* ---------------------------------------------------------------- */
 
-/* A character's tile is its own hue; the slot comes from core's list. */
+/* The tile is the agent's hue; the slot comes from its avatar value. */
 .sigil--char {
   background: var(--av-bg);
 }
@@ -86,30 +86,46 @@
 .av-h10 { --av-bg: var(--av-10-bg); --av-body: var(--av-10-body); --av-deep: var(--av-10-deep); }
 .av-h11 { --av-bg: var(--av-11-bg); --av-body: var(--av-11-body); --av-deep: var(--av-11-deep); }
 
-/* The five paints, named in avatars.tsx: body, deep, tile, ink, eye. */
+/* The four paints, named in avatars.tsx: body, deep, ink, eye. */
 .av-b { fill: var(--av-body); }
 .av-d { fill: var(--av-deep); }
-.av-t { fill: var(--av-bg); }
 .av-k { fill: var(--av-ink); }
 .av-e { fill: var(--av-eye); }
 
 .av-sb,
 .av-sd,
-.av-st,
 .av-sk,
 .av-se {
   fill: none;
 }
 
+/* A faceted head is filled AND stroked in the body, to round its corners. */
+.av-b.av-sb {
+  fill: var(--av-body);
+}
+
 .av-sb { stroke: var(--av-body); }
 .av-sd { stroke: var(--av-deep); }
-.av-st { stroke: var(--av-bg); }
 .av-sk { stroke: var(--av-ink); }
 .av-se { stroke: var(--av-eye); }
 
-/* Glints and mouths only from 22px up: at 14px they are noise in the eye. */
-.sigil.is-small .av-fine {
+/* Glints, mouth and cheeks only from 22px up: at 14px they are noise. */
+.sigil.is-small .av-fine,
+.mascot.is-small .av-fine {
   display: none;
+}
+
+/* Lob on its own, with no tile: a welcome screen, an empty state. */
+.mascot {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+
+.mascot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 /* ---------------------------------------------------------------- */
