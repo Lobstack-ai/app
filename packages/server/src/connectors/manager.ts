@@ -14,6 +14,7 @@ import { browsersPath, driverDir, engineState, installBrowserEngine, usesDownloa
 import { linearAuthorization } from './signIn.js';
 import { parseWatchedAddresses, type WalletChain } from '../builtin/wallet.js';
 import { isDiscordToken, isTelegramToken } from '../builtin/messaging.js';
+import { isServiceAccountToken } from '../builtin/onepassword-token.js';
 import {
   MCP_OAUTH_KEY,
   bearer,
@@ -468,6 +469,34 @@ function walletRecipe(kind: string, chain: WalletChain): Recipe {
           LOBSTACK_WALLET_ADDRESSES: parsed.ok ? parsed.addresses.join(',') : '',
           LOBSTACK_WALLET_LABEL: catalogEntry(kind)?.label ?? kind,
         },
+      };
+    },
+  };
+}
+
+/**
+ * 1Password by service account token, through the built-in server
+ * (builtin/onepassword.ts). The token goes in the environment, never argv;
+ * "Allow changes" adds the one write tool, which still asks a person.
+ */
+function onePasswordVaultRecipe(): Recipe {
+  return {
+    validate: (_c, s) => {
+      const token = (s.token ?? '').trim();
+      if (!token) return 'A service account token is required.';
+      if (!isServiceAccountToken(token)) {
+        return 'That does not look like a 1Password service account token: it starts with ops_. Copy it again from the service account in 1Password.';
+      }
+      return null;
+    },
+    toSpec: (name, c, s) => {
+      const { command, args } = builtinServerCommand();
+      return {
+        name,
+        transport: 'stdio',
+        command,
+        args: [...args, '--server=onepassword'],
+        env: { OP_SERVICE_ACCOUNT_TOKEN: (s.token ?? '').trim(), ...(allowsWrites(c) ? { LOBSTACK_ONEPASSWORD_WRITES: '1' } : {}) },
       };
     },
   };
@@ -1145,6 +1174,7 @@ const RECIPES: Record<string, Recipe> = {
   metamask: walletRecipe('metamask', 'evm'),
   'coinbase-wallet': walletRecipe('coinbase-wallet', 'evm'),
   phantom: walletRecipe('phantom', 'solana'),
+  '1password-vault': onePasswordVaultRecipe(),
   telegram: botTokenRecipe('telegram'),
   discord: botTokenRecipe('discord'),
   'figma-desktop': localHttpRecipe('figma-desktop'),

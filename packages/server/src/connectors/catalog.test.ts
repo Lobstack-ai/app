@@ -119,7 +119,8 @@ describe('the connector library', () => {
 
   it('keeps the replaced local packages for old rows, and offers only their hosted replacements', () => {
     // Built-in kinds are legacy too, but were replaced by nothing: see below.
-    const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy && !e.builtIn).map((e) => e.kind);
+    // 1Password's desktop-app kind was replaced by its service-account kind; tested on its own below.
+    const legacy = CONNECTOR_CATALOG.filter((e) => e.legacy && !e.builtIn && e.kind !== '1password').map((e) => e.kind);
     expect(legacy.sort()).toEqual(['airtable', 'alchemy', 'gitlab', 'linear', 'notion', 'sentry', 'stripe', 'supabase']);
     const offered = offeredCatalog().map((e) => e.kind);
     for (const k of legacy) {
@@ -630,7 +631,38 @@ describe('the team batch: Salesforce, Zendesk, Asana and ClickUp', () => {
   });
 });
 
-describe('1Password, through its own Environments server', () => {
+describe('1Password, through a service account, with nothing to install', () => {
+  const OPS = 'ops_' + 'eyJzaWduSW5BZGRyZXNzIjoibXkuMXBhc3N3b3JkLmNvbSIsInVzZXJBdXRoIjp7Im1ldGhvZCI6IlNSUGctNDA5NiJ9fQ';
+
+  it('is the 1Password in the library, and the desktop-app kind is legacy', () => {
+    const e = catalogEntry('1password-vault');
+    expect(e).toMatchObject({ label: '1Password', auth: 'token', transport: 'stdio', status: 'available', risk: 'writes' });
+    expect(e?.legacy).toBeUndefined();
+    expect(e?.money).toBeUndefined();
+    expect(e?.fields.find((f) => f.key === 'token')).toMatchObject({ secret: true, required: true });
+    expect(catalogEntry('1password')?.legacy).toBe(true);
+  });
+
+  it('checks the token’s shape and passes it in the environment, never argv', () => {
+    expect(validateConnectorConfig('1password-vault', {}, {})).toMatch(/service account token is required/);
+    expect(validateConnectorConfig('1password-vault', {}, { token: 'not-a-token' })).toMatch(/starts with ops_/);
+    expect(validateConnectorConfig('1password-vault', {}, { token: OPS })).toBeNull();
+    const spec = connectorSpec('1password-vault', {}, { token: OPS })!;
+    expect(spec.transport).toBe('stdio');
+    expect(spec.args?.at(-1)).toBe('--server=onepassword');
+    expect(JSON.stringify(spec.args)).not.toContain(OPS);
+    expect(spec.env).toEqual({ OP_SERVICE_ACCOUNT_TOKEN: OPS });
+  });
+
+  it('turns on its one write tool only when changes are allowed', () => {
+    expect(connectorSpec('1password-vault', { writes: 'yes' }, { token: OPS })?.env).toEqual({
+      OP_SERVICE_ACCOUNT_TOKEN: OPS,
+      LOBSTACK_ONEPASSWORD_WRITES: '1',
+    });
+  });
+});
+
+describe('1Password, through its own Environments server (legacy)', () => {
   it('runs the desktop app’s command, with nothing to paste and no secret field at all', () => {
     const e = catalogEntry('1password');
     expect(e).toMatchObject({ auth: 'local', transport: 'stdio', status: 'available', risk: 'writes' });

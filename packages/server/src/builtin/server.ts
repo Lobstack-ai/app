@@ -5,6 +5,7 @@
  *   node builtin-server.mjs --server=solana-wallet  (the same)
  *   node builtin-server.mjs --server=telegram       TELEGRAM_BOT_TOKEN
  *   node builtin-server.mjs --server=discord        DISCORD_BOT_TOKEN
+ *   node builtin-server.mjs --server=onepassword    OP_SERVICE_ACCOUNT_TOKEN, LOBSTACK_ONEPASSWORD_WRITES
  *
  * Spawned by the daemon for the watch-only wallets and the Telegram and
  * Discord connectors (manager.ts, `builtinServerSpec`), which have no vendor
@@ -20,10 +21,11 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { discordTools, telegramTools } from './messaging.js';
+import { onePasswordTools, sdkClient, sdkGeneratePassword, wrapOnePasswordErrors } from './onepassword.js';
 import { ToolError, defaultHttp, type BuiltinTool, type HttpOptions } from './tool.js';
 import { evmWalletTools, parseWatchedAddresses, solanaWalletTools } from './wallet.js';
 
-export const BUILTIN_SERVERS = ['evm-wallet', 'solana-wallet', 'telegram', 'discord'] as const;
+export const BUILTIN_SERVERS = ['evm-wallet', 'solana-wallet', 'telegram', 'discord', 'onepassword'] as const;
 export type BuiltinServerName = (typeof BUILTIN_SERVERS)[number];
 
 /** The tools one built-in server offers, from its name and environment. Throws a sentence on bad config. */
@@ -51,6 +53,16 @@ export function toolsFor(
       const token = env.DISCORD_BOT_TOKEN?.trim();
       if (!token) throw new Error('DISCORD_BOT_TOKEN is not set.');
       return discordTools({ token, http });
+    }
+    case 'onepassword': {
+      const token = env.OP_SERVICE_ACCOUNT_TOKEN?.trim();
+      if (!token) throw new Error('OP_SERVICE_ACCOUNT_TOKEN is not set.');
+      const tools = onePasswordTools({
+        client: sdkClient({ token, version: env.LOBSTACK_VERSION?.trim() || '1.0.0' }),
+        generatePassword: sdkGeneratePassword,
+        writes: env.LOBSTACK_ONEPASSWORD_WRITES === '1',
+      });
+      return wrapOnePasswordErrors(tools, token);
     }
     default:
       throw new Error(`Unknown built-in server "${server}". Use one of ${BUILTIN_SERVERS.join(', ')}.`);

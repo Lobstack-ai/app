@@ -640,7 +640,8 @@ const ALIASES: Record<string, string> = {
   'gitlab-hosted': 'gitlab',
   'alchemy-hosted': 'alchemy',
   'figma-desktop': 'figma',
-  'coinbase-cdp': 'coinbase'
+  'coinbase-cdp': 'coinbase',
+  '1password-vault': '1password'
 };
 
 /** The mark for a connector kind, or undefined when it has none. */
