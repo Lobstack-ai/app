@@ -799,6 +799,30 @@ function describeError(err: unknown): string {
 /* Config mapping                                                      */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Tool names the Copilot runtime keeps for its own tools, read out of the CLI
+ * (1.0.x). A harness tool must never use one.
+ *
+ * The SDK refuses a clash with SOME of these ("conflicts with a built-in
+ * tool"), but not all: its VS Code-style search tools (`read_file`,
+ * `grep_search`, `file_search`, `semantic_search`) are dispatched by name
+ * ahead of ours without a word. Our Library reader was called `read_file`;
+ * every call ran Copilot's reader instead, which wants `filePath` in the
+ * session's working directory, and failed with "Error: No file path provided"
+ * while the step said `harness/read_file`. Hence names of our own, and a test
+ * (server/src/libraryTools.test.ts) that holds every local tool clear of this
+ * list.
+ */
+export const COPILOT_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'bash', 'read_bash', 'write_bash', 'stop_bash', 'list_bash',
+  'powershell', 'read_powershell', 'write_powershell', 'stop_powershell', 'list_powershell',
+  'view', 'create', 'edit', 'apply_patch', 'glob', 'grep',
+  'read_file', 'grep_search', 'file_search', 'semantic_search',
+  'web_fetch', 'web_search', 'task', 'read_agent', 'list_agents', 'ask_user', 'store_memory', 'update_todo',
+  'report_intent', 'fetch_copilot_cli_documentation', 'skill', 'sql', 'exit_plan_mode', 'manage_schedule',
+  'tool_search_tool', 'read_inbox', 'send_inbox', 'code_review', 'session_store_sql',
+]);
+
 function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>): Tool<unknown>[] {
   return specs.map((spec) =>
     defineTool(spec.name, {

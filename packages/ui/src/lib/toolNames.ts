@@ -68,6 +68,8 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   edit_file: ['Edit a file', 'Edited a file'],
   apply_patch: ['Change files', 'Changed files'],
   list_files: ['List files', 'Listed files'],
+  list_library_files: ['Look through the files', 'Looked through the files'],
+  read_library_file: ['Read a file', 'Read a file'],
   list_directory: ['List a folder', 'Listed a folder'],
   grep: ['Search the files', 'Searched the files'],
   glob: ['Find files', 'Found files'],
@@ -315,14 +317,40 @@ function briefStep(argsJson: string | undefined): string {
 }
 
 /**
+ * "Read “Q3 review”": the file by the name a person sees in the Library. The
+ * result's title (or name) once the read is back; before that, what the agent
+ * asked for, unless that is an id, which says nothing to a person.
+ */
+function libraryReadStep(argsJson: string | undefined, resultJson: string | null | undefined): string {
+  const parse = (j: string | null | undefined): Record<string, unknown> => {
+    try {
+      const v = JSON.parse(j ?? '{}') as unknown;
+      return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const r = parse(resultJson);
+  const asked = parse(argsJson).file;
+  const pick = [r.title, r.name, asked].find((v): v is string => typeof v === 'string' && v.trim() !== '' && !/^(art|att)_[A-Za-z0-9]+$/.test(v.trim()));
+  if (!pick) return 'Read a file';
+  const name = pick.replace(/\s+/g, ' ').trim();
+  return `Read “${name.length > 60 ? `${name.slice(0, 59).trimEnd()}…` : name}”`;
+}
+
+/**
  * What a step says in simple mode. A step's summary is the raw `server/tool`
  * when the runtime wrote it (orchestrator.ts) -- that one is humanised -- and
  * a sentence when a person or a plan wrote it, which is kept.
  */
-export function stepLabel(summary: string, call?: { server: string; tool: string; argsJson?: string } | null): string {
+export function stepLabel(
+  summary: string,
+  call?: { server: string; tool: string; argsJson?: string; resultJson?: string | null } | null,
+): string {
   const raw = summary.trim();
   if (call && (raw === `${call.server}/${call.tool}` || raw === call.tool || raw === '')) {
     if (call.tool === 'update_brief' && OWN.has(call.server.toLowerCase())) return briefStep(call.argsJson);
+    if (call.tool === 'read_library_file' && OWN.has(call.server.toLowerCase())) return libraryReadStep(call.argsJson, call.resultJson);
     return humanTool(call.server, call.tool, 'past');
   }
   const id = splitToolId(raw);

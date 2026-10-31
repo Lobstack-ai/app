@@ -242,7 +242,7 @@ describe('toolTrust', () => {
     expect(toolTrust('browser', 'web_fetch')).toBe('external');
     expect(toolTrust('browser', 'browser_read')).toBe('external');
     expect(toolTrust('gmail', 'read_message')).toBe('external');
-    expect(toolTrust('harness', 'read_file')).toBe('external');
+    expect(toolTrust('harness', 'read_library_file')).toBe('external');
     expect(toolTrust('harness', 'shell')).toBe('external');
     expect(toolTrust('harness', 'remember')).toBe('internal');
     expect(toolTrust('harness', 'save_routine')).toBe('internal');

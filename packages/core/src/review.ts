@@ -46,7 +46,7 @@ export const UNTRUSTED_LOCAL_TOOLS: ReadonlySet<string> = new Set([
   'query_table',
   'describe_table',
   'read_channel',
-  'read_file',
+  'read_library_file',
   'search_history',
 ]);
 

@@ -68,11 +68,11 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
   {
     id: 'files',
     title: 'Files',
-    tools: ['list_files', 'read_file'],
+    tools: ['list_library_files', 'read_library_file'],
     purpose:
-      'Files you made, and files in this conversation. Find and read one instead of asking for it to be pasted again, ' +
-      'and link it with the link list_files gives so the person can open it. To change one, post it again under the ' +
-      'same name: that becomes its next version.',
+      'Files you made, and files in this conversation, Word and PDF included -- no folder or repository needed. Find ' +
+      'and read one instead of asking for it to be pasted again, and link it with the link list_library_files gives so ' +
+      'the person can open it. To change one, post it again under the same name: that becomes its next version.',
   },
   {
     id: 'conversations',
@@ -222,8 +222,8 @@ export const LOOKUP_TOOLS: readonly string[] = [
   'list_tables',
   'describe_table',
   'query_table',
-  'list_files',
-  'read_file',
+  'list_library_files',
+  'read_library_file',
   'recall_memory',
   'search_history',
   'list_routines',

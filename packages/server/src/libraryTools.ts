@@ -5,10 +5,26 @@
  * week's status report" or "use the brief you wrote for Acme", it had to ask
  * the person to paste it back. These two tools close that:
  *
- *   list_files   the files you made, and the files in this conversation, newest
- *                version of each, with how many versions it has
- *   read_file    one file's text (Markdown, text, code, CSV, JSON, HTML, SVG,
- *                Mermaid); for anything else, what it is
+ *   list_library_files   the files you made, and the files in this
+ *                        conversation (posted or attached), newest version of
+ *                        each, with how many versions it has
+ *   read_library_file    one file's words: text kinds as they are, PDF and
+ *                        Word/Excel/PowerPoint as extracted text, in pages
+ *                        when long; for an image or anything else, what it is
+ *
+ * They need no folder or repository: the bytes come from the app's own file
+ * store, so they work the same in a DM and in a channel.
+ *
+ * WHY NOT `list_files` / `read_file`. Those were the names, and on the Copilot
+ * engine `read_file` never reached this handler. The Copilot runtime has a
+ * built-in `read_file` of its own (its VS Code-style file reader, schema
+ * `{filePath, startLine, endLine}`, reading the session's working directory),
+ * and a call by that name ran IT: with no `filePath` in our arguments it
+ * answered "Error: No file path provided" to every id, name and title the
+ * model tried. The step still said `harness/read_file`, because the adapter
+ * labels by name. Names that no engine ships keep the two apart for good;
+ * `copilot.ts` lists the built-in names, and a test holds every tool of ours
+ * clear of them.
  *
  * Both are read-only and never ask. Changing a file is posting it again under
  * the same name (post_document, post_file, ...): that becomes its next
@@ -21,33 +37,123 @@
  * private conversations it was never part of.
  */
 
-import { historyLink, type Artifact, type Id, type LocalToolSpec } from '@harness/core';
+import { historyLink, isEditableText, MAX_DOC_BYTES, type Artifact, type Attachment, type Id, type LocalToolSpec } from '@harness/core';
 import type { Store } from '@harness/store';
+import { ExtractionFailed, extractableKindFor, runWorker, type ExtractableKind, type Extractor } from './extract.js';
 
 export interface LibraryToolContext {
   store: Store;
   botId: Id;
   threadId: Id;
-  /** A file's words, or null when it is not text or its bytes are gone. */
-  readText: (artifact: Artifact) => string | null;
+  /** A stored file's bytes, by content hash; null when they are gone. */
+  readBytes: (sha256: string) => Buffer | null;
+  /** Words out of a PDF or an Office file. The worker in extract.ts unless a test gives one. */
+  extract?: Extractor;
 }
 
-export const LIBRARY_TOOLS = ['list_files', 'read_file'] as const;
+export const LIBRARY_TOOLS = ['list_library_files', 'read_library_file'] as const;
 
-/** More than this is cut, with the cut said, so one file cannot fill a context window. */
-const READ_MAX_CHARS = 60_000;
+/** The most one read returns. Past it, `next_offset` says where the rest starts. */
+export const READ_CHUNK_CHARS = 40_000;
 
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+const int = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.floor(n) : null;
+};
 
-class LibraryToolError extends Error {}
+export class LibraryToolError extends Error {}
+
+/** One file a bot may see: something posted (an artifact) or attached to a message. */
+interface Entry {
+  id: Id;
+  name: string;
+  title: string;
+  kind: string;
+  mediaType: string;
+  bytes: number;
+  sha256: string;
+  version: number;
+  versions: number;
+  createdAt: string;
+  threadId: Id;
+  messageId: Id | null;
+  artifact: Artifact | null;
+}
+
+/*
+ * Extracted text, by content hash. Reading a long PDF a page at a time would
+ * otherwise parse it again for every page. Small and module-wide: a session's
+ * tools are built more than once, the file's bytes never change under a hash.
+ */
+const extracted = new Map<string, string>();
+const EXTRACTED_KEEP = 8;
+function remember(sha: string, text: string): void {
+  extracted.delete(sha);
+  extracted.set(sha, text);
+  while (extracted.size > EXTRACTED_KEEP) extracted.delete(extracted.keys().next().value as string);
+}
+
+/** A PDF or Office file, by its media type or, when that says nothing, its name. */
+function documentKind(mediaType: string, name: string): ExtractableKind | null {
+  const byType = extractableKindFor(mediaType);
+  if (byType) return byType;
+  if (/\.pdf$/i.test(name)) return 'pdf';
+  return /\.(docx|xlsx|pptx)$/i.test(name) ? 'ooxml' : null;
+}
+
+/** Lowercase, one space, no quotes or trailing ellipsis: how a model copies a name it saw cut short. */
+function norm(s: string): string {
+  return s
+    .trim()
+    .replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, '')
+    .replace(/(…|\.\.\.)$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+const stem = (name: string): string => name.replace(/\.[a-z0-9]{1,8}$/i, '');
 
 export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
   const { store, botId, threadId } = ctx;
+  const extract = ctx.extract ?? runWorker;
 
-  /** Every file this bot may see: newest version of each series first. */
-  function visible(query?: string): Array<{ artifact: Artifact; threadId: Id; versions: number }> {
+  const fromArtifact = (a: Artifact, t: Id, versions: number): Entry => ({
+    id: a.id,
+    name: a.name,
+    title: a.title,
+    kind: a.kind,
+    mediaType: a.mediaType,
+    bytes: a.bytes,
+    sha256: a.sha256,
+    version: a.version ?? 1,
+    versions,
+    createdAt: a.createdAt,
+    threadId: t,
+    messageId: a.messageId ?? null,
+    artifact: a,
+  });
+
+  const fromAttachment = (a: Attachment): Entry => ({
+    id: a.id,
+    name: a.name,
+    title: '',
+    kind: 'attachment',
+    mediaType: a.mediaType,
+    bytes: a.bytes,
+    sha256: a.sha256,
+    version: 1,
+    versions: 1,
+    createdAt: a.createdAt,
+    threadId,
+    messageId: a.messageId,
+    artifact: null,
+  });
+
+  /** Every file this bot may see: newest version of each series, then what was attached here; newest first. */
+  function visible(query?: string): Entry[] {
     const rows = [
       ...store.artifacts.listAll({ kind: 'all', botId, ...(query ? { query } : {}), limit: 500 }),
       ...store.artifacts.listAll({ kind: 'all', threadId, ...(query ? { query } : {}), limit: 500 }),
@@ -64,9 +170,14 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
         if ((r.artifact.version ?? 1) > (seen.artifact.version ?? 1)) Object.assign(seen, { artifact: r.artifact, threadId: r.threadId });
       }
     }
-    return [...bySeries.values()]
-      .map(({ artifact, threadId: t, ids }) => ({ artifact, threadId: t, versions: ids.size }))
-      .sort((a, b) => b.artifact.createdAt.localeCompare(a.artifact.createdAt));
+    const q = query?.toLowerCase();
+    const attached = store.attachments
+      .listByThread(threadId)
+      .filter((a) => !q || a.name.toLowerCase().includes(q))
+      .map(fromAttachment);
+    return [...[...bySeries.values()].map(({ artifact, threadId: t, ids }) => fromArtifact(artifact, t, ids.size)), ...attached].sort(
+      (a, b) => b.createdAt.localeCompare(a.createdAt),
+    );
   }
 
   /**
@@ -75,95 +186,193 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
    * it in the canvas from there -- the one way a bot can put a file in front of
    * somebody again without posting a copy.
    */
-  function linkTo(a: Artifact, t: Id | undefined): string | undefined {
-    const thread = t ?? store.runs.get(a.runId)?.threadId;
-    return thread ? historyLink(thread, a.messageId ?? null) : undefined;
+  function linkTo(e: Entry): string {
+    return historyLink(e.threadId, e.messageId);
   }
 
-  function find(key: unknown, version: unknown): Artifact {
-    const k = str(key).trim();
-    if (!k) throw new LibraryToolError('Say which file, by its name or id from list_files.');
+  const shortList = (entries: Entry[], n: number): string =>
+    entries
+      .slice(0, n)
+      .map((e) => `"${e.name}" (${e.id})`)
+      .join(', ');
+
+  /**
+   * The file a call means. Models pass whatever they were last shown -- the
+   * id, the name, the title, the title cut short with "…", sometimes under
+   * `id` or `path` instead of `file` -- so all of those find it, in that order
+   * of certainty, and a guess that fits more than one file says which.
+   */
+  function find(args: Record<string, unknown>): Entry {
+    const raw = [args.file, args.id, args.name, args.title, args.path, args.filePath, args.file_id].map(str).find((s) => s.trim()) ?? '';
     const all = visible();
-    const hit =
-      all.find((f) => f.artifact.id === k || f.artifact.seriesId === k) ??
-      all.find((f) => f.artifact.name.toLowerCase() === k.toLowerCase()) ??
-      all.find((f) => f.artifact.title.toLowerCase() === k.toLowerCase());
-    if (!hit) throw new LibraryToolError(`There is no file called "${k}" that you made or that is in this conversation. list_files shows them.`);
-    const n = typeof version === 'number' ? Math.floor(version) : 0;
-    if (!n) return hit.artifact;
-    const v = store.artifacts.versions(hit.artifact.id).find((a) => a.version === n);
-    if (!v) throw new LibraryToolError(`"${hit.artifact.name}" has no version ${n}.`);
-    return v;
+    if (!raw.trim()) {
+      throw new LibraryToolError(
+        'Say which file: pass "file" with its id or name from list_library_files' +
+          (all[0] ? `, e.g. {"file": "${all[0].id}"}.` : '. There are no files yet.'),
+      );
+    }
+    const k = norm(raw);
+    const id = raw.trim();
+    const tiers: Array<(e: Entry) => boolean> = [
+      (e) => e.id === id || e.artifact?.seriesId === id,
+      (e) => norm(e.name) === k,
+      (e) => !!e.title && norm(e.title) === k,
+      (e) => norm(stem(e.name)) === k,
+      (e) => norm(e.name).startsWith(k) || (!!e.title && norm(e.title).startsWith(k)),
+      (e) => k.length >= 3 && (norm(e.name).includes(k) || (!!e.title && norm(e.title).includes(k))),
+    ];
+    for (const fits of tiers) {
+      const hits = all.filter(fits);
+      if (hits.length === 1) return hits[0]!;
+      if (hits.length > 1) {
+        // The same document as .md and .docx: the text one is the source of the other.
+        const text = hits.filter((e) => isEditableText(e.mediaType, e.name));
+        if (text.length === 1 && new Set(hits.map((e) => norm(stem(e.name)))).size === 1) return text[0]!;
+        throw new LibraryToolError(`"${raw.trim()}" fits more than one file: ${shortList(hits, 6)}. Pass the id of the one you mean.`);
+      }
+    }
+    throw new LibraryToolError(
+      `There is no file "${raw.trim()}" that you made or that is in this conversation.` +
+        (all.length ? ` Files you can read: ${shortList(all, 8)}.` : ' There are no files yet.') +
+        ' Pass one of those ids or names as "file".',
+    );
+  }
+
+  /** An earlier version of a posted file, or a refusal that says which exist. */
+  function atVersion(e: Entry, version: number | null): Entry {
+    if (!version || version === e.version || !e.artifact) {
+      if (version && version !== e.version) throw new LibraryToolError(`"${e.name}" has only one version.`);
+      return e;
+    }
+    const all = store.artifacts.versions(e.artifact.id);
+    const v = all.find((a) => (a.version ?? 1) === version);
+    if (!v) {
+      const have = all.map((a) => a.version ?? 1).sort((a, b) => a - b);
+      throw new LibraryToolError(`"${e.name}" has no version ${version}; it has ${have.join(', ')}. Leave "version" out for the newest.`);
+    }
+    return fromArtifact(v, store.runs.get(v.runId)?.threadId ?? e.threadId, e.versions);
+  }
+
+  /** The file's words, or a sentence saying why there are none. */
+  async function wordsOf(e: Entry): Promise<{ text: string; from?: string } | { note: string }> {
+    const kb = `${Math.max(1, Math.round(e.bytes / 1024)).toLocaleString('en-US')} KB`;
+    if (e.mediaType.startsWith('image/')) {
+      return { note: `This is an image (${e.mediaType.replace('image/', '').toUpperCase()}, ${kb}). Its picture cannot be read as text; its name, title and size are above.` };
+    }
+    const doc = documentKind(e.mediaType, e.name);
+    const isText = isEditableText(e.mediaType, e.name) || (e.kind === 'attachment' && e.mediaType.startsWith('text/'));
+    if (!isText && !doc) {
+      return { note: `This file (${e.mediaType || 'unknown type'}, ${kb}) is not text, so its contents cannot be read here. Its name, title and size are above.` };
+    }
+    if (doc) {
+      const cached = extracted.get(e.sha256);
+      if (cached !== undefined) return { text: cached, from: doc === 'pdf' ? 'PDF' : 'document' };
+    }
+    const bytes = e.sha256 ? ctx.readBytes(e.sha256) : null;
+    if (!bytes) return { note: 'The contents of this file are no longer stored on this computer. Its name, title and size are above.' };
+    if (!doc) return { text: bytes.toString('utf8') };
+    if (bytes.length > MAX_DOC_BYTES) {
+      return { note: `This file is ${kb}, more than the ${Math.round(MAX_DOC_BYTES / (1024 * 1024))} MB a document can be for reading.` };
+    }
+    let text: string;
+    try {
+      text = await extract({ kind: doc, bytes });
+    } catch (err) {
+      const why = err instanceof ExtractionFailed || err instanceof Error ? err.message : String(err);
+      return { note: `This file could not be read as text (${why}).` };
+    }
+    text = text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (!text) return { note: 'This file has no text in it -- it is probably a scan or only pictures.' };
+    remember(e.sha256, text);
+    return { text, from: doc === 'pdf' ? 'PDF' : 'document' };
   }
 
   return [
     {
-      name: 'list_files',
+      name: 'list_library_files',
       description:
-        'List the files you have made and the files in this conversation -- documents, decks, spreadsheets, designs, apps -- ' +
-        'newest version of each, with how many versions it has, and a link to where it was posted. read_file reads one. To ' +
-        'show the person a file, put its link in your reply as [name](link): they open it from there. To change a file, ' +
-        'post it again under the same name: that becomes its next version.',
+        'List the files you have made and the files in this conversation (posted or attached) -- documents, PDFs, decks, ' +
+        'spreadsheets, designs, apps, images -- newest version of each, with its id, how many versions it has, and a link ' +
+        'to where it was posted. read_library_file reads one by that id or name. To show the person a file, put its link ' +
+        'in your reply as [name](link). To change a file, post it again under the same name: that becomes its next version.',
       readOnly: true,
       parameters: {
         type: 'object',
-        properties: { search: { type: 'string', description: 'Words in the file name or title.' } },
+        properties: { search: { type: 'string', description: 'Optional: words in the file name or title.' } },
       },
       handler: async (args) => {
         const files = visible(str(obj(args).search).trim() || undefined).slice(0, 100);
         if (files.length === 0) return { files: [], note: 'No files yet.' };
         return {
-          files: files.map(({ artifact: a, threadId: t, versions }) => ({
-            id: a.id,
-            name: a.name,
-            title: a.title,
-            kind: a.kind,
-            version: a.version ?? 1,
-            versions,
-            bytes: a.bytes,
-            made: a.createdAt,
-            conversation: t === threadId ? 'this one' : store.threads.get(t)?.title ?? '',
-            link: linkTo(a, t),
+          files: files.map((e) => ({
+            id: e.id,
+            name: e.name,
+            ...(e.title ? { title: e.title } : {}),
+            kind: e.kind,
+            version: e.version,
+            versions: e.versions,
+            bytes: e.bytes,
+            made: e.createdAt,
+            conversation: e.threadId === threadId ? 'this one' : store.threads.get(e.threadId)?.title ?? '',
+            link: linkTo(e),
           })),
         };
       },
     },
 
     {
-      name: 'read_file',
+      name: 'read_library_file',
       description:
-        "Read a file's text: Markdown, text, code, CSV, JSON, HTML, SVG or Mermaid. The newest version unless you name one. " +
-        'For a PDF, Word, PowerPoint, Excel file or an image, says what it is but cannot show its contents.',
+        "Read one of the files list_library_files shows, by its id or name: text, Markdown, CSV, JSON, HTML and code as " +
+        'they are; PDF, Word, Excel and PowerPoint as their text. Long files come in parts: call again with the ' +
+        'next_offset it gives. The newest version unless you pass one.',
       readOnly: true,
       parameters: {
         type: 'object',
         properties: {
-          file: { type: 'string', description: 'The file, by name or id from list_files.' },
-          version: { type: 'number', description: 'Optional; the newest when left out.' },
+          file: { type: 'string', description: 'The file id or name from list_library_files.' },
+          version: { type: 'number', description: 'Optional: an earlier version number. The newest when left out.' },
+          offset: { type: 'number', description: 'Optional: the character to start at (next_offset from the last read). 0 when left out.' },
+          limit: { type: 'number', description: `Optional: at most this many characters (up to ${READ_CHUNK_CHARS.toLocaleString('en-US')}).` },
         },
         required: ['file'],
       },
       handler: async (args) => {
         const a = obj(args);
-        const art = find(a.file, a.version);
-        const text = ctx.readText(art);
-        const link = linkTo(art, undefined);
+        const e = atVersion(find(a), int(a.version));
         const about = {
-          id: art.id,
-          name: art.name,
-          title: art.title,
-          version: art.version ?? 1,
-          mediaType: art.mediaType,
-          bytes: art.bytes,
-          ...(link ? { link } : {}),
+          id: e.id,
+          name: e.name,
+          ...(e.title ? { title: e.title } : {}),
+          version: e.version,
+          mediaType: e.mediaType,
+          bytes: e.bytes,
+          link: linkTo(e),
         };
-        if (text === null) {
-          return { ...about, note: 'This file is not text, so its contents cannot be read here. Its name, title and size are above.' };
+        const words = await wordsOf(e);
+        if ('note' in words) return { ...about, note: words.note };
+        const { text } = words;
+        const offset = Math.max(0, int(a.offset) ?? 0);
+        if (offset > 0 && offset >= text.length) {
+          throw new LibraryToolError(`offset ${offset} is past the end: "${e.name}" has ${text.length.toLocaleString('en-US')} characters.`);
         }
-        if (text.length > READ_MAX_CHARS) {
-          return { ...about, text: text.slice(0, READ_MAX_CHARS), cut: `Only the first ${READ_MAX_CHARS.toLocaleString('en-US')} of ${text.length.toLocaleString('en-US')} characters.` };
+        const limit = Math.min(READ_CHUNK_CHARS, Math.max(1, int(a.limit) ?? READ_CHUNK_CHARS));
+        let end = Math.min(text.length, offset + limit);
+        // A part ends at a line break when there is one near the cut, not mid-word.
+        if (end < text.length) {
+          const nl = text.lastIndexOf('\n', end);
+          if (nl > offset + limit * 0.8) end = nl + 1;
         }
-        return { ...about, text };
+        const part = text.slice(offset, end);
+        const out = { ...about, ...(words.from ? { readAs: `text extracted from the ${words.from}` } : {}), text: part };
+        if (offset === 0 && end >= text.length) return out;
+        return {
+          ...out,
+          characters: { from: offset, to: end, of: text.length },
+          ...(end < text.length
+            ? { next_offset: end, note: `This is part of the file. Call read_library_file again with offset ${end} for the rest.` }
+            : { note: 'This is the last part of the file.' }),
+        };
       },
     },
   ];

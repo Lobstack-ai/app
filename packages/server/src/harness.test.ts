@@ -1525,6 +1525,39 @@ describe('artifacts', () => {
     expect(after.documents.map((d) => d.artifact.name)).toContain('brief.md');
   });
 
+  /*
+   * "File read not working at all ... This is a channel. Fix." (2026-10-30.)
+   * An agent in a channel, no folder or repository, makes a Word document,
+   * lists its files, and reads the one it made by exactly what the list gave.
+   */
+  it('an agent in a channel reads back the document it made, by id or title, Word file included', async () => {
+    const bot = h.store.bots.findByName('Research')!;
+    const growth = h.store.channels.create({ kind: 'channel', name: 'growth', memberBotIds: [bot.id] });
+    const thread = h.store.threads.create({ channelId: growth.id, botId: bot.id });
+    const title = 'ICP & First-Touch Outreach';
+    await sendAndApprove(thread.id, `use:post_document ${JSON.stringify({ title, markdown: '## Who we sell to\n\nSeed-stage AI teams.' })}`);
+
+    const result = async (runId: Id, tool: string): Promise<Record<string, unknown>> => {
+      const call = h.store.toolCalls.listByRun(runId).find((c) => c.tool === tool);
+      expect(call?.ok, tool).toBe(true);
+      expect(call?.server).toBe('harness');
+      return JSON.parse(call!.resultJson!) as Record<string, unknown>;
+    };
+    const listRun = await sendAndApprove(thread.id, 'use:list_library_files');
+    const files = (await result(listRun, 'list_library_files')).files as Array<{ id: string; name: string; title?: string }>;
+    const page = files.find((f) => f.name.endsWith('.md'))!;
+    const word = files.find((f) => f.name.endsWith('.docx'))!;
+    expect(page.title).toBe(title);
+
+    const byId = await result(await sendAndApprove(thread.id, `use:read_library_file ${JSON.stringify({ file: page.id })}`), 'read_library_file');
+    expect(byId.text).toContain('Seed-stage AI teams.');
+    const byTitle = await result(await sendAndApprove(thread.id, `use:read_library_file ${JSON.stringify({ file: title })}`), 'read_library_file');
+    expect(byTitle.id).toBe(page.id);
+    const docx = await result(await sendAndApprove(thread.id, `use:read_library_file ${JSON.stringify({ file: word.id })}`), 'read_library_file');
+    expect(docx.text).toContain('Seed-stage AI teams.');
+    expect(docx.readAs).toBe('text extracted from the document');
+  }, 30_000);
+
   it('lists the library newest first, grouping a rewritten document into versions', async () => {
     const { threadId } = await openThread('Research');
     for (const n of [1, 2, 3]) {

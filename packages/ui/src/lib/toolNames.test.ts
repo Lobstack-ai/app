@@ -72,6 +72,25 @@ describe('a step, in simple mode', () => {
     expect(stepLabel('Model call')).toBe('Model call');
   });
 
+  it('names the Library file an agent read, by its title, never its id', () => {
+    const call = (args: unknown, result: unknown) => ({
+      server: 'harness',
+      tool: 'read_library_file',
+      argsJson: JSON.stringify(args),
+      resultJson: result === null ? null : JSON.stringify(result),
+    });
+    const label = (args: unknown, result: unknown) => stepLabel('harness/read_library_file', call(args, result));
+    expect(label({ file: 'art_abc123' }, { name: 'icp.md', title: 'ICP & First-Touch Outreach' })).toBe('Read “ICP & First-Touch Outreach”');
+    expect(label({ file: 'art_abc123' }, { name: 'leads.csv' })).toBe('Read “leads.csv”');
+    // Still running: what was asked for, unless that is only an id.
+    expect(label({ file: 'Q3 review' }, null)).toBe('Read “Q3 review”');
+    expect(label({ file: 'art_abc123' }, null)).toBe('Read a file');
+    expect(label({}, { name: 'x'.repeat(80) })).toBe(`Read “${'x'.repeat(59)}…”`);
+    expect(stepLabel('harness/list_library_files', { server: 'harness', tool: 'list_library_files' })).toBe('Looked through the files');
+    // A folder's own reader keeps its plain words.
+    expect(stepLabel('filesystem/read_file', { server: 'filesystem', tool: 'read_file' })).toBe('Read a file');
+  });
+
   it("says what update_brief did, from the call's arguments", () => {
     const call = (args: unknown) => ({ server: 'harness', tool: 'update_brief', argsJson: JSON.stringify(args) });
     expect(stepLabel('harness/update_brief', call({ add: { kind: 'decision', text: 'x' } }))).toBe('Noted a decision for the team');
