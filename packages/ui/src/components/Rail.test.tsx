@@ -70,10 +70,10 @@ describe('the rail, channels', () => {
    */
   it('shows the section, and the way to make one, with no channels at all', () => {
     const html = render([]);
-    expect(html).toContain('Channels');
-    expect(html).toContain('No channels yet');
+    expect(html).toContain('>Teams<');
+    expect(html).toContain('No teams yet');
     // The heading's own `+`, named for anything that cannot see a glyph.
-    expect(html).toContain('aria-label="New channel"');
+    expect(html).toContain('aria-label="Start a team"');
   });
 
   /*
@@ -89,22 +89,22 @@ describe('the rail, channels', () => {
       channel({ id: 'ch_2', name: 'two' }),
       channel({ id: 'ch_3', name: 'three' }),
     ]);
-    expect(withMany).toContain('aria-label="New channel"');
+    expect(withMany).toContain('aria-label="Start a team"');
     // And it sits inside the heading row rather than after the rows.
-    expect(withMany.indexOf('aria-label="New channel"')).toBeLessThan(withMany.indexOf('>one<'));
+    expect(withMany.indexOf('aria-label="Start a team"')).toBeLessThan(withMany.indexOf('>one<'));
   });
 
   it('lists a channel without repeating the hash the glyph already draws', () => {
     const html = render([channel()]);
     expect(html).toContain('>eng<');
     expect(html).not.toContain('#eng');
-    expect(html).not.toContain('No channels yet');
+    expect(html).not.toContain('No teams yet');
   });
 
   /* A DM is a bot row, not a channel row; it must not appear in both. */
   it('leaves DMs out of the channel list', () => {
     const html = render([channel({ id: 'ch_dm', kind: 'dm', name: 'Repo Watcher' })]);
-    expect(html).toContain('No channels yet');
+    expect(html).toContain('No teams yet');
   });
 
   /*
@@ -114,7 +114,7 @@ describe('the rail, channels', () => {
    */
   it('leaves an archived channel out of the rail', () => {
     const html = render([channel({ archived: true })]);
-    expect(html).toContain('No channels yet');
+    expect(html).toContain('No teams yet');
     expect(html).not.toContain('>eng<');
   });
 });

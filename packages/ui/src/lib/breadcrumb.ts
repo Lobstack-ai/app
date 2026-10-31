@@ -40,7 +40,7 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   home: 'Home',
   library: 'Library',
   thread: 'Thread',
-  channel: 'Channel',
+  channel: 'Team',
   approvals: 'Approvals',
   routines: 'Schedules',
   triggers: 'Events',
@@ -54,7 +54,7 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   tables: 'Tables',
   settings: 'Settings',
   first_bot: 'New agent',
-  new_channel: 'New channel',
+  new_channel: 'Start a team',
   new_workspace: 'New workspace',
 };
 
@@ -73,13 +73,13 @@ export function crumbsFor(state: AppState): Crumb[] {
 
   if (view.kind === 'channel') {
     const channel = channelById(state, view.channelId);
-    return [ws, { id: 'channel', label: channel ? displayChannelName(channel.name) : 'Channel' }];
+    return [ws, { id: 'channel', label: channel ? displayChannelName(channel.name) : 'Team' }];
   }
 
   if (view.kind === 'thread') {
     const thread = state.thread;
     if (!thread) return [ws, { id: 'thread', label: VIEW_LABEL.thread }];
-    const title = thread.title.trim() || 'New thread';
+    const title = thread.title.trim() || 'New conversation';
     const channel = channelById(state, thread.channelId);
     const leaf: Crumb = { id: 'thread', label: title };
     if (channel && channel.kind === 'channel') {

@@ -85,7 +85,7 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   send_message: ['Send a message', 'Sent a message'],
   post_message: ['Post a message', 'Posted a message'],
   post_to_channel: ['Post in a channel', 'Posted in a channel'],
-  read_channel: ['Read a channel', 'Read a channel'],
+  read_channel: ['Read the team’s conversations', 'Read the team’s conversations'],
   query_table: ['Look in a table', 'Looked in a table'],
   click: ['Click on the page', 'Clicked on the page'],
   type: ['Type on the page', 'Typed on the page'],
@@ -97,7 +97,11 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   request_connector: ['Ask for an app', 'Asked for an app'],
   list_connectors: ['Check its apps', 'Checked its apps'],
   attach_skill: ['Add a skill', 'Added a skill'],
-  update_brief: ['Update the channel brief', 'Updated the channel brief'],
+  update_brief: ['Update the team notes', 'Updated the team notes'],
+  /* A team's own moves (agent channels): said as what a teammate does. */
+  split_work: ['Share out the work', 'Shared out the work'],
+  ask_teammate: ['Ask a teammate', 'Asked a teammate'],
+  ask_human: ['Ask you', 'Asked you'],
   list_skills: ['Look for a skill', 'Looked for a skill'],
 };
 
@@ -313,7 +317,7 @@ function briefStep(argsJson: string | undefined): string {
   if (kind === 'fact') return 'Noted a fact for the team';
   if (kind === 'question') return 'Added an open question';
   if (typeof a.resolve === 'string') return 'Marked a question answered';
-  return 'Updated the channel brief';
+  return 'Updated the team notes';
 }
 
 /**

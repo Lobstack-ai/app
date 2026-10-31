@@ -72,8 +72,8 @@ describe('a channel home', () => {
     const html = (await ops(true)).html((o, c) => <ChannelHome channel={c} overview={o} />);
     expect(html).toContain('#ops');
     expect(html).toContain('Keep the money side of Northwind running');
-    expect(html).toContain('placeholder="Ask the team…"');
-    expect(html).toContain('The agent whose job it is answers, Ledger otherwise.');
+    expect(html).toContain('placeholder="Ask your team anything…"');
+    expect(html).toContain('If it’s nobody’s job in particular, Ledger does.');
   });
 
   it('draws each member with its live line, the lead marked', async () => {
@@ -104,9 +104,9 @@ describe('a channel home', () => {
     expect(advanced).toMatch(/>You · /);
   });
 
-  it('has the speak-up switch, on for #ops, and its conversations', async () => {
+  it('has the offer-to-help switch, on for #ops, and its conversations', async () => {
     const html = (await ops(true)).html((o, c) => <ChannelHome channel={c} overview={o} />);
-    expect(html).toMatch(/aria-label="Agents speak up"[^>]*checked=""|checked=""[^>]*aria-label="Agents speak up"/);
+    expect(html).toMatch(/aria-label="Agents offer to help"[^>]*checked=""|checked=""[^>]*aria-label="Agents offer to help"/);
     expect(html).toContain('Who is late paying?');
     expect(html).toContain('Month-end check');
   });
@@ -116,6 +116,28 @@ describe('a channel home', () => {
     expect(html).toMatch(/aria-label="Daily summary"[^>]*checked=""|checked=""[^>]*aria-label="Daily summary"/);
     expect(html).toContain('Nothing is posted on a quiet day.');
     expect(html).toContain('Daily summary for #ops');
+  });
+
+  /* Add and remove where the team is, not in a checklist drawer (UX pass, 2026-10-30). */
+  it('manages the team on its cards: a "⋯" per agent and an "Add an agent" place', async () => {
+    const html = (await ops(true)).html((o, c) => <ChannelHome channel={c} overview={o} />);
+    expect(html).toContain('aria-label="Ledger: more"');
+    expect(html).toContain('aria-label="Add an agent to the team"');
+    expect(html).toContain('Add an agent');
+    expect(html).not.toContain('>Members<');
+  });
+
+  it('says an approval waiting on you in plain words in Advanced too', async () => {
+    const html = (await ops(false)).html((o, c) => <ChannelHome channel={c} overview={o} />);
+    expect(html).toContain('Use GitHub: rerun workflow');
+    expect(html).not.toContain('>github/rerun_workflow<');
+    expect(html).toContain('Open the conversation');
+  });
+
+  it('leaves "Waiting on you" out when nothing is', async () => {
+    const html = (await ops(true)).html((o, c) => <ChannelHome channel={c} overview={{ ...o, waiting: [] }} />);
+    expect(html).not.toContain('aria-label="Waiting on you"');
+    expect(html).toContain('Team notes');
   });
 
   /*
@@ -152,12 +174,13 @@ describe('a channel home', () => {
 });
 
 describe('the team strip in a channel conversation', () => {
-  it('one face per member with what it is doing, and "Waiting on you (3)"', async () => {
+  it('one face per member with what it is doing, and "Waiting on you" with its count', async () => {
     const html = (await ops(true)).html((o) => <ChannelTeamBarView overview={o} />);
     expect(html).toContain('aria-label="Repo Watcher, needs you"');
     expect(html).toContain('aria-label="Ledger, working"');
     expect(html).toContain('aria-label="Pipeline, free"');
-    expect(html).toContain('Waiting on you (3)');
+    expect(html).toContain('aria-label="Waiting on you: 3"');
+    expect(html).toContain('<span class="team-waiting__n">3</span>');
   });
 
   it("a member's card says what it is doing, where, and opens it", async () => {

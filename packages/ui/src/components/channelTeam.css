@@ -134,8 +134,18 @@
 }
 
 .team-waiting__n {
-  /* One word-space from "Waiting on you", not the chip's gap. */
-  margin-left: calc(4px - var(--s-2));
+  /* A count in a small round badge, like Approvals' in the rail: "(3)" read as typed. */
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: var(--t-xs);
+  font-weight: var(--w-semi);
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -149,9 +159,6 @@
     display: none;
   }
 
-  .team-waiting__n {
-    margin-left: 0;
-  }
 }
 
 .team-waiting:hover,

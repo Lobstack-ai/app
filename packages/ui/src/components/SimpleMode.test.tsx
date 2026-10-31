@@ -36,9 +36,12 @@ function render(node: ReactNode, simple: boolean, channels: Channel[] = [channel
 }
 
 describe('the rail', () => {
-  it('in simple mode: agents, no Channels until there is one, and one Connect Apps row in place of Tools', () => {
+  /* "Teams" with its "+" even before there is one: starting a team has one obvious way in, in both modes. */
+  it('in simple mode: agents, Teams with a way to start one, and one Connect Apps row in place of Tools', () => {
     const html = render(<Rail />, true, []);
     expect(html).toContain('Agents');
+    expect(html).toContain('>Teams<');
+    expect(html).toContain('aria-label="Start a team"');
     expect(html).not.toContain('Channels');
     expect(html).toContain('Connect Apps');
     expect(html).not.toContain('>Tools<');
@@ -46,18 +49,18 @@ describe('the rail', () => {
     for (const label of ['Automations', 'Activity', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
   });
 
-  /* A channel is a team with a home now (agent channels, step 6): the ones you have are one click away, but making one is still advanced. */
-  it('in simple mode: the channels that exist, with no way to add one from here', () => {
+  /* A channel is a team with a home (agent channels, step 6): the ones you have are one click away, and the "+" starts another. */
+  it('in simple mode: the teams that exist, and the way to start one', () => {
     const html = render(<Rail />, true);
-    expect(html).toContain('Channels');
+    expect(html).toContain('>Teams<');
     expect(html).toContain('>eng<');
-    expect(html).not.toContain('New channel');
-    expect(html).not.toContain('No channels yet');
+    expect(html).toContain('aria-label="Start a team"');
+    expect(html).not.toContain('No teams yet');
   });
 
-  it('in advanced mode: Channels, and Apps & Skills where Tools was', () => {
+  it('in advanced mode: Teams, and Apps & Skills where Tools was', () => {
     const html = render(<Rail />, false);
-    expect(html).toContain('Channels');
+    expect(html).toContain('>Teams<');
     expect(html).toContain('>Apps &amp; Skills<');
     expect(html).not.toContain('>Tools<');
     expect(html).not.toContain('Connect Apps');

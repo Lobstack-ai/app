@@ -9,7 +9,7 @@ import { channelLead, memberStatus } from '../lib/channelTeam.js';
 import { BotSigil } from '../components/Sigil.js';
 import { ArrowUp, Check, Hash, Pencil, Plus, Speech, Trash } from '../components/Icon.js';
 import { EmptyState } from '../components/EmptyState.js';
-import { TopBarActions } from '../components/TopBar.js';
+import { OverflowMenu, type MenuItem } from '../components/Menu.js';
 import { SkeletonRows } from '../components/Skeleton.js';
 import { useChannelOverview, waitingThreadOf, WaitingList } from '../components/ChannelTeam.js';
 import '../components/composer.css';
@@ -131,7 +131,7 @@ function AskTeam({ channel, leadName }: { channel: Channel; leadName: string | n
           rows={1}
           value={text}
           disabled={busy || nobody}
-          placeholder={nobody ? 'Add an agent to this team first.' : 'Ask the team…'}
+          placeholder={nobody ? 'Add an agent to this team first.' : 'Ask your team anything…'}
           aria-label="Ask the team"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -147,7 +147,7 @@ function AskTeam({ channel, leadName }: { channel: Channel; leadName: string | n
       </div>
       {nobody ? null : (
         <p className="chome-ask__hint">
-          A new conversation. The agent whose job it is answers, {leadName} otherwise.
+          The right agent picks it up. If it’s nobody’s job in particular, {leadName} does.
         </p>
       )}
     </section>
@@ -158,61 +158,101 @@ function AskTeam({ channel, leadName }: { channel: Channel; leadName: string | n
 /* The team                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Who is on the team, what each is doing, and the team itself to change:
+ * add an agent from the last card, and per card "Make lead" / "Remove from
+ * the team" behind its "⋯". It used to be a checklist of every agent in a
+ * drawer (Members), worded around @mentions; a person running a team adds
+ * and removes people where they see them.
+ */
 function Team({ channel, overview }: { channel: Channel; overview: ChannelOverview | null }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const members = channelMembers(state, channel).filter((b) => !b.archived);
   const lead = channelLead(channel, members.map((b) => b.id));
+  const others = state.bots.filter((b) => !b.archived && !channel.memberBotIds.includes(b.id));
+  const setMembers = (ids: Id[]): void => void actions.setChannelMembers(channel.id, ids);
+
+  const addItems: MenuItem[] = others.map((b) => ({
+    label: b.name,
+    glyph: <BotSigil id={b.id} name={b.name} size={18} />,
+    onSelect: () => setMembers([...channel.memberBotIds, b.id]),
+  }));
 
   return (
     <section className="hsect" aria-label="The team">
       <h2 className="sect__title">
         The team
         {members.length > 0 ? <span className="hsect__count">{members.length}</span> : null}
-        <button type="button" className="hlink hsect__more" onClick={() => actions.setDrawer({ kind: 'channel', channelId: channel.id })}>
-          Members
-        </button>
       </h2>
       {members.length === 0 ? (
-        <p className="hsect__empty">Nobody is on this team yet, so nothing asked here can reach an agent. Add one under Members.</p>
-      ) : (
-        <ul className="tcards">
-          {[...members]
-            .sort((a, b) => Number(b.id === lead) - Number(a.id === lead))
-            .map((bot) => {
-              const m = overview?.members.find((x) => x.botId === bot.id) ?? { botId: bot.id, activity: null, waiting: 0 };
-              const s = overview ? memberStatus(m, waitingThreadOf(overview.waiting, bot.id)) : null;
-              return (
-                <li key={bot.id}>
-                  <button
-                    type="button"
-                    className={`tcard${s ? ` is-${s.tone}` : ''}`}
-                    title={s?.threadId ? 'Open the conversation' : `Message ${bot.name} directly`}
-                    onClick={() => void (s?.threadId ? actions.openThread(s.threadId) : actions.openBot(bot.id))}
-                  >
-                    <BotSigil id={bot.id} name={bot.name} size={36} />
-                    <span className="tcard__body">
-                      <span className="tcard__name">
-                        <span className="tcard__name-text">{bot.name}</span>
-                        {bot.id === lead ? <span className="team-lead">Lead</span> : null}
-                      </span>
-                      {bot.role ? <span className="tcard__role">{roleLine(bot.role)}</span> : null}
-                      {s ? (
-                        <span className={`tcard__status is-${s.tone}`}>
-                          <span className={`team-pip team-pip--${s.tone} team-pip--inline`} aria-hidden="true" />
-                          <span className="tcard__headline">{s.headline}</span>
-                        </span>
-                      ) : (
-                        <span className="tcard__status tcard__status--loading">&nbsp;</span>
-                      )}
-                      {s?.detail ? <span className="tcard__detail">{s.detail}</span> : null}
+        <p className="hsect__empty">Nobody is on this team yet. Add an agent, and anything asked here reaches it.</p>
+      ) : null}
+      <ul className="tcards">
+        {[...members]
+          .sort((a, b) => Number(b.id === lead) - Number(a.id === lead))
+          .map((bot) => {
+            const m = overview?.members.find((x) => x.botId === bot.id) ?? { botId: bot.id, activity: null, waiting: 0 };
+            const s = overview ? memberStatus(m, waitingThreadOf(overview.waiting, bot.id)) : null;
+            const items: MenuItem[] = [
+              { label: `Message ${bot.name} directly`, onSelect: () => void actions.openBot(bot.id) },
+              ...(bot.id === lead ? [] : [{ label: 'Make lead', onSelect: () => void actions.setChannelLead(channel.id, bot.id) }]),
+              /* The last one stays: a team with nobody on it cannot be asked anything. */
+              ...(channel.memberBotIds.length > 1
+                ? [{ label: 'Remove from the team', danger: true, onSelect: () => setMembers(channel.memberBotIds.filter((id) => id !== bot.id)) }]
+                : []),
+            ];
+            return (
+              <li key={bot.id} className="tcard-wrap">
+                <button
+                  type="button"
+                  className={`tcard${s ? ` is-${s.tone}` : ''}`}
+                  title={s?.threadId ? 'Open the conversation' : `Message ${bot.name} directly`}
+                  onClick={() => void (s?.threadId ? actions.openThread(s.threadId) : actions.openBot(bot.id))}
+                >
+                  <BotSigil id={bot.id} name={bot.name} size={36} />
+                  <span className="tcard__body">
+                    <span className="tcard__name">
+                      <span className="tcard__name-text">{bot.name}</span>
+                      {bot.id === lead ? <span className="team-lead">Lead</span> : null}
                     </span>
-                  </button>
-                </li>
-              );
-            })}
-        </ul>
-      )}
+                    {bot.role ? <span className="tcard__role">{roleLine(bot.role)}</span> : null}
+                    {s ? (
+                      <span className={`tcard__status is-${s.tone}`}>
+                        <span className={`team-pip team-pip--${s.tone} team-pip--inline`} aria-hidden="true" />
+                        <span className="tcard__headline">{s.headline}</span>
+                      </span>
+                    ) : (
+                      <span className="tcard__status tcard__status--loading">&nbsp;</span>
+                    )}
+                    {s?.detail ? <span className="tcard__detail">{s.detail}</span> : null}
+                  </span>
+                </button>
+                <div className="tcard__menu">
+                  <OverflowMenu items={items} label={`${bot.name}: more`} />
+                </div>
+              </li>
+            );
+          })}
+        {addItems.length > 0 ? (
+          <li className="tcard-wrap tcard-wrap--add">
+            <OverflowMenu
+              items={addItems}
+              label="Add an agent to the team"
+              align="left"
+              triggerClassName="tcard tcard--add"
+              trigger={
+                <>
+                  <span className="tcard--add__plus" aria-hidden="true">
+                    <Plus size={16} />
+                  </span>
+                  <span className="tcard--add__text">Add an agent</span>
+                </>
+              }
+            />
+          </li>
+        ) : null}
+      </ul>
     </section>
   );
 }
@@ -221,21 +261,22 @@ function Team({ channel, overview }: { channel: Channel; overview: ChannelOvervi
 /* Waiting on you                                                      */
 /* ------------------------------------------------------------------ */
 
-function Waiting({ overview }: { overview: ChannelOverview | null }): JSX.Element {
+/**
+ * Only when something is: an empty "Waiting on you" with a line saying
+ * nothing is waiting is a section to read past on every visit. It goes above
+ * the team, first thing under the ask box, since it is the one part of the
+ * page that needs the person.
+ */
+function Waiting({ overview }: { overview: ChannelOverview | null }): JSX.Element | null {
   const n = overview?.waiting.length ?? 0;
+  if (!overview || n === 0) return null;
   return (
     <section className="hsect" aria-label="Waiting on you">
       <h2 className="sect__title">
         Waiting on you
         {n > 0 ? <span className="hsect__count hsect__count--hot">{n}</span> : null}
       </h2>
-      {!overview ? (
-        <SkeletonRows rows={2} lead="sigil" ruled label="Loading what is waiting on you" />
-      ) : n === 0 ? (
-        <p className="hsect__empty">Nothing. When an agent here needs a yes or an answer, it shows up here.</p>
-      ) : (
-        <WaitingList items={overview.waiting} />
-      )}
+      <WaitingList items={overview.waiting} />
     </section>
   );
 }
@@ -246,10 +287,11 @@ function Waiting({ overview }: { overview: ChannelOverview | null }): JSX.Elemen
 
 type BriefKey = 'decisions' | 'facts' | 'questions';
 
-const BRIEF_GROUPS: Array<{ key: BriefKey; title: string; add: string; empty: string }> = [
-  { key: 'decisions', title: 'Decisions', add: 'Add a decision', empty: 'No decisions yet.' },
-  { key: 'facts', title: 'Facts', add: 'Add a fact', empty: 'Nothing pinned yet.' },
-  { key: 'questions', title: 'Open questions', add: 'Add a question', empty: 'No open questions.' },
+/* "Facts" is the data's word; "Good to know" is what a person pins there. */
+const BRIEF_GROUPS: Array<{ key: BriefKey; title: string; add: string }> = [
+  { key: 'decisions', title: 'Decisions', add: 'Add a decision' },
+  { key: 'facts', title: 'Good to know', add: 'Add something to know' },
+  { key: 'questions', title: 'Open questions', add: 'Add a question' },
 ];
 
 /**
@@ -257,7 +299,10 @@ const BRIEF_GROUPS: Array<{ key: BriefKey; title: string; add: string; empty: st
  * every agent here reads them before it answers. Edit in place, remove, or
  * -- for a question -- mark it answered, which is the same as removing it:
  * a resolved question drops off. Who wrote each one is shown in Advanced;
- * in Simple they are simply the team's notes.
+ * in Simple they are simply the team's notes. Called "Team notes" on screen
+ * ("brief" is the data's word). A group with nothing in it is just its
+ * "Add …" link: three headings over "No decisions yet." lines was most of
+ * a new team's page.
  */
 function Brief({ channel }: { channel: Channel }): JSX.Element {
   const state = useAppState();
@@ -337,15 +382,15 @@ function Brief({ channel }: { channel: Channel }): JSX.Element {
   );
 
   return (
-    <section className="hsect chome-brief" aria-label="Brief">
-      <h2 className="sect__title">Brief</h2>
-      <p className="chome-brief__lede">What every agent here reads before it answers.</p>
+    <section className="hsect chome-brief" aria-label="Team notes">
+      <h2 className="sect__title">Team notes</h2>
+      <p className="chome-brief__lede">Every agent here reads these before it answers.</p>
       {BRIEF_GROUPS.map((g) => {
         const items = brief?.[g.key] ?? [];
         const adding = editing?.key === g.key && editing.id === null;
         return (
-          <div key={g.key} className="brief-group">
-            <h3 className="brief-group__title">{g.title}</h3>
+          <div key={g.key} className={`brief-group${items.length === 0 && !adding ? ' is-empty' : ''}`}>
+            {items.length > 0 || adding ? <h3 className="brief-group__title">{g.title}</h3> : null}
             <ul className="brief-list">
               {items.map((item) => {
                 const mine = editing?.key === g.key && editing.id === item.id;
@@ -389,7 +434,6 @@ function Brief({ channel }: { channel: Channel }): JSX.Element {
                   </li>
                 );
               })}
-              {items.length === 0 && !adding ? <li className="brief-item brief-item--empty">{g.empty}</li> : null}
               {adding ? <li className="brief-item is-editing">{field}</li> : null}
             </ul>
             {adding ? null : (
@@ -426,8 +470,8 @@ function TeamSettings({ channel }: { channel: Channel }): JSX.Element {
       <h2 className="sect__title">How this team works</h2>
       <label className="chome-switch">
         <span className="chome-switch__text">
-          <span className="chome-switch__label">Agents speak up</span>
-          <span className="chome-switch__hint">After an answer, another agent here can offer to help with the next step. At most one offer per message.</span>
+          <span className="chome-switch__label">Agents offer to help</span>
+          <span className="chome-switch__hint">After an answer, another agent here can offer to take the next step. You say yes or not now.</span>
         </span>
         <input
           type="checkbox"
@@ -435,7 +479,7 @@ function TeamSettings({ channel }: { channel: Channel }): JSX.Element {
           role="switch"
           checked={channel.proactive}
           disabled={busy}
-          aria-label="Agents speak up"
+          aria-label="Agents offer to help"
           onChange={(e) => {
             setBusy(true);
             void actions.setChannelProactive(channel.id, e.target.checked).finally(() => setBusy(false));
@@ -490,8 +534,8 @@ function Conversations({ overview }: { overview: ChannelOverview | null }): JSX.
         <EmptyState
           tight
           glyph={<Hash />}
-          title="Nothing has been said here yet."
-          note="Ask the team something above, and the agent whose job it is picks it up."
+          title="No conversations yet"
+          note="Ask your team anything above. The right agent picks it up."
         />
       ) : (
         <ul className="thr-list">
@@ -564,7 +608,7 @@ export function ChannelPage({ channelId }: { channelId: Id }): JSX.Element {
   if (!channel) {
     return (
       <div className="centre__empty">
-        <p>That channel is gone.</p>
+        <p>That team is gone.</p>
       </div>
     );
   }
@@ -574,18 +618,12 @@ export function ChannelPage({ channelId }: { channelId: Id }): JSX.Element {
 /** The home for a given overview. Separate so a test can hand it one. */
 export function ChannelHome({ channel, overview }: { channel: Channel; overview: ChannelOverview | null }): JSX.Element {
   const state = useAppState();
-  const actions = useActions();
   const members = channelMembers(state, channel).filter((b) => !b.archived);
   const lead = channelLead(channel, members.map((b) => b.id));
   const leadName = lead ? (botById(state, lead)?.name ?? null) : null;
 
   return (
     <div className="page chome">
-      <TopBarActions>
-        <button type="button" className="btn btn--sm" onClick={() => actions.setDrawer({ kind: 'channel', channelId: channel.id })}>
-          Members
-        </button>
-      </TopBarActions>
       <header className="page__head">
         <h1 className="page__title">{displayChannelName(channel.name)}</h1>
         {channel.kind === 'channel' ? <Purpose channel={channel} /> : null}
@@ -596,8 +634,8 @@ export function ChannelHome({ channel, overview }: { channel: Channel; overview:
           <div className="home">
             <div className="home__main">
               <AskTeam channel={channel} leadName={leadName} />
-              <Team channel={channel} overview={overview} />
               <Waiting overview={overview} />
+              <Team channel={channel} overview={overview} />
               <Conversations overview={overview} />
             </div>
             <aside className="home__aside">

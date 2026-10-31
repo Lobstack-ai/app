@@ -389,6 +389,14 @@ export function ThreadView(): JSX.Element {
    * chip says "Repository" until then rather than inventing a state.
    */
   const repoChip = repoChipLabel(boundRepo);
+  /*
+   * A team's conversation (a channel, not a DM). Here the reply is the
+   * point and the machinery is folded: each run is one quiet "Details"
+   * (RunCard's `quiet`), and the bar carries the team, not the repository
+   * of whichever agent the conversation happened to be opened with -- which
+   * the comment above already calls close to meaningless in a channel.
+   */
+  const inTeam = channel?.kind === 'channel';
   const runByMessage = new Map<string, Run>();
   for (const run of state.runs) runByMessage.set(run.messageId, run);
 
@@ -407,7 +415,10 @@ export function ThreadView(): JSX.Element {
         can do to the thread sits on its right. Same controls, same order.
       */}
       <TopBarActions>
-        <ConversationsButton />
+        {/* A team's conversations are listed on its page, one click back
+            along the trail (#ops); a second list in the bar was one more
+            control to read in a group chat. A DM keeps it. */}
+        {inTeam ? null : <ConversationsButton />}
         {/* In a channel the trail names the channel, and the team is here:
             every member with what it is doing in this channel, and what is
             waiting on you in it (agent channels, steps 7-8). It used to be a
@@ -431,7 +442,7 @@ export function ThreadView(): JSX.Element {
         */}
         {/* Not in simple mode: a repository is a developer's binding, and
             "Repository" on every conversation reads as something missing. */}
-        {bot && !simple ? (
+        {bot && !simple && !inTeam ? (
           <button
             type="button"
             className={`thread-head__chip thread-head__chip--repo${
@@ -521,7 +532,7 @@ export function ThreadView(): JSX.Element {
             return (
               <div className="thread-block" key={id}>
                 <MessageRow id={id} />
-                {run ? <RunCard run={run} /> : null}
+                {run ? <RunCard run={run} quiet={inTeam} /> : null}
                 {run ? <SecureFormCards runId={run.id} toolCalls={state.runDetails[run.id]?.toolCalls ?? []} /> : null}
                 {run ? <SecureRequestCards runId={run.id} toolCalls={state.runDetails[run.id]?.toolCalls ?? []} /> : null}
                 {run ? <ApprovalTrail approvals={approvalsForRun(run.id)} /> : null}

@@ -167,7 +167,7 @@ function SectionHead({
 }: {
   title: string;
   addLabel: string;
-  /** None: a list you can open but not add to from here (Simple's Channels). */
+  /** None: a list you can open but not add to from here. */
   onAdd?: () => void;
   collapsed?: boolean;
 }): JSX.Element {
@@ -479,22 +479,19 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           * list with a way out of it is the more useful state.
           */}
         {/*
-          * Simple mode: the channels you have, and nothing more.
+          * Teams (a channel is a team: several agents, a lead, one page).
           *
-          * It used to have no Channels section at all: several agents in one
-          * room was an advanced idea. A channel is a team now, with a home
-          * that says who is on it and what is waiting on you (agent channels,
-          * step 6), and a team someone made -- or that a starter set up for
-          * them -- has to be one click away, not only behind ⌘K. So Simple
-          * lists the channels that exist and stops there: no "+", no empty
-          * row inviting a first one. Making channels stays with Show advanced.
+          * Simple mode used to list the teams that existed and nothing more,
+          * with starting one tucked behind Agent templates. Now the "+" is
+          * here in both modes and opens "Start a team" -- in Simple, the four
+          * ready-made teams only -- so there is one obvious way to make one.
+          * "Teams" on screen; `channel` stays the data's word.
           */}
-        {simple && channels.length === 0 ? null : (
         <section className="rail-section">
           <SectionHead
-            title="Channels"
-            addLabel="New channel"
-            onAdd={simple ? undefined : go(() => actions.setView({ kind: 'new_channel' }))}
+            title="Teams"
+            addLabel="Start a team"
+            onAdd={go(() => actions.setView({ kind: 'new_channel' }))}
             collapsed={collapsed}
           />
           {channels.length === 0 ? (
@@ -503,7 +500,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               className="rail-empty rail-empty--btn"
               onClick={go(() => actions.setView({ kind: 'new_channel' }))}
             >
-              No channels yet — make one.
+              No teams yet. Start one.
             </button>
           ) : (
             channels.map((channel) => (
@@ -528,7 +525,6 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             ))
           )}
         </section>
-        )}
       </div>
 
       {/*
@@ -622,7 +618,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               ),
             },
             {
-              label: menu.target.kind === 'bot' ? 'Delete agent' : 'Delete channel',
+              label: menu.target.kind === 'bot' ? 'Delete agent' : 'Delete team',
               danger: true,
               glyph: <Trash />,
               onSelect: () => setConfirm({ x: menu.x, y: menu.y, target: menu.target }),
@@ -634,20 +630,20 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       {confirm ? (
         <Confirm
           place={{ x: confirm.x, y: confirm.y }}
-          confirmLabel={confirm.target.kind === 'bot' ? 'Delete agent' : 'Delete channel'}
+          confirmLabel={confirm.target.kind === 'bot' ? 'Delete agent' : 'Delete team'}
           working={busy}
           onCancel={() => setConfirm(null)}
           onConfirm={() => void runDelete(confirm.target)}
           text={
             confirm.target.kind === 'bot' ? (
               <>
-                Delete <strong>{confirm.target.name}</strong>? Its past threads stay, but it stops
-                running and answering.
+                Delete <strong>{confirm.target.name}</strong>? Its past conversations stay, but it
+                stops running and answering.
               </>
             ) : (
               <>
-                Delete <strong>#{bareChannelName(confirm.target.name)}</strong>? Its past threads
-                stay, but nobody can post there again.
+                Delete <strong>#{bareChannelName(confirm.target.name)}</strong>? Its past
+                conversations stay, but nobody can ask it anything again.
               </>
             )
           }

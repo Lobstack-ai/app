@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_CREDIT_USED, outOfCreditMessage, type Run, type Step } from '@harness/core';
+import { FREE_CREDIT_USED, outOfCreditMessage, type Run, type Step, type ToolCall } from '@harness/core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { RunCard } from './RunCard.js';
+import { RunCard, plainStep } from './RunCard.js';
 
 function failed(error: string): Run {
   return {
@@ -26,15 +26,16 @@ function failed(error: string): Run {
   };
 }
 
-function render(run: Run, opts: { simple?: boolean; steps?: Step[] } = {}): string {
+function render(run: Run, opts: { simple?: boolean; steps?: Step[]; quiet?: boolean; open?: boolean; toolCalls?: ToolCall[] } = {}): string {
   const store = new Store();
   if (opts.simple) store.set({ simple: true });
-  if (opts.steps) store.set({ runDetails: { [run.id]: { run, steps: opts.steps, toolCalls: [] } } });
+  if (opts.steps) store.set({ runDetails: { [run.id]: { run, steps: opts.steps, toolCalls: opts.toolCalls ?? [] } } });
+  if (opts.open) store.set({ expandedRuns: { [run.id]: true } });
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
   const html = renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
-      <RunCard run={run} />
+      <RunCard run={run} quiet={opts.quiet} />
     </RuntimeProvider>,
   );
   transport.close();
@@ -116,5 +117,61 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
     const html = render(failed('Something broke'), { simple: true });
     expect(html).toContain('Something broke');
     expect(html).toContain('What to fix');
+  });
+});
+
+/*
+ * A team's conversation in Advanced (Brandon, 2026-10-30: "it still seems
+ * technical to use"): one quiet "Details" under a finished reply, and
+ * everything that used to be three lines folded into it.
+ */
+describe('a run in a team conversation, in Advanced (quiet)', () => {
+  const done: Run = { ...failed(''), status: 'done', error: null, costUsd: 0.023, route: { engine: 'copilot', model: 'claude-sonnet-5' } };
+  const step = (id: string, kind: Step['kind'], summary: string, extra: Partial<Step> = {}): Step =>
+    ({ id, runId: done.id, ordinal: 0, kind, summary, model: null, costUsd: 0, startedAt: done.startedAt, ...extra }) as Step;
+  const call = (stepId: string, ok: boolean): ToolCall =>
+    ({ id: `tc_${stepId}`, runId: done.id, stepId, server: 'harness', tool: 'read_file', argsJson: '{}', resultJson: '{}', ok }) as ToolCall;
+  const steps = [
+    step('s1', 'think', 'Model call', { model: 'claude-sonnet-5', costUsd: 0.013 }),
+    step('s2', 'tool', 'harness/read_file'),
+  ];
+
+  it('is one "Details" when done: no status line, no model line', () => {
+    const html = render(done, { quiet: true, steps });
+    expect(html).toContain('>Details<');
+    expect(html).not.toContain('Done · ');
+    expect(html).not.toContain('Answered by');
+  });
+
+  it('opened, has the model, the status line and each step by a plain name', () => {
+    const html = render(done, { quiet: true, open: true, steps, toolCalls: [call('s2', false)] });
+    expect(html).toContain('Answered by Claude Sonnet 5');
+    expect(html).toContain('Done · 2 steps');
+    expect(html).toContain('Thought it through');
+    expect(html).toContain('Read a file');
+    expect(html).toContain('didn’t work');
+    expect(html).toContain('Try again from here');
+    expect(html).not.toContain('>harness/read_file<');
+    expect(html).not.toContain('estimated</span>');
+    expect(html).toContain('Open the full record');
+  });
+
+  it('says what it is doing while it works, with Stop', () => {
+    const html = render({ ...done, status: 'running', endedAt: null, route: null }, { quiet: true, steps: [steps[1]!], toolCalls: [call('s2', true)] });
+    expect(html).toContain('Read a file…');
+    expect(html).toContain('>Stop<');
+  });
+
+  it('is unchanged outside a team (no quiet)', () => {
+    const html = render(done, { steps });
+    expect(html).toContain(' · 2 steps');
+    expect(html).not.toContain('>Details<');
+    expect(html).toContain('Answered by Claude Sonnet 5');
+  });
+
+  it('names steps plainly', () => {
+    expect(plainStep({ kind: 'think', summary: 'Model call (cost unknown)' }, undefined)).toBe('Thought it through');
+    expect(plainStep({ kind: 'message', summary: 'Reply' }, undefined)).toBe('Wrote the reply');
+    expect(plainStep({ kind: 'tool', summary: 'harness/split_work' }, undefined)).toBe('Shared out the work');
   });
 });

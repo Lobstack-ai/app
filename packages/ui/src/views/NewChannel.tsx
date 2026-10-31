@@ -8,7 +8,7 @@ import { BotSigil } from '../components/Sigil.js';
 import './views.css';
 
 /**
- * Make a channel.
+ * Start a team (a channel: the screen says "team" in both modes).
  *
  * Two fields, and the second one is the whole point. Membership is what
  * decides who can be reached with an `@mention` here and who a bot in the
@@ -77,18 +77,18 @@ export function NewChannel(): JSX.Element {
   return (
     <div className="page page--calm">
       <header className="page__head first__head">
-        <h1 className="page__title first__title">{simple ? 'Start a team' : 'New channel'}</h1>
+        {/* One name for one thing in both modes: a team (`channel` is the data's word). */}
+        <h1 className="page__title first__title">Start a team</h1>
         <p className="first__lead">
-          {simple
-            ? 'A team is a few agents in one channel, with a lead who hands out the work. Ask the team, and the right agent answers.'
-            : 'A channel is a room several agents share. The ones you put in it are the ones you can address there by name; the rest cannot be reached from it at all.'}
+          A few agents who work together, with a lead who hands out the work. Ask the team anything, and the right
+          agent answers.
         </p>
       </header>
 
       <div className="page__body page__body--narrow first__body">
         <section className="block" id="start-from-a-team" aria-label="Start from a team">
           {/* In Simple mode the page heading already says it. */}
-          {simple ? null : <h2 className="sect-title block__title">Start from a team</h2>}
+          {simple ? null : <h2 className="sect-title block__title">Ready-made teams</h2>}
           <div className="jobs teams" aria-busy={making ? true : undefined}>
             {TEAM_TEMPLATES.map((team) => (
               <button
@@ -126,14 +126,13 @@ export function NewChannel(): JSX.Element {
           ) : null
         ) : (
           <>
-            <h2 className="sect-title block__title teams__or">Or make an empty channel</h2>
+            <h2 className="sect-title block__title teams__or">Or put your own team together</h2>
             <section className="block">
               <label className="stack">
                 <span className="label">Name</span>
                 <input
                   className={`field${nameProblem && !nameProblem.ok ? ' is-bad' : ''}`}
                   value={typed}
-                  autoFocus
                   placeholder="incidents"
                   onChange={(e) => {
                     setTyped(e.target.value);
@@ -156,10 +155,10 @@ export function NewChannel(): JSX.Element {
             </section>
 
             <section className="block">
-              <h2 className="sect-title block__title">Who is in it</h2>
+              <h2 className="sect-title block__title">Who’s on it</h2>
               {state.bots.length === 0 ? (
                 <p className="hint hint--strong">
-                  No agents yet. Make one first — a channel with nobody in it cannot be addressed.
+                  No agents yet. Make one first: a team with nobody on it cannot be asked anything.
                 </p>
               ) : (
                 <>
@@ -183,8 +182,8 @@ export function NewChannel(): JSX.Element {
                   daemon refuses a mention of any other bot, so this list is
                   the whole answer to "who can I talk to here". */}
                   <p className="hint">
-                    Typing <strong>@</strong> in this channel will offer these agents and no others. You can change the
-                    list afterwards.
+                    Ask the team anything and the right one answers; type <strong>@</strong> to ask one by name. You can
+                    add or remove agents later, on the team’s page.
                   </p>
                 </>
               )}
@@ -199,7 +198,7 @@ export function NewChannel(): JSX.Element {
                 disabled={busy || !ready}
                 onClick={() => void create()}
               >
-                {busy ? 'Creating…' : 'Create channel'}
+                {busy ? 'Creating…' : 'Create team'}
               </button>
               {/* Back to a conversation rather than to a blank screen: there is
               no view history to return to, and the workspace's first bot is

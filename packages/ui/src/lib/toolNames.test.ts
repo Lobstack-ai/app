@@ -97,7 +97,7 @@ describe('a step, in simple mode', () => {
     expect(stepLabel('harness/update_brief', call({ add: { kind: 'fact', text: 'x' } }))).toBe('Noted a fact for the team');
     expect(stepLabel('harness/update_brief', call({ add: { kind: 'question', text: 'x' } }))).toBe('Added an open question');
     expect(stepLabel('harness/update_brief', call({ resolve: 'brf_1' }))).toBe('Marked a question answered');
-    expect(stepLabel('harness/update_brief', { server: 'harness', tool: 'update_brief', argsJson: 'nope' })).toBe('Updated the channel brief');
+    expect(stepLabel('harness/update_brief', { server: 'harness', tool: 'update_brief', argsJson: 'nope' })).toBe('Updated the team notes');
   });
 
   it('splits only what is shaped like a tool id', () => {

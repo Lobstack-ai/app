@@ -342,6 +342,65 @@
 }
 
 /* ---------------------------------------------------------------- */
+/* Quiet: a team's conversation in Advanced (RunCard's QuietRun)      */
+/* ---------------------------------------------------------------- */
+
+/* One faint word under the reply. It shows itself with the message: the
+   thread-block is hovered, or the run is open, live, or wants something. */
+.run__details {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 24px;
+  padding: 0 var(--s-2);
+  margin-left: calc(var(--s-2) * -1);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.run--quiet .run__line--plain + .run__details {
+  margin-left: 0;
+}
+
+.run__details:hover,
+.run__details[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.run--quiet.run--done:not(.is-open) .run__details {
+  opacity: 0;
+}
+
+.thread-block:hover .run--quiet .run__details,
+.run--quiet .run__details:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .run--quiet.run--done:not(.is-open) .run__details {
+    opacity: 1;
+  }
+}
+
+.run--quiet .run__body > * + * {
+  margin-top: var(--s-2);
+}
+
+.run__facts {
+  margin: 0;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.step__failed {
+  color: var(--danger);
+}
+
+/* ---------------------------------------------------------------- */
 /* Phone                                                             */
 /* ---------------------------------------------------------------- */
 

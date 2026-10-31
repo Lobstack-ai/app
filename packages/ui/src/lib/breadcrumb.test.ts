@@ -107,12 +107,12 @@ describe('the breadcrumb', () => {
     expect(crumbs[1]!.to).toEqual({ view: { kind: 'channel', channelId: 'ch_eng' } });
   });
 
-  it('calls an untitled thread "New thread" rather than leaving an empty crumb', async () => {
+  it('calls an untitled thread "New conversation" rather than leaving an empty crumb', async () => {
     const { store, actions } = await booted();
     await actions.openThread('th_fastify');
     const s = store.getSnapshot();
     store.set({ thread: { ...s.thread!, title: '  ' } });
-    expect(pageLabel(store.getSnapshot())).toBe('New thread');
+    expect(pageLabel(store.getSnapshot())).toBe('New conversation');
   });
 
   it("reads workspace › #channel on a channel's own page", async () => {

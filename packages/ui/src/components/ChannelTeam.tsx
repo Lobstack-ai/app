@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChannelOverview, EventName, Id, WaitingItem } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { PlainScope, useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { channelLead, memberStatus, quotedTitle, stripMembers, type MemberStatus } from '../lib/channelTeam.js';
 import { formatRelative, roleLine } from '../lib/format.js';
@@ -91,9 +91,13 @@ export function waitingThreadOf(items: readonly WaitingItem[], botId: Id): Id | 
  * choices to click or a line to answer in. An answer goes to the agent that
  * asked, in its own conversation, as the card in that conversation would
  * send it -- the list does not need you to go there first.
+ *
+ * Plain in both modes (PlainScope): an approval here says what the agent
+ * wants to do in words, with the call itself behind "Show details".
  */
 export function WaitingList({ items, onOpen }: { items: readonly WaitingItem[]; onOpen?: () => void }): JSX.Element {
   return (
+    <PlainScope.Provider value>
     <ul className="wait-list">
       {items.map((item) =>
         item.kind === 'approval' ? (
@@ -105,6 +109,7 @@ export function WaitingList({ items, onOpen }: { items: readonly WaitingItem[]; 
         ),
       )}
     </ul>
+    </PlainScope.Provider>
   );
 }
 
@@ -296,13 +301,13 @@ export function ChannelTeamBarView({
           type="button"
           className={`thread-head__chip team-waiting${open === 'tray' ? ' is-open' : ''}`}
           aria-expanded={open === 'tray'}
-          aria-label={`Waiting on you (${n})`}
+          aria-label={`Waiting on you: ${n}`}
           aria-haspopup="dialog"
           onClick={() => setOpen((o) => (o === 'tray' ? null : 'tray'))}
         >
           <Inbox size={14} />
           <span className="thread-head__chip-name">Waiting on you</span>
-          <span className="team-waiting__n">({n})</span>
+          <span className="team-waiting__n">{n}</span>
         </button>
       ) : null}
 
