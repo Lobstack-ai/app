@@ -28,19 +28,12 @@ const NO_BRAND = new Set([
   'browser',
   'http-mcp',
   'stdio-mcp',
-  // No mark found yet: drawn with a glyph for what they do (ConnectorIcon.tsx).
+  // No usable official mark (scripts/brand-svgs/README.md says why for each):
+  // drawn with a glyph for what they do (ConnectorIcon.tsx).
   'pen-dev',
   'zoominfo',
-  'scrapio',
   'climbx',
-  // The fifth batch (2026-10-21): not in simple-icons or developer-icons.
-  'typefully',
-  'beehiiv',
-  'customer-io',
-  'ahrefs',
   'fireflies',
-  'gong',
-  'salesloft',
 ]);
 
 describe('the connector library', () => {
