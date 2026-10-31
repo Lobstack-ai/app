@@ -116,6 +116,8 @@ const PLACEHOLDERS = {
   phantom: { config: { addresses: '11111111111111111111111111111111' } },
   telegram: { secrets: { botToken: '123456789:AAEsweepplaceholdersweepplaceholder00' } },
   discord: { secrets: { botToken: 'MTAwMDAwMDAwMDAwMDAwMDAw.Gsweep.sweepplaceholdersweepplaceholder0000' } },
+  // The built-in 1Password server starts with any well-formed token and signs in on the first call.
+  '1password-vault': { secrets: { token: `ops_${'sweepplaceholder'.repeat(4)}` } },
   adyen: { secrets: { apiKey: P } },
   'coinbase-cdp': { secrets: { keyId: P, keySecret: P } },
   alchemy: { secrets: { apiKey: P } },

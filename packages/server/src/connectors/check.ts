@@ -502,7 +502,29 @@ const SERVER_READS: Record<
     if (!tool || !tool.readOnly) return 'skipped';
     return pool.callReadOnly(tool.wireName, {});
   },
+  /*
+   * The built-in 1Password server starts with any token and only signs in on
+   * the first call, so the check makes that call: listing the vaults the
+   * service account can see, which reads names and nothing else.
+   */
+  '1password-vault': async (pool) => {
+    const tool = pool.tools().find((t) => t.tool === 'onepassword_list_vaults');
+    if (!tool || !tool.readOnly) return 'skipped';
+    const r = await pool.callReadOnly(tool.wireName, {});
+    if (!r.ok) return r;
+    let n: number | null = null;
+    try {
+      const parsed: unknown = JSON.parse(r.text);
+      if (Array.isArray(parsed)) n = parsed.length;
+    } catch {
+      /* the count is a nicety */
+    }
+    return { note: n === null ? '1Password accepted the token.' : `1Password accepted the token. It can see ${n} vault${n === 1 ? '' : 's'}.` };
+  },
 };
+
+/** Who refused, when a SERVER_READS read fails: a database, unless said otherwise. */
+const SERVER_READ_SUBJECT: Record<string, string> = { '1password-vault': '1Password' };
 
 const defaultConnect = async (spec: McpServerSpec, timeoutMs: number): Promise<CheckPool> =>
   McpPool.connect([spec], undefined, { timeoutMs });
@@ -598,6 +620,12 @@ async function runCheck(
         credentialNote = result.note;
       } else if (!result.ok) {
         const why = redact(result.text.replace(/^Error:\s*/, ''));
+        const subject = SERVER_READ_SUBJECT[kind];
+        if (subject) {
+          return looksLikeAuthFailure(why) || /did not accept/i.test(why)
+            ? { outcome: 'auth_failed', message: why, tools }
+            : { outcome: 'unreachable', message: `${subject} did not answer: ${why}`, tools };
+        }
         return looksLikeAuthFailure(why)
           ? { outcome: 'auth_failed', message: `The database refused the credentials: ${why}`, tools }
           : { outcome: 'unreachable', message: `The server started but could not reach the database: ${why}`, tools };

@@ -1100,10 +1100,14 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
    * Read-only by default: `tools` narrows it to the four that only read.
    * "Allow changes" adds creating and renaming Environments, adding variables
    * and creating a mounted .env file, each of which still asks a person.
+   *
+   * LEGACY since 2026-10-30: it needs the desktop app installed, unlocked and
+   * set up for MCP. `1password-vault` below replaces it and needs nothing
+   * installed. Rows added before still open and run.
    */
   {
     kind: '1password',
-    label: '1Password',
+    label: '1Password Environments (desktop app)',
     blurb:
       '1Password Environments, through 1Password’s own server in its desktop app: list Environments and their ' +
       'variable names, and add new ones. It never hands a secret value to an agent.',
@@ -1127,10 +1131,68 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     useCases: ['engineering', 'operations'],
     risk: 'writes',
     tier: 'standard',
+    legacy: true,
     examples: [
       'Which variables does the Production environment have?',
       'List my 1Password Environments',
       'Which .env files are mounted from 1Password here?',
+    ],
+  },
+  /*
+   * 1Password through a SERVICE ACCOUNT (2026-10-30). Nothing to install: the
+   * person makes a service account at 1password.com, grants it the vaults an
+   * agent may see, and pastes its token. A small server inside the app
+   * (builtin/onepassword.ts) talks to 1Password through 1Password's official
+   * JavaScript SDK.
+   *
+   * It keeps 1Password's rule that secrets do not pass through a model: the
+   * tools return titles, categories, tags, websites, field labels and op://
+   * references -- never a field's value, never notes. Creating a login
+   * generates the password inside the server and hands back only its
+   * reference. Read-only unless "Allow changes"; nothing deletes or shares.
+   */
+  {
+    kind: '1password-vault',
+    label: '1Password',
+    blurb:
+      'See what is in the 1Password vaults you choose, and save new logins with a generated password. ' +
+      'Agents get names and op:// references, never a secret. Nothing to install.',
+    transport: 'stdio',
+    fields: [
+      {
+        key: 'token',
+        label: 'Service account token',
+        placeholder: 'ops_...',
+        secret: true,
+        required: true,
+        help:
+          'In 1Password, open Developer › Service Accounts, create one, and give it read access to only the vaults an ' +
+          'agent should see (add write access to save new logins). Paste the token it shows once. Encrypted on this ' +
+          'computer, never in the workspace database.',
+        link: { url: 'https://developer.1password.com/docs/service-accounts/get-started/', label: 'Creating a service account' },
+      },
+      {
+        key: 'writes',
+        label: 'Allow changes',
+        input: 'toggle',
+        secret: false,
+        required: false,
+        help:
+          'Off, an agent can list vaults and items and see which fields an item has. On, it can also save a new ' +
+          'login with a password 1Password generates, which it never sees. Each save asks you first.',
+      },
+    ],
+    sampleTools: ['onepassword_list_vaults', 'onepassword_list_items', 'onepassword_describe_item', 'onepassword_create_login'],
+    category: 'code',
+    auth: 'token',
+    status: 'available',
+    useCases: ['engineering', 'operations'],
+    risk: 'writes',
+    tier: 'standard',
+    examples: [
+      'Which logins in the Engineering vault have not changed this year?',
+      'What fields does the Stripe API item have, and what are their op:// references?',
+      'Create a login for the new staging database in the Infra vault',
     ],
   },
   /*

@@ -15,7 +15,9 @@
  *   builtin-server.mjs     the built-in connectors (watch-only wallets,
  *                          Telegram, Discord), same treatment
  *   product.config.json    read at boot; the one place a name lives
- *   node_modules/          better-sqlite3, playwright-core (the browser driver,
+ *   node_modules/          better-sqlite3, the 1Password SDK (its WebAssembly
+ *                          core is read from beside it, so it cannot be bundled),
+ *                          playwright-core (the browser driver,
  *                          no browser), and the Copilot CLI when asked for
  *   runtime/               a Node distribution, including npm and npx
  *   manifest.json          what this build contains, for the shell and for us
@@ -276,6 +278,30 @@ function copyBetterSqlite(dest) {
 }
 
 /**
+ * The 1Password SDK, for the built-in 1Password connector (builtin/onepassword.ts).
+ *
+ * Shipped whole, not bundled: `@1password/sdk-core` reads `core_bg.wasm` from
+ * its own `__dirname`, which a bundle would move. It is about 14 MB, nearly
+ * all of it that WebAssembly core, and it is what lets 1Password connect with
+ * no desktop app installed. Its package.json is not exported, so the package
+ * root is found from its entry point.
+ */
+function copyOnePasswordSdk(dest) {
+  const serverRequire = createRequire(join(ROOT, 'packages/server/package.json'));
+  const sdkEntry = serverRequire.resolve('@1password/sdk');
+  const sdkRoot = dirname(dirname(sdkEntry));
+  const coreEntry = createRequire(sdkEntry).resolve('@1password/sdk-core');
+  const coreRoot = dirname(dirname(coreEntry));
+  if (!existsSync(join(coreRoot, 'nodejs', 'core_bg.wasm'))) {
+    throw new Error('@1password/sdk-core has no nodejs/core_bg.wasm. Run `pnpm install`, then package again.');
+  }
+  for (const [from, name] of [[sdkRoot, 'sdk'], [coreRoot, 'sdk-core']]) {
+    cpSync(from, join(dest, '@1password', name), { recursive: true, dereference: true });
+  }
+  return dirSize(join(dest, '@1password'));
+}
+
+/**
  * The terminal's pseudo-terminal (server/src/terminal.ts): `@lydell/node-pty`,
  * which is node-pty with its native part prebuilt per platform, so no build
  * machine needs a compiler. The main package only picks the platform one, and
@@ -409,7 +435,9 @@ async function main() {
   let builtinBundled = false;
   const builtinEntry = join(ROOT, 'packages/server/src/builtin/server.ts');
   if (existsSync(builtinEntry)) {
-    const size = await bundle(builtinEntry, join(OUT, 'builtin-server.mjs'), { external: [] });
+    // The 1Password SDK stays on disk beside it (copyOnePasswordSdk), and is
+    // only imported when a 1Password connector runs.
+    const size = await bundle(builtinEntry, join(OUT, 'builtin-server.mjs'), { external: ['@1password/sdk'] });
     builtinBundled = true;
     ok('builtin-server.mjs', bytes(size));
   }
@@ -438,6 +466,8 @@ async function main() {
   step('Native modules');
   const addonSize = copyBetterSqlite(join(OUT, 'node_modules'));
   ok('better-sqlite3', `addon ${bytes(addonSize)}`);
+  const opSize = copyOnePasswordSdk(join(OUT, 'node_modules'));
+  ok('@1password/sdk', `the built-in 1Password connector, ${bytes(opSize)}`);
   const pty = copyNodePty(join(OUT, 'node_modules'));
   if (pty) ok('node-pty', `${pty.pkg}, addon ${bytes(pty.size)}`);
   else console.log(`  ${c.amber('!')} no prebuilt node-pty for ${process.platform}-${process.arch} — this build has no terminal`);

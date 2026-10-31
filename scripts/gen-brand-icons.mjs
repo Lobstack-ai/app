@@ -161,6 +161,8 @@ const ALIASES = {
   'figma-desktop': 'figma',
   // Coinbase Developer Platform is Coinbase's: the same mark, a different server.
   'coinbase-cdp': 'coinbase',
+  // The service-account 1Password replaced the desktop-app one; the same mark.
+  '1password-vault': '1password',
 };
 
 const BUNDLE = require.resolve('developer-icons/dist/main.js');
