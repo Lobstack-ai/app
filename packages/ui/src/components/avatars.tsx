@@ -1,266 +1,222 @@
 import type { ReactNode } from 'react';
-import { STOCK_AVATARS, type StockAvatarId } from '@harness/core';
+import type { StockAvatarId } from '@harness/core';
 
 /**
- * The stock avatars: 24 original characters, drawn here.
+ * Lobstack's characters: sixteen originals, drawn here.
  *
- * Each is on a 64x64 grid, in three paints that come from the tile's own hue
- * (see `.av-*` in sigil.css): `w` the near-white body, `i` a dark ink of the
- * hue for eyes and edges, `m` a light tint of it for the second surface. No
- * colour is written in this file, so every character re-tunes with the theme
- * the way the generated sigils do -- and a character is recognisably the same
- * one at 20px in the rail and at 96px in the picker, because it is two or
- * three flat shapes and not a drawing.
+ * Each is a rounded body, two eyes and ONE feature of its own (claws, an
+ * antenna, a visor, ears, a crest...), on a 64x64 grid that is the whole
+ * tile. That one feature is the point: at 14px in a dense list the eyes are
+ * two dots and the feature is the silhouette, so Lob and Antenna still read
+ * as different agents when the drawing is ten pixels wide.
+ *
+ * Five paints, all from the character's hue slot (`.av-h*` in sigil.css, the
+ * `--av-N-*` tokens): `b` the body, `d` a deeper tone for the feature, `t` the
+ * tile itself (for cut-outs), `k` ink for pupils and mouths, `e` white for a
+ * glint or a lit visor. No colour is written in this file, so every character
+ * re-tunes per theme.
+ *
+ * `fine` marks the details -- glints, mouths -- that only help from about
+ * 22px up. Below that they are dropped (`.sigil.is-small .av-fine`), because a
+ * one-pixel highlight at 14px is not a highlight, it is noise in the eye.
  */
 
-type Paint = 'w' | 'i' | 'm';
-const c = (p: Paint): string => `av-${p}`;
-/** The same paints as a stroke, for a line rather than a shape. */
-const s = (p: Paint): string => `av-s${p}`;
+type Paint = 'b' | 'd' | 't' | 'k' | 'e';
+const c = (p: Paint, fine = false): string => `av-${p}${fine ? ' av-fine' : ''}`;
+/** The same paints as a stroke. */
+const s = (p: Paint, fine = false): string => `av-s${p}${fine ? ' av-fine' : ''}`;
+
+/** Two ink eyes with a glint. The default face; most characters vary it. */
+function Eyes({ y, dx = 7, rx = 3.6, ry = 4.6, cx = 32 }: { y: number; dx?: number; rx?: number; ry?: number; cx?: number }): JSX.Element {
+  return (
+    <>
+      <ellipse className={c('k')} cx={cx - dx} cy={y} rx={rx} ry={ry} />
+      <ellipse className={c('k')} cx={cx + dx} cy={y} rx={rx} ry={ry} />
+      <circle className={c('e', true)} cx={cx - dx + rx * 0.35} cy={y - ry * 0.4} r={rx * 0.38} />
+      <circle className={c('e', true)} cx={cx + dx + rx * 0.35} cy={y - ry * 0.4} r={rx * 0.38} />
+    </>
+  );
+}
+
+/** A small smile, as a stroke. */
+function Smile({ y, w = 5, cx = 32 }: { y: number; w?: number; cx?: number }): JSX.Element {
+  return <path className={s('k', true)} d={`M${cx - w} ${y}q${w} ${w * 0.7} ${w * 2} 0`} strokeWidth="2.4" strokeLinecap="round" />;
+}
 
 const DRAW: Record<StockAvatarId, () => ReactNode> = {
-  robot: () => (
+  /* Lobstack's own: a round body holding up two claws. */
+  lob: () => (
     <>
-      <path className={c('w')} d="M30.5 12h3v9h-3z" />
-      <circle className={c('w')} cx="32" cy="11" r="4" />
-      <rect className={c('w')} x="14" y="21" width="36" height="30" rx="10" />
-      <rect className={c('i')} x="20" y="28" width="24" height="12" rx="6" />
-      <circle className={c('m')} cx="27" cy="34" r="3" />
-      <circle className={c('m')} cx="37" cy="34" r="3" />
-      <rect className={c('i')} x="26" y="44" width="12" height="3" rx="1.5" />
+      <path className={s('b')} d="M20.5 23.5l5 5M43.5 23.5l-5 5" strokeWidth="4.5" strokeLinecap="round" />
+      <circle className={c('d')} cx="16" cy="17" r="8.5" />
+      <circle className={c('d')} cx="48" cy="17" r="8.5" />
+      <path className={c('t')} d="M16.5 17.5 7.5 8.5 21 6zM47.5 17.5l9-9-13.5-2.5z" />
+      <circle className={c('b')} cx="32" cy="40" r="17" />
+      <Eyes y={39} dx={6.5} />
+      <Smile y={47} w={3.5} />
     </>
   ),
-  bolt: () => (
+  /* A soft box with an antenna. */
+  antenna: () => (
     <>
-      <rect className={c('w')} x="10" y="30" width="6" height="12" rx="3" />
-      <rect className={c('w')} x="48" y="30" width="6" height="12" rx="3" />
-      <circle className={c('w')} cx="32" cy="36" r="18" />
-      <rect className={c('i')} x="19" y="29" width="26" height="12" rx="6" />
-      <rect className={c('m')} x="24" y="33" width="6" height="4" rx="2" />
-      <rect className={c('m')} x="34" y="33" width="6" height="4" rx="2" />
-      <path className={c('w')} d="M30 8h4l-1 8h-2z" />
+      <path className={s('b')} d="M32 24V13" strokeWidth="3.6" strokeLinecap="round" />
+      <circle className={c('d')} cx="32" cy="10" r="5" />
+      <rect className={c('b')} x="12" y="22" width="40" height="33" rx="14" />
+      <ellipse className={c('k')} cx="24.5" cy="37" rx="4" ry="4" />
+      <ellipse className={c('k')} cx="39.5" cy="37" rx="4" ry="4" />
+      <circle className={c('e', true)} cx="26" cy="35.5" r="1.5" />
+      <circle className={c('e', true)} cx="41" cy="35.5" r="1.5" />
+      <Smile y={45} w={4} />
     </>
   ),
-  cat: () => (
+  /* A visor across the face, the eyes lit inside it. */
+  visor: () => (
     <>
-      <path className={c('w')} d="M14 14l12 10h12l12-10v26a18 16 0 0 1-36 0z" />
-      <path className={c('m')} d="M18 20l6 5h-6zM46 20l-6 5h6z" />
-      <ellipse className={c('i')} cx="25" cy="36" rx="3" ry="4" />
-      <ellipse className={c('i')} cx="39" cy="36" rx="3" ry="4" />
-      <path className={c('i')} d="M29.5 43h5L32 46z" />
+      <rect className={c('d')} x="7" y="31" width="6" height="11" rx="3" />
+      <rect className={c('d')} x="51" y="31" width="6" height="11" rx="3" />
+      <rect className={c('b')} x="11" y="15" width="42" height="40" rx="15" />
+      <rect className={c('k')} x="16" y="28" width="32" height="15" rx="7.5" />
+      <rect className={c('e')} x="21" y="32.5" width="7.5" height="6" rx="3" />
+      <rect className={c('e')} x="35.5" y="32.5" width="7.5" height="6" rx="3" />
     </>
   ),
-  fox: () => (
+  /* Two round ears. */
+  bun: () => (
     <>
-      <path className={c('w')} d="M12 14l14 12h12l14-12-4 22-16 16-16-16z" />
-      <path className={c('m')} d="M20 38l12 14 12-14-12 4z" />
-      <circle className={c('i')} cx="24" cy="33" r="3" />
-      <circle className={c('i')} cx="40" cy="33" r="3" />
-      <circle className={c('i')} cx="32" cy="48" r="2.6" />
+      <circle className={c('b')} cx="17" cy="19" r="8" />
+      <circle className={c('b')} cx="47" cy="19" r="8" />
+      <circle className={c('d')} cx="17" cy="19" r="4" />
+      <circle className={c('d')} cx="47" cy="19" r="4" />
+      <circle className={c('b')} cx="32" cy="38" r="18" />
+      <Eyes y={37} dx={7} rx={3.4} ry={4.2} />
+      <ellipse className={c('d', true)} cx="32" cy="45" rx="3" ry="2" />
     </>
   ),
-  owl: () => (
+  /* Pointed ears, and eyes smiling shut. */
+  tufts: () => (
     <>
-      <path className={c('w')} d="M14 18l8 4h20l8-4v22a18 16 0 0 1-36 0z" />
-      <circle className={c('m')} cx="24" cy="32" r="8" />
-      <circle className={c('m')} cx="40" cy="32" r="8" />
-      <circle className={c('i')} cx="24" cy="32" r="3.6" />
-      <circle className={c('i')} cx="40" cy="32" r="3.6" />
-      <path className={c('i')} d="M29 40h6l-3 5z" />
+      <path className={c('b')} d="M11 50V27l4-17 11 10h12l11-10 4 17v23a6 6 0 0 1-6 6H17a6 6 0 0 1-6-6z" />
+      <path className={c('d')} d="M16.5 17l1.5 7h5zM47.5 17l-1.5 7h-5z" />
+      <path className={s('k')} d="M20 39q5-6.5 10 0M34 39q5-6.5 10 0" strokeWidth="3.4" strokeLinecap="round" fill="none" />
+      <Smile y={46} w={3} />
     </>
   ),
-  bear: () => (
+  /* A three-point crest. */
+  crest: () => (
     <>
-      <circle className={c('w')} cx="18" cy="18" r="7" />
-      <circle className={c('w')} cx="46" cy="18" r="7" />
-      <circle className={c('m')} cx="18" cy="18" r="3.5" />
-      <circle className={c('m')} cx="46" cy="18" r="3.5" />
-      <circle className={c('w')} cx="32" cy="35" r="19" />
-      <ellipse className={c('m')} cx="32" cy="42" rx="9" ry="7" />
-      <circle className={c('i')} cx="25" cy="32" r="2.8" />
-      <circle className={c('i')} cx="39" cy="32" r="2.8" />
-      <ellipse className={c('i')} cx="32" cy="39.5" rx="3.4" ry="2.4" />
+      <path className={c('d')} d="M21 24l3-13 6 11zM28 21l4-15 4 15zM34 22l6-11 3 13z" strokeLinejoin="round" />
+      <circle className={c('b')} cx="32" cy="39" r="18" />
+      <Eyes y={38} dx={7} rx={3.8} ry={4.8} />
+      <Smile y={47} w={3} />
     </>
   ),
-  rabbit: () => (
+  /* A bean with a sprout, a little sleepy. */
+  sprout: () => (
     <>
-      <rect className={c('w')} x="19" y="6" width="9" height="24" rx="4.5" />
-      <rect className={c('w')} x="36" y="6" width="9" height="24" rx="4.5" />
-      <rect className={c('m')} x="21.5" y="10" width="4" height="16" rx="2" />
-      <rect className={c('m')} x="38.5" y="10" width="4" height="16" rx="2" />
-      <ellipse className={c('w')} cx="32" cy="40" rx="17" ry="15" />
-      <circle className={c('i')} cx="25.5" cy="38" r="2.6" />
-      <circle className={c('i')} cx="38.5" cy="38" r="2.6" />
-      <path className={c('i')} d="M29.5 44h5L32 47z" />
+      <path className={s('d')} d="M32 25v-9" strokeWidth="3" strokeLinecap="round" />
+      <ellipse className={c('d')} cx="25.5" cy="13" rx="7" ry="4" transform="rotate(20 25.5 13)" />
+      <ellipse className={c('d')} cx="38.5" cy="12" rx="7" ry="4" transform="rotate(-20 38.5 12)" />
+      <rect className={c('b')} x="11" y="23" width="42" height="32" rx="16" />
+      <path className={c('k')} d="M20.5 37a4.5 4.5 0 0 0 9 0zM34.5 37a4.5 4.5 0 0 0 9 0z" />
+      <Smile y={45} w={3} />
     </>
   ),
-  penguin: () => (
+  /* A drop, pointed at the top. */
+  drop: () => (
     <>
-      <path className={c('i')} d="M32 10c11 0 17 9 17 20v12c0 7-7 12-17 12s-17-5-17-12V30c0-11 6-20 17-20z" />
-      <path className={c('w')} d="M32 20c7 0 11 6 11 12v9c0 5-4 8-11 8s-11-3-11-8v-9c0-6 4-12 11-12z" />
-      <circle className={c('i')} cx="27" cy="30" r="2.4" />
-      <circle className={c('i')} cx="37" cy="30" r="2.4" />
-      <path className={c('m')} d="M28 35h8l-4 4z" />
+      <path className={c('b')} d="M32 7c7 10 19 19 19 32a19 17 0 0 1-38 0c0-13 12-22 19-32z" />
+      <path className={c('d', true)} d="M23 25c2-4 4-7 6-9-1 4-2 7-6 9z" />
+      <Eyes y={40} dx={7} rx={3.6} ry={4.4} />
+      <Smile y={48} w={3} />
     </>
   ),
-  octopus: () => (
+  /* A cog. */
+  gear: () => (
     <>
-      <path className={c('w')} d="M14 34a18 18 0 0 1 36 0v6H14z" />
+      <g className={c('d')}>
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+          <rect key={a} x="28" y="10" width="8" height="10" rx="2.5" transform={`rotate(${a} 32 35)`} />
+        ))}
+      </g>
+      <circle className={c('b')} cx="32" cy="35" r="17" />
+      <Eyes y={34} dx={6.5} rx={3.4} ry={4.2} />
+      <Smile y={42} w={3} />
+    </>
+  ),
+  /* A wisp with a wavy hem. */
+  wisp: () => (
+    <>
       <path
-        className={c('w')}
-        d="M15 38h6v10a3 3 0 0 1-6 0zM24.5 38h6v14a3 3 0 0 1-6 0zM33.5 38h6v14a3 3 0 0 1-6 0zM43 38h6v10a3 3 0 0 1-6 0z"
+        className={c('b')}
+        d="M13 31a19 19 0 0 1 38 0v20c0 3-2.5 4-4.5 2.5L42 50l-5 4.5a3 3 0 0 1-4 0L32 53.5l-1 1a3 3 0 0 1-4 0L22 50l-4.5 3.5C15.5 55 13 54 13 51z"
       />
-      <circle className={c('i')} cx="25.5" cy="30" r="3.2" />
-      <circle className={c('i')} cx="38.5" cy="30" r="3.2" />
-      <circle className={c('m')} cx="20" cy="22" r="2" />
-      <circle className={c('m')} cx="44" cy="24" r="1.6" />
+      <Eyes y={31} dx={7} rx={3.4} ry={5.2} />
+      <ellipse className={c('d', true)} cx="32" cy="41" rx="2.6" ry="3" />
     </>
   ),
-  frog: () => (
+  /* A small planet with a ring. */
+  orbit: () => (
     <>
-      <circle className={c('w')} cx="21" cy="21" r="8" />
-      <circle className={c('w')} cx="43" cy="21" r="8" />
-      <circle className={c('i')} cx="21" cy="21" r="3.6" />
-      <circle className={c('i')} cx="43" cy="21" r="3.6" />
-      <ellipse className={c('w')} cx="32" cy="38" rx="21" ry="15" />
-      <path className={s('i')} d="M21 40q11 8 22 0" strokeWidth="3" strokeLinecap="round" />
-      <circle className={c('m')} cx="18" cy="37" r="3" />
-      <circle className={c('m')} cx="46" cy="37" r="3" />
+      <ellipse className={s('d')} cx="32" cy="38" rx="27" ry="7" strokeWidth="3.6" transform="rotate(-14 32 38)" />
+      <circle className={c('b')} cx="32" cy="33" r="17" />
+      <path className={s('d')} d="M5 38a27 7 0 0 0 54 0" strokeWidth="3.6" strokeLinecap="round" transform="rotate(-14 32 38)" />
+      <Eyes y={30} dx={6.5} rx={3.4} ry={4.2} />
     </>
   ),
-  bird: () => (
+  /* Two short horns. Friendly ones. */
+  horns: () => (
     <>
-      <circle className={c('w')} cx="30" cy="35" r="17" />
-      <path className={c('m')} d="M22 36c6 0 12 4 12 10-8 0-14-4-12-10z" />
-      <path className={c('i')} d="M46 30l10 4-10 4z" />
-      <circle className={c('i')} cx="37" cy="29" r="3" />
-      <path className={c('w')} d="M26 18c2-6 8-8 12-6-4 1-6 4-6 7z" />
+      <path className={c('d')} d="M17 26c-4-6-3-14 3-17-1 5 1 9 6 12zM47 26c4-6 3-14-3-17 1 5-1 9-6 12z" />
+      <rect className={c('b')} x="11" y="19" width="42" height="36" rx="17" />
+      <Eyes y={36} dx={7.5} rx={4} ry={4.6} />
+      <path className={s('k', true)} d="M27 45q5 4 10 0" strokeWidth="2.4" strokeLinecap="round" />
     </>
   ),
-  whale: () => (
+  /* A beanie with a bobble. */
+  beanie: () => (
     <>
-      <path className={c('w')} d="M8 36c0-9 9-14 22-14 12 0 20 6 22 12l6-6v14l-6-4c-3 7-12 12-24 12-13 0-20-6-20-14z" />
-      <path className={c('m')} d="M12 42c6 4 12 6 20 6s14-2 18-6c-4 7-11 10-19 10-9 0-16-4-19-10z" />
-      <circle className={c('i')} cx="20" cy="34" r="2.6" />
-      <path className={s('w')} d="M28 18q2-6 0-10M28 18q-5-4-9-3M28 18q5-4 9-3" strokeWidth="2.4" strokeLinecap="round" />
+      <circle className={c('b')} cx="32" cy="39" r="17.5" />
+      <path className={c('d')} d="M13 33a19 17 0 0 1 38 0z" />
+      <rect className={c('d')} x="11.5" y="30" width="41" height="7" rx="3.5" />
+      <circle className={c('d')} cx="32" cy="13" r="5" />
+      <Eyes y={44} dx={7} rx={3.4} ry={3.8} />
     </>
   ),
-  dog: () => (
+  /* A jelly with three trailing arms. */
+  jelly: () => (
     <>
-      <circle className={c('w')} cx="32" cy="34" r="17" />
-      <path className={c('m')} d="M14 20c4-4 8-2 9 2l-2 16c-5 2-10-4-7-18zM50 20c-4-4-8-2-9 2l2 16c5 2 10-4 7-18z" />
-      <circle className={c('i')} cx="26" cy="32" r="2.6" />
-      <circle className={c('i')} cx="38" cy="32" r="2.6" />
-      <ellipse className={c('i')} cx="32" cy="40" rx="4" ry="3" />
-      <path className={c('m')} d="M30 44h4v4a2 2 0 0 1-4 0z" />
+      <path className={s('d')} d="M21 42q-3 5 0 11M32 42q3 6 0 13M43 42q3 5 0 11" strokeWidth="4" strokeLinecap="round" />
+      <path className={c('b')} d="M11 37a21 22 0 0 1 42 0v3a5 5 0 0 1-5 5H16a5 5 0 0 1-5-5z" />
+      <Eyes y={31} dx={7.5} rx={3.6} ry={4.4} />
+      <Smile y={39} w={3} />
     </>
   ),
-  panda: () => (
-    <>
-      <circle className={c('i')} cx="17" cy="19" r="7" />
-      <circle className={c('i')} cx="47" cy="19" r="7" />
-      <circle className={c('w')} cx="32" cy="35" r="19" />
-      <ellipse className={c('i')} cx="24" cy="33" rx="5" ry="6.5" transform="rotate(-20 24 33)" />
-      <ellipse className={c('i')} cx="40" cy="33" rx="5" ry="6.5" transform="rotate(20 40 33)" />
-      <circle className={c('w')} cx="24.5" cy="32" r="1.8" />
-      <circle className={c('w')} cx="39.5" cy="32" r="1.8" />
-      <ellipse className={c('i')} cx="32" cy="42" rx="3.4" ry="2.4" />
-    </>
-  ),
-  lion: () => (
-    <>
-      <circle className={c('m')} cx="32" cy="33" r="23" />
-      <circle className={c('w')} cx="32" cy="34" r="15" />
-      <circle className={c('i')} cx="26.5" cy="32" r="2.4" />
-      <circle className={c('i')} cx="37.5" cy="32" r="2.4" />
-      <path className={c('i')} d="M28.5 38h7L32 42z" />
-      <path className={s('i')} d="M28 44q4 3 8 0" strokeWidth="2" strokeLinecap="round" />
-    </>
-  ),
-  alien: () => (
-    <>
-      <path className={c('w')} d="M32 10c12 0 20 8 20 19 0 13-11 25-20 25S12 42 12 29c0-11 8-19 20-19z" />
-      <ellipse className={c('i')} cx="23" cy="31" rx="6" ry="4" transform="rotate(25 23 31)" />
-      <ellipse className={c('i')} cx="41" cy="31" rx="6" ry="4" transform="rotate(-25 41 31)" />
-      <rect className={c('m')} x="29" y="44" width="6" height="2.6" rx="1.3" />
-    </>
-  ),
-  ghost: () => (
-    <>
-      <path className={c('w')} d="M14 30a18 18 0 0 1 36 0v22l-6-4-6 4-6-4-6 4-6-4-6 4z" />
-      <ellipse className={c('i')} cx="25.5" cy="30" rx="3" ry="4.2" />
-      <ellipse className={c('i')} cx="38.5" cy="30" rx="3" ry="4.2" />
-      <ellipse className={c('m')} cx="32" cy="40" rx="3.4" ry="2.6" />
-    </>
-  ),
-  astronaut: () => (
-    <>
-      <circle className={c('w')} cx="32" cy="32" r="20" />
-      <rect className={c('i')} x="18" y="22" width="28" height="18" rx="9" />
-      <path className={s('m')} d="M24 27c3-2 7-2 9 0" strokeWidth="2.6" strokeLinecap="round" />
-      <rect className={c('m')} x="27" y="48" width="10" height="4" rx="2" />
-    </>
-  ),
-  mushroom: () => (
-    <>
-      <path className={c('w')} d="M10 32a22 18 0 0 1 44 0z" />
-      <circle className={c('m')} cx="22" cy="24" r="3.5" />
-      <circle className={c('m')} cx="36" cy="19" r="3" />
-      <circle className={c('m')} cx="44" cy="28" r="2.5" />
-      <path className={c('m')} d="M24 32h16v14a8 8 0 0 1-16 0z" />
-      <circle className={c('i')} cx="28.5" cy="40" r="1.8" />
-      <circle className={c('i')} cx="35.5" cy="40" r="1.8" />
-    </>
-  ),
-  cactus: () => (
-    <>
-      <rect className={c('w')} x="25" y="10" width="14" height="44" rx="7" />
-      <path className={c('w')} d="M13 22a4 4 0 0 1 8 0v10h4v7h-6a6 6 0 0 1-6-6zM51 18a4 4 0 0 0-8 0v10h-4v7h6a6 6 0 0 0 6-6z" />
-      <circle className={c('i')} cx="29" cy="26" r="2" />
-      <circle className={c('i')} cx="35" cy="26" r="2" />
-      <path className={s('i')} d="M29.5 31q2.5 2 5 0" strokeWidth="1.8" strokeLinecap="round" />
-      <circle className={c('m')} cx="32" cy="13" r="3" />
-    </>
-  ),
-  rocket: () => (
-    <>
-      <path className={c('w')} d="M32 6c9 7 12 17 10 30H22C20 23 23 13 32 6z" />
-      <circle className={c('i')} cx="32" cy="23" r="5" />
-      <circle className={c('m')} cx="32" cy="23" r="2.4" />
-      <path className={c('m')} d="M22 30l-8 10 9 1zM42 30l8 10-9 1z" />
-      <path className={c('m')} d="M27 40h10l-2 12h-6z" />
-    </>
-  ),
-  planet: () => (
-    <>
-      <circle className={c('w')} cx="32" cy="32" r="15" />
-      <path className={c('m')} d="M19 28h26a15 15 0 0 1 0 5H19a15 15 0 0 1 0-5z" />
-      <ellipse className={s('i')} cx="32" cy="34" rx="27" ry="7" strokeWidth="3" transform="rotate(-18 32 34)" />
-      <circle className={c('w')} cx="52" cy="14" r="2.4" />
-      <circle className={c('w')} cx="12" cy="50" r="1.8" />
-    </>
-  ),
-  bulb: () => (
-    <>
-      <path className={c('w')} d="M32 8a16 16 0 0 1 9 29c-2 2-3 4-3 7H26c0-3-1-5-3-7a16 16 0 0 1 9-29z" />
-      <rect className={c('m')} x="25" y="46" width="14" height="4" rx="2" />
-      <rect className={c('m')} x="27" y="52" width="10" height="4" rx="2" />
-      <circle className={c('i')} cx="27" cy="25" r="2.4" />
-      <circle className={c('i')} cx="37" cy="25" r="2.4" />
-      <path className={s('i')} d="M27 31q5 4 10 0" strokeWidth="2.2" strokeLinecap="round" />
-    </>
-  ),
+  /* A wink, and a spark beside it. */
   spark: () => (
     <>
-      <path className={c('w')} d="M32 8c2 12 8 18 20 20v8c-12 2-18 8-20 20-2-12-8-18-20-20v-8c12-2 18-8 20-20z" />
-      <circle className={c('i')} cx="28" cy="31" r="2.4" />
-      <circle className={c('i')} cx="36" cy="31" r="2.4" />
-      <path className={c('m')} d="M52 8l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" />
+      <circle className={c('b')} cx="30" cy="38" r="18" />
+      <path className={c('d')} d="M50 5q1.6 7 8 8.5-6.4 1.5-8 8.5-1.6-7-8-8.5 6.4-1.5 8-8.5z" />
+      <ellipse className={c('k')} cx="23" cy="37" rx="3.6" ry="4.6" />
+      <circle className={c('e', true)} cx="24.3" cy="35.2" r="1.4" />
+      <path className={s('k')} d="M33 37.5q4-4.5 8 0" strokeWidth="3.4" strokeLinecap="round" />
+      <Smile y={46} w={3.5} cx={30} />
+    </>
+  ),
+  /* Two long ears. */
+  hop: () => (
+    <>
+      <rect className={c('b')} x="17" y="5" width="10" height="27" rx="5" transform="rotate(-8 22 18)" />
+      <rect className={c('b')} x="37" y="5" width="10" height="27" rx="5" transform="rotate(8 42 18)" />
+      <rect className={c('d')} x="20" y="9" width="4" height="17" rx="2" transform="rotate(-8 22 18)" />
+      <rect className={c('d')} x="40" y="9" width="4" height="17" rx="2" transform="rotate(8 42 18)" />
+      <ellipse className={c('b')} cx="32" cy="41" rx="19" ry="15" />
+      <Eyes y={40} dx={7} rx={3.4} ry={4.2} />
+      <path className={c('d', true)} d="M29.5 46h5L32 49z" />
     </>
   ),
 };
 
-/** A stock character, drawn on the tile. Unknown ids draw nothing, never throw. */
+/** A character, drawn as the whole tile. Unknown ids draw nothing, never throw. */
 export function StockFigure({ id, size }: { id: string; size: number }): JSX.Element | null {
   const draw = DRAW[id as StockAvatarId];
   if (!draw) return null;

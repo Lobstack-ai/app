@@ -210,6 +210,49 @@
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
 
+  /* --- the characters (2026-10-30) ----------------------------------
+     An agent's face: a body in its hue on a tile of the same hue, eyes in
+     ink. Eleven slots -- ten cool hues from teal to pink, and a slate --
+     because the characters are the one place identity is allowed a colour.
+     Still no red, green or amber (calm.test.ts reads these too), and no
+     gold: gold is a person's yes. Light is tuned separately: a pale tile
+     and a deeper body, not the dark set inverted.                       */
+  --av-ink: #0d1017;
+  --av-eye: #ffffff;
+  --av-1-bg: #234448;
+  --av-1-body: #84e1eb;
+  --av-1-deep: #46adb9;
+  --av-2-bg: #233c48;
+  --av-2-body: #84c9eb;
+  --av-2-deep: #4693b9;
+  --av-3-bg: #233448;
+  --av-3-body: #84b2eb;
+  --av-3-deep: #467ab9;
+  --av-4-bg: #232c48;
+  --av-4-body: #849ceb;
+  --av-4-deep: #4661b9;
+  --av-5-bg: #232348;
+  --av-5-body: #8484eb;
+  --av-5-deep: #4646b9;
+  --av-6-bg: #2c2348;
+  --av-6-body: #9c84eb;
+  --av-6-deep: #6146b9;
+  --av-7-bg: #342348;
+  --av-7-body: #b484eb;
+  --av-7-deep: #7c46b9;
+  --av-8-bg: #3e2348;
+  --av-8-body: #d084eb;
+  --av-8-deep: #9a46b9;
+  --av-9-bg: #482348;
+  --av-9-body: #eb84eb;
+  --av-9-deep: #b946b9;
+  --av-10-bg: #48233d;
+  --av-10-body: #eb84cc;
+  --av-10-deep: #b94696;
+  --av-11-bg: #30333b;
+  --av-11-body: #a6aebf;
+  --av-11-deep: #6e7687;
+
   /* --- type ---------------------------------------------------------
      One sans carries the interface. Mono appears ONLY where the content
      is genuinely code: a diff, a command, a fenced block, an inline
@@ -468,6 +511,42 @@
     --agent-mark-2: #8b8b92;
     --agent-ring: #0f0f10;
 
+    --av-ink: #121620;
+    --av-eye: #ffffff;
+    --av-1-bg: #d3f4f8;
+    --av-1-body: #5accd8;
+    --av-1-deep: #31909b;
+    --av-2-bg: #d3ecf8;
+    --av-2-body: #5aaed8;
+    --av-2-deep: #31789b;
+    --av-3-bg: #d3e4f8;
+    --av-3-body: #5a93d8;
+    --av-3-deep: #31619b;
+    --av-4-bg: #d3dcf8;
+    --av-4-body: #5a77d8;
+    --av-4-deep: #314a9b;
+    --av-5-bg: #d3d3f8;
+    --av-5-body: #5a5ad8;
+    --av-5-deep: #31319b;
+    --av-6-bg: #dcd3f8;
+    --av-6-body: #775ad8;
+    --av-6-deep: #4a319b;
+    --av-7-bg: #e4d3f8;
+    --av-7-body: #955ad8;
+    --av-7-deep: #62319b;
+    --av-8-bg: #eed3f8;
+    --av-8-body: #b75ad8;
+    --av-8-deep: #7f319b;
+    --av-9-bg: #f8d3f8;
+    --av-9-body: #d85ad8;
+    --av-9-deep: #9b319b;
+    --av-10-bg: #f8d3ed;
+    --av-10-body: #d85ab2;
+    --av-10-deep: #9b317b;
+    --av-11-bg: #dfe1e7;
+    --av-11-body: #7c87a2;
+    --av-11-deep: #505a71;
+
     --overlay: rgba(24, 24, 32, 0.32);
 
   --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.06);
@@ -555,6 +634,42 @@
   --agent-mark: #5c5c60;
   --agent-mark-2: #8b8b92;
   --agent-ring: #0f0f10;
+
+  --av-ink: #121620;
+  --av-eye: #ffffff;
+  --av-1-bg: #d3f4f8;
+  --av-1-body: #5accd8;
+  --av-1-deep: #31909b;
+  --av-2-bg: #d3ecf8;
+  --av-2-body: #5aaed8;
+  --av-2-deep: #31789b;
+  --av-3-bg: #d3e4f8;
+  --av-3-body: #5a93d8;
+  --av-3-deep: #31619b;
+  --av-4-bg: #d3dcf8;
+  --av-4-body: #5a77d8;
+  --av-4-deep: #314a9b;
+  --av-5-bg: #d3d3f8;
+  --av-5-body: #5a5ad8;
+  --av-5-deep: #31319b;
+  --av-6-bg: #dcd3f8;
+  --av-6-body: #775ad8;
+  --av-6-deep: #4a319b;
+  --av-7-bg: #e4d3f8;
+  --av-7-body: #955ad8;
+  --av-7-deep: #62319b;
+  --av-8-bg: #eed3f8;
+  --av-8-body: #b75ad8;
+  --av-8-deep: #7f319b;
+  --av-9-bg: #f8d3f8;
+  --av-9-body: #d85ad8;
+  --av-9-deep: #9b319b;
+  --av-10-bg: #f8d3ed;
+  --av-10-body: #d85ab2;
+  --av-10-deep: #9b317b;
+  --av-11-bg: #dfe1e7;
+  --av-11-body: #7c87a2;
+  --av-11-deep: #505a71;
 
   --overlay: rgba(24, 24, 32, 0.32);
 
@@ -647,6 +762,42 @@
   --agent-mark: #a3a6ad;
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
+
+  --av-ink: #0d1017;
+  --av-eye: #ffffff;
+  --av-1-bg: #234448;
+  --av-1-body: #84e1eb;
+  --av-1-deep: #46adb9;
+  --av-2-bg: #233c48;
+  --av-2-body: #84c9eb;
+  --av-2-deep: #4693b9;
+  --av-3-bg: #233448;
+  --av-3-body: #84b2eb;
+  --av-3-deep: #467ab9;
+  --av-4-bg: #232c48;
+  --av-4-body: #849ceb;
+  --av-4-deep: #4661b9;
+  --av-5-bg: #232348;
+  --av-5-body: #8484eb;
+  --av-5-deep: #4646b9;
+  --av-6-bg: #2c2348;
+  --av-6-body: #9c84eb;
+  --av-6-deep: #6146b9;
+  --av-7-bg: #342348;
+  --av-7-body: #b484eb;
+  --av-7-deep: #7c46b9;
+  --av-8-bg: #3e2348;
+  --av-8-body: #d084eb;
+  --av-8-deep: #9a46b9;
+  --av-9-bg: #482348;
+  --av-9-body: #eb84eb;
+  --av-9-deep: #b946b9;
+  --av-10-bg: #48233d;
+  --av-10-body: #eb84cc;
+  --av-10-deep: #b94696;
+  --av-11-bg: #30333b;
+  --av-11-body: #a6aebf;
+  --av-11-deep: #6e7687;
 
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */

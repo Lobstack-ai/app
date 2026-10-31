@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react';
-import { STOCK_AVATARS } from '@harness/core';
+import { STOCK_AVATARS, autoAvatar, readAvatar } from '@harness/core';
 import { imageToAvatar } from '../lib/avatarImage.js';
 import { BotSigil } from './Sigil.js';
 import { Check, Plus, Spinner } from './Icon.js';
 
 /**
- * Choose a bot's picture: its generated mark, one of 24 characters, or an
- * image of your own. Writes to a draft through `onChange`, like every other
+ * Choose an agent's picture: the character its id gave it, another of
+ * Lobstack's characters, or an image of your own. Writes to a draft through `onChange`, like every other
  * field of the profile, so it saves (and reverts) with them.
  */
 export function AvatarPicker({
@@ -24,6 +24,11 @@ export function AvatarPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const uploaded = value?.startsWith('data:') ? value : null;
+  /* "Automatic" already shows this one, so it is not listed twice. A legacy
+     key (`stock:fox`) reads as its new character, so it ticks that tile. */
+  const auto = botId ? autoAvatar(botId) : null;
+  const current = readAvatar(value);
+  const picked = current.kind === 'stock' ? current.id : null;
 
   async function pick(file: File | undefined): Promise<void> {
     if (!file) return;
@@ -42,7 +47,7 @@ export function AvatarPicker({
   return (
     <div className="avpick">
       <div className="avpick__grid" role="radiogroup" aria-label="Picture">
-        <Choice on={value === null} label="Generated mark" onPick={() => onChange(null)}>
+        <Choice on={value === null || (picked !== null && picked === auto)} label="Automatic" onPick={() => onChange(null)}>
           <BotSigil id={botId} name={name} size={44} avatar={null} />
         </Choice>
         {uploaded ? (
@@ -50,8 +55,8 @@ export function AvatarPicker({
             <BotSigil id={botId} name={name} size={44} avatar={uploaded} />
           </Choice>
         ) : null}
-        {STOCK_AVATARS.map((a) => (
-          <Choice key={a.id} on={value === `stock:${a.id}`} label={a.name} onPick={() => onChange(`stock:${a.id}`)}>
+        {STOCK_AVATARS.filter((a) => a.id !== auto).map((a) => (
+          <Choice key={a.id} on={picked === a.id} label={a.name} onPick={() => onChange(`stock:${a.id}`)}>
             <BotSigil id={botId} name={a.name} size={44} avatar={`stock:${a.id}`} />
           </Choice>
         ))}

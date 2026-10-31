@@ -3,9 +3,9 @@
  *
  * `Bot.avatar` is one of three things:
  *
- *   - null: the generated mark (`BotSigil`), derived from the id. The default,
+ *   - null: its own character, chosen from the id (`autoAvatar`). The default,
  *     and what every bot made before avatars existed keeps.
- *   - `stock:<id>`: one of the characters below, drawn by the client.
+ *   - `stock:<id>`: a character the person picked, drawn by the client.
  *   - a `data:` URL of a small raster image the person uploaded.
  *
  * WHY AN UPLOAD IS STORED INLINE, WHEN ATTACHMENTS ARE NOT
@@ -25,35 +25,116 @@
  * So the declared type must match the file's own magic number.
  */
 
-/** Hue is 1..10, the `--bot-N` palette in tokens.css. */
+/**
+ * Lobstack's characters (2026-10-30): sixteen originals, each a rounded body,
+ * two eyes and one feature of its own -- claws, an antenna, a visor, ears.
+ * `hue` is 1..11, the `--av-N-*` palette in tokens.css: cool hues and a
+ * slate, never red (errors) and never gold (a person's yes).
+ *
+ * The ORDER is load-bearing: `autoAvatar` indexes into it, so reordering or
+ * removing one changes the face of every bot that never picked its own. Add
+ * at the end.
+ */
 export const STOCK_AVATARS = [
-  { id: 'robot', name: 'Robot', hue: 2 },
-  { id: 'bolt', name: 'Bolt', hue: 6 },
-  { id: 'cat', name: 'Cat', hue: 3 },
-  { id: 'fox', name: 'Fox', hue: 9 },
-  { id: 'owl', name: 'Owl', hue: 5 },
-  { id: 'bear', name: 'Bear', hue: 4 },
-  { id: 'rabbit', name: 'Rabbit', hue: 7 },
-  { id: 'penguin', name: 'Penguin', hue: 10 },
-  { id: 'octopus', name: 'Octopus', hue: 5 },
-  { id: 'frog', name: 'Frog', hue: 8 },
-  { id: 'bird', name: 'Bird', hue: 1 },
-  { id: 'whale', name: 'Whale', hue: 10 },
-  { id: 'dog', name: 'Dog', hue: 3 },
-  { id: 'panda', name: 'Panda', hue: 1 },
-  { id: 'lion', name: 'Lion', hue: 9 },
-  { id: 'alien', name: 'Alien', hue: 8 },
-  { id: 'ghost', name: 'Ghost', hue: 2 },
-  { id: 'astronaut', name: 'Astronaut', hue: 6 },
-  { id: 'mushroom', name: 'Mushroom', hue: 4 },
-  { id: 'cactus', name: 'Cactus', hue: 8 },
-  { id: 'rocket', name: 'Rocket', hue: 7 },
-  { id: 'planet', name: 'Planet', hue: 9 },
-  { id: 'bulb', name: 'Bright idea', hue: 3 },
-  { id: 'spark', name: 'Spark', hue: 5 },
+  { id: 'lob', name: 'Lob', hue: 4 },
+  { id: 'antenna', name: 'Antenna', hue: 2 },
+  { id: 'visor', name: 'Visor', hue: 11 },
+  { id: 'bun', name: 'Bun', hue: 7 },
+  { id: 'tufts', name: 'Tufts', hue: 9 },
+  { id: 'crest', name: 'Crest', hue: 3 },
+  { id: 'sprout', name: 'Sprout', hue: 1 },
+  { id: 'drop', name: 'Drop', hue: 5 },
+  { id: 'gear', name: 'Gear', hue: 6 },
+  { id: 'wisp', name: 'Wisp', hue: 8 },
+  { id: 'orbit', name: 'Orbit', hue: 2 },
+  { id: 'horns', name: 'Horns', hue: 10 },
+  { id: 'beanie', name: 'Beanie', hue: 3 },
+  { id: 'jelly', name: 'Jelly', hue: 9 },
+  { id: 'spark', name: 'Spark', hue: 1 },
+  { id: 'hop', name: 'Hop', hue: 10 },
 ] as const;
 
 export type StockAvatarId = (typeof STOCK_AVATARS)[number]['id'];
+
+/**
+ * The first set's ids (24 animals and objects, 2026-10-12 to 10-30), each
+ * mapped to the new character nearest in spirit. Stored values are never
+ * rewritten: a bot saved as `stock:fox` keeps that string, the daemon still
+ * accepts it, and every client draws Tufts for it. So an older daemon, a pack
+ * exported last week and a new client all agree without a migration.
+ */
+export const LEGACY_AVATARS: Readonly<Record<string, StockAvatarId>> = {
+  robot: 'visor',
+  bolt: 'antenna',
+  cat: 'tufts',
+  fox: 'tufts',
+  owl: 'tufts',
+  bear: 'bun',
+  rabbit: 'hop',
+  penguin: 'drop',
+  octopus: 'jelly',
+  frog: 'sprout',
+  bird: 'crest',
+  whale: 'wisp',
+  dog: 'bun',
+  panda: 'bun',
+  lion: 'gear',
+  alien: 'antenna',
+  ghost: 'wisp',
+  astronaut: 'visor',
+  mushroom: 'beanie',
+  cactus: 'sprout',
+  rocket: 'drop',
+  planet: 'orbit',
+  bulb: 'spark',
+  spark: 'spark',
+};
+
+/** A stock id, current or legacy, as the character to draw; null if neither. */
+export function stockAvatarId(id: string): StockAvatarId | null {
+  if (STOCK_AVATARS.some((a) => a.id === id)) return id as StockAvatarId;
+  return LEGACY_AVATARS[id] ?? null;
+}
+
+/** FNV-1a, 32-bit. */
+function fnv1a(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Murmur3's finalizer. FNV-1a's low bits are weak for short ids that differ
+ * only in their last character (`bot_1`, `bot_2`), and the index below is
+ * taken mod 16 -- the low bits exactly -- so they are mixed first.
+ */
+function avalanche(x: number): number {
+  let h = x >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/**
+ * The character a bot wears until someone picks one: a pure function of its
+ * id. No schema change and nothing to sync -- two clients agree on a face
+ * without exchanging anything, and a rename leaves it alone. A test pins a few
+ * ids to their characters so a change here cannot quietly re-face every bot.
+ */
+export function autoAvatar(id: string): StockAvatarId {
+  return STOCK_AVATARS[avalanche(fnv1a(`face/${id}`)) % STOCK_AVATARS.length]!.id;
+}
+
+/** A character's palette slot (1..11). */
+export function avatarHue(id: StockAvatarId): number {
+  return STOCK_AVATARS.find((a) => a.id === id)?.hue ?? 11;
+}
 
 /** About 36KB of image. A 128px WebP is a tenth of that. */
 export const MAX_AVATAR_CHARS = 48_000;
@@ -70,8 +151,8 @@ export type AvatarKind =
 export function readAvatar(value: string | null | undefined): AvatarKind {
   if (!value) return { kind: 'none' };
   if (value.startsWith('stock:')) {
-    const id = value.slice('stock:'.length);
-    return STOCK_AVATARS.some((a) => a.id === id) ? { kind: 'stock', id: id as StockAvatarId } : { kind: 'invalid' };
+    const id = stockAvatarId(value.slice('stock:'.length));
+    return id ? { kind: 'stock', id } : { kind: 'invalid' };
   }
   return avatarProblem(value) === null ? { kind: 'image', src: value } : { kind: 'invalid' };
 }
@@ -85,8 +166,7 @@ export function readAvatar(value: string | null | undefined): AvatarKind {
 export function avatarProblem(value: string | null): string | null {
   if (value === null) return null;
   if (value.startsWith('stock:')) {
-    const id = value.slice('stock:'.length);
-    return STOCK_AVATARS.some((a) => a.id === id) ? null : 'That picture isn’t one of the stock avatars.';
+    return stockAvatarId(value.slice('stock:'.length)) ? null : 'That picture isn’t one of the stock avatars.';
   }
   if (value.length > MAX_AVATAR_CHARS) return 'That picture is too large. Choose a smaller one.';
   const m = RASTER.exec(value);
