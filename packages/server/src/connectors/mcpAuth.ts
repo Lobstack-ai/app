@@ -66,8 +66,14 @@ export const REFRESH_SKEW_MS = 2 * 60_000;
 /** What is kept for one signed-in connector. */
 export interface StoredOAuth {
   v: 1;
-  /** `mcp`: standard sign-in, renewable here. `relay`: tokens from lobstack.ai, not renewable here. */
+  /**
+   * `mcp`: standard sign-in, renewed here. `relay`: tokens from lobstack.ai,
+   * renewed through the relay's refresh route when `relayProvider` is set
+   * (sign-ins saved before 2026-10-30 have none and must sign in again).
+   */
   via: 'mcp' | 'relay';
+  /** The relay's provider id (`canva`, `google`), for renewing through lobstack.ai. */
+  relayProvider?: string;
   /** The MCP server the tokens are for (without per-connector query options). */
   serverUrl?: string;
   /** The registered client, and the redirect it was registered with. */
@@ -140,10 +146,10 @@ export function signInProblem(oauth: StoredOAuth | null, label: string, now = Da
   return null;
 }
 
-/** Should this sign-in be renewed before use? Only a standard sign-in with a refresh token can be. */
+/** Should this sign-in be renewed before use? A standard one, or a relay one that knows its provider, with a refresh token. */
 export function needsRefresh(oauth: StoredOAuth, now = Date.now()): boolean {
   return (
-    oauth.via === 'mcp' &&
+    (oauth.via === 'mcp' || (oauth.via === 'relay' && Boolean(oauth.relayProvider))) &&
     !oauth.signedOut &&
     Boolean(oauth.tokens.refresh_token) &&
     oauth.expiresAt !== null &&
@@ -194,10 +200,13 @@ function describe(err: unknown): string {
  */
 export async function refreshStoredOAuth(
   oauth: StoredOAuth,
-  opts: { fetch?: FetchLike; now?: () => number } = {},
+  opts: { fetch?: FetchLike; now?: () => number; relayOrigin?: string | null } = {},
 ): Promise<{ ok: true; oauth: StoredOAuth } | { ok: false; permanent: boolean; message: string; oauth: StoredOAuth }> {
   const now = opts.now ?? Date.now;
   const refreshToken = oauth.tokens.refresh_token;
+  if (oauth.via === 'relay' && oauth.relayProvider && refreshToken && opts.relayOrigin) {
+    return refreshThroughRelay(oauth, refreshToken, opts.relayOrigin, opts.fetch ?? fetch, now);
+  }
   if (oauth.via !== 'mcp' || !refreshToken || !oauth.client || !oauth.serverUrl) {
     const message = 'it cannot be renewed from this app';
     return { ok: false, permanent: true, message, oauth: { ...oauth, signedOut: true, refreshError: message } };
@@ -250,6 +259,57 @@ export async function refreshStoredOAuth(
       oauth: { ...oauth, refreshError: message, ...(permanent ? { signedOut: true } : {}) },
     };
   }
+}
+
+/**
+ * Renew a relay sign-in: lobstack.ai holds the client secret, so the refresh
+ * token goes to its refresh route (`POST /api/oauth/<provider>/refresh`),
+ * which adds the secret, asks the provider and returns the new token. The
+ * relay marks a refusal that will not recover as `permanent`.
+ */
+async function refreshThroughRelay(
+  oauth: StoredOAuth,
+  refreshToken: string,
+  origin: string,
+  doFetch: FetchLike,
+  now: () => number,
+): Promise<{ ok: true; oauth: StoredOAuth } | { ok: false; permanent: boolean; message: string; oauth: StoredOAuth }> {
+  let body: { token?: { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string }; error?: string; permanent?: boolean } = {};
+  let status = 0;
+  try {
+    const res = await doFetch(`${origin}/api/oauth/${encodeURIComponent(oauth.relayProvider!)}/refresh`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    status = res.status;
+    body = ((await res.json().catch(() => ({}))) ?? {}) as typeof body;
+  } catch (err) {
+    const message = describe(err);
+    return { ok: false, permanent: false, message, oauth: { ...oauth, refreshError: message } };
+  }
+  const t = body.token;
+  if (status >= 200 && status < 300 && t?.access_token) {
+    const tokens: OAuthTokens = {
+      access_token: t.access_token,
+      token_type: 'Bearer',
+      // A provider that keeps the same refresh token may not send it again.
+      refresh_token: t.refresh_token ?? refreshToken,
+      ...(typeof t.expires_in === 'number' ? { expires_in: t.expires_in } : {}),
+      ...(t.scope ? { scope: t.scope } : {}),
+    };
+    remember(tokens);
+    const next: StoredOAuth = { ...oauth, tokens, expiresAt: expiresAtFor(tokens, now()) };
+    delete next.refreshError;
+    delete next.signedOut;
+    return { ok: true, oauth: next };
+  }
+  const permanent = body.permanent === true;
+  const message = permanent
+    ? `${body.error ?? 'refused'}: the service no longer accepts it`
+    : `lobstack.ai could not renew it just now (${body.error ?? `HTTP ${status}`})`;
+  return { ok: false, permanent, message, oauth: { ...oauth, refreshError: message, ...(permanent ? { signedOut: true } : {}) } };
 }
 
 /* ------------------------------------------------------------------ */

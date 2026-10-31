@@ -11,7 +11,7 @@ import { McpPool } from '@harness/runtime';
 import { loadProduct, resourceDir } from '../config.js';
 import { TOOL_READ_ONLY } from '@harness/browser/tool-table';
 import { browsersPath, driverDir, engineState, installBrowserEngine, usesDownloadedBrowser } from './browserEngine.js';
-import { linearAuthorization } from './signIn.js';
+import { linearAuthorization, relayOrigin } from './signIn.js';
 import { parseWatchedAddresses, type WalletChain } from '../builtin/wallet.js';
 import { isDiscordToken, isTelegramToken } from '../builtin/messaging.js';
 import { isServiceAccountToken } from '../builtin/onepassword-token.js';
@@ -1370,7 +1370,10 @@ export class ConnectorManager {
     const oauth = readStoredOAuth(secrets);
     if (!oauth || !needsRefresh(oauth)) return;
 
-    const result = await refreshStoredOAuth(oauth, this.checkDeps.fetch ? { fetch: this.checkDeps.fetch } : {});
+    const result = await refreshStoredOAuth(oauth, {
+      ...(this.checkDeps.fetch ? { fetch: this.checkDeps.fetch } : {}),
+      relayOrigin: relayOrigin(loadProduct().oauthRelay),
+    });
     // Signed in again while this was in flight: that sign-in wins.
     const latest = this.vault.get(ref);
     if (latest[MCP_OAUTH_KEY] !== secrets[MCP_OAUTH_KEY]) return;
