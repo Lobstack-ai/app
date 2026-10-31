@@ -100,18 +100,6 @@
   bottom: 0;
 }
 
-/*
- * The pip is this channel's news; the ring the agent mark carries elsewhere
- * is the workspace's (busy in another channel, waiting in its DM). Here it
- * would contradict the pip beside it, so it goes.
- */
-.team-strip .sigil[data-state],
-.team-pop .sigil[data-state],
-.tcard .sigil[data-state] {
-  box-shadow: inset 0 0 0 1px var(--agent-rim);
-  animation: none;
-}
-
 /* A free member's face recedes a little: the working ones are the news. */
 .team-strip__face.is-free .sigil {
   opacity: 0.72;

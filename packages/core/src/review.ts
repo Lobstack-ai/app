@@ -47,6 +47,10 @@ export const UNTRUSTED_LOCAL_TOOLS: ReadonlySet<string> = new Set([
   'describe_table',
   'read_channel',
   'read_library_file',
+  // The Library reader's name until 2026-10-31 (it collided with Copilot's
+  // built-in read_file). Kept so calls recorded under it, and migration 43,
+  // still read as external.
+  'read_file',
   'search_history',
 ]);
 
