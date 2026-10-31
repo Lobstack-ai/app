@@ -69,12 +69,12 @@ export function checkChannelName(input: string, existing: string[]): NameCheck {
   if (!name) {
     return {
       ok: false,
-      message: 'A channel needs a name — letters or digits, and hyphens between words.',
+      message: 'A team needs a name — letters or digits, and hyphens between words.',
     };
   }
   const taken = existing.some((other) => normalizeChannelName(other) === name);
   if (taken) {
-    return { ok: false, message: `There is already a channel called ${displayChannelName(name)}.` };
+    return { ok: false, message: `There is already a team called ${displayChannelName(name)}.` };
   }
   return { ok: true, name };
 }
@@ -89,5 +89,5 @@ export function checkChannelName(input: string, existing: string[]): NameCheck {
  */
 export function membersError(memberBotIds: readonly string[]): string | null {
   if (memberBotIds.length > 0) return null;
-  return 'Pick at least one agent. A channel with nobody in it cannot be addressed.';
+  return 'Pick at least one agent. A team with nobody on it cannot be asked anything.';
 }

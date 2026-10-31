@@ -1604,14 +1604,14 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
   if (state.bots.length === 0) {
     return (
       <p className="hint hint--strong">
-        No agents yet. The first one you make can join this channel.
+        No agents yet. The first one you make can join this team.
       </p>
     );
   }
 
   return (
     <>
-      <Section title="Who can be reached here">
+      <Section title={channel.kind === 'channel' ? 'Who’s on this team' : 'Who can be reached here'}>
         <div className="checks">
           {state.bots.map((bot) => {
             const inChannel = members.includes(bot.id);
@@ -1640,20 +1640,18 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
           })}
         </div>
         <p className="hint">
-          An agent in this channel can be addressed with an <strong>@mention</strong> and can hand work
-          to the others in it. One that is not in it cannot be reached from here at all — a message
-          naming it is answered by nobody.
+          Agents on the team answer what is asked here and share the work. One that is not on it
+          does not see this team at all.
         </p>
         {members.length === 1 ? (
           <p className="hint hint--strong">
-            The last member stays. A channel with nobody in it cannot be addressed, and there is no
-            way to delete one.
+            The last agent stays: a team with nobody on it cannot be asked anything.
           </p>
         ) : null}
       </Section>
 
       {channel.kind === 'channel' ? (
-        <Section title="Agents speak up">
+        <Section title="Agents offer to help">
           <label className="check check--wide">
             <input
               type="checkbox"
@@ -1669,7 +1667,7 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
             <span className="check__label">Let agents offer to help</span>
             {working === 'proactive' ? <Spinner /> : null}
           </label>
-          <p className="hint">An agent can offer to help when something is in its area. At most one offer per message.</p>
+          <p className="hint">After an answer, another agent here can offer to take the next step. You say yes or not now.</p>
         </Section>
       ) : null}
 
@@ -1682,9 +1680,9 @@ function ChannelEditor({ channel }: { channel: Channel }): JSX.Element {
             actions.setView({ kind: 'channel', channelId: channel.id });
           }}
         >
-          Open the channel
+          Open the team’s page
         </button>
-        <p className="hint">Every conversation in this channel, newest first.</p>
+        <p className="hint">Its conversations, what is waiting on you, and the team’s notes.</p>
       </Section>
     </>
   );
@@ -1906,7 +1904,7 @@ export function Drawer(): JSX.Element | null {
     if (!channel) return null;
     title = displayChannelName(channel.name);
     const count = channel.memberBotIds.length;
-    subtitle = count === 1 ? '1 agent in it' : `${count} agents in it`;
+    subtitle = count === 1 ? '1 agent on it' : `${count} agents on it`;
     body = <ChannelEditor channel={channel} />;
   } else if (drawer.kind === 'connector') {
     const connector = state.connectors.find((c) => c.id === drawer.connectorId);

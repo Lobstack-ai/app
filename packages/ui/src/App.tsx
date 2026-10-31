@@ -268,7 +268,7 @@ function page(state: AppState): JSX.Element {
  *
  * A thread's label is its title, which arrives after the first reply; the
  * history refreshes the label of the entry it is already on, so a thread
- * opened as "New thread" is listed under its real name a moment later.
+ * opened as "New conversation" is listed under its real name a moment later.
  */
 function placeFor(state: AppState): Place {
   const view = state.view;
@@ -280,7 +280,7 @@ function placeFor(state: AppState): Place {
     return {
       key,
       view,
-      label: thread?.title.trim() || 'New thread',
+      label: thread?.title.trim() || 'New conversation',
       ...(channel && channel.kind === 'channel'
         ? { hint: displayChannelName(channel.name) }
         : bot
@@ -290,7 +290,7 @@ function placeFor(state: AppState): Place {
   }
   if (view.kind === 'channel') {
     const channel = channelById(state, view.channelId);
-    return { key, view, label: channel ? displayChannelName(channel.name) : 'Channel', hint: 'Channel' };
+    return { key, view, label: channel ? displayChannelName(channel.name) : 'Team', hint: 'Team' };
   }
   return { key, view, label: VIEW_LABEL[view.kind] };
 }

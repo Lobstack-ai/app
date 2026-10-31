@@ -551,3 +551,44 @@ See the Explore report summarised in the session; key refs:
   openChannel `ui/state/app.tsx:866-896`; ChannelEditor `ui/components/Drawer.tsx:1598`.
 - templates `core/templates.ts`; routines `server/routines.ts:668`, `server/postTarget.ts:12`.
 - protocol `core/protocol.ts:131`, `server/protocolSurface.test.ts`, fixtures `ui/src/client/fixtures.ts:2554`.
+
+## Plain channels (UX pass, 2026-10-30)
+
+Brandon: "Improve UX for channels, if possible. Agent teams keep enhancing, it
+still seems technical to use." Bar: a group chat with helpful teammates; no
+machinery on screen. Copy and visibility only; behaviour unchanged.
+
+- **One name: team.** Visible copy says "team" for a channel (rail "Teams",
+  "Start a team" in the rail, palette, native menu and the page title in both
+  modes, "Delete team", the name/member errors). Identifiers stay `channel`.
+  "New thread" (crumb, history label) is "New conversation".
+- **One way to start a team.** The rail's Teams "+" is there in Simple too,
+  with "No teams yet. Start one." when there are none; it opens the team
+  cards (Simple) or the cards plus "Or put your own team together".
+- **Home.** "Ask your team anything…" with "The right agent picks it up. If
+  it's nobody's job in particular, <lead> does." "Waiting on you" only when
+  something is, and first under the ask box. The team is managed on its cards:
+  a "⋯" per agent (Message directly, Make lead -- new `actions.setChannelLead`
+  -- Remove from the team; the last one stays) and an "Add an agent" card
+  listing the agents not on it. The top bar's Members button is gone (the
+  drawer is no longer opened from anywhere for a channel; its copy is plain
+  anyway). "Brief" is "Team notes" ("Facts" -> "Good to know"); an empty group
+  is just its "Add …" link. "Agents speak up" -> "Agents offer to help".
+- **Waiting on you is plain in both modes** (`PlainScope` in state/app.tsx:
+  `useSimple()` is true inside it). Approvals there read "Use GitHub: rerun
+  workflow" with the arguments behind "Show details"; "Open the thread" ->
+  "Open the conversation". The header chip's count is a badge, not "(3)".
+- **A team conversation in Advanced** (`RunCard quiet`, `QuietRun`): one
+  faint "Details" under a finished reply (shown on hover), instead of
+  "› Thinking", "Done · 6 steps · …" and "Answered by …". Opened: the
+  reasoning, which model and why, the status line, steps by plain name
+  (`plainStep`: "Read a file", "Thought it through", "Shared out the work";
+  id and model on hover; "— didn't work"; "Try again from here"), tokens and
+  "Open the full record". Live: the plain step and Stop. DMs are unchanged.
+  The Conversations button and the repository chip are not in a team
+  conversation's bar (the crumb goes to the team page). Word / PDF wait for
+  hover there, like the thumbs and Mark as Decision.
+- **Composer (Advanced):** "Delegate" -> "Run as a job"; the dial reads
+  "Thinking: Deliberate".
+- **Tool names:** split_work, ask_teammate, ask_human have plain names;
+  update_brief says "team notes"; read_channel "Read the team's conversations".

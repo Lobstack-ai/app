@@ -28,11 +28,14 @@ export function EffortPicker({
   models,
   value,
   onChange,
+  prefix,
 }: {
   bot: Bot;
   models: readonly ModelDescriptor[];
   value: Effort;
   onChange: (e: Effort) => void;
+  /** Said before the setting, so the chip says what it is: "Thinking: Deliberate". */
+  prefix?: string;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -55,7 +58,7 @@ export function EffortPicker({
         title="How hard the agent thinks about this message"
         onClick={() => setOpen((v) => !v)}
       >
-        {EFFORT_LABEL[value]}
+        {prefix ? `${prefix} ${EFFORT_LABEL[value]}` : EFFORT_LABEL[value]}
         <ChevronDown size={12} />
       </button>
       {open ? (

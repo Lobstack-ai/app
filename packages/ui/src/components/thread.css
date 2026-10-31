@@ -891,6 +891,12 @@
   transition: opacity var(--dur-fast) var(--ease);
 }
 
+/* A team's conversation reads as a group chat: Word and PDF wait for the
+   reply to be pointed at, like the thumbs and Mark as Decision. */
+.msg--team .msg__keep {
+  opacity: 0;
+}
+
 .msg:hover .msg__keep,
 .msg__keep:focus-within {
   opacity: 1;
@@ -919,7 +925,8 @@
 }
 
 @media (hover: none) {
-  .msg__keep {
+  .msg__keep,
+  .msg--team .msg__keep {
     opacity: 1;
   }
 }

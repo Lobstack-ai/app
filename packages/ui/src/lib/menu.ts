@@ -125,9 +125,9 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
     id: 'file',
     label: 'File',
     items: [
-      item('file.newThread', 'New Thread', { enabled: ctx.inThread }),
+      item('file.newThread', 'New Conversation', { enabled: ctx.inThread }),
       item('file.newBot', 'New Agent…'),
-      item('file.newChannel', 'New Channel…'),
+      item('file.newChannel', 'New Team…'),
       sep,
       item('file.newWorkspace', 'Create Workspace…'),
       {

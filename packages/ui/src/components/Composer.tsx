@@ -629,11 +629,12 @@ export function Composer(): JSX.Element {
               title="Hand this off as a job: a plan to approve, then work in the background, then a result to review"
               onClick={() => setDelegating((v) => !v)}
             >
-              Delegate
+              {/* Says what it does: "Delegate" read as a setting nobody had explained. */}
+              Run as a job
             </button>
           ) : null}
           {bot && !simple && engineHasEffort(state.engine) ? (
-            <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} />
+            <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} prefix="Thinking:" />
           ) : null}
           {turns && !delegating ? (
             <p className="composer__hint composer__hint--turns" role="status">

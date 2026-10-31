@@ -789,7 +789,7 @@ function GenericApprovalCard({
             className="apr__context"
             onClick={() => void actions.openThread(approval.threadId)}
           >
-            Open the thread
+            Open the conversation
             <ArrowOut size={11} />
           </button>
         ) : null}
