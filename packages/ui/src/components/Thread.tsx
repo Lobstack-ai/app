@@ -390,9 +390,7 @@ export function ThreadView(): JSX.Element {
    */
   const repoChip = repoChipLabel(boundRepo);
   /*
-   * A team's conversation (a channel, not a DM). Here the reply is the
-   * point and the machinery is folded: each run is one quiet "Details"
-   * (RunCard's `quiet`), and the bar carries the team, not the repository
+   * A team's conversation (a channel, not a DM). The bar carries the team, not the repository
    * of whichever agent the conversation happened to be opened with -- which
    * the comment above already calls close to meaningless in a channel.
    */
@@ -532,7 +530,7 @@ export function ThreadView(): JSX.Element {
             return (
               <div className="thread-block" key={id}>
                 <MessageRow id={id} />
-                {run ? <RunCard run={run} quiet={inTeam} /> : null}
+                {run ? <RunCard run={run} quiet /> : null}
                 {run ? <SecureFormCards runId={run.id} toolCalls={state.runDetails[run.id]?.toolCalls ?? []} /> : null}
                 {run ? <SecureRequestCards runId={run.id} toolCalls={state.runDetails[run.id]?.toolCalls ?? []} /> : null}
                 {run ? <ApprovalTrail approvals={approvalsForRun(run.id)} /> : null}

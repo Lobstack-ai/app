@@ -148,13 +148,14 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const place = human ? null : relayPlaceOf(parent, message.id);
   const after = place?.after ? botById(state, place.after) : undefined;
   /*
-   * In a team's conversation the reasoning of a finished reply is folded
-   * into its run's "Details" (RunCard's QuietRun) with the rest of how it was
-   * made; while the reply is still being written it shows here, live.
+   * The reasoning of a finished reply is folded into its run's "Details"
+   * (RunCard's QuietRun) with the rest of how it was made -- in every
+   * conversation since 2026-11-01, DMs too; while the reply is still being
+   * written it shows here, live.
    */
   const inTeam = channelById(state, state.thread?.channelId)?.kind === 'channel';
   const thinkingLive = !message.bodyMd && run?.status === 'running';
-  const thinking = run && (!inTeam || thinkingLive) ? reasoningSteps(state.runDetails[run.id]?.steps) : [];
+  const thinking = run && thinkingLive ? reasoningSteps(state.runDetails[run.id]?.steps) : [];
 
   return (
     <article

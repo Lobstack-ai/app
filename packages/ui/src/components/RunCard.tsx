@@ -323,9 +323,10 @@ function StepRow({
 export function RunCard({ run, quiet = false }: {
   run: Run;
   /**
-   * A team's conversation (a channel) in Advanced: one quiet "Details" under
-   * the reply instead of a status line, a model line and a reasoning toggle.
-   * Everything is still there, folded into it.
+   * Under a reply in a conversation, in Advanced: one quiet "Details" instead
+   * of a status line, a model line and a reasoning toggle. Everything is still
+   * there, folded into it. Teams only until 2026-11-01; every conversation,
+   * DMs included, since (Thread.tsx passes it).
    */
   quiet?: boolean;
 }): JSX.Element | null {
@@ -542,8 +543,9 @@ export function RunCard({ run, quiet = false }: {
 }
 
 /**
- * A run under a reply in a team's conversation, in Advanced (Brandon,
- * 2026-10-30: "it still seems technical to use"). Three lines used to sit
+ * A run under a reply in a conversation, in Advanced (Brandon, 2026-10-30:
+ * "it still seems technical to use"; teams first, every conversation from
+ * 2026-11-01). Three lines used to sit
  * under every answer -- "› Thinking", "Done · 6 steps · 6.0s · $0.023",
  * "Answered by Claude Sonnet 5" -- which in a group chat is the machinery
  * talking louder than the teammate. Now: while it works, what it is doing in
