@@ -241,7 +241,7 @@ export function FolderList({
                   <span className="sx-item__sub">{bots.find((b) => b.id === g.botId)?.name ?? 'An agent'} reads it without asking</span>
                 </span>
               </span>
-              <Pill onClick={() => onRemove(g.id)} busy={busy === g.id} label={`Stop ${bots.find((b) => b.id === g.botId)?.name ?? 'the agent'} reading ${g.path} without asking`}>
+              <Pill onClick={() => onRemove(g.id)} busy={busy === g.id} label={`Remove ${g.path} for ${bots.find((b) => b.id === g.botId)?.name ?? 'the agent'}`}>
                 Remove
               </Pill>
             </li>
@@ -342,7 +342,7 @@ export function PermissionsTab(): JSX.Element {
 
       <Group
         label="Each agent"
-        note="Payments, posting in public, your computer, setup and events always ask first, whatever is set here."
+        note="Payments, posting in public, your computer, setup, events and files outside an agent’s folders always ask first, whatever is set here."
       >
         {bots.length === 0 ? (
           <p className="sx-empty">No agents yet.</p>

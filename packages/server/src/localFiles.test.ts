@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyApprovalPolicy, type Id, type PermissionAsk } from '@harness/core';
+import { applyApprovalPolicy, placeOf, type Id, type PermissionAsk } from '@harness/core';
 import { createMockRuntime } from '@harness/runtime';
 import { openStore, type Store } from '@harness/store';
 import { EventBus } from './bus.js';
@@ -29,6 +29,14 @@ describe('a path, in the person’s words', () => {
     expect(expandLocalPath('Documents/Q3 plan.docx', '/home/me', 'linux')).toBe('/home/me/Documents/Q3 plan.docx');
     expect(expandLocalPath('downloads', '/home/me', 'linux')).toBe('/home/me/Downloads');
     expect(expandLocalPath('"/srv/notes.md"', '/home/me', 'linux')).toBe('/srv/notes.md');
+  });
+
+  it('on Windows, says a path under the home folder with one kind of slash, and folds OneDrive in', () => {
+    const home = 'C:\\Users\\sam';
+    expect(placeOf('C:\\Users\\sam\\OneDrive\\Documents\\Q3 plan.docx', home)).toEqual({ place: 'Documents', rel: 'Documents/Q3 plan.docx' });
+    expect(placeOf('c:\\users\\SAM\\Desktop', home)).toEqual({ place: 'Desktop', rel: 'Desktop' });
+    expect(placeOf('D:\\Data\\notes.txt', home)).toEqual({ place: 'D:\\Data', rel: 'D:\\Data\\notes.txt' });
+    expect(expandLocalPath('Documents\\Q3 plan.docx', home, 'win32')).toBe('C:\\Users\\sam\\Documents\\Q3 plan.docx');
   });
 
   it('hides a .env file’s values and keeps its names', () => {
@@ -173,8 +181,21 @@ describe('reading files on the computer, end to end', () => {
     expect(card.intention).toBe('Ledger wants to look in your Desktop folder');
     await orchestrator.decideApproval(card.id, 'approve_once');
     const r = await result(id);
-    expect((r.out!.entries as Array<{ name: string }>).map((e) => e.name)).toContain('shortcut.txt');
+    // A link into ~/.ssh is never read, so it is not listed either.
+    expect((r.out!.entries as Array<{ name: string }>).map((e) => e.name)).not.toContain('shortcut.txt');
     expect(store.folderGrants.list(botId)).toEqual([]);
+  });
+
+  it('lists a folder without what it would never read, and keeps a .env file', async () => {
+    store.folderGrants.allow(botId, home);
+    writeFileSync(join(home, 'id_ed25519'), 'key');
+    const r = await result(await run('list_local_folder', { path: '~' }));
+    const names = (r.out!.entries as Array<{ name: string }>).map((e) => e.name);
+    expect(names).toEqual(expect.arrayContaining(['Documents', 'Desktop', 'Projects']));
+    expect(names).not.toContain('.ssh');
+    expect(names).not.toContain('id_ed25519');
+    const docs = await result(await run('list_local_folder', { path: 'Documents' }));
+    expect((docs.out!.entries as Array<{ name: string }>).map((e) => e.name)).toContain('.env');
   });
 
   it('with nobody watching, reads only where the person allowed', async () => {

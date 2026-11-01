@@ -9,6 +9,7 @@
  */
 
 .rail {
+  --sigil-ground: var(--bg-rail);
   position: relative;
   width: var(--rail-w);
   min-width: var(--rail-w);

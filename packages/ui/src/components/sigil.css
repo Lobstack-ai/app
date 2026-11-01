@@ -280,16 +280,44 @@
   }
 }
 
+/*
+ * Without motion, a pose and a mark, so working and waiting differ in shape
+ * and not only in how they move: working holds the eyes aside (further on a
+ * small face, or the glance is under a pixel); waiting holds them up and adds
+ * a small dot in the waiting colour at the top corner -- not red, not gold.
+ * The dot is ringed in the ground it sits on (`--sigil-ground`, the rail's in
+ * the rail) so it reads as a mark, not part of the face.
+ */
 @media (prefers-reduced-motion: reduce) {
-  [data-lob='working'] .lob-eyes,
-  .is-small[data-lob='working'] .lob-eyes {
+  [data-lob='working'] .lob-eyes {
     animation: none;
     transform: translate(3px, 0.4px);
+  }
+
+  .is-small[data-lob='working'] .lob-eyes {
+    animation: none;
+    transform: translate(4.2px, 0);
   }
 
   .is-large[data-lob='working'] .lob-form,
   [data-lob='waiting'] .lob-eyes {
     animation: none;
+  }
+
+  .sigil--lob[data-lob='waiting'] {
+    position: relative;
+  }
+
+  .sigil--lob[data-lob='waiting']::after {
+    content: '';
+    position: absolute;
+    top: -1px;
+    right: -2px;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--r-full);
+    background: var(--warn);
+    box-shadow: 0 0 0 1.5px var(--sigil-ground, var(--bg));
   }
 }
 
