@@ -215,6 +215,12 @@ export interface MessageRepo {
 export interface AttachmentRepo {
   listByMessage(messageId: Id): Attachment[];
   listByThread(threadId: Id): Attachment[];
+  /**
+   * The attachments one agent may read in the Library tools, newest first:
+   * those in the conversation it is in and in its teams' open conversations
+   * (repos/readable.ts). `query` matches the name, case-insensitively.
+   */
+  listReadable(opts: { botId: Id; threadId: Id; query?: string; limit: number }): Array<{ attachment: Attachment; threadId: Id }>;
   create(input: {
     messageId: Id;
     kind: Attachment['kind'];
@@ -780,9 +786,23 @@ export interface ArtifactRepo {
     threadId?: Id;
     limit: number;
   }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
+  /**
+   * The artifacts one agent may read in the Library tools, newest first: its
+   * own anywhere, and those posted in the conversation it is in and in its
+   * teams' open conversations (repos/readable.ts). Links and diffs are left
+   * out. `query` matches name or title, case-insensitively.
+   */
+  listReadable(opts: { botId: Id; threadId: Id; query?: string; limit: number }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
   get(id: Id): Artifact | undefined;
   /** Every version in this artifact's series, newest first. */
   versions(id: Id): Artifact[];
+  /**
+   * The versions of this artifact's series the same agent may read, newest
+   * first. `versions` is the whole series, and a series spans conversations
+   * (same agent, same name), so one version can sit in a DM the asker was
+   * never part of.
+   */
+  readableVersions(id: Id, opts: { botId: Id; threadId: Id }): Array<{ artifact: Artifact; threadId: Id }>;
   create(input: {
     runId: Id;
     messageId?: Id | null;

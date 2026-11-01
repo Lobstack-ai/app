@@ -38,10 +38,14 @@
  * a bot in a public channel reads whatever the channel says to it, and the
  * whole Library would be a path to files from private conversations it was
  * never part of. Another agent's DM is never a team (`kind: 'dm'`), so it
- * stays out of reach; an archived team's conversations do too.
+ * stays out of reach -- earlier versions of a file included, since a series
+ * spans conversations; an archived team's conversations, an archived
+ * conversation and one a webhook started do too (store repos/readable.ts).
+ * A file from another conversation says so (`from`), and somebody else's
+ * file's words come back framed as untrusted data.
  */
 
-import { historyLink, isEditableText, MAX_DOC_BYTES, type Artifact, type Attachment, type Id, type LocalToolSpec } from '@harness/core';
+import { historyLink, isEditableText, MAX_DOC_BYTES, wrapToolOutput, type Artifact, type Attachment, type Id, type LocalToolSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import { ExtractionFailed, extractableKindFor, runWorker, type ExtractableKind, type Extractor } from './extract.js';
 
@@ -84,6 +88,8 @@ interface Entry {
   createdAt: string;
   threadId: Id;
   messageId: Id | null;
+  /** The bot whose run posted it; null for an attachment (a person's). */
+  botId: Id | null;
   artifact: Artifact | null;
 }
 
@@ -124,7 +130,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
   const { store, botId, threadId } = ctx;
   const extract = ctx.extract ?? runWorker;
 
-  const fromArtifact = (a: Artifact, t: Id, versions: number): Entry => ({
+  const fromArtifact = (a: Artifact, t: Id, versions: number, by: Id | null): Entry => ({
     id: a.id,
     name: a.name,
     title: a.title,
@@ -137,6 +143,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
     createdAt: a.createdAt,
     threadId: t,
     messageId: a.messageId ?? null,
+    botId: by,
     artifact: a,
   });
 
@@ -153,53 +160,45 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
     createdAt: a.createdAt,
     threadId: t,
     messageId: a.messageId,
+    botId: null,
     artifact: null,
   });
 
   /**
-   * The conversations whose files this bot may read besides its own: this one,
-   * and every conversation of a team (`kind: 'channel'`) it is a member of.
-   * Read per call, so a bot added to a team sees its files from its next call.
+   * Every file this bot may see: newest version of each series, then what was
+   * attached. Files in this conversation first, then the rest, each newest
+   * first -- so a long list cut at 100 never cuts this conversation's files.
+   *
+   * Who may see what is the store's (`listReadable`, repos/readable.ts): its
+   * own files anywhere, and the conversation it is in plus its teams' open
+   * conversations, not archived ones nor ones a webhook started. Two queries
+   * whatever the number of teams, read per call, so a bot added to a team
+   * sees its files from its next call.
    */
-  function readableThreads(): Id[] {
-    const ids = new Set<Id>([threadId]);
-    for (const ch of store.channels.list()) {
-      if (ch.kind !== 'channel' || !ch.memberBotIds.includes(botId)) continue;
-      for (const t of store.threads.listByChannel(ch.id)) ids.add(t.id);
-    }
-    return [...ids];
-  }
-
-  /** Every file this bot may see: newest version of each series, then what was attached; newest first. */
   function visible(query?: string): Entry[] {
-    const threads = readableThreads();
-    const rows = [
-      ...store.artifacts.listAll({ kind: 'all', botId, ...(query ? { query } : {}), limit: 500 }),
-      ...threads.flatMap((t) => store.artifacts.listAll({ kind: 'all', threadId: t, ...(query ? { query } : {}), limit: 500 })),
-    ];
-    const bySeries = new Map<string, { artifact: Artifact; threadId: Id; ids: Set<string> }>();
-    for (const r of rows) {
-      if (r.artifact.kind === 'link' || r.artifact.kind === 'diff') continue;
+    const scope = { botId, threadId, ...(query ? { query } : {}), limit: 1000 };
+    const bySeries = new Map<string, { artifact: Artifact; botId: Id; threadId: Id; ids: Set<string> }>();
+    for (const r of store.artifacts.listReadable(scope)) {
       const key = r.artifact.seriesId ?? r.artifact.id;
       const seen = bySeries.get(key);
-      if (!seen) bySeries.set(key, { artifact: r.artifact, threadId: r.threadId, ids: new Set([r.artifact.id]) });
+      if (!seen) bySeries.set(key, { artifact: r.artifact, botId: r.botId, threadId: r.threadId, ids: new Set([r.artifact.id]) });
       else {
         seen.ids.add(r.artifact.id);
-        // The two lists are each newest first, not together: keep the newest.
-        if ((r.artifact.version ?? 1) > (seen.artifact.version ?? 1)) Object.assign(seen, { artifact: r.artifact, threadId: r.threadId });
+        // Newest first by time, not by version (a person's edit can land later): keep the highest.
+        if ((r.artifact.version ?? 1) > (seen.artifact.version ?? 1)) Object.assign(seen, { artifact: r.artifact, botId: r.botId, threadId: r.threadId });
       }
     }
-    const q = query?.toLowerCase();
-    const attached = threads.flatMap((t) =>
-      store.attachments
-        .listByThread(t)
-        .filter((a) => !q || a.name.toLowerCase().includes(q))
-        .map((a) => fromAttachment(a, t)),
-    );
-    return [...[...bySeries.values()].map(({ artifact, threadId: t, ids }) => fromArtifact(artifact, t, ids.size)), ...attached].sort(
-      (a, b) => b.createdAt.localeCompare(a.createdAt),
-    );
+    const attached = store.attachments.listReadable(scope).map((r) => fromAttachment(r.attachment, r.threadId));
+    const all = [...[...bySeries.values()].map((s) => fromArtifact(s.artifact, s.threadId, s.ids.size, s.botId)), ...attached];
+    const here = (e: Entry): number => (e.threadId === threadId ? 0 : 1);
+    return all.sort((a, b) => here(a) - here(b) || b.createdAt.localeCompare(a.createdAt));
   }
+
+  /**
+   * A file from a team conversation other than this one: something another
+   * agent or person put there, which this bot reads as somebody else's words.
+   */
+  const fromElsewhere = (e: Entry): boolean => e.threadId !== threadId && e.botId !== botId;
 
   /**
    * Where the file sits in its conversation, as the link a reply can carry.
@@ -218,6 +217,19 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
     const ch = store.channels.get(thread.channelId);
     const title = thread.title.trim() || 'a conversation';
     return ch?.kind === 'channel' ? `#${ch.name}: ${title}` : title;
+  }
+
+  /** "another conversation in #sales" for a file from a team's other conversation; null for this one's. */
+  function elsewhere(e: Entry): string | null {
+    if (e.threadId === threadId) return null;
+    const team = teamOf(e);
+    return team ? `another conversation in #${team}` : 'another conversation';
+  }
+  /** The team the file's conversation is in, by name; null for a DM. */
+  function teamOf(e: Entry): string | null {
+    const thread = store.threads.get(e.threadId);
+    const ch = thread ? store.channels.get(thread.channelId) : undefined;
+    return ch?.kind === 'channel' ? ch.name : null;
   }
 
   const shortList = (entries: Entry[], n: number): string =>
@@ -253,13 +265,19 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
     ];
     for (const fits of tiers) {
       const hits = all.filter(fits);
-      if (hits.length === 1) return hits[0]!;
-      if (hits.length > 1) {
-        // The same document as .md and .docx: the text one is the source of the other.
-        const text = hits.filter((e) => isEditableText(e.mediaType, e.name));
-        if (text.length === 1 && new Set(hits.map((e) => norm(stem(e.name)))).size === 1) return text[0]!;
-        throw new LibraryToolError(`"${raw.trim()}" fits more than one file: ${shortList(hits, 6)}. Pass the id of the one you mean.`);
-      }
+      if (hits.length === 0) continue;
+      /*
+       * Several fit: the one in this conversation is what the person means
+       * ("the image I just sent"), then this bot's own, then anyone else's. A
+       * team conversation's "notes.md" must not shadow this one's.
+       */
+      const near =
+        [hits.filter((e) => e.threadId === threadId), hits.filter((e) => e.botId === botId)].find((g) => g.length > 0) ?? hits;
+      if (near.length === 1) return near[0]!;
+      // The same document as .md and .docx: the text one is the source of the other.
+      const text = near.filter((e) => isEditableText(e.mediaType, e.name));
+      if (text.length === 1 && new Set(near.map((e) => norm(stem(e.name)))).size === 1) return text[0]!;
+      throw new LibraryToolError(`"${raw.trim()}" fits more than one file: ${shortList(near, 6)}. Pass the id of the one you mean.`);
     }
     throw new LibraryToolError(
       `There is no file "${raw.trim()}" that you made, in this conversation or in your teams' conversations.` +
@@ -274,13 +292,19 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
       if (version && version !== e.version) throw new LibraryToolError(`"${e.name}" has only one version.`);
       return e;
     }
-    const all = store.artifacts.versions(e.artifact.id);
-    const v = all.find((a) => (a.version ?? 1) === version);
+    /*
+     * Only the versions this bot may read. A series is one bot's file under one
+     * name in every conversation it posted it in, so the whole series would
+     * hand over the version in its private DM -- and listing the numbers that
+     * exist would say there is one.
+     */
+    const all = store.artifacts.readableVersions(e.artifact.id, { botId, threadId });
+    const v = all.find((r) => (r.artifact.version ?? 1) === version);
     if (!v) {
-      const have = all.map((a) => a.version ?? 1).sort((a, b) => a - b);
+      const have = all.map((r) => r.artifact.version ?? 1).sort((a, b) => a - b);
       throw new LibraryToolError(`"${e.name}" has no version ${version}; it has ${have.join(', ')}. Leave "version" out for the newest.`);
     }
-    return fromArtifact(v, store.runs.get(v.runId)?.threadId ?? e.threadId, e.versions);
+    return fromArtifact(v.artifact, v.threadId, e.versions, store.runs.get(v.artifact.runId)?.botId ?? e.botId);
   }
 
   /** The file's words, or a sentence saying why there are none. */
@@ -345,6 +369,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
             bytes: e.bytes,
             made: e.createdAt,
             conversation: e.threadId === threadId ? 'this one' : conversationName(e.threadId),
+            ...(elsewhere(e) ? { from: elsewhere(e) } : {}),
             link: linkTo(e),
           })),
         };
@@ -378,6 +403,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
           version: e.version,
           mediaType: e.mediaType,
           bytes: e.bytes,
+          ...(elsewhere(e) ? { from: elsewhere(e) } : {}),
           link: linkTo(e),
         };
         const words = await wordsOf(e);
@@ -394,7 +420,15 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
           const nl = text.lastIndexOf('\n', end);
           if (nl > offset + limit * 0.8) end = nl + 1;
         }
-        const part = text.slice(offset, end);
+        /*
+         * Somebody else's file from another conversation: its words are data,
+         * whatever they say. The engines that frame tool output already mark
+         * this whole result untrusted; Copilot's does not, so the part is framed
+         * here too, the same way, saying where it came from.
+         */
+        const part = fromElsewhere(e)
+          ? wrapToolOutput(text.slice(offset, end), { source: `library/${teamOf(e) ?? 'another-conversation'}`, trust: 'untrusted' })
+          : text.slice(offset, end);
         const out = { ...about, ...(words.from ? { readAs: `text extracted from the ${words.from}` } : {}), text: part };
         if (offset === 0 && end >= text.length) return out;
         return {
