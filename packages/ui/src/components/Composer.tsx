@@ -331,7 +331,7 @@ export function Composer(): JSX.Element {
         mediaType: a.mediaType,
         dataBase64: a.dataBase64,
       })),
-      engineHasEffort(state.engine) ? effort : undefined,
+      engineHasEffort(state.engine) && !isChannel ? effort : undefined,
     );
     for (const a of attachments) {
       if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
@@ -620,8 +620,11 @@ export function Composer(): JSX.Element {
       {speech.kind === 'idle' ? (
         <div className="composer__foot">
           {/* Delegate and the thinking dial are advanced: simple mode sends a
-              plain message at the agent's own default effort. */}
-          {bot && !simple ? (
+              plain message at the agent's own default effort. Neither is in a
+              team's conversation either: there `bot` is just whichever agent
+              the conversation was opened with, and the team decides who
+              answers, so a job or a dial would target an arbitrary agent. */}
+          {bot && !simple && !isChannel ? (
             <button
               type="button"
               className={`composer__mode${delegating ? ' is-on' : ''}`}
@@ -633,7 +636,7 @@ export function Composer(): JSX.Element {
               Run as a job
             </button>
           ) : null}
-          {bot && !simple && engineHasEffort(state.engine) ? (
+          {bot && !simple && !isChannel && engineHasEffort(state.engine) ? (
             <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} prefix="Thinking:" />
           ) : null}
           {turns && !delegating ? (

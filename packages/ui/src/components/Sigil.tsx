@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { autoAvatar, readAvatar } from '@harness/core';
 import { useOptionalAppState } from '../state/app.js';
-import { LobFigure } from './avatars.js';
+import { LOB_STATE_WORDS, LobEyes, LobFigure, SMALL, lobSizeClass, type LobState } from './avatars.js';
 import './sigil.css';
 
 /**
@@ -13,12 +13,14 @@ import './sigil.css';
  * and two clients agree without syncing anything). Lob is drawn straight on
  * the UI, with no tile. An uploaded picture wins over both.
  *
- * What it no longer does is say what the agent is DOING. Until 2026-10-30 a
- * ring round the tile did that -- solid while working, breathing while waiting --
- * which drew a glowing border on every avatar in the rail, the Library and
- * the messages, and contradicted the presence dot that the rail and the team
- * strip already show beside the name (channelTeam.css had to switch it off).
- * Status is that dot, drawn by the row that owns it, and nothing else.
+ * What the agent is DOING it says only when the caller passes `state`
+ * (2026-11-01, when Lob replaced the orb): then Lob's own eyes say it --
+ * glancing while it works, looking up while it waits on you, flat when it is
+ * stuck (avatars.tsx) -- so a live agent is one face that moves, never a face
+ * with an orb beside it. An uploaded picture has no eyes to move; it gets a
+ * band of Lob's eyes across its foot (`LobEyes`). Until 2026-10-30 a ring
+ * round the tile said it, which drew a glowing border on every avatar; there
+ * is no ring, and no colour for a state.
  *
  * The letter is kept for one case: an uploaded image that will not decode.
  */
@@ -28,9 +30,6 @@ export function monogram(name: string | undefined): string | null {
   const m = name ? /[\p{L}\p{N}]/u.exec(name) : null;
   return m ? m[0].toLocaleUpperCase() : null;
 }
-
-/** Below this the glints and mouths are dropped (sigil.css): they are noise at 14px. */
-const SMALL = 22;
 
 export interface SigilProps {
   /** The agent's id. Its default character comes from this. */
@@ -47,20 +46,23 @@ export interface SigilProps {
    * without each being told. `null` forces the default character.
    */
   avatar?: string | null;
+  /** What the agent is doing now, shown by its eyes. Left out: still. */
+  state?: LobState | null;
 }
 
-export function BotSigil({ id, name, size = 24, muted = false, className, avatar }: SigilProps): JSX.Element {
+export function BotSigil({ id, name, size = 24, muted = false, className, avatar, state: live = null }: SigilProps): JSX.Element {
   const state = useOptionalAppState();
   const [broken, setBroken] = useState<string | null>(null);
   const chosen = avatar !== undefined ? avatar : id ? state?.bots.find((b) => b.id === id)?.avatar ?? null : null;
   const picture = readAvatar(chosen);
   const extra = `${size < SMALL ? ' is-small' : ''}${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`;
-  const label = name ?? 'Agent';
+  const label = `${name ?? 'Agent'}${live ? `, ${LOB_STATE_WORDS[live]}` : ''}`;
 
   if (picture.kind === 'image' && broken !== picture.src) {
     return (
       <span className={`sigil sigil--image${extra}`} style={{ width: size, height: size }} role="img" aria-label={label}>
         <img src={picture.src} alt="" width={size} height={size} draggable={false} onError={() => setBroken(picture.src)} />
+        {live ? <LobEyes state={live} /> : null}
       </span>
     );
   }
@@ -75,6 +77,7 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
         aria-label={label}
       >
         <span aria-hidden="true">{letter}</span>
+        {live ? <LobEyes state={live} /> : null}
       </span>
     );
   }
@@ -98,13 +101,14 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
 
   return (
     <span
-      className={`sigil sigil--lob lob--${colour}${extra}`}
+      className={`sigil sigil--lob lob--${colour}${extra}${size >= SMALL ? lobSizeClass(size) : ''}`}
       style={{ width: size, height: size }}
       role="img"
       aria-label={label}
       data-colour={colour}
+      data-lob={live ?? undefined}
     >
-      <LobFigure size={size} />
+      <LobFigure size={size} expression={live === 'stuck' ? 'stuck' : 'default'} />
     </span>
   );
 }

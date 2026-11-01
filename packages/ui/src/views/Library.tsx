@@ -9,7 +9,7 @@ import { artifactTarget, type ViewerTarget } from '../components/ArtifactViewer.
 import { openInCanvas } from '../components/Canvas.js';
 import { BotSigil } from '../components/Sigil.js';
 import { Select } from '../components/Select.js';
-import { Page, Search } from '../components/Icon.js';
+import { Search } from '../components/Icon.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
@@ -293,7 +293,7 @@ export function Library(): JSX.Element {
           filtered ? (
             <EmptyState
               tight
-              glyph={<Search />}
+              lob="default"
               title="Nothing matches."
               note="Try another name, or show everything again."
               action={
@@ -313,12 +313,12 @@ export function Library(): JSX.Element {
           ) : (
             <EmptyState
               tight
-              glyph={<Page />}
+              lob="default"
               title={kind === 'files' ? 'No other files yet.' : kind === 'apps' ? 'No apps yet.' : 'No documents yet.'}
               note={
                 kind === 'apps'
-                  ? 'Ask an agent to build a small tool — a calculator, a checklist, a chart with controls — and it opens beside the conversation, running sandboxed with no network.'
-                  : 'Ask any agent for something “as a document” — a brief, a report, meeting notes — and it lands here as a page you can export to Word or PDF. Schedules that write a report keep every version.'
+                  ? 'Ask an agent to build a small tool, and it opens here and beside the conversation.'
+                  : 'Ask any agent for something “as a document”, and it lands here.'
               }
             />
           )

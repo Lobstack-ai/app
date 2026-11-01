@@ -1,7 +1,7 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { ReportContext } from '@harness/core';
 import { ReportDialog } from './ReportDialog.js';
-import { Orb } from './Orb.js';
+import { LobMascot } from './avatars.js';
 
 /**
  * The window's last line of defence.
@@ -43,7 +43,7 @@ export function Broken({ error, componentStack }: { error: Error; componentStack
   return (
     <div className="app app--booting">
       <div className="boot">
-        <Orb size={64} />
+        <LobMascot size={64} colour="neutral" expression="stuck" label="" />
         <p className="boot__text">Something on this screen stopped working.</p>
         <pre className="boot__output">{error.message || error.name}</pre>
         <p className="boot__detail">

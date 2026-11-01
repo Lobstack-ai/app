@@ -129,8 +129,8 @@ export interface Toast {
   message: string;
   action?: ToastAction;
   /**
-   * The approved orb (Orb.tsx) beside the words: this toast says a person just
-   * said yes. The one toast allowed the gold.
+   * A happy Lob (avatars.tsx) beside the words: this toast says a person just
+   * said yes.
    */
   mark?: 'approved';
 }
@@ -282,7 +282,7 @@ export interface AppState {
   /**
    * Every run still going, in any thread, by id: queued, running, or stopped
    * on a person's yes. `runs` above is the open thread only; this is what the
-   * orbs read to show work happening somewhere else -- the channel header's
+   * live marks read to show work happening somewhere else -- the channel header's
    * "2 agents working" and a reply still being written. Seeded from
    * `home.overview` at boot and kept by `run.updated`, which the daemon sends
    * for every run whichever thread is open. See `liveRuns.ts`.
@@ -319,6 +319,11 @@ export interface AppState {
   simple: boolean;
   /** The full-screen welcome is still owed to this workspace (new ones only, once). */
   welcomeDue: boolean;
+  /**
+   * A team just made from a template: its home opens with "Ask your team
+   * anything" focused, once (ChannelPage's AskTeam clears it).
+   */
+  askFocus: Id | null;
 }
 
 /**
@@ -387,6 +392,7 @@ const EMPTY: AppState = {
   previousCrash: null,
   simple: false,
   welcomeDue: false,
+  askFocus: null,
 };
 
 const TOAST_MS = 6000;

@@ -368,9 +368,14 @@ export function ApprovalInbox(): JSX.Element {
         <DelegatedWaiting ids={delegated} />
         {clear ? (
           <EmptyState
-            orb
+            lob="happy"
             title="Nothing needs you."
-            note="An agent pauses here when it wants to change a file, run a command, or spend money — and it waits rather than guessing. When one does, the request appears at the top with the exact diff or command, so you can answer it in a second and get on with your day."
+            note="When an agent wants to send, change or spend something, it asks here first."
+            action={
+              <button type="button" className="btn" onClick={() => actions.setView({ kind: 'home' })}>
+                Back to Home
+              </button>
+            }
           />
         ) : (
           groups.map((g) => (

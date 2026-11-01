@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Attachment, Bot, Message, Thread } from '@harness/core';
+import type { Attachment, Bot, Message, Run, Thread } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
@@ -76,7 +76,7 @@ const THREAD: Thread = {
   skillHintDismissedAt: null,
 };
 
-function render(m: Message, attachments: Attachment[] = []): string {
+function render(m: Message, attachments: Attachment[] = [], runs: Run[] = []): string {
   const store = new Store();
   const actions = new Actions(store, new FixtureTransport());
   store.set({
@@ -88,7 +88,7 @@ function render(m: Message, attachments: Attachment[] = []): string {
   store.openThreadView({
     thread: THREAD,
     messages: [m],
-    runs: [],
+    runs,
     steps: [],
     toolCalls: [],
     approvals: [],
@@ -293,5 +293,29 @@ describe('noticeText', () => {
 
   it('leaves names with underscores and code alone', () => {
     expect(noticeText('Ran `read_file` on payout_export.csv')).toBe('Ran `read_file` on payout_export.csv');
+  });
+});
+
+/*
+ * 2026-11-01: the orb that stood beside the author while a reply was written
+ * is gone. The author's own face says it -- one Lob, never two marks.
+ */
+describe('a reply still being written', () => {
+  const run = (status: Run['status']): Run =>
+    ({ id: 'run_1', messageId: 'msg_1', threadId: 'th_1', botId: 'bot_ana', status, prompt: '', error: null }) as unknown as Run;
+
+  it.each([
+    ['running', 'working'],
+    ['awaiting_approval', 'waiting'],
+    ['failed', 'stuck'],
+  ] as const)('%s: the author is %s, on its own face', (status, lob) => {
+    const html = render(message({ bodyMd: '' }), [], [run(status)]);
+    expect(html.match(/data-lob=/g)?.length).toBe(1);
+    expect(html).toContain(`data-lob="${lob}"`);
+    expect(html).not.toContain('<canvas');
+  });
+
+  it('done: a still face', () => {
+    expect(render(message({}), [], [run('done')])).not.toContain('data-lob=');
   });
 });

@@ -25,10 +25,9 @@ import {
   Home as HomeIcon,
   Library as LibraryIcon,
 } from './Icon.js';
-import { Orb } from './Orb.js';
 import { BotSigil } from './Sigil.js';
-import { LiveOrb } from './LiveOrb.js';
-import { orbForPresence } from '../lib/liveRuns.js';
+import { LobMascot } from './avatars.js';
+import { lobForPresence } from '../lib/liveRuns.js';
 import { botReadiness, readinessLevel } from '@harness/core';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
@@ -348,11 +347,12 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               ) : undefined
             }
           >
-            {/* While something waits for a yes, the inbox becomes the orb,
-                breathing: the app's tray. It stands in for the collapsed
-                rail's dot too, so there is one signal, not two. */}
+            {/* While something waits for a yes, the inbox becomes the app's
+                own small Lob, looking up at you and blinking: the tray. It
+                stands in for the collapsed rail's dot too, so there is one
+                signal, not two. */}
             <span className="rail-row__glyph">
-              {pending > 0 ? <Orb size={16} state="waiting" /> : <Inbox />}
+              {pending > 0 ? <LobMascot size={16} colour="neutral" state="waiting" label="" /> : <Inbox />}
             </span>
             <span className="rail-row__name">Approvals</span>
             {pending > 0 ? (
@@ -386,6 +386,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               className="rail-empty rail-empty--btn"
               onClick={go(() => actions.setView({ kind: 'first_bot' }))}
             >
+              <LobMascot size={20} colour="neutral" label="" className="rail-empty__lob" />
               No agents yet — add one.
             </button>
           ) : (
@@ -404,6 +405,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   }),
                 ) === 'block';
               const waiting = waitingCount(state, bot.id);
+              const live = lobForPresence(p);
               const status = notReady
                 ? 'Not ready'
                 : `${PRESENCE_LABEL[p.state]}${p.budgetPaused ? ', paused over budget' : ''}`;
@@ -419,43 +421,35 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                       : undefined
                   }
                 >
-                  <BotSigil id={bot.id} name={bot.name} size={22} />
+                  {/*
+                    One signal per row. While the agent works, waits on you or
+                    is stuck, its own face says so -- eyes glancing, looking
+                    up, flat (avatars.tsx) -- so activity across every team can
+                    be read down the sidebar; at rest the face is still and the
+                    row shows the not-ready ring or the idle dot instead.
+                  */}
+                  <BotSigil id={bot.id} name={bot.name} size={22} state={live} />
                   <span className="rail-row__name">{bot.name}</span>
                   {/*
                     An idle bot that can't do what it's set up for says so here,
                     before anybody asks it to and watches it fail. Working or
                     waiting states still win: they are what is true right now.
                   */}
-                  {/*
-                    One signal per row. While the agent works -- or waits on
-                    you -- that signal is the orb, live, so activity across
-                    every channel can be read down the sidebar at a glance; it
-                    calms and fades when the work ends. At rest the row falls
-                    back to the not-ready ring or the idle dot.
-                  */}
-                  <LiveOrb
-                    state={orbForPresence({ state: p.state, pendingApprovals: Math.max(p.pendingApprovals, waiting) })}
-                    size={14}
-                    seedId={bot.id}
-                    className="rail-orb"
-                    label={waiting > 0 ? `${waiting} waiting on you` : status}
-                  >
-                    {notReady ? (
-                      <span
-                        className="pip pip--blocked"
-                        role="img"
-                        aria-label="Not ready"
-                        title="Not ready — open it to see what to fix"
-                      />
-                    ) : (
-                      <PresencePip
-                        state={p.state}
-                        title={`${PRESENCE_LABEL[p.state]}${
-                          p.budgetPaused ? ' — paused, over budget' : ''
-                        }`}
-                      />
-                    )}
-                  </LiveOrb>
+                  {live ? null : notReady ? (
+                    <span
+                      className="pip pip--blocked"
+                      role="img"
+                      aria-label="Not ready"
+                      title="Not ready — open it to see what to fix"
+                    />
+                  ) : (
+                    <PresencePip
+                      state={p.state}
+                      title={`${PRESENCE_LABEL[p.state]}${
+                        p.budgetPaused ? ' — paused, over budget' : ''
+                      }`}
+                    />
+                  )}
                   {waiting > 0 ? (
                     <span className="badge" title={`${waiting} waiting on you`}>
                       {waiting}
@@ -500,6 +494,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               className="rail-empty rail-empty--btn"
               onClick={go(() => actions.setView({ kind: 'new_channel' }))}
             >
+              <LobMascot size={20} colour="neutral" label="" className="rail-empty__lob" />
               No teams yet. Start one.
             </button>
           ) : (

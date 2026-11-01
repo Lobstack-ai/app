@@ -207,7 +207,8 @@
   color: var(--text-faint);
 }
 
-.empty__orb {
+/* Lob, the mascot, standing where the glyph would (EmptyState `lob`). */
+.empty__lob {
   margin-bottom: var(--s-4);
 }
 
@@ -1468,7 +1469,7 @@
 /* What do you want help with? (the guided first run)                */
 /* ---------------------------------------------------------------- */
 
-.first__orb {
+.first__lob {
   margin-bottom: var(--s-4);
 }
 
@@ -2696,9 +2697,9 @@
   margin: 0 0 8px;
 }
 
-/* The sign-in gate's mark: the orb over the heading, the one thing on the
+/* The sign-in gate's mark: Lob over the heading, the one thing on the
    screen besides the button. */
-.gate__orb {
+.gate__lob {
   margin-bottom: var(--s-5);
 }
 

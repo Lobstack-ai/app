@@ -190,7 +190,7 @@
   color: var(--accent-key);
 }
 
-/* The working orb beside a sign-in that is waiting on the browser. */
-.lsi__orb {
+/* The working Lob beside a sign-in that is waiting on the browser. */
+.lsi__lob {
   margin-top: 1px;
 }

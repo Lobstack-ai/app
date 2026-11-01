@@ -174,7 +174,7 @@ export function TopBar(): JSX.Element {
         </ol>
       </nav>
 
-      {/* Agents working in this channel, live: an orb and a count. */}
+      {/* Agents working in this channel, live: a small Lob and a count. */}
       <ChannelActivity />
 
       <div className="topbar__actions" ref={setEl} />

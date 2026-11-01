@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { activityLabel, channelActivity, orbForActivity } from '../lib/liveRuns.js';
-import { LiveOrbMark, useSettling } from './LiveOrb.js';
+import { activityLabel, channelActivity, liveForActivity } from '../lib/liveRuns.js';
+import { useSettling } from './LiveLob.js';
+import { LobMascot } from './avatars.js';
 import './channelActivity.css';
 
 /**
- * The channel header's live count: an orb and "2 agents working".
+ * The team header's live count: the app's own small Lob and "2 agents working".
  *
- * In the top bar beside the breadcrumb, on a channel's home, and only while
- * something in that channel is going. An agent
- * stopped on your yes turns the orb to waiting and says so ("1 agent waiting
- * on you"). When the last run ends the orb calms and the chip fades. DMs have
- * no count: there is one agent, and its orb is beside its name in the sidebar.
+ * In the top bar beside the breadcrumb, on a team's home, and only while
+ * something in that team is going. The Lob is `neutral`, no agent's colour,
+ * because the count is nobody's in particular; its eyes glance while agents
+ * work, and look up when all that is left is waiting on your yes ("1 agent
+ * waiting on you"). When the last run ends the eyes come to rest and the chip
+ * fades. DMs have no count: there is one agent, and its own face in the
+ * sidebar says what it is doing.
  */
 export function ChannelActivity(): JSX.Element | null {
   const state = useAppState();
@@ -77,17 +80,17 @@ function Count({ channelId }: { channelId: Id }): JSX.Element | null {
 
   const activity = channelActivity(state.liveRuns, ids);
   const label = activityLabel(activity);
-  const orb = orbForActivity(activity);
-  const settling = useSettling(orb);
-  // The last words stay while the orb settles, so the chip fades rather than blanks.
+  const live = liveForActivity(activity);
+  const settling = useSettling(live);
+  // The last words stay while the chip settles, so it fades rather than blanks.
   const lastLabel = useRef<string | null>(null);
   if (label) lastLabel.current = label;
   const words = label ?? lastLabel.current;
 
-  if ((!orb && !settling) || !words) return null;
+  if ((!live && !settling) || !words) return null;
   return (
-    <span className={`chact${orb ? '' : ' is-settling'}`} role="status">
-      <LiveOrbMark state={orb} size={16} seedId={channelId} className="chact__orb" />
+    <span className={`chact${live ? '' : ' is-settling'}`} role="status">
+      <LobMascot size={16} colour="neutral" state={live} label="" className="chact__lob" />
       <span className="chact__text">{words}</span>
     </span>
   );

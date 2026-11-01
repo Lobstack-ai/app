@@ -3,9 +3,10 @@ import type { Run, RunStatus } from '@harness/core';
 import {
   activityLabel,
   channelActivity,
-  orbForActivity,
-  orbForPresence,
-  orbForRun,
+  liveForActivity,
+  lobForPresence,
+  liveForRun,
+  lobForRun,
   seedRuns,
   withRuns,
 } from './liveRuns.js';
@@ -13,24 +14,35 @@ import {
 const run = (id: string, status: RunStatus, threadId = 'th_a', botId = 'bot_a'): Run =>
   ({ id, status, threadId, botId, messageId: `m_${id}` }) as Run;
 
-describe('orbForRun', () => {
+describe('liveForRun', () => {
   it('works while queued or running, waits on a yes, and is gone once ended', () => {
-    expect(orbForRun(run('r', 'queued'))).toBe('working');
-    expect(orbForRun(run('r', 'running'))).toBe('working');
-    expect(orbForRun(run('r', 'awaiting_approval'))).toBe('waiting');
-    for (const s of ['done', 'failed', 'cancelled', 'blocked'] as RunStatus[]) expect(orbForRun(run('r', s))).toBeNull();
-    expect(orbForRun(undefined)).toBeNull();
+    expect(liveForRun(run('r', 'queued'))).toBe('working');
+    expect(liveForRun(run('r', 'running'))).toBe('working');
+    expect(liveForRun(run('r', 'awaiting_approval'))).toBe('waiting');
+    for (const s of ['done', 'failed', 'cancelled', 'blocked'] as RunStatus[]) expect(liveForRun(run('r', s))).toBeNull();
+    expect(liveForRun(undefined)).toBeNull();
   });
 });
 
-describe('orbForPresence', () => {
-  it('reads stuck and pending approvals as waiting, idle as no orb', () => {
-    expect(orbForPresence({ state: 'working', pendingApprovals: 0 })).toBe('working');
-    expect(orbForPresence({ state: 'working', pendingApprovals: 1 })).toBe('waiting');
-    expect(orbForPresence({ state: 'needs_you', pendingApprovals: 0 })).toBe('waiting');
-    expect(orbForPresence({ state: 'stuck', pendingApprovals: 0 })).toBe('waiting');
-    expect(orbForPresence({ state: 'idle', pendingApprovals: 0 })).toBeNull();
-    expect(orbForPresence(undefined)).toBeNull();
+describe('lobForRun', () => {
+  it('is the live state while it lasts, flat eyes for a failure, still otherwise', () => {
+    expect(lobForRun(run('r', 'running'))).toBe('working');
+    expect(lobForRun(run('r', 'awaiting_approval'))).toBe('waiting');
+    expect(lobForRun(run('r', 'failed'))).toBe('stuck');
+    for (const s of ['done', 'cancelled', 'blocked'] as RunStatus[]) expect(lobForRun(run('r', s))).toBeNull();
+    expect(lobForRun(undefined)).toBeNull();
+  });
+});
+
+describe('lobForPresence', () => {
+  it('reads pending approvals as waiting, stuck as stuck, idle as nothing', () => {
+    expect(lobForPresence({ state: 'working', pendingApprovals: 0 })).toBe('working');
+    expect(lobForPresence({ state: 'working', pendingApprovals: 1 })).toBe('waiting');
+    expect(lobForPresence({ state: 'needs_you', pendingApprovals: 0 })).toBe('waiting');
+    expect(lobForPresence({ state: 'stuck', pendingApprovals: 0 })).toBe('stuck');
+    expect(lobForPresence({ state: 'stuck', pendingApprovals: 2 })).toBe('waiting');
+    expect(lobForPresence({ state: 'idle', pendingApprovals: 0 })).toBeNull();
+    expect(lobForPresence(undefined)).toBeNull();
   });
 });
 
@@ -68,7 +80,7 @@ describe('channelActivity', () => {
     const a = channelActivity(live, new Set(['th_a', 'th_b']));
     expect(a).toEqual({ working: ['bot_a', 'bot_b'], waiting: ['bot_c'] });
     expect(activityLabel(a)).toBe('2 agents working, 1 waiting on you');
-    expect(orbForActivity(a)).toBe('working');
+    expect(liveForActivity(a)).toBe('working');
   });
 
   it('an agent working in one thread and waiting in another counts as waiting', () => {
@@ -76,13 +88,13 @@ describe('channelActivity', () => {
     const a = channelActivity(l, new Set(['th_a', 'th_b']));
     expect(a).toEqual({ working: [], waiting: ['bot_a'] });
     expect(activityLabel(a)).toBe('1 agent waiting on you');
-    expect(orbForActivity(a)).toBe('waiting');
+    expect(liveForActivity(a)).toBe('waiting');
   });
 
   it('says nothing when nothing is going', () => {
     const a = channelActivity(live, new Set(['th_quiet']));
     expect(activityLabel(a)).toBeNull();
-    expect(orbForActivity(a)).toBeNull();
+    expect(liveForActivity(a)).toBeNull();
     expect(activityLabel({ working: ['b'], waiting: [] })).toBe('1 agent working');
   });
 });

@@ -5,7 +5,7 @@ import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
-import { Orb, orbSeed } from './Orb.js';
+import { LobMascot } from './avatars.js';
 import { DiffView } from './DiffView.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { isInChatSetup, SetupCard } from './SetupCard.js';
@@ -595,7 +595,7 @@ function accessLabel(approval: Approval): string | null {
   return null;
 }
 
-/** How long a fresh yes shows the approved orb. Brief: it is a moment. */
+/** How long a fresh yes shows the happy Lob. Brief: it is a moment. */
 export const APPROVED_MS = 6000;
 
 /**
@@ -728,9 +728,10 @@ function GenericApprovalCard({
       approval.state === 'granted' ? 'Approved' : approval.state === 'denied' ? 'Denied' : 'Expired';
     return (
       <p className={`apr--resolved apr--${approval.state}`}>
-        {/* The moment of a yes: the orb warms to gold for a few seconds, then
-            the line is just the stamp, like every older one above it. */}
-        {justApproved ? <Orb size={16} state="approved" seed={orbSeed(approval.id)} className="apr__orb" /> : null}
+        {/* The moment of a yes: the app's Lob, happy, for a few seconds beside
+            the gold stamp (the gold is the stamp's, never Lob's); then the
+            line is just the stamp, like every older one above it. */}
+        {justApproved ? <LobMascot size={16} colour="neutral" expression="happy" label="" className="apr__lob" /> : null}
         <span className="apr__verb">
           {verb}
           {earnedGrant(approval) ? ' by an earned permission' : shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}
@@ -755,9 +756,10 @@ function GenericApprovalCard({
       aria-current={selected ? 'true' : undefined}
     >
       <header className="apr__head">
-        {/* Waiting for you: the orb breathes. It never carries the meaning
-            on its own -- it sits beside the sentence that does. */}
-        <Orb size={16} state="waiting" seed={orbSeed(approval.id)} className="apr__orb" />
+        {/* Waiting for you: the app's Lob looks up and blinks. It never
+            carries the meaning on its own -- it sits beside the sentence that
+            does. Neutral, not the agent's colour: the agent is named below. */}
+        <LobMascot size={16} colour="neutral" state="waiting" label="" className="apr__lob" />
         <h3 className="apr__intent">{approval.intention}</h3>
       </header>
 

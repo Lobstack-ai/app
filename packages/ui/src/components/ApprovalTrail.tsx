@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Approval } from '@harness/core';
 
 import { APPROVED_MS, ApprovalCard, useJustNow } from './ApprovalCard.js';
-import { Orb } from './Orb.js';
+import { LobMascot } from './avatars.js';
 import { ChevronDown, ChevronRight } from './Icon.js';
 import { isInChatSetup, SetupCards } from './SetupCard.js';
 
@@ -48,7 +48,7 @@ export function ApprovalTrail({ approvals: all }: { approvals: Approval[] }): JS
   const pending = approvals.filter((a) => a.state === 'pending');
   const decided = approvals.filter((a) => a.state !== 'pending');
   /* A yes that just folded into the line below keeps its moment there: the
-     approved orb, for as long as the open card would have shown it. */
+     happy Lob, for as long as the open card would have shown it. */
   const latestYes = decided
     .filter((a) => a.state === 'granted' && a.decidedAt)
     .map((a) => a.decidedAt!)
@@ -78,7 +78,7 @@ export function ApprovalTrail({ approvals: all }: { approvals: Approval[] }): JS
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </span>
             <span className="aprtrail__summary">{summarise(decided)}</span>
-            {justApproved && !open ? <Orb size={16} state="approved" className="aprtrail__orb" /> : null}
+            {justApproved && !open ? <LobMascot size={16} colour="neutral" expression="happy" label="" className="aprtrail__lob" /> : null}
           </button>
           {open ? (
             <div className="aprtrail__body">

@@ -151,7 +151,7 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
     return (
       <div className="page">
         <div className="page__body">
-          <EmptyState orb title="That run is not here." note="It may have been in another workspace." />
+          <EmptyState lob="stuck" title="That run is not here." note="It may have been in another workspace." />
         </div>
       </div>
     );

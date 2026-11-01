@@ -940,6 +940,7 @@ export class Actions {
       const b = await this.transport.request('system.bootstrap', bootstrapParams());
       this.store.applyBootstrap(b);
       this.store.putChannel(channel);
+      this.store.set({ askFocus: channel.id });
       this.openChannelHome(channel.id);
       return { ok: true, channel };
     } catch (err) {
@@ -1515,10 +1516,10 @@ export class Actions {
    *
    * `run.updated` keeps this current once the window is open, but a run that
    * started before it opened -- or while it was disconnected -- sends nothing
-   * until it next changes, and the orbs would sit still over an agent that
+   * until it next changes, and Lob's eyes would sit still over an agent that
    * is mid-task. So read the list once at boot, from the same call Home makes
    * (`working` is the daemon's `runs.active()`). Quiet on failure: an older
-   * daemon without it leaves the orbs to the events, which is where they were.
+   * daemon without it leaves the live marks to the events, which is where they were.
    */
   async refreshLiveRuns(): Promise<void> {
     try {

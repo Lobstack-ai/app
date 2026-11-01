@@ -19,7 +19,7 @@ import {
 import { ArrowOut, Check, Refresh, Spinner } from './Icon.js';
 import { Confirm } from './Menu.js';
 import { TopUpButton } from './TopUp.js';
-import { Orb } from './Orb.js';
+import { LobMascot } from './avatars.js';
 import './signin.css';
 
 /*
@@ -432,14 +432,14 @@ function Waiting({
   switching: boolean;
   copied: boolean;
   /**
-   * The working orb beside the wait. Not on the gate, whose own orb over the
+   * The working Lob beside the wait. Not on the gate, whose own Lob over the
    * heading is already working: one mark per screen.
    */
   mark: boolean;
 } & SignInHandlers): JSX.Element {
   return (
     <div className="signin signin--waiting lsi lsi--waiting" role="status">
-      {mark ? <Orb size={24} state="working" className="lsi__orb" /> : null}
+      {mark ? <LobMascot size={24} colour="neutral" state="working" label="" className="lsi__lob" /> : null}
       <div className="signin__wait">
         <p className="signin__lead">
           {desktop

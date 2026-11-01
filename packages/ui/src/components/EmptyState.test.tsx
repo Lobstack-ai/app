@@ -21,6 +21,19 @@ describe('EmptyState', () => {
   });
 });
 
+describe('an empty state with Lob', () => {
+  /* 2026-11-01: Lob, not the orb, where "nothing" is the news. */
+  it('stands Lob where the glyph would be, sized for the screen, in the expression asked', () => {
+    const html = renderToStaticMarkup(<EmptyState lob="happy" title="Nothing needs you." />);
+    expect(html).toContain('class="empty empty--lob"');
+    expect(html).toContain('mascot lob--blue is-large empty__lob');
+    expect(html).toContain('width:64px');
+    expect(html).toContain('lob-eyeline');
+    expect(html).not.toContain('<canvas');
+    expect(renderToStaticMarkup(<EmptyState tight lob="default" title="No conversations yet" />)).toContain('width:56px');
+  });
+});
+
 describe('skeletons', () => {
   /* A screen reader hears one "Loading", not twenty grey bars. */
   it.each([

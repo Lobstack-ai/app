@@ -231,6 +231,10 @@
   --lob-purple: #c47ae6;
   --lob-pink: #f07ac4;
   --lob-slate: #9aa6bd;
+  /* The app's own Lob, where a state is nobody's in particular ("2 agents
+     working", an approval waiting): no agent's colour, so it is never
+     mistaken for one. Pale on dark; a mid grey on light. */
+  --lob-neutral: #d6d8de;
 
   /* --- type ---------------------------------------------------------
      One sans carries the interface. Mono appears ONLY where the content
@@ -324,7 +328,7 @@
 
      Exits are faster than entrances and use --ease-exit (they accelerate
      away); entrances and state changes use --ease (they settle). Nothing
-     but the orb's own slow states runs longer than ~350ms
+     but Lob's own slow states runs longer than ~350ms
      (motion.test.ts holds that).
 
      Loops run only while something is genuinely happening, and are slow and
@@ -345,8 +349,15 @@
   --loop-sweep: 2s;
   --loop-dots: 1.4s;
   --loop-spin: 800ms;
-  /* Something that has just finished, calming and then leaving: the live orb
-     and the channel's activity line. LiveOrb.tsx's SETTLE_MS matches it. */
+  /* Lob's states (sigil.css): a working agent's eyes glance aside and back
+     once a cycle; a waiting one blinks once a cycle. Slower than a pulse,
+     because a face that moves fast reads as nervous, not busy. */
+  --loop-glance: 3.6s;
+  --loop-blink: 5.2s;
+  /* On-screen movement that starts and stops of its own accord (Lob's eyes). */
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  /* Something that has just finished, calming and then leaving: the team's
+     activity chip. LiveLob.tsx's SETTLE_MS matches it. */
   --dur-settle: 1400ms;
   /* A press gives a little; a whole card gives less. */
   --press: scale(0.97);
@@ -503,6 +514,7 @@
     --lob-purple: #9b44cc;
     --lob-pink: #d6449f;
     --lob-slate: #5d6a85;
+    --lob-neutral: #8e939e;
 
     --overlay: rgba(24, 24, 32, 0.32);
 
@@ -605,6 +617,7 @@
   --lob-purple: #9b44cc;
   --lob-pink: #d6449f;
   --lob-slate: #5d6a85;
+  --lob-neutral: #8e939e;
 
   --overlay: rgba(24, 24, 32, 0.32);
 
@@ -711,6 +724,7 @@
   --lob-purple: #c47ae6;
   --lob-pink: #f07ac4;
   --lob-slate: #9aa6bd;
+  --lob-neutral: #d6d8de;
 
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */
@@ -726,20 +740,6 @@
   --mark-back-b: #e0e0dd;
   --mark-front-a: #efefed;
   --mark-front-b: #b0b0ab;
-}
-
-/*
- * The Orb (components/Orb.tsx). It is drawn by a shader, so the only colours it
- * needs from here are the still sphere a window without WebGL gets instead --
- * the website's fallback, value for value. Dark glass in both themes, the way
- * the mark is dark glass on lobstack.ai's white, so they are set once.
- */
-:root {
-  --orb-glint: rgba(255, 255, 255, 0.55);
-  --orb-glint-fade: rgba(255, 255, 255, 0);
-  --orb-glass-core: #3a3331;
-  --orb-glass-body: #15110f;
-  --orb-glass-rim: #0b0908;
 }
 
 @media (prefers-reduced-motion: reduce) {

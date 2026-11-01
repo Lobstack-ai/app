@@ -1,5 +1,5 @@
 /*
- * The welcome: three full-screen cards, once, before the first agent.
+ * The welcome: two full-screen steps, once, before the first agent.
  * It fills the window under the title bar; nothing else is on screen.
  */
 
@@ -50,7 +50,7 @@
   }
 }
 
-/* The picture: always the same height, so the title does not jump between screens. */
+/* The picture: Lob, large, with two teammates a step behind it. */
 .welcome__pic {
   display: flex;
   align-items: center;
@@ -59,98 +59,184 @@
   margin-bottom: var(--s-8);
 }
 
-.welcome__pic--jobs {
+.welcome__pic--meet {
+  align-items: flex-end;
+}
+
+.welcome__lob {
+  position: relative;
+  z-index: 1;
+  animation: welcome-lob-in var(--dur-slow) var(--ease) both;
+}
+
+/* Hello: one blink, a beat after Lob arrives. The welcome's one moment. */
+.welcome__lob .lob-eyes {
+  animation: welcome-hello var(--loop-blink) var(--ease) 1 both;
+}
+
+.welcome__mate {
+  margin-bottom: var(--s-2);
+  animation: welcome-lob-in var(--dur-slow) var(--ease) var(--dur-fast) both;
+}
+
+.welcome__mate--left {
+  margin-right: calc(var(--s-5) * -1);
+}
+
+.welcome__mate--right {
+  margin-left: calc(var(--s-5) * -1);
+}
+
+/* The teammates look at Lob, not at you. */
+.welcome__mate--left .lob-eyes {
+  transform: translate(2.6px, 0.6px);
+}
+
+.welcome__mate--right .lob-eyes {
+  transform: translate(-2.6px, 0.6px);
+}
+
+@keyframes welcome-lob-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes welcome-hello {
+  0%,
+  10%,
+  18%,
+  100% {
+    transform: scaleY(1);
+  }
+  14% {
+    transform: scaleY(0.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome__lob,
+  .welcome__mate,
+  .welcome__lob .lob-eyes {
+    animation: none;
+  }
+}
+
+/* The choice: four teams, or one agent. Wider than the first step's words. */
+.welcome__body--start {
+  max-width: 58rem;
+}
+
+.welcome__body--start .welcome__lead {
+  max-width: 36rem;
+}
+
+.welcome__start {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--s-6);
-  align-items: flex-start;
-}
-
-.welcome__agent {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s-3);
-  width: 12.5rem;
-}
-
-/* Every job tag the same size: one line, the column's full width, centred.
-   A tag that sized to its words made three different pills in one row. */
-.welcome__job {
-  box-sizing: border-box;
   width: 100%;
-  height: 2.25rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 var(--s-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border-radius: var(--r-full);
-  background: var(--surface-raised);
-  box-shadow: 0 0 0 1px var(--border);
-  font-size: var(--t-sm);
-  font-weight: var(--w-medium);
-  line-height: var(--lh-ui);
-  color: var(--text);
-}
-
-/* The approval card, drawn. The same surface and ring as the real one. */
-.welcome__card {
-  width: min(26rem, 100%);
-  padding: var(--s-5);
-  border-radius: var(--r-lg);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-md), 0 0 0 1px var(--border);
+  margin-top: var(--s-8);
   text-align: left;
 }
 
-.welcome__card-head {
-  display: flex;
-  align-items: center;
+.welcome__group {
+  margin: 0 0 var(--s-3);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.welcome__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s-3);
 }
 
-.welcome__card-title {
-  font-size: var(--t-body);
-  font-weight: var(--w-semi);
-  line-height: var(--lh-tight);
-}
-
-.welcome__card-fields {
+.welcome__team,
+.welcome__single {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--s-1);
-  margin: var(--s-4) 0 0;
-  padding: var(--s-3);
-  border-radius: var(--r-md);
-  background: var(--surface-sunken);
+  padding: var(--s-4) var(--s-5);
+  border-radius: var(--r-lg);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.welcome__team:active:not(:disabled),
+.welcome__single:active:not(:disabled) {
+  transform: var(--press-card);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .welcome__team:hover:not(:disabled),
+  .welcome__single:hover:not(:disabled) {
+    background: var(--surface-hover);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+}
+
+.welcome__team:focus-visible,
+.welcome__single:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--edge-focus);
+}
+
+.welcome__team:disabled:not(.is-making),
+.welcome__single:disabled {
+  opacity: 0.6;
+}
+
+.welcome__team.is-making {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.welcome__one {
+  display: flex;
+  flex-direction: column;
+}
+
+.welcome__single {
+  flex: 1;
+  justify-content: center;
+}
+
+.welcome__single .mascot {
+  margin-bottom: var(--s-3);
+}
+
+.welcome__team-name {
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+  letter-spacing: -0.008em;
+  color: var(--text);
+}
+
+.welcome__team-blurb {
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
+.welcome__team-agents {
+  margin-top: var(--s-2);
   font-size: var(--t-sm);
-}
-
-.welcome__card-fields div {
-  display: grid;
-  grid-template-columns: 5em minmax(0, 1fr);
-  gap: var(--s-3);
-}
-
-.welcome__card-fields dt {
   color: var(--text-faint);
 }
 
-.welcome__card-fields dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.welcome__card-acts {
-  display: flex;
-  align-items: center;
-  margin-top: var(--s-4);
-  pointer-events: none;
-}
-
-.welcome__card-gap {
-  flex: 1;
+.welcome__error {
+  margin: var(--s-3) 0 0;
+  font-size: var(--t-ui);
+  color: var(--text);
 }
 
 .welcome__title {
@@ -206,22 +292,17 @@
 }
 
 @media (max-width: 760px) {
-  .welcome__pic--jobs {
-    flex-direction: column;
-    align-items: center;
-    gap: var(--s-4);
-  }
-
-  .welcome__agent {
-    flex-direction: row;
-    width: auto;
-  }
-
-  .welcome__job {
-    width: 12.5rem;
+  .welcome__start {
+    grid-template-columns: 1fr;
   }
 
   .welcome__title {
     font-size: var(--t-xl);
+  }
+}
+
+@media (max-width: 520px) {
+  .welcome__grid {
+    grid-template-columns: 1fr;
   }
 }

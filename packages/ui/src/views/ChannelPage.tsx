@@ -7,7 +7,7 @@ import { displayChannelName } from '../lib/channel.js';
 import { formatRelative, roleLine } from '../lib/format.js';
 import { channelLead, memberStatus } from '../lib/channelTeam.js';
 import { BotSigil } from '../components/Sigil.js';
-import { ArrowUp, Check, Hash, Pencil, Plus, Speech, Trash } from '../components/Icon.js';
+import { ArrowUp, Check, Pencil, Plus, Speech, Trash } from '../components/Icon.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { OverflowMenu, type MenuItem } from '../components/Menu.js';
 import { SkeletonRows } from '../components/Skeleton.js';
@@ -101,10 +101,18 @@ function Purpose({ channel }: { channel: Channel }): JSX.Element {
 
 function AskTeam({ channel, leadName }: { channel: Channel; leadName: string | null }): JSX.Element {
   const actions = useActions();
+  const askFocus = useAppState().askFocus;
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const nobody = leadName === null;
+
+  /* A team just started from a template lands here ready to be asked: once. */
+  useEffect(() => {
+    if (askFocus !== channel.id || nobody) return;
+    box.current?.focus();
+    actions.store.set({ askFocus: null });
+  }, [askFocus, channel.id, nobody, actions]);
 
   useEffect(() => {
     const el = box.current;
@@ -533,7 +541,7 @@ function Conversations({ overview }: { overview: ChannelOverview | null }): JSX.
       ) : overview.threads.length === 0 ? (
         <EmptyState
           tight
-          glyph={<Hash />}
+          lob="default"
           title="No conversations yet"
           note="Ask your team anything above. The right agent picks it up."
         />

@@ -37,7 +37,7 @@ import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
-import { Orb } from './components/Orb.js';
+import { LobMascot } from './components/avatars.js';
 import { ReportDialog, ReportHost } from './components/ReportDialog.js';
 import type { ReportContext } from '@harness/core';
 import { displayChannelName } from './lib/channel.js';
@@ -103,7 +103,7 @@ function Booting({
     return (
       <div className="app app--booting">
         <div className="boot">
-          <Orb size={64} />
+          <LobMascot size={64} colour="neutral" expression="stuck" label="" />
           <p className="boot__text">The daemon is running, but it could not open your workspace.</p>
           <pre className="boot__output">{bootError}</pre>
           <p className="boot__detail">
@@ -135,9 +135,9 @@ function Booting({
   return (
     <div className="app app--booting">
       <div className="boot">
-        {/* The orb works while the window looks for the workspace, and rests
+        {/* Lob works while the window looks for the workspace, and goes flat
             once it has stopped looking: an error is not a spinner. */}
-        <Orb size={64} state={failed ? 'idle' : 'working'} />
+        <LobMascot size={64} state={failed ? 'stuck' : 'working'} label="" />
         {failed ? (
           <>
             <p className="boot__text">
@@ -460,15 +460,23 @@ export function App(): JSX.Element {
 
   /*
    * The welcome, once, on a workspace that has never had an agent
-   * (lib/uiMode.ts). The whole window, under the title bar: one idea per
-   * screen, then the job picker. Before the Log In gate too -- it is about
+   * (lib/uiMode.ts). The whole window, under the title bar: Lob says hello,
+   * then a team from a template or one agent (the job picker). Before the Log In gate too -- it is about
    * what the app is, and asks for nothing.
    */
   if (state.welcomeDue && state.bots.length === 0) {
     return (
       <div className="shell">
         <TitleBar />
-        <Welcome onDone={() => actions.finishWelcome()} />
+        <Welcome
+          onDone={() => actions.finishWelcome()}
+          onStartTeam={async (templateId) => {
+            // The team's home opens with "Ask your team anything" focused (createTeam).
+            const made = await actions.createTeam(templateId);
+            if (made.ok) actions.finishWelcome();
+            return made;
+          }}
+        />
         <Toasts />
       </div>
     );

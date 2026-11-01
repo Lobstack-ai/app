@@ -1,7 +1,7 @@
 import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Message, Run, Skill, Step, Thread } from '@harness/core';
+import type { Bot, Message, Run, Skill, Step, Thread } from '@harness/core';
 import { SKILL_HINT_MIN_TOOL_STEPS } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
@@ -94,12 +94,37 @@ function steps(n: number, summary = (i: number) => `ran step ${i}`): Step[] {
   }));
 }
 
+function bot(id: string, name: string): Bot {
+  return {
+    id,
+    workspaceId: 'ws',
+    name,
+    role: '',
+    systemPrompt: '',
+    profileMd: '',
+    modelPolicy: { primary: 'claude-sonnet-5', light: 'gpt-5.6-luna' },
+    connectorIds: [],
+    skillIds: [],
+    approvalPolicy: 'ask_on_write',
+    budgetUsd: 20,
+    repoId: null,
+    billTo: null,
+    avatar: null,
+    archived: false,
+    createdAt: ISO,
+    updatedAt: ISO,
+  };
+}
+
 function render(opts: {
   thread?: Thread;
   runs?: Run[];
   steps?: Step[];
   messages?: Message[];
   skills?: Skill[];
+  /** The conversation's channel: a DM (the default) or a team. */
+  kind?: 'dm' | 'channel';
+  simple?: boolean;
 }): string {
   const store = new Store();
   const actions = new Actions(store, new FixtureTransport());
@@ -107,12 +132,14 @@ function render(opts: {
   store.set({
     ready: true,
     status: 'open',
+    simple: opts.simple ?? false,
+    bots: [bot('bot_1', 'Ana')],
     channels: [
       {
         id: 'ch_1',
         workspaceId: 'ws',
-        kind: 'dm',
-        name: 'Ana',
+        kind: opts.kind ?? 'dm',
+        name: opts.kind === 'channel' ? 'sales' : 'Ana',
         ...CHANNEL_TEAM_DEFAULTS,
         memberBotIds: ['bot_1'],
         archived: false,
@@ -192,5 +219,37 @@ describe('offering to save a thread as a skill', () => {
   it('stays quiet in a thread no person spoke in', () => {
     const html = render({ messages: [message('msg_2', 'bot')] });
     expect(html).not.toMatch(/Keep how this was done\?/);
+  });
+});
+
+/*
+ * The half-decisions (2026-11-01): the one-line "Details" under a finished
+ * reply is the default in every conversation, DMs included, in Advanced;
+ * Simple shows nothing under it. And a team's conversation has no "Run as a
+ * job" and no thinking dial: there they would target an arbitrary agent.
+ */
+describe('under a finished reply', () => {
+  it('is one quiet "Details" in a DM, as in a team', () => {
+    for (const kind of ['dm', 'channel'] as const) {
+      const html = render({ kind });
+      expect(html, kind).toContain('run--quiet');
+      expect(html, kind).toMatch(/>Details</);
+      expect(html, kind).not.toMatch(/Done · \d+ steps/);
+    }
+  });
+
+  it('is nothing in Simple', () => {
+    const html = render({ simple: true });
+    expect(html).not.toContain('run--quiet');
+    expect(html).not.toMatch(/>Details</);
+  });
+});
+
+describe('the composer', () => {
+  it('offers Run as a job in a DM, and not in a team', () => {
+    expect(render({ kind: 'dm' })).toContain('Run as a job');
+    const team = render({ kind: 'channel' });
+    expect(team).not.toContain('Run as a job');
+    expect(team).not.toContain('Thinking:');
   });
 });

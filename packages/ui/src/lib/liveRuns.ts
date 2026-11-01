@@ -1,20 +1,22 @@
 import type { BotPresence, Id, Run, RunStatus } from '@harness/core';
+import type { LobState } from '../components/avatars.js';
 
 /**
- * Live activity, for the orb.
+ * Live activity, for Lob's eyes (avatars.tsx; until 2026-11-01, the orb).
  *
- * The orb's `working` state used to mean only "the app is starting". It now
- * also means "an agent is doing something right now", in three places:
+ * An agent doing something right now shows it in these places:
  *
- *   - beside an agent's name on a reply it is still writing (MessageRow);
- *   - beside each agent in the sidebar while it works anywhere (Rail);
- *   - in a channel's header, with how many agents are working in it.
+ *   - its face on a reply it is still writing (MessageRow), and on its part
+ *     of a team's answer or a relay step (TeamParts, RelayStrip);
+ *   - its face in the sidebar while it works anywhere (Rail);
+ *   - the app's own small Lob in a team's header, with how many agents are
+ *     working in it (ChannelActivity).
  *
- * In all three, an agent stopped on a person's yes shows `waiting` instead:
- * it is not working, it is waiting for you, and the orb should say which.
+ * In all of them an agent stopped on a person's yes shows `waiting` instead:
+ * it is not working, it is waiting for you, and the eyes should say which.
  *
  * Pure functions over the store, so the rules are tested once here rather
- * than three times in three components.
+ * than in every component.
  */
 
 /** Statuses a run can still change from. `blocked` has ended: it names who it waits on. */
@@ -24,24 +26,35 @@ export function isLive(status: RunStatus): boolean {
   return LIVE.has(status);
 }
 
-/** What the orb shows for one run: nothing once it has finished. */
-export type LiveOrb = 'working' | 'waiting';
+/** What live work looks like while it lasts: nothing once it has finished. */
+export type LiveState = 'working' | 'waiting';
 
-export function orbForRun(run: Pick<Run, 'status'> | undefined): LiveOrb | null {
+export function liveForRun(run: Pick<Run, 'status'> | undefined): LiveState | null {
   if (!run || !isLive(run.status)) return null;
   return run.status === 'awaiting_approval' ? 'waiting' : 'working';
 }
 
 /**
- * The sidebar's orb for an agent, from its presence.
- *
- * `stuck` reads as waiting, as the avatar ring does (Sigil.tsx): it will not
- * move without you. Idle is no orb -- the row's pip says idle already, and an
- * orb on every row would mean nothing.
+ * The author's face on one reply: live while the run is, and `stuck` -- flat
+ * eyes -- for a reply that failed, which stays true of that reply afterwards.
+ * Stopped, blocked and done are still.
  */
-export function orbForPresence(p: Pick<BotPresence, 'state' | 'pendingApprovals'> | undefined): LiveOrb | null {
+export function lobForRun(run: Pick<Run, 'status'> | undefined): LobState | null {
+  if (run?.status === 'failed') return 'stuck';
+  return liveForRun(run);
+}
+
+/**
+ * An agent's face in the sidebar, from its presence.
+ *
+ * Something waiting on you wins over working, as the badge beside it does.
+ * `stuck` is its own face (flat eyes): it will not move until someone looks.
+ * Idle is no state -- the row's pip says idle already.
+ */
+export function lobForPresence(p: Pick<BotPresence, 'state' | 'pendingApprovals'> | undefined): LobState | null {
   if (!p) return null;
-  if (p.state === 'needs_you' || p.state === 'stuck' || p.pendingApprovals > 0) return 'waiting';
+  if (p.state === 'needs_you' || p.pendingApprovals > 0) return 'waiting';
+  if (p.state === 'stuck') return 'stuck';
   if (p.state === 'working') return 'working';
   return null;
 }
@@ -113,8 +126,8 @@ export function activityLabel(a: ChannelActivity): string | null {
   return parts.length ? parts.join(', ') : null;
 }
 
-/** The header orb: working while anything works, waiting when all that is left waits on you. */
-export function orbForActivity(a: ChannelActivity): LiveOrb | null {
+/** The header's Lob: working while anything works, waiting when all that is left waits on you. */
+export function liveForActivity(a: ChannelActivity): LiveState | null {
   if (a.working.length > 0) return 'working';
   if (a.waiting.length > 0) return 'waiting';
   return null;

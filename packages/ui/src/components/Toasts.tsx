@@ -2,7 +2,7 @@ import { useActions, useAppState } from '../state/app.js';
 import type { Toast } from '../state/store.js';
 import { usePresenceList } from '../lib/presence.js';
 import { Alert, Cross } from './Icon.js';
-import { Orb } from './Orb.js';
+import { LobMascot } from './avatars.js';
 import './toasts.css';
 
 const toastKey = (t: Toast): string => t.id;
@@ -34,7 +34,7 @@ export function Toasts(): JSX.Element | null {
           }}
         >
           {toast.mark === 'approved' ? (
-            <Orb size={20} state="approved" className="toast__orb" />
+            <LobMascot size={20} colour="neutral" expression="happy" label="" className="toast__lob" />
           ) : toast.level !== 'info' ? (
             <span className="toast__icon">
               <Alert />
