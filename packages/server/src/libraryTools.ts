@@ -31,10 +31,14 @@
  * version, shown in the canvas with the earlier ones. Nothing here can change
  * or delete a file.
  *
- * WHAT A BOT MAY SEE: files it made, anywhere, and files in the conversation
- * it is in. Not the whole Library: a bot in a public channel reads whatever
- * the channel says to it, and the whole Library would be a path to files from
- * private conversations it was never part of.
+ * WHAT A BOT MAY SEE: files it made, anywhere; files in the conversation it
+ * is in; and (2026-11-01) files in any conversation of a team it is a member
+ * of, so the Sales team's writer can read the deck the researcher made last
+ * week in #sales without the person pasting it back. Not the whole Library:
+ * a bot in a public channel reads whatever the channel says to it, and the
+ * whole Library would be a path to files from private conversations it was
+ * never part of. Another agent's DM is never a team (`kind: 'dm'`), so it
+ * stays out of reach; an archived team's conversations do too.
  */
 
 import { historyLink, isEditableText, MAX_DOC_BYTES, type Artifact, type Attachment, type Id, type LocalToolSpec } from '@harness/core';
@@ -136,7 +140,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
     artifact: a,
   });
 
-  const fromAttachment = (a: Attachment): Entry => ({
+  const fromAttachment = (a: Attachment, t: Id): Entry => ({
     id: a.id,
     name: a.name,
     title: '',
@@ -147,16 +151,31 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
     version: 1,
     versions: 1,
     createdAt: a.createdAt,
-    threadId,
+    threadId: t,
     messageId: a.messageId,
     artifact: null,
   });
 
-  /** Every file this bot may see: newest version of each series, then what was attached here; newest first. */
+  /**
+   * The conversations whose files this bot may read besides its own: this one,
+   * and every conversation of a team (`kind: 'channel'`) it is a member of.
+   * Read per call, so a bot added to a team sees its files from its next call.
+   */
+  function readableThreads(): Id[] {
+    const ids = new Set<Id>([threadId]);
+    for (const ch of store.channels.list()) {
+      if (ch.kind !== 'channel' || !ch.memberBotIds.includes(botId)) continue;
+      for (const t of store.threads.listByChannel(ch.id)) ids.add(t.id);
+    }
+    return [...ids];
+  }
+
+  /** Every file this bot may see: newest version of each series, then what was attached; newest first. */
   function visible(query?: string): Entry[] {
+    const threads = readableThreads();
     const rows = [
       ...store.artifacts.listAll({ kind: 'all', botId, ...(query ? { query } : {}), limit: 500 }),
-      ...store.artifacts.listAll({ kind: 'all', threadId, ...(query ? { query } : {}), limit: 500 }),
+      ...threads.flatMap((t) => store.artifacts.listAll({ kind: 'all', threadId: t, ...(query ? { query } : {}), limit: 500 })),
     ];
     const bySeries = new Map<string, { artifact: Artifact; threadId: Id; ids: Set<string> }>();
     for (const r of rows) {
@@ -171,10 +190,12 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
       }
     }
     const q = query?.toLowerCase();
-    const attached = store.attachments
-      .listByThread(threadId)
-      .filter((a) => !q || a.name.toLowerCase().includes(q))
-      .map(fromAttachment);
+    const attached = threads.flatMap((t) =>
+      store.attachments
+        .listByThread(t)
+        .filter((a) => !q || a.name.toLowerCase().includes(q))
+        .map((a) => fromAttachment(a, t)),
+    );
     return [...[...bySeries.values()].map(({ artifact, threadId: t, ids }) => fromArtifact(artifact, t, ids.size)), ...attached].sort(
       (a, b) => b.createdAt.localeCompare(a.createdAt),
     );
@@ -188,6 +209,15 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
    */
   function linkTo(e: Entry): string {
     return historyLink(e.threadId, e.messageId);
+  }
+
+  /** "#sales: Q3 pipeline" for a team's conversation, the title alone for any other. */
+  function conversationName(t: Id): string {
+    const thread = store.threads.get(t);
+    if (!thread) return '';
+    const ch = store.channels.get(thread.channelId);
+    const title = thread.title.trim() || 'a conversation';
+    return ch?.kind === 'channel' ? `#${ch.name}: ${title}` : title;
   }
 
   const shortList = (entries: Entry[], n: number): string =>
@@ -232,7 +262,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
       }
     }
     throw new LibraryToolError(
-      `There is no file "${raw.trim()}" that you made or that is in this conversation.` +
+      `There is no file "${raw.trim()}" that you made, in this conversation or in your teams' conversations.` +
         (all.length ? ` Files you can read: ${shortList(all, 8)}.` : ' There are no files yet.') +
         ' Pass one of those ids or names as "file".',
     );
@@ -291,7 +321,8 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
     {
       name: 'list_library_files',
       description:
-        'List the files you have made and the files in this conversation (posted or attached) -- documents, PDFs, decks, ' +
+        'List the files you have made, the files in this conversation and the files in your teams\' conversations (posted ' +
+        'or attached) -- documents, PDFs, decks, ' +
         'spreadsheets, designs, apps, images -- newest version of each, with its id, how many versions it has, and a link ' +
         'to where it was posted. read_library_file reads one by that id or name. To show the person a file, put its link ' +
         'in your reply as [name](link). To change a file, post it again under the same name: that becomes its next version.',
@@ -313,7 +344,7 @@ export function buildLibraryTools(ctx: LibraryToolContext): LocalToolSpec[] {
             versions: e.versions,
             bytes: e.bytes,
             made: e.createdAt,
-            conversation: e.threadId === threadId ? 'this one' : store.threads.get(e.threadId)?.title ?? '',
+            conversation: e.threadId === threadId ? 'this one' : conversationName(e.threadId),
             link: linkTo(e),
           })),
         };

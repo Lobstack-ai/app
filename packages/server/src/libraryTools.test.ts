@@ -146,6 +146,52 @@ describe('read_library_file', () => {
     await expect(w.read({ file: 'payroll.md' })).rejects.toThrow(/no file "payroll.md"/);
   });
 
+  /*
+   * 2026-11-01: a teammate's file from another conversation of the same team
+   * is readable -- the Sales writer can use the researcher's deck from last
+   * week -- while another agent's DM, a team this agent is not on, and an
+   * archived team stay out of reach.
+   */
+  it('reads files from other conversations of a team it is on, and nothing private', async () => {
+    const w = world();
+    const mate = w.store.bots.create({ name: 'Research', role: '', systemPrompt: '' });
+    w.store.channels.setMembers(w.channel.id, [w.bot.id, mate.id]);
+    const lastWeek = w.store.threads.create({ channelId: w.channel.id, botId: mate.id, title: 'Market map' }).id;
+    const deck = w.post(mate, lastWeek, 'market-map.md', 'Market map', 'text/markdown', Buffer.from('# Market map'));
+    const note = w.store.messages.create({ threadId: lastWeek, authorKind: 'human', authorId: 'me', bodyMd: 'brief' });
+    w.store.attachments.create({ messageId: note.id, kind: 'text', name: 'brief.txt', mediaType: 'text/plain', bytes: 5, sha256: 'team_att' });
+    w.blobs.set('team_att', Buffer.from('brief'));
+
+    // The mate's DM, a team without this agent, and an archived team it was on.
+    const dm = w.store.threads.create({ channelId: w.store.channels.dmFor(mate.id, mate.name).id, botId: mate.id }).id;
+    w.post(mate, dm, 'salaries.md', 'Salaries', 'text/markdown', Buffer.from('private'));
+    const ops = w.store.channels.create({ kind: 'channel', name: 'ops', memberBotIds: [mate.id] });
+    const opsThread = w.store.threads.create({ channelId: ops.id, botId: mate.id, title: 'Vendors' }).id;
+    w.post(mate, opsThread, 'vendors.md', 'Vendors', 'text/markdown', Buffer.from('ops only'));
+    const old = w.store.channels.create({ kind: 'channel', name: 'old', memberBotIds: [w.bot.id, mate.id] });
+    const oldThread = w.store.threads.create({ channelId: old.id, botId: mate.id, title: 'Gone' }).id;
+    w.post(mate, oldThread, 'archived.md', 'Archived', 'text/markdown', Buffer.from('archived'));
+    w.store.channels.archive(old.id);
+
+    const listed = await w.list();
+    const names = listed.files.map((f) => f.name);
+    expect(names).toEqual(expect.arrayContaining(['market-map.md', 'brief.txt']));
+    expect(names).not.toContain('salaries.md');
+    expect(names).not.toContain('vendors.md');
+    expect(names).not.toContain('archived.md');
+    expect(listed.files.find((f) => f.name === 'market-map.md')).toMatchObject({ conversation: '#growth: Market map' });
+
+    expect(await w.read({ file: deck.id })).toMatchObject({ text: '# Market map' });
+    expect(await w.read({ file: 'brief.txt' })).toMatchObject({ text: 'brief' });
+    for (const file of ['salaries.md', 'vendors.md', 'archived.md']) {
+      await expect(w.read({ file }), file).rejects.toThrow(new RegExp(`no file "${file}"`));
+    }
+
+    // Taken off the team, its files go with it.
+    w.store.channels.setMembers(w.channel.id, [mate.id]);
+    expect((await w.list()).files.map((f) => f.name)).not.toContain('market-map.md');
+  });
+
   it('says an image is an image', async () => {
     const w = world();
     const png = w.post(w.bot, w.threadId, 'logo.png', 'Logo', 'image/png', Buffer.alloc(2048));
