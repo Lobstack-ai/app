@@ -788,6 +788,13 @@ export function applyApprovalPolicy(
      * call. Absent or null: the login is not this run's to use.
      */
     login?: { always: boolean; allowUnattended: boolean } | null;
+    /**
+     * For a `files` ask: what the daemon found about the path, never the
+     * call's word for it (server localFiles.ts). `allowed`: inside a folder
+     * attached to the agent or one the person allowed for it. `refused`: a
+     * place never read. Absent or null: refused.
+     */
+    files?: { allowed: boolean; refused?: string | null } | null;
   },
 ): PolicyOutcome {
   /*
@@ -841,6 +848,28 @@ export function applyApprovalPolicy(
           };
     }
     if (login.always) return { action: 'auto_approve', reason: 'The person always allows this agent to use this login.' };
+    return { action: 'ask' };
+  }
+
+  /*
+   * A FILE ON THE PERSON'S COMPUTER, OUTSIDE THE AGENT'S OWN FOLDERS. A HARD
+   * STOP, LIKE A LOGIN: "Never ask", session rules, an Allow rule and an
+   * earned permission are below this line and never read. The one standing
+   * yes is "Allow this folder for this agent" (or the folder being attached
+   * to it), which the daemon reads into `files.allowed`. With nobody watching,
+   * only there. A credential store or the app's own data: never.
+   */
+  if (ask.kind === 'files') {
+    const files = opts.files ?? null;
+    if (!files || files.refused) return { action: 'auto_deny', reason: files?.refused || 'That file is not one this agent can read.' };
+    if (files.allowed) return { action: 'auto_approve', reason: 'Inside a folder this agent may read.' };
+    if (opts.unattended) {
+      return {
+        action: 'auto_deny',
+        reason:
+          'A run with nobody watching reads files only in folders attached to the agent or allowed for it (Settings › Permissions). Ask again when a person is there to say yes.',
+      };
+    }
     return { action: 'ask' };
   }
 

@@ -7,7 +7,7 @@
  * without adding concurrency.
  */
 
-import type { ActionClass, AutonomyGrant, CallShape, RevokeReason, TrustRecord } from '@harness/core';
+import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { RouteInfo } from '@harness/core';
 import type {
@@ -610,6 +610,18 @@ export interface TrustRepo {
 }
 
 /** Permissions a person kept (migration 45). Local to this machine; never synced. */
+/** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */
+export interface FolderGrantRepo {
+  /** One agent's, or everybody's, newest first. */
+  list(botId?: Id): FolderGrant[];
+  /** Kept once: allowing the same folder again changes nothing. */
+  allow(botId: Id, path: string): FolderGrant;
+  /** Take one back. Undefined when it is not there. */
+  revoke(id: Id): FolderGrant | undefined;
+  /** Whether a path is inside a folder this agent was allowed. */
+  covers(botId: Id, path: string): boolean;
+}
+
 export interface AutonomyGrantRepo {
   create(input: {
     botId: Id;
@@ -1120,6 +1132,7 @@ export interface Store {
   readonly replayReports: ReplayReportRepo;
   readonly trust: TrustRepo;
   readonly grants: AutonomyGrantRepo;
+  readonly folderGrants: FolderGrantRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */

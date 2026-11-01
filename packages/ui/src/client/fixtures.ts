@@ -3,6 +3,15 @@ import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
 import { MORE_CATALOG } from './fixtures/catalog.js';
+import {
+  LOCAL_FILE_APPROVALS,
+  LOCAL_FILE_MESSAGES,
+  LOCAL_FILE_RUNS,
+  LOCAL_FILE_STEPS,
+  LOCAL_FILE_THREADS,
+  LOCAL_FILE_TOOL_CALLS,
+  fixtureFolderGrants,
+} from './fixtures/localFiles.js';
 import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
 import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_STEPS, CREDENTIAL_THREADS, CREDENTIAL_TOOL_CALLS } from './fixtures/credentials.js';
 import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
@@ -2297,6 +2306,12 @@ messages.push(...LOGIN_MESSAGES);
 runs.push(...LOGIN_RUNS);
 steps.push(...LOGIN_STEPS);
 toolCalls.push(...LOGIN_TOOL_CALLS);
+/* Files on the computer (fixtures/localFiles.ts): Ledger asking to read the Q3 plan on the Desktop. */
+threads.push(...LOCAL_FILE_THREADS);
+messages.push(...LOCAL_FILE_MESSAGES);
+runs.push(...LOCAL_FILE_RUNS);
+steps.push(...LOCAL_FILE_STEPS);
+toolCalls.push(...LOCAL_FILE_TOOL_CALLS);
 
 /* Keys, cards and bank accounts (fixtures/credentials.ts): a key asked for, a key used in a command, a card and its checkout. */
 threads.push(...CREDENTIAL_THREADS);
@@ -2513,6 +2528,7 @@ const approvals: Approval[] = [
   },
 ];
 approvals.push(...LOGIN_APPROVALS);
+approvals.push(...LOCAL_FILE_APPROVALS);
 approvals.push(...CREDENTIAL_APPROVALS);
 approvals.push(...SETUP_APPROVALS);
 
@@ -4094,6 +4110,14 @@ export class FixtureTransport implements Transport {
           const now = Date.now();
           const live = (g: (typeof mine)[number]) => g.revokedAt === null && (g.expiresAt === null || Date.parse(g.expiresAt) > now);
           return { live: mine.filter(live), history: mine.filter((g) => !live(g)) };
+        }
+        case 'folders.list':
+          return fixtureFolderGrants.filter((g) => !p['botId'] || g.botId === p['botId']);
+        case 'folders.revoke': {
+          const i = fixtureFolderGrants.findIndex((g) => g.id === p['id']);
+          const [g] = fixtureFolderGrants.splice(i, 1);
+          this.#emit('folders.updated', { botId: g!.botId });
+          return g;
         }
         case 'autonomy.revoke': {
           const g = fixtureGrants.find((x) => x.id === p['grantId'])!;

@@ -53,6 +53,7 @@ import type {
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
+import type { FolderGrant } from './localFiles.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
 import type { ReplayChange, ReplayReport, ScoreMark } from './replay.js';
@@ -798,6 +799,10 @@ export interface MethodParams {
   'autonomy.list': { botId: Id };
   /** Take a permission back. The bot asks again from the next call. */
   'autonomy.revoke': { grantId: Id };
+  /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
+  'folders.list': { botId?: Id };
+  /** Take one back: the agent asks again from its next read there. */
+  'folders.revoke': { id: Id };
   'improvements.reject': { id: Id };
   /** "Keep all from this bot": new notes and lessons only, never a skill edit. */
   'improvements.keepAll': { botId: Id };
@@ -1563,6 +1568,8 @@ export interface MethodResults {
   'improvements.keep': Improvement;
   'autonomy.list': { live: AutonomyGrant[]; history: AutonomyGrant[] };
   'autonomy.revoke': AutonomyGrant;
+  'folders.list': FolderGrant[];
+  'folders.revoke': FolderGrant;
   'improvements.reject': Improvement;
   'improvements.keepAll': { kept: Improvement[] };
   'improvements.undo': Improvement;
@@ -2323,6 +2330,8 @@ export interface EventPayloads {
   'improvements.updated': { botId: Id | null };
   /** A bot's earned permissions changed: kept, used, revoked or expired. */
   'autonomy.updated': { botId: Id };
+  /** A folder was allowed for an agent, or taken back (localFiles.ts). */
+  'folders.updated': { botId: Id };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
   /** A terminal's output, batched. */
   'terminal.data': { terminalId: string; data: string };

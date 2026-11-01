@@ -545,6 +545,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     browserEnv: () => ({ ...searchKeyEnv(vault), HARNESS_CHECK_SOCKET: humanChecks.path }),
     vault,
     workDir: config.workDir,
+    dataDir: config.dataDir,
     // Where a bot's create_trigger makes triggers, per workspace.
     triggerTools: (ws) => triggerHub.toolHost(ws.store, ws.bus),
     /*

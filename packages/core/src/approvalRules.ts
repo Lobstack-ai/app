@@ -91,6 +91,7 @@ export const APPROVAL_RULE_KINDS: ReadonlyArray<{ kind: ApprovalKind; label: str
   { kind: 'trigger', label: 'Triggers', verb: 'Set up or change triggers' },
   { kind: 'memory', label: 'Your memory', verb: 'Write to your memory' },
   { kind: 'login', label: 'Signing in', verb: 'Sign in with a saved login' },
+  { kind: 'files', label: 'Files on this computer', verb: 'Read files outside its folders' },
 ];
 
 /** At most this many rules on one agent: a list longer than this is not one anybody reads. */
@@ -274,7 +275,7 @@ export function ruleSentence(rule: ApprovalRule, serverLabel?: (server: string) 
   return `${ruleSubject(rule, serverLabel)} — ${APPROVAL_RULE_DECISION_LABELS[rule.decision]}`;
 }
 
-const ALWAYS_ASKS = new Set<ApprovalKind>(['trigger', 'computer', 'setup', 'memory', 'payment', 'login']);
+const ALWAYS_ASKS = new Set<ApprovalKind>(['trigger', 'computer', 'setup', 'memory', 'payment', 'login', 'files']);
 
 /**
  * What an Allow rule cannot change, said under it in the editor, or null. The

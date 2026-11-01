@@ -140,6 +140,7 @@ import { metricsHandlers } from './rpcMetrics.js';
 import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
+import { folderHandlers } from './rpcFolders.js';
 import type { AutonomyService } from './autonomy.js';
 import { browserHandlers } from './rpcBrowser.js';
 import { loginHandlers } from './rpcLogins.js';
@@ -618,6 +619,7 @@ export const handlers: HandlerMap = {
   ...terminalHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
+  ...folderHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 

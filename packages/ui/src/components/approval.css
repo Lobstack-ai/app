@@ -525,3 +525,21 @@
 .aprtrail__lob {
   animation: fade-in var(--dur-slow) var(--ease);
 }
+
+/* A file or folder on the computer (kind `files`): where, then what the daemon says about it. */
+.apr-files {
+  margin: var(--s-2) 0 0 calc(8px + var(--s-3));
+}
+.apr-files__path {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.apr-files__note {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}

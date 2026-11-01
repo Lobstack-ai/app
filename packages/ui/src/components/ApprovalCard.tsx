@@ -74,6 +74,7 @@ const KIND_ASK: Record<ApprovalKind, string> = {
   setup: 'Wants to change how your workspace is set up',
   /* The password is typed by the app, on that site only; the agent never sees it (logins.ts). */
   login: 'Wants to sign in with a saved login',
+  files: 'Wants to read a file on your computer',
   custom_tool: 'Wants to use a tool',
   other: 'Wants your go-ahead',
 };
@@ -416,7 +417,31 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
   return <RawDetail approval={approval} />;
 }
 
+/**
+ * A file or folder on the computer: where it is, then what the daemon says
+ * about it (its size; that a .env file's values are hidden). In Simple the
+ * heading already says where, so only the notes.
+ */
+function FilesDetail({ detail }: { detail: string }): JSX.Element | null {
+  const simple = useSimple();
+  const [path, ...notes] = detail.split('\n').filter((l) => l.trim());
+  if (!path) return null;
+  return (
+    <div className="apr-files">
+      {simple ? null : <p className="apr-files__path">{path}</p>}
+      {notes.map((n) => (
+        <p key={n} className="apr-files__note">
+          {n}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function RawDetail({ approval }: { approval: Approval }): JSX.Element | null {
+  if (approval.kind === 'files') {
+    return approval.detail ? <FilesDetail detail={approval.detail} /> : null;
+  }
   if (approval.kind === 'trigger') {
     return approval.detail ? <TriggerDetail detail={approval.detail} /> : null;
   }
@@ -588,6 +613,7 @@ function CommandKeys({ keys }: { keys: Array<{ name: string; first: boolean }> }
 function accessLabel(approval: Approval): string | null {
   /* Our action, so capitalised: the app logs in, the agent does not see how. */
   if (approval.kind === 'login') return 'Log In';
+  if (approval.kind === 'files') return 'Allow once';
   if (approval.kind !== 'setup') return null;
   if (approval.target.startsWith('request_repo_binding:')) return 'Add repository';
   if (approval.target.startsWith('request_connector_writes:')) return 'Allow changes';
@@ -675,6 +701,8 @@ function GenericApprovalCard({
   const towardLess = structured?.towardAskingLess && typeof structured.towardAskingLess.have === 'number' ? structured.towardAskingLess : null;
   /* A saved login's standing yes is "Always for this agent", kept on the login, whatever the engine offers. */
   const signIn = approval.kind === 'login';
+  /* A file on the computer: the standing yes is the folder, for this agent, kept until Settings › Permissions takes it back. */
+  const files = approval.kind === 'files';
   const canRemember = signIn || structured?.canRememberForSession !== false;
   /* A tool call's target is its id, `resend/send-email`; simple mode says it as words. */
   const toolId = approval.kind === 'mcp' || approval.kind === 'custom_tool' ? splitToolId(approval.target) : null;
@@ -740,7 +768,7 @@ function GenericApprovalCard({
         <span className="apr__resolved-text">{approval.intention}</span>
         {approval.rememberRule ? (
           <span className="apr__remembered" title={approval.rememberRule}>
-            {approval.kind === 'login' ? 'always for this agent' : 'for this conversation'}
+            {approval.kind === 'login' ? 'always for this agent' : approval.kind === 'files' ? 'this folder, for this agent' : 'for this conversation'}
           </span>
         ) : null}
         <span className="apr__when">{formatRelative(approval.decidedAt ?? approval.createdAt)}</span>
@@ -764,7 +792,7 @@ function GenericApprovalCard({
       </header>
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
-      {approval.kind === 'trigger' || approval.kind === 'login' || checkout ? null : simple && approval.kind === 'artifact' ? (
+      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || checkout ? null : simple && approval.kind === 'artifact' ? (
         outputLabel(approval.target) ? <p className="apr__target apr__target--plain">{outputLabel(approval.target)}</p> : null
       ) : (
         <p className={`apr__target${simple && toolId ? ' apr__target--plain' : ''}`} title={simple && toolId ? approval.target : undefined}>
@@ -878,10 +906,12 @@ function GenericApprovalCard({
               title={
                 signIn
                   ? 'This agent signs in with this login from now on without asking, while you are here. Settings › Vault takes it back.'
-                  : 'Yes to this exact request for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.'
+                  : files
+                    ? 'This agent reads files in this folder from now on without asking. Settings › Permissions takes it back.'
+                    : 'Yes to this exact request for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.'
               }
             >
-              {signIn ? 'Always for this agent' : 'Allow in this conversation'}
+              {signIn ? 'Always for this agent' : files ? `Allow this folder for ${bot?.name ?? 'this agent'}` : 'Allow in this conversation'}
             </button>
           ) : null}
           {/* Deny is set apart from the two ways of saying yes, so it is never

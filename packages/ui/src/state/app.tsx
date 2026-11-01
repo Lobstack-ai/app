@@ -7,6 +7,7 @@ import {
 } from 'react';
 import type {
   Effort,
+  FolderGrant,
   Bootstrap,
   Bot,
   Channel,
@@ -461,6 +462,27 @@ export class Actions {
       this.store.setDecisions(decided);
     } catch (err) {
       this.#fail(err);
+    }
+  }
+
+  /** Settings › Permissions › Folders: the folders agents read without asking. Empty when they cannot be had. */
+  async listFolders(): Promise<FolderGrant[]> {
+    try {
+      return await this.transport.request('folders.list', {});
+    } catch (err) {
+      this.#fail(err);
+      return [];
+    }
+  }
+
+  /** Take a folder back: the agent asks again from its next read there. */
+  async revokeFolder(id: Id): Promise<boolean> {
+    try {
+      await this.transport.request('folders.revoke', { id });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
     }
   }
 

@@ -76,6 +76,15 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
       'the person can open it. To change one, post it again under the same name: that becomes its next version.',
   },
   {
+    id: 'local-files',
+    title: 'Files on the computer',
+    tools: ['read_local_file', 'list_local_folder'],
+    purpose:
+      'Files and folders anywhere on the person\'s computer -- Desktop, Documents, Downloads, a repository -- by path, ' +
+      'Word and PDF included. Inside your own folders it just reads; anywhere else the person is asked first. Places ' +
+      'where keys and passwords are kept are never read.',
+  },
+  {
     id: 'conversations',
     title: 'People and channels',
     tools: ['ask_teammate', 'handoff_to_bot', 'split_work', 'list_channels', 'read_channel', 'post_to_channel', 'update_brief', 'ask_human'],

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   APPROVAL_POLICY_LABELS,
   formatUsd,
@@ -8,6 +8,7 @@ import {
   type Bot,
   type Connector,
   type ConnectorCatalogEntry,
+  type FolderGrant,
 } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor, type AppState } from '../state/store.js';
@@ -205,6 +206,83 @@ function RuleList({
   );
 }
 
+/**
+ * Folders on the computer agents read without asking: each one a person's
+ * "Allow this folder for <agent>" on a card (server localFiles.ts). Remove is
+ * the agent asking again from its next read there. Pure, for the test.
+ */
+export function FolderList({
+  grants,
+  bots,
+  onRemove,
+  busy = null,
+}: {
+  grants: readonly FolderGrant[];
+  bots: readonly Pick<Bot, 'id' | 'name'>[];
+  onRemove: (id: string) => void;
+  busy?: string | null;
+}): JSX.Element {
+  return (
+    <Group
+      label="Folders on this computer"
+      note="Agents read files in their own folders without asking, and anywhere else only after you say yes. Places where keys and passwords are kept are never read."
+    >
+      {grants.length === 0 ? (
+        <p className="sx-empty">No folders allowed. An agent asks before it reads a file outside its own folders.</p>
+      ) : (
+        <ul className="sx-list" aria-label="Folders agents can read">
+          {grants.map((g) => (
+            <li key={g.id} className="sx-vrow">
+              <span className="sx-item">
+                <span className="sx-item__text">
+                  <span className="sx-item__title" title={g.path}>
+                    {g.path}
+                  </span>
+                  <span className="sx-item__sub">{bots.find((b) => b.id === g.botId)?.name ?? 'An agent'} reads it without asking</span>
+                </span>
+              </span>
+              <Pill onClick={() => onRemove(g.id)} busy={busy === g.id} label={`Stop ${bots.find((b) => b.id === g.botId)?.name ?? 'the agent'} reading ${g.path} without asking`}>
+                Remove
+              </Pill>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Group>
+  );
+}
+
+/** Settings › Permissions › Folders, loaded when shown and again when one changes. */
+function FoldersGroup({ bots }: { bots: readonly Bot[] }): JSX.Element {
+  const actions = useActions();
+  const [grants, setGrants] = useState<FolderGrant[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = (): void => void actions.listFolders().then((g) => live && setGrants(g));
+    load();
+    const off = actions.transport.on('folders.updated', load);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [actions]);
+  return (
+    <FolderList
+      grants={grants}
+      bots={bots}
+      busy={busy}
+      onRemove={(id) => {
+        setBusy(id);
+        void actions.revokeFolder(id).then((ok) => {
+          setBusy(null);
+          if (ok) setGrants((g) => g.filter((x) => x.id !== id));
+        });
+      }}
+    />
+  );
+}
+
 /** Rules are written on an agent, so "Add Rule" asks which one. */
 function AddRule({ bots, onOpen }: { bots: readonly Bot[]; onOpen: (botId: string) => void }): JSX.Element | null {
   if (bots.length === 0) return null;
@@ -293,6 +371,8 @@ export function PermissionsTab(): JSX.Element {
           </ul>
         )}
       </Group>
+
+      <FoldersGroup bots={state.bots} />
 
       {state.connectors.length > 0 && bots.length > 0 ? (
         <Group label="By app" bare>

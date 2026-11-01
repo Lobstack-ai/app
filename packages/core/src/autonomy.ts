@@ -182,6 +182,8 @@ export const NEVER_EARNABLE: readonly NeverEarnable[] = [
   { id: 'desktop', why: 'controlling your computer', applies: (_s, c) => c === 'desktop' },
   /* "Always for this agent" on the approval card is the one standing yes for a saved login (logins.ts). */
   { id: 'logins', why: 'signing in with a saved login', applies: (s) => s.kind === 'login' },
+  /* "Allow this folder for this agent" on the card is the one standing yes for files on the computer (localFiles.ts). */
+  { id: 'local-files', why: 'reading files outside its folders', applies: (s) => s.kind === 'files' },
   {
     id: 'risky-push',
     why: 'pushing to the default branch, or force pushing',

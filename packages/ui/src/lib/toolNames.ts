@@ -14,6 +14,8 @@
  * to decide anything; it is only what is shown.
  */
 
+import { baseName, localReadLabel } from '@harness/core';
+
 export type Tense = 'past' | 'ask';
 
 /** Servers that are the agent's own machinery, not an app a person connected. */
@@ -70,6 +72,8 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   list_files: ['List files', 'Listed files'],
   list_library_files: ['Look through the files', 'Looked through the files'],
   read_library_file: ['Read a file', 'Read a file'],
+  read_local_file: ['Read a file on your computer', 'Read a file on your computer'],
+  list_local_folder: ['Look in a folder on your computer', 'Looked in a folder on your computer'],
   list_directory: ['List a folder', 'Listed a folder'],
   grep: ['Search the files', 'Searched the files'],
   glob: ['Find files', 'Found files'],
@@ -343,6 +347,31 @@ function libraryReadStep(argsJson: string | undefined, resultJson: string | null
 }
 
 /**
+ * A file read from the computer (server localFiles.ts): "Read “Q3 plan.docx”
+ * from Documents", from what the result says, else the path asked for; a
+ * folder looked in: "Looked in Desktop".
+ */
+function localStep(tool: string, argsJson: string | undefined, resultJson: string | null | undefined): string {
+  const parse = (j: string | null | undefined): Record<string, unknown> => {
+    try {
+      const v = JSON.parse(j ?? '{}') as unknown;
+      return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const r = parse(resultJson);
+  const asked = typeof parse(argsJson).path === 'string' ? (parse(argsJson).path as string) : '';
+  const place = typeof r.place === 'string' ? r.place : null;
+  if (tool === 'list_local_folder') {
+    const where = typeof r.path === 'string' && r.path !== '~' ? r.path : place ?? asked.replace(/^~[\\/]?/, '');
+    return where ? `Looked in ${where}` : 'Looked in a folder on your computer';
+  }
+  const name = typeof r.name === 'string' ? r.name : baseName(asked);
+  return name ? localReadLabel(name, place) : 'Read a file on your computer';
+}
+
+/**
  * What a step says in simple mode. A step's summary is the raw `server/tool`
  * when the runtime wrote it (orchestrator.ts) -- that one is humanised -- and
  * a sentence when a person or a plan wrote it, which is kept.
@@ -355,6 +384,7 @@ export function stepLabel(
   if (call && (raw === `${call.server}/${call.tool}` || raw === call.tool || raw === '')) {
     if (call.tool === 'update_brief' && OWN.has(call.server.toLowerCase())) return briefStep(call.argsJson);
     if (call.tool === 'read_library_file' && OWN.has(call.server.toLowerCase())) return libraryReadStep(call.argsJson, call.resultJson);
+    if ((call.tool === 'read_local_file' || call.tool === 'list_local_folder') && OWN.has(call.server.toLowerCase())) return localStep(call.tool, call.argsJson, call.resultJson);
     return humanTool(call.server, call.tool, 'past');
   }
   const id = splitToolId(raw);

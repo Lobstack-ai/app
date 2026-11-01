@@ -1078,6 +1078,15 @@ export type ApprovalKind =
    * An approval rule may make it ask or refuse it, never let it through.
    */
   | 'login'
+  /**
+   * Reading a file or looking in a folder on the person's computer outside
+   * the folders attached to the agent (localFiles.ts). Asks, whatever the
+   * agent is set to; the only standing yes is "Allow this folder for this
+   * agent", kept until Settings › Permissions takes it back. A run with
+   * nobody watching reads only where that was said. A credential store or
+   * the app's own data is never read; a `.env` file asks every time.
+   */
+  | 'files'
   | 'custom_tool'
   | 'other';
 

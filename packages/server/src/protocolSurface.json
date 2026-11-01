@@ -62,6 +62,8 @@
     "connector.update",
     "document.docx",
     "feedback.thumb",
+    "folders.list",
+    "folders.revoke",
     "history.export",
     "history.search",
     "home.overview",
