@@ -67,7 +67,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await live.start().catch((err: unknown) => console.error(`[harness-browser] live view unavailable: ${err instanceof Error ? err.message : String(err)}`));
   }
 
-  const server = new McpServer({ name: 'harness-browser', version: '0.11.23' });
+  const server = new McpServer({ name: 'harness-browser', version: '0.11.24' });
   registerTools(server, session, {
     profile: config.profile,
     policyDescription: policy.describe(),
