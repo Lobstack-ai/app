@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Orb } from './Orb.js';
+import { LobMascot, type Expression } from './avatars.js';
 
 /**
  * One empty state for every screen that can have nothing on it.
@@ -11,13 +11,15 @@ import { Orb } from './Orb.js';
  * about it. The classes are the old `.empty` ones, so the spacing a screen
  * already had is the spacing it keeps.
  *
- * `orb` puts the brand mark, resting, where the glyph would be. It is for the
- * screens where "nothing" is the news -- nothing needs you, that page is not
- * here -- not for every first-run list, whose glyph says which screen it is.
+ * `lob` puts Lob, the mascot, where the glyph would be (2026-11-01; the orb
+ * before it): 64px, in the expression that fits -- `happy` for "nothing needs
+ * you", `default` for a list with nothing in it yet, `stuck` for a page that
+ * is not there. One plain line and one action go with it. A glyph is still
+ * right for a narrow list inside a page, which says which list it is.
  */
 export function EmptyState({
   glyph,
-  orb = false,
+  lob,
   title,
   note,
   extra,
@@ -26,8 +28,8 @@ export function EmptyState({
 }: {
   /** An icon from Icon.tsx, drawn in a quiet tile. */
   glyph?: ReactNode;
-  /** The idle orb instead of a glyph. */
-  orb?: boolean;
+  /** Lob, in this expression, instead of a glyph. */
+  lob?: Expression;
   title: ReactNode;
   /** The line under the title. Wrapped in a paragraph. */
   note?: ReactNode;
@@ -39,9 +41,9 @@ export function EmptyState({
   tight?: boolean;
 }): JSX.Element {
   return (
-    <div className={`empty${tight ? ' empty--tight' : ''}`}>
-      {orb ? (
-        <Orb size={40} className="empty__orb" />
+    <div className={`empty${tight ? ' empty--tight' : ''}${lob ? ' empty--lob' : ''}`}>
+      {lob ? (
+        <LobMascot size={tight ? 56 : 64} expression={lob} label="" className="empty__lob" />
       ) : glyph ? (
         <span className="empty__glyph" aria-hidden="true">
           {glyph}

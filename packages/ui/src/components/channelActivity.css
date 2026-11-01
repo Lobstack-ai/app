@@ -1,6 +1,7 @@
 /*
- * The channel header's live count (ChannelActivity.tsx): an orb and words, in
- * the top bar after the breadcrumb. Quiet type, the orb carries the motion.
+ * The team header's live count (ChannelActivity.tsx): a small neutral Lob and
+ * words, in the top bar after the breadcrumb. Quiet type; Lob's eyes carry the
+ * motion.
  */
 .chact {
   display: inline-flex;
@@ -31,8 +32,8 @@
   }
 }
 
-/* Narrow windows keep the orb and drop the words; the tooltip-less orb is
-   still read out, because the chip is a live region. */
+/* Narrow windows keep Lob and drop the words; the words are still read out,
+   because the chip is a live region. */
 @media (max-width: 720px) {
   .chact__text {
     position: absolute;

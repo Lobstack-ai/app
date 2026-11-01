@@ -24,6 +24,7 @@ import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
 import { ArrowOut, Check, Page } from '../components/Icon.js';
 import { SkeletonRows } from '../components/Skeleton.js';
+import { EmptyState } from '../components/EmptyState.js';
 import { STARTER_JOBS } from '../lib/starterJobs.js';
 import './views.css';
 import './home.css';
@@ -386,16 +387,24 @@ function NeedsYou(): JSX.Element {
       </h2>
       {total === 0 && liveBots(state).length === 0 ? (
         /* A workspace with no agents yet: say what one is, and the one way to get one. */
-        <div className="hsect__teach">
-          <p className="hsect__empty">An agent does one job for you, and asks before anything that matters goes out.</p>
-          <button type="button" className="btn btn--primary btn--sm" onClick={() => actions.setView({ kind: 'first_bot' })}>
-            Choose what you want help with
-          </button>
-        </div>
+        <EmptyState
+          tight
+          lob="default"
+          title="No agents yet"
+          note="An agent does one job for you, and asks before anything that matters goes out."
+          action={
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => actions.setView({ kind: 'first_bot' })}>
+              Choose what you want help with
+            </button>
+          }
+        />
       ) : total === 0 ? (
-        <p className="hsect__empty">
-          {improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing. Your agents are either working or waiting for you to ask.'}
-        </p>
+        <EmptyState
+          tight
+          lob="happy"
+          title={improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing needs you.'}
+          note="Your agents are either working or waiting for you to ask."
+        />
       ) : (
         <ul className="hlist">
           {shown.map((a) => {

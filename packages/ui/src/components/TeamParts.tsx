@@ -2,11 +2,10 @@ import { useMemo, useState } from 'react';
 import { joinNames, type Id, type Message, type Run } from '@harness/core';
 import { useActions, useAppState, useFileResolver, useMessage } from '../state/app.js';
 import { botById } from '../state/store.js';
-import { orbForRun } from '../lib/liveRuns.js';
+import { liveForRun } from '../lib/liveRuns.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { stepLabel } from '../lib/toolNames.js';
 import { BotSigil } from './Sigil.js';
-import { LiveOrb } from './LiveOrb.js';
 import { ChevronDown, ChevronRight } from './Icon.js';
 import { AskCard } from './AskCard.js';
 import './teamparts.css';
@@ -93,7 +92,8 @@ function PartRow({ id }: { id: Id }): JSX.Element | null {
   const plain = latest ? stepLabel(latest.summary, detail?.toolCalls.find((t) => t.stepId === latest.id)) : null;
   const doing = plain && !plain.startsWith('Used ') ? `${plain}…` : null;
   const status = partStatus(message, run, doing);
-  const orb = orbForRun(run);
+  /* The part's author is live on its own face, not with a mark beside the words. */
+  const live = liveForRun(run);
   const readable = body.trim().length > 0;
 
   return (
@@ -109,12 +109,9 @@ function PartRow({ id }: { id: Id }): JSX.Element | null {
         <span className="team-part__chev" aria-hidden="true">
           {readable ? open ? <ChevronDown /> : <ChevronRight /> : null}
         </span>
-        <BotSigil id={bot?.id} name={bot?.name} size={18} />
+        <BotSigil id={bot?.id} name={bot?.name} size={18} state={live} />
         <span className="team-part__who">{bot?.name ?? 'A teammate'}</span>
-        <span className="team-part__status">
-          {orb ? <LiveOrb state={orb} size={10} seedId={run?.id} /> : null}
-          {status.label}
-        </span>
+        <span className="team-part__status">{status.label}</span>
       </button>
       {open && readable ? <div className="team-part__body prose" dangerouslySetInnerHTML={{ __html: html }} /> : null}
       {/* A part that asked the person on a card: answerable here, since the part is not in the flow (review fix). */}

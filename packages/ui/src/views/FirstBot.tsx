@@ -4,7 +4,7 @@ import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS, CONNECTOR_BLOCKER_LABELS, skillLibr
 import { BotSigil } from '../components/Sigil.js';
 import { ConnectorTile } from '../components/ConnectorIcon.js';
 import { Check } from '../components/Icon.js';
-import { Orb } from '../components/Orb.js';
+import { LobMascot } from '../components/avatars.js';
 import { STARTER_JOBS, freeName, jobTemplate, starterJob, type StarterJob } from '../lib/starterJobs.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { offeredEntry, sameService } from '../lib/connector.js';
@@ -339,7 +339,7 @@ export function FirstBot(): JSX.Element {
   return (
     <div className="page page--calm">
       <header className={`page__head first__head${step > 0 ? ' first__head--guided' : ''}`}>
-        {stage.at === 'pick' ? <Orb size={40} className="first__orb" /> : null}
+        {stage.at === 'pick' ? <LobMascot size={56} label="" className="first__lob" /> : null}
         {step > 0 ? <Steps at={step} /> : null}
         <h1 className="page__title first__title">{head.title}</h1>
         <p className="first__lead">{head.lead}</p>

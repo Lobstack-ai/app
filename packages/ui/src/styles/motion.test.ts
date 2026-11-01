@@ -19,8 +19,7 @@ import { describe, expect, it } from 'vitest';
  *   - reduced motion: the tokens go to zero and the blanket rule in base.css is
  *     there.
  *
- * What it does not see: motion driven from script (the orb renderer, which
- * reads reduced motion itself) and inline styles.
+ * What it does not see: motion driven from script, and inline styles.
  */
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));

@@ -1,7 +1,7 @@
 import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Bot, Channel } from '@harness/core';
+import type { Bot, BotPresence, Channel } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
@@ -12,11 +12,11 @@ import { nearestScroll, Rail } from './Rail.js';
  * the same reason: this package has no DOM, and the properties worth asserting
  * here are all in the markup.
  */
-function render(channels: Channel[], bots: Bot[] = [], reposLoaded = true): string {
+function render(channels: Channel[], bots: Bot[] = [], reposLoaded = true, presence: Record<string, BotPresence> = {}): string {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
-  store.set({ ready: true, status: 'open', channels, bots, repos: [], reposLoaded });
+  store.set({ ready: true, status: 'open', channels, bots, repos: [], reposLoaded, presence });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
       <Rail />
@@ -134,6 +134,35 @@ describe('the rail, bots', () => {
   it('lists an active bot', () => {
     const html = render([], [bot()]);
     expect(html).toContain('Repo Watcher');
+  });
+});
+
+/*
+ * 2026-11-01: Lob replaced the orb. A live agent's own face says what it is
+ * doing (eyes glancing, looking up, flat), in place of the dot, and nothing
+ * else is drawn beside it -- one face, never a face and an orb.
+ */
+describe('an agent at work, in the rail', () => {
+  const at = (state: BotPresence['state'], pendingApprovals = 0): Record<string, BotPresence> => ({
+    bot_repo: { botId: 'bot_repo', state, pendingApprovals, activeRuns: 1, spendMtdUsd: 0, budgetPaused: false },
+  });
+
+  it.each([
+    ['working', 0, 'working', 'working'],
+    ['needs_you', 1, 'waiting', 'waiting on you'],
+    ['stuck', 0, 'stuck', 'stuck'],
+  ] as const)('%s: its own face, with the words, and no dot', (state, pending, lob, words) => {
+    const html = render([], [bot()], true, at(state, pending));
+    expect(html).toContain(`data-lob="${lob}"`);
+    expect(html).toContain(`aria-label="Repo Watcher, ${words}"`);
+    expect(html).not.toMatch(/class="pip /);
+    expect(html).not.toContain('<canvas');
+  });
+
+  it('at rest: a still face and the idle dot', () => {
+    const html = render([], [bot()], true, at('idle'));
+    expect(html).not.toContain('data-lob=');
+    expect(html).toContain('pip--idle');
   });
 });
 

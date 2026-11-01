@@ -2,9 +2,8 @@ import { useState } from 'react';
 import type { Id, Message, Relay, RelayStep } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
-import { orbForRun } from '../lib/liveRuns.js';
+import { liveForRun } from '../lib/liveRuns.js';
 import { BotSigil } from './Sigil.js';
-import { LiveOrb } from './LiveOrb.js';
 import { Spinner } from './Icon.js';
 import './relay.css';
 import { scrollMotion } from '../lib/presence.js';
@@ -113,20 +112,18 @@ export function RelayStrip({ message }: { message: Message }): JSX.Element | nul
       <ol className="relay__steps">
         {relay.steps.map((step, i) => {
           const run = step.runId ? state.runs.find((r) => r.id === step.runId) : undefined;
-          const orb = step.status === 'working' ? orbForRun(run) : null;
+          /* The step's agent is live on its own face (avatars.tsx). */
+          const live = step.status === 'working' ? liveForRun(run) : null;
           const clickable = Boolean(step.messageId);
           const body = (
             <>
               <span className="relay__n" aria-hidden="true">
                 {i + 1}
               </span>
-              <BotSigil id={step.botId} name={name(step.botId)} size={18} />
+              <BotSigil id={step.botId} name={name(step.botId)} size={18} state={live} />
               <span className="relay__who">{name(step.botId)}</span>
               <span className="relay__part">{step.part}</span>
-              <span className={`chip relay__status ${stepTone(step)}`}>
-                {orb ? <LiveOrb state={orb} size={10} seedId={step.runId ?? undefined} /> : null}
-                {stepWord(step, i, relay)}
-              </span>
+              <span className={`chip relay__status ${stepTone(step)}`}>{stepWord(step, i, relay)}</span>
             </>
           );
           return (

@@ -5,7 +5,7 @@ import { Refresh, Spinner } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { ProviderPanel } from '../components/ProviderPanel.js';
-import { Orb } from '../components/Orb.js';
+import { LobMascot } from '../components/avatars.js';
 import { engineLabel } from '../lib/provider.js';
 import './views.css';
 
@@ -54,14 +54,14 @@ export function NotSignedIn(): JSX.Element {
   const [showOther, setShowOther] = useState(false);
   const engine = state.engine;
   const onOther = engine === 'copilot' || engine === 'byok';
-  // The mark rests until the browser is open, then works while the account
-  // does -- the same orb the website shows on /login.
+  // Lob rests until the browser is open, then works (eyes glancing) while
+  // the account does.
   const opening = state.engineSignIn.kind === 'starting' || state.engineSignIn.kind === 'waiting';
 
   return (
     <div className="page page--narrow">
       <header className="page__head">
-        <Orb size={64} state={opening ? 'working' : 'idle'} className="gate__orb" />
+        <LobMascot size={64} state={opening ? 'working' : null} label="" className="gate__lob" />
         <h1 className="page__title">Log In to start</h1>
         <p className="page__sub">
           Your agents need an AI account to think with. Log In with Lobstack and that is all the setup there is:

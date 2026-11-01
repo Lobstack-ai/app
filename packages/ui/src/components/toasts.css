@@ -143,7 +143,7 @@
   }
 }
 
-/* An approved toast's orb fades in with a beat of its own (see approval.css). */
-.toast__orb {
+/* An approved toast's happy Lob fades in with a beat of its own (see approval.css). */
+.toast__lob {
   animation: fade-in var(--dur-slow) var(--ease);
 }

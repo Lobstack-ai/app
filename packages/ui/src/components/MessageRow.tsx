@@ -9,8 +9,7 @@ import { renderMarkdown } from '../lib/markdown.js';
 import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, saveBytesAs } from '../lib/attachmentUrl.js';
 import { Page, Paperclip, ThumbDown, ThumbUp } from './Icon.js';
 import { BotSigil } from './Sigil.js';
-import { LiveOrb } from './LiveOrb.js';
-import { orbForRun } from '../lib/liveRuns.js';
+import { lobForRun } from '../lib/liveRuns.js';
 import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import { JobCard } from './JobCard.js';
 import { ArtifactViewer, artifactTarget, type ViewerTarget } from './ArtifactViewer.js';
@@ -163,14 +162,14 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
       data-message-id={message.id}
     >
       <header className="msg__head">
-        {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={24} />}
-        <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Agent')}</span>
         {/*
-          The orb while this reply is still being written: working, or waiting
-          when the run is stopped on your yes. It calms and fades when the
-          reply is done (LiveOrb), so a thread read later shows none.
+          The author's own face says what the reply is doing (avatars.tsx):
+          eyes glancing while it is written, looking up while the run waits
+          on your yes, flat if it failed. Done, it is still, so a thread read
+          later is a row of quiet faces.
         */}
-        {run ? <LiveOrb state={orbForRun(run)} size={14} seedId={run.id} className="msg__orb" /> : null}
+        {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={24} state={lobForRun(run)} />}
+        <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Agent')}</span>
         {handoff ? <span className="chip">via {handoff.name}</span> : null}
         {/*
           One bot speaking to another, said once where a reader looks rather than

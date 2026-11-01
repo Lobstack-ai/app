@@ -209,23 +209,28 @@ describe('the intro does not reach the model', () => {
 });
 
 describe('the welcome', () => {
-  it('is three screens at most, and starts on meeting the agents', () => {
-    expect(WELCOME_SCREENS.length).toBeLessThanOrEqual(3);
+  it('is two steps, and starts with Lob meeting you', () => {
+    expect(WELCOME_SCREENS.length).toBe(2);
     const html = renderToStaticMarkup(<Welcome onDone={() => undefined} />);
     expect(html).toContain('Meet your agents');
+    expect(html).toContain('class="mascot lob--blue is-large welcome__lob"');
     expect(html).toContain('Skip');
     expect(html).toContain('Next');
     expect(html).not.toContain('Back');
+    expect(html).not.toContain('<canvas');
   });
 
-  it('ends on asking before acting, with Back and Get started', () => {
-    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} initial={2} />);
-    expect(html).toContain('They ask before they act');
+  it('ends on the choice: the four teams beside one agent, with Back and no Next', () => {
+    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} initial={1} />);
+    expect(html).toContain('Start a team');
+    for (const team of ['Sales', 'Finance', 'Support', 'Marketing']) expect(html).toContain(`>${team}</span>`);
+    expect(html).toContain('Make one agent');
     expect(html).toContain('Back');
-    expect(html).toContain('Get started');
+    expect(html).not.toContain('>Next<');
   });
 
-  it('says the agents work on your computer', () => {
+  it('says the agents work on your computer and ask first', () => {
     expect(WELCOME_SCREENS[0]!.lead).toContain('on your computer');
+    expect(WELCOME_SCREENS[0]!.lead).toContain('ask before');
   });
 });

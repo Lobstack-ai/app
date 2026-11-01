@@ -5,9 +5,10 @@
  * straight on the UI. The neutral tile below is left for the two cases with
  * no colour: the placeholder and an uploaded picture's letter fallback.
  *
- * There used to be a ring for the agent's state -- solid, or breathing -- drawn as an outer box-shadow, which read as a glow on every
- * avatar and doubled the presence dot beside the name. State is that dot now
- * (rail.css `.pip`), and the face is only a face.
+ * There used to be a ring for the agent's state -- solid, or breathing --
+ * drawn as an outer box-shadow, which read as a glow on every avatar. Since
+ * 2026-11-01 the state is Lob's eyes ("Lob's states" below), and only where
+ * a caller asks for it.
  */
 
 .sigil {
@@ -86,6 +87,7 @@
 .lob--purple { --lob: var(--lob-purple); }
 .lob--pink { --lob: var(--lob-pink); }
 .lob--slate { --lob: var(--lob-slate); }
+.lob--neutral { --lob: var(--lob-neutral); }
 
 .lob-body {
   fill: var(--lob);
@@ -127,6 +129,153 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* ---------------------------------------------------------------- */
+/* Lob's states                                                      */
+/* ---------------------------------------------------------------- */
+
+/*
+ * What an agent is doing, by its eyes (avatars.tsx, `data-lob`). Only
+ * transform moves, in the SVG's own units, so the motion scales with the
+ * figure: three units is about a pixel and a half at 24px, four at 64px.
+ *
+ *   working  the eyes glance left, then right, then rest, once a cycle;
+ *            from 40px (`is-large`) the whole figure bobs a little with them
+ *   waiting  the eyes look up, at the person, and blink once a cycle
+ *   stuck    flat eyes (drawn, not animated): nothing moves
+ *
+ * Reduced motion keeps the pose and drops the movement: eyes aside, eyes up.
+ */
+.lob-eyes,
+.lob-form {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--dur-slow) var(--ease);
+}
+
+[data-lob='working'] .lob-eyes {
+  animation: lob-glance var(--loop-glance) var(--ease-move) infinite;
+}
+
+/* A small mark moves a little further, or the glance is under a pixel. */
+.is-small[data-lob='working'] .lob-eyes {
+  animation-name: lob-glance-small;
+}
+
+.is-large[data-lob='working'] .lob-form {
+  animation: lob-bob var(--loop-glance) var(--ease-move) infinite;
+}
+
+[data-lob='waiting'] .lob-eyes {
+  transform: translate(0.6px, -2.6px);
+  animation: lob-blink var(--loop-blink) var(--ease) infinite;
+}
+
+@keyframes lob-glance {
+  0%,
+  16% {
+    transform: translate(0, 0);
+  }
+  26%,
+  44% {
+    transform: translate(-3px, 0.4px);
+  }
+  56%,
+  74% {
+    transform: translate(3px, 0.4px);
+  }
+  86%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes lob-glance-small {
+  0%,
+  16% {
+    transform: translate(0, 0);
+  }
+  26%,
+  44% {
+    transform: translate(-4.2px, 0);
+  }
+  56%,
+  74% {
+    transform: translate(4.2px, 0);
+  }
+  86%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes lob-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.2px);
+  }
+}
+
+/* Eyes up the whole time; a blink is the last few percent of the cycle. */
+@keyframes lob-blink {
+  0%,
+  90%,
+  100% {
+    transform: translate(0.6px, -2.6px) scaleY(1);
+  }
+  94% {
+    transform: translate(0.6px, -2.6px) scaleY(0.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-lob='working'] .lob-eyes,
+  .is-small[data-lob='working'] .lob-eyes {
+    animation: none;
+    transform: translate(3px, 0.4px);
+  }
+
+  .is-large[data-lob='working'] .lob-form,
+  [data-lob='waiting'] .lob-eyes {
+    animation: none;
+  }
+}
+
+/* An uploaded picture's state: a band of Lob's eyes across its foot. */
+.sigil--image,
+.sigil--monogram {
+  position: relative;
+}
+
+.lob-eyesband {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 42%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in oklab, var(--lob-eye) 72%, transparent);
+}
+
+.lob-eyesband svg {
+  display: block;
+  width: 70%;
+  height: 100%;
+  overflow: visible;
+}
+
+.lob-eye--band {
+  fill: var(--lob-shine);
+}
+
+.lob-eyeline--band {
+  fill: none;
+  stroke: var(--lob-shine);
 }
 
 /* ---------------------------------------------------------------- */
