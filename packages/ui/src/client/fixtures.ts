@@ -1,8 +1,18 @@
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
+import { teamSceneParam, type TeamScene } from './fixtures/team-scene.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
 import { MORE_CATALOG } from './fixtures/catalog.js';
+import {
+  LOCAL_FILE_APPROVALS,
+  LOCAL_FILE_MESSAGES,
+  LOCAL_FILE_RUNS,
+  LOCAL_FILE_STEPS,
+  LOCAL_FILE_THREADS,
+  LOCAL_FILE_TOOL_CALLS,
+  fixtureFolderGrants,
+} from './fixtures/localFiles.js';
 import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
 import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_STEPS, CREDENTIAL_THREADS, CREDENTIAL_TOOL_CALLS } from './fixtures/credentials.js';
 import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
@@ -2297,6 +2307,12 @@ messages.push(...LOGIN_MESSAGES);
 runs.push(...LOGIN_RUNS);
 steps.push(...LOGIN_STEPS);
 toolCalls.push(...LOGIN_TOOL_CALLS);
+/* Files on the computer (fixtures/localFiles.ts): Ledger asking to read the Q3 plan on the Desktop. */
+threads.push(...LOCAL_FILE_THREADS);
+messages.push(...LOCAL_FILE_MESSAGES);
+runs.push(...LOCAL_FILE_RUNS);
+steps.push(...LOCAL_FILE_STEPS);
+toolCalls.push(...LOCAL_FILE_TOOL_CALLS);
 
 /* Keys, cards and bank accounts (fixtures/credentials.ts): a key asked for, a key used in a command, a card and its checkout. */
 threads.push(...CREDENTIAL_THREADS);
@@ -2480,7 +2496,7 @@ const approvals: Approval[] = [
     botId: 'bot_triage',
     requestId: 'rq_77b0c2',
     kind: 'trigger',
-    intention: 'Set up a trigger: New shop order',
+    intention: 'Set up an event: New shop order',
     target: 'trigger:new:webhook:New shop order',
     detail: [
       'Name: New shop order',
@@ -2513,6 +2529,7 @@ const approvals: Approval[] = [
   },
 ];
 approvals.push(...LOGIN_APPROVALS);
+approvals.push(...LOCAL_FILE_APPROVALS);
 approvals.push(...CREDENTIAL_APPROVALS);
 approvals.push(...SETUP_APPROVALS);
 
@@ -3432,7 +3449,17 @@ export class FixtureTransport implements Transport {
   #seq = 0;
   #timers: ReturnType<typeof setTimeout>[] = [];
 
+  /** `?team=<template>`: the team started for the footage, and whether its question has been asked. */
+  #scene: { scene: TeamScene; channelId: string; played: boolean } | null = null;
+
   constructor() {
+    const scene = teamSceneParam();
+    if (scene) {
+      /* Start it the way "Start a team" does; a demo channel already called that takes another name. */
+      for (const c of channels) if (c.kind === 'channel' && c.name.replace(/^#/, '').toLowerCase() === scene.templateId) c.name = `#${scene.templateId}-leads`;
+      const { channel } = this.#createTeam({ templateId: scene.templateId } as MethodParams['team.create']);
+      this.#scene = { scene, channelId: channel.id, played: false };
+    }
     setTimeout(() => {
       this.#status = 'open';
       for (const h of this.#statusHandlers) h('open');
@@ -4095,6 +4122,14 @@ export class FixtureTransport implements Transport {
           const live = (g: (typeof mine)[number]) => g.revokedAt === null && (g.expiresAt === null || Date.parse(g.expiresAt) > now);
           return { live: mine.filter(live), history: mine.filter((g) => !live(g)) };
         }
+        case 'folders.list':
+          return fixtureFolderGrants.filter((g) => !p['botId'] || g.botId === p['botId']);
+        case 'folders.revoke': {
+          const i = fixtureFolderGrants.findIndex((g) => g.id === p['id']);
+          const [g] = fixtureFolderGrants.splice(i, 1);
+          this.#emit('folders.updated', { botId: g!.botId });
+          return g;
+        }
         case 'autonomy.revoke': {
           const g = fixtureGrants.find((x) => x.id === p['grantId'])!;
           Object.assign(g, { revokedAt: new Date().toISOString(), revokedReason: 'revoked' });
@@ -4729,6 +4764,10 @@ export class FixtureTransport implements Transport {
       messages.push(human);
       return { message: human, botMessage: null, runId: null, dispatched: [] };
     }
+    if (!botId && this.#scene && !this.#scene.played && thread.channelId === this.#scene.channelId) {
+      this.#scene.played = true;
+      return this.#teamRun(thread, body, this.#scene.scene);
+    }
     const picked = botId ? null : this.#pick(thread, body);
     const bot =
       bots.find((b) => b.id === (botId ?? picked?.botId ?? thread.botId)) ?? (bots[0] as Bot);
@@ -4762,6 +4801,124 @@ export class FixtureTransport implements Transport {
       runId: run.id,
       dispatched: [{ botId: bot.id, runId: run.id, messageId: reply.id }],
     };
+  }
+
+  /**
+   * One question to a team, played back live (fixtures/team-scene.ts): the
+   * lead picks it up, splits it with split_work, each part runs in the same
+   * thread `partOf` the lead's message, the lead writes one answer, and the
+   * one outside step waits for a yes.
+   */
+  #teamRun(thread: Thread, body: string, scene: TeamScene): MethodResults['message.send'] {
+    const channel = channels.find((c) => c.id === thread.channelId)!;
+    const lead = bots.find((b) => b.id === channel.leadBotId) ?? bots.find((b) => b.id === channel.memberBotIds[0])!;
+    this.#seq += 1;
+    const n = this.#seq;
+    const now = () => new Date().toISOString();
+    const human: Message = {
+      id: `msg_h${n}`, threadId: thread.id, authorKind: 'human', authorId: 'user', bodyMd: body,
+      handoffFromBotId: null, askedBotId: null, refusal: null, parentId: null, triggerDepth: 0, createdAt: now(),
+      route: { intent: 'chat', confidence: 1, source: 'default', reason: 'A conversation', botId: lead.id, picked: { botId: lead.id, source: 'lead', why: 'Leads this team' } },
+    };
+    messages.push(human);
+    this.#titleFrom(thread, body);
+    const reply: Message = {
+      id: `msg_b${n}`, threadId: thread.id, authorKind: 'bot', authorId: lead.id, bodyMd: '',
+      handoffFromBotId: null, askedBotId: null, refusal: null, parentId: human.id, triggerDepth: 1, createdAt: now(),
+    };
+    messages.push(reply);
+    const mkRun = (id: string, messageId: string, botId: string, prompt: string, initiator: Run['initiator']): Run => ({
+      id, messageId, threadId: thread.id, botId, status: 'running', prompt, error: null,
+      tokensIn: 0, tokensOut: 0, tokensCached: 0, costUsd: 0, startedAt: now(), endedAt: null, routineId: null, initiator,
+    });
+    const run = mkRun(`run_n${n}`, reply.id, lead.id, body, 'person');
+    runs.push(run);
+    human.route!.runId = run.id;
+    let ord = 0;
+    const step = (r: Run, server: string, tool: string, a: unknown, result: unknown, readOnly: boolean, latencyMs: number) => {
+      ord += 1;
+      const st: Step = {
+        id: `stp_n${n}_${ord}`, runId: r.id, ordinal: ord, kind: 'tool', summary: `${server}/${tool}`, model: null,
+        tokensIn: 0, tokensOut: 0, tokensCached: 0, costUsd: 0, savingsUsd: null, baselineModel: null, baselineReason: null,
+        baselineCostUsd: null, latencyMs, createdAt: now(),
+      };
+      const call: ToolCall = {
+        id: `tc_n${n}_${ord}`, stepId: st.id, runId: r.id, server, tool, argsJson: JSON.stringify(a), resultJson: JSON.stringify(result),
+        isReadOnly: readOnly, ok: true, injection: null, createdAt: now(),
+      };
+      steps.push(st);
+      toolCalls.push(call);
+      this.#emit('step.created', { step: st, toolCall: call });
+    };
+    const stream = (m: Message, text: string, from: number, every = 70): number => {
+      const words = text.split(/(?<=\s)/);
+      const per = 3;
+      let at = from;
+      for (let i = 0; i < words.length; i += per) {
+        const chunk = words.slice(i, i + per).join('');
+        this.#later(at, () => {
+          m.bodyMd += chunk;
+          this.#emit('message.delta', { messageId: m.id, threadId: thread.id, text: chunk });
+        });
+        at += every;
+      }
+      return at;
+    };
+    const finish = (r: Run, m: Message, at: number, cost: number) => this.#later(at, () => {
+      r.status = 'done';
+      r.endedAt = now();
+      r.tokensIn = 6_200; r.tokensOut = 320; r.costUsd = cost;
+      this.#emit('run.updated', { run: r });
+      this.#emit('message.updated', { message: { ...m } });
+    });
+
+    this.#later(30, () => {
+      this.#emit('message.created', { message: { ...reply } });
+      this.#emit('run.updated', { run });
+    });
+    const members = scene.parts.map((p) => ({ p, bot: bots.find((b) => channel.memberBotIds.includes(b.id) && b.name.toLowerCase() === p.agent.toLowerCase()) }));
+    this.#later(1_600, () => step(run, 'harness', 'split_work',
+      { tasks: members.map(({ p }) => ({ bot: p.agent, task: p.task })) },
+      { ok: true, results: members.map(({ p }) => ({ bot: p.agent, ok: true })) }, false, 900));
+    let lastDone = 0;
+    members.forEach(({ p, bot }, i) => {
+      if (!bot) return;
+      const pm: Message = {
+        id: `msg_b${n}_p${i}`, threadId: thread.id, authorKind: 'bot', authorId: bot.id, bodyMd: '',
+        handoffFromBotId: lead.id, askedBotId: null, refusal: null, parentId: reply.id, partOf: reply.id, triggerDepth: 2, createdAt: now(),
+      };
+      const pr = mkRun(`run_n${n}_p${i}`, pm.id, bot.id, p.task, 'handoff');
+      const start = 2_600 + i * 500;
+      this.#later(start, () => {
+        messages.push(pm);
+        runs.push(pr);
+        this.#emit('message.created', { message: { ...pm } });
+        this.#emit('run.updated', { run: pr });
+      });
+      p.calls.forEach((c, k) => this.#later(start + 1_000 + k * 1_700 + i * 400, () => step(pr, c.server, c.tool, c.args, c.result, true, 600)));
+      const talk = start + 1_000 + p.calls.length * 1_700 + 1_400 + i * 1_100;
+      const end = stream(pm, p.answer, talk, 80);
+      finish(pr, pm, end + 200, 0.0081);
+      lastDone = Math.max(lastDone, end + 200);
+    });
+    const answerAt = lastDone + 1_200;
+    const answerEnd = stream(reply, scene.answer, answerAt, 95);
+    this.#later(answerEnd + 3_800, () => {
+      const a = scene.approval;
+      const approval: Approval = {
+        id: `apr_n${n}`, runId: run.id, threadId: thread.id, botId: lead.id, requestId: `rq_n${n}`, kind: 'mcp',
+        intention: a.intention, target: a.target, detail: a.detail,
+        detailJson: JSON.stringify({ kind: 'mcp', server: a.server, target: a.target, readOnly: false, canRememberForSession: false }),
+        state: 'pending', initiator: 'person', decidedBy: null, rememberRule: null, decidedAt: null, createdAt: now(),
+      };
+      approvals.push(approval);
+      run.status = 'awaiting_approval';
+      run.tokensIn = 9_800; run.tokensOut = 460; run.costUsd = 0.0214;
+      this.#emit('message.updated', { message: { ...reply } });
+      this.#emit('run.updated', { run });
+      this.#emit('approval.requested', { approval });
+    });
+    return { message: human, botMessage: { ...reply }, runId: run.id, dispatched: [{ botId: lead.id, runId: run.id, messageId: reply.id }] };
   }
 
   /**

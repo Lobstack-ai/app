@@ -208,6 +208,7 @@ const APPROVAL_KINDS = [
   'payment',
   'setup',
   'login',
+  'files',
   'custom_tool',
   'other',
 ] as const satisfies readonly ApprovalKind[];

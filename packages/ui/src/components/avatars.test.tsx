@@ -71,7 +71,7 @@ describe('Lob, in a colour per agent', () => {
 
   it('moves calmly: transform only, on loop tokens, still under reduced motion, never gold', () => {
     const sigil = css('./sigil.css').replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const kf of ['lob-glance', 'lob-blink', 'lob-bob']) {
+    for (const kf of ['lob-glance', 'lob-blink', 'lob-bob', 'lob-idle']) {
       const body = new RegExp(`@keyframes ${kf} \\{([\\s\\S]*?)\\n\\}`).exec(sigil)?.[1] ?? '';
       expect(body, kf).toMatch(/transform/);
       expect(body, kf).not.toMatch(/opacity|fill|color/);
@@ -81,7 +81,16 @@ describe('Lob, in a colour per agent', () => {
     const reduced = sigil.slice(sigil.indexOf('@media (prefers-reduced-motion: reduce) {\n  [data-lob'));
     expect(reduced).toMatch(/\[data-lob='working'\] \.lob-eyes[\s\S]*?animation: none;\s*transform: translate/);
     expect(reduced).toMatch(/\[data-lob='waiting'\] \.lob-eyes\s*\{\s*animation: none/);
+    expect(sigil).toMatch(/animation: lob-idle var\(--loop-idle\)/);
+    expect(sigil).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\[data-lively\] \.lob-eyes\s*\{\s*animation: none/);
     expect(sigil).not.toMatch(/--yes|d9b779/i);
+  });
+
+  it('has a little idle life from 28px only, so lists stay calm', () => {
+    expect(renderToStaticMarkup(<LobMascot size={28} label="" />)).toContain('data-lively=""');
+    expect(renderToStaticMarkup(<LobMascot size={24} label="" />)).not.toContain('data-lively');
+    expect(renderToStaticMarkup(<BotSigil id="bot_a" size={40} />)).toContain('data-lively=""');
+    expect(renderToStaticMarkup(<BotSigil id="bot_a" size={20} />)).not.toContain('data-lively');
   });
 
   it('has a neutral Lob for the app itself, in every theme', () => {

@@ -7,7 +7,7 @@
  * without adding concurrency.
  */
 
-import type { ActionClass, AutonomyGrant, CallShape, RevokeReason, TrustRecord } from '@harness/core';
+import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { RouteInfo } from '@harness/core';
 import type {
@@ -215,6 +215,12 @@ export interface MessageRepo {
 export interface AttachmentRepo {
   listByMessage(messageId: Id): Attachment[];
   listByThread(threadId: Id): Attachment[];
+  /**
+   * The attachments an agent in `threadId` may read in the Library tools,
+   * newest first: those in that conversation and every open one
+   * (repos/readable.ts). `query` matches the name, case-insensitively.
+   */
+  listReadable(opts: { threadId: Id; query?: string; limit: number }): Array<{ attachment: Attachment; threadId: Id }>;
   create(input: {
     messageId: Id;
     kind: Attachment['kind'];
@@ -259,8 +265,12 @@ export interface RunRepo {
   spendByBot(sinceIso: string): Array<{ botId: Id; usd: number; runs: number }>;
   /** Total spend on runs started since this instant. */
   spendSince(sinceIso: string): number;
-  /** Runs that ended since this instant, newest first. */
-  finishedSince(sinceIso: string, limit: number): Run[];
+  /**
+   * Runs that ended since this instant, newest first; only `botId`'s when
+   * given -- filtered in the query, so a busy team's other agents cannot fill
+   * the limit before this one's runs are reached.
+   */
+  finishedSince(sinceIso: string, limit: number, botId?: Id): Run[];
   /** One bot's ended runs, not Dry Runs, newest started first: what a replay can test against. */
   endedByBot(botId: Id, limit: number): Run[];
   /**
@@ -600,6 +610,18 @@ export interface TrustRepo {
 }
 
 /** Permissions a person kept (migration 45). Local to this machine; never synced. */
+/** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */
+export interface FolderGrantRepo {
+  /** One agent's, or everybody's, newest first. */
+  list(botId?: Id): FolderGrant[];
+  /** Kept once: allowing the same folder again changes nothing. */
+  allow(botId: Id, path: string): FolderGrant;
+  /** Take one back. Undefined when it is not there. */
+  revoke(id: Id): FolderGrant | undefined;
+  /** Whether a path is inside a folder this agent was allowed. */
+  covers(botId: Id, path: string): boolean;
+}
+
 export interface AutonomyGrantRepo {
   create(input: {
     botId: Id;
@@ -780,9 +802,23 @@ export interface ArtifactRepo {
     threadId?: Id;
     limit: number;
   }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
+  /**
+   * The artifacts an agent in `threadId` may read in the Library tools,
+   * newest first: those posted in that conversation and in every open one
+   * (repos/readable.ts). Links and diffs are left out. `query` matches name
+   * or title, case-insensitively.
+   */
+  listReadable(opts: { threadId: Id; query?: string; limit: number }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
   get(id: Id): Artifact | undefined;
   /** Every version in this artifact's series, newest first. */
   versions(id: Id): Artifact[];
+  /**
+   * The versions of this artifact's series an agent in `threadId` may read,
+   * newest first: the same boundary as `listReadable`. `versions` is the whole
+   * series, and a series spans conversations (same agent, same name), so one
+   * version can sit in a conversation that was archived since.
+   */
+  readableVersions(id: Id, opts: { threadId: Id }): Array<{ artifact: Artifact; threadId: Id }>;
   create(input: {
     runId: Id;
     messageId?: Id | null;
@@ -1096,6 +1132,7 @@ export interface Store {
   readonly replayReports: ReplayReportRepo;
   readonly trust: TrustRepo;
   readonly grants: AutonomyGrantRepo;
+  readonly folderGrants: FolderGrantRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */

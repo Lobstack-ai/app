@@ -71,6 +71,7 @@ import {
   type ReplayOverride,
   earnable,
   towardAskingLess,
+  folderToAllow,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -93,6 +94,9 @@ import type { ThreadImage } from './outputs/design.js';
 import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
+import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
+import { realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { toolsBack, toolsBackNote } from './toolsBack.js';
 import { buildPaymentTools } from './payments/tools.js';
 import type { PaymentService } from './payments/service.js';
@@ -566,6 +570,14 @@ export class Orchestrator {
     private opts: {
       workDir: string;
       /**
+       * Folders an agent's read_local_file never reads: the app's own data --
+       * its database, vault and other agents' working copies (localFiles.ts).
+       * The agent's own working folder inside it is still its own.
+       */
+      protectedDirs?: string[];
+      /** The person's home folder, for read_local_file's "Documents/…". Tests give their own; else the real one. */
+      home?: string;
+      /**
        * Repositories and their worktrees.
        *
        * Optional: a daemon without one simply never offers `shell`, which is
@@ -950,6 +962,14 @@ export class Orchestrator {
     if (approval.kind === 'login' && decision === 'approve_for_session') {
       this.opts.logins?.allowAgent(loginIdFromTarget(approval.target), approval.botId);
     }
+    /* A file on the computer: "Allow this folder for <agent>" is kept, until Settings › Permissions takes it back. */
+    if (approval.kind === 'files' && decision === 'approve_for_session') {
+      const folder = folderToAllow(approval.target);
+      if (folder) {
+        this.store.folderGrants.allow(approval.botId, folder);
+        this.bus.emit('folders.updated', { botId: approval.botId });
+      }
+    }
 
     if (!live) {
       // The session died between the ask and the answer -- the daemon
@@ -1181,6 +1201,13 @@ export class Orchestrator {
 
   /** "For this session" on a desktop approval: bot and app → until when (ms). */
   private readonly computerGrants = new Map<string, number>();
+  /**
+   * The folders attached to an agent in a conversation -- its working folder
+   * and its repository -- by `bot\0thread`: read_local_file reads inside
+   * them without asking (localFiles.ts, `filesPolicy`). Set when the run's
+   * tools are built.
+   */
+  private readonly attachedFolders = new Map<string, string[]>();
   /** Agents that filled a saved card or account on a page: their next action on a page asks (`mustAsk`). */
   private readonly filledCheckout = new Set<Id>();
   /** The holds on agents' browsers while checkout cards wait, one per card (checkoutTools.ts). */
@@ -2336,6 +2363,19 @@ export class Orchestrator {
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
     localTools.push(...repoTools);
+    /* Files anywhere on the computer, with the person's yes outside these folders (localFiles.ts). */
+    const boundRepo = bot.repoId ? this.store.repos.get(bot.repoId) : undefined;
+    const own = [workspaceDir, ...(boundRepo?.kind === 'local' ? [boundRepo.remoteUrl] : [])].map((d) => {
+      try {
+        return realpathSync.native(d);
+      } catch {
+        return d;
+      }
+    });
+    this.attachedFolders.set(`${bot.id}\u0000${thread.id}`, own);
+    localTools.push(
+      ...buildLocalFileTools({ botName: bot.name, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], attached: () => own }),
+    );
     /*
      * One-click fixes for what this run lacks (setupTools.ts). Never with
      * nobody watching: nobody could answer the card.
@@ -3085,7 +3125,7 @@ export class Orchestrator {
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         canRememberForSession:
-          money || publishes || ask.kind === 'trigger' || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -3160,6 +3200,7 @@ export class Orchestrator {
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
       earned: this.earnedFor(bot.id, ask),
       /* A saved login: read from the list, by the id in the target the tool derived (loginTools.ts). */
+      ...(ask.kind === 'files' ? { files: this.filesPolicy(bot.id, active.threadId, ask.target) } : {}),
       ...(ask.kind === 'login'
         ? { login: this.opts.logins?.policy(loginIdFromTarget(ask.target), { botId: bot.id, startedBy: active.startedBy, unattended: active.unattended }) ?? null }
         : {}),
@@ -3175,6 +3216,22 @@ export class Orchestrator {
      */
     if (outcome.action === 'auto_approve' && this.mustAsk(bot.id, active, ask)) return { action: 'ask' };
     return outcome;
+  }
+
+  /**
+   * What the daemon knows about a file on the computer an agent wants to read
+   * (core prompt.ts `files`): never read, inside its own folders or a folder
+   * the person allowed for it, or neither. Read from the real path in the
+   * target, which the tool resolved; a `.env` file is never "allowed", so it
+   * asks every time.
+   */
+  private filesPolicy(botId: Id, threadId: Id, target: string): { allowed: boolean; refused?: string | null } {
+    return localFilesDecision(target, {
+      home: this.opts.home ?? homedir(),
+      protectedRoots: this.opts.protectedDirs ?? [],
+      attached: this.attachedFolders.get(`${botId}\u0000${threadId}`) ?? [],
+      allowedFor: (path) => this.store.folderGrants.covers(botId, path),
+    });
   }
 
   /** A command that gets saved keys, or an action on a page a card was just filled on. */

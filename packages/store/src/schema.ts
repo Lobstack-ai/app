@@ -1998,6 +1998,28 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 53,
+    name: 'folder_grant',
+    /*
+     * "Allow this folder for <agent>" on a card asking to read a file on the
+     * person's computer (core localFiles.ts): the folder, for that agent,
+     * until Settings › Permissions takes it back. The path is the real one,
+     * symlinks resolved, as the card showed it.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE folder_grant (
+          id         TEXT PRIMARY KEY,
+          bot_id     TEXT NOT NULL REFERENCES bot(id) ON DELETE CASCADE,
+          path       TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          UNIQUE (bot_id, path)
+        );
+        CREATE INDEX folder_grant_bot_idx ON folder_grant(bot_id);
+      `);
+    },
+  },
 ];
 
 /**

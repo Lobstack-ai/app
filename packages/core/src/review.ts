@@ -52,6 +52,9 @@ export const UNTRUSTED_LOCAL_TOOLS: ReadonlySet<string> = new Set([
   // still read as external.
   'read_file',
   'search_history',
+  // Files on the person's computer: whatever anyone put in them (localFiles.ts).
+  'read_local_file',
+  'list_local_folder',
 ]);
 
 /**

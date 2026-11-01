@@ -34,6 +34,7 @@ import { makeRoutineRepo } from './repos/routines.js';
 import { makeRunRepo } from './repos/runs.js';
 import { makeStepRepo } from './repos/steps.js';
 import { makeThreadRepo } from './repos/threads.js';
+import { makeFolderGrantRepo } from './repos/folderGrants.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
 import { makeWorkspaceRepo } from './repos/workspace.js';
 import { makeRoutineMissRepo } from './repos/routineMisses.js';
@@ -165,6 +166,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const metrics = makeMetricsRepo(db);
   const trust = makeTrustRepo(db);
   const grants = makeAutonomyGrantRepo(db);
+  const folderGrants = makeFolderGrantRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
   /* Outcomes and scorecards for everything that happened before they existed (migration 42). */
   if (applied.includes(42)) scores.rebuild();
@@ -296,6 +298,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     replayReports,
     trust,
     grants,
+    folderGrants,
     routines,
     routineMisses,
     workflowRuns,

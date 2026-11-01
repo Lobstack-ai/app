@@ -93,14 +93,15 @@ describe('the tool list and the families the prompt describes', () => {
     // A tool nobody described is a tool the prompt never mentions.
     expect(names.filter((n) => !familyOf(n))).toEqual([]);
     // shell, edit_file and write_file are built beside the repository, and the
-    // payment tools by the orchestrator when Labs payments are on, not here.
+    // payment tools by the orchestrator when Labs payments are on, not here;
+    // read_local_file and list_local_folder by the orchestrator too, with the run's folders (localFiles.test.ts).
     // The access requests are built by setupTools.ts beside them (setupTools.test.ts).
     // Logins, keys and payments are built by the orchestrator from the vaults
     // (loginTools.ts, secretTools.ts, checkoutTools.ts; credentials.test.ts).
     const elsewhere = new Set<string>([
       // update_brief only in a channel thread; this world is a DM (harness.test.ts covers it).
       'update_brief',
-      'shell', 'edit_file', 'write_file', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control',
+      'shell', 'edit_file', 'write_file', 'read_local_file', 'list_local_folder', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control',
       ...(TOOL_FAMILIES.find((f) => f.id === 'vault')?.tools ?? []),
     ]);
     const missing = TOOL_FAMILIES.flatMap((f) => f.tools).filter((t) => !names.includes(t) && !elsewhere.has(t));

@@ -97,6 +97,8 @@ export interface WorkspaceManagerOptions {
   runtime: AgentRuntime;
   vault: SecretVault;
   workDir: string;
+  /** The app's own data folder: never read by an agent's read_local_file (localFiles.ts). */
+  dataDir?: string;
   /**
    * Run for every workspace as it opens, and the returned function runs when
    * it closes. This is how the notifier is attached per workspace: a webhook
@@ -509,6 +511,7 @@ export class WorkspaceManager {
         return scheduler.run(routineId, { unattended: false, startedBy });
       },
       workDir: this.opts.workDir,
+      ...(this.opts.dataDir ? { protectedDirs: [this.opts.dataDir] } : {}),
       repos,
       vault: this.opts.vault,
       // Beside this workspace's database, so a switch takes the attachments

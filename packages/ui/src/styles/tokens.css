@@ -354,6 +354,9 @@
      because a face that moves fast reads as nervous, not busy. */
   --loop-glance: 3.6s;
   --loop-blink: 5.2s;
+  /* An idle Lob from 28px (sigil.css): one glance and one blink a cycle,
+     long enough that a screen of them never moves in step or feels busy. */
+  --loop-idle: 9.4s;
   /* On-screen movement that starts and stops of its own accord (Lob's eyes). */
   --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
   /* Something that has just finished, calming and then leaving: the team's

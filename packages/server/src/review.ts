@@ -203,12 +203,18 @@ export class ReviewService {
     return null;
   }
 
-  /** Ended runs since the last review, newest first. */
+  /**
+   * Ended runs since the last review, newest first: every conversation the
+   * bot worked in -- its DMs, its teams' conversations, the parts it did of a
+   * team's answer. Asked of the store for this bot alone: taking the
+   * workspace's newest 500 and filtering afterwards let a busy team's other
+   * agents push a quieter one's runs out of its own review.
+   */
   private runsToReview(botId: Id): Run[] {
     const since = this.store.bots.lastReviewAt(botId) ?? new Date(this.now() - FIRST_LOOKBACK_MS).toISOString();
     return this.store.runs
-      .finishedSince(since, 500)
-      .filter((r) => r.botId === botId && !r.dryRun)
+      .finishedSince(since, 500, botId)
+      .filter((r) => !r.dryRun)
       .slice(0, MAX_RUNS);
   }
 

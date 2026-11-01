@@ -7,6 +7,7 @@ import {
 } from 'react';
 import type {
   Effort,
+  FolderGrant,
   Bootstrap,
   Bot,
   Channel,
@@ -191,6 +192,9 @@ function protocolMismatch(b: Bootstrap): string | null {
     `no leftover copy is still running — and open it again.`
   );
 }
+
+/** How long createTeam waits to read the workspace again when the first read after making a team failed. */
+const TEAM_REFRESH_RETRY_MS = 2000;
 
 export class Actions {
   constructor(
@@ -458,6 +462,27 @@ export class Actions {
       this.store.setDecisions(decided);
     } catch (err) {
       this.#fail(err);
+    }
+  }
+
+  /** Settings › Permissions › Folders: the folders agents read without asking. Empty when they cannot be had. */
+  async listFolders(): Promise<FolderGrant[]> {
+    try {
+      return await this.transport.request('folders.list', {});
+    } catch (err) {
+      this.#fail(err);
+      return [];
+    }
+  }
+
+  /** Take a folder back: the agent asks again from its next read there. */
+  async revokeFolder(id: Id): Promise<boolean> {
+    try {
+      await this.transport.request('folders.revoke', { id });
+      return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
     }
   }
 
@@ -933,18 +958,35 @@ export class Actions {
    * channel in one call, then the channel's home. A fresh bootstrap, as
    * `createBot` does, so the new agents' DMs and presence are in the rail
    * before the home asks about them.
+   *
+   * Once `team.create` answers, the team exists: a failed bootstrap after it
+   * is not a failure to make it. Saying so would put the choice back on
+   * screen and a second click would make a second team, so the channel goes
+   * in as it came and the bootstrap is tried again a moment later.
    */
   async createTeam(templateId: string, name?: string): Promise<{ ok: true; channel: Channel } | { ok: false; message: string }> {
+    let channel: Channel;
     try {
-      const { channel } = await this.transport.request('team.create', { templateId, ...(name ? { name } : {}) });
-      const b = await this.transport.request('system.bootstrap', bootstrapParams());
-      this.store.applyBootstrap(b);
-      this.store.putChannel(channel);
-      this.store.set({ askFocus: channel.id });
-      this.openChannelHome(channel.id);
-      return { ok: true, channel };
+      ({ channel } = await this.transport.request('team.create', { templateId, ...(name ? { name } : {}) }));
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+    if (!(await this.#bootstrapOnce())) {
+      globalThis.setTimeout(() => void this.#bootstrapOnce(), TEAM_REFRESH_RETRY_MS);
+    }
+    this.store.putChannel(channel);
+    this.store.set({ askFocus: channel.id });
+    this.openChannelHome(channel.id);
+    return { ok: true, channel };
+  }
+
+  /** A fresh bootstrap applied, or false when it could not be had. */
+  async #bootstrapOnce(): Promise<boolean> {
+    try {
+      this.store.applyBootstrap(await this.transport.request('system.bootstrap', bootstrapParams()));
+      return true;
+    } catch {
+      return false;
     }
   }
 

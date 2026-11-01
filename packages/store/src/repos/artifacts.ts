@@ -1,7 +1,8 @@
-import type { Database } from 'better-sqlite3';
+import type { Database, Statement } from 'better-sqlite3';
 import { newId, nowIso, type Artifact } from '@harness/core';
 import { fromArtifact, toArtifact, toJsonText, type ArtifactRow } from '../rows.js';
 import type { ArtifactRepo } from '../types.js';
+import { READABLE_THREADS_SQL } from './readable.js';
 
 export function makeArtifactRepo(db: Database): ArtifactRepo {
   const selectByRun = db.prepare(
@@ -35,6 +36,30 @@ export function makeArtifactRepo(db: Database): ArtifactRepo {
       ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1`,
   );
   const topOf = db.prepare('SELECT MAX(version) AS top FROM artifact WHERE series_id = ?');
+  /*
+   * What one agent may read (`listReadable`): what was posted in the
+   * conversations READABLE_THREADS_SQL names. One statement, prepared once;
+   * `@query` empty matches everything.
+   */
+  const selectReadable = db.prepare(
+    `SELECT a.*, r.bot_id AS lib_bot_id, r.thread_id AS lib_thread_id
+       FROM artifact a JOIN run r ON r.id = a.run_id
+      WHERE r.thread_id IN (${READABLE_THREADS_SQL})
+        AND a.kind NOT IN ('link', 'diff')
+        AND (@query = '' OR instr(lower(a.name), @query) > 0 OR instr(lower(a.title), @query) > 0)
+      ORDER BY a.created_at DESC, a.rowid DESC
+      LIMIT @limit`,
+  );
+  /* The versions of one series this agent may read: the same rule, one series. */
+  const selectSeriesReadable = db.prepare(
+    `SELECT a.*, r.thread_id AS lib_thread_id
+       FROM artifact a JOIN run r ON r.id = a.run_id
+      WHERE a.series_id = @series
+        AND r.thread_id IN (${READABLE_THREADS_SQL})
+      ORDER BY a.version DESC, a.created_at DESC, a.rowid DESC`,
+  );
+  /* listAll's statements, one per shape of filter, prepared on first use and kept. */
+  const listAllStmts = new Map<string, Statement<unknown[]>>();
 
   /*
    * What a document is, by what the file is. Markdown, Word, PDF and slide
@@ -79,20 +104,39 @@ export function makeArtifactRepo(db: Database): ArtifactRepo {
         params.push(q, q);
       }
       params.push(Math.max(1, Math.min(500, limit)));
-      const rows = db
-        .prepare(
+      const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+      let stmt = listAllStmts.get(whereSql);
+      if (!stmt) {
+        stmt = db.prepare(
           `SELECT a.*, r.bot_id AS lib_bot_id, r.thread_id AS lib_thread_id
              FROM artifact a JOIN run r ON r.id = a.run_id
-            ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+            ${whereSql}
             ORDER BY a.created_at DESC, a.rowid DESC
             LIMIT ?`,
-        )
-        .all(...params) as Array<ArtifactRow & { lib_bot_id: string; lib_thread_id: string }>;
+        );
+        listAllStmts.set(whereSql, stmt);
+      }
+      const rows = stmt.all(...params) as Array<ArtifactRow & { lib_bot_id: string; lib_thread_id: string }>;
       return rows.map((row) => ({
         artifact: toArtifact(row),
         botId: row.lib_bot_id,
         threadId: row.lib_thread_id,
       }));
+    },
+    listReadable({ threadId, query, limit }) {
+      const rows = selectReadable.all({
+        thread: threadId,
+        query: query?.trim().toLowerCase() ?? '',
+        limit: Math.max(1, Math.min(2000, limit)),
+      }) as Array<ArtifactRow & { lib_bot_id: string; lib_thread_id: string }>;
+      return rows.map((row) => ({ artifact: toArtifact(row), botId: row.lib_bot_id, threadId: row.lib_thread_id }));
+    },
+    readableVersions(id, { threadId }) {
+      const row = selectOne.get(id) as ArtifactRow | undefined;
+      if (!row) return [];
+      return (selectSeriesReadable.all({ series: row.series_id ?? row.id, thread: threadId }) as Array<
+        ArtifactRow & { lib_thread_id: string }
+      >).map((r) => ({ artifact: toArtifact(r), threadId: r.lib_thread_id }));
     },
     listByRun(runId) {
       return (selectByRun.all(runId) as ArtifactRow[]).map(toArtifact);

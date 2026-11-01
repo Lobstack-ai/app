@@ -340,10 +340,6 @@ export function RunCard({ run, quiet = false }: {
   const steps = detail?.steps ?? [];
   const stepCount = steps.length;
   const live = LIVE.includes(run.status);
-  // The run's total, from the steps already loaded for the trace. `combineSavings`
-  // keeps "saved" only when every step that contributed named its own baseline:
-  // one delegated call in ten makes the total a comparison, not a saving.
-  const runSaving = combineSavings(steps);
   // Metered only when every priced model call was the Gateway's own figure.
   const priced = steps.filter((s) => s.model && s.costUsd > 0);
   const metered = priced.length > 0 && priced.every((s) => s.costBasis === 'metered');
@@ -523,22 +519,30 @@ export function RunCard({ run, quiet = false }: {
               Open run
             </button>
           </p>
-          {runSaving ? (
-            <p
-              className={`run__saving run__saving--${
-                runSaving.label === 'saved' ? 'named' : 'ceiling'
-              }`}
-            >
-              <span className="run__saving-figure">
-                {runSaving.label} {formatUsd(runSaving.usd)} over {stepCount} step
-                {stepCount === 1 ? '' : 's'}
-              </span>
-              {runSaving.note ? <span className="run__saving-note">{runSaving.note}</span> : null}
-            </p>
-          ) : null}
+          <SavingLine steps={steps} />
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * What routing through the Gateway saved on this run, under its accounting --
+ * in the full card and in the quiet one's opened Details, which is where every
+ * run under a reply lives since 2026-11-01. Nothing when nothing was saved.
+ */
+function SavingLine({ steps }: { steps: readonly Step[] }): JSX.Element | null {
+  // `combineSavings` keeps "saved" only when every step that contributed named
+  // its own baseline: one delegated call in ten makes the total a comparison.
+  const saving = combineSavings(steps);
+  if (!saving) return null;
+  return (
+    <p className={`run__saving run__saving--${saving.label === 'saved' ? 'named' : 'ceiling'}`}>
+      <span className="run__saving-figure">
+        {saving.label} {formatUsd(saving.usd)} over {steps.length} step{steps.length === 1 ? '' : 's'}
+      </span>
+      {saving.note ? <span className="run__saving-note">{saving.note}</span> : null}
+    </p>
   );
 }
 
@@ -656,6 +660,7 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
               Open the full record
             </button>
           </p>
+          <SavingLine steps={steps} />
         </div>
       ) : null}
     </section>

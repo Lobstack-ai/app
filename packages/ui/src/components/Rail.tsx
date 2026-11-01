@@ -405,7 +405,9 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   }),
                 ) === 'block';
               const waiting = waitingCount(state, bot.id);
-              const live = lobForPresence(p);
+              // Paused over its budget, its presence says idle, but it is waiting on
+              // you (waitingCount counts it). Only then: a stuck agent stays stuck.
+              const live = lobForPresence(p.budgetPaused ? { ...p, pendingApprovals: Math.max(p.pendingApprovals, waiting) } : p);
               const status = notReady
                 ? 'Not ready'
                 : `${PRESENCE_LABEL[p.state]}${p.budgetPaused ? ', paused over budget' : ''}`;

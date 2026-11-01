@@ -159,6 +159,13 @@ describe('an agent at work, in the rail', () => {
     expect(html).not.toContain('<canvas');
   });
 
+  it('paused over its budget: looking up, waiting on you, though its presence says idle', () => {
+    const html = render([], [bot()], true, {
+      bot_repo: { botId: 'bot_repo', state: 'idle', pendingApprovals: 0, activeRuns: 0, spendMtdUsd: 25, budgetPaused: true },
+    });
+    expect(html).toContain('data-lob="waiting"');
+  });
+
   it('at rest: a still face and the idle dot', () => {
     const html = render([], [bot()], true, at('idle'));
     expect(html).not.toContain('data-lob=');

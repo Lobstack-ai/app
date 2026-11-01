@@ -70,10 +70,19 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
     title: 'Files',
     tools: ['list_library_files', 'read_library_file'],
     purpose:
-      'Files you made, files in this conversation and in your teams\' conversations, Word and PDF included -- no folder ' +
-      'or repository needed. Find ' +
+      'Files in this conversation and in every other open conversation of this workspace -- yours, other agents\' and ' +
+      'every team\'s -- Word and PDF included, no folder or repository needed. Find ' +
       'and read one instead of asking for it to be pasted again, and link it with the link list_library_files gives so ' +
       'the person can open it. To change one, post it again under the same name: that becomes its next version.',
+  },
+  {
+    id: 'local-files',
+    title: 'Files on the computer',
+    tools: ['read_local_file', 'list_local_folder'],
+    purpose:
+      'Files and folders anywhere on the person\'s computer -- Desktop, Documents, Downloads, a repository -- by path, ' +
+      'Word and PDF included. Inside your own folders it just reads; anywhere else the person is asked first. Places ' +
+      'where keys and passwords are kept are never read.',
   },
   {
     id: 'conversations',
