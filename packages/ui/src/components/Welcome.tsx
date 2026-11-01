@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TEAM_TEMPLATES, teamAgentNames } from '@harness/core';
 import { LobMascot } from './avatars.js';
 import './welcome.css';
@@ -18,6 +18,12 @@ import './welcome.css';
  * Skip is always there, and Skip and "Make one agent" do the same thing: the
  * welcome is never owed again and the job picker opens. Nothing is created
  * unless a team is picked.
+ *
+ * While a team is being made, nothing else on the welcome works -- not Skip,
+ * not Back, not the keys -- and a second pick is ignored: leaving and coming
+ * back to the choice used to make a second team. If the welcome is gone by
+ * the time a make fails (the new agents arriving close it), the failure is
+ * handed to `onLostError` to say somewhere else.
  */
 
 export interface WelcomeScreen {
@@ -52,21 +58,52 @@ function MeetPicture(): JSX.Element {
   );
 }
 
-function StartChoices({ onStartTeam, onOneAgent }: { onStartTeam?: StartTeam; onOneAgent: () => void }): JSX.Element {
-  const [making, setMaking] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const start = async (id: string): Promise<void> => {
-    if (!onStartTeam || making) return;
-    setMaking(id);
-    setError(null);
-    const r = await onStartTeam(id);
-    // On success the welcome is gone (App), so there is nothing to reset.
-    if (!r.ok) {
-      setMaking(null);
-      setError(r.message);
-    }
-  };
+/**
+ * One pick of a team, at most one at a time. Pulled out of the component so
+ * the rules hold without a DOM: a pick while one is going is ignored, a
+ * success leaves `making` set (the welcome is closing), and a failure resets
+ * it -- or, when the welcome is already gone, goes to `lost`.
+ */
+export async function pickTeam(
+  id: string,
+  deps: {
+    busy: { current: boolean };
+    onStartTeam?: StartTeam;
+    setMaking: (id: string | null) => void;
+    setError: (message: string | null) => void;
+    mounted: () => boolean;
+    lost?: (message: string) => void;
+  },
+): Promise<void> {
+  if (!deps.onStartTeam || deps.busy.current) return;
+  deps.busy.current = true;
+  deps.setMaking(id);
+  deps.setError(null);
+  const r = await deps.onStartTeam(id);
+  // On success the welcome is gone (App), so there is nothing to reset.
+  if (r.ok) return;
+  deps.busy.current = false;
+  if (!deps.mounted()) {
+    deps.lost?.(r.message);
+    return;
+  }
+  deps.setMaking(null);
+  deps.setError(r.message);
+}
 
+function StartChoices({
+  making,
+  error,
+  onPick,
+  canStart,
+  onOneAgent,
+}: {
+  making: string | null;
+  error: string | null;
+  onPick: (id: string) => void;
+  canStart: boolean;
+  onOneAgent: () => void;
+}): JSX.Element {
   return (
     <div className="welcome__start">
       <section className="welcome__teams" aria-label="Start a team" aria-busy={making ? true : undefined}>
@@ -77,8 +114,8 @@ function StartChoices({ onStartTeam, onOneAgent }: { onStartTeam?: StartTeam; on
               key={team.id}
               type="button"
               className={`welcome__team${making === team.id ? ' is-making' : ''}`}
-              disabled={making !== null || !onStartTeam}
-              onClick={() => void start(team.id)}
+              disabled={making !== null || !canStart}
+              onClick={() => onPick(team.id)}
             >
               <span className="welcome__team-name">{team.name}</span>
               <span className="welcome__team-blurb">{making === team.id ? 'Setting up your team…' : team.blurb}</span>
@@ -107,22 +144,47 @@ function StartChoices({ onStartTeam, onOneAgent }: { onStartTeam?: StartTeam; on
 export function Welcome({
   onDone,
   onStartTeam,
+  onLostError,
   initial = 0,
+  initialMaking = null,
 }: {
   /** Skipped, or "Make one agent": the job picker comes next. */
   onDone: () => void;
   /** Make a team from a template; on success App leaves the welcome for the team's home. */
   onStartTeam?: StartTeam;
+  /** A make that failed after the welcome had gone: said somewhere else (App's toasts). */
+  onLostError?: (message: string) => void;
   initial?: number;
+  /** A team already being made (fixtures and tests; the welcome sets it itself on a pick). */
+  initialMaking?: string | null;
 }): JSX.Element {
   const [at, setAt] = useState(Math.min(Math.max(initial, 0), WELCOME_SCREENS.length - 1));
+  const [making, setMaking] = useState<string | null>(initialMaking);
+  const [error, setError] = useState<string | null>(null);
+  const busy = useRef(initialMaking !== null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const screen = WELCOME_SCREENS[at]!;
   const last = at === WELCOME_SCREENS.length - 1;
-  const next = (): void => (last ? onDone() : setAt((n) => n + 1));
-  const back = (): void => setAt((n) => Math.max(0, n - 1));
+  const locked = making !== null;
+  const done = (): void => {
+    if (!busy.current) onDone();
+  };
+  const next = (): void => (last ? done() : setAt((n) => n + 1));
+  const back = (): void => {
+    if (!busy.current) setAt((n) => Math.max(0, n - 1));
+  };
+  const pick = (id: string): void =>
+    void pickTeam(id, { busy, onStartTeam, setMaking, setError, mounted: () => mounted.current, lost: onLostError });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (busy.current) return;
       // Nothing is focused on arrival (an autofocused Next showed the focus
       // ring before anyone touched the keyboard), so Enter on the bare screen
       // means Next -- on the first step only: the last one is a choice.
@@ -137,7 +199,7 @@ export function Welcome({
 
   return (
     <div className="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
-      <button type="button" className="btn btn--quiet welcome__skip" onClick={onDone}>
+      <button type="button" className="btn btn--quiet welcome__skip" onClick={done} disabled={locked}>
         Skip
       </button>
       <div className={`welcome__body welcome__body--${screen.id}`} key={screen.id}>
@@ -146,7 +208,7 @@ export function Welcome({
           {screen.title}
         </h1>
         <p className="welcome__lead">{screen.lead}</p>
-        {screen.id === 'start' ? <StartChoices onStartTeam={onStartTeam} onOneAgent={onDone} /> : null}
+        {screen.id === 'start' ? <StartChoices making={making} error={error} onPick={pick} canStart={!!onStartTeam} onOneAgent={done} /> : null}
       </div>
       <div className="welcome__foot">
         <ol className="welcome__dots" aria-label={`Step ${at + 1} of ${WELCOME_SCREENS.length}`}>
@@ -156,7 +218,7 @@ export function Welcome({
         </ol>
         <div className="welcome__btns">
           {at > 0 ? (
-            <button type="button" className="btn btn--tall" onClick={back}>
+            <button type="button" className="btn btn--tall" onClick={back} disabled={locked}>
               Back
             </button>
           ) : null}

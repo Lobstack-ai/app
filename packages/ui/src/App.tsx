@@ -476,6 +476,7 @@ export function App(): JSX.Element {
             if (made.ok) actions.finishWelcome();
             return made;
           }}
+          onLostError={(message) => actions.store.toast('error', `Your team was not set up: ${message}`)}
         />
         <Toasts />
       </div>

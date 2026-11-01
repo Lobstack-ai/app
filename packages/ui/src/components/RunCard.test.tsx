@@ -156,6 +156,12 @@ describe('a run in a team conversation, in Advanced (quiet)', () => {
     expect(html).toContain('Open the full record');
   });
 
+  it('opened, keeps what the Gateway saved; folded, does not say it', () => {
+    const saved = [step('s1', 'think', 'Model call', { model: 'claude-haiku-4-5', costUsd: 0.002, savingsUsd: 0.011, baselineReason: 'named' })];
+    expect(render(done, { quiet: true, open: true, steps: saved })).toContain('run__saving');
+    expect(render(done, { quiet: true, steps: saved })).not.toContain('run__saving');
+  });
+
   it('says what it is doing while it works, with Stop', () => {
     const html = render({ ...done, status: 'running', endedAt: null, route: null }, { quiet: true, steps: [steps[1]!], toolCalls: [call('s2', true)] });
     expect(html).toContain('Read a file…');

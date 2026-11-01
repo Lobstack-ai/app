@@ -192,6 +192,9 @@ function protocolMismatch(b: Bootstrap): string | null {
   );
 }
 
+/** How long createTeam waits to read the workspace again when the first read after making a team failed. */
+const TEAM_REFRESH_RETRY_MS = 2000;
+
 export class Actions {
   constructor(
     readonly store: Store,
@@ -933,18 +936,35 @@ export class Actions {
    * channel in one call, then the channel's home. A fresh bootstrap, as
    * `createBot` does, so the new agents' DMs and presence are in the rail
    * before the home asks about them.
+   *
+   * Once `team.create` answers, the team exists: a failed bootstrap after it
+   * is not a failure to make it. Saying so would put the choice back on
+   * screen and a second click would make a second team, so the channel goes
+   * in as it came and the bootstrap is tried again a moment later.
    */
   async createTeam(templateId: string, name?: string): Promise<{ ok: true; channel: Channel } | { ok: false; message: string }> {
+    let channel: Channel;
     try {
-      const { channel } = await this.transport.request('team.create', { templateId, ...(name ? { name } : {}) });
-      const b = await this.transport.request('system.bootstrap', bootstrapParams());
-      this.store.applyBootstrap(b);
-      this.store.putChannel(channel);
-      this.store.set({ askFocus: channel.id });
-      this.openChannelHome(channel.id);
-      return { ok: true, channel };
+      ({ channel } = await this.transport.request('team.create', { templateId, ...(name ? { name } : {}) }));
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+    if (!(await this.#bootstrapOnce())) {
+      globalThis.setTimeout(() => void this.#bootstrapOnce(), TEAM_REFRESH_RETRY_MS);
+    }
+    this.store.putChannel(channel);
+    this.store.set({ askFocus: channel.id });
+    this.openChannelHome(channel.id);
+    return { ok: true, channel };
+  }
+
+  /** A fresh bootstrap applied, or false when it could not be had. */
+  async #bootstrapOnce(): Promise<boolean> {
+    try {
+      this.store.applyBootstrap(await this.transport.request('system.bootstrap', bootstrapParams()));
+      return true;
+    } catch {
+      return false;
     }
   }
 
