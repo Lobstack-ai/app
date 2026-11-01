@@ -40,7 +40,8 @@
  * versions of a file keep to the same boundary (store repos/readable.ts).
  * A file from another conversation says where it came from (`from`), and a
  * file somebody else made there -- or one a webhook's run made, whoever ran
- * it -- comes back with its words framed as untrusted data.
+ * it -- comes back with its words framed as untrusted data. A schedule's
+ * run is not framed for being one: it carries the person's own instruction.
  */
 
 import { historyLink, isEditableText, MAX_DOC_BYTES, wrapToolOutput, type Artifact, type Attachment, type Id, type LocalToolSpec } from '@harness/core';

@@ -289,7 +289,7 @@ export function allowLimit(rule: Pick<ApprovalRule, 'decision' | 'kind' | 'serve
   if (server?.publishes) return 'Posting in public always asks first, whatever a rule says.';
   if (rule.kind === 'shell') return 'Commands still never run on a schedule with nobody watching.';
   if (rule.server === 'browser') return 'Clicking and typing on a site still never happens with nobody watching.';
-  if (!rule.kind && !rule.server) return 'Payments, posting in public, your computer, setup, events, your memory and signing in with a saved login still ask first.';
+  if (!rule.kind && !rule.server) return 'Payments, posting in public, your computer, setup, events, your memory, signing in with a saved login and files outside the agent’s folders still ask first.';
   return null;
 }
 

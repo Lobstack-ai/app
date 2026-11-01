@@ -22,9 +22,6 @@ export interface FolderGrant {
   createdAt: string;
 }
 
-/** The two tools. Names no engine ships (copilot.ts COPILOT_BUILTIN_TOOL_NAMES). */
-export const LOCAL_FILE_TOOLS = ['read_local_file', 'list_local_folder'] as const;
-
 export type LocalFileTargetKind = 'file' | 'folder';
 
 /**

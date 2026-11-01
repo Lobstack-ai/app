@@ -368,7 +368,16 @@ export function buildLocalFileTools(ctx: LocalFilesContext): LocalToolSpec[] {
         const entries = readdirSync(real, { withFileTypes: true })
           .map((d) => {
             try {
-              const st = statSync(join(real, d.name));
+              /*
+               * What is never read is not listed either: a key store, a
+               * browser profile, the app's data, or a link into one. Named,
+               * it still says what is there. A .env file stays: it can be
+               * asked for.
+               */
+              const full = join(real, d.name);
+              const where = { home, protectedRoots: ctx.protectedRoots, attached: attached() };
+              if (neverReadReason(full, where) || neverReadReason(realpathSync.native(full), where)) return null;
+              const st = statSync(full);
               return { name: d.name, kind: st.isDirectory() ? 'folder' : 'file', bytes: st.isDirectory() ? undefined : st.size, modified: st.mtime.toISOString() };
             } catch {
               return null;
