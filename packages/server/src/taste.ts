@@ -90,11 +90,19 @@ export class TasteService {
       const runtime = this.opts.runtime;
       if (bot && runtime && this.store.workspace.get().routeWithModel) {
         const mine = events.filter((e) => e.botId === bot.id);
-        const thread = this.store.threads.listByChannel(this.store.channels.dmFor(bot.id, bot.name).id)[0];
-        if (mine.length >= 4 && thread) {
+        /*
+         * The conversation the light model's call is filed under: where the
+         * newest feedback was given, else the bot's DM. Only the DM, before:
+         * an agent that works only in a team (made from a template, never
+         * written to directly) has no DM conversation, so its feedback in the
+         * team was never read for taste.
+         */
+        const fromRun = mine.map((e) => (e.runId ? this.store.runs.get(e.runId)?.threadId : undefined)).find(Boolean);
+        const threadId = fromRun ?? this.store.threads.listByChannel(this.store.channels.dmFor(bot.id, bot.name).id)[0]?.id;
+        if (mine.length >= 4 && threadId) {
           const text = await askLightModel(
             runtime,
-            { threadId: thread.id, bot, system: 'You find style preferences in feedback. Reply with JSON only.', prompt: tastePrompt(mine) },
+            { threadId, bot, system: 'You find style preferences in feedback. Reply with JSON only.', prompt: tastePrompt(mine) },
             MODEL_TIMEOUT_MS,
             { store: this.store, source: 'taste' },
           );

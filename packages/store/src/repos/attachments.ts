@@ -46,9 +46,8 @@ export function makeAttachmentRepo(db: Database): AttachmentRepo {
     listByThread(threadId) {
       return (selectByThread.all(threadId) as AttachmentRow[]).map(toAttachment);
     },
-    listReadable({ botId, threadId, query, limit }) {
+    listReadable({ threadId, query, limit }) {
       const rows = selectReadable.all({
-        bot: botId,
         thread: threadId,
         query: query?.trim().toLowerCase() ?? '',
         limit: Math.max(1, Math.min(2000, limit)),

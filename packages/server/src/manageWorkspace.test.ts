@@ -270,7 +270,7 @@ describe('files', () => {
     return { ...w, me, other, myThread, otherThread, post, tools };
   }
 
-  it("lists what it made and what is in this thread, newest version of each, and not another bot's private files", async () => {
+  it("lists what it made, what is in this thread and other agents' files, newest version of each", async () => {
     const { me, other, myThread, otherThread, post, tools } = setup();
     post(me, myThread, 'acme-brief.md', 'v1');
     post(me, myThread, 'acme-brief.md', 'v2');
@@ -278,13 +278,14 @@ describe('files', () => {
     post(other, otherThread, 'payroll.md', 'private');
     const listed = (await tools.get('list_library_files')!.handler({})) as { files: Array<{ name: string; version: number; versions: number }> };
     const names = listed.files.map((f) => f.name).sort();
-    expect(names).toEqual(['acme-brief.md', 'shared-note.md']);
+    // Everything is readable by teammates (2026-11-01): another agent's DM included.
+    expect(names).toEqual(['acme-brief.md', 'payroll.md', 'shared-note.md']);
     expect(listed.files.find((f) => f.name === 'acme-brief.md')).toMatchObject({ version: 2, versions: 2 });
     for (const n of ['list_library_files', 'read_library_file']) expect(tools.get(n)!.readOnly).toBe(true);
   });
 
   it('reads the newest version or a named one, says when a file cannot be read, and refuses what it cannot see', async () => {
-    const { me, other, myThread, otherThread, post, tools } = setup();
+    const { me, other, myThread, otherThread, post, tools, ...w } = setup();
     post(me, myThread, 'acme-brief.md', 'first draft');
     post(me, myThread, 'acme-brief.md', 'second draft');
     post(me, myThread, 'deck.pptx', null, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
@@ -293,6 +294,9 @@ describe('files', () => {
     expect(await read.handler({ file: 'acme-brief.md' })).toMatchObject({ text: 'second draft', version: 2 });
     expect(await read.handler({ file: 'acme-brief.md', version: 1 })).toMatchObject({ text: 'first draft', version: 1 });
     expect(await read.handler({ file: 'deck.pptx' })).toMatchObject({ note: expect.stringMatching(/no longer stored/) });
+    expect(await read.handler({ file: 'payroll.md' })).toMatchObject({ from: 'a conversation with Ledger' });
+    // An archived conversation is out of reach.
+    w.store.threads.archive(otherThread);
     await expect(read.handler({ file: 'payroll.md' })).rejects.toThrow(/no file "payroll.md"/);
   });
 });

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recallForTurn } from './memory.js';
-import { answerWith, correctionsReader, idsIn, learningWorkspace } from './__fixtures__/learningKit.js';
+import { answerWith, correctionsReader, idsIn, learningWorkspace, scriptedModel } from './__fixtures__/learningKit.js';
+import { TasteService } from './taste.js';
 import { NIGHTLY_HOUR } from './review.js';
 
 /*
@@ -155,6 +156,66 @@ describe('when a review runs', () => {
     now = new Date(2026, 9, 12, 14, 0).getTime();
     await w.review.nightly();
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+/*
+ * 2026-11-01, the founder: agents build their memory from ALL their
+ * conversations, DMs and teams alike. The review read the workspace's newest
+ * 500 runs and kept this bot's afterwards, so in a busy team a quieter agent's
+ * runs -- its parts of the team's answers -- could fall out of its own review.
+ */
+describe('learning from team conversations', () => {
+  function teamPart(w: ReturnType<typeof learningWorkspace>) {
+    const lead = w.store.bots.create({ name: 'Lead', role: '', systemPrompt: '' });
+    const team = w.store.channels.create({ kind: 'channel', name: 'sales', memberBotIds: [lead.id, w.botId] });
+    const thread = w.store.threads.create({ channelId: team.id, botId: lead.id, title: 'Q3 deck' });
+    w.store.messages.create({ threadId: thread.id, authorKind: 'human', authorId: 'owner', bodyMd: 'Make the Q3 deck' });
+    const answer = w.store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: lead.id, bodyMd: 'Here is the deck.' });
+    const part = w.store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: w.botId, bodyMd: 'The pipeline numbers for Q3.', partOf: answer.id });
+    const r = w.store.runs.create({ messageId: part.id, threadId: thread.id, botId: w.botId, prompt: 'Pull the Q3 pipeline numbers', initiator: 'handoff' });
+    w.store.runs.finish(r.id, 'done');
+    w.store.scores.settle(r.id);
+    return { lead, thread, runId: r.id };
+  }
+
+  it('reviews its part of a team answer even when teammates have run far more since', async () => {
+    const w = learningWorkspace(correctionsReader);
+    const { lead, thread, runId } = teamPart(w);
+    for (let i = 0; i < 520; i += 1) {
+      const m = w.store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: lead.id, bodyMd: `busy ${i}` });
+      const r = w.store.runs.create({ messageId: m.id, threadId: thread.id, botId: lead.id, prompt: `busy ${i}`, initiator: 'person' });
+      w.store.runs.finish(r.id, 'done');
+    }
+    await w.review.review(w.botId, { byPerson: true });
+    const prompt = w.calls.find((c) => /review/i.test(c.system))?.prompt ?? '';
+    expect(prompt).toContain('Pull the Q3 pipeline numbers');
+    expect(prompt).toContain(runId);
+  });
+
+  it('keeps an episode of a team part, recalled in its DM later', async () => {
+    const w = learningWorkspace(correctionsReader);
+    const { runId } = teamPart(w);
+    const ep = await w.review.episode(runId);
+    expect(ep).toMatchObject({ kind: 'episode', scope: 'bot', scopeId: w.botId, sourceRef: runId });
+    const turn = recallForTurn(w.store, null, { query: 'write the report the person asked for', threadId: w.threadId, botId: w.botId, workspaceId: w.store.workspace.get().id, exclude: new Set(), runId: 'r_next' });
+    expect(turn.items.map((i) => i.id)).toContain(ep!.id);
+  });
+
+  it('reads the feedback of an agent that only ever worked in a team for taste', async () => {
+    const w = learningWorkspace(correctionsReader);
+    const { runId } = teamPart(w);
+    // Made with a team, never written to directly: no DM conversation.
+    const only = w.store.bots.create({ name: 'Pipeline', role: '', systemPrompt: '' });
+    const run = w.store.runs.require(runId);
+    const m = w.store.messages.create({ threadId: run.threadId, authorKind: 'bot', authorId: only.id, bodyMd: 'numbers' });
+    const r = w.store.runs.create({ messageId: m.id, threadId: run.threadId, botId: only.id, prompt: 'numbers', initiator: 'handoff' });
+    w.store.runs.finish(r.id, 'done');
+    for (let i = 0; i < 4; i += 1) w.store.feedback.record({ kind: 'thumb_down', botId: only.id, messageId: m.id, runId: r.id, text: 'too long' });
+    w.store.workspace.update({ routeWithModel: true });
+    const { runtime, calls } = scriptedModel(() => JSON.stringify({ preferences: [] }));
+    await new TasteService(w.store, w.bus, { runtime }).learn(only.id);
+    expect(calls.some((c) => /style preferences/.test(c.system))).toBe(true);
   });
 });
 

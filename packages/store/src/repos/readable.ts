@@ -1,26 +1,27 @@
 /**
- * The conversations an agent may read files from besides its own work: the
- * Library tools' boundary (server/src/libraryTools.ts), as one SQL fragment so
- * the artifact list, the attachment list and the version check cannot drift.
+ * The conversations an agent may read files from: the Library tools' boundary
+ * (server/src/libraryTools.ts), as one SQL fragment so the artifact list, the
+ * attachment list and the version check cannot drift.
  *
- * Takes two named parameters, `@bot` and `@thread`, and selects thread ids:
+ * Takes one named parameter, `@thread` (the conversation the agent is in), and
+ * selects thread ids:
  *
  *   - the conversation the agent is in now, always;
- *   - every OPEN conversation of a team (`kind = 'channel'`, not archived) the
- *     agent is a member of. An archived conversation is one a person put away;
- *     an agent's DM is never a team, so another agent's DM stays out of reach;
- *   - but not one a webhook started (`initiator = 'event'` on its first run).
- *     Those were set going by whoever sent the event and nobody read them, so
- *     a file in one may hold a stranger's words; the agent sees it only when
- *     it is working in that conversation itself.
+ *   - every OPEN conversation in the workspace: its own DMs, other agents'
+ *     DMs, every team's conversations, and the ones a schedule or a webhook
+ *     started. "Everything is readable by teammates" (Brandon, 2026-11-01) --
+ *     the same reach `search_history` has over what was said
+ *     (repos/history.ts), so an agent that can find "the deck Ledger made"
+ *     in the history can also open it;
+ *   - but not an archived conversation, one in an archived team, or one whose
+ *     history the retention setting cleared: a person put those away, and
+ *     `search_history` does not reach them either.
  *
- * One query instead of a list per team: the old way ran a query per team
- * conversation on every call, which grows with every conversation a team has.
+ * One database holds one workspace (store.ts `ensureWorkspace`), so there is
+ * no workspace to filter by. What a file from somebody else's conversation
+ * says is still somebody else's words; the Library tools frame it as such.
  */
 export const READABLE_THREADS_SQL = `
   SELECT t.id FROM thread t JOIN channel c ON c.id = t.channel_id
-   WHERE c.kind = 'channel' AND c.archived = 0 AND t.status = 'open'
-     AND EXISTS (SELECT 1 FROM json_each(c.member_bot_ids) m WHERE m.value = @bot)
-     AND COALESCE((SELECT r0.initiator FROM run r0 WHERE r0.thread_id = t.id
-                    ORDER BY r0.started_at ASC, r0.rowid ASC LIMIT 1), 'person') <> 'event'
+   WHERE c.archived = 0 AND t.status = 'open' AND t.cleared_at IS NULL
   UNION SELECT @thread`;

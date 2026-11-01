@@ -68,6 +68,11 @@ export function makeRunRepo(db: Database): RunRepo {
       WHERE ended_at IS NOT NULL AND ended_at >= ? AND status IN ('done', 'failed', 'cancelled', 'blocked')
       ORDER BY ended_at DESC, rowid DESC LIMIT ?`,
   );
+  const finishedSinceByBotStmt = db.prepare(
+    `SELECT * FROM run
+      WHERE bot_id = ? AND ended_at IS NOT NULL AND ended_at >= ? AND status IN ('done', 'failed', 'cancelled', 'blocked')
+      ORDER BY ended_at DESC, rowid DESC LIMIT ?`,
+  );
   const realTaskStmt = db.prepare(
     `SELECT COUNT(*) AS n FROM run r
       WHERE r.status = 'done' AND r.initiator = 'person'
@@ -188,8 +193,9 @@ export function makeRunRepo(db: Database): RunRepo {
     spendSince(sinceIso) {
       return (spendSinceStmt.get(sinceIso) as { usd: number }).usd ?? 0;
     },
-    finishedSince(sinceIso, limit) {
-      return (finishedSinceStmt.all(sinceIso, limit) as RunRow[]).map(toRun);
+    finishedSince(sinceIso, limit, botId) {
+      const rows = botId ? finishedSinceByBotStmt.all(botId, sinceIso, limit) : finishedSinceStmt.all(sinceIso, limit);
+      return (rows as RunRow[]).map(toRun);
     },
     endedByBot(botId, limit) {
       return (endedByBotStmt.all(botId, limit) as RunRow[]).map(toRun);

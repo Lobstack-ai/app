@@ -216,11 +216,11 @@ export interface AttachmentRepo {
   listByMessage(messageId: Id): Attachment[];
   listByThread(threadId: Id): Attachment[];
   /**
-   * The attachments one agent may read in the Library tools, newest first:
-   * those in the conversation it is in and in its teams' open conversations
+   * The attachments an agent in `threadId` may read in the Library tools,
+   * newest first: those in that conversation and every open one
    * (repos/readable.ts). `query` matches the name, case-insensitively.
    */
-  listReadable(opts: { botId: Id; threadId: Id; query?: string; limit: number }): Array<{ attachment: Attachment; threadId: Id }>;
+  listReadable(opts: { threadId: Id; query?: string; limit: number }): Array<{ attachment: Attachment; threadId: Id }>;
   create(input: {
     messageId: Id;
     kind: Attachment['kind'];
@@ -265,8 +265,12 @@ export interface RunRepo {
   spendByBot(sinceIso: string): Array<{ botId: Id; usd: number; runs: number }>;
   /** Total spend on runs started since this instant. */
   spendSince(sinceIso: string): number;
-  /** Runs that ended since this instant, newest first. */
-  finishedSince(sinceIso: string, limit: number): Run[];
+  /**
+   * Runs that ended since this instant, newest first; only `botId`'s when
+   * given -- filtered in the query, so a busy team's other agents cannot fill
+   * the limit before this one's runs are reached.
+   */
+  finishedSince(sinceIso: string, limit: number, botId?: Id): Run[];
   /** One bot's ended runs, not Dry Runs, newest started first: what a replay can test against. */
   endedByBot(botId: Id, limit: number): Run[];
   /**
@@ -787,22 +791,22 @@ export interface ArtifactRepo {
     limit: number;
   }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
   /**
-   * The artifacts one agent may read in the Library tools, newest first: its
-   * own anywhere, and those posted in the conversation it is in and in its
-   * teams' open conversations (repos/readable.ts). Links and diffs are left
-   * out. `query` matches name or title, case-insensitively.
+   * The artifacts an agent in `threadId` may read in the Library tools,
+   * newest first: those posted in that conversation and in every open one
+   * (repos/readable.ts). Links and diffs are left out. `query` matches name
+   * or title, case-insensitively.
    */
-  listReadable(opts: { botId: Id; threadId: Id; query?: string; limit: number }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
+  listReadable(opts: { threadId: Id; query?: string; limit: number }): Array<{ artifact: Artifact; botId: Id; threadId: Id }>;
   get(id: Id): Artifact | undefined;
   /** Every version in this artifact's series, newest first. */
   versions(id: Id): Artifact[];
   /**
-   * The versions of this artifact's series the same agent may read, newest
-   * first. `versions` is the whole series, and a series spans conversations
-   * (same agent, same name), so one version can sit in a DM the asker was
-   * never part of.
+   * The versions of this artifact's series an agent in `threadId` may read,
+   * newest first: the same boundary as `listReadable`. `versions` is the whole
+   * series, and a series spans conversations (same agent, same name), so one
+   * version can sit in a conversation that was archived since.
    */
-  readableVersions(id: Id, opts: { botId: Id; threadId: Id }): Array<{ artifact: Artifact; threadId: Id }>;
+  readableVersions(id: Id, opts: { threadId: Id }): Array<{ artifact: Artifact; threadId: Id }>;
   create(input: {
     runId: Id;
     messageId?: Id | null;
