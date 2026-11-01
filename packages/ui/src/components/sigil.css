@@ -1,12 +1,11 @@
 /*
  * An agent's face.
  *
- * The tile is a rounded square, not a circle: in a product where people and
- * agents both appear in the same list, round should mean a person.
+ * 2026-10-31: Lob, the mascot, in the agent's colour (avatars.tsx), drawn
+ * straight on the UI. The neutral tile below is left for the two cases with
+ * no colour: the placeholder and an uploaded picture's letter fallback.
  *
- * 2026-10-30: Lob, the mascot, in the agent's head shape and hue
- * (avatars.tsx), and nothing round the tile. There used to be a ring for the agent's state -- solid, or
- * breathing -- drawn as an outer box-shadow, which read as a glow on every
+ * There used to be a ring for the agent's state -- solid, or breathing -- drawn as an outer box-shadow, which read as a glow on every
  * avatar and doubled the presence dot beside the name. State is that dot now
  * (rail.css `.pip`), and the face is only a face.
  */
@@ -69,49 +68,51 @@
 /* Lob                                                               */
 /* ---------------------------------------------------------------- */
 
-/* The tile is the agent's hue; the slot comes from its avatar value. */
-.sigil--char {
-  background: var(--av-bg);
+/* Lob stands on the UI itself: no tile, no rim, nothing clipped. */
+.sigil--lob {
+  background: transparent;
+  border-radius: 0;
+  overflow: visible;
 }
 
-.av-h1 { --av-bg: var(--av-1-bg); --av-body: var(--av-1-body); --av-deep: var(--av-1-deep); }
-.av-h2 { --av-bg: var(--av-2-bg); --av-body: var(--av-2-body); --av-deep: var(--av-2-deep); }
-.av-h3 { --av-bg: var(--av-3-bg); --av-body: var(--av-3-body); --av-deep: var(--av-3-deep); }
-.av-h4 { --av-bg: var(--av-4-bg); --av-body: var(--av-4-body); --av-deep: var(--av-4-deep); }
-.av-h5 { --av-bg: var(--av-5-bg); --av-body: var(--av-5-body); --av-deep: var(--av-5-deep); }
-.av-h6 { --av-bg: var(--av-6-bg); --av-body: var(--av-6-body); --av-deep: var(--av-6-deep); }
-.av-h7 { --av-bg: var(--av-7-bg); --av-body: var(--av-7-body); --av-deep: var(--av-7-deep); }
-.av-h8 { --av-bg: var(--av-8-bg); --av-body: var(--av-8-body); --av-deep: var(--av-8-deep); }
-.av-h9 { --av-bg: var(--av-9-bg); --av-body: var(--av-9-body); --av-deep: var(--av-9-deep); }
-.av-h10 { --av-bg: var(--av-10-bg); --av-body: var(--av-10-body); --av-deep: var(--av-10-deep); }
-.av-h11 { --av-bg: var(--av-11-bg); --av-body: var(--av-11-body); --av-deep: var(--av-11-deep); }
+.lob--blue { --lob: var(--lob-blue); }
+.lob--teal { --lob: var(--lob-teal); }
+.lob--violet { --lob: var(--lob-violet); }
+.lob--apricot { --lob: var(--lob-apricot); }
+.lob--sky { --lob: var(--lob-sky); }
+.lob--magenta { --lob: var(--lob-magenta); }
+.lob--indigo { --lob: var(--lob-indigo); }
+.lob--mint { --lob: var(--lob-mint); }
+.lob--purple { --lob: var(--lob-purple); }
+.lob--pink { --lob: var(--lob-pink); }
+.lob--slate { --lob: var(--lob-slate); }
 
-/* The four paints, named in avatars.tsx: body, deep, ink, eye. */
-.av-b { fill: var(--av-body); }
-.av-d { fill: var(--av-deep); }
-.av-k { fill: var(--av-ink); }
-.av-e { fill: var(--av-eye); }
+.lob-body {
+  fill: var(--lob);
+}
 
-.av-sb,
-.av-sd,
-.av-sk,
-.av-se {
+/* A lighter edge along the top right, mixed from the body so it follows it. */
+.lob-hi {
   fill: none;
+  stroke: color-mix(in oklab, var(--lob) 45%, var(--lob-shine));
+  opacity: 0.8;
 }
 
-/* A faceted head is filled AND stroked in the body, to round its corners. */
-.av-b.av-sb {
-  fill: var(--av-body);
+.lob-eye {
+  fill: var(--lob-eye);
 }
 
-.av-sb { stroke: var(--av-body); }
-.av-sd { stroke: var(--av-deep); }
-.av-sk { stroke: var(--av-ink); }
-.av-se { stroke: var(--av-eye); }
+.lob-eyeline {
+  fill: none;
+  stroke: var(--lob-eye);
+}
 
-/* Glints, mouth and cheeks only from 22px up: at 14px they are noise. */
-.sigil.is-small .av-fine,
-.mascot.is-small .av-fine {
+.lob-glint {
+  fill: var(--lob-shine);
+}
+
+/* Glints and the highlight only from 22px up: at 14px they are noise. */
+.is-small .lob-fine {
   display: none;
 }
 

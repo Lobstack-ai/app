@@ -135,7 +135,7 @@ export interface Bot {
   workspaceId: Id;
   name: string;
   /**
-   * The bot's picture: null for the mascot shape chosen from its id, `stock:<id>`
+   * The bot's picture: null for the mascot colour chosen from its id, `stock:<id>`
    * for a stock character, or a small `data:` image the person uploaded. See
    * `avatars.ts` for why an upload is inline and how it is checked.
    */

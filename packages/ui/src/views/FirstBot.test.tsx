@@ -342,10 +342,10 @@ describe('a template’s skills, resolved against this workspace', () => {
       <Catalogue onPick={() => undefined} onBack={() => undefined} />,
     );
     expect(html).not.toContain('sigil--blank');
-    /* Since 2026-10-30 each card is one of Lobstack's characters, chosen from
+    /* Since 2026-10-30 each card is Lob in a colour chosen from
        the template id, and no per-agent hue is written inline. */
     expect(html).not.toMatch(/--bot-\d+/);
-    const faces = new Set([...html.matchAll(/data-character="([a-z]+)"/g)].map((m) => m[1]));
+    const faces = new Set([...html.matchAll(/data-colour="([a-z]+)"/g)].map((m) => m[1]));
     expect(faces.size).toBeGreaterThan(3);
   });
 });

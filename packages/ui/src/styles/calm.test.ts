@@ -100,6 +100,19 @@ function literals(body: string): Array<{ prop: string; lit: string }> {
 /** Gold, and the only properties allowed to hold it. */
 const GOLD_PROPS = new Set(['--yes', '--yes-text']);
 
+/*
+ * The one warm hue allowed in a dark block: the apricot agent (2026-10-31),
+ * so a team of agents is not eleven shades of blue. Only that token, and only
+ * if it stays an orange -- hue 20..40, clear of red below and gold above.
+ */
+const WARM_PROPS = new Set(['--lob-apricot']);
+function isApricot(lit: string): boolean {
+  const rgb = rgbOf(lit);
+  if (!rgb) return false;
+  const { h } = hueSat(rgb);
+  return h >= 20 && h <= 40 && lit.toLowerCase() !== '#d9b779';
+}
+
 describe('the dark theme is calm', () => {
   const dark = blocks().filter((b) => b.body.includes('color-scheme: dark'));
 
@@ -112,6 +125,7 @@ describe('the dark theme is calm', () => {
     for (const b of dark) {
       for (const { prop, lit } of literals(b.body)) {
         if (GOLD_PROPS.has(prop)) continue;
+        if (WARM_PROPS.has(prop) && isApricot(lit)) continue;
         if (isWarmOrGreen(lit)) found.push(`${b.name} ${prop}: ${lit}`);
       }
     }

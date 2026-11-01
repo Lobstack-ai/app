@@ -749,7 +749,7 @@
   color: var(--text);
 }
 
-/* Choosing a picture: a grid of faces, the chosen one ringed and ticked. */
+/* Choosing a picture: Lob in every colour, the chosen one ringed and ticked. */
 .avpick {
   margin: var(--s-3) 0 var(--s-4);
   padding: var(--s-3);
@@ -807,43 +807,6 @@
 .avpick__upload:hover {
   background: var(--surface-hover);
   color: var(--text);
-}
-
-/* Lob, and the line that says what the choices are. */
-.avpick__head {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  margin-bottom: var(--s-3);
-}
-
-.avpick__head .hint {
-  margin: 0;
-}
-
-/* The colours: one swatch per slot, the agent's own ringed. */
-.avpick__hues {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-  margin-top: var(--s-3);
-}
-
-.avpick__hue {
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r-full);
-  background: var(--av-body);
-  box-shadow: inset 0 0 0 5px var(--av-bg);
-  transition: transform var(--dur-fast) var(--ease);
-}
-
-.avpick__hue:active {
-  transform: scale(0.94);
-}
-
-.avpick__hue.is-on {
-  box-shadow: inset 0 0 0 5px var(--av-bg), 0 0 0 2px var(--surface-quiet), 0 0 0 3.5px var(--edge-focus);
 }
 
 .avpick .hint,

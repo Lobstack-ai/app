@@ -1,21 +1,20 @@
 import { useState } from 'react';
 import { autoAvatar, readAvatar } from '@harness/core';
 import { useOptionalAppState } from '../state/app.js';
-import { StockFigure } from './avatars.js';
+import { LobFigure } from './avatars.js';
 import './sigil.css';
 
 /**
  * An agent's face.
  *
- * 2026-10-30: every agent is Lob, Lobstack's mascot (avatars.tsx), in a head
- * shape and colour of its own -- the ones it picked, or, until it picks, the
- * ones its id lands on (`autoAvatar`, a pure function of the id, so it
- * survives a rename and two clients agree without syncing anything). An uploaded picture wins over
- * both. The tile is a rounded square rather than a circle on purpose: in a
- * product where people and agents both appear, round is a person.
+ * 2026-10-31: every agent is Lob, Lobstack's mascot (avatars.tsx), in a
+ * colour of its own -- the one it picked, or, until it picks, the one its id
+ * lands on (`autoAvatar`, a pure function of the id, so it survives a rename
+ * and two clients agree without syncing anything). Lob is drawn straight on
+ * the UI, with no tile. An uploaded picture wins over both.
  *
- * What it no longer does is say what the agent is DOING. Until today a ring
- * round the tile did that -- solid while working, breathing while waiting --
+ * What it no longer does is say what the agent is DOING. Until 2026-10-30 a
+ * ring round the tile did that -- solid while working, breathing while waiting --
  * which drew a glowing border on every avatar in the rail, the Library and
  * the messages, and contradicted the presence dot that the rail and the team
  * strip already show beside the name (channelTeam.css had to switch it off).
@@ -80,11 +79,11 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
     );
   }
 
-  const character = picture.kind === 'stock' ? { id: picture.id, hue: picture.hue } : id ? autoAvatar(id) : null;
+  const colour = picture.kind === 'stock' ? picture.id : id ? autoAvatar(id) : null;
 
   // No id and no picture means no identity yet -- a placeholder in the
   // new-agent form, a message whose author has been deleted. A neutral tile.
-  if (!character) {
+  if (!colour) {
     return (
       <span className={`sigil sigil--blank${extra}`} style={{ width: size, height: size }} role="img" aria-label={label}>
         <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
@@ -99,14 +98,13 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
 
   return (
     <span
-      className={`sigil sigil--char av-h${character.hue}${extra}`}
+      className={`sigil sigil--lob lob--${colour}${extra}`}
       style={{ width: size, height: size }}
       role="img"
       aria-label={label}
-      data-character={character.id}
-      data-hue={character.hue}
+      data-colour={colour}
     >
-      <StockFigure id={character.id} size={size} />
+      <LobFigure size={size} />
     </span>
   );
 }
