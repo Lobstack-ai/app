@@ -89,6 +89,18 @@ export function lobSizeClass(size: number): string {
 }
 
 /**
+ * From this size an idle Lob has a little life: now and then its eyes glance
+ * aside and it blinks (sigil.css, `[data-lively]`). Below it -- the rail, a
+ * row in a list -- it stays still, so a column of agents reads calm.
+ */
+export const LIVELY = 28;
+
+/** `data-lively` for a wrapper of `size`, or nothing. */
+export function livelyAttr(size: number): { 'data-lively'?: '' } {
+  return size >= LIVELY ? { 'data-lively': '' } : {};
+}
+
+/**
  * Lob on its own: a welcome screen, an empty state, or -- small, in
  * `neutral` -- the app's own Lob where a state belongs to no one agent ("2
  * agents working", an approval waiting). An empty `label` hides it from
@@ -115,6 +127,7 @@ export function LobMascot({
       className={`mascot lob--${colour}${lobSizeClass(size)}${className ? ` ${className}` : ''}`}
       style={{ width: size, height: size }}
       data-lob={state ?? undefined}
+      {...livelyAttr(size)}
       {...(label ? { role: 'img', 'aria-label': label, title: state ? label : undefined } : { 'aria-hidden': true })}
     >
       <LobFigure size={size} expression={state === 'stuck' ? 'stuck' : expression} />

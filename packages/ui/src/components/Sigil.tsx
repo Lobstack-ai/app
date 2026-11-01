@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { autoAvatar, readAvatar } from '@harness/core';
 import { useOptionalAppState } from '../state/app.js';
-import { LOB_STATE_WORDS, LobEyes, LobFigure, SMALL, lobSizeClass, type LobState } from './avatars.js';
+import { LOB_STATE_WORDS, LobEyes, LobFigure, SMALL, livelyAttr, lobSizeClass, type LobState } from './avatars.js';
 import './sigil.css';
 
 /**
@@ -107,6 +107,7 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
       aria-label={label}
       data-colour={colour}
       data-lob={live ?? undefined}
+      {...livelyAttr(size)}
     >
       <LobFigure size={size} expression={live === 'stuck' ? 'stuck' : 'default'} />
     </span>

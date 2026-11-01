@@ -740,7 +740,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
                 "the rest of it" would look: under everything else on Home. */}
             {state.simple ? (
               <p className="home__advanced">
-                Looking for the terminal, channels or token counts?{' '}
+                Looking for the terminal or token counts?{' '}
                 <button type="button" className="hlink" onClick={() => actions.setSimple(false)}>
                   Show advanced
                 </button>

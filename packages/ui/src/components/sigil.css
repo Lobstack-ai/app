@@ -154,6 +154,26 @@
   transition: transform var(--dur-slow) var(--ease);
 }
 
+/*
+ * Idle, from 28px (`data-lively`, avatars.tsx LIVELY): mostly still, then a
+ * glance aside and back, and a blink near the end of the cycle. Before the
+ * states below, so a working or waiting Lob's own motion wins. Neighbours
+ * start at different points so a team's cards never move in step.
+ */
+[data-lively] .lob-eyes {
+  animation: lob-idle var(--loop-idle) var(--ease-move) infinite;
+}
+
+:nth-child(2n) > [data-lively] .lob-eyes,
+:nth-child(2n) > * > [data-lively] .lob-eyes {
+  animation-delay: -3.3s;
+}
+
+:nth-child(3n) > [data-lively] .lob-eyes,
+:nth-child(3n) > * > [data-lively] .lob-eyes {
+  animation-delay: -6.1s;
+}
+
 [data-lob='working'] .lob-eyes {
   animation: lob-glance var(--loop-glance) var(--ease-move) infinite;
 }
@@ -217,6 +237,34 @@
   }
   50% {
     transform: translateY(-1.2px);
+  }
+}
+
+@keyframes lob-idle {
+  0%,
+  44% {
+    transform: translate(0, 0) scaleY(1);
+  }
+  50%,
+  60% {
+    transform: translate(-2.4px, 0.3px) scaleY(1);
+  }
+  66%,
+  86% {
+    transform: translate(0, 0) scaleY(1);
+  }
+  88.5% {
+    transform: translate(0, 0) scaleY(0.12);
+  }
+  91%,
+  100% {
+    transform: translate(0, 0) scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-lively] .lob-eyes {
+    animation: none;
   }
 }
 

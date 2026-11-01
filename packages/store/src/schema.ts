@@ -1999,12 +1999,7 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
-    /*
-     * 57, not the next number: other branches of 0.11.24 are adding
-     * migrations at the same time, and two different migrations under one
-     * number would leave one never run (the runner keys on the number).
-     */
-    version: 57,
+    version: 53,
     name: 'folder_grant',
     /*
      * "Allow this folder for <agent>" on a card asking to read a file on the

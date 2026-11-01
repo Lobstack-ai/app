@@ -168,7 +168,7 @@ export function AdvancedRow(): JSX.Element {
   return (
     <SwitchRow
       name="Show advanced"
-      hint="The terminal, channels, repositories and each tool call by name"
+      hint="The terminal, repositories and each tool call by name"
       checked={advanced}
       onChange={(on) => actions.setSimple(!on)}
     />

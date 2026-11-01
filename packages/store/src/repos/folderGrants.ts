@@ -4,7 +4,7 @@ import type { FolderGrantRepo } from '../types.js';
 
 /**
  * The folders on the person's computer each agent may read without asking
- * (migration 57, core/src/localFiles.ts). One row is one "Allow this folder
+ * (migration 53, core/src/localFiles.ts). One row is one "Allow this folder
  * for <agent>"; removing it is the agent asking again from its next read.
  */
 export function makeFolderGrantRepo(db: Database): FolderGrantRepo {
