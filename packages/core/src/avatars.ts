@@ -3,9 +3,9 @@
  *
  * `Bot.avatar` is one of three things:
  *
- *   - null: the generated mark (`BotSigil`), derived from the id. The default,
+ *   - null: Lob in the colour its id lands on (`autoAvatar`). The default,
  *     and what every bot made before avatars existed keeps.
- *   - `stock:<id>`: one of the characters below, drawn by the client.
+ *   - `stock:<colour>`: a Lob in a colour the person picked.
  *   - a `data:` URL of a small raster image the person uploaded.
  *
  * WHY AN UPLOAD IS STORED INLINE, WHEN ATTACHMENTS ARE NOT
@@ -25,35 +25,166 @@
  * So the declared type must match the file's own magic number.
  */
 
-/** Hue is 1..10, the `--bot-N` palette in tokens.css. */
+/**
+ * Lob, Lobstack's mascot, in one of eleven colours (2026-10-31).
+ *
+ * Every agent is the same character -- one soft body, two tall eyes, nothing
+ * else -- and agents differ only by colour. One shape people learn to read as
+ * "an agent", and a colour that says which one. The body is the whole avatar:
+ * there is no tile behind it.
+ *
+ * A stored value is `stock:<colour>`. The colours are the `--lob-<id>` tokens
+ * in tokens.css, tuned per theme: saturated and distinct, never red (errors)
+ * and never gold (a person's yes).
+ *
+ * The ORDER is load-bearing: `autoAvatar` indexes into it, so reordering or
+ * removing one changes the colour of every agent that never picked its own.
+ * Add at the end.
+ */
 export const STOCK_AVATARS = [
-  { id: 'robot', name: 'Robot', hue: 2 },
-  { id: 'bolt', name: 'Bolt', hue: 6 },
-  { id: 'cat', name: 'Cat', hue: 3 },
-  { id: 'fox', name: 'Fox', hue: 9 },
-  { id: 'owl', name: 'Owl', hue: 5 },
-  { id: 'bear', name: 'Bear', hue: 4 },
-  { id: 'rabbit', name: 'Rabbit', hue: 7 },
-  { id: 'penguin', name: 'Penguin', hue: 10 },
-  { id: 'octopus', name: 'Octopus', hue: 5 },
-  { id: 'frog', name: 'Frog', hue: 8 },
-  { id: 'bird', name: 'Bird', hue: 1 },
-  { id: 'whale', name: 'Whale', hue: 10 },
-  { id: 'dog', name: 'Dog', hue: 3 },
-  { id: 'panda', name: 'Panda', hue: 1 },
-  { id: 'lion', name: 'Lion', hue: 9 },
-  { id: 'alien', name: 'Alien', hue: 8 },
-  { id: 'ghost', name: 'Ghost', hue: 2 },
-  { id: 'astronaut', name: 'Astronaut', hue: 6 },
-  { id: 'mushroom', name: 'Mushroom', hue: 4 },
-  { id: 'cactus', name: 'Cactus', hue: 8 },
-  { id: 'rocket', name: 'Rocket', hue: 7 },
-  { id: 'planet', name: 'Planet', hue: 9 },
-  { id: 'bulb', name: 'Bright idea', hue: 3 },
-  { id: 'spark', name: 'Spark', hue: 5 },
+  { id: 'blue', name: 'Blue' },
+  { id: 'teal', name: 'Teal' },
+  { id: 'violet', name: 'Violet' },
+  { id: 'apricot', name: 'Apricot' },
+  { id: 'sky', name: 'Sky' },
+  { id: 'magenta', name: 'Magenta' },
+  { id: 'indigo', name: 'Indigo' },
+  { id: 'mint', name: 'Mint' },
+  { id: 'purple', name: 'Purple' },
+  { id: 'pink', name: 'Pink' },
+  { id: 'slate', name: 'Slate' },
 ] as const;
 
 export type StockAvatarId = (typeof STOCK_AVATARS)[number]['id'];
+
+/**
+ * Every key an earlier set stored, as the colour that replaces it. Stored
+ * values are never rewritten: a bot saved as `stock:fox` keeps that string,
+ * the daemon still accepts it, and every client draws an apricot Lob for it.
+ * So an older daemon, a pack exported last week and a new client agree
+ * without a migration.
+ *
+ *   - the first set, 24 animals and objects (shipped 2026-10-12);
+ *   - two sets that lived only on branches on 2026-10-30: sixteen creatures,
+ *     then Lob in twelve head shapes, stored as `<shape>` or `<shape>-<1..11>`.
+ *     A shape with a slot number takes the slot's colour (`SLOTS`).
+ */
+export const LEGACY_AVATARS: Readonly<Record<string, StockAvatarId>> = {
+  // The first set.
+  robot: 'slate',
+  bolt: 'sky',
+  cat: 'apricot',
+  fox: 'apricot',
+  owl: 'purple',
+  bear: 'apricot',
+  rabbit: 'pink',
+  penguin: 'indigo',
+  octopus: 'magenta',
+  frog: 'mint',
+  bird: 'sky',
+  whale: 'blue',
+  dog: 'apricot',
+  panda: 'slate',
+  lion: 'apricot',
+  alien: 'mint',
+  ghost: 'violet',
+  astronaut: 'blue',
+  mushroom: 'pink',
+  cactus: 'mint',
+  rocket: 'indigo',
+  planet: 'violet',
+  bulb: 'apricot',
+  spark: 'teal',
+  // The sixteen creatures ('spark' is in both).
+  lob: 'blue',
+  antenna: 'sky',
+  visor: 'slate',
+  bun: 'violet',
+  tufts: 'magenta',
+  crest: 'blue',
+  sprout: 'teal',
+  drop: 'indigo',
+  gear: 'violet',
+  wisp: 'purple',
+  orbit: 'sky',
+  horns: 'pink',
+  beanie: 'blue',
+  jelly: 'magenta',
+  hop: 'pink',
+  // The twelve shapes, each in its own slot's colour.
+  round: 'blue',
+  squircle: 'sky',
+  tall: 'violet',
+  wide: 'teal',
+  egg: 'magenta',
+  dome: 'indigo',
+  hex: 'blue',
+  cloud: 'purple',
+  shield: 'violet',
+  peak: 'pink',
+  screen: 'slate',
+  octo: 'sky',
+};
+
+/** The shapes set's colour slots, 1..11, as colours. */
+const SLOTS: readonly StockAvatarId[] = [
+  'teal', 'sky', 'blue', 'blue', 'indigo', 'violet', 'violet', 'purple', 'magenta', 'pink', 'slate',
+];
+
+const SHAPES = new Set(['round', 'squircle', 'tall', 'wide', 'egg', 'dome', 'hex', 'cloud', 'shield', 'peak', 'screen', 'octo']);
+
+/** The part after `stock:`, current or legacy, as the colour to draw; null if neither. */
+export function stockAvatarId(key: string): StockAvatarId | null {
+  if (STOCK_AVATARS.some((a) => a.id === key)) return key as StockAvatarId;
+  const slot = /^([a-z]+)-(\d{1,2})$/.exec(key);
+  if (slot) {
+    const n = Number(slot[2]);
+    return SHAPES.has(slot[1]!) && n >= 1 && n <= SLOTS.length ? SLOTS[n - 1]! : null;
+  }
+  return LEGACY_AVATARS[key] ?? null;
+}
+
+/** FNV-1a, 32-bit. */
+function fnv1a(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Murmur3's finalizer. FNV-1a's low bits are weak for short ids that differ
+ * only in their last character (`bot_1`, `bot_2`), and the index below is
+ * taken from the low bits, so they are mixed first.
+ */
+function avalanche(x: number): number {
+  let h = x >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/**
+ * The colour a bot wears until someone picks one: a pure function of its id.
+ * No schema change and nothing to sync -- two clients agree without
+ * exchanging anything, and a rename leaves it alone. A test pins a few ids so
+ * a change here cannot quietly recolour every bot.
+ */
+export function autoAvatar(id: string): StockAvatarId {
+  return AUTO_AVATARS[avalanche(fnv1a(`face/${id}`)) % AUTO_AVATARS.length]!;
+}
+
+/**
+ * The colours the automatic pick draws from: every one but slate. Grey reads
+ * as "off" or "disabled" beside the others, so it is only worn when somebody
+ * chooses it (Brandon, 2026-11-01).
+ */
+const AUTO_AVATARS: readonly StockAvatarId[] = STOCK_AVATARS.map((a) => a.id).filter((id) => id !== 'slate');
 
 /** About 36KB of image. A 128px WebP is a tenth of that. */
 export const MAX_AVATAR_CHARS = 48_000;
@@ -70,8 +201,8 @@ export type AvatarKind =
 export function readAvatar(value: string | null | undefined): AvatarKind {
   if (!value) return { kind: 'none' };
   if (value.startsWith('stock:')) {
-    const id = value.slice('stock:'.length);
-    return STOCK_AVATARS.some((a) => a.id === id) ? { kind: 'stock', id: id as StockAvatarId } : { kind: 'invalid' };
+    const id = stockAvatarId(value.slice('stock:'.length));
+    return id ? { kind: 'stock', id } : { kind: 'invalid' };
   }
   return avatarProblem(value) === null ? { kind: 'image', src: value } : { kind: 'invalid' };
 }
@@ -85,8 +216,7 @@ export function readAvatar(value: string | null | undefined): AvatarKind {
 export function avatarProblem(value: string | null): string | null {
   if (value === null) return null;
   if (value.startsWith('stock:')) {
-    const id = value.slice('stock:'.length);
-    return STOCK_AVATARS.some((a) => a.id === id) ? null : 'That picture isn’t one of the stock avatars.';
+    return stockAvatarId(value.slice('stock:'.length)) ? null : 'That picture isn’t one of the stock avatars.';
   }
   if (value.length > MAX_AVATAR_CHARS) return 'That picture is too large. Choose a smaller one.';
   const m = RASTER.exec(value);

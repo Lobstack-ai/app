@@ -117,7 +117,7 @@ export function detectChallenge(input: ChallengeInput): Challenge | null {
 
 /** The one sentence a person is shown, and the one a bot is told when nobody passed it. */
 export function humanCheckReason(host: string): string {
-  return `${host} wants a human check — open it, complete the check, then Continue.`;
+  return `${host} wants a human check — complete it in the browser here, then Continue.`;
 }
 
 export function humanCheckSkipped(host: string, why: 'skipped' | 'timeout' | 'unattended' | 'unavailable' | 'still_blocked' | 'recent'): string {

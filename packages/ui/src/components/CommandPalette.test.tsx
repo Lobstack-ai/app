@@ -44,7 +44,7 @@ describe('the palette', () => {
     const doable = groups.find((g) => g.heading === 'Actions')!.entries;
     expect(doable.map((e) => e.label)).toEqual([
       'New agent',
-      'New channel',
+      'Start a team',
       'Add an app',
       'Browse skills',
       'Connected apps',

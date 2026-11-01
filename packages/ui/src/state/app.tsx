@@ -965,6 +965,18 @@ export class Actions {
     }
   }
 
+  /** Who leads a channel's team: the channel home's "Make lead" (`channel.update { leadBotId }`). */
+  async setChannelLead(channelId: Id, leadBotId: Id): Promise<Channel | null> {
+    try {
+      const channel = await this.transport.request('channel.update', { channelId, leadBotId });
+      this.store.putChannel(channel);
+      return channel;
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   /**
    * "Agents speak up" for a channel (agent channels, step 5): after an
    * answer, another member may offer to help with the next step.
@@ -2615,9 +2627,19 @@ export function useOptionalAppState(): AppState | null {
   );
 }
 
-/** Simple mode is on for this workspace (lib/uiMode.ts). */
+/**
+ * Plain words for everything inside, whatever the mode. A channel's "Waiting
+ * on you" (its home and the tray) is a list of things to say yes or no to,
+ * not a debugger: an approval there reads as Simple mode says it ("Use
+ * GitHub: rerun workflow", the arguments behind "Show details") in Advanced
+ * too. Nothing is hidden, only folded.
+ */
+export const PlainScope = createContext(false);
+
+/** Simple mode is on for this workspace (lib/uiMode.ts), or this part of the screen is plain (PlainScope). */
 export function useSimple(): boolean {
-  return useOptionalAppState()?.simple === true;
+  const plain = useContext(PlainScope);
+  return useOptionalAppState()?.simple === true || plain;
 }
 
 export function useAppState(): AppState {

@@ -2,16 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Artifact, LibraryEntry, MethodParams } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
-import { botHueStyle } from '../lib/botColor.js';
+import { previewKindFor } from '../lib/preview/formats.js';
+import { useMediaUrl, useSeen } from '../components/preview/hooks.js';
 import { formatBytes, formatRelative } from '../lib/format.js';
 import { artifactTarget, type ViewerTarget } from '../components/ArtifactViewer.js';
 import { openInCanvas } from '../components/Canvas.js';
 import { BotSigil } from '../components/Sigil.js';
 import { Select } from '../components/Select.js';
 import { Page, Search } from '../components/Icon.js';
-import { SkeletonTable } from '../components/Skeleton.js';
+import { Skeleton } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
+import { KindGlyph, exportLabels, fileKind, kindWord, plainName, type FileKind } from './libraryKinds.js';
 import './views.css';
 import './library.css';
 
@@ -41,18 +43,34 @@ export function entryTarget(e: LibraryEntry): ViewerTarget {
   return { ...artifactTarget(e.artifact), versions: e.versions.map(artifactTarget) };
 }
 
-/** What kind of file, in a word, for the icon's caption. */
-function typeWord(a: Artifact): string {
-  const n = a.name.toLowerCase();
-  if (/markdown/.test(a.mediaType) || n.endsWith('.md')) return 'Page';
-  if (/wordprocessingml/.test(a.mediaType) || n.endsWith('.docx')) return 'Word';
-  if (/pdf/.test(a.mediaType) || n.endsWith('.pdf')) return 'PDF';
-  if (/csv/.test(a.mediaType) || n.endsWith('.csv')) return 'CSV';
-  if (a.mediaType.startsWith('image/')) return 'Image';
-  const ext = n.includes('.') ? n.slice(n.lastIndexOf('.') + 1) : '';
-  return ext ? ext.toUpperCase().slice(0, 4) : 'File';
+/**
+ * The row's picture: the image itself for a raster image, fetched once the row
+ * is near the screen, and otherwise the glyph for its kind.
+ */
+function Thumb({ a, kind }: { a: Artifact; kind: FileKind }): JSX.Element {
+  const ref = useRef<HTMLSpanElement>(null);
+  const raster = previewKindFor(a.mediaType, a.name) === 'image';
+  const seen = useSeen(ref);
+  const { value: url } = useMediaUrl(a.sha256, a.mediaType, a.name, raster && seen);
+  return (
+    <span ref={ref} className={`lib__thumb lib__thumb--${kind}${url ? ' has-image' : ''}`} aria-hidden="true">
+      {url ? <img src={url} alt="" draggable={false} /> : <KindGlyph kind={kind} />}
+    </span>
+  );
 }
 
+function fullDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/*
+ * One list, not a table with chips on top of it. Each row is: a thumbnail,
+ * the title on its own line (nothing ever drawn over it), and under it the
+ * kind in a word, its versions and its other formats -- all in the flow, so a
+ * long title ellipsises and never runs under a chip. The size and the raw
+ * file name are for Advanced; Simple shows what a person asked for.
+ */
 export function LibraryRows({
   entries,
   onOpen,
@@ -64,73 +82,104 @@ export function LibraryRows({
 }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const advanced = !state.simple;
   return (
-    <div className="lib" role="table" aria-label="Library">
+    <div className={`lib${advanced ? ' lib--advanced' : ''}`} role="table" aria-label="Library">
       <div className="lib__row lib__row--head" role="row">
-        <span role="columnheader" className="lib__h-name">Name</span>
+        <span role="columnheader" className="lib__main">Name</span>
         <span role="columnheader" className="lib__bot">Agent</span>
         <span role="columnheader" className="lib__thread">Conversation</span>
-        <span role="columnheader" className="lib__num lib__when">Updated</span>
-        <span role="columnheader" className="lib__num lib__size">Size</span>
+        <span role="columnheader" className="lib__when">Updated</span>
+        {advanced ? <span role="columnheader" className="lib__size">Size</span> : null}
       </div>
       {entries.map((e) => {
         const a = e.artifact;
         const bot = botById(state, e.botId);
+        const kind = fileKind(a);
+        const title = a.title || plainName(a.name);
+        const labels = exportLabels(e.exports);
         return (
           <div key={a.id} className="lib__row" role="row">
-            <button type="button" className="lib__name" role="cell" onClick={() => onOpen(e)}>
-              <span className="lib__icon" aria-hidden="true">
-                <Page size={15} />
-                <span className="lib__type">{typeWord(a)}</span>
+            <div className="lib__main" role="cell">
+              <Thumb a={a} kind={kind} />
+              <button type="button" className="lib__open" onClick={() => onOpen(e)} title={title}>
+                {title}
+              </button>
+              <span className="lib__meta">
+                <span className="lib__kind">{kindWord(kind)}</span>
+                {e.versions.length > 0 ? <span>{e.versions.length + 1} versions</span> : null}
+                {e.exports.length > 0 ? (
+                  <span className="lib__also">
+                    <span>Also as</span>
+                    {e.exports.map((x, i) => (
+                      <button
+                        key={x.id}
+                        type="button"
+                        className="lib__export"
+                        title={`Open ${x.name}`}
+                        onClick={() => onOpenFile?.(artifactTarget(x))}
+                      >
+                        {labels[i]}
+                      </button>
+                    ))}
+                  </span>
+                ) : null}
+                {advanced ? <span className="lib__file">{a.name}</span> : null}
               </span>
-              <span className="lib__names">
-                <span className="lib__title">{a.title || a.name}</span>
-                <span className="lib__file">
-                  {a.title ? a.name : `${typeWord(a)} file`}
-                  {e.versions.length > 0 ? (
-                    <span className="lib__versions">{e.versions.length + 1} versions</span>
-                  ) : null}
-                </span>
-              </span>
-            </button>
-            {e.exports.length > 0 ? (
-              <span className="lib__exports">
-                {e.exports.map((x) => (
-                  <button
-                    key={x.id}
-                    type="button"
-                    className="lib__export"
-                    title={`Open ${x.name}`}
-                    onClick={() => onOpenFile?.(artifactTarget(x))}
-                  >
-                    {typeWord(x)}
-                  </button>
-                ))}
-              </span>
-            ) : null}
-            <span className="lib__bot" role="cell" style={botHueStyle(e.botId)} title={bot?.name}>
-              <BotSigil id={e.botId} name={bot?.name} size={18} />
-              <span>{bot?.name ?? 'An agent'}</span>
+            </div>
+            <span className="lib__bot" role="cell" title={bot?.name}>
+              <BotSigil id={e.botId} name={bot?.name} size={20} />
+              <span className="lib__bot-name">{bot?.name ?? 'An agent'}</span>
             </span>
             <span role="cell" className="lib__thread">
               <button
                 type="button"
                 className="lib__link"
-                title={e.threadTitle}
+                title={e.threadTitle || 'Untitled conversation'}
                 onClick={() => void actions.openThread(e.threadId)}
               >
                 {e.threadTitle || 'Untitled conversation'}
               </button>
             </span>
-            <span role="cell" className="lib__num lib__when">
+            <span role="cell" className="lib__when" title={fullDate(a.createdAt)}>
               {formatRelative(a.createdAt)}
             </span>
-            <span role="cell" className="lib__num lib__size">
-              {formatBytes(a.bytes)}
-            </span>
+            {advanced ? (
+              <span role="cell" className="lib__size">
+                {formatBytes(a.bytes)}
+              </span>
+            ) : null}
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** The list's own shape while it loads, so nothing moves when it lands. */
+function LibrarySkeleton(): JSX.Element {
+  return (
+    <div className="lib lib--loading" role="status" aria-busy="true">
+      <span className="sr-only">Loading the library</span>
+      {[62, 48, 70, 40, 56, 44].map((w, i) => (
+        <div key={i} className="lib__row" aria-hidden="true">
+          <div className="lib__main">
+            <Skeleton className="lib__thumb" w={40} h={40} />
+            <Skeleton className="lib__open" w={`${w}%`} h={11} />
+            <Skeleton className="lib__meta" w={`${w / 2}%`} h={9} />
+          </div>
+          <span className="lib__bot">
+            <Skeleton w={20} h={20} />
+            <Skeleton w="50%" h={9} />
+          </span>
+          <span className="lib__thread">
+            <Skeleton w="60%" h={9} />
+          </span>
+          <span className="lib__when">
+            <Skeleton w="70%" h={9} />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -188,9 +237,9 @@ export function Library(): JSX.Element {
         </p>
       </header>
 
-      <div className="page__body">
+      <div className="page__body lib-page">
         <div className="lib-tools">
-          <div className="segmented" role="radiogroup" aria-label="Show" ref={kindSeg}>
+          <div className="segmented lib-tools__tabs" role="radiogroup" aria-label="Show" ref={kindSeg}>
             {KINDS.map(([k, label]) => (
               <button
                 key={k}
@@ -215,29 +264,52 @@ export function Library(): JSX.Element {
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          <Select
-            className="lib-tools__bot"
-            ariaLabel="Agent"
-            value={botId}
-            onChange={setBotId}
-            options={[{ value: '', label: 'All agents' }, ...bots.map((b) => ({ value: b.id, label: b.name }))]}
-          />
-          {conversations.length > 1 || threadId ? (
+          <div className="lib-tools__filters">
             <Select
-              className="lib-tools__bot"
-              ariaLabel="Conversation"
-              value={threadId}
-              onChange={setThreadId}
-              options={[{ value: '', label: 'All conversations' }, ...conversations.map(([value, label]) => ({ value, label }))]}
+              className="lib-tools__filter"
+              ariaLabel="Agent"
+              value={botId}
+              onChange={setBotId}
+              options={[{ value: '', label: 'All agents' }, ...bots.map((b) => ({ value: b.id, label: b.name }))]}
             />
-          ) : null}
+            {conversations.length > 1 || threadId ? (
+              <Select
+                className="lib-tools__filter"
+                ariaLabel="Conversation"
+                value={threadId}
+                onChange={setThreadId}
+                options={[
+                  { value: '', label: 'All conversations' },
+                  ...conversations.map(([value, label]) => ({ value, label })),
+                ]}
+              />
+            ) : null}
+          </div>
         </div>
 
         {entries === null ? (
-          <SkeletonTable label="Loading the library" />
+          <LibrarySkeleton />
         ) : entries.length === 0 ? (
           filtered ? (
-            <EmptyState tight glyph={<Search />} title="Nothing matches." />
+            <EmptyState
+              tight
+              glyph={<Search />}
+              title="Nothing matches."
+              note="Try another name, or show everything again."
+              action={
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setQuery('');
+                    setBotId('');
+                    setThreadId('');
+                  }}
+                >
+                  Clear filters
+                </button>
+              }
+            />
           ) : (
             <EmptyState
               tight

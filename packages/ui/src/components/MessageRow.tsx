@@ -3,7 +3,7 @@ import type { Artifact, Attachment, Bot, DispatchRefusal, Id, Message } from '@h
 import { useActions, useAppState, useArtifacts, useAttachments, useFileResolver, useMessage } from '../state/app.js';
 import { firstHeading, parseHistoryLink, parseMarkdown } from '@harness/core';
 import type { Actions } from '../state/app.js';
-import { botById } from '../state/store.js';
+import { botById, channelById } from '../state/store.js';
 import { formatBytes, formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, saveBytesAs } from '../lib/attachmentUrl.js';
@@ -147,11 +147,18 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const run = human ? undefined : state.runs.find((r) => r.messageId === message.id);
   const place = human ? null : relayPlaceOf(parent, message.id);
   const after = place?.after ? botById(state, place.after) : undefined;
-  const thinking = run ? reasoningSteps(state.runDetails[run.id]?.steps) : [];
+  /*
+   * In a team's conversation the reasoning of a finished reply is folded
+   * into its run's "Details" (RunCard's QuietRun) with the rest of how it was
+   * made; while the reply is still being written it shows here, live.
+   */
+  const inTeam = channelById(state, state.thread?.channelId)?.kind === 'channel';
+  const thinkingLive = !message.bodyMd && run?.status === 'running';
+  const thinking = run && (!inTeam || thinkingLive) ? reasoningSteps(state.runDetails[run.id]?.steps) : [];
 
   return (
     <article
-      className={`msg ${human ? 'msg--human' : 'msg--bot'}${message.decidedAt ? ' is-decision' : ''}`}
+      className={`msg ${human ? 'msg--human' : 'msg--bot'}${message.decidedAt ? ' is-decision' : ''}${inTeam ? ' msg--team' : ''}`}
       data-message-id={message.id}
     >
       <header className="msg__head">
@@ -210,7 +217,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
       {message.jobId && !human ? (
         <JobCard jobId={message.jobId} />
       ) : null}
-      {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run?.effort ?? null} live={!message.bodyMd && run?.status === 'running'} /> : null}
+      {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run?.effort ?? null} live={thinkingLive} /> : null}
       <div className="msg__body" hidden={Boolean(message.jobId && !human)}>
         {message.bodyMd ? (
           body.trim() ? (

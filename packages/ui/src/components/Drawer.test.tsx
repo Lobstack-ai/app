@@ -62,17 +62,17 @@ describe('the channel drawer', () => {
   it('offers every bot, ticked according to membership', () => {
     const html = render(['bot_a', 'bot_b']);
     expect(html).toContain('#incidents');
-    expect(html).toContain('2 agents in it');
+    expect(html).toContain('2 agents on it');
     expect(html).toContain('Ada');
     expect(html).toContain('Iris');
     expect((html.match(/type="checkbox" checked=""/g) ?? []).length).toBe(2);
   });
 
   /* The checkbox is not decoration, so the copy says what it decides. */
-  it('says what being in the channel is worth', () => {
+  it('says what being on the team is worth', () => {
     const html = render(['bot_a']);
-    expect(html).toContain('@mention');
-    expect(html).toContain('answered by nobody');
+    expect(html).toContain('Who’s on this team');
+    expect(html).toContain('does not see this team at all');
   });
 
   /*
@@ -82,7 +82,7 @@ describe('the channel drawer', () => {
    */
   it('will not let the last member be removed', () => {
     const html = render(['bot_a']);
-    expect(html).toContain('The last member stays.');
+    expect(html).toContain('The last agent stays');
     expect(html).toContain('disabled="" checked=""');
   });
 });

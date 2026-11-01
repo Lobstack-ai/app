@@ -68,6 +68,8 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   edit_file: ['Edit a file', 'Edited a file'],
   apply_patch: ['Change files', 'Changed files'],
   list_files: ['List files', 'Listed files'],
+  list_library_files: ['Look through the files', 'Looked through the files'],
+  read_library_file: ['Read a file', 'Read a file'],
   list_directory: ['List a folder', 'Listed a folder'],
   grep: ['Search the files', 'Searched the files'],
   glob: ['Find files', 'Found files'],
@@ -83,7 +85,7 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   send_message: ['Send a message', 'Sent a message'],
   post_message: ['Post a message', 'Posted a message'],
   post_to_channel: ['Post in a channel', 'Posted in a channel'],
-  read_channel: ['Read a channel', 'Read a channel'],
+  read_channel: ['Read the team’s conversations', 'Read the team’s conversations'],
   query_table: ['Look in a table', 'Looked in a table'],
   click: ['Click on the page', 'Clicked on the page'],
   type: ['Type on the page', 'Typed on the page'],
@@ -95,7 +97,11 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   request_connector: ['Ask for an app', 'Asked for an app'],
   list_connectors: ['Check its apps', 'Checked its apps'],
   attach_skill: ['Add a skill', 'Added a skill'],
-  update_brief: ['Update the channel brief', 'Updated the channel brief'],
+  update_brief: ['Update the team notes', 'Updated the team notes'],
+  /* A team's own moves (agent channels): said as what a teammate does. */
+  split_work: ['Share out the work', 'Shared out the work'],
+  ask_teammate: ['Ask a teammate', 'Asked a teammate'],
+  ask_human: ['Ask you', 'Asked you'],
   list_skills: ['Look for a skill', 'Looked for a skill'],
 };
 
@@ -311,7 +317,29 @@ function briefStep(argsJson: string | undefined): string {
   if (kind === 'fact') return 'Noted a fact for the team';
   if (kind === 'question') return 'Added an open question';
   if (typeof a.resolve === 'string') return 'Marked a question answered';
-  return 'Updated the channel brief';
+  return 'Updated the team notes';
+}
+
+/**
+ * "Read “Q3 review”": the file by the name a person sees in the Library. The
+ * result's title (or name) once the read is back; before that, what the agent
+ * asked for, unless that is an id, which says nothing to a person.
+ */
+function libraryReadStep(argsJson: string | undefined, resultJson: string | null | undefined): string {
+  const parse = (j: string | null | undefined): Record<string, unknown> => {
+    try {
+      const v = JSON.parse(j ?? '{}') as unknown;
+      return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const r = parse(resultJson);
+  const asked = parse(argsJson).file;
+  const pick = [r.title, r.name, asked].find((v): v is string => typeof v === 'string' && v.trim() !== '' && !/^(art|att)_[A-Za-z0-9]+$/.test(v.trim()));
+  if (!pick) return 'Read a file';
+  const name = pick.replace(/\s+/g, ' ').trim();
+  return `Read “${name.length > 60 ? `${name.slice(0, 59).trimEnd()}…` : name}”`;
 }
 
 /**
@@ -319,10 +347,14 @@ function briefStep(argsJson: string | undefined): string {
  * when the runtime wrote it (orchestrator.ts) -- that one is humanised -- and
  * a sentence when a person or a plan wrote it, which is kept.
  */
-export function stepLabel(summary: string, call?: { server: string; tool: string; argsJson?: string } | null): string {
+export function stepLabel(
+  summary: string,
+  call?: { server: string; tool: string; argsJson?: string; resultJson?: string | null } | null,
+): string {
   const raw = summary.trim();
   if (call && (raw === `${call.server}/${call.tool}` || raw === call.tool || raw === '')) {
     if (call.tool === 'update_brief' && OWN.has(call.server.toLowerCase())) return briefStep(call.argsJson);
+    if (call.tool === 'read_library_file' && OWN.has(call.server.toLowerCase())) return libraryReadStep(call.argsJson, call.resultJson);
     return humanTool(call.server, call.tool, 'past');
   }
   const id = splitToolId(raw);

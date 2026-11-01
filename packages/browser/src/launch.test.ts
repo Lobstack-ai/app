@@ -6,10 +6,15 @@ import {
   channelPaths,
   downloadedChromiums,
   findSystemBrowser,
+  forgetWindow,
   KEYCHAIN_MARKER,
   launchPersistent,
   launchTargets,
+  markPrefersWindow,
+  prefersWindow,
+  startsInWindow,
   usesOsKeychain,
+  WINDOW_MARKER,
   type LaunchTarget,
 } from './launch.js';
 
@@ -186,6 +191,44 @@ describe('Chromium keeps a new profile’s key in the OS keychain', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('a window on the person’s computer', () => {
+  it('never by default: the browser lives in the canvas', () => {
+    expect(startsInWindow({ headless: true, wanted: false, chosen: false, canShow: true })).toBe(false);
+    expect(startsInWindow({ headless: true, wanted: false, chosen: false, canShow: false })).toBe(false);
+  });
+
+  it('only when the person asked, here or for this profile before, and there is a screen', () => {
+    expect(startsInWindow({ headless: true, wanted: true, chosen: false, canShow: true })).toBe(true);
+    expect(startsInWindow({ headless: true, wanted: false, chosen: true, canShow: true })).toBe(true);
+    expect(startsInWindow({ headless: true, wanted: true, chosen: true, canShow: false })).toBe(false);
+    /* --headed / HARNESS_BROWSER_HEADED: a developer said so. */
+    expect(startsInWindow({ headless: false, wanted: false, chosen: false, canShow: false })).toBe(true);
+  });
+
+  it('does not read the old marker a check used to write by itself, and forgets the new one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'win-'));
+    try {
+      writeFileSync(join(dir, '.lobstack-show-window'), 'old');
+      expect(prefersWindow(dir)).toBe(false);
+      markPrefersWindow(dir);
+      expect(WINDOW_MARKER).not.toBe('.lobstack-show-window');
+      expect(prefersWindow(dir)).toBe(true);
+      forgetWindow(dir);
+      expect(prefersWindow(dir)).toBe(false);
+      forgetWindow(dir); // twice is fine
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the server starts headless unless told otherwise', async () => {
+    const { parseArgs } = await import('./config.js');
+    expect(parseArgs([], {}).headless).toBe(true);
+    expect(parseArgs(['--headed'], {}).headless).toBe(false);
+    expect(parseArgs([], { HARNESS_BROWSER_HEADED: '1' }).headless).toBe(false);
   });
 });
 

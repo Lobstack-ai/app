@@ -61,7 +61,6 @@ import {
   BROWSER_SERVER,
   COMPUTER_SESSION_MS,
   type DesktopAction,
-  isEditableText,
   allowedUnder,
   type Restriction,
   type ConnectorResult,
@@ -2228,14 +2227,8 @@ export class Orchestrator {
       },
       /* The same directory the engine is told is "here". */
       workingDir: workspaceDir,
-      /* `read_file`: a file's words from the blob store, text kinds only. */
-      readArtifactText: this.opts.attachmentDir
-        ? (artifact) => {
-            if (!isEditableText(artifact.mediaType, artifact.name) || !artifact.sha256) return null;
-            const data = readAttachment(this.opts.attachmentDir!, artifact.sha256);
-            return data ? data.toString('utf8') : null;
-          }
-        : null,
+      /* `read_library_file`: a file's bytes from the blob store; no folder or repo involved. */
+      readStoredFile: this.opts.attachmentDir ? (sha256) => readAttachment(this.opts.attachmentDir!, sha256) : null,
       publishArtifact: (file) => {
         const run = current();
         return this.publishArtifact({

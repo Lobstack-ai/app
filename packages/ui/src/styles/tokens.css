@@ -210,6 +210,28 @@
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
 
+  /* --- Lob, the agent mascot (2026-10-31) ---------------------------
+     Every agent is the same character in a colour of its own, drawn
+     straight on the UI with no tile. Eleven colours, saturated and far
+     apart, because colour is the only thing that tells two agents apart.
+     No red (errors) and no gold (a person's yes); apricot is the one warm
+     hue and calm.test.ts allows exactly it. Light is tuned separately: the
+     same hues, deeper, so the body holds against white and the dark eyes
+     still read.                                                       */
+  --lob-eye: #0b0d12;
+  --lob-shine: #ffffff;
+  --lob-blue: #6f95f7;
+  --lob-teal: #1fa8ac;
+  --lob-violet: #a083f5;
+  --lob-apricot: #f39a54;
+  --lob-sky: #5ec0f0;
+  --lob-magenta: #e070d4;
+  --lob-indigo: #7f80f3;
+  --lob-mint: #5ce0cc;
+  --lob-purple: #c47ae6;
+  --lob-pink: #f07ac4;
+  --lob-slate: #9aa6bd;
+
   /* --- type ---------------------------------------------------------
      One sans carries the interface. Mono appears ONLY where the content
      is genuinely code: a diff, a command, a fenced block, an inline
@@ -468,6 +490,20 @@
     --agent-mark-2: #8b8b92;
     --agent-ring: #0f0f10;
 
+    --lob-eye: #10131a;
+    --lob-shine: #ffffff;
+    --lob-blue: #3b6fe0;
+    --lob-teal: #0b7f86;
+    --lob-violet: #7a55e0;
+    --lob-apricot: #e57a26;
+    --lob-sky: #1f97d4;
+    --lob-magenta: #c23cb3;
+    --lob-indigo: #5552d6;
+    --lob-mint: #19b8a3;
+    --lob-purple: #9b44cc;
+    --lob-pink: #d6449f;
+    --lob-slate: #5d6a85;
+
     --overlay: rgba(24, 24, 32, 0.32);
 
   --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.06);
@@ -555,6 +591,20 @@
   --agent-mark: #5c5c60;
   --agent-mark-2: #8b8b92;
   --agent-ring: #0f0f10;
+
+  --lob-eye: #10131a;
+  --lob-shine: #ffffff;
+  --lob-blue: #3b6fe0;
+  --lob-teal: #0b7f86;
+  --lob-violet: #7a55e0;
+  --lob-apricot: #e57a26;
+  --lob-sky: #1f97d4;
+  --lob-magenta: #c23cb3;
+  --lob-indigo: #5552d6;
+  --lob-mint: #19b8a3;
+  --lob-purple: #9b44cc;
+  --lob-pink: #d6449f;
+  --lob-slate: #5d6a85;
 
   --overlay: rgba(24, 24, 32, 0.32);
 
@@ -647,6 +697,20 @@
   --agent-mark: #a3a6ad;
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
+
+  --lob-eye: #0b0d12;
+  --lob-shine: #ffffff;
+  --lob-blue: #6f95f7;
+  --lob-teal: #1fa8ac;
+  --lob-violet: #a083f5;
+  --lob-apricot: #f39a54;
+  --lob-sky: #5ec0f0;
+  --lob-magenta: #e070d4;
+  --lob-indigo: #7f80f3;
+  --lob-mint: #5ce0cc;
+  --lob-purple: #c47ae6;
+  --lob-pink: #f07ac4;
+  --lob-slate: #9aa6bd;
 
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */

@@ -202,6 +202,75 @@
   color: var(--text-muted);
 }
 
+/* The card's "⋯": Make lead, Remove. Over the card's top right corner, quiet
+   until the card is pointed at, like a message's own actions. */
+.tcard-wrap {
+  position: relative;
+}
+
+.tcard-wrap .tcard {
+  padding-right: calc(var(--s-4) + 24px);
+}
+
+.tcard__menu {
+  position: absolute;
+  top: var(--s-2);
+  right: var(--s-2);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.tcard-wrap:hover .tcard__menu,
+.tcard__menu:focus-within,
+.tcard__menu:has([aria-expanded='true']) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tcard__menu {
+    opacity: 1;
+  }
+}
+
+.tcard__menu .menu__btn {
+  width: 28px;
+  height: 28px;
+}
+
+/* "Add an agent": the team's last card, drawn as an empty place at the table. */
+.tcard-wrap--add .menu {
+  display: flex;
+  height: 100%;
+}
+
+.tcard.tcard--add {
+  align-items: center;
+  justify-content: center;
+  min-height: 5.5rem;
+  padding-right: var(--s-4);
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+}
+
+.tcard.tcard--add:hover,
+.tcard.tcard--add[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.tcard--add__plus {
+  display: grid;
+  place-items: center;
+}
+
+.tcard-wrap--add .menu__pop {
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
 /* ---- The brief -------------------------------------------------------- */
 
 .chome-brief__lede {
@@ -212,6 +281,15 @@
 
 .brief-group + .brief-group {
   margin-top: var(--s-5);
+}
+
+/* An empty group is only its "Add …" link: close up under the one above. */
+.brief-group + .brief-group.is-empty {
+  margin-top: var(--s-2);
+}
+
+.brief-group.is-empty .brief-group__add {
+  margin-top: 0;
 }
 
 .brief-group__title {

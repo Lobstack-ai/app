@@ -9,6 +9,7 @@ import { useActions, useAppState, useSimple } from '../state/app.js';
 import { stepLabel } from '../lib/toolNames.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
 import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
+import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import './runcard.css';
 import { CommandOutput, shellResultOf } from './CommandOutput.js';
 import { Tooltip } from './Tooltip.js';
@@ -132,17 +133,34 @@ function InjectionNote({ matches }: { matches: NonNullable<ToolCall['injection']
   );
 }
 
+/**
+ * A step said in words, for a team's conversation in Advanced (RunCard's
+ * `quiet`): "Read a file", not `harness/read_file`; "Thought it through", not
+ * "Model call". The id and the model stay one hover away, as the step's
+ * tooltip.
+ */
+export function plainStep(step: Pick<Step, 'kind' | 'summary'>, call: ToolCall | undefined): string {
+  if (call) return stepLabel(step.summary, call);
+  if (step.kind === 'think' && /^Model call\b/.test(step.summary)) return 'Thought it through';
+  if (step.kind === 'think' && step.summary === 'Thinking') return 'Thought it through';
+  if (step.kind === 'message') return 'Wrote the reply';
+  return stepLabel(step.summary, null);
+}
+
 function StepRow({
   step,
   toolCall,
   runId,
   index,
+  plain = false,
 }: {
   step: Step;
   toolCall: ToolCall | undefined;
   runId: string;
   /** Position in the trace, 1-based. The daemon's ordinals start at zero. */
   index: number;
+  /** Plain names, no model column, no "estimated" (a team's conversation in Advanced). */
+  plain?: boolean;
 }): JSX.Element {
   const actions = useActions();
   const simple = useSimple();
@@ -164,8 +182,18 @@ function StepRow({
       </Tooltip>
       {/* Simple mode says what the call did ("Read a file"), not its id
           (`filesystem/read_file`); the id is still the tooltip. */}
-      <span className="step__text" title={simple && toolCall ? `${toolCall.server}/${toolCall.tool}` : undefined}>
-        {simple ? stepLabel(step.summary, toolCall) : step.summary}
+      <span
+        className="step__text"
+        title={
+          plain
+            ? [toolCall ? `${toolCall.server}/${toolCall.tool}` : step.summary, step.model].filter(Boolean).join(' · ')
+            : simple && toolCall
+              ? `${toolCall.server}/${toolCall.tool}`
+              : undefined
+        }
+      >
+        {plain ? plainStep(step, toolCall) : simple ? stepLabel(step.summary, toolCall) : step.summary}
+        {plain && failed ? <span className="step__failed"> — didn’t work</span> : null}
       </span>
       {toolCall?.injection ? (
         <span className="step__flag" title={INJECTION_WARNING}>
@@ -173,11 +201,11 @@ function StepRow({
         </span>
       ) : null}
       {/* The model id per step is for advanced mode; simple keeps "Routed to …" under the reply. */}
-      <span className="step__model">{simple ? '' : step.model ?? ''}</span>
+      <span className="step__model">{simple || plain ? '' : step.model ?? ''}</span>
       <span className="step__cost">
         {step.costUsd > 0 ? formatUsd(step.costUsd) : ''}
         {/* Only the Gateway's own figure goes unmarked. */}
-        {step.costUsd > 0 && step.costBasis !== 'metered' && !simple ? <span className="step__est"> estimated</span> : null}
+        {step.costUsd > 0 && step.costBasis !== 'metered' && !simple && !plain ? <span className="step__est"> estimated</span> : null}
       </span>
     </>
   );
@@ -273,9 +301,11 @@ function StepRow({
             onClick={() => void actions.resumeFromStep(runId, step.id)}
           >
             <Refresh />
-            Resume from here
+            {plain ? 'Try again from here' : 'Resume from here'}
           </button>
-          <span className="hint">Starts again from step {index}, keeping what came before.</span>
+          <span className="hint">
+            {plain ? 'Keeps everything before this step.' : `Starts again from step ${index}, keeping what came before.`}
+          </span>
         </div>
       ) : null}
     </li>
@@ -290,7 +320,15 @@ function StepRow({
  * answer. Expanded it becomes an indented list of steps, and a tool step can
  * open once more onto what was actually sent and returned.
  */
-export function RunCard({ run }: { run: Run }): JSX.Element | null {
+export function RunCard({ run, quiet = false }: {
+  run: Run;
+  /**
+   * A team's conversation (a channel) in Advanced: one quiet "Details" under
+   * the reply instead of a status line, a model line and a reasoning toggle.
+   * Everything is still there, folded into it.
+   */
+  quiet?: boolean;
+}): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const simple = useSimple();
@@ -386,6 +424,8 @@ export function RunCard({ run }: { run: Run }): JSX.Element | null {
       </section>
     );
   }
+
+  if (quiet) return <QuietRun run={run} parts={parts} flagged={flagged} />;
 
   return (
     <section className={`run run--${run.status}${open ? ' is-open' : ''}`}>
@@ -495,6 +535,125 @@ export function RunCard({ run }: { run: Run }): JSX.Element | null {
               {runSaving.note ? <span className="run__saving-note">{runSaving.note}</span> : null}
             </p>
           ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * A run under a reply in a team's conversation, in Advanced (Brandon,
+ * 2026-10-30: "it still seems technical to use"). Three lines used to sit
+ * under every answer -- "› Thinking", "Done · 6 steps · 6.0s · $0.023",
+ * "Answered by Claude Sonnet 5" -- which in a group chat is the machinery
+ * talking louder than the teammate. Now: while it works, what it is doing in
+ * plain words, and Stop; when it needs you or broke, it says so; when it is
+ * done, one quiet "Details". Opened, Details is everything that was there
+ * before -- the reasoning, which model answered and why, the status line,
+ * each step by a plain name (its id and model on hover), the tokens and the
+ * way into the whole run.
+ */
+function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged: number }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const detail = state.runDetails[run.id];
+  const open = state.expandedRuns[run.id] === true;
+  const steps = detail?.steps ?? [];
+  const live = LIVE.includes(run.status);
+  const status = STATUS[run.status];
+  const thinking = reasoningSteps(steps);
+  const priced = steps.filter((s) => s.model && s.costUsd > 0);
+  const metered = priced.length > 0 && priced.every((s) => s.costBasis === 'metered');
+  const latest = [...steps].reverse().find((s) => s.kind === 'tool');
+  const doing = latest ? stepLabel(latest.summary, detail?.toolCalls.find((t) => t.stepId === latest.id)) : null;
+  /*
+   * What the line says before "Details": only what the person would want to
+   * know at a glance. While it works with no step to name, nothing: the
+   * reply's own "Working" already says so, as in Simple.
+   */
+  const now =
+    run.status === 'running' || run.status === 'queued'
+      ? doing && !doing.startsWith('Used ')
+        ? `${doing}…`
+        : null
+      : run.status === 'done'
+        ? null
+        : status.label;
+
+  return (
+    <section className={`run run--${run.status} run--quiet${open ? ' is-open' : ''}`}>
+      <div className="run__head">
+        {now ? (
+          <span className={`run__line run__line--${status.tone} run__line--plain`} aria-live="polite">
+            <span className={live ? 'shimmer run__status' : 'run__status'}>{now}</span>
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className="run__details"
+          onClick={() => void actions.toggleRun(run.id)}
+          aria-expanded={open}
+        >
+          <span className="run__caret" aria-hidden="true">
+            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </span>
+          Details
+        </button>
+        {live && steps.some((s) => s.summary.startsWith('browser/browser_')) ? (
+          <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
+            Watch the Browser
+          </button>
+        ) : null}
+        {!live && steps.some((s) => s.screenshotSha) ? (
+          <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
+            Replay the Browser
+          </button>
+        ) : null}
+        {live ? (
+          <button type="button" className="run__stop" onClick={() => void actions.interrupt(run.id)}>
+            Stop
+          </button>
+        ) : null}
+      </div>
+
+      {flagged > 0 ? (
+        <p className="run__flag">
+          Something the agent read contained text that looks like an instruction to it. Read its next
+          request carefully before you approve it.
+        </p>
+      ) : null}
+
+      <RunError run={run} />
+
+      {open ? (
+        <div className="run__body">
+          {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run.effort ?? null} live={false} /> : null}
+          {(run.status === 'done' || run.status === 'cancelled') && run.route ? <RouteLine run={run} models={state.models} /> : null}
+          <p className="run__facts">{parts.join(' · ')}</p>
+          {steps.length === 0 ? (
+            <p className="run__loading">{live ? 'Getting started…' : 'Nothing was recorded for this one.'}</p>
+          ) : (
+            <ol className="steps">
+              {steps.map((step, i) => (
+                <StepRow
+                  key={step.id}
+                  step={step}
+                  index={i + 1}
+                  toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
+                  runId={run.id}
+                  plain
+                />
+              ))}
+            </ol>
+          )}
+          <p className="run__foot">
+            {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out · {formatTokens(run.tokensCached)} cached ·{' '}
+            {metered ? 'cost metered by the Lobstack Gateway' : 'cost estimated from published rates'}
+            {' · '}
+            <button type="button" className="linkish run__open" onClick={() => actions.setView({ kind: 'run', runId: run.id })}>
+              Open the full record
+            </button>
+          </p>
         </div>
       ) : null}
     </section>

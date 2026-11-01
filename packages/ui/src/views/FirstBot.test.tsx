@@ -336,17 +336,17 @@ describe('a template’s skills, resolved against this workspace', () => {
      * These passed `name` and no `id`, and with no id BotSigil renders its
      * neutral placeholder -- so all of them showed the same generic tile and the
      * grid was a wall of identical marks. Keyed on the template's id, each has
-     * its own figure and hue.
+     * its own character.
      */
     const html = renderToStaticMarkup(
       <Catalogue onPick={() => undefined} onBack={() => undefined} />,
     );
     expect(html).not.toContain('sigil--blank');
-    /* Monochrome since 2026-10-14: each card is told apart by its monogram,
-       and no per-agent hue reaches the DOM. */
+    /* Since 2026-10-30 each card is Lob in a colour chosen from
+       the template id, and no per-agent hue is written inline. */
     expect(html).not.toMatch(/--bot-\d+/);
-    const letters = new Set([...html.matchAll(/sigil--monogram[^>]*><span aria-hidden="true">(.)</g)].map((m) => m[1]));
-    expect(letters.size).toBeGreaterThan(3);
+    const faces = new Set([...html.matchAll(/data-colour="([a-z]+)"/g)].map((m) => m[1]));
+    expect(faces.size).toBeGreaterThan(3);
   });
 });
 

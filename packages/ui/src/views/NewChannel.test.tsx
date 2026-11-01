@@ -49,36 +49,36 @@ describe('the new-channel form', () => {
    */
   it('cannot be created empty', () => {
     const html = render([bot('bot_a', 'Ada')]);
-    expect(html).toContain('disabled="">Create channel</button>');
+    expect(html).toContain('disabled="">Create team</button>');
     expect(html).toContain('Lower case, no spaces');
   });
 
   /* Membership is the point of the screen, so it says what ticking one does. */
-  it('says what putting a bot in a channel actually does', () => {
+  it('says what putting an agent on a team does', () => {
     const html = render([bot('bot_a', 'Ada'), bot('bot_b', 'Iris')]);
-    expect(html).toContain('Who is in it');
+    expect(html).toContain('Who’s on it');
     expect(html).toContain('Ada');
     expect(html).toContain('Iris');
-    expect(html).toContain('will offer these agents and no others');
+    expect(html).toContain('the right one answers');
   });
 
   /* A channel needs somebody in it, and with no bots there is nobody. */
   it('says so when there are no bots to put in it', () => {
     const html = render([]);
     expect(html).toContain('No agents yet.');
-    expect(html).toContain('cannot be addressed');
+    expect(html).toContain('cannot be asked anything');
   });
 });
 
 describe('start from a team (agent channels, step 9)', () => {
   it('offers the four teams above the blank form, each with its agents', () => {
     const html = render([bot('bot_a', 'Ada')]);
-    expect(html).toContain('Start from a team');
+    expect(html).toContain('Ready-made teams');
     for (const team of TEAM_TEMPLATES) {
       expect(html).toContain(`>${team.name}</span>`);
       for (const n of teamAgentNames(team)) expect(html).toContain(n);
     }
-    expect(html.indexOf('Start from a team')).toBeLessThan(html.indexOf('Or make an empty channel'));
+    expect(html.indexOf('Ready-made teams')).toBeLessThan(html.indexOf('Or put your own team together'));
     expect(html).not.toMatch(/\bbots?\b/i);
   });
 
@@ -86,8 +86,8 @@ describe('start from a team (agent channels, step 9)', () => {
     const html = render([bot('bot_a', 'Ada')], [], true);
     expect(html).toContain('Start a team');
     expect(html).toContain('Finance');
-    expect(html).not.toContain('Create channel');
-    expect(html).not.toContain('Who is in it');
+    expect(html).not.toContain('Create team');
+    expect(html).not.toContain('Who’s on it');
   });
 
   it('team.create in the fixtures makes the channel the daemon would', async () => {

@@ -133,11 +133,15 @@ import type {
  * is a new event. `message.send` may answer
  * with no bot message (a "Not now" to an agent's offer starts nobody).
  *
+ * 9 after 0.11.23: the agent's browser lives in the canvas, and a window
+ * opens only at the person's word (`browser.window`); `browser.state` says
+ * whether there is one (`window`, `canWindow`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -834,6 +838,12 @@ export interface MethodParams {
   'browser.declineHelp': { botId: Id };
   /** The person passed a human check (or did what was asked): the waiting tool call looks at the page again and carries on. */
   'browser.continueHelp': { botId: Id };
+  /**
+   * The person's "Open in a window" (`on`) for a site that will not let them
+   * through in the canvas, or "Keep it in the canvas". The browser never
+   * opens a window by itself.
+   */
+  'browser.window': { botId: Id; on: boolean };
   /** Human checks unattended runs met, for Needs You. */
   'browser.checkNotes': Record<string, never>;
   'browser.dismissCheckNote': { id: Id };
@@ -1573,6 +1583,8 @@ export interface MethodResults {
   'browser.helpRequests': BrowserHelpRequest[];
   'browser.declineHelp': { ok: boolean };
   'browser.continueHelp': { ok: boolean };
+  /** `text` says what happened, in words the canvas shows as is. */
+  'browser.window': { ok: boolean; text: string };
   'browser.checkNotes': HumanCheckNote[];
   'browser.dismissCheckNote': { ok: boolean };
   'login.list': SavedLogin[];
@@ -2321,7 +2333,12 @@ export interface EventPayloads {
   'terminal.bot': BotShellEvent;
   'browser.frame': { botId: Id; frame: { data: string; w: number; h: number; url: string; title: string } };
   /** Who drives a bot's browser, and whether one is running. */
-  'browser.state': { botId: Id; control: 'bot' | 'person'; url: string; running: boolean };
+  /**
+   * `window`: the browser also has a window on this computer (the person
+   * opened one); `canWindow`: "Open in a window" can do something here.
+   * Absent from an older daemon: read as no window, and none to offer.
+   */
+  'browser.state': { botId: Id; control: 'bot' | 'person'; url: string; running: boolean; window?: boolean; canWindow?: boolean };
   /** What a watched bot just did in its browser (canvas.ts). Only while someone watches. */
   'browser.action': { botId: Id; action: BrowserAction };
   /** A bot asks the person to drive. Sent to every window, watched or not. */

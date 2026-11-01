@@ -1,16 +1,13 @@
 /*
- * The agent mark.
+ * An agent's face.
  *
- * The tile is a rounded square, not a circle: in a product where people and
- * agents both appear in the same list, round should mean a person.
+ * 2026-10-31: Lob, the mascot, in the agent's colour (avatars.tsx), drawn
+ * straight on the UI. The neutral tile below is left for the two cases with
+ * no colour: the placeholder and an uploaded picture's letter fallback.
  *
- * Monochrome (2026-10-14): the panel ground, a line rim and ink-2 on it, in
- * both themes. What changes is the ring, from `data-state`:
- *   running  a solid ring in ink;
- *   waiting  the same ring, breathing -- the "waiting for you" state;
- *   idle     no ring.
- * The ring is a box-shadow outside the tile, so the mark keeps exactly the
- * size it was asked for and still lines up with the text beside it.
+ * There used to be a ring for the agent's state -- solid, or breathing -- drawn as an outer box-shadow, which read as a glow on every
+ * avatar and doubled the presence dot beside the name. State is that dot now
+ * (rail.css `.pip`), and the face is only a face.
  */
 
 .sigil {
@@ -19,45 +16,11 @@
   flex: none;
   border-radius: 30%;
   background: var(--agent-tile);
-  box-shadow: inset 0 0 0 1px var(--agent-rim);
   color: var(--agent-mark);
   font-weight: var(--w-semi);
   line-height: 1;
   overflow: hidden;
   transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
-}
-
-.sigil[data-state='running'],
-.sigil[data-state='waiting'] {
-  overflow: visible;
-  box-shadow: inset 0 0 0 1px var(--agent-rim), 0 0 0 1.5px var(--bg), 0 0 0 2.5px var(--agent-ring);
-}
-
-.sigil[data-state='waiting'] {
-  animation: sigil-breathe var(--loop-breathe) ease-in-out infinite;
-}
-
-/* The ring breathes, not the tile: only the outer shadow fades. */
-@keyframes sigil-breathe {
-  0%,
-  100% {
-    box-shadow: inset 0 0 0 1px var(--agent-rim), 0 0 0 1.5px var(--bg), 0 0 0 2.5px var(--agent-ring);
-  }
-  50% {
-    box-shadow: inset 0 0 0 1px var(--agent-rim), 0 0 0 1.5px var(--bg),
-      0 0 0 2.5px color-mix(in srgb, var(--agent-ring) 30%, transparent);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sigil[data-state='waiting'] {
-    animation: none;
-  }
-}
-
-.sigil--monogram > span {
-  display: block;
-  letter-spacing: 0;
 }
 
 .sigil svg {
@@ -68,7 +31,18 @@
   opacity: 0.5;
 }
 
-/* The placeholder: no identity yet. */
+/* The letter (an uploaded picture that will not decode) and the placeholder:
+   the neutral tile with a hairline, since they have no hue of their own. */
+.sigil--monogram,
+.sigil--blank {
+  box-shadow: inset 0 0 0 1px var(--agent-rim);
+}
+
+.sigil--monogram > span {
+  display: block;
+  letter-spacing: 0;
+}
+
 .sigil--blank {
   color: var(--text-faint);
 }
@@ -76,9 +50,11 @@
 /* A row that is a link lifts its mark very slightly on hover. The rest of the
    row already has a background change; this is what makes it feel connected
    to the thing you are pointing at rather than a decoration beside it. */
-.rail-row:hover .sigil,
-.sel__opt:hover .sigil {
-  transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+  .rail-row:hover .sigil,
+  .sel__opt:hover .sigil {
+    transform: translateY(-1px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -89,43 +65,73 @@
 }
 
 /* ---------------------------------------------------------------- */
-/* Pictures: a stock character, or an uploaded image                 */
+/* Lob                                                               */
 /* ---------------------------------------------------------------- */
 
-/*
- * The three paints a stock character is drawn in, monochrome like the tile:
- * the body in ink-2, the ink in the tile's own ground (so features read as
- * cut-outs), the second surface in ink-3. Named in avatars.tsx as w, i and m.
- */
-.av-w {
-  fill: var(--agent-mark);
+/* Lob stands on the UI itself: no tile, no rim, nothing clipped. */
+.sigil--lob {
+  background: transparent;
+  border-radius: 0;
+  overflow: visible;
 }
 
-.av-i {
-  fill: var(--agent-tile);
+.lob--blue { --lob: var(--lob-blue); }
+.lob--teal { --lob: var(--lob-teal); }
+.lob--violet { --lob: var(--lob-violet); }
+.lob--apricot { --lob: var(--lob-apricot); }
+.lob--sky { --lob: var(--lob-sky); }
+.lob--magenta { --lob: var(--lob-magenta); }
+.lob--indigo { --lob: var(--lob-indigo); }
+.lob--mint { --lob: var(--lob-mint); }
+.lob--purple { --lob: var(--lob-purple); }
+.lob--pink { --lob: var(--lob-pink); }
+.lob--slate { --lob: var(--lob-slate); }
+
+.lob-body {
+  fill: var(--lob);
 }
 
-.av-m {
-  fill: var(--agent-mark-2);
-}
-
-.av-sw,
-.av-si,
-.av-sm {
+/* A lighter edge along the top right, mixed from the body so it follows it. */
+.lob-hi {
   fill: none;
+  stroke: color-mix(in oklab, var(--lob) 45%, var(--lob-shine));
+  opacity: 0.8;
 }
 
-.av-sw {
-  stroke: var(--agent-mark);
+.lob-eye {
+  fill: var(--lob-eye);
 }
 
-.av-si {
-  stroke: var(--agent-tile);
+.lob-eyeline {
+  fill: none;
+  stroke: var(--lob-eye);
 }
 
-.av-sm {
-  stroke: var(--agent-mark-2);
+.lob-glint {
+  fill: var(--lob-shine);
 }
+
+/* Glints and the highlight only from 22px up: at 14px they are noise. */
+.is-small .lob-fine {
+  display: none;
+}
+
+/* Lob on its own, with no tile: a welcome screen, an empty state. */
+.mascot {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+
+.mascot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------------------------------------------------------------- */
+/* An uploaded picture                                               */
+/* ---------------------------------------------------------------- */
 
 .sigil--image {
   background: var(--surface-active);

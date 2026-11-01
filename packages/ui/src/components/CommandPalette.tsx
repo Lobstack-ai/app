@@ -137,7 +137,7 @@ export function paletteGroups(
 
   const doable: Entry[] = [
     act('new-bot', 'New agent', 'Set one up from a starter or from scratch', <Plus />, () => actions.setView({ kind: 'first_bot' })),
-    act('new-channel', 'New channel', 'A room for several agents', <Plus />, () => actions.setView({ kind: 'new_channel' })),
+    act('new-channel', 'Start a team', 'A few agents who work together, with a lead', <Plus />, () => actions.setView({ kind: 'new_channel' })),
     act('add-connector', 'Add an app', 'GitHub, Slack, a database, a folder', <Plug />, () => actions.setView({ kind: 'connectors' })),
     act('browse-skills', 'Browse skills', 'The skills library', <Page />, () => actions.setView({ kind: 'skills', tab: 'library' })),
     act('connected-apps', 'Connected apps', 'What is connected, whether it works, who has it', <Plug />, () =>
@@ -201,7 +201,7 @@ export function paletteGroups(
   const groups: Group[] = [
     ...(q ? [] : [{ heading: 'Recent', entries: recent }]),
     { heading: 'Agents', entries: bots.filter(match) },
-    { heading: 'Channels', entries: channels.filter(match) },
+    { heading: 'Teams', entries: channels.filter(match) },
     { heading: 'Go to', entries: [...views, ...(q ? settingsTabs : [])].filter(match) },
     { heading: 'Actions', entries: doable.filter(match) },
   ];
@@ -304,7 +304,7 @@ export function CommandPalette(): JSX.Element | null {
           <input
             autoFocus
             className="palette__input"
-            placeholder="Go to an agent, a channel, a view, search past messages, or do something…"
+            placeholder="Go to an agent, a team, a view, search past messages, or do something…"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

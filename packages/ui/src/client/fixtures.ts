@@ -1748,6 +1748,75 @@ const stepSeeds: StepSeed[] = [
       result: { ok: true, results: [{ bot: 'Inbox Triage', ok: true }, { bot: 'Repo Watcher', ok: true }] },
     },
   },
+  /* The live payday lead, reading the team's checklist from the Library while the parts run. */
+  {
+    runId: 'run_tl_lead',
+    kind: 'tool',
+    summary: 'harness/read_library_file',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 380,
+    agoMs: 3 * MIN,
+    tool: {
+      server: 'harness',
+      tool: 'read_library_file',
+      readOnly: true,
+      ok: true,
+      args: { file: 'art_payday_list' },
+      result: { id: 'art_payday_list', name: 'payday-checklist.docx', title: 'Payday checklist', version: 2, readAs: 'text extracted from the document', text: '1. Payout export ran every night\n2. No supplier disputes open' },
+    },
+  },
+  /* ...then read back last month's checklist from the Library: no folder, a channel. */
+  {
+    runId: 'run_tm_lead',
+    kind: 'tool',
+    summary: 'harness/list_library_files',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 30,
+    agoMs: 39 * MIN + 40_000,
+    tool: {
+      server: 'harness',
+      tool: 'list_library_files',
+      readOnly: true,
+      ok: true,
+      args: { search: 'month-end' },
+      result: { files: [{ id: 'art_close_sep', name: 'month-end-close-checklist.docx', title: 'Month-end close checklist', kind: 'file', version: 3, versions: 3 }] },
+    },
+  },
+  {
+    runId: 'run_tm_lead',
+    kind: 'tool',
+    summary: 'harness/read_library_file',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 420,
+    agoMs: 39 * MIN + 30_000,
+    tool: {
+      server: 'harness',
+      tool: 'read_library_file',
+      readOnly: true,
+      ok: true,
+      args: { file: 'art_close_sep' },
+      result: {
+        id: 'art_close_sep',
+        name: 'month-end-close-checklist.docx',
+        title: 'Month-end close checklist',
+        version: 3,
+        readAs: 'text extracted from the document',
+        text: '1. Reconcile the payout export against the bank feed\n2. Chase invoices over 30 days\n3. Post accruals',
+      },
+    },
+  },
   {
     runId: 'run_tm_lead',
     kind: 'tool',
@@ -6603,6 +6672,41 @@ const LIBRARY_ARTIFACTS: Array<{ artifact: Artifact; botId: string; threadId: st
     botId: 'bot_ledger',
     threadId: 'th_ledger_payout',
   },
+  /*
+   * The same reconciliation as Word and PDF, written by the same run: they
+   * fold into its row as "Also as Word, PDF" rather than being rows of their
+   * own (core/library.ts `groupVersions`).
+   */
+  ...(
+    [
+      ['art_payout_docx', 'payout-reconciliation.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 21_480],
+      ['art_payout_pdf', 'payout-reconciliation.pdf', 'application/pdf', 64_210],
+    ] as const
+  ).map(([id, name, mediaType, bytes]) => ({
+    artifact: {
+      id,
+      runId: 'run_ledger',
+      messageId: null,
+      kind: 'file' as const,
+      title: 'September payout reconciliation',
+      uri: '',
+      name,
+      mediaType,
+      bytes,
+      sha256: id.padEnd(64, '0'),
+      metaJson: '{}',
+      createdAt: iso(25 * HOUR),
+    },
+    botId: 'bot_ledger',
+    threadId: 'th_ledger_payout',
+  })),
+  /* The board pack's chart, deck, workbook and diagram: a picture with a real
+     thumbnail, and one row of each kind the Library names in a word. */
+  ...BOARD_PACK_ARTIFACTS.filter((a) => /\.(png|pptx|xlsx|mmd)$/.test(a.name)).map((artifact) => ({
+    artifact,
+    botId: 'bot_ledger',
+    threadId: 'th_board_pack',
+  })),
   {
     artifact: {
       id: 'art_csv',

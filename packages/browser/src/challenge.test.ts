@@ -47,7 +47,7 @@ describe('detectChallenge', () => {
   });
 
   it('says the sentences the brief asks for', () => {
-    expect(humanCheckReason('clutch.co')).toBe('clutch.co wants a human check — open it, complete the check, then Continue.');
+    expect(humanCheckReason('clutch.co')).toBe('clutch.co wants a human check — complete it in the browser here, then Continue.');
     expect(humanCheckSkipped('clutch.co', 'skipped')).toMatch(/^clutch\.co requires a human check; skipped\./);
     expect(humanCheckSkipped('clutch.co', 'unattended')).toMatch(/Nobody is watching this run/);
     expect(humanCheckSkipped('clutch.co', 'timeout')).toMatch(/Do not retry clutch\.co now/);

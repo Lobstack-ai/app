@@ -13,7 +13,7 @@ import {
   type LocalToolSpec,
   type StartSessionSpec,
 } from '@harness/core';
-import { createMockRuntime } from '@harness/runtime';
+import { COPILOT_BUILTIN_TOOL_NAMES, createMockRuntime } from '@harness/runtime';
 import { openStore, type Store } from '@harness/store';
 import { EventBus } from './bus.js';
 import { buildChannelTools } from './channelTools.js';
@@ -73,7 +73,7 @@ function everyTool(store: Store, bus: EventBus, bot: Bot, threadId: Id): LocalTo
     awaitRuns: async () => [],
     publishArtifact: async () => ({ ok: true, bytes: 1 }),
     workingDir: '/tmp',
-    readArtifactText: () => null,
+    readStoredFile: () => null,
     triggerHost: { service: {} as never },
     runRoutine: async () => ({ runId: 'r' }),
     desktop: { lastApp: () => 'Notes', act: async () => ({ ok: true }) },
@@ -119,6 +119,25 @@ describe('the tool list and the families the prompt describes', () => {
       expect(t!.readOnly, name).toBe(true);
       expect(t!.kind, name).toBeUndefined();
     }
+  });
+
+  /*
+   * "File read not working at all" (Brandon, 2026-10-30): the Library reader
+   * was called `read_file`, which is also the Copilot runtime's own file
+   * reader, and Copilot ran ITS tool for every call ("Error: No file path
+   * provided"). No tool of ours may share a name with one of Copilot's.
+   */
+  it('names no tool the way a Copilot built-in is named, so every call reaches ours', () => {
+    const { store, bus } = world();
+    const bot = store.bots.create({ name: 'Prospecting', role: '', systemPrompt: '' });
+    const sales = store.channels.create({ kind: 'channel', name: 'sales', memberBotIds: [bot.id] });
+    const thread = store.threads.create({ channelId: sales.id, botId: bot.id, title: '' });
+    const names = [
+      ...everyTool(store, bus, bot, thread.id).map((t) => t.name),
+      ...TOOL_FAMILIES.flatMap((f) => f.tools),
+    ];
+    expect(names).toContain('read_library_file');
+    expect(names.filter((n) => COPILOT_BUILTIN_TOOL_NAMES.has(n))).toEqual([]);
   });
 
   it('spells the local server the way the orchestrator does', () => {
@@ -305,11 +324,11 @@ describe('files', () => {
     const thread = store.threads.create({ channelId: dm.id, botId: bot.id, title: 'Brief' });
     const msg = store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: bot.id, bodyMd: '' });
     const run = store.runs.create({ threadId: thread.id, botId: bot.id, messageId: msg.id, prompt: 'go', initiator: 'person' });
-    store.artifacts.create({ runId: run.id, messageId: msg.id, kind: 'file', title: 'Brief', name: 'brief.md', mediaType: 'text/markdown' });
-    const tools = byName(buildLibraryTools({ store, botId: bot.id, threadId: thread.id, readText: () => '# Brief' }));
-    const listed = (await tools.get('list_files')!.handler({})) as { files: Array<{ link?: string }> };
+    store.artifacts.create({ runId: run.id, messageId: msg.id, kind: 'file', title: 'Brief', name: 'brief.md', mediaType: 'text/markdown', sha256: 'sha_brief' });
+    const tools = byName(buildLibraryTools({ store, botId: bot.id, threadId: thread.id, readBytes: () => Buffer.from('# Brief') }));
+    const listed = (await tools.get('list_library_files')!.handler({})) as { files: Array<{ link?: string }> };
     expect(listed.files[0]?.link).toBe(`#thread/${thread.id}/${msg.id}`);
-    const read = (await tools.get('read_file')!.handler({ file: 'brief.md' })) as { link?: string; text?: string };
+    const read = (await tools.get('read_library_file')!.handler({ file: 'brief.md' })) as { link?: string; text?: string };
     expect(read.link).toBe(`#thread/${thread.id}/${msg.id}`);
     expect(read.text).toBe('# Brief');
   });

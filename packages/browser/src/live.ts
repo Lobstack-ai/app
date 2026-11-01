@@ -24,8 +24,11 @@
  *                   fillpay {id, payment} fill a saved card or bank account, if
  *                                        the page is the approved host. Never
  *                                        submits.
+ *                   window {id, on}      the person's "Open in a window" (on)
+ *                                        or "Keep it in the canvas" (off)
  *   browser → app   frame {data, w, h, url, title}
- *                   state {control, url, title, running}
+ *                   state {control, url, title, running, window, canWindow}
+ *                   windowed {id, ok, text}
  *                   action {tool, label, box, url, at}   what the bot just did
  *                   shot {id, data|null}
  *                   filled {id, ok, text, host}   never the password
@@ -89,6 +92,12 @@ export interface LiveSession {
   inspectCheckout?(): Promise<CheckoutInspection>;
   /** Fill a saved card or bank account into it (session.ts `fillPayment`). */
   fillPayment?(payment: LivePayment): Promise<{ text: string; isError?: boolean; host?: string }>;
+  /** Whether the browser has a window on this computer as well as the canvas (session.ts). */
+  readonly windowed?: boolean;
+  /** Whether "Open in a window" can do anything here. */
+  canOpenWindow?(): boolean;
+  /** Open it in a window, or keep it in the canvas, at the person's word (session.ts `moveBrowser`). */
+  moveBrowser?(toWindow: boolean): Promise<{ text: string; isError?: boolean }>;
 }
 
 /**
@@ -379,6 +388,19 @@ export class LiveChannel {
         this.send(socket, { type: 'payfilled', id, ok: out.isError !== true, text: this.mask(out.text), host: 'host' in out ? out.host ?? null : null });
         return;
       }
+      case 'window': {
+        const id = msg.id ?? '';
+        if (!this.session.moveBrowser) {
+          this.send(socket, { type: 'windowed', id, ok: false, text: 'This browser stays in the canvas.' });
+          return;
+        }
+        const out = await this.session.moveBrowser(msg.on === true).catch(() => ({ text: 'The browser could not be moved.', isError: true as const }));
+        this.send(socket, { type: 'windowed', id, ok: out.isError !== true, text: this.mask(out.text) });
+        /* A relaunch is a new page: follow it now rather than at the next poll, and say where it is. */
+        if (this.watchers.size) await this.follow();
+        this.broadcast({ type: 'state', ...(await this.stateNow()) });
+        return;
+      }
       case 'shot': {
         const page = this.session.activePage();
         let data: string | null = null;
@@ -395,11 +417,22 @@ export class LiveChannel {
     }
   }
 
-  /** Who drives, and where. The title lets the daemon tell a bot what page it was handed back on. */
-  private async stateNow(): Promise<{ control: 'bot' | 'person'; url: string; title: string; running: boolean }> {
+  /**
+   * Who drives, and where. The title lets the daemon tell a bot what page it
+   * was handed back on; `window` and `canWindow` let the canvas say whether
+   * the browser also has a window on this computer, and offer one.
+   */
+  private async stateNow(): Promise<{ control: 'bot' | 'person'; url: string; title: string; running: boolean; window: boolean; canWindow: boolean }> {
     const page = this.session.activePage();
     const title = page ? await page.title().catch(() => '') : '';
-    return { control: this.session.control, url: this.mask(page?.url() ?? ''), title: this.mask(title), running: page !== null };
+    return {
+      control: this.session.control,
+      url: this.mask(page?.url() ?? ''),
+      title: this.mask(title),
+      running: page !== null,
+      window: this.session.windowed === true,
+      canWindow: this.session.canOpenWindow?.() ?? false,
+    };
   }
 
   private mask(text: string): string {

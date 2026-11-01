@@ -216,7 +216,7 @@ export function TopBar(): JSX.Element {
       </Tooltip>
       ) : null}
 
-      <Tooltip tip="Go to an agent, a channel or a view" side="bottom">
+      <Tooltip tip="Go to an agent, a team or a view" side="bottom">
         <button
           type="button"
           className="topbar__search"

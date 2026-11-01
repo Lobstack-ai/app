@@ -97,10 +97,11 @@ export const ASK_WAIT_MS = 120_000;
  */
 export interface LocalToolContext {
   /**
-   * A file's words, for `read_file`: null when it is not text or its bytes
-   * are gone. Absent: `list_files` and `read_file` are not offered.
+   * A stored file's bytes by content hash, for `read_library_file`: null when
+   * they are gone. Absent: `list_library_files` and `read_library_file` are
+   * not offered (a workspace with nowhere to keep files).
    */
-  readArtifactText?: ((artifact: Artifact) => string | null) | null;
+  readStoredFile?: ((sha256: string) => Buffer | null) | null;
   /**
    * Where `create_trigger` and its siblings make and change triggers. Absent:
    * those tools are not offered (a test harness, a build with no trigger hub).
@@ -1425,9 +1426,9 @@ export function buildLocalTools(ctx: LocalToolContext): LocalToolSpec[] {
   );
 
   /* Files it made and files in this thread: list and read. See libraryTools.ts. */
-  if (ctx.readArtifactText) {
+  if (ctx.readStoredFile) {
     tools.push(
-      ...buildLibraryTools({ store: ctx.store, botId: ctx.bot.id, threadId: ctx.threadId, readText: ctx.readArtifactText }),
+      ...buildLibraryTools({ store: ctx.store, botId: ctx.bot.id, threadId: ctx.threadId, readBytes: ctx.readStoredFile }),
     );
   }
 

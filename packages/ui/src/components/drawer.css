@@ -749,7 +749,7 @@
   color: var(--text);
 }
 
-/* Choosing a picture: a grid of faces, the chosen one ringed and ticked. */
+/* Choosing a picture: Lob in every colour, the chosen one ringed and ticked. */
 .avpick {
   margin: var(--s-3) 0 var(--s-4);
   padding: var(--s-3);
