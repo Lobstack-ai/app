@@ -212,16 +212,17 @@ export async function fieldsForToken(
      * sign-in is: one sign-in record under `mcpOAuth`, read by the same
      * recipe (manager.ts `hostedRecipe`) that sends it as a bearer token.
      * `via: 'relay'` because only the relay holds the client secret needed to
-     * renew it; when it lapses, the connector says to sign in again.
+     * renew it, so renewal goes through lobstack.ai's refresh route
+     * (mcpAuth.ts `refreshThroughRelay`), named by `relayProvider`.
      */
     case 'google':
     case 'canva':
-      return { config: {}, secrets: { [MCP_OAUTH_KEY]: relayOAuth(token) } };
+      return { config: {}, secrets: { [MCP_OAUTH_KEY]: relayOAuth(token, kind) } };
   }
 }
 
 /** A relay token as a stored sign-in record. */
-export function relayOAuth(token: RelayToken, now = Date.now()): string {
+export function relayOAuth(token: RelayToken, relayProvider?: OAuthProvider, now = Date.now()): string {
   const tokens = {
     access_token: token.access_token,
     token_type: 'Bearer',
@@ -229,7 +230,7 @@ export function relayOAuth(token: RelayToken, now = Date.now()): string {
     ...(typeof token.expires_in === 'number' ? { expires_in: token.expires_in } : {}),
     ...(token.scope ? { scope: token.scope } : {}),
   };
-  return writeStoredOAuth({ v: 1, via: 'relay', tokens, expiresAt: expiresAtFor(tokens, now) });
+  return writeStoredOAuth({ v: 1, via: 'relay', ...(relayProvider ? { relayProvider } : {}), tokens, expiresAt: expiresAtFor(tokens, now) });
 }
 
 /** Linear takes a personal key bare and an OAuth token as `Bearer`. */

@@ -1430,22 +1430,26 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       'Zapier reaches Google Drive.',
     examples: ['Find the Q3 plan in Drive and summarise it', 'What did I edit this week?', 'Save these notes as a new doc'],
   },
+  /*
+   * Canva's own MCP server (generally available 2026-10-27: any app may use
+   * it, no approval). Sign-in goes through the lobstack.ai relay, which holds
+   * Lobstack's Canva app secret; access tokens last four hours and are renewed
+   * through the relay's refresh route.
+   */
   {
     kind: 'canva',
     label: 'Canva',
-    blurb: 'Search, create and export designs in Canva.',
+    blurb: 'Search, create, edit and export designs in Canva, with your brand kit. Sign in with Canva.',
     transport: 'http',
-    url: 'https://mcp.canva.com/mcp',
+    url: 'https://api.canva.com/connect/v1/mcp',
     fields: [],
-    sampleTools: [],
+    sampleTools: ['search-designs', 'generate-design', 'edit-design', 'export-design', 'list-brand-kits'],
     category: 'design',
     auth: 'signin',
-    status: 'requested',
+    status: 'available',
     useCases: ['content', 'marketing'],
     risk: 'writes',
     tier: 'standard',
-    blocker: 'vendor',
-    pendingNote: 'Canva only lets registered apps sign in to its MCP server. Waiting on Canva to register Lobstack.',
     examples: ['Find my presentation about the launch', 'Make an Instagram post from this announcement', 'Export this design as a PDF'],
   },
   {
