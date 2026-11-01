@@ -176,8 +176,15 @@ function avalanche(x: number): number {
  * a change here cannot quietly recolour every bot.
  */
 export function autoAvatar(id: string): StockAvatarId {
-  return STOCK_AVATARS[avalanche(fnv1a(`face/${id}`)) % STOCK_AVATARS.length]!.id;
+  return AUTO_AVATARS[avalanche(fnv1a(`face/${id}`)) % AUTO_AVATARS.length]!;
 }
+
+/**
+ * The colours the automatic pick draws from: every one but slate. Grey reads
+ * as "off" or "disabled" beside the others, so it is only worn when somebody
+ * chooses it (Brandon, 2026-11-01).
+ */
+const AUTO_AVATARS: readonly StockAvatarId[] = STOCK_AVATARS.map((a) => a.id).filter((id) => id !== 'slate');
 
 /** About 36KB of image. A 128px WebP is a tenth of that. */
 export const MAX_AVATAR_CHARS = 48_000;

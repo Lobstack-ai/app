@@ -87,16 +87,17 @@ describe('autoAvatar', () => {
     }).toMatchInlineSnapshot(`
       {
         "bot_1": "indigo",
-        "bot_ledger": "teal",
-        "bot_repo": "sky",
-        "bot_triage": "slate",
+        "bot_ledger": "apricot",
+        "bot_repo": "mint",
+        "bot_triage": "indigo",
       }
     `);
   });
 
-  it('spreads sequential ids across every colour', () => {
+  it('spreads sequential ids across every colour but slate', () => {
     const seen = new Set<string>();
     for (let i = 1; i <= 80; i += 1) seen.add(autoAvatar(`bot_${i}`));
-    expect(seen.size).toBe(STOCK_AVATARS.length);
+    expect(seen.has('slate')).toBe(false);
+    expect(seen.size).toBe(STOCK_AVATARS.length - 1);
   });
 });
