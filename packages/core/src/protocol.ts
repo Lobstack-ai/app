@@ -134,7 +134,7 @@ import type {
  * is a new event. `message.send` may answer
  * with no bot message (a "Not now" to an agent's offer starts nobody).
  *
- * 9 after 0.11.23: the agent's browser lives in the canvas, and a window
+ * 9 from 0.11.24: the agent's browser lives in the canvas, and a window
  * opens only at the person's word (`browser.window`); `browser.state` says
  * whether there is one (`window`, `canWindow`).
  *
