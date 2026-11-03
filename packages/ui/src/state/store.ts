@@ -324,6 +324,12 @@ export interface AppState {
    * anything" focused, once (ChannelPage's AskTeam clears it).
    */
   askFocus: Id | null;
+  /**
+   * What that box starts with: the team template's first question
+   * (core teams.ts `starter`), typed in and one Enter away. Cleared with
+   * `askFocus`. Null: the box starts empty.
+   */
+  askDraft: string | null;
 }
 
 /**
@@ -393,6 +399,7 @@ const EMPTY: AppState = {
   simple: false,
   welcomeDue: false,
   askFocus: null,
+  askDraft: null,
 };
 
 const TOAST_MS = 6000;

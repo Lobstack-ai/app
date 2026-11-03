@@ -13,6 +13,7 @@ import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { recordCrash, setPreviousCrash, takeCrash } from './report.js';
+import { FirstAnswerService, funnelUrl } from './firstAnswer.js';
 import { createHttpServer } from './httpServer.js';
 import { TriggerHub } from './triggers/hub.js';
 import { attachNotifier, buildNotifier } from './notify.js';
@@ -522,6 +523,17 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     { shared: () => people.list().length > 0 },
   );
 
+  /*
+   * Install-to-first-answer (firstAnswer.ts): the install's two moments, and
+   * the one report, only when Settings › Updates › Share it anonymously is on.
+   */
+  const firstAnswer = new FirstAnswerService({
+    file: join(config.dataDir, 'first-answer.json'),
+    url: funnelUrl(config.product.funnelUrl),
+    version: DAEMON_VERSION,
+    stores: () => workspaces.stores(),
+  });
+
   const workspaces: WorkspaceManager = new WorkspaceManager({
     // A new workspace starts with no agents, so the job-first first run shows.
     seedStarterAgents: false,
@@ -564,6 +576,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       const offTelegram = telegramApprovals.attach(relayWs);
       const synced = sync.attach(handle);
       // Every workspace's triggers fire, not only the one on screen.
+      const offFirstAnswer = firstAnswer.attach(handle.bus);
       const offTriggers = triggerHub.attach({
         id: handle.id,
         store: handle.store,
@@ -577,6 +590,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         offTelegram();
         synced();
         offTriggers();
+        offFirstAnswer();
       };
     },
   });
@@ -689,6 +703,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     triggers: triggerHub,
     daemonVersion: DAEMON_VERSION,
     userMemory,
+    firstAnswer,
   };
 
   /*
@@ -764,6 +779,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   });
 
   ready = true;
+  /* A first answer whose report did not get through last time: one more try, if it is switched on. */
+  void firstAnswer.maybeSend();
   const auth = await runtime.auth().catch(() => null);
   printBanner(
     config,

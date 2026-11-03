@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -62,6 +62,8 @@
     "connector.update",
     "document.docx",
     "feedback.thumb",
+    "firstAnswer.get",
+    "firstAnswer.share",
     "folders.list",
     "folders.revoke",
     "history.export",

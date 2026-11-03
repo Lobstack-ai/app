@@ -38,6 +38,14 @@ export interface TeamTemplate {
   /** Starter facts for the brief, by 'person'. 2-3, true for any business. */
   facts: string[];
   /**
+   * The first question, already typed in the team home's "Ask the team" box
+   * when the team is made from the welcome: one Enter from a first answer
+   * (Brandon, 2026-11-02: cut the steps between installing and a team's
+   * first good answer). Something any business can ask on day one, with no
+   * app connected yet, in the person's own voice.
+   */
+  starter: string;
+  /**
    * Whether the team starts with the daily summary on (step 10). Read by
    * `team.create` once that step exists; until then it is only data.
    */
@@ -57,6 +65,7 @@ export const TEAM_TEMPLATES: TeamTemplate[] = [
       'Write the way we already write to customers, short and plain.',
       'Keep notes on every deal in one place, so anyone can pick it up.',
     ],
+    starter: 'Get me ready for my next sales call',
     digest: true,
   },
   {
@@ -71,6 +80,7 @@ export const TEAM_TEMPLATES: TeamTemplate[] = [
       'Ask before sending a reminder to a customer.',
       'Say where every number came from.',
     ],
+    starter: 'Make me a simple monthly budget I can fill in',
     digest: true,
   },
   {
@@ -85,6 +95,7 @@ export const TEAM_TEMPLATES: TeamTemplate[] = [
       'Anything about money, a refund or an angry customer goes to a person first.',
       'Answer from what we have written down; when it is not there, say so.',
     ],
+    starter: 'Write a kind reply to a customer whose order is late',
     digest: true,
   },
   {
@@ -99,6 +110,7 @@ export const TEAM_TEMPLATES: TeamTemplate[] = [
       'Write the way we already sound, not like an advert.',
       'Never make a claim about the product we cannot back up.',
     ],
+    starter: 'Write three short posts that say what we do',
     digest: true,
   },
 ];

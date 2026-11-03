@@ -1,4 +1,4 @@
-import { CHANNEL_TEAM_DEFAULTS, type Channel } from '@harness/core';
+import { CHANNEL_TEAM_DEFAULTS, TEAM_TEMPLATES, teamTemplate, type Channel } from '@harness/core';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Actions } from '../state/app.js';
@@ -64,12 +64,11 @@ describe('picking a team on the welcome', () => {
     expect(d.setError).not.toHaveBeenLastCalledWith('No connection.');
   });
 
-  it('while one is being made, Skip, Back and the other choices are off', () => {
+  it('while one is being made, Skip and the other choices are off', () => {
     const html = renderToStaticMarkup(
-      <Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} initial={1} initialMaking="sales" />,
+      <Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} initialMaking="sales" />,
     );
     expect(html).toMatch(/<button type="button" class="btn btn--quiet welcome__skip" disabled="">Skip<\/button>/);
-    expect(html).toMatch(/<button type="button" class="btn btn--tall" disabled="">Back<\/button>/);
     expect(html).toContain('Setting up your team…');
     expect(html).not.toMatch(/class="welcome__team"(?![^>]*disabled)/);
   });
@@ -105,6 +104,24 @@ describe('createTeam', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("types the team's first question into its Ask the team box, for every team", async () => {
+    class Answers extends FixtureTransport {
+      override request(method: string, params: unknown): Promise<never> {
+        if (method === 'team.create') return Promise.resolve({ channel }) as never;
+        return (super.request as (m: string, p: unknown) => Promise<never>)(method, params);
+      }
+    }
+    for (const team of TEAM_TEMPLATES) {
+      const store = new Store();
+      const transport = new Answers();
+      await new Actions(store, transport).createTeam(team.id);
+      expect(store.getSnapshot().askFocus).toBe('ch_sales');
+      expect(store.getSnapshot().askDraft, team.id).toBe(team.starter);
+      transport.close();
+    }
+    expect(teamTemplate('sales')!.starter).toBe('Get me ready for my next sales call');
   });
 
   it('says it failed when team.create itself fails', async () => {

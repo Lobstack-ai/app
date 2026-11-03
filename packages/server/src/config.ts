@@ -35,6 +35,12 @@ export interface ProductConfig {
    */
   reportUrl: string | null;
   /**
+   * Where install-to-first-answer goes when the person has turned "Share it
+   * anonymously" on, or null for a build with nowhere to send it (then there
+   * is no switch). https only. See firstAnswer.ts.
+   */
+  funnelUrl?: string | null;
+  /**
    * The name the Gateway is told in `x-lobstack-client`, before the `/version`.
    * Unset, it is the display name as a slug. Lobstack sets it because its
    * display name is also the company's: a bare `lobstack/0.8.0` would read as
@@ -93,6 +99,10 @@ export function loadProduct(): ProductConfig {
         reportUrl:
           typeof raw.reportUrl === 'string' && /^https:\/\/[^\s/]+\/\S+$/.test(raw.reportUrl.trim())
             ? raw.reportUrl.trim()
+            : null,
+        funnelUrl:
+          typeof raw.funnelUrl === 'string' && /^https:\/\/[^\s/]+\/\S+$/.test(raw.funnelUrl.trim())
+            ? raw.funnelUrl.trim()
             : null,
         gatewayClient:
           typeof raw.gatewayClient === 'string' && raw.gatewayClient.trim() ? raw.gatewayClient.trim() : undefined,

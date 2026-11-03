@@ -24,6 +24,14 @@ describe('team templates', () => {
         expect(team.agents).toContain(team.lead);
       });
 
+      it('has a first question to ask, short and plain, that needs no app connected', () => {
+        expect(team.starter.length).toBeGreaterThan(10);
+        expect(team.starter.length).toBeLessThanOrEqual(60);
+        expect(team.starter).not.toMatch(JARGON);
+        expect(team.starter).not.toMatch(/[?.!…]$/);
+        expect(team.starter).not.toMatch(/\b(gmail|slack|stripe|hubspot|quickbooks|notion)\b/i);
+      });
+
       it('has 2-3 short starter facts, one sentence each, with no numbers', () => {
         expect(team.facts.length).toBeGreaterThanOrEqual(2);
         expect(team.facts.length).toBeLessThanOrEqual(3);

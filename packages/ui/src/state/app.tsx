@@ -36,6 +36,7 @@ import type {
 } from '@harness/core';
 import { PROTOCOL_VERSION } from '@harness/core';
 import { shouldSuggestSkill } from '@harness/core';
+import { teamTemplate } from '@harness/core';
 import { Connection } from '../client/connection.js';
 import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
 import type {
@@ -975,7 +976,8 @@ export class Actions {
       globalThis.setTimeout(() => void this.#bootstrapOnce(), TEAM_REFRESH_RETRY_MS);
     }
     this.store.putChannel(channel);
-    this.store.set({ askFocus: channel.id });
+    // One Enter from the team's first answer: its starter question, typed in.
+    this.store.set({ askFocus: channel.id, askDraft: teamTemplate(templateId)?.starter ?? null });
     this.openChannelHome(channel.id);
     return { ok: true, channel };
   }

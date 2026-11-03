@@ -170,6 +170,7 @@ import {
   sendReport,
   setPreviousCrash,
 } from './report.js';
+import { FirstAnswerService } from './firstAnswer.js';
 import { log } from './logger.js';
 import { BYOK_VENDOR_BASE_URL, createRuntime } from '@harness/runtime';
 import {
@@ -346,6 +347,12 @@ export interface RpcDeps {
   /** How `report.send` reaches the network. Injected by tests; otherwise the global fetch. */
   reportFetch?: typeof fetch;
   /**
+   * Install-to-first-answer for the whole install (firstAnswer.ts). Absent in
+   * tests that do not need it: the active workspace's own moments are shown
+   * and there is no switch.
+   */
+  firstAnswer?: FirstAnswerService;
+  /**
    * People with their own tokens, on a server several people use. Absent in a
    * test harness and on a daemon built before people existed.
    */
@@ -390,6 +397,11 @@ function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove 
   if (deps.caller && deps.caller.role !== 'admin') {
     throw new ProtocolError(ErrorCodes.FORBIDDEN, message);
   }
+}
+
+/** The daemon's, or one over this workspace alone with nowhere to send (tests). */
+function firstAnswerFor(deps: RpcDeps): FirstAnswerService {
+  return deps.firstAnswer ?? new FirstAnswerService({ file: null, url: null, version: deps.daemonVersion, stores: () => [deps.store] });
 }
 
 function requirePhoneRelay(deps: RpcDeps): PhoneRelay {
@@ -3144,6 +3156,15 @@ export const handlers: HandlerMap = {
       if (err instanceof ReportSendError) throw new ProtocolError(ErrorCodes.BAD_REQUEST, err.message);
       throw err;
     }
+  },
+
+  /* ---------------- install-to-first-answer ---------------- */
+
+  'firstAnswer.get': (_p, deps) => firstAnswerFor(deps).view(),
+
+  'firstAnswer.share': async (p, deps) => {
+    requireAdmin(deps, 'Only the owner can change what this computer shares.');
+    return firstAnswerFor(deps).setShare(p?.on === true);
   },
 
   /* ---------------- people ---------------- */

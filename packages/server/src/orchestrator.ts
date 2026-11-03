@@ -72,6 +72,7 @@ import {
   earnable,
   towardAskingLess,
   folderToAllow,
+  countsAsFirstAnswer,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -3581,6 +3582,25 @@ export class Orchestrator {
     active.openToolSteps.clear();
 
     const run = this.store.runs.finish(active.runId, status, error);
+    /*
+     * Install-to-first-answer (core firstAnswer.ts): the first answer a person
+     * asked for and got, judged on the reply as the agent left it -- before
+     * an empty one is stamped `_No reply._` below, and before `run.updated`
+     * goes out, so whatever listens for it can read the moment. Written once;
+     * every later answer is a no-op INSERT OR IGNORE.
+     */
+    if (
+      run.endedAt &&
+      countsAsFirstAnswer({
+        status: run.status,
+        initiator: run.initiator,
+        dryRun: run.dryRun ?? false,
+        bodyMd: this.store.messages.get(active.messageId)?.bodyMd ?? '',
+        askedHuman: active.askedHuman !== null,
+      })
+    ) {
+      this.store.milestones.mark('first_answer', run.endedAt);
+    }
     this.bus.emit('run.updated', { run });
     // The Gateway hears that the run is over, if its calls went there. Never awaited.
     this.runtime.finishRun?.(active.runId, status);
