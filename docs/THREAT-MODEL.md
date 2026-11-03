@@ -60,10 +60,17 @@ at something hostile.
   email addresses, your home folder and credentials in URLs are taken out
   before it is shown. It goes to lobstack.ai through the daemon; nothing is
   sent automatically, queued, or retried.
-- **Nothing else.** No telemetry, no analytics, no automatic crash reports, no
-  update check unless the build has a channel. Beyond the engine, the sign-in,
-  a paired phone's cards and a report you chose to send, there is no server of
-  ours to phone.
+- **Install-to-first-answer, only if you say Yes.** Asked once, under your
+  first answer: how many seconds from first launch to that answer, your system
+  (Mac, Windows or Linux) and the app version. No key, account, device or
+  workspace id goes with it, and it is sent once, to lobstack.ai. No, or no
+  answer, means it never goes; Settings › Updates shows the choice and can
+  change it until it has gone. An older install's figure, worked out from its
+  history, is never sent.
+- **Nothing else.** Nothing is sent unless you say yes: no analytics, no
+  automatic crash reports, no update check unless the build has a channel.
+  Beyond the engine, the sign-in, a paired phone's cards, a report you chose to
+  send and the one number you agreed to, there is no server of ours to phone.
 
 The log file never leaves your machine unless you send it — as a file, or as
 the last 200 lines of a report you pressed Send on — and does not contain

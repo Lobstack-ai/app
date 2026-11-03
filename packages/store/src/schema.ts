@@ -2041,12 +2041,13 @@ export const MIGRATIONS: Migration[] = [
         CREATE TABLE milestone (
           key    TEXT PRIMARY KEY,
           at     TEXT NOT NULL,
-          source TEXT NOT NULL DEFAULT 'live'
+          source TEXT NOT NULL DEFAULT 'live',
+          ref    TEXT
         );
         INSERT OR IGNORE INTO milestone (key, at, source)
           SELECT 'workspace_created', created_at, 'backfill' FROM workspace ORDER BY created_at ASC LIMIT 1;
-        INSERT OR IGNORE INTO milestone (key, at, source)
-          SELECT 'first_answer', r.ended_at, 'backfill'
+        INSERT OR IGNORE INTO milestone (key, at, source, ref)
+          SELECT 'first_answer', r.ended_at, 'backfill', m.id
             FROM run r JOIN message m ON m.id = r.message_id
            WHERE r.status = 'done' AND r.initiator = 'person' AND r.dry_run = 0
              AND r.ended_at IS NOT NULL

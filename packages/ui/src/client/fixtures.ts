@@ -4367,6 +4367,7 @@ export class FixtureTransport implements Transport {
           return fixtureFirstAnswer();
         case 'firstAnswer.share': {
           firstAnswerShare.on = (params as MethodParams['firstAnswer.share']).on;
+          firstAnswerShare.asked = true;
           if (firstAnswerShare.on && !firstAnswerShare.sentAt && fixtureFirstAnswer().seconds !== null) {
             firstAnswerShare.sentAt = new Date().toISOString();
           }
@@ -6748,6 +6749,7 @@ if (new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === '
 const FIRST_INSTALLED = new Date(Date.now() - 60 * 60_000).toISOString();
 const firstAnswerShare = {
   on: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
+  asked: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
   sentAt: null as string | null,
 };
 if (firstAnswerShare.on) firstAnswerShare.sentAt = new Date(Date.parse(FIRST_INSTALLED) + 193_000).toISOString();
@@ -6758,7 +6760,9 @@ function fixtureFirstAnswer(): MethodResults['firstAnswer.get'] {
     firstAnswerAt: answered,
     seconds: answered ? 192 : null,
     backfilled: false,
-    share: { available: true, on: firstAnswerShare.on, sentAt: firstAnswerShare.sentAt },
+    // No reply in the fixtures is the first answer, so the question is never under one of them.
+    firstAnswerMessageId: null,
+    share: { available: true, on: firstAnswerShare.on, asked: firstAnswerShare.asked, sentAt: firstAnswerShare.sentAt },
   };
 }
 

@@ -12,9 +12,13 @@
  *
  * WHAT IS SENT, AND WHEN
  *
- * Nothing, until the person turns on "Share it anonymously". The app's promise
- * is no telemetry without an explicit yes (README, docs/THREAT-MODEL.md, the
- * site's privacy page), and a switch that starts off is that yes. Then, once:
+ * Nothing, until the person says yes. The app's promise is that nothing is
+ * sent unless you say yes (README, docs/THREAT-MODEL.md, the site's privacy
+ * page). The question is asked once, right after the first answer (founder,
+ * 2026-11-03: "Ask once, right after."), under that reply: Yes or No, and
+ * either answer is final for the question -- it never comes back. Ignoring it
+ * is not a yes. Settings › Updates shows the same choice as a switch, which
+ * can be changed there until the number has gone. Then, once:
  * `{ step, seconds, platform, version }` (core `firstAnswerReport`) to the
  * product's `funnelUrl`, with no credential, no cookie, no device key and no
  * id. A figure worked out from an older install's history (`backfill`) is
@@ -45,6 +49,8 @@ import { log } from './logger.js';
 
 interface Prefs {
   share: boolean;
+  /** Answered, Yes or No, under the reply or in Settings: never asked again. */
+  asked: boolean;
   sentAt: string | null;
 }
 
@@ -62,12 +68,15 @@ export interface FirstAnswerOptions {
 }
 
 function readPrefs(file: string | null): Prefs {
-  if (!file) return { share: false, sentAt: null };
+  const none: Prefs = { share: false, asked: false, sentAt: null };
+  if (!file) return none;
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<Prefs>;
-    return { share: raw.share === true, sentAt: typeof raw.sentAt === 'string' ? raw.sentAt : null };
+    const share = raw.share === true;
+    // A file from before the question: a switch turned on was an answer.
+    return { share, asked: raw.asked === true || share, sentAt: typeof raw.sentAt === 'string' ? raw.sentAt : null };
   } catch {
-    return { share: false, sentAt: null };
+    return none;
   }
 }
 
@@ -115,13 +124,23 @@ export class FirstAnswerService {
       firstAnswerAt: answered?.at ?? null,
       seconds: secondsBetween(installed?.at, answered?.at),
       backfilled: installed?.source === 'backfill' || answered?.source === 'backfill',
-      share: { available: this.opts.url !== null, on: this.#prefs.share, sentAt: this.#prefs.sentAt },
+      firstAnswerMessageId: answered?.ref ?? null,
+      share: {
+        available: this.opts.url !== null,
+        on: this.#prefs.share,
+        asked: this.#prefs.asked,
+        sentAt: this.#prefs.sentAt,
+      },
     };
   }
 
-  /** The switch. On sends now if there is something to send; off means it never goes. */
+  /**
+   * The answer, from the question under the reply or the switch in Settings.
+   * Either way the question is done. Yes sends now if there is something to
+   * send; No means it never goes.
+   */
   async setShare(on: boolean): Promise<FirstAnswerView> {
-    this.#prefs = { ...this.#prefs, share: on };
+    this.#prefs = { ...this.#prefs, share: on, asked: true };
     this.#save();
     if (on) {
       this.#tried = false; // the person just said yes: one more try is theirs

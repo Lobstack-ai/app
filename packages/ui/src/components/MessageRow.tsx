@@ -25,6 +25,7 @@ import { InlinePreview, inlineKind, isInteractive } from './preview/InlinePrevie
 import { enhance, needsEnhance } from '../lib/preview/enhance.js';
 import { useHighlighterVersion } from '../lib/preview/highlight.js';
 import { CodeText } from './CodeText.js';
+import { FirstAnswerAsk, asksHere } from './FirstAnswerAsk.js';
 
 /**
  * One turn in the thread.
@@ -87,6 +88,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const message = useMessage(id);
   /* A reply that is one turn of a relay is placed by its parent's relay. */
   const parent = useMessage(message?.parentId ?? '');
+  /* The first answer, when it was one teammate's part of a lead's reply: the question goes under the lead's. */
+  const firstPart = useMessage(state.firstAnswer?.firstAnswerMessageId ?? '');
   const resolveImage = useFileResolver();
   /* A question with choices is shown in its card, not twice. */
   const body = message ? bodyWithoutAsk(message) : '';
@@ -256,6 +259,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
         * report I made" render above the sentence introducing it.
         */}
       {artifacts.length > 0 ? <ArtifactStrip artifacts={artifacts} onView={openInCanvas} /> : null}
+      {!human && state.firstAnswer && asksHere(state.firstAnswer, message, firstPart) ? <FirstAnswerAsk view={state.firstAnswer} /> : null}
       {!human && message.bodyMd && worthKeeping(message.bodyMd) ? (
         <KeepAs markdown={message.bodyMd} html={html} author={bot?.name} />
       ) : null}

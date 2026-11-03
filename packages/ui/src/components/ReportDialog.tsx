@@ -17,7 +17,8 @@ import './report.css';
 /**
  * "Send report": the review screen, and the only thing that sends.
  *
- * The app's promise is no telemetry and no crash reports without an explicit
+ * The app's promise is that nothing is sent unless you say yes -- no crash
+ * reports, and nothing else, without an explicit
  * action. So this dialog shows the exact text that would go -- the `body` of
  * the payload, which `composeReport` builds and which carries every field the
  * payload has -- and sends only when Send is pressed. Opening it sends nothing.

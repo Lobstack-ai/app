@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,16 +31,16 @@ function storeWith(created: string, answered: string | null, source: 'live' | 'b
 
 /** A store whose two moments are exactly these. Test-only: the app never rewrites one. */
 function pinned(store: Store, created: string, answered: string | null, source: 'live' | 'backfill'): Store {
-  const moments = new Map<string, { at: string; source: 'live' | 'backfill' }>([['workspace_created', { at: created, source }]]);
-  if (answered) moments.set('first_answer', { at: answered, source });
+  const moments = new Map<string, { at: string; source: 'live' | 'backfill'; ref?: string | null }>([['workspace_created', { at: created, source }]]);
+  if (answered) moments.set('first_answer', { at: answered, source, ref: 'msg_first' });
   (store as { milestones: Store['milestones'] }).milestones = {
     get: (key) => {
       const m = moments.get(key);
       return m ? { key, ...m } : undefined;
     },
-    mark: (key, at, src) => {
+    mark: (key, at, src, ref) => {
       if (moments.has(key)) return false;
-      moments.set(key, { at: at ?? new Date().toISOString(), source: src ?? 'live' });
+      moments.set(key, { at: at ?? new Date().toISOString(), source: src ?? 'live', ref: ref ?? null });
       return true;
     },
   };
@@ -72,7 +72,7 @@ describe('the moment, from a real run', () => {
 
     const first = await ask(kit);
     expect(first.status).toBe('done');
-    expect(kit.store.milestones.get('first_answer')).toEqual({ key: 'first_answer', at: first.endedAt, source: 'live' });
+    expect(kit.store.milestones.get('first_answer')).toEqual({ key: 'first_answer', at: first.endedAt, source: 'live', ref: first.messageId });
 
     const second = await ask(kit);
     expect(second.endedAt).not.toBeNull();
@@ -96,7 +96,7 @@ describe('the install figure', () => {
     expect(v.installedAt).toBe('2026-11-02T10:00:00.000Z');
     expect(v.firstAnswerAt).toBe('2026-12-01T09:01:00.000Z');
     expect(v.seconds).toBe(28 * 86_400 + 23 * 3600 + 60);
-    expect(v.share).toEqual({ available: false, on: false, sentAt: null });
+    expect(v.share).toEqual({ available: false, on: false, asked: false, sentAt: null });
     a.close();
     b.close();
   });
@@ -162,6 +162,42 @@ describe('the report', () => {
     store.milestones.mark('first_answer', '2026-11-02T10:00:45.000Z');
     await svc.maybeSend();
     expect(JSON.parse(String(f.calls[0]!.init.body)).seconds).toBe(45);
+    store.close();
+  });
+
+  it('asks until answered, under the first answer; ignoring it sends nothing', async () => {
+    const store = storeWith('2026-11-02T10:00:00.000Z', '2026-11-02T10:03:12.000Z');
+    const f = spyFetch();
+    const svc = new FirstAnswerService({ file: null, url: URL_, version: '0.11.25', stores: () => [store], fetch: f.fn });
+    const v = svc.view();
+    expect(v.firstAnswerMessageId).toBe('msg_first');
+    expect(v.share.asked).toBe(false);
+    await svc.maybeSend();
+    expect(f.calls, 'not answered is not a yes').toHaveLength(0);
+    store.close();
+  });
+
+  it('No never sends, and is the answer for good', async () => {
+    const store = storeWith('2026-11-02T10:00:00.000Z', '2026-11-02T10:03:12.000Z');
+    const f = spyFetch();
+    const file = join(dir, 'prefs-no.json');
+    const svc = new FirstAnswerService({ file, url: URL_, version: '0.11.25', stores: () => [store], fetch: f.fn });
+    const v = await svc.setShare(false);
+    expect(v.share).toMatchObject({ on: false, asked: true, sentAt: null });
+    await svc.maybeSend();
+    const later = new FirstAnswerService({ file, url: URL_, version: '0.11.25', stores: () => [store], fetch: f.fn });
+    await later.maybeSend();
+    expect(later.view().share.asked).toBe(true);
+    expect(f.calls).toHaveLength(0);
+    store.close();
+  });
+
+  it('a settings file from before the question: a switch turned on counts as the answer', async () => {
+    const file = join(dir, 'prefs-old.json');
+    writeFileSync(file, JSON.stringify({ share: true, sentAt: null }));
+    const store = storeWith('2026-11-02T10:00:00.000Z', null);
+    const svc = new FirstAnswerService({ file, url: URL_, version: '0.11.25', stores: () => [store] });
+    expect(svc.view().share).toMatchObject({ on: true, asked: true });
     store.close();
   });
 

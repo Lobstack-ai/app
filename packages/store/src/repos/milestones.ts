@@ -9,23 +9,25 @@ import type { MilestoneRepo } from '../types.js';
  * update and no delete on purpose.
  */
 export function makeMilestoneRepo(db: Database): MilestoneRepo {
-  const insert = db.prepare('INSERT OR IGNORE INTO milestone (key, at, source) VALUES (?, ?, ?)');
-  const one = db.prepare('SELECT key, at, source FROM milestone WHERE key = ?');
+  const insert = db.prepare('INSERT OR IGNORE INTO milestone (key, at, source, ref) VALUES (?, ?, ?, ?)');
+  const one = db.prepare('SELECT key, at, source, ref FROM milestone WHERE key = ?');
+  type Row = { key: string; at: string; source: string; ref: string | null };
 
-  const toMilestone = (r: { key: string; at: string; source: string }): Milestone => ({
+  const toMilestone = (r: Row): Milestone => ({
     key: r.key as MilestoneKey,
     at: r.at,
     source: r.source === 'backfill' ? 'backfill' : 'live',
+    ref: r.ref ?? null,
   });
 
   return {
     get(key) {
-      const row = one.get(key) as { key: string; at: string; source: string } | undefined;
+      const row = one.get(key) as Row | undefined;
       return row ? toMilestone(row) : undefined;
     },
-    mark(key, at = nowIso(), source: MilestoneSource = 'live') {
+    mark(key, at = nowIso(), source: MilestoneSource = 'live', ref: string | null = null) {
       if (!MILESTONES.includes(key)) throw new Error(`not a milestone: ${String(key)}`);
-      return insert.run(key, at, source).changes === 1;
+      return insert.run(key, at, source, ref).changes === 1;
     },
   };
 }

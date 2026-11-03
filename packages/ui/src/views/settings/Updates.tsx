@@ -139,6 +139,7 @@ function when(iso: string): string {
 export function shareHint(view: FirstAnswerView): string {
   if (view.share.sentAt) return `Sent once, on ${when(view.share.sentAt)}. Nothing else is ever sent.`;
   if (view.backfilled) return 'Only a time measured as it happened is sent, so this one stays on this computer.';
+  if (view.share.asked && !view.share.on) return 'You said no, so it stays on this computer. Turn this on to send it once.';
   return 'Sends only this number, your system and the app version to Lobstack, once. Nothing about you or your work.';
 }
 
@@ -175,7 +176,7 @@ export function FirstAnswerRows({
           hint={shareHint(view)}
           checked={view.share.on}
           busy={busy}
-          disabled={busy}
+          disabled={busy || view.share.sentAt !== null}
           onChange={onShare}
         />
       ) : null}
@@ -185,16 +186,11 @@ export function FirstAnswerRows({
 
 function FirstAnswerGroup(): JSX.Element | null {
   const actions = useActions();
-  const [view, setView] = useState<FirstAnswerView | null>(null);
+  /* The same answer the question under the first reply records: one source, so each shows the other's. */
+  const view = useAppState().firstAnswer;
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    let live = true;
-    void actions.ask('firstAnswer.get', {}).then((v) => {
-      if (live && v) setView(v);
-    });
-    return () => {
-      live = false;
-    };
+    void actions.refreshFirstAnswer();
   }, [actions]);
   if (!view) return null;
   return (
@@ -204,10 +200,7 @@ function FirstAnswerGroup(): JSX.Element | null {
         busy={busy}
         onShare={(on) => {
           setBusy(true);
-          void actions.ask('firstAnswer.share', { on }).then((v) => {
-            setBusy(false);
-            if (v) setView(v);
-          });
+          void actions.answerFirstAnswer(on).finally(() => setBusy(false));
         }}
       />
     </Group>
@@ -223,7 +216,7 @@ function ReportGroup(): JSX.Element {
   const actions = useActions();
   const crash = state.previousCrash;
   return (
-    <Group label="Something went wrong?" note="Lobstack sends nothing about you or your work on its own. You see a report before it goes.">
+    <Group label="Something went wrong?" note="Nothing is sent unless you say yes: a report you read first, and your first-answer time if you agree.">
       {crash ? (
         <Row
           name="Lobstack stopped unexpectedly"

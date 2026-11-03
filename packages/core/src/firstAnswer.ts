@@ -53,6 +53,8 @@ export interface Milestone {
   key: MilestoneKey;
   at: string;
   source: MilestoneSource;
+  /** first_answer: the reply it was (a message id), so the window can ask under it. Null otherwise. */
+  ref?: string | null;
 }
 
 /** What the run looked like as it finished. */
@@ -104,6 +106,15 @@ export function formatSpan(seconds: number): string {
   return d === 1 ? '1 day' : `${d} days`;
 }
 
+/** The one question, asked once under the first answer (founder, 2026-11-03: "Ask once, right after."). */
+export function firstAnswerAskLine(seconds: number): string {
+  return `That took ${formatSpan(seconds)} from install. Share this number with Lobstack anonymously?`;
+}
+
+/** What "What's sent" opens to, word for word in the window. */
+export const FIRST_ANSWER_WHATS_SENT =
+  'Only this number, your system (Mac, Windows or Linux) and the app version. Nothing about you or your work.';
+
 /** The sentence Settings shows. `product` is the display name ("Lobstack"). */
 export function firstAnswerLine(seconds: number | null, product: string): string {
   if (seconds === null) return 'Your first answer will show here when an agent finishes one for you.';
@@ -121,14 +132,35 @@ export interface FirstAnswerView {
   seconds: number | null;
   /** Either moment was worked out from an older install's history, not seen happen. */
   backfilled: boolean;
+  /** The reply that was the first answer, for the question under it. Null when unknown. */
+  firstAnswerMessageId: string | null;
   share: {
     /** This build has somewhere to send it (product.config `funnelUrl`). False: no switch. */
     available: boolean;
-    /** The person turned "Share it anonymously" on. Off until they do. */
+    /** The person said yes (under the answer, or in Settings). Off until they do. */
     on: boolean;
+    /** The person has answered, either way: the question is never shown again. */
+    asked: boolean;
     /** When it went, once. Null: not sent (yet, or ever). */
     sentAt: string | null;
   };
+}
+
+/**
+ * Whether to ask under this reply: it is the first answer, measured live (a
+ * backfilled figure is never sent, so never asked about), this build has
+ * somewhere to send it, and the person has not answered yet. Ignoring it is
+ * not an answer: it stays until they say Yes or No.
+ */
+export function asksUnder(view: FirstAnswerView | null | undefined, messageId: string): boolean {
+  return (
+    !!view &&
+    view.share.available &&
+    !view.share.asked &&
+    !view.backfilled &&
+    view.seconds !== null &&
+    view.firstAnswerMessageId === messageId
+  );
 }
 
 /* ------------------------------------------------------------------ */

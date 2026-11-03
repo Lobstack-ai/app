@@ -13,7 +13,8 @@
  * no prompt, no tool, no cost, no count -- and only on a request that was
  * already going to the Gateway, with the key it was already using. Another
  * engine (Copilot, a key of your own) never sees the id, because it never
- * reads `StartSessionSpec.runId`. The app has no telemetry; this is not that.
+ * reads `StartSessionSpec.runId`. This is bookkeeping on a call already going
+ * to the Gateway, not telemetry: nothing is sent unless the person says yes.
  *
  * WHY THE FINISH CALL CAN NEVER HURT A RUN
  *

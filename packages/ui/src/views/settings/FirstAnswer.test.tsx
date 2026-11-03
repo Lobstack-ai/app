@@ -11,7 +11,8 @@ const answered: FirstAnswerView = {
   firstAnswerAt: '2026-11-02T10:03:12.000Z',
   seconds: 192,
   backfilled: false,
-  share: { available: true, on: false, sentAt: null },
+  firstAnswerMessageId: 'msg_first',
+  share: { available: true, on: false, asked: false, sentAt: null },
 };
 
 const html = (view: FirstAnswerView): string => renderToStaticMarkup(<FirstAnswerRows view={view} onShare={() => undefined} />);
@@ -36,13 +37,13 @@ describe('Your first answer', () => {
   });
 
   it('says when it went, and that a figure from history stays here', () => {
-    expect(shareHint({ ...answered, share: { available: true, on: true, sentAt: '2026-11-02T10:03:13.000Z' } })).toMatch(/^Sent once, on /);
+    expect(shareHint({ ...answered, share: { available: true, on: true, asked: true, sentAt: '2026-11-02T10:03:13.000Z' } })).toMatch(/^Sent once, on /);
     expect(shareHint({ ...answered, backfilled: true })).toMatch(/stays on this computer/);
     expect(html({ ...answered, backfilled: true })).toContain('Worked out from what this computer already had.');
   });
 
   it('a build with nowhere to send it has no switch', () => {
-    expect(html({ ...answered, share: { available: false, on: false, sentAt: null } })).not.toContain('role="switch"');
+    expect(html({ ...answered, share: { available: false, on: false, asked: false, sentAt: null } })).not.toContain('role="switch"');
   });
 
   it('the fixtures answer both methods, and the switch remembers', async () => {

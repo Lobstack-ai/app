@@ -37,7 +37,7 @@ describe('milestones', () => {
     const file = join(dir, 'fresh.db');
     const store = openStore({ file, workspaceName: 'Fresh' });
     const created = store.milestones.get('workspace_created');
-    expect(created).toEqual({ key: 'workspace_created', at: store.workspace.get().createdAt, source: 'live' });
+    expect(created).toEqual({ key: 'workspace_created', at: store.workspace.get().createdAt, source: 'live', ref: null });
     store.close();
 
     // Opening it again is not a new install.
@@ -52,7 +52,7 @@ describe('milestones', () => {
     expect(store.milestones.mark('first_answer', '2026-11-02T10:03:12.000Z')).toBe(true);
     expect(store.milestones.mark('first_answer', '2026-11-02T11:00:00.000Z')).toBe(false);
     expect(store.milestones.mark('workspace_created', '2020-01-01T00:00:00.000Z')).toBe(false);
-    expect(store.milestones.get('first_answer')).toEqual({ key: 'first_answer', at: '2026-11-02T10:03:12.000Z', source: 'live' });
+    expect(store.milestones.get('first_answer')).toEqual({ key: 'first_answer', at: '2026-11-02T10:03:12.000Z', source: 'live', ref: null });
     expect(store.milestones.get('workspace_created')?.at).toBe(store.workspace.get().createdAt);
     store.close();
   });
@@ -84,8 +84,8 @@ describe('milestones', () => {
     db.close();
 
     const reopened = openStore({ file, workspaceName: 'Older' });
-    expect(reopened.milestones.get('workspace_created')).toEqual({ key: 'workspace_created', at: createdAt, source: 'backfill' });
-    expect(reopened.milestones.get('first_answer')).toEqual({ key: 'first_answer', at: good.run.endedAt, source: 'backfill' });
+    expect(reopened.milestones.get('workspace_created')).toEqual({ key: 'workspace_created', at: createdAt, source: 'backfill', ref: null });
+    expect(reopened.milestones.get('first_answer')).toEqual({ key: 'first_answer', at: good.run.endedAt, source: 'backfill', ref: good.reply.id });
     reopened.close();
   });
 

@@ -614,7 +614,7 @@ export interface TrustRepo {
 export interface MilestoneRepo {
   get(key: MilestoneKey): Milestone | undefined;
   /** Record it, if it was not already. True when this call is the one that recorded it. */
-  mark(key: MilestoneKey, at?: string, source?: MilestoneSource): boolean;
+  mark(key: MilestoneKey, at?: string, source?: MilestoneSource, ref?: string | null): boolean;
 }
 
 /** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */

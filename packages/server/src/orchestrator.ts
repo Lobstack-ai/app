@@ -3599,7 +3599,7 @@ export class Orchestrator {
         askedHuman: active.askedHuman !== null,
       })
     ) {
-      this.store.milestones.mark('first_answer', run.endedAt);
+      this.store.milestones.mark('first_answer', run.endedAt, 'live', active.messageId);
     }
     this.bus.emit('run.updated', { run });
     // The Gateway hears that the run is over, if its calls went there. Never awaited.

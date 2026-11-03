@@ -1416,8 +1416,10 @@ export interface MethodParams {
    */
   'firstAnswer.get': Record<string, never>;
   /**
-   * "Share it anonymously": on sends the one number once (now, if there is
-   * one already); off stops it ever going. Nothing else ever sends it.
+   * The person's answer -- Yes or No under the first answer, or the switch
+   * in Settings › Updates. Yes sends the one number once (now, if there is
+   * one already); No stops it ever going. Either way the question is not
+   * asked again. Nothing else ever sends it.
    */
   'firstAnswer.share': { on: boolean };
 
