@@ -568,6 +568,21 @@ export class Store {
   }
 
   set(patch: Partial<AppState>): void {
+    /*
+     * Leaving the Apps page by any route -- a thread opened, setView, a caller
+     * patching `view` itself -- takes its open state with it. Left behind,
+     * `apps` reads as the window opened over the new view (AppsHost) and as an
+     * overlay that blocks Esc-to-stop. A window opened over a view with
+     * openAppsOver is not touched: there the view was never `apps`.
+     */
+    if (
+      patch.view &&
+      patch.view.kind !== 'apps' &&
+      this.#state.view.kind === 'apps' &&
+      !('apps' in patch)
+    ) {
+      patch = { ...patch, apps: null };
+    }
     this.#state = { ...this.#state, ...patch };
     this.#emit();
   }
