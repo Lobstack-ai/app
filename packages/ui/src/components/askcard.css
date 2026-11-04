@@ -43,6 +43,12 @@
   background: var(--surface-hover);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .ask__choice {
+    transition: none;
+  }
+}
+
 .ask__choice:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -2px;
@@ -57,6 +63,18 @@
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+.ask__hint,
+.ask__own {
+  margin: var(--s-1) var(--s-1) 0;
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+/* Answered in the person's own words (UX 9): said, so the card does not look unasked. */
+.ask__own {
   color: var(--text-muted);
 }
 

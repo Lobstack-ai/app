@@ -116,6 +116,21 @@ describe('the first agent introduces itself', () => {
     expect(html).not.toContain('What it can do');
   });
 
+  it('asks with the one ask card every question uses (UX 9), not pills', () => {
+    const { store, actions, transport } = setup();
+    store.set({ catalog: [{ kind: 'linear', label: 'Linear', status: 'available' } as never] });
+    startIntro(bot.id, job.id, bot.name);
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <ThreadView />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('class="ask"');
+    expect(html).not.toContain('class="qr"');
+    expect(html).toContain('>Connect Linear</span>');
+    expect(html).toContain('Press A or B.');
+  });
+
   it('walks through what it can do, the app it works best with and what it asks', () => {
     const record = { botId: bot.id, threadId: thread.id, jobId: job.id, firstName: bot.name, answers: [] as IntroAnswer[] };
     const entry = { kind: 'linear', label: 'Linear', status: 'available' } as never;

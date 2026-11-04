@@ -8,6 +8,7 @@ import { offeredEntry, sameService } from '../lib/connector.js';
 import { createTemplateRoutine } from '../views/FirstBot.js';
 import { BotSigil } from './Sigil.js';
 import { ConnectorTile } from './ConnectorIcon.js';
+import { AskChoices } from './AskCard.js';
 import './chatintro.css';
 
 /**
@@ -48,8 +49,6 @@ export interface IntroTurn {
   /** Null when the step needs no answer and the next one follows straight on. */
   choices: IntroChoice[] | null;
 }
-
-const letters = 'ABCD';
 
 /** The first line of a first task, short enough for a button. */
 export function taskTeaser(task: string): string {
@@ -321,22 +320,21 @@ export function ChatIntro({ record, bot }: { record: IntroRecord; bot: Bot }): J
         return (
           <div className="cintro__step" key={turn.step}>
             <AgentTurn bot={bot} lines={turn.lines} />
-            {answered && turn.choices ? <YouSaid text={answerText(answered, { entryLabel: entry?.label })} /> : null}
-            {open ? (
-              <div className="cintro__choices" role="group" aria-label="Your answer">
-                {turn.choices!.map((c, i) => (
-                  <button key={c.letter} type="button" className="qr" disabled={busy} onClick={() => choose(c.answer)}>
-                    <span className="qr__letter" aria-hidden="true">
-                      {letters[i] ?? c.letter}
-                    </span>
-                    {c.answer.step === 'connect' && c.answer.choice === 'connect' && entry ? (
-                      <ConnectorTile kind={entry.kind} size={18} />
-                    ) : null}
-                    <span className="qr__label">{c.label}</span>
-                  </button>
-                ))}
-              </div>
+            {turn.choices ? (
+              <AskChoices
+                label="Your answer"
+                choices={turn.choices.map((c) => c.label)}
+                open={open}
+                busy={busy}
+                typeOwn={false}
+                picked={answered ? turn.choices.findIndex((c) => c.answer.choice === answered.choice) : null}
+                icons={turn.choices.map((c) =>
+                  c.answer.step === 'connect' && c.answer.choice === 'connect' && entry ? <ConnectorTile kind={entry.kind} size={18} /> : null,
+                )}
+                onPick={(i) => choose(turn.choices![i]!.answer)}
+              />
             ) : null}
+            {answered && turn.choices ? <YouSaid text={answerText(answered, { entryLabel: entry?.label })} /> : null}
           </div>
         );
       })}

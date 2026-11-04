@@ -8,7 +8,13 @@
  * sends it as your reply to that agent; typing in the box still works.
  *
  * Once anybody has replied the card stays, quiet, with the answer that was
- * picked marked, so a thread read later shows what was asked and chosen.
+ * picked marked, so a thread read later shows what was asked and chosen. A
+ * reply in the person's own words, matching no choice, marks the card
+ * "Answered in your message" (UX 9) rather than leaving it looking unasked.
+ *
+ * UX 9: one look for every ask card -- this one and the first agent's intro
+ * (ChatIntro) both draw `AskChoices` -- and A, B, C pick on the open one
+ * while the composer is empty (lib/askKeys.ts).
  *
  * An OFFER (agent channels, step 5: `ask.offer`, "I can draft follow-ups.
  * Want me to?") is drawn quieter: no box, the line as a plain sentence, the
@@ -22,11 +28,11 @@
  * answer marked.
  */
 
+import type { ReactNode } from 'react';
 import type { Message } from '@harness/core';
 import { useActions, useAppState, useMessage } from '../state/app.js';
+import { ASK_LETTERS, lettersHint, useAskKeys } from '../lib/askKeys.js';
 import './askcard.css';
-
-const LETTERS = ['A', 'B', 'C', 'D'];
 
 /** The body to show above the card: the reply without the question it ends with. */
 export function bodyWithoutAsk(message: Message): string {
@@ -34,6 +40,88 @@ export function bodyWithoutAsk(message: Message): string {
   if (!q) return message.bodyMd;
   const body = message.bodyMd.trimEnd();
   return body.endsWith(q) ? body.slice(0, body.length - q.length).trimEnd() : message.bodyMd;
+}
+
+/** How a card reads once answered: which choice, or the person's own words. */
+export function askOutcome(
+  choices: readonly string[],
+  reply: string | null,
+): { picked: number | null; ownWords: boolean } {
+  if (reply === null) return { picked: null, ownWords: false };
+  const said = reply.trim();
+  const i = choices.findIndex((c) => c.trim() === said);
+  return i >= 0 ? { picked: i, ownWords: false } : { picked: null, ownWords: said.length > 0 };
+}
+
+/**
+ * The card itself, for every ask: a question (or none, when the agent's
+ * message above already asked it), lettered rows, and once answered the pick
+ * marked or "Answered in your message".
+ */
+export function AskChoices({
+  question,
+  label,
+  choices,
+  open,
+  picked = null,
+  ownWords = false,
+  busy = false,
+  offer = false,
+  icons,
+  typeOwn = true,
+  onPick,
+}: {
+  question?: string | null;
+  /** The group's name when there is no question line. */
+  label?: string;
+  choices: readonly string[];
+  open: boolean;
+  picked?: number | null;
+  ownWords?: boolean;
+  busy?: boolean;
+  offer?: boolean;
+  /** Something to draw before a choice's words (an app's tile). */
+  icons?: readonly (ReactNode | null)[];
+  /** Whether a reply in the box answers it too (not for the intro's steps). */
+  typeOwn?: boolean;
+  onPick: (i: number) => void;
+}): JSX.Element {
+  // Letters are for questions; an offer is a hand up, not a quiz.
+  useAskKeys(open && !offer && !busy, Math.min(choices.length, ASK_LETTERS.length), onPick);
+  return (
+    <div
+      className={`ask${offer ? ' is-offer' : ''}${open ? '' : ' is-answered'}`}
+      role="group"
+      aria-label={question ?? label ?? 'Your answer'}
+    >
+      {question ? <p className="ask__q">{question}</p> : null}
+      <ol className="ask__choices">
+        {choices.map((choice, i) => (
+          <li key={choice}>
+            <button
+              type="button"
+              className={`ask__choice${picked === i ? ' is-picked' : ''}`}
+              disabled={!open || busy}
+              aria-keyshortcuts={open && !offer ? ASK_LETTERS[i] : undefined}
+              onClick={() => onPick(i)}
+            >
+              {offer ? null : (
+                <span className="ask__letter" aria-hidden="true">
+                  {ASK_LETTERS[i]}
+                </span>
+              )}
+              {icons?.[i] ?? null}
+              <span className="ask__text">{choice}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {open && !offer ? (
+        <p className="ask__hint">Press {lettersHint(choices.length)}{typeOwn ? ', or type your own answer' : ''}.</p>
+      ) : null}
+      {!open && ownWords ? <p className="ask__own">Answered in your message</p> : null}
+    </div>
+  );
 }
 
 export function AskCard({ message }: { message: Message }): JSX.Element | null {
@@ -45,35 +133,26 @@ export function AskCard({ message }: { message: Message }): JSX.Element | null {
   if (!ask || ask.choices.length < 2) return null;
 
   let open = at >= 0 && !next;
-  let picked = next?.authorKind === 'human' ? next.bodyMd.trim() : null;
+  let reply = next?.authorKind === 'human' ? next.bodyMd : null;
   if (message.partOf && at >= 0) {
-    const reply = state.messageIds
+    const r = state.messageIds
       .slice(at + 1)
       .map((id) => actions.store.getMessage(id))
       .find((m) => m?.authorKind === 'human');
-    open = !reply;
-    picked = reply ? reply.bodyMd.trim() : null;
+    open = !r;
+    reply = r ? r.bodyMd : null;
   }
-  const offer = ask.offer === true;
+  const { picked, ownWords } = askOutcome(ask.choices, reply);
 
   return (
-    <div className={`ask${offer ? ' is-offer' : ''}${open ? '' : ' is-answered'}`} role="group" aria-label={ask.question}>
-      <p className="ask__q">{ask.question}</p>
-      <ol className="ask__choices">
-        {ask.choices.map((choice, i) => (
-          <li key={choice}>
-            <button
-              type="button"
-              className={`ask__choice${picked === choice ? ' is-picked' : ''}`}
-              disabled={!open}
-              onClick={() => void actions.send(choice, message.authorKind === 'bot' ? message.authorId : undefined)}
-            >
-              {offer ? null : <span className="ask__letter" aria-hidden="true">{LETTERS[i]}</span>}
-              <span className="ask__text">{choice}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <AskChoices
+      question={ask.question}
+      choices={ask.choices}
+      open={open}
+      picked={picked}
+      ownWords={ownWords}
+      offer={ask.offer === true}
+      onPick={(i) => void actions.send(ask.choices[i]!, message.authorKind === 'bot' ? message.authorId : undefined)}
+    />
   );
 }
