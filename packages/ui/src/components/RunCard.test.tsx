@@ -113,6 +113,23 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
     expect(html).not.toContain('filesystem');
   });
 
+  /* UX 5: the working row says "Working" before the first step, with a real Stop. */
+  it('while working with no step yet, says Working with a real Stop button', () => {
+    const html = render({ ...done, status: 'running', endedAt: null, startedAt: new Date().toISOString() }, { simple: true });
+    expect(html).toContain('Working');
+    expect(html).toMatch(/class="btn btn--sm run__stopbtn"[^>]*>Stop</);
+    expect(html).toContain('aria-keyshortcuts="Escape"');
+    // Under three seconds there is no clock.
+    expect(html).not.toContain('role="timer"');
+  });
+
+  it('shows how long it has been working after three seconds', () => {
+    const startedAt = new Date(Date.now() - 12_500).toISOString();
+    const html = render({ ...done, status: 'running', endedAt: null, startedAt }, { simple: true, steps: [step('s1', 'filesystem/read_file')] });
+    expect(html).toContain('Read a file…');
+    expect(html).toMatch(/role="timer"[^>]*>[^<]*·[^<]*0:1[23]/);
+  });
+
   it('a failure still says what broke and what to do', () => {
     const html = render(failed('Something broke'), { simple: true });
     expect(html).toContain('Something broke');

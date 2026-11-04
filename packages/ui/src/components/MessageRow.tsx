@@ -104,7 +104,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
    * in as plain words (lib/streamReveal.ts).
    */
   const writing = Boolean(
-    message && message.authorKind === 'bot' && state.runs.some((r) => r.messageId === message.id && r.status === 'running'),
+    message && message.authorKind === 'bot' && state.runs.some((r) => r.messageId === message.id && (r.status === 'running' || r.status === 'queued')),
   );
   const shownBody = useReveal(body, writing);
   const revealing = shownBody.length < body.length;
@@ -253,7 +253,9 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
               <i />
               <i />
             </span>
-            <span className="shimmer">Working</span>
+            {/* The run's own working row says what it is doing and for how
+                long (UX 5); before there is a run, this is the only word. */}
+            {writing ? <span className="sr-only">Working</span> : <span className="shimmer">Working</span>}
           </p>
         )}
       </div>

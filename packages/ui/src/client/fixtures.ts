@@ -3626,7 +3626,7 @@ export class FixtureTransport implements Transport {
         case 'run.get':
           return this.#runDetail(String(p['runId']));
         case 'run.interrupt':
-          return { ok: true };
+          return this.#interrupt(String(p['runId']));
         case 'run.resumeFromStep':
           return this.#resume(String(p['runId']));
         case 'approval.list':
@@ -5154,6 +5154,17 @@ export class FixtureTransport implements Transport {
       if (decision === 'deny') {
         this.#emit('notice', { level: 'info', message: 'Denied. The agent was told why and will adapt.' });
       }
+    }
+    return { ok: true };
+  }
+
+  /** Stop, as the daemon does it: the run ends as stopped and stops writing (UX 5). */
+  #interrupt(runId: string): { ok: true } {
+    const run = runs.find((r) => r.id === runId);
+    if (run && (run.status === 'running' || run.status === 'queued' || run.status === 'awaiting_approval')) {
+      run.status = 'cancelled';
+      run.endedAt = new Date().toISOString();
+      this.#emit('run.updated', { run: { ...run } });
     }
     return { ok: true };
   }

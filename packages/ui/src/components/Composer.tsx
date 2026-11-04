@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   type Effort, MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
 import { useActions, useAppState, useMessage, useSimple } from '../state/app.js';
+import { runToStop } from '../lib/working.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
 import { filesFrom, human, readFiles, type PendingAttachment } from '../lib/attach.js';
 import { displayChannelName } from '../lib/channel.js';
@@ -373,6 +374,23 @@ export function Composer(): JSX.Element {
         // The list, not the drawer or the palette behind it.
         e.stopPropagation();
         setMention(null);
+        return;
+      }
+    }
+    /*
+     * UX 5: Esc in an empty message box stops the agent that is working
+     * here, as the Stop button does. Not while anything else is open that
+     * Esc closes first (App.tsx), and never with text in the box, where Esc
+     * is just a key a person presses.
+     */
+    if (e.key === 'Escape' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const s = actions.store.getSnapshot();
+      const overlay = s.paletteOpen || s.settings || s.apps || s.drawer;
+      const target = !overlay && text.trim() === '' && attachments.length === 0 ? runToStop(s.runs) : null;
+      if (target) {
+        e.preventDefault();
+        e.stopPropagation();
+        void actions.interrupt(target.id);
         return;
       }
     }
