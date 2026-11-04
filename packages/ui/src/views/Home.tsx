@@ -27,6 +27,7 @@ import { Skeleton, SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { STARTER_JOBS } from '../lib/starterJobs.js';
 import { readHomeCounts, writeHomeCounts, type HomeCounts } from '../lib/homeLayout.js';
+import { homeHeadline } from '../lib/homeNumbers.js';
 import './views.css';
 import './home.css';
 
@@ -287,6 +288,13 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
 /* Needs you                                                           */
 /* ------------------------------------------------------------------ */
 
+/** A sign-in problem says so, and with what; anything else, that the agent can't work. */
+export function blockedTitle(name: string, item: ReadinessItem): string {
+  if (item.fixLabel === 'Fix sign-in') return `${name} can’t sign in to ${item.label}`;
+  if (item.key === 'engine') return `${name} has no AI account to work with`;
+  return `${name} can’t do its job`;
+}
+
 function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Element {
   const fix = useReadinessFix(bot.id);
   const actions = useActions();
@@ -294,7 +302,7 @@ function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Eleme
     <li className="hrow">
       <BotSigil id={bot.id} name={bot.name} size={22} />
       <span className="hrow__main">
-        <span className="hrow__title">{bot.name} can’t do its job</span>
+        <span className="hrow__title">{blockedTitle(bot.name, item)}</span>
         <span className="hrow__meta">{item.detail}</span>
       </span>
       {item.fix && item.fixLabel ? (
@@ -360,7 +368,12 @@ function useNeedsYou(): {
   checks: readonly HumanCheckNote[];
   improvements: { bot: Bot; n: number }[];
   improvementTotal: number;
+  /** What Needs you counts: exactly what Approvals lists. */
   total: number;
+  /** Rows under "To fix": agents that can't work, checks and missed schedules. */
+  fixes: number;
+  /** Agents that can't work until something is fixed (the headline's number). */
+  cantWork: number;
   /** Rows drawn, for the next loading shape (lib/homeLayout.ts). */
   rows: number;
   /** False until approvals and suggestions have both been read. */
@@ -392,9 +405,15 @@ function useNeedsYou(): {
      below, under "When you have a minute" (docs/specs/trust-ux.md). */
   /* Human checks a run nobody watched met (humanCheck.ts): pass each once, and later runs read the site. */
   const checks = useCheckNotes();
-  const total = approvals.length + blocked.length + paused.length + missed.length + checks.length;
+  /* UX 12: the count is Approvals' count. What else needs a hand -- an agent
+     that can't sign in, a budget pause, a check, a missed schedule -- is
+     listed under its own "To fix" line with its own number. */
+  const total = approvals.length;
+  const fixes = blocked.length + paused.length + missed.length + checks.length;
+  const cantWork = new Set([...blocked.map((b) => b.bot.id), ...paused.map((b) => b.id)]).size;
   const rows =
-    (total === 0 ? 1 : shown.length + (approvals.length > shown.length ? 1 : 0) + total - approvals.length) +
+    (total === 0 && fixes === 0 ? 1 : shown.length + (approvals.length > shown.length ? 1 : 0)) +
+    (fixes > 0 ? fixes + 1 : 0) +
     (improvements.length > 0 ? improvements.length + 1 : 0);
   return {
     approvals,
@@ -406,6 +425,8 @@ function useNeedsYou(): {
     improvements,
     improvementTotal,
     total,
+    fixes,
+    cantWork,
     rows,
     loaded: state.approvalsLoaded && counts !== null,
   };
@@ -424,7 +445,7 @@ function NeedsYouLoading({ rows }: { rows: number }): JSX.Element {
 function NeedsYou({ needs }: { needs: ReturnType<typeof useNeedsYou> }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const { approvals, shown, blocked, paused, missed, checks, improvements, improvementTotal, total, loaded } = needs;
+  const { approvals, shown, blocked, paused, missed, checks, improvements, improvementTotal, total, fixes, loaded } = needs;
 
   if (!loaded) return <NeedsYouLoading rows={readHomeCounts(state.workspace?.id).needs} />;
 
@@ -434,7 +455,7 @@ function NeedsYou({ needs }: { needs: ReturnType<typeof useNeedsYou> }): JSX.Ele
         Needs you
         {total > 0 ? <span className="hsect__count hsect__count--hot">{total}</span> : null}
       </h2>
-      {total === 0 && liveBots(state).length === 0 ? (
+      {total === 0 && fixes === 0 && liveBots(state).length === 0 ? (
         /* A workspace with no agents yet: say what one is, and the one way to get one. */
         <EmptyState
           tight
@@ -447,14 +468,14 @@ function NeedsYou({ needs }: { needs: ReturnType<typeof useNeedsYou> }): JSX.Ele
             </button>
           }
         />
-      ) : total === 0 ? (
+      ) : total === 0 && fixes === 0 ? (
         <EmptyState
           tight
           lob="happy"
           title={improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing needs you.'}
           note="Your agents are either working or waiting for you to ask."
         />
-      ) : (
+      ) : total === 0 ? null : (
         <ul className="hlist">
           {shown.map((a) => {
             const bot = botById(state, a.botId);
@@ -486,50 +507,59 @@ function NeedsYou({ needs }: { needs: ReturnType<typeof useNeedsYou> }): JSX.Ele
               </button>
             </li>
           ) : null}
-          {blocked.map(({ bot, item }) => (
-            <BlockedBot key={bot.id} bot={bot} item={item} />
-          ))}
-          {paused.map((bot) => (
-            <li key={`paused-${bot.id}`} className="hrow">
-              <BotSigil id={bot.id} name={bot.name} size={22} />
-              <span className="hrow__main">
-                <span className="hrow__title">{bot.name} is paused at its budget</span>
-                <span className="hrow__meta">
-                  {formatUsd(presenceFor(state, bot.id).spendMtdUsd)} spent this month. Raise the budget to let it work.
-                </span>
-              </span>
-              <button
-                type="button"
-                className="btn btn--sm"
-                onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}
-              >
-                Change budget
-              </button>
-            </li>
-          ))}
-          {checks.map((n) => (
-            <CheckNoteRow key={n.id} note={n} bot={botById(state, n.botId)} />
-          ))}
-          {missed.map((m) => {
-            const routine = state.routines.find((r) => r.id === m.routineId);
-            return (
-              <li key={m.id} className="hrow">
-                {routine ? <BotSigil id={routine.botId} size={22} /> : <span className="hrow__dot" />}
-                <span className="hrow__main">
-                  <span className="hrow__title">{routine?.name ?? 'A schedule'} didn’t run</span>
-                  <span className="hrow__meta">
-                    Missed {m.occurrences} time{m.occurrences === 1 ? '' : 's'} while the app was closed · last{' '}
-                    {formatRelative(m.lastAt)}
-                  </span>
-                </span>
-                <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'routines' })}>
-                  Decide
-                </button>
-              </li>
-            );
-          })}
         </ul>
       )}
+      {fixes > 0 ? (
+        <>
+          <h3 className="hsect__sub">
+            To fix <span className="hsect__count">{fixes}</span>
+          </h3>
+          <ul className="hlist">
+            {blocked.map(({ bot, item }) => (
+              <BlockedBot key={bot.id} bot={bot} item={item} />
+            ))}
+            {paused.map((bot) => (
+              <li key={`paused-${bot.id}`} className="hrow">
+                <BotSigil id={bot.id} name={bot.name} size={22} />
+                <span className="hrow__main">
+                  <span className="hrow__title">{bot.name} is paused at its budget</span>
+                  <span className="hrow__meta">
+                    {formatUsd(presenceFor(state, bot.id).spendMtdUsd)} spent this month. Raise the budget to let it work.
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}
+                >
+                  Change budget
+                </button>
+              </li>
+            ))}
+            {checks.map((n) => (
+              <CheckNoteRow key={n.id} note={n} bot={botById(state, n.botId)} />
+            ))}
+            {missed.map((m) => {
+              const routine = state.routines.find((r) => r.id === m.routineId);
+              return (
+                <li key={m.id} className="hrow">
+                  {routine ? <BotSigil id={routine.botId} size={22} /> : <span className="hrow__dot" />}
+                  <span className="hrow__main">
+                    <span className="hrow__title">{routine?.name ?? 'A schedule'} didn’t run</span>
+                    <span className="hrow__meta">
+                      Missed {m.occurrences} time{m.occurrences === 1 ? '' : 's'} while the app was closed · last{' '}
+                      {formatRelative(m.lastAt)}
+                    </span>
+                  </span>
+                  <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'routines' })}>
+                    Decide
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
       {improvementTotal > 0 ? (
         <>
           <h3 className="hsect__sub">
@@ -781,12 +811,12 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
     });
   }, [wsId, data, needs.loaded, needs.rows]);
 
-  const working = data?.working.length ?? 0;
-  const waiting = state.pendingApprovals.length;
-  const parts: string[] = [];
-  parts.push(working === 0 ? 'No agent is working' : `${working} agent${working === 1 ? ' is' : 's are'} working`);
-  if (waiting > 0) parts.push(`${waiting} waiting on you`);
-  if (data) parts.push(`${formatUsd(data.spendTodayUsd)} spent today`);
+  const headline = homeHeadline({
+    runs: (data?.working ?? []).map((r) => r.run),
+    waiting: needs.total,
+    cantWork: needs.cantWork,
+    spendTodayUsd: data ? data.spendTodayUsd : null,
+  });
 
   return (
     <div className="page">
@@ -796,7 +826,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
             the overview and the approvals are in, the line is a grey bar
             the width of the sentence it will be. */}
         {data !== null && state.approvalsLoaded ? (
-          <p className="page__sub">{parts.join(' · ')}.</p>
+          <p className="page__sub">{headline}</p>
         ) : (
           <p className="page__sub home__sub-loading" role="status" aria-busy="true">
             <span className="sr-only">Loading what your agents are doing</span>

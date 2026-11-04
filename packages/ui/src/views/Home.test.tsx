@@ -154,3 +154,47 @@ describe('Home', () => {
     expect(html).not.toContain('Loading what your agents are doing');
   });
 });
+
+describe('Home’s numbers are true (UX 12)', () => {
+  async function boot() {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    const data = await transport.request('home.overview', {});
+    data.firstRun = { realTasks: 3, documents: 4 };
+    store.set({ view: { kind: 'home' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={data} />
+      </RuntimeProvider>,
+    );
+    return { store, data, html, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') };
+  }
+
+  it('the headline counts agents and tasks apart, from the fixture’s own runs', async () => {
+    const { data, text } = await boot();
+    const live = data.working.filter((r) => r.run.status === 'running' || r.run.status === 'queued');
+    const agents = new Set(live.map((r) => r.run.botId)).size;
+    expect(agents).toBeLessThanOrEqual(live.length);
+    const words = agents === 0 ? 'No agent is working' : `${agents} agent${agents === 1 ? '' : 's'} working on ${live.length} task${live.length === 1 ? '' : 's'}`;
+    expect(text).toContain(words);
+    expect(text).not.toMatch(/\d+ agents are working/);
+  });
+
+  it('"Needs you" counts exactly what Approvals lists', async () => {
+    const { store, html } = await boot();
+    const n = store.getSnapshot().pendingApprovals.length;
+    expect(n).toBeGreaterThan(0);
+    expect(html).toMatch(new RegExp(`Needs you<span class="hsect__count hsect__count--hot">${n}</span>`));
+    expect(html).toContain(`${n} waiting on you`);
+  });
+
+  it('a refused sign-in is its own row under "To fix", and named as a sign-in', async () => {
+    const { html, text } = await boot();
+    expect(text).toMatch(/To fix \d+/);
+    expect(text).toMatch(/can’t sign in to [A-Z]/);
+    expect(html.indexOf('To fix')).toBeLessThan(html.indexOf('Fix sign-in'));
+    expect(text).toContain('can’t work');
+  });
+});
