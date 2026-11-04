@@ -36,6 +36,7 @@ import type {
 } from '@harness/core';
 import { PROTOCOL_VERSION } from '@harness/core';
 import { shouldSuggestSkill } from '@harness/core';
+import { teamTemplate, type FirstAnswerView } from '@harness/core';
 import { Connection } from '../client/connection.js';
 import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
 import type {
@@ -392,6 +393,7 @@ export class Actions {
       await Promise.all([
         this.refreshApprovals(),
         this.refreshSpend(),
+        this.refreshFirstAnswer(),
         this.refreshProvider(),
         this.refreshSharing(),
         this.refreshLiveRuns(),
@@ -484,6 +486,35 @@ export class Actions {
       this.#fail(err);
       return false;
     }
+  }
+
+  /**
+   * Install-to-first-answer, re-read at boot and after a run finishes while
+   * the question is still open. Quiet on failure: an older daemon has no
+   * such method, and the question simply never appears.
+   */
+  async refreshFirstAnswer(): Promise<void> {
+    try {
+      this.store.set({ firstAnswer: await this.transport.request('firstAnswer.get', {}) });
+    } catch {
+      /* nothing to ask about */
+    }
+  }
+
+  /** Whether a finished run could be the one the question waits for. */
+  firstAnswerOpen(): boolean {
+    const v = this.store.getSnapshot().firstAnswer;
+    return !v || (v.share.available && !v.share.asked && v.seconds === null);
+  }
+
+  /**
+   * The person's Yes or No, under the reply or in Settings. Either is final
+   * for the question; Yes sends the number once (server firstAnswer.ts).
+   */
+  async answerFirstAnswer(on: boolean): Promise<FirstAnswerView | null> {
+    const v = await this.ask('firstAnswer.share', { on });
+    if (v) this.store.set({ firstAnswer: v });
+    return v;
   }
 
   async refreshSpend(): Promise<void> {
@@ -975,7 +1006,8 @@ export class Actions {
       globalThis.setTimeout(() => void this.#bootstrapOnce(), TEAM_REFRESH_RETRY_MS);
     }
     this.store.putChannel(channel);
-    this.store.set({ askFocus: channel.id });
+    // One Enter from the team's first answer: its starter question, typed in.
+    this.store.set({ askFocus: channel.id, askDraft: teamTemplate(templateId)?.starter ?? null });
     this.openChannelHome(channel.id);
     return { ok: true, channel };
   }
@@ -2592,6 +2624,11 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
   for (const event of EVENTS) {
     transport.on(event, (data) => store.handle(event, data as EventPayloads[EventName]));
   }
+
+  /* A finished run may be the first answer: the question under it reads the moment again. */
+  transport.on('run.updated', ({ run }) => {
+    if (run.status === 'done' && actions.firstAnswerOpen()) void actions.refreshFirstAnswer();
+  });
 
   // The event says which engine won and what it thinks of its credential; it
   // does not carry the stored view, so the window that did not make the change

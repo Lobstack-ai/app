@@ -101,18 +101,30 @@ function Purpose({ channel }: { channel: Channel }): JSX.Element {
 
 function AskTeam({ channel, leadName }: { channel: Channel; leadName: string | null }): JSX.Element {
   const actions = useActions();
-  const askFocus = useAppState().askFocus;
+  const { askFocus, askDraft } = useAppState();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const nobody = leadName === null;
 
-  /* A team just started from a template lands here ready to be asked: once. */
+  /*
+   * A team just started from a template lands here ready to be asked, once:
+   * the box focused, with the team's first question already typed and the
+   * cursor after it, so one Enter asks it -- or the person types over it.
+   */
   useEffect(() => {
     if (askFocus !== channel.id || nobody) return;
-    box.current?.focus();
-    actions.store.set({ askFocus: null });
-  }, [askFocus, channel.id, nobody, actions]);
+    const el = box.current;
+    if (askDraft && !text.trim()) {
+      setText(askDraft);
+      // After the text is in: the caret at the end, not before the question.
+      globalThis.requestAnimationFrame?.(() => el?.setSelectionRange(askDraft.length, askDraft.length));
+    }
+    el?.focus();
+    actions.store.set({ askFocus: null, askDraft: null });
+    // `text` is read once, at the moment the team arrives; typing must not re-run this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askFocus, askDraft, channel.id, nobody, actions]);
 
   useEffect(() => {
     const el = box.current;

@@ -24,6 +24,7 @@ export * from './chart.js';
 export * from './logo.js';
 export * from './oauth.js';
 export * from './report.js';
+export * from './firstAnswer.js';
 export * from './relay/index.js';
 export * from './access.js';
 export * from './packs.js';

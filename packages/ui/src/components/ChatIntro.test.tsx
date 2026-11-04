@@ -10,7 +10,7 @@ import { applyAnswer, introTurns, taskTeaser } from './ChatIntro.js';
 import { answerIntro, bindIntro, introFor, resetIntros, startIntro, type IntroAnswer } from '../lib/chatIntro.js';
 import { jobTemplate, starterJob } from '../lib/starterJobs.js';
 import { onComposerFill } from '../lib/composerFill.js';
-import { Welcome, WELCOME_SCREENS } from './Welcome.js';
+import { Welcome, WELCOME_SCREEN } from './Welcome.js';
 
 /**
  * The first agent introduces itself in its conversation (simple mode), and
@@ -152,7 +152,7 @@ describe('the first agent introduces itself', () => {
       connected: false,
       who: null,
     });
-    const words = JSON.stringify(turns) + JSON.stringify(WELCOME_SCREENS);
+    const words = JSON.stringify(turns) + JSON.stringify(WELCOME_SCREEN);
     expect(words).not.toMatch(/its own computer|has its own computer/i);
     expect(words).not.toMatch(/\bbots?\b/i);
   });
@@ -209,28 +209,26 @@ describe('the intro does not reach the model', () => {
 });
 
 describe('the welcome', () => {
-  it('is two steps, and starts with Lob meeting you', () => {
-    expect(WELCOME_SCREENS.length).toBe(2);
-    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} />);
+  it('is one step: Lob meeting you, above the choice, with nothing to click through first', () => {
+    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} />);
     expect(html).toContain('Meet your agents');
     expect(html).toContain('class="mascot lob--blue is-large welcome__lob"');
     expect(html).toContain('Skip');
-    expect(html).toContain('Next');
-    expect(html).not.toContain('Back');
+    expect(html).not.toContain('>Next<');
+    expect(html).not.toContain('>Back<');
+    expect(html).not.toContain('welcome__dots');
     expect(html).not.toContain('<canvas');
   });
 
-  it('ends on the choice: the four teams beside one agent, with Back and no Next', () => {
-    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} initial={1} />);
+  it('the choice is the four teams beside one agent', () => {
+    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} />);
     expect(html).toContain('Start a team');
     for (const team of ['Sales', 'Finance', 'Support', 'Marketing']) expect(html).toContain(`>${team}</span>`);
     expect(html).toContain('Make one agent');
-    expect(html).toContain('Back');
-    expect(html).not.toContain('>Next<');
   });
 
   it('says the agents work on your computer and ask first', () => {
-    expect(WELCOME_SCREENS[0]!.lead).toContain('on your computer');
-    expect(WELCOME_SCREENS[0]!.lead).toContain('ask before');
+    expect(WELCOME_SCREEN.lead).toContain('on your computer');
+    expect(WELCOME_SCREEN.lead).toContain('ask before');
   });
 });

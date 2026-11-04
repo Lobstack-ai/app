@@ -18,6 +18,7 @@ import type { TriggerCatalogInfo } from './triggers.js';
 import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
+import type { FirstAnswerView } from './firstAnswer.js';
 import type { AccessView, PersonRole, PersonView } from './access.js';
 import type {
   Approval,
@@ -138,11 +139,14 @@ import type {
  * opens only at the person's word (`browser.window`); `browser.state` says
  * whether there is one (`window`, `canWindow`).
  *
+ * 10 from 0.11.25: install-to-first-answer in Settings › Updates
+ * (`firstAnswer.get`, `firstAnswer.share`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1406,6 +1410,18 @@ export interface MethodParams {
   'report.send': { payload: ReportPayload };
   /** Forget the crash recorded from the last run, once it has been seen. */
   'report.dismissCrash': Record<string, never>;
+  /**
+   * Install-to-first-answer (core firstAnswer.ts): the two moments, for
+   * Settings › Updates. Sends nothing.
+   */
+  'firstAnswer.get': Record<string, never>;
+  /**
+   * The person's answer -- Yes or No under the first answer, or the switch
+   * in Settings › Updates. Yes sends the one number once (now, if there is
+   * one already); No stops it ever going. Either way the question is not
+   * asked again. Nothing else ever sends it.
+   */
+  'firstAnswer.share': { on: boolean };
 
   /**
    * People with access to this daemon, for Settings › Where it runs. Anyone
@@ -1816,6 +1832,8 @@ export interface MethodResults {
   /** The site's reference for the report, to quote back. */
   'report.send': { id: string };
   'report.dismissCrash': { ok: true };
+  'firstAnswer.get': FirstAnswerView;
+  'firstAnswer.share': FirstAnswerView;
 
   /** `owner` is the daemon's own token, which is always an admin. */
   'people.list': { owner: string; people: PersonView[] };

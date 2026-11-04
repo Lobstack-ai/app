@@ -735,9 +735,13 @@ writes into its own memory.
 
 Prompts and whatever a tool reads go to whichever engine you chose, because that
 is what running a model means. Connector traffic goes to that connector's
-service, and the app checks lobstack.ai for updates. Beyond that: no telemetry,
-no analytics, no crash reporting. A crash or failure report goes only when you
-press Send report, and you see it first. If you pair a phone, sealed copies of
+service, and the app checks lobstack.ai for updates. Beyond that, nothing is
+sent unless you say yes: no analytics and no automatic crash reporting. A crash
+or failure report goes only when you press Send report, and you see it first.
+After your first answer the app asks once whether to share how long it took from
+install -- one number, your system (Mac, Windows or Linux) and the app version,
+nothing about you or your work -- and sends it once only if you say Yes
+(Settings › Updates shows the choice). If you pair a phone, sealed copies of
 waiting approval cards pass through lobstack.ai. It can't read them.
 
 ---

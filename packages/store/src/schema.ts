@@ -2020,6 +2020,44 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 54,
+    name: 'milestone',
+    /*
+     * Install-to-first-answer (core firstAnswer.ts). One row per moment, the
+     * key its primary key and written only with INSERT OR IGNORE, so a moment
+     * once recorded is never overwritten.
+     *
+     * A fresh database has no workspace yet when this runs: `ensureWorkspace`
+     * writes `workspace_created` beside the row it makes, and the orchestrator
+     * writes `first_answer`. An older database is backfilled from what it
+     * already has, marked `backfill` so the figure is shown but never sent:
+     * the workspace's own created_at, and the end of the first run that
+     * counts as an answer (`countsAsFirstAnswer`, in SQL) and whose reply was
+     * not given a thumbs-down.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE milestone (
+          key    TEXT PRIMARY KEY,
+          at     TEXT NOT NULL,
+          source TEXT NOT NULL DEFAULT 'live',
+          ref    TEXT
+        );
+        INSERT OR IGNORE INTO milestone (key, at, source)
+          SELECT 'workspace_created', created_at, 'backfill' FROM workspace ORDER BY created_at ASC LIMIT 1;
+        INSERT OR IGNORE INTO milestone (key, at, source, ref)
+          SELECT 'first_answer', r.ended_at, 'backfill', m.id
+            FROM run r JOIN message m ON m.id = r.message_id
+           WHERE r.status = 'done' AND r.initiator = 'person' AND r.dry_run = 0
+             AND r.ended_at IS NOT NULL
+             AND TRIM(m.body_md) <> '' AND m.body_md <> '_No reply._'
+             AND m.ask_json IS NULL
+             AND NOT EXISTS (SELECT 1 FROM feedback_event f WHERE f.message_id = m.id AND f.kind = 'thumb_down')
+           ORDER BY r.ended_at ASC LIMIT 1;
+      `);
+    },
+  },
 ];
 
 /**

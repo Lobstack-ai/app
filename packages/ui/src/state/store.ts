@@ -32,6 +32,7 @@ import type {
   WorkspaceSummary,
   PhoneRelayView,
   SharingView,
+  FirstAnswerView,
 } from '@harness/core';
 import { EMPTY_SHARING } from '@harness/core';
 import type { ConnectionStatus } from '../client/transport.js';
@@ -324,6 +325,18 @@ export interface AppState {
    * anything" focused, once (ChannelPage's AskTeam clears it).
    */
   askFocus: Id | null;
+  /**
+   * What that box starts with: the team template's first question
+   * (core teams.ts `starter`), typed in and one Enter away. Cleared with
+   * `askFocus`. Null: the box starts empty.
+   */
+  askDraft: string | null;
+  /**
+   * Install-to-first-answer (core firstAnswer.ts): the two moments and the
+   * person's answer about sharing it. Null until read, and on a daemon from
+   * before it. Drives the one question under the first answer.
+   */
+  firstAnswer: FirstAnswerView | null;
 }
 
 /**
@@ -393,6 +406,8 @@ const EMPTY: AppState = {
   simple: false,
   welcomeDue: false,
   askFocus: null,
+  askDraft: null,
+  firstAnswer: null,
 };
 
 const TOAST_MS = 6000;

@@ -7,7 +7,7 @@
  * without adding concurrency.
  */
 
-import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, RevokeReason, TrustRecord } from '@harness/core';
+import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { RouteInfo } from '@harness/core';
 import type {
@@ -610,6 +610,13 @@ export interface TrustRepo {
 }
 
 /** Permissions a person kept (migration 45). Local to this machine; never synced. */
+/** Moments that happen once (migration 54, repos/milestones.ts). Never overwritten. */
+export interface MilestoneRepo {
+  get(key: MilestoneKey): Milestone | undefined;
+  /** Record it, if it was not already. True when this call is the one that recorded it. */
+  mark(key: MilestoneKey, at?: string, source?: MilestoneSource, ref?: string | null): boolean;
+}
+
 /** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */
 export interface FolderGrantRepo {
   /** One agent's, or everybody's, newest first. */
@@ -1133,6 +1140,8 @@ export interface Store {
   readonly trust: TrustRepo;
   readonly grants: AutonomyGrantRepo;
   readonly folderGrants: FolderGrantRepo;
+  /** Install-to-first-answer's two moments (migration 54). */
+  readonly milestones: MilestoneRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */

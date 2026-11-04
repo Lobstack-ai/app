@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { firstAnswerLine, type FirstAnswerView } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { updateReport } from '../../components/ReportDialog.js';
 import { codeSigning, isDesktopShell, runUpdate, updateChannel, type UpdateChannel, type UpdateState } from '../../lib/platform.js';
-import { Group, Pill, Row, SectionHead } from './ui.js';
+import { Group, Pill, Row, SectionHead, SwitchRow } from './ui.js';
 
 /*
  * Settings › Updates: which version this is, getting the next one, and
@@ -19,6 +20,7 @@ export function UpdatesSection(): JSX.Element {
     <>
       <SectionHead title="Updates" />
       <VersionGroup />
+      <FirstAnswerGroup />
       <ReportGroup />
     </>
   );
@@ -128,6 +130,83 @@ function VersionGroup(): JSX.Element {
   );
 }
 
+/** "On 2 Nov, 10:03" -- short, in the person's own clock. */
+function when(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+/** What the switch's one line says, for each state it can be in. */
+export function shareHint(view: FirstAnswerView): string {
+  if (view.share.sentAt) return `Sent once, on ${when(view.share.sentAt)}. Nothing else is ever sent.`;
+  if (view.backfilled) return 'Only a time measured as it happened is sent, so this one stays on this computer.';
+  if (view.share.asked && !view.share.on) return 'You said no, so it stays on this computer. Turn this on to send it once.';
+  return 'Sends only this number, your system and the app version to Lobstack, once. Nothing about you or your work.';
+}
+
+/**
+ * Install-to-first-answer (core firstAnswer.ts): how long it took from
+ * opening Lobstack for the first time to the first answer an agent finished
+ * for you. Shown plainly; shared only if the switch under it is turned on,
+ * which it is not until someone does.
+ */
+export function FirstAnswerRows({
+  view,
+  busy = false,
+  onShare,
+}: {
+  view: FirstAnswerView;
+  busy?: boolean;
+  onShare: (on: boolean) => void;
+}): JSX.Element {
+  return (
+    <>
+      <Row
+        name={firstAnswerLine(view.seconds, 'Lobstack')}
+        hint={
+          view.firstAnswerAt
+            ? view.backfilled
+              ? 'Worked out from what this computer already had.'
+              : `Installed ${when(view.installedAt ?? view.firstAnswerAt)}, answered ${when(view.firstAnswerAt)}`
+            : undefined
+        }
+      />
+      {view.share.available ? (
+        <SwitchRow
+          name="Share it anonymously"
+          hint={shareHint(view)}
+          checked={view.share.on}
+          busy={busy}
+          disabled={busy || view.share.sentAt !== null}
+          onChange={onShare}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function FirstAnswerGroup(): JSX.Element | null {
+  const actions = useActions();
+  /* The same answer the question under the first reply records: one source, so each shows the other's. */
+  const view = useAppState().firstAnswer;
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void actions.refreshFirstAnswer();
+  }, [actions]);
+  if (!view) return null;
+  return (
+    <Group label="Your first answer">
+      <FirstAnswerRows
+        view={view}
+        busy={busy}
+        onShare={(on) => {
+          setBusy(true);
+          void actions.answerFirstAnswer(on).finally(() => setBusy(false));
+        }}
+      />
+    </Group>
+  );
+}
+
 /**
  * Opt-in, and said as such. The button opens the review dialog; the dialog
  * shows the exact text and sends only on its own Send.
@@ -137,7 +216,7 @@ function ReportGroup(): JSX.Element {
   const actions = useActions();
   const crash = state.previousCrash;
   return (
-    <Group label="Something went wrong?" note="Lobstack sends nothing about you or your work on its own. You see a report before it goes.">
+    <Group label="Something went wrong?" note="Nothing is sent unless you say yes: a report you read first, and your first-answer time if you agree.">
       {crash ? (
         <Row
           name="Lobstack stopped unexpectedly"

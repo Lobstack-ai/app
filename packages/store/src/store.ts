@@ -35,6 +35,7 @@ import { makeRunRepo } from './repos/runs.js';
 import { makeStepRepo } from './repos/steps.js';
 import { makeThreadRepo } from './repos/threads.js';
 import { makeFolderGrantRepo } from './repos/folderGrants.js';
+import { makeMilestoneRepo } from './repos/milestones.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
 import { makeWorkspaceRepo } from './repos/workspace.js';
 import { makeRoutineMissRepo } from './repos/routineMisses.js';
@@ -78,10 +79,14 @@ function ensureWorkspace(db: Database.Database, workspaceName: string): string {
 
   const id = newId('ws');
   const now = nowIso();
-  db.prepare(
-    `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at)
-     VALUES (?, ?, '', ?, ?)`,
-  ).run(id, workspaceName, now, now);
+  /* The first launch of this workspace: install-to-first-answer's start (core firstAnswer.ts). */
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO workspace (id, name, knowledge_md, created_at, updated_at)
+       VALUES (?, ?, '', ?, ?)`,
+    ).run(id, workspaceName, now, now);
+    db.prepare(`INSERT OR IGNORE INTO milestone (key, at, source) VALUES ('workspace_created', ?, 'live')`).run(now);
+  })();
   return id;
 }
 
@@ -167,6 +172,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const trust = makeTrustRepo(db);
   const grants = makeAutonomyGrantRepo(db);
   const folderGrants = makeFolderGrantRepo(db);
+  const milestones = makeMilestoneRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
   /* Outcomes and scorecards for everything that happened before they existed (migration 42). */
   if (applied.includes(42)) scores.rebuild();
@@ -299,6 +305,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     trust,
     grants,
     folderGrants,
+    milestones,
     routines,
     routineMisses,
     workflowRuns,

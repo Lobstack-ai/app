@@ -3,7 +3,9 @@
  *
  * THE PROMISE THIS FILE KEEPS
  *
- * The app sends no telemetry and no crash reports on its own. A report leaves
+ * Nothing leaves the computer unless the person says yes: a report they read
+ * first, and the one install-to-first-answer number if they agree to it
+ * (firstAnswer.ts). No telemetry and no crash reports on their own. A report leaves
  * the computer only when a person presses Send, after reading the exact text
  * that goes. So there is one function, `composeReport`, that produces BOTH the
  * text on screen and the payload on the wire, and every field in the payload

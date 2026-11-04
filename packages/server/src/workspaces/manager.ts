@@ -238,6 +238,11 @@ export class WorkspaceManager {
     return this.handles.get(id);
   }
 
+  /** Every open workspace's store: install-wide figures (firstAnswer.ts). */
+  stores(): Store[] {
+    return [...this.handles.values()].map((h) => h.store);
+  }
+
   async stopComputer(): Promise<{ stopped: number }> {
     const results = await Promise.all([...this.handles.values()].map((handle) => handle.desktop.stop()));
     return { stopped: results.reduce((total, result) => total + result.stopped, 0) };

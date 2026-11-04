@@ -4363,6 +4363,16 @@ export class FixtureTransport implements Transport {
         }
         case 'report.dismissCrash':
           return { ok: true };
+        case 'firstAnswer.get':
+          return fixtureFirstAnswer();
+        case 'firstAnswer.share': {
+          firstAnswerShare.on = (params as MethodParams['firstAnswer.share']).on;
+          firstAnswerShare.asked = true;
+          if (firstAnswerShare.on && !firstAnswerShare.sentAt && fixtureFirstAnswer().seconds !== null) {
+            firstAnswerShare.sentAt = new Date().toISOString();
+          }
+          return fixtureFirstAnswer();
+        }
         case 'provider.signOut':
           providerState.lobstack.key = '';
           providerState.lobstack.orgName = '';
@@ -6729,6 +6739,31 @@ seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messa
  */
 if (new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === 'new') {
   for (const list of [bots, connectors, skills, channels, routines, approvals, presence] as unknown[][]) list.length = 0;
+}
+
+/*
+ * Install-to-first-answer (core firstAnswer.ts): installed an hour ago, the
+ * first answer 3 min 12 s later. `?firstrun=new` has no answer yet.
+ * `&shared=1` starts with the switch on and the number sent.
+ */
+const FIRST_INSTALLED = new Date(Date.now() - 60 * 60_000).toISOString();
+const firstAnswerShare = {
+  on: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
+  asked: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
+  sentAt: null as string | null,
+};
+if (firstAnswerShare.on) firstAnswerShare.sentAt = new Date(Date.parse(FIRST_INSTALLED) + 193_000).toISOString();
+function fixtureFirstAnswer(): MethodResults['firstAnswer.get'] {
+  const answered = emptyWorkspace() ? null : new Date(Date.parse(FIRST_INSTALLED) + 192_000).toISOString();
+  return {
+    installedAt: FIRST_INSTALLED,
+    firstAnswerAt: answered,
+    seconds: answered ? 192 : null,
+    backfilled: false,
+    // No reply in the fixtures is the first answer, so the question is never under one of them.
+    firstAnswerMessageId: null,
+    share: { available: true, on: firstAnswerShare.on, asked: firstAnswerShare.asked, sentAt: firstAnswerShare.sentAt },
+  };
 }
 
 /** `media.preview` for the fixtures: the reference link is refused, as a CDN that forbids hotlinking would. */
