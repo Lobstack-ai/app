@@ -125,4 +125,32 @@ describe('Home', () => {
     const html = await render({ realTasks: 3, documents: 4 });
     expect(html).not.toContain('data-home-loading');
   });
+
+  /*
+   * UX 2: the summary line never says "No agent is working" before the
+   * overview has said so; it is a grey bar until then.
+   */
+  it('does not claim nobody is working before the overview has answered', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    store.set({ view: { kind: 'home' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={null} />
+      </RuntimeProvider>,
+    );
+    expect(html).not.toContain('No agent is working');
+    expect(html).not.toContain('waiting on you');
+    expect(html).toContain('Loading what your agents are doing');
+  });
+
+  it('says what is happening once the overview is in', async () => {
+    const html = await render({ realTasks: 3, documents: 4 }, (o) => {
+      o.working = [];
+    });
+    expect(html).toContain('No agent is working');
+    expect(html).not.toContain('Loading what your agents are doing');
+  });
 });

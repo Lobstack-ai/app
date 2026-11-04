@@ -443,3 +443,10 @@
   font-size: var(--t-sm);
   color: var(--text-faint);
 }
+
+/* UX 2: the summary line while it loads. Inline, so the line keeps its own
+   height and the sentence lands without moving anything under it. */
+.home__sub-loading .skel {
+  display: inline-block;
+  vertical-align: middle;
+}

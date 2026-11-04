@@ -23,7 +23,7 @@ import { BotSigil } from '../components/Sigil.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
 import { ArrowOut, Check, Page } from '../components/Icon.js';
-import { SkeletonRows } from '../components/Skeleton.js';
+import { Skeleton, SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { STARTER_JOBS } from '../lib/starterJobs.js';
 import { readHomeCounts, writeHomeCounts, type HomeCounts } from '../lib/homeLayout.js';
@@ -792,7 +792,17 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
     <div className="page">
       <header className="page__head">
         <h1 className="page__title">{state.workspace?.name ?? 'Home'}</h1>
-        <p className="page__sub">{parts.join(' · ')}.</p>
+        {/* UX 2: no "No agent is working" before anyone has asked. Until
+            the overview and the approvals are in, the line is a grey bar
+            the width of the sentence it will be. */}
+        {data !== null && state.approvalsLoaded ? (
+          <p className="page__sub">{parts.join(' · ')}.</p>
+        ) : (
+          <p className="page__sub home__sub-loading" role="status" aria-busy="true">
+            <span className="sr-only">Loading what your agents are doing</span>
+            <Skeleton w={300} h={12} />
+          </p>
+        )}
       </header>
 
       {settled ? (
