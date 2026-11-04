@@ -86,6 +86,50 @@
   margin: 0;
 }
 
+/* What to ask next (UX 8): quiet chips; a click fills the box, Enter asks. */
+.chome-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: var(--s-3) 0 0;
+}
+
+.chome-next__chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  text-align: left;
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chome-next__chip:hover:not(:disabled) {
+    background: var(--surface-hover);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--text);
+  }
+}
+
+.chome-next__chip:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--edge-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chome-next__chip {
+    transition: none;
+  }
+}
+
 .chome-ask__hint {
   margin: var(--s-2) 0 0;
   padding: 0 var(--s-1);

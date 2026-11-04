@@ -1,4 +1,4 @@
-import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
+import { CHANNEL_TEAM_DEFAULTS, teamTemplate } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Channel, ChannelOverview } from '@harness/core';
@@ -241,5 +241,24 @@ describe('answering a question with choices from Waiting on you', () => {
     expect(thread.messages.at(-1)!.authorId).toBe(q.botId);
     const after = await transport.request('channel.overview', { channelId: 'ch_ops' });
     expect(after.waiting.some((w) => w.kind === 'question' && w.messageId === q.messageId)).toBe(false);
+  });
+});
+
+describe('what to ask next (UX 8)', () => {
+  it("a new team's home offers its template's next questions under the Ask box", async () => {
+    const { html } = await ops(true);
+    const sales: Channel = { ...CHANNEL_TEAM_DEFAULTS, id: 'ch_sales', workspaceId: 'ws', kind: 'channel', name: 'sales', memberBotIds: ['bot_ledger'], archived: false, createdAt: new Date().toISOString(), purpose: teamTemplate('sales')!.purpose };
+    const out = html((o) => <ChannelHome channel={sales} overview={{ ...o, channel: sales, threads: [], waiting: [] }} />);
+    expect(out).toContain('aria-label="Things to ask"');
+    for (const q of teamTemplate('sales')!.next) expect(out).toContain(`>${q}</button>`);
+  });
+
+  it('hides them once the team has conversations, and while they are loading', async () => {
+    const { html } = await ops(true);
+    const sales: Channel = { ...CHANNEL_TEAM_DEFAULTS, id: 'ch_sales', workspaceId: 'ws', kind: 'channel', name: 'sales', memberBotIds: ['bot_ledger'], archived: false, createdAt: new Date().toISOString() };
+    const busy = html((o) => <ChannelHome channel={sales} overview={{ ...o, channel: sales }} />);
+    expect(busy).not.toContain('Things to ask');
+    const loading = html(() => <ChannelHome channel={sales} overview={null} />);
+    expect(loading).not.toContain('Things to ask');
   });
 });

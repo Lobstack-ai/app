@@ -46,6 +46,13 @@ export interface TeamTemplate {
    */
   starter: string;
   /**
+   * What to ask next (UX 8): two or three more questions, offered as chips
+   * under the team home's Ask box until the team has its first conversation.
+   * Same rules as `starter`: day-one questions, no app needed, the person's
+   * own voice. Never the starter itself, which is already typed in the box.
+   */
+  next: string[];
+  /**
    * Whether the team starts with the daily summary on (step 10). Read by
    * `team.create` once that step exists; until then it is only data.
    */
@@ -66,6 +73,7 @@ export const TEAM_TEMPLATES: TeamTemplate[] = [
       'Keep notes on every deal in one place, so anyone can pick it up.',
     ],
     starter: 'Get me ready for my next sales call',
+    next: ['Write a follow-up email after a first meeting', 'Find ten companies like my best customer', 'Turn my notes into a short sales deck'],
     digest: true,
   },
   {
@@ -81,6 +89,7 @@ export const TEAM_TEMPLATES: TeamTemplate[] = [
       'Say where every number came from.',
     ],
     starter: 'Make me a simple monthly budget I can fill in',
+    next: ['Write a polite reminder for an unpaid invoice', 'Explain what to check before the month ends', 'Sort these costs into categories'],
     digest: true,
   },
   {
@@ -96,6 +105,7 @@ export const TEAM_TEMPLATES: TeamTemplate[] = [
       'Answer from what we have written down; when it is not there, say so.',
     ],
     starter: 'Write a kind reply to a customer whose order is late',
+    next: ['Write answers to our five most common questions', 'Draft a reply that says no to a refund, kindly', 'Sum up what customers asked for this week'],
     digest: true,
   },
   {
@@ -111,6 +121,7 @@ export const TEAM_TEMPLATES: TeamTemplate[] = [
       'Never make a claim about the product we cannot back up.',
     ],
     starter: 'Write three short posts that say what we do',
+    next: ['Draft an email announcing something new', 'Plan a month of posts, one a week', 'Rewrite our About page so it sounds like us'],
     digest: true,
   },
 ];

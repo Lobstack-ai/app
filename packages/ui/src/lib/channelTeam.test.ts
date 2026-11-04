@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChannelMemberOverview } from '@harness/core';
-import { channelLead, memberStatus, stripMembers } from './channelTeam.js';
+import { teamTemplate } from '@harness/core';
+import { channelLead, memberStatus, stripMembers, suggestedAsks, teamTemplateOf } from './channelTeam.js';
 
 const working = (extra: Partial<NonNullable<ChannelMemberOverview['activity']>> = {}): ChannelMemberOverview => ({
   botId: 'bot_a',
@@ -39,5 +40,27 @@ describe('the strip', () => {
     expect(channelLead({ leadBotId: 'b' }, ['a', 'b'])).toBe('b');
     expect(channelLead({ leadBotId: 'z' }, ['a', 'b'])).toBe('a');
     expect(channelLead({ leadBotId: null }, [])).toBeNull();
+  });
+});
+
+describe('a team made from a template, recognised (UX 8)', () => {
+  const base = { kind: 'channel' as const, name: 'ops', purpose: '' };
+
+  it('by its purpose, word for word, or by its name (sales, sales-2)', () => {
+    expect(teamTemplateOf({ ...base, purpose: teamTemplate('finance')!.purpose })?.id).toBe('finance');
+    expect(teamTemplateOf({ ...base, name: 'support' })?.id).toBe('support');
+    expect(teamTemplateOf({ ...base, name: 'sales-2' })?.id).toBe('sales');
+    expect(teamTemplateOf({ ...base, name: 'salesforce' })).toBeNull();
+    expect(teamTemplateOf(base)).toBeNull();
+    expect(teamTemplateOf({ kind: 'dm', name: 'sales', purpose: '' })).toBeNull();
+  });
+
+  it('offers two or three next asks only while the team has no conversations', () => {
+    const sales = { ...base, name: 'sales' };
+    expect(suggestedAsks(sales, 0)).toEqual(teamTemplate('sales')!.next);
+    expect(suggestedAsks(sales, 0).length).toBeGreaterThanOrEqual(2);
+    expect(suggestedAsks(sales, 1)).toEqual([]);
+    expect(suggestedAsks(sales, null)).toEqual([]);
+    expect(suggestedAsks(base, 0)).toEqual([]);
   });
 });
