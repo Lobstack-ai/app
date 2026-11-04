@@ -346,6 +346,9 @@ export function Composer(): JSX.Element {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    // While an input method is composing, Enter picks a candidate and Esc
+    // cancels it: none of the keys below (send, stop, the mention list) are ours.
+    if (imeComposing(e)) return;
     if (mention && candidates.length > 0) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -384,7 +387,7 @@ export function Composer(): JSX.Element {
      * Esc closes first (App.tsx), and never with text in the box, where Esc
      * is just a key a person presses.
      */
-    if (e.key === 'Escape' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !imeComposing(e)) {
+    if (e.key === 'Escape' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const s = actions.store.getSnapshot();
       const overlay = s.paletteOpen || s.settings || s.apps || s.drawer;
       const target = !overlay && text.trim() === '' && attachments.length === 0 ? runToStop(s.runs) : null;
