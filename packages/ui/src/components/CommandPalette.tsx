@@ -10,7 +10,8 @@ import { BotSigil } from './Sigil.js';
 import { goToPlace } from './TopBar.js';
 import { Kbd } from './Kbd.js';
 import { Bolt, CanvasIcon, Clock, CodeGlyph, Coins, Grid, Timeline, Gear, Hash, Home as HomeIcon, Inbox, Library as LibraryIcon, Page, Plug, Plus, Search, SidebarIcon, ChevronRight, TerminalIcon } from './Icon.js';
-import { snippetParts, type HistoryHit } from '@harness/core';
+import type { HistoryHit } from '@harness/core';
+import { previewText, searchPreview, type PreviewPart } from '../lib/searchPreview.js';
 import { usePresence } from '../lib/presence.js';
 import './palette.css';
 import { terminalState } from '../lib/terminalState.js';
@@ -26,6 +27,8 @@ export interface Entry {
   run: () => void;
   glyph: JSX.Element;
   badge?: number;
+  /** A search hit's preview as runs of text, the match marked for bold (UX 17). `label` is its plain text. */
+  parts?: PreviewPart[];
   /** Shown as a key cap on the right: the way to get here without the palette. */
   kbd?: ShortcutId;
   botId?: string;
@@ -216,12 +219,15 @@ export function paletteGroups(
 /** Search hits as palette rows: the words that matched, then where and when. */
 export function messageEntries(state: AppState, actions: Actions, hits: readonly HistoryHit[]): Entry[] {
   return hits.map((h) => {
-    const words = snippetParts(h.snippet).map((p) => p.text).join('').replace(/\s+/g, ' ').trim();
+    // UX 17: the words only -- no Markdown, code, math, mermaid or callouts -- with the match near the start.
+    const parts = searchPreview(h.snippet);
+    const words = previewText(parts);
     const who = h.messageId ? '' : 'Conversation name · ';
     const bot = state.bots.find((b) => b.id === h.botId)?.name;
     return {
       id: `msg:${h.messageId ?? h.threadId}`,
       label: words || h.threadTitle || 'Untitled conversation',
+      ...(words ? { parts } : {}),
       hint: `${h.decided ? 'Decision · ' : ''}${who}${h.threadTitle || 'Untitled'}${bot ? ` · ${bot}` : ''} · ${h.at.slice(0, 10)}`,
       glyph: glyph(<Timeline />),
       run: () => void actions.openThreadAt(h.threadId, h.messageId),
@@ -352,7 +358,12 @@ export function CommandPalette(): JSX.Element | null {
                         onClick={() => choose(i)}
                       >
                         {entry.glyph}
-                        <span className="palette__label">{entry.label}</span>
+                        <span className={`palette__label${entry.parts ? ' palette__label--hit' : ''}`}>
+                          {/* Text nodes only: a message's own words can never become markup here. */}
+                          {entry.parts
+                            ? entry.parts.map((p, k) => (p.hit ? <strong key={k} className="palette__hit">{p.text}</strong> : <span key={k}>{p.text}</span>))
+                            : entry.label}
+                        </span>
                         <span className="palette__hint">{entry.hint}</span>
                         {entry.botId ? (
                           <PresencePip state={presenceFor(state, entry.botId).state} />

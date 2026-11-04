@@ -182,3 +182,23 @@
     max-height: 60vh;
   }
 }
+
+/* A search hit (UX 17): the message's words in the regular weight, the match
+   in bold, and the line allowed to shrink so where-and-when still shows. The
+   preview already starts a few words before the match, so the match is in
+   view. */
+.palette__label--hit {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 72%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--w-normal);
+  color: var(--text-muted);
+}
+
+.palette__hit {
+  font-weight: var(--w-semi);
+  color: var(--text);
+}

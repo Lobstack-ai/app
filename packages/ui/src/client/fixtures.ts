@@ -128,6 +128,8 @@ import {
   starterBrief,
   removeBriefItems,
   type ChannelBrief,
+  HIT_CLOSE,
+  HIT_OPEN,
 } from '@harness/core';
 import productConfig from '../../../../product.config.json';
 import {
@@ -3887,7 +3889,8 @@ export class FixtureTransport implements Transport {
             hits.push({
               threadId: thread.id, threadTitle: thread.title, channelId: thread.channelId, botId: thread.botId,
               messageId: id, authorKind: m.authorKind, authorId: m.authorId,
-              snippet: (start > 0 ? '…' : '') + body.slice(start, at + 80), at: m.createdAt, decided: Boolean(m.decidedAt), rank: 0,
+              // Matches marked the way the daemon's FTS snippet marks them (store/src/repos/history.ts): the whole word a query word starts.
+              snippet: markHits((start > 0 ? '…' : '') + body.slice(start, at + 80), q), at: m.createdAt, decided: Boolean(m.decidedAt), rank: 0,
             });
             if (hits.length >= 8) break;
           }
@@ -6986,6 +6989,13 @@ function freshWorkspace(): boolean {
 /** `?firstrun=new`: nothing has happened here yet, so Home has nothing to list. */
 function emptyWorkspace(): boolean {
   return new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === 'new';
+}
+
+/** A fixture snippet with its matches marked, as the daemon's FTS `snippet()` returns it. */
+function markHits(text: string, words: readonly string[]): string {
+  if (words.length === 0) return text;
+  const esc = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${esc.join('|')})[\\p{L}\\p{N}]*`, 'giu'), (m) => `${HIT_OPEN}${m}${HIT_CLOSE}`);
 }
 
 function homeOverview(): MethodResults['home.overview'] {
