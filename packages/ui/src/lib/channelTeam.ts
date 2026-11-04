@@ -8,19 +8,19 @@ import { stepLabel } from './toolNames.js';
  * One rule for the channel home's team cards and the conversation header's
  * team strip, so a member reads the same in both: a run stopped on your yes
  * first, then work in progress, then something of theirs waiting on an
- * answer, then free. An agent working on one thing with a question open on
+ * answer, then ready. An agent working on one thing with a question open on
  * another is working: the question is in "Waiting on you" all the same.
  */
 
-export type MemberTone = 'working' | 'waiting' | 'free';
+export type MemberTone = 'working' | 'waiting' | 'ready';
 
 export interface MemberStatus {
   tone: MemberTone;
-  /** "Working on “Month-end check”", "Waiting on you", "Free". */
+  /** "Working on “Month-end check”", "Waiting on you", "Ready". */
   headline: string;
   /** The step it is on, in plain words, or where it is waiting. Null when there is nothing to add. */
   detail: string | null;
-  /** The conversation this is about: where it works or waits. Null when free. */
+  /** The conversation this is about: where it works or waits. Null when ready. */
   threadId: Id | null;
 }
 
@@ -45,7 +45,7 @@ export function memberStatus(member: ChannelMemberOverview, waitingThreadId: Id 
       threadId: waitingThreadId,
     };
   }
-  return { tone: 'free', headline: 'Free', detail: null, threadId: null };
+  return { tone: 'ready', headline: 'Ready', detail: null, threadId: null };
 }
 
 /** Who leads: the channel's lead while it is a member, else the first member (the daemon's rule, server channelPick.ts). */

@@ -5,7 +5,7 @@ import type { Bot, BotPresence, Channel } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { nearestScroll, Rail } from './Rail.js';
+import { nearestScroll, PresencePip, Rail } from './Rail.js';
 
 /**
  * Rendered, not mounted -- the same trick ProviderPanel.test.tsx uses, and for
@@ -236,5 +236,13 @@ describe('keeping the open channel in sight', () => {
   });
   it('the channel rows carry their id to be found by', () => {
     expect(render([channel()])).toContain('data-rail-channel="ch_eng"');
+  });
+});
+
+describe('an agent with nothing on (UX 14)', () => {
+  it('its tooltip says Ready, the word the team cards use, not Idle or Free', () => {
+    const html = renderToStaticMarkup(<PresencePip state="idle" />);
+    expect(html).toContain('title="Ready"');
+    expect(html).not.toMatch(/Idle|Free/);
   });
 });

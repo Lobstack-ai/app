@@ -224,7 +224,7 @@
   margin-top: calc((1em * 1.45 - 7px) / 2);
 }
 
-.tcard__status.is-free {
+.tcard__status.is-ready {
   color: var(--text-muted);
   font-weight: var(--w-normal);
 }

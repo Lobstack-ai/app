@@ -23,7 +23,7 @@ describe("a member's live line", () => {
     expect(memberStatus({ ...working({ state: 'waiting' }), waiting: 1 })).toMatchObject({ tone: 'waiting', headline: 'Waiting on you', detail: 'In “Month-end check”' });
     expect(memberStatus({ ...working(), waiting: 2 }).tone).toBe('working');
     expect(memberStatus({ botId: 'b', activity: null, waiting: 2 }, 'th_q')).toEqual({ tone: 'waiting', headline: 'Waiting on you', detail: '2 things to answer', threadId: 'th_q' });
-    expect(memberStatus({ botId: 'b', activity: null, waiting: 0 })).toEqual({ tone: 'free', headline: 'Free', detail: null, threadId: null });
+    expect(memberStatus({ botId: 'b', activity: null, waiting: 0 })).toEqual({ tone: 'ready', headline: 'Ready', detail: null, threadId: null });
   });
 });
 
@@ -62,5 +62,14 @@ describe('a team made from a template, recognised (UX 8)', () => {
     expect(suggestedAsks(sales, 1)).toEqual([]);
     expect(suggestedAsks(sales, null)).toEqual([]);
     expect(suggestedAsks(base, 0)).toEqual([]);
+  });
+});
+
+describe('an agent with nothing on is "Ready", never "Free" (UX 14)', () => {
+  it('reads Ready, which cannot be mistaken for a price', () => {
+    const s = memberStatus({ botId: 'b', activity: null, waiting: 0 });
+    expect(s.headline).toBe('Ready');
+    expect(s.tone).toBe('ready');
+    expect(JSON.stringify(s)).not.toMatch(/free/i);
   });
 });

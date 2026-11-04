@@ -40,7 +40,7 @@ import { sectionById, sectionEntry, sectionOf, type SectionId } from '../lib/sec
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
-  idle: 'Idle',
+  idle: 'Ready',
   working: 'Working',
   needs_you: 'Needs you',
   stuck: 'Stuck',

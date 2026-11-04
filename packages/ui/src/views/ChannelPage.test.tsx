@@ -60,8 +60,8 @@ describe("the fixtures' #ops overview", () => {
     const { overview } = await ops(true);
     expect(overview.waiting.map((w) => w.kind)).toEqual(['approval', 'question', 'question']);
     expect(overview.waiting.some((w) => w.kind === 'question' && w.choices.length === 3)).toBe(true);
-    const status = Object.fromEntries(overview.members.map((m) => [m.botId, m.activity?.state ?? (m.waiting ? 'waiting' : 'free')]));
-    expect(status).toEqual({ bot_repo: 'waiting', bot_triage: 'working', bot_ledger: 'working', bot_sales: 'free' });
+    const status = Object.fromEntries(overview.members.map((m) => [m.botId, m.activity?.state ?? (m.waiting ? 'waiting' : 'ready')]));
+    expect(status).toEqual({ bot_repo: 'waiting', bot_triage: 'working', bot_ledger: 'working', bot_sales: 'ready' });
     /* Pipeline's offer in "Who is late paying?" is not a question waiting on you. */
     expect(overview.waiting.some((w) => w.kind === 'question' && w.botId === 'bot_sales')).toBe(false);
   });
@@ -84,7 +84,7 @@ describe('a channel home', () => {
     /* Its latest step, in plain words (stepLabel reads update_brief's arguments). */
     expect(html).toContain('Added an open question');
     expect(html).toContain('Waiting on you');
-    expect(html).toContain('>Free<');
+    expect(html).toContain('>Ready<');
   });
 
   it('lists what is waiting on you: the approval card and the question with its way to answer', async () => {
@@ -178,7 +178,7 @@ describe('the team strip in a channel conversation', () => {
     const html = (await ops(true)).html((o) => <ChannelTeamBarView overview={o} />);
     expect(html).toContain('aria-label="Repo Watcher, needs you"');
     expect(html).toContain('aria-label="Ledger, working"');
-    expect(html).toContain('aria-label="Pipeline, free"');
+    expect(html).toContain('aria-label="Pipeline, ready"');
     expect(html).toContain('aria-label="Waiting on you: 3"');
     expect(html).toContain('<span class="team-waiting__n">3</span>');
   });
