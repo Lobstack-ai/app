@@ -57,6 +57,7 @@ import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { localTimeZone } from '../lib/cron.js';
 import { focusMainWindow } from '../lib/platform.js';
 import { finishedUnseen, unread } from '../lib/unread.js';
+import { Notifier, needsYouEvent, runEvent, setAppNotifier, shellPlatform, subscribePrefs } from '../lib/notify.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 /** What the window tells the daemon when it connects: its own time zone, so a
@@ -2661,6 +2662,26 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
     if (now !== onScreen && now) unread.clear(s.activeWorkspaceId, now);
     onScreen = now;
   });
+
+  /*
+   * OS notifications and the app icon's count (UX 19, lib/notify.ts): an
+   * agent that needs you or has finished while you are elsewhere. A no-op in
+   * a browser and in the fixtures. Clicking one opens its conversation.
+   */
+  const notifier = new Notifier(shellPlatform(), (threadId) => void actions.openThread(threadId));
+  setAppNotifier(notifier);
+  const nameOf = (botId: string): string => store.getSnapshot().bots.find((b) => b.id === botId)?.name ?? 'An agent';
+  transport.on('approval.requested', ({ approval }) => {
+    if (approval.state !== 'pending') return;
+    void notifier.consider(needsYouEvent(approval, nameOf(approval.botId)), activeBotId(store.getSnapshot()));
+  });
+  transport.on('run.updated', ({ run }) => {
+    const e = runEvent(run, nameOf(run.botId));
+    if (e) void notifier.consider(e, activeBotId(store.getSnapshot()));
+  });
+  const badge = (): void => void notifier.badge(store.getSnapshot().pendingApprovals.length);
+  store.subscribe(badge);
+  subscribePrefs(badge);
 
   /* A finished run may be the first answer: the question under it reads the moment again. */
   transport.on('run.updated', ({ run }) => {

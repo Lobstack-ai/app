@@ -192,6 +192,18 @@ export async function focusMainWindow(): Promise<void> {
   await invoke('focus_main_window').catch(() => undefined);
 }
 
+/**
+ * The number on the dock or taskbar icon (UX 19): how many things wait on you.
+ * Zero clears it. Tauri's window API (2.1+): macOS and Linux show the count;
+ * Windows has no count badge (it would need an overlay icon) and refuses,
+ * which is ignored. A no-op in a browser.
+ */
+export async function setDockBadge(count: number): Promise<void> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return;
+  await invoke('plugin:window|set_badge_count', { label: 'main', value: count > 0 ? count : null }).catch(() => undefined);
+}
+
 /** How long to give a daemon to answer before calling it unreachable. */
 const PROBE_TIMEOUT_MS = 6000;
 

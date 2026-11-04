@@ -29,6 +29,10 @@ serde_json = "1"
 tauri-plugin-updater = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+# OS notifications when an agent needs you or finishes while you are elsewhere
+# (UX 19). The window decides when (lib/notify.ts); the plugin only shows them,
+# asks the OS for permission and reports a click back.
+tauri-plugin-notification = "2"
 # The desktop-control kill switch (E8.2): Ctrl+Alt+Esc anywhere stops every
 # bot using the computer, whichever app has focus. Registered in Rust; the
 # window hears it as a DOM event, so the UI needs no Tauri package for it.

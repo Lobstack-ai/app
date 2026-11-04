@@ -284,3 +284,12 @@ describe('the Learning section reads as one thing', () => {
     expect(html).not.toContain('Unsaved changes');
   });
 });
+
+describe('the agent’s details: Notifications (UX 19)', () => {
+  it('has its own switch, beside Approvals', () => {
+    const html = renderBot();
+    expect(html).toContain('id="bot-notifications"');
+    expect(html).toContain('Notify me about Ada');
+    expect(html.indexOf('id="bot-approvals"')).toBeLessThan(html.indexOf('id="bot-notifications"'));
+  });
+});
