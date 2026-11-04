@@ -93,9 +93,31 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
     route: { engine: 'byok', model: 'gpt-6-luna' },
   };
 
-  it('a finished reply shows no status, steps, time or model', () => {
-    const html = render(done, { simple: true, steps: [step('s1', 'filesystem/read_file'), step('s2', 'web/search')] });
-    expect(html).toBe('');
+  it('a finished reply shows no status, step count, model or cost: one receipt in plain words (UX 21)', () => {
+    const calls = [
+      { id: 't1', stepId: 's1', runId: 'run_1', server: 'filesystem', tool: 'read_file', argsJson: '{}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
+      { id: 't2', stepId: 's2', runId: 'run_1', server: 'web', tool: 'search', argsJson: '{}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
+    ] as ToolCall[];
+    const html = render(done, { simple: true, steps: [step('s1', 'filesystem/read_file'), step('s2', 'web/search')], toolCalls: calls });
+    expect(html).toContain('Read 1 file · looked up 1 thing · changed nothing · 1.0s');
+    expect(html).not.toMatch(/Done|2 steps|gpt-6-luna|\$0\.02|Answered by/);
+    // It is the Details: one toggle, closed, and no second "Details" line.
+    expect(html.match(/aria-expanded="false"/g)?.length).toBe(1);
+    expect(html).not.toContain('>Details<');
+    expect(html).not.toContain('class="steps"');
+  });
+
+  it('opened, the receipt shows the steps in plain words', () => {
+    const calls = [
+      { id: 't1', stepId: 's1', runId: 'run_1', server: 'filesystem', tool: 'read_file', argsJson: '{"path":"a.md"}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
+    ] as ToolCall[];
+    const html = render(done, { simple: true, open: true, steps: [step('s1', 'filesystem/read_file')], toolCalls: calls });
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('class="steps"');
+    expect(html).not.toContain('filesystem/read_file<');
+    expect(html).not.toContain('cached');
+    // What each step cost is Advanced's: Simple keeps one spend total in Activity.
+    expect(html).not.toContain('$0.01');
   });
 
   it('advanced keeps the line and the model', () => {

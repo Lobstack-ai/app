@@ -6,6 +6,7 @@ import { combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditU
 import type { ModelDescriptor, Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { openUrl } from '../lib/openUrl.js';
 import { useActions, useAppState, useSimple } from '../state/app.js';
+import { receiptLine, receiptSteps } from '../lib/receipt.js';
 import { stepLabel } from '../lib/toolNames.js';
 import { workingLine } from '../lib/working.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
@@ -173,7 +174,8 @@ function StepRow({
   const failed = step.kind === 'error' || toolCall?.ok === false;
   // One function decides the word, here and in the run's footer and in Spend.
   // "saved" is only ever earned by a baseline the caller named.
-  const saving = describeSaving(step);
+  // Simple mode's steps (the receipt opened, UX 21) say what was done, not what each cost.
+  const saving = simple ? null : describeSaving(step);
   const remembered = rememberedBy(toolCall);
 
   const line = (
@@ -204,7 +206,7 @@ function StepRow({
       {/* The model id per step is for advanced mode; simple keeps "Routed to …" under the reply. */}
       <span className="step__model">{simple || plain ? '' : step.model ?? ''}</span>
       <span className="step__cost">
-        {step.costUsd > 0 ? formatUsd(step.costUsd) : ''}
+        {step.costUsd > 0 && !simple ? formatUsd(step.costUsd) : ''}
         {/* Only the Gateway's own figure goes unmarked. */}
         {step.costUsd > 0 && step.costBasis !== 'metered' && !simple && !plain ? <span className="step__est"> estimated</span> : null}
       </span>
@@ -377,9 +379,50 @@ export function RunCard({ run, quiet = false }: {
     const now = working ? null : run.status === 'done' || run.status === 'failed' ? null : status.label;
     const replay = !live && steps.some((s) => s.screenshotSha);
     const browsing = live && steps.some((s) => s.summary.startsWith('browser/browser_'));
-    if (!working && !now && !replay && flagged === 0 && !run.error) return null;
+    /*
+     * UX 21: a finished reply has one muted receipt -- what it read, what it
+     * changed, how long -- counted from its own steps. It is the reply's
+     * Details too: clicking it opens the steps in plain words. One line, not
+     * a receipt and a Details.
+     */
+    const receipt = run.status === 'done' && detail ? receiptLine(run, detail.toolCalls) : null;
+    if (!working && !now && !replay && flagged === 0 && !run.error && !receipt) return null;
     return (
-      <section className={`run run--${run.status} run--simple`}>
+      <section className={`run run--${run.status} run--simple${open ? ' is-open' : ''}`}>
+        {receipt ? (
+          <button
+            type="button"
+            className="run__details run__receipt"
+            onClick={() => void actions.toggleRun(run.id)}
+            aria-expanded={open}
+            title={open ? 'Hide the steps' : 'See the steps'}
+          >
+            <span className="run__caret" aria-hidden="true">
+              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </span>
+            {receipt}
+          </button>
+        ) : null}
+        {receipt && open ? (
+          <div className="run__body">
+            {receiptSteps(steps).length === 0 ? (
+              <p className="run__loading">It answered straight away, without any steps.</p>
+            ) : (
+              <ol className="steps">
+                {receiptSteps(steps).map((step, i) => (
+                  <StepRow
+                    key={step.id}
+                    step={step}
+                    index={i + 1}
+                    toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
+                    runId={run.id}
+                    plain
+                  />
+                ))}
+              </ol>
+            )}
+          </div>
+        ) : null}
         {working || now || replay || live ? (
           <div className="run__head">
             {working ? <WorkingNow run={run} step={plain} /> : null}
