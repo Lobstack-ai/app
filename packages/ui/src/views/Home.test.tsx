@@ -198,3 +198,40 @@ describe('Home’s numbers are true (UX 12)', () => {
     expect(text).toContain('can’t work');
   });
 });
+
+describe('Working now is work in progress only (UX 13)', () => {
+  async function working() {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    const data = await transport.request('home.overview', {});
+    data.firstRun = { realTasks: 3, documents: 4 };
+    store.set({ view: { kind: 'home' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={data} />
+      </RuntimeProvider>,
+    );
+    const at = html.indexOf('aria-label="Working now"');
+    const section = html.slice(at, html.indexOf('</section>', at));
+    return { data, section };
+  }
+
+  it('leaves out tasks waiting on you; they are in Needs you', async () => {
+    const { data, section } = await working();
+    expect(data.working.some((r) => r.run.status === 'awaiting_approval')).toBe(true);
+    expect(section).not.toContain('hstatus--awaiting_approval');
+    expect(section).not.toContain('>Needs you<');
+  });
+
+  it('groups by agent and shows five, then "Show all"', async () => {
+    const { data, section } = await working();
+    const live = data.working.filter((r) => r.run.status === 'running' || r.run.status === 'queued');
+    const agents = new Set(live.map((r) => r.run.botId)).size;
+    expect(section.match(/class="hgroup"/g)?.length).toBeLessThanOrEqual(agents);
+    expect(section.match(/hrow--in-group/g)?.length).toBe(Math.min(5, live.length));
+    expect(section).toContain(`<span class="hsect__count">${live.length}</span>`);
+    if (live.length > 5) expect(section).toContain(`Show all ${live.length}`);
+  });
+});

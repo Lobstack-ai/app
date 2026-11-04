@@ -27,7 +27,7 @@ import { Skeleton, SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { STARTER_JOBS } from '../lib/starterJobs.js';
 import { readHomeCounts, writeHomeCounts, type HomeCounts } from '../lib/homeLayout.js';
-import { homeHeadline } from '../lib/homeNumbers.js';
+import { groupWorking, homeHeadline, inProgress } from '../lib/homeNumbers.js';
 import './views.css';
 import './home.css';
 
@@ -606,24 +606,28 @@ const OUTCOME: Record<string, string> = {
   awaiting_approval: 'Needs you',
 };
 
-function RunRow({ summary, live }: { summary: RunSummary; live?: boolean }): JSX.Element {
+function RunRow({ summary, live, inGroup }: { summary: RunSummary; live?: boolean; inGroup?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const { run, threadTitle } = summary;
   const bot = botById(state, run.botId);
   const when = live ? `started ${formatRelative(run.startedAt)}` : formatRelative(run.endedAt ?? run.startedAt);
+  const how = run.routineId ? 'on a schedule' : run.initiator === 'person' ? '' : 'started by an agent';
   return (
-    <li className="hrow">
-      <BotSigil id={run.botId} name={bot?.name} size={22} />
+    <li className={`hrow${inGroup ? ' hrow--in-group' : ''}`}>
+      {/* In a group the agent is named once, on the group's line. */}
+      {inGroup ? null : <BotSigil id={run.botId} name={bot?.name} size={22} />}
       <span className="hrow__main">
         <span className="hrow__title" title={run.prompt}>
           {threadTitle || run.prompt || 'Untitled conversation'}
         </span>
         <span className="hrow__meta">
-          <span style={botHueStyle(run.botId)} className="hrow__bot">
-            {bot?.name ?? 'An agent'}
-          </span>
-          {run.routineId ? ' · on a schedule' : run.initiator === 'person' ? '' : ' · started by an agent'} · {when}
+          {inGroup ? null : (
+            <span style={botHueStyle(run.botId)} className="hrow__bot">
+              {bot?.name ?? 'An agent'}
+            </span>
+          )}
+          {inGroup ? [how, when].filter(Boolean).join(' · ') : `${how ? ` · ${how}` : ''} · ${when}`}
           {!live && run.costUsd > 0 ? ` · ${formatUsd(run.costUsd)}` : ''}
         </span>
       </span>
@@ -635,6 +639,63 @@ function RunRow({ summary, live }: { summary: RunSummary; live?: boolean }): JSX
         Open
       </button>
     </li>
+  );
+}
+
+/** How many tasks Working now shows before "Show all". */
+const WORKING_SHOWN = 5;
+
+/**
+ * UX 13: Working now is the tasks in progress, and only those -- one waiting
+ * on you is in Needs you already -- grouped under the agent doing them, five
+ * at a time.
+ */
+function WorkingNow({ runs, loadingRows }: { runs: RunSummary[] | undefined; loadingRows: number }): JSX.Element {
+  const state = useAppState();
+  const [all, setAll] = useState(false);
+  if (runs === undefined) return <RunList title="Working now" runs={undefined} live empty="" loadingRows={loadingRows} />;
+  const { groups, total, hidden } = groupWorking(runs, all ? Number.POSITIVE_INFINITY : WORKING_SHOWN);
+  return (
+    <section className="hsect" aria-label="Working now">
+      <h2 className="sect__title">
+        Working now
+        {total > 0 ? <span className="hsect__count">{total}</span> : null}
+      </h2>
+      {total === 0 ? (
+        <p className="hsect__empty">No agent is working right now.</p>
+      ) : (
+        <ul className="hlist">
+          {groups.map((g) => {
+            const bot = botById(state, g.botId);
+            return (
+              <li key={g.botId} className="hgroup">
+                <div className="hgroup__head">
+                  <BotSigil id={g.botId} name={bot?.name} size={22} />
+                  <span className="hgroup__name" style={botHueStyle(g.botId)}>
+                    {bot?.name ?? 'An agent'}
+                  </span>
+                  <span className="hgroup__n">
+                    {g.total} {g.total === 1 ? 'task' : 'tasks'}
+                  </span>
+                </div>
+                <ul className="hlist hgroup__runs">
+                  {g.runs.map((r) => (
+                    <RunRow key={r.run.id} summary={r} live inGroup />
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
+          {hidden > 0 || all ? (
+            <li className="hrow hrow--more">
+              <button type="button" className="hlink" aria-expanded={all} onClick={() => setAll(!all)}>
+                {all ? 'Show fewer' : `Show all ${total}`}
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -805,7 +866,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
     if (!data || !needs.loaded) return;
     writeHomeCounts(wsId, {
       needs: needs.rows,
-      working: data.working.length,
+      working: Math.min(WORKING_SHOWN, data.working.filter((r) => inProgress(r.run.status)).length),
       recent: data.recent.length,
       docs: data.documents.length,
     });
@@ -850,13 +911,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
           <div className="home">
             <div className="home__main">
               <NeedsYou needs={needs} />
-              <RunList
-                title="Working now"
-                runs={data?.working}
-                live
-                empty="No agent is working right now."
-                loadingRows={layout.working}
-              />
+              <WorkingNow runs={data?.working} loadingRows={layout.working} />
               <RunList
                 title="Since you were away"
                 runs={data?.recent}

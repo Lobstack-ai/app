@@ -51,3 +51,38 @@ export function homeHeadline(i: HomeNumbersInput): string {
   if (i.spendTodayUsd !== null) parts.push(`${formatUsd(i.spendTodayUsd)} spent today`);
   return `${parts.join(' · ')}.`;
 }
+
+/**
+ * "Working now" (UX 13): the tasks in progress only -- one waiting on the
+ * person is already listed under Needs you -- grouped by agent, the agent
+ * with the newest task first, and at most `limit` tasks until "Show all".
+ */
+export interface WorkingGroup<R> {
+  botId: string;
+  runs: R[];
+  /** The agent's tasks in progress, shown or not. */
+  total: number;
+}
+
+export function groupWorking<R extends { run: { botId: string; status: RunStatus; startedAt: string } }>(
+  summaries: readonly R[],
+  limit: number,
+): { groups: WorkingGroup<R>[]; total: number; hidden: number } {
+  const live = summaries
+    .filter((s) => inProgress(s.run.status))
+    .sort((a, b) => Date.parse(b.run.startedAt) - Date.parse(a.run.startedAt));
+  const byBot = new Map<string, R[]>();
+  for (const s of live) {
+    const list = byBot.get(s.run.botId);
+    if (list) list.push(s);
+    else byBot.set(s.run.botId, [s]);
+  }
+  const groups: WorkingGroup<R>[] = [];
+  let left = limit;
+  for (const [botId, runs] of byBot) {
+    if (left <= 0) break;
+    groups.push({ botId, runs: runs.slice(0, left), total: runs.length });
+    left -= runs.length;
+  }
+  return { groups, total: live.length, hidden: Math.max(0, live.length - limit) };
+}
