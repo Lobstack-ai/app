@@ -6,6 +6,9 @@ import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
 import { LobMascot } from './avatars.js';
+import { BotSigil } from './Sigil.js';
+import { botHueStyle } from '../lib/botColor.js';
+import { CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
 import { DiffView } from './DiffView.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { isInChatSetup, SetupCard } from './SetupCard.js';
@@ -401,6 +404,25 @@ function ToolLine({ target, plain }: { target: string; plain: string | null }): 
 }
 
 /** The kinds whose card, in Simple, folds its tool name and detail behind "Show details" (UX 15). */
+/**
+ * The top line of every approval card (UX 16), the plan card's too: the
+ * agent's own Lob in its colour, its name, what kind of thing it asks, when.
+ */
+export function ApprovalHead({ botId, name, ask, when }: { botId: string; name?: string; ask: string; when?: string }): JSX.Element {
+  return (
+    <header className="apr__head">
+      <BotSigil id={botId} name={name} size={22} state="waiting" className="apr__face" />
+      <span className="apr__who">
+        <span className="apr__name" style={botHueStyle(botId)}>
+          {name ?? 'An agent'}
+        </span>
+        <span className="apr__ask">{ask.charAt(0).toLowerCase() + ask.slice(1)}</span>
+        {when ? <span className="apr__ask">{when}</span> : null}
+      </span>
+    </header>
+  );
+}
+
 export const FOLDED_IN_SIMPLE: ReadonlySet<Approval['kind']> = new Set<Approval['kind']>(['mcp', 'custom_tool', 'write', 'shell']);
 
 /**
@@ -758,6 +780,7 @@ function GenericApprovalCard({
   const [cvc, setCvc] = useState('');
   const [cvcNote, setCvcNote] = useState<string | null>(null);
   const bot = botById(state, approval.botId);
+  const why = whyLine(state.liveRuns[approval.runId]?.prompt);
   const structured = structuredDetail(approval);
   const towardLess = structured?.towardAskingLess && typeof structured.towardAskingLess.have === 'number' ? structured.towardAskingLess : null;
   /* A saved login's standing yes is "Always for this agent", kept on the login, whatever the engine offers. */
@@ -842,13 +865,18 @@ function GenericApprovalCard({
       aria-label="Approval request"
       aria-current={selected ? 'true' : undefined}
     >
-      <header className="apr__head">
-        {/* Waiting for you: the app's Lob looks up and blinks. It never
-            carries the meaning on its own -- it sits beside the sentence that
-            does. Neutral, not the agent's colour: the agent is named below. */}
-        <LobMascot size={16} colour="neutral" state="waiting" label="" className="apr__lob" />
-        <h3 className="apr__intent">{approval.intention}</h3>
-      </header>
+      {/* UX 16: one layout for every card -- who (the agent's own Lob, in
+          its colour, eyes up while it waits), what, why, and a warning only
+          when it is true. The plan card (JobCard) draws the same lines. */}
+      <ApprovalHead
+        botId={approval.botId}
+        name={bot?.name}
+        ask={checkoutOf ? (checkoutOf.kind === 'card' ? 'Wants to fill a saved card at a checkout' : 'Wants to fill a saved bank account') : KIND_ASK[approval.kind]}
+        when={formatRelative(approval.createdAt)}
+      />
+      <h3 className="apr__intent">{approval.intention}</h3>
+      {why ? <p className="apr__why">{why}</p> : null}
+      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
       {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || checkout || (simple && FOLDED_IN_SIMPLE.has(approval.kind)) ? null : simple && approval.kind === 'artifact' ? (
@@ -862,10 +890,8 @@ function GenericApprovalCard({
       <WhatIsNew novelty={structured?.novelty} />
 
       <p className="apr__meta">
-        <span>{checkoutOf ? (checkoutOf.kind === 'card' ? 'Wants to fill a saved card at a checkout' : 'Wants to fill a saved bank account') : KIND_ASK[approval.kind]}</span>
         {shared && approval.startedBy ? <span>Started by {approval.startedBy}</span> : null}
         {structured?.server && approval.kind !== 'trigger' && !(simple && toolId) ? <span>{structured.server}</span> : null}
-        <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {towardLess ? (
           <span className="chip apr__toward" title="Each clean yes to exactly this counts. At 10, over a few days, the agent offers to stop asking for it beyond this conversation. You keep or reject the offer.">
@@ -938,7 +964,7 @@ function GenericApprovalCard({
               </button>
               <button
                 type="button"
-                className="btn btn--yes-quiet btn--tall"
+                className="btn btn--tall"
                 disabled={deciding || refusal !== null}
                 onClick={() => decide('approve_once', undefined, 'turn_on')}
               >
@@ -959,7 +985,7 @@ function GenericApprovalCard({
           {canRemember && approval.kind !== 'trigger' && approval.kind !== 'payment' ? (
             <button
               type="button"
-              className="btn btn--yes-quiet btn--tall"
+              className="btn btn--tall"
               disabled={deciding || refusal !== null}
               onClick={() => decide('approve_for_session')}
               title={

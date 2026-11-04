@@ -99,7 +99,7 @@ describe('the sign-in approval', () => {
   it('says what it is, offers Log In and Always for this agent, and hides the id', () => {
     const html = wrap(<ApprovalCard approval={approval} />);
     expect(html).toContain('Sign in to trader.example.com as acme-ops');
-    expect(html).toContain('Wants to sign in with a saved login');
+    expect(html).toContain('wants to sign in with a saved login');
     expect(html).toContain('Log In');
     expect(html).toContain('Always for this agent');
     expect(html).toContain('The agent never sees it.');

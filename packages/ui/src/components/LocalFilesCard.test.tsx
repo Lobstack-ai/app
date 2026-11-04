@@ -38,7 +38,7 @@ describe('the card asking to read a file on the computer', () => {
     for (const simple of [true, false]) {
       const html = render(card, simple);
       expect(html).toContain('Ledger wants to read Desktop/Q3 plan.docx');
-      expect(html).toContain('Wants to read a file on your computer');
+      expect(html).toContain('wants to read a file on your computer');
       expect(html).toContain('Allow once');
       expect(html).toContain('Allow this folder for Ledger');
       expect(html).toContain('>Deny<');
