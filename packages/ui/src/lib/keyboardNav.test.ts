@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { navKeyOf, navSheet, nextNeedingAgent, nextRegion, roveIndex, rovingStop, stepAgent, type NavKeyEvent } from './keyboardNav.js';
+import { navKeyOf, navSheet, nextNeedingAgent, nextRegion, regionKeysBlocked, roveIndex, rovingStop, stepAgent, type NavKeyEvent } from './keyboardNav.js';
 import { askKeyChoice } from './askKeys.js';
 import { matchShortcut } from './shortcuts.js';
 
@@ -135,5 +135,25 @@ describe('on the shortcuts sheet', () => {
     expect(rows).toContain('Alt+↓');
     expect(rows).toContain('Alt+Shift+↓');
     expect(rows).toContain('Shift+F6');
+  });
+});
+
+describe('F6 under a modal (UX 22 review)', () => {
+  const none = { palette: false, settings: false, appsOver: false, shortcutsSheet: false };
+  const doc = (match: boolean) => ({ querySelector: () => (match ? ({} as Element) : null) }) as Pick<Document, 'querySelector'>;
+
+  it('does nothing while Settings, the palette, the shortcuts sheet or the Apps window is open', () => {
+    for (const k of Object.keys(none) as (keyof typeof none)[]) {
+      expect(regionKeysBlocked({ ...none, [k]: true }, doc(false))).toBe(true);
+    }
+  });
+
+  it('does nothing while any dialog marked modal is in the page', () => {
+    expect(regionKeysBlocked(none, doc(true))).toBe(true);
+  });
+
+  it('works as before with nothing over the page', () => {
+    expect(regionKeysBlocked(none, doc(false))).toBe(false);
+    expect(regionKeysBlocked(none, undefined)).toBe(false);
   });
 });

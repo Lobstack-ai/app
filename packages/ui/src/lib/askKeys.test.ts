@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { askHint, askKeyChoice, keyTarget, lettersHint, lettersWorkNow, openAskCount, pressAskKey, registerAsk } from './askKeys.js';
+import { askHint, askKeyChoice, keyTarget, lettersHint, lettersWorkNow, openAskCount, pressAskKey, registerAsk, singleFlight } from './askKeys.js';
 
 describe('letter keys on an ask card (UX 9)', () => {
   const page = { target: 'page' as const };
@@ -95,5 +95,39 @@ describe('letter keys on an ask card (UX 9)', () => {
   it('says which letters, in words', () => {
     expect(lettersHint(2)).toBe('A or B');
     expect(lettersHint(3)).toBe('A, B or C');
+  });
+});
+
+describe('one answer per card (UX 9 review)', () => {
+  it('a held key answers once: its repeats are ignored', () => {
+    expect(askKeyChoice({ key: 'a', target: 'page' }, 3)).toBe(0);
+    expect(askKeyChoice({ key: 'a', target: 'page', repeat: true }, 3)).toBeNull();
+  });
+
+  it('a second pick before the first send lands is dropped, and the card says it is busy', async () => {
+    const busy: boolean[] = [];
+    const run = singleFlight((b) => busy.push(b));
+    let land: () => void = () => undefined;
+    let sends = 0;
+    const send = () => {
+      sends += 1;
+      return new Promise<void>((r) => (land = r));
+    };
+    expect(run(send)).toBe(true);
+    expect(run(send)).toBe(false);
+    expect(sends).toBe(1);
+    expect(busy).toEqual([true]);
+    land();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(busy).toEqual([true, false]);
+    expect(run(send)).toBe(true); // free again once it has landed
+    expect(sends).toBe(2);
+  });
+
+  it('a send that fails frees the card to be answered again', async () => {
+    const run = singleFlight();
+    expect(run(() => Promise.reject(new Error('offline')))).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(run(() => Promise.resolve())).toBe(true);
   });
 });

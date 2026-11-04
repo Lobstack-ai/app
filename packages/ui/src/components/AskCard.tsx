@@ -31,7 +31,7 @@
 import type { ReactNode } from 'react';
 import type { Message } from '@harness/core';
 import { useActions, useAppState, useMessage } from '../state/app.js';
-import { ASK_LETTERS, askHint, useAskKeys, useLettersWork } from '../lib/askKeys.js';
+import { ASK_LETTERS, askHint, useAskKeys, useLettersWork, useSingleFlight } from '../lib/askKeys.js';
 import './askcard.css';
 
 /** The body to show above the card: the reply without the question it ends with. */
@@ -130,6 +130,8 @@ export function AskCard({ message }: { message: Message }): JSX.Element | null {
   const actions = useActions();
   const at = state.messageIds.indexOf(message.id);
   const next = useMessage(at >= 0 ? (state.messageIds[at + 1] ?? '') : '');
+  // One answer at a time: a second key or click waits for the first to land.
+  const [sending, send] = useSingleFlight();
   const ask = message.ask;
   if (!ask || ask.choices.length < 2) return null;
 
@@ -153,7 +155,8 @@ export function AskCard({ message }: { message: Message }): JSX.Element | null {
       picked={picked}
       ownWords={ownWords}
       offer={ask.offer === true}
-      onPick={(i) => void actions.send(ask.choices[i]!, message.authorKind === 'bot' ? message.authorId : undefined)}
+      busy={sending}
+      onPick={(i) => void send(() => actions.send(ask.choices[i]!, message.authorKind === 'bot' ? message.authorId : undefined))}
     />
   );
 }

@@ -169,6 +169,33 @@ function regionOf(el: Element | null): Region | null {
 }
 
 /** Move focus to the next (or previous) region. False when there was nowhere to go. */
+/** What the window knows is open over the page, for `regionKeysBlocked`. */
+export interface OverPage {
+  palette: boolean;
+  settings: boolean;
+  /** The Apps & Skills window over a view (not the Apps page itself). */
+  appsOver: boolean;
+  shortcutsSheet: boolean;
+}
+
+/** A modal anywhere in the page: a dialog that says so, a confirm, a native one. */
+const MODAL = '[aria-modal="true"], [role="alertdialog"], dialog[open]';
+
+/**
+ * Whether F6 and Shift+F6 must do nothing: a modal is open (Settings, the
+ * palette, the shortcuts sheet, the Apps window over a view, or any dialog
+ * marked modal), and moving focus to the sidebar or the message box behind
+ * it would take the person out of the one thing they can act on. A popover
+ * that is not modal (Conversations, a team card) is left as F6's to leave.
+ */
+export function regionKeysBlocked(
+  over: OverPage,
+  doc: Pick<Document, 'querySelector'> | undefined = globalThis.document,
+): boolean {
+  if (over.palette || over.settings || over.appsOver || over.shortcutsSheet) return true;
+  return !!doc?.querySelector(MODAL);
+}
+
 export function cycleRegion(dir: 1 | -1): boolean {
   if (typeof document === 'undefined') return false;
   const targets: Record<Region, HTMLElement | null> = {

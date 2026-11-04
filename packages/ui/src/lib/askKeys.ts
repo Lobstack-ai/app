@@ -23,13 +23,15 @@ export interface AskKeyEvent {
   altKey?: boolean;
   shiftKey?: boolean;
   isComposing?: boolean;
+  /** A key held down: its repeats are not more answers. */
+  repeat?: boolean;
   /** What has focus, as far as this rule cares: the page, an ask card, or anything else. */
   target: 'page' | 'card' | 'other';
 }
 
 /** The choice a key picks, or null when the key is not an answer here. */
 export function askKeyChoice(e: AskKeyEvent, count: number): number | null {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return null;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat) return null;
   if (e.target === 'other') return null;
   if (e.key.length !== 1) return null;
   const i = ASK_LETTERS.indexOf(e.key.toUpperCase() as (typeof ASK_LETTERS)[number]);
@@ -90,7 +92,15 @@ function onKey(e: KeyboardEvent): void {
   const top = open.at(-1);
   if (!top || e.defaultPrevented) return;
   const i = askKeyChoice(
-    { key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, isComposing: e.isComposing, target: keyTarget(document.activeElement) },
+    {
+      key: e.key,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      altKey: e.altKey,
+      isComposing: e.isComposing,
+      repeat: e.repeat,
+      target: keyTarget(document.activeElement),
+    },
     top.count,
   );
   if (i === null) return;
@@ -133,6 +143,41 @@ export function useAskKeys(active: boolean, count: number, pick: (i: number) => 
     if (!active || count < 1) return;
     return registerAsk(count, (i) => latest.current(i));
   }, [active, count]);
+}
+
+/**
+ * One answer in flight per card. A second pick -- a key pressed twice before
+ * the first send lands, or a click on top of a key -- is dropped until the
+ * first has finished; a send that fails frees the card to be answered again.
+ */
+export function singleFlight(onBusy: (busy: boolean) => void = () => undefined): (send: () => Promise<unknown>) => boolean {
+  let busy = false;
+  return (send) => {
+    if (busy) return false;
+    busy = true;
+    onBusy(true);
+    let p: Promise<unknown>;
+    try {
+      p = Promise.resolve(send());
+    } catch (err) {
+      p = Promise.reject(err);
+    }
+    void p
+      .catch(() => undefined)
+      .finally(() => {
+        busy = false;
+        onBusy(false);
+      });
+    return true;
+  };
+}
+
+/** The hook: `[busy, run]`, where `run(send)` sends unless one is already in flight. */
+export function useSingleFlight(): [boolean, (send: () => Promise<unknown>) => boolean] {
+  const [busy, setBusy] = useState(false);
+  const run = useRef<((send: () => Promise<unknown>) => boolean) | null>(null);
+  run.current ??= singleFlight(setBusy);
+  return [busy, run.current];
 }
 
 /**

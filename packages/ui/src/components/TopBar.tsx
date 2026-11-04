@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { imeComposing } from '../lib/ime.js';
 import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
 import { crumbsFor, type Crumb, type CrumbTarget } from '../lib/breadcrumb.js';
 import { AGENT_NAME_MAX, checkAgentName } from '../lib/agentName.js';
@@ -154,6 +155,8 @@ export function CrumbRename({ crumb, initialEditing = false }: { crumb: Crumb; i
         size={Math.max(6, Math.min(draft.length + 1, 28))}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
+          // Enter picks an input method's candidate and Escape cancels it: not ours.
+          if (imeComposing(e)) return;
           if (e.key === 'Enter') {
             e.preventDefault();
             close(true);

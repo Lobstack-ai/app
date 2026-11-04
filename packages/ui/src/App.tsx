@@ -58,7 +58,7 @@ import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
-import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, skipToContent, stepAgent } from './lib/keyboardNav.js';
+import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, regionKeysBlocked, skipToContent, stepAgent } from './lib/keyboardNav.js';
 import './App.css';
 
 /**
@@ -354,6 +354,18 @@ export function App(): JSX.Element {
        */
       const nav = navKeyOf(e);
       if (nav === 'nextRegion' || nav === 'prevRegion') {
+        // Nothing while a modal is open: F6 must not take focus out from under it.
+        const s = actions.store.getSnapshot();
+        const over = {
+          palette: s.paletteOpen,
+          settings: s.settings !== null,
+          appsOver: s.apps !== null && s.view.kind !== 'apps',
+          shortcutsSheet: shortcutsSheet.isOpen(),
+        };
+        if (regionKeysBlocked(over)) {
+          e.preventDefault();
+          return;
+        }
         if (cycleRegion(nav === 'nextRegion' ? 1 : -1)) e.preventDefault();
         return;
       }

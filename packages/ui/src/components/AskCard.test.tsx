@@ -40,4 +40,9 @@ describe('an open ask card', () => {
     expect(html).not.toContain('aria-keyshortcuts');
     expect(html).not.toContain('Press A');
   });
+
+  it('while an answer is on its way, every choice is disabled', () => {
+    const html = renderToStaticMarkup(<AskChoices question="Where should it go?" choices={choices} open busy onPick={() => undefined} />);
+    expect(html.match(/disabled=""/g)).toHaveLength(choices.length);
+  });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { imeComposing } from '../lib/ime.js';
 import {
   type Effort, MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
 import { useActions, useAppState, useMessage, useSimple } from '../state/app.js';
@@ -383,7 +384,7 @@ export function Composer(): JSX.Element {
      * Esc closes first (App.tsx), and never with text in the box, where Esc
      * is just a key a person presses.
      */
-    if (e.key === 'Escape' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === 'Escape' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !imeComposing(e)) {
       const s = actions.store.getSnapshot();
       const overlay = s.paletteOpen || s.settings || s.apps || s.drawer;
       const target = !overlay && text.trim() === '' && attachments.length === 0 ? runToStop(s.runs) : null;
