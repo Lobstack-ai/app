@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { approveRefusal, jobNeedsPerson, wasWatched, type Approval, type Bot } from '@harness/core';
 import { JobCard } from '../components/JobCard.js';
 import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
-import { ApprovalCard } from '../components/ApprovalCard.js';
+import { ApprovalCard, toastApproved } from '../components/ApprovalCard.js';
 import { BotSigil } from '../components/Sigil.js';
 import { ArrowOut } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
-import { scrollMotion } from '../lib/presence.js';
+import { prefersReducedMotion, scrollMotion } from '../lib/presence.js';
+import { LEAVE_MS, successorOf, withLeaving } from '../lib/leaving.js';
 
 /* ------------------------------------------------------------------ */
 /* Grouping                                                            */
@@ -233,6 +234,138 @@ function DelegatedWaiting({ ids }: { ids: string[] }): JSX.Element | null {
   );
 }
 
+/** The nearest ancestor that scrolls. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if (o === 'auto' || o === 'scroll') return p;
+  }
+  return null;
+}
+
+/** Wrapper of the card for an approval, wherever it is drawn. */
+const cardEl = (id: string): HTMLElement | null =>
+  globalThis.document?.querySelector<HTMLElement>(`[data-approval-id="${CSS.escape(id)}"]`) ?? null;
+
+/**
+ * UX 6: an answered card folds away in place instead of vanishing.
+ *
+ * The removal is noticed during render, so the card keeps its element (and
+ * its transition runs) rather than being unmounted and drawn again. While it
+ * folds, the next card is held where the answered one began whenever that
+ * would otherwise slide it above the top of the page; once it is gone, focus
+ * goes to the next card's Approve -- if focus was on the card, or nowhere.
+ */
+function useLeavingApprovals(pending: Approval[]): {
+  display: Approval[];
+  leaving: ReadonlySet<string>;
+  settling: () => boolean;
+  claim: (id: string) => void;
+} {
+  const prev = useRef<Approval[]>(pending);
+  const order = useRef<Approval[]>(pending);
+  const gone = useRef(new Map<string, Approval>());
+  const started = useRef(new Set<string>());
+  const busyUntil = useRef(0);
+  /* Answered from this page's keyboard: focus follows to the next card. */
+  const own = useRef(new Set<string>());
+  const claim = useCallback((id: string) => void own.current.add(id), []);
+  const [, bump] = useState(0);
+
+  if (prev.current !== pending) {
+    const ids = new Set(pending.map((a) => a.id));
+    // Drawn as it was last seen -- waiting -- while it folds: an object the
+    // transport handed over may already say "granted" by now.
+    for (const a of prev.current) if (!ids.has(a.id) && !gone.current.has(a.id)) gone.current.set(a.id, { ...a, state: 'pending' });
+    for (const id of [...gone.current.keys()]) if (ids.has(id)) gone.current.delete(id);
+    prev.current = pending;
+  }
+  const display = withLeaving(order.current, pending, gone.current);
+  order.current = display;
+  const leaving = new Set(gone.current.keys());
+
+  useLayoutEffect(() => {
+    // Pin each newly folding element at its height, then let it run to nothing.
+    for (const el of document.querySelectorAll<HTMLElement>('.inbox-fold.is-leaving:not([data-folding])')) {
+      el.dataset.folding = '';
+      el.style.height = `${el.getBoundingClientRect().height}px`;
+      void el.offsetHeight;
+      el.style.height = '0px';
+    }
+    // One that came back (answered elsewhere, then put back): whole again.
+    for (const el of document.querySelectorAll<HTMLElement>('.inbox-fold[data-folding]:not(.is-leaving)')) {
+      delete el.dataset.folding;
+      el.style.height = '';
+    }
+    for (const [id] of gone.current) {
+      if (started.current.has(id)) continue;
+      started.current.add(id);
+      const el = cardEl(id);
+      const box = scrollParent(el);
+      const nextItem = successorOf(display, id, leaving);
+      const next = nextItem ? cardEl(nextItem.id) : null;
+      const hadFocus = !!el && el.contains(document.activeElement);
+      const ms = prefersReducedMotion() ? 0 : LEAVE_MS;
+      busyUntil.current = performance.now() + ms + 300;
+      // Where the next card should end up: where this one began, never above the top.
+      const desired = el && box ? Math.max(el.getBoundingClientRect().top, box.getBoundingClientRect().top) : null;
+      const hold = (): void => {
+        if (!next || !box || desired === null || !next.isConnected) return;
+        const delta = next.getBoundingClientRect().top - desired;
+        if (delta < -0.5) box.scrollTop += delta;
+      };
+      let frame = 0;
+      let done = false;
+      const t0 = performance.now();
+      const loop = (): void => {
+        hold();
+        if (!done && performance.now() - t0 < ms + 240) frame = requestAnimationFrame(loop);
+      };
+      if (ms > 0 && typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(loop);
+      // Gone once the fold has run (it can start a frame or two late on a
+      // busy page), or shortly after it should have, whichever is first.
+      const finish = (): void => {
+        if (done) return;
+        done = true;
+        el?.removeEventListener('transitionend', onEnd);
+        cancelAnimationFrame(frame);
+        gone.current.delete(id);
+        started.current.delete(id);
+        bump((n) => n + 1);
+        // After the card has left the page: hold once more, then focus.
+        requestAnimationFrame(() => {
+          hold();
+          // When it was answered here -- on the card, or with `a` -- or focus
+          // went with it. Never when it was answered somewhere else and the
+          // person is busy with something on this page.
+          const active = document.activeElement;
+          const lost = !active || active === document.body || !active.isConnected;
+          const mine = hadFocus || own.current.delete(id);
+          if (!(lost || mine) || !nextItem) return;
+          if (active instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(active.tagName)) return;
+          const btn = cardEl(nextItem.id)?.querySelector<HTMLButtonElement>('.apr__actions button, .btn--primary');
+          btn?.focus({ preventScroll: true });
+        });
+      };
+      const onEnd = (e: TransitionEvent): void => {
+        if (e.target === el && e.propertyName === 'height') finish();
+      };
+      if (ms === 0) finish();
+      else {
+        el?.addEventListener('transitionend', onEnd);
+        globalThis.setTimeout(finish, ms + 200);
+      }
+    }
+  });
+
+  return {
+    display,
+    leaving,
+    settling: () => performance.now() < busyUntil.current,
+    claim,
+  };
+}
+
 export function ApprovalInbox(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -244,11 +377,14 @@ export function ApprovalInbox(): JSX.Element {
       ),
     [state.pendingApprovals],
   );
-  const groups = useMemo(() => group(pending, state.bots), [pending, state.bots]);
+  const { display, leaving, settling, claim } = useLeavingApprovals(pending);
+  const groups = useMemo(() => group(display, state.bots), [display, state.bots]);
 
   const [cursor, setCursor] = useState(0);
   const [denyArmed, setDenyArmed] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // Which card the keyboard is deciding: only that one goes dead. A boolean
+  // here made the NEXT card read "Deciding…" the moment the answered one left.
+  const [busy, setBusy] = useState<string | null>(null);
 
   // The cursor is an index into a list that shrinks under it. Clamping here
   // means deciding the last item leaves the cursor on the new last item
@@ -262,6 +398,8 @@ export function ApprovalInbox(): JSX.Element {
 
   useEffect(() => {
     if (!current) return;
+    // The cursor moved because a card was answered: the fold holds the page still.
+    if (settling()) return;
     const el = globalThis.document?.getElementById(`approval-${current.id}`);
     el?.scrollIntoView({ block: 'nearest', behavior: scrollMotion() });
   }, [current?.id]);
@@ -276,7 +414,7 @@ export function ApprovalInbox(): JSX.Element {
    */
   const approve = useCallback(
     async (approval: Approval) => {
-      if (busy) return;
+      if (busy !== null) return;
       // On a shared server, somebody else's card is theirs to approve. Say so
       // here rather than sending a request the daemon will refuse.
       const access = state.access;
@@ -285,12 +423,13 @@ export function ApprovalInbox(): JSX.Element {
         actions.store.toast('info', refusal);
         return;
       }
-      setBusy(true);
+      setBusy(approval.id);
+      claim(approval.id);
       const ok = await actions.decide(approval.id, 'approve_once');
-      setBusy(false);
-      if (ok) actions.store.toast('info', `Approved: ${approval.intention}`, undefined, 'approved');
+      setBusy(null);
+      if (ok) toastApproved(actions, approval);
     },
-    [actions, busy, state.access],
+    [actions, busy, state.access, claim],
   );
 
   /*
@@ -378,28 +517,51 @@ export function ApprovalInbox(): JSX.Element {
             }
           />
         ) : (
-          groups.map((g) => (
-            <section key={`${g.botId}-${g.items[0]?.id ?? ''}`} className="inbox-group">
-              <header className="inbox-group__head" style={botHueStyle(g.botId)}>
-                <BotSigil id={g.botId} name={g.bot?.name} size={20} />
-                <span className="inbox-group__name">{g.bot?.name ?? 'Unknown agent'}</span>
-                <span className="inbox-group__count">
-                  {g.items.length} waiting
-                </span>
-              </header>
-              {g.items.map((approval) => (
-                <ApprovalCard
-                  key={approval.id}
-                  approval={approval}
-                  showContext
-                  selected={approval.id === current?.id}
-                  busy={busy && approval.id === current?.id}
-                  denyOpen={denyArmed === approval.id}
-                  onDenyOpenChange={(open) => setDenyArmed(open ? approval.id : null)}
-                />
-              ))}
-            </section>
-          ))
+          groups.map((g, gi) => {
+            const waiting = g.items.filter((a) => !leaving.has(a.id)).length;
+            // Keyed by the agent and which of its runs this is, not by its first
+            // card: answering that card must not remount the group under the
+            // next one (and drop the focus just moved there).
+            const nth = groups.slice(0, gi).filter((x) => x.botId === g.botId).length;
+            return (
+              <section
+                key={`${g.botId}-${nth}`}
+                className={`inbox-group inbox-fold${waiting === 0 ? ' is-leaving' : ''}`}
+              >
+                <div className="inbox-fold__inner">
+                  <header className="inbox-group__head" style={botHueStyle(g.botId)}>
+                    <BotSigil id={g.botId} name={g.bot?.name} size={20} />
+                    <span className="inbox-group__name">{g.bot?.name ?? 'Unknown agent'}</span>
+                    <span className="inbox-group__count">{Math.max(waiting, 1)} waiting</span>
+                  </header>
+                  {g.items.map((approval) => {
+                    const going = leaving.has(approval.id);
+                    return (
+                      <div
+                        key={approval.id}
+                        className={`inbox-fold${going ? ' is-leaving' : ''}`}
+                        data-approval-id={approval.id}
+                        aria-hidden={going || undefined}
+                        // An answered card is still on screen for a moment; nothing in it can be pressed.
+                        {...(going ? { inert: '' } : {})}
+                      >
+                        <div className="inbox-fold__inner">
+                          <ApprovalCard
+                            approval={approval}
+                            showContext
+                            selected={!going && approval.id === current?.id}
+                            busy={busy === approval.id}
+                            denyOpen={denyArmed === approval.id}
+                            onDenyOpenChange={(open) => setDenyArmed(open ? approval.id : null)}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })
         )}
 
         <Resolved decided={state.recentDecisions} />

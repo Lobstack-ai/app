@@ -2803,3 +2803,38 @@
   color: var(--text);
   font-weight: var(--w-medium);
 }
+
+/* ---- An answered card folds away (UX 6) ---------------------------- */
+
+/*
+ * The card (and an agent's group, once its last card is answered) folds from
+ * its height to nothing; ApprovalInbox pins the starting height in pixels so
+ * the transition has two lengths to run between. The margins live inside, so
+ * nothing is left behind to jump when the card finally leaves the list.
+ */
+.inbox-fold.is-leaving {
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    height var(--dur-leave) var(--ease-exit),
+    opacity var(--dur-leave) var(--ease-exit);
+}
+
+.inbox-fold__inner {
+  display: flow-root;
+}
+
+.inbox-group.inbox-fold {
+  margin-bottom: 0;
+}
+
+.inbox-group.inbox-fold > .inbox-fold__inner {
+  padding-bottom: var(--s-6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-fold.is-leaving {
+    transition: none;
+  }
+}

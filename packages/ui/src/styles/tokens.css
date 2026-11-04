@@ -325,6 +325,8 @@
        --dur       180ms  small surfaces arriving: menus, toasts, popovers,
                           dialogs; a panel's exit
        --dur-slow  260ms  panels, drawers, whole screens arriving
+       --dur-leave 160ms  an answered card folding away (ApprovalInbox,
+                          lib/leaving.ts LEAVE_MS)
 
      Exits are faster than entrances and use --ease-exit (they accelerate
      away); entrances and state changes use --ease (they settle). Nothing
@@ -344,6 +346,7 @@
   --dur-fast: 120ms;
   --dur: 180ms;
   --dur-slow: 260ms;
+  --dur-leave: 160ms;
   --loop-pulse: 2s;
   --loop-breathe: 2.8s;
   --loop-sweep: 2s;
@@ -750,6 +753,7 @@
     --dur: 0ms;
     --dur-fast: 0ms;
     --dur-slow: 0ms;
+    --dur-leave: 0ms;
     --press: none;
     --press-card: none;
   }

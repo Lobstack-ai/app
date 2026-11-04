@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { amountsDiffer, approveRefusal, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
-import { useActions, useAppState, useSimple } from '../state/app.js';
+import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
@@ -648,6 +648,21 @@ export function useJustNow(at: string | null | undefined, ms: number): boolean {
  * controlled when they are passed and leave it internal when they are not.
  * `selected` is the inbox's cursor.
  */
+/**
+ * "Approved: …", with the way to the conversation it was asked in (UX 6).
+ * One at a time: approving five in a row replaces the notice rather than
+ * stacking five over the next card's buttons.
+ */
+export function toastApproved(actions: Actions, approval: Approval): void {
+  for (const t of actions.store.getSnapshot().toasts) if (t.mark === 'approved') actions.store.dismissToast(t.id);
+  actions.store.toast(
+    'info',
+    `Approved: ${approval.intention}`,
+    { label: 'Open conversation', run: () => void actions.openThread(approval.threadId) },
+    'approved',
+  );
+}
+
 export function ApprovalCard(props: Parameters<typeof GenericApprovalCard>[0]): JSX.Element {
   /* An app or a skill the agent asked for is its own card, the same in the thread and the inbox (SetupCard.tsx). */
   if (isInChatSetup(props.approval)) {
@@ -730,9 +745,7 @@ function GenericApprovalCard({
         // the yes is acknowledged where it can still be seen -- the same toast
         // the keyboard's `a` gives. In a thread the card stays, as a line
         // that says Approved, so nothing more is needed there.
-        if (ok && showContext && decision !== 'deny') {
-          actions.store.toast('info', `Approved: ${approval.intention}`, undefined, 'approved');
-        }
+        if (ok && showContext && decision !== 'deny') toastApproved(actions, approval);
       })
       .finally(() => setDecidingSelf(false));
   };
