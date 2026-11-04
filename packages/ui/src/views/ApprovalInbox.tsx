@@ -6,7 +6,7 @@ import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { ApprovalCard, toastApproved } from '../components/ApprovalCard.js';
-import { APPROVAL_KEYS } from '../lib/approvalKeys.js';
+import { APPROVAL_KEYS, approvalKeyAction, approvalKeyTarget, reselect } from '../lib/approvalKeys.js';
 import { BotSigil } from '../components/Sigil.js';
 import { ArrowOut } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
@@ -406,21 +406,37 @@ export function ApprovalInbox(): JSX.Element {
   const { display, leaving, settling, claim } = useLeavingApprovals(pending, resolvedById);
   const groups = useMemo(() => group(display, state.bots), [display, state.bots]);
 
-  const [cursor, setCursor] = useState(0);
+  /*
+   * The selection is an approval id, not an index: a card above it leaving
+   * (answered elsewhere, expired) must not slide a different card under `a`.
+   * Only when the selected card itself leaves does it move, to the card that
+   * took its place (lib/approvalKeys.ts reselect).
+   */
+  const [selected, setSelected] = useState<string | null>(null);
+  const lastIds = useRef<string[]>([]);
+  const ids = useMemo(() => pending.map((a) => a.id), [pending]);
+  const currentId = reselect(lastIds.current, ids, selected);
+  const index = currentId === null ? -1 : ids.indexOf(currentId);
+  const current = index >= 0 ? pending[index] : undefined;
   const [denyArmed, setDenyArmed] = useState<string | null>(null);
   // Which card the keyboard is deciding: only that one goes dead. A boolean
   // here made the NEXT card read "Deciding…" the moment the answered one left.
   const [busy, setBusy] = useState<string | null>(null);
 
-  // The cursor is an index into a list that shrinks under it. Clamping here
-  // means deciding the last item leaves the cursor on the new last item
-  // rather than pointing past the end.
-  const index = Math.min(cursor, Math.max(0, pending.length - 1));
-  const current = pending[index];
-
   useEffect(() => {
-    if (cursor !== index) setCursor(index);
-  }, [cursor, index]);
+    lastIds.current = ids;
+    if (currentId !== selected) setSelected(currentId);
+  }, [ids, currentId, selected]);
+
+  /* Focus moving onto a card -- Tab, a click, UX 6's move to the next Approve -- selects it. */
+  useEffect(() => {
+    const onFocus = (e: FocusEvent): void => {
+      const id = approvalKeyTarget(e.target as Element | null).inCard;
+      if (id && ids.includes(id)) setSelected(id);
+    };
+    globalThis.document?.addEventListener('focusin', onFocus);
+    return () => globalThis.document?.removeEventListener('focusin', onFocus);
+  }, [ids]);
 
   useEffect(() => {
     if (!current) return;
@@ -466,41 +482,45 @@ export function ApprovalInbox(): JSX.Element {
    * box rather than denying outright, because a denial cannot be taken back
    * and one stray key should not spend it.
    */
+  /*
+   * Enter on a focused button or link is that control's: Approve approves.
+   * Inside a card the letters act on that card (lib/approvalKeys.ts).
+   */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      const typing =
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable === true;
-      if (typing) return;
+      if (e.defaultPrevented) return;
       if (state.drawer || state.paletteOpen) return;
-      const item = pending[Math.min(cursor, pending.length - 1)];
+      const target = approvalKeyTarget(e.target as Element | null);
+      const action = approvalKeyAction(e, target);
+      if (!action) return;
+      // The card focus is in, when it is one still waiting; else the selection.
+      const focusedAt = target.inCard === null ? -1 : pending.findIndex((a) => a.id === target.inCard);
+      const at = focusedAt >= 0 ? focusedAt : index;
+      const item = pending[at];
       if (!item) return;
 
-      switch (e.key) {
-        case 'j':
-        case 'ArrowDown':
+      switch (action) {
+        case 'next':
+        case 'prev': {
           e.preventDefault();
           setDenyArmed(null);
-          setCursor((c) => Math.min(c + 1, pending.length - 1));
+          const to = pending[Math.max(0, Math.min(at + (action === 'next' ? 1 : -1), pending.length - 1))]!;
+          setSelected(to.id);
+          // Focus on a card goes with the selection, so the two never disagree.
+          if (focusedAt >= 0 && to.id !== item.id) {
+            cardEl(to.id)?.querySelector<HTMLButtonElement>('.apr__actions button, .btn--primary')?.focus({ preventScroll: true });
+          }
           return;
-        case 'k':
-        case 'ArrowUp':
-          e.preventDefault();
-          setDenyArmed(null);
-          setCursor((c) => Math.max(c - 1, 0));
-          return;
-        case 'a':
+        }
+        case 'approve':
           e.preventDefault();
           void approve(item);
           return;
-        case 'd':
+        case 'deny':
           e.preventDefault();
           setDenyArmed(item.id);
           return;
-        case 'Enter':
+        case 'open':
           e.preventDefault();
           void actions.openThread(item.threadId);
           return;
@@ -509,7 +529,7 @@ export function ApprovalInbox(): JSX.Element {
     };
     globalThis.addEventListener('keydown', onKey);
     return () => globalThis.removeEventListener('keydown', onKey);
-  }, [pending, cursor, approve, actions, state.drawer, state.paletteOpen]);
+  }, [pending, index, approve, actions, state.drawer, state.paletteOpen]);
 
   /* Drawn in place above, so not again in the decided list below. */
   const onPage = new Set(display.map((a) => a.id));
