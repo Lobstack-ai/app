@@ -1088,3 +1088,61 @@
 .msg__thumbs + .msg__mark {
   margin-left: 0;
 }
+
+/* ---------------------------------------------------------------- */
+/* "New reply" (UX 3)                                                */
+/* ---------------------------------------------------------------- */
+
+/*
+ * A reply arrived below while the reader was further up. Sticky inside the
+ * scroller and zero-height, so it floats over the foot of the list without
+ * adding to its height (which would itself move the list).
+ */
+.thread-newpill {
+  position: sticky;
+  bottom: var(--s-3);
+  height: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.thread-newpill__btn {
+  transform: translateY(-100%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 30px;
+  padding: 0 var(--s-4);
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  animation: newpill-in var(--dur) var(--ease);
+}
+
+.thread-newpill__btn:hover,
+.thread-newpill__btn:focus-visible {
+  background: var(--surface-hover);
+}
+
+@keyframes newpill-in {
+  from {
+    opacity: 0;
+    transform: translateY(-60%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread-newpill__btn {
+    animation: none;
+  }
+}
