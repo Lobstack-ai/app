@@ -2717,7 +2717,9 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
     void notifier.consider(needsYouEvent(approval, nameOf(approval.botId)), activeBotId(store.getSnapshot()));
   });
   transport.on('run.updated', ({ run }) => {
-    const e = runEvent(run, nameOf(run.botId));
+    // A run stopped on an approval is told once, as that approval (lib/notify.ts runEvent).
+    const s = store.getSnapshot();
+    const e = runEvent(run, nameOf(run.botId), [...s.pendingApprovals, ...s.threadApprovals]);
     if (e) void notifier.consider(e, activeBotId(store.getSnapshot()));
   });
   const badge = (): void => void notifier.badge(store.getSnapshot().pendingApprovals.length);

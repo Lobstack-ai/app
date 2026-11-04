@@ -97,14 +97,73 @@ export interface NotifyPlatform {
   granted(): Promise<boolean>;
   /** Ask the OS. True when the answer is yes. */
   request(): Promise<boolean>;
-  show(n: { id: number; title: string; body: string }): Promise<void>;
-  /** Called with the id of a notification that was clicked. */
-  onTap(cb: (id: number) => void): Promise<void>;
+  /** `threadId` rides along in the notification's extra data, and comes back on a click. */
+  show(n: { id: number; title: string; body: string; threadId: string }): Promise<void>;
+  /** Called with what a clicked notification carries: its id, and the thread its extra data names. */
+  onTap(cb: (tap: NotifyTap) => void): Promise<void>;
+  /**
+   * Whether the OS notification server reads the body as markup: the
+   * freedesktop servers on Linux and the BSDs do (a subset of HTML), so a body
+   * there is sent with `&`, `<` and `>` escaped. Elsewhere it is plain text.
+   */
+  markupBody?: boolean;
   badge(count: number): Promise<void>;
   /** Whether this window has the person's focus right now. */
   focused(): boolean;
   /** The soft sound. */
   chime(): void;
+}
+
+/** What a click on a notification hands back. */
+export interface NotifyTap {
+  id?: number;
+  /** From the notification's extra data, when the platform passes it through. */
+  threadId?: string;
+}
+
+/** The longest title and body sent to the OS; servers cut them anyway, and not always at a word. */
+export const TITLE_MAX = 80;
+export const BODY_MAX = 200;
+
+/** Cut at a word where one is near, with an ellipsis. */
+function clip(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/** Tags out, whitespace to single spaces: text a person or an agent wrote, as one plain line. */
+function plain(s: string): string {
+  return s
+    .replace(/<[^>]*>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const escapeMarkup = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The title and body as sent to the OS. Agent-written text can hold markup;
+ * a freedesktop server would draw `<b>` or follow `<a href>` in a body, so
+ * tags are removed and any stray angle bracket neutralised, then both are
+ * trimmed to length. Where the body is read as markup (`markupBody`), `&`,
+ * `<` and `>` are escaped too, so it shows as the text it is.
+ */
+export function notificationText(
+  n: { title: string; body: string },
+  opts: { markupBody?: boolean } = {},
+): { title: string; body: string } {
+  const title = clip(plain(n.title), TITLE_MAX);
+  const body = clip(plain(n.body), BODY_MAX);
+  return { title, body: opts.markupBody ? escapeMarkup(body) : body };
+}
+
+/** Linux and the BSDs, whose notification servers read a body as markup. */
+function freedesktop(): boolean {
+  const nav = globalThis.navigator as (Navigator & { userAgentData?: { platform?: string } }) | undefined;
+  const p = `${nav?.userAgentData?.platform ?? ''} ${nav?.platform ?? ''} ${nav?.userAgent ?? ''}`;
+  return /linux|bsd|x11/i.test(p) && !/android/i.test(p);
 }
 
 const fixtures = (): boolean => {
@@ -136,7 +195,7 @@ export function shellPlatform(): NotifyPlatform {
     },
     async show(n) {
       try {
-        (await plugin()).sendNotification({ id: n.id, title: n.title, body: n.body });
+        (await plugin()).sendNotification({ id: n.id, title: n.title, body: n.body, extra: { threadId: n.threadId } });
       } catch {
         /* a notification that could not be shown is not worth an error */
       }
@@ -145,13 +204,18 @@ export function shellPlatform(): NotifyPlatform {
       try {
         await (await plugin()).onAction((e) => {
           const id = e.notification?.id;
-          if (typeof id === 'number') cb(id);
+          const threadId = e.notification?.extra?.threadId;
+          cb({
+            ...(typeof id === 'number' ? { id } : {}),
+            ...(typeof threadId === 'string' && threadId ? { threadId } : {}),
+          });
         });
       } catch {
         /* no click-through on this platform; the notification still shows */
       }
     },
     badge: (count) => setDockBadge(count),
+    markupBody: freedesktop(),
     focused: () => {
       const d = globalThis.document;
       return !!d && d.visibilityState === 'visible' && d.hasFocus();
@@ -225,16 +289,39 @@ export function needsYouEvent(approval: Approval, botName: string): NotifyEvent 
   };
 }
 
-/** "Ledger is done", with the ask it answered; "needs you" for a run that stopped to ask. Null for anything else. */
-export function runEvent(run: Run, botName: string): NotifyEvent | null {
+/**
+ * "Ledger is done", with the ask it answered; "needs you" for a run that
+ * stopped to ask. Null for anything else.
+ *
+ * A run that stopped on an approval still waiting (`waiting`, the pending
+ * approvals the window knows) is the same news as that approval: it gets the
+ * approval's event, key and all, so whichever of the two arrives second is
+ * the one already seen, and the person is told once.
+ */
+export function runEvent(run: Run, botName: string, waiting: readonly Approval[] = []): NotifyEvent | null {
   const asked = firstLine(run.prompt);
   if (run.status === 'done') {
     return { key: `run:${run.id}:done`, botId: run.botId, threadId: run.threadId, title: `${botName} is done`, body: asked ? `“${asked}”` : 'Its reply is ready.' };
   }
   if (run.status === 'blocked') {
+    const approval = waiting.find((x) => x.runId === run.id && x.state === 'pending');
+    if (approval) return needsYouEvent(approval, botName);
     return { key: `run:${run.id}:blocked`, botId: run.botId, threadId: run.threadId, title: `${botName} needs you`, body: 'It has a question before it can go on.' };
   }
   return null;
+}
+
+/** The largest notification id the plugin takes: an i32. */
+const ID_MAX = 0x7fffffff;
+
+/**
+ * Where this window's notification ids start: random in the lower half of the
+ * i32 range, so a notification still on screen from before a reload (whose id
+ * this window never handed out) is not mistaken for one of this window's, and
+ * counting up from here stays inside the range.
+ */
+export function idBase(random: () => number = Math.random): number {
+  return 1 + Math.floor(random() * (ID_MAX / 2));
 }
 
 /**
@@ -244,14 +331,19 @@ export function runEvent(run: Run, botName: string): NotifyEvent | null {
 export class Notifier {
   #seen = new Set<string>();
   #targets = new Map<number, string>();
-  #next = 1;
+  #next: number;
   #listening = false;
   #lastBadge = -1;
+  /* One question to the OS at a time: two agents at once must not prompt twice. */
+  #asking: Promise<boolean> | null = null;
 
   constructor(
     private readonly platform: NotifyPlatform,
     private readonly open: (threadId: string) => void,
-  ) {}
+    base: number = idBase(),
+  ) {
+    this.#next = base;
+  }
 
   async consider(e: NotifyEvent, onScreenBotId: string | null): Promise<boolean> {
     if (!this.platform.supported()) return false;
@@ -261,9 +353,11 @@ export class Notifier {
     this.#seen.add(e.key);
     if (!(await this.#allowed(prefs))) return false;
     await this.#listen();
-    const id = this.#next++;
+    const id = this.#next;
+    this.#next = this.#next >= ID_MAX ? 1 : this.#next + 1;
     this.#targets.set(id, e.threadId);
-    await this.platform.show({ id, title: e.title, body: e.body });
+    const text = notificationText(e, { markupBody: this.platform.markupBody });
+    await this.platform.show({ id, ...text, threadId: e.threadId });
     if (prefs.sound) this.platform.chime();
     return true;
   }
@@ -274,7 +368,7 @@ export class Notifier {
     if (!this.platform.supported()) return false;
     if (await this.platform.granted()) return true;
     writePrefs({ asked: true });
-    return this.platform.request();
+    return this.#request();
   }
 
   /** The app icon's count; cleared when the switch is off. Only sent when it changes. */
@@ -287,18 +381,36 @@ export class Notifier {
   }
 
   async #allowed(prefs: NotifyPrefs): Promise<boolean> {
+    /* A question already out: its answer is this one's too. */
+    if (this.#asking) return this.#asking;
     if (await this.platform.granted()) return true;
+    if (this.#asking) return this.#asking;
     /* Asked once, the first time it matters; a no is kept, not asked again. */
-    if (prefs.asked) return false;
+    if (prefs.asked || readPrefs().asked) return false;
     writePrefs({ asked: true });
-    return this.platform.request();
+    return this.#request();
+  }
+
+  /** The OS prompt, single-flight: callers while it is open share its answer. */
+  #request(): Promise<boolean> {
+    if (!this.#asking) {
+      this.#asking = this.platform.request().finally(() => {
+        this.#asking = null;
+      });
+    }
+    return this.#asking;
   }
 
   async #listen(): Promise<void> {
     if (this.#listening) return;
     this.#listening = true;
-    await this.platform.onTap((id) => {
-      const threadId = this.#targets.get(id);
+    await this.platform.onTap((tap) => {
+      /*
+       * The thread the notification itself carries wins; then this window's
+       * own map. An id this window did not hand out -- a notification from
+       * before a reload -- opens nothing rather than some other conversation.
+       */
+      const threadId = tap.threadId ?? (tap.id === undefined ? undefined : this.#targets.get(tap.id));
       if (!threadId) return;
       void focusMainWindow();
       this.open(threadId);
