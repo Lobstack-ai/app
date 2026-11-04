@@ -2536,6 +2536,9 @@ approvals.push(...LOCAL_FILE_APPROVALS);
 approvals.push(...CREDENTIAL_APPROVALS);
 approvals.push(...SETUP_APPROVALS);
 
+/** Agents with a reply nobody has opened yet, on a first visit to the demo (UX 18). */
+export const FIXTURE_UNREAD: readonly string[] = ['bot_studio', 'bot_triage'];
+
 /**
  * What the daemon decides when it makes the row (core irreversible.ts): the
  * fixtures play a current daemon, so every card carries `irreversible`.
@@ -4651,7 +4654,8 @@ export class FixtureTransport implements Transport {
       activeWorkspaceId: 'default',
       bots: bots.filter((b) => !b.archived),
       channels,
-      presence,
+      // Read from the data, as the daemon reads it: the count beside each agent matches Approvals.
+      presence: (bots.forEach((b) => this.#presenceChanged(b.id, false)), presence.map((x) => ({ ...x }))),
       connectors,
       skills,
       routines,
@@ -4897,11 +4901,13 @@ export class FixtureTransport implements Transport {
       r.tokensIn = 6_200; r.tokensOut = 320; r.costUsd = cost;
       this.#emit('run.updated', { run: r });
       this.#emit('message.updated', { message: { ...m } });
+      this.#presenceChanged(r.botId);
     });
 
     this.#later(30, () => {
       this.#emit('message.created', { message: { ...reply } });
       this.#emit('run.updated', { run });
+      this.#presenceChanged(lead.id);
     });
     const members = scene.parts.map((p) => ({ p, bot: bots.find((b) => channel.memberBotIds.includes(b.id) && b.name.toLowerCase() === p.agent.toLowerCase()) }));
     this.#later(1_600, () => step(run, 'harness', 'split_work',
@@ -4921,6 +4927,7 @@ export class FixtureTransport implements Transport {
         runs.push(pr);
         this.#emit('message.created', { message: { ...pm } });
         this.#emit('run.updated', { run: pr });
+        this.#presenceChanged(pr.botId);
       });
       p.calls.forEach((c, k) => this.#later(start + 1_000 + k * 1_700 + i * 400, () => step(pr, c.server, c.tool, c.args, c.result, true, 600)));
       const talk = start + 1_000 + p.calls.length * 1_700 + 1_400 + i * 1_100;
@@ -4944,6 +4951,7 @@ export class FixtureTransport implements Transport {
       this.#emit('message.updated', { message: { ...reply } });
       this.#emit('run.updated', { run });
       this.#emit('approval.requested', { approval });
+      this.#presenceChanged(approval.botId);
     });
     return { message: human, botMessage: { ...reply }, runId: run.id, dispatched: [{ botId: lead.id, runId: run.id, messageId: reply.id }] };
   }
@@ -4990,6 +4998,27 @@ export class FixtureTransport implements Transport {
   }
 
   /** A streamed reply from `bot`, with a short trace, as a mock run produces. */
+  /**
+   * The bot's presence, recomputed as the daemon does on every change to one
+   * of its runs (store.ts `presence()`): waiting on you beats working, which
+   * beats at rest. The fixtures used to leave it as seeded, so an agent
+   * answering in front of you read as Ready in the sidebar (UX 18).
+   */
+  #presenceChanged(botId: string, emit = true): void {
+    const pending = approvals.filter((a) => a.botId === botId && a.state === 'pending').length;
+    const running = runs.filter((r) => r.botId === botId && r.status === 'running').length;
+    const active = runs.filter((r) => r.botId === botId && (r.status === 'running' || r.status === 'queued' || r.status === 'awaiting_approval')).length;
+    let p = presence.find((x) => x.botId === botId);
+    if (!p) {
+      p = { botId, state: 'idle', pendingApprovals: 0, activeRuns: 0, spendMtdUsd: 0, budgetPaused: false };
+      presence.push(p);
+    }
+    p.pendingApprovals = pending;
+    p.activeRuns = active;
+    p.state = pending > 0 ? 'needs_you' : running > 0 ? 'working' : p.state === 'stuck' ? 'stuck' : 'idle';
+    if (emit) this.#emit('presence.updated', { presence: presence.map((x) => ({ ...x })) });
+  }
+
   #reply(threadId: string, bot: Bot, body: string, n: number): { reply: Message; run: Run } {
     const reply: Message = {
       id: `msg_b${n}`,
@@ -5033,6 +5062,7 @@ export class FixtureTransport implements Transport {
     this.#later(30, () => {
       this.#emit('message.created', { message: { ...reply } });
       this.#emit('run.updated', { run });
+      this.#presenceChanged(bot.id);
     });
 
     const step: Step = {
@@ -5123,6 +5153,7 @@ export class FixtureTransport implements Transport {
       };
       this.#emit('run.updated', { run });
       this.#emit('message.updated', { message: { ...reply } });
+      this.#presenceChanged(bot.id);
     });
     return { reply, run };
   }
@@ -5157,14 +5188,10 @@ export class FixtureTransport implements Transport {
           run.status = 'done';
           run.endedAt = new Date().toISOString();
           this.#emit('run.updated', { run });
+          this.#presenceChanged(approval.botId);
         });
       }
-      const p = presence.find((x) => x.botId === approval.botId);
-      if (p) {
-        p.pendingApprovals = Math.max(0, p.pendingApprovals - 1);
-        p.state = p.pendingApprovals > 0 ? 'needs_you' : 'working';
-        this.#emit('presence.updated', { presence });
-      }
+      this.#presenceChanged(approval.botId);
       // A yes is acknowledged by the window itself (the approved toast, or
       // the card's own Approved line), as against the real daemon, which
       // sends no notice for it.

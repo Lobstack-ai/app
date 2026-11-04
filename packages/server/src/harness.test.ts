@@ -1299,6 +1299,28 @@ describe('redaction', () => {
   });
 });
 
+describe('presence during a live reply (UX 18)', () => {
+  it('says working while the reply streams, and not after', async () => {
+    const { threadId, botId } = await openThread('Research');
+    const from = h.events.length;
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body: 'hello there' });
+    await h.orchestrator.waitFor(runId);
+    const seen = h.events.slice(from);
+    const stateAt = (i: number) => {
+      for (let k = i; k >= 0; k--) {
+        const e = seen[k]!;
+        if (e.event === 'presence.updated') return (e.data as { presence: { botId: string; state: string }[] }).presence.find((p) => p.botId === botId)?.state;
+      }
+      return undefined;
+    };
+    const firstDelta = seen.findIndex((e) => e.event === 'message.delta');
+    expect(firstDelta).toBeGreaterThan(-1);
+    // The sidebar reads presence: it must already say "working" when the words arrive.
+    expect(stateAt(firstDelta)).toBe('working');
+    expect(stateAt(seen.length - 1)).not.toBe('working');
+  });
+});
+
 describe('recovery', () => {
   it('does not leave a run looking busy forever after a restart', async () => {
     const { threadId, botId } = await openThread('Research');

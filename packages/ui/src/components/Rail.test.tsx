@@ -5,6 +5,8 @@ import type { Bot, BotPresence, Channel } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
+import { readFileSync } from 'node:fs';
+import { unread } from '../lib/unread.js';
 import { nearestScroll, PresencePip, Rail } from './Rail.js';
 
 /**
@@ -166,10 +168,63 @@ describe('an agent at work, in the rail', () => {
     expect(html).toContain('data-lob="waiting"');
   });
 
-  it('at rest: a still face and the idle dot', () => {
+  it('at rest: a still face and no mark at all (UX 18)', () => {
     const html = render([], [bot()], true, at('idle'));
     expect(html).not.toContain('data-lob=');
-    expect(html).toContain('pip--idle');
+    expect(html).not.toContain('pip--idle');
+    expect(html).not.toContain('rail-working');
+    expect(html).not.toContain('badge');
+  });
+});
+
+/* UX 18: what each row says, beside the name. */
+describe('sidebar states (UX 18)', () => {
+  const at = (state: BotPresence['state'], pendingApprovals = 0): Record<string, BotPresence> => ({
+    bot_repo: { botId: 'bot_repo', state, pendingApprovals, activeRuns: 1, spendMtdUsd: 0, budgetPaused: false },
+  });
+
+  it('working: a small mark beside the name, said in words', () => {
+    const html = render([], [bot()], true, at('working'));
+    const label = html.slice(html.indexOf('rail-row__label'), html.indexOf('rail-row__label') + 400);
+    expect(label).toContain('Repo Watcher');
+    expect(label).toContain('class="rail-working" role="img" aria-label="Working"');
+  });
+
+  it('needs you: a count in ink, not gold, and no working mark beside it', () => {
+    const html = render([], [bot()], true, at('needs_you', 2));
+    expect(html).toContain('class="badge badge--needs" title="2 waiting on you">2<');
+    expect(html).not.toContain('rail-working');
+  });
+
+  it('unread: a bold name, said to a screen reader too', () => {
+    unread.reset();
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    store.set({ ready: true, status: 'open', bots: [bot()], repos: [], reposLoaded: true, activeWorkspaceId: 'ws_t' });
+    unread.mark('ws_t', 'bot_repo');
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <Rail />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('class="rail-row__name is-unread">Repo Watcher<');
+    expect(html).toContain(', unread');
+    unread.reset();
+  });
+});
+
+describe('the needs-you count stays neutral (UX 18)', () => {
+  const css = readFileSync(new URL('./rail.css', import.meta.url), 'utf8');
+  it('is ink on paper, never the gold of a yes', () => {
+    const rule = css.slice(css.indexOf('.badge--needs {'), css.indexOf('}', css.indexOf('.badge--needs {')));
+    expect(rule).toContain('background: var(--text)');
+    expect(rule).not.toMatch(/gold|#d9b779|--yes|--success/i);
+  });
+
+  it('the working mark is still under reduced motion', () => {
+    const reduced = css.slice(css.indexOf('Still under reduced motion'));
+    expect(reduced).toMatch(/\.rail-working > i \{\s*animation: none;/);
   });
 });
 
@@ -190,7 +245,7 @@ describe('a bot that is not ready', () => {
     expect(html).not.toContain('Not ready');
   });
 
-  it('shows the ordinary idle dot for a bot with nothing wrong', () => {
+  it('shows no ring for a bot with nothing wrong', () => {
     const html = render([], [bot()]);
     expect(html).not.toContain('pip--blocked');
   });

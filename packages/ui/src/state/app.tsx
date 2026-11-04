@@ -38,7 +38,7 @@ import { PROTOCOL_VERSION } from '@harness/core';
 import { shouldSuggestSkill } from '@harness/core';
 import { teamTemplate, type FirstAnswerView } from '@harness/core';
 import { Connection } from '../client/connection.js';
-import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
+import { FIXTURE_UNREAD, FixtureTransport, fixturesRequested } from '../client/fixtures.js';
 import type {
   Artifact,
   Attachment,
@@ -56,6 +56,7 @@ import { openUrl } from '../lib/openUrl.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { localTimeZone } from '../lib/cron.js';
 import { focusMainWindow } from '../lib/platform.js';
+import { finishedUnseen, unread } from '../lib/unread.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 /** What the window tells the daemon when it connects: its own time zone, so a
@@ -2644,6 +2645,23 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
     transport.on(event, (data) => store.handle(event, data as EventPayloads[EventName]));
   }
 
+  /*
+   * Unread (UX 18): a reply that finished while its agent was not on screen
+   * makes the agent's name bold in the rail; opening the agent clears it. On
+   * the opening only -- a "Mark unread" chosen while looking at it stays.
+   */
+  transport.on('run.updated', ({ run }) => {
+    const s = store.getSnapshot();
+    if (finishedUnseen(run, activeBotId(s))) unread.mark(s.activeWorkspaceId, run.botId);
+  });
+  let onScreen: string | null = null;
+  store.subscribe(() => {
+    const s = store.getSnapshot();
+    const now = activeBotId(s);
+    if (now !== onScreen && now) unread.clear(s.activeWorkspaceId, now);
+    onScreen = now;
+  });
+
   /* A finished run may be the first answer: the question under it reads the moment again. */
   transport.on('run.updated', ({ run }) => {
     if (run.status === 'done' && actions.firstAnswerOpen()) void actions.refreshFirstAnswer();
@@ -2680,7 +2698,10 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
 
   // One path fills the app with data, and it runs again on every reconnect.
   transport.onOpen(() => {
-    void actions.boot();
+    void actions.boot().then(() => {
+      /* The demo shows what unread looks like on a first visit. */
+      if (transport instanceof FixtureTransport) unread.seedIfUnknown(store.getSnapshot().activeWorkspaceId, FIXTURE_UNREAD);
+    });
   });
 
   return { store, actions, transport };

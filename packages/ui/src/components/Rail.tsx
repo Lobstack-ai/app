@@ -28,6 +28,7 @@ import {
 import { BotSigil } from './Sigil.js';
 import { LobMascot } from './avatars.js';
 import { lobForPresence } from '../lib/liveRuns.js';
+import { unread, useUnread } from '../lib/unread.js';
 import { botReadiness, readinessLevel } from '@harness/core';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
@@ -245,6 +246,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const channels = realChannels(state);
   const bots = state.bots.filter((b) => !b.archived);
   const simple = useSimple();
+  const unreadBots = useUnread(state.activeWorkspaceId);
   // The phone's slide-over is always the full rail; see lib/railState.ts.
   const rail = useRail();
   const collapsed = rail.collapsed && rail.band !== 'phone';
@@ -354,7 +356,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             </span>
             <span className="rail-row__name">Approvals</span>
             {pending > 0 ? (
-              <span className="badge" title={`${pending} pending`}>
+              <span className="badge badge--needs" title={`${pending} pending`}>
                 {pending}
               </span>
             ) : null}
@@ -409,6 +411,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               const status = notReady
                 ? 'Not ready'
                 : `${PRESENCE_LABEL[p.state]}${p.budgetPaused ? ', paused over budget' : ''}`;
+              const isUnread = unreadBots.has(bot.id);
               return (
                 <RailRow
                   key={bot.id}
@@ -417,7 +420,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   onContextMenu={(e) => openMenu(e, { kind: 'bot', id: bot.id, name: bot.name })}
                   tip={
                     collapsed
-                      ? `${bot.name} · ${status}${waiting > 0 ? ` · ${waiting} waiting on you` : ''}`
+                      ? `${bot.name} · ${status}${waiting > 0 ? ` · ${waiting} waiting on you` : ''}${isUnread ? ' · unread' : ''}`
                       : undefined
                   }
                 >
@@ -429,11 +432,28 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                     row shows the not-ready ring or the idle dot instead.
                   */}
                   <BotSigil id={bot.id} name={bot.name} size={22} state={live} />
-                  <span className="rail-row__name">{bot.name}</span>
+                  {/*
+                    UX 18, one state per row, beside the name: at rest
+                    nothing; working, a small mark that moves (still under
+                    reduced motion); waiting on you, a count in ink, not gold;
+                    something unread, a bold name until it is opened.
+                  */}
+                  <span className="rail-row__label">
+                    <span className={`rail-row__name${isUnread ? ' is-unread' : ''}`}>{bot.name}</span>
+                    {isUnread ? <span className="sr-only">, unread</span> : null}
+                    {p.state === 'working' && waiting === 0 ? (
+                      <span className="rail-working" role="img" aria-label="Working" title="Working">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    ) : null}
+                  </span>
                   {/*
                     An idle bot that can't do what it's set up for says so here,
                     before anybody asks it to and watches it fail. Working or
                     waiting states still win: they are what is true right now.
+                    At rest with nothing wrong there is no mark at all.
                   */}
                   {live ? null : notReady ? (
                     <span
@@ -442,16 +462,16 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                       aria-label="Not ready"
                       title="Not ready — open it to see what to fix"
                     />
-                  ) : (
+                  ) : p.state !== 'idle' ? (
                     <PresencePip
                       state={p.state}
                       title={`${PRESENCE_LABEL[p.state]}${
                         p.budgetPaused ? ' — paused, over budget' : ''
                       }`}
                     />
-                  )}
+                  ) : null}
                   {waiting > 0 ? (
-                    <span className="badge" title={`${waiting} waiting on you`}>
+                    <span className="badge badge--needs" title={`${waiting} waiting on you`}>
                       {waiting}
                     </span>
                   ) : null}
@@ -613,6 +633,13 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   : actions.openChannelHome(menu.target.id),
               ),
             },
+            ...(menu.target.kind === 'bot'
+              ? [
+                  unreadBots.has(menu.target.id)
+                    ? { label: 'Mark as read', onSelect: () => unread.clear(state.activeWorkspaceId, menu.target.id) }
+                    : { label: 'Mark unread', onSelect: () => unread.mark(state.activeWorkspaceId, menu.target.id) },
+                ]
+              : []),
             {
               label: menu.target.kind === 'bot' ? 'Delete agent' : 'Delete team',
               danger: true,
