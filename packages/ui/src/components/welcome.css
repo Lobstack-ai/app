@@ -10,9 +10,10 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  /* Safe: when the choice is taller than the window, it scrolls from its top. */
+  justify-content: safe center;
   gap: var(--s-8);
-  padding: var(--s-12) var(--s-4) var(--s-8);
+  padding: var(--s-10) var(--s-4) var(--s-8);
   background: var(--bg);
   color: var(--text);
   overflow-y: auto;
@@ -127,18 +128,21 @@
   }
 }
 
-/* The choice: four teams, or one agent. Wider than the words above it. */
+/*
+ * The choice (UX 7): four teams, then six jobs that each make one agent, and
+ * "See all". One screen; wider than the words above it.
+ */
 .welcome__body--start {
-  max-width: 58rem;
+  max-width: 62rem;
 }
 
 .welcome__body--start .welcome__lead {
-  max-width: 36rem;
+  max-width: 38rem;
 }
 
 .welcome__start {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: var(--s-6);
   width: 100%;
   margin-top: var(--s-8);
@@ -154,12 +158,18 @@
 
 .welcome__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+.welcome__jobs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--s-3);
 }
 
 .welcome__team,
-.welcome__single {
+.welcome__job {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -172,32 +182,49 @@
   transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
+.welcome__job {
+  padding: var(--s-3) var(--s-4);
+}
+
 .welcome__team:active:not(:disabled),
-.welcome__single:active:not(:disabled) {
+.welcome__job:active:not(:disabled) {
   transform: var(--press-card);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .welcome__team:hover:not(:disabled),
-  .welcome__single:hover:not(:disabled) {
+  .welcome__job:hover:not(:disabled) {
     background: var(--surface-hover);
     box-shadow: inset 0 0 0 1px var(--border-strong);
   }
 }
 
 .welcome__team:focus-visible,
-.welcome__single:focus-visible {
+.welcome__job:focus-visible {
   box-shadow: inset 0 0 0 1px var(--edge-focus);
 }
 
 .welcome__team:disabled:not(.is-making),
-.welcome__single:disabled {
+.welcome__job:disabled:not(.is-making) {
   opacity: 0.6;
 }
 
-.welcome__team.is-making {
+.welcome__team.is-making,
+.welcome__job.is-making {
   background: var(--surface-hover);
   box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome__team,
+  .welcome__job {
+    transition: none;
+  }
+
+  .welcome__team:active:not(:disabled),
+  .welcome__job:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .welcome__one {
@@ -205,13 +232,9 @@
   flex-direction: column;
 }
 
-.welcome__single {
-  flex: 1;
-  justify-content: center;
-}
-
-.welcome__single .mascot {
-  margin-bottom: var(--s-3);
+.welcome__all {
+  align-self: flex-start;
+  margin-top: var(--s-2);
 }
 
 .welcome__team-name {
@@ -254,10 +277,14 @@
   color: var(--text-muted);
 }
 
-@media (max-width: 760px) {
-  .welcome__start {
-    grid-template-columns: 1fr;
+@media (max-width: 900px) {
+  .welcome__grid,
+  .welcome__jobs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+@media (max-width: 760px) {
 
   .welcome__title {
     font-size: var(--t-xl);
@@ -265,7 +292,8 @@
 }
 
 @media (max-width: 520px) {
-  .welcome__grid {
+  .welcome__grid,
+  .welcome__jobs {
     grid-template-columns: 1fr;
   }
 }

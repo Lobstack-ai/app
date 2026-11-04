@@ -31,7 +31,8 @@ import { Runs } from './views/Runs.js';
 import { RunView } from './views/RunView.js';
 import { Tables } from './views/Tables.js';
 import { SettingsWindow } from './views/Settings.js';
-import { FirstBot } from './views/FirstBot.js';
+import { FirstBot, startJobAgent } from './views/FirstBot.js';
+import { starterJob } from './lib/starterJobs.js';
 import { NewChannel } from './views/NewChannel.js';
 import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
@@ -469,14 +470,29 @@ export function App(): JSX.Element {
       <div className="shell">
         <TitleBar />
         <Welcome
-          onDone={() => actions.finishWelcome()}
+          onDone={() => {
+            actions.finishWelcome();
+            actions.setView({ kind: 'home' });
+          }}
           onStartTeam={async (templateId) => {
             // The team's home opens with "Ask your team anything" focused (createTeam).
             const made = await actions.createTeam(templateId);
             if (made.ok) actions.finishWelcome();
             return made;
           }}
-          onLostError={(message) => actions.store.toast('error', `Your team was not set up: ${message}`)}
+          onStartJob={async (jobId) => {
+            // Its conversation opens with the first task typed in the box (startJobAgent).
+            const job = starterJob(jobId);
+            if (!job) return { ok: false, message: 'That job is not on the list any more.' };
+            const made = await startJobAgent(actions, job);
+            if (made.ok) actions.finishWelcome();
+            return made;
+          }}
+          onBrowse={() => {
+            actions.finishWelcome();
+            actions.setView({ kind: 'first_bot', browse: true });
+          }}
+          onLostError={(message) => actions.store.toast('error', message)}
         />
         <Toasts />
       </div>

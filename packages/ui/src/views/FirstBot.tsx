@@ -186,16 +186,39 @@ async function makeAgent(actions: Actions, draft: Draft, opts: { open?: boolean 
   );
 }
 
+/**
+ * One agent, one click (UX 7): a job made into its agent under the job's own
+ * name, its intro started, and its conversation opened with the first task
+ * typed in the box -- as a team opens with its starter question. Nothing is
+ * sent; the person reads the task and presses Send. There is no naming step:
+ * the name in the conversation's header renames it (TopBar's `CrumbRename`).
+ *
+ * Used by the welcome's job cards and by Simple mode's first-agent picker.
+ */
+export async function startJobAgent(
+  actions: Actions,
+  job: StarterJob,
+): Promise<{ ok: true; bot: Bot } | { ok: false; message: string }> {
+  const s = actions.store.getSnapshot();
+  const draft = jobDraft(job, s.skills, s.connectors, s.bots.map((b) => b.name));
+  const bot = await makeAgent(actions, draft, { open: false });
+  if (!bot) return { ok: false, message: 'Your agent was not set up. Try again.' };
+  // Before the conversation opens, so it never renders without its intro.
+  startIntro(bot.id, job.id, bot.name);
+  await actions.openBotWith(bot.id, job.firstTask);
+  return { ok: true, bot };
+}
+
 export function FirstBot(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const asked = state.view.kind === 'first_bot' ? state.view.job : undefined;
+  const browsing = state.view.kind === 'first_bot' && state.view.browse === true;
   const names = state.bots.map((b) => b.name);
   const opening = (): { stage: Stage; draft: Draft | null; task: string } => {
     const job = asked ? starterJob(asked) : undefined;
-    return job
-      ? { stage: { at: 'ready', job }, draft: jobDraft(job, state.skills, state.connectors, names), task: job.firstTask }
-      : { stage: { at: 'pick' }, draft: null, task: '' };
+    if (job) return { stage: { at: 'ready', job }, draft: jobDraft(job, state.skills, state.connectors, names), task: job.firstTask };
+    return { stage: browsing ? { at: 'browse' } : { at: 'pick' }, draft: null, task: '' };
   };
   const [stage, setStage] = useState<Stage>(() => opening().stage);
   const [draft, setDraft] = useState<Draft | null>(() => opening().draft);
@@ -212,7 +235,7 @@ export function FirstBot(): JSX.Element {
     setTask(o.task);
     // Only a new ask resets the screen; the rest is read fresh inside.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asked]);
+  }, [asked, browsing]);
 
   // The connector registry, for naming what a template works on. Idempotent
   // and cached in the store, so this costs one request per session at most.
@@ -274,7 +297,8 @@ export function FirstBot(): JSX.Element {
    * schedule is offered there as a yes or no rather than made here.
    *
    * The intro is started BEFORE the conversation opens, so the conversation
-   * never renders without it. Every later "New agent" keeps the form.
+   * never renders without it, and the first task is typed in the box
+   * (`startJobAgent`). Every later "New agent" keeps the form.
    */
   const chat = state.simple && first;
   const [making, setMaking] = useState<string | null>(null);
@@ -282,11 +306,7 @@ export function FirstBot(): JSX.Element {
     if (busy) return;
     setBusy(true);
     setMaking(job.id);
-    const bot = await makeAgent(actions, jobDraft(job, state.skills, state.connectors, names), { open: false });
-    if (bot) {
-      startIntro(bot.id, job.id, bot.name);
-      await actions.openBot(bot.id);
-    }
+    await startJobAgent(actions, job);
     setMaking(null);
     setBusy(false);
   };
@@ -499,7 +519,7 @@ export function JobPicker({
 
       <p className="first__note">
         {chat
-          ? 'Pick one and your agent says hello in its own conversation. You can rename it, change anything about it, or delete it at any time.'
+          ? 'Pick one and your agent opens in its own conversation with a first task typed in. Click its name at the top to rename it; you can change anything about it, or delete it, at any time.'
           : 'Nothing is created until you say so, and everything about an agent can be changed afterwards — what it is told, what it has learned, and what it is allowed to touch.'}
       </p>
     </>

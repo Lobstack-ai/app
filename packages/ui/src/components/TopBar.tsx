@@ -4,12 +4,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
-import { crumbsFor, type CrumbTarget } from '../lib/breadcrumb.js';
+import { crumbsFor, type Crumb, type CrumbTarget } from '../lib/breadcrumb.js';
+import { AGENT_NAME_MAX, checkAgentName } from '../lib/agentName.js';
 import { railState, useRail } from '../lib/railState.js';
 import type { Place } from '../lib/navHistory.js';
 import { CanvasIcon, ChevronRight, Search, SidebarIcon, TerminalIcon } from './Icon.js';
@@ -90,6 +92,88 @@ export function goToPlace(actions: Actions, place: Place): void {
   else actions.setView(place.view);
 }
 
+/**
+ * The agent's name in the conversation header, renamed where it stands
+ * (UX 7). The first agent no longer asks "What would you like to call me?":
+ * its intro says to click the name, and this is that click. Enter or leaving
+ * the field saves, Escape puts the old name back; a name another agent has is
+ * said under the field and not saved. The sigil beside it still opens the
+ * profile.
+ */
+export function CrumbRename({ crumb, initialEditing = false }: { crumb: Crumb; initialEditing?: boolean }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const botId = crumb.botId!;
+  const [editing, setEditing] = useState(initialEditing);
+  const [draft, setDraft] = useState(crumb.label);
+  const input = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    if (!editing) return;
+    done.current = false;
+    input.current?.focus();
+    input.current?.select();
+  }, [editing]);
+
+  const check = checkAgentName(draft, botId, state.bots);
+  const bad = check.kind === 'taken' || check.kind === 'long';
+  const close = (save: boolean): void => {
+    if (done.current) return;
+    if (save && bad) return;
+    done.current = true;
+    setEditing(false);
+    if (save && check.kind === 'ok') void actions.updateBot(botId, { name: check.name });
+  };
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        className="crumbs__link crumbs__rename"
+        aria-label={`Rename ${crumb.label}`}
+        title="Click to rename"
+        onClick={() => {
+          setDraft(crumb.label);
+          setEditing(true);
+        }}
+      >
+        <span className="crumbs__name">{crumb.label}</span>
+      </button>
+    );
+  }
+  return (
+    <span className="crumbs__edit">
+      <input
+        ref={input}
+        className={`crumbs__input${bad ? ' is-bad' : ''}`}
+        value={draft}
+        aria-label="Agent name"
+        aria-invalid={bad || undefined}
+        aria-describedby={bad ? 'crumbs-rename-err' : undefined}
+        maxLength={AGENT_NAME_MAX + 1}
+        size={Math.max(6, Math.min(draft.length + 1, 28))}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            close(true);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            close(false);
+          }
+        }}
+        onBlur={() => close(!bad)}
+      />
+      {bad ? (
+        <span className="crumbs__err" id="crumbs-rename-err" role="alert">
+          {check.kind === 'taken' ? `There is already an agent called ${check.name}.` : `Keep it under ${AGENT_NAME_MAX} letters.`}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function TopBar(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -155,6 +239,19 @@ export function TopBar(): JSX.Element {
                 {last ? (
                   <span className="crumbs__page" aria-current="page">
                     {body}
+                  </span>
+                ) : c.botId && c.to ? (
+                  <span className="crumbs__bot">
+                    <button
+                      type="button"
+                      className="crumbs__link crumbs__sigil"
+                      aria-label={`Open ${c.label}’s profile`}
+                      title="Open agent profile"
+                      onClick={() => followCrumb(actions, c.to!)}
+                    >
+                      <BotSigil id={c.botId} name={c.label} size={18} />
+                    </button>
+                    <CrumbRename crumb={c} />
                   </span>
                 ) : c.to ? (
                   <button

@@ -93,8 +93,11 @@ export type View =
    * `settings` below and leaves the view where it was.
    */
   | { kind: 'settings'; tab?: SettingsTab }
-  /** `job` opens straight on one starter job's ready agent (lib/starterJobs.ts). */
-  | { kind: 'first_bot'; job?: string };
+  /**
+   * `job` opens straight on one starter job's ready agent (lib/starterJobs.ts);
+   * `browse` on every written-up job (the welcome's "See all").
+   */
+  | { kind: 'first_bot'; job?: string; browse?: boolean };
 
 export type Drawer =
   /** `focus` scrolls the editor to one field and selects it -- the spend view

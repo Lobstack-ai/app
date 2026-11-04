@@ -5,7 +5,6 @@ import { useActions, useAppState, type Actions } from '../state/app.js';
 import { answerIntro, answerOf, bindIntro, type IntroAnswer, type IntroRecord } from '../lib/chatIntro.js';
 import { jobTemplate, starterJob, type StarterJob } from '../lib/starterJobs.js';
 import { offeredEntry, sameService } from '../lib/connector.js';
-import { fillComposer } from '../lib/composerFill.js';
 import { createTemplateRoutine } from '../views/FirstBot.js';
 import { BotSigil } from './Sigil.js';
 import { ConnectorTile } from './ConnectorIcon.js';
@@ -15,16 +14,20 @@ import './chatintro.css';
  * The first agent introduces itself (simple mode, first run).
  *
  * In place of the "Meet {name}" form: a few messages in the agent's own
- * conversation, each step answered with a lettered quick reply, the way
+ * conversation, each question answered with a lettered quick reply, the way
  * Brandon liked it in Grok Bot. Every word here is the app's, rendered from
  * the job the person picked -- not a model call, no cost -- and none of it is
  * stored in the thread, so none of it reaches the model (lib/chatIntro.ts says
- * why). What a person chooses goes through the ordinary calls: a new name is
- * `bot.update`, a connected app is given to the agent, a schedule is a
- * routine, and "Try" only fills the message box: nothing is sent until Send.
+ * why). What a person chooses goes through the ordinary calls: a connected app
+ * is given to the agent, a schedule is a routine.
+ *
+ * UX 7, one agent, one click: the conversation opens with the first task
+ * already typed in the box (FirstBot's `startJobAgent`), so the intro no longer
+ * asks what to call the agent or offers the task as a last step. It says the
+ * task is there, and that clicking the name at the top renames it.
  */
 
-export type IntroStepId = 'name' | 'connect' | 'schedule' | 'try';
+export type IntroStepId = 'connect' | 'schedule';
 
 export interface IntroLine {
   /** A paragraph, or a short list under the paragraph before it. */
@@ -35,11 +38,11 @@ export interface IntroLine {
 export interface IntroChoice {
   letter: string;
   label: string;
-  answer: IntroAnswer | 'rename';
+  answer: IntroAnswer;
 }
 
 export interface IntroTurn {
-  step: IntroStepId | 'hello';
+  step: IntroStepId;
   /** What the agent says before asking. */
   lines: IntroLine[];
   /** Null when the step needs no answer and the next one follows straight on. */
@@ -67,6 +70,18 @@ export function aboutBullets(job: StarterJob, t: BotTemplate, skills: readonly S
   return [job.blurb, second];
 }
 
+/** The hello: one job, the task waiting in the box, and how to rename. */
+export function helloLines(job: StarterJob, who: string | null): IntroLine[] {
+  return [
+    // Not "I'm {name}": the header above already names it, and after a rename the two would disagree.
+    { text: `Hi${who ? ` ${who}` : ''}! I’m your new agent, here for one job: to ${job.ask.charAt(0).toLowerCase()}${job.ask.slice(1)}.` },
+    {
+      text: 'I typed a first task for you in the message box below. Fill in the parts in [square brackets] and press Send; nothing happens until you do. Or write your own.',
+    },
+    { text: 'To give me another name, click my name at the top.' },
+  ];
+}
+
 /**
  * The whole conversation, as turns, for a record. Pure: what the intro says
  * is a function of the job, the agent and the answers so far, which is what
@@ -74,7 +89,6 @@ export function aboutBullets(job: StarterJob, t: BotTemplate, skills: readonly S
  */
 export function introTurns({
   record,
-  bot,
   job,
   template,
   skills,
@@ -84,7 +98,7 @@ export function introTurns({
   who,
 }: {
   record: IntroRecord;
-  bot: Pick<Bot, 'name'>;
+  bot?: Pick<Bot, 'name'>;
   job: StarterJob;
   template: BotTemplate;
   skills: readonly Skill[];
@@ -97,25 +111,8 @@ export function introTurns({
   who: string | null;
 }): IntroTurn[] {
   const turns: IntroTurn[] = [];
-  const named = answerOf(record, 'name');
-  const first = record.firstName ?? bot.name;
-  const name = named?.name ?? bot.name;
-  turns.push({
-    step: 'name',
-    lines: [
-      // Not "I'm {name}": the header above already names it, and after a rename the two would disagree.
-      { text: `Hi${who ? ` ${who}` : ''}! I’m your new agent, here for one job: to ${job.ask.charAt(0).toLowerCase()}${job.ask.slice(1)}.` },
-      { text: 'What would you like to call me?' },
-    ],
-    choices: [
-      { letter: 'A', label: `${first} is fine`, answer: { step: 'name', name: first } },
-      { letter: 'B', label: 'Call it something else', answer: 'rename' },
-    ],
-  });
-  if (!named) return turns;
-
   const about: IntroLine[] = [
-    { text: named.name === first ? `${name} it is.` : `${name} it is. Nice to meet you.` },
+    ...helloLines(job, who),
     { text: 'A little about me:', bullets: aboutBullets(job, template, skills) },
   ];
   const askedConnect = answerOf(record, 'connect');
@@ -177,37 +174,19 @@ export function introTurns({
         { letter: 'B', label: 'Not now', answer: { step: 'schedule', choice: 'no' } },
       ],
     });
-    if (!answerOf(record, 'schedule')) return turns;
   } else {
     turns.push({ step: 'schedule', lines: [asks], choices: null });
   }
-
-  turns.push({
-    step: 'try',
-    lines: [
-      {
-        text: 'Let’s try it on something real. I wrote a first task for you: it goes in the message box, you fill in the parts in [square brackets], and nothing happens until you press Send. Or tell me what you need help with.',
-      },
-    ],
-    choices: [
-      { letter: 'A', label: `Try: ${taskTeaser(job.firstTask)}`, answer: { step: 'try', choice: 'task' } },
-      { letter: 'B', label: 'I’ll write my own', answer: { step: 'try', choice: 'own' } },
-    ],
-  });
   return turns;
 }
 
 /** What the person "said" for an answer, as their reply in the conversation. */
 export function answerText(a: IntroAnswer, ctx: { entryLabel?: string }): string {
   switch (a.step) {
-    case 'name':
-      return a.name;
     case 'connect':
       return a.choice === 'connect' ? `Connect ${ctx.entryLabel ?? 'it'}` : 'Skip for now';
     case 'schedule':
       return a.choice === 'yes' ? 'Yes, set that up' : 'Not now';
-    case 'try':
-      return a.choice === 'task' ? 'Let’s try the first task' : 'I’ll write my own';
   }
 }
 
@@ -222,11 +201,6 @@ export async function applyAnswer(
 ): Promise<void> {
   answerIntro(ctx.bot.id, answer);
   switch (answer.step) {
-    case 'name':
-      if (answer.name.trim() && answer.name.trim() !== ctx.bot.name) {
-        await actions.updateBot(ctx.bot.id, { name: answer.name.trim() });
-      }
-      return;
     case 'connect':
       if (answer.choice === 'connect' && ctx.entry) actions.setDrawer({ kind: 'connector_add', connectorKind: ctx.entry.kind });
       return;
@@ -234,11 +208,6 @@ export async function applyAnswer(
       if (answer.choice === 'yes' && ctx.template.schedule) {
         await createTemplateRoutine(actions, ctx.bot, ctx.template.schedule);
       }
-      return;
-    case 'try':
-      // Into the box, not sent: the person reads it, fills it in and presses Send.
-      fillComposer(answer.choice === 'task' ? ctx.job.firstTask : '');
-      globalThis.document?.querySelector<HTMLTextAreaElement>('.composer__input')?.focus();
       return;
   }
 }
@@ -291,8 +260,6 @@ function YouSaid({ text }: { text: string }): JSX.Element {
 export function ChatIntro({ record, bot }: { record: IntroRecord; bot: Bot }): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
-  const [renaming, setRenaming] = useState(false);
-  const [draftName, setDraftName] = useState(bot.name);
   const [busy, setBusy] = useState(false);
   const job = starterJob(record.jobId);
   const thread = state.thread;
@@ -330,7 +297,6 @@ export function ChatIntro({ record, bot }: { record: IntroRecord; bot: Bot }): J
   const who = state.access?.shared ? state.access.you.name : null;
   const turns = introTurns({
     record,
-    bot,
     job,
     template,
     skills: state.skills,
@@ -340,8 +306,6 @@ export function ChatIntro({ record, bot }: { record: IntroRecord; bot: Bot }): J
     who,
   });
   const ctx = { bot, job, template, entry };
-  const taken = (name: string): boolean =>
-    state.bots.some((b) => b.id !== bot.id && b.name.trim().toLowerCase() === name.trim().toLowerCase());
 
   const choose = (answer: IntroAnswer): void => {
     if (busy) return;
@@ -358,47 +322,14 @@ export function ChatIntro({ record, bot }: { record: IntroRecord; bot: Bot }): J
           <div className="cintro__step" key={turn.step}>
             <AgentTurn bot={bot} lines={turn.lines} />
             {answered && turn.choices ? <YouSaid text={answerText(answered, { entryLabel: entry?.label })} /> : null}
-            {open && turn.step === 'name' && renaming ? (
-              <form
-                className="cintro__rename"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!draftName.trim() || taken(draftName)) return;
-                  choose({ step: 'name', name: draftName.trim() });
-                }}
-              >
-                <input
-                  className={`field${taken(draftName) ? ' is-bad' : ''}`}
-                  value={draftName}
-                  autoFocus
-                  maxLength={60}
-                  aria-label="What to call it"
-                  onChange={(e) => setDraftName(e.target.value)}
-                />
-                <button type="submit" className="btn btn--primary" disabled={busy || !draftName.trim() || taken(draftName)}>
-                  Call it that
-                </button>
-                <button type="button" className="btn btn--quiet" onClick={() => setRenaming(false)}>
-                  Back
-                </button>
-                {taken(draftName) ? (
-                  <span className="err">There is already an agent called {draftName.trim()}.</span>
-                ) : null}
-              </form>
-            ) : open ? (
+            {open ? (
               <div className="cintro__choices" role="group" aria-label="Your answer">
                 {turn.choices!.map((c, i) => (
-                  <button
-                    key={c.letter}
-                    type="button"
-                    className="qr"
-                    disabled={busy}
-                    onClick={() => (c.answer === 'rename' ? setRenaming(true) : choose(c.answer))}
-                  >
+                  <button key={c.letter} type="button" className="qr" disabled={busy} onClick={() => choose(c.answer)}>
                     <span className="qr__letter" aria-hidden="true">
                       {letters[i] ?? c.letter}
                     </span>
-                    {turn.step === 'connect' && c.answer !== 'rename' && c.answer.step === 'connect' && c.answer.choice === 'connect' && entry ? (
+                    {c.answer.step === 'connect' && c.answer.choice === 'connect' && entry ? (
                       <ConnectorTile kind={entry.kind} size={18} />
                     ) : null}
                     <span className="qr__label">{c.label}</span>

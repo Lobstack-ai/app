@@ -97,19 +97,3 @@
   overflow-wrap: anywhere;
 }
 
-.cintro__rename {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2);
-  padding-left: calc(24px + var(--s-2));
-}
-
-.cintro__rename .field {
-  width: 16rem;
-  max-width: 100%;
-}
-
-.cintro__rename .err {
-  flex-basis: 100%;
-}
