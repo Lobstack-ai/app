@@ -1,13 +1,18 @@
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/lobstack-mark-light.png">
-    <img src="docs/readme/lobstack-mark.png" alt="" width="44">
+    <img src="docs/readme/lobstack-mark.png" alt="Lobstack" width="44">
   </picture>
 </p>
 
-# Lobstack
+# Lobstack app
 
-**An AI team that asks before it acts.**
+The Lobstack app is a desktop app for Windows, macOS and Linux where AI agents
+do real work and ask before they change anything.
+
+**The human layer for superintelligence.** Does the work. Asks first.
+
+[Download](https://www.lobstack.ai/download) · [Docs](https://www.lobstack.ai/docs/app) · [lobstack.ai](https://www.lobstack.ai)
 
 <p align="center">
   <picture>
@@ -16,9 +21,8 @@
   </picture>
 </p>
 
-The Lobstack app is a desktop app where you message an agent like a colleague. It
-does the job in your repos and tools, and it stops for your approval before it
-changes anything.
+You message an agent like a colleague. It does the job in your repos and tools,
+and it stops for your approval before it changes anything.
 
 The rule the whole product is built on:
 
@@ -59,7 +63,7 @@ Read this before anything else.
   [docs/RELEASING.md](docs/RELEASING.md#code-signing).
 - **Your workspace stays on your computer.** Your Lobstack account pays for
   model calls; it does not hold your agents or threads. Sharing is opt-in:
-  **Share this workspace…** puts agents, skills, the knowledge page and routines
+  **Share this workspace…** puts agents, skills, the knowledge page and schedules
   on lobstack.ai for your team, and keys, conversations and memory stay on each
   person's computer.
 
@@ -77,7 +81,7 @@ of this repository, and on [lobstack.ai/docs/changelog](https://www.lobstack.ai/
   first task already in the message box. Nothing is sent until you press Send.
 - **Simple by default.** New workspaces start in a simpler layout: tool calls
   in plain words ("Read a file", "Sent an email with Gmail"), connectors
-  called **Apps**, and less chrome. **Show advanced** (Settings › General, or
+  under **Apps**, and less chrome. **Show advanced** (Settings › General, or
   the foot of Home) brings everything back. Existing workspaces keep what they
   had.
 - **Agents that work in your repos and tools.** An agent can read and change files
@@ -111,8 +115,10 @@ of this repository, and on [lobstack.ai/docs/changelog](https://www.lobstack.ai/
 - **Changes and pull requests.** When an agent has changed a repository, a
   **Changes** chip shows the diff with **Commit**, **Push** and **Open pull
   request**.
-- **Routines, workflows and triggers.** A finished thread becomes a job on a
-  schedule, with steps if you want them. A trigger starts one from a webhook,
+- **Teams.** Put several agents in one team and talk to them together. Name
+  two in one message and they take turns.
+- **Schedules and Events.** Under **Automations**: a finished thread becomes
+  a schedule, with steps if you want them. An event starts one from a webhook,
   a folder, a table or a page that changes. Both run while the app is running.
 - **Memory.** **Settings › Memory** lists everything your agents remember, and
   what is about you stays on this computer.
@@ -120,8 +126,9 @@ of this repository, and on [lobstack.ai/docs/changelog](https://www.lobstack.ai/
   it.
 - **Web access built in.** Every agent can search, read pages and use a browser.
   See [Web access](#web-access).
-- **Connectors.** 71 services and local tools, most with a **Sign in with…** button,
-  plus any MCP server as a **Custom tool**. See [Connectors](#connectors).
+- **Apps (connectors).** 72 services and local tools, most with a **Sign
+  in with…** button, plus any MCP server as a **Custom tool**. They live in the
+  **Apps & Skills** window. See [Connectors](#connectors).
 - **A skills library.** Skills → **Library** has 71 procedures on nineteen shelves
   that you can add to a workspace and give to an agent — weekly status reports,
   meeting notes to actions, research briefs, bug reproduction, security
@@ -248,7 +255,7 @@ the ready-made agents):
 | `write the summary to notes.md` | The run suspends. An approval card appears with a diff, the agent's ring starts to breathe, and the rail counts it. Approve it and the run continues. |
 | `delete the stale records` | Deny it with a reason. The run still finishes — a denial is an instruction, not a crash. |
 
-Then save that thread as a routine, and open **Spend**.
+Then save that thread as a schedule, and open **Spend**.
 
 **New agent** in the rail offers the same 42 ready-made agents, each with the
 connectors it needs, its skills and its schedule, or a blank one you describe
@@ -311,7 +318,7 @@ Some things always ask. An earned permission never covers moving money,
 deleting anything, changing settings, permissions, keys or connectors,
 controlling your computer, pushing to your main branch or force pushing, or
 messaging someone new. A rule can never loosen moving money, publishing, using
-your computer, setup, memory or triggers: it can make a payment ask or refuse
+your computer, setup, memory or events: it can make a payment ask or refuse
 it, never approve it.
 
 Scheduled runs never make changes on their own: they read and report what they
@@ -442,10 +449,11 @@ goes inert rather than pretending to offer a choice the daemon will ignore.
 
 ## Connectors
 
-A new workspace can think and write text. It cannot read a file, run a command
-or open a page until you connect something.
+In the app these are **Apps**, opened from the rail's **Apps & Skills** row. A
+new workspace can think and write text. It cannot read a file, run a command or
+open a page until you connect something.
 
-73 kinds can be added. 71 name a service or a thing on this computer, and two
+74 kinds can be added. 72 name a service or a thing on this computer, and two
 name none: a **Custom tool (web address)**, which is any MCP server over HTTP,
 and a **Custom tool (command on this computer)**, which is any MCP server you
 launch as a command. (Counted from `offeredCatalog()` in
@@ -454,9 +462,9 @@ launch as a command. (Counted from `offeredCatalog()` in
 
 - **Sign in with a button** — the vendor's own hosted MCP server, reached with
   standard MCP sign-in (OAuth 2.1, dynamic client registration, PKCE; nothing
-  to paste). 52 of them, among them **Linear**, **Notion**, **ClickUp**,
+  to paste). 53 of them, among them **Linear**, **Notion**, **ClickUp**,
   **GitLab**, **Jira and Confluence**, **monday.com**, **Todoist**, **Zapier**
-  (Gmail, Calendar, Drive and the rest, for now), **Miro**, **Webflow**,
+  (Gmail, Calendar, Drive and the rest, for now), **Miro**, **Canva**, **Webflow**,
   **Supabase**, **Airtable**, **Attio**, **Sentry**, **Datadog**,
   **Cloudflare**, **AWS**, **Stripe**, **Square**, **Mercury**, **Ramp**,
   **PayPal**, **Intercom**, **Cal.com**, **Calendly**, **Apollo.io**, **Clay**,
@@ -468,11 +476,11 @@ launch as a command. (Counted from `offeredCatalog()` in
   (read-only).
 - **Paste a token** — **GitHub**, **Slack**, **Postgres**, **MongoDB**,
   **Brave Search**, **Adyen**, **Coinbase Developer Platform**, **Moralis**,
-  **Helius**, and a **Telegram** or **Discord** bot of your own. If you already
-  use the GitHub CLI, **Use my GitHub CLI login** reuses it.
+  **Helius**, **1Password** (agents get names and `op://` references, never a
+  secret value), and a **Telegram** or **Discord** bot of your own. If you
+  already use the GitHub CLI, **Use my GitHub CLI login** reuses it.
 - **On this computer** — **Files** (one folder you choose), **Figma (desktop
-  app)**, **Azure** (with your `az` login) and **1Password** (read-only by
-  default; secret values never reach the agent).
+  app)** and **Azure** (with your `az` login).
 - **Watch a wallet** — **MetaMask**, **Coinbase Wallet** and **Phantom**
   addresses, read-only. No recovery phrase is ever asked for.
 - **Open, nothing to sign in to** — **x402 Bazaar**, for finding pay-per-call
@@ -486,8 +494,8 @@ for every change, even on **Never ask**, and a scheduled run refuses them.
 Web search, page reading and a browser are not on the list because they are not
 connectors any more: every agent has them. See [Web access](#web-access).
 
-26 more are listed as coming and cannot be added yet, each saying what it waits
-on: Gmail, Google Calendar, Google Drive, Canva, Figma's hosted server, Vercel,
+25 more are listed as coming and cannot be added yet, each saying what it waits
+on: Gmail, Google Calendar, Google Drive, Figma's hosted server, Vercel,
 Dropbox, Zoom, X, Meta Ads, Facebook Pages, Instagram, WhatsApp Business, eBay,
 Shopify, Scrap.io, ZoomInfo, HubSpot, Robinhood, Gong, Salesloft, QuickBooks,
 Salesforce, Zendesk, Asana and pen.dev. Which vendors accept a sign-in from an app
@@ -597,7 +605,7 @@ Know the limits before you trust it:
 
 ## Agents talking to each other
 
-A channel with several agents in it is the point, so the header does not pin one:
+A team with several agents in it is the point, so the header does not pin one:
 until a thread has a message in it, no agent owns it, and `@name` reaches whoever
 you name.
 
@@ -616,7 +624,7 @@ can see it:
 - **`ask_teammate`** speaks *here*. The question and the answer land in the
   thread everyone is reading, attributed.
 - **`handoff_to_bot`** sends the work *away*, into a thread of its own, and the
-  channel sees the result rather than the working.
+  team sees the result rather than the working.
 
 Prose never dispatches. An agent writing "@Ana could you look at this" does
 nothing at all; it has to call the tool. That is deliberate — a model that can
@@ -645,15 +653,18 @@ something it will silently ignore.
 
 ---
 
-## Routines
+## Schedules and Events
 
-Turn a finished run into a job on a schedule. A routine carries only the tools
-that actually *succeeded* during that run, so a routine distilled from a thread
+Both live under **Automations**. In the code and the protocol they are still
+called routines and triggers.
+
+Turn a finished run into a schedule. A schedule carries only the tools that
+actually *succeeded* during that run, so a schedule distilled from a thread
 where you denied something cannot hand that call back to an agent running
 unattended at 6am. The allowlist restricts the MCP servers too, not just the
 local tools.
 
-**Routines fire for as long as the app is running — the window does not have to
+**Schedules fire for as long as the app is running — the window does not have to
 be open.** Closing the window hides it to a tray icon; the workspace keeps
 running behind it, and `Open` in that menu brings it back. `Quit` in the same
 menu is what actually stops it.
@@ -661,19 +672,19 @@ menu is what actually stops it.
 Which still leaves this a desktop application, not a server. Quitting stops the
 clock, and so does a reboot: there is no launch-at-login, so nothing is
 scheduled again until you open the app. A closed laptop runs nothing. If you
-want routines to fire regardless, run the daemon as a container — see below.
+want schedules to fire regardless, run the daemon as a container — see below.
 
 What it does not do is pretend. When you open the app, it works out which
-scheduled times passed while it was closed and says so — "2 routines were
-missed while the app was closed", with each routine, how many times and when.
+scheduled times passed while it was closed and says so, with each schedule, how
+many times and when.
 By default it does not catch up on its own: a burst of unattended runs on
 launch is what the approval gate exists to prevent. **Run now** starts one
 ordinary run with you watching, which asks for approval like anything else;
 **Dismiss** closes the notice. Either way the record stays in the workspace
-database. A routine's **If missed** setting can instead run it once, run each
+database. A schedule's **If missed** setting can instead run it once, run each
 missed time, or skip.
 
-A routine can also have steps. Each step has its own instruction, and can use
+A schedule can also have steps. Each step has its own instruction, and can use
 another agent, fewer tools, a stricter approval, an **Only if** condition or a
 **For each**. **Dry Run** does the real look-ups and changes nothing.
 
@@ -772,7 +783,7 @@ origin. Three things change once it is off loopback:
 - **The token is mandatory on every connection** — as it is on loopback too,
   outside development mode. On a network interface even `--dev` cannot relax it:
   "a browser at the right origin" is anybody.
-- **Routines fire whether or not your laptop is open.**
+- **Schedules fire whether or not your laptop is open.**
 - **Notifications reach you** through a webhook — ntfy, Slack, Discord,
   Pushover, Home Assistant. Only `needs_you` is high priority, and it is
   coalesced per agent, because five buzzes for one task teaches you to ignore the
@@ -923,9 +934,9 @@ Honestly, and in roughly the order you will hit it:
   a new certificate builds reputation over weeks of installs.
 - **No Intel Mac build.** Apple Silicon only, and the updater tells an Intel Mac
   there is nothing for it rather than handing it a binary that will not launch.
-- **Routines need the app open**, unless you run the daemon as a container.
+- **Schedules need the app open**, unless you run the daemon as a container.
   Times missed while it was closed are shown when you reopen it, and run only
-  if the routine's **If missed** setting says so.
+  if the schedule's **If missed** setting says so.
 - **No `browser_switch_tab`.** An agent can open and close tabs but cannot return
   to the first except by closing the second.
 - **Sessions are evicted on archive and shutdown, but not on idle.** A long-lived
@@ -951,11 +962,12 @@ default, early, and macOS and Windows only.
 
 ---
 
-## Licence
+## License
 
-Proprietary, all rights reserved. See [LICENSE](./LICENSE). The Lobstack app is
-not open source: you may read this repository, but using, copying, changing or
-redistributing the code needs Lobstack's written permission. Using the app you
+Proprietary, all rights reserved. See [LICENSE](./LICENSE). The
+Lobstack app is not open source: you may read this repository, but using,
+copying, changing or redistributing the code needs Lobstack's written
+permission. Using the app you
 download from lobstack.ai is covered by the [Terms of
 Service](https://www.lobstack.ai/terms). Third-party packages keep their own
 licences.
@@ -963,6 +975,15 @@ licences.
 Versions up to and including 0.11.3 were published under Apache-2.0, and copies
 taken under that licence keep it. The change applies from this commit on.
 
-The licence covers *this* code. `@github/copilot-sdk` is MIT, but its **service** terms
+The license covers *this* code. `@github/copilot-sdk` is MIT, but its **service** terms
 are separate and unresolved — read "Three ways to run your agents" above before shipping
 anything commercially on other people's Copilot subscriptions.
+
+---
+
+## Links
+
+- [lobstack.ai](https://www.lobstack.ai)
+- [Download the app](https://www.lobstack.ai/download)
+- [Docs](https://www.lobstack.ai/docs) · [App docs](https://www.lobstack.ai/docs/app) · [Changelog](https://www.lobstack.ai/docs/changelog)
+- [Threat model](docs/THREAT-MODEL.md) · [Security policy](SECURITY.md)

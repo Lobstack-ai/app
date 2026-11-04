@@ -2054,7 +2054,7 @@ export const MIGRATIONS: Migration[] = [
              AND TRIM(m.body_md) <> '' AND m.body_md <> '_No reply._'
              AND m.ask_json IS NULL
              AND NOT EXISTS (SELECT 1 FROM feedback_event f WHERE f.message_id = m.id AND f.kind = 'thumb_down')
-           ORDER BY r.ended_at ASC LIMIT 1;
+           ORDER BY r.ended_at ASC, r.rowid ASC LIMIT 1;
       `);
     },
   },
