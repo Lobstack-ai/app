@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CONNECTOR_BLOCKER_LABELS, CONNECTOR_RISK_LABELS, type Connector, type Id, type SkillLibraryEntry } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../../state/app.js';
 import { botsUsingConnector } from '../../state/store.js';
@@ -54,15 +54,22 @@ import './apps.css';
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-/** Mounted once, at the app's root. Renders nothing while the window is closed. */
-export function AppsHost(): JSX.Element | null {
-  const state = useAppState();
-  const actions = useActions();
-  const presence = usePresence(state.apps);
-  const [library, setLibrary] = useState<SkillLibraryEntry[] | null>(null);
-  const open = state.apps !== null;
+/*
+ * UX 10, a real place: Apps & Skills is a page (view `apps`) with its own
+ * breadcrumb and its rail row lit, not a pop-over left over whatever page was
+ * underneath ("Library" in the trail while Apps was on screen). The window
+ * stays for one thing: adding an app from where you are -- a conversation's
+ * setup card, a new agent, its intro -- opens just that, over the view, and
+ * closes back to it (store `openAppsOver`).
+ */
 
-  /* Fresh lists each time it opens: the catalogue, what is connected, the skills and the library. */
+/** True inside the Apps page: no dialog shell, an h1, no X. */
+const AsPage = createContext(false);
+
+/** Fresh lists each time Apps opens: the catalogue, what is connected, the skills and the library. */
+function useAppsLists(open: boolean): SkillLibraryEntry[] | null {
+  const actions = useActions();
+  const [library, setLibrary] = useState<SkillLibraryEntry[] | null>(null);
   useEffect(() => {
     if (!open) return undefined;
     let live = true;
@@ -76,6 +83,26 @@ export function AppsHost(): JSX.Element | null {
       live = false;
     };
   }, [actions, open]);
+  return library;
+}
+
+/** The Apps & Skills page (view `apps`). */
+export function AppsPage(): JSX.Element {
+  const state = useAppState();
+  const library = useAppsLists(true);
+  return (
+    <AsPage.Provider value>
+      <AppsWindow open={state.apps ?? { filter: 'all' }} library={library} />
+    </AsPage.Provider>
+  );
+}
+
+/** Mounted once, at the app's root: the window over a view, for adding one app. Nothing on the Apps page. */
+export function AppsHost(): JSX.Element | null {
+  const state = useAppState();
+  const over = state.view.kind === 'apps' ? null : state.apps;
+  const presence = usePresence(over);
+  const library = useAppsLists(over !== null);
 
   if (!presence.mounted || !presence.value) return null;
   return (
@@ -107,13 +134,15 @@ export function AppsWindow({
   const state = useAppState();
   const actions = useActions();
   const store = actions.store;
+  const asPage = useContext(AsPage);
   const panel = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   /** The skill just added from a row, for the "Give it to" line under the grid. */
   const [justAdded, setJustAdded] = useState<{ skillId: Id; name: string } | null>(null);
 
-  /* Focus comes in on open (the search, or the panel) and goes back on close. */
+  /* Focus comes in on open (the search, or the panel) and goes back on close. A page leaves focus be. */
   useEffect(() => {
+    if (asPage) return undefined;
     returnTo.current = (document.activeElement as HTMLElement | null) ?? null;
     const search = panel.current?.querySelector<HTMLInputElement>('input[type="search"]');
     (search ?? panel.current)?.focus({ preventScroll: true });
@@ -121,7 +150,7 @@ export function AppsWindow({
       const back = returnTo.current;
       if (back && back.isConnected) back.focus({ preventScroll: true });
     };
-  }, []);
+  }, [asPage]);
 
   const close = (): void => store.closeApps();
 
@@ -131,10 +160,11 @@ export function AppsWindow({
       e.preventDefault();
       /* The sheet first, then the window. A menu inside stops its own Escape. */
       if (open.sheet) store.setAppsSheet(null);
+      else if (open.page && asPage) store.setAppsPage(null);
       else close();
       return;
     }
-    if (e.key !== 'Tab' || !panel.current) return;
+    if (asPage || e.key !== 'Tab' || !panel.current) return;
     const items = focusables(trapRoot(panel.current));
     if (items.length === 0) {
       e.preventDefault();
@@ -155,19 +185,8 @@ export function AppsWindow({
   const apps = useMemo(() => appItems(state.catalog, state.connectors), [state.catalog, state.connectors]);
   const skills = useMemo(() => skillItems(library ?? [], state.skills), [library, state.skills]);
 
-  return (
-    <div className="sx ax" data-state={presenceState}>
-      <div className="sx__scrim" aria-hidden="true" onClick={close} />
-      <div
-        className="sx__panel ax__panel"
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ax-title"
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-        onAnimationEnd={onAnimationEnd}
-      >
+  const inner = (
+    <>
         {open.page ? (
           <PageView page={open.page} />
         ) : (
@@ -183,12 +202,54 @@ export function AppsWindow({
         {justAdded && !open.page ? (
           <SkillAddedBar skillId={justAdded.skillId} name={justAdded.name} onClose={() => setJustAdded(null)} />
         ) : null}
+    </>
+  );
+
+  if (asPage) {
+    return (
+      <div className="page ax ax--page">
+        <section className="ax__panel ax__panel--page" ref={panel} aria-labelledby="ax-title" onKeyDown={onKeyDown}>
+          {inner}
+          {open.sheet ? <Sheet sheet={open.sheet} skills={skills} onSkillAdded={setJustAdded} /> : null}
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="sx ax" data-state={presenceState}>
+      <div className="sx__scrim" aria-hidden="true" onClick={close} />
+      <div
+        className="sx__panel ax__panel"
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ax-title"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        onAnimationEnd={onAnimationEnd}
+      >
+        {inner}
         <button type="button" className="sx__close ax__close" aria-label="Close Apps &amp; Skills" onClick={close}>
           <Cross size={14} />
         </button>
         {open.sheet ? <Sheet sheet={open.sheet} skills={skills} onSkillAdded={setJustAdded} /> : null}
       </div>
     </div>
+  );
+}
+
+/** The window's heading; the page's, on the Apps page. */
+function Title({ children }: { children: ReactNode }): JSX.Element {
+  const asPage = useContext(AsPage);
+  return asPage ? (
+    <h1 className="ax-top__title" id="ax-title">
+      {children}
+    </h1>
+  ) : (
+    <h2 className="ax-top__title" id="ax-title">
+      {children}
+    </h2>
   );
 }
 
@@ -239,6 +300,7 @@ function Browse({
     store.setAppsFilter(id);
   };
 
+  const asPage = useContext(AsPage);
   const inMore = chips.more.find((c) => c.id === filter);
   const searching = deferred.trim().length > 0;
   const custom = state.catalog.find((e) => e.kind === 'http-mcp' && e.status !== 'requested');
@@ -246,11 +308,15 @@ function Browse({
   return (
     <>
       <header className="ax-top">
-        <h2 className="ax-top__title" id="ax-title">
-          Apps &amp; Skills
-        </h2>
+        <Title>Apps &amp; Skills</Title>
         <ConnectedButton connectors={state.connectors} onOpen={() => store.setAppsPage({ kind: 'connected' })} />
       </header>
+      {asPage ? (
+        <p className="ax-lead">
+          Nothing here has to be connected first. When a task needs an app, the agent asks in its conversation and
+          you connect it there, in a click.
+        </p>
+      ) : null}
 
       <div className="ax-find">
         <label className="ax-search">
@@ -811,9 +877,9 @@ function PageHead({ title, sub, lead, action }: { title: string; sub?: ReactNode
       </button>
       {lead}
       <div className="ax-page__titles">
-        <h2 className="ax-top__title" id="ax-title">
+        <Title>
           {title}
-        </h2>
+        </Title>
         {sub ? <p className="ax-page__sub">{sub}</p> : null}
       </div>
       {action ? <div className="ax-page__action">{action}</div> : null}

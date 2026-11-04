@@ -21,7 +21,7 @@ import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Home } from './views/Home.js';
 import { Library } from './views/Library.js';
-import { AppsHost } from './views/apps/AppsWindow.js';
+import { AppsHost, AppsPage } from './views/apps/AppsWindow.js';
 import { Routines } from './views/Routines.js';
 import { Triggers } from './views/Triggers.js';
 import { Jobs } from './views/Jobs.js';
@@ -246,10 +246,12 @@ function page(state: AppState): JSX.Element {
     /* Settings is a dialog over the view (SettingsWindow below); the store
        never makes it the view, so this is only a fallback. */
     case 'settings':
-    /* The same for Apps & Skills (views/apps): a window, never the view. */
+    /* The old Connectors and Skills kinds become `apps` in the store; only a fallback. */
     case 'connectors':
     case 'skills':
       return <Home />;
+    case 'apps':
+      return <AppsPage />;
     case 'first_bot':
       return <FirstBot />;
     case 'new_channel':
@@ -419,7 +421,8 @@ export function App(): JSX.Element {
         else if (s.settings) actions.store.closeSettings();
         /* Focus can be outside the window (a pressed button that went away): the sheet first, then the window. */
         else if (s.apps?.sheet) actions.store.setAppsSheet(null);
-        else if (s.apps) actions.store.closeApps();
+        else if (s.apps && s.view.kind === 'apps' && s.apps.page) actions.store.setAppsPage(null);
+        else if (s.apps && s.view.kind !== 'apps') actions.store.closeApps();
         else if (s.drawer) actions.setDrawer(null);
         else setNavOpen(false);
       }

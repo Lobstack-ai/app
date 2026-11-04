@@ -44,6 +44,7 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   approvals: 'Approvals',
   routines: 'Schedules',
   triggers: 'Events',
+  apps: 'Apps & Skills',
   connectors: 'Connectors',
   skills: 'Skills',
   spend: 'Spend',
@@ -127,6 +128,9 @@ export function crumbsFor(state: AppState): Crumb[] {
       { id: 'run', label: VIEW_LABEL.run },
     ];
   }
+
+  /* Apps & Skills is a page (UX 10); Simple mode calls it Apps, as its rail row does. */
+  if (view.kind === 'apps') return [ws, { id: 'apps', label: state.simple ? 'Apps' : VIEW_LABEL.apps }];
 
   /* Simple mode's New channel is only the team cards (NewChannel.tsx), and its heading says so. */
   if (view.kind === 'new_channel' && state.simple) return [ws, { id: view.kind, label: 'Start a team' }];

@@ -71,9 +71,13 @@ export type View =
   | { kind: 'routines' }
   | { kind: 'triggers' }
   /**
-   * Opens the Apps & Skills window over the view (views/apps), like
-   * `settings` below: never the view itself. Kept so every link to the old
-   * Connectors and Skills pages still lands -- `skills` on the Skills chip.
+   * Apps & Skills, a page of its own (UX 10): its own breadcrumb, its row in
+   * the rail lit. What is open inside it (tab, page, sheet) is `apps`.
+   */
+  | { kind: 'apps' }
+  /**
+   * The old Connectors and Skills pages: both become `apps` (setView), so
+   * every link to them still lands -- `skills` on the Skills chip.
    */
   | { kind: 'connectors' }
   | { kind: 'skills'; tab?: SkillsTab }
@@ -764,6 +768,10 @@ export class Store {
       this.openApps(appsOpenFor(view));
       return;
     }
+    if (view.kind === 'apps') {
+      this.openApps(this.#state.view.kind === 'apps' && this.#state.apps ? this.#state.apps : { filter: 'all' });
+      return;
+    }
     /* Going somewhere from inside Settings -- Open Spend, a memory's run --
        means leaving it: the place is under the dialog. */
     this.set({ view, paletteOpen: false, settings: null, apps: null });
@@ -771,33 +779,50 @@ export class Store {
 
   /** Open Settings at a part, by its id or an older tab id. */
   openSettings(tab?: SettingsTab | null): void {
-    this.set({ settings: settingsOpenFor(tab), paletteOpen: false, apps: null });
+    this.set({ settings: settingsOpenFor(tab), paletteOpen: false, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) });
   }
 
-  /** Open the Apps & Skills window, over whatever is on screen. */
+  /** Go to the Apps & Skills page (UX 10), open at a tab, a page or a sheet. */
   openApps(open: AppsOpen = { filter: 'all' }): void {
+    this.set({ view: { kind: 'apps' }, apps: { ...open }, paletteOpen: false, settings: null });
+  }
+
+  /**
+   * Add one app without leaving where you are: the Apps & Skills window over
+   * the view, opened on its add sheet -- a connect asked for from a
+   * conversation, a new agent or its intro. On the Apps page it is the page's
+   * own sheet.
+   */
+  openAppsOver(open: AppsOpen): void {
     this.set({ apps: { ...open }, paletteOpen: false, settings: null });
   }
 
+  /** Close the window over the view. The Apps page itself does not close; it is left. */
   closeApps(): void {
+    if (this.#state.view.kind === 'apps') return;
     if (this.#state.apps) this.set({ apps: null });
   }
 
   /** A chip: back to the grid with it on. */
   setAppsFilter(filter: AppsOpen['filter']): void {
-    const apps = this.#state.apps;
+    const apps = this.#appsOpen();
     if (apps) this.set({ apps: { ...apps, filter, page: null, sheet: null } });
   }
 
   /** A page inside the window (null: back to the grid). Keeps the chip. */
   setAppsPage(page: AppsPage | null): void {
-    const apps = this.#state.apps;
+    const apps = this.#appsOpen();
     if (apps) this.set({ apps: { ...apps, page, sheet: null } });
   }
 
   /** The sheet over the grid (null: closed). */
+  /** What is open in Apps & Skills: the window's, or the page's (which is never nothing). */
+  #appsOpen(): AppsOpen | null {
+    return this.#state.apps ?? (this.#state.view.kind === 'apps' ? { filter: 'all' } : null);
+  }
+
   setAppsSheet(sheet: AppsSheet | null): void {
-    const apps = this.#state.apps;
+    const apps = this.#appsOpen();
     if (apps) this.set({ apps: { ...apps, sheet } });
   }
 
@@ -808,18 +833,18 @@ export class Store {
   setDrawer(drawer: Drawer): void {
     /* Adding an app is the Apps & Skills window's sheet now, wherever it is asked from. */
     if (drawer?.kind === 'connector_add') {
-      this.openApps(appsOpenFor(drawer));
+      this.openAppsOver(appsOpenFor(drawer));
       return;
     }
     /* The drawer sits under the dialog: opening an agent from Settings
        (Permissions, a rule) closes Settings so the agent is in front. */
-    this.set(drawer ? { drawer, settings: null, apps: null } : { drawer });
+    this.set(drawer ? { drawer, settings: null, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) } : { drawer });
   }
 
   setPalette(open: boolean): void {
     /* The palette sits in the centre, under the dialog: opening it closes
        Settings, and its own Settings entries open the dialog again. */
-    this.set(open ? { paletteOpen: true, settings: null, apps: null } : { paletteOpen: false });
+    this.set(open ? { paletteOpen: true, settings: null, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) } : { paletteOpen: false });
   }
 
   toggleRun(runId: Id): void {

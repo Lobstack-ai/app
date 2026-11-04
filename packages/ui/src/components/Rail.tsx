@@ -199,8 +199,6 @@ const ROOMS: Array<{ id: SectionId; glyph: JSX.Element }> = [
   { id: 'activity', glyph: <Timeline /> },
 ];
 
-/** The apps shown on simple mode's "Connect Apps" row before any is connected. */
-const SUGGESTED_APPS = ['gmail', 'slack', 'notion'];
 
 /** What a right-click in the rail landed on. */
 type RailTarget =
@@ -532,26 +530,27 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       */}
       <footer className="rail-foot">
         {/*
-          Apps & Skills, first: the window over the app (views/apps) that
-          replaced the Tools room's Connectors and Skills. Simple mode says
-          "Connect Apps" until one is, with a few app marks so it says what
-          it is for.
+          Apps & Skills, first: a page of its own (views/apps, UX 10) that
+          replaced the Tools room's Connectors and Skills, lit while you are on
+          it -- and only then: adding one app from a conversation opens over
+          the page you are on, which stays the lit one. Simple mode calls it
+          "Apps", with the marks of what is connected. It used to say
+          "Connect Apps" with three suggested marks before anything was, which
+          made connecting look like a step to do first; an agent asks for an
+          app in its conversation when a task needs one (SetupCard).
         */}
         <RailRow
-          active={state.apps !== null}
-          onClick={go(() => actions.setView({ kind: 'connectors' }))}
-          tip={collapsed ? (simple ? 'Connect Apps' : 'Apps & Skills') : undefined}
+          active={state.view.kind === 'apps'}
+          onClick={go(() => actions.setView({ kind: 'apps' }))}
+          tip={collapsed ? (simple ? 'Apps' : 'Apps & Skills') : undefined}
         >
           <span className="rail-row__glyph">
             <Plug />
           </span>
-          <span className="rail-row__name">{simple ? (state.connectors.length > 0 ? 'Apps' : 'Connect Apps') : 'Apps & Skills'}</span>
-          {simple ? (
+          <span className="rail-row__name">{simple ? 'Apps' : 'Apps & Skills'}</span>
+          {simple && state.connectors.length > 0 ? (
             <span className="rail-apps" aria-hidden="true">
-              {(state.connectors.length > 0
-                ? [...new Set(state.connectors.map((c) => c.kind))].slice(0, 3)
-                : SUGGESTED_APPS
-              ).map((kind) => (
+              {[...new Set(state.connectors.map((c) => c.kind))].slice(0, 3).map((kind) => (
                 <ConnectorTile key={kind} kind={kind} size={16} />
               ))}
             </span>
