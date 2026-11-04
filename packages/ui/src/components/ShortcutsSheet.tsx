@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { accelLabel, buildMenus, type MenuItemSpec } from '../lib/menu.js';
 import { isMacPlatform } from '../lib/shortcuts.js';
+import { navSheet, type SheetRow } from '../lib/keyboardNav.js';
 import { shortcutsSheet } from '../lib/shortcutsSheet.js';
 import { SharedModal } from './SharedModal.js';
 import { useSimple } from '../state/app.js';
@@ -45,6 +46,14 @@ export function ShortcutsSheet(): JSX.Element | null {
       return [[i.label.replace(/…$/, ''), keys]];
     });
 
+  /*
+   * Groups that are not in any menu: keys a menu accelerator would take from
+   * a text box (UX 22's Alt+arrows), listed after the menus'.
+   */
+  const extra: Array<{ id: string; label: string; rows: SheetRow[] }> = [
+    { id: 'moving', label: 'Moving around', rows: navSheet(mac) },
+  ];
+
   return (
     <SharedModal
       title="Keyboard Shortcuts"
@@ -74,6 +83,19 @@ export function ShortcutsSheet(): JSX.Element | null {
             </section>
           );
         })}
+        {extra.map((g) => (
+          <section key={g.id} className="kbs__group">
+            <h3 className="kbs__title">{g.label}</h3>
+            <ul className="kbs__list">
+              {g.rows.map((r) => (
+                <li key={`${g.id}-${r.label}`} className="kbs__row">
+                  <span>{r.label}</span>
+                  <kbd className="kbd">{r.keys}</kbd>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     </SharedModal>
   );

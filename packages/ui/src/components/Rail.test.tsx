@@ -301,3 +301,49 @@ describe('an agent with nothing on (UX 14)', () => {
     expect(html).not.toMatch(/Idle|Free/);
   });
 });
+
+describe('the sidebar is one Tab stop (UX 22)', () => {
+  const stops = (html: string): string[] => [...html.matchAll(/data-rove="([^"]+)" tabindex="0"/g)].map((m) => m[1]!);
+
+  it('every row is reached by the arrow keys, and only one is a Tab stop', () => {
+    const html = render([channel()], [bot(), bot({ id: 'bot_ledger', name: 'Ledger' })]);
+    const rows = [...html.matchAll(/data-rove="([^"]+)"/g)].map((m) => m[1]);
+    expect(rows).toEqual([
+      'home',
+      'approvals',
+      'library',
+      'add:agents',
+      'bot:bot_repo',
+      'bot:bot_ledger',
+      'add:teams',
+      'channel:ch_eng',
+      'apps',
+      'room:automations',
+      'room:activity',
+      'settings',
+    ]);
+    expect(stops(html)).toHaveLength(1);
+    expect(html.match(/data-rove="[^"]+" tabindex="-1"/g)).toHaveLength(rows.length - 1);
+  });
+
+  it('the stop is the row for where you are', () => {
+    expect(stops(render([], [bot()]))).toEqual(['home']);
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    store.set({ ready: true, status: 'open', channels: [], bots: [bot()], repos: [], reposLoaded: true, view: { kind: 'approvals' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <Rail />
+      </RuntimeProvider>,
+    );
+    expect(stops(html)).toEqual(['approvals']);
+  });
+
+  it('an empty list’s way in is a row like the others', () => {
+    const html = render([], []);
+    expect(html).toContain('data-rove="empty:agents"');
+    expect(html).toContain('data-rove="empty:teams"');
+    expect(stops(html)).toEqual(['home']);
+  });
+});

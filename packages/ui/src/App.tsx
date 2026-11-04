@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useActions, useAppState } from './state/app.js';
-import { botById, channelById, totalPending, type AppState } from './state/store.js';
+import { activeBotId, botById, channelById, totalPending, waitingCount, type AppState } from './state/store.js';
 import { Rail } from './components/Rail.js';
 import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
@@ -58,6 +58,7 @@ import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
+import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, skipToContent, stepAgent } from './lib/keyboardNav.js';
 import './App.css';
 
 /**
@@ -345,6 +346,33 @@ export function App(): JSX.Element {
         terminalState.toggle();
         return;
       }
+      /*
+       * UX 22: F6 round the sidebar, the page and the message box; Alt+↑/↓
+       * (⌥ on a Mac) the agent above or below; Alt+Shift+↓ the next one
+       * waiting on you. lib/keyboardNav.ts leaves Alt+arrows alone in a text
+       * box, a list or a dialog, where they already mean something.
+       */
+      const nav = navKeyOf(e);
+      if (nav === 'nextRegion' || nav === 'prevRegion') {
+        if (cycleRegion(nav === 'nextRegion' ? 1 : -1)) e.preventDefault();
+        return;
+      }
+      if (nav) {
+        const s = actions.store.getSnapshot();
+        if (s.paletteOpen || s.settings || shortcutsSheet.isOpen()) return;
+        e.preventDefault();
+        const ids = s.bots.filter((b) => !b.archived).map((b) => b.id);
+        // The agent whose own conversation is open; in a team's, nobody's.
+        const inTeam = s.thread ? channelById(s, s.thread.channelId)?.kind === 'channel' : false;
+        const current = inTeam ? null : activeBotId(s);
+        const to =
+          nav === 'nextNeedsYou'
+            ? nextNeedingAgent(ids, current, (id) => waitingCount(s, id))
+            : stepAgent(ids, current, nav === 'nextAgent' ? 1 : -1);
+        if (to && to !== current) void actions.openBot(to);
+        else if (nav === 'nextNeedsYou' && !to) actions.store.toast('info', 'No agent is waiting on you.');
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         actions.store.setPalette(!actions.store.getSnapshot().paletteOpen);
@@ -512,6 +540,17 @@ export function App(): JSX.Element {
 
   return (
     <div className="shell">
+    {/* UX 22: the window's first Tab stop, seen only when it has focus. */}
+    <a
+      className="skip-link"
+      href={`#${CONTENT_ID}`}
+      onClick={(e) => {
+        e.preventDefault();
+        skipToContent();
+      }}
+    >
+      Skip to content
+    </a>
     <TitleBar />
     <ComputerBar />
     <div className={`app${navOpen ? ' is-nav-open' : ''}`}>
@@ -525,7 +564,8 @@ export function App(): JSX.Element {
       <main className="centre" aria-label="Workspace content">
         <TopBarProvider>
           <TopBar />
-          <div className="centre__view">
+          {/* Where Skip to content and F6 land: the page, so the next Tab is its first control. */}
+          <div className="centre__view" id={CONTENT_ID} tabIndex={-1}>
             <SharedBanner />
             <Centre />
           </div>

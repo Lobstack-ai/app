@@ -74,6 +74,11 @@ describe('letter keys on an ask card (UX 9)', () => {
       expect(keyTarget(null)).toBe('page');
     });
 
+    it('the page as Skip to content and F6 leave it is still the page (UX 22)', () => {
+      at(body);
+      expect(keyTarget({ id: 'content', closest: () => null } as unknown as Element)).toBe('page');
+    });
+
     it('a dialog or menu keeps its own keys', () => {
       at(body);
       expect(keyTarget(el('[role="dialog"]') as unknown as Element)).toBe('other');

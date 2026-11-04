@@ -39,6 +39,8 @@ export function askKeyChoice(e: AskKeyEvent, count: number): number | null {
 /** Where a key landed, for `askKeyChoice`. */
 export function keyTarget(el: Element | null): AskKeyEvent['target'] {
   if (!el || el === document.body || el === document.documentElement) return 'page';
+  // The page itself, as Skip to content and F6 leave it (UX 22): still the page.
+  if (el.id === 'content') return 'page';
   // Inside a card that is itself inside a dialog, the dialog's keys win.
   if (el.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return 'other';
   if (el.closest('.ask')) return 'card';

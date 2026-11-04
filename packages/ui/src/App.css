@@ -45,6 +45,38 @@
   flex-direction: column;
 }
 
+/* Focused by Skip to content and F6 (UX 22): a region, not a control, so no
+   ring around the whole page -- the next Tab lands on its first control. */
+.centre__view:focus {
+  outline: none;
+}
+
+/*
+ * Skip to content (UX 22): the window's first Tab stop. Off screen until it
+ * has focus, then a plain pill over the top-left corner. No motion: it is
+ * there or it is not.
+ */
+.skip-link {
+  position: fixed;
+  top: var(--s-2);
+  left: var(--s-2);
+  z-index: 1000;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-pop);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: none;
+}
+
 .centre__empty {
   display: grid;
   place-items: center;

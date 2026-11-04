@@ -13,4 +13,16 @@ describe('the keyboard shortcuts sheet (UX 11)', () => {
     expect(file).toContain('<span>New Conversation</span><kbd class="kbd">Ctrl+N</kbd>');
     expect(file).toContain('<span>New Agent</span><kbd class="kbd">Ctrl+Shift+N</kbd>');
   });
+
+  it('lists the moving-around keys (UX 22), which are in no menu', () => {
+    shortcutsSheet.open();
+    const html = renderToStaticMarkup(<ShortcutsSheet />);
+    const at = html.indexOf('>Moving around</h3>');
+    expect(at).toBeGreaterThan(0);
+    const group = html.slice(at, html.indexOf('</section>', at));
+    expect(group).toContain('<kbd class="kbd">F6</kbd>');
+    expect(group).toContain('<span>Next agent</span><kbd class="kbd">Alt+↓</kbd>');
+    expect(group).toContain('<span>Previous agent</span><kbd class="kbd">Alt+↑</kbd>');
+    expect(group).toContain('<span>Next agent that needs you</span><kbd class="kbd">Alt+Shift+↓</kbd>');
+  });
 });
