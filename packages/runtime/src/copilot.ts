@@ -57,7 +57,7 @@ import {
   type StartSessionSpec,
 } from '@harness/core';
 
-import { connectorNote, detailForCall, intentionForCall, kindFor, targetForCall } from './wire.js';
+import { connectorNote, detailForCall, intentionForCall, irreversibleWord, kindFor, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -311,6 +311,7 @@ class PermissionBridge {
         intention: intentionForCall(local, local.name, args),
         target: targetForCall(local, local.name, args),
         detail: body.detail,
+        ...irreversibleWord(local, undefined),
       };
     }
 

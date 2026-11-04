@@ -4,6 +4,7 @@ import type { TerminalHub } from './terminal.js';
 import type { DesktopService } from './desktop/service.js';
 import {
   DEFAULT_EFFORT,
+  irreversibleFor,
   modelForEffort,
   allowsNothing,
   callRouteFor,
@@ -2965,6 +2966,12 @@ export class Orchestrator {
     // Publishing connectors: no "Always allow", and never earned, like money.
     const publishes = publishesPublicly(ask.server);
     const outcome = this.policyFor(bot.id, active, ask, remembered);
+    /*
+     * Whether a yes can be taken back, decided here from the tool's own word
+     * (core irreversible.ts) and stored on the row, so every window shows the
+     * same "This can't be undone." and none of them guesses from a name.
+     */
+    const irreversible = irreversibleFor({ kind: ask.kind, target: ask.target, readOnly: ask.readOnly, irreversible: ask.irreversible, publishes });
 
     /*
      * A DRY RUN STOPS HERE (dryRun.ts). A call that would change something,
@@ -3023,6 +3030,7 @@ export class Orchestrator {
         }),
         initiator: active.initiator,
         startedBy: active.startedBy,
+        irreversible,
       });
       // An earned permission is the policy deciding, on a person's standing say-so:
       // `grant:<id>` names which one, for the run, the receipt and the ledger.
@@ -3110,6 +3118,7 @@ export class Orchestrator {
       requestId: ask.requestId,
       initiator: active.initiator,
       startedBy: active.startedBy,
+      irreversible,
       kind: ask.kind,
       // A url-kind ask carries the full URL, query string included, as its
       // target; an intention is model text. Both are persisted, so both are

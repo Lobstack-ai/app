@@ -928,6 +928,23 @@ describe('routines', () => {
     await h.orchestrator.waitFor(runId);
   });
 
+  it('decides on the row whether a yes can be taken back (UX 16)', async () => {
+    // A message sent cannot be; a file change can (its diff reverts).
+    const { threadId } = await openThread('Research');
+    const sent = await h.call<{ runId: Id }>('message.send', { threadId, body: 'send the weekly note' });
+    const send = await waitForApproval();
+    expect(send.irreversible).toBe(true);
+    expect(h.store.approvals.require(send.id).irreversible).toBe(true);
+    await h.call('approval.decide', { approvalId: send.id, decision: 'deny' });
+    await h.orchestrator.waitFor(sent.runId);
+
+    const wrote = await h.call<{ runId: Id }>('message.send', { threadId, body: 'write a note' });
+    const write = await waitForApproval();
+    expect(write.irreversible).toBe(false);
+    await h.call('approval.decide', { approvalId: write.id, decision: 'deny' });
+    await h.orchestrator.waitFor(wrote.runId);
+  });
+
   it('refuses to save a routine from a thread where nothing succeeded', async () => {
     const { threadId } = await openThread('Ops');
     await expect(

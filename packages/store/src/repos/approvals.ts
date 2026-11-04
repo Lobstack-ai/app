@@ -31,11 +31,11 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
     `INSERT INTO approval (id, run_id, thread_id, bot_id, request_id, kind, intention, target,
                            detail, detail_json, state, initiator, decided_by,
                            started_by, decided_by_name, decided_via, decided_via_label,
-                           remember_rule, decided_at, created_at)
+                           irreversible, remember_rule, decided_at, created_at)
      VALUES (@id, @run_id, @thread_id, @bot_id, @request_id, @kind, @intention, @target,
              @detail, @detail_json, @state, @initiator, @decided_by,
              @started_by, @decided_by_name, @decided_via, @decided_via_label,
-             @remember_rule, @decided_at, @created_at)`,
+             @irreversible, @remember_rule, @decided_at, @created_at)`,
   );
   const decideStmt = db.prepare(
     `UPDATE approval SET state = ?, decided_by = ?, decided_by_name = ?, decided_via = ?, decided_via_label = ?,
@@ -118,6 +118,8 @@ export function makeApprovalRepo(db: Database): ApprovalRepo {
         decidedVia: null,
         decidedViaLabel: null,
         rememberRule: null,
+        // Unknown (null) unless the caller decided it; see `Approval.irreversible`.
+        irreversible: typeof input.irreversible === 'boolean' ? input.irreversible : null,
         decidedAt: null,
         createdAt: nowIso(),
       };

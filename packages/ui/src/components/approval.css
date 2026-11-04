@@ -75,6 +75,12 @@
   color: var(--text-faint);
 }
 
+/* In an agent's group the header names the agent: the card's line starts at what it asks. */
+.apr__head--grouped .apr__ask:first-child::before {
+  content: none;
+  margin: 0;
+}
+
 .apr__head + .apr__intent {
   margin-top: var(--s-3);
 }

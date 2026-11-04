@@ -192,6 +192,9 @@ describe('the built-in MCP server', () => {
     const { tools } = await client.listTools();
     const hints = Object.fromEntries(tools.map((t) => [t.name, t.annotations?.readOnlyHint]));
     expect(hints).toEqual({ get_me: true, get_recent_messages: true, list_chats: true, send_message: false });
+    // A message once sent cannot be taken back: the card says so (UX 16).
+    const final = Object.fromEntries(tools.map((t) => [t.name, t.annotations?.destructiveHint]));
+    expect(final).toEqual({ get_me: false, get_recent_messages: false, list_chats: false, send_message: true });
     const unknown = await client.callTool({ name: 'delete_everything', arguments: {} });
     expect(unknown.isError).toBe(true);
     await client.close();

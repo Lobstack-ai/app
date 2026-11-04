@@ -549,6 +549,7 @@ export function ApprovalInbox(): JSX.Element {
                           <ApprovalCard
                             approval={approval}
                             showContext
+                            grouped
                             selected={!going && approval.id === current?.id}
                             busy={busy === approval.id}
                             denyOpen={denyArmed === approval.id}

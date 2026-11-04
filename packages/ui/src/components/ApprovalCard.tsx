@@ -408,7 +408,23 @@ function ToolLine({ target, plain }: { target: string; plain: string | null }): 
  * The top line of every approval card (UX 16), the plan card's too: the
  * agent's own Lob in its colour, its name, what kind of thing it asks, when.
  */
-export function ApprovalHead({ botId, name, ask, when }: { botId: string; name?: string; ask: string; when?: string }): JSX.Element {
+/**
+ * Who is asking, what kind of thing, and when. Inside an agent's group in the
+ * Approvals inbox the group's own header already names the agent, so the card
+ * drops its face and name there (`grouped`) and keeps only what and when; a
+ * card on its own -- in the conversation, a delegated plan -- keeps both.
+ */
+export function ApprovalHead({ botId, name, ask, when, grouped = false }: { botId: string; name?: string; ask: string; when?: string; grouped?: boolean }): JSX.Element {
+  if (grouped) {
+    return (
+      <header className="apr__head apr__head--grouped">
+        <span className="apr__who">
+          <span className="apr__ask">{ask}</span>
+          {when ? <span className="apr__ask">{when}</span> : null}
+        </span>
+      </header>
+    );
+  }
   return (
     <header className="apr__head">
       <BotSigil id={botId} name={name} size={22} state="waiting" className="apr__face" />
@@ -746,6 +762,7 @@ export function ApprovalCard(props: Parameters<typeof GenericApprovalCard>[0]): 
 function GenericApprovalCard({
   approval,
   showContext = false,
+  grouped = false,
   selected = false,
   denyOpen,
   onDenyOpenChange,
@@ -753,6 +770,8 @@ function GenericApprovalCard({
 }: {
   approval: Approval;
   showContext?: boolean;
+  /** Inside an agent's group in the inbox, under a header that names the agent. */
+  grouped?: boolean;
   selected?: boolean;
   denyOpen?: boolean;
   onDenyOpenChange?: (open: boolean) => void;
@@ -873,6 +892,7 @@ function GenericApprovalCard({
         name={bot?.name}
         ask={checkoutOf ? (checkoutOf.kind === 'card' ? 'Wants to fill a saved card at a checkout' : 'Wants to fill a saved bank account') : KIND_ASK[approval.kind]}
         when={formatRelative(approval.createdAt)}
+        grouped={grouped}
       />
       <h3 className="apr__intent">{approval.intention}</h3>
       {why ? <p className="apr__why">{why}</p> : null}

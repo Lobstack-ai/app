@@ -97,7 +97,7 @@ export function createBuiltinServer(server: string, tools: readonly BuiltinTool[
       inputSchema: t.inputSchema,
       annotations: {
         readOnlyHint: t.readOnly,
-        destructiveHint: false,
+        destructiveHint: !t.readOnly && t.irreversible === true,
         idempotentHint: t.readOnly,
         openWorldHint: true,
       },

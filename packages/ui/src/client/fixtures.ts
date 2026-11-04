@@ -56,6 +56,7 @@ import type {
   Workspace,
 } from '@harness/core';
 import {
+  irreversibleFor,
   botTemplate,
   DIGEST_CRON,
   DIGEST_TOOLS,
@@ -2535,6 +2536,19 @@ approvals.push(...LOCAL_FILE_APPROVALS);
 approvals.push(...CREDENTIAL_APPROVALS);
 approvals.push(...SETUP_APPROVALS);
 
+/**
+ * What the daemon decides when it makes the row (core irreversible.ts): the
+ * fixtures play a current daemon, so every card carries `irreversible`.
+ */
+function asTheDaemonDecides(a: Approval): Approval {
+  if (typeof a.irreversible === 'boolean') return a;
+  let d: { readOnly?: unknown; publishes?: unknown } = {};
+  try { d = JSON.parse(a.detailJson ?? '{}') ?? {}; } catch { /* nothing structured */ }
+  a.irreversible = irreversibleFor({ kind: a.kind, target: a.target, readOnly: d.readOnly === true, publishes: d.publishes === true });
+  return a;
+}
+approvals.forEach(asTheDaemonDecides);
+
 /* ------------------------------------------------------------------ */
 /* Triggers                                                            */
 /* ------------------------------------------------------------------ */
@@ -4924,7 +4938,7 @@ export class FixtureTransport implements Transport {
         detailJson: JSON.stringify({ kind: 'mcp', server: a.server, target: a.target, readOnly: false, canRememberForSession: false }),
         state: 'pending', initiator: 'person', decidedBy: null, rememberRule: null, decidedAt: null, createdAt: now(),
       };
-      approvals.push(approval);
+      approvals.push(asTheDaemonDecides(approval));
       run.status = 'awaiting_approval';
       run.tokensIn = 9_800; run.tokensOut = 460; run.costUsd = 0.0214;
       this.#emit('message.updated', { message: { ...reply } });
@@ -6743,6 +6757,7 @@ DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
 
 /* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
 seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+approvals.forEach(asTheDaemonDecides);
 
 /*
  * `?firstrun=new` is a workspace with nothing in it yet -- no agents, no
@@ -7175,6 +7190,7 @@ if (householdRequested()) {
   }
   Object.assign(workspace, HOUSEHOLD_WORKSPACE);
   seedHousehold({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals }, templates);
+  approvals.forEach(asTheDaemonDecides);
   const zapier: Connector = {
     ...connectors.find((c) => c.id === 'con_slack')!,
     id: 'con_zapier',

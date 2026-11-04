@@ -24,4 +24,17 @@ describe('the lines of one approval card (UX 16)', () => {
     expect(cantUndo({ kind: 'mcp', target: 'postgres/query' })).toBe(false);
     expect(toolWords('chat.postMessage')).toEqual(['chat', 'post', 'message']);
   });
+
+  it("takes the daemon's answer when it gives one, both ways", () => {
+    // A name that sounds final, on a tool that said it can be undone.
+    expect(cantUndo({ kind: 'custom_tool', target: 'post_document', irreversible: false })).toBe(false);
+    // An innocent name the tool's own declaration marks final.
+    expect(cantUndo({ kind: 'setup', target: 'delete_routine:daily', irreversible: true })).toBe(true);
+    expect(cantUndo({ kind: 'mcp', target: 'github/rerun_workflow', irreversible: true })).toBe(true);
+  });
+
+  it('falls back to the name only for a daemon that sent nothing', () => {
+    expect(cantUndo({ kind: 'mcp', target: 'resend/send-email', irreversible: null })).toBe(true);
+    expect(cantUndo({ kind: 'mcp', target: 'resend/send-email', irreversible: undefined })).toBe(true);
+  });
 });

@@ -54,6 +54,9 @@ describe('the MCP client', () => {
     const scarySoundingRead = pool.tools().find((t) => t.tool === 'delete_everything');
     expect(scarySoundingRead?.readOnly).toBe(true);
     expect(safeSoundingWrite?.readOnly).toBe(false);
+    // Neither is "can't be undone": a read never is, and silence is not a claim (UX 16).
+    expect(scarySoundingRead?.destructive).toBeUndefined();
+    expect(safeSoundingWrite?.destructive).toBeUndefined();
   });
 
   it('calls a tool and flattens the result to text', async () => {

@@ -1157,6 +1157,14 @@ export interface Approval {
    * shape of call auto-approves next time.
    */
   rememberRule: string | null;
+  /**
+   * Whether a yes does something that cannot be taken back: a message sent, a
+   * payment, a delete. Decided by the daemon when the request is made, from
+   * the tool's own declaration (`irreversibleFor`), so the card's "This can't
+   * be undone." is never a guess. Absent from a daemon before 0.11.25 and null
+   * on rows written before v55; the window then falls back to the tool's name.
+   */
+  irreversible?: boolean | null;
   decidedAt: IsoDate | null;
   createdAt: IsoDate;
 }

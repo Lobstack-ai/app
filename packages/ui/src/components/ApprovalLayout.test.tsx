@@ -8,7 +8,7 @@ import { ApprovalCard, ApprovalHead } from './ApprovalCard.js';
 
 /** UX 16: one approval card design -- who in their colour, what, why, a true warning, Approve · secondary · Deny. */
 
-async function card(pick: (a: Approval[]) => Approval, edit?: (a: Approval) => Approval): Promise<{ html: string; store: Store; approval: Approval }> {
+async function card(pick: (a: Approval[]) => Approval, edit?: (a: Approval) => Approval, grouped = false): Promise<{ html: string; store: Store; approval: Approval }> {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
@@ -16,7 +16,7 @@ async function card(pick: (a: Approval[]) => Approval, edit?: (a: Approval) => A
   const approval = (edit ?? ((a) => a))(pick(store.getSnapshot().pendingApprovals));
   const html = renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
-      <ApprovalCard approval={approval} />
+      <ApprovalCard approval={approval} grouped={grouped} />
     </RuntimeProvider>,
   );
   return { html, store, approval };
@@ -48,12 +48,34 @@ describe('one approval card (UX 16)', () => {
     expect(html).toContain('btn--deny');
   });
 
-  it('says "This can’t be undone" for a send, and only then', async () => {
-    const send = await card(byId('apr_write'), (a) => ({ ...a, kind: 'mcp', target: 'resend/send-email', detailJson: null }));
+  it('says "This can’t be undone" when the daemon says so, and only then', async () => {
+    const send = await card(byId('apr_write'), (a) => ({ ...a, kind: 'mcp', target: 'resend/send-email', detailJson: null, irreversible: true }));
     expect(send.html).toContain('class="apr__warn"');
     expect(send.html).toContain('This can’t be undone.');
     const change = await card(byId('apr_write'));
     expect(change.html).not.toContain('apr__warn');
+    // The daemon's "no" stands, whatever the tool is called.
+    const said = await card(byId('apr_write'), (a) => ({ ...a, kind: 'mcp', target: 'resend/send-email', detailJson: null, irreversible: false }));
+    expect(said.html).not.toContain('apr__warn');
+  });
+
+  it('an older daemon sends no flag: the tool’s name decides, as before', async () => {
+    const old = await card(byId('apr_write'), (a) => ({ ...a, kind: 'mcp', target: 'resend/send-email', detailJson: null, irreversible: undefined }));
+    expect(old.html).toContain('class="apr__warn"');
+  });
+
+  it('the fixtures carry the flag, as a current daemon does', async () => {
+    const { store } = await card(byId('apr_write'));
+    for (const a of store.getSnapshot().pendingApprovals) expect(typeof a.irreversible).toBe('boolean');
+  });
+
+  it('inside an agent’s group, the card drops the face and name the group header shows', async () => {
+    const { html } = await card(byId('apr_write'), undefined, true);
+    const head = html.slice(html.indexOf('<header class="apr__head'), html.indexOf('</header>'));
+    expect(head).toContain('apr__head--grouped');
+    expect(head).not.toContain('sigil');
+    expect(head).not.toContain('Repo Watcher');
+    expect(head).toContain('Wants to change a file');
   });
 
   it('the plan card draws the same head', () => {

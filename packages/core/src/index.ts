@@ -13,6 +13,7 @@ export * from './triggerSources.js';
 export * from './ids.js';
 export * from './injection.js';
 export * from './localFiles.js';
+export * from './irreversible.js';
 export * from './novelty.js';
 export * from './readiness.js';
 export * from './repoInput.js';

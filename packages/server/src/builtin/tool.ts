@@ -17,6 +17,11 @@ export interface BuiltinTool {
    * a read runs without asking, anything else asks a person first.
    */
   readOnly: boolean;
+  /**
+   * Sent as the tool's `destructiveHint`: true when a call cannot be taken
+   * back (a message sent). The approval card says "This can't be undone."
+   */
+  irreversible?: boolean;
   run(args: Record<string, unknown>): Promise<string>;
 }
 

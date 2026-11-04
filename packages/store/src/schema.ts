@@ -2058,6 +2058,19 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 55,
+    name: 'approval_irreversible',
+    /*
+     * Whether a yes cannot be taken back (core irreversible.ts), decided by
+     * the daemon when the request is made, so the card's "This can't be
+     * undone." is never a guess from the tool's name. NULL on every row
+     * written before: unknown, and the window falls back to the name.
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE approval ADD COLUMN irreversible INTEGER');
+    },
+  },
 ];
 
 /**
