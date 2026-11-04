@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { accelLabel, buildMenus, type MenuItemSpec } from '../lib/menu.js';
 import { isMacPlatform } from '../lib/shortcuts.js';
 import { navSheet, type SheetRow } from '../lib/keyboardNav.js';
+import { approvalSheet } from '../lib/approvalKeys.js';
 import { shortcutsSheet } from '../lib/shortcutsSheet.js';
 import { SharedModal } from './SharedModal.js';
 import { useSimple } from '../state/app.js';
@@ -48,10 +49,12 @@ export function ShortcutsSheet(): JSX.Element | null {
 
   /*
    * Groups that are not in any menu: keys a menu accelerator would take from
-   * a text box (UX 22's Alt+arrows), listed after the menus'.
+   * a text box (UX 22's Alt+arrows), and the Approvals page's own letters
+   * (UX 23), listed after the menus'.
    */
   const extra: Array<{ id: string; label: string; rows: SheetRow[] }> = [
     { id: 'moving', label: 'Moving around', rows: navSheet(mac) },
+    { id: 'approvals', label: 'On the Approvals page', rows: approvalSheet() },
   ];
 
   return (

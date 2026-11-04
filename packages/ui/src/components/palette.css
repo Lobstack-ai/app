@@ -114,8 +114,40 @@
   color: var(--text);
 }
 
+/*
+ * The selected row: the one Enter runs, from the moment the palette opens
+ * (UX 23). It was --surface-hover on the palette's --surface-raised, the same
+ * grey in the light theme, so nothing looked selected. A darker wash and a
+ * bar in ink, in both themes; not gold, which is only for a yes.
+ */
 .palette__row.is-active {
-  background: var(--surface-hover);
+  background: var(--surface-active);
+  box-shadow: inset 2px 0 0 var(--text);
+}
+
+/*
+ * "Approve next": the request it approves, all of it, and under it who asks
+ * and whether it can be undone -- nothing cut off, so nothing is approved
+ * blind.
+ */
+.palette__row.palette__row--full {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  height: auto;
+  min-height: 40px;
+  padding-block: var(--s-2);
+}
+
+.palette__row--full .palette__label {
+  flex: 1 1 calc(100% - 24px - var(--s-3));
+  min-width: 0;
+  white-space: normal;
+}
+
+.palette__row--full .palette__hint {
+  flex: 1 0 100%;
+  padding-left: calc(24px + var(--s-3));
+  white-space: normal;
 }
 
 .palette__glyph {

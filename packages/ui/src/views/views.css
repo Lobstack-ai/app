@@ -279,16 +279,13 @@
   margin-right: var(--s-2);
 }
 
-/* The shortcut legend. Present, quiet, and the reason this screen is fast. */
+/* The shortcut legend, one quiet line under the page's title (UX 23): seen
+   on arrival, not under the last card. */
 .keys {
-  flex: none;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-2) var(--s-5);
-  padding: var(--s-3) var(--s-8);
-  padding-bottom: max(var(--s-3), env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border-quiet);
-  background: var(--bg);
+  gap: var(--s-1) var(--s-4);
+  margin: var(--s-2) 0 0;
   font-size: var(--t-sm);
   color: var(--text-faint);
 }

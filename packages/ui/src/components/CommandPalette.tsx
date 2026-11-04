@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useActions, useAppState, type Actions } from '../state/app.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { applyTheme, readTheme, useActions, useAppState, type Actions, type ThemeChoice } from '../state/app.js';
 import { presenceFor, waitingCount, type AppState } from '../state/store.js';
 import { displayChannelName } from '../lib/channel.js';
 import { placeKey, useNavHistory, type NavHistory } from '../lib/navHistory.js';
@@ -19,6 +19,11 @@ import { canvasState } from '../lib/canvasState.js';
 import { SETTINGS_PLACES } from '../views/settings/sections.js';
 import { codeContext, toggleCanvas } from '../lib/codeContext.js';
 import { roleLine } from '../lib/format.js';
+import { fuzzyScore } from '../lib/fuzzy.js';
+import { approveNextCandidate, approveNextHint, stillWaiting } from '../lib/approveNext.js';
+import { toastApproved } from './ApprovalCard.js';
+import { appItems } from '../lib/appsCatalog.js';
+import { ConnectorTile } from './ConnectorIcon.js';
 
 export interface Entry {
   id: string;
@@ -32,6 +37,10 @@ export interface Entry {
   /** Shown as a key cap on the right: the way to get here without the palette. */
   kbd?: ShortcutId;
   botId?: string;
+  /** Other words it is found by (UX 23): Approvals by "approve", a theme by "appearance". */
+  keywords?: readonly string[];
+  /** Its whole label, over two lines if it needs them: "Approve next" says what it approves, never cut off. */
+  full?: boolean;
 }
 
 export interface Group {
@@ -108,7 +117,7 @@ export function paletteGroups(
   const views: Entry[] = [
     view('home', 'Home', 'What is running and what needs you', <HomeIcon />, () => actions.setView({ kind: 'home' }), 'home'),
     view('library', 'Library', 'Every document your agents have written', <LibraryIcon />, () => actions.setView({ kind: 'library' }), 'library'),
-    view('approvals', 'Approvals', 'Everything waiting on you', <Inbox />, () => actions.setView({ kind: 'approvals' }), 'approvals'),
+    { ...view('approvals', 'Approvals', 'Everything waiting on you', <Inbox />, () => actions.setView({ kind: 'approvals' }), 'approvals'), keywords: ['approve', 'decisions', 'deny'] },
     view('routines', 'Schedules', 'Work on a clock', <Clock />, () => actions.setView({ kind: 'routines' })),
     /* Triggers was reachable only through the rail's fold. This list is the
        keyboard route to anything behind that fold, so a destination missing
@@ -120,7 +129,7 @@ export function paletteGroups(
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
     view('performance', 'Performance', 'What each agent’s work costs and how you answered it', <Timeline />, () => actions.setView({ kind: 'performance' })),
     view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
-    view('settings', 'Settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })),
+    { ...view('settings', 'Settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })), keywords: ['preferences', 'options'] },
   ];
   /* Each settings tab by name, once you type: "Labs" or "Memory" found
      nothing, though that is where a switch a page mentions lives. Not in the
@@ -138,7 +147,36 @@ export function paletteGroups(
     kbd?: ShortcutId,
   ): Entry => ({ id: `action-${id}`, label, hint, glyph: glyph(icon), run, ...(kbd ? { kbd } : {}) });
 
+  /*
+   * UX 23: "Approve next" names the request it approves, in the card's own
+   * plain sentence, and approves that one by its id or nothing at all.
+   */
+  const next = approveNextCandidate(state);
+  const approveNext: Entry[] = next
+    ? [
+        {
+          id: `action-approve-next-${next.id}`,
+          label: `Approve: ${next.intention}`,
+          hint: approveNextHint(next, state.bots.find((b) => b.id === next.botId)?.name, state.pendingApprovals.length),
+          glyph: <BotSigil id={next.botId} name={state.bots.find((b) => b.id === next.botId)?.name} size={24} />,
+          keywords: ['approve next', 'yes', 'allow'],
+          full: true,
+          run: () => {
+            const still = stillWaiting(actions.store.getSnapshot(), next.id);
+            if (!still) {
+              actions.store.toast('info', 'That request was already answered. Nothing was approved.');
+              return;
+            }
+            void actions.decide(still.id, 'approve_once').then((ok) => {
+              if (ok) toastApproved(actions, still);
+            });
+          },
+        },
+      ]
+    : [];
+
   const doable: Entry[] = [
+    ...approveNext,
     act('new-bot', 'New agent', 'Set one up from a starter or from scratch', <Plus />, () => actions.setView({ kind: 'first_bot' })),
     act('new-channel', 'Start a team', 'A few agents who work together, with a lead', <Plus />, () => actions.setView({ kind: 'new_channel' })),
     act('add-connector', 'Add an app', 'GitHub, Slack, a database, a folder', <Plug />, () => actions.setView({ kind: 'connectors' })),
@@ -146,7 +184,18 @@ export function paletteGroups(
     act('connected-apps', 'Connected apps', 'What is connected, whether it works, who has it', <Plug />, () =>
       actions.store.openApps({ filter: 'all', page: { kind: 'connected' } }),
     ),
-    act('settings', 'Open settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })),
+    { ...act('settings', 'Open settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })), keywords: ['preferences', 'options'] },
+    /* Simple's way out, and back (lib/uiMode.ts), where a person typing "advanced" looks. */
+    {
+      ...act(
+        'mode',
+        state.simple ? 'Show advanced' : 'Show simple',
+        state.simple ? 'The terminal, token counts and every setting' : 'Plain words and fewer controls',
+        <Gear />,
+        () => actions.setSimple(!state.simple),
+      ),
+      keywords: ['advanced', 'simple', 'mode'],
+    },
     /* The terminal is Advanced's (UX 15): Simple's palette does not offer it. */
     ...(state.simple
       ? []
@@ -202,18 +251,73 @@ export function paletteGroups(
     );
   }
 
-  const q = query.trim().toLowerCase();
-  const match = (e: Entry): boolean =>
-    !q || e.label.toLowerCase().includes(q) || e.hint.toLowerCase().includes(q);
+  const q = query.trim();
 
-  const groups: Group[] = [
-    ...(q ? [] : [{ heading: 'Recent', entries: recent }]),
-    { heading: 'Agents', entries: bots.filter(match) },
-    { heading: 'Teams', entries: channels.filter(match) },
-    { heading: 'Go to', entries: [...views, ...(q ? settingsTabs : [])].filter(match) },
-    { heading: 'Actions', entries: doable.filter(match) },
-  ];
-  return groups.filter((g) => g.entries.length > 0);
+  /*
+   * Once you type, a few more things to do (UX 23), each found by its words:
+   * the theme, a message to one agent, connecting one app. Not before, where
+   * they would bury the short list.
+   */
+  const typed: Entry[] = [];
+  if (q) {
+    const theme = readTheme();
+    const themes: Array<[ThemeChoice, string]> = [
+      ['light', 'Theme: Light'],
+      ['dark', 'Theme: Dark'],
+      ['system', 'Theme: Match the system'],
+    ];
+    for (const [t, label] of themes) {
+      typed.push({
+        ...act(`theme-${t}`, label, t === theme ? 'On now' : 'How the app looks', <Gear />, () => applyTheme(t)),
+        keywords: ['theme', 'appearance', 'colours', 'colors', 'mode', t],
+      });
+    }
+    for (const bot of state.bots.filter((b) => !b.archived)) {
+      typed.push({
+        id: `action-message-${bot.id}`,
+        label: `Message ${bot.name}`,
+        hint: 'Its conversation, with the message box ready',
+        botId: bot.id,
+        glyph: <BotSigil id={bot.id} name={bot.name} size={24} />,
+        keywords: ['message', 'ask', 'write', 'chat'],
+        run: () =>
+          void actions.openBot(bot.id).then(() =>
+            requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea.composer__input')?.focus()),
+          ),
+      });
+    }
+    for (const app of appItems(state.catalog, state.connectors).filter((a) => a.connectorId === null && !a.soon)) {
+      typed.push({
+        id: `action-connect-${app.key}`,
+        label: `Connect ${app.name}`,
+        hint: 'Add it, so your agents can use it',
+        glyph: <span className="palette__glyph">{<ConnectorTile kind={app.key} size={18} />}</span>,
+        keywords: ['connect', 'add', 'app', 'integration'],
+        run: () => actions.store.openApps({ filter: 'all', sheet: { kind: 'add', connectorKind: app.key } }),
+      });
+    }
+  }
+
+  /* Before you type, the fixed order. After, only what matches, best first -- in each group, and the groups by their best. */
+  const rank = (entries: Entry[]): { entries: Entry[]; best: number } => {
+    if (!q) return { entries, best: 0 };
+    const scored = entries
+      .map((e, i) => ({ e, i, s: fuzzyScore(q, e.label, e.hint, e.keywords) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || a.i - b.i);
+    return { entries: scored.map((x) => x.e), best: scored[0]?.s ?? 0 };
+  };
+  const ranked = [
+    ...(q ? [] : [{ heading: 'Recent', ...rank(recent) }]),
+    { heading: 'Agents', ...rank(bots) },
+    { heading: 'Teams', ...rank(channels) },
+    { heading: 'Go to', ...rank([...views, ...(q ? settingsTabs : [])]) },
+    { heading: 'Actions', ...rank([...doable, ...typed]) },
+  ]
+    .map((g, i) => ({ ...g, i }))
+    .filter((g) => g.entries.length > 0);
+  if (q) ranked.sort((a, b) => b.best - a.best || a.i - b.i);
+  return ranked.map(({ heading, entries }) => ({ heading, entries }));
 }
 
 /** Search hits as palette rows: the words that matched, then where and when. */
@@ -248,8 +352,10 @@ export function CommandPalette(): JSX.Element | null {
     if (state.paletteOpen) {
       setQuery('');
       setIndex(0);
+      // For "Connect <app>": the catalogue is fetched once, the first time anything needs it.
+      void actions.refreshCatalog();
     }
-  }, [state.paletteOpen]);
+  }, [state.paletteOpen, actions]);
 
   /*
    * Past conversations, searched as you type (three letters or more, after a
@@ -282,11 +388,18 @@ export function CommandPalette(): JSX.Element | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, actions, history, rail, query, history.getVersion(), found]);
   const entries = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
+  /* The list can shrink under the cursor (results arriving): the cursor stays on a row. */
+  const at = entries.length === 0 ? -1 : Math.min(index, entries.length - 1);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>('.palette__row.is-active')?.scrollIntoView({ block: 'nearest' });
+  }, [at, entries]);
 
   const presence = usePresence(state.paletteOpen);
   if (!presence.mounted) return null;
 
   const choose = (i: number): void => {
+    if (i < 0) return;
     const entry = entries[i];
     if (!entry) return;
     actions.store.setPalette(false);
@@ -315,6 +428,11 @@ export function CommandPalette(): JSX.Element | null {
           <input
             autoFocus
             className="palette__input"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-list"
+            aria-autocomplete="list"
+            aria-activedescendant={at >= 0 ? `palette-opt-${at}` : undefined}
             placeholder="Go to an agent, a team, a view, search past messages, or do something…"
             value={query}
             onChange={(e) => {
@@ -330,7 +448,7 @@ export function CommandPalette(): JSX.Element | null {
                 setIndex((i) => (i - 1 + entries.length) % Math.max(entries.length, 1));
               } else if (e.key === 'Enter') {
                 e.preventDefault();
-                choose(index);
+                choose(at);
               } else if (e.key === 'Escape') {
                 actions.store.setPalette(false);
               }
@@ -338,22 +456,27 @@ export function CommandPalette(): JSX.Element | null {
           />
           <kbd>Esc</kbd>
         </div>
-        <ul className="palette__list">
+        <ul className="palette__list" id="palette-list" role="listbox" aria-label="Results" ref={list}>
           {entries.length === 0 ? <li className="palette__empty">Nothing matches.</li> : null}
           {groups.map((g) => (
             <li key={g.heading} className="palette__section">
               <div className="palette__group" aria-hidden="true">
                 {g.heading}
               </div>
-              <ul className="palette__items" aria-label={g.heading}>
+              <ul className="palette__items" role="group" aria-label={g.heading}>
                 {g.entries.map((entry) => {
                   n += 1;
                   const i = n;
                   return (
-                    <li key={`${g.heading}:${entry.id}`}>
+                    <li key={`${g.heading}:${entry.id}`} role="presentation">
+                      {/* The first row is the one Enter runs, and looks it (UX 23): selected from the start. */}
                       <button
                         type="button"
-                        className={`palette__row${i === index ? ' is-active' : ''}`}
+                        id={`palette-opt-${i}`}
+                        role="option"
+                        aria-selected={i === at}
+                        tabIndex={-1}
+                        className={`palette__row${i === at ? ' is-active' : ''}${entry.full ? ' palette__row--full' : ''}`}
                         onMouseEnter={() => setIndex(i)}
                         onClick={() => choose(i)}
                       >

@@ -26,3 +26,17 @@ describe('the keyboard shortcuts sheet (UX 11)', () => {
     expect(group).toContain('<span>Next agent that needs you</span><kbd class="kbd">Alt+Shift+↓</kbd>');
   });
 });
+
+describe('the Approvals keys on the sheet (UX 23)', () => {
+  it('lists j/k, a, d and Enter under their own heading', () => {
+    shortcutsSheet.open();
+    const html = renderToStaticMarkup(<ShortcutsSheet />);
+    const at = html.indexOf('>On the Approvals page</h3>');
+    expect(at).toBeGreaterThan(0);
+    const group = html.slice(at, html.indexOf('</section>', at));
+    expect(group).toContain('<kbd class="kbd">j / k</kbd>');
+    expect(group).toContain('<span>Approve the selected request</span><kbd class="kbd">a</kbd>');
+    expect(group).toContain('<kbd class="kbd">d</kbd>');
+    expect(group).toContain('<kbd class="kbd">Enter</kbd>');
+  });
+});

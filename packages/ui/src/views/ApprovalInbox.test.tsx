@@ -30,4 +30,15 @@ describe('the Approvals inbox', () => {
     }
     expect(html).toContain('apr__head--grouped');
   });
+
+  it('says its keys under the title, where they are seen on arrival (UX 23)', async () => {
+    const html = await render();
+    const head = html.slice(html.indexOf('<header class="page__head">'), html.indexOf('</header>', html.indexOf('<header class="page__head">')));
+    expect(head).toContain('aria-label="Keyboard shortcuts"');
+    expect(head).toContain('<kbd>j</kbd><kbd>k</kbd> move');
+    expect(head).toContain('<kbd>a</kbd> approve');
+    expect(head).toContain('<kbd>d</kbd> deny');
+    expect(html).not.toContain('<footer class="keys"');
+  });
 });
+

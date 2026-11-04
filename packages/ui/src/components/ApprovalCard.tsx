@@ -149,7 +149,7 @@ export function WhatIsNew({ novelty }: { novelty: CallNovelty | undefined }): JS
   );
 }
 
-function structuredDetail(approval: Approval): ApprovalDetail | null {
+export function structuredDetail(approval: Approval): ApprovalDetail | null {
   return parseJsonObject(approval.detailJson) as ApprovalDetail | null;
 }
 

@@ -6,6 +6,7 @@ import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { ApprovalCard, toastApproved } from '../components/ApprovalCard.js';
+import { APPROVAL_KEYS } from '../lib/approvalKeys.js';
 import { BotSigil } from '../components/Sigil.js';
 import { ArrowOut } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
@@ -528,6 +529,23 @@ export function ApprovalInbox(): JSX.Element {
               ? 'Delegated work is waiting for you.'
               : `${pending.length} decision${pending.length === 1 ? '' : 's'} waiting, newest first.`}
         </p>
+        {/*
+          The page's keys, where they can be seen (UX 23): they were a footer
+          under the last card, out of sight on any list longer than the
+          window. The same keys are on the shortcuts sheet.
+        */}
+        {empty ? null : (
+          <p className="keys" aria-label="Keyboard shortcuts">
+            {APPROVAL_KEYS.map((k) => (
+              <span key={k.short}>
+                {k.keys.map((key) => (
+                  <kbd key={key}>{key}</kbd>
+                ))}{' '}
+                {k.short}
+              </span>
+            ))}
+          </p>
+        )}
       </header>
 
       <div className="page__body page__body--inbox">
@@ -596,23 +614,6 @@ export function ApprovalInbox(): JSX.Element {
         <Resolved decided={state.recentDecisions.filter((a) => !onPage.has(a.id))} />
       </div>
 
-      {empty ? null : (
-        <footer className="keys" aria-label="Keyboard shortcuts">
-          <span>
-            <kbd>j</kbd>
-            <kbd>k</kbd> move
-          </span>
-          <span>
-            <kbd>a</kbd> approve
-          </span>
-          <span>
-            <kbd>d</kbd> deny
-          </span>
-          <span>
-            <kbd>Enter</kbd> open conversation
-          </span>
-        </footer>
-      )}
     </div>
   );
 }
