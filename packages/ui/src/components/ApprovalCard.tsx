@@ -9,6 +9,7 @@ import { LobMascot } from './avatars.js';
 import { BotSigil } from './Sigil.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
+import { savedRule, type SavedRule } from '../lib/remembered.js';
 import { DiffView } from './DiffView.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { isInChatSetup, SetupCard } from './SetupCard.js';
@@ -439,6 +440,49 @@ export function ApprovalHead({ botId, name, ask, when, grouped = false }: { botI
   );
 }
 
+/**
+ * The saved rule under a remembered yes (UX 20): "Saved: Ledger can read
+ * Desktop/Q3 for you · Undo · Permissions". Undo removes the grant the way
+ * Settings does; once it has, the line says so. A yes for this conversation
+ * keeps nothing, so it has neither.
+ */
+export function SavedLine({ approval, saved, name }: { approval: Approval; saved: SavedRule; name: string }): JSX.Element {
+  const actions = useActions();
+  const [phase, setPhase] = useState<'saved' | 'undoing' | 'undone'>('saved');
+  if (phase === 'undone') {
+    return (
+      <span className="apr__saved is-undone" role="status">
+        Taken back. {name} asks again next time.
+      </span>
+    );
+  }
+  return (
+    <span className="apr__saved">
+      <span className="apr__saved-text" title={approval.rememberRule ?? undefined}>
+        {saved.text}
+      </span>
+      {saved.kind !== 'conversation' ? (
+        <button
+          type="button"
+          className="linkish apr__undo"
+          disabled={phase === 'undoing'}
+          onClick={() => {
+            setPhase('undoing');
+            void actions.undoRemembered(approval).then((ok) => setPhase(ok ? 'undone' : 'saved'));
+          }}
+        >
+          {phase === 'undoing' ? 'Undoing…' : 'Undo'}
+        </button>
+      ) : null}
+      {saved.where ? (
+        <button type="button" className="linkish apr__where" onClick={() => actions.store.openSettings(saved.where!)}>
+          {saved.where === 'permissions' ? 'Permissions' : 'Vault'}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 export const FOLDED_IN_SIMPLE: ReadonlySet<Approval['kind']> = new Set<Approval['kind']>(['mcp', 'custom_tool', 'write', 'shell']);
 
 /**
@@ -853,6 +897,7 @@ function GenericApprovalCard({
   const creatingTrigger = approval.kind === 'trigger' && approval.target.startsWith('trigger:new:');
 
   if (approval.state !== 'pending') {
+    const saved = savedRule(approval, bot?.name ?? 'This agent');
     const verb =
       approval.state === 'granted' ? 'Approved' : approval.state === 'denied' ? 'Denied' : 'Expired';
     return (
@@ -867,12 +912,9 @@ function GenericApprovalCard({
           {approval.decidedVia && approval.decidedViaLabel ? ` from ${approval.decidedViaLabel}` : ''}
         </span>
         <span className="apr__resolved-text">{approval.intention}</span>
-        {approval.rememberRule ? (
-          <span className="apr__remembered" title={approval.rememberRule}>
-            {approval.kind === 'login' ? 'always for this agent' : approval.kind === 'files' ? 'this folder, for this agent' : 'for this conversation'}
-          </span>
-        ) : null}
         <span className="apr__when">{formatRelative(approval.decidedAt ?? approval.createdAt)}</span>
+        {/* UX 20: what a remembered yes kept, with Undo and where Settings keeps it. */}
+        {saved ? <SavedLine approval={approval} saved={saved} name={bot?.name ?? 'This agent'} /> : null}
       </p>
     );
   }

@@ -273,8 +273,26 @@
   white-space: nowrap;
 }
 
-.apr__remembered {
-  flex: none;
+/* UX 20: what a remembered yes kept, on its own line under the stamp. */
+.apr--resolved:has(> .apr__saved) {
+  flex-wrap: wrap;
+}
+
+.apr__saved {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  color: var(--text-muted);
+}
+
+.apr__saved-text {
+  min-width: 0;
+}
+
+.apr__saved.is-undone {
+  color: var(--text-faint);
 }
 
 .apr__when {

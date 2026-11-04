@@ -13,7 +13,7 @@ import {
   LOCAL_FILE_TOOL_CALLS,
   fixtureFolderGrants,
 } from './fixtures/localFiles.js';
-import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
+import { allowLoginAgent, LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
 import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_STEPS, CREDENTIAL_THREADS, CREDENTIAL_TOOL_CALLS } from './fixtures/credentials.js';
 import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
@@ -57,6 +57,7 @@ import type {
 } from '@harness/core';
 import {
   irreversibleFor,
+  folderToAllow,
   botTemplate,
   DIGEST_CRON,
   DIGEST_TOOLS,
@@ -2536,6 +2537,9 @@ approvals.push(...LOCAL_FILE_APPROVALS);
 approvals.push(...CREDENTIAL_APPROVALS);
 approvals.push(...SETUP_APPROVALS);
 
+/** How long Counsel's card waits in the demo before it expires (UX 20). */
+export const EXPIRE_AFTER_MS = 20_000;
+
 /** Agents with a reply nobody has opened yet, on a first visit to the demo (UX 18). */
 export const FIXTURE_UNREAD: readonly string[] = ['bot_studio', 'bot_triage'];
 
@@ -3649,6 +3653,7 @@ export class FixtureTransport implements Transport {
         case 'run.resumeFromStep':
           return this.#resume(String(p['runId']));
         case 'approval.list':
+          this.#expireLater();
           return approvals.filter((a) => a.state === 'pending');
         case 'approval.history':
           return approvals
@@ -5158,6 +5163,28 @@ export class FixtureTransport implements Transport {
     return { reply, run };
   }
 
+  /**
+   * One card in the demo runs out of time, so ?fixtures=1 shows what that
+   * looks like (UX 20): Counsel's waits EXPIRE_AFTER_MS after the window
+   * first lists the approvals, then expires as the daemon's would when its
+   * run ends -- and the card says Expired where it was. Only in a real
+   * fixtures window: a test's transport never starts the clock.
+   */
+  #expiryStarted = false;
+  #expireLater(): void {
+    if (this.#expiryStarted || !fixturesRequested()) return;
+    this.#expiryStarted = true;
+    this.#later(EXPIRE_AFTER_MS, () => {
+      const a = approvals.find((x) => x.id === 'apr_dept_legal' && x.state === 'pending');
+      if (!a) return;
+      a.state = 'expired';
+      a.decidedBy = 'policy';
+      a.decidedAt = new Date().toISOString();
+      this.#emit('approval.resolved', { approval: { ...a } });
+      this.#presenceChanged(a.botId);
+    });
+  }
+
   #decide(
     approvalId: string,
     decision: 'approve_once' | 'approve_for_session' | 'deny',
@@ -5168,6 +5195,13 @@ export class FixtureTransport implements Transport {
       approval.decidedAt = new Date().toISOString();
       if (decision === 'approve_for_session') {
         approval.rememberRule = `${approval.target} for this session`;
+        /* What the daemon keeps for a remembered yes (orchestrator `decide`), so Undo has something to take back (UX 20). */
+        const folder = approval.kind === 'files' ? folderToAllow(approval.target) : null;
+        if (folder && !fixtureFolderGrants.some((g) => g.botId === approval.botId && g.path === folder)) {
+          fixtureFolderGrants.push({ id: `fg_fx_${approval.id}`, botId: approval.botId, path: folder, createdAt: approval.decidedAt });
+          this.#emit('folders.updated', { botId: approval.botId });
+        }
+        if (approval.kind === 'login' && approval.target.startsWith('login:')) allowLoginAgent(approval.target.slice('login:'.length), approval.botId);
       }
       this.#emit('approval.resolved', { approval });
 

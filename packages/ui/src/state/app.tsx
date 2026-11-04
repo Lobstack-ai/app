@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import type {
+  Approval,
   Effort,
   FolderGrant,
   Bootstrap,
@@ -57,6 +58,7 @@ import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { localTimeZone } from '../lib/cron.js';
 import { focusMainWindow } from '../lib/platform.js';
 import { finishedUnseen, unread } from '../lib/unread.js';
+import { loginIdOf, savedRule } from '../lib/remembered.js';
 import { Notifier, needsYouEvent, runEvent, setAppNotifier, shellPlatform, subscribePrefs } from '../lib/notify.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
@@ -485,6 +487,45 @@ export class Actions {
     try {
       await this.transport.request('folders.revoke', { id });
       return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /**
+   * Undo on a card that kept a standing yes (UX 20, lib/remembered.ts): the
+   * same removal Settings makes -- the folder grant Permissions lists, or this
+   * agent off the login, as Vault does. True when it is gone. A yes for this
+   * conversation keeps nothing, so there is nothing to undo.
+   */
+  async undoRemembered(approval: Approval): Promise<boolean> {
+    const saved = savedRule(approval, '');
+    if (!saved) return false;
+    try {
+      if (saved.kind === 'folder') {
+        const grant = (await this.transport.request('folders.list', {})).find((g) => g.botId === approval.botId && g.path === saved.folder);
+        /* Already taken back somewhere else: the card's promise holds. */
+        if (!grant) return true;
+        await this.transport.request('folders.revoke', { id: grant.id });
+        return true;
+      }
+      if (saved.kind === 'login') {
+        const id = loginIdOf(approval.target);
+        const login = id ? (await this.transport.request('login.list', {})).find((l) => l.id === id) : undefined;
+        if (!login) return true;
+        if (!login.agents.includes(approval.botId)) return true;
+        await this.transport.request('login.save', {
+          id: login.id,
+          site: login.site,
+          username: login.username,
+          includeSubdomains: login.includeSubdomains,
+          allowUnattended: login.allowUnattended,
+          agents: login.agents.filter((a) => a !== approval.botId),
+        });
+        return true;
+      }
+      return false;
     } catch (err) {
       this.#fail(err);
       return false;

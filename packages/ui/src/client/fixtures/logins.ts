@@ -246,6 +246,11 @@ function save(p: Record<string, unknown>): SavedLogin {
   return next;
 }
 
+/** "Always for this agent" on a sign-in card, as the daemon keeps it (logins.ts `allowAgent`). */
+export function allowLoginAgent(id: string, botId: string): void {
+  logins = logins.map((l) => (l.id === id && !l.agents.includes(botId) ? { ...l, agents: [...l.agents, botId] } : l));
+}
+
 export function loginsFixture(method: string, p: Record<string, unknown>, ctx: CanvasFixtureContext): unknown {
   switch (method) {
     case 'login.list':

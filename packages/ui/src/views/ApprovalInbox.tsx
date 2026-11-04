@@ -13,6 +13,7 @@ import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
 import { prefersReducedMotion, scrollMotion } from '../lib/presence.js';
 import { LEAVE_MS, successorOf, withLeaving } from '../lib/leaving.js';
+import { sortLeft } from '../lib/remembered.js';
 
 /* ------------------------------------------------------------------ */
 /* Grouping                                                            */
@@ -256,7 +257,7 @@ const cardEl = (id: string): HTMLElement | null =>
  * would otherwise slide it above the top of the page; once it is gone, focus
  * goes to the next card's Approve -- if focus was on the card, or nowhere.
  */
-function useLeavingApprovals(pending: Approval[]): {
+function useLeavingApprovals(pending: Approval[], resolved: (id: string) => Approval | undefined): {
   display: Approval[];
   leaving: ReadonlySet<string>;
   settling: () => boolean;
@@ -265,6 +266,13 @@ function useLeavingApprovals(pending: Approval[]): {
   const prev = useRef<Approval[]>(pending);
   const order = useRef<Approval[]>(pending);
   const gone = useRef(new Map<string, Approval>());
+  /*
+   * UX 20: cards that stay where they were once they stop waiting, as their
+   * resolved line -- one that ran out of time says Expired, one answered with
+   * a remembered yes says what was saved, with Undo. Kept for this visit.
+   */
+  const kept = useRef(new Map<string, Approval>());
+  const keptSeen = useRef(new Set<string>());
   const started = useRef(new Set<string>());
   const busyUntil = useRef(0);
   /* Answered from this page's keyboard: focus follows to the next card. */
@@ -276,15 +284,30 @@ function useLeavingApprovals(pending: Approval[]): {
     const ids = new Set(pending.map((a) => a.id));
     // Drawn as it was last seen -- waiting -- while it folds: an object the
     // transport handed over may already say "granted" by now.
-    for (const a of prev.current) if (!ids.has(a.id) && !gone.current.has(a.id)) gone.current.set(a.id, { ...a, state: 'pending' });
+    const left = prev.current.filter((a) => !ids.has(a.id) && !gone.current.has(a.id) && !kept.current.has(a.id));
+    const { fold, stay } = sortLeft(left, resolved);
+    for (const a of fold) gone.current.set(a.id, a);
+    for (const a of stay) kept.current.set(a.id, a);
     for (const id of [...gone.current.keys()]) if (ids.has(id)) gone.current.delete(id);
+    for (const id of [...kept.current.keys()]) if (ids.has(id)) kept.current.delete(id);
     prev.current = pending;
   }
-  const display = withLeaving(order.current, pending, gone.current);
+  const display = withLeaving(order.current, pending, new Map([...gone.current, ...kept.current]));
   order.current = display;
   const leaving = new Set(gone.current.keys());
 
   useLayoutEffect(() => {
+    // A card that stayed as its resolved line lost the button that had focus: on to the next card's.
+    for (const [id] of kept.current) {
+      if (keptSeen.current.has(id)) continue;
+      keptSeen.current.add(id);
+      const active = document.activeElement;
+      const lost = !active || active === document.body || !active.isConnected;
+      const nextItem = successorOf(display, id, new Set([...leaving, ...kept.current.keys()]));
+      if ((lost || own.current.delete(id)) && nextItem) {
+        cardEl(nextItem.id)?.querySelector<HTMLButtonElement>('.apr__actions button, .btn--primary')?.focus({ preventScroll: true });
+      }
+    }
     // Pin each newly folding element at its height, then let it run to nothing.
     for (const el of document.querySelectorAll<HTMLElement>('.inbox-fold.is-leaving:not([data-folding])')) {
       el.dataset.folding = '';
@@ -377,7 +400,9 @@ export function ApprovalInbox(): JSX.Element {
       ),
     [state.pendingApprovals],
   );
-  const { display, leaving, settling, claim } = useLeavingApprovals(pending);
+  const decided = state.recentDecisions;
+  const resolvedById = useCallback((id: string) => decided.find((a) => a.id === id), [decided]);
+  const { display, leaving, settling, claim } = useLeavingApprovals(pending, resolvedById);
   const groups = useMemo(() => group(display, state.bots), [display, state.bots]);
 
   const [cursor, setCursor] = useState(0);
@@ -485,6 +510,8 @@ export function ApprovalInbox(): JSX.Element {
     return () => globalThis.removeEventListener('keydown', onKey);
   }, [pending, cursor, approve, actions, state.drawer, state.paletteOpen]);
 
+  /* Drawn in place above, so not again in the decided list below. */
+  const onPage = new Set(display.map((a) => a.id));
   const delegated = useDelegatedWaiting();
   const empty = pending.length === 0;
   // Nothing at all waiting: no tool request and no delegated plan or result.
@@ -516,23 +543,25 @@ export function ApprovalInbox(): JSX.Element {
               </button>
             }
           />
-        ) : (
-          groups.map((g, gi) => {
-            const waiting = g.items.filter((a) => !leaving.has(a.id)).length;
+        ) : null}
+        {/* With nothing waiting, the cards that stayed (Expired, Saved) are still drawn under the empty state. */}
+        {(clear ? groups.map((g) => ({ ...g, items: g.items.filter((a) => !leaving.has(a.id)) })).filter((g) => g.items.length > 0) : groups).map((g, gi, drawn) => {
+            const shown = g.items.filter((a) => !leaving.has(a.id));
+            const waiting = shown.filter((a) => a.state === 'pending').length;
             // Keyed by the agent and which of its runs this is, not by its first
             // card: answering that card must not remount the group under the
             // next one (and drop the focus just moved there).
-            const nth = groups.slice(0, gi).filter((x) => x.botId === g.botId).length;
+            const nth = drawn.slice(0, gi).filter((x) => x.botId === g.botId).length;
             return (
               <section
                 key={`${g.botId}-${nth}`}
-                className={`inbox-group inbox-fold${waiting === 0 ? ' is-leaving' : ''}`}
+                className={`inbox-group inbox-fold${shown.length === 0 ? ' is-leaving' : ''}`}
               >
                 <div className="inbox-fold__inner">
                   <header className="inbox-group__head" style={botHueStyle(g.botId)}>
                     <BotSigil id={g.botId} name={g.bot?.name} size={20} />
                     <span className="inbox-group__name">{g.bot?.name ?? 'Unknown agent'}</span>
-                    <span className="inbox-group__count">{Math.max(waiting, 1)} waiting</span>
+                    {waiting > 0 || shown.length === 0 ? <span className="inbox-group__count">{Math.max(waiting, 1)} waiting</span> : null}
                   </header>
                   {g.items.map((approval) => {
                     const going = leaving.has(approval.id);
@@ -562,10 +591,9 @@ export function ApprovalInbox(): JSX.Element {
                 </div>
               </section>
             );
-          })
-        )}
+          })}
 
-        <Resolved decided={state.recentDecisions} />
+        <Resolved decided={state.recentDecisions.filter((a) => !onPage.has(a.id))} />
       </div>
 
       {empty ? null : (
