@@ -93,8 +93,9 @@ describe('Settings → Show advanced', () => {
 });
 
 describe('rooms keep their names in simple mode', () => {
-  it('relabels nothing now that Tools is the Apps & Skills window', () => {
+  it('relabels only Runs, which in Simple is the timeline of what got done (UX 15)', () => {
     expect(roomLabel('automations', 'Automations', true)).toBe('Automations');
-    expect(roomLabel('runs', 'Runs', true)).toBe('Runs');
+    expect(roomLabel('runs', 'Runs', true)).toBe('What got done');
+    expect(roomLabel('runs', 'Runs', false)).toBe('Runs');
   });
 });

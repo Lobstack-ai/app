@@ -331,7 +331,9 @@ function PlainCall({ approval, children }: { approval: Approval; children: JSX.E
   const args = callArgs(approval);
   const tool = splitToolId(approval.target)?.tool ?? approval.target;
   const fields = args ? plainFields(tool, args) : [];
-  if (fields.length === 0) return children;
+  // UX 15: the tool's name is machinery too, so it is folded with the rest.
+  if (fields.length === 0) return <SimpleFold target={approval.target}>{children}</SimpleFold>;
+  const id = splitToolId(approval.target);
   const message = isMessageCall(tool, fields);
   const table = (
     <dl className="apr__plain">
@@ -343,26 +345,63 @@ function PlainCall({ approval, children }: { approval: Approval; children: JSX.E
       ))}
     </dl>
   );
-  const hidden = message ? children : (
+  const hidden = (
     <>
-      {table}
+      <ToolLine target={approval.target} plain={id ? humanTool(id.server, id.tool, 'ask') : null} />
+      {message ? null : table}
       {children}
     </>
   );
   return (
     <div className="apr__plain-wrap">
       {message ? table : null}
-      {hidden ? (
-        <>
-          <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? 'Hide details' : 'Show details'}
-          </button>
-          {open ? <div className="apr__raw">{hidden}</div> : null}
-        </>
+      <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? 'Hide details' : 'Show details'}
+      </button>
+      {open ? <div className="apr__raw">{hidden}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * Simple mode's fold for the machinery of a request (UX 15): the tool's
+ * name, the command, the diff. The card leads with its one plain sentence;
+ * everything Advanced shows is one click away, never gone.
+ */
+function SimpleFold({ target, children }: { target: string; children: JSX.Element | null }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="apr__plain-wrap">
+      <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? 'Hide details' : 'Show details'}
+      </button>
+      {open ? (
+        <div className="apr__raw">
+          {target ? <ToolLine target={target} plain={toolPlain(target)} /> : null}
+          {children}
+        </div>
       ) : null}
     </div>
   );
 }
+
+function toolPlain(target: string): string | null {
+  const id = splitToolId(target);
+  return id ? humanTool(id.server, id.tool, 'ask') : null;
+}
+
+/** Inside the fold: what the call is in words, then its id as Advanced writes it. */
+function ToolLine({ target, plain }: { target: string; plain: string | null }): JSX.Element {
+  return (
+    <p className="apr__target">
+      {plain ? <span className="apr__target--plain">{plain} · </span> : null}
+      {target}
+    </p>
+  );
+}
+
+/** The kinds whose card, in Simple, folds its tool name and detail behind "Show details" (UX 15). */
+export const FOLDED_IN_SIMPLE: ReadonlySet<Approval['kind']> = new Set<Approval['kind']>(['mcp', 'custom_tool', 'write', 'shell']);
 
 /**
  * Simple mode's line under the title for a file an agent made: what it is,
@@ -412,6 +451,13 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
       <PlainCall approval={approval}>
         <RawDetail approval={approval} />
       </PlainCall>
+    );
+  }
+  if (simple && (approval.kind === 'write' || approval.kind === 'shell')) {
+    return (
+      <SimpleFold target={approval.target}>
+        <RawDetail approval={approval} />
+      </SimpleFold>
     );
   }
   return <RawDetail approval={approval} />;
@@ -805,7 +851,7 @@ function GenericApprovalCard({
       </header>
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
-      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || checkout ? null : simple && approval.kind === 'artifact' ? (
+      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || checkout || (simple && FOLDED_IN_SIMPLE.has(approval.kind)) ? null : simple && approval.kind === 'artifact' ? (
         outputLabel(approval.target) ? <p className="apr__target apr__target--plain">{outputLabel(approval.target)}</p> : null
       ) : (
         <p className={`apr__target${simple && toolId ? ' apr__target--plain' : ''}`} title={simple && toolId ? approval.target : undefined}>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { JOB_STATUS_LABEL, jobNeedsPerson, jobProgress, type Id, type Job, type JobPlan } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { BotSigil } from './Sigil.js';
 import { Check, Plus, Cross, Steps } from './Icon.js';
@@ -92,12 +92,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
                 </li>
               ))}
             </ol>
-            {job.plan.estimate || job.plan.tools?.length ? (
-              <p className="job__meta">
-                {job.plan.estimate ? <span>{job.plan.estimate}</span> : null}
-                {job.plan.tools?.length ? <span>Uses {job.plan.tools.join(', ')}</span> : null}
-              </p>
-            ) : null}
+            <PlanMeta estimate={job.plan.estimate} tools={job.plan.tools} />
           </div>
         )
       ) : null}
@@ -248,6 +243,32 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
         <TasteProposals botId={job.ownerBotId} limit={2} compact />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * How long the plan should take, and the tools it uses. In Simple the tool
+ * names (`shell`, `post_spreadsheet`) are behind "Show details" (UX 15).
+ */
+export function PlanMeta({ estimate, tools }: { estimate?: string | null; tools?: readonly string[] | null }): JSX.Element | null {
+  const simple = useSimple();
+  const [open, setOpen] = useState(false);
+  const uses = tools?.length ? <span>Uses {tools.join(', ')}</span> : null;
+  if (!estimate && !uses) return null;
+  return (
+    <p className="job__meta">
+      {estimate ? <span>{estimate}</span> : null}
+      {simple && uses ? (
+        <>
+          <button type="button" className="linkish" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide details' : 'Show details'}
+          </button>
+          {open ? uses : null}
+        </>
+      ) : (
+        uses
+      )}
+    </p>
   );
 }
 

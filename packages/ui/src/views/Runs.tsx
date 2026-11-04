@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatUsd, ledgerCsv } from '@harness/core';
 import type { LedgerFilter, LedgerRun, LedgerSummary, RunStatus } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatTokens } from '../lib/format.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
@@ -9,6 +9,7 @@ import { Select, type SelectOption } from '../components/Select.js';
 import { STATUS } from '../components/RunCard.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { Timeline } from '../components/Icon.js';
+import { BotSigil } from '../components/Sigil.js';
 import './views.css';
 import './runs.css';
 
@@ -55,7 +56,12 @@ const clientLabel = (c: string | null): string => c ?? 'No client';
 const NO_CLIENT = '\u0000none';
 const ALL = '';
 
+/** Activity's first page: the ledger in Advanced, what got done in Simple (UX 15). */
 export function Runs(): JSX.Element {
+  return useSimple() ? <WhatGotDone /> : <RunLedger />;
+}
+
+function RunLedger(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const initialClient = state.view.kind === 'runs' ? state.view.client : undefined;
@@ -264,5 +270,132 @@ function RunRow({ run, onOpen }: { run: LedgerRun; onOpen: () => void }): JSX.El
         {run.costLabel === 'estimated' ? <span className="tl__basis tl__basis--estimated">estimated</span> : null}
       </span>
     </button>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Simple: what got done                                               */
+/* ------------------------------------------------------------------ */
+
+/** Finished runs by the day they finished, newest day first, for the timeline. */
+export function doneByDay(runs: readonly LedgerRun[], now = new Date()): Array<{ day: string; runs: LedgerRun[] }> {
+  const dayKey = (d: Date): string => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  const today = dayKey(now);
+  const yesterday = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const out: Array<{ key: string; day: string; runs: LedgerRun[] }> = [];
+  const done = runs
+    .filter((r) => r.status === 'done')
+    .sort((a, b) => Date.parse(b.endedAt ?? b.startedAt) - Date.parse(a.endedAt ?? a.startedAt));
+  for (const r of done) {
+    const d = new Date(r.endedAt ?? r.startedAt);
+    const key = dayKey(d);
+    let group = out.at(-1);
+    if (!group || group.key !== key) {
+      const day =
+        key === today ? 'Today' : key === yesterday ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+      group = { key, day, runs: [] };
+      out.push(group);
+    }
+    group.runs.push(r);
+  }
+  return out.map(({ day, runs: list }) => ({ day, runs: list }));
+}
+
+/**
+ * Simple mode's Activity: a timeline of the work that finished this month and
+ * one number for what it cost. The ledger -- every run, its tokens, the split
+ * by client, Export CSV -- is all still there, in Advanced, unchanged.
+ */
+function WhatGotDone(): JSX.Element {
+  const actions = useActions();
+  const [ledger, setLedger] = useState<LedgerSummary | null>(null);
+  const load = useCallback(async () => {
+    const got = await actions.ask('runs.ledger', periodRange('month'));
+    if (got) setLedger(got);
+  }, [actions]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => actions.listen('run.updated', () => void load()), [actions, load]);
+  return (
+    <WhatGotDoneView
+      ledger={ledger}
+      onOpen={(runId) => actions.setView({ kind: 'run', runId })}
+      onAdvanced={() => actions.setSimple(false)}
+    />
+  );
+}
+
+export function WhatGotDoneView({
+  ledger,
+  onOpen,
+  onAdvanced,
+  now,
+}: {
+  ledger: LedgerSummary | null;
+  onOpen: (runId: string) => void;
+  onAdvanced: () => void;
+  now?: Date;
+}): JSX.Element {
+  const days = ledger ? doneByDay(ledger.runs, now) : [];
+  return (
+    <div className="page">
+      <header className="page__head">
+        <h1 className="page__title">What got done</h1>
+        <p className="page__sub">
+          {ledger ? (
+            <>
+              <span className="done__spend">{formatUsd(ledger.totalUsd)}</span> spent this month.
+            </>
+          ) : (
+            'Reading this month…'
+          )}
+        </p>
+      </header>
+      <div className="page__body">
+        {!ledger ? null : days.length === 0 ? (
+          <EmptyState
+            tight
+            glyph={<Timeline />}
+            title="Nothing finished yet this month."
+            note="When an agent finishes something, it shows up here."
+          />
+        ) : (
+          <ol className="done" aria-label="What got done">
+            {days.map((g) => (
+              <li key={g.day} className="done__day">
+                <h2 className="done__date">{g.day}</h2>
+                <ul className="done__list">
+                  {g.runs.map((r) => (
+                    <li key={r.runId}>
+                      <button type="button" className="done__row" onClick={() => onOpen(r.runId)}>
+                        <BotSigil id={r.botId} name={r.botName} size={22} />
+                        <span className="done__main">
+                          <span className="done__what">{r.prompt || 'A task'}</span>
+                          <span className="done__meta">
+                            <span style={botHueStyle(r.botId)} className="done__bot">
+                              {r.botName}
+                            </span>{' '}
+                            ·{' '}
+                            {new Date(r.endedAt ?? r.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ol>
+        )}
+        {ledger?.truncated ? <p className="hint">Showing the newest. The total counts all of this month.</p> : null}
+        <p className="hint done__more">
+          Every run with its tokens, the split by client and Export CSV are in Advanced.{' '}
+          <button type="button" className="linkish" onClick={onAdvanced}>
+            Show advanced
+          </button>
+        </p>
+      </div>
+    </div>
   );
 }

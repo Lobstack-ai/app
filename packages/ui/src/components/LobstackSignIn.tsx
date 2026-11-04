@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LobstackBalance } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
 import { openUrl } from '../lib/openUrl.js';
 import { copyText } from '../lib/clipboard.js';
 import { isDesktopShell } from '../lib/platform.js';
@@ -290,6 +290,15 @@ export function LobstackSignInView({
   );
 }
 
+/**
+ * Simple mode's account line (UX 15): who you are signed in with, in words,
+ * not the state of a key. A key another AI account is answering for is still
+ * a sign-in, so it says so, and that it is not the one answering.
+ */
+export function accountLineSimple(kind: 'signed-in' | 'stored'): string {
+  return kind === 'signed-in' ? 'Signed in · Lobstack' : 'Signed in · not in use';
+}
+
 /** The first letter of who, for the avatar. */
 export function accountInitial(orgName: string): string {
   const name = orgName.trim();
@@ -325,17 +334,20 @@ function AccountRow({
   problem: string | null;
 } & SignInHandlers): JSX.Element {
   const starting = phase.kind === 'starting';
+  const simple = useSimple();
   const signedOut = account.kind === 'none';
   const name = signedOut || !account.orgName.trim() ? 'Lobstack account' : accountName(account.orgName);
   const status = signedOut
     ? phase.kind === 'failed'
       ? phase.message
       : 'Not logged in. Opens lobstack.ai in your browser.'
-    : account.kind === 'signed-in'
-      ? 'Logged in'
-      : account.kind === 'stored'
-        ? `Key saved · not in use`
-        : account.detail || 'Logged in, but Lobstack didn’t answer';
+    : simple && account.kind !== 'unverified'
+      ? accountLineSimple(account.kind)
+      : account.kind === 'signed-in'
+        ? 'Logged in'
+        : account.kind === 'stored'
+          ? `Key saved · not in use`
+          : account.detail || 'Logged in, but Lobstack didn’t answer';
 
   return (
     <div className={`lsi-row${signedOut ? ' lsi-row--out' : ''}`}>
@@ -347,7 +359,8 @@ function AccountRow({
           <span className="lsi-row__name">{name}</span>
           <span className="lsi-row__sub">
             {status}
-            {!signedOut && account.keyHint ? <span className="lsi-row__key">{account.keyHint}</span> : null}
+            {/* The key's last characters are for someone matching it in the Console: Advanced's. */}
+            {!signedOut && !simple && account.keyHint ? <span className="lsi-row__key">{account.keyHint}</span> : null}
           </span>
         </span>
         {confirmingSignOut ? null : (

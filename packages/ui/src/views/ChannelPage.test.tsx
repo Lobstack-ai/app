@@ -129,8 +129,9 @@ describe('a channel home', () => {
 
   it('says an approval waiting on you in plain words in Advanced too', async () => {
     const html = (await ops(false)).html((o, c) => <ChannelHome channel={c} overview={o} />);
-    expect(html).toContain('Use GitHub: rerun workflow');
-    expect(html).not.toContain('>github/rerun_workflow<');
+    // UX 15: the plain card leads with its sentence; the tool is behind Show details.
+    expect(html).toContain('Show details');
+    expect(html).not.toContain('github/rerun_workflow');
     expect(html).toContain('Open the conversation');
   });
 

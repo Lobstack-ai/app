@@ -1,7 +1,7 @@
 import type { Id } from '@harness/core';
 import { botById, channelById, type AppState, type Drawer, type View } from '../state/store.js';
 import { displayChannelName } from './channel.js';
-import { sectionOf } from './sections.js';
+import { roomLabel, sectionOf } from './sections.js';
 
 /**
  * Where you are, as a trail.
@@ -124,7 +124,7 @@ export function crumbsFor(state: AppState): Crumb[] {
     return [
       ws,
       ...room,
-      { id: 'runs', label: VIEW_LABEL.runs, to: { view: { kind: 'runs' } } },
+      { id: 'runs', label: roomLabel('runs', VIEW_LABEL.runs, state.simple), to: { view: { kind: 'runs' } } },
       { id: 'run', label: VIEW_LABEL.run },
     ];
   }
@@ -135,7 +135,7 @@ export function crumbsFor(state: AppState): Crumb[] {
   /* Simple mode's New channel is only the team cards (NewChannel.tsx), and its heading says so. */
   if (view.kind === 'new_channel' && state.simple) return [ws, { id: view.kind, label: 'Start a team' }];
 
-  return [ws, ...room, { id: view.kind, label: VIEW_LABEL[view.kind] }];
+  return [ws, ...room, { id: view.kind, label: view.kind === 'runs' ? roomLabel('runs', VIEW_LABEL.runs, state.simple) : VIEW_LABEL[view.kind] }];
 }
 
 /** The last crumb: what the phone bar calls the page. */

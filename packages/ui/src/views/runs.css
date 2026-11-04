@@ -441,3 +441,80 @@ button.runs__row:hover {
     display: none;
   }
 }
+
+/* Simple mode's Activity (UX 15): what got done, by day, and one total. */
+.done__spend {
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.done {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: var(--measure);
+}
+
+.done__day + .done__day {
+  margin-top: var(--s-5);
+}
+
+.done__date {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.done__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.done__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: calc(100% + var(--s-2) * 2);
+  min-height: 52px;
+  padding: var(--s-2) var(--s-2);
+  margin: 0 calc(var(--s-2) * -1);
+  border-top: 1px solid var(--border-quiet);
+  border-radius: var(--r-md);
+  background: none;
+  text-align: left;
+  color: var(--text);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.done__row:hover {
+  background: var(--surface-hover);
+}
+
+.done__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.done__what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.done__meta {
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+.done__more {
+  margin-top: var(--s-5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .done__row {
+    transition: none;
+  }
+}

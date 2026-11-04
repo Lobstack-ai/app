@@ -3,6 +3,10 @@ import { accelLabel, buildMenus, type MenuItemSpec } from '../lib/menu.js';
 import { isMacPlatform } from '../lib/shortcuts.js';
 import { shortcutsSheet } from '../lib/shortcutsSheet.js';
 import { SharedModal } from './SharedModal.js';
+import { useSimple } from '../state/app.js';
+
+/** Menu items the sheet leaves out in Simple mode: the terminal is Advanced's (UX 15). */
+export const ADVANCED_ONLY_ITEMS: ReadonlySet<string> = new Set(['view.terminal', 'view.newTerminal']);
 
 /**
  * Help → Keyboard Shortcuts.
@@ -13,6 +17,7 @@ import { SharedModal } from './SharedModal.js';
  */
 export function ShortcutsSheet(): JSX.Element | null {
   const open = useSyncExternalStore(shortcutsSheet.subscribe, shortcutsSheet.isOpen, shortcutsSheet.isOpen);
+  const simple = useSimple();
   if (!open) return null;
   const mac = isMacPlatform();
   const menus = buildMenus({
@@ -33,6 +38,7 @@ export function ShortcutsSheet(): JSX.Element | null {
   const rows = (items: MenuItemSpec[]): Array<[string, string]> =>
     items.flatMap((i): Array<[string, string]> => {
       if ((i.kind !== 'item' && i.kind !== 'role') || !i.accel) return [];
+      if (simple && i.kind === 'item' && ADVANCED_ONLY_ITEMS.has(i.id)) return [];
       const keys = accelLabel(i.accel, mac);
       if (seen.has(keys)) return [];
       seen.add(keys);
