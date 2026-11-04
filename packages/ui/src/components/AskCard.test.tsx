@@ -25,11 +25,12 @@ describe('an ask card once answered (UX 9)', () => {
 });
 
 describe('an open ask card', () => {
-  it('letters each choice and says the keys', () => {
+  it('letters each choice; with focus not on the page or card, the hint does not promise the keys', () => {
     const html = renderToStaticMarkup(<AskChoices question="Where should it go?" choices={choices} open onPick={() => undefined} />);
     expect(html).toContain('aria-keyshortcuts="A"');
     expect(html).toContain('aria-keyshortcuts="C"');
-    expect(html).toContain('Press A, B or C, or type your own answer.');
+    expect(html).toContain('Or type your own answer.');
+    expect(html).not.toContain('Press A');
     expect(html).not.toContain('Answered in your message');
   });
 

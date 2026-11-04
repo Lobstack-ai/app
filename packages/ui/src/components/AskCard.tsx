@@ -14,7 +14,7 @@
  *
  * UX 9: one look for every ask card -- this one and the first agent's intro
  * (ChatIntro) both draw `AskChoices` -- and A, B, C pick on the open one
- * while the composer is empty (lib/askKeys.ts).
+ * while focus is on the page or the card, never while typing (lib/askKeys.ts).
  *
  * An OFFER (agent channels, step 5: `ask.offer`, "I can draft follow-ups.
  * Want me to?") is drawn quieter: no box, the line as a plain sentence, the
@@ -31,7 +31,7 @@
 import type { ReactNode } from 'react';
 import type { Message } from '@harness/core';
 import { useActions, useAppState, useMessage } from '../state/app.js';
-import { ASK_LETTERS, lettersHint, useAskKeys } from '../lib/askKeys.js';
+import { ASK_LETTERS, askHint, useAskKeys, useLettersWork } from '../lib/askKeys.js';
 import './askcard.css';
 
 /** The body to show above the card: the reply without the question it ends with. */
@@ -87,7 +87,10 @@ export function AskChoices({
   onPick: (i: number) => void;
 }): JSX.Element {
   // Letters are for questions; an offer is a hand up, not a quiz.
-  useAskKeys(open && !offer && !busy, Math.min(choices.length, ASK_LETTERS.length), onPick);
+  const keyed = open && !offer && !busy;
+  useAskKeys(keyed, Math.min(choices.length, ASK_LETTERS.length), onPick);
+  const keysWork = useLettersWork(keyed);
+  const hint = open && !offer ? askHint(choices.length, typeOwn, keyed && keysWork) : null;
   return (
     <div
       className={`ask${offer ? ' is-offer' : ''}${open ? '' : ' is-answered'}`}
@@ -116,9 +119,7 @@ export function AskChoices({
           </li>
         ))}
       </ol>
-      {open && !offer ? (
-        <p className="ask__hint">Press {lettersHint(choices.length)}{typeOwn ? ', or type your own answer' : ''}.</p>
-      ) : null}
+      {hint ? <p className="ask__hint">{hint}</p> : null}
       {!open && ownWords ? <p className="ask__own">Answered in your message</p> : null}
     </div>
   );

@@ -128,7 +128,8 @@ describe('the first agent introduces itself', () => {
     expect(html).toContain('class="ask"');
     expect(html).not.toContain('class="qr"');
     expect(html).toContain('>Connect Linear</span>');
-    expect(html).toContain('Press A or B.');
+    // Typing does not answer the intro, and focus is not on the card: no hint to promise.
+    expect(html).not.toContain('ask__hint');
   });
 
   it('walks through what it can do, the app it works best with and what it asks', () => {

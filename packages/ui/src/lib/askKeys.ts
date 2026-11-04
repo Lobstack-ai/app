@@ -1,12 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /**
  * A, B, C, D pick an answer on the open ask card (UX 9).
  *
- * Only while nothing is being typed: the key is the composer's while it holds
- * text, any other field's always, and Ctrl/Cmd/Alt combinations are never
- * ours. With the composer empty, or focus on the page itself, the letter is
- * the answer -- the card says so ("or press A, B or C").
+ * Never while typing. The letters work only with focus on the page itself
+ * (nothing focused) or on the ask card (one of its answers, tabbed to). The
+ * composer is a text box like any other, empty or not: a message that starts
+ * with "A" is a message, not a pick. Ctrl/Cmd/Alt combinations are never
+ * ours. The card says "Press A, B or C" only while the keys work.
  *
  * One card answers at a time: the one that opened last (an agent's newest
  * question, or the intro's current step), which is the one in front of the
@@ -22,14 +23,14 @@ export interface AskKeyEvent {
   altKey?: boolean;
   shiftKey?: boolean;
   isComposing?: boolean;
-  /** What has focus, as far as this rule cares. */
-  target: 'composer-empty' | 'composer-typed' | 'field' | 'page';
+  /** What has focus, as far as this rule cares: the page, an ask card, or anything else. */
+  target: 'page' | 'card' | 'other';
 }
 
 /** The choice a key picks, or null when the key is not an answer here. */
 export function askKeyChoice(e: AskKeyEvent, count: number): number | null {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return null;
-  if (e.target === 'composer-typed' || e.target === 'field') return null;
+  if (e.target === 'other') return null;
   if (e.key.length !== 1) return null;
   const i = ASK_LETTERS.indexOf(e.key.toUpperCase() as (typeof ASK_LETTERS)[number]);
   return i >= 0 && i < count ? i : null;
@@ -38,14 +39,39 @@ export function askKeyChoice(e: AskKeyEvent, count: number): number | null {
 /** Where a key landed, for `askKeyChoice`. */
 export function keyTarget(el: Element | null): AskKeyEvent['target'] {
   if (!el || el === document.body || el === document.documentElement) return 'page';
-  if (el instanceof HTMLTextAreaElement && el.classList.contains('composer__input')) {
-    return el.value.trim() ? 'composer-typed' : 'composer-empty';
-  }
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return 'field';
-  if (el instanceof HTMLElement && el.isContentEditable) return 'field';
-  // A dialog or menu has keys of its own.
-  if (el.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return 'field';
-  return 'page';
+  // Inside a card that is itself inside a dialog, the dialog's keys win.
+  if (el.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return 'other';
+  if (el.closest('.ask')) return 'card';
+  return 'other';
+}
+
+/** Whether the letter keys work with focus where it is now. */
+export function lettersWorkNow(): boolean {
+  if (typeof document === 'undefined') return false;
+  return keyTarget(document.activeElement) !== 'other';
+}
+
+/** Tracks `lettersWorkNow` as focus moves, for the card's hint. */
+export function useLettersWork(active: boolean): boolean {
+  const [works, setWorks] = useState(lettersWorkNow);
+  useEffect(() => {
+    if (!active || typeof document === 'undefined') return;
+    // focusout fires before the next element has focus; look once it has.
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const check = (): void => {
+      clearTimeout(t);
+      t = setTimeout(() => setWorks(lettersWorkNow()), 0);
+    };
+    check();
+    document.addEventListener('focusin', check);
+    document.addEventListener('focusout', check);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('focusin', check);
+      document.removeEventListener('focusout', check);
+    };
+  }, [active]);
+  return works;
 }
 
 interface Entry {
@@ -107,7 +133,16 @@ export function useAskKeys(active: boolean, count: number, pick: (i: number) => 
   }, [active, count]);
 }
 
-/** "Or press A, B or C", for the card's hint. */
+/**
+ * The card's hint: the keys only when they work, so it never promises a
+ * letter that would type instead. Null when there is nothing to say.
+ */
+export function askHint(count: number, typeOwn: boolean, keysWork: boolean): string | null {
+  if (keysWork) return `Press ${lettersHint(count)}${typeOwn ? ', or type your own answer' : ''}.`;
+  return typeOwn ? 'Or type your own answer.' : null;
+}
+
+/** "A, B or C", for the card's hint. */
 export function lettersHint(count: number): string {
   const ls = ASK_LETTERS.slice(0, Math.min(count, ASK_LETTERS.length));
   if (ls.length <= 1) return ls.join('');
