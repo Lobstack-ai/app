@@ -397,6 +397,7 @@ export class Actions {
         this.refreshProvider(),
         this.refreshSharing(),
         this.refreshLiveRuns(),
+        this.refreshImprovementCounts(),
         // The bootstrap carries the repositories; a daemon from before it did
         // does not, and a bound bot must not read as "removed" because of that.
         this.store.getSnapshot().reposLoaded ? undefined : this.refreshRepos(),
@@ -1603,6 +1604,24 @@ export class Actions {
       if (next !== s.liveRuns) this.store.set({ liveRuns: next });
     } catch {
       /* the events will fill it in */
+    }
+  }
+
+  /**
+   * Suggestions waiting on a Keep, per agent. Read with the boot so Home can
+   * draw Needs you whole the first time (UX 1); re-read on
+   * `improvements.updated`. Labs learning off, or an older daemon: none.
+   */
+  async refreshImprovementCounts(): Promise<void> {
+    if (this.store.getSnapshot().workspace?.labsLearning === false) {
+      this.store.set({ improvementCounts: {} });
+      return;
+    }
+    try {
+      const c = await this.transport.request('improvements.counts', {});
+      this.store.set({ improvementCounts: c.byBot });
+    } catch {
+      this.store.set({ improvementCounts: {} });
     }
   }
 

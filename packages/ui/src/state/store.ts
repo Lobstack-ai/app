@@ -296,6 +296,19 @@ export interface AppState {
 
   pendingApprovals: Approval[];
   /**
+   * Whether `pendingApprovals` has been read from the daemon in this
+   * workspace yet. Until it has, an empty list means "not known", not
+   * "nothing waiting": Home draws its loading shape instead of the
+   * all-clear and then a list that pushes the page down (UX 1).
+   */
+  approvalsLoaded: boolean;
+  /**
+   * Suggestions waiting on a Keep, per agent (bots that learn, step 2).
+   * Null until read: Home waits for it with the rest, so "When you have a
+   * minute" does not arrive a beat later and push the page down.
+   */
+  improvementCounts: Record<Id, number> | null;
+  /**
    * The audit trail: decided approvals, newest first, read from the daemon.
    *
    * `approval.resolved` merges into the head of it so a decision made here
@@ -398,6 +411,8 @@ const EMPTY: AppState = {
   runDetails: {},
   expandedRuns: {},
   pendingApprovals: [],
+  approvalsLoaded: false,
+  improvementCounts: null,
   recentDecisions: [],
   spend: null,
   toasts: [],
@@ -576,6 +591,8 @@ export class Store {
       runDetails: {},
       expandedRuns: {},
       pendingApprovals: [],
+      approvalsLoaded: false,
+      improvementCounts: null,
       recentDecisions: [],
       spend: null,
       drawer: null,
@@ -813,7 +830,7 @@ export class Store {
   }
 
   setPendingApprovals(list: Approval[]): void {
-    this.set({ pendingApprovals: list });
+    this.set({ pendingApprovals: list, approvalsLoaded: true });
   }
 
   /** The decided list, as the daemon has it. */

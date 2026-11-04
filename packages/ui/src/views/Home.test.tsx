@@ -73,4 +73,56 @@ describe('Home', () => {
     });
     expect(html).toContain('No agent is working right now.');
   });
+
+  /*
+   * UX 1: before the approvals have been read, Needs you is its loading
+   * shape -- never "Nothing needs you" followed by a list that pushes the
+   * page down -- and the body waits for the overview as a whole.
+   */
+  it('draws the loading shape, not the all-clear, until approvals are read', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    const data = await transport.request('home.overview', {});
+    store.set({ view: { kind: 'home' }, approvalsLoaded: false });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={data} />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('data-home-loading');
+    expect(html).toContain('Loading what needs you');
+    expect(html).not.toContain('Nothing needs you');
+    expect(html).not.toContain('Review');
+  });
+
+  it('waits for the overview before drawing the body', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    store.set({ view: { kind: 'home' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={null} />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('data-home-loading');
+    // Every section's heading is there, so the shape is the page's shape.
+    for (const t of ['Needs you', 'Working now', 'Since you were away', 'Recent documents']) expect(html).toContain(t);
+  });
+
+  it('reads approvals and suggestions at boot, so Home draws whole', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    expect(store.getSnapshot().approvalsLoaded).toBe(false);
+    expect(store.getSnapshot().improvementCounts).toBeNull();
+    await actions.boot();
+    expect(store.getSnapshot().approvalsLoaded).toBe(true);
+    expect(store.getSnapshot().improvementCounts).not.toBeNull();
+    const html = await render({ realTasks: 3, documents: 4 });
+    expect(html).not.toContain('data-home-loading');
+  });
 });

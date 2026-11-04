@@ -15,7 +15,7 @@ import { botById, knownRepos, presenceFor, type AppState } from '../state/store.
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
-import { useImprovementCounts } from '../components/Improvements.js';
+import { useImprovementCountsLoaded } from '../components/Improvements.js';
 import { checkNotes, useCheckNotes } from '../components/canvas/checkNotes.js';
 import type { ViewerTarget } from '../components/ArtifactViewer.js';
 import { openInCanvas } from '../components/Canvas.js';
@@ -26,6 +26,7 @@ import { ArrowOut, Check, Page } from '../components/Icon.js';
 import { SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { STARTER_JOBS } from '../lib/starterJobs.js';
+import { readHomeCounts, writeHomeCounts, type HomeCounts } from '../lib/homeLayout.js';
 import './views.css';
 import './home.css';
 
@@ -349,9 +350,23 @@ function CheckNoteRow({ note, bot }: { note: HumanCheckNote; bot: Bot | undefine
   );
 }
 
-function NeedsYou(): JSX.Element {
+/** Everything Needs you lists, worked out once for the section and for Home's layout memory. */
+function useNeedsYou(): {
+  approvals: AppState['pendingApprovals'];
+  shown: AppState['pendingApprovals'];
+  blocked: { bot: Bot; item: ReadinessItem }[];
+  paused: Bot[];
+  missed: AppState['missedRoutines'];
+  checks: readonly HumanCheckNote[];
+  improvements: { bot: Bot; n: number }[];
+  improvementTotal: number;
+  total: number;
+  /** Rows drawn, for the next loading shape (lib/homeLayout.ts). */
+  rows: number;
+  /** False until approvals and suggestions have both been read. */
+  loaded: boolean;
+} {
   const state = useAppState();
-  const actions = useActions();
   const approvals = useMemo(
     () => [...state.pendingApprovals].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
     [state.pendingApprovals],
@@ -368,9 +383,9 @@ function NeedsYou(): JSX.Element {
   const missed = state.missedRoutines;
   const shown = approvals.slice(0, 4);
   /* Bots that learn, step 2: suggestions waiting on a Keep, per bot. */
-  const improvementCounts = useImprovementCounts();
+  const counts = useImprovementCountsLoaded();
   const improvements = liveBots(state)
-    .map((bot) => ({ bot, n: improvementCounts[bot.id] ?? 0 }))
+    .map((bot) => ({ bot, n: counts?.[bot.id] ?? 0 }))
     .filter((x) => x.n > 0);
   const improvementTotal = improvements.reduce((a, x) => a + x.n, 0);
   /* Suggestions never block work, so they do not light the count: they sit
@@ -378,6 +393,40 @@ function NeedsYou(): JSX.Element {
   /* Human checks a run nobody watched met (humanCheck.ts): pass each once, and later runs read the site. */
   const checks = useCheckNotes();
   const total = approvals.length + blocked.length + paused.length + missed.length + checks.length;
+  const rows =
+    (total === 0 ? 1 : shown.length + (approvals.length > shown.length ? 1 : 0) + total - approvals.length) +
+    (improvements.length > 0 ? improvements.length + 1 : 0);
+  return {
+    approvals,
+    shown,
+    blocked,
+    paused,
+    missed,
+    checks,
+    improvements,
+    improvementTotal,
+    total,
+    rows,
+    loaded: state.approvalsLoaded && counts !== null,
+  };
+}
+
+/** Needs you before the daemon has said what needs you: its shape, not "Nothing needs you". */
+function NeedsYouLoading({ rows }: { rows: number }): JSX.Element {
+  return (
+    <section className="hsect" aria-label="Needs you">
+      <h2 className="sect__title">Needs you</h2>
+      <SkeletonRows rows={Math.max(1, rows)} lead="sigil" trail ruled label="Loading what needs you" />
+    </section>
+  );
+}
+
+function NeedsYou({ needs }: { needs: ReturnType<typeof useNeedsYou> }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const { approvals, shown, blocked, paused, missed, checks, improvements, improvementTotal, total, loaded } = needs;
+
+  if (!loaded) return <NeedsYouLoading rows={readHomeCounts(state.workspace?.id).needs} />;
 
   return (
     <section className="hsect" aria-label="Needs you">
@@ -564,11 +613,14 @@ function RunList({
   runs,
   live,
   empty,
+  loadingRows = 3,
 }: {
   title: string;
   runs: RunSummary[] | undefined;
   live?: boolean;
   empty: string;
+  /** How many rows to draw while loading: the last count seen (lib/homeLayout.ts). */
+  loadingRows?: number;
 }): JSX.Element {
   return (
     <section className="hsect" aria-label={title}>
@@ -577,7 +629,7 @@ function RunList({
         {runs && runs.length > 0 ? <span className="hsect__count">{runs.length}</span> : null}
       </h2>
       {runs === undefined ? (
-        <SkeletonRows rows={3} lead="sigil" trail ruled label={`Loading ${title.toLowerCase()}`} />
+        <SkeletonRows rows={Math.max(1, loadingRows)} lead="sigil" trail ruled label={`Loading ${title.toLowerCase()}`} />
       ) : runs.length === 0 ? (
         <p className="hsect__empty">{empty}</p>
       ) : (
@@ -595,7 +647,15 @@ function RunList({
 /* Aside: documents and what's next                                    */
 /* ------------------------------------------------------------------ */
 
-function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen: (t: ViewerTarget) => void }): JSX.Element {
+function Documents({
+  docs,
+  onOpen,
+  loadingRows = 3,
+}: {
+  docs: LibraryEntry[] | undefined;
+  onOpen: (t: ViewerTarget) => void;
+  loadingRows?: number;
+}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   return (
@@ -607,7 +667,7 @@ function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen:
         </button>
       </h2>
       {docs === undefined ? (
-        <SkeletonRows rows={3} lead="doc" label="Loading recent documents" />
+        <SkeletonRows rows={Math.max(1, loadingRows)} lead="doc" label="Loading recent documents" />
       ) : docs.length === 0 ? (
         <p className="hsect__empty">Nothing yet. Ask any agent for something “as a document” and it lands here.</p>
       ) : (
@@ -680,11 +740,46 @@ export function Home(): JSX.Element {
   return <HomePage data={useOverview()} />;
 }
 
+/**
+ * How long Home waits for the rest of its first answer before drawing what it
+ * has. Locally everything lands in a few milliseconds; this is only for a
+ * daemon that is slow or does not answer one of the calls.
+ */
+const SETTLE_MS = 1500;
+
 /** The page for a given overview. Separate so a test can hand it one. */
 export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [hidden, setHidden] = useState(readHidden);
+  const needs = useNeedsYou();
+  const wsId = state.workspace?.id;
+  const [layout, setLayout] = useState<HomeCounts>(() => readHomeCounts(wsId));
+  const [gaveUp, setGaveUp] = useState(false);
+
+  /*
+   * UX 1: no layout shift on load. Until the overview, the approvals and the
+   * suggestions have all been read, the body is one loading shape sized to
+   * what this workspace showed last time; then it is swapped for the real
+   * body in one go. Section by section, each list that landed pushed the ones
+   * under it down (CLS 0.2 on a warm launch).
+   */
+  const settled = (data !== null && needs.loaded) || gaveUp;
+  useEffect(() => {
+    if (settled) return undefined;
+    const t = setTimeout(() => setGaveUp(true), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [settled]);
+  useEffect(() => setLayout(readHomeCounts(wsId)), [wsId]);
+  useEffect(() => {
+    if (!data || !needs.loaded) return;
+    writeHomeCounts(wsId, {
+      needs: needs.rows,
+      working: data.working.length,
+      recent: data.recent.length,
+      docs: data.documents.length,
+    });
+  }, [wsId, data, needs.loaded, needs.rows]);
 
   const working = data?.working.length ?? 0;
   const waiting = state.pendingApprovals.length;
@@ -700,56 +795,88 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
         <p className="page__sub">{parts.join(' · ')}.</p>
       </header>
 
-      <div className="page__body home-room">
-        {data && !hidden ? (
-          <GettingStarted
-            first={data.firstRun}
-            onHide={() => {
-              writeHidden(true);
-              setHidden(true);
-            }}
-          />
-        ) : null}
-
-        <div className="home">
-          <div className="home__main">
-            <NeedsYou />
-            <RunList title="Working now" runs={data?.working} live empty="No agent is working right now." />
-            <RunList
-              title="Since you were away"
-              runs={data?.recent}
-              empty="Nothing finished in the last day. Work you put on a schedule shows up here with what it made."
+      {settled ? (
+        <div className="page__body home-room">
+          {data && !hidden ? (
+            <GettingStarted
+              first={data.firstRun}
+              onHide={() => {
+                writeHidden(true);
+                setHidden(true);
+              }}
             />
-          </div>
-          <aside className="home__aside">
-            <Documents docs={data?.documents} onOpen={openInCanvas} />
-            <ComingUp />
-            {hidden && data && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0) ? (
-              <button
-                type="button"
-                className="hlink"
-                onClick={() => {
-                  writeHidden(false);
-                  setHidden(false);
-                }}
-              >
-                Show getting started
-              </button>
-            ) : null}
-            {/* The quiet way out of simple mode, where somebody looking for
-                "the rest of it" would look: under everything else on Home. */}
-            {state.simple ? (
-              <p className="home__advanced">
-                Looking for the terminal or token counts?{' '}
-                <button type="button" className="hlink" onClick={() => actions.setSimple(false)}>
-                  Show advanced
-                </button>
-              </p>
-            ) : null}
-          </aside>
-        </div>
-      </div>
+          ) : null}
 
+          <div className="home">
+            <div className="home__main">
+              <NeedsYou needs={needs} />
+              <RunList
+                title="Working now"
+                runs={data?.working}
+                live
+                empty="No agent is working right now."
+                loadingRows={layout.working}
+              />
+              <RunList
+                title="Since you were away"
+                runs={data?.recent}
+                empty="Nothing finished in the last day. Work you put on a schedule shows up here with what it made."
+                loadingRows={layout.recent}
+              />
+            </div>
+            <aside className="home__aside">
+              <Documents docs={data?.documents} onOpen={openInCanvas} loadingRows={layout.docs} />
+              <ComingUp />
+              {hidden && data && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0) ? (
+                <button
+                  type="button"
+                  className="hlink"
+                  onClick={() => {
+                    writeHidden(false);
+                    setHidden(false);
+                  }}
+                >
+                  Show getting started
+                </button>
+              ) : null}
+              {/* The quiet way out of simple mode, where somebody looking for
+                  "the rest of it" would look: under everything else on Home. */}
+              {state.simple ? (
+                <p className="home__advanced">
+                  Looking for the terminal or token counts?{' '}
+                  <button type="button" className="hlink" onClick={() => actions.setSimple(false)}>
+                    Show advanced
+                  </button>
+                </p>
+              ) : null}
+            </aside>
+          </div>
+        </div>
+      ) : (
+        <HomeLoading layout={layout} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The body before the first answer: every section's heading and its rows in
+ * grey, as many as last time. Its own element tree, so when the real body
+ * replaces it nothing that was on screen moves -- it is swapped, not pushed.
+ */
+function HomeLoading({ layout }: { layout: HomeCounts }): JSX.Element {
+  return (
+    <div className="page__body home-room" data-home-loading="">
+      <div className="home">
+        <div className="home__main">
+          <NeedsYouLoading rows={layout.needs} />
+          <RunList title="Working now" runs={undefined} live empty="" loadingRows={layout.working} />
+          <RunList title="Since you were away" runs={undefined} empty="" loadingRows={layout.recent} />
+        </div>
+        <aside className="home__aside">
+          <Documents docs={undefined} onOpen={openInCanvas} loadingRows={layout.docs} />
+        </aside>
+      </div>
     </div>
   );
 }
