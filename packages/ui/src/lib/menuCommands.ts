@@ -7,7 +7,9 @@
  * Keyboard shortcuts keep their own dispatch in App.tsx (they existed first
  * and fire while no menu is open); both go to the same actions.
  */
+import type { Id } from '@harness/core';
 import type { Actions } from '../state/app.js';
+import type { AppState } from '../state/store.js';
 import { applyTheme, type ThemeChoice } from '../state/app.js';
 import { goToPlace } from '../components/TopBar.js';
 import { navHistory } from './navHistory.js';
@@ -25,6 +27,27 @@ export interface MenuDeps {
   actions: Actions;
   /** The theme changed from the menu; the caller re-reads it for the checkmark. */
   onTheme?: (t: ThemeChoice) => void;
+}
+
+/**
+ * Where ⌘N / File › New Conversation goes (UX 11): a new conversation with the
+ * agent on screen, in the same place (its DM or the team the conversation is
+ * in); on a team's home, the team's Ask box; anywhere else there is no "the
+ * agent", so it makes a new one.
+ */
+export type NewConversationTarget =
+  | { kind: 'thread'; channelId: Id; botId: Id }
+  | { kind: 'team'; channelId: Id }
+  | { kind: 'newAgent' };
+
+export function newConversationTarget(state: Pick<AppState, 'view' | 'thread' | 'channels'>): NewConversationTarget {
+  const t = state.thread;
+  if (state.view.kind === 'thread' && t && t.botId) return { kind: 'thread', channelId: t.channelId, botId: t.botId };
+  if (state.view.kind === 'channel') {
+    const channelId = state.view.channelId;
+    if (state.channels.some((c) => c.id === channelId && c.kind === 'channel')) return { kind: 'team', channelId };
+  }
+  return { kind: 'newAgent' };
 }
 
 export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps): Promise<void> {
@@ -104,8 +127,10 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
 
     /* ── File ── */
     case 'file.newThread': {
-      const t = state.thread;
-      if (t) await actions.startThread(t.channelId, t.botId);
+      const to = newConversationTarget(state);
+      if (to.kind === 'thread') await actions.startThread(to.channelId, to.botId);
+      else if (to.kind === 'team') actions.store.set({ askFocus: to.channelId, askDraft: null });
+      else actions.setView({ kind: 'first_bot' });
       return;
     }
     case 'file.newBot':

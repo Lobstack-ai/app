@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./openUrl.js', () => ({ openUrl: vi.fn(async () => undefined) }));
 
 import { accelLabel, accelNative, buildMenus, commandIds, titleCase, type MenuContext, type MenuItemSpec } from './menu.js';
-import { runMenuCommand } from './menuCommands.js';
+import { newConversationTarget, runMenuCommand } from './menuCommands.js';
 import { shortcutLabel, type ShortcutId } from './shortcuts.js';
 
 const base: MenuContext = {
@@ -50,7 +50,10 @@ function fakeActions() {
         activeWorkspaceId: 'w1',
         daemonVersion: '0.10.1',
         thread: { channelId: 'c1', botId: 'b1' },
+        view: { kind: 'thread', threadId: 't1' },
+        channels: [],
       }),
+      set: note('store.set'),
       setPalette: note('setPalette'),
       toast: note('toast'),
       openReport: note('openReport'),
@@ -94,6 +97,8 @@ describe('the menu bar', () => {
       ['app.settings', 'settings'],
       ['view.palette', 'palette'],
       ['view.canvas', 'canvas'],
+      ['file.newThread', 'newConversation'],
+      ['file.newBot', 'newAgent'],
     ];
     for (const mac of [false, true]) {
       const flat: MenuItemSpec[] = [];
@@ -151,7 +156,37 @@ describe('the menu bar', () => {
 
   it('writes accelerators the way the shell reads them', () => {
     expect(accelNative('Mod+Shift+Z')).toBe('CmdOrCtrl+Shift+Z');
-    expect(accelLabel('Mod+Shift+Z', true)).toBe('⌘⇧Z');
+    expect(accelLabel('Mod+Shift+Z', true)).toBe('⇧⌘Z');
     expect(accelLabel('Mod+,', false)).toBe('Ctrl+,');
+  });
+});
+
+describe('File › New Conversation and New Agent (UX 11)', () => {
+  const file = () => buildMenus(base).find((m) => m.id === 'file')!.items;
+  const find = (id: string) => file().find((i) => i.kind === 'item' && i.id === id) as Extract<MenuItemSpec, { kind: 'item' }>;
+
+  it('carry ⌘N and ⇧⌘N, and New Conversation works outside a conversation too', () => {
+    expect(find('file.newThread').accel).toBe('Mod+N');
+    expect(find('file.newBot').accel).toBe('Mod+Shift+N');
+    const outside = buildMenus({ ...base, inThread: false }).find((m) => m.id === 'file')!.items;
+    const item = outside.find((i) => i.kind === 'item' && i.id === 'file.newThread') as Extract<MenuItemSpec, { kind: 'item' }>;
+    expect(item.enabled).not.toBe(false);
+    expect(accelLabel('Mod+Shift+N', false)).toBe('Ctrl+Shift+N');
+  });
+
+  it('goes to a new conversation with the agent on screen, the team’s Ask box on a team home, else a new agent', () => {
+    const thread = { id: 't1', channelId: 'c1', botId: 'b1' } as never;
+    const team = { id: 'ch_t', kind: 'channel' } as never;
+    expect(newConversationTarget({ view: { kind: 'thread', threadId: 't1' }, thread, channels: [] })).toEqual({ kind: 'thread', channelId: 'c1', botId: 'b1' });
+    expect(newConversationTarget({ view: { kind: 'channel', channelId: 'ch_t' }, thread: null, channels: [team] })).toEqual({ kind: 'team', channelId: 'ch_t' });
+    expect(newConversationTarget({ view: { kind: 'home' }, thread, channels: [] })).toEqual({ kind: 'newAgent' });
+    expect(newConversationTarget({ view: { kind: 'library' }, thread: null, channels: [] })).toEqual({ kind: 'newAgent' });
+  });
+
+  it('from Home, ⌘N makes a new agent', async () => {
+    const { actions, calls } = fakeActions();
+    (actions.store as { getSnapshot: () => unknown }).getSnapshot = () => ({ view: { kind: 'home' }, thread: null, channels: [] });
+    await runMenuCommand('file.newThread', { actions: actions as never });
+    expect(calls).toEqual(['setView {"kind":"first_bot"}']);
   });
 });

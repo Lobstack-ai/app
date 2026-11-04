@@ -17,7 +17,18 @@
  * inside the composer is a keystroke eaten out of a sentence.
  */
 
-export type ShortcutId = 'home' | 'library' | 'approvals' | 'rail' | 'drawer' | 'back' | 'forward' | 'settings' | 'canvas';
+export type ShortcutId =
+  | 'home'
+  | 'library'
+  | 'approvals'
+  | 'rail'
+  | 'drawer'
+  | 'back'
+  | 'forward'
+  | 'settings'
+  | 'canvas'
+  | 'newConversation'
+  | 'newAgent';
 
 interface Keyish {
   key: string;
@@ -51,7 +62,24 @@ const KEY: Record<ShortcutId, string> = {
    * on the opposite side of the keyboard from ⌘B.
    */
   canvas: '\\',
+  /*
+   * UX 11: ⌘N, a new conversation with the agent you are talking to (New
+   * agent from anywhere else), and ⇧⌘N, a new agent -- the File menu's own
+   * keys, as in Slack and every mail app.
+   */
+  newConversation: 'N',
+  newAgent: 'N',
 };
+
+/** The ones held with Shift as well. */
+const SHIFTED: ReadonlySet<ShortcutId> = new Set(['newAgent']);
+
+/**
+ * The ones that work from inside a text field too. ⌘N types nothing, so it
+ * eats no keystroke out of a sentence -- and the composer is exactly where a
+ * person is when they want the next conversation.
+ */
+const WHILE_TYPING: ReadonlySet<ShortcutId> = new Set(['newConversation', 'newAgent']);
 
 /** `code` too, because `key` for `[` moves around on other layouts. */
 const CODE: Record<ShortcutId, string> = {
@@ -64,6 +92,8 @@ const CODE: Record<ShortcutId, string> = {
   forward: 'BracketRight',
   settings: 'Comma',
   canvas: 'Backslash',
+  newConversation: 'KeyN',
+  newAgent: 'KeyN',
 };
 
 export function isMacPlatform(): boolean {
@@ -84,10 +114,12 @@ export function isTypingTarget(target: EventTarget | null | undefined): boolean 
 /** Which shortcut this keydown is, or null -- including whenever you are typing. */
 export function matchShortcut(e: Keyish, mac: boolean): ShortcutId | null {
   const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-  if (!mod || e.altKey || e.shiftKey) return null;
-  if (isTypingTarget(e.target)) return null;
+  if (!mod || e.altKey) return null;
+  const typing = isTypingTarget(e.target);
   const key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
   for (const id of Object.keys(KEY) as ShortcutId[]) {
+    if (SHIFTED.has(id) !== e.shiftKey) continue;
+    if (typing && !WHILE_TYPING.has(id)) continue;
     if (key === KEY[id] || (e.code !== undefined && e.code === CODE[id])) return id;
   }
   return null;
@@ -101,5 +133,7 @@ export function matchShortcut(e: Keyish, mac: boolean): ShortcutId | null {
 export function shortcutLabel(id: ShortcutId | 'palette' | 'terminal', mac: boolean): string {
   if (id === 'terminal') return mac ? '⌃`' : 'Ctrl+`';
   const key = id === 'palette' ? 'K' : KEY[id];
-  return mac ? `⌘${key}` : `Ctrl+${key}`;
+  const shift = id !== 'palette' && SHIFTED.has(id);
+  if (mac) return `${shift ? '⇧' : ''}⌘${key}`;
+  return `Ctrl+${shift ? 'Shift+' : ''}${key}`;
 }

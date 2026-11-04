@@ -76,3 +76,34 @@ describe('shortcuts', () => {
     expect(shortcutLabel('terminal', false)).toBe('Ctrl+`');
   });
 });
+
+describe('⌘N and ⇧⌘N (UX 11)', () => {
+  it('⌘N is a new conversation, ⇧⌘N a new agent, on either platform', () => {
+    expect(matchShortcut(key('n', { metaKey: true }), true)).toBe('newConversation');
+    expect(matchShortcut(key('n', { ctrlKey: true }), false)).toBe('newConversation');
+    expect(matchShortcut(key('N', { metaKey: true, shiftKey: true }), true)).toBe('newAgent');
+    expect(matchShortcut(key('N', { ctrlKey: true, shiftKey: true }), false)).toBe('newAgent');
+    // By the key's place, on a layout where it types something else.
+    expect(matchShortcut(key('т', { ctrlKey: true, code: 'KeyN' }), false)).toBe('newConversation');
+  });
+
+  it('works from the composer too: it types nothing, and that is where you are when you want the next one', () => {
+    const target = el('TEXTAREA');
+    expect(matchShortcut(key('n', { ctrlKey: true, target }), false)).toBe('newConversation');
+    expect(matchShortcut(key('N', { ctrlKey: true, shiftKey: true, target }), false)).toBe('newAgent');
+    // The rest still stand down there.
+    expect(matchShortcut(key('1', { ctrlKey: true, target }), false)).toBeNull();
+  });
+
+  it('Shift stays off the others, and Alt off these', () => {
+    expect(matchShortcut(key('1', { ctrlKey: true, shiftKey: true }), false)).toBeNull();
+    expect(matchShortcut(key('n', { ctrlKey: true, altKey: true }), false)).toBeNull();
+  });
+
+  it('is labelled the way the menu writes it', () => {
+    expect(shortcutLabel('newConversation', false)).toBe('Ctrl+N');
+    expect(shortcutLabel('newAgent', false)).toBe('Ctrl+Shift+N');
+    expect(shortcutLabel('newConversation', true)).toBe('⌘N');
+    expect(shortcutLabel('newAgent', true)).toBe('⇧⌘N');
+  });
+});

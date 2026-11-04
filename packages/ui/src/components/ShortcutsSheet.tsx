@@ -12,7 +12,7 @@ import { SharedModal } from './SharedModal.js';
  * lives in, which is also where a person will look for it next time.
  */
 export function ShortcutsSheet(): JSX.Element | null {
-  const open = useSyncExternalStore(shortcutsSheet.subscribe, shortcutsSheet.isOpen);
+  const open = useSyncExternalStore(shortcutsSheet.subscribe, shortcutsSheet.isOpen, shortcutsSheet.isOpen);
   if (!open) return null;
   const mac = isMacPlatform();
   const menus = buildMenus({

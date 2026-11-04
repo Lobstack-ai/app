@@ -17,6 +17,7 @@ import { ShareDialogHost } from './components/ShareDialog.js';
 import { SharedHistoryHost } from './components/SharedLine.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { TopBar, TopBarProvider, goToPlace } from './components/TopBar.js';
+import { runMenuCommand } from './lib/menuCommands.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Home } from './views/Home.js';
@@ -400,6 +401,13 @@ export function App(): JSX.Element {
             break;
           case 'canvas':
             toggleCanvas(actions.store.getSnapshot());
+            break;
+          /* The File menu's keys (UX 11), through the same command the menu runs. */
+          case 'newConversation':
+            void runMenuCommand('file.newThread', { actions });
+            break;
+          case 'newAgent':
+            void runMenuCommand('file.newBot', { actions });
             break;
           case 'back': {
             const place = navHistory.back();
