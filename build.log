@@ -1,0 +1,1133 @@
+Scope: all 9 workspace projects
+Lockfile is up to date, resolution step is skipped
+Packages: +416
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Progress: resolved 0, reused 0, downloaded 12, added 0
+Progress: resolved 0, reused 0, downloaded 15, added 0
+Progress: resolved 0, reused 0, downloaded 16, added 0
+Progress: resolved 0, reused 0, downloaded 43, added 8
+Progress: resolved 0, reused 0, downloaded 47, added 12
+Progress: resolved 0, reused 0, downloaded 57, added 12
+Progress: resolved 0, reused 0, downloaded 58, added 12
+Progress: resolved 0, reused 0, downloaded 59, added 12
+Progress: resolved 0, reused 0, downloaded 65, added 16
+Progress: resolved 0, reused 0, downloaded 76, added 16
+Progress: resolved 0, reused 0, downloaded 111, added 28
+Progress: resolved 0, reused 0, downloaded 129, added 32
+Progress: resolved 0, reused 0, downloaded 134, added 36
+Progress: resolved 0, reused 0, downloaded 142, added 36
+Progress: resolved 0, reused 0, downloaded 148, added 40
+Progress: resolved 0, reused 0, downloaded 187, added 48
+Progress: resolved 0, reused 0, downloaded 203, added 55
+Progress: resolved 0, reused 0, downloaded 203, added 56
+Progress: resolved 0, reused 0, downloaded 218, added 59
+Progress: resolved 0, reused 0, downloaded 219, added 59
+Progress: resolved 0, reused 0, downloaded 275, added 74
+Progress: resolved 0, reused 0, downloaded 306, added 83
+Progress: resolved 0, reused 0, downloaded 370, added 106
+Progress: resolved 0, reused 0, downloaded 402, added 115
+Progress: resolved 0, reused 0, downloaded 413, added 124
+Progress: resolved 0, reused 0, downloaded 413, added 259
+Progress: resolved 0, reused 0, downloaded 413, added 362
+Progress: resolved 0, reused 0, downloaded 413, added 416
+Progress: resolved 0, reused 0, downloaded 413, added 416, done
+node_modules/koffi install$ node ./cnoke.cjs -P . -D src/koffi --prebuild --release
+node_modules/better-sqlite3 install$ prebuild-install || node-gyp rebuild --release
+node_modules/esbuild postinstall$ node install.js
+node_modules/vite/node_modules/esbuild postinstall$ node install.js
+node_modules/koffi install: Done
+node_modules/esbuild postinstall: Done
+node_modules/vite/node_modules/esbuild postinstall: Done
+node_modules/better-sqlite3 install: Done
+
+Done in 42.6s using pnpm v10.28.0
+
+> agent-harness@0.11.25 verify D:\a\app\app
+> node scripts/verify.mjs "--phase=pkg"
+
+
+  [1mPhase verification[0m
+
+[36mPKG[0m  [1mThe installed app does not need the workspace[0m
+     [32m✓[0m  the daemon packages
+     [32m✓[0m  a Node runtime ships with it
+     [32m✓[0m  so does its database module
+     [32m✓[0m  and the terminal's pseudo-terminal, which the shipped runtime loads[2m  @lydell/node-pty-win32-x64[0m
+     [32m✓[0m  and npx, which every connector needs
+     [32m✓[0m  and the browser driver, with no browser to download
+     [32m✓[0m  it starts with no workspace anywhere above it
+     [32m✓[0m  the shell's origin alone does not get in; its token does[2m  any local program can send Origin: tauri://localhost[0m
+     [32m✓[0m  the vault key never reached disk[2m  a key from the shell is kept in the keychain, not beside the vault[0m
+     [32m✓[0m  the database opens and the workspace seeds its skills, with no agents[2m  6 skills, 0 agents[0m
+     [32m✓[0m  it finds its own product.config.json
+     [32m✓[0m  the packaged browser server starts, cheaply, with the web tools[2m  251 ms to list 16 tools[0m
+     [32m✓[0m  web_fetch reads a page with no browser at all
+     [32m✓[0m  and it drives a real browser found on this machine, with nothing downloaded
+     [32m✓[0m  the packaged built-in server starts, and every wallet tool is read-only[2m  list_addresses, get_balances[0m
+     [32m✓[0m  and the packaged daemon is gone once verify is done with it[2m  port 8796[0m
+
+  [1m16 passed[0m
+
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `pnpm --filter @harness/ui build`
+
+> @harness/ui@0.11.25 build D:\a\app\app\packages\ui
+> vite build
+
+[36mvite v6.4.3 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 2625 modules transformed.
+rendering chunks...
+[33m[plugin vite:reporter] 
+(!) D:/a/app/app/packages/ui/src/lib/preview/enhance.ts is dynamically imported by D:/a/app/app/packages/ui/src/lib/attachmentUrl.ts but also statically imported by D:/a/app/app/packages/ui/src/components/ArtifactViewer.tsx, D:/a/app/app/packages/ui/src/components/MessageRow.tsx, D:/a/app/app/packages/ui/src/components/preview/NotebookView.tsx, dynamic import will not move module into another chunk.
+[39m
+[33m[plugin vite:reporter] 
+(!) D:/a/app/app/packages/ui/src/lib/preview/svg.ts is dynamically imported by D:/a/app/app/packages/ui/src/components/canvas/Staged.tsx, D:/a/app/app/packages/ui/src/lib/preview/enhance.ts but also statically imported by D:/a/app/app/packages/ui/src/components/preview/SvgView.tsx, dynamic import will not move module into another chunk.
+[39m
+computing gzip size...
+[2mdist/[22m[32mindex.html                                       [39m[1m[2m    1.31 kB[22m[1m[22m[2m │ gzip:   0.71 kB[22m
+[2mdist/[22m[32massets/KaTeX_Size4-Regular-Dl5lxZxV.woff2        [39m[1m[2m    4.93 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Size2-Regular-Dy4dx90m.woff2        [39m[1m[2m    5.21 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Size1-Regular-mCD8mA8B.woff2        [39m[1m[2m    5.47 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2  [39m[1m[2m    6.91 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2     [39m[1m[2m    6.91 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Script-Regular-D3wIWfF6.woff2       [39m[1m[2m    9.64 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2    [39m[1m[2m   10.34 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2      [39m[1m[2m   11.32 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2         [39m[1m[2m   11.35 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2     [39m[1m[2m   12.03 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2       [39m[1m[2m   12.22 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2   [39m[1m[2m   13.57 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2      [39m[1m[2m   16.40 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Math-Italic-t53AETM-.woff2          [39m[1m[2m   16.44 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2      [39m[1m[2m   16.78 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Main-Italic-NWA7e6Wa.woff2          [39m[1m[2m   16.99 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Main-Bold-Cx986IdX.woff2            [39m[1m[2m   25.32 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_Main-Regular-B22Nviop.woff2         [39m[1m[2m   26.27 kB[22m[1m[22m
+[2mdist/[22m[32massets/KaTeX_AMS-Regular-BQhdFMY1.woff2          [39m[1m[2m   28.08 kB[22m[1m[22m
+[2mdist/[22m[32massets/pdf.worker.min-BmVo14Nb.mjs               [39m[1m[2m1,317.03 kB[22m[1m[22m
+[2mdist/[22m[35massets/katexChunk-Bd69fli6.css                   [39m[1m[2m   26.71 kB[22m[1m[22m[2m │ gzip:   7.60 kB[22m
+[2mdist/[22m[35massets/index-DVSnwYOn.css                        [39m[1m[2m  400.02 kB[22m[1m[22m[2m │ gzip:  63.92 kB[22m
+[2mdist/[22m[36massets/katexChunk-BwjavTyY.js                    [39m[1m[2m    0.11 kB[22m[1m[22m[2m │ gzip:   0.12 kB[22m[2m │ map:     0.10 kB[22m
+[2mdist/[22m[36massets/pdf.worker.min-LAOCk-LR.js                [39m[1m[2m    0.12 kB[22m[1m[22m[2m │ gzip:   0.13 kB[22m[2m │ map:     0.28 kB[22m
+[2mdist/[22m[36massets/channel-1f9fnsR-.js                       [39m[1m[2m    0.16 kB[22m[1m[22m[2m │ gzip:   0.16 kB[22m[2m │ map:     0.54 kB[22m
+[2mdist/[22m[36massets/_commonjsHelpers-CqkleIqs.js              [39m[1m[2m    0.17 kB[22m[1m[22m[2m │ gzip:   0.17 kB[22m[2m │ map:     0.11 kB[22m
+[2mdist/[22m[36massets/init-Gi6I4Gst.js                          [39m[1m[2m    0.19 kB[22m[1m[22m[2m │ gzip:   0.17 kB[22m[2m │ map:     1.04 kB[22m
+[2mdist/[22m[36massets/chunk-2Q5K7J3B-m2KdnkW_.js                [39m[1m[2m    0.25 kB[22m[1m[22m[2m │ gzip:   0.21 kB[22m[2m │ map:     0.84 kB[22m
+[2mdist/[22m[36massets/officeNames-DxNHzvns.js                   [39m[1m[2m    0.27 kB[22m[1m[22m[2m │ gzip:   0.23 kB[22m[2m │ map:     1.23 kB[22m
+[2mdist/[22m[36massets/chunk-JWPE2WC7-BxY4-3Dx.js                [39m[1m[2m    0.28 kB[22m[1m[22m[2m │ gzip:   0.22 kB[22m[2m │ map:     0.86 kB[22m
+[2mdist/[22m[36massets/chunk-XXDRQBXY-CnBG9Rn3.js                [39m[1m[2m    0.28 kB[22m[1m[22m[2m │ gzip:   0.25 kB[22m[2m │ map:     1.08 kB[22m
+[2mdist/[22m[36massets/chunk-5VM5RSS4-Bbuw5qHf.js                [39m[1m[2m    0.42 kB[22m[1m[22m[2m │ gzip:   0.32 kB[22m[2m │ map:     0.83 kB[22m
+[2mdist/[22m[36massets/chunk-POPQ4Y6H-CErm3pY2.js                [39m[1m[2m    0.56 kB[22m[1m[22m[2m │ gzip:   0.41 kB[22m[2m │ map:     2.35 kB[22m
+[2mdist/[22m[36massets/stateDiagram-v2-MP3YSRHH-xq7-m5hD.js      [39m[1m[2m    0.56 kB[22m[1m[22m[2m │ gzip:   0.38 kB[22m[2m │ map:     1.63 kB[22m
+[2mdist/[22m[36massets/classDiagram-ZZMXUADV-CuV5GiWg.js         [39m[1m[2m    0.60 kB[22m[1m[22m[2m │ gzip:   0.40 kB[22m[2m │ map:     1.64 kB[22m
+[2mdist/[22m[36massets/classDiagram-v2-VYDZK3BY-CuV5GiWg.js      [39m[1m[2m    0.60 kB[22m[1m[22m[2m │ gzip:   0.40 kB[22m[2m │ map:     1.65 kB[22m
+[2mdist/[22m[36massets/math-CRgOZbk-.js                          [39m[1m[2m    0.67 kB[22m[1m[22m[2m │ gzip:   0.45 kB[22m[2m │ map:     1.47 kB[22m
+[2mdist/[22m[36massets/swimlanesDiagram-VR7AAH4N-C2olc_Rx.js     [39m[1m[2m    0.68 kB[22m[1m[22m[2m │ gzip:   0.45 kB[22m[2m │ map:     1.68 kB[22m
+[2mdist/[22m[36massets/infoDiagram-27XIBGKW-DzBpwfbU.js          [39m[1m[2m    0.71 kB[22m[1m[22m[2m │ gzip:   0.49 kB[22m[2m │ map:     2.32 kB[22m
+[2mdist/[22m[36massets/pdf-CrvJwMX8.js                           [39m[1m[2m    0.92 kB[22m[1m[22m[2m │ gzip:   0.58 kB[22m[2m │ map:     4.14 kB[22m
+[2mdist/[22m[36massets/index-BjDFq40a.js                         [39m[1m[2m    1.04 kB[22m[1m[22m[2m │ gzip:   0.36 kB[22m[2m │ map:     7.04 kB[22m
+[2mdist/[22m[36massets/sizeCapture-INFHLROL-ZFG4u937.js          [39m[1m[2m    1.07 kB[22m[1m[22m[2m │ gzip:   0.62 kB[22m[2m │ map:     3.33 kB[22m
+[2mdist/[22m[36massets/index-D5kU2z0q.js                         [39m[1m[2m    1.09 kB[22m[1m[22m[2m │ gzip:   0.53 kB[22m[2m │ map:     4.68 kB[22m
+[2mdist/[22m[36massets/ordinal-Cboi1Yqb.js                       [39m[1m[2m    1.23 kB[22m[1m[22m[2m │ gzip:   0.61 kB[22m[2m │ map:     5.09 kB[22m
+[2mdist/[22m[36massets/SheetView-BNhc9lt5.js                     [39m[1m[2m    1.50 kB[22m[1m[22m[2m │ gzip:   0.73 kB[22m[2m │ map:     4.42 kB[22m
+[2mdist/[22m[36massets/railroadDiagram-O6MQD6OU-6LN75byS.js      [39m[1m[2m    1.74 kB[22m[1m[22m[2m │ gzip:   0.84 kB[22m[2m │ map:     5.14 kB[22m
+[2mdist/[22m[36massets/chunk-F27PBJKO-0F9d1Q6t.js                [39m[1m[2m    1.94 kB[22m[1m[22m[2m │ gzip:   0.88 kB[22m[2m │ map:     6.94 kB[22m
+[2mdist/[22m[36massets/abnfDiagram-VCTEODGH-CEB4BeT_.js          [39m[1m[2m    1.94 kB[22m[1m[22m[2m │ gzip:   0.98 kB[22m[2m │ map:     6.38 kB[22m
+[2mdist/[22m[36massets/pegDiagram-XKGWAZYB-jMGra9ZO.js           [39m[1m[2m    2.08 kB[22m[1m[22m[2m │ gzip:   1.01 kB[22m[2m │ map:     6.69 kB[22m
+[2mdist/[22m[36massets/mermaid-CivzWOru.js                       [39m[1m[2m    2.13 kB[22m[1m[22m[2m │ gzip:   1.02 kB[22m[2m │ map:     5.89 kB[22m
+[2mdist/[22m[36massets/ebnfDiagram-PWID7BFC-D8gqbyjz.js          [39m[1m[2m    2.13 kB[22m[1m[22m[2m │ gzip:   0.96 kB[22m[2m │ map:     6.82 kB[22m
+[2mdist/[22m[36massets/JsonView-DxjGowoz.js                      [39m[1m[2m    2.16 kB[22m[1m[22m[2m │ gzip:   1.01 kB[22m[2m │ map:     6.92 kB[22m
+[2mdist/[22m[36massets/core-Bv5Xg1Ax.js                          [39m[1m[2m    2.30 kB[22m[1m[22m[2m │ gzip:   0.99 kB[22m[2m │ map:    24.61 kB[22m
+[2mdist/[22m[36massets/index-C9cmD-hE.js                         [39m[1m[2m    2.35 kB[22m[1m[22m[2m │ gzip:   0.89 kB[22m[2m │ map:    19.39 kB[22m
+[2mdist/[22m[36massets/PdfView-xvs7lWHh.js                       [39m[1m[2m    2.50 kB[22m[1m[22m[2m │ gzip:   1.21 kB[22m[2m │ map:     7.13 kB[22m
+[2mdist/[22m[36massets/SlidesView-Do1sFzcO.js                    [39m[1m[2m    2.55 kB[22m[1m[22m[2m │ gzip:   1.12 kB[22m[2m │ map:     8.81 kB[22m
+[2mdist/[22m[36massets/NotebookView-CEFeMwCo.js                  [39m[1m[2m    2.65 kB[22m[1m[22m[2m │ gzip:   1.30 kB[22m[2m │ map:     9.45 kB[22m
+[2mdist/[22m[36massets/MiscViews-kDLLy6uq.js                     [39m[1m[2m    3.23 kB[22m[1m[22m[2m │ gzip:   1.50 kB[22m[2m │ map:    10.54 kB[22m
+[2mdist/[22m[36massets/arc-GP6VZvxh.js                           [39m[1m[2m    3.47 kB[22m[1m[22m[2m │ gzip:   1.51 kB[22m[2m │ map:    16.96 kB[22m
+[2mdist/[22m[36massets/diagram-Z3DM3KII-BECASWG7.js              [39m[1m[2m    4.34 kB[22m[1m[22m[2m │ gzip:   1.92 kB[22m[2m │ map:    13.66 kB[22m
+[2mdist/[22m[36massets/defaultLocale-DX6XiGOO.js                 [39m[1m[2m    4.74 kB[22m[1m[22m[2m │ gzip:   2.22 kB[22m[2m │ map:    22.11 kB[22m
+[2mdist/[22m[36massets/linear-C9gXWNqY.js                        [39m[1m[2m    5.71 kB[22m[1m[22m[2m │ gzip:   2.35 kB[22m[2m │ map:    27.34 kB[22m
+[2mdist/[22m[36massets/diagram-UQ7AKVKN-BQ4JizgR.js              [39m[1m[2m    6.20 kB[22m[1m[22m[2m │ gzip:   2.71 kB[22m[2m │ map:    21.80 kB[22m
+[2mdist/[22m[36massets/pieDiagram-E7YTZNPT-Dh0PeFNd.js           [39m[1m[2m    6.43 kB[22m[1m[22m[2m │ gzip:   2.71 kB[22m[2m │ map:    23.69 kB[22m
+[2mdist/[22m[36massets/diagram-S7CK7UJ4-CL-oWLIC.js              [39m[1m[2m    8.34 kB[22m[1m[22m[2m │ gzip:   3.76 kB[22m[2m │ map:    29.54 kB[22m
+[2mdist/[22m[36massets/cynefinDiagram-5FMLGOSQ-DxHVYWSa.js       [39m[1m[2m   10.23 kB[22m[1m[22m[2m │ gzip:   3.72 kB[22m[2m │ map:    34.70 kB[22m
+[2mdist/[22m[36massets/stateDiagram-D77RDMKH-ClzEpQR0.js         [39m[1m[2m   10.50 kB[22m[1m[22m[2m │ gzip:   3.71 kB[22m[2m │ map:    36.01 kB[22m
+[2mdist/[22m[36massets/dagre-GXQ25YYZ-DVAGUUH5.js                [39m[1m[2m   10.83 kB[22m[1m[22m[2m │ gzip:   4.13 kB[22m[2m │ map:    41.69 kB[22m
+[2mdist/[22m[36massets/diagram-VSXAHHWV-DQyAlXf1.js              [39m[1m[2m   10.86 kB[22m[1m[22m[2m │ gzip:   4.22 kB[22m[2m │ map:    38.73 kB[22m
+[2mdist/[22m[36massets/chunk-SVP7TREG-DzpgApjD.js                [39m[1m[2m   15.79 kB[22m[1m[22m[2m │ gzip:   4.44 kB[22m[2m │ map:    52.43 kB[22m
+[2mdist/[22m[36massets/diagram-VX7I27RA-CZMZXm6E.js              [39m[1m[2m   16.08 kB[22m[1m[22m[2m │ gzip:   5.78 kB[22m[2m │ map:    61.61 kB[22m
+[2mdist/[22m[36massets/ishikawaDiagram-5VMMS53U-Dp9fLcNG.js      [39m[1m[2m   17.60 kB[22m[1m[22m[2m │ gzip:   6.74 kB[22m[2m │ map:    63.29 kB[22m
+[2mdist/[22m[36massets/kanban-definition-UXKFOSKX-urwkK37N.js    [39m[1m[2m   20.43 kB[22m[1m[22m[2m │ gzip:   7.30 kB[22m[2m │ map:    68.39 kB[22m
+[2mdist/[22m[36massets/ooxml-_bfQCJsG.js                         [39m[1m[2m   20.51 kB[22m[1m[22m[2m │ gzip:   9.06 kB[22m[2m │ map:   167.08 kB[22m
+[2mdist/[22m[36massets/mindmap-definition-YA3MSWOX-B6MkLdj0.js   [39m[1m[2m   23.31 kB[22m[1m[22m[2m │ gzip:   7.91 kB[22m[2m │ map:    76.76 kB[22m
+[2mdist/[22m[36massets/sankeyDiagram-P5KCCOFB-xa1MqvET.js        [39m[1m[2m   23.34 kB[22m[1m[22m[2m │ gzip:   8.63 kB[22m[2m │ map:    88.63 kB[22m
+[2mdist/[22m[36massets/journeyDiagram-3NMN7TZE-DZnhjS-2.js       [39m[1m[2m   23.70 kB[22m[1m[22m[2m │ gzip:   8.44 kB[22m[2m │ map:    80.67 kB[22m
+[2mdist/[22m[36massets/wardleyDiagram-VM6X3IG4-BUUlCGEG.js       [39m[1m[2m   25.63 kB[22m[1m[22m[2m │ gzip:   6.88 kB[22m[2m │ map:    81.64 kB[22m
+[2mdist/[22m[36massets/gitGraphDiagram-WWUBYQGX-CM4WuCCY.js      [39m[1m[2m   29.55 kB[22m[1m[22m[2m │ gzip:   8.79 kB[22m[2m │ map:   119.35 kB[22m
+[2mdist/[22m[36massets/purify.es-CAi2OJFm.js                     [39m[1m[2m   30.52 kB[22m[1m[22m[2m │ gzip:  11.76 kB[22m[2m │ map:   136.98 kB[22m
+[2mdist/[22m[36massets/erDiagram-RLTQ6QDP-Dsrk7Uk-.js            [39m[1m[2m   30.91 kB[22m[1m[22m[2m │ gzip:  10.68 kB[22m[2m │ map:   104.82 kB[22m
+[2mdist/[22m[36massets/timeline-definition-24CTP7MA-Cg6Xj8mE.js  [39m[1m[2m   30.97 kB[22m[1m[22m[2m │ gzip:  10.25 kB[22m[2m │ map:   108.05 kB[22m
+[2mdist/[22m[36massets/requirementDiagram-BXWQKSXE-mipDFyZj.js   [39m[1m[2m   31.13 kB[22m[1m[22m[2m │ gzip:   9.82 kB[22m[2m │ map:    99.15 kB[22m
+[2mdist/[22m[36massets/quadrantDiagram-AXDQQJYC-isNjPMHS.js      [39m[1m[2m   34.14 kB[22m[1m[22m[2m │ gzip:  10.06 kB[22m[2m │ map:   111.22 kB[22m
+[2mdist/[22m[36massets/layout-BwJbKeFY.js                        [39m[1m[2m   35.48 kB[22m[1m[22m[2m │ gzip:  12.78 kB[22m[2m │ map:   236.02 kB[22m
+[2mdist/[22m[36massets/chunk-IMKFNOWR-DyHadiN7.js                [39m[1m[2m   38.17 kB[22m[1m[22m[2m │ gzip:  12.55 kB[22m[2m │ map:   126.79 kB[22m
+[2mdist/[22m[36massets/blockDiagram-I7D4REHJ-Cg-x4GBj.js         [39m[1m[2m   41.91 kB[22m[1m[22m[2m │ gzip:  13.67 kB[22m[2m │ map:   137.30 kB[22m
+[2mdist/[22m[36massets/vennDiagram-4TSXK5OY-Clpl00oZ.js          [39m[1m[2m   42.09 kB[22m[1m[22m[2m │ gzip:  15.79 kB[22m[2m │ map:   188.71 kB[22m
+[2mdist/[22m[36massets/xychartDiagram-S5SC5T6Z-DkDypYpz.js       [39m[1m[2m   44.61 kB[22m[1m[22m[2m │ gzip:  12.59 kB[22m[2m │ map:   147.67 kB[22m
+[2mdist/[22m[36massets/chunk-TICWLB2K-C9PqY7g6.js                [39m[1m[2m   49.26 kB[22m[1m[22m[2m │ gzip:  15.80 kB[22m[2m │ map:   152.96 kB[22m
+[2mdist/[22m[36massets/flowDiagram-HODETNUW-GBvCgXkf.js          [39m[1m[2m   61.93 kB[22m[1m[22m[2m │ gzip:  19.93 kB[22m[2m │ map:   194.88 kB[22m
+[2mdist/[22m[36massets/c4Diagram-7LVT6UL2-C25cac1y.js            [39m[1m[2m   65.60 kB[22m[1m[22m[2m │ gzip:  18.87 kB[22m[2m │ map:   192.56 kB[22m
+[2mdist/[22m[36massets/ganttDiagram-EL5Y4UJY-lKrhjArB.js         [39m[1m[2m   69.83 kB[22m[1m[22m[2m │ gzip:  23.64 kB[22m[2m │ map:   248.99 kB[22m
+[2mdist/[22m[36massets/cose-bilkent-JH36ORCC-ByqDmYtV.js         [39m[1m[2m   81.83 kB[22m[1m[22m[2m │ gzip:  22.56 kB[22m[2m │ map:   305.45 kB[22m
+[2mdist/[22m[36massets/swimlanes-42K2YHIH-DmmB7wSP.js            [39m[1m[2m  115.92 kB[22m[1m[22m[2m │ gzip:  42.60 kB[22m[2m │ map:   546.53 kB[22m
+[2mdist/[22m[36massets/sequenceDiagram-WJ2MYXX4-9Cmqmrv5.js      [39m[1m[2m  117.10 kB[22m[1m[22m[2m │ gzip:  31.20 kB[22m[2m │ map:   351.66 kB[22m
+[2mdist/[22m[36massets/architectureDiagram-5GKGNRK7-BuZaJeH-.js  [39m[1m[2m  151.96 kB[22m[1m[22m[2m │ gzip:  43.21 kB[22m[2m │ map:   602.00 kB[22m
+[2mdist/[22m[36massets/highlightLanguages-BqYNY45k.js            [39m[1m[2m  172.05 kB[22m[1m[22m[2m │ gzip:  57.09 kB[22m[2m │ map:   573.06 kB[22m
+[2mdist/[22m[36massets/katex-HP8lGamR.js                         [39m[1m[2m  261.36 kB[22m[1m[22m[2m │ gzip:  77.61 kB[22m[2m │ map:   975.34 kB[22m
+[2mdist/[22m[36massets/cytoscape.esm-CtNdOvlO.js                 [39m[1m[2m  443.85 kB[22m[1m[22m[2m │ gzip: 142.45 kB[22m[2m │ map: 1,871.09 kB[22m
+[2mdist/[22m[36massets/pdf-PGGloC1r.js                           [39m[1m[2m  494.64 kB[22m[1m[22m[2m │ gzip: 151.08 kB[22m[2m │ map: 1,807.04 kB[22m
+[2mdist/[22m[36massets/mermaid.core-CdzaPY8A.js                  [39m[1m[33m  653.53 kB[39m[22m[2m │ gzip: 158.02 kB[22m[2m │ map: 2,202.58 kB[22m
+[2mdist/[22m[36massets/cynefin-OW5HDTMX-VtDizfRj.js              [39m[1m[33m  688.07 kB[39m[22m[2m │ gzip: 152.10 kB[22m[2m │ map: 2,176.06 kB[22m
+[2mdist/[22m[36massets/index-C816nyQr.js                         [39m[1m[33m2,242.99 kB[39m[22m[2m │ gzip: 687.72 kB[22m[2m │ map: 7,302.77 kB[22m
+[33m
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32m✓ built in 29.60s[39m
+[1m[92m    Updating[0m crates.io index
+[1m[92m Downloading[0m crates ...
+[1m[92m  Downloaded[0m defmt-parser v1.0.0
+[1m[92m  Downloaded[0m adler2 v2.0.1
+[1m[92m  Downloaded[0m cpufeatures v0.3.1
+[1m[92m  Downloaded[0m alloc-stdlib v0.3.0
+[1m[92m  Downloaded[0m cssparser v0.37.0
+[1m[92m  Downloaded[0m cargo-platform v0.1.9
+[1m[92m  Downloaded[0m darling_macro v0.23.0
+[1m[92m  Downloaded[0m bit-set v0.8.0
+[1m[92m  Downloaded[0m dpi v0.1.2
+[1m[92m  Downloaded[0m dyn-clone v1.0.20
+[1m[92m  Downloaded[0m futures-sink v0.3.34
+[1m[92m  Downloaded[0m cssparser-macros v0.7.1
+[1m[92m  Downloaded[0m dirs v7.0.0
+[1m[92m  Downloaded[0m dtoa-short v0.3.5
+[1m[92m  Downloaded[0m futures-core v0.3.34
+[1m[92m  Downloaded[0m futures-io v0.3.34
+[1m[92m  Downloaded[0m futures-macro v0.3.34
+[1m[92m  Downloaded[0m futures-task v0.3.34
+[1m[92m  Downloaded[0m alloc-no-stdlib v3.0.0
+[1m[92m  Downloaded[0m hex v0.4.3
+[1m[92m  Downloaded[0m http-body v1.1.0
+[1m[92m  Downloaded[0m autocfg v1.5.1
+[1m[92m  Downloaded[0m ident_case v1.0.1
+[1m[92m  Downloaded[0m bit-vec v0.8.0
+[1m[92m  Downloaded[0m bitflags v1.3.2
+[1m[92m  Downloaded[0m bs58 v0.5.1
+[1m[92m  Downloaded[0m cargo_metadata v0.19.2
+[1m[92m  Downloaded[0m displaydoc v0.2.7
+[1m[92m  Downloaded[0m fastrand v2.5.0
+[1m[92m  Downloaded[0m foldhash v0.2.0
+[1m[92m  Downloaded[0m dtoa v1.0.11
+[1m[92m  Downloaded[0m erased-serde v0.4.10
+[1m[92m  Downloaded[0m fdeflate v0.3.7
+[1m[92m  Downloaded[0m http-body-util v0.1.5
+[1m[92m  Downloaded[0m infer v0.19.0
+[1m[92m  Downloaded[0m ipnet v2.12.1
+[1m[92m  Downloaded[0m jiff-tzdb-platform v0.1.3
+[1m[92m  Downloaded[0m anyhow v1.0.104
+[1m[92m  Downloaded[0m bitflags v2.13.1
+[1m[92m  Downloaded[0m cargo_toml v1.0.1
+[1m[92m  Downloaded[0m cfb v0.7.3
+[1m[92m  Downloaded[0m chacha20 v0.10.2
+[1m[92m  Downloaded[0m cookie v0.18.2
+[1m[92m  Downloaded[0m crc32fast v1.5.1
+[1m[92m  Downloaded[0m crossbeam-utils v0.8.22
+[1m[92m  Downloaded[0m ctor v1.0.13
+[1m[92m  Downloaded[0m darling v0.23.0
+[1m[92m  Downloaded[0m defmt v1.1.1
+[1m[92m  Downloaded[0m defmt-macros v1.1.1
+[1m[92m  Downloaded[0m embed-resource v3.0.11
+[1m[92m  Downloaded[0m find-msvc-tools v0.1.11
+[1m[92m  Downloaded[0m futures-channel v0.3.34
+[1m[92m  Downloaded[0m getrandom v0.4.3
+[1m[92m  Downloaded[0m glob v0.3.4
+[1m[92m  Downloaded[0m icu_provider v2.3.1
+[1m[92m  Downloaded[0m indexmap v1.9.3
+[1m[92m  Downloaded[0m infer v0.22.0
+[1m[92m  Downloaded[0m json-patch v4.2.0
+[1m[92m  Downloaded[0m keyboard-types v0.7.0
+[1m[92m  Downloaded[0m litemap v0.8.3
+[1m[92m  Downloaded[0m lock_api v0.4.14
+[1m[92m  Downloaded[0m markup5ever v0.39.0
+[1m[92m  Downloaded[0m minisign-verify v0.2.5
+[1m[92m  Downloaded[0m num-conv v0.2.2
+[1m[92m  Downloaded[0m base64 v0.23.1
+[1m[92m  Downloaded[0m bytes v1.12.1
+[1m[92m  Downloaded[0m camino v1.2.5
+[1m[92m  Downloaded[0m cc v1.4.4
+[1m[92m  Downloaded[0m cfb v0.14.0
+[1m[92m  Downloaded[0m crossbeam-channel v0.5.16
+[1m[92m  Downloaded[0m darling_core v0.23.0
+[1m[92m  Downloaded[0m derive_more v2.1.1
+[1m[92m  Downloaded[0m derive_more-impl v2.1.1
+[1m[92m  Downloaded[0m dom_query v0.28.0
+[1m[92m  Downloaded[0m flate2 v1.1.10
+[1m[92m  Downloaded[0m global-hotkey v0.8.0
+[1m[92m  Downloaded[0m hashbrown v0.12.3
+[1m[92m  Downloaded[0m html5ever v0.39.0
+[1m[92m  Downloaded[0m ico v0.5.0
+[1m[92m  Downloaded[0m icu_locale_core v2.3.0
+[1m[92m  Downloaded[0m icu_normalizer_data v2.3.0
+[1m[92m  Downloaded[0m indexmap v2.14.1
+[1m[92m  Downloaded[0m jiff-tzdb v0.1.8
+[1m[92m  Downloaded[0m jsonptr v0.7.1
+[1m[92m  Downloaded[0m keyring v3.6.3
+[1m[92m  Downloaded[0m log v0.4.34
+[1m[92m  Downloaded[0m miniz_oxide v0.8.9
+[1m[92m  Downloaded[0m notify-rust v4.18.2
+[1m[92m  Downloaded[0m open v5.4.3
+[1m[92m  Downloaded[0m parking_lot v0.12.5
+[1m[92m  Downloaded[0m parking_lot_core v0.9.12
+[1m[92m  Downloaded[0m phf v0.13.1
+[1m[92m  Downloaded[0m phf_codegen v0.13.1
+[1m[92m  Downloaded[0m phf_generator v0.13.1
+[1m[92m  Downloaded[0m potential_utf v0.1.6
+[1m[92m  Downloaded[0m precomputed-hash v0.1.1
+[1m[92m  Downloaded[0m aho-corasick v1.1.5
+[1m[92m  Downloaded[0m futures-util v0.3.34
+[1m[92m  Downloaded[0m hashbrown v0.17.1
+[1m[92m  Downloaded[0m http v1.5.0
+[1m[92m  Downloaded[0m hyper v1.11.1
+[1m[92m  Downloaded[0m icu_collections v2.3.0
+[1m[92m  Downloaded[0m icu_properties v2.3.0
+[1m[92m  Downloaded[0m icu_properties_data v2.3.0
+[1m[92m  Downloaded[0m jiff-core v0.1.0
+[1m[92m  Downloaded[0m keyboard-types v0.8.3
+[1m[92m  Downloaded[0m memchr v2.8.3
+[1m[92m  Downloaded[0m miniz_oxide v0.9.1
+[1m[92m  Downloaded[0m mio v1.2.3
+[1m[92m  Downloaded[0m muda v0.20.0
+[1m[92m  Downloaded[0m phf_macros v0.13.1
+[1m[92m  Downloaded[0m phf_shared v0.13.1
+[1m[92m  Downloaded[0m plist v1.10.0
+[1m[92m  Downloaded[0m png v0.17.16
+[1m[92m  Downloaded[0m proc-macro2 v1.0.107
+[1m[92m  Downloaded[0m brotli-decompressor v6.0.1
+[1m[92m  Downloaded[0m chrono v0.4.45
+[1m[92m  Downloaded[0m png v0.18.1
+[1m[92m  Downloaded[0m quick-xml v0.41.0
+[1m[92m  Downloaded[0m regex v1.13.1
+[1m[92m  Downloaded[0m reqwest v0.13.4
+[1m[92m  Downloaded[0m rfd v0.16.0
+[1m[92m  Downloaded[0m rustc-hash v2.1.3
+[1m[92m  Downloaded[0m rustc_version v0.4.1
+[1m[92m  Downloaded[0m brotli v9.0.0
+[1m[92m  Downloaded[0m icu_normalizer v2.3.0
+[1m[92m  Downloaded[0m jiff v0.2.35
+[1m[92m  Downloaded[0m libc v0.2.189
+[1m[92m  Downloaded[0m regex-automata v0.4.18
+[1m[92m  Downloaded[0m quote v1.0.47
+[1m[92m  Downloaded[0m rand v0.10.3
+[1m[92m  Downloaded[0m rand_core v0.10.1
+[1m[92m  Downloaded[0m raw-window-handle v0.6.2
+[1m[92m  Downloaded[0m ref-cast v1.0.27
+[1m[92m  Downloaded[0m ref-cast-impl v1.0.27
+[1m[92m  Downloaded[0m regex-syntax v0.8.11
+[1m[92m  Downloaded[0m rustls v0.23.45
+[1m[92m  Downloaded[0m rustls-pki-types v1.15.1
+[1m[92m  Downloaded[0m same-file v1.0.6
+[1m[92m  Downloaded[0m scopeguard v1.2.0
+[1m[92m  Downloaded[0m serialize-to-javascript v0.1.2
+[1m[92m  Downloaded[0m serde-untagged v0.1.9
+[1m[92m  Downloaded[0m serde_derive_internals v0.29.1
+[1m[92m  Downloaded[0m serde_repr v0.1.21
+[1m[92m  Downloaded[0m serde_spanned v1.1.1
+[1m[92m  Downloaded[0m serialize-to-javascript-impl v0.1.2
+[1m[92m  Downloaded[0m servo_arc v0.4.3
+[1m[92m  Downloaded[0m simd-adler32 v0.3.10
+[1m[92m  Downloaded[0m siphasher v1.0.3
+[1m[92m  Downloaded[0m string_cache_codegen v0.6.1
+[1m[92m  Downloaded[0m schemars_derive v0.8.22
+[1m[92m  Downloaded[0m shared_child v1.1.2
+[1m[92m  Downloaded[0m semver v1.0.28
+[1m[92m  Downloaded[0m sha2 v0.10.9
+[1m[92m  Downloaded[0m shlex v2.0.1
+[1m[92m  Downloaded[0m schemars v0.8.22
+[1m[92m  Downloaded[0m smallvec v1.16.0
+[1m[92m  Downloaded[0m time-core v0.1.9
+[1m[92m  Downloaded[0m tauri-winres v0.3.6
+[1m[92m  Downloaded[0m toml_datetime v1.1.1+spec-1.1.0
+[1m[92m  Downloaded[0m typeid v1.0.3
+[1m[92m  Downloaded[0m vswhom v0.1.0
+[1m[92m  Downloaded[0m vswhom-sys v0.1.3
+[1m[92m  Downloaded[0m webview2-com-macros v0.8.1
+[1m[92m  Downloaded[0m selectors v0.38.0
+[1m[92m  Downloaded[0m serde_core v1.0.229
+[1m[92m  Downloaded[0m serde_derive v1.0.229
+[1m[92m  Downloaded[0m serde_with_macros v3.22.0
+[1m[92m  Downloaded[0m string_cache v0.9.0
+[1m[92m  Downloaded[0m tauri-build v2.7.1
+[1m[92m  Downloaded[0m tauri-codegen v2.7.1
+[1m[92m  Downloaded[0m tauri-macros v2.7.1
+[1m[92m  Downloaded[0m tauri-plugin v2.7.1
+[1m[92m  Downloaded[0m tauri-plugin-global-shortcut v2.4.0
+[1m[92m  Downloaded[0m tauri-plugin-opener v2.5.5
+[1m[92m  Downloaded[0m tauri-plugin-shell v2.3.6
+[1m[92m  Downloaded[0m tauri-plugin-single-instance v2.4.4
+[1m[92m  Downloaded[0m tauri-runtime v2.12.1
+[1m[92m  Downloaded[0m tauri-winrt-notification v0.8.1
+[1m[92m  Downloaded[0m tendril v0.5.1
+[1m[92m  Downloaded[0m thiserror v2.0.20
+[1m[92m  Downloaded[0m thiserror-impl v2.0.20
+[1m[92m  Downloaded[0m time-macros v0.2.32
+[1m[92m  Downloaded[0m tinystr v0.8.4
+[1m[92m  Downloaded[0m tokio-rustls v0.26.5
+[1m[92m  Downloaded[0m toml v1.1.5+spec-1.1.0
+[1m[92m  Downloaded[0m toml_parser v1.1.3+spec-1.1.0
+[1m[92m  Downloaded[0m toml_writer v1.1.2+spec-1.1.0
+[1m[92m  Downloaded[0m urlpattern v0.6.0
+[1m[92m  Downloaded[0m uuid v1.26.0
+[1m[92m  Downloaded[0m walkdir v2.5.0
+[1m[92m  Downloaded[0m web-time v1.1.0
+[1m[92m  Downloaded[0m web_atoms v0.2.6
+[1m[92m  Downloaded[0m webview2-com v0.39.1
+[1m[92m  Downloaded[0m winapi-util v0.1.11
+[1m[92m  Downloaded[0m windows-threading v0.2.1
+[1m[92m  Downloaded[0m rustls-webpki v0.103.15
+[1m[92m  Downloaded[0m schemars v0.9.0
+[1m[92m  Downloaded[0m schemars v1.2.2
+[1m[92m  Downloaded[0m serde v1.0.229
+[1m[92m  Downloaded[0m serde_with v3.22.0
+[1m[92m  Downloaded[0m socket2 v0.6.5
+[1m[92m  Downloaded[0m softbuffer v0.4.8
+[1m[92m  Downloaded[0m tauri-plugin-dialog v2.7.3
+[1m[92m  Downloaded[0m tauri-plugin-fs v2.5.2
+[1m[92m  Downloaded[0m tauri-plugin-notification v2.8.0
+[1m[92m  Downloaded[0m tauri-plugin-updater v2.11.0
+[1m[92m  Downloaded[0m tauri-runtime-wry v2.12.1
+[1m[92m  Downloaded[0m tinyvec v1.13.0
+[1m[92m  Downloaded[0m tray-icon v0.25.1
+[1m[92m  Downloaded[0m unicode-segmentation v1.13.3
+[1m[92m  Downloaded[0m windows-core v0.61.2
+[1m[92m  Downloaded[0m serde_json v1.0.151
+[1m[92m  Downloaded[0m tauri-utils v2.10.1
+[1m[92m  Downloaded[0m tokio-util v0.7.19
+[1m[92m  Downloaded[0m tower-http v0.6.11
+[1m[92m  Downloaded[0m typenum v1.20.1
+[1m[92m  Downloaded[0m windows-collections v0.2.0
+[1m[92m  Downloaded[0m windows-threading v0.1.0
+[1m[92m  Downloaded[0m zerofrom v0.1.8
+[1m[92m  Downloaded[0m syn v2.0.119
+[1m[92m  Downloaded[0m syn v3.0.4
+[1m[92m  Downloaded[0m tao v0.37.1
+[1m[92m  Downloaded[0m tauri v2.12.1
+[1m[92m  Downloaded[0m time v0.3.55
+[1m[92m  Downloaded[0m windows-core v0.62.2
+[1m[92m  Downloaded[0m windows-future v0.2.1
+[1m[92m  Downloaded[0m windows-future v0.3.2
+[1m[92m  Downloaded[0m windows-implement v0.60.2
+[1m[92m  Downloaded[0m windows-interface v0.59.3
+[1m[92m  Downloaded[0m windows-numerics v0.3.1
+[1m[92m  Downloaded[0m windows-strings v0.4.2
+[1m[92m  Downloaded[0m windows-version v0.1.7
+[1m[92m  Downloaded[0m writeable v0.6.4
+[1m[92m  Downloaded[0m zeroize v1.9.0
+[1m[92m  Downloaded[0m zeroize_derive v1.5.0
+[1m[92m  Downloaded[0m windows-collections v0.3.2
+[1m[92m  Downloaded[0m windows-link v0.1.3
+[1m[92m  Downloaded[0m windows-numerics v0.2.0
+[1m[92m  Downloaded[0m windows-result v0.3.4
+[1m[92m  Downloaded[0m zerovec-derive v0.11.6
+[1m[92m  Downloaded[0m zmij v1.0.23
+[1m[92m  Downloaded[0m winreg v0.55.0
+[1m[92m  Downloaded[0m yoke v0.8.3
+[1m[92m  Downloaded[0m zerovec v0.11.8
+[1m[92m  Downloaded[0m zerotrie v0.2.5
+[1m[92m  Downloaded[0m zip v4.6.1
+[1m[92m  Downloaded[0m winnow v1.0.4
+[1m[92m  Downloaded[0m wry v0.57.0
+[1m[92m  Downloaded[0m zlib-rs v0.6.7
+[1m[92m  Downloaded[0m tokio v1.53.1
+[1m[92m  Downloaded[0m window-vibrancy v0.8.1
+[1m[92m  Downloaded[0m webview2-com-sys v0.39.1
+[1m[92m  Downloaded[0m windows v0.61.3
+[1m[92m  Downloaded[0m windows v0.62.2
+[1m[92m  Downloaded[0m new_debug_unreachable v1.0.6
+[1m[92m   Compiling[0m proc-macro2 v1.0.107
+[1m[92m   Compiling[0m unicode-ident v1.0.24
+[1m[92m   Compiling[0m quote v1.0.47
+[1m[92m   Compiling[0m serde_core v1.0.229
+[1m[92m   Compiling[0m syn v2.0.119
+[1m[92m   Compiling[0m syn v3.0.4
+[1m[92m   Compiling[0m synstructure v0.13.2
+[1m[92m   Compiling[0m zerofrom-derive v0.1.7
+[1m[92m   Compiling[0m yoke-derive v0.8.2
+[1m[92m   Compiling[0m zerovec-derive v0.11.6
+[1m[92m   Compiling[0m serde_derive v1.0.229
+[1m[92m   Compiling[0m displaydoc v0.2.7
+[1m[92m   Compiling[0m windows-link v0.2.1
+[1m[92m   Compiling[0m icu_normalizer_data v2.3.0
+[1m[92m   Compiling[0m icu_properties_data v2.3.0
+[1m[92m   Compiling[0m siphasher v1.0.3
+[1m[92m   Compiling[0m cfg-if v1.0.4
+[1m[92m   Compiling[0m phf_shared v0.13.1
+[1m[92m   Compiling[0m thiserror v2.0.20
+[1m[92m   Compiling[0m fastrand v2.5.0
+[1m[92m   Compiling[0m phf_generator v0.13.1
+[1m[92m   Compiling[0m thiserror-impl v2.0.20
+[1m[92m   Compiling[0m stable_deref_trait v1.2.1
+[1m[92m   Compiling[0m zmij v1.0.23
+[1m[92m   Compiling[0m zerofrom v0.1.8
+[1m[92m   Compiling[0m smallvec v1.16.0
+[1m[92m   Compiling[0m yoke v0.8.3
+[1m[92m   Compiling[0m parking_lot_core v0.9.12
+[1m[92m   Compiling[0m zerovec v0.11.8
+[1m[92m   Compiling[0m serde v1.0.229
+[1m[92m   Compiling[0m phf_macros v0.13.1
+[1m[92m   Compiling[0m typeid v1.0.3
+[1m[92m   Compiling[0m memchr v2.8.3
+[1m[92m   Compiling[0m time-core v0.1.9
+[1m[92m   Compiling[0m num-conv v0.2.2
+[1m[92m   Compiling[0m tinystr v0.8.4
+[1m[92m   Compiling[0m phf_codegen v0.13.1
+[1m[92m   Compiling[0m itoa v1.0.18
+[1m[92m   Compiling[0m writeable v0.6.4
+[1m[92m   Compiling[0m ident_case v1.0.1
+[1m[92m   Compiling[0m erased-serde v0.4.10
+[1m[92m   Compiling[0m strsim v0.11.1
+[1m[92m   Compiling[0m litemap v0.8.3
+[1m[92m   Compiling[0m darling_core v0.23.0
+[1m[92m   Compiling[0m icu_locale_core v2.3.0
+[1m[92m   Compiling[0m potential_utf v0.1.6
+[1m[92m   Compiling[0m zerotrie v0.2.5
+[1m[92m   Compiling[0m utf8_iter v1.0.4
+[1m[92m   Compiling[0m icu_collections v2.3.0
+[1m[92m   Compiling[0m icu_provider v2.3.1
+[1m[92m   Compiling[0m new_debug_unreachable v1.0.6
+[1m[92m   Compiling[0m scopeguard v1.2.0
+[1m[92m   Compiling[0m anyhow v1.0.104
+[1m[92m   Compiling[0m lock_api v0.4.14
+[1m[92m   Compiling[0m darling_macro v0.23.0
+[1m[92m   Compiling[0m darling v0.23.0
+[1m[92m   Compiling[0m phf v0.13.1
+[1m[92m   Compiling[0m string_cache_codegen v0.6.1
+[1m[92m   Compiling[0m precomputed-hash v0.1.1
+[1m[92m   Compiling[0m find-msvc-tools v0.1.11
+[1m[92m   Compiling[0m shlex v2.0.1
+[1m[92m   Compiling[0m serde_json v1.0.151
+[1m[92m   Compiling[0m getrandom v0.4.3
+[1m[92m   Compiling[0m cc v1.4.4
+[1m[92m   Compiling[0m web_atoms v0.2.6
+[1m[92m   Compiling[0m parking_lot v0.12.5
+[1m[92m   Compiling[0m serde_with_macros v3.22.0
+[1m[92m   Compiling[0m icu_properties v2.3.0
+[1m[92m   Compiling[0m icu_normalizer v2.3.0
+[1m[92m   Compiling[0m windows-sys v0.61.2
+[1m[92m   Compiling[0m semver v1.0.28
+[1m[92m   Compiling[0m winnow v1.0.4
+[1m[92m   Compiling[0m toml_parser v1.1.3+spec-1.1.0
+[1m[92m   Compiling[0m idna_adapter v1.2.2
+[1m[92m   Compiling[0m string_cache v0.9.0
+[1m[92m   Compiling[0m serde_spanned v1.1.1
+[1m[92m   Compiling[0m toml_datetime v1.1.1+spec-1.1.0
+[1m[92m   Compiling[0m autocfg v1.5.1
+[1m[92m   Compiling[0m percent-encoding v2.3.2
+[1m[92m   Compiling[0m log v0.4.34
+[1m[92m   Compiling[0m dtoa v1.0.11
+[1m[92m   Compiling[0m toml_writer v1.1.2+spec-1.1.0
+[1m[92m   Compiling[0m toml v1.1.5+spec-1.1.0
+[1m[92m   Compiling[0m dtoa-short v0.3.5
+[1m[92m   Compiling[0m form_urlencoded v1.2.2
+[1m[92m   Compiling[0m indexmap v1.9.3
+[1m[92m   Compiling[0m uuid v1.26.0
+[1m[92m   Compiling[0m idna v1.1.0
+[1m[92m   Compiling[0m tendril v0.5.1
+[1m[92m   Compiling[0m selectors v0.38.0
+[1m[92m   Compiling[0m aho-corasick v1.1.5
+[1m[92m   Compiling[0m cssparser-macros v0.7.1
+[1m[92m   Compiling[0m derive_more-impl v2.1.1
+[1m[92m   Compiling[0m alloc-no-stdlib v3.0.0
+[1m[92m   Compiling[0m camino v1.2.5
+[1m[92m   Compiling[0m regex-syntax v0.8.11
+[1m[92m   Compiling[0m bitflags v2.13.1
+[1m[92m   Compiling[0m alloc-stdlib v0.3.0
+[1m[92m   Compiling[0m derive_more v2.1.1
+[1m[92m   Compiling[0m cssparser v0.37.0
+[1m[92m   Compiling[0m markup5ever v0.39.0
+[1m[92m   Compiling[0m url v2.5.8
+[1m[92m   Compiling[0m regex-automata v0.4.18
+[1m[92m   Compiling[0m winapi-util v0.1.11
+[1m[92m   Compiling[0m servo_arc v0.4.3
+[1m[92m   Compiling[0m serde_derive_internals v0.29.1
+[1m[92m   Compiling[0m web-time v1.1.0
+[1m[92m   Compiling[0m fnv v1.0.7
+[1m[92m   Compiling[0m equivalent v1.0.2
+[1m[92m   Compiling[0m bit-vec v0.8.0
+[1m[92m   Compiling[0m libc v0.2.189
+[1m[92m   Compiling[0m rustc-hash v2.1.3
+[1m[92m   Compiling[0m hashbrown v0.12.3
+[1m[92m   Compiling[0m hashbrown v0.17.1
+[1m[92m   Compiling[0m powerfmt v0.2.0
+[1m[92m   Compiling[0m deranged v0.5.8
+[1m[92m   Compiling[0m schemars v0.8.22
+[1m[92m   Compiling[0m indexmap v2.14.1
+[1m[92m   Compiling[0m time v0.3.55
+[1m[92m   Compiling[0m bit-set v0.8.0
+[1m[92m   Compiling[0m regex v1.13.1
+[1m[92m   Compiling[0m cfb v0.14.0
+[1m[92m   Compiling[0m schemars_derive v0.8.22
+[1m[92m   Compiling[0m same-file v1.0.6
+[1m[92m   Compiling[0m html5ever v0.39.0
+[1m[92m   Compiling[0m brotli-decompressor v6.0.1
+[1m[92m   Compiling[0m jsonptr v0.7.1
+[1m[92m   Compiling[0m cargo-platform v0.1.9
+[1m[92m   Compiling[0m quick-xml v0.41.0
+[1m[92m   Compiling[0m windows_x86_64_msvc v0.52.6
+[1m[92m   Compiling[0m dunce v1.0.5
+[1m[92m   Compiling[0m base64 v0.22.1
+[1m[92m   Compiling[0m bytes v1.12.1
+[1m[92m   Compiling[0m dyn-clone v1.0.20
+[1m[92m   Compiling[0m foldhash v0.2.0
+[1m[92m   Compiling[0m http v1.5.0
+[1m[92m   Compiling[0m dom_query v0.28.0
+[1m[92m   Compiling[0m plist v1.10.0
+[1m[92m   Compiling[0m cargo_metadata v0.19.2
+[1m[92m   Compiling[0m json-patch v4.2.0
+[1m[92m   Compiling[0m brotli v9.0.0
+[1m[92m   Compiling[0m walkdir v2.5.0
+[1m[92m   Compiling[0m serde-untagged v0.1.9
+[1m[92m   Compiling[0m infer v0.22.0
+[1m[92m   Compiling[0m urlpattern v0.6.0
+[1m[92m   Compiling[0m serde_with v3.22.0
+[1m[92m   Compiling[0m glob v0.3.4
+[1m[92m   Compiling[0m ctor v1.0.13
+[1m[92m   Compiling[0m tauri-utils v2.10.1
+[1m[92m   Compiling[0m windows-implement v0.60.2
+[1m[92m   Compiling[0m windows-interface v0.59.3
+[1m[92m   Compiling[0m vswhom-sys v0.1.3
+[1m[92m   Compiling[0m windows-result v0.4.1
+[1m[92m   Compiling[0m windows-strings v0.5.1
+[1m[92m   Compiling[0m windows-targets v0.52.6
+[1m[92m   Compiling[0m windows-sys v0.59.0
+[1m[92m   Compiling[0m version_check v0.9.5
+[1m[92m   Compiling[0m once_cell v1.21.4
+[1m[92m   Compiling[0m vswhom v0.1.0
+[1m[92m   Compiling[0m winreg v0.55.0
+[1m[92m   Compiling[0m rustc_version v0.4.1
+[1m[92m   Compiling[0m option-ext v0.2.0
+[1m[92m   Compiling[0m pin-project-lite v0.2.17
+[1m[92m   Compiling[0m dirs-sys v0.5.0
+[1m[92m   Compiling[0m embed-resource v3.0.11
+[1m[92m   Compiling[0m tauri-plugin v2.7.1
+[1m[92m   Compiling[0m heck v0.5.0
+[1m[92m   Compiling[0m tauri-winres v0.3.6
+[1m[92m   Compiling[0m dirs v7.0.0
+[1m[92m   Compiling[0m windows-core v0.62.2
+[1m[92m   Compiling[0m cargo_toml v1.0.1
+[1m[92m   Compiling[0m tauri-build v2.7.1
+[1m[92m   Compiling[0m crc32fast v1.5.1
+[1m[92m   Compiling[0m windows-threading v0.2.1
+[1m[92m   Compiling[0m windows-future v0.3.2
+[1m[92m   Compiling[0m tauri v2.12.1
+[1m[92m   Compiling[0m windows-collections v0.3.2
+[1m[92m   Compiling[0m windows-numerics v0.3.1
+[1m[92m   Compiling[0m socket2 v0.6.5
+[1m[92m   Compiling[0m mio v1.2.3
+[1m[92m   Compiling[0m simd-adler32 v0.3.10
+[1m[92m   Compiling[0m tokio v1.53.1
+[1m[92m   Compiling[0m windows v0.62.2
+[1m[92m   Compiling[0m generic-array v0.14.7
+[1m[92m   Compiling[0m crossbeam-utils v0.8.22
+[1m[92m   Compiling[0m adler2 v2.0.1
+[1m[92m   Compiling[0m time-macros v0.2.32
+[1m[92m   Compiling[0m typenum v1.20.1
+[1m[92m   Compiling[0m raw-window-handle v0.6.2
+[1m[92m   Compiling[0m miniz_oxide v0.9.1
+[1m[92m   Compiling[0m tracing-core v0.1.36
+[1m[92m   Compiling[0m dpi v0.1.2
+[1m[92m   Compiling[0m webview2-com-sys v0.39.1
+[1m[92m   Compiling[0m windows-version v0.1.7
+[1m[92m   Compiling[0m tracing-attributes v0.1.31
+[1m[92m   Compiling[0m tracing v0.1.44
+[1m[92m   Compiling[0m flate2 v1.1.10
+[1m[92m   Compiling[0m crossbeam-channel v0.5.16
+[1m[92m   Compiling[0m miniz_oxide v0.8.9
+[1m[92m   Compiling[0m fdeflate v0.3.7
+[1m[92m   Compiling[0m cookie v0.18.2
+[1m[92m   Compiling[0m crypto-common v0.1.7
+[1m[92m   Compiling[0m block-buffer v0.10.4
+[1m[92m   Compiling[0m webview2-com-macros v0.8.1
+[1m[92m   Compiling[0m unicode-segmentation v1.13.3
+[1m[92m   Compiling[0m bitflags v1.3.2
+[1m[92m   Compiling[0m png v0.17.16
+[1m[92m   Compiling[0m webview2-com v0.39.1
+[1m[92m   Compiling[0m digest v0.10.7
+[1m[92m   Compiling[0m wry v0.57.0
+[1m[92m   Compiling[0m byteorder v1.5.0
+[1m[92m   Compiling[0m muda v0.20.0
+[1m[92m   Compiling[0m cpufeatures v0.2.17
+[1m[92m   Compiling[0m futures-core v0.3.34
+[1m[92m   Compiling[0m tauri-runtime v2.12.1
+[1m[92m   Compiling[0m sha2 v0.10.9
+[1m[92m   Compiling[0m ico v0.5.0
+[1m[92m   Compiling[0m png v0.18.1
+[1m[92m   Compiling[0m keyboard-types v0.8.3
+[1m[92m   Compiling[0m tauri-runtime-wry v2.12.1
+[1m[92m   Compiling[0m tray-icon v0.25.1
+[1m[92m   Compiling[0m getrandom v0.3.4
+[1m[92m   Compiling[0m tauri-codegen v2.7.1
+[1m[92m   Compiling[0m tao v0.37.1
+[1m[92m   Compiling[0m softbuffer v0.4.8
+[1m[92m   Compiling[0m ring v0.17.14
+[1m[92m   Compiling[0m serialize-to-javascript-impl v0.1.2
+[1m[92m   Compiling[0m serialize-to-javascript v0.1.2
+[1m[92m   Compiling[0m tauri-macros v2.7.1
+[1m[92m   Compiling[0m window-vibrancy v0.8.1
+[1m[92m   Compiling[0m serde_repr v0.1.21
+[1m[92m   Compiling[0m windows-link v0.1.3
+[1m[92m   Compiling[0m zeroize v1.9.0
+[1m[92m   Compiling[0m mime v0.3.17
+[1m[92m   Compiling[0m windows_x86_64_msvc v0.53.1
+[1m[92m   Compiling[0m getrandom v0.2.17
+[1m[92m   Compiling[0m untrusted v0.9.0
+[1m[92m   Compiling[0m rustls-pki-types v1.15.1
+[1m[92m   Compiling[0m http-body v1.1.0
+[1m[92m   Compiling[0m futures-macro v0.3.34
+[1m[92m   Compiling[0m futures-task v0.3.34
+[1m[92m   Compiling[0m rustls v0.23.45
+[1m[92m   Compiling[0m slab v0.4.12
+[1m[92m   Compiling[0m httparse v1.10.1
+[1m[92m   Compiling[0m futures-util v0.3.34
+[1m[92m   Compiling[0m rustls-webpki v0.103.15
+[1m[92m   Compiling[0m windows-targets v0.53.5
+[1m[92m   Compiling[0m windows-strings v0.4.2
+[1m[92m   Compiling[0m windows-result v0.3.4
+[1m[92m   Compiling[0m tower-service v0.3.3
+[1m[92m   Compiling[0m subtle v2.6.1
+[1m[92m   Compiling[0m rand_core v0.10.1
+[1m[92m   Compiling[0m try-lock v0.2.5
+[1m[92m   Compiling[0m want v0.3.1
+[1m[92m   Compiling[0m windows-core v0.61.2
+[1m[92m   Compiling[0m windows-sys v0.60.2
+[1m[92m   Compiling[0m futures-channel v0.3.34
+[1m[92m   Compiling[0m tauri-plugin-fs v2.5.2
+[1m[92m   Compiling[0m atomic-waker v1.1.2
+[1m[92m   Compiling[0m hyper v1.11.1
+[1m[92m   Compiling[0m sync_wrapper v1.0.2
+[1m[92m   Compiling[0m windows-registry v0.6.1
+[1m[92m   Compiling[0m tower-layer v0.3.3
+[1m[92m   Compiling[0m ipnet v2.12.1
+[1m[92m   Compiling[0m hyper-util v0.1.20
+[1m[92m   Compiling[0m tower v0.5.3
+[1m[92m   Compiling[0m tokio-rustls v0.26.5
+[1m[92m   Compiling[0m windows-threading v0.1.0
+[1m[92m   Compiling[0m tauri-plugin-dialog v2.7.3
+[1m[92m   Compiling[0m tauri-plugin-notification v2.8.0
+[1m[92m   Compiling[0m tauri-plugin-opener v2.5.5
+[1m[92m   Compiling[0m tauri-plugin-updater v2.11.0
+[1m[92m   Compiling[0m tauri-plugin-shell v2.3.6
+[1m[92m   Compiling[0m tauri-plugin-global-shortcut v2.4.0
+[1m[92m   Compiling[0m cpufeatures v0.3.1
+[1m[92m   Compiling[0m rfd v0.16.0
+[1m[92m   Compiling[0m futures-sink v0.3.34
+[1m[92m   Compiling[0m tokio-util v0.7.19
+[1m[92m   Compiling[0m chacha20 v0.10.2
+[1m[92m   Compiling[0m windows-future v0.2.1
+[1m[92m   Compiling[0m hyper-rustls v0.27.9
+[1m[92m   Compiling[0m tower-http v0.6.11
+[1m[92m   Compiling[0m cfb v0.7.3
+[1m[92m   Compiling[0m rustls-platform-verifier v0.7.0
+[1m[92m   Compiling[0m windows-numerics v0.2.0
+[1m[92m   Compiling[0m windows-collections v0.2.0
+[1m[92m   Compiling[0m http-body-util v0.1.5
+[1m[92m   Compiling[0m keyboard-types v0.7.0
+[1m[92m   Compiling[0m open v5.4.3
+[1m[92m   Compiling[0m tauri-winrt-notification v0.8.1
+[1m[92m   Compiling[0m tempfile v3.27.0
+[1m[92m   Compiling[0m global-hotkey v0.8.0
+[1m[92m   Compiling[0m notify-rust v4.18.2
+[1m[92m   Compiling[0m reqwest v0.13.4
+[1m[92m   Compiling[0m windows v0.61.3
+[1m[92m   Compiling[0m infer v0.19.0
+[1m[92m   Compiling[0m zip v4.6.1
+[1m[92m   Compiling[0m rand v0.10.3
+[1m[92m   Compiling[0m harness-desktop v0.11.25 (D:\a\app\app\apps\desktop\src-tauri)
+[1m[92m   Compiling[0m encoding_rs v0.8.35
+[1m[92m   Compiling[0m os_pipe v1.2.3
+[1m[92m   Compiling[0m shared_child v1.1.2
+[1m[92m   Compiling[0m minisign-verify v0.2.5
+[1m[93mwarning[0m: harness-desktop@0.11.25: STATIC_VCRUNTIME is deprecated; use build.windows.staticVCRuntime in tauri.conf.json or tauri_build::WindowsAttributes::static_vc_runtime instead.
+[1m[92m   Compiling[0m keyring v3.6.3
+[1m[92m   Compiling[0m tauri-plugin-single-instance v2.4.4
+[1m[92m   Compiling[0m base64 v0.23.1
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 10m 30s
+       Built application at: D:\a\app\app\apps\desktop\src-tauri\target\release\harness-desktop.exe
+        Info Patching D:\a\app\app\apps\desktop\src-tauri\target\release\harness-desktop.exe with bundle type information: nsis
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\harness-desktop.exe
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\harness-desktop.exe with a custom signing command
+     Signing Output of signing command:
+[
+  {
+    "cloudName": "AzureCloud",
+    "homeTenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "id": "853e9c28-4860-4cc4-be2f-6e6821d8167b",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Azure subscription 1",
+    "state": "Enabled",
+    "tenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "user": {
+      "name": "82072f56-4742-4bcd-9077-d8c46b11b9bc",
+      "type": "servicePrincipal"
+    }
+  }
+]
+
+Artifact Signing
+
+Version: 1.0.128
+
+"Metadata": {
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "lobstack-signing",
+  "CertificateProfileName": "lobstack-public",
+  "ExcludeCredentials": []
+}
+
+Submitting digest for signing...
+
+OperationId 7f31114b-c943-4555-9a09-c1e33e063d88: InProgress
+
+Signing completed with status 'Succeeded' in 1.9156636s
+
+Successfully signed: D:\a\app\app\apps\desktop\src-tauri\target\release\harness-desktop.exe
+
+Number of files successfully Signed: 1
+Number of warnings: 0
+Number of errors: 0
+        Info Verifying NSIS package
+ Downloading https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.11/nsis-3.11.zip
+        Info validating hash
+        Info extracting NSIS
+ Downloading https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.5.3/nsis_tauri_utils.dll
+        Info validating hash
+        Info Target: x64
+File: D:\a\app\app\apps\desktop\src-tauri\resources\daemon\node_modules\@lydell\node-pty-win32-x64\prebuilds\win32-x64\conpty\conpty.dll
+Index  Algorithm  Timestamp    
+========================================
+0      sha256     RFC3161      
+
+Successfully verified: D:\a\app\app\apps\desktop\src-tauri\resources\daemon\node_modules\@lydell\node-pty-win32-x64\prebuilds\win32-x64\conpty\conpty.dll
+File: D:\a\app\app\apps\desktop\src-tauri\resources\daemon\node_modules\@lydell\node-pty-win32-x64\prebuilds\win32-x64\conpty\OpenConsole.exe
+Index  Algorithm  Timestamp    
+========================================
+0      sha256     RFC3161      
+
+Successfully verified: D:\a\app\app\apps\desktop\src-tauri\resources\daemon\node_modules\@lydell\node-pty-win32-x64\prebuilds\win32-x64\conpty\OpenConsole.exe
+File: D:\a\app\app\apps\desktop\src-tauri\resources\daemon\runtime\node.exe
+Index  Algorithm  Timestamp    
+========================================
+0      sha256     RFC3161      
+
+Successfully verified: D:\a\app\app\apps\desktop\src-tauri\resources\daemon\runtime\node.exe
+        Info Signing NSIS plugins
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\NSISdl.dll
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\NSISdl.dll with a custom signing command
+     Signing Output of signing command:
+[
+  {
+    "cloudName": "AzureCloud",
+    "homeTenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "id": "853e9c28-4860-4cc4-be2f-6e6821d8167b",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Azure subscription 1",
+    "state": "Enabled",
+    "tenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "user": {
+      "name": "82072f56-4742-4bcd-9077-d8c46b11b9bc",
+      "type": "servicePrincipal"
+    }
+  }
+]
+
+Artifact Signing
+
+Version: 1.0.128
+
+"Metadata": {
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "lobstack-signing",
+  "CertificateProfileName": "lobstack-public",
+  "ExcludeCredentials": []
+}
+
+Submitting digest for signing...
+
+OperationId b1fc4f2c-bd87-424b-9047-445a398dd9da: InProgress
+
+Signing completed with status 'Succeeded' in 1.8579368s
+
+Successfully signed: D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\NSISdl.dll
+
+Number of files successfully Signed: 1
+Number of warnings: 0
+Number of errors: 0
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\StartMenu.dll
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\StartMenu.dll with a custom signing command
+     Signing Output of signing command:
+[
+  {
+    "cloudName": "AzureCloud",
+    "homeTenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "id": "853e9c28-4860-4cc4-be2f-6e6821d8167b",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Azure subscription 1",
+    "state": "Enabled",
+    "tenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "user": {
+      "name": "82072f56-4742-4bcd-9077-d8c46b11b9bc",
+      "type": "servicePrincipal"
+    }
+  }
+]
+
+Artifact Signing
+
+Version: 1.0.128
+
+"Metadata": {
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "lobstack-signing",
+  "CertificateProfileName": "lobstack-public",
+  "ExcludeCredentials": []
+}
+
+Submitting digest for signing...
+
+OperationId 777d573f-d80c-4ab9-8df4-6968b45314b9: InProgress
+
+Signing completed with status 'Succeeded' in 1.9049536s
+
+Successfully signed: D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\StartMenu.dll
+
+Number of files successfully Signed: 1
+Number of warnings: 0
+Number of errors: 0
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\System.dll
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\System.dll with a custom signing command
+     Signing Output of signing command:
+[
+  {
+    "cloudName": "AzureCloud",
+    "homeTenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "id": "853e9c28-4860-4cc4-be2f-6e6821d8167b",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Azure subscription 1",
+    "state": "Enabled",
+    "tenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "user": {
+      "name": "82072f56-4742-4bcd-9077-d8c46b11b9bc",
+      "type": "servicePrincipal"
+    }
+  }
+]
+
+Artifact Signing
+
+Version: 1.0.128
+
+"Metadata": {
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "lobstack-signing",
+  "CertificateProfileName": "lobstack-public",
+  "ExcludeCredentials": []
+}
+
+Submitting digest for signing...
+
+OperationId 02c45fc2-6558-41f3-a418-9f449aedf483: InProgress
+
+Signing completed with status 'Succeeded' in 1.6961183s
+
+Successfully signed: D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\System.dll
+
+Number of files successfully Signed: 1
+Number of warnings: 0
+Number of errors: 0
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\nsDialogs.dll
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\nsDialogs.dll with a custom signing command
+     Signing Output of signing command:
+[
+  {
+    "cloudName": "AzureCloud",
+    "homeTenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "id": "853e9c28-4860-4cc4-be2f-6e6821d8167b",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Azure subscription 1",
+    "state": "Enabled",
+    "tenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "user": {
+      "name": "82072f56-4742-4bcd-9077-d8c46b11b9bc",
+      "type": "servicePrincipal"
+    }
+  }
+]
+
+Artifact Signing
+
+Version: 1.0.128
+
+"Metadata": {
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "lobstack-signing",
+  "CertificateProfileName": "lobstack-public",
+  "ExcludeCredentials": []
+}
+
+Submitting digest for signing...
+
+OperationId ea109541-408b-4818-a117-897f0b069309: InProgress
+
+Signing completed with status 'Succeeded' in 1.7301894s
+
+Successfully signed: D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\nsDialogs.dll
+
+Number of files successfully Signed: 1
+Number of warnings: 0
+Number of errors: 0
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\additional\nsis_tauri_utils.dll
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\additional\nsis_tauri_utils.dll with a custom signing command
+     Signing Output of signing command:
+[
+  {
+    "cloudName": "AzureCloud",
+    "homeTenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "id": "853e9c28-4860-4cc4-be2f-6e6821d8167b",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Azure subscription 1",
+    "state": "Enabled",
+    "tenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "user": {
+      "name": "82072f56-4742-4bcd-9077-d8c46b11b9bc",
+      "type": "servicePrincipal"
+    }
+  }
+]
+
+Artifact Signing
+
+Version: 1.0.128
+
+"Metadata": {
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "lobstack-signing",
+  "CertificateProfileName": "lobstack-public",
+  "ExcludeCredentials": []
+}
+
+Submitting digest for signing...
+
+OperationId c6e1c64e-7c53-4506-8297-0654740efff9: InProgress
+
+Signing completed with status 'Succeeded' in 1.7658435s
+
+Successfully signed: D:\a\app\app\apps\desktop\src-tauri\target\release\nsis\x64\Plugins\x86-unicode\additional/nsis_tauri_utils.dll
+
+Number of files successfully Signed: 1
+Number of warnings: 0
+Number of errors: 0
+     Running makensis to produce D:\a\app\app\apps\desktop\src-tauri\target\release\bundle\nsis\Lobstack_0.11.25_x64-setup.exe
+[
+  {
+    "cloudName": "AzureCloud",
+    "homeTenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "id": "853e9c28-4860-4cc4-be2f-6e6821d8167b",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Azure subscription 1",
+    "state": "Enabled",
+    "tenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "user": {
+      "name": "82072f56-4742-4bcd-9077-d8c46b11b9bc",
+      "type": "servicePrincipal"
+    }
+  }
+]
+
+Artifact Signing
+
+Version: 1.0.128
+
+"Metadata": {
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "lobstack-signing",
+  "CertificateProfileName": "lobstack-public",
+  "ExcludeCredentials": []
+}
+
+Submitting digest for signing...
+
+OperationId 3e3b6bf8-d38a-4a42-81ee-27364b3abab6: InProgress
+
+Signing completed with status 'Succeeded' in 1.7296952s
+
+Successfully signed: C:\Users\RUNNER~1\AppData\Local\Temp\nstF279.tmp
+
+Number of files successfully Signed: 1
+Number of warnings: 0
+Number of errors: 0
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\bundle\nsis\Lobstack_0.11.25_x64-setup.exe
+     Signing D:\a\app\app\apps\desktop\src-tauri\target\release\bundle\nsis\Lobstack_0.11.25_x64-setup.exe with a custom signing command
+     Signing Output of signing command:
+[
+  {
+    "cloudName": "AzureCloud",
+    "homeTenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "id": "853e9c28-4860-4cc4-be2f-6e6821d8167b",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Azure subscription 1",
+    "state": "Enabled",
+    "tenantId": "802d471b-d9dc-40da-97e5-063e402edf6e",
+    "user": {
+      "name": "82072f56-4742-4bcd-9077-d8c46b11b9bc",
+      "type": "servicePrincipal"
+    }
+  }
+]
+
+Artifact Signing
+
+Version: 1.0.128
+
+"Metadata": {
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "lobstack-signing",
+  "CertificateProfileName": "lobstack-public",
+  "ExcludeCredentials": []
+}
+
+Submitting digest for signing...
+
+OperationId 778af288-84c1-47fd-886a-6c8e13f2881b: InProgress
+
+Signing completed with status 'Succeeded' in 1.738868s
+
+Successfully signed: D:\a\app\app\apps\desktop\src-tauri\target\release\bundle/nsis/Lobstack_0.11.25_x64-setup.exe
+
+Number of files successfully Signed: 1
+Number of warnings: 0
+Number of errors: 0
+    Finished 1 bundle at:
+        D:\a\app\app\apps\desktop\src-tauri\target\release\bundle\nsis\Lobstack_0.11.25_x64-setup.exe
+
+    Finished 1 updater signature at:
+        D:\a\app\app\apps\desktop\src-tauri\target\release\bundle\nsis\Lobstack_0.11.25_x64-setup.exe.sig
+
