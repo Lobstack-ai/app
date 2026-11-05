@@ -1904,6 +1904,9 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // OS notifications and their permission prompt (UX 19). When to show one
+        // is the window's call (lib/notify.ts): only while you are elsewhere.
+        .plugin(tauri_plugin_notification::init())
         .plugin(kill_switch())
         .manage(DaemonProcess(Mutex::new(None)))
         .manage(DaemonToken(Mutex::new(None)))

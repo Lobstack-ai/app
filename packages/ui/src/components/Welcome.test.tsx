@@ -66,7 +66,7 @@ describe('picking a team on the welcome', () => {
 
   it('while one is being made, Skip and the other choices are off', () => {
     const html = renderToStaticMarkup(
-      <Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} initialMaking="sales" />,
+      <Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} initialMaking="team:sales" />,
     );
     expect(html).toMatch(/<button type="button" class="btn btn--quiet welcome__skip" disabled="">Skip<\/button>/);
     expect(html).toContain('Setting up your team…');

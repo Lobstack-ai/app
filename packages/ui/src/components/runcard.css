@@ -517,3 +517,29 @@
 .step__shot:hover {
   border-color: var(--text-faint);
 }
+
+/* ---- The working row (UX 5) ---------------------------------------- */
+
+/* The clock reads as part of the line, in figures that do not jitter as
+   they tick. Not shimmered: it is the one part that is plainly moving. */
+.run__clock {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.run__working {
+  min-width: 0;
+}
+
+.run__working .run__status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Stop is a real, secondary button: nothing about stopping is undone-proof,
+   so it wears no red. */
+.run__stopbtn {
+  flex: none;
+}

@@ -121,6 +121,24 @@ export const STARTER_JOBS: readonly StarterJob[] = [
   },
 ];
 
+/**
+ * The six jobs the welcome offers beside the teams (UX 7: one agent, one
+ * click). The everyday ones: code review is left to "See all", since the
+ * first screen is for people who have never met an agent.
+ */
+export const TOP_JOB_IDS = [
+  'sales-follow-up',
+  'support-inbox',
+  'weekly-report',
+  'reconcile-payouts',
+  'research-company',
+  'meeting-actions',
+] as const;
+
+export function topJobs(): StarterJob[] {
+  return TOP_JOB_IDS.map((id) => starterJob(id)).filter((j): j is StarterJob => j !== undefined);
+}
+
 export function starterJob(id: string): StarterJob | undefined {
   return STARTER_JOBS.find((j) => j.id === id);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useActions, useAppState } from './state/app.js';
-import { botById, channelById, totalPending, type AppState } from './state/store.js';
+import { activeBotId, botById, channelById, totalPending, waitingCount, type AppState } from './state/store.js';
 import { Rail } from './components/Rail.js';
 import { ThreadView } from './components/Thread.js';
 import { Drawer } from './components/Drawer.js';
@@ -17,11 +17,12 @@ import { ShareDialogHost } from './components/ShareDialog.js';
 import { SharedHistoryHost } from './components/SharedLine.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { TopBar, TopBarProvider, goToPlace } from './components/TopBar.js';
+import { runMenuCommand } from './lib/menuCommands.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Home } from './views/Home.js';
 import { Library } from './views/Library.js';
-import { AppsHost } from './views/apps/AppsWindow.js';
+import { AppsHost, AppsPage } from './views/apps/AppsWindow.js';
 import { Routines } from './views/Routines.js';
 import { Triggers } from './views/Triggers.js';
 import { Jobs } from './views/Jobs.js';
@@ -31,7 +32,8 @@ import { Runs } from './views/Runs.js';
 import { RunView } from './views/RunView.js';
 import { Tables } from './views/Tables.js';
 import { SettingsWindow } from './views/Settings.js';
-import { FirstBot } from './views/FirstBot.js';
+import { FirstBot, startJobAgent } from './views/FirstBot.js';
+import { starterJob } from './lib/starterJobs.js';
 import { NewChannel } from './views/NewChannel.js';
 import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
@@ -56,6 +58,7 @@ import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
+import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, regionKeysBlocked, skipToContent, stepAgent } from './lib/keyboardNav.js';
 import './App.css';
 
 /**
@@ -245,10 +248,12 @@ function page(state: AppState): JSX.Element {
     /* Settings is a dialog over the view (SettingsWindow below); the store
        never makes it the view, so this is only a fallback. */
     case 'settings':
-    /* The same for Apps & Skills (views/apps): a window, never the view. */
+    /* The old Connectors and Skills kinds become `apps` in the store; only a fallback. */
     case 'connectors':
     case 'skills':
       return <Home />;
+    case 'apps':
+      return <AppsPage />;
     case 'first_bot':
       return <FirstBot />;
     case 'new_channel':
@@ -341,6 +346,45 @@ export function App(): JSX.Element {
         terminalState.toggle();
         return;
       }
+      /*
+       * UX 22: F6 round the sidebar, the page and the message box; Alt+↑/↓
+       * (⌥ on a Mac) the agent above or below; Alt+Shift+↓ the next one
+       * waiting on you. lib/keyboardNav.ts leaves Alt+arrows alone in a text
+       * box, a list or a dialog, where they already mean something.
+       */
+      const nav = navKeyOf(e);
+      if (nav === 'nextRegion' || nav === 'prevRegion') {
+        // Nothing while a modal is open: F6 must not take focus out from under it.
+        const s = actions.store.getSnapshot();
+        const over = {
+          palette: s.paletteOpen,
+          settings: s.settings !== null,
+          appsOver: s.apps !== null && s.view.kind !== 'apps',
+          shortcutsSheet: shortcutsSheet.isOpen(),
+        };
+        if (regionKeysBlocked(over)) {
+          e.preventDefault();
+          return;
+        }
+        if (cycleRegion(nav === 'nextRegion' ? 1 : -1)) e.preventDefault();
+        return;
+      }
+      if (nav) {
+        const s = actions.store.getSnapshot();
+        if (s.paletteOpen || s.settings || shortcutsSheet.isOpen()) return;
+        e.preventDefault();
+        const ids = s.bots.filter((b) => !b.archived).map((b) => b.id);
+        // The agent whose own conversation is open; in a team's, nobody's.
+        const inTeam = s.thread ? channelById(s, s.thread.channelId)?.kind === 'channel' : false;
+        const current = inTeam ? null : activeBotId(s);
+        const to =
+          nav === 'nextNeedsYou'
+            ? nextNeedingAgent(ids, current, (id) => waitingCount(s, id))
+            : stepAgent(ids, current, nav === 'nextAgent' ? 1 : -1);
+        if (to && to !== current) void actions.openBot(to);
+        else if (nav === 'nextNeedsYou' && !to) actions.store.toast('info', 'No agent is waiting on you.');
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         actions.store.setPalette(!actions.store.getSnapshot().paletteOpen);
@@ -398,6 +442,13 @@ export function App(): JSX.Element {
           case 'canvas':
             toggleCanvas(actions.store.getSnapshot());
             break;
+          /* The File menu's keys (UX 11), through the same command the menu runs. */
+          case 'newConversation':
+            void runMenuCommand('file.newThread', { actions });
+            break;
+          case 'newAgent':
+            void runMenuCommand('file.newBot', { actions });
+            break;
           case 'back': {
             const place = navHistory.back();
             if (place) goToPlace(actions, place);
@@ -418,7 +469,8 @@ export function App(): JSX.Element {
         else if (s.settings) actions.store.closeSettings();
         /* Focus can be outside the window (a pressed button that went away): the sheet first, then the window. */
         else if (s.apps?.sheet) actions.store.setAppsSheet(null);
-        else if (s.apps) actions.store.closeApps();
+        else if (s.apps && s.view.kind === 'apps' && s.apps.page) actions.store.setAppsPage(null);
+        else if (s.apps && s.view.kind !== 'apps') actions.store.closeApps();
         else if (s.drawer) actions.setDrawer(null);
         else setNavOpen(false);
       }
@@ -469,14 +521,29 @@ export function App(): JSX.Element {
       <div className="shell">
         <TitleBar />
         <Welcome
-          onDone={() => actions.finishWelcome()}
+          onDone={() => {
+            actions.finishWelcome();
+            actions.setView({ kind: 'home' });
+          }}
           onStartTeam={async (templateId) => {
             // The team's home opens with "Ask your team anything" focused (createTeam).
             const made = await actions.createTeam(templateId);
             if (made.ok) actions.finishWelcome();
             return made;
           }}
-          onLostError={(message) => actions.store.toast('error', `Your team was not set up: ${message}`)}
+          onStartJob={async (jobId) => {
+            // Its conversation opens with the first task typed in the box (startJobAgent).
+            const job = starterJob(jobId);
+            if (!job) return { ok: false, message: 'That job is not on the list any more.' };
+            const made = await startJobAgent(actions, job);
+            if (made.ok) actions.finishWelcome();
+            return made;
+          }}
+          onBrowse={() => {
+            actions.finishWelcome();
+            actions.setView({ kind: 'first_bot', browse: true });
+          }}
+          onLostError={(message) => actions.store.toast('error', message)}
         />
         <Toasts />
       </div>
@@ -485,6 +552,17 @@ export function App(): JSX.Element {
 
   return (
     <div className="shell">
+    {/* UX 22: the window's first Tab stop, seen only when it has focus. */}
+    <a
+      className="skip-link"
+      href={`#${CONTENT_ID}`}
+      onClick={(e) => {
+        e.preventDefault();
+        skipToContent();
+      }}
+    >
+      Skip to content
+    </a>
     <TitleBar />
     <ComputerBar />
     <div className={`app${navOpen ? ' is-nav-open' : ''}`}>
@@ -498,7 +576,8 @@ export function App(): JSX.Element {
       <main className="centre" aria-label="Workspace content">
         <TopBarProvider>
           <TopBar />
-          <div className="centre__view">
+          {/* Where Skip to content and F6 land: the page, so the next Tab is its first control. */}
+          <div className="centre__view" id={CONTENT_ID} tabIndex={-1}>
             <SharedBanner />
             <Centre />
           </div>

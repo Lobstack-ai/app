@@ -216,6 +216,62 @@
   white-space: nowrap;
 }
 
+/* An agent's name and, beside it, what it is doing (UX 18). */
+.rail-row__label {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-row__label > .rail-row__name {
+  flex: 0 1 auto;
+}
+
+/* Something it said that you have not opened: the name in full ink, bold. */
+.rail-row__name.is-unread {
+  color: var(--text);
+  font-weight: var(--w-semi);
+}
+
+/* Working: three small dots that rise in turn. Ink, never gold. */
+.rail-working {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.rail-working > i {
+  width: 3px;
+  height: 3px;
+  border-radius: var(--r-full);
+  background: var(--text-muted);
+  animation: rail-working var(--loop-dots) var(--ease-move) infinite;
+}
+
+.rail-working > i:nth-child(2) {
+  animation-delay: calc(var(--loop-dots) / 6);
+}
+
+.rail-working > i:nth-child(3) {
+  animation-delay: calc(var(--loop-dots) / 3);
+}
+
+@keyframes rail-working {
+  0%, 60%, 100% { opacity: 0.35; transform: none; }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+
+/* Still under reduced motion: the same three dots, all lit. */
+@media (prefers-reduced-motion: reduce) {
+  .rail-working > i {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+
 .rail-row__glyph {
   display: grid;
   place-items: center;
@@ -388,6 +444,15 @@
   width: 40px;
   height: 40px;
   padding: 0;
+}
+
+.rail.is-collapsed .rail-working {
+  display: none;
+}
+
+.rail.is-collapsed .rail-row__label {
+  flex: none;
+  gap: 0;
 }
 
 .rail.is-collapsed .rail-row__name {
@@ -689,6 +754,18 @@
 
 /* A count for somewhere you are not. Quieter than the one on a bot row, which
    is about the workspace you are in and therefore actionable right now. */
+/*
+ * Needs you (UX 18): the count in the strongest neutral there is -- ink on
+ * paper, paper on ink -- so it is the first thing read down the rail. Not
+ * gold: gold means a yes has been given, and this is one still owed.
+ */
+.badge--needs {
+  background: var(--text);
+  box-shadow: none;
+  color: var(--bg);
+  font-weight: var(--w-semi);
+}
+
 .badge--quiet {
   background: var(--surface-hover);
   color: var(--text-faint);

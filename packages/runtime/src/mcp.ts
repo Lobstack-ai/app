@@ -72,6 +72,12 @@ export interface McpTool {
   parameters: Record<string, unknown>;
   /** From the server's own annotation. Absent means "assume it writes". */
   readOnly: boolean;
+  /**
+   * True only when the server annotates the tool `destructiveHint: true`.
+   * Absent is not "safe": the MCP default is unhelpful (true for every
+   * unannotated write), so silence is left for the daemon to decide.
+   */
+  destructive?: boolean;
 }
 
 export interface McpServerStatus {
@@ -176,7 +182,7 @@ interface ListedTool {
   name: string;
   description?: string;
   inputSchema?: unknown;
-  annotations?: { readOnlyHint?: boolean };
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }
 
 const MAX_TOOL_PAGES = 50;
@@ -414,6 +420,7 @@ export class McpPool {
           // `readOnlyHint` is the server's own claim about its tool. Absent is
           // treated as "writes", which is the safe direction to be wrong in.
           readOnly: t.annotations?.readOnlyHint === true,
+          ...(t.annotations?.readOnlyHint !== true && t.annotations?.destructiveHint === true ? { destructive: true } : {}),
         }));
 
       this.servers.set(name, { spec, client, tools });

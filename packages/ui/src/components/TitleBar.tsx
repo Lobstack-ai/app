@@ -30,9 +30,13 @@ export function TitleBar(): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const rail = useRail();
-  const [kind, setKind] = useState<ChromeKind | null>(null);
-  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const mac = isMacPlatform();
+  // Drawn in the first frame, not after the shell answers (UX 1): the bar
+  // arriving a beat late pushed the whole app down 34px. The guess only ever
+  // differs from the answer in whether there are window buttons, which sit
+  // inside the same 34px.
+  const [kind, setKind] = useState<ChromeKind | null>(() => guessChrome(mac));
+  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
 
   useEffect(() => {
     let live = true;
@@ -42,9 +46,7 @@ export function TitleBar(): JSX.Element | null {
       // one is the shell's, and a tab has none to borrow.
       // `?chrome=custom` in a dev tab draws the Windows title bar, so it can be
       // looked at and screenshotted without a Windows machine.
-      const asked = new URLSearchParams(globalThis.location?.search ?? '').get('chrome');
-      if (k === 'browser' && (asked === 'custom' || asked === 'framed')) setKind(asked);
-      else setKind(k === 'browser' && mac ? 'native' : k);
+      setKind(resolveChrome(k, mac, askedChrome()));
     });
     return () => {
       live = false;
@@ -84,6 +86,26 @@ export function TitleBar(): JSX.Element | null {
 
   if (kind === null || kind === 'native') return null;
   return <MenuRow menus={menus} mac={mac} chrome={kind} onRun={run} />;
+}
+
+/** `?chrome=custom|framed` in a browser tab, for looking at another platform's bar. */
+function askedChrome(): ChromeKind | null {
+  const asked = new URLSearchParams(globalThis.location?.search ?? '').get('chrome');
+  return asked === 'custom' || asked === 'framed' ? asked : null;
+}
+
+/** What the shell's answer means here: a browser tab on a Mac borrows no menu bar. */
+export function resolveChrome(k: ChromeKind, mac: boolean, asked: ChromeKind | null): ChromeKind {
+  if (k === 'browser' && asked) return asked;
+  return k === 'browser' && mac ? 'native' : k;
+}
+
+/**
+ * The first frame's answer, before the shell has said anything. On a Mac
+ * nothing is drawn either way; anywhere else a bar is, so draw it now.
+ */
+export function guessChrome(mac: boolean, asked: ChromeKind | null = askedChrome()): ChromeKind {
+  return asked ?? (mac ? 'native' : 'framed');
 }
 
 /* ------------------------------------------------------------------ */

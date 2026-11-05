@@ -6,7 +6,9 @@ import { combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditU
 import type { ModelDescriptor, Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { openUrl } from '../lib/openUrl.js';
 import { useActions, useAppState, useSimple } from '../state/app.js';
+import { receiptLine, receiptSteps } from '../lib/receipt.js';
 import { stepLabel } from '../lib/toolNames.js';
+import { workingLine } from '../lib/working.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
 import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
 import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
@@ -172,7 +174,8 @@ function StepRow({
   const failed = step.kind === 'error' || toolCall?.ok === false;
   // One function decides the word, here and in the run's footer and in Spend.
   // "saved" is only ever earned by a baseline the caller named.
-  const saving = describeSaving(step);
+  // Simple mode's steps (the receipt opened, UX 21) say what was done, not what each cost.
+  const saving = simple ? null : describeSaving(step);
   const remembered = rememberedBy(toolCall);
 
   const line = (
@@ -203,7 +206,7 @@ function StepRow({
       {/* The model id per step is for advanced mode; simple keeps "Routed to …" under the reply. */}
       <span className="step__model">{simple || plain ? '' : step.model ?? ''}</span>
       <span className="step__cost">
-        {step.costUsd > 0 ? formatUsd(step.costUsd) : ''}
+        {step.costUsd > 0 && !simple ? formatUsd(step.costUsd) : ''}
         {/* Only the Gateway's own figure goes unmarked. */}
         {step.costUsd > 0 && step.costBasis !== 'metered' && !simple && !plain ? <span className="step__est"> estimated</span> : null}
       </span>
@@ -372,23 +375,57 @@ export function RunCard({ run, quiet = false }: {
     // plain name ("Used request login") reads as machinery, so it is just
     // "Working on it…".
     const plain = latest ? stepLabel(latest.summary, detail?.toolCalls.find((t) => t.stepId === latest.id)) : null;
-    const now =
-      run.status === 'running' || run.status === 'queued'
-        ? plain
-          ? plain.startsWith('Used ')
-            ? 'Working on it…'
-            : `${plain}…`
-          : null
-        : run.status === 'done' || run.status === 'failed'
-          ? null
-          : status.label;
+    const working = run.status === 'running' || run.status === 'queued';
+    const now = working ? null : run.status === 'done' || run.status === 'failed' ? null : status.label;
     const replay = !live && steps.some((s) => s.screenshotSha);
     const browsing = live && steps.some((s) => s.summary.startsWith('browser/browser_'));
-    if (!now && !replay && flagged === 0 && !run.error) return null;
+    /*
+     * UX 21: a finished reply has one muted receipt -- what it read, what it
+     * changed, how long -- counted from its own steps. It is the reply's
+     * Details too: clicking it opens the steps in plain words. One line, not
+     * a receipt and a Details.
+     */
+    const receipt = run.status === 'done' && detail ? receiptLine(run, detail.toolCalls) : null;
+    if (!working && !now && !replay && flagged === 0 && !run.error && !receipt) return null;
     return (
-      <section className={`run run--${run.status} run--simple`}>
-        {now || replay || live ? (
+      <section className={`run run--${run.status} run--simple${open ? ' is-open' : ''}`}>
+        {receipt ? (
+          <button
+            type="button"
+            className="run__details run__receipt"
+            onClick={() => void actions.toggleRun(run.id)}
+            aria-expanded={open}
+            title={open ? 'Hide the steps' : 'See the steps'}
+          >
+            <span className="run__caret" aria-hidden="true">
+              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </span>
+            {receipt}
+          </button>
+        ) : null}
+        {receipt && open ? (
+          <div className="run__body">
+            {receiptSteps(steps).length === 0 ? (
+              <p className="run__loading">It answered straight away, without any steps.</p>
+            ) : (
+              <ol className="steps">
+                {receiptSteps(steps).map((step, i) => (
+                  <StepRow
+                    key={step.id}
+                    step={step}
+                    index={i + 1}
+                    toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
+                    runId={run.id}
+                    plain
+                  />
+                ))}
+              </ol>
+            )}
+          </div>
+        ) : null}
+        {working || now || replay || live ? (
           <div className="run__head">
+            {working ? <WorkingNow run={run} step={plain} /> : null}
             {now ? (
               <p className={`run__line run__line--${status.tone} run__line--plain`} aria-live="polite">
                 <span className={live ? 'shimmer run__status' : 'run__status'}>{now}</span>
@@ -404,11 +441,7 @@ export function RunCard({ run, quiet = false }: {
                 Replay the Browser
               </button>
             ) : null}
-            {live ? (
-              <button type="button" className="run__stop" onClick={() => void actions.interrupt(run.id)}>
-                Stop
-              </button>
-            ) : null}
+            {live ? <StopButton runId={run.id} /> : null}
           </div>
         ) : null}
         {flagged > 0 ? (
@@ -559,6 +592,45 @@ function SavingLine({ steps }: { steps: readonly Step[] }): JSX.Element | null {
  * each step by a plain name (its id and model on hover), the tokens and the
  * way into the whole run.
  */
+/**
+ * The working row (UX 5): the step in plain words, or "Working", and from
+ * three seconds a stopwatch. Only the words are a live region; a clock read
+ * out every second would drown everything else a screen reader says.
+ */
+function WorkingNow({ run, step }: { run: Run; step: string | null }): JSX.Element {
+  const elapsed = useElapsed(run);
+  const { what, clock } = workingLine(step, elapsed);
+  return (
+    <p className="run__line run__line--quiet run__line--plain run__working">
+      <span className="shimmer run__status" aria-live="polite">
+        {what}
+      </span>
+      {clock ? (
+        <span className="run__clock" role="timer" aria-label={`${clock} so far`}>
+          {' · '}
+          {clock}
+        </span>
+      ) : null}
+    </p>
+  );
+}
+
+/** Stop, as a real button. Esc in an empty composer presses it too (Composer.tsx). */
+function StopButton({ runId }: { runId: string }): JSX.Element {
+  const actions = useActions();
+  return (
+    <button
+      type="button"
+      className="btn btn--sm run__stopbtn"
+      aria-keyshortcuts="Escape"
+      title="Stop (Esc in the message box)"
+      onClick={() => void actions.interrupt(runId)}
+    >
+      Stop
+    </button>
+  );
+}
+
 function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged: number }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -577,18 +649,13 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
    * know at a glance. While it works with no step to name, nothing: the
    * reply's own "Working" already says so, as in Simple.
    */
-  const now =
-    run.status === 'running' || run.status === 'queued'
-      ? doing && !doing.startsWith('Used ')
-        ? `${doing}…`
-        : null
-      : run.status === 'done'
-        ? null
-        : status.label;
+  const working = run.status === 'running' || run.status === 'queued';
+  const now = working || run.status === 'done' ? null : status.label;
 
   return (
     <section className={`run run--${run.status} run--quiet${open ? ' is-open' : ''}`}>
       <div className="run__head">
+        {working ? <WorkingNow run={run} step={doing} /> : null}
         {now ? (
           <span className={`run__line run__line--${status.tone} run__line--plain`} aria-live="polite">
             <span className={live ? 'shimmer run__status' : 'run__status'}>{now}</span>
@@ -615,11 +682,7 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
             Replay the Browser
           </button>
         ) : null}
-        {live ? (
-          <button type="button" className="run__stop" onClick={() => void actions.interrupt(run.id)}>
-            Stop
-          </button>
-        ) : null}
+        {live ? <StopButton runId={run.id} /> : null}
       </div>
 
       {flagged > 0 ? (

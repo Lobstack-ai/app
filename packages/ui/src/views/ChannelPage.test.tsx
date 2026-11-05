@@ -1,4 +1,4 @@
-import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
+import { CHANNEL_TEAM_DEFAULTS, teamTemplate } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Channel, ChannelOverview } from '@harness/core';
@@ -60,8 +60,8 @@ describe("the fixtures' #ops overview", () => {
     const { overview } = await ops(true);
     expect(overview.waiting.map((w) => w.kind)).toEqual(['approval', 'question', 'question']);
     expect(overview.waiting.some((w) => w.kind === 'question' && w.choices.length === 3)).toBe(true);
-    const status = Object.fromEntries(overview.members.map((m) => [m.botId, m.activity?.state ?? (m.waiting ? 'waiting' : 'free')]));
-    expect(status).toEqual({ bot_repo: 'waiting', bot_triage: 'working', bot_ledger: 'working', bot_sales: 'free' });
+    const status = Object.fromEntries(overview.members.map((m) => [m.botId, m.activity?.state ?? (m.waiting ? 'waiting' : 'ready')]));
+    expect(status).toEqual({ bot_repo: 'waiting', bot_triage: 'working', bot_ledger: 'working', bot_sales: 'ready' });
     /* Pipeline's offer in "Who is late paying?" is not a question waiting on you. */
     expect(overview.waiting.some((w) => w.kind === 'question' && w.botId === 'bot_sales')).toBe(false);
   });
@@ -84,7 +84,7 @@ describe('a channel home', () => {
     /* Its latest step, in plain words (stepLabel reads update_brief's arguments). */
     expect(html).toContain('Added an open question');
     expect(html).toContain('Waiting on you');
-    expect(html).toContain('>Free<');
+    expect(html).toContain('>Ready<');
   });
 
   it('lists what is waiting on you: the approval card and the question with its way to answer', async () => {
@@ -129,8 +129,9 @@ describe('a channel home', () => {
 
   it('says an approval waiting on you in plain words in Advanced too', async () => {
     const html = (await ops(false)).html((o, c) => <ChannelHome channel={c} overview={o} />);
-    expect(html).toContain('Use GitHub: rerun workflow');
-    expect(html).not.toContain('>github/rerun_workflow<');
+    // UX 15: the plain card leads with its sentence; the tool is behind Show details.
+    expect(html).toContain('Show details');
+    expect(html).not.toContain('github/rerun_workflow');
     expect(html).toContain('Open the conversation');
   });
 
@@ -178,7 +179,7 @@ describe('the team strip in a channel conversation', () => {
     const html = (await ops(true)).html((o) => <ChannelTeamBarView overview={o} />);
     expect(html).toContain('aria-label="Repo Watcher, needs you"');
     expect(html).toContain('aria-label="Ledger, working"');
-    expect(html).toContain('aria-label="Pipeline, free"');
+    expect(html).toContain('aria-label="Pipeline, ready"');
     expect(html).toContain('aria-label="Waiting on you: 3"');
     expect(html).toContain('<span class="team-waiting__n">3</span>');
   });
@@ -241,5 +242,24 @@ describe('answering a question with choices from Waiting on you', () => {
     expect(thread.messages.at(-1)!.authorId).toBe(q.botId);
     const after = await transport.request('channel.overview', { channelId: 'ch_ops' });
     expect(after.waiting.some((w) => w.kind === 'question' && w.messageId === q.messageId)).toBe(false);
+  });
+});
+
+describe('what to ask next (UX 8)', () => {
+  it("a new team's home offers its template's next questions under the Ask box", async () => {
+    const { html } = await ops(true);
+    const sales: Channel = { ...CHANNEL_TEAM_DEFAULTS, id: 'ch_sales', workspaceId: 'ws', kind: 'channel', name: 'sales', memberBotIds: ['bot_ledger'], archived: false, createdAt: new Date().toISOString(), purpose: teamTemplate('sales')!.purpose };
+    const out = html((o) => <ChannelHome channel={sales} overview={{ ...o, channel: sales, threads: [], waiting: [] }} />);
+    expect(out).toContain('aria-label="Things to ask"');
+    for (const q of teamTemplate('sales')!.next) expect(out).toContain(`>${q}</button>`);
+  });
+
+  it('hides them once the team has conversations, and while they are loading', async () => {
+    const { html } = await ops(true);
+    const sales: Channel = { ...CHANNEL_TEAM_DEFAULTS, id: 'ch_sales', workspaceId: 'ws', kind: 'channel', name: 'sales', memberBotIds: ['bot_ledger'], archived: false, createdAt: new Date().toISOString() };
+    const busy = html((o) => <ChannelHome channel={sales} overview={{ ...o, channel: sales }} />);
+    expect(busy).not.toContain('Things to ask');
+    const loading = html(() => <ChannelHome channel={sales} overview={null} />);
+    expect(loading).not.toContain('Things to ask');
   });
 });

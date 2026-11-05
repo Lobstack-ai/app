@@ -66,20 +66,25 @@ export function useImprovements(botId: Id): { list: List | null; reload: () => v
 
 /** Suggestions waiting, per bot, for Home › Needs you. Empty when Bots that learn is off. */
 export function useImprovementCounts(): Record<Id, number> {
+  return useImprovementCountsLoaded() ?? NO_COUNTS;
+}
+
+const NO_COUNTS: Record<Id, number> = {};
+
+/** The same, or null while it has not been read yet (Home waits on it). */
+export function useImprovementCountsLoaded(): Record<Id, number> | null {
   const actions = useActions();
   const state = useAppState();
   const on = state.workspace?.labsLearning !== false;
-  const [counts, setCounts] = useState<Record<Id, number>>({});
   useEffect(() => {
-    if (!on) {
-      setCounts({});
-      return;
-    }
-    const load = (): void => void actions.ask('improvements.counts', {}).then((c) => c && setCounts(c.byBot));
+    const load = (): void => void actions.refreshImprovementCounts();
+    // Fresh on every Home visit and when the switch moves; boot read the first.
     load();
+    if (!on) return undefined;
     return actions.listen('improvements.updated', load);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actions, on]);
-  return counts;
+  return state.improvementCounts;
 }
 
 /** Where a suggestion applies, when it is not just this bot. */

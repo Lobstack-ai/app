@@ -19,6 +19,7 @@ import { TopBarActions } from './TopBar.js';
 import { ConversationsButton } from './Conversations.js';
 import { SecureFormCards } from './SecureForm.js';
 import { SecureRequestCards } from './CredentialForms.js';
+import { BottomFollow } from '../lib/followBottom.js';
 import './thread.css';
 
 function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
@@ -234,7 +235,6 @@ const REPO_PANEL_ID = 'thread-repo-panel';
 export function ThreadView(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const bottom = useRef<HTMLDivElement>(null);
   const [repoOpen, setRepoOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -249,11 +249,27 @@ export function ThreadView(): JSX.Element {
   const [changesOpen, setChangesOpen] = useState(false);
   useEffect(() => setChangesOpen(false), [thread?.id]);
 
+  /*
+   * UX 3: follow the bottom only while the reader is there (lib/followBottom.ts).
+   * A new message used to jump the list to the bottom whoever wrote it and
+   * wherever the reader was; now only the person's own message does, and a
+   * reply arriving while they read further up raises a pill instead.
+   */
+  const follow = useRef<BottomFollow | null>(null);
+  const [unseen, setUnseen] = useState(false);
+  const seen = useRef<{ thread: string | null; count: number }>({ thread: null, count: 0 });
   useEffect(() => {
+    const ids = state.messageIds;
+    const was = seen.current;
+    seen.current = { thread: thread?.id ?? null, count: ids.length };
+    const f = follow.current;
+    if (!f || was.thread !== (thread?.id ?? null) || ids.length <= was.count) return;
     // A message asked for by a search or a link wins over "newest at the bottom".
     if (state.focusMessageId) return;
-    bottom.current?.scrollIntoView({ block: 'end' });
-  }, [state.messageIds.length, thread?.id, state.focusMessageId]);
+    const newest = actions.store.getMessage(ids[ids.length - 1]!);
+    if (newest?.authorKind === 'human') f.pin();
+    else f.arrived();
+  }, [state.messageIds, thread?.id, state.focusMessageId, actions]);
 
   /* Bring the asked-for message into view once it is on the page, mark it for
      a moment so the eye finds it, then let go of the request. */
@@ -262,6 +278,7 @@ export function ThreadView(): JSX.Element {
     if (!id) return undefined;
     const el = list.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
     if (!el) return undefined;
+    follow.current?.release();
     el.scrollIntoView({ block: 'center' });
     el.classList.add('is-focus');
     actions.store.set({ focusMessageId: null });
@@ -327,25 +344,33 @@ export function ThreadView(): JSX.Element {
    * under a reply that has already arrived, and a card that renders below the
    * fold is one nobody answers. Watching the list's height catches every one of
    * those without knowing what caused it -- but only while the reader is
-   * already near the bottom, so scrolling back to re-read is never yanked away.
+   * pinned to the bottom, so scrolling back to re-read is never yanked away.
    */
   useEffect(() => {
     const box = scroller.current;
     const inner = list.current;
-    if (!box || !inner || typeof ResizeObserver === 'undefined') return undefined;
-    let near = true;
-    const onScroll = (): void => {
-      near = box.scrollHeight - box.clientHeight - box.scrollTop < 160;
-    };
+    if (!box || !inner) return undefined;
+    const f = new BottomFollow(box, setUnseen);
+    follow.current = f;
+    setUnseen(false);
+    // A thread opens at its newest line.
+    f.pin();
+    const onScroll = (): void => f.scrolled();
     box.addEventListener('scroll', onScroll, { passive: true });
-    const ro = new ResizeObserver(() => {
-      if (near) box.scrollTop = box.scrollHeight;
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => f.resized());
+    ro?.observe(inner);
+    ro?.observe(box);
+    // A reply growing while the reader is further up: the pill says so.
+    const off = actions.listen('message.delta', (p) => {
+      if (p.threadId === thread?.id) f.arrived();
     });
-    ro.observe(inner);
     return () => {
-      ro.disconnect();
+      ro?.disconnect();
       box.removeEventListener('scroll', onScroll);
+      off();
+      if (follow.current === f) follow.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thread?.id]);
 
   if (!thread) {
@@ -540,8 +565,19 @@ export function ThreadView(): JSX.Element {
           {offerSkill ? (
             <SkillHint key={`${thread.id}:hint`} threadId={thread.id} title={title} />
           ) : null}
-          <div ref={bottom} />
         </div>
+        {unseen ? (
+          <div className="thread-newpill">
+            <button
+              type="button"
+              className="thread-newpill__btn"
+              onClick={() => follow.current?.pin()}
+              aria-label="Jump to the new reply"
+            >
+              New reply <span aria-hidden="true">↓</span>
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <Composer />

@@ -37,13 +37,16 @@ function render(node: ReactNode, simple: boolean, channels: Channel[] = [channel
 
 describe('the rail', () => {
   /* "Teams" with its "+" even before there is one: starting a team has one obvious way in, in both modes. */
-  it('in simple mode: agents, Teams with a way to start one, and one Connect Apps row in place of Tools', () => {
+  it('in simple mode: agents, Teams with a way to start one, and one Apps row in place of Tools', () => {
     const html = render(<Rail />, true, []);
     expect(html).toContain('Agents');
     expect(html).toContain('>Teams<');
     expect(html).toContain('aria-label="Start a team"');
     expect(html).not.toContain('Channels');
-    expect(html).toContain('Connect Apps');
+    // "Apps", not "Connect Apps" with suggested marks: agents ask for an app when a task needs one (UX 10).
+    expect(html).toContain('>Apps<');
+    expect(html).not.toContain('Connect Apps');
+    expect(html).not.toContain('rail-apps');
     expect(html).not.toContain('>Tools<');
     // Automations, Activity and Settings stay.
     for (const label of ['Automations', 'Activity', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
@@ -90,8 +93,9 @@ describe('Settings → Show advanced', () => {
 });
 
 describe('rooms keep their names in simple mode', () => {
-  it('relabels nothing now that Tools is the Apps & Skills window', () => {
+  it('relabels only Runs, which in Simple is the timeline of what got done (UX 15)', () => {
     expect(roomLabel('automations', 'Automations', true)).toBe('Automations');
-    expect(roomLabel('runs', 'Runs', true)).toBe('Runs');
+    expect(roomLabel('runs', 'Runs', true)).toBe('What got done');
+    expect(roomLabel('runs', 'Runs', false)).toBe('Runs');
   });
 });

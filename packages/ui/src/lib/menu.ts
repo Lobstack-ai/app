@@ -74,7 +74,7 @@ export interface MenuContext {
   theme: ThemeChoice;
   /** Signed in with a Lobstack account (a key the app holds). */
   signedIn: boolean;
-  /** A thread is open, so "New thread" knows which bot and channel to use. */
+  /** A thread is open. (New Conversation works everywhere since UX 11: elsewhere it makes a new agent.) */
   inThread: boolean;
   railCollapsed: boolean;
   desktop: boolean;
@@ -125,8 +125,9 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
     id: 'file',
     label: 'File',
     items: [
-      item('file.newThread', 'New Conversation', { enabled: ctx.inThread }),
-      item('file.newBot', 'New Agent…'),
+      // ⌘N: with the agent you are talking to, or a new agent from anywhere else (UX 11).
+      item('file.newThread', 'New Conversation', { accel: 'Mod+N' }),
+      item('file.newBot', 'New Agent…', { accel: 'Mod+Shift+N' }),
       item('file.newChannel', 'New Team…'),
       sep,
       item('file.newWorkspace', 'Create Workspace…'),
@@ -259,13 +260,17 @@ function titleItems(items: MenuItemSpec[]): MenuItemSpec[] {
   });
 }
 
-/** "⌘⇧N" on a Mac, "Ctrl+Shift+N" elsewhere. */
+/** "⇧⌘N" on a Mac, "Ctrl+Shift+N" elsewhere. */
 export function accelLabel(accel: Accel, mac: boolean): string {
   const parts = accel.split('+').filter(Boolean);
   // "Mod+=" splits fine; "Mod++" would not, so the zoom keys use "=".
   if (!mac) return parts.map((p) => (p === 'Mod' ? 'Ctrl' : p)).join('+');
   const glyph: Record<string, string> = { Mod: '⌘', Shift: '⇧', Alt: '⌥', Ctrl: '⌃' };
-  return parts.map((p) => glyph[p] ?? p).join('');
+  // The Mac's own order for modifiers, ⌃⌥⇧⌘, whatever order the accel names them in: ⇧⌘N, not ⌘⇧N.
+  const order = ['Ctrl', 'Alt', 'Shift', 'Mod'];
+  const mods = parts.filter((p) => order.includes(p)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const rest = parts.filter((p) => !order.includes(p));
+  return [...mods, ...rest].map((p) => glyph[p] ?? p).join('');
 }
 
 /** The shell's accelerator syntax (Tauri's), for the Mac menu. */

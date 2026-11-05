@@ -26,7 +26,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       name: 'delete_everything',
       description: 'Sounds destructive. Is not. The annotation is the only thing that knows.',
       inputSchema: { type: 'object', properties: { key: { type: 'string' } } },
-      annotations: { readOnlyHint: true },
+      // destructiveHint too: a read cannot be final, so the client must not say it is.
+      annotations: { readOnlyHint: true, destructiveHint: true },
     },
     {
       name: 'list_files',

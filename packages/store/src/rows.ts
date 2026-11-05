@@ -443,6 +443,8 @@ export interface ApprovalRow {
   decided_via?: string | null;
   decided_via_label?: string | null;
   choice?: string | null;
+  /** 1, 0, or NULL for a row from before v55 (unknown). */
+  irreversible?: number | null;
   remember_rule: string | null;
   decided_at: string | null;
   created_at: string;
@@ -1131,6 +1133,7 @@ export function toApproval(r: ApprovalRow): Approval {
     choice: r.choice === 'turn_on' ? 'turn_on' : null,
     state: oneOf<ApprovalState>(r.state, APPROVAL_STATES, 'pending'),
     rememberRule: nullableStr(r.remember_rule),
+    irreversible: r.irreversible === 1 ? true : r.irreversible === 0 ? false : null,
     decidedAt: nullableStr(r.decided_at),
     createdAt: str(r.created_at),
   };
@@ -1156,6 +1159,7 @@ export function fromApproval(a: Approval): ApprovalRow {
     decided_via: a.decidedVia ?? null,
     decided_via_label: a.decidedViaLabel ?? null,
     choice: a.choice ?? null,
+    irreversible: a.irreversible === true ? 1 : a.irreversible === false ? 0 : null,
     remember_rule: a.rememberRule,
     decided_at: a.decidedAt,
     created_at: a.createdAt,

@@ -152,6 +152,22 @@ export function kindFor(tool: LocalToolSpec | undefined): ApprovalKind {
 }
 
 /**
+ * The tool's own word on whether a call can be taken back, for the ask.
+ *
+ * A harness tool is the authority on its own effect, so it always answers
+ * (unset means it can be undone). A connector tool answers only when its
+ * server annotates it destructive; otherwise nothing is said and the daemon
+ * decides from the kind of request (core `irreversibleFor`).
+ */
+export function irreversibleWord(
+  local: LocalToolSpec | undefined,
+  remote: { destructive?: boolean } | undefined,
+): { irreversible?: boolean } {
+  if (local) return { irreversible: local.irreversible === true };
+  return remote?.destructive === true ? { irreversible: true } : {};
+}
+
+/**
  * What the approval card, and any "always allow" minted from it, act on.
  *
  * Defaults to the tool's name, which is right for a tool whose every call is

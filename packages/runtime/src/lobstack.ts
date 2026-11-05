@@ -53,6 +53,7 @@ import {
   describeError,
   freshState,
   kindFor,
+  irreversibleWord,
   localToolOutput,
   remoteToolOutput,
   connectorNote,
@@ -765,6 +766,8 @@ class LobstackSession implements RuntimeSession {
         fingerprint: remote ? callFingerprint(parsed, remote.parameters) : null,
         detail: body.detail,
         readOnly,
+        // The tool's own word on whether this can be taken back (core irreversible.ts).
+        ...irreversibleWord(local, remote),
         canRememberForSession: true,
         server: remote?.server ?? null,
         args: parsed,

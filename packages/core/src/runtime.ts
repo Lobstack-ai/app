@@ -74,6 +74,13 @@ export interface LocalToolSpec {
   /** True when the tool cannot change anything, so it never needs approval. */
   readOnly: boolean;
   /**
+   * True when a call cannot be taken back: it deletes something, or it sends
+   * something out of the app. Shown on the approval card as "This can't be
+   * undone." Omitted means it can be (a harness tool is the authority on its
+   * own effect, so its name is never read for this).
+   */
+  irreversible?: boolean;
+  /**
    * What the approval card should call this, when "a tool ran" is not specific
    * enough to decide on.
    *
@@ -230,6 +237,13 @@ export interface PermissionAsk {
   detail: string;
   /** The runtime's own read-only determination. Never guessed from the name. */
   readOnly: boolean;
+  /**
+   * The tool's own word on whether the call can be taken back: always set for
+   * a harness tool, set for a connector tool only when its server annotates it
+   * `destructiveHint: true`. Undefined when the tool said nothing; the daemon
+   * then decides from the kind of request (`irreversibleFor`).
+   */
+  irreversible?: boolean;
   /** True when the runtime says a session-wide "always allow" is meaningful. */
   canRememberForSession: boolean;
   /** MCP server name when applicable. */

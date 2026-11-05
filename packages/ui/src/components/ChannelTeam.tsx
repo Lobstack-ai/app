@@ -214,12 +214,12 @@ function useDismiss(open: boolean, close: () => void): React.RefObject<HTMLDivEl
   return box;
 }
 
-const TONE_WORDS: Record<MemberStatus['tone'], string> = { working: 'working', waiting: 'needs you', free: 'free' };
+const TONE_WORDS: Record<MemberStatus['tone'], string> = { working: 'working', waiting: 'needs you', ready: 'ready' };
 
 /**
  * Who is on the team, live, where the one agent the conversation was opened
  * with used to be (step 7): an avatar per member with a pip -- working,
- * needs you, free -- for this channel, and a small card on click saying what
+ * needs you, ready -- for this channel, and a small card on click saying what
  * it is doing and where. Then "Waiting on you (N)" when anything is (step 8).
  */
 export function ChannelTeamBar({ channelId }: { channelId: Id }): JSX.Element | null {

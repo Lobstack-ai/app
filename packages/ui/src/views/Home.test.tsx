@@ -73,4 +73,165 @@ describe('Home', () => {
     });
     expect(html).toContain('No agent is working right now.');
   });
+
+  /*
+   * UX 1: before the approvals have been read, Needs you is its loading
+   * shape -- never "Nothing needs you" followed by a list that pushes the
+   * page down -- and the body waits for the overview as a whole.
+   */
+  it('draws the loading shape, not the all-clear, until approvals are read', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    const data = await transport.request('home.overview', {});
+    store.set({ view: { kind: 'home' }, approvalsLoaded: false });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={data} />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('data-home-loading');
+    expect(html).toContain('Loading what needs you');
+    expect(html).not.toContain('Nothing needs you');
+    expect(html).not.toContain('Review');
+  });
+
+  it('waits for the overview before drawing the body', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    store.set({ view: { kind: 'home' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={null} />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('data-home-loading');
+    // Every section's heading is there, so the shape is the page's shape.
+    for (const t of ['Needs you', 'Working now', 'Since you were away', 'Recent documents']) expect(html).toContain(t);
+  });
+
+  it('reads approvals and suggestions at boot, so Home draws whole', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    expect(store.getSnapshot().approvalsLoaded).toBe(false);
+    expect(store.getSnapshot().improvementCounts).toBeNull();
+    await actions.boot();
+    expect(store.getSnapshot().approvalsLoaded).toBe(true);
+    expect(store.getSnapshot().improvementCounts).not.toBeNull();
+    const html = await render({ realTasks: 3, documents: 4 });
+    expect(html).not.toContain('data-home-loading');
+  });
+
+  /*
+   * UX 2: the summary line never says "No agent is working" before the
+   * overview has said so; it is a grey bar until then.
+   */
+  it('does not claim nobody is working before the overview has answered', async () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    store.set({ view: { kind: 'home' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={null} />
+      </RuntimeProvider>,
+    );
+    expect(html).not.toContain('No agent is working');
+    expect(html).not.toContain('waiting on you');
+    expect(html).toContain('Loading what your agents are doing');
+  });
+
+  it('says what is happening once the overview is in', async () => {
+    const html = await render({ realTasks: 3, documents: 4 }, (o) => {
+      o.working = [];
+    });
+    expect(html).toContain('No agent is working');
+    expect(html).not.toContain('Loading what your agents are doing');
+  });
+});
+
+describe('Home’s numbers are true (UX 12)', () => {
+  async function boot() {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    const data = await transport.request('home.overview', {});
+    data.firstRun = { realTasks: 3, documents: 4 };
+    store.set({ view: { kind: 'home' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={data} />
+      </RuntimeProvider>,
+    );
+    return { store, data, html, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') };
+  }
+
+  it('the headline counts agents and tasks apart, from the fixture’s own runs', async () => {
+    const { data, text } = await boot();
+    const live = data.working.filter((r) => r.run.status === 'running' || r.run.status === 'queued');
+    const agents = new Set(live.map((r) => r.run.botId)).size;
+    expect(agents).toBeLessThanOrEqual(live.length);
+    const words = agents === 0 ? 'No agent is working' : `${agents} agent${agents === 1 ? '' : 's'} working on ${live.length} task${live.length === 1 ? '' : 's'}`;
+    expect(text).toContain(words);
+    expect(text).not.toMatch(/\d+ agents are working/);
+  });
+
+  it('"Needs you" counts exactly what Approvals lists', async () => {
+    const { store, html } = await boot();
+    const n = store.getSnapshot().pendingApprovals.length;
+    expect(n).toBeGreaterThan(0);
+    expect(html).toMatch(new RegExp(`Needs you<span class="hsect__count hsect__count--hot">${n}</span>`));
+    expect(html).toContain(`${n} waiting on you`);
+  });
+
+  it('a refused sign-in is its own row under "To fix", and named as a sign-in', async () => {
+    const { html, text } = await boot();
+    expect(text).toMatch(/To fix \d+/);
+    expect(text).toMatch(/can’t sign in to [A-Z]/);
+    expect(html.indexOf('To fix')).toBeLessThan(html.indexOf('Fix sign-in'));
+    expect(text).toContain('can’t work');
+  });
+});
+
+describe('Working now is work in progress only (UX 13)', () => {
+  async function working() {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    await actions.boot();
+    const data = await transport.request('home.overview', {});
+    data.firstRun = { realTasks: 3, documents: 4 };
+    store.set({ view: { kind: 'home' } });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <HomePage data={data} />
+      </RuntimeProvider>,
+    );
+    const at = html.indexOf('aria-label="Working now"');
+    const section = html.slice(at, html.indexOf('</section>', at));
+    return { data, section };
+  }
+
+  it('leaves out tasks waiting on you; they are in Needs you', async () => {
+    const { data, section } = await working();
+    expect(data.working.some((r) => r.run.status === 'awaiting_approval')).toBe(true);
+    expect(section).not.toContain('hstatus--awaiting_approval');
+    expect(section).not.toContain('>Needs you<');
+  });
+
+  it('groups by agent and shows five, then "Show all"', async () => {
+    const { data, section } = await working();
+    const live = data.working.filter((r) => r.run.status === 'running' || r.run.status === 'queued');
+    const agents = new Set(live.map((r) => r.run.botId)).size;
+    expect(section.match(/class="hgroup"/g)?.length).toBeLessThanOrEqual(agents);
+    expect(section.match(/hrow--in-group/g)?.length).toBe(Math.min(5, live.length));
+    expect(section).toContain(`<span class="hsect__count">${live.length}</span>`);
+    if (live.length > 5) expect(section).toContain(`Show all ${live.length}`);
+  });
 });

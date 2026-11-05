@@ -32,6 +32,20 @@ describe('team templates', () => {
         expect(team.starter).not.toMatch(/\b(gmail|slack|stripe|hubspot|quickbooks|notion)\b/i);
       });
 
+      it('has 2-3 next questions, plain like the starter and never the starter again (UX 8)', () => {
+        expect(team.next.length).toBeGreaterThanOrEqual(2);
+        expect(team.next.length).toBeLessThanOrEqual(3);
+        expect(new Set(team.next).size).toBe(team.next.length);
+        for (const q of team.next) {
+          expect(q).not.toBe(team.starter);
+          expect(q.length).toBeGreaterThan(10);
+          expect(q.length).toBeLessThanOrEqual(60);
+          expect(q).not.toMatch(JARGON);
+          expect(q).not.toMatch(/[?.!…]$/);
+          expect(q).not.toMatch(/\b(gmail|slack|stripe|hubspot|quickbooks|notion)\b/i);
+        }
+      });
+
       it('has 2-3 short starter facts, one sentence each, with no numbers', () => {
         expect(team.facts.length).toBeGreaterThanOrEqual(2);
         expect(team.facts.length).toBeLessThanOrEqual(3);

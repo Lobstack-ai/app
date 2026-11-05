@@ -491,6 +491,7 @@ export function buildRoutineTools(ctx: RoutineToolContext): LocalToolSpec[] {
       name: 'delete_routine',
       description: 'Delete one of your routines. It cannot be undone. Always asks the person; only when they asked for it.',
       readOnly: false,
+      irreversible: true,
       kind: 'setup',
       parameters: {
         type: 'object',

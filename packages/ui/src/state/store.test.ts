@@ -434,3 +434,30 @@ describe('a thread view from an older daemon', () => {
     expect(after.view).toEqual(before.view);
   });
 });
+
+describe('leaving the Apps page', () => {
+  it('opening a thread from the Apps page clears its open state', () => {
+    const store = new Store();
+    store.setView({ kind: 'apps' });
+    expect(store.getSnapshot().apps).not.toBeNull();
+    store.openThreadView(view());
+    const state = store.getSnapshot();
+    expect(state.view).toEqual({ kind: 'thread', threadId: thread.id });
+    expect(state.apps).toBeNull();
+  });
+
+  it('a raw view patch away from Apps clears it too', () => {
+    const store = new Store();
+    store.openApps({ filter: 'all' });
+    store.set({ view: { kind: 'home' } });
+    expect(store.getSnapshot().apps).toBeNull();
+  });
+
+  it('keeps a window opened over a thread when the thread reloads', () => {
+    const store = new Store();
+    store.openThreadView(view());
+    store.openAppsOver({ filter: 'all' });
+    store.openThreadView(view());
+    expect(store.getSnapshot().apps).toEqual({ filter: 'all' });
+  });
+});

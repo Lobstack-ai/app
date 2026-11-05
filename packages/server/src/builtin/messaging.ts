@@ -200,6 +200,7 @@ export function telegramTools(opts: { token: string; http: HttpOptions }): Built
         additionalProperties: false,
       },
       readOnly: false,
+      irreversible: true,
       run: async (args) => {
         const chatId = typeof args.chat_id === 'number' ? args.chat_id : str(args.chat_id);
         if (chatId === '' || (typeof chatId === 'string' && !/^(-?\d+|@[A-Za-z0-9_]{5,})$/.test(chatId))) {
@@ -374,6 +375,7 @@ export function discordTools(opts: { token: string; http: HttpOptions }): Builti
         additionalProperties: false,
       },
       readOnly: false,
+      irreversible: true,
       run: (args) =>
         run(async () => {
           const channel = id(args.channel_id, 'channel_id');

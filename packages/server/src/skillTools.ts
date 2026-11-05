@@ -310,6 +310,7 @@ export function buildSkillTools(ctx: SkillToolContext): LocalToolSpec[] {
         'Remove a skill from the workspace, and from every agent that uses it. It cannot be undone, though a library skill ' +
         'can be added again. Always asks the person; only when they asked for it.',
       readOnly: false,
+      irreversible: true,
       kind: 'setup',
       parameters: { type: 'object', properties: { skill: { type: 'string' } }, required: ['skill'] },
       targetFor: (args) => `delete_skill:${slugify(str(obj(args).skill))}`,

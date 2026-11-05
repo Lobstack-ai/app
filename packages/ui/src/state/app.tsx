@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import type {
+  Approval,
   Effort,
   FolderGrant,
   Bootstrap,
@@ -38,7 +39,7 @@ import { PROTOCOL_VERSION } from '@harness/core';
 import { shouldSuggestSkill } from '@harness/core';
 import { teamTemplate, type FirstAnswerView } from '@harness/core';
 import { Connection } from '../client/connection.js';
-import { FixtureTransport, fixturesRequested } from '../client/fixtures.js';
+import { FIXTURE_UNREAD, FixtureTransport, fixturesRequested } from '../client/fixtures.js';
 import type {
   Artifact,
   Attachment,
@@ -56,6 +57,9 @@ import { openUrl } from '../lib/openUrl.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { localTimeZone } from '../lib/cron.js';
 import { focusMainWindow } from '../lib/platform.js';
+import { finishedUnseen, unread } from '../lib/unread.js';
+import { loginIdOf, savedRule } from '../lib/remembered.js';
+import { Notifier, needsYouEvent, runEvent, setAppNotifier, shellPlatform, subscribePrefs } from '../lib/notify.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 /** What the window tells the daemon when it connects: its own time zone, so a
@@ -397,6 +401,7 @@ export class Actions {
         this.refreshProvider(),
         this.refreshSharing(),
         this.refreshLiveRuns(),
+        this.refreshImprovementCounts(),
         // The bootstrap carries the repositories; a daemon from before it did
         // does not, and a bound bot must not read as "removed" because of that.
         this.store.getSnapshot().reposLoaded ? undefined : this.refreshRepos(),
@@ -482,6 +487,45 @@ export class Actions {
     try {
       await this.transport.request('folders.revoke', { id });
       return true;
+    } catch (err) {
+      this.#fail(err);
+      return false;
+    }
+  }
+
+  /**
+   * Undo on a card that kept a standing yes (UX 20, lib/remembered.ts): the
+   * same removal Settings makes -- the folder grant Permissions lists, or this
+   * agent off the login, as Vault does. True when it is gone. A yes for this
+   * conversation keeps nothing, so there is nothing to undo.
+   */
+  async undoRemembered(approval: Approval): Promise<boolean> {
+    const saved = savedRule(approval, '');
+    if (!saved) return false;
+    try {
+      if (saved.kind === 'folder') {
+        const grant = (await this.transport.request('folders.list', {})).find((g) => g.botId === approval.botId && g.path === saved.folder);
+        /* Already taken back somewhere else: the card's promise holds. */
+        if (!grant) return true;
+        await this.transport.request('folders.revoke', { id: grant.id });
+        return true;
+      }
+      if (saved.kind === 'login') {
+        const id = loginIdOf(approval.target);
+        const login = id ? (await this.transport.request('login.list', {})).find((l) => l.id === id) : undefined;
+        if (!login) return true;
+        if (!login.agents.includes(approval.botId)) return true;
+        await this.transport.request('login.save', {
+          id: login.id,
+          site: login.site,
+          username: login.username,
+          includeSubdomains: login.includeSubdomains,
+          allowUnattended: login.allowUnattended,
+          agents: login.agents.filter((a) => a !== approval.botId),
+        });
+        return true;
+      }
+      return false;
     } catch (err) {
       this.#fail(err);
       return false;
@@ -1606,6 +1650,24 @@ export class Actions {
     }
   }
 
+  /**
+   * Suggestions waiting on a Keep, per agent. Read with the boot so Home can
+   * draw Needs you whole the first time (UX 1); re-read on
+   * `improvements.updated`. Labs learning off, or an older daemon: none.
+   */
+  async refreshImprovementCounts(): Promise<void> {
+    if (this.store.getSnapshot().workspace?.labsLearning === false) {
+      this.store.set({ improvementCounts: {} });
+      return;
+    }
+    try {
+      const c = await this.transport.request('improvements.counts', {});
+      this.store.set({ improvementCounts: c.byBot });
+    } catch {
+      this.store.set({ improvementCounts: {} });
+    }
+  }
+
   async homeOverview(): Promise<MethodResults['home.overview'] | null> {
     try {
       return await this.transport.request('home.overview', {});
@@ -2625,6 +2687,45 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
     transport.on(event, (data) => store.handle(event, data as EventPayloads[EventName]));
   }
 
+  /*
+   * Unread (UX 18): a reply that finished while its agent was not on screen
+   * makes the agent's name bold in the rail; opening the agent clears it. On
+   * the opening only -- a "Mark unread" chosen while looking at it stays.
+   */
+  transport.on('run.updated', ({ run }) => {
+    const s = store.getSnapshot();
+    if (finishedUnseen(run, activeBotId(s))) unread.mark(s.activeWorkspaceId, run.botId);
+  });
+  let onScreen: string | null = null;
+  store.subscribe(() => {
+    const s = store.getSnapshot();
+    const now = activeBotId(s);
+    if (now !== onScreen && now) unread.clear(s.activeWorkspaceId, now);
+    onScreen = now;
+  });
+
+  /*
+   * OS notifications and the app icon's count (UX 19, lib/notify.ts): an
+   * agent that needs you or has finished while you are elsewhere. A no-op in
+   * a browser and in the fixtures. Clicking one opens its conversation.
+   */
+  const notifier = new Notifier(shellPlatform(), (threadId) => void actions.openThread(threadId));
+  setAppNotifier(notifier);
+  const nameOf = (botId: string): string => store.getSnapshot().bots.find((b) => b.id === botId)?.name ?? 'An agent';
+  transport.on('approval.requested', ({ approval }) => {
+    if (approval.state !== 'pending') return;
+    void notifier.consider(needsYouEvent(approval, nameOf(approval.botId)), activeBotId(store.getSnapshot()));
+  });
+  transport.on('run.updated', ({ run }) => {
+    // A run stopped on an approval is told once, as that approval (lib/notify.ts runEvent).
+    const s = store.getSnapshot();
+    const e = runEvent(run, nameOf(run.botId), [...s.pendingApprovals, ...s.threadApprovals]);
+    if (e) void notifier.consider(e, activeBotId(store.getSnapshot()));
+  });
+  const badge = (): void => void notifier.badge(store.getSnapshot().pendingApprovals.length);
+  store.subscribe(badge);
+  subscribePrefs(badge);
+
   /* A finished run may be the first answer: the question under it reads the moment again. */
   transport.on('run.updated', ({ run }) => {
     if (run.status === 'done' && actions.firstAnswerOpen()) void actions.refreshFirstAnswer();
@@ -2661,7 +2762,10 @@ export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
 
   // One path fills the app with data, and it runs again on every reconnect.
   transport.onOpen(() => {
-    void actions.boot();
+    void actions.boot().then(() => {
+      /* The demo shows what unread looks like on a first visit. */
+      if (transport instanceof FixtureTransport) unread.seedIfUnknown(store.getSnapshot().activeWorkspaceId, FIXTURE_UNREAD);
+    });
   });
 
   return { store, actions, transport };

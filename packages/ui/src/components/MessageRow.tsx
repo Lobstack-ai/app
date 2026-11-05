@@ -6,6 +6,8 @@ import type { Actions } from '../state/app.js';
 import { botById, channelById } from '../state/store.js';
 import { formatBytes, formatClock } from '../lib/format.js';
 import { renderMarkdown } from '../lib/markdown.js';
+import { useReveal } from '../lib/useReveal.js';
+import { composeRevealed, splitRevealed } from '../lib/streamReveal.js';
 import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, saveBytesAs } from '../lib/attachmentUrl.js';
 import { Page, Paperclip, ThumbDown, ThumbUp } from './Icon.js';
 import { BotSigil } from './Sigil.js';
@@ -95,12 +97,25 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
   const body = message ? bodyWithoutAsk(message) : '';
   /* The full highlighter loads the first time a reply has code in it. */
   const hv = useHighlighterVersion(body.includes('```'));
-  const html = useMemo(
-    () => renderMarkdown(body, { resolveImage }),
+  /*
+   * UX 4: an even reveal. While the reply is being written its words are
+   * shown at a steady rate (lib/useReveal.ts), and the Markdown is parsed
+   * only up to the last finished sentence; the sentence being revealed goes
+   * in as plain words (lib/streamReveal.ts).
+   */
+  const writing = Boolean(
+    message && message.authorKind === 'bot' && state.runs.some((r) => r.messageId === message.id && (r.status === 'running' || r.status === 'queued')),
+  );
+  const shownBody = useReveal(body, writing);
+  const revealing = shownBody.length < body.length;
+  const split = revealing ? splitRevealed(shownBody) : null;
+  const parsed = useMemo(
+    () => renderMarkdown(split ? split.head : body, { resolveImage }),
     // `hv` is the highlighter arriving.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [body, resolveImage, hv],
+    [split ? split.head : body, resolveImage, hv],
   );
+  const html = split ? composeRevealed(split.head, parsed, split.tail) : parsed;
   const prose = useRef<HTMLDivElement>(null);
   /*
    * Maths, diagrams and pictures are drawn after the HTML is in place. A
@@ -238,7 +253,9 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
               <i />
               <i />
             </span>
-            <span className="shimmer">Working</span>
+            {/* The run's own working row says what it is doing and for how
+                long (UX 5); before there is a run, this is the only word. */}
+            {writing ? <span className="sr-only">Working</span> : <span className="shimmer">Working</span>}
           </p>
         )}
       </div>

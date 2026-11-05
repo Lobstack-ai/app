@@ -68,10 +68,10 @@ export const SECTIONS: readonly Section[] = [
 /**
  * Simple mode's words for the same rooms (lib/uiMode.ts). Only the label
  * changes; the page, its view kind and every link to it stay what they are.
- * Empty since Tools left for the Apps & Skills window, which says "apps" in
- * both modes.
+ * Runs is "What got done" (UX 15): in Simple the page is the timeline of
+ * finished work and one spend total; the ledger is Advanced's.
  */
-const SIMPLE_LABEL: Partial<Record<SectionId | SectionPageKind, string>> = {};
+const SIMPLE_LABEL: Partial<Record<SectionId | SectionPageKind, string>> = { runs: 'What got done' };
 
 export function roomLabel(id: SectionId | SectionPageKind, label: string, simple: boolean): string {
   return simple ? (SIMPLE_LABEL[id] ?? label) : label;

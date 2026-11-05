@@ -71,9 +71,13 @@ export type View =
   | { kind: 'routines' }
   | { kind: 'triggers' }
   /**
-   * Opens the Apps & Skills window over the view (views/apps), like
-   * `settings` below: never the view itself. Kept so every link to the old
-   * Connectors and Skills pages still lands -- `skills` on the Skills chip.
+   * Apps & Skills, a page of its own (UX 10): its own breadcrumb, its row in
+   * the rail lit. What is open inside it (tab, page, sheet) is `apps`.
+   */
+  | { kind: 'apps' }
+  /**
+   * The old Connectors and Skills pages: both become `apps` (setView), so
+   * every link to them still lands -- `skills` on the Skills chip.
    */
   | { kind: 'connectors' }
   | { kind: 'skills'; tab?: SkillsTab }
@@ -93,8 +97,11 @@ export type View =
    * `settings` below and leaves the view where it was.
    */
   | { kind: 'settings'; tab?: SettingsTab }
-  /** `job` opens straight on one starter job's ready agent (lib/starterJobs.ts). */
-  | { kind: 'first_bot'; job?: string };
+  /**
+   * `job` opens straight on one starter job's ready agent (lib/starterJobs.ts);
+   * `browse` on every written-up job (the welcome's "See all").
+   */
+  | { kind: 'first_bot'; job?: string; browse?: boolean };
 
 export type Drawer =
   /** `focus` scrolls the editor to one field and selects it -- the spend view
@@ -296,6 +303,19 @@ export interface AppState {
 
   pendingApprovals: Approval[];
   /**
+   * Whether `pendingApprovals` has been read from the daemon in this
+   * workspace yet. Until it has, an empty list means "not known", not
+   * "nothing waiting": Home draws its loading shape instead of the
+   * all-clear and then a list that pushes the page down (UX 1).
+   */
+  approvalsLoaded: boolean;
+  /**
+   * Suggestions waiting on a Keep, per agent (bots that learn, step 2).
+   * Null until read: Home waits for it with the rest, so "When you have a
+   * minute" does not arrive a beat later and push the page down.
+   */
+  improvementCounts: Record<Id, number> | null;
+  /**
    * The audit trail: decided approvals, newest first, read from the daemon.
    *
    * `approval.resolved` merges into the head of it so a decision made here
@@ -398,6 +418,8 @@ const EMPTY: AppState = {
   runDetails: {},
   expandedRuns: {},
   pendingApprovals: [],
+  approvalsLoaded: false,
+  improvementCounts: null,
   recentDecisions: [],
   spend: null,
   toasts: [],
@@ -546,6 +568,21 @@ export class Store {
   }
 
   set(patch: Partial<AppState>): void {
+    /*
+     * Leaving the Apps page by any route -- a thread opened, setView, a caller
+     * patching `view` itself -- takes its open state with it. Left behind,
+     * `apps` reads as the window opened over the new view (AppsHost) and as an
+     * overlay that blocks Esc-to-stop. A window opened over a view with
+     * openAppsOver is not touched: there the view was never `apps`.
+     */
+    if (
+      patch.view &&
+      patch.view.kind !== 'apps' &&
+      this.#state.view.kind === 'apps' &&
+      !('apps' in patch)
+    ) {
+      patch = { ...patch, apps: null };
+    }
     this.#state = { ...this.#state, ...patch };
     this.#emit();
   }
@@ -576,6 +613,8 @@ export class Store {
       runDetails: {},
       expandedRuns: {},
       pendingApprovals: [],
+      approvalsLoaded: false,
+      improvementCounts: null,
       recentDecisions: [],
       spend: null,
       drawer: null,
@@ -744,6 +783,10 @@ export class Store {
       this.openApps(appsOpenFor(view));
       return;
     }
+    if (view.kind === 'apps') {
+      this.openApps(this.#state.view.kind === 'apps' && this.#state.apps ? this.#state.apps : { filter: 'all' });
+      return;
+    }
     /* Going somewhere from inside Settings -- Open Spend, a memory's run --
        means leaving it: the place is under the dialog. */
     this.set({ view, paletteOpen: false, settings: null, apps: null });
@@ -751,33 +794,50 @@ export class Store {
 
   /** Open Settings at a part, by its id or an older tab id. */
   openSettings(tab?: SettingsTab | null): void {
-    this.set({ settings: settingsOpenFor(tab), paletteOpen: false, apps: null });
+    this.set({ settings: settingsOpenFor(tab), paletteOpen: false, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) });
   }
 
-  /** Open the Apps & Skills window, over whatever is on screen. */
+  /** Go to the Apps & Skills page (UX 10), open at a tab, a page or a sheet. */
   openApps(open: AppsOpen = { filter: 'all' }): void {
+    this.set({ view: { kind: 'apps' }, apps: { ...open }, paletteOpen: false, settings: null });
+  }
+
+  /**
+   * Add one app without leaving where you are: the Apps & Skills window over
+   * the view, opened on its add sheet -- a connect asked for from a
+   * conversation, a new agent or its intro. On the Apps page it is the page's
+   * own sheet.
+   */
+  openAppsOver(open: AppsOpen): void {
     this.set({ apps: { ...open }, paletteOpen: false, settings: null });
   }
 
+  /** Close the window over the view. The Apps page itself does not close; it is left. */
   closeApps(): void {
+    if (this.#state.view.kind === 'apps') return;
     if (this.#state.apps) this.set({ apps: null });
   }
 
   /** A chip: back to the grid with it on. */
   setAppsFilter(filter: AppsOpen['filter']): void {
-    const apps = this.#state.apps;
+    const apps = this.#appsOpen();
     if (apps) this.set({ apps: { ...apps, filter, page: null, sheet: null } });
   }
 
   /** A page inside the window (null: back to the grid). Keeps the chip. */
   setAppsPage(page: AppsPage | null): void {
-    const apps = this.#state.apps;
+    const apps = this.#appsOpen();
     if (apps) this.set({ apps: { ...apps, page, sheet: null } });
   }
 
   /** The sheet over the grid (null: closed). */
+  /** What is open in Apps & Skills: the window's, or the page's (which is never nothing). */
+  #appsOpen(): AppsOpen | null {
+    return this.#state.apps ?? (this.#state.view.kind === 'apps' ? { filter: 'all' } : null);
+  }
+
   setAppsSheet(sheet: AppsSheet | null): void {
-    const apps = this.#state.apps;
+    const apps = this.#appsOpen();
     if (apps) this.set({ apps: { ...apps, sheet } });
   }
 
@@ -788,18 +848,18 @@ export class Store {
   setDrawer(drawer: Drawer): void {
     /* Adding an app is the Apps & Skills window's sheet now, wherever it is asked from. */
     if (drawer?.kind === 'connector_add') {
-      this.openApps(appsOpenFor(drawer));
+      this.openAppsOver(appsOpenFor(drawer));
       return;
     }
     /* The drawer sits under the dialog: opening an agent from Settings
        (Permissions, a rule) closes Settings so the agent is in front. */
-    this.set(drawer ? { drawer, settings: null, apps: null } : { drawer });
+    this.set(drawer ? { drawer, settings: null, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) } : { drawer });
   }
 
   setPalette(open: boolean): void {
     /* The palette sits in the centre, under the dialog: opening it closes
        Settings, and its own Settings entries open the dialog again. */
-    this.set(open ? { paletteOpen: true, settings: null, apps: null } : { paletteOpen: false });
+    this.set(open ? { paletteOpen: true, settings: null, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) } : { paletteOpen: false });
   }
 
   toggleRun(runId: Id): void {
@@ -813,7 +873,7 @@ export class Store {
   }
 
   setPendingApprovals(list: Approval[]): void {
-    this.set({ pendingApprovals: list });
+    this.set({ pendingApprovals: list, approvalsLoaded: true });
   }
 
   /** The decided list, as the daemon has it. */

@@ -4,7 +4,8 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { NavHistory, placeKey } from '../lib/navHistory.js';
-import { paletteGroups } from './CommandPalette.js';
+import { CommandPalette, paletteGroups } from './CommandPalette.js';
+import { readFileSync } from 'node:fs';
 import { TopBarActions } from './TopBar.js';
 
 async function setup(): Promise<{ store: Store; actions: Actions; history: NavHistory }> {
@@ -42,13 +43,17 @@ describe('the palette', () => {
     const { store, actions, history } = await setup();
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, '');
     const doable = groups.find((g) => g.heading === 'Actions')!.entries;
+    const next = [...store.getSnapshot().pendingApprovals].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0]!;
     expect(doable.map((e) => e.label)).toEqual([
+      // UX 23: first, the request it approves, in its own words.
+      `Approve: ${next.intention}`,
       'New agent',
       'Start a team',
       'Add an app',
       'Browse skills',
       'Connected apps',
       'Open settings',
+      'Show simple',
       'Toggle terminal',
       'New terminal',
       'Toggle canvas',
@@ -63,11 +68,11 @@ describe('the palette', () => {
     expect(views.find((e) => e.label === 'Approvals')!.kbd).toBe('approvals');
   });
 
-  it('opens Apps & Skills on the Skills chip for "Browse skills", over the view', async () => {
+  it('opens the Apps & Skills page on the Skills chip for "Browse skills"', async () => {
     const { store, actions, history } = await setup();
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'browse');
     groups.find((g) => g.heading === 'Actions')!.entries[0]!.run();
-    expect(store.getSnapshot().view).toEqual({ kind: 'home' });
+    expect(store.getSnapshot().view).toEqual({ kind: 'apps' });
     expect(store.getSnapshot().apps).toEqual({ filter: 'skills' });
     expect(store.getSnapshot().paletteOpen).toBe(false);
   });
@@ -129,3 +134,104 @@ describe('settings tabs in the palette', () => {
     expect(goTo('')).not.toContain('Settings › Early features');
   });
 });
+
+describe('the command bar (UX 23)', () => {
+  const first = (groups: ReturnType<typeof paletteGroups>): string => groups[0]!.entries[0]!.label;
+  const labels = (groups: ReturnType<typeof paletteGroups>): string[] => groups.flatMap((g) => g.entries.map((e) => e.label));
+
+  it('"approve" puts Approve next first, naming the request it approves', async () => {
+    const { store, actions, history } = await setup();
+    const s = store.getSnapshot();
+    const next = [...s.pendingApprovals].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0]!;
+    const groups = paletteGroups(s, actions, history, wide, 'approve');
+    const row = groups[0]!.entries[0]!;
+    expect(row.label).toBe(`Approve: ${next.intention}`);
+    expect(row.hint).toContain(s.bots.find((b) => b.id === next.botId)!.name);
+    expect(row.full).toBe(true);
+    // Approvals itself is found by "approve" too.
+    expect(labels(groups)).toContain('Approvals');
+  });
+
+  it('Approve next approves exactly the request it named, and nothing if that one was answered', async () => {
+    const { store, actions, history } = await setup();
+    const s = store.getSnapshot();
+    const row = paletteGroups(s, actions, history, wide, 'approve')[0]!.entries[0]!;
+    const named = [...s.pendingApprovals].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0]!;
+    const calls: Array<[string, string]> = [];
+    const decide = actions.decide.bind(actions);
+    actions.decide = async (id, decision, feedback) => {
+      calls.push([id, decision]);
+      return decide(id, decision, feedback);
+    };
+    // A newer request arrives after the row was drawn: still the named one.
+    store.set({ pendingApprovals: [{ ...named, id: 'apr_newer', createdAt: new Date(Date.now() + 60_000).toISOString() }, ...s.pendingApprovals] });
+    row.run();
+    expect(calls).toEqual([[named.id, 'approve_once']]);
+
+    // Drawn, then answered elsewhere: running it approves nothing.
+    const again = paletteGroups(store.getSnapshot(), actions, history, wide, 'approve')[0]!.entries[0]!;
+    const target = again.id.replace('action-approve-next-', '');
+    store.set({ pendingApprovals: store.getSnapshot().pendingApprovals.filter((a) => a.id !== target) });
+    calls.length = 0;
+    again.run();
+    expect(calls).toEqual([]);
+    expect(store.getSnapshot().toasts.at(-1)?.message).toBe('That request was already answered. Nothing was approved.');
+  });
+
+  it('"theme" lists the themes first, and "dark" finds Theme: Dark', async () => {
+    const { store, actions, history } = await setup();
+    const theme = paletteGroups(store.getSnapshot(), actions, history, wide, 'theme');
+    expect(theme[0]!.entries.slice(0, 3).map((e) => e.label)).toEqual(['Theme: Light', 'Theme: Dark', 'Theme: Match the system']);
+    expect(first(paletteGroups(store.getSnapshot(), actions, history, wide, 'dark'))).toBe('Theme: Dark');
+    expect(first(paletteGroups(store.getSnapshot(), actions, history, wide, 'light'))).toBe('Theme: Light');
+  });
+
+  it('has Open Settings, Show advanced, Message <agent> and Connect <app>', async () => {
+    const { store, actions, history } = await setup();
+    expect(labels(paletteGroups(store.getSnapshot(), actions, history, wide, 'settings'))).toContain('Open settings');
+    const msg = paletteGroups(store.getSnapshot(), actions, history, wide, 'message ledger');
+    expect(first(msg)).toBe('Message Ledger');
+    store.set({ simple: true });
+    expect(first(paletteGroups(store.getSnapshot(), actions, history, wide, 'advanced'))).toBe('Show advanced');
+    await actions.refreshCatalog();
+    const s = store.getSnapshot();
+    const free = s.catalog.find((e) => !e.legacy && !e.builtIn && e.status !== 'requested' && !s.connectors.some((c) => c.kind === e.kind));
+    expect(free).toBeTruthy();
+    const connect = paletteGroups(s, actions, history, wide, `connect ${free!.label}`);
+    expect(first(connect)).toBe(`Connect ${free!.label}`);
+    connect[0]!.entries[0]!.run();
+    expect(store.getSnapshot().view).toEqual({ kind: 'apps' });
+    expect(store.getSnapshot().apps?.sheet).toEqual({ kind: 'add', connectorKind: free!.kind });
+  });
+
+  it('keeps the theme, message and connect rows out of the short list before you type', async () => {
+    const { store, actions, history } = await setup();
+    const all = labels(paletteGroups(store.getSnapshot(), actions, history, wide, ''));
+    expect(all.some((l) => l.startsWith('Theme:') || l.startsWith('Message ') || l.startsWith('Connect '))).toBe(false);
+  });
+
+  it('draws the first row selected from the start, and says so to a screen reader', async () => {
+    const { store, actions } = await setup();
+    store.setPalette(true);
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport: actions.transport }}>
+        <CommandPalette />
+      </RuntimeProvider>,
+    );
+    const firstRow = /<button[^>]*role="option"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(firstRow).toContain('id="palette-opt-0"');
+    expect(firstRow).toContain('aria-selected="true"');
+    expect(firstRow).toContain('is-active');
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(html).toContain('aria-activedescendant="palette-opt-0"');
+  });
+
+  it('shows the selected row in the light theme too: not the palette’s own grey', () => {
+    const css = readFileSync(new URL('./palette.css', import.meta.url), 'utf8');
+    const rule = /\.palette__row\.is-active \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).not.toContain('--surface-hover');
+    expect(rule).toContain('--surface-active');
+    expect(rule).not.toMatch(/gold|#D9B779|--approve/i);
+  });
+});
+

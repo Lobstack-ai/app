@@ -928,6 +928,23 @@ describe('routines', () => {
     await h.orchestrator.waitFor(runId);
   });
 
+  it('decides on the row whether a yes can be taken back (UX 16)', async () => {
+    // A message sent cannot be; a file change can (its diff reverts).
+    const { threadId } = await openThread('Research');
+    const sent = await h.call<{ runId: Id }>('message.send', { threadId, body: 'send the weekly note' });
+    const send = await waitForApproval();
+    expect(send.irreversible).toBe(true);
+    expect(h.store.approvals.require(send.id).irreversible).toBe(true);
+    await h.call('approval.decide', { approvalId: send.id, decision: 'deny' });
+    await h.orchestrator.waitFor(sent.runId);
+
+    const wrote = await h.call<{ runId: Id }>('message.send', { threadId, body: 'write a note' });
+    const write = await waitForApproval();
+    expect(write.irreversible).toBe(false);
+    await h.call('approval.decide', { approvalId: write.id, decision: 'deny' });
+    await h.orchestrator.waitFor(wrote.runId);
+  });
+
   it('refuses to save a routine from a thread where nothing succeeded', async () => {
     const { threadId } = await openThread('Ops');
     await expect(
@@ -1279,6 +1296,28 @@ describe('redaction', () => {
     const out = redactValue({ user: 'ada', auth: { token: 'ghp_aaaaaaaaaaaaaaaaaaaaaaaa' } });
     expect(JSON.stringify(out)).not.toMatch(/ghp_a/);
     expect(JSON.stringify(out)).toMatch(/ada/);
+  });
+});
+
+describe('presence during a live reply (UX 18)', () => {
+  it('says working while the reply streams, and not after', async () => {
+    const { threadId, botId } = await openThread('Research');
+    const from = h.events.length;
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body: 'hello there' });
+    await h.orchestrator.waitFor(runId);
+    const seen = h.events.slice(from);
+    const stateAt = (i: number) => {
+      for (let k = i; k >= 0; k--) {
+        const e = seen[k]!;
+        if (e.event === 'presence.updated') return (e.data as { presence: { botId: string; state: string }[] }).presence.find((p) => p.botId === botId)?.state;
+      }
+      return undefined;
+    };
+    const firstDelta = seen.findIndex((e) => e.event === 'message.delta');
+    expect(firstDelta).toBeGreaterThan(-1);
+    // The sidebar reads presence: it must already say "working" when the words arrive.
+    expect(stateAt(firstDelta)).toBe('working');
+    expect(stateAt(seen.length - 1)).not.toBe('working');
   });
 });
 

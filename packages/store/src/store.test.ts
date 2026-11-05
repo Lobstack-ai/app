@@ -1914,3 +1914,31 @@ describe('migration v26 -- where an answer came from', () => {
     store.close();
   });
 });
+
+describe('approval.irreversible (v55)', () => {
+  it('keeps what the daemon decided, and null for unknown', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id);
+    const base = {
+      initiator: 'person' as const,
+      runId: run.id,
+      threadId: thread.id,
+      botId: bot.id,
+      kind: 'mcp' as const,
+      intention: 'Send',
+      target: 'gmail/send_message',
+      detail: '',
+      detailJson: null,
+    };
+    const yes = store.approvals.create({ ...base, requestId: 'r-yes', irreversible: true });
+    const no = store.approvals.create({ ...base, requestId: 'r-no', irreversible: false });
+    const unknown = store.approvals.create({ ...base, requestId: 'r-old' });
+    expect(store.approvals.require(yes.id).irreversible).toBe(true);
+    expect(store.approvals.require(no.id).irreversible).toBe(false);
+    // A row with no answer (as every row before v55) stays unknown, never "false".
+    expect(store.approvals.require(unknown.id).irreversible).toBeNull();
+    // Deciding keeps it.
+    expect(store.approvals.decide(yes.id, 'granted', 'person').irreversible).toBe(true);
+  });
+});

@@ -443,3 +443,40 @@
   font-size: var(--t-sm);
   color: var(--text-faint);
 }
+
+/* UX 2: the summary line while it loads. Inline, so the line keeps its own
+   height and the sentence lands without moving anything under it. */
+.home__sub-loading .skel {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* UX 13: Working now, grouped under the agent doing the work. The agent's
+   line names it once; its tasks sit under it, lined up with its name. */
+.hgroup {
+  border-bottom: 1px solid var(--border-quiet);
+}
+.hgroup__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 40px;
+  padding-top: var(--s-2);
+}
+.hgroup__name {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+.hgroup__n {
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+.hgroup__runs .hrow--in-group {
+  /* The sigil's width and the gap after it. */
+  padding-left: calc(22px + var(--s-3));
+  min-height: 48px;
+}
+.hgroup__runs .hrow--in-group:last-child {
+  border-bottom: 0;
+}

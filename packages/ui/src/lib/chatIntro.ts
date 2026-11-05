@@ -5,9 +5,9 @@ import { useSyncExternalStore } from 'react';
  *
  * WHY IT IS NOT IN THE THREAD
  *
- * The intro is a few messages "from" the agent -- hello, what to call it, what
- * it can do, the app it works best with, what it always asks first, a first
- * task to try -- shown in its conversation in simple mode, in place of the
+ * The intro is a few messages "from" the agent -- hello, the first task waiting
+ * in the box, what it can do, the app it works best with, what it always asks
+ * first -- shown in its conversation in simple mode, in place of the
  * "Meet {name}" form. None of it is the agent speaking. It is the app's own
  * onboarding, written here, costing nothing.
  *
@@ -31,11 +31,14 @@ import { useSyncExternalStore } from 'react';
  * window's; with no storage it lasts as long as the window.
  */
 
+/*
+ * UX 7 took out the 'name' and 'try' steps (the name is changed in the
+ * header, the first task is typed in the box from the start). An answer to
+ * either in an older record is kept and simply never asked about again.
+ */
 export type IntroAnswer =
-  | { step: 'name'; name: string }
   | { step: 'connect'; choice: 'connect' | 'skip' }
-  | { step: 'schedule'; choice: 'yes' | 'no' }
-  | { step: 'try'; choice: 'task' | 'own' };
+  | { step: 'schedule'; choice: 'yes' | 'no' };
 
 export interface IntroRecord {
   botId: string;

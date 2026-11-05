@@ -5,7 +5,7 @@ import { botById, channelMembers } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { displayChannelName } from '../lib/channel.js';
 import { formatRelative, roleLine } from '../lib/format.js';
-import { channelLead, memberStatus } from '../lib/channelTeam.js';
+import { channelLead, memberStatus, suggestedAsks } from '../lib/channelTeam.js';
 import { BotSigil } from '../components/Sigil.js';
 import { ArrowUp, Check, Pencil, Plus, Speech, Trash } from '../components/Icon.js';
 import { EmptyState } from '../components/EmptyState.js';
@@ -99,7 +99,16 @@ function Purpose({ channel }: { channel: Channel }): JSX.Element {
 /* Ask the team                                                        */
 /* ------------------------------------------------------------------ */
 
-function AskTeam({ channel, leadName }: { channel: Channel; leadName: string | null }): JSX.Element {
+function AskTeam({
+  channel,
+  leadName,
+  conversations,
+}: {
+  channel: Channel;
+  leadName: string | null;
+  /** How many conversations the team has; null while loading. */
+  conversations: number | null;
+}): JSX.Element {
   const actions = useActions();
   const { askFocus, askDraft } = useAppState();
   const [text, setText] = useState('');
@@ -133,6 +142,8 @@ function AskTeam({ channel, leadName }: { channel: Channel; leadName: string | n
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
 
+  const asks = suggestedAsks(channel, conversations);
+
   const submit = (): void => {
     if (busy || nobody || !text.trim()) return;
     setBusy(true);
@@ -165,6 +176,32 @@ function AskTeam({ channel, leadName }: { channel: Channel; leadName: string | n
           <ArrowUp size={16} />
         </button>
       </div>
+      {/*
+        What to ask next (UX 8): the team template's other day-one questions,
+        until the team has its first conversation. A chip puts its question
+        in the box, caret at the end; it is asked only on Enter, like the
+        starter.
+      */}
+      {nobody || asks.length === 0 ? null : (
+        <div className="chome-next" role="group" aria-label="Things to ask">
+          {asks.map((q) => (
+            <button
+              key={q}
+              type="button"
+              className="chome-next__chip"
+              disabled={busy}
+              onClick={() => {
+                setText(q);
+                const el = box.current;
+                el?.focus();
+                globalThis.requestAnimationFrame?.(() => el?.setSelectionRange(q.length, q.length));
+              }}
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
       {nobody ? null : (
         <p className="chome-ask__hint">
           The right agent picks it up. If it’s nobody’s job in particular, {leadName} does.
@@ -653,7 +690,7 @@ export function ChannelHome({ channel, overview }: { channel: Channel; overview:
         {channel.kind === 'channel' ? (
           <div className="home">
             <div className="home__main">
-              <AskTeam channel={channel} leadName={leadName} />
+              <AskTeam channel={channel} leadName={leadName} conversations={overview ? overview.threads.length : null} />
               <Waiting overview={overview} />
               <Team channel={channel} overview={overview} />
               <Conversations overview={overview} />

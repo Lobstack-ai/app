@@ -65,10 +65,12 @@ describe('an email on the approval card, in simple mode', () => {
     expect(text(html)).toContain('Best, Sam');
   });
 
-  it('says what the call does instead of its id, and keeps the id as the tooltip', () => {
+  it('leads with its one plain sentence; the tool, by name or id, is behind Show details (UX 15)', () => {
     const html = render(email, true);
-    expect(html).toContain('Send an email with Resend');
-    expect(html).toContain('title="resend/send-email"');
+    expect(html).toContain('Send the follow-up to Dana Reyes at Acme Freight');
+    expect(html).not.toContain('resend/send-email');
+    expect(html).not.toContain('apr__target');
+    expect(html).toMatch(/aria-expanded="false"[^>]*>Show details</);
   });
 
   it('keeps the JSON behind Show details, not on the card', () => {
@@ -98,7 +100,7 @@ describe('a call that is not a message, in simple mode', () => {
   it('says what it does in one plain line; the arguments are folded behind Show details', () => {
     const html = render(rerun, true);
     expect(html).toContain('Re-run Tuesday’s payout export');
-    expect(html).toContain('apr__target--plain');
+    expect(html).not.toContain('apr__target');
     expect(html).toMatch(/aria-expanded="false"[^>]*>Show details</);
     expect(html).not.toContain('<dt>Owner</dt>');
     expect(html).not.toContain('payout-export.yml');

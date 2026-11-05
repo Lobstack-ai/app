@@ -2,7 +2,7 @@
  * A channel as a team, live (ChannelTeam.tsx): the team strip and the
  * "Waiting on you" tray in a channel conversation's header, the waiting
  * list they share with the channel home, and the pip that says working,
- * needs you or free. Tokens only.
+ * needs you or ready. Tokens only.
  */
 
 /* ---- The pip ------------------------------------------------------ */
@@ -10,7 +10,7 @@
 /*
  * The rail's presence dot, for one channel. Working is the accent, pulsing;
  * needs you is the white ring that breathes, the same as every other "needs
- * you"; free is a quiet dot. Never the only thing saying which: every pip
+ * you"; ready is a quiet dot. Never the only thing saying which: every pip
  * sits beside words or has them in its label.
  */
 .team-pip {
@@ -48,7 +48,7 @@
   box-shadow: inset 0 0 0 1.5px var(--warn);
 }
 
-.team-pip--free {
+.team-pip--ready {
   opacity: 0.5;
 }
 
@@ -100,8 +100,8 @@
   bottom: 0;
 }
 
-/* A free member's face recedes a little: the working ones are the news. */
-.team-strip__face.is-free .sigil {
+/* A ready member's face recedes a little: the working ones are the news. */
+.team-strip__face.is-ready .sigil {
   opacity: 0.72;
 }
 
@@ -243,7 +243,7 @@
   color: var(--text);
 }
 
-.team-pop__status.is-free {
+.team-pop__status.is-ready {
   color: var(--text-muted);
 }
 

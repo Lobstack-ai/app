@@ -8,6 +8,8 @@ import { imageToLogo } from '../../lib/avatarImage.js';
 import { saveBytesAs } from '../../lib/attachmentUrl.js';
 import { Group, Pill, PillSelect, Row, Saved, SectionHead, SwitchRow, useSaveOnBlur } from './ui.js';
 import { useComputerStatus, platformName } from './computerStatus.js';
+import { appNotifier, useNotifyPrefs, writePrefs } from '../../lib/notify.js';
+import { isDesktopShell } from '../../lib/platform.js';
 
 /*
  * Settings › General: who you are logged in as, this workspace, how the app
@@ -29,6 +31,7 @@ export function GeneralSection(): JSX.Element {
       </Group>
       <WorkspaceGroup />
       <AppearanceGroup />
+      <NotificationsGroup />
       <ConversationsGroup />
       <EarlyFeaturesGroup />
     </>
@@ -195,6 +198,59 @@ function AppearanceGroup(): JSX.Element {
         }
       />
       <AdvancedRow />
+    </Group>
+  );
+}
+
+/**
+ * Notifications (UX 19, lib/notify.ts): a system notification when an agent
+ * needs you or finishes while you are elsewhere, and the waiting count on the
+ * app icon. Each agent can be switched off in its own details. Kept on this
+ * device. Turning it on is one of the two moments the OS is asked.
+ */
+export function NotificationsGroup(): JSX.Element {
+  const prefs = useNotifyPrefs();
+  const shell = isDesktopShell();
+  const [refused, setRefused] = useState(false);
+  return (
+    <Group
+      id="notifications"
+      label="Notifications"
+      note={shell ? 'Only while you are in another app or another conversation. Each agent can be turned off in its details.' : 'In the desktop app. Each agent can be turned off in its details.'}
+    >
+      <SwitchRow
+        name="Notify me"
+        hint={refused ? 'Your computer said no. Turn them on for Lobstack in its notification settings.' : 'When an agent needs you, or has finished'}
+        checked={prefs.on}
+        onChange={(on) => {
+          if (!on) {
+            writePrefs({ on: false });
+            return;
+          }
+          setRefused(false);
+          const notifier = appNotifier();
+          if (!notifier) {
+            writePrefs({ on: true });
+            return;
+          }
+          void notifier.enable().then((yes) => {
+            if (shell && !yes) setRefused(true);
+          });
+        }}
+      />
+      <SwitchRow
+        name="Soft sound"
+        hint="A quiet chime with each one"
+        checked={prefs.sound}
+        disabled={!prefs.on}
+        onChange={(sound) => writePrefs({ sound })}
+      />
+      <SwitchRow
+        name="Count on the app icon"
+        hint="How many things are waiting on you, on the dock or taskbar"
+        checked={prefs.badge}
+        onChange={(badge) => writePrefs({ badge })}
+      />
     </Group>
   );
 }

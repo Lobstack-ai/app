@@ -1,5 +1,6 @@
 import type { PresenceState } from '@harness/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { roveIndex, rovingStop } from '../lib/keyboardNav.js';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 import {
@@ -28,6 +29,7 @@ import {
 import { BotSigil } from './Sigil.js';
 import { LobMascot } from './avatars.js';
 import { lobForPresence } from '../lib/liveRuns.js';
+import { unread, useUnread } from '../lib/unread.js';
 import { botReadiness, readinessLevel } from '@harness/core';
 import { ContextMenu, Confirm, type MenuItem } from './Menu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
@@ -40,7 +42,7 @@ import { sectionById, sectionEntry, sectionOf, type SectionId } from '../lib/sec
 import './rail.css';
 
 const PRESENCE_LABEL: Record<PresenceState, string> = {
-  idle: 'Idle',
+  idle: 'Ready',
   working: 'Working',
   needs_you: 'Needs you',
   stuck: 'Stuck',
@@ -63,15 +65,23 @@ export function PresencePip({
   );
 }
 
+/** A row's place in the sidebar's one Tab stop (UX 22): its key, and whether it is the stop. */
+interface Rove {
+  'data-rove': string;
+  tabIndex: 0 | -1;
+}
+
 function RailRow({
   active,
   onClick,
   onContextMenu,
   tip,
   channelId,
+  rove,
   children,
 }: {
   active: boolean;
+  rove?: Rove;
   /** A channel's row: found by it to keep the open channel in sight. */
   channelId?: string;
   onClick: () => void;
@@ -92,6 +102,7 @@ function RailRow({
       onContextMenu={onContextMenu}
       aria-current={active ? 'true' : undefined}
       data-rail-channel={channelId}
+      {...rove}
     >
       {children}
     </button>
@@ -163,8 +174,10 @@ function SectionHead({
   addLabel,
   onAdd,
   collapsed = false,
+  rove,
 }: {
   title: string;
+  rove?: Rove;
   addLabel: string;
   /** None: a list you can open but not add to from here. */
   onAdd?: () => void;
@@ -175,7 +188,7 @@ function SectionHead({
       <h2 className="rail-section__title">{title}</h2>
       {onAdd ? (
         <Tooltip tip={addLabel} side={collapsed ? 'right' : 'top'}>
-          <button type="button" className="rail-section__add" onClick={onAdd} aria-label={addLabel}>
+          <button type="button" className="rail-section__add" onClick={onAdd} aria-label={addLabel} {...rove}>
             <Plus size={14} />
           </button>
         </Tooltip>
@@ -199,8 +212,6 @@ const ROOMS: Array<{ id: SectionId; glyph: JSX.Element }> = [
   { id: 'activity', glyph: <Timeline /> },
 ];
 
-/** The apps shown on simple mode's "Connect Apps" row before any is connected. */
-const SUGGESTED_APPS = ['gmail', 'slack', 'notion'];
 
 /** What a right-click in the rail landed on. */
 type RailTarget =
@@ -247,12 +258,82 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const channels = realChannels(state);
   const bots = state.bots.filter((b) => !b.archived);
   const simple = useSimple();
+  const unreadBots = useUnread(state.activeWorkspaceId);
   // The phone's slide-over is always the full rail; see lib/railState.ts.
   const rail = useRail();
   const collapsed = rail.collapsed && rail.band !== 'phone';
   const go = (fn: () => void) => (): void => {
     fn();
     onNavigate?.();
+  };
+
+  /*
+   * One Tab stop for the whole sidebar (UX 22). Every row used to be its own
+   * stop, so the page was twenty-odd Tabs away; now Tab enters the sidebar
+   * once and the arrow keys move in it. The stop is the row you last had
+   * focus on, else the row for where you are, else the first. The workspace
+   * switcher keeps its own stop: its arrows open its list.
+   */
+  const roomId = sectionOf(state.view.kind)?.id ?? null;
+  const activeKey =
+    state.view.kind === 'home' || state.view.kind === 'approvals' || state.view.kind === 'library' || state.view.kind === 'apps'
+      ? state.view.kind
+      : active && state.view.kind === 'thread'
+        ? `bot:${active}`
+        : activeChannelId
+          ? `channel:${activeChannelId}`
+          : roomId
+            ? `room:${roomId}`
+            : state.settings !== null
+              ? 'settings'
+              : null;
+  const roveKeys = [
+    'home',
+    'approvals',
+    'library',
+    'add:agents',
+    ...(bots.length === 0 ? ['empty:agents'] : bots.map((b) => `bot:${b.id}`)),
+    'add:teams',
+    ...(channels.length === 0 ? ['empty:teams'] : channels.map((c) => `channel:${c.id}`)),
+    'apps',
+    ...ROOMS.map((r) => `room:${r.id}`),
+    'settings',
+  ];
+  const navRef = useRef<HTMLElement>(null);
+  const [roveFocus, setRoveFocus] = useState<string | null>(null);
+  /* The row a keyboard opened the menu from: focus goes back to it when the menu closes. */
+  const menuOpener = useRef<HTMLElement | null>(null);
+  const stop = rovingStop(roveKeys, roveFocus, activeKey);
+  const rove = (key: string): Rove => ({ 'data-rove': key, tabIndex: key === stop ? 0 : -1 });
+  // Somewhere new from outside the sidebar (a key, a link): the stop follows you there.
+  useEffect(() => {
+    if (!navRef.current?.contains(document.activeElement)) setRoveFocus(null);
+  }, [activeKey]);
+  const onRailKey = (e: React.KeyboardEvent): void => {
+    const target = e.target as HTMLElement;
+    const key = target.dataset?.rove;
+    if (!key || e.altKey || e.ctrlKey || e.metaKey) return;
+    // The row's menu (Open, Mark unread, Delete) from the keyboard, where a right-click opens it.
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      if (!key.startsWith('bot:') && !key.startsWith('channel:')) return;
+      e.preventDefault();
+      menuOpener.current = target;
+      const r = target.getBoundingClientRect();
+      target.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 24, clientY: r.bottom }),
+      );
+      return;
+    }
+    if (e.shiftKey) return;
+    const rows = [...(navRef.current?.querySelectorAll<HTMLElement>('[data-rove]') ?? [])].filter(
+      (el) => el.getClientRects().length > 0,
+    );
+    const next = roveIndex(e.key, rows.indexOf(target), rows.length);
+    if (next === null) return;
+    e.preventDefault();
+    // Not on to the Approvals page's own arrow keys, which listen on the window.
+    e.stopPropagation();
+    rows[next]?.focus();
   };
 
   /*
@@ -266,6 +347,15 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const [menu, setMenu] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
   const [confirm, setConfirm] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Closed, and the item it ran left focus nowhere: back to the row it was opened from.
+  useEffect(() => {
+    if (menu || confirm) return;
+    const opener = menuOpener.current;
+    menuOpener.current = null;
+    const now = document.activeElement;
+    if (opener?.isConnected && (!now || now === document.body)) opener.focus();
+  }, [menu, confirm]);
 
   const openMenu = (e: React.MouseEvent, target: RailTarget): void => {
     e.preventDefault();
@@ -281,7 +371,16 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   };
 
   return (
-    <nav className={`rail${collapsed ? ' is-collapsed' : ''}`} aria-label="Workspace">
+    <nav
+      ref={navRef}
+      className={`rail${collapsed ? ' is-collapsed' : ''}`}
+      aria-label="Workspace"
+      onKeyDown={onRailKey}
+      onFocus={(e) => {
+        const key = (e.target as HTMLElement).dataset?.rove;
+        if (key) setRoveFocus(key);
+      }}
+    >
       {/*
         No mark here any more. The menu bar above the window (TitleBar.tsx)
         is the window's top edge now, and the workspace -- the thing every row
@@ -325,6 +424,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         <nav className="rail-section rail-section--top" aria-label="Workspace">
           <RailRow
             active={state.view.kind === 'home'}
+            rove={rove('home')}
             onClick={go(() => actions.setView({ kind: 'home' }))}
             tip={collapsed ? <TipWithKey label="Home" shortcut="home" /> : undefined}
           >
@@ -337,6 +437,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               never below the fold. */}
           <RailRow
             active={state.view.kind === 'approvals'}
+            rove={rove('approvals')}
             onClick={go(() => actions.setView({ kind: 'approvals' }))}
             tip={
               collapsed ? (
@@ -356,13 +457,14 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             </span>
             <span className="rail-row__name">Approvals</span>
             {pending > 0 ? (
-              <span className="badge" title={`${pending} pending`}>
+              <span className="badge badge--needs" title={`${pending} pending`}>
                 {pending}
               </span>
             ) : null}
           </RailRow>
           <RailRow
             active={state.view.kind === 'library'}
+            rove={rove('library')}
             onClick={go(() => actions.setView({ kind: 'library' }))}
             tip={collapsed ? <TipWithKey label="Library" shortcut="library" /> : undefined}
           >
@@ -377,6 +479,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           <SectionHead
             title="Agents"
             addLabel="New agent"
+            rove={rove('add:agents')}
             onAdd={go(() => actions.setView({ kind: 'first_bot' }))}
             collapsed={collapsed}
           />
@@ -384,6 +487,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             <button
               type="button"
               className="rail-empty rail-empty--btn"
+              {...rove('empty:agents')}
               onClick={go(() => actions.setView({ kind: 'first_bot' }))}
             >
               <LobMascot size={20} colour="neutral" label="" className="rail-empty__lob" />
@@ -411,15 +515,17 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               const status = notReady
                 ? 'Not ready'
                 : `${PRESENCE_LABEL[p.state]}${p.budgetPaused ? ', paused over budget' : ''}`;
+              const isUnread = unreadBots.has(bot.id);
               return (
                 <RailRow
                   key={bot.id}
                   active={active === bot.id && state.view.kind === 'thread'}
+                  rove={rove(`bot:${bot.id}`)}
                   onClick={go(() => void actions.openBot(bot.id))}
                   onContextMenu={(e) => openMenu(e, { kind: 'bot', id: bot.id, name: bot.name })}
                   tip={
                     collapsed
-                      ? `${bot.name} · ${status}${waiting > 0 ? ` · ${waiting} waiting on you` : ''}`
+                      ? `${bot.name} · ${status}${waiting > 0 ? ` · ${waiting} waiting on you` : ''}${isUnread ? ' · unread' : ''}`
                       : undefined
                   }
                 >
@@ -431,11 +537,28 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                     row shows the not-ready ring or the idle dot instead.
                   */}
                   <BotSigil id={bot.id} name={bot.name} size={22} state={live} />
-                  <span className="rail-row__name">{bot.name}</span>
+                  {/*
+                    UX 18, one state per row, beside the name: at rest
+                    nothing; working, a small mark that moves (still under
+                    reduced motion); waiting on you, a count in ink, not gold;
+                    something unread, a bold name until it is opened.
+                  */}
+                  <span className="rail-row__label">
+                    <span className={`rail-row__name${isUnread ? ' is-unread' : ''}`}>{bot.name}</span>
+                    {isUnread ? <span className="sr-only">, unread</span> : null}
+                    {p.state === 'working' && waiting === 0 ? (
+                      <span className="rail-working" role="img" aria-label="Working" title="Working">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    ) : null}
+                  </span>
                   {/*
                     An idle bot that can't do what it's set up for says so here,
                     before anybody asks it to and watches it fail. Working or
                     waiting states still win: they are what is true right now.
+                    At rest with nothing wrong there is no mark at all.
                   */}
                   {live ? null : notReady ? (
                     <span
@@ -444,16 +567,16 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                       aria-label="Not ready"
                       title="Not ready — open it to see what to fix"
                     />
-                  ) : (
+                  ) : p.state !== 'idle' ? (
                     <PresencePip
                       state={p.state}
                       title={`${PRESENCE_LABEL[p.state]}${
                         p.budgetPaused ? ' — paused, over budget' : ''
                       }`}
                     />
-                  )}
+                  ) : null}
                   {waiting > 0 ? (
-                    <span className="badge" title={`${waiting} waiting on you`}>
+                    <span className="badge badge--needs" title={`${waiting} waiting on you`}>
                       {waiting}
                     </span>
                   ) : null}
@@ -487,6 +610,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           <SectionHead
             title="Teams"
             addLabel="Start a team"
+            rove={rove('add:teams')}
             onAdd={go(() => actions.setView({ kind: 'new_channel' }))}
             collapsed={collapsed}
           />
@@ -494,6 +618,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             <button
               type="button"
               className="rail-empty rail-empty--btn"
+              {...rove('empty:teams')}
               onClick={go(() => actions.setView({ kind: 'new_channel' }))}
             >
               <LobMascot size={20} colour="neutral" label="" className="rail-empty__lob" />
@@ -504,6 +629,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               <RailRow
                 key={channel.id}
                 channelId={channel.id}
+                rove={rove(`channel:${channel.id}`)}
                 active={
                   (state.view.kind === 'thread' && state.thread?.channelId === channel.id) ||
                   (state.view.kind === 'channel' && state.view.channelId === channel.id)
@@ -532,26 +658,28 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
       */}
       <footer className="rail-foot">
         {/*
-          Apps & Skills, first: the window over the app (views/apps) that
-          replaced the Tools room's Connectors and Skills. Simple mode says
-          "Connect Apps" until one is, with a few app marks so it says what
-          it is for.
+          Apps & Skills, first: a page of its own (views/apps, UX 10) that
+          replaced the Tools room's Connectors and Skills, lit while you are on
+          it -- and only then: adding one app from a conversation opens over
+          the page you are on, which stays the lit one. Simple mode calls it
+          "Apps", with the marks of what is connected. It used to say
+          "Connect Apps" with three suggested marks before anything was, which
+          made connecting look like a step to do first; an agent asks for an
+          app in its conversation when a task needs one (SetupCard).
         */}
         <RailRow
-          active={state.apps !== null}
-          onClick={go(() => actions.setView({ kind: 'connectors' }))}
-          tip={collapsed ? (simple ? 'Connect Apps' : 'Apps & Skills') : undefined}
+          active={state.view.kind === 'apps'}
+          rove={rove('apps')}
+          onClick={go(() => actions.setView({ kind: 'apps' }))}
+          tip={collapsed ? (simple ? 'Apps' : 'Apps & Skills') : undefined}
         >
           <span className="rail-row__glyph">
             <Plug />
           </span>
-          <span className="rail-row__name">{simple ? (state.connectors.length > 0 ? 'Apps' : 'Connect Apps') : 'Apps & Skills'}</span>
-          {simple ? (
+          <span className="rail-row__name">{simple ? 'Apps' : 'Apps & Skills'}</span>
+          {simple && state.connectors.length > 0 ? (
             <span className="rail-apps" aria-hidden="true">
-              {(state.connectors.length > 0
-                ? [...new Set(state.connectors.map((c) => c.kind))].slice(0, 3)
-                : SUGGESTED_APPS
-              ).map((kind) => (
+              {[...new Set(state.connectors.map((c) => c.kind))].slice(0, 3).map((kind) => (
                 <ConnectorTile key={kind} kind={kind} size={16} />
               ))}
             </span>
@@ -563,6 +691,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             <RailRow
               key={id}
               active={sectionOf(state.view.kind)?.id === id}
+              rove={rove(`room:${id}`)}
               onClick={go(() => actions.setView(sectionEntry(id)))}
               tip={collapsed ? `${room.label} · ${room.holds}` : undefined}
             >
@@ -573,6 +702,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         })}
         <RailRow
           active={state.settings !== null}
+          rove={rove('settings')}
           onClick={go(() => actions.setView({ kind: 'settings' }))}
           tip={collapsed ? <TipWithKey label="Settings" shortcut="settings" /> : undefined}
         >
@@ -614,6 +744,13 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   : actions.openChannelHome(menu.target.id),
               ),
             },
+            ...(menu.target.kind === 'bot'
+              ? [
+                  unreadBots.has(menu.target.id)
+                    ? { label: 'Mark as read', onSelect: () => unread.clear(state.activeWorkspaceId, menu.target.id) }
+                    : { label: 'Mark unread', onSelect: () => unread.mark(state.activeWorkspaceId, menu.target.id) },
+                ]
+              : []),
             {
               label: menu.target.kind === 'bot' ? 'Delete agent' : 'Delete team',
               danger: true,

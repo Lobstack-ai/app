@@ -15,7 +15,7 @@ import { botById, knownRepos, presenceFor, type AppState } from '../state/store.
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { useReadinessFix } from '../components/Readiness.js';
-import { useImprovementCounts } from '../components/Improvements.js';
+import { useImprovementCountsLoaded } from '../components/Improvements.js';
 import { checkNotes, useCheckNotes } from '../components/canvas/checkNotes.js';
 import type { ViewerTarget } from '../components/ArtifactViewer.js';
 import { openInCanvas } from '../components/Canvas.js';
@@ -23,9 +23,11 @@ import { BotSigil } from '../components/Sigil.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
 import { ArrowOut, Check, Page } from '../components/Icon.js';
-import { SkeletonRows } from '../components/Skeleton.js';
+import { Skeleton, SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { STARTER_JOBS } from '../lib/starterJobs.js';
+import { readHomeCounts, writeHomeCounts, type HomeCounts } from '../lib/homeLayout.js';
+import { groupWorking, homeHeadline, inProgress } from '../lib/homeNumbers.js';
 import './views.css';
 import './home.css';
 
@@ -286,6 +288,13 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
 /* Needs you                                                           */
 /* ------------------------------------------------------------------ */
 
+/** A sign-in problem says so, and with what; anything else, that the agent can't work. */
+export function blockedTitle(name: string, item: ReadinessItem): string {
+  if (item.fixLabel === 'Fix sign-in') return `${name} can’t sign in to ${item.label}`;
+  if (item.key === 'engine') return `${name} has no AI account to work with`;
+  return `${name} can’t do its job`;
+}
+
 function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Element {
   const fix = useReadinessFix(bot.id);
   const actions = useActions();
@@ -293,7 +302,7 @@ function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Eleme
     <li className="hrow">
       <BotSigil id={bot.id} name={bot.name} size={22} />
       <span className="hrow__main">
-        <span className="hrow__title">{bot.name} can’t do its job</span>
+        <span className="hrow__title">{blockedTitle(bot.name, item)}</span>
         <span className="hrow__meta">{item.detail}</span>
       </span>
       {item.fix && item.fixLabel ? (
@@ -349,9 +358,28 @@ function CheckNoteRow({ note, bot }: { note: HumanCheckNote; bot: Bot | undefine
   );
 }
 
-function NeedsYou(): JSX.Element {
+/** Everything Needs you lists, worked out once for the section and for Home's layout memory. */
+function useNeedsYou(): {
+  approvals: AppState['pendingApprovals'];
+  shown: AppState['pendingApprovals'];
+  blocked: { bot: Bot; item: ReadinessItem }[];
+  paused: Bot[];
+  missed: AppState['missedRoutines'];
+  checks: readonly HumanCheckNote[];
+  improvements: { bot: Bot; n: number }[];
+  improvementTotal: number;
+  /** What Needs you counts: exactly what Approvals lists. */
+  total: number;
+  /** Rows under "To fix": agents that can't work, checks and missed schedules. */
+  fixes: number;
+  /** Agents that can't work until something is fixed (the headline's number). */
+  cantWork: number;
+  /** Rows drawn, for the next loading shape (lib/homeLayout.ts). */
+  rows: number;
+  /** False until approvals and suggestions have both been read. */
+  loaded: boolean;
+} {
   const state = useAppState();
-  const actions = useActions();
   const approvals = useMemo(
     () => [...state.pendingApprovals].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
     [state.pendingApprovals],
@@ -368,16 +396,58 @@ function NeedsYou(): JSX.Element {
   const missed = state.missedRoutines;
   const shown = approvals.slice(0, 4);
   /* Bots that learn, step 2: suggestions waiting on a Keep, per bot. */
-  const improvementCounts = useImprovementCounts();
+  const counts = useImprovementCountsLoaded();
   const improvements = liveBots(state)
-    .map((bot) => ({ bot, n: improvementCounts[bot.id] ?? 0 }))
+    .map((bot) => ({ bot, n: counts?.[bot.id] ?? 0 }))
     .filter((x) => x.n > 0);
   const improvementTotal = improvements.reduce((a, x) => a + x.n, 0);
   /* Suggestions never block work, so they do not light the count: they sit
      below, under "When you have a minute" (docs/specs/trust-ux.md). */
   /* Human checks a run nobody watched met (humanCheck.ts): pass each once, and later runs read the site. */
   const checks = useCheckNotes();
-  const total = approvals.length + blocked.length + paused.length + missed.length + checks.length;
+  /* UX 12: the count is Approvals' count. What else needs a hand -- an agent
+     that can't sign in, a budget pause, a check, a missed schedule -- is
+     listed under its own "To fix" line with its own number. */
+  const total = approvals.length;
+  const fixes = blocked.length + paused.length + missed.length + checks.length;
+  const cantWork = new Set([...blocked.map((b) => b.bot.id), ...paused.map((b) => b.id)]).size;
+  const rows =
+    (total === 0 && fixes === 0 ? 1 : shown.length + (approvals.length > shown.length ? 1 : 0)) +
+    (fixes > 0 ? fixes + 1 : 0) +
+    (improvements.length > 0 ? improvements.length + 1 : 0);
+  return {
+    approvals,
+    shown,
+    blocked,
+    paused,
+    missed,
+    checks,
+    improvements,
+    improvementTotal,
+    total,
+    fixes,
+    cantWork,
+    rows,
+    loaded: state.approvalsLoaded && counts !== null,
+  };
+}
+
+/** Needs you before the daemon has said what needs you: its shape, not "Nothing needs you". */
+function NeedsYouLoading({ rows }: { rows: number }): JSX.Element {
+  return (
+    <section className="hsect" aria-label="Needs you">
+      <h2 className="sect__title">Needs you</h2>
+      <SkeletonRows rows={Math.max(1, rows)} lead="sigil" trail ruled label="Loading what needs you" />
+    </section>
+  );
+}
+
+function NeedsYou({ needs }: { needs: ReturnType<typeof useNeedsYou> }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const { approvals, shown, blocked, paused, missed, checks, improvements, improvementTotal, total, fixes, loaded } = needs;
+
+  if (!loaded) return <NeedsYouLoading rows={readHomeCounts(state.workspace?.id).needs} />;
 
   return (
     <section className="hsect" aria-label="Needs you">
@@ -385,7 +455,7 @@ function NeedsYou(): JSX.Element {
         Needs you
         {total > 0 ? <span className="hsect__count hsect__count--hot">{total}</span> : null}
       </h2>
-      {total === 0 && liveBots(state).length === 0 ? (
+      {total === 0 && fixes === 0 && liveBots(state).length === 0 ? (
         /* A workspace with no agents yet: say what one is, and the one way to get one. */
         <EmptyState
           tight
@@ -398,14 +468,14 @@ function NeedsYou(): JSX.Element {
             </button>
           }
         />
-      ) : total === 0 ? (
+      ) : total === 0 && fixes === 0 ? (
         <EmptyState
           tight
           lob="happy"
           title={improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing needs you.'}
           note="Your agents are either working or waiting for you to ask."
         />
-      ) : (
+      ) : total === 0 ? null : (
         <ul className="hlist">
           {shown.map((a) => {
             const bot = botById(state, a.botId);
@@ -437,50 +507,59 @@ function NeedsYou(): JSX.Element {
               </button>
             </li>
           ) : null}
-          {blocked.map(({ bot, item }) => (
-            <BlockedBot key={bot.id} bot={bot} item={item} />
-          ))}
-          {paused.map((bot) => (
-            <li key={`paused-${bot.id}`} className="hrow">
-              <BotSigil id={bot.id} name={bot.name} size={22} />
-              <span className="hrow__main">
-                <span className="hrow__title">{bot.name} is paused at its budget</span>
-                <span className="hrow__meta">
-                  {formatUsd(presenceFor(state, bot.id).spendMtdUsd)} spent this month. Raise the budget to let it work.
-                </span>
-              </span>
-              <button
-                type="button"
-                className="btn btn--sm"
-                onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}
-              >
-                Change budget
-              </button>
-            </li>
-          ))}
-          {checks.map((n) => (
-            <CheckNoteRow key={n.id} note={n} bot={botById(state, n.botId)} />
-          ))}
-          {missed.map((m) => {
-            const routine = state.routines.find((r) => r.id === m.routineId);
-            return (
-              <li key={m.id} className="hrow">
-                {routine ? <BotSigil id={routine.botId} size={22} /> : <span className="hrow__dot" />}
-                <span className="hrow__main">
-                  <span className="hrow__title">{routine?.name ?? 'A schedule'} didn’t run</span>
-                  <span className="hrow__meta">
-                    Missed {m.occurrences} time{m.occurrences === 1 ? '' : 's'} while the app was closed · last{' '}
-                    {formatRelative(m.lastAt)}
-                  </span>
-                </span>
-                <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'routines' })}>
-                  Decide
-                </button>
-              </li>
-            );
-          })}
         </ul>
       )}
+      {fixes > 0 ? (
+        <>
+          <h3 className="hsect__sub">
+            To fix <span className="hsect__count">{fixes}</span>
+          </h3>
+          <ul className="hlist">
+            {blocked.map(({ bot, item }) => (
+              <BlockedBot key={bot.id} bot={bot} item={item} />
+            ))}
+            {paused.map((bot) => (
+              <li key={`paused-${bot.id}`} className="hrow">
+                <BotSigil id={bot.id} name={bot.name} size={22} />
+                <span className="hrow__main">
+                  <span className="hrow__title">{bot.name} is paused at its budget</span>
+                  <span className="hrow__meta">
+                    {formatUsd(presenceFor(state, bot.id).spendMtdUsd)} spent this month. Raise the budget to let it work.
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}
+                >
+                  Change budget
+                </button>
+              </li>
+            ))}
+            {checks.map((n) => (
+              <CheckNoteRow key={n.id} note={n} bot={botById(state, n.botId)} />
+            ))}
+            {missed.map((m) => {
+              const routine = state.routines.find((r) => r.id === m.routineId);
+              return (
+                <li key={m.id} className="hrow">
+                  {routine ? <BotSigil id={routine.botId} size={22} /> : <span className="hrow__dot" />}
+                  <span className="hrow__main">
+                    <span className="hrow__title">{routine?.name ?? 'A schedule'} didn’t run</span>
+                    <span className="hrow__meta">
+                      Missed {m.occurrences} time{m.occurrences === 1 ? '' : 's'} while the app was closed · last{' '}
+                      {formatRelative(m.lastAt)}
+                    </span>
+                  </span>
+                  <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'routines' })}>
+                    Decide
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
       {improvementTotal > 0 ? (
         <>
           <h3 className="hsect__sub">
@@ -527,24 +606,28 @@ const OUTCOME: Record<string, string> = {
   awaiting_approval: 'Needs you',
 };
 
-function RunRow({ summary, live }: { summary: RunSummary; live?: boolean }): JSX.Element {
+function RunRow({ summary, live, inGroup }: { summary: RunSummary; live?: boolean; inGroup?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const { run, threadTitle } = summary;
   const bot = botById(state, run.botId);
   const when = live ? `started ${formatRelative(run.startedAt)}` : formatRelative(run.endedAt ?? run.startedAt);
+  const how = run.routineId ? 'on a schedule' : run.initiator === 'person' ? '' : 'started by an agent';
   return (
-    <li className="hrow">
-      <BotSigil id={run.botId} name={bot?.name} size={22} />
+    <li className={`hrow${inGroup ? ' hrow--in-group' : ''}`}>
+      {/* In a group the agent is named once, on the group's line. */}
+      {inGroup ? null : <BotSigil id={run.botId} name={bot?.name} size={22} />}
       <span className="hrow__main">
         <span className="hrow__title" title={run.prompt}>
           {threadTitle || run.prompt || 'Untitled conversation'}
         </span>
         <span className="hrow__meta">
-          <span style={botHueStyle(run.botId)} className="hrow__bot">
-            {bot?.name ?? 'An agent'}
-          </span>
-          {run.routineId ? ' · on a schedule' : run.initiator === 'person' ? '' : ' · started by an agent'} · {when}
+          {inGroup ? null : (
+            <span style={botHueStyle(run.botId)} className="hrow__bot">
+              {bot?.name ?? 'An agent'}
+            </span>
+          )}
+          {inGroup ? [how, when].filter(Boolean).join(' · ') : `${how ? ` · ${how}` : ''} · ${when}`}
           {!live && run.costUsd > 0 ? ` · ${formatUsd(run.costUsd)}` : ''}
         </span>
       </span>
@@ -559,16 +642,76 @@ function RunRow({ summary, live }: { summary: RunSummary; live?: boolean }): JSX
   );
 }
 
+/** How many tasks Working now shows before "Show all". */
+const WORKING_SHOWN = 5;
+
+/**
+ * UX 13: Working now is the tasks in progress, and only those -- one waiting
+ * on you is in Needs you already -- grouped under the agent doing them, five
+ * at a time.
+ */
+function WorkingNow({ runs, loadingRows }: { runs: RunSummary[] | undefined; loadingRows: number }): JSX.Element {
+  const state = useAppState();
+  const [all, setAll] = useState(false);
+  if (runs === undefined) return <RunList title="Working now" runs={undefined} live empty="" loadingRows={loadingRows} />;
+  const { groups, total, hidden } = groupWorking(runs, all ? Number.POSITIVE_INFINITY : WORKING_SHOWN);
+  return (
+    <section className="hsect" aria-label="Working now">
+      <h2 className="sect__title">
+        Working now
+        {total > 0 ? <span className="hsect__count">{total}</span> : null}
+      </h2>
+      {total === 0 ? (
+        <p className="hsect__empty">No agent is working right now.</p>
+      ) : (
+        <ul className="hlist">
+          {groups.map((g) => {
+            const bot = botById(state, g.botId);
+            return (
+              <li key={g.botId} className="hgroup">
+                <div className="hgroup__head">
+                  <BotSigil id={g.botId} name={bot?.name} size={22} />
+                  <span className="hgroup__name" style={botHueStyle(g.botId)}>
+                    {bot?.name ?? 'An agent'}
+                  </span>
+                  <span className="hgroup__n">
+                    {g.total} {g.total === 1 ? 'task' : 'tasks'}
+                  </span>
+                </div>
+                <ul className="hlist hgroup__runs">
+                  {g.runs.map((r) => (
+                    <RunRow key={r.run.id} summary={r} live inGroup />
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
+          {hidden > 0 || all ? (
+            <li className="hrow hrow--more">
+              <button type="button" className="hlink" aria-expanded={all} onClick={() => setAll(!all)}>
+                {all ? 'Show fewer' : `Show all ${total}`}
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function RunList({
   title,
   runs,
   live,
   empty,
+  loadingRows = 3,
 }: {
   title: string;
   runs: RunSummary[] | undefined;
   live?: boolean;
   empty: string;
+  /** How many rows to draw while loading: the last count seen (lib/homeLayout.ts). */
+  loadingRows?: number;
 }): JSX.Element {
   return (
     <section className="hsect" aria-label={title}>
@@ -577,7 +720,7 @@ function RunList({
         {runs && runs.length > 0 ? <span className="hsect__count">{runs.length}</span> : null}
       </h2>
       {runs === undefined ? (
-        <SkeletonRows rows={3} lead="sigil" trail ruled label={`Loading ${title.toLowerCase()}`} />
+        <SkeletonRows rows={Math.max(1, loadingRows)} lead="sigil" trail ruled label={`Loading ${title.toLowerCase()}`} />
       ) : runs.length === 0 ? (
         <p className="hsect__empty">{empty}</p>
       ) : (
@@ -595,7 +738,15 @@ function RunList({
 /* Aside: documents and what's next                                    */
 /* ------------------------------------------------------------------ */
 
-function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen: (t: ViewerTarget) => void }): JSX.Element {
+function Documents({
+  docs,
+  onOpen,
+  loadingRows = 3,
+}: {
+  docs: LibraryEntry[] | undefined;
+  onOpen: (t: ViewerTarget) => void;
+  loadingRows?: number;
+}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   return (
@@ -607,7 +758,7 @@ function Documents({ docs, onOpen }: { docs: LibraryEntry[] | undefined; onOpen:
         </button>
       </h2>
       {docs === undefined ? (
-        <SkeletonRows rows={3} lead="doc" label="Loading recent documents" />
+        <SkeletonRows rows={Math.max(1, loadingRows)} lead="doc" label="Loading recent documents" />
       ) : docs.length === 0 ? (
         <p className="hsect__empty">Nothing yet. Ask any agent for something “as a document” and it lands here.</p>
       ) : (
@@ -680,76 +831,147 @@ export function Home(): JSX.Element {
   return <HomePage data={useOverview()} />;
 }
 
+/**
+ * How long Home waits for the rest of its first answer before drawing what it
+ * has. Locally everything lands in a few milliseconds; this is only for a
+ * daemon that is slow or does not answer one of the calls.
+ */
+const SETTLE_MS = 1500;
+
 /** The page for a given overview. Separate so a test can hand it one. */
 export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [hidden, setHidden] = useState(readHidden);
+  const needs = useNeedsYou();
+  const wsId = state.workspace?.id;
+  const [layout, setLayout] = useState<HomeCounts>(() => readHomeCounts(wsId));
+  const [gaveUp, setGaveUp] = useState(false);
 
-  const working = data?.working.length ?? 0;
-  const waiting = state.pendingApprovals.length;
-  const parts: string[] = [];
-  parts.push(working === 0 ? 'No agent is working' : `${working} agent${working === 1 ? ' is' : 's are'} working`);
-  if (waiting > 0) parts.push(`${waiting} waiting on you`);
-  if (data) parts.push(`${formatUsd(data.spendTodayUsd)} spent today`);
+  /*
+   * UX 1: no layout shift on load. Until the overview, the approvals and the
+   * suggestions have all been read, the body is one loading shape sized to
+   * what this workspace showed last time; then it is swapped for the real
+   * body in one go. Section by section, each list that landed pushed the ones
+   * under it down (CLS 0.2 on a warm launch).
+   */
+  const settled = (data !== null && needs.loaded) || gaveUp;
+  useEffect(() => {
+    if (settled) return undefined;
+    const t = setTimeout(() => setGaveUp(true), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [settled]);
+  useEffect(() => setLayout(readHomeCounts(wsId)), [wsId]);
+  useEffect(() => {
+    if (!data || !needs.loaded) return;
+    writeHomeCounts(wsId, {
+      needs: needs.rows,
+      working: Math.min(WORKING_SHOWN, data.working.filter((r) => inProgress(r.run.status)).length),
+      recent: data.recent.length,
+      docs: data.documents.length,
+    });
+  }, [wsId, data, needs.loaded, needs.rows]);
+
+  const headline = homeHeadline({
+    runs: (data?.working ?? []).map((r) => r.run),
+    waiting: needs.total,
+    cantWork: needs.cantWork,
+    spendTodayUsd: data ? data.spendTodayUsd : null,
+  });
 
   return (
     <div className="page">
       <header className="page__head">
         <h1 className="page__title">{state.workspace?.name ?? 'Home'}</h1>
-        <p className="page__sub">{parts.join(' · ')}.</p>
+        {/* UX 2: no "No agent is working" before anyone has asked. Until
+            the overview and the approvals are in, the line is a grey bar
+            the width of the sentence it will be. */}
+        {data !== null && state.approvalsLoaded ? (
+          <p className="page__sub">{headline}</p>
+        ) : (
+          <p className="page__sub home__sub-loading" role="status" aria-busy="true">
+            <span className="sr-only">Loading what your agents are doing</span>
+            <Skeleton w={300} h={12} />
+          </p>
+        )}
       </header>
 
-      <div className="page__body home-room">
-        {data && !hidden ? (
-          <GettingStarted
-            first={data.firstRun}
-            onHide={() => {
-              writeHidden(true);
-              setHidden(true);
-            }}
-          />
-        ) : null}
-
-        <div className="home">
-          <div className="home__main">
-            <NeedsYou />
-            <RunList title="Working now" runs={data?.working} live empty="No agent is working right now." />
-            <RunList
-              title="Since you were away"
-              runs={data?.recent}
-              empty="Nothing finished in the last day. Work you put on a schedule shows up here with what it made."
+      {settled ? (
+        <div className="page__body home-room">
+          {data && !hidden ? (
+            <GettingStarted
+              first={data.firstRun}
+              onHide={() => {
+                writeHidden(true);
+                setHidden(true);
+              }}
             />
-          </div>
-          <aside className="home__aside">
-            <Documents docs={data?.documents} onOpen={openInCanvas} />
-            <ComingUp />
-            {hidden && data && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0) ? (
-              <button
-                type="button"
-                className="hlink"
-                onClick={() => {
-                  writeHidden(false);
-                  setHidden(false);
-                }}
-              >
-                Show getting started
-              </button>
-            ) : null}
-            {/* The quiet way out of simple mode, where somebody looking for
-                "the rest of it" would look: under everything else on Home. */}
-            {state.simple ? (
-              <p className="home__advanced">
-                Looking for the terminal or token counts?{' '}
-                <button type="button" className="hlink" onClick={() => actions.setSimple(false)}>
-                  Show advanced
-                </button>
-              </p>
-            ) : null}
-          </aside>
-        </div>
-      </div>
+          ) : null}
 
+          <div className="home">
+            <div className="home__main">
+              <NeedsYou needs={needs} />
+              <WorkingNow runs={data?.working} loadingRows={layout.working} />
+              <RunList
+                title="Since you were away"
+                runs={data?.recent}
+                empty="Nothing finished in the last day. Work you put on a schedule shows up here with what it made."
+                loadingRows={layout.recent}
+              />
+            </div>
+            <aside className="home__aside">
+              <Documents docs={data?.documents} onOpen={openInCanvas} loadingRows={layout.docs} />
+              <ComingUp />
+              {hidden && data && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0) ? (
+                <button
+                  type="button"
+                  className="hlink"
+                  onClick={() => {
+                    writeHidden(false);
+                    setHidden(false);
+                  }}
+                >
+                  Show getting started
+                </button>
+              ) : null}
+              {/* The quiet way out of simple mode, where somebody looking for
+                  "the rest of it" would look: under everything else on Home. */}
+              {state.simple ? (
+                <p className="home__advanced">
+                  Looking for the terminal or token counts?{' '}
+                  <button type="button" className="hlink" onClick={() => actions.setSimple(false)}>
+                    Show advanced
+                  </button>
+                </p>
+              ) : null}
+            </aside>
+          </div>
+        </div>
+      ) : (
+        <HomeLoading layout={layout} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The body before the first answer: every section's heading and its rows in
+ * grey, as many as last time. Its own element tree, so when the real body
+ * replaces it nothing that was on screen moves -- it is swapped, not pushed.
+ */
+function HomeLoading({ layout }: { layout: HomeCounts }): JSX.Element {
+  return (
+    <div className="page__body home-room" data-home-loading="">
+      <div className="home">
+        <div className="home__main">
+          <NeedsYouLoading rows={layout.needs} />
+          <RunList title="Working now" runs={undefined} live empty="" loadingRows={layout.working} />
+          <RunList title="Since you were away" runs={undefined} empty="" loadingRows={layout.recent} />
+        </div>
+        <aside className="home__aside">
+          <Documents docs={undefined} onOpen={openInCanvas} loadingRows={layout.docs} />
+        </aside>
+      </div>
     </div>
   );
 }

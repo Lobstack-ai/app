@@ -239,6 +239,34 @@ mod tests {
         assert_eq!(accel("Mod+,"), "CmdOrCtrl+,");
         assert_eq!(accel("Ctrl+`"), "Ctrl+Backquote");
         assert_eq!(accel("Mod+\\"), "CmdOrCtrl+Backslash");
+        // File › New Conversation and New Agent (UX 11).
+        assert_eq!(accel("Mod+N"), "CmdOrCtrl+N");
+        assert_eq!(accel("Mod+Shift+N"), "CmdOrCtrl+Shift+N");
+    }
+
+    /// The File menu's ⌘N and ⇧⌘N, as the UI sends them, reach the Mac menu
+    /// bar as accelerators on their items (UX 11).
+    #[test]
+    fn file_menu_carries_new_conversation_and_new_agent_keys() {
+        let json = r#"[{"id":"file","label":"File","items":[
+            {"kind":"item","id":"file.newThread","label":"New Conversation","accel":"Mod+N"},
+            {"kind":"item","id":"file.newBot","label":"New Agent…","accel":"Mod+Shift+N"}]}]"#;
+        let menus: Vec<NativeMenu> = serde_json::from_str(json).expect("parses");
+        let keys: Vec<(String, String)> = menus[0]
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                NativeItem::Item { id, accel: Some(a), .. } => Some((id.clone(), accel(a))),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                ("file.newThread".to_string(), "CmdOrCtrl+N".to_string()),
+                ("file.newBot".to_string(), "CmdOrCtrl+Shift+N".to_string()),
+            ]
+        );
     }
 
     #[test]

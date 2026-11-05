@@ -1,3 +1,4 @@
+import { setAgentNotify, useNotifyPrefs } from '../lib/notify.js';
 import { TastePanel } from './TastePanel.js';
 import { BotScorecard } from './Scorecard.js';
 import { BotPerformance } from './Performance.js';
@@ -74,6 +75,32 @@ import { PresetPicker, RoutingLimits } from './RoutingControls.js';
 /** Why the Light and Heavy model controls are disabled. Shown in a Tooltip, and in each control's name. */
 export const TIER_NOT_ACTIVE =
   'Not used on this engine: it answers with the Main model for the whole conversation. This setting is kept for an engine that takes one per message.';
+
+/** The per-agent Notifications switch (lib/notify.ts). Off for one agent only; the rest are as Settings › General says. */
+export function AgentNotifications({ botId, name }: { botId: string; name: string }): JSX.Element {
+  const prefs = useNotifyPrefs();
+  const on = !prefs.off.includes(botId);
+  return (
+    <>
+      <label className="check check--wide">
+        <input
+          type="checkbox"
+          className="switch"
+          role="switch"
+          checked={on && prefs.on}
+          disabled={!prefs.on}
+          onChange={(e) => setAgentNotify(botId, e.target.checked)}
+        />
+        <span className="check__label">Notify me about {name}</span>
+      </label>
+      <p className="hint">
+        {prefs.on
+          ? `When ${name} needs you or has finished, while you are somewhere else. Kept on this device.`
+          : 'Notifications are off for every agent in Settings › General.'}
+      </p>
+    </>
+  );
+}
 
 function Section({
   title,
@@ -516,6 +543,11 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             autonomy.reload();
           }}
         />
+      </Section>
+
+      {/* UX 19: this agent's own switch for OS notifications. Acts at once and is kept on this device. */}
+      <Section title="Notifications" id="bot-notifications">
+        <AgentNotifications botId={bot.id} name={bot.name} />
       </Section>
 
       <Section title="Model" id="bot-model">

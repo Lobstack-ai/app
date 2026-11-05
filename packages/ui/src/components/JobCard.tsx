@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { JOB_STATUS_LABEL, jobNeedsPerson, jobProgress, type Id, type Job, type JobPlan } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { BotSigil } from './Sigil.js';
 import { Check, Plus, Cross, Steps } from './Icon.js';
 import { canvasState } from '../lib/canvasState.js';
 import { TasteProposals } from './TastePanel.js';
+import { ApprovalHead } from './ApprovalCard.js';
+import { formatRelative } from '../lib/format.js';
 import './jobcard.css';
 
 /**
@@ -64,17 +66,47 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
   };
   const openWork = (): void => void actions.openThread(job.threadId);
   const final = job.status === 'done' || job.status === 'discarded' || job.status === 'cancelled' || job.status === 'failed';
+  /*
+   * UX 16: a plan waiting for a yes is an approval, so it is drawn as one --
+   * the same card as a tool's: the agent's Lob in its colour, what, why,
+   * Approve (gold) · Edit · Deny. Every other state keeps the job's own card.
+   */
+  const asking = job.status === 'awaiting_plan' && !compact;
+  const decidePlan = (action: 'approve' | 'cancel', plan?: JobPlan): Promise<void> =>
+    act(() => actions.ask('job.decidePlan', { jobId: job.id, action, ...(plan ? { plan } : {}) }));
 
   return (
-    <section className={`job is-${job.status}${jobNeedsPerson(job.status) ? ' needs-you' : ''}${compact ? ' is-compact' : ''}`} aria-label={`Delegated job: ${job.title}`}>
-      <header className="job__head">
-        <BotSigil id={bot?.id} name={bot?.name} size={18} />
-        <span className="job__who">
-          {from ? `${from.name} handed this to ${bot?.name ?? 'an agent'}` : `Delegated to ${bot?.name ?? 'an agent'}`}
-        </span>
-        <span className="job__status">{JOB_STATUS_LABEL[job.status]}</span>
-      </header>
-      <p className="job__title">{job.title}</p>
+    <section
+      className={
+        asking
+          ? 'apr job--asking'
+          : `job is-${job.status}${jobNeedsPerson(job.status) ? ' needs-you' : ''}${compact ? ' is-compact' : ''}`
+      }
+      aria-label={`Delegated job: ${job.title}`}
+    >
+      {asking ? (
+        <>
+          <ApprovalHead
+            botId={job.ownerBotId}
+            name={bot?.name}
+            ask={from ? `Has a plan for what ${from.name} handed over` : 'Has a plan for you to approve'}
+            when={formatRelative(job.updatedAt)}
+          />
+          <h3 className="apr__intent">{job.title}</h3>
+          {job.plan?.summary && !editing ? <p className="apr__why apr__why--wrap">{job.plan.summary}</p> : null}
+        </>
+      ) : (
+        <>
+          <header className="job__head">
+            <BotSigil id={bot?.id} name={bot?.name} size={18} />
+            <span className="job__who">
+              {from ? `${from.name} handed this to ${bot?.name ?? 'an agent'}` : `Delegated to ${bot?.name ?? 'an agent'}`}
+            </span>
+            <span className="job__status">{JOB_STATUS_LABEL[job.status]}</span>
+          </header>
+          <p className="job__title">{job.title}</p>
+        </>
+      )}
 
       {job.status === 'planning' ? <p className="job__line">Looking around and writing a plan for you to approve.</p> : null}
 
@@ -83,7 +115,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
           <PlanEditor plan={editing} onChange={setEditing} />
         ) : (
           <div className="job__plan">
-            {job.plan.summary ? <p className="job__summary">{job.plan.summary}</p> : null}
+            {job.plan.summary && !asking ? <p className="job__summary">{job.plan.summary}</p> : null}
             <ol className="job__steps">
               {job.plan.steps.map((s, i) => (
                 <li key={i} className={s.done ? 'is-done' : undefined}>
@@ -92,12 +124,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
                 </li>
               ))}
             </ol>
-            {job.plan.estimate || job.plan.tools?.length ? (
-              <p className="job__meta">
-                {job.plan.estimate ? <span>{job.plan.estimate}</span> : null}
-                {job.plan.tools?.length ? <span>Uses {job.plan.tools.join(', ')}</span> : null}
-              </p>
-            ) : null}
+            <PlanMeta estimate={job.plan.estimate} tools={job.plan.tools} />
           </div>
         )
       ) : null}
@@ -127,27 +154,39 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
         </div>
       ) : null}
 
-      <div className="job__actions">
-        {job.status === 'awaiting_plan' && !compact ? (
+      {asking && state.thread?.id !== job.threadId ? (
+        <p className="apr__meta">
+          <button type="button" className="apr__context" onClick={openWork}>
+            Watch it work
+          </button>
+        </p>
+      ) : null}
+
+      <div className={asking ? 'apr__actions' : 'job__actions'}>
+        {asking ? (
           editing ? (
             <>
-              <button type="button" className="btn btn--yes btn--sm" disabled={busy} onClick={() => void act(() => actions.ask('job.decidePlan', { jobId: job.id, action: 'approve', plan: editing })).then(() => setEditing(null))}>
+              <button type="button" className="btn btn--yes btn--tall" disabled={busy} onClick={() => void decidePlan('approve', editing).then(() => setEditing(null))}>
+                <Check />
                 Approve Edited Plan
               </button>
-              <button type="button" className="btn btn--sm" onClick={() => setEditing(null)}>
+              <button type="button" className="btn btn--tall" onClick={() => setEditing(null)}>
                 Keep the Original
               </button>
             </>
           ) : (
             <>
-              <button type="button" className="btn btn--yes btn--sm" disabled={busy} onClick={() => void act(() => actions.ask('job.decidePlan', { jobId: job.id, action: 'approve' }))}>
+              <button type="button" className="btn btn--yes btn--tall" disabled={busy} onClick={() => void decidePlan('approve')}>
+                <Check />
                 Approve
               </button>
-              <button type="button" className="btn btn--sm" onClick={() => setEditing(job.plan)}>
+              <button type="button" className="btn btn--tall" onClick={() => setEditing(job.plan)}>
                 Edit
               </button>
-              <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => void act(() => actions.ask('job.decidePlan', { jobId: job.id, action: 'cancel' }))}>
-                Cancel
+              {/* Deny is set apart from the yes, as on every approval card. It cancels the job. */}
+              <span className="apr__actions-gap" />
+              <button type="button" className="btn btn--deny btn--tall" disabled={busy} title="Say no to this plan. The job is cancelled." onClick={() => void decidePlan('cancel')}>
+                Deny
               </button>
             </>
           )
@@ -196,7 +235,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
           </button>
         ) : null}
 
-        {state.thread?.id !== job.threadId ? (
+        {state.thread?.id !== job.threadId && !asking ? (
           <button type="button" className="linkish job__open" onClick={openWork}>
             {final ? 'Open the conversation' : 'Watch it work'}
           </button>
@@ -248,6 +287,32 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
         <TasteProposals botId={job.ownerBotId} limit={2} compact />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * How long the plan should take, and the tools it uses. In Simple the tool
+ * names (`shell`, `post_spreadsheet`) are behind "Show details" (UX 15).
+ */
+export function PlanMeta({ estimate, tools }: { estimate?: string | null; tools?: readonly string[] | null }): JSX.Element | null {
+  const simple = useSimple();
+  const [open, setOpen] = useState(false);
+  const uses = tools?.length ? <span>Uses {tools.join(', ')}</span> : null;
+  if (!estimate && !uses) return null;
+  return (
+    <p className="job__meta">
+      {estimate ? <span>{estimate}</span> : null}
+      {simple && uses ? (
+        <>
+          <button type="button" className="linkish" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide details' : 'Show details'}
+          </button>
+          {open ? uses : null}
+        </>
+      ) : (
+        uses
+      )}
+    </p>
   );
 }
 

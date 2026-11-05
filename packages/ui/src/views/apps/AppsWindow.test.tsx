@@ -5,6 +5,7 @@ import { Actions, RuntimeProvider } from '../../state/app.js';
 import { Store } from '../../state/store.js';
 import { FixtureTransport } from '../../client/fixtures.js';
 import { runMenuCommand } from '../../lib/menuCommands.js';
+import { crumbsFor, pageLabel } from '../../lib/breadcrumb.js';
 import {
   COMMON_KINDS,
   appGroup,
@@ -19,7 +20,7 @@ import {
   templateFor,
   type AppsOpen,
 } from '../../lib/appsCatalog.js';
-import { AddApp, AppsWindow, addPhaseFor } from './AppsWindow.js';
+import { AddApp, AppsPage, AppsWindow, addPhaseFor } from './AppsWindow.js';
 
 async function booted() {
   const store = new Store();
@@ -54,21 +55,45 @@ function sections(html: string): Array<{ title: string; rows: string[] }> {
 
 /* ------------------------------------------------------------------ */
 
-describe('old links land in the window', () => {
-  it('Connectors, Skills (either tab) and an add drawer open it over the view, which stays', async () => {
+describe('Apps & Skills is a page (UX 10), and old links land on it', () => {
+  it('Connectors and Skills (either tab) go to the Apps page, with its own breadcrumb', async () => {
     const { store } = await booted();
     store.setView({ kind: 'library' });
     store.setView({ kind: 'connectors' });
-    expect(store.getSnapshot().view).toEqual({ kind: 'library' });
+    expect(store.getSnapshot().view).toEqual({ kind: 'apps' });
     expect(store.getSnapshot().apps).toEqual({ filter: 'all' });
+    expect(crumbsFor(store.getSnapshot()).map((c) => c.label).at(-1)).toBe('Apps & Skills');
     store.setView({ kind: 'skills', tab: 'library' });
     expect(store.getSnapshot().apps).toEqual({ filter: 'skills' });
     store.setView({ kind: 'skills', tab: 'installed' });
     expect(store.getSnapshot().apps).toEqual({ filter: 'skills' });
+    // In Simple mode it is called Apps, as its rail row is.
+    store.set({ simple: true });
+    expect(crumbsFor(store.getSnapshot()).map((c) => c.label).at(-1)).toBe('Apps');
+  });
+
+  it('adding one app from somewhere else opens over that view, which stays', async () => {
+    const { store } = await booted();
+    store.setView({ kind: 'library' });
     store.setDrawer({ kind: 'connector_add', connectorKind: 'linear' });
     expect(store.getSnapshot().drawer).toBeNull();
     expect(store.getSnapshot().apps).toEqual({ filter: 'all', sheet: { kind: 'add', connectorKind: 'linear' } });
     expect(store.getSnapshot().view).toEqual({ kind: 'library' });
+    expect(pageLabel(store.getSnapshot())).toBe('Library');
+    store.closeApps();
+    expect(store.getSnapshot().apps).toBeNull();
+  });
+
+  it('on the Apps page, adding an app is the page’s own sheet, and the page does not close', async () => {
+    const { store } = await booted();
+    store.setView({ kind: 'apps' });
+    store.setDrawer({ kind: 'connector_add', connectorKind: 'linear' });
+    expect(store.getSnapshot().view).toEqual({ kind: 'apps' });
+    expect(store.getSnapshot().apps?.sheet).toEqual({ kind: 'add', connectorKind: 'linear' });
+    store.closeApps();
+    expect(store.getSnapshot().apps).not.toBeNull();
+    store.setAppsSheet(null);
+    expect(store.getSnapshot().apps?.sheet).toBeNull();
   });
 
   it('maps each link with appsOpenFor', () => {
@@ -96,21 +121,21 @@ describe('old links land in the window', () => {
     expect(store.getSnapshot().apps).toEqual({ filter: 'skills', page: { kind: 'skill', skillId: 'skl_saved' } });
   });
 
-  it('closes for a view, a drawer, the palette and Settings; Settings and it never show together', async () => {
+  it('leaving the page for a view clears it; the window over a view closes for a drawer, the palette and Settings', async () => {
     const { store } = await booted();
     store.openApps();
     store.setView({ kind: 'spend' });
     expect(store.getSnapshot().apps).toBeNull();
-    store.openApps();
+    store.openAppsOver({ filter: 'all' });
     store.setDrawer({ kind: 'bot', botId: store.getSnapshot().bots[0]!.id });
     expect(store.getSnapshot().apps).toBeNull();
-    store.openApps();
+    store.openAppsOver({ filter: 'all' });
     store.setPalette(true);
     expect(store.getSnapshot().apps).toBeNull();
-    store.openApps();
+    store.openAppsOver({ filter: 'all' });
     store.openSettings('general');
     expect(store.getSnapshot().apps).toBeNull();
-    store.openApps();
+    store.openAppsOver({ filter: 'all' });
     expect(store.getSnapshot().settings).toBeNull();
   });
 
@@ -395,5 +420,28 @@ describe('adding an app, in a sheet over the grid', () => {
     const slug = b.library.find((e) => !b.store.getSnapshot().skills.some((s) => s.slug === e.slug))!.slug;
     const html = render(b, { filter: 'skills', sheet: { kind: 'skill', slug } });
     expect(text(html)).toContain('Add skill');
+  });
+});
+
+describe('the Apps page (UX 10)', () => {
+  it('is a page, not a dialog: a heading of its own, no X, and it says agents ask when they need an app', async () => {
+    const b = await booted();
+    b.store.setView({ kind: 'apps' });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store: b.store, actions: b.actions, transport: b.transport }}>
+        <AppsPage />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('<h1 class="ax-top__title" id="ax-title">Apps &amp; Skills</h1>');
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('Close Apps');
+    expect(html).toContain('When a task needs an app, the agent asks in its conversation');
+  });
+
+  it('the window over a view is still a dialog, for adding one app', async () => {
+    const b = await booted();
+    const html = render(b, { filter: 'all' });
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('<h2 class="ax-top__title" id="ax-title">');
   });
 });

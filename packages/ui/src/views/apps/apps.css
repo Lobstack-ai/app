@@ -16,6 +16,41 @@
   height: min(700px, 100%);
 }
 
+/*
+ * The page (UX 10): the same contents in the centre column, under the top
+ * bar, instead of a panel over a dimmed app. The body scrolls with the page.
+ */
+.ax--page {
+  display: flex;
+  justify-content: center;
+}
+
+.ax__panel--page {
+  position: relative;
+  width: min(900px, 100%);
+  height: auto;
+  min-height: 100%;
+  margin: 0 auto;
+  padding-bottom: var(--s-8);
+}
+
+.ax__panel--page .ax-top {
+  padding-right: var(--s-6);
+}
+
+.ax__panel--page .ax-body {
+  overflow: visible;
+  flex: none;
+}
+
+.ax-lead {
+  margin: var(--s-1) 0 0;
+  padding: 0 var(--s-6);
+  font-size: var(--t-ui);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+}
+
 /* ---------------- the top ---------------- */
 
 .ax-top {
@@ -837,4 +872,10 @@
   .ax-pill:active:not(:disabled) {
     transform: none;
   }
+}
+
+/* On the page, the add sheet sits over the window, not somewhere down a long page. */
+.ax__panel--page .ax-sheet {
+  position: fixed;
+  z-index: 70;
 }

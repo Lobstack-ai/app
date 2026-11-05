@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { amountsDiffer, approveRefusal, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
-import { useActions, useAppState, useSimple } from '../state/app.js';
+import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
 import { LobMascot } from './avatars.js';
+import { BotSigil } from './Sigil.js';
+import { botHueStyle } from '../lib/botColor.js';
+import { CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
+import { savedRule, type SavedRule } from '../lib/remembered.js';
 import { DiffView } from './DiffView.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { isInChatSetup, SetupCard } from './SetupCard.js';
@@ -145,7 +149,7 @@ export function WhatIsNew({ novelty }: { novelty: CallNovelty | undefined }): JS
   );
 }
 
-function structuredDetail(approval: Approval): ApprovalDetail | null {
+export function structuredDetail(approval: Approval): ApprovalDetail | null {
   return parseJsonObject(approval.detailJson) as ApprovalDetail | null;
 }
 
@@ -331,7 +335,9 @@ function PlainCall({ approval, children }: { approval: Approval; children: JSX.E
   const args = callArgs(approval);
   const tool = splitToolId(approval.target)?.tool ?? approval.target;
   const fields = args ? plainFields(tool, args) : [];
-  if (fields.length === 0) return children;
+  // UX 15: the tool's name is machinery too, so it is folded with the rest.
+  if (fields.length === 0) return <SimpleFold target={approval.target}>{children}</SimpleFold>;
+  const id = splitToolId(approval.target);
   const message = isMessageCall(tool, fields);
   const table = (
     <dl className="apr__plain">
@@ -343,26 +349,141 @@ function PlainCall({ approval, children }: { approval: Approval; children: JSX.E
       ))}
     </dl>
   );
-  const hidden = message ? children : (
+  const hidden = (
     <>
-      {table}
+      <ToolLine target={approval.target} plain={id ? humanTool(id.server, id.tool, 'ask') : null} />
+      {message ? null : table}
       {children}
     </>
   );
   return (
     <div className="apr__plain-wrap">
       {message ? table : null}
-      {hidden ? (
-        <>
-          <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? 'Hide details' : 'Show details'}
-          </button>
-          {open ? <div className="apr__raw">{hidden}</div> : null}
-        </>
+      <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? 'Hide details' : 'Show details'}
+      </button>
+      {open ? <div className="apr__raw">{hidden}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * Simple mode's fold for the machinery of a request (UX 15): the tool's
+ * name, the command, the diff. The card leads with its one plain sentence;
+ * everything Advanced shows is one click away, never gone.
+ */
+function SimpleFold({ target, children }: { target: string; children: JSX.Element | null }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="apr__plain-wrap">
+      <button type="button" className="linkish apr__details" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {open ? 'Hide details' : 'Show details'}
+      </button>
+      {open ? (
+        <div className="apr__raw">
+          {target ? <ToolLine target={target} plain={toolPlain(target)} /> : null}
+          {children}
+        </div>
       ) : null}
     </div>
   );
 }
+
+function toolPlain(target: string): string | null {
+  const id = splitToolId(target);
+  return id ? humanTool(id.server, id.tool, 'ask') : null;
+}
+
+/** Inside the fold: what the call is in words, then its id as Advanced writes it. */
+function ToolLine({ target, plain }: { target: string; plain: string | null }): JSX.Element {
+  return (
+    <p className="apr__target">
+      {plain ? <span className="apr__target--plain">{plain} · </span> : null}
+      {target}
+    </p>
+  );
+}
+
+/** The kinds whose card, in Simple, folds its tool name and detail behind "Show details" (UX 15). */
+/**
+ * The top line of every approval card (UX 16), the plan card's too: the
+ * agent's own Lob in its colour, its name, what kind of thing it asks, when.
+ */
+/**
+ * Who is asking, what kind of thing, and when. Inside an agent's group in the
+ * Approvals inbox the group's own header already names the agent, so the card
+ * drops its face and name there (`grouped`) and keeps only what and when; a
+ * card on its own -- in the conversation, a delegated plan -- keeps both.
+ */
+export function ApprovalHead({ botId, name, ask, when, grouped = false }: { botId: string; name?: string; ask: string; when?: string; grouped?: boolean }): JSX.Element {
+  if (grouped) {
+    return (
+      <header className="apr__head apr__head--grouped">
+        <span className="apr__who">
+          <span className="apr__ask">{ask}</span>
+          {when ? <span className="apr__ask">{when}</span> : null}
+        </span>
+      </header>
+    );
+  }
+  return (
+    <header className="apr__head">
+      <BotSigil id={botId} name={name} size={22} state="waiting" className="apr__face" />
+      <span className="apr__who">
+        <span className="apr__name" style={botHueStyle(botId)}>
+          {name ?? 'An agent'}
+        </span>
+        <span className="apr__ask">{ask.charAt(0).toLowerCase() + ask.slice(1)}</span>
+        {when ? <span className="apr__ask">{when}</span> : null}
+      </span>
+    </header>
+  );
+}
+
+/**
+ * The saved rule under a remembered yes (UX 20): "Saved: Ledger can read
+ * Desktop/Q3 for you · Undo · Permissions". Undo removes the grant the way
+ * Settings does; once it has, the line says so. A yes for this conversation
+ * keeps nothing, so it has neither.
+ */
+export function SavedLine({ approval, saved, name }: { approval: Approval; saved: SavedRule; name: string }): JSX.Element {
+  const actions = useActions();
+  const [phase, setPhase] = useState<'saved' | 'undoing' | 'undone'>('saved');
+  if (phase === 'undone') {
+    return (
+      <span className="apr__saved is-undone" role="status">
+        Taken back. {name} asks again next time.
+      </span>
+    );
+  }
+  return (
+    <span className="apr__saved">
+      <span className="apr__saved-text" title={approval.rememberRule ?? undefined}>
+        {saved.text}
+      </span>
+      {saved.kind !== 'conversation' ? (
+        <button
+          type="button"
+          className="linkish apr__undo"
+          disabled={phase === 'undoing'}
+          onClick={() => {
+            setPhase('undoing');
+            void actions.undoRemembered(approval).then((ok) => setPhase(ok ? 'undone' : 'saved'));
+          }}
+        >
+          {phase === 'undoing' ? 'Undoing…' : 'Undo'}
+        </button>
+      ) : null}
+      {saved.where ? (
+        <button type="button" className="linkish apr__where" onClick={() => actions.store.openSettings(saved.where!)}>
+          {saved.where === 'permissions' ? 'Permissions' : 'Vault'}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+export const FOLDED_IN_SIMPLE: ReadonlySet<Approval['kind']> = new Set<Approval['kind']>(['mcp', 'custom_tool', 'write', 'shell']);
 
 /**
  * Simple mode's line under the title for a file an agent made: what it is,
@@ -412,6 +533,13 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
       <PlainCall approval={approval}>
         <RawDetail approval={approval} />
       </PlainCall>
+    );
+  }
+  if (simple && (approval.kind === 'write' || approval.kind === 'shell')) {
+    return (
+      <SimpleFold target={approval.target}>
+        <RawDetail approval={approval} />
+      </SimpleFold>
     );
   }
   return <RawDetail approval={approval} />;
@@ -648,6 +776,21 @@ export function useJustNow(at: string | null | undefined, ms: number): boolean {
  * controlled when they are passed and leave it internal when they are not.
  * `selected` is the inbox's cursor.
  */
+/**
+ * "Approved: …", with the way to the conversation it was asked in (UX 6).
+ * One at a time: approving five in a row replaces the notice rather than
+ * stacking five over the next card's buttons.
+ */
+export function toastApproved(actions: Actions, approval: Approval): void {
+  for (const t of actions.store.getSnapshot().toasts) if (t.mark === 'approved') actions.store.dismissToast(t.id);
+  actions.store.toast(
+    'info',
+    `Approved: ${approval.intention}`,
+    { label: 'Open conversation', run: () => void actions.openThread(approval.threadId) },
+    'approved',
+  );
+}
+
 export function ApprovalCard(props: Parameters<typeof GenericApprovalCard>[0]): JSX.Element {
   /* An app or a skill the agent asked for is its own card, the same in the thread and the inbox (SetupCard.tsx). */
   if (isInChatSetup(props.approval)) {
@@ -663,6 +806,7 @@ export function ApprovalCard(props: Parameters<typeof GenericApprovalCard>[0]): 
 function GenericApprovalCard({
   approval,
   showContext = false,
+  grouped = false,
   selected = false,
   denyOpen,
   onDenyOpenChange,
@@ -670,6 +814,8 @@ function GenericApprovalCard({
 }: {
   approval: Approval;
   showContext?: boolean;
+  /** Inside an agent's group in the inbox, under a header that names the agent. */
+  grouped?: boolean;
   selected?: boolean;
   denyOpen?: boolean;
   onDenyOpenChange?: (open: boolean) => void;
@@ -697,6 +843,7 @@ function GenericApprovalCard({
   const [cvc, setCvc] = useState('');
   const [cvcNote, setCvcNote] = useState<string | null>(null);
   const bot = botById(state, approval.botId);
+  const why = whyLine(state.liveRuns[approval.runId]?.prompt);
   const structured = structuredDetail(approval);
   const towardLess = structured?.towardAskingLess && typeof structured.towardAskingLess.have === 'number' ? structured.towardAskingLess : null;
   /* A saved login's standing yes is "Always for this agent", kept on the login, whatever the engine offers. */
@@ -730,9 +877,7 @@ function GenericApprovalCard({
         // the yes is acknowledged where it can still be seen -- the same toast
         // the keyboard's `a` gives. In a thread the card stays, as a line
         // that says Approved, so nothing more is needed there.
-        if (ok && showContext && decision !== 'deny') {
-          actions.store.toast('info', `Approved: ${approval.intention}`, undefined, 'approved');
-        }
+        if (ok && showContext && decision !== 'deny') toastApproved(actions, approval);
       })
       .finally(() => setDecidingSelf(false));
   };
@@ -752,6 +897,7 @@ function GenericApprovalCard({
   const creatingTrigger = approval.kind === 'trigger' && approval.target.startsWith('trigger:new:');
 
   if (approval.state !== 'pending') {
+    const saved = savedRule(approval, bot?.name ?? 'This agent');
     const verb =
       approval.state === 'granted' ? 'Approved' : approval.state === 'denied' ? 'Denied' : 'Expired';
     return (
@@ -766,12 +912,9 @@ function GenericApprovalCard({
           {approval.decidedVia && approval.decidedViaLabel ? ` from ${approval.decidedViaLabel}` : ''}
         </span>
         <span className="apr__resolved-text">{approval.intention}</span>
-        {approval.rememberRule ? (
-          <span className="apr__remembered" title={approval.rememberRule}>
-            {approval.kind === 'login' ? 'always for this agent' : approval.kind === 'files' ? 'this folder, for this agent' : 'for this conversation'}
-          </span>
-        ) : null}
         <span className="apr__when">{formatRelative(approval.decidedAt ?? approval.createdAt)}</span>
+        {/* UX 20: what a remembered yes kept, with Undo and where Settings keeps it. */}
+        {saved ? <SavedLine approval={approval} saved={saved} name={bot?.name ?? 'This agent'} /> : null}
       </p>
     );
   }
@@ -783,16 +926,22 @@ function GenericApprovalCard({
       aria-label="Approval request"
       aria-current={selected ? 'true' : undefined}
     >
-      <header className="apr__head">
-        {/* Waiting for you: the app's Lob looks up and blinks. It never
-            carries the meaning on its own -- it sits beside the sentence that
-            does. Neutral, not the agent's colour: the agent is named below. */}
-        <LobMascot size={16} colour="neutral" state="waiting" label="" className="apr__lob" />
-        <h3 className="apr__intent">{approval.intention}</h3>
-      </header>
+      {/* UX 16: one layout for every card -- who (the agent's own Lob, in
+          its colour, eyes up while it waits), what, why, and a warning only
+          when it is true. The plan card (JobCard) draws the same lines. */}
+      <ApprovalHead
+        botId={approval.botId}
+        name={bot?.name}
+        ask={checkoutOf ? (checkoutOf.kind === 'card' ? 'Wants to fill a saved card at a checkout' : 'Wants to fill a saved bank account') : KIND_ASK[approval.kind]}
+        when={formatRelative(approval.createdAt)}
+        grouped={grouped}
+      />
+      <h3 className="apr__intent">{approval.intention}</h3>
+      {why ? <p className="apr__why">{why}</p> : null}
+      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
-      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || checkout ? null : simple && approval.kind === 'artifact' ? (
+      {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || checkout || (simple && FOLDED_IN_SIMPLE.has(approval.kind)) ? null : simple && approval.kind === 'artifact' ? (
         outputLabel(approval.target) ? <p className="apr__target apr__target--plain">{outputLabel(approval.target)}</p> : null
       ) : (
         <p className={`apr__target${simple && toolId ? ' apr__target--plain' : ''}`} title={simple && toolId ? approval.target : undefined}>
@@ -803,10 +952,8 @@ function GenericApprovalCard({
       <WhatIsNew novelty={structured?.novelty} />
 
       <p className="apr__meta">
-        <span>{checkoutOf ? (checkoutOf.kind === 'card' ? 'Wants to fill a saved card at a checkout' : 'Wants to fill a saved bank account') : KIND_ASK[approval.kind]}</span>
         {shared && approval.startedBy ? <span>Started by {approval.startedBy}</span> : null}
         {structured?.server && approval.kind !== 'trigger' && !(simple && toolId) ? <span>{structured.server}</span> : null}
-        <span>{formatRelative(approval.createdAt)}</span>
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {towardLess ? (
           <span className="chip apr__toward" title="Each clean yes to exactly this counts. At 10, over a few days, the agent offers to stop asking for it beyond this conversation. You keep or reject the offer.">
@@ -879,7 +1026,7 @@ function GenericApprovalCard({
               </button>
               <button
                 type="button"
-                className="btn btn--yes-quiet btn--tall"
+                className="btn btn--tall"
                 disabled={deciding || refusal !== null}
                 onClick={() => decide('approve_once', undefined, 'turn_on')}
               >
@@ -900,7 +1047,7 @@ function GenericApprovalCard({
           {canRemember && approval.kind !== 'trigger' && approval.kind !== 'payment' ? (
             <button
               type="button"
-              className="btn btn--yes-quiet btn--tall"
+              className="btn btn--tall"
               disabled={deciding || refusal !== null}
               onClick={() => decide('approve_for_session')}
               title={

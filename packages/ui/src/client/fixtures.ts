@@ -13,7 +13,7 @@ import {
   LOCAL_FILE_TOOL_CALLS,
   fixtureFolderGrants,
 } from './fixtures/localFiles.js';
-import { LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
+import { allowLoginAgent, LOGIN_APPROVALS, LOGIN_MESSAGES, LOGIN_RUNS, LOGIN_STEPS, LOGIN_THREADS, LOGIN_TOOL_CALLS } from './fixtures/logins.js';
 import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_STEPS, CREDENTIAL_THREADS, CREDENTIAL_TOOL_CALLS } from './fixtures/credentials.js';
 import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
@@ -56,6 +56,8 @@ import type {
   Workspace,
 } from '@harness/core';
 import {
+  irreversibleFor,
+  folderToAllow,
   botTemplate,
   DIGEST_CRON,
   DIGEST_TOOLS,
@@ -128,6 +130,8 @@ import {
   starterBrief,
   removeBriefItems,
   type ChannelBrief,
+  HIT_CLOSE,
+  HIT_OPEN,
 } from '@harness/core';
 import productConfig from '../../../../product.config.json';
 import {
@@ -2533,6 +2537,25 @@ approvals.push(...LOCAL_FILE_APPROVALS);
 approvals.push(...CREDENTIAL_APPROVALS);
 approvals.push(...SETUP_APPROVALS);
 
+/** How long Counsel's card waits in the demo before it expires (UX 20). */
+export const EXPIRE_AFTER_MS = 20_000;
+
+/** Agents with a reply nobody has opened yet, on a first visit to the demo (UX 18). */
+export const FIXTURE_UNREAD: readonly string[] = ['bot_studio', 'bot_triage'];
+
+/**
+ * What the daemon decides when it makes the row (core irreversible.ts): the
+ * fixtures play a current daemon, so every card carries `irreversible`.
+ */
+function asTheDaemonDecides(a: Approval): Approval {
+  if (typeof a.irreversible === 'boolean') return a;
+  let d: { readOnly?: unknown; publishes?: unknown } = {};
+  try { d = JSON.parse(a.detailJson ?? '{}') ?? {}; } catch { /* nothing structured */ }
+  a.irreversible = irreversibleFor({ kind: a.kind, target: a.target, readOnly: d.readOnly === true, publishes: d.publishes === true });
+  return a;
+}
+approvals.forEach(asTheDaemonDecides);
+
 /* ------------------------------------------------------------------ */
 /* Triggers                                                            */
 /* ------------------------------------------------------------------ */
@@ -3626,10 +3649,11 @@ export class FixtureTransport implements Transport {
         case 'run.get':
           return this.#runDetail(String(p['runId']));
         case 'run.interrupt':
-          return { ok: true };
+          return this.#interrupt(String(p['runId']));
         case 'run.resumeFromStep':
           return this.#resume(String(p['runId']));
         case 'approval.list':
+          this.#expireLater();
           return approvals.filter((a) => a.state === 'pending');
         case 'approval.history':
           return approvals
@@ -3887,7 +3911,8 @@ export class FixtureTransport implements Transport {
             hits.push({
               threadId: thread.id, threadTitle: thread.title, channelId: thread.channelId, botId: thread.botId,
               messageId: id, authorKind: m.authorKind, authorId: m.authorId,
-              snippet: (start > 0 ? '…' : '') + body.slice(start, at + 80), at: m.createdAt, decided: Boolean(m.decidedAt), rank: 0,
+              // Matches marked the way the daemon's FTS snippet marks them (store/src/repos/history.ts): the whole word a query word starts.
+              snippet: markHits((start > 0 ? '…' : '') + body.slice(start, at + 80), q), at: m.createdAt, decided: Boolean(m.decidedAt), rank: 0,
             });
             if (hits.length >= 8) break;
           }
@@ -4634,7 +4659,8 @@ export class FixtureTransport implements Transport {
       activeWorkspaceId: 'default',
       bots: bots.filter((b) => !b.archived),
       channels,
-      presence,
+      // Read from the data, as the daemon reads it: the count beside each agent matches Approvals.
+      presence: (bots.forEach((b) => this.#presenceChanged(b.id, false)), presence.map((x) => ({ ...x }))),
       connectors,
       skills,
       routines,
@@ -4880,11 +4906,13 @@ export class FixtureTransport implements Transport {
       r.tokensIn = 6_200; r.tokensOut = 320; r.costUsd = cost;
       this.#emit('run.updated', { run: r });
       this.#emit('message.updated', { message: { ...m } });
+      this.#presenceChanged(r.botId);
     });
 
     this.#later(30, () => {
       this.#emit('message.created', { message: { ...reply } });
       this.#emit('run.updated', { run });
+      this.#presenceChanged(lead.id);
     });
     const members = scene.parts.map((p) => ({ p, bot: bots.find((b) => channel.memberBotIds.includes(b.id) && b.name.toLowerCase() === p.agent.toLowerCase()) }));
     this.#later(1_600, () => step(run, 'harness', 'split_work',
@@ -4904,6 +4932,7 @@ export class FixtureTransport implements Transport {
         runs.push(pr);
         this.#emit('message.created', { message: { ...pm } });
         this.#emit('run.updated', { run: pr });
+        this.#presenceChanged(pr.botId);
       });
       p.calls.forEach((c, k) => this.#later(start + 1_000 + k * 1_700 + i * 400, () => step(pr, c.server, c.tool, c.args, c.result, true, 600)));
       const talk = start + 1_000 + p.calls.length * 1_700 + 1_400 + i * 1_100;
@@ -4921,12 +4950,13 @@ export class FixtureTransport implements Transport {
         detailJson: JSON.stringify({ kind: 'mcp', server: a.server, target: a.target, readOnly: false, canRememberForSession: false }),
         state: 'pending', initiator: 'person', decidedBy: null, rememberRule: null, decidedAt: null, createdAt: now(),
       };
-      approvals.push(approval);
+      approvals.push(asTheDaemonDecides(approval));
       run.status = 'awaiting_approval';
       run.tokensIn = 9_800; run.tokensOut = 460; run.costUsd = 0.0214;
       this.#emit('message.updated', { message: { ...reply } });
       this.#emit('run.updated', { run });
       this.#emit('approval.requested', { approval });
+      this.#presenceChanged(approval.botId);
     });
     return { message: human, botMessage: { ...reply }, runId: run.id, dispatched: [{ botId: lead.id, runId: run.id, messageId: reply.id }] };
   }
@@ -4973,6 +5003,27 @@ export class FixtureTransport implements Transport {
   }
 
   /** A streamed reply from `bot`, with a short trace, as a mock run produces. */
+  /**
+   * The bot's presence, recomputed as the daemon does on every change to one
+   * of its runs (store.ts `presence()`): waiting on you beats working, which
+   * beats at rest. The fixtures used to leave it as seeded, so an agent
+   * answering in front of you read as Ready in the sidebar (UX 18).
+   */
+  #presenceChanged(botId: string, emit = true): void {
+    const pending = approvals.filter((a) => a.botId === botId && a.state === 'pending').length;
+    const running = runs.filter((r) => r.botId === botId && r.status === 'running').length;
+    const active = runs.filter((r) => r.botId === botId && (r.status === 'running' || r.status === 'queued' || r.status === 'awaiting_approval')).length;
+    let p = presence.find((x) => x.botId === botId);
+    if (!p) {
+      p = { botId, state: 'idle', pendingApprovals: 0, activeRuns: 0, spendMtdUsd: 0, budgetPaused: false };
+      presence.push(p);
+    }
+    p.pendingApprovals = pending;
+    p.activeRuns = active;
+    p.state = pending > 0 ? 'needs_you' : running > 0 ? 'working' : p.state === 'stuck' ? 'stuck' : 'idle';
+    if (emit) this.#emit('presence.updated', { presence: presence.map((x) => ({ ...x })) });
+  }
+
   #reply(threadId: string, bot: Bot, body: string, n: number): { reply: Message; run: Run } {
     const reply: Message = {
       id: `msg_b${n}`,
@@ -5016,6 +5067,7 @@ export class FixtureTransport implements Transport {
     this.#later(30, () => {
       this.#emit('message.created', { message: { ...reply } });
       this.#emit('run.updated', { run });
+      this.#presenceChanged(bot.id);
     });
 
     const step: Step = {
@@ -5106,8 +5158,31 @@ export class FixtureTransport implements Transport {
       };
       this.#emit('run.updated', { run });
       this.#emit('message.updated', { message: { ...reply } });
+      this.#presenceChanged(bot.id);
     });
     return { reply, run };
+  }
+
+  /**
+   * One card in the demo runs out of time, so ?fixtures=1 shows what that
+   * looks like (UX 20): Counsel's waits EXPIRE_AFTER_MS after the window
+   * first lists the approvals, then expires as the daemon's would when its
+   * run ends -- and the card says Expired where it was. Only in a real
+   * fixtures window: a test's transport never starts the clock.
+   */
+  #expiryStarted = false;
+  #expireLater(): void {
+    if (this.#expiryStarted || !fixturesRequested()) return;
+    this.#expiryStarted = true;
+    this.#later(EXPIRE_AFTER_MS, () => {
+      const a = approvals.find((x) => x.id === 'apr_dept_legal' && x.state === 'pending');
+      if (!a) return;
+      a.state = 'expired';
+      a.decidedBy = 'policy';
+      a.decidedAt = new Date().toISOString();
+      this.#emit('approval.resolved', { approval: { ...a } });
+      this.#presenceChanged(a.botId);
+    });
   }
 
   #decide(
@@ -5120,6 +5195,13 @@ export class FixtureTransport implements Transport {
       approval.decidedAt = new Date().toISOString();
       if (decision === 'approve_for_session') {
         approval.rememberRule = `${approval.target} for this session`;
+        /* What the daemon keeps for a remembered yes (orchestrator `decide`), so Undo has something to take back (UX 20). */
+        const folder = approval.kind === 'files' ? folderToAllow(approval.target) : null;
+        if (folder && !fixtureFolderGrants.some((g) => g.botId === approval.botId && g.path === folder)) {
+          fixtureFolderGrants.push({ id: `fg_fx_${approval.id}`, botId: approval.botId, path: folder, createdAt: approval.decidedAt });
+          this.#emit('folders.updated', { botId: approval.botId });
+        }
+        if (approval.kind === 'login' && approval.target.startsWith('login:')) allowLoginAgent(approval.target.slice('login:'.length), approval.botId);
       }
       this.#emit('approval.resolved', { approval });
 
@@ -5140,20 +5222,27 @@ export class FixtureTransport implements Transport {
           run.status = 'done';
           run.endedAt = new Date().toISOString();
           this.#emit('run.updated', { run });
+          this.#presenceChanged(approval.botId);
         });
       }
-      const p = presence.find((x) => x.botId === approval.botId);
-      if (p) {
-        p.pendingApprovals = Math.max(0, p.pendingApprovals - 1);
-        p.state = p.pendingApprovals > 0 ? 'needs_you' : 'working';
-        this.#emit('presence.updated', { presence });
-      }
+      this.#presenceChanged(approval.botId);
       // A yes is acknowledged by the window itself (the approved toast, or
       // the card's own Approved line), as against the real daemon, which
       // sends no notice for it.
       if (decision === 'deny') {
         this.#emit('notice', { level: 'info', message: 'Denied. The agent was told why and will adapt.' });
       }
+    }
+    return { ok: true };
+  }
+
+  /** Stop, as the daemon does it: the run ends as stopped and stops writing (UX 5). */
+  #interrupt(runId: string): { ok: true } {
+    const run = runs.find((r) => r.id === runId);
+    if (run && (run.status === 'running' || run.status === 'queued' || run.status === 'awaiting_approval')) {
+      run.status = 'cancelled';
+      run.endedAt = new Date().toISOString();
+      this.#emit('run.updated', { run: { ...run } });
     }
     return { ok: true };
   }
@@ -6729,6 +6818,7 @@ DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
 
 /* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
 seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+approvals.forEach(asTheDaemonDecides);
 
 /*
  * `?firstrun=new` is a workspace with nothing in it yet -- no agents, no
@@ -6977,6 +7067,13 @@ function emptyWorkspace(): boolean {
   return new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === 'new';
 }
 
+/** A fixture snippet with its matches marked, as the daemon's FTS `snippet()` returns it. */
+function markHits(text: string, words: readonly string[]): string {
+  if (words.length === 0) return text;
+  const esc = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${esc.join('|')})[\\p{L}\\p{N}]*`, 'giu'), (m) => `${HIT_OPEN}${m}${HIT_CLOSE}`);
+}
+
 function homeOverview(): MethodResults['home.overview'] {
   const title = (id: string): string => threads.find((t) => t.id === id)?.title ?? '';
   const summary = (run: Run) => ({ run, threadTitle: title(run.threadId) });
@@ -7154,6 +7251,7 @@ if (householdRequested()) {
   }
   Object.assign(workspace, HOUSEHOLD_WORKSPACE);
   seedHousehold({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals }, templates);
+  approvals.forEach(asTheDaemonDecides);
   const zapier: Connector = {
     ...connectors.find((c) => c.id === 'con_slack')!,
     id: 'con_zapier',

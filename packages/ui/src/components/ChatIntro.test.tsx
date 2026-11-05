@@ -1,4 +1,4 @@
-import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
+import { BOT_TEMPLATES, CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Thread } from '@harness/core';
@@ -6,10 +6,11 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { ThreadView } from './Thread.js';
-import { applyAnswer, introTurns, taskTeaser } from './ChatIntro.js';
+import { applyAnswer, introTurns } from './ChatIntro.js';
 import { answerIntro, bindIntro, introFor, resetIntros, startIntro, type IntroAnswer } from '../lib/chatIntro.js';
-import { jobTemplate, starterJob } from '../lib/starterJobs.js';
-import { onComposerFill } from '../lib/composerFill.js';
+import { freeName, jobTemplate, starterJob, topJobs } from '../lib/starterJobs.js';
+import { startJobAgent } from '../views/FirstBot.js';
+import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
 import { Welcome, WELCOME_SCREEN } from './Welcome.js';
 
 /**
@@ -97,7 +98,7 @@ afterEach(() => {
 });
 
 describe('the first agent introduces itself', () => {
-  it('opens on a hello and what to call it, with the default name as a quick reply', () => {
+  it('opens on a hello with the first task typed below and no naming question (UX 7)', () => {
     const { store, actions, transport } = setup();
     startIntro(bot.id, job.id, bot.name);
     const html = renderToStaticMarkup(
@@ -105,45 +106,75 @@ describe('the first agent introduces itself', () => {
         <ThreadView />
       </RuntimeProvider>,
     );
-    expect(html).toContain('What would you like to call me?');
-    expect(html).toContain('Weekly report is fine');
-    expect(html).toContain('Call it something else');
+    expect(html).not.toContain('What would you like to call me?');
+    expect(html).not.toContain('is fine');
+    expect(html).not.toContain('Call it something else');
+    expect(html).toContain('I typed a first task for you in the message box below');
+    expect(html).toContain('click my name at the top');
     expect(html).toContain('Getting started');
     // In place of the "Meet {name}" card, not as well as it.
     expect(html).not.toContain('What it can do');
   });
 
-  it('walks through what it can do, the app it works best with, what it asks, and a task to try', () => {
+  it('asks with the one ask card every question uses (UX 9), not pills', () => {
+    const { store, actions, transport } = setup();
+    store.set({ catalog: [{ kind: 'linear', label: 'Linear', status: 'available' } as never] });
+    startIntro(bot.id, job.id, bot.name);
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <ThreadView />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('class="ask"');
+    expect(html).not.toContain('class="qr"');
+    expect(html).toContain('>Connect Linear</span>');
+    // Typing does not answer the intro, and focus is not on the card: no hint to promise.
+    expect(html).not.toContain('ask__hint');
+  });
+
+  it('walks through what it can do, the app it works best with and what it asks', () => {
     const record = { botId: bot.id, threadId: thread.id, jobId: job.id, firstName: bot.name, answers: [] as IntroAnswer[] };
     const entry = { kind: 'linear', label: 'Linear', status: 'available' } as never;
     const say = (answers: IntroAnswer[]) =>
       introTurns({ record: { ...record, answers }, bot, job, template, skills: [], entry, connected: false, who: null });
 
-    expect(say([]).map((t) => t.step)).toEqual(['name']);
-    const named = say([{ step: 'name', name: 'Iris' }]);
-    expect(named.map((t) => t.step)).toEqual(['name', 'connect']);
-    expect(named[1]!.lines.find((l) => l.bullets)?.bullets).toHaveLength(2);
-    expect(named[1]!.choices?.map((c) => c.label)).toEqual(['Connect Linear', 'Skip for now']);
+    const first = say([]);
+    expect(first.map((t) => t.step)).toEqual(['connect']);
+    expect(first[0]!.lines.find((l) => l.bullets)?.bullets).toHaveLength(2);
+    expect(first[0]!.choices?.map((c) => c.label)).toEqual(['Connect Linear', 'Skip for now']);
 
-    const asked = say([{ step: 'name', name: 'Iris' }, { step: 'connect', choice: 'skip' }]);
+    const asked = say([{ step: 'connect', choice: 'skip' }]);
+    expect(asked.map((t) => t.step)).toEqual(['connect', 'schedule']);
     const asks = asked.at(-1)!;
     expect(asks.lines[0]!.text).toContain('I stop and ask you');
     expect(asks.lines[0]!.bullets).toEqual(template.alwaysAsks.slice(0, 3));
 
+    // Answering the schedule is the end: the task was in the box all along.
     const all = say([
-      { step: 'name', name: 'Iris' },
       { step: 'connect', choice: 'skip' },
       { step: 'schedule', choice: 'no' },
     ]);
-    const last = all.at(-1)!;
-    expect(last.step).toBe('try');
-    expect(last.choices?.[0]?.label).toBe(`Try: ${taskTeaser(job.firstTask)}`);
-    expect(last.lines[0]!.text).toContain('nothing happens until you press Send');
+    expect(all.map((t) => t.step)).toEqual(['connect', 'schedule']);
+  });
+
+  it('a record answered before UX 7 (name, try) still reads, and is not asked again', () => {
+    const old = [{ step: 'name', name: 'Iris' }, { step: 'connect', choice: 'skip' }] as unknown as IntroAnswer[];
+    const turns = introTurns({
+      record: { botId: bot.id, threadId: thread.id, jobId: job.id, answers: old },
+      bot,
+      job,
+      template,
+      skills: [],
+      entry: { kind: 'linear', label: 'Linear', status: 'available' } as never,
+      connected: false,
+      who: null,
+    });
+    expect(turns.map((t) => t.step)).toEqual(['connect', 'schedule']);
   });
 
   it('never claims the agent has a computer of its own, and says agents, not bots', () => {
     const turns = introTurns({
-      record: { botId: bot.id, threadId: thread.id, jobId: job.id, answers: [{ step: 'name', name: 'x' }, { step: 'connect', choice: 'skip' }, { step: 'schedule', choice: 'no' }] },
+      record: { botId: bot.id, threadId: thread.id, jobId: job.id, answers: [{ step: 'connect', choice: 'skip' }, { step: 'schedule', choice: 'no' }] },
       bot,
       job,
       template,
@@ -171,31 +202,28 @@ describe('the intro does not reach the model', () => {
     expect(calls.filter((c) => c.startsWith('message.'))).toEqual([]);
   });
 
-  it('answering every step sends no message: a rename, a routine, and text in the box', async () => {
+  it('answering every step sends no message: a routine, and nothing else', async () => {
     const { actions, calls } = setup();
     startIntro(bot.id, job.id, bot.name);
     const filled: string[] = [];
     const stop = onComposerFill((t) => filled.push(t));
     const ctx = { bot, job, template, entry: undefined };
-    await applyAnswer(actions, ctx, { step: 'name', name: 'Iris' });
     await applyAnswer(actions, ctx, { step: 'connect', choice: 'skip' });
     await applyAnswer(actions, ctx, { step: 'schedule', choice: 'yes' });
-    await applyAnswer(actions, ctx, { step: 'try', choice: 'task' });
     stop();
 
     expect(calls).not.toContain('message.send');
     expect(calls.filter((c) => c.startsWith('message.') || c.startsWith('thread.'))).toEqual([]);
-    expect(calls).toContain('bot.update');
-    // The first task is put in the box, ready to send -- and only that.
-    expect(filled).toEqual([job.firstTask]);
-    expect(introFor(thread)?.answers.map((a) => a.step)).toEqual(['name', 'connect', 'schedule', 'try']);
+    expect(calls).toContain('routine.create');
+    expect(filled).toEqual([]);
+    expect(introFor(thread)?.answers.map((a) => a.step)).toEqual(['connect', 'schedule']);
   });
 
   it('a step is answered once', () => {
     startIntro(bot.id, job.id);
-    answerIntro(bot.id, { step: 'name', name: 'A' });
-    answerIntro(bot.id, { step: 'name', name: 'B' });
-    expect(introFor(thread)?.answers).toEqual([{ step: 'name', name: 'A' }]);
+    answerIntro(bot.id, { step: 'connect', choice: 'skip' });
+    answerIntro(bot.id, { step: 'connect', choice: 'connect' });
+    expect(introFor(thread)?.answers).toEqual([{ step: 'connect', choice: 'skip' }]);
   });
 
   it('lives only in the conversation it first opened in', () => {
@@ -220,15 +248,53 @@ describe('the welcome', () => {
     expect(html).not.toContain('<canvas');
   });
 
-  it('the choice is the four teams beside one agent', () => {
-    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} />);
+  it('the choice is one screen: the four teams, six jobs and See all (UX 7)', () => {
+    const html = renderToStaticMarkup(
+      <Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} onStartJob={async () => ({ ok: true })} />,
+    );
     expect(html).toContain('Start a team');
     for (const team of ['Sales', 'Finance', 'Support', 'Marketing']) expect(html).toContain(`>${team}</span>`);
-    expect(html).toContain('Make one agent');
+    expect(html).toContain('Or one agent for one job');
+    const jobs = html.match(/class="welcome__job"/g) ?? [];
+    expect(jobs).toHaveLength(6);
+    for (const j of topJobs()) expect(html).toContain(j.ask);
+    expect(html).toContain(`See all ${BOT_TEMPLATES.length} jobs`);
+    // No second screen to get to: no "Make one agent" door, no duplicate team card.
+    expect(html).not.toContain('Make one agent');
+    expect(html).not.toContain('Set up a whole team');
   });
 
   it('says the agents work on your computer and ask first', () => {
     expect(WELCOME_SCREEN.lead).toContain('on your computer');
     expect(WELCOME_SCREEN.lead).toContain('ask before');
+  });
+});
+
+describe('one agent, one click (UX 7)', () => {
+  it('a job makes its agent under its own name and opens its conversation with the first task typed, nothing sent', async () => {
+    const { transport, calls } = recording();
+    const store = new Store();
+    const actions = new Actions(store, transport);
+    store.applyBootstrap(await transport.request('system.bootstrap', {} as never));
+    const before = store.getSnapshot().bots.map((b) => b.name);
+    const pick = starterJob('support-inbox')!;
+    const made = await startJobAgent(actions, pick);
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    // The job's own name (or the next free one): no question about what to call it.
+    expect(made.bot.name).toBe(freeName(jobTemplate(pick).name, before));
+    expect(introFor({ id: 'any', botId: made.bot.id })?.jobId).toBe('support-inbox');
+    // Its conversation is open, with the task waiting in the box.
+    const s = store.getSnapshot();
+    expect(s.view.kind).toBe('thread');
+    expect(s.thread?.botId).toBe(made.bot.id);
+    expect(takeQueuedFill()).toBe(pick.firstTask);
+    expect(calls).not.toContain('message.send');
+    transport.close();
+  });
+
+  it('every welcome job is a starter job', () => {
+    expect(topJobs()).toHaveLength(6);
+    expect(new Set(topJobs().map((j) => j.id)).size).toBe(6);
   });
 });

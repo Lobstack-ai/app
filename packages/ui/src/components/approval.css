@@ -47,8 +47,69 @@
 
 .apr__head {
   display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+/* UX 16: every card's top line -- the agent's own Lob in its colour, its
+   name, what kind of thing it asks, when. The same on a plan card. */
+.apr__who {
+  display: flex;
   align-items: baseline;
-  gap: var(--s-3);
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.apr__name {
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.apr__ask::before {
+  content: '·';
+  margin-right: var(--s-2);
+  color: var(--text-faint);
+}
+
+/* In an agent's group the header names the agent: the card's line starts at what it asks. */
+.apr__head--grouped .apr__ask:first-child::before {
+  content: none;
+  margin: 0;
+}
+
+.apr__head + .apr__intent {
+  margin-top: var(--s-3);
+}
+
+/* One line of why: what the agent is doing this for. */
+.apr__why {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Only when it is true: a yes that cannot be taken back. The danger token,
+   with its hairline, never gold and never a fill. */
+.apr__warn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-3) 0 0;
+  padding: 2px var(--s-2);
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+  background: var(--danger-quiet);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--danger);
 }
 
 /* Waiting for you: the app's small Lob, eyes up (avatars.tsx). Not amber,
@@ -69,7 +130,7 @@
 /* The thing being acted on. A path or a tool name is code, so it is mono. */
 .apr__target {
   margin: var(--s-2) 0 0;
-  padding-left: calc(8px + var(--s-3));
+  padding-left: 0;
   font-family: var(--font-mono);
   font-size: var(--t-sm);
   color: var(--text-muted);
@@ -80,7 +141,7 @@
    with the target it qualifies. The changed case is the one that has to be
    seen, so it alone gets an outline. */
 .apr__new {
-  margin: var(--s-2) 0 0 calc(8px + var(--s-3));
+  margin: var(--s-2) 0 0;
   font-size: var(--t-sm);
   line-height: var(--lh-ui);
   color: var(--text-muted);
@@ -112,7 +173,7 @@
   flex-wrap: wrap;
   gap: var(--s-2);
   margin: var(--s-2) 0 var(--s-4);
-  padding-left: calc(8px + var(--s-3));
+  padding-left: 0;
   font-size: var(--t-sm);
   color: var(--text-faint);
 }
@@ -212,8 +273,26 @@
   white-space: nowrap;
 }
 
-.apr__remembered {
-  flex: none;
+/* UX 20: what a remembered yes kept, on its own line under the stamp. */
+.apr--resolved:has(> .apr__saved) {
+  flex-wrap: wrap;
+}
+
+.apr__saved {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  color: var(--text-muted);
+}
+
+.apr__saved-text {
+  min-width: 0;
+}
+
+.apr__saved.is-undone {
+  color: var(--text-faint);
 }
 
 .apr__when {
@@ -528,7 +607,7 @@
 
 /* A file or folder on the computer (kind `files`): where, then what the daemon says about it. */
 .apr-files {
-  margin: var(--s-2) 0 0 calc(8px + var(--s-3));
+  margin: var(--s-2) 0 0;
 }
 .apr-files__path {
   margin: 0;
@@ -542,4 +621,14 @@
   font-size: var(--t-sm);
   line-height: var(--lh-ui);
   color: var(--text-muted);
+}
+
+/* A plan's why can be a sentence or two; it wraps rather than hides. */
+.apr__why--wrap {
+  white-space: normal;
+}
+
+/* A plan card in the approval layout keeps its numbered steps. */
+.job--asking .job__plan {
+  margin-top: var(--s-3);
 }

@@ -299,3 +299,42 @@ describe('the personal workspace (?ws=home)', () => {
     expect(b.bots.map((bot) => bot.name)).not.toContain('Writer');
   });
 });
+
+/*
+ * UX 18: the daemon recomputes presence on every change to a run, so an agent
+ * answering says Working in the sidebar. The fixtures left it as seeded --
+ * Ledger read as Ready while it answered -- which is the artefact this holds.
+ */
+describe('presence during a reply, as the daemon has it', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('the counts beside each agent are its pending approvals, as Approvals counts them', async () => {
+    const { store, actions } = runtime();
+    await actions.boot();
+    const s = store.getSnapshot();
+    for (const b of s.bots) {
+      const mine = s.pendingApprovals.filter((a) => a.botId === b.id).length;
+      expect(s.presence[b.id]?.pendingApprovals ?? 0).toBe(mine);
+      if (mine > 0) expect(s.presence[b.id]?.state).toBe('needs_you');
+    }
+  });
+
+  it('working while it answers, at rest once it has', async () => {
+    const { store, actions, transport } = runtime();
+    await actions.boot();
+    vi.useFakeTimers();
+    const seen: string[] = [];
+    transport.on('presence.updated', ({ presence }) => {
+      const p = presence.find((x) => x.botId === 'bot_studio');
+      if (p) seen.push(p.state);
+    });
+    expect(store.getSnapshot().presence['bot_studio']?.state).toBe('idle');
+    const sent = transport.request('message.send', { threadId: 'th_studio_sunset', body: 'Make the poster a little warmer?' });
+    await vi.advanceTimersByTimeAsync(100);
+    await sent;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(seen.at(-1)).toBe('working');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(seen.at(-1)).toBe('idle');
+  });
+});

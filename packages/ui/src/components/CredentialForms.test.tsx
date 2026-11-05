@@ -109,7 +109,7 @@ describe('the checkout approval', () => {
     expect(html).toContain('checkout.lumen-goods.example');
     expect(html).toContain('$48.00');
     expect(html).toContain('Visa ending 4242');
-    expect(html).toContain('Wants to fill a saved card at a checkout');
+    expect(html).toContain('wants to fill a saved card at a checkout');
     expect(html).toContain('Fill card');
     expect(html).toContain('does not press Pay');
     expect(html).toContain('checkout.lumen-goods.example receives your full card details as soon as they’re filled, even if nothing is paid.');
@@ -138,7 +138,7 @@ describe('the checkout approval', () => {
   it('a bank account fill says so', () => {
     const detail = checkoutDetailText({ merchant: 'payroll.northwind.example', page: 'https://payroll.northwind.example/deposit', platform: null, statedAmount: 'not stated', pageAmount: null, method: 'Bank account ending 6789', needsCvc: false });
     const html = wrap(<ApprovalCard approval={approval({ target: 'checkout:bank:bnk_1', detail })} />);
-    expect(html).toContain('Wants to fill a saved bank account');
+    expect(html).toContain('wants to fill a saved bank account');
     expect(html).toContain('Fill account');
     expect(html).toContain('Bank account ending 6789');
   });

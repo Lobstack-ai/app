@@ -578,6 +578,7 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
       name: 'delete_rows',
       description: "Delete rows from a table you may change, by each row's _id (from query_table).",
       readOnly: false,
+      irreversible: true,
       parameters: {
         type: 'object',
         properties: { table: tableArg, ids: { type: 'array', items: { type: 'string' } } },
@@ -789,6 +790,7 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
         "Remove a column from a table you may change. Its values stop showing in every row. Always asks the person; " +
         'only when they asked for it.',
       readOnly: false,
+      irreversible: true,
       kind: 'setup',
       parameters: {
         type: 'object',
@@ -876,6 +878,7 @@ export function buildTableTools(ctx: Ctx): LocalToolSpec[] {
         'Delete a whole table you may change, with every row in it. It cannot be undone. Always asks the person; ' +
         'only when they asked for it.',
       readOnly: false,
+      irreversible: true,
       kind: 'setup',
       parameters: { type: 'object', properties: { table: tableArg }, required: ['table'] },
       targetFor: (args) => `delete_table:${str(obj(args).table).trim().toLowerCase()}`,
