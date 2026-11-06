@@ -2071,6 +2071,20 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE approval ADD COLUMN irreversible INTEGER');
     },
   },
+  {
+    version: 56,
+    name: 'tool_call_arg_check',
+    /*
+     * What checking a call's arguments took (core runtime.ts `ArgCheck`):
+     * 'repaired', 'invalid' (never run) or 'retried'. NULL when they were
+     * right first time, and on every row written before. There so how often
+     * models get tool arguments wrong is one query, not a guess:
+     *   SELECT arg_check, COUNT(*) FROM tool_call GROUP BY arg_check;
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE tool_call ADD COLUMN arg_check TEXT');
+    },
+  },
 ];
 
 /**
