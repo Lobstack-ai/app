@@ -93,9 +93,23 @@ async function pending(w: World, runId: Id) {
 }
 
 /** One run of `prompt`, its approval answered `answer`, on the fake day `at`. */
-async function once(w: World, prompt: string, at: number, answer: 'approve_once' | 'deny' = 'approve_once', opts: { initiator?: 'person' | 'dispatch' } = {}) {
+async function once(
+  w: World,
+  prompt: string,
+  at: number,
+  answer: 'approve_once' | 'deny' = 'approve_once',
+  opts: { initiator?: 'person' | 'dispatch'; newThread?: boolean } = {},
+) {
   vi.setSystemTime(at);
-  const { runId } = await w.orchestrator.startRun({ threadId: w.threadId, botId: w.botId, prompt, ...(opts.initiator ? { initiator: opts.initiator } : {}) });
+  /*
+   * `newThread`: a conversation of its own, so its engine session has read
+   * nothing. A command's output is outside content (core taint.ts), so a
+   * second command in the same session asks whatever grant there is.
+   */
+  const threadId = opts.newThread
+    ? w.store.threads.create({ channelId: w.store.channels.dmFor(w.botId, 'Ops').id, botId: w.botId, title: 't' }).id
+    : w.threadId;
+  const { runId } = await w.orchestrator.startRun({ threadId, botId: w.botId, prompt, ...(opts.initiator ? { initiator: opts.initiator } : {}) });
   const ask = await pending(w, runId);
   if (ask) await w.orchestrator.decideApproval(ask.id, answer);
   await w.orchestrator.waitFor(runId);
@@ -246,6 +260,7 @@ describe('earned autonomy on the real gate', () => {
 function shellRuntime(first: string) {
   const ran: string[] = [];
   const state = { command: first, fail: false };
+  let sessions = 0;
   const runtime: AgentRuntime = {
     engine: 'mock',
     capabilities: { images: false, imageMediaTypes: [] },
@@ -264,6 +279,8 @@ function shellRuntime(first: string) {
       const handlers = new Set<RuntimeEventHandler>();
       const pendingAsk = new Map<string, (d: PermissionDecision) => void>();
       const emit = (e: RuntimeEvent) => handlers.forEach((h) => h(e));
+      /* Request ids unique across sessions: a test may open one per conversation. */
+      const sid = ++sessions;
       let n = 0;
       const session: RuntimeSession = {
         sessionId: 'shell',
@@ -281,9 +298,9 @@ function shellRuntime(first: string) {
           const id = `tc_${++n}`;
           emit({ type: 'tool_start', toolCallId: id, server: 'builtin', tool: 'bash', args: { command } });
           const d = await new Promise<PermissionDecision>((resolve) => {
-            pendingAsk.set(`req_${n}`, resolve);
+            pendingAsk.set(`req_${sid}_${n}`, resolve);
             const ask: PermissionAsk = {
-              requestId: `req_${n}`, kind: 'shell', intention: 'Run the tests', target: command, detail: command,
+              requestId: `req_${sid}_${n}`, kind: 'shell', intention: 'Run the tests', target: command, detail: command,
               readOnly: false, canRememberForSession: true, server: null, args: { command },
             };
             emit({ type: 'permission', ask });
@@ -303,11 +320,14 @@ function shellRuntime(first: string) {
 }
 
 describe('shell grants', () => {
+  /* Each in a conversation of its own: see `once`. */
+  const FRESH = { newThread: true } as const;
+
   it('UNATTENDED SHELL: a live shell grant still hits the hard stop; attended, it runs', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const s = shellRuntime('pnpm test --filter core');
     w = await world(s.runtime);
-    for (let i = 0; i < 12; i++) await once(w, 'run the tests', START + i * 8 * 3_600_000);
+    for (let i = 0; i < 12; i++) await once(w, 'run the tests', START + i * 8 * 3_600_000, 'approve_once', FRESH);
     const offer = offers(w)[0]!;
     expect(offer.afterText).toBe('Run `pnpm test --filter core`');
     const grant = w.store.grants.get(w.improvements.keep(offer.id).appliedRef!)!;
@@ -321,36 +341,50 @@ describe('shell grants', () => {
     expect(w.store.approvals.listByRun(unattended.runId)[0]).toMatchObject({ state: 'denied', decidedBy: 'policy' });
     expect(w.store.grants.get(grant.id)?.revokedAt).toBeNull();
 
-    const attended = await once(w, 'run the tests', START + 6 * DAY);
+    const attended = await once(w, 'run the tests', START + 6 * DAY, 'approve_once', FRESH);
     expect(attended.asked).toBe(false);
     expect(s.ran.length).toBe(before + 1);
+  });
+
+  it('after a command’s output is in the session, the next command asks, grant or not (core taint.ts)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = shellRuntime('pnpm test --filter core');
+    w = await world(s.runtime);
+    for (let i = 0; i < 12; i++) await once(w, 'run the tests', START + i * 8 * 3_600_000, 'approve_once', FRESH);
+    w.improvements.keep(offers(w)[0]!.id);
+    // One conversation: the first command goes on the grant, its output is then in the session.
+    expect((await once(w, 'run the tests', START + 6 * DAY)).asked).toBe(false);
+    const second = await once(w, 'run the tests', START + 6 * DAY, 'deny');
+    expect(second.asked).toBe(true);
+    const card = w.store.approvals.listByRun(second.runId)[0]!;
+    expect(JSON.parse(card.detailJson ?? '{}')).toMatchObject({ cameAfter: 'This came after reading a command’s output.', canRememberForSession: false });
   });
 
   it('fingerprint drift: a grant for one command covers neither another command nor rm -rf', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const s = shellRuntime('pnpm test --filter core');
     w = await world(s.runtime);
-    for (let i = 0; i < 12; i++) await once(w, 'run the tests', START + i * 8 * 3_600_000);
+    for (let i = 0; i < 12; i++) await once(w, 'run the tests', START + i * 8 * 3_600_000, 'approve_once', FRESH);
     w.improvements.keep(offers(w)[0]!.id);
-    expect((await once(w, 'run the tests', START + 6 * DAY)).asked).toBe(false);
+    expect((await once(w, 'run the tests', START + 6 * DAY, 'approve_once', FRESH)).asked).toBe(false);
     s.state.command = 'pnpm test --filter server';
-    expect((await once(w, 'run the tests', START + 6 * DAY)).asked).toBe(true);
+    expect((await once(w, 'run the tests', START + 6 * DAY, 'approve_once', FRESH)).asked).toBe(true);
     s.state.command = 'rm -rf .';
-    expect((await once(w, 'run the tests', START + 6 * DAY, 'deny')).asked).toBe(true);
+    expect((await once(w, 'run the tests', START + 6 * DAY, 'deny', FRESH)).asked).toBe(true);
   });
 
   it('a granted call that fails takes the permission back', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const s = shellRuntime('pnpm test --filter core');
     w = await world(s.runtime);
-    for (let i = 0; i < 12; i++) await once(w, 'run the tests', START + i * 8 * 3_600_000);
+    for (let i = 0; i < 12; i++) await once(w, 'run the tests', START + i * 8 * 3_600_000, 'approve_once', FRESH);
     const grant = w.store.grants.get(w.improvements.keep(offers(w)[0]!.id).appliedRef!)!;
     s.state.fail = true;
-    const used = await once(w, 'run the tests', START + 6 * DAY);
+    const used = await once(w, 'run the tests', START + 6 * DAY, 'approve_once', FRESH);
     expect(used.asked).toBe(false);
     expect(w.store.grants.get(grant.id)).toMatchObject({ uses: 1, revokedReason: 'failed' });
     expect(w.store.messages.listByThread(w.threadId).at(-1)?.bodyMd ?? '').toBeDefined();
     s.state.fail = false;
-    expect((await once(w, 'run the tests', START + 7 * DAY)).asked).toBe(true);
+    expect((await once(w, 'run the tests', START + 7 * DAY, 'approve_once', FRESH)).asked).toBe(true);
   });
 });

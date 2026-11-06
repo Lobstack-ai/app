@@ -106,6 +106,20 @@ describe('delegation: plan, approve, work, review', () => {
     await t.settle();
     await expect(t.call('job.review', { jobId: job.id, action: 'changes' })).rejects.toThrow(/Say what should change/);
     await t.call('job.review', { jobId: job.id, action: 'changes', note: 'Shorter, and no exclamation marks.' });
+    /*
+     * The mock's planning turn runs a command (it reads "approve" in the
+     * prompt). The session has read a command's output by now, so the re-plan's
+     * command asks first (core taint.ts); a person says yes.
+     */
+    for (let i = 0; i < 200; i += 1) {
+      const held = t.store.approvals.listPending().find((a) => a.threadId === job.threadId);
+      if (held) {
+        expect(JSON.parse(held.detailJson ?? '{}').cameAfter).toBe('This came after reading a command’s output.');
+        await t.call('approval.decide', { approvalId: held.id, decision: 'approve_once' });
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    }
     const again = await t.reach(job.id, 'awaiting_plan');
     expect(again.reviewNote).toBe('Shorter, and no exclamation marks.');
     const replanRun = t.store.runs.listByThread(job.threadId).at(-1)!;
