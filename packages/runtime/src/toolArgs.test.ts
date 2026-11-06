@@ -5,6 +5,7 @@ import { createByokRuntime } from './byok.js';
 import { createLobstackRuntime } from './lobstack.js';
 import { ToolArgsGate, argProblems, canValidate, dropStrictNulls, strictParameters } from './toolArgs.js';
 import { toWireTools, type WireToolCall } from './wire.js';
+import type { McpTool } from './mcp.js';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
@@ -28,6 +29,16 @@ const ADD_ROWS = {
     mode: { type: 'string', enum: ['append', 'upsert'] },
   },
   required: ['table', 'rows'],
+};
+
+/** The same tool written closed everywhere: the only kind strict mode may be offered. */
+const ADD_ROWS_CLOSED = {
+  ...ADD_ROWS,
+  properties: {
+    ...ADD_ROWS.properties,
+    rows: { ...ADD_ROWS.properties.rows, items: { ...ADD_ROWS.properties.rows.items, additionalProperties: false } },
+  },
+  additionalProperties: false,
 };
 
 const call = (id: string, name: string, args: string): WireToolCall => ({ id, type: 'function', function: { name, arguments: args } });
@@ -98,8 +109,8 @@ describe('argProblems', () => {
 /* ------------------------------------------------------------------ */
 
 describe('strictParameters', () => {
-  it('closes every object, requires every field, and makes optional ones nullable', () => {
-    const s = strictParameters(ADD_ROWS)!;
+  it('keeps a closed tool closed, requires every field, and makes optional ones nullable', () => {
+    const s = strictParameters(ADD_ROWS_CLOSED)!;
     expect(s.additionalProperties).toBe(false);
     expect(s.required).toEqual(['table', 'rows', 'dedupe', 'mode']);
     const props = s.properties as Record<string, Record<string, unknown>>;
@@ -113,40 +124,75 @@ describe('strictParameters', () => {
     expect(JSON.stringify(s)).not.toMatch(/minItems|minimum|format/);
   });
 
-  it('accepts a tool that takes nothing', () => {
-    expect(strictParameters({ type: 'object', properties: {} })).toEqual({ type: 'object', properties: {}, required: [], additionalProperties: false });
+  it('accepts a tool that takes nothing only when it says so', () => {
+    const none = { type: 'object', properties: {}, additionalProperties: false };
+    expect(strictParameters(none)).toEqual({ type: 'object', properties: {}, required: [], additionalProperties: false });
+    // No properties and not closed is "any object", not "nothing".
+    expect(strictParameters({ type: 'object', properties: {} })).toBeNull();
+  });
+
+  it('never closes an object the tool left open', () => {
+    const open = [
+      { type: 'object' }, // any object: what many connectors declare
+      { type: 'object', properties: { q: { type: 'string' } } }, // additionalProperties unset is open
+      { type: 'object', properties: { q: { type: 'string' } }, additionalProperties: true },
+      ADD_ROWS, // open at the top and in each row
+      { ...ADD_ROWS, additionalProperties: false }, // closed at the top, rows still open
+    ];
+    for (const s of open) expect(strictParameters(s), JSON.stringify(s)).toBeNull();
+  });
+
+  it('never offers strict to a tool with an optional field that may already be null', () => {
+    const base = { type: 'object', properties: { id: { type: 'string' } } as Record<string, unknown>, required: ['id'], additionalProperties: false };
+    const nullables = [
+      { type: ['string', 'null'] },
+      { type: 'string', nullable: true },
+      { anyOf: [{ type: 'string' }, { type: 'null' }] },
+      { type: 'string', enum: ['a', 'b', null] },
+    ];
+    for (const due of nullables) {
+      const s = { ...base, properties: { ...base.properties, due } };
+      expect(strictParameters(s), JSON.stringify(due)).toBeNull();
+    }
+    // A REQUIRED field that may be null is unambiguous, and keeps its null.
+    const req = { ...base, properties: { ...base.properties, due: { type: 'string', nullable: true } }, required: ['id', 'due'] };
+    expect((strictParameters(req)!.properties as Record<string, unknown>).due).toEqual({ type: ['string', 'null'] });
   });
 
   it('gives up, rather than change what a tool means, on what strict mode cannot say', () => {
+    const closed = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ type: 'object', properties, additionalProperties: false, ...extra });
     const cannot = [
-      { type: 'object', properties: { meta: { type: 'object' } } }, // a free-form map
-      { type: 'object', properties: { a: { type: 'string' } }, additionalProperties: true },
-      { type: 'object', properties: { a: { oneOf: [{ type: 'string' }, { type: 'number' }] } } },
-      { type: 'object', properties: { a: { $ref: '#/$defs/x' } }, $defs: { x: { type: 'string' } } },
-      { type: 'object', properties: { a: {} } }, // any value
-      { type: 'object', patternProperties: { '^x': { type: 'string' } } },
-      { type: 'object', properties: { a: { anyOf: [{ type: 'object', properties: { b: { type: 'string' } } }, { type: 'null' }] } } },
+      closed({ meta: { type: 'object' } }), // a free-form map
+      closed({ a: { oneOf: [{ type: 'string' }, { type: 'number' }] } }),
+      closed({ a: { $ref: '#/$defs/x' } }, { $defs: { x: { type: 'string' } } }),
+      closed({ a: {} }), // any value
+      closed({}, { patternProperties: { '^x': { type: 'string' } } }),
+      closed({ a: { anyOf: [{ type: 'object', properties: { b: { type: 'string' } }, additionalProperties: false }, { type: 'null' }] } }, { required: ['a'] }),
     ];
     for (const s of cannot) expect(strictParameters(s), JSON.stringify(s)).toBeNull();
   });
 
   it('is what toWireTools sends when asked, and nothing changes when not', () => {
-    const tool: LocalToolSpec = { name: 'add_rows', description: 'Add rows', parameters: ADD_ROWS, readOnly: false, handler: async () => ({}) };
+    const tool: LocalToolSpec = { name: 'add_rows', description: 'Add rows', parameters: ADD_ROWS_CLOSED, readOnly: false, handler: async () => ({}) };
     const free: LocalToolSpec = { name: 'note', description: 'n', parameters: { type: 'object', properties: { meta: { type: 'object' } } }, readOnly: true, handler: async () => ({}) };
-    const [strictOne, plain] = toWireTools([tool, free], [], { strict: true }) as { function: Record<string, unknown> }[];
+    const anyObject: McpTool = { wireName: 'crm__search', server: 'crm', tool: 'search', description: 's', parameters: { type: 'object' }, readOnly: true } as McpTool;
+    const [strictOne, plain, remote] = toWireTools([tool, free], [anyObject], { strict: true }) as { function: Record<string, unknown> }[];
     expect(strictOne!.function.strict).toBe(true);
-    expect(strictOne!.function.parameters).toEqual(strictParameters(ADD_ROWS));
+    expect(strictOne!.function.parameters).toEqual(strictParameters(ADD_ROWS_CLOSED));
     expect(plain!.function.strict).toBeUndefined();
     expect(plain!.function.parameters).toBe(free.parameters);
+    // A connector's "any object" goes out exactly as it came in.
+    expect(remote!.function.strict).toBeUndefined();
+    expect(remote!.function.parameters).toEqual({ type: 'object' });
     const [off] = toWireTools([tool], []) as { function: Record<string, unknown> }[];
-    expect(off!.function).toEqual({ name: 'add_rows', description: 'Add rows', parameters: ADD_ROWS });
+    expect(off!.function).toEqual({ name: 'add_rows', description: 'Add rows', parameters: ADD_ROWS_CLOSED });
   });
 });
 
 describe('dropStrictNulls', () => {
   it('takes out the nulls strict mode made the model write for fields it could leave out', () => {
     const sent = { table: 'Leads', rows: [{ name: 'A', email: null, score: null }], dedupe: null, mode: null };
-    expect(dropStrictNulls(sent, ADD_ROWS)).toEqual({ table: 'Leads', rows: [{ name: 'A' }] });
+    expect(dropStrictNulls(sent, ADD_ROWS_CLOSED)).toEqual({ table: 'Leads', rows: [{ name: 'A' }] });
   });
 
   it('keeps a null the tool allows, and a null for a required field (which then fails, as it should)', () => {
@@ -210,9 +256,22 @@ describe('ToolArgsGate', () => {
   it('drops strict-mode nulls only when the request was strict', () => {
     const g = new ToolArgsGate();
     const c = call('a', 'add_rows', '{"table": "Leads", "rows": [{"name": "A", "email": null, "score": null}], "dedupe": null, "mode": null}');
-    expect(g.check(c, ADD_ROWS, { strict: true })).toEqual({ ok: true, args: { table: 'Leads', rows: [{ name: 'A' }] } });
+    expect(g.check(c, ADD_ROWS_CLOSED, { strict: true })).toEqual({ ok: true, args: { table: 'Leads', rows: [{ name: 'A' }] } });
     // Not strict: a null where the schema wants a boolean is the model's mistake, and is said so.
-    expect(g.check(c, ADD_ROWS).ok).toBe(false);
+    expect(g.check(c, ADD_ROWS_CLOSED).ok).toBe(false);
+    // A strict request, but this tool was sent as is (open), so nothing is read back.
+    expect(g.check(c, ADD_ROWS, { strict: true }).ok).toBe(false);
+  });
+
+  it('keeps a null that clears a field: such a tool is never strict, so the null means what it says', () => {
+    const update = {
+      type: 'object',
+      properties: { id: { type: 'string' }, due: { type: ['string', 'null'] }, title: { type: 'string' } },
+      required: ['id'],
+      additionalProperties: false,
+    };
+    const g = new ToolArgsGate();
+    expect(g.check(call('a', 'update_task', '{"id": "t1", "due": null}'), update, { strict: true })).toEqual({ ok: true, args: { id: 't1', due: null } });
   });
 
   it('leaves an unknown tool to the unknown-tool answer', () => {
@@ -233,8 +292,8 @@ const toolCall = (id: string, name: string, args: string) => ({ choices: [{ delt
 const STOP_TOOLS = { choices: [{ delta: {}, finish_reason: 'tool_calls' }] };
 const say = (content: string) => ({ choices: [{ delta: { content }, finish_reason: 'stop' }] });
 
-function addRows(ran: unknown[], readOnly: boolean): LocalToolSpec {
-  return { name: 'add_rows', description: 'Add rows to a table', parameters: ADD_ROWS, readOnly, handler: async (a) => (ran.push(a), { ok: true }) };
+function addRows(ran: unknown[], readOnly: boolean, parameters: Record<string, unknown> = ADD_ROWS): LocalToolSpec {
+  return { name: 'add_rows', description: 'Add rows to a table', parameters, readOnly, handler: async (a) => (ran.push(a), { ok: true }) };
 }
 
 const SPEC = (tools: LocalToolSpec[]): StartSessionSpec => ({ threadId: 'th', botId: 'b', systemPrompt: 's', model: 'm', mcpServers: [], localTools: tools });
@@ -319,13 +378,34 @@ describe('bring your own key', () => {
         [sse([say('Added.'), USAGE])],
       ]),
     });
-    const s = await rt.startSession(SPEC([addRows(ran, true)]));
+    const s = await rt.startSession(SPEC([addRows(ran, true, ADD_ROWS_CLOSED)]));
     await s.send('add Acme');
 
     const fn = (bodies[0]!.tools as { function: Record<string, unknown> }[])[0]!.function;
     expect(fn.strict).toBe(true);
-    expect(fn.parameters).toEqual(strictParameters(ADD_ROWS));
+    expect(fn.parameters).toEqual(strictParameters(ADD_ROWS_CLOSED));
     expect(ran).toEqual([{ table: 'Leads', rows: [{ name: 'Acme' }] }]);
+  });
+
+  it('sends an open tool to OpenAI as it is, and runs what the model sent', async () => {
+    const ran: unknown[] = [];
+    const bodies: Record<string, unknown>[] = [];
+    const rt = createByokRuntime({
+      apiKey: 'sk-test',
+      vendor: 'openai',
+      fetchImpl: scripted(bodies, [
+        [sse([toolCall('c1', 'add_rows', '{"table":"Leads","rows":[{"name":"Acme","source":"web"}]}'), STOP_TOOLS, USAGE])],
+        [sse([say('Added.'), USAGE])],
+      ]),
+    });
+    const s = await rt.startSession(SPEC([addRows(ran, true)]));
+    await s.send('add Acme');
+
+    const fn = (bodies[0]!.tools as { function: Record<string, unknown> }[])[0]!.function;
+    expect(fn.strict).toBeUndefined();
+    expect(fn.parameters).toEqual(ADD_ROWS);
+    // The extra cell the open row allowed reached the tool; strict would have made it impossible to send.
+    expect(ran).toEqual([{ table: 'Leads', rows: [{ name: 'Acme', source: 'web' }] }]);
   });
 
   it('does not send strict to a host whose acceptance of it is unknown (a local server, OpenRouter)', async () => {

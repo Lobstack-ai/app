@@ -247,6 +247,12 @@ function problemText(e: ErrorObject): string | null {
  * map keyed by pattern, `oneOf`/`allOf`/`not`, a `$ref`, a tuple, a value of
  * no stated type) makes the whole tool non-strict, and it is sent exactly as
  * before. Better a tool that is merely checked than a request refused.
+ *
+ * And strict never changes what a tool means. It applies only to a schema that
+ * is ALREADY closed everywhere (`additionalProperties: false` on every object),
+ * and has no optional field that may already be null: there, strict's "null
+ * for a field left out" can only mean that, and is read back that way. Any
+ * other tool -- most connectors, which leave objects open -- is sent as is.
  */
 
 /** Narrow a value without changing its shape; safe to leave to `argProblems`. */
@@ -304,7 +310,7 @@ function toStrict(s: Schema, depth: number): Schema {
     });
     if (s.type !== undefined || s.properties !== undefined) throw new NotStrict('anyOf with siblings');
     out.anyOf = branches;
-    return out;
+    return s.nullable === true ? orNull(out) : out;
   }
 
   if (s.enum !== undefined) {
@@ -330,14 +336,22 @@ function toStrict(s: Schema, depth: number): Schema {
   if (isObj) {
     const props = s.properties === undefined ? {} : s.properties;
     if (!isObject(props)) throw new NotStrict('properties');
-    // A nested object with no properties is a free-form map; strict would
-    // force it empty. Only the top level may be a tool that takes nothing.
-    if (depth > 0 && Object.keys(props).length === 0) throw new NotStrict('free-form object');
-    if (s.additionalProperties !== undefined && s.additionalProperties !== false) throw new NotStrict('additionalProperties');
+    // Strict closes every object. One the tool left open -- `additionalProperties`
+    // unset or anything but false, which includes `{type: "object"}` with no
+    // properties, "any object", as many connectors declare -- would be closed
+    // by it, and the model could then never send what the tool takes. Only an
+    // object already closed may be sent strict; a closed one with no
+    // properties means exactly `{}` either way.
+    if (s.additionalProperties !== false) throw new NotStrict('open object');
     const required = new Set(Array.isArray(s.required) ? s.required.filter((r): r is string => typeof r === 'string') : []);
     const outProps: Schema = {};
     for (const [name, def] of Object.entries(props)) {
       if (!isObject(def)) throw new NotStrict('property');
+      // Strict makes an optional field required-but-nullable, and reads a null
+      // back as "not given" (dropStrictNulls). A field that is optional AND may
+      // already be null has two meanings for that null -- left out, or set to
+      // nothing (`due: null` clearing a date) -- and nothing can tell them apart.
+      if (!required.has(name) && allowsNull(def)) throw new NotStrict('optional and nullable');
       const strict = toStrict(def, depth + 1);
       outProps[name] = required.has(name) ? strict : orNull(strict);
     }
@@ -354,7 +368,8 @@ function toStrict(s: Schema, depth: number): Schema {
   } else if (s.items !== undefined) {
     throw new NotStrict('items on a non-array');
   }
-  return out;
+  // OpenAPI's `nullable` is not a strict keyword; the null it allows is said in the type instead.
+  return s.nullable === true ? orNull(out) : out;
 }
 
 function scalarOnly(s: Schema): boolean {
@@ -390,7 +405,10 @@ function allowsNull(s: Schema): boolean {
 /**
  * The arguments with the nulls a strict schema asked for taken back out: a
  * field the ORIGINAL schema made optional, and does not allow to be null, sent
- * as `null`, means "not given". Pure; walks objects and arrays the way
+ * as `null`, means "not given". Only for a tool `strictParameters` accepted, so
+ * no optional field it walks may be null on its own account (that tool would
+ * not be strict) -- a null kept here is one for a required field, judged by
+ * `argProblems` like any other value. Pure; walks objects and arrays the way
  * `toStrict` built them.
  */
 export function dropStrictNulls(args: unknown, schema: unknown): unknown {

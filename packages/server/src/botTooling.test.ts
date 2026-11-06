@@ -144,9 +144,9 @@ describe('the tool list and the families the prompt describes', () => {
   /*
    * Every call's arguments are checked against its tool's schema before it
    * runs (runtime toolArgs.ts), and a schema the validator cannot read is not
-   * checked at all. So every harness tool's schema must be readable -- and
-   * most should be expressible in strict mode, which is what OpenAI decodes
-   * against.
+   * checked at all. So every harness tool's schema must be readable. Strict
+   * mode (what OpenAI decodes against) is offered only to a tool already
+   * closed at the top, so it can never change what a tool accepts.
    */
   it('gives every tool a schema the argument check can read', () => {
     const { store, bus } = world();
@@ -157,7 +157,7 @@ describe('the tool list and the families the prompt describes', () => {
     expect(tools.length).toBeGreaterThan(20);
     expect(tools.filter((t) => !canValidate(t.parameters ?? { type: 'object', properties: {} })).map((t) => t.name)).toEqual([]);
     const strict = tools.filter((t) => strictParameters(t.parameters ?? { type: 'object', properties: {} }));
-    expect(strict.length / tools.length).toBeGreaterThan(0.5);
+    for (const t of strict) expect(t.parameters?.additionalProperties, t.name).toBe(false);
   });
 
   it('spells the local server the way the orchestrator does', () => {
