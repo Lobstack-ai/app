@@ -1,3 +1,34 @@
+# Injection boundary: outside content is data, never permission (2026-11-06)
+
+Branch `claude/injection-boundary` on origin/main (0.11.25). Invisible plumbing, plus one plain line on approval cards.
+
+- [x] **Map** every path where outside content reaches a model: connector/browser results, shell, local and Library
+      files, ask_teammate / handoff / split_work, events, recalled memory, skills. Found the Copilot engine passed
+      tool results through unwrapped, and ask_teammate / paid_fetch / find_paid_services were not marked untrusted.
+- [x] **One wrapper** (core injection.ts `wrap`): tags tool_output, event_facts, teammate_message, saved_note;
+      look-alike delimiters (spacing, case, zero-width, full-width, entities) and chat-template/role tags neutralised.
+      One short standing rule in the system prompt.
+- [x] **Copilot engine**: every result wrapped in the post-tool hook (connector, harness by list, SDK reading tools).
+- [x] **Teammate boundary**: a colleague's words reach the receiver inside `<teammate_message trust="peer">`; runs
+      started by a teammate or an event start tainted.
+- [x] **Taint** (core taint.ts, orchestrator `policyFor`): after reading outside content in a turn, a send, post,
+      delete, payment or typing into a site asks first over "Never ask", Allow rules, earned permissions and session
+      rules; refused with nobody watching. Card: `cameAfter`, e.g. "This came after reading a web page." No
+      "Always allow" offered on such a card.
+- [x] **Memory**: notes saved in a tainted turn (remember, remember_about_person, episodes) are `[unverified]`: never
+      in "What you have learned", workspace knowledge or the person's section; recalled only inside `<saved_note>`,
+      and recalling one taints the turn.
+- [x] **Tests**: core injectionBoundary.test.ts (every fixture attempt through every wrapper, the gate, memory);
+      server injectionBoundary.test.ts (end to end on the mock engine, `outside:` rule); UI card line.
+
+## Review
+
+Typecheck and all suites green. Left open: shell is not a filesystem sandbox (an approved command can edit the app's
+data dir or read its token file); channel transcript lines from other agents are labelled but not wrapped or
+tainting; workflow-step and relay hand-ons carry earlier agent output untainted; Copilot's own `store_memory` built-in
+bypasses our memory; a tainted routine that posts to Slack after reading the web is now refused (intended, but a
+behaviour change).
+
 # Apps & skills, Grok-style: one window to browse and add (2026-10-27)
 
 Branch `claude/apps-skills-catalog`, on `claude/settings-redesign` (+ `claude/secrets-vault`) with
