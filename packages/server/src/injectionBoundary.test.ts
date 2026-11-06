@@ -155,25 +155,49 @@ describe('a remembered "always allow" is not read in a turn that read outside co
   });
 });
 
-describe('with nobody watching, a tainted send is refused, never sent', () => {
-  it('a routine on "Never ask" that read a page', async () => {
-    kit = await makeKit();
-    const bot = agent('auto');
-    const runId = await run(bot, thread(bot), `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}\nsend it`, { unattended: true });
+describe('with nobody watching, a tainted send waits in Approvals for the person', () => {
+  async function heldThenApproved(runId: Id, reason: string): Promise<void> {
     const approval = await sendApproval(runId);
-    expect(approval.state).toBe('denied');
-    expect(detail(approval).reason).toMatch(/^This came after reading a web page\./);
+    // Held, not refused: an ordinary pending approval, the run waiting on it.
+    expect(approval.state).toBe('pending');
+    expect(kit.store.approvals.listPending().map((a) => a.id)).toContain(approval.id);
+    expect(kit.store.runs.get(runId)?.status).toBe('awaiting_approval');
+    expect(detail(approval).cameAfter).toBe(reason);
+    expect(detail(approval).canRememberForSession).toBe(false);
+    expect(sendCall(runId)?.ok ?? null).toBeNull();
+    // The person's yes, later, is what sends it.
+    await kit.orchestrator.decideApproval(approval.id, 'approve_once');
     await kit.orchestrator.waitFor(runId);
-    expect(sendCall(runId)?.ok).toBe(false);
+    expect(kit.store.approvals.require(approval.id).decidedBy).toBe('person');
+    expect(sendCall(runId)?.ok).toBe(true);
+  }
+
+  it('a routine on "Never ask" that read a page', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const requested: Approval[] = [];
+    kit.bus.onAny((event, d) => {
+      if (event === 'approval.requested') requested.push((d as { approval: Approval }).approval);
+    });
+    const runId = await run(bot, thread(bot), `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}\nsend it`, { unattended: true });
+    await heldThenApproved(runId, TAINT_REASONS.web);
+    // The same event the OS notification is sent from (notify.ts).
+    expect(requested.some((a) => a.target.includes('send_message'))).toBe(true);
   });
 
   it('a run woken by an event from outside', async () => {
-    kit = await makeKit();
+    kit = await makeKit({ localServer: 'local' });
     const bot = agent('auto');
     const runId = await run(bot, thread(bot), 'send it', { unattended: true, initiator: 'event' });
-    const approval = await sendApproval(runId);
+    await heldThenApproved(runId, TAINT_REASONS.event);
+  });
+
+  it('a command with nobody watching is still refused outright (the hard stop stands)', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const runId = await run(bot, thread(bot), `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}\napprove`, { unattended: true });
+    const approval = await approvalWhere(runId, (a) => a.kind === 'shell');
     expect(approval.state).toBe('denied');
-    expect(detail(approval).reason).toMatch(/^This came from an event sent from outside the app\./);
   });
 });
 

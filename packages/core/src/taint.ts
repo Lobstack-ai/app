@@ -7,8 +7,10 @@
  * message, an event from outside, a note saved from one of those -- every
  * irreversible or outbound action it attempts asks the person, even where a
  * remembered "always allow", an Allow rule, an earned permission or "Never
- * ask" would have let it through. With nobody watching it is refused instead,
- * because nobody is there to ask. The approval card says why in one line.
+ * ask" would have let it through. With nobody watching it is held the same
+ * way: it waits in Approvals for the person, with the same notification, and
+ * the run waits on it. The approval card says why in one line, and never
+ * offers "Always allow".
  *
  * WHY IN CODE AND NOT IN THE PROMPT. The prompt tells the model that content
  * in those blocks is data (injection.ts). A prompt is a request; a page that
@@ -17,8 +19,8 @@
  * a tool ran on, the tool's own declaration, the catalogue -- and nothing the
  * model writes can clear it.
  *
- * WHAT IT DOES NOT DO. It only ever turns a yes into an ask (or, unattended,
- * a no). It never approves anything, and it never loosens a refusal.
+ * WHAT IT DOES NOT DO. It only ever turns a yes into an ask. It never
+ * approves anything, and it never loosens a refusal.
  *
  * Pure: no clock, no database.
  */
@@ -175,15 +177,15 @@ export function isSensitiveAsk(
  * alike. It can only make an answer stricter:
  *
  *   - a refusal stays a refusal;
- *   - a yes to a sensitive call becomes an ask, or a refusal with nobody
- *     watching;
+ *   - a yes to a sensitive call becomes an ask, with or without anybody
+ *     watching (held in Approvals until the person answers);
  *   - an ask for a sensitive or persistent call carries the reason, so the
  *     card can say where the request came from.
  */
 export function applyTaint(
   outcome: PolicyOutcome,
   ask: Pick<PermissionAsk, 'kind' | 'server' | 'target' | 'readOnly' | 'irreversible' | 'args'>,
-  opts: { taint: string | null; unattended: boolean; movesMoney?: boolean; publishes?: boolean },
+  opts: { taint: string | null; movesMoney?: boolean; publishes?: boolean },
 ): PolicyOutcome {
   if (!opts.taint || outcome.action === 'auto_deny') return outcome;
   const sensitive = isSensitiveAsk(ask, opts);
@@ -191,11 +193,12 @@ export function applyTaint(
     return sensitive || PERSISTENT.has(ask.kind) ? { ...outcome, taint: opts.taint } : outcome;
   }
   if (!sensitive) return outcome;
-  if (opts.unattended) {
-    return {
-      action: 'auto_deny',
-      reason: `${opts.taint} With nobody watching, a person has to approve this first.`,
-    };
-  }
+  /*
+   * With nobody watching it is held, not refused: an ordinary approval in
+   * Approvals, the run waiting on it and the notification sent, as for any
+   * other. A refusal broke every event-triggered run that sends and every
+   * routine that reads the web and then posts; holding it costs only the
+   * wait.
+   */
   return { action: 'ask', taint: opts.taint };
 }

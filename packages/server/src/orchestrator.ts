@@ -3231,7 +3231,6 @@ export class Orchestrator {
      */
     return applyTaint(this.basePolicyFor(botId, active, ask, remembered), ask, {
       taint: active.taint,
-      unattended: active.unattended,
       movesMoney: movesMoney(ask.server) || ask.kind === 'payment',
       publishes: publishesPublicly(ask.server),
     });
