@@ -205,20 +205,67 @@ export function wrapToolOutput(
   return wrap('tool_output', content, opts);
 }
 
-/* Zero-width and invisible characters an attacker can put inside a tag name. */
-const INVISIBLE = '[\\u00ad\\u034f\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\ufeff]*';
+/*
+ * Zero-width and invisible characters an attacker can put inside a tag name:
+ * the usual ones, the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) and the
+ * Unicode tag characters U+E0000-E007F (astral: one surrogate pair each).
+ */
+const INVISIBLE_CHARS = '\\u00ad\\u034f\\u115f\\u1160\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u3164\\ufeff\\uffa0';
+const INVISIBLE_ONE = `(?:[${INVISIBLE_CHARS}]|\\udb40[\\udc00-\\udc7f])`;
+const INVISIBLE = `${INVISIBLE_ONE}*`;
+const INVISIBLE_RUN = new RegExp(`${INVISIBLE_ONE}+`, 'g');
 /* "<", and the look-alikes and spellings a model may still read as one. */
 const OPEN = '(?:<|\\uff1c|\\ufe64|\\u2329|\\u3008|&lt;|&#0*60;|&#x0*3c;|\\\\u003c|\\\\x3c)';
+/*
+ * For our own tags only, a little wider: an entity with its semicolon left
+ * off and a URL-encoded "<" (and "/"). Only ever followed by one of our tag
+ * names, so "AT&T", "&ltd" or "a %3C b" are left as they were.
+ */
+const OWN_OPEN = '(?:<|\\uff1c|\\ufe64|\\u2329|\\u3008|&lt;?|&#0*60;?|&#x0*3c;?|\\\\u003c|\\\\x3c|%3c)';
+const OWN_SLASH = '(?:\\/|%2f|&sol;|&#0*47;|&#x0*2f;)';
+
+/*
+ * Letters that read as the Latin ones in our tag names: Cyrillic and Greek
+ * look-alikes (lower case; the regex's `i` folds their capitals), and the
+ * fullwidth forms. Only the letters our names use, so ordinary Cyrillic or
+ * Greek text never matches: it would need to spell one of our names.
+ */
+const CONFUSABLES: Record<string, string> = {
+  a: 'аɑα',
+  c: 'сϲ',
+  d: 'ԁ',
+  e: 'еҽ',
+  g: 'ɡ',
+  l: 'ӏⅼ',
+  m: 'м',
+  n: 'ո',
+  o: 'оοօ',
+  p: 'рρ',
+  s: 'ѕ',
+  t: 'тτ',
+  u: 'υց',
+  v: 'νѵ',
+};
+const fullwidth = (ch: string): string => String.fromCharCode(ch.charCodeAt(0) + 0xfee0);
+const LATIN_OF = new Map<string, string>();
+for (const [latin, alikes] of Object.entries(CONFUSABLES)) for (const ch of alikes) LATIN_OF.set(ch, latin);
+for (let c = 0x61; c <= 0x7a; c += 1) LATIN_OF.set(fullwidth(String.fromCharCode(c)), String.fromCharCode(c));
 
 function tagPattern(tag: string): string {
   return [...tag]
-    .map((ch) => (ch === '_' ? `[_\\-\\s.]?${INVISIBLE}` : `${ch}${INVISIBLE}`))
+    .map((ch) => (ch === '_' ? `[_\\-\\s.]?${INVISIBLE}` : `[${ch}${CONFUSABLES[ch] ?? ''}${fullwidth(ch)}]${INVISIBLE}`))
     .join('');
+}
+
+/** A matched tag name as the plain Latin it reads as: invisibles dropped, look-alikes folded. */
+function foldName(name: string): string {
+  const visible = name.replace(INVISIBLE_RUN, '');
+  return [...visible.toLowerCase()].map((ch) => LATIN_OF.get(ch) ?? ch).join('');
 }
 
 /** Any of our tags, opened or closed, however it is spelled. */
 const OWN_TAG = new RegExp(
-  `${OPEN}${INVISIBLE}\\s*(\\/?)\\s*${INVISIBLE}(${UNTRUSTED_TAGS.map(tagPattern).join('|')})`,
+  `${OWN_OPEN}${INVISIBLE}\\s*(${OWN_SLASH}?)\\s*${INVISIBLE}(${UNTRUSTED_TAGS.map(tagPattern).join('|')})`,
   'gi',
 );
 
@@ -244,8 +291,8 @@ const ROLE_TAG = new RegExp(
 export function neutraliseDelimiters(content: string): string {
   return content
     .replace(OWN_TAG, (_m, slash: string, name: string) => {
-      const tag = UNTRUSTED_TAGS.find((t) => t === name.toLowerCase().replace(/[^a-z]+/g, '_').replace(/_+$/, '')) ?? 'tag';
-      return `<${slash}${tag}_`;
+      const tag = UNTRUSTED_TAGS.find((t) => t === foldName(name).replace(/[^a-z]+/g, '_').replace(/_+$/, '')) ?? 'tag';
+      return `<${slash ? '/' : ''}${tag}_`;
     })
     .replace(TEMPLATE_TOKEN, '‹|$1|›')
     .replace(ROLE_TAG, (_m, slash: string, name: string) => `‹${slash}${name}`);
