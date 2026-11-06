@@ -13,6 +13,7 @@ import {
 import { applyTaint, isSensitiveAsk, resultCarriesOutsideNotes, TAINT_REASONS, taintSourceOf } from './taint.js';
 import { applyApprovalPolicy, composeSystemPrompt, fitMemory, isUnverifiedNote, markUnverified, ruleFor } from './prompt.js';
 import { recallBlock, userMemorySection, type MemoryItem } from './memory.js';
+import { isOwnServer, toolTrust } from './review.js';
 import type { PermissionAsk } from './runtime.js';
 
 /**
@@ -147,6 +148,41 @@ describe('where a turn read outside content, decided from where the tool ran', (
     expect(taintSourceOf(server, tool)).toBeNull();
   });
 
+  /*
+   * The Gateway and BYOK engines call the app's own tools `local`, Copilot and
+   * the mock `harness`. Before isOwnServer, every `local` tool read as a
+   * stranger's connector: every call tainted the turn.
+   */
+  it.each([
+    ['post_message'],
+    ['remember'],
+    ['recall_memory'],
+    ['handoff_to_bot'],
+  ] as const)('local/%s (the Gateway’s and BYOK’s spelling) is the app’s own words too', (tool) => {
+    expect(taintSourceOf('local', tool)).toBeNull();
+  });
+
+  it.each([
+    ['shell', 'command'],
+    ['read_local_file', 'file'],
+    ['ask_teammate', 'teammate'],
+  ] as const)('local/%s still reads as outside content (%s)', (tool, source) => {
+    expect(taintSourceOf('local', tool)).toBe(source);
+  });
+
+  it('isOwnServer knows both spellings, and nothing else', () => {
+    expect(isOwnServer('harness')).toBe(true);
+    expect(isOwnServer('local')).toBe(true);
+    for (const s of ['builtin', 'browser', 'gmail', 'lobstack', '', null, undefined]) expect(isOwnServer(s)).toBe(false);
+    expect(toolTrust('local', 'remember')).toBe('internal');
+    expect(toolTrust('local', 'shell')).toBe('external');
+  });
+
+  it('a recall on the Gateway that handed back an unverified note says so too', () => {
+    expect(resultCarriesOutsideNotes('local', { ok: true, fromOutside: true })).toBe(true);
+    expect(resultCarriesOutsideNotes('local', { ok: true })).toBe(false);
+  });
+
   it('a recall that handed back an unverified note says so; only the app’s own tool can', () => {
     expect(resultCarriesOutsideNotes('harness', { ok: true, fromOutside: true })).toBe(true);
     expect(resultCarriesOutsideNotes('harness', '{"ok":true,"fromOutside":true}')).toBe(true);
@@ -178,6 +214,7 @@ describe('what counts as irreversible or outbound', () => {
     ['a read', ask({ readOnly: true, target: 'gmail.search' })],
     ['a file change', ask({ kind: 'write', server: 'builtin', target: 'notes/a.md' })],
     ['posting into this conversation', ask({ kind: 'custom_tool', server: 'harness', target: 'post_to_channel', irreversible: false })],
+    ['posting into this conversation, on the Gateway', ask({ kind: 'custom_tool', server: 'local', target: 'post_to_channel', irreversible: false })],
     ['a click', ask({ server: 'browser', target: 'browser_click' })],
     ['a connector write that is not a send', ask({ server: 'notion', target: 'notion.update_page' })],
   ])('not %s', (_label, a) => {

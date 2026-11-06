@@ -24,6 +24,7 @@
 
 import type { Approval, Id, Run, RunStatus, Step, ToolCall } from './domain.js';
 import type { CostBasis } from './runtime.js';
+import { isOwnServer } from './review.js';
 
 export type TimelineKind = 'model' | 'tool' | 'approval' | 'handoff' | 'thought' | 'error' | 'reply';
 
@@ -98,9 +99,6 @@ export interface RunTimeline {
 
 /** Local tools whose job is to pass work to another bot. */
 const HANDOFF_TOOLS = new Set(['handoff_to_bot', 'ask_teammate', 'split_work']);
-/** What each engine calls the harness's own tools: Copilot and the mock say
-    `harness`, the Gateway and BYOK engines `local`. */
-const LOCAL_SERVERS = new Set(['harness', 'local']);
 
 const iso = (s: string): number => Date.parse(s);
 
@@ -196,7 +194,7 @@ export function buildRunTimeline(input: {
       const tc = byStep.get(step.id);
       const tool = tc?.tool ?? step.summary.split('/').pop() ?? step.summary;
       const server = tc?.server ?? null;
-      const handoff = server !== null && LOCAL_SERVERS.has(server) && HANDOFF_TOOLS.has(tool);
+      const handoff = isOwnServer(server) && HANDOFF_TOOLS.has(tool);
       const args = argsOf(tc);
       const toBot = handoff && typeof args.bot === 'string' ? args.bot : null;
       const failed = tc?.ok === false;

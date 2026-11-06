@@ -238,3 +238,38 @@ describe('a memory written after reading outside content stays a note, never an 
     expect(isUnverifiedNote(saved.text)).toBe(false);
   });
 });
+
+/*
+ * The Gateway and BYOK engines report the app's own tools on server `local`,
+ * not `harness` (runtime lobstack.ts, byok.ts). The mock says whichever it is
+ * told, so the daemon is held to both spellings.
+ */
+describe('on the Gateway and BYOK engines (server `local`), the app’s own tools are the app’s own words', () => {
+  it('a note saved in a clean turn is an ordinary note, and the next send goes as "Never ask" says', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const t = thread(bot);
+    // Two of the app's own calls in one turn: the second must not read the first as outside content.
+    const first = await run(bot, t, 'use:remember {"fact":"Deploys go out on Tuesdays"}\nuse:remember {"fact":"Standup is at ten"}');
+    await kit.orchestrator.waitFor(first);
+    expect(kit.store.toolCalls.listByRun(first).map((c) => `${c.server}/${c.tool}`)).toEqual(['local/remember', 'local/remember']);
+    const notes = kit.store.memory.list({ scope: 'bot', scopeId: bot.id });
+    for (const words of ['Tuesdays', 'Standup']) {
+      expect(isUnverifiedNote(notes.find((n) => n.text.includes(words))!.text)).toBe(false);
+    }
+
+    const next = await run(bot, t, 'send it');
+    const approval = await sendApproval(next);
+    expect(approval.state).toBe('granted');
+    expect(approval.decidedBy).toBe('policy');
+  });
+
+  it('a file read on `local` still marks the turn', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const runId = await run(bot, thread(bot), `outside:local/read_local_file ${page(INJECTION_ATTEMPTS[0]!.text)}\nsend it`);
+    const approval = await sendApproval(runId);
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBe(TAINT_REASONS.file);
+  });
+});

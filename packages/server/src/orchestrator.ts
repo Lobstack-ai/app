@@ -42,6 +42,7 @@ import {
   resultCarriesOutsideNotes,
   TAINT_REASONS,
   isUnverifiedNote,
+  isOwnServer,
   type AgentRuntime,
   type ApprovalKind,
   type ApprovalPolicy,
@@ -1844,7 +1845,7 @@ export class Orchestrator {
 
   /** Servers whose media is brought into the thread: connectors, not the built-in browser or our own tools. */
   private capturesMediaFrom(server: string): boolean {
-    return Boolean(this.opts.attachmentDir) && server !== BROWSER_SERVER && server !== LOCAL_TOOL_SERVER && server !== 'builtin';
+    return Boolean(this.opts.attachmentDir) && server !== BROWSER_SERVER && !isOwnServer(server) && server !== 'builtin';
   }
 
   /**

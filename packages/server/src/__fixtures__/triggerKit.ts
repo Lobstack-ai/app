@@ -47,6 +47,8 @@ export interface KitOptions {
   start?: string;
   /** What the mock engine answers, instead of its own summary (runtime mock.ts `reply`). */
   reply?: (prompt: string, notes: string[], turn: number) => string;
+  /** What the engine calls the app's own tools: `local` is the Gateway's and BYOK's spelling (runtime mock.ts). */
+  localServer?: 'harness' | 'local';
 }
 
 export async function makeKit(opts: KitOptions = {}): Promise<Kit> {
@@ -54,7 +56,7 @@ export async function makeKit(opts: KitOptions = {}): Promise<Kit> {
   const store = openStore({ file: ':memory:', workspaceName: 'Test' });
   const bus = new EventBus();
   const vault = memoryVault();
-  const runtime = createMockRuntime({ speed: 0, persistDir: join(dir, 'sessions'), ...(opts.reply ? { reply: opts.reply } : {}) });
+  const runtime = createMockRuntime({ speed: 0, persistDir: join(dir, 'sessions'), ...(opts.reply ? { reply: opts.reply } : {}), ...(opts.localServer ? { localServer: opts.localServer } : {}) });
   await runtime.start();
   const clock = {
     now: new Date(opts.start ?? '2026-09-30T12:00:00.000Z'),

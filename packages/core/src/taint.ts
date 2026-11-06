@@ -29,7 +29,7 @@ import type { PolicyOutcome } from './prompt.js';
 import { actionClass } from './autonomy.js';
 import { irreversibleFor } from './irreversible.js';
 import { isActingBrowserCall } from './prompt.js';
-import { UNTRUSTED_LOCAL_TOOLS } from './review.js';
+import { UNTRUSTED_LOCAL_TOOLS, isOwnServer } from './review.js';
 
 /** What a run read that it did not write. */
 export type TaintSource = 'web' | 'file' | 'email' | 'connector' | 'command' | 'teammate' | 'conversation' | 'table' | 'event' | 'note';
@@ -48,8 +48,6 @@ export const TAINT_REASONS: Record<TaintSource, string> = {
   note: 'This came after reading a note saved from outside content.',
 };
 
-/** The server name of the app's own tools (review.ts LOCAL_TOOL_SERVER). */
-const HARNESS = 'harness';
 /** Copilot's own built-in tools (runtime copilot.ts). */
 const BUILTIN = 'builtin';
 
@@ -98,7 +96,8 @@ const MESSAGING = /mail|outlook|imap|slack|discord|telegram|teams|messag|sms|wha
 export function taintSourceOf(server: string | null | undefined, tool: string | null | undefined): TaintSource | null {
   const t = tool ?? '';
   if (!server) return null;
-  if (server === HARNESS) {
+  /* `harness` on Copilot and the mock, `local` on the Gateway and BYOK (review.ts `isOwnServer`). */
+  if (isOwnServer(server)) {
     if (!UNTRUSTED_LOCAL_TOOLS.has(t) && !(t in LOCAL_SOURCE)) return null;
     return LOCAL_SOURCE[t] ?? 'connector';
   }
@@ -114,7 +113,7 @@ export function taintSourceOf(server: string | null | undefined, tool: string | 
  * result is untrusted already, and its shape is somebody else's.
  */
 export function resultCarriesOutsideNotes(server: string | null | undefined, result: unknown): boolean {
-  if (server !== HARNESS || result === null || result === undefined) return false;
+  if (!isOwnServer(server) || result === null || result === undefined) return false;
   if (typeof result === 'object' && (result as { fromOutside?: unknown }).fromOutside === true) return true;
   /* An engine that hands the result back as text (Copilot). Only ever stricter: a false match taints. */
   try {
@@ -148,7 +147,7 @@ export function isSensitiveAsk(
   if (ask.readOnly) return false;
   if (facts.movesMoney || facts.publishes) return true;
   if (irreversibleFor({ kind: ask.kind, target: ask.target, readOnly: ask.readOnly, irreversible: ask.irreversible, publishes: facts.publishes })) return true;
-  const own = !ask.server || ask.server === HARNESS || ask.server === BUILTIN || ask.server === 'lobstack';
+  const own = !ask.server || isOwnServer(ask.server) || ask.server === BUILTIN || ask.server === 'lobstack';
   if (own) return false;
   if (isActingBrowserCall({ server: ask.server, target: ask.target, readOnly: ask.readOnly })) {
     return (ask.target.split(/[./]/).pop() ?? '') === 'browser_type';

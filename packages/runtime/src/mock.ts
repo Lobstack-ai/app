@@ -82,6 +82,13 @@ export interface MockRuntimeOptions {
    * of what the mock did, which is what makes assertions readable.
    */
   reply?: (prompt: string, notes: string[], turn: number) => string;
+  /**
+   * The server name this engine reports for the app's own tools. `harness`
+   * (the default) is what Copilot says; `local` is what the Gateway and BYOK
+   * engines say, so a test can hold the daemon to both (core review.ts
+   * `isOwnServer`).
+   */
+  localServer?: 'harness' | 'local';
 }
 
 /* ------------------------------------------------------------------ */
@@ -877,7 +884,7 @@ class MockSession implements RuntimeSession {
     this.emit({
       type: 'tool_start',
       toolCallId,
-      server: 'harness',
+      server: this.opts.localServer ?? 'harness',
       tool: tool.name,
       args: call.args,
     });
