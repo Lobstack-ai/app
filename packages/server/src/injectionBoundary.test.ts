@@ -407,3 +407,31 @@ describe('after outside content, a command asks too', () => {
     expect(approval.decidedBy).toBe('policy');
   });
 });
+
+describe('a call that never ran read nothing', () => {
+  it('a connector call whose arguments were refused (#279) does not mark the turn', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const runId = await run(bot, thread(bot), 'invalid:notion/get_page\nsend it');
+    const approval = await sendApproval(runId);
+    expect(kit.store.toolCalls.listByRun(runId).some((c) => c.server === 'notion' && c.ok === false)).toBe(true);
+    expect(approval.state).toBe('granted');
+    expect(approval.decidedBy).toBe('policy');
+  });
+
+  it('a send the person refused does not mark the session', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('ask_on_write');
+    const t = thread(bot);
+    const first = await run(bot, t, 'send it');
+    const a1 = await sendApproval(first);
+    await kit.orchestrator.decideApproval(a1.id, 'deny');
+    await kit.orchestrator.waitFor(first);
+    expect(sendCall(first)?.ok).toBe(false);
+
+    const next = await run(bot, t, 'send it');
+    const a2 = await sendApproval(next);
+    expect(a2.state).toBe('pending');
+    expect(detail(a2).cameAfter).toBeUndefined();
+  });
+});

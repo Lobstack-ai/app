@@ -882,7 +882,7 @@ class ByokSession implements RuntimeSession {
         args: null,
       });
       this.pushToolResult(call, cutOffToolMessage(name, cut));
-      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: cutOffStepError(cut) });
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: cutOffStepError(cut), notRun: true });
       return;
     }
 
@@ -896,7 +896,7 @@ class ByokSession implements RuntimeSession {
       const msg = unknownToolText(name, this.spec.localTools.map((t) => t.name), this.mcp.tools());
       this.emit({ type: 'tool_start', toolCallId: call.id, server: 'local', tool: name, args: null });
       this.pushToolResult(call, msg);
-      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg, notRun: true });
       return;
     }
 
@@ -933,7 +933,7 @@ class ByokSession implements RuntimeSession {
       const body = await detailForCall(remote ? undefined : local, parsed, detail);
       if (!body.ok) {
         this.pushToolResult(call, `Error: ${body.error}`);
-        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: body.error });
+        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: body.error, notRun: true });
         return;
       }
       const ask: PermissionAsk = {
@@ -975,7 +975,7 @@ class ByokSession implements RuntimeSession {
       }
       if (!cleared) {
         this.pushToolResult(call, 'Denied by the user.');
-        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied' });
+        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied', notRun: true });
         return;
       }
       shown = { detail: ask.detail };
@@ -1139,7 +1139,7 @@ class ByokSession implements RuntimeSession {
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: decision.result, simulated: true });
     } else if (!cleared || !spec) {
       this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
-      this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied' });
+      this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {
       try {
         // The ask survived the restart, so what the person saw did too.

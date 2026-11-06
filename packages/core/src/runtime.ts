@@ -401,6 +401,13 @@ export type RuntimeEvent =
       error?: string;
       /** The call was answered with a `simulate` decision and never made. */
       simulated?: boolean;
+      /**
+       * The tool never ran: its arguments were cut off or invalid, it does
+       * not exist, it could not say what it would do, or it was refused. The
+       * model read only the engine's own words, so nothing from outside came
+       * back (core taint.ts).
+       */
+      notRun?: boolean;
     }
   /**
    * A tool returned an image, and here are its bytes.

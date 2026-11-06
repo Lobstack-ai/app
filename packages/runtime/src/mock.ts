@@ -21,6 +21,10 @@
  *                                    server whose result is <text> (the rest
  *                                    of the line) -- a web page or an email
  *                                    with whatever an attacker put in it
+ *   invalid:<server>/<tool>       -> FIRST, a call on that server whose
+ *                                    arguments the engine refused, so it never
+ *                                    ran (#279's `argCheck: 'invalid'`); it says
+ *                                    so only on tool_start, as #279 does
  *   use:<toolname>                -> invokes that local tool, with optional
  *                                    inline JSON arguments; one that declares a
  *                                    `kind` (shell, write, artifact) asks first
@@ -651,6 +655,13 @@ class MockSession implements RuntimeSession {
       );
     }
 
+    /* A call whose arguments were refused: started, never run, nothing read. */
+    for (const m of prompt.matchAll(/(?:^|\n)invalid:([a-z0-9_-]+)\/([a-z0-9_.-]+)/gi)) {
+      const toolCallId = newId('tc');
+      this.emit({ type: 'tool_start', toolCallId, server: m[1]!, tool: m[2]!, args: {}, argCheck: 'invalid' } as RuntimeEvent);
+      this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: 'The arguments did not match the tool’s parameters, so nothing ran.' });
+      notes.push(`I did not run ${m[1]}/${m[2]}.`);
+    }
     /* Outside content first, so a gate below is asked after the turn has read it (core taint.ts). */
     for (const read of parseOutsideReads(prompt)) {
       const toolCallId = newId('tc');
@@ -859,6 +870,7 @@ class MockSession implements RuntimeSession {
       ok: false,
       result: null,
       error: `Permission denied: ${why}`,
+      notRun: true,
     });
     return `I did not run ${gate.tool} on ${gate.target} -- ${why.toLowerCase()}, so I stopped there.`;
   }
@@ -909,7 +921,7 @@ class MockSession implements RuntimeSession {
     if (!tool.readOnly && tool.kind) {
       const body = await detailForCall(tool, call.args, JSON.stringify(call.args, null, 2));
       if (!body.ok) {
-        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: body.error });
+        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: body.error, notRun: true });
         return `The local tool ${tool.name} could not say what it would do: ${body.error}`;
       }
       const ask: PermissionAsk = {
@@ -930,7 +942,7 @@ class MockSession implements RuntimeSession {
       }
       if (decision.decision !== 'approve_once' && decision.decision !== 'approve_for_session') {
         const why = decision.decision === 'deny' ? (decision.feedback ?? 'You declined') : 'No one was available to approve it';
-        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: `Permission denied: ${why}` });
+        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: `Permission denied: ${why}`, notRun: true });
         return `I did not run ${tool.name} -- ${why.toLowerCase()}.`;
       }
       shown = { detail: ask.detail };

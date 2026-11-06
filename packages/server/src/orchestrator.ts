@@ -268,7 +268,8 @@ interface ActiveRun {
   done: Promise<void>;
   settle: (err?: Error) => void;
   /** Steps opened but not yet completed, keyed by the runtime's tool call id. */
-  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number; server?: string; tool?: string }>;
+  /** `argsInvalid`: the engine said the call's arguments were refused, so it never ran (#279's `argCheck: 'invalid'`). */
+  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number; server?: string; tool?: string; argsInvalid?: boolean }>;
   /**
    * The question this run put to a person, if it put one.
    *
@@ -2864,6 +2865,12 @@ export class Orchestrator {
           startedAt: Date.now(),
           server: event.server,
           tool: event.tool,
+          /*
+           * Read defensively: `argCheck` is #279's (valid JSON), not yet on
+           * this event's type. A call whose arguments were refused never ran,
+           * so it read nothing from outside (core taint.ts).
+           */
+          ...((event as { argCheck?: unknown }).argCheck === 'invalid' ? { argsInvalid: true } : {}),
         });
         this.bus.emit('step.created', { step, toolCall });
         return;
@@ -2945,9 +2952,12 @@ export class Orchestrator {
          * decided from where the tool ran -- never from what it returned --
          * except that the app's own recall_memory says when it handed back a
          * note saved from outside content. The first reason stands: it is the
-         * earliest thing that could have steered what follows.
+         * earliest thing that could have steered what follows. A call that
+         * never ran -- arguments cut off or refused, no such tool, refused by
+         * the person or the policy -- read nothing: the model saw only the
+         * engine's own words.
          */
-        if (!simulated) {
+        if (!simulated && !event.notRun && !open.argsInvalid) {
           const source = taintSourceOf(open.server, open.tool);
           if (source) this.taintRun(active, TAINT_REASONS[source]);
           else if (resultCarriesOutsideNotes(open.server, event.result)) this.taintRun(active, TAINT_REASONS.note);
