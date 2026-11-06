@@ -59,6 +59,24 @@ describe('one approval card (UX 16)', () => {
     expect(said.html).not.toContain('apr__warn');
   });
 
+  it('names where a request came from in one plain line, when the agent had read outside content first', async () => {
+    const after = await card(byId('apr_write'), (a) => ({
+      ...a,
+      kind: 'mcp',
+      target: 'resend/send-email',
+      irreversible: true,
+      detailJson: JSON.stringify({ server: 'resend', cameAfter: 'This came after reading a web page.' }),
+    }));
+    expect(after.html).toContain('class="apr__why apr__from"');
+    expect(after.html).toContain('This came after reading a web page.');
+    // Said once, as a sentence -- not again as a row of the call's details.
+    expect(after.html.match(/This came after reading a web page\./g)).toHaveLength(1);
+    // Plain, not the red warning: that stays for "can't be undone" alone.
+    expect(after.html).not.toMatch(/apr__warn[^>]*>This came after/);
+    const plain = await card(byId('apr_write'));
+    expect(plain.html).not.toContain('apr__from');
+  });
+
   it('an older daemon sends no flag: the tool’s name decides, as before', async () => {
     const old = await card(byId('apr_write'), (a) => ({ ...a, kind: 'mcp', target: 'resend/send-email', detailJson: null, irreversible: undefined }));
     expect(old.html).toContain('class="apr__warn"');
