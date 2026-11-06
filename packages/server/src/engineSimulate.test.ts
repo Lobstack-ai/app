@@ -154,7 +154,7 @@ describe('GitHub Copilot', () => {
       events.push(e);
       if (e.type === 'permission') s.decide((e.ask as PermissionAsk).requestId, { decision: 'simulate', result: RESULT });
     });
-    copilot.onEvent!({ type: 'tool.execution_start', data: { toolCallId: 'tc_1', toolName: String(request.toolName ?? 'bash'), arguments: {} } });
+    copilot.onEvent!({ type: 'tool.execution_start', data: { toolCallId: 'tc_1', toolName: String(request.toolName ?? 'bash'), arguments: request.args ?? {} } });
     const answered = await copilot.onPermission!(request, { sessionId: s.sessionId });
     copilot.onEvent!({ type: 'tool.execution_complete', data: { toolCallId: 'tc_1', success: false, error: { message: 'The user rejected this tool call.' } } });
     await s.close();

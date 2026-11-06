@@ -666,7 +666,8 @@ class SessionStream {
           this.openMcp.set(toolName, q);
         }
         const local = !mcpServerName && this.localToolNames.has(toolName);
-        const verdict = local ? this.args.check(toolCallId, toolName, event.data.arguments) : null;
+        // Judged here only when the start carries the arguments; otherwise the ask or the handler judges it.
+        const verdict = local && event.data.arguments !== undefined ? this.args.check(toolCallId, toolName, event.data.arguments) : null;
         this.bus.emit({
           type: 'tool_start',
           toolCallId,

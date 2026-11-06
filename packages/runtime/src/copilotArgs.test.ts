@@ -119,6 +119,27 @@ describe('the Copilot engine', () => {
     expect(ends[2]!.error).toMatch(/table must be string/);
   });
 
+  it('leaves the verdict to the ask when the start carries no arguments', async () => {
+    const ran: unknown[] = [];
+    const s = await createCopilotRuntime({}).startSession({
+      threadId: 'th', botId: 'b', systemPrompt: '', model: 'gpt-5.4', mcpServers: [],
+      localTools: [tool('add_rows', false, ran)],
+    });
+    const events: RuntimeEvent[] = [];
+    s.on((e) => {
+      events.push(e);
+      if (e.type === 'permission') s.decide(e.ask.requestId, { decision: 'approve_once' });
+    });
+    sdk.turn = async () => {
+      sdk.config!.onEvent({ type: 'tool.execution_start', data: { toolCallId: 'd1', toolName: 'add_rows' } });
+      const answer = await sdk.config!.onPermissionRequest({ kind: 'custom-tool', toolCallId: 'd1', toolName: 'add_rows', toolDescription: '', args: { table: 'Leads', rows: [{ name: 'A' }] } });
+      expect(answer).toMatchObject({ kind: 'approve-once' });
+    };
+    await s.send('add A');
+    expect(events.filter((e) => e.type === 'permission')).toHaveLength(1);
+    expect(events.find((e) => e.type === 'tool_start')).not.toHaveProperty('argCheck');
+  });
+
   it('answers a read-only handler call with a failure result, and starts the counts again each turn', async () => {
     const ran: unknown[] = [];
     const s = await createCopilotRuntime({}).startSession({
