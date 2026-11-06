@@ -21,6 +21,9 @@
  */
 
 import {
+  markUnverified,
+  resultCarriesOutsideNotes,
+  taintSourceOf,
   buildReviewInput,
   cleanEpisode,
   clientTagFor,
@@ -461,12 +464,22 @@ export class ReviewService {
         ),
       );
       if (!text) return null;
+      /*
+       * A record of a job that read outside content is written from that
+       * content, so it is kept unverified (core prompt.ts UNVERIFIED_MARKER):
+       * recalled as data, never as an instruction.
+       */
+      const outside =
+        run.initiator === 'handoff' ||
+        run.initiator === 'dispatch' ||
+        run.initiator === 'event' ||
+        this.store.toolCalls.listByRun(run.id).some((c) => taintSourceOf(c.server, c.tool) !== null || resultCarriesOutsideNotes(c.server, c.resultJson));
       const item = this.store.memory.create(
         {
           scope: 'bot',
           scopeId: bot.id,
           kind: 'episode',
-          text: redact(text),
+          text: outside ? markUnverified(redact(text)) : redact(text),
           source: 'episode',
           sourceRef: run.id,
           expiresAt: new Date(this.now() + EPISODE_TTL_DAYS * 86_400_000).toISOString(),

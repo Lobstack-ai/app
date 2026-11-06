@@ -36,6 +36,12 @@ import {
   ErrorCodes,
   ruleFor,
   withAttachedText,
+  wrapTeammateMessage,
+  applyTaint,
+  taintSourceOf,
+  resultCarriesOutsideNotes,
+  TAINT_REASONS,
+  isUnverifiedNote,
   type AgentRuntime,
   type ApprovalKind,
   type ApprovalPolicy,
@@ -320,6 +326,27 @@ interface ActiveRun {
   gained: string[];
   /** The person's own message asked the bot to use their computer or screen: that is the yes. */
   askedForScreen: boolean;
+  /**
+   * The one line an approval card shows once this turn has read something
+   * from outside (core taint.ts): a web page, a file, a connector's reply,
+   * another agent's message, an event. Null until then. While it is set, a
+   * send, post, delete or payment asks first whatever else would allow it.
+   * Decided by the daemon from where each tool ran; nothing the model writes
+   * sets or clears it.
+   */
+  taint: string | null;
+}
+
+/**
+ * What a run has read before its first tool call, from how it started: a
+ * teammate's message (ask_teammate, a handoff, a part of a split) or an event
+ * from outside. A person's own message, a routine and a workflow step start
+ * clean.
+ */
+export function initialTaint(initiator: Initiator): string | null {
+  if (initiator === 'handoff' || initiator === 'dispatch') return TAINT_REASONS.teammate;
+  if (initiator === 'event') return TAINT_REASONS.event;
+  return null;
 }
 
 export interface StartRunInput {
@@ -818,6 +845,7 @@ export class Orchestrator {
       toolsChanged: false,
       gained: [],
       askedForScreen: !(input.unattended ?? false) && (input.initiator ?? 'person') === 'person' && asksForScreen(input.prompt),
+      taint: initialTaint(input.initiator ?? 'person'),
     };
     this.runs.set(run.id, active);
 
@@ -1610,6 +1638,8 @@ export class Orchestrator {
       // A replay reads memory as a real run would, and leaves no trace of it.
       record: !active.replay,
     });
+    /* A note saved from outside content is in front of the model now: the turn has read it (core taint.ts). */
+    if (!active.taint && recalled.items.some((i) => isUnverifiedNote(i.text))) active.taint = TAINT_REASONS.note;
     return recalled.block ? `${prompt}\n\n${recalled.block}` : prompt;
   }
 
@@ -2230,6 +2260,7 @@ export class Orchestrator {
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
+      isTainted: () => current().taint !== null,
       isDryRun: () => current().dryRun,
       setupRun: {
         asked: () => current().asked,
@@ -2888,6 +2919,18 @@ export class Orchestrator {
           injection: scan.flagged ? scan.matches : null,
           simulated,
         });
+        /*
+         * The turn has now read something it did not write (core taint.ts),
+         * decided from where the tool ran -- never from what it returned --
+         * except that the app's own recall_memory says when it handed back a
+         * note saved from outside content. The first reason stands: it is the
+         * earliest thing that could have steered what follows.
+         */
+        if (!simulated && !active.taint) {
+          const source = taintSourceOf(open.server, open.tool);
+          if (source) active.taint = TAINT_REASONS[source];
+          else if (resultCarriesOutsideNotes(open.server, event.result)) active.taint = TAINT_REASONS.note;
+        }
         if (scan.flagged) {
           log().info('orchestrator', 'tool result resembles an instruction override', {
             runId: active.runId,
@@ -3135,7 +3178,7 @@ export class Orchestrator {
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         canRememberForSession:
-          money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && outcome.taint) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -3155,6 +3198,8 @@ export class Orchestrator {
         towardAskingLess: outcome.ruleId ? null : this.towardAskingLessFor(bot.id, ask, money),
         ...(keys.length ? { secrets: keys } : {}),
         ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
+        /* Where the request came from, in one plain line for the card (core taint.ts). */
+        ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
       }),
     });
 
@@ -3177,6 +3222,21 @@ export class Orchestrator {
    * tools (`simulateLocalTools`) must reach the same answer.
    */
   private policyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
+    /*
+     * LAST, OVER EVERY ANSWER BELOW: A TURN THAT READ OUTSIDE CONTENT ASKS
+     * BEFORE IT SENDS, POSTS, DELETES OR PAYS (core taint.ts). Applied to the
+     * finished answer -- payments, approval rules, earned permissions, session
+     * rules and "Never ask" alike -- and it can only make it stricter.
+     */
+    return applyTaint(this.basePolicyFor(botId, active, ask, remembered), ask, {
+      taint: active.taint,
+      unattended: active.unattended,
+      movesMoney: movesMoney(ask.server) || ask.kind === 'payment',
+      publishes: publishesPublicly(ask.server),
+    });
+  }
+
+  private basePolicyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     const bot = this.store.bots.require(botId);
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
@@ -3439,9 +3499,10 @@ export class Orchestrator {
      * Every cap above still applied: admission is charged to this thread.
      */
     if (input.inPlace) {
+      /* The task is a peer's words (injection.ts `wrapTeammateMessage`), never the person's. */
       const body =
-        `**${from.name} asked you for a part of this**\n\n${input.task}` +
-        (input.context ? `\n\n**Context**\n${input.context}` : '') +
+        `**${from.name} asked you for a part of this.** Their message:\n\n` +
+        wrapTeammateMessage(from.name, input.context ? `${input.task}\n\nContext:\n${input.context}` : input.task) +
         `\n\nAnswer your part only, completely. ${from.name} gets your answer and puts ` +
         `together the combined reply; yours is shown folded under it.`;
       const { runId } = await this.startRun({
@@ -3501,7 +3562,10 @@ export class Orchestrator {
       threadId: thread.id,
       botId: target.id,
       prompt: input.task,
-      promptForModel: body,
+      /* What the thread shows is `body`; what the model reads is the same words, labelled as a peer's. */
+      promptForModel:
+        `**${from.name} handed this over.** Their message:\n\n` +
+        wrapTeammateMessage(from.name, input.context ? `${input.task}\n\nContext:\n${input.context}` : input.task),
       trigger: { messageId: message.id, depth: input.messageDepth },
       // The parent's state, not a guess. A handoff from a 3am routine is
       // still 3am: treating it as attended would let one `handoff_to_bot` hop
