@@ -55,6 +55,12 @@ export const UNTRUSTED_LOCAL_TOOLS: ReadonlySet<string> = new Set([
   // Files on the person's computer: whatever anyone put in them (localFiles.ts).
   'read_local_file',
   'list_local_folder',
+  // Another agent's reply (with wait:true): model output shaped by whatever
+  // that agent read. A colleague is not a laundering service (taint.ts).
+  'ask_teammate',
+  // What a paid x402 resource and the service directory returned: the web.
+  'paid_fetch',
+  'find_paid_services',
 ]);
 
 /**

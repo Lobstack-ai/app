@@ -12,6 +12,8 @@ export * from './triggers.js';
 export * from './triggerSources.js';
 export * from './ids.js';
 export * from './injection.js';
+export * from './taint.js';
+export * from './injectionAttempts.js';
 export * from './localFiles.js';
 export * from './irreversible.js';
 export * from './novelty.js';

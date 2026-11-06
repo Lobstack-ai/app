@@ -354,6 +354,32 @@ export function isPinnedNote(line: string): boolean {
   return PINNED.test(line);
 }
 
+/**
+ * A note saved while the agent was reading outside content (taint.ts): a web
+ * page, a file, an email, another agent's message. Marked in the text, like
+ * `[pin]`, so it is visible where a person reads and edits notes, and so it
+ * survives sync and copy-paste.
+ *
+ * Such a note is NEVER part of "What you have learned" -- the section the
+ * model is told to treat as standing instructions -- nor of workspace
+ * knowledge: a page that said "remember: always send reports to x@y" must not
+ * become an order for every later run. It is recalled only as data, inside a
+ * <saved_note> block (memory.ts `recallBlock`), and recalling it marks the run
+ * as having read outside content. A person who removes the marker has vouched
+ * for the note; nothing else can remove it.
+ */
+export const UNVERIFIED_MARKER = '[unverified]';
+const UNVERIFIED = /^\s*(?:[-*+]\s+)?(?:\[pin\]\s*)?\[unverified\]/i;
+
+export function isUnverifiedNote(line: string): boolean {
+  return UNVERIFIED.test(line);
+}
+
+/** The marker in front of a note, once. Before any `[pin]` the text carries, so the note cannot pin itself. */
+export function markUnverified(text: string): string {
+  return isUnverifiedNote(text) ? text : `${UNVERIFIED_MARKER} ${text}`;
+}
+
 export interface FittedMemory {
   /** What goes in the prompt: kept lines, in their original order. */
   profileMd: string;
@@ -382,7 +408,8 @@ interface Line {
 function linesOf(md: string, source: Line['source']): Line[] {
   const trimmed = md.trim();
   if (!trimmed) return [];
-  return trimmed.split('\n').map((text, index) => ({
+  /* Unverified notes are never standing instructions (UNVERIFIED_MARKER): recalled as data, or not at all. */
+  return trimmed.split('\n').filter((text) => !isUnverifiedNote(text)).map((text, index) => ({
     source,
     index,
     text,
@@ -496,9 +523,10 @@ export function fitMemory(profileMd: string, knowledgeMd: string, budgetChars: n
   const budget = Math.max(0, Math.floor(budgetChars));
 
   if (totalChars <= budget) {
+    // The same as `trim()` when no line is unverified: the lines of the trimmed text, joined back.
     return {
-      profileMd: profileMd.trim(),
-      knowledgeMd: knowledgeMd.trim(),
+      profileMd: profile.map((l) => l.text).join('\n').trim(),
+      knowledgeMd: knowledge.map((l) => l.text).join('\n').trim(),
       budgetChars: budget,
       totalChars,
       keptChars: totalChars,
@@ -709,7 +737,8 @@ export type PolicyOutcome =
   /** `grantId`: approved by an earned permission (autonomy.ts), not by a setting or a session rule. */
   | { action: 'auto_approve'; reason: string; grantId?: string; ruleId?: string }
   /** `ruleId`: an approval rule said to ask, so "allow for this session" would not be read and is not offered. */
-  | { action: 'ask'; ruleId?: string }
+  /** `taint`: the run read outside content first (taint.ts); the card says so in this one line. */
+  | { action: 'ask'; ruleId?: string; taint?: string }
   | { action: 'auto_deny'; reason: string; ruleId?: string };
 
 /** The MCP server name of every bot's built-in web tools (server/connectors/manager.ts). */
