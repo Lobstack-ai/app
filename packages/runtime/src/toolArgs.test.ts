@@ -73,6 +73,24 @@ describe('argProblems', () => {
     // Unknown keywords and formats are ignored, not refused.
     expect(argProblems({ type: 'object', 'x-ui': { hidden: true }, properties: { d: { type: 'string', format: 'made-up' } } }, { d: 'x' })).toEqual([]);
   });
+
+  it('reads a 2020-12 tuple as a tuple, not as "no items allowed"', () => {
+    const tuple = { type: 'object', properties: { at: { type: 'array', prefixItems: [{ type: 'number' }, { type: 'number' }], items: false } }, required: ['at'] };
+    expect(argProblems(tuple, { at: [41.8, -87.6] })).toEqual([]);
+    expect(argProblems(tuple, { at: [41.8, -87.6, 3] })).not.toEqual([]);
+    expect(argProblems(tuple, { at: [41.8, 'x'] })).toEqual(['at[1] must be number']);
+    // Declared 2020-12: read by that draft even with no prefixItems in sight.
+    const declared = { $schema: 'https://json-schema.org/draft/2020-12/schema', ...tuple };
+    expect(argProblems(declared, { at: [1, 2] })).toEqual([]);
+    // `$defs` alone is read the same by both drafts; a draft-07 tuple beside it still validates.
+    const defs07 = {
+      type: 'object',
+      properties: { a: { $ref: '#/$defs/x' }, pair: { type: 'array', items: [{ type: 'string' }, { type: 'number' }] } },
+      $defs: { x: { type: 'string' } },
+    };
+    expect(canValidate(defs07)).toBe(true);
+    expect(argProblems(defs07, { a: 1, pair: ['x', 1] })).toEqual(['a must be string']);
+  });
 });
 
 /* ------------------------------------------------------------------ */

@@ -30,6 +30,7 @@
  */
 
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import { parseJsonLoose, type ArgCheck } from '@harness/core';
 import type { WireToolCall } from './wire.js';
 
@@ -107,31 +108,59 @@ function isObject(v: unknown): v is Schema {
  * No coercion, no defaults filled in, nothing removed: the arguments are
  * judged as the model sent them.
  */
-const ajv = new Ajv({
+const AJV_OPTIONS = {
   strict: false,
   allErrors: true,
   validateFormats: false,
   validateSchema: false,
   addUsedSchema: false,
-});
+} as const;
+
+/*
+ * Two readers, because the drafts disagree about tuples. Draft-07 (Ajv's
+ * default) does not know `prefixItems`, so `{prefixItems: [...], items: false}`
+ * -- a 2020-12 tuple -- reads there as "an array with no items" and refuses
+ * every valid value. A schema that says it is 2020-12, or uses `prefixItems`,
+ * is read as 2020-12. `$defs` alone is read the same way by both, so a schema
+ * that only has that falls back to draft-07 when 2020-12 cannot compile it (a
+ * draft-07 tuple, `items: [...]`). A schema neither can compile is checked for
+ * being an object and nothing more (`argProblems`).
+ */
+const draft07 = new Ajv(AJV_OPTIONS);
+const draft2020 = new Ajv2020(AJV_OPTIONS);
+
+function readersFor(schema: Schema): Array<Ajv | Ajv2020> {
+  if ((typeof schema.$schema === 'string' && schema.$schema.includes('2020-12')) || hasKey(schema, 'prefixItems')) return [draft2020];
+  return hasKey(schema, '$defs') ? [draft2020, draft07] : [draft07];
+}
+
+/** Whether `key` is a keyword anywhere in the schema. */
+function hasKey(v: unknown, key: string, depth = 0): boolean {
+  if (depth > 64 || v === null || typeof v !== 'object') return false;
+  if (Array.isArray(v)) return v.some((x) => hasKey(x, key, depth + 1));
+  return Object.entries(v).some(([k, x]) => k === key || hasKey(x, key, depth + 1));
+}
 
 const compiled = new WeakMap<object, ValidateFunction | null>();
 
 function validatorFor(schema: Schema): ValidateFunction | null {
   if (compiled.has(schema)) return compiled.get(schema)!;
   let fn: ValidateFunction | null = null;
-  try {
-    fn = ajv.compile(schema);
-  } catch {
-    fn = null;
-  } finally {
-    // Ajv keeps its own strong cache keyed by the schema object; local tools
-    // are rebuilt per run, so leaving them there would grow without bound.
+  for (const reader of readersFor(schema)) {
     try {
-      ajv.removeSchema(schema);
+      fn = reader.compile(schema);
     } catch {
-      /* not cached */
+      fn = null;
+    } finally {
+      // Ajv keeps its own strong cache keyed by the schema object; local tools
+      // are rebuilt per run, so leaving them there would grow without bound.
+      try {
+        reader.removeSchema(schema);
+      } catch {
+        /* not cached */
+      }
     }
+    if (fn) break;
   }
   compiled.set(schema, fn);
   return fn;
