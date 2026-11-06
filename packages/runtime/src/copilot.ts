@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 
 import { CopilotClient, RuntimeConnection, defineTool } from '@github/copilot-sdk';
+import { argProblems, invalidArgsMessage } from './toolArgs.js';
 import type {
   CopilotClientOptions,
   CopilotSession,
@@ -57,7 +58,7 @@ import {
   type StartSessionSpec,
 } from '@harness/core';
 
-import { connectorNote, detailForCall, intentionForCall, irreversibleWord, kindFor, targetForCall } from './wire.js';
+import { NO_PARAMETERS, connectorNote, detailForCall, intentionForCall, irreversibleWord, kindFor, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -824,7 +825,10 @@ export const COPILOT_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   'tool_search_tool', 'read_inbox', 'send_inbox', 'code_review', 'session_store_sql',
 ]);
 
-function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>): Tool<unknown>[] {
+/** Exported for its test (toolArgs.test.ts). */
+export function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>): Tool<unknown>[] {
+  /* Invalid calls per tool this session: the first answer is the retry, later ones say stop (toolArgs.ts). */
+  const invalid = new Map<string, number>();
   return specs.map((spec) =>
     defineTool(spec.name, {
       description: spec.description,
@@ -833,6 +837,14 @@ function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>): Tool<un
       handler: (args: unknown, invocation) => {
         const detail = shown.get(invocation.toolCallId);
         shown.delete(invocation.toolCallId);
+        // The SDK parses the arguments; whether they fit the schema is ours to
+        // check. A call that does not is answered with what was wrong, never run.
+        const problems = argProblems(spec.parameters ?? NO_PARAMETERS, args ?? {});
+        if (problems.length > 0) {
+          const n = (invalid.get(spec.name) ?? 0) + 1;
+          invalid.set(spec.name, n);
+          return Promise.resolve(invalidArgsMessage(spec.name, problems, n));
+        }
         return spec.handler(args, detail === undefined ? undefined : { detail });
       },
       // The only place a tool name may decide anything: our own declaration of
