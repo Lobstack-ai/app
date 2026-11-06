@@ -76,6 +76,11 @@ const COPILOT_SOURCE: Record<string, TaintSource> = {
   read_bash: 'command',
   powershell: 'command',
   read_powershell: 'command',
+  /* Typing into a running command answers with what it printed next. */
+  write_bash: 'command',
+  write_powershell: 'command',
+  /* A sub-agent's answer: model output shaped by whatever it read. */
+  task: 'teammate',
   view: 'file',
   read_file: 'file',
   grep: 'file',
