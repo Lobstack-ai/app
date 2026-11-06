@@ -156,12 +156,24 @@ describe('Copilot', () => {
       },
       { sessionId: 'copilot_session_1' },
     );
-    expect(out).toEqual({ additionalContext: NOTE });
+    /* The note rides along, and the connector's own text reaches the model labelled untrusted. */
+    expect(out).toEqual({
+      additionalContext: NOTE,
+      modifiedResult: {
+        textResultForLlm: `<tool_output source="higgsfield/jobs_wait" trust="untrusted">\ndone ${URL_ARG}\n</tool_output>`,
+        binaryResultsForLlm: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }],
+        resultType: 'success',
+      },
+    });
     expect(seen[0]).toMatchObject({ toolCallId: 'tc_1', server: 'higgsfield', tool: 'jobs_wait', args: { ids: ['j1'] } });
     expect(seen[0]!.result).toEqual({ content: [{ type: 'text', text: `done ${URL_ARG}` }, { type: 'image', data: 'AAAA', mimeType: 'image/png' }] });
 
-    /* A tool the hook never saw start on a connector (a built-in, a harness tool) is not ours to look at. */
-    expect(await hook!({ toolName: 'bash', toolArgs: {}, toolResult: { textResultForLlm: URL_ARG } }, { sessionId: 'copilot_session_1' })).toBeUndefined();
+    /* A built-in that reads from outside (bash) is labelled too, but gets no media note: it is not a connector. */
+    expect(await hook!({ toolName: 'bash', toolArgs: {}, toolResult: { textResultForLlm: URL_ARG } }, { sessionId: 'copilot_session_1' })).toEqual({
+      modifiedResult: { textResultForLlm: `<tool_output source="copilot/bash" trust="untrusted">\n${URL_ARG}\n</tool_output>` },
+    });
+    /* A built-in that reads nothing from outside is left alone. */
+    expect(await hook!({ toolName: 'report_intent', toolArgs: {}, toolResult: { textResultForLlm: 'ok' } }, { sessionId: 'copilot_session_1' })).toBeUndefined();
     expect(seen).toHaveLength(1);
   });
 });

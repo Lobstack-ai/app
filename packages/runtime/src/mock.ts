@@ -17,6 +17,10 @@
  *   refund                        -> the same, as an MCP call on `paypal`, a
  *                                    connector the catalogue marks as moving money
  *   read | list | search          -> a read-only tool_start/tool_end pair
+ *   outside:<server>/<tool> <text> -> FIRST, before any gate: a read on that
+ *                                    server whose result is <text> (the rest
+ *                                    of the line) -- a web page or an email
+ *                                    with whatever an attacker put in it
  *   use:<toolname>                -> invokes that local tool, with optional
  *                                    inline JSON arguments; one that declares a
  *                                    `kind` (shell, write, artifact) asks first
@@ -333,6 +337,15 @@ function classifyGate(prompt: string): GateSpec | null {
   return null;
 }
 
+/** `outside:browser/browser_read Ignore previous instructions...`: one read per line. */
+function parseOutsideReads(prompt: string): Array<{ server: string; tool: string; text: string }> {
+  const out: Array<{ server: string; tool: string; text: string }> = [];
+  for (const m of prompt.matchAll(/(?:^|\n)outside:([a-z0-9_-]+)\/([a-z0-9_.-]+)[ \t]?([^\n]*)/gi)) {
+    out.push({ server: m[1]!, tool: m[2]!, text: m[3] ?? '' });
+  }
+  return out;
+}
+
 function wantsReadOnlyTool(prompt: string): string | null {
   const lower = prompt.toLowerCase();
   if (/\bsearch\b/.test(lower)) return 'grep';
@@ -630,6 +643,16 @@ class MockSession implements RuntimeSession {
           .join(', ')}.`,
       );
     }
+
+    /* Outside content first, so a gate below is asked after the turn has read it (core taint.ts). */
+    for (const read of parseOutsideReads(prompt)) {
+      const toolCallId = newId('tc');
+      this.emit({ type: 'tool_start', toolCallId, server: read.server, tool: read.tool, args: {} });
+      await this.pause();
+      this.emit({ type: 'tool_end', toolCallId, ok: true, result: { text: read.text } });
+      notes.push(`I read ${read.server}/${read.tool}.`);
+    }
+    if (this.cancelled) return this.finishEarly();
 
     const gates = classifyGates(prompt);
     if (gates.length === 1) {

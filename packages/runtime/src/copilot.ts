@@ -38,12 +38,15 @@ import type {
   SessionConfig,
   SessionEvent,
   Tool,
+  ToolResultObject,
 } from '@github/copilot-sdk';
 
 import {
   MODEL_CATALOG,
   estimateCostUsd,
   findModel,
+  taintSourceOf,
+  wrapToolOutput,
   type AgentRuntime,
   type AuthStatus,
   type LocalToolSpec,
@@ -57,7 +60,7 @@ import {
   type StartSessionSpec,
 } from '@harness/core';
 
-import { connectorNote, detailForCall, intentionForCall, irreversibleWord, kindFor, targetForCall } from './wire.js';
+import { connectorNote, detailForCall, intentionForCall, irreversibleWord, kindFor, localToolOutput, remoteToolOutput, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -985,6 +988,7 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     stream: SessionStream,
     shown: Map<string, string>,
   ): SessionConfig & ResumeSessionConfig {
+    const localNames = new Set(spec.localTools.map((t) => t.name));
     return {
       clientName: opts.clientName ?? DEFAULT_CLIENT_NAME,
       model: spec.model,
@@ -996,28 +1000,46 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
         stream.handle(event);
       },
       /*
-       * Media a connector made (StartSessionSpec.onConnectorResult). The SDK
-       * runs the MCP servers itself, so this hook is the only place a result
-       * can be seen before the model reads it; the note rides along as
-       * `additionalContext`. Only connector calls: a harness tool is ours.
+       * EVERY RESULT IS LABELLED BEFORE THE MODEL READS IT (injection.ts).
+       *
+       * The SDK runs the MCP servers and its own built-ins itself, so this
+       * hook is the only place a result can be seen, and changed, before the
+       * model reads it. It used to look only at connector media; the text went
+       * through bare, so on this engine a web page arrived with no
+       * <tool_output trust="untrusted"> around it while the other two engines
+       * wrapped every result. Now the same helpers wrap it: a connector's reply
+       * as untrusted, a harness tool's by the shared list, and the SDK's own
+       * reading tools (web_fetch, view, bash) as untrusted. A built-in that
+       * reads nothing from outside (report_intent) is left as it is.
+       *
+       * Media a connector made (StartSessionSpec.onConnectorResult) rides
+       * along as `additionalContext`, as before.
        */
-      ...(spec.onConnectorResult
-        ? {
-            hooks: {
-              onPostToolUse: async (input: { toolName: string; toolArgs: unknown; toolResult: { textResultForLlm?: string; binaryResultsForLlm?: Array<{ data: string; mimeType: string; type: string }> } }) => {
-                const call = stream.takeMcpCall(input.toolName);
-                if (!call) return undefined;
-                const note = await connectorNote(spec, {
-                  ...call,
-                  args: input.toolArgs,
-                  ok: true,
-                  result: copilotResultAsMcp(input.toolResult),
-                });
-                return note ? { additionalContext: note } : undefined;
-              },
-            },
-          }
-        : {}),
+      hooks: {
+        onPostToolUse: async (input: { toolName: string; toolArgs: unknown; toolResult: ToolResultObject }) => {
+          const call = stream.takeMcpCall(input.toolName);
+          const r = input.toolResult;
+          const text = typeof r?.textResultForLlm === 'string' ? r.textResultForLlm : null;
+          const wrapped =
+            text === null
+              ? null
+              : call
+                ? remoteToolOutput(call.server, call.tool, text)
+                : localNames.has(input.toolName)
+                  ? localToolOutput(input.toolName, text)
+                  : taintSourceOf('builtin', input.toolName)
+                    ? wrapToolOutput(text, { source: `copilot/${input.toolName}`, trust: 'untrusted' })
+                    : null;
+          const note =
+            call && spec.onConnectorResult
+              ? await connectorNote(spec, { ...call, args: input.toolArgs, ok: true, result: copilotResultAsMcp(r as Parameters<typeof copilotResultAsMcp>[0]) })
+              : null;
+          const out: { modifiedResult?: ToolResultObject; additionalContext?: string } = {};
+          if (wrapped !== null) out.modifiedResult = { ...r, textResultForLlm: wrapped };
+          if (note) out.additionalContext = note;
+          return out.modifiedResult || out.additionalContext ? out : undefined;
+        },
+      },
       ...(spec.workingDirectory ? { workingDirectory: spec.workingDirectory } : {}),
     };
   }
