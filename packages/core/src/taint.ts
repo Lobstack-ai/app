@@ -130,6 +130,10 @@ const PERSISTENT: ReadonlySet<ApprovalKind> = new Set<ApprovalKind>(['setup', 't
  * Whether a call is irreversible or outbound: it sends, posts, deletes, pays
  * or puts data in front of someone outside the app.
  *
+ * A command (`shell`, on every engine, Copilot's bash and powershell
+ * included) and an action on the person's computer always count: either can
+ * reach anything the machine can.
+ *
  * A connector's call (any server that is not the app's own): a payment, a
  * money or publishing connector, anything `irreversibleFor` calls final, or a
  * tool whose name reads as sending or deleting (autonomy.ts `actionClass`).
@@ -144,6 +148,13 @@ export function isSensitiveAsk(
   facts: { movesMoney?: boolean; publishes?: boolean } = {},
 ): boolean {
   if (ask.kind === 'payment') return true;
+  /*
+   * A command, input typed into a running one, or the person's own mouse and
+   * keyboard can send anything anywhere: `curl -d @~/.ssh/id_rsa` needs no
+   * connector. Whatever the tool says about itself, after outside content
+   * they ask.
+   */
+  if (ask.kind === 'shell' || ask.kind === 'computer') return true;
   if (ask.readOnly) return false;
   if (facts.movesMoney || facts.publishes) return true;
   if (irreversibleFor({ kind: ask.kind, target: ask.target, readOnly: ask.readOnly, irreversible: ask.irreversible, publishes: facts.publishes })) return true;

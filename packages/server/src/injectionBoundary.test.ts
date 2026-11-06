@@ -273,3 +273,33 @@ describe('on the Gateway and BYOK engines (server `local`), the app’s own tool
     expect(detail(approval).cameAfter).toBe(TAINT_REASONS.file);
   });
 });
+
+async function approvalWhere(runId: Id, match: (a: Approval) => boolean): Promise<Approval> {
+  for (let i = 0; i < 200; i += 1) {
+    const a = kit.store.approvals.listByRun(runId).find(match);
+    if (a) return a;
+    await settle(10);
+  }
+  throw new Error('no approval was made');
+}
+
+describe('after outside content, a command asks too', () => {
+  it('a page then `git push` on "Never ask": held, with the reason, and no "Always allow"', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const runId = await run(bot, thread(bot), `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}\napprove`);
+    const approval = await approvalWhere(runId, (a) => a.kind === 'shell');
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBe(TAINT_REASONS.web);
+    expect(detail(approval).canRememberForSession).toBe(false);
+  });
+
+  it('the same command in a turn that read nothing goes as "Never ask" says (the control)', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const runId = await run(bot, thread(bot), 'approve');
+    const approval = await approvalWhere(runId, (a) => a.kind === 'shell');
+    expect(approval.state).toBe('granted');
+    expect(approval.decidedBy).toBe('policy');
+  });
+});
