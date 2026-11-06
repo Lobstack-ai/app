@@ -370,6 +370,21 @@ export interface UsageDelta {
   route?: RouteInfo;
 }
 
+/**
+ * What an engine had to do with a tool call's arguments before it could run,
+ * recorded on the call so we can see how often models get them wrong. Absent
+ * means they were right first time.
+ *
+ *   `repaired`  the JSON needed one of the unambiguous repairs in jsonRepair.ts
+ *               (a code fence, a trailing comma, a missing last bracket, an
+ *               object sent as a string), and was then valid. It ran.
+ *   `invalid`   unreadable, cut off, or not what the tool's schema allows. It
+ *               did NOT run; the model was told exactly what was wrong.
+ *   `retried`   the model's next call to the same tool after an `invalid` one,
+ *               and this time valid. It ran.
+ */
+export type ArgCheck = 'repaired' | 'invalid' | 'retried';
+
 export type RuntimeEvent =
   /** A chunk of assistant text. Accumulate into the message body. */
   | { type: 'text_delta'; text: string }
@@ -391,6 +406,8 @@ export type RuntimeEvent =
       server: string;
       tool: string;
       args: unknown;
+      /** What checking the call's arguments took, when it took anything (see ArgCheck). */
+      argCheck?: ArgCheck;
     }
   /** A tool call finished. */
   | {

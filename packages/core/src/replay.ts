@@ -12,6 +12,8 @@
  * view's "Test an edit" is another.
  */
 
+import { parseJsonLoose } from './jsonRepair.js';
+
 /** A change to test. Applied to the prompt only, never written anywhere. */
 export type ReplayChange =
   | { kind: 'skill'; skillId: string; body: string } // candidate SKILL.md body
@@ -277,12 +279,12 @@ export function parseJudge(text: string | null, swap: boolean): { winner: Replay
   let reason = '';
   const json = text.match(/\{[\s\S]*\}/);
   if (json) {
-    try {
-      const o = JSON.parse(json[0]) as { winner?: unknown; reason?: unknown };
+    const read = parseJsonLoose(json[0]);
+    // Unreadable JSON falls through to the plain-text read.
+    if (read.ok && read.value && typeof read.value === 'object') {
+      const o = read.value as { winner?: unknown; reason?: unknown };
       if (typeof o.winner === 'string') letter = o.winner.trim().toUpperCase();
       if (typeof o.reason === 'string') reason = o.reason.trim();
-    } catch {
-      /* fall through to the plain-text read */
     }
   }
   if (!letter) letter = text.match(/\bwinner\W+(A|B|tie)\b/i)?.[1]?.toUpperCase() ?? null;

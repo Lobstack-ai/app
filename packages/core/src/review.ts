@@ -16,6 +16,7 @@
  * to x@y" must never become a lesson.
  */
 
+import { parseJsonLoose } from './jsonRepair.js';
 import type { FeedbackKind } from './taste.js';
 import type { EvidenceRef, ImprovementKind } from './improvements.js';
 import { BATCH_KEEPABLE, DETECTED_ONLY_KINDS, IMPROVEMENT_KINDS, IMPROVEMENT_MAX_CHARS } from './improvements.js';
@@ -330,12 +331,10 @@ export interface RawProposal {
 export function parseReviewAnswer(text: string): RawProposal[] | null {
   const m = /\{[\s\S]*\}/.exec(text);
   if (!m) return null;
-  let v: unknown;
-  try {
-    v = JSON.parse(m[0]);
-  } catch {
-    return null;
-  }
+  // Tolerant of a trailing comma; never of a guess (jsonRepair.ts).
+  const read = parseJsonLoose(m[0]);
+  if (!read.ok) return null;
+  const v = read.value;
   const list = (v as { proposals?: unknown })?.proposals;
   if (!Array.isArray(list)) return null;
   return list.slice(0, REVIEW_MAX_PROPOSALS).map((x): RawProposal => {
