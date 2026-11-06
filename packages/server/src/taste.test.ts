@@ -114,8 +114,7 @@ describe('feedback: every source writes an event', () => {
     await t.call('message.send', { threadId: th.id, body: 'delete the stale records' });
     let approval: Approval | undefined;
     for (let i = 0; i < 100 && !approval; i += 1) {
-      // Cal's: Ada's re-plan may be waiting on one of its own (a command after a command's output, core taint.ts).
-      approval = t.store.approvals.listPending().find((a) => a.botId === careful.id);
+      approval = t.store.approvals.listPending()[0];
       if (!approval) await new Promise((r) => setTimeout(r, 20));
     }
     await t.call('approval.decide', { approvalId: approval!.id, decision: 'deny', feedback: 'Never delete; archive instead' });

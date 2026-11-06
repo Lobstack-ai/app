@@ -46,9 +46,9 @@ bypasses our memory.
 - [x] `tool_end.notRun` (cut off, unknown, could not show, refused) never taints; #279's `argCheck: 'invalid'`
       read defensively.
 
-Consequence to know: a command's output taints the session and a command is sensitive after it, so the
-second command in a conversation asks even under "Never ask" or an earned grant; a connector's reply (a
-send's included) taints the rest of the session too.
+- [x] Narrowed (coordinator's decision): a command's own output (shell, Copilot bash/powershell, write_*) and a
+      write's own reply (send, post, delete, pay, destructive; tied to its ask by `PermissionAsk.toolCallId`,
+      `isWriteReply`) do not taint. When unsure it is a read. Residual risk: `curl`/`wget` output is not taint.
 
 # Apps & skills, Grok-style: one window to browse and add (2026-10-27)
 
