@@ -770,6 +770,7 @@ class LobstackSession implements RuntimeSession {
         ...irreversibleWord(local, remote),
         canRememberForSession: true,
         server: remote?.server ?? null,
+        toolCallId: call.id,
         args: parsed,
       };
       // Written before it is emitted, and synchronously: a process killed

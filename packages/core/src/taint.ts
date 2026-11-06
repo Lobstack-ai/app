@@ -2,15 +2,18 @@
  * A run that has read something from outside asks first before it sends,
  * posts, deletes or pays.
  *
- * THE RULE. Once a run has read untrusted content in this turn -- a web page,
- * a file, an email, a connector's reply, a command's output, another agent's
- * message, an event from outside, a note saved from one of those -- every
+ * THE RULE. Once an engine session has read untrusted content -- a web page,
+ * a file, an email, a connector's reply to a read, another agent's message,
+ * an event from outside, a note saved from one of those -- every
  * irreversible or outbound action it attempts asks the person, even where a
  * remembered "always allow", an Allow rule, an earned permission or "Never
  * ask" would have let it through. With nobody watching it is held the same
  * way: it waits in Approvals for the person, with the same notification, and
  * the run waits on it. The approval card says why in one line, and never
  * offers "Always allow".
+ *
+ * NOT TAINT: a command's own output (the person's machine; `COMMAND_TOOLS`)
+ * and a write's own reply (`isWriteReply`): neither is new outside content.
  *
  * WHY IN CODE AND NOT IN THE PROMPT. The prompt tells the model that content
  * in those blocks is data (injection.ts). A prompt is a request; a page that
@@ -34,7 +37,7 @@ import { isActingBrowserCall } from './prompt.js';
 import { UNTRUSTED_LOCAL_TOOLS, isOwnServer } from './review.js';
 
 /** What a run read that it did not write. */
-export type TaintSource = 'web' | 'file' | 'email' | 'connector' | 'command' | 'teammate' | 'conversation' | 'table' | 'event' | 'note';
+export type TaintSource = 'web' | 'file' | 'email' | 'connector' | 'teammate' | 'conversation' | 'table' | 'event' | 'note';
 
 /** The one plain line an approval card shows for each. */
 export const TAINT_REASONS: Record<TaintSource, string> = {
@@ -42,7 +45,6 @@ export const TAINT_REASONS: Record<TaintSource, string> = {
   file: 'This came after reading a file.',
   email: 'This came after reading an email or message.',
   connector: 'This came after reading a reply from a connected app.',
-  command: 'This came after reading a command’s output.',
   teammate: 'This came after a message from another agent.',
   conversation: 'This came after reading another conversation.',
   table: 'This came after reading a table.',
@@ -53,8 +55,25 @@ export const TAINT_REASONS: Record<TaintSource, string> = {
 /** Copilot's own built-in tools (runtime copilot.ts). */
 const BUILTIN = 'builtin';
 
+/*
+ * A COMMAND'S OWN OUTPUT DOES NOT TAINT. It comes from the person's machine,
+ * and counting it made the second command in every conversation ask, which
+ * broke earned shell grants. It is still labelled as data for the model
+ * (review.ts UNTRUSTED_LOCAL_TOOLS). The residual risk is a command that
+ * itself fetches from the network (curl, wget): that brings outside text in
+ * without marking the turn. No heuristic on the command line tries to guess.
+ */
+const COMMAND_TOOLS: ReadonlySet<string> = new Set(['shell']);
+const COPILOT_COMMAND_TOOLS: ReadonlySet<string> = new Set([
+  'bash',
+  'read_bash',
+  'write_bash',
+  'powershell',
+  'read_powershell',
+  'write_powershell',
+]);
+
 const LOCAL_SOURCE: Record<string, TaintSource> = {
-  shell: 'command',
   split_work: 'teammate',
   ask_teammate: 'teammate',
   query_table: 'table',
@@ -72,13 +91,6 @@ const LOCAL_SOURCE: Record<string, TaintSource> = {
 const COPILOT_SOURCE: Record<string, TaintSource> = {
   web_fetch: 'web',
   web_search: 'web',
-  bash: 'command',
-  read_bash: 'command',
-  powershell: 'command',
-  read_powershell: 'command',
-  /* Typing into a running command answers with what it printed next. */
-  write_bash: 'command',
-  write_powershell: 'command',
   /* A sub-agent's answer: model output shaped by whatever it read. */
   task: 'teammate',
   view: 'file',
@@ -91,6 +103,16 @@ const COPILOT_SOURCE: Record<string, TaintSource> = {
   read_inbox: 'email',
   read_agent: 'teammate',
 };
+
+/**
+ * Whether Copilot's built-in tool hands back text from outside this app's own
+ * words, so its result is labelled untrusted for the model: every tool that
+ * taints, and the command tools, whose output is data even though it does
+ * not mark the turn.
+ */
+export function isCopilotReadingTool(tool: string): boolean {
+  return tool in COPILOT_SOURCE || COPILOT_COMMAND_TOOLS.has(tool);
+}
 
 const MESSAGING = /mail|outlook|imap|slack|discord|telegram|teams|messag|sms|whatsapp|intercom|zendesk|front|helpscout/i;
 
@@ -105,6 +127,7 @@ export function taintSourceOf(server: string | null | undefined, tool: string | 
   if (!server) return null;
   /* `harness` on Copilot and the mock, `local` on the Gateway and BYOK (review.ts `isOwnServer`). */
   if (isOwnServer(server)) {
+    if (COMMAND_TOOLS.has(t)) return null;
     if (!UNTRUSTED_LOCAL_TOOLS.has(t) && !(t in LOCAL_SOURCE)) return null;
     return LOCAL_SOURCE[t] ?? 'connector';
   }
@@ -128,6 +151,38 @@ export function resultCarriesOutsideNotes(server: string | null | undefined, res
   } catch {
     return false;
   }
+}
+
+/* Verbs that make a tool's name read as a read: its reply is new content. */
+const READ_VERBS: ReadonlySet<string> = new Set([
+  'get', 'list', 'search', 'read', 'fetch', 'find', 'query', 'lookup', 'view', 'show', 'describe', 'download',
+  'export', 'retrieve', 'browse', 'count', 'check', 'inspect', 'peek', 'watch', 'poll', 'scan', 'open', 'load',
+]);
+
+/**
+ * Whether a connector call's reply only echoes what was done -- a send, post,
+ * delete, payment, or any call that is itself sensitive or irreversible and
+ * was approved -- so reading it is not new outside content and does not mark
+ * the turn.
+ *
+ * Decided from what is known about the call: its read-only flag (MCP
+ * `readOnlyHint`), the server's `destructiveHint` (`irreversible`) and
+ * `isSensitiveAsk`. When unsure it is a read, which taints: a tool whose
+ * name reads as a read (`get_message`, `listMessages`) is a read whatever
+ * else its name says, the browser hands back the page it acted on, and the
+ * app's own tools are judged by their own list (`taintSourceOf`), not here.
+ */
+export function isWriteReply(
+  ask: Pick<PermissionAsk, 'kind' | 'server' | 'target' | 'readOnly' | 'irreversible' | 'args'>,
+  facts: { movesMoney?: boolean; publishes?: boolean } = {},
+): boolean {
+  if (ask.readOnly || !ask.server) return false;
+  if (isOwnServer(ask.server) || ask.server === BUILTIN || ask.server === 'browser' || ask.server === 'lobstack') return false;
+  if (ask.kind !== 'mcp' && ask.kind !== 'payment') return false;
+  const name = ask.target.split(/[./]/).pop() ?? ask.target;
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z]+/);
+  if (words.some((w) => READ_VERBS.has(w))) return false;
+  return ask.irreversible === true || isSensitiveAsk(ask, facts);
 }
 
 /** The kinds that change what later runs do. Their card names the taint too. */

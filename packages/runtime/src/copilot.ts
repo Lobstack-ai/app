@@ -45,7 +45,7 @@ import {
   MODEL_CATALOG,
   estimateCostUsd,
   findModel,
-  taintSourceOf,
+  isCopilotReadingTool,
   wrapToolOutput,
   UNTRUSTED_LOCAL_TOOLS,
   type AgentRuntime,
@@ -323,6 +323,8 @@ class PermissionBridge {
     /* Every kind may carry the call's id; only a dry run needs it for the others. */
     const anyCallId = (request as { toolCallId?: unknown }).toolCallId;
     const sdkCallId = typeof anyCallId === 'string' ? anyCallId : undefined;
+    /* The same id as the call's tool_start, so the daemon can tie the ask to its result (core taint.ts). */
+    if (sdkCallId) ask = { ...ask, toolCallId: sdkCallId };
     const detail = ask.detail;
     return new Promise<PermissionRequestResult>((resolve) => {
       this.pending.set(requestId, (result, decision) => {
@@ -1047,7 +1049,7 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
               ? UNTRUSTED_LOCAL_TOOLS.has(input.toolName)
                 ? `harness/${input.toolName}`
                 : null
-              : taintSourceOf('builtin', input.toolName)
+              : isCopilotReadingTool(input.toolName)
                 ? `copilot/${input.toolName}`
                 : null;
           if (!source) return undefined;
@@ -1064,7 +1066,7 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
                 ? remoteToolOutput(call.server, call.tool, text)
                 : localNames.has(input.toolName)
                   ? localToolOutput(input.toolName, text)
-                  : taintSourceOf('builtin', input.toolName)
+                  : isCopilotReadingTool(input.toolName)
                     ? wrapToolOutput(text, { source: `copilot/${input.toolName}`, trust: 'untrusted' })
                     : null;
           const note =

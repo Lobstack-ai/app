@@ -43,6 +43,7 @@ import {
   TAINT_REASONS,
   isUnverifiedNote,
   isOwnServer,
+  isWriteReply,
   type AgentRuntime,
   type ApprovalKind,
   type ApprovalPolicy,
@@ -269,7 +270,8 @@ interface ActiveRun {
   settle: (err?: Error) => void;
   /** Steps opened but not yet completed, keyed by the runtime's tool call id. */
   /** `argsInvalid`: the engine said the call's arguments were refused, so it never ran (#279's `argCheck: 'invalid'`). */
-  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number; server?: string; tool?: string; argsInvalid?: boolean }>;
+  /** `writeReply`: the call was itself a send, delete or payment, so its reply only echoes it (core taint.ts `isWriteReply`). */
+  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number; server?: string; tool?: string; argsInvalid?: boolean; writeReply?: boolean }>;
   /**
    * The question this run put to a person, if it put one.
    *
@@ -2957,7 +2959,7 @@ export class Orchestrator {
          * the person or the policy -- read nothing: the model saw only the
          * engine's own words.
          */
-        if (!simulated && !event.notRun && !open.argsInvalid) {
+        if (!simulated && !event.notRun && !open.argsInvalid && !open.writeReply) {
           const source = taintSourceOf(open.server, open.tool);
           if (source) this.taintRun(active, TAINT_REASONS[source]);
           else if (resultCarriesOutsideNotes(open.server, event.result)) this.taintRun(active, TAINT_REASONS.note);
@@ -2992,6 +2994,16 @@ export class Orchestrator {
       }
 
       case 'permission': {
+        /*
+         * A send, delete or payment: what comes back echoes what was done, so
+         * it does not mark the turn (core taint.ts `isWriteReply`). Decided
+         * from the ask, which the engine ties to its call by id; no id, and
+         * the result is judged as a read.
+         */
+        const asked = event.ask.toolCallId ? active.openToolSteps.get(event.ask.toolCallId) : undefined;
+        if (asked && isWriteReply(event.ask, { movesMoney: movesMoney(event.ask.server) || event.ask.kind === 'payment', publishes: publishesPublicly(event.ask.server) })) {
+          asked.writeReply = true;
+        }
         this.handlePermission(key, active, event.ask);
         return;
       }

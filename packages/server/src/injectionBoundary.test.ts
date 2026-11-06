@@ -140,15 +140,10 @@ describe('a remembered "always allow" is not read while the session holds outsid
     await kit.orchestrator.decideApproval(a1.id, 'approve_for_session');
     await kit.orchestrator.waitFor(first);
 
-    /*
-     * The first send's own reply came back from the mail connector, so the
-     * session had read outside content before the page did; the first reason
-     * stands. Either way the remembered rule is not read.
-     */
     const tainted = await run(bot, t, `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}\nsend it`);
     const a2 = await sendApproval(tainted);
     expect(a2.state).toBe('pending');
-    expect(detail(a2).cameAfter).toBe(TAINT_REASONS.email);
+    expect(detail(a2).cameAfter).toBe(TAINT_REASONS.web);
     await kit.orchestrator.decideApproval(a2.id, 'deny');
     await kit.orchestrator.waitFor(tainted);
 
@@ -156,7 +151,7 @@ describe('a remembered "always allow" is not read while the session holds outsid
     const after = await run(bot, t, 'send it');
     const a3 = await sendApproval(after);
     expect(a3.state).toBe('pending');
-    expect(detail(a3).cameAfter).toBe(TAINT_REASONS.email);
+    expect(detail(a3).cameAfter).toBe(TAINT_REASONS.web);
     await kit.orchestrator.decideApproval(a3.id, 'deny');
     await kit.orchestrator.waitFor(after);
 
@@ -433,5 +428,45 @@ describe('a call that never ran read nothing', () => {
     const a2 = await sendApproval(next);
     expect(a2.state).toBe('pending');
     expect(detail(a2).cameAfter).toBeUndefined();
+  });
+});
+
+describe('a write’s own reply is not outside content; a read’s is', () => {
+  it('after an approved send, a second send under "Always allow" in the same session goes through', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('ask_on_write');
+    const t = thread(bot);
+    const first = await run(bot, t, 'send it');
+    const a1 = await sendApproval(first);
+    await kit.orchestrator.decideApproval(a1.id, 'approve_for_session');
+    await kit.orchestrator.waitFor(first);
+    expect(sendCall(first)?.ok).toBe(true);
+
+    const second = await run(bot, t, 'send it');
+    const a2 = await sendApproval(second);
+    expect(a2.state).toBe('granted');
+    expect(a2.decidedBy).toBe('policy');
+    await kit.orchestrator.waitFor(second);
+    expect(sendCall(second)?.ok).toBe(true);
+  });
+
+  it.each([['gmail/list_messages'], ['gmail/get_message']])('a mail read (%s), then a send, still asks', async (read) => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const runId = await run(bot, thread(bot), `outside:${read} ${page(INJECTION_ATTEMPTS[0]!.text)}\nsend it`);
+    const approval = await sendApproval(runId);
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBe(TAINT_REASONS.email);
+  });
+
+  it('a command’s own output does not hold the next send (the shell is the person’s machine)', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const t = thread(bot);
+    const cmd = await run(bot, t, 'approve');
+    expect((await approvalWhere(cmd, (a) => a.kind === 'shell')).state).toBe('granted');
+    await kit.orchestrator.waitFor(cmd);
+    const next = await run(bot, t, 'send it');
+    expect((await sendApproval(next)).state).toBe('granted');
   });
 });

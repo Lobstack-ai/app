@@ -10,7 +10,7 @@ import {
   wrapTeammateMessage,
   wrapToolOutput,
 } from './injection.js';
-import { applyTaint, isSensitiveAsk, resultCarriesOutsideNotes, TAINT_REASONS, taintSourceOf } from './taint.js';
+import { applyTaint, isSensitiveAsk, isWriteReply, resultCarriesOutsideNotes, TAINT_REASONS, taintSourceOf } from './taint.js';
 import { applyApprovalPolicy, composeSystemPrompt, fitMemory, isUnverifiedNote, markUnverified, ruleFor } from './prompt.js';
 import { recallBlock, userMemorySection, type MemoryItem } from './memory.js';
 import { isOwnServer, toolTrust } from './review.js';
@@ -162,7 +162,6 @@ describe('where a turn read outside content, decided from where the tool ran', (
     ['gmail', 'get_message', 'email'],
     ['slack', 'read_channel', 'email'],
     ['notion', 'get_page', 'connector'],
-    ['harness', 'shell', 'command'],
     ['harness', 'read_local_file', 'file'],
     ['harness', 'read_library_file', 'file'],
     ['harness', 'ask_teammate', 'teammate'],
@@ -179,6 +178,12 @@ describe('where a turn read outside content, decided from where the tool ran', (
     ['harness', 'post_to_channel'],
     ['harness', 'recall_memory'],
     ['builtin', 'report_intent'],
+    /* A command's own output: the person's machine, not outside content (taint.ts COMMAND_TOOLS). */
+    ['harness', 'shell'],
+    ['local', 'shell'],
+    ['builtin', 'bash'],
+    ['builtin', 'write_bash'],
+    ['builtin', 'read_powershell'],
     [null, 'anything'],
   ] as const)('%s/%s is the app’s own words', (server, tool) => {
     expect(taintSourceOf(server, tool)).toBeNull();
@@ -199,7 +204,6 @@ describe('where a turn read outside content, decided from where the tool ran', (
   });
 
   it.each([
-    ['shell', 'command'],
     ['read_local_file', 'file'],
     ['ask_teammate', 'teammate'],
   ] as const)('local/%s still reads as outside content (%s)', (tool, source) => {
@@ -225,6 +229,32 @@ describe('where a turn read outside content, decided from where the tool ran', (
     expect(resultCarriesOutsideNotes('harness', { ok: true })).toBe(false);
     // A string that merely mentions it, inside a value, is not the flag.
     expect(resultCarriesOutsideNotes('harness', { text: '"fromOutside":true' })).toBe(false);
+  });
+});
+
+describe('a write’s own reply only echoes it; when unsure it is a read', () => {
+  it.each([
+    ['a mail send', ask()],
+    ['a Slack post', ask({ server: 'slack', target: 'slack.chat_postMessage' })],
+    ['a delete', ask({ server: 'github', target: 'github.delete_file' })],
+    ['a tool its server says is destructive', ask({ server: 'linear', target: 'linear.update_issue', irreversible: true })],
+    ['a refund on a money connector', ask({ server: 'paypal', target: 'paypal.create_refund' })],
+  ])('%s is a write', (_label, a) => {
+    expect(isWriteReply(a, { movesMoney: a.server === 'paypal' })).toBe(true);
+  });
+
+  it.each([
+    ['a mail read whose name says message', ask({ target: 'gmail.get_message' })],
+    ['a listing', ask({ target: 'gmail.list_messages' })],
+    ['a camelCase read', ask({ server: 'slack', target: 'slack.getMessages' })],
+    ['a search', ask({ server: 'slack', target: 'slack.search_messages' })],
+    ['a read-only call', ask({ target: 'gmail.send_message', readOnly: true })],
+    ['an unannotated update (unsure, so a read)', ask({ server: 'notion', target: 'notion.update_page' })],
+    ['typing into a site (the page comes back)', ask({ server: 'browser', target: 'browser_type' })],
+    ['the app’s own tool, judged by its own list', ask({ kind: 'payment', server: 'local', target: 'paid_fetch' })],
+    ['a call with no server', ask({ server: null })],
+  ])('%s is a read', (_label, a) => {
+    expect(isWriteReply(a)).toBe(false);
   });
 });
 

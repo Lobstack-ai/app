@@ -204,12 +204,13 @@ describe('Copilot', () => {
     expect(await failed!({ toolName: 'report_intent', toolArgs: {}, error: 'x' }, inv)).toBeUndefined();
   });
 
-  it('typing into a command and a sub-agent’s answer are outside content, labelled and marking the turn', async () => {
+  it('typing into a command and a sub-agent’s answer are labelled as data; only the sub-agent marks the turn', async () => {
     const rt = createCopilotRuntime({});
     await rt.startSession({ threadId: 'th_1', botId: 'bot_1', systemPrompt: '', model: 'gpt-5.4', mcpServers: [], localTools: [] });
     const ok = copilot.hooks?.onPostToolUse;
     const inv = { sessionId: 'copilot_session_1' };
-    for (const [tool, source] of [['write_bash', 'command'], ['write_powershell', 'command'], ['task', 'teammate']] as const) {
+    /* Typed-into commands are labelled like the shell, and like it do not mark the turn; a sub-agent's answer does. */
+    for (const [tool, source] of [['write_bash', null], ['write_powershell', null], ['task', 'teammate']] as const) {
       expect(taintSourceOf('builtin', tool)).toBe(source);
       expect(await ok!({ toolName: tool, toolArgs: {}, toolResult: { textResultForLlm: 'out' } }, inv)).toEqual({
         modifiedResult: { textResultForLlm: `<tool_output source="copilot/${tool}" trust="untrusted">\nout\n</tool_output>` },

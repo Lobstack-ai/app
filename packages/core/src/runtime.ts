@@ -249,6 +249,13 @@ export interface PermissionAsk {
   /** MCP server name when applicable. */
   server: string | null;
   /**
+   * The engine's id for the tool call this asks about, the same as its
+   * `tool_start`, when the engine knows it. Lets the daemon tie what it knew
+   * at the ask (a send, a delete) to the call's result (core taint.ts
+   * `isWriteReply`). Absent: the result is judged as a read.
+   */
+  toolCallId?: string;
+  /**
    * The call's arguments, structured.
    *
    * `detail` is a pretty-printed string for a human to read; this is the same

@@ -775,6 +775,7 @@ class MockSession implements RuntimeSession {
       readOnly: false,
       canRememberForSession: true,
       server: gate.kind === 'mcp' ? gate.server : null,
+      toolCallId,
       // The gate already holds these structured; the ask carries them so the
       // daemon never has to work out which open call they belonged to.
       args: gate.args ?? null,
