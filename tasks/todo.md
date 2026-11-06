@@ -13,8 +13,8 @@ Branch `claude/injection-boundary` on origin/main (0.11.25). Invisible plumbing,
       started by a teammate or an event start tainted.
 - [x] **Taint** (core taint.ts, orchestrator `policyFor`): after reading outside content in a turn, a send, post,
       delete, payment or typing into a site asks first over "Never ask", Allow rules, earned permissions and session
-      rules; refused with nobody watching. Card: `cameAfter`, e.g. "This came after reading a web page." No
-      "Always allow" offered on such a card.
+      rules; with nobody watching it waits in Approvals (review fix 4). Card: `cameAfter`, e.g. "This came after
+      reading a web page." No "Always allow" offered on such a card.
 - [x] **Memory**: notes saved in a tainted turn (remember, remember_about_person, episodes) are `[unverified]`: never
       in "What you have learned", workspace knowledge or the person's section; recalled only inside `<saved_note>`,
       and recalling one taints the turn.
@@ -26,8 +26,29 @@ Branch `claude/injection-boundary` on origin/main (0.11.25). Invisible plumbing,
 Typecheck and all suites green. Left open: shell is not a filesystem sandbox (an approved command can edit the app's
 data dir or read its token file); channel transcript lines from other agents are labelled but not wrapped or
 tainting; workflow-step and relay hand-ons carry earlier agent output untainted; Copilot's own `store_memory` built-in
-bypasses our memory; a tainted routine that posts to Slack after reading the web is now refused (intended, but a
-behaviour change).
+bypasses our memory.
+
+### Review fixes (independent review, 2026-11-06)
+
+- [x] `local` is the app's own server too (Gateway, BYOK): one `isOwnServer` in taint, recall, sensitive check,
+      tool trust, timeline. Server tests run the mock as `local`.
+- [x] Taint per engine session, not per run; persisted with the session id (migration 57) since sessions resume
+      after a restart; a new id or cleared ids start clean. Jobs: planning then work on one session stays held.
+- [x] Shell and computer actions are sensitive in a tainted turn.
+- [x] Unattended + tainted + sensitive: held in Approvals (run waits, notification, reason line, no "Always
+      allow"), not refused. Hard stops unattended (shell, clicks) unchanged. Approvals still expire on restart,
+      attended or not (`reconcileOnBoot`).
+- [x] Copilot: `onPostToolUseFailure` labels failed results (SDK lets it add context only) and frees the MCP
+      call; `write_bash`, `write_powershell`, `task` are outside content.
+- [x] recall_memory: unverified notes go in `<saved_note>`, not under trust="app".
+- [x] Look-alike tags: Cyrillic/Greek/fullwidth letters, `&lt`/`&#60` without `;`, `%3C`/`%2F`, tag
+      characters and Hangul fillers.
+- [x] `tool_end.notRun` (cut off, unknown, could not show, refused) never taints; #279's `argCheck: 'invalid'`
+      read defensively.
+
+Consequence to know: a command's output taints the session and a command is sensitive after it, so the
+second command in a conversation asks even under "Never ask" or an earned grant; a connector's reply (a
+send's included) taints the rest of the session too.
 
 # Apps & skills, Grok-style: one window to browse and add (2026-10-27)
 
