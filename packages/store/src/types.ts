@@ -1069,6 +1069,16 @@ export interface HistoryRepo {
   /** The engine session a bot holds in a thread, or null. One per (thread, bot). */
   sessionFor(threadId: Id, botId: Id): string | null;
   setSession(threadId: Id, botId: Id, sessionId: string | null): void;
+  /**
+   * What this engine session has read from outside (core taint.ts), or null.
+   * Only for the session id given: a session the pair no longer holds has none.
+   */
+  taintFor(threadId: Id, botId: Id, sessionId: string): string | null;
+  /**
+   * Record it for the pair's session. Written with the session id, so a row
+   * that holds another session is left alone; a row not there yet is made.
+   */
+  setTaint(threadId: Id, botId: Id, sessionId: string, taint: string | null): void;
   /** Forget every session id (the engine was replaced). Returns how many. */
   clearSessions(): number;
   markDecision(messageId: Id, decided: boolean): Message;

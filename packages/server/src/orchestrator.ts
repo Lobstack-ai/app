@@ -213,6 +213,15 @@ interface LiveSession {
    * desktop yes -- so a change (a setup card's yes) reopens it with new tools.
    */
   capabilityKey: string;
+  /**
+   * What this engine session has read from outside (core taint.ts), or null.
+   * Per session, not per run: whatever a run read stays in the session's
+   * context, so the next run on it -- a person's next message, a job's work
+   * after its planning -- has read it too. Persisted with the session id
+   * (`history.setTaint`), because sessions resume after a restart; a new
+   * session id, or the ids being cleared, starts clean.
+   */
+  taint: string | null;
 }
 
 /** One spelling for "these tools", so two lists in another order are the same list. */
@@ -333,7 +342,8 @@ interface ActiveRun {
    * another agent's message, an event. Null until then. While it is set, a
    * send, post, delete or payment asks first whatever else would allow it.
    * Decided by the daemon from where each tool ran; nothing the model writes
-   * sets or clears it.
+   * sets or clears it. Set through `taintRun`, which marks the run's engine
+   * session too; read through `taintOf`, which reads the session's as well.
    */
   taint: string | null;
 }
@@ -1401,6 +1411,14 @@ export class Orchestrator {
       );
     }
 
+    /*
+     * The session's taint and the run's are one from here (core taint.ts): a
+     * session that read a page earlier makes this run ask, and what this run
+     * started from (a teammate's message, an event) is now in the session.
+     */
+    if (active.taint) this.taintRun(active, active.taint);
+    else active.taint = live.taint;
+
     /* Per turn, not in the system prompt: a session outlives its run, and the next run on it may be real. */
     const instruction = this.promptFor(thread, bot, active, input);
     const recalled = this.withRecall(active.dryRun ? withDryRunNote(instruction) : instruction, thread, bot, active, input, live);
@@ -1640,7 +1658,7 @@ export class Orchestrator {
       record: !active.replay,
     });
     /* A note saved from outside content is in front of the model now: the turn has read it (core taint.ts). */
-    if (!active.taint && recalled.items.some((i) => isUnverifiedNote(i.text))) active.taint = TAINT_REASONS.note;
+    if (recalled.items.some((i) => isUnverifiedNote(i.text))) this.taintRun(active, TAINT_REASONS.note);
     return recalled.block ? `${prompt}\n\n${recalled.block}` : prompt;
   }
 
@@ -2261,7 +2279,7 @@ export class Orchestrator {
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
-      isTainted: () => current().taint !== null,
+      isTainted: () => this.taintOf(current()) !== null,
       isDryRun: () => current().dryRun,
       setupRun: {
         asked: () => current().asked,
@@ -2633,6 +2651,8 @@ export class Orchestrator {
       toolNames: allowed.map((t) => t.name),
       capability,
       capabilityKey: openedWith,
+      /* The same session resumed carries what it read; a new one starts clean. */
+      taint: session.sessionId === resumeId ? this.store.history.taintFor(thread.id, bot.id, session.sessionId) : null,
     };
     this.liveSessions.set(key, live);
     try {
@@ -2927,10 +2947,10 @@ export class Orchestrator {
          * note saved from outside content. The first reason stands: it is the
          * earliest thing that could have steered what follows.
          */
-        if (!simulated && !active.taint) {
+        if (!simulated) {
           const source = taintSourceOf(open.server, open.tool);
-          if (source) active.taint = TAINT_REASONS[source];
-          else if (resultCarriesOutsideNotes(open.server, event.result)) active.taint = TAINT_REASONS.note;
+          if (source) this.taintRun(active, TAINT_REASONS[source]);
+          else if (resultCarriesOutsideNotes(open.server, event.result)) this.taintRun(active, TAINT_REASONS.note);
         }
         if (scan.flagged) {
           log().info('orchestrator', 'tool result resembles an instruction override', {
@@ -3218,6 +3238,31 @@ export class Orchestrator {
   }
 
   /**
+   * Mark a run, and the engine session it is on, as having read something
+   * from outside (core taint.ts). The first reason stands: it is the earliest
+   * thing that could have steered what follows. The session's is written down
+   * with its id, so it is still there when the session is resumed after a
+   * restart, and gone with the session.
+   */
+  private taintRun(active: ActiveRun, reason: string): void {
+    if (!active.taint) active.taint = reason;
+    const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
+    if (!live || live.taint) return;
+    live.taint = active.taint;
+    try {
+      this.store.history.setTaint(active.threadId, active.botId, live.session.sessionId, live.taint);
+    } catch (err) {
+      /* In memory it holds for this process; a restart is the only thing that could lose it. */
+      log().warn('orchestrator', 'could not record what a session read', { err });
+    }
+  }
+
+  /** What this run has read from outside, its own or its session's (another run on it may have read it). */
+  private taintOf(active: ActiveRun): string | null {
+    return active.taint ?? this.liveSessions.get(sessionKey(active.threadId, active.botId))?.taint ?? null;
+  }
+
+  /**
    * What the bot's approval policy says about this call, for this run. One
    * place, because the permission gate and a dry run's simulated harness
    * tools (`simulateLocalTools`) must reach the same answer.
@@ -3230,7 +3275,7 @@ export class Orchestrator {
      * rules and "Never ask" alike -- and it can only make it stricter.
      */
     return applyTaint(this.basePolicyFor(botId, active, ask, remembered), ask, {
-      taint: active.taint,
+      taint: this.taintOf(active),
       movesMoney: movesMoney(ask.server) || ask.kind === 'payment',
       publishes: publishesPublicly(ask.server),
     });

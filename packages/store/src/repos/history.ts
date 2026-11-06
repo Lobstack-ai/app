@@ -19,9 +19,18 @@ import type { HistoryRepo } from '../types.js';
  */
 export function makeHistoryRepo(db: Database): HistoryRepo {
   const sessionGet = db.prepare('SELECT runtime_session_id AS s FROM thread_session WHERE thread_id = ? AND bot_id = ?');
+  /* A different session id is a different session: what the old one read is not in it (taint). */
   const sessionPut = db.prepare(
     `INSERT INTO thread_session (thread_id, bot_id, runtime_session_id, updated_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT (thread_id, bot_id) DO UPDATE SET runtime_session_id = excluded.runtime_session_id, updated_at = excluded.updated_at`,
+     ON CONFLICT (thread_id, bot_id) DO UPDATE SET
+       taint = CASE WHEN thread_session.runtime_session_id = excluded.runtime_session_id THEN thread_session.taint ELSE NULL END,
+       runtime_session_id = excluded.runtime_session_id, updated_at = excluded.updated_at`,
+  );
+  const taintGet = db.prepare('SELECT taint AS t FROM thread_session WHERE thread_id = ? AND bot_id = ? AND runtime_session_id = ?');
+  const taintPut = db.prepare(
+    `INSERT INTO thread_session (thread_id, bot_id, runtime_session_id, updated_at, taint) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (thread_id, bot_id) DO UPDATE SET taint = excluded.taint
+       WHERE thread_session.runtime_session_id = excluded.runtime_session_id`,
   );
   const sessionDel = db.prepare('DELETE FROM thread_session WHERE thread_id = ? AND bot_id = ?');
   const decide = db.prepare('UPDATE message SET decided_at = ? WHERE id = ? RETURNING *');
@@ -112,6 +121,14 @@ export function makeHistoryRepo(db: Database): HistoryRepo {
     setSession(threadId, botId, sessionId) {
       if (sessionId) sessionPut.run(threadId, botId, sessionId, nowIso());
       else sessionDel.run(threadId, botId);
+    },
+
+    taintFor(threadId, botId, sessionId) {
+      return ((taintGet.get(threadId, botId, sessionId) as { t: string | null } | undefined)?.t) ?? null;
+    },
+
+    setTaint(threadId, botId, sessionId, taint) {
+      taintPut.run(threadId, botId, sessionId, nowIso(), taint);
     },
 
     clearSessions() {

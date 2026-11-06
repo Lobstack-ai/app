@@ -113,6 +113,34 @@ describe('a session per bot per conversation', () => {
     expect(store.history.sessionFor(th.id, ben.id)).toBeNull();
     expect(store.history.clearSessions()).toBe(1);
   });
+
+  it('keeps what a session read with that session, and forgets it with the session (migration 57)', () => {
+    const { store, botId, channelId } = setup();
+    const th = store.threads.create({ channelId, botId });
+    store.history.setSession(th.id, botId, 's_1');
+    expect(store.history.taintFor(th.id, botId, 's_1')).toBeNull();
+    store.history.setTaint(th.id, botId, 's_1', 'This came after reading a web page.');
+    expect(store.history.taintFor(th.id, botId, 's_1')).toBe('This came after reading a web page.');
+    // The same id set again (a resume) keeps it.
+    store.history.setSession(th.id, botId, 's_1');
+    expect(store.history.taintFor(th.id, botId, 's_1')).toBe('This came after reading a web page.');
+    // A taint for a session the pair no longer holds changes nothing.
+    store.history.setTaint(th.id, botId, 's_other', 'x');
+    expect(store.history.sessionFor(th.id, botId)).toBe('s_1');
+    expect(store.history.taintFor(th.id, botId, 's_other')).toBeNull();
+    // A new session starts clean.
+    store.history.setSession(th.id, botId, 's_2');
+    expect(store.history.taintFor(th.id, botId, 's_2')).toBeNull();
+    expect(store.history.taintFor(th.id, botId, 's_1')).toBeNull();
+    // A session the table has no row for yet (a thread's own, from before migration 30) gets one.
+    const legacy = store.threads.create({ channelId, botId });
+    store.history.setTaint(legacy.id, botId, 's_legacy', 'This came after reading a file.');
+    expect(store.history.sessionFor(legacy.id, botId)).toBe('s_legacy');
+    expect(store.history.taintFor(legacy.id, botId, 's_legacy')).toBe('This came after reading a file.');
+    // The engine replaced: every id, and so every taint, is gone.
+    store.history.clearSessions();
+    expect(store.history.taintFor(legacy.id, botId, 's_legacy')).toBeNull();
+  });
 });
 
 describe('retention', () => {

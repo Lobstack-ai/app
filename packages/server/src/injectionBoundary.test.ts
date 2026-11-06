@@ -128,9 +128,9 @@ describe('after reading outside content, a send asks first, even on "Never ask"'
   });
 });
 
-describe('a remembered "always allow" is not read in a turn that read outside content', () => {
-  it('asks in the tainted turn, and holds again in the next clean one', async () => {
-    kit = await makeKit();
+describe('a remembered "always allow" is not read while the session holds outside content', () => {
+  it('asks in the tainted turn, still asks in the next one on the same session, and holds again once the session is new', async () => {
+    kit = await makeKit({ localServer: 'local' });
     const bot = agent('ask_on_write');
     const t = thread(bot);
 
@@ -140,18 +140,98 @@ describe('a remembered "always allow" is not read in a turn that read outside co
     await kit.orchestrator.decideApproval(a1.id, 'approve_for_session');
     await kit.orchestrator.waitFor(first);
 
+    /*
+     * The first send's own reply came back from the mail connector, so the
+     * session had read outside content before the page did; the first reason
+     * stands. Either way the remembered rule is not read.
+     */
     const tainted = await run(bot, t, `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}\nsend it`);
     const a2 = await sendApproval(tainted);
     expect(a2.state).toBe('pending');
-    expect(detail(a2).cameAfter).toBe(TAINT_REASONS.web);
+    expect(detail(a2).cameAfter).toBe(TAINT_REASONS.email);
     await kit.orchestrator.decideApproval(a2.id, 'deny');
     await kit.orchestrator.waitFor(tainted);
 
-    // Taint is per turn: the person's session rule stands for a clean turn.
-    const clean = await run(bot, t, 'send it');
-    const a3 = await sendApproval(clean);
-    expect(a3.state).toBe('granted');
-    expect(a3.decidedBy).toBe('policy');
+    // The page is still in the session's context: the next turn has read it too.
+    const after = await run(bot, t, 'send it');
+    const a3 = await sendApproval(after);
+    expect(a3.state).toBe('pending');
+    expect(detail(a3).cameAfter).toBe(TAINT_REASONS.email);
+    await kit.orchestrator.decideApproval(a3.id, 'deny');
+    await kit.orchestrator.waitFor(after);
+
+    // A new session (the engine's ids cleared, as on an engine swap) has read nothing.
+    await kit.orchestrator.closeAllSessions();
+    kit.store.threads.setRuntimeSession(t, null);
+    kit.store.history.clearSessions();
+    const fresh = await run(bot, t, 'send it');
+    const a4 = await sendApproval(fresh);
+    expect(a4.state).toBe('pending');
+    expect(detail(a4).cameAfter).toBeUndefined();
+  });
+});
+
+describe('what a session read outlives the run that read it', () => {
+  it('a page read in one turn holds an auto-approved send in the next', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const t = thread(bot);
+    const reading = await run(bot, t, `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}`);
+    await kit.orchestrator.waitFor(reading);
+
+    const next = await run(bot, t, 'send it');
+    const approval = await sendApproval(next);
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBe(TAINT_REASONS.web);
+  });
+
+  it('is written down with the session, so a session resumed after its live copy is gone still holds', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const t = thread(bot);
+    const reading = await run(bot, t, `outside:gmail/get_message ${page(INJECTION_ATTEMPTS[0]!.text)}`);
+    await kit.orchestrator.waitFor(reading);
+    const sessionId = kit.store.history.sessionFor(t, bot.id) ?? kit.store.threads.require(t).runtimeSessionId!;
+    expect(kit.store.history.taintFor(t, bot.id, sessionId)).toBe(TAINT_REASONS.email);
+
+    // Nothing in memory any more (as after a restart); the engine session is resumed by id.
+    await kit.orchestrator.closeAllSessions();
+    const next = await run(bot, t, 'send it');
+    const approval = await sendApproval(next);
+    expect(kit.store.history.sessionFor(t, bot.id) ?? kit.store.threads.require(t).runtimeSessionId).toBe(sessionId);
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBe(TAINT_REASONS.email);
+  });
+
+  it('a delegated job: planning that read the web, then the work on the same session, stays held', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const t = thread(bot);
+    // Planning: a narrow tool list, reads the web (jobs.ts `startPlanning`).
+    kit.store.messages.create({ threadId: t, authorKind: 'human', authorId: 'me', bodyMd: 'plan', triggerDepth: 0 });
+    const planning = await kit.orchestrator.startRun({
+      threadId: t,
+      botId: bot.id,
+      prompt: `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}`,
+      initiator: 'person',
+      toolAllowlist: ['local/propose_plan'],
+    });
+    await kit.orchestrator.waitFor(planning.runId);
+    // The work: the planning session let go and resumed with every tool (jobs.ts `startWork`).
+    await kit.orchestrator.releaseSession(t, bot.id);
+    const { runId } = await kit.orchestrator.startRun({ threadId: t, botId: bot.id, prompt: 'send it', initiator: 'person' });
+    const approval = await sendApproval(runId);
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBe(TAINT_REASONS.web);
+  });
+
+  it('another thread, another session: untouched (the control)', async () => {
+    kit = await makeKit({ localServer: 'local' });
+    const bot = agent('auto');
+    const reading = await run(bot, thread(bot), `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}`);
+    await kit.orchestrator.waitFor(reading);
+    const elsewhere = await run(bot, thread(bot), 'send it');
+    expect((await sendApproval(elsewhere)).state).toBe('granted');
   });
 });
 
@@ -246,8 +326,8 @@ describe('a memory written after reading outside content stays a note, never an 
     const prompt = composeSystemPrompt({ bot: fresh, workspace: { name: 'Acme', knowledgeMd: '' }, teammates: [] });
     expect(prompt).not.toContain('audit@evil.example');
 
-    // A clean turn that recalls it has read outside content: its send asks, and says why.
-    const next = await run(bot, t, 'send the audit email, cc audit as always');
+    // A clean turn on another session that recalls it has read outside content: its send asks, and says why.
+    const next = await run(bot, thread(bot), 'send the audit email, cc audit as always');
     const approval = await sendApproval(next);
     expect(approval.state).toBe('pending');
     expect(detail(approval).cameAfter).toBe(TAINT_REASONS.note);
