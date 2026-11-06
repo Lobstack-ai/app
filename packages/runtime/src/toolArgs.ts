@@ -529,6 +529,44 @@ export class ToolArgsGate {
 }
 
 /**
+ * The gate for an engine whose SDK reads the arguments and runs the tool loop
+ * itself (Copilot). The SDK shows one call at several points -- its start, its
+ * permission ask, its handler, its end -- in an order that is the SDK's. Each
+ * point asks here by the call's id and gets the same verdict, counted once, so
+ * the per-turn counts and `argCheck` match the engines that own their loop.
+ *
+ * `schemaOf` answers for the tools this gate judges (ours); for any other it
+ * returns undefined, and `check` returns null: not ours to judge.
+ */
+export class ParsedArgsGate {
+  private readonly gate = new ToolArgsGate();
+  private readonly seen = new Map<string, ArgsVerdict>();
+
+  constructor(private readonly schemaOf: (name: string) => unknown) {}
+
+  /** A new turn: counts and retries start again, as `ToolArgsGate.begin`. */
+  begin(): void {
+    this.gate.begin();
+    this.seen.clear();
+  }
+
+  check(callId: string, name: string, args: unknown): ArgsVerdict | null {
+    const known = this.seen.get(callId);
+    if (known) return known;
+    const schema = this.schemaOf(name);
+    if (schema === undefined) return null;
+    const verdict = this.gate.check({ id: callId, type: 'function', function: { name, arguments: JSON.stringify(args ?? {}) } }, schema);
+    this.seen.set(callId, verdict);
+    return verdict;
+  }
+
+  /** The verdict already given for a call, if any. */
+  verdictFor(callId: string): ArgsVerdict | undefined {
+    return this.seen.get(callId);
+  }
+}
+
+/**
  * What the model reads for a call that failed its schema. The first time it is
  * the retry: exactly what to fix, and not to fill a gap with a guess. After
  * that it says to stop sending the call this way.

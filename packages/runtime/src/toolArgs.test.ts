@@ -458,16 +458,4 @@ describe('bring your own key', () => {
   });
 });
 
-describe('the Copilot engine', () => {
-  it('answers a handler call that fails its schema with what was wrong, and never runs it', async () => {
-    const { toSdkTools } = await import('./copilot.js');
-    const ran: unknown[] = [];
-    const [tool] = toSdkTools([addRows(ran, true)], new Map());
-    const invoke = (args: unknown) => (tool as unknown as { handler: (a: unknown, i: { toolCallId: string }) => Promise<unknown> }).handler(args, { toolCallId: 't1' });
-    expect(String(await invoke({ rows: [{ name: 'Acme' }] }))).toMatch(/"table" is required and was not sent/);
-    expect(String(await invoke({ rows: [{ name: 'Acme' }] }))).toMatch(/still did not match/);
-    expect(ran).toEqual([]);
-    await invoke({ table: 'Leads', rows: [{ name: 'Acme' }] });
-    expect(ran).toEqual([{ table: 'Leads', rows: [{ name: 'Acme' }] }]);
-  });
-});
+/* The Copilot engine's argument check: copilotArgs.test.ts (it needs the SDK mocked). */
