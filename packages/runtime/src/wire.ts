@@ -297,6 +297,10 @@ export function recheckReoffered(
   if (problems.length > 0) {
     return { ok: false, message: `Not run: ${label} no longer takes the approved arguments (${problems.join('; ')}). Ask again if it is still wanted.` };
   }
+  if (tool.remote && !ask.fingerprint) {
+    /* An approval from before fingerprints were kept: there is nothing to compare, which is not the same as a change. */
+    return { ok: false, message: `Not run: this was approved before the app could check that ${label} has not changed since. Ask again if it is still wanted.` };
+  }
   if (tool.remote && callFingerprint(ask.args, tool.remote.parameters) !== ask.fingerprint) {
     return { ok: false, message: `Not run: ${label} changed since it was approved, so that approval no longer covers it. Ask again if it is still wanted.` };
   }
