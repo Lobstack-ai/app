@@ -1027,10 +1027,15 @@ class LobstackSession implements RuntimeSession {
     }
   }
 
-  /** The turn a restart cut short, finished as a turn: the model may still need tools. */
+  /**
+   * The turn a restart cut short, finished as a turn: the model may still need
+   * tools. Unless the person pressed Stop while its card was up: then it ends
+   * here, with no model call. `cancelled` is left as it is; the next `runTurn`
+   * clears it, as for any stopped turn.
+   */
   private async finishResumedTurn(): Promise<void> {
     if (this.closed) return;
-    this.cancelled = false;
+    if (this.cancelled) return this.finishEarly();
     this.watch.begin();
     this.args.begin();
     await this.toolLoop();
