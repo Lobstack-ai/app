@@ -58,7 +58,7 @@ type Schema = Record<string, unknown>;
  */
 
 /** Why a call's arguments could not be read at all. */
-export type CutOffReason = 'length' | 'invalid';
+export type CutOffReason = 'length' | 'stopped' | 'invalid';
 
 /** What the model reads instead of a result, for a call that never ran. */
 export function cutOffToolMessage(name: string, reason: CutOffReason): string {
@@ -77,6 +77,12 @@ export function cutOffToolMessage(name: string, reason: CutOffReason): string {
         : 'Make it shorter: send less in one call, or split the work across several calls.')
     );
   }
+  if (reason === 'stopped') {
+    return (
+      `The ${name} call was cut off: the reply stopped before the call was finished (the connection closed), ` +
+      'so nothing ran. Send the whole call again if it is still needed.'
+    );
+  }
   return (
     `The ${name} call's arguments were not valid JSON, so nothing ran. ` +
     'Send the call again with a JSON object that matches the tool’s parameters.'
@@ -88,9 +94,9 @@ const PIECEWISE = new Set(['post_document', 'post_design', 'post_slides', 'post_
 
 /** The error shown on the step in the thread. */
 export function cutOffStepError(reason: CutOffReason): string {
-  return reason === 'length'
-    ? 'Cut off: the reply hit its length limit before this call was finished, so nothing ran.'
-    : 'The arguments were not valid JSON, so nothing ran.';
+  if (reason === 'length') return 'Cut off: the reply hit its length limit before this call was finished, so nothing ran.';
+  if (reason === 'stopped') return 'Cut off: the reply stopped before this call was finished, so nothing ran.';
+  return 'The arguments were not valid JSON, so nothing ran.';
 }
 
 function isObject(v: unknown): v is Schema {
@@ -470,11 +476,22 @@ export class ToolArgsGate {
    * Only then may a missing last bracket be closed: a stream that was cut or
    * dropped stopped wherever it stopped, and closing it would quietly keep
    * half a list.
+   *
+   * `stopped` is a stream that ended with no sign it was complete (wire.ts
+   * `streamStopped`). Its calls with no arguments, or arguments that do not
+   * read, are cut off: the empty string is where the arguments would have
+   * been, not a tool that takes none.
    */
-  take(calls: WireToolCall[], opts: { hitLength: boolean; finished: boolean }): void {
+  take(calls: WireToolCall[], opts: { hitLength: boolean; finished: boolean; stopped?: boolean }): void {
     for (const call of calls) {
       const raw = call.function.arguments;
-      if (!raw || !raw.trim()) continue; // A tool taking no arguments sends none.
+      if (!raw || !raw.trim()) {
+        if (opts.stopped) {
+          this.cut.set(call.id, 'stopped');
+          call.function.arguments = '{}';
+        }
+        continue; // Otherwise a tool taking no arguments sends none.
+      }
       const read = parseJsonLoose(raw, { closeTail: opts.finished && !opts.hitLength });
       if (read.ok && isObject(read.value)) {
         if (read.repairs.length > 0) {
@@ -484,7 +501,7 @@ export class ToolArgsGate {
         continue;
       }
       const truncated = !read.ok && read.truncated;
-      this.cut.set(call.id, opts.hitLength || truncated ? 'length' : 'invalid');
+      this.cut.set(call.id, opts.hitLength ? 'length' : opts.stopped ? 'stopped' : truncated ? 'length' : 'invalid');
       call.function.arguments = '{}';
     }
   }

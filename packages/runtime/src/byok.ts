@@ -53,6 +53,7 @@ import {
   reasoningOf,
   recheckReoffered,
   endedEarly,
+  streamStopped,
   STREAM_CUT_OFF,
   controlSignal,
   describeError,
@@ -590,6 +591,8 @@ interface TurnResult {
   hitLength: boolean;
   /** The model said it was done: a stop reason other than the length limit (ToolArgsGate.take). */
   finished: boolean;
+  /** The stream ended with no sign the reply was complete (wire.ts `streamStopped`). */
+  stopped: boolean;
   /** Anthropic only, when this turn ran with thinking on. */
   thinking?: AnthropicThinking[];
 }
@@ -1208,7 +1211,7 @@ class ByokSession implements RuntimeSession {
   /* -------------------------------------------------------------- */
 
   /** One streamed model call, in whichever wire format this runtime speaks. */
-  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; thinking?: AnthropicThinking[] }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; stopped: boolean; thinking?: AnthropicThinking[] }> {
     const started = Date.now();
     this.controller = new AbortController();
     const anthropic = this.endpoint.vendor === 'anthropic';
@@ -1303,6 +1306,7 @@ class ByokSession implements RuntimeSession {
       toolCalls: result.toolCalls,
       hitLength: result.hitLength,
       finished: result.finished,
+      stopped: result.stopped,
       ...(result.thinking?.length ? { thinking: result.thinking } : {}),
     };
   }
@@ -1452,6 +1456,7 @@ class ByokSession implements RuntimeSession {
       text,
       hitLength,
       finished,
+      stopped: streamStopped({ sawEnd, finished, hitLength }),
       toolCalls: [...calls.values()],
     };
   }
@@ -1590,7 +1595,7 @@ class ByokSession implements RuntimeSession {
     if (endedEarly({ sawEnd, finished, hitLength, toolCalls: calls.length })) throw new Error(STREAM_CUT_OFF);
 
     const thinking = [...thinkingAt.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b);
-    return { text, hitLength, finished, toolCalls: calls, ...(thinking.length ? { thinking } : {}) };
+    return { text, hitLength, finished, stopped: streamStopped({ sawEnd, finished, hitLength }), toolCalls: calls, ...(thinking.length ? { thinking } : {}) };
   }
 }
 

@@ -104,6 +104,9 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerat
         nl = buffer.indexOf('\n');
       }
     }
+    /* The last line, when the body ended without a newline after it: `data: [DONE]` is still the end. */
+    const last = (buffer + decoder.decode()).trim();
+    if (last.startsWith('data:')) yield last.slice(5).trim();
   } finally {
     reader.releaseLock();
   }
@@ -786,15 +789,23 @@ export function appendToLastToolResult(messages: Array<{ role: string; content?:
  *
  * A complete reply always ends with something: `[DONE]`, a finish reason
  * (Chat Completions), or `message_stop` / a stop reason (Messages). A body that
- * ended with none of them and no tool call was cut off. Tool calls are left to
- * ToolArgsGate, which already refuses arguments that were not finished.
+ * ended with none of them and no tool call was cut off (`endedEarly`). One
+ * that ended so with a tool call is reported as `stopped`, and ToolArgsGate
+ * refuses any call whose arguments that stream left unreadable or empty (cut
+ * off as `stopped`): never run on whatever happened to arrive. A call whose
+ * arguments are complete JSON is taken as written.
  */
 export const STREAM_CUT_OFF =
   'The reply stopped part-way: the connection closed before the model finished, so what arrived is not the whole answer. Try again.';
 
-/** Whether a streamed reply ended without any sign that it was complete. */
+/** Whether a stream ended without any sign that the reply was complete. */
+export function streamStopped(r: { sawEnd: boolean; finished: boolean; hitLength: boolean }): boolean {
+  return !r.sawEnd && !r.finished && !r.hitLength;
+}
+
+/** Whether a streamed text reply (no tool call) ended without any sign that it was complete. */
 export function endedEarly(r: { sawEnd: boolean; finished: boolean; hitLength: boolean; toolCalls: number }): boolean {
-  return !r.sawEnd && !r.finished && !r.hitLength && r.toolCalls === 0;
+  return streamStopped(r) && r.toolCalls === 0;
 }
 
 /** The reasoning in one streamed delta, whichever name the provider used, or ''. */

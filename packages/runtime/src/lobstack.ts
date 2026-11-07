@@ -51,6 +51,7 @@ import {
   reasoningOf,
   recheckReoffered,
   endedEarly,
+  streamStopped,
   STREAM_CUT_OFF,
   controlSignal,
   describeError,
@@ -1086,7 +1087,7 @@ class LobstackSession implements RuntimeSession {
     return { costUsd: 0, basis: 'unpriced' };
   }
 
-  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; stopped: boolean }> {
     const started = Date.now();
     this.controller = new AbortController();
 
@@ -1291,7 +1292,7 @@ class LobstackSession implements RuntimeSession {
     }
 
     await this.emitUsage(meter, metered, started, false, routeOf());
-    return { text, toolCalls: [...calls.values()], hitLength, finished };
+    return { text, toolCalls: [...calls.values()], hitLength, finished, stopped: streamStopped({ sawEnd, finished, hitLength }) };
   }
 
   private async emitUsage(meter: Meter, metered: LobstackUsageExtension | null, started: number, incomplete: boolean, route: RouteInfo): Promise<void> {
