@@ -13,7 +13,7 @@ import {
   type LocalToolSpec,
   type StartSessionSpec,
 } from '@harness/core';
-import { COPILOT_BUILTIN_TOOL_NAMES, createMockRuntime } from '@harness/runtime';
+import { COPILOT_BUILTIN_TOOL_NAMES, canValidate, createMockRuntime, strictParameters } from '@harness/runtime';
 import { openStore, type Store } from '@harness/store';
 import { EventBus } from './bus.js';
 import { buildChannelTools } from './channelTools.js';
@@ -139,6 +139,25 @@ describe('the tool list and the families the prompt describes', () => {
     ];
     expect(names).toContain('read_library_file');
     expect(names.filter((n) => COPILOT_BUILTIN_TOOL_NAMES.has(n))).toEqual([]);
+  });
+
+  /*
+   * Every call's arguments are checked against its tool's schema before it
+   * runs (runtime toolArgs.ts), and a schema the validator cannot read is not
+   * checked at all. So every harness tool's schema must be readable. Strict
+   * mode (what OpenAI decodes against) is offered only to a tool already
+   * closed at the top, so it can never change what a tool accepts.
+   */
+  it('gives every tool a schema the argument check can read', () => {
+    const { store, bus } = world();
+    const bot = store.bots.create({ name: 'Prospecting', role: '', systemPrompt: '' });
+    const sales = store.channels.create({ kind: 'channel', name: 'sales', memberBotIds: [bot.id] });
+    const thread = store.threads.create({ channelId: sales.id, botId: bot.id, title: '' });
+    const tools = everyTool(store, bus, bot, thread.id);
+    expect(tools.length).toBeGreaterThan(20);
+    expect(tools.filter((t) => !canValidate(t.parameters ?? { type: 'object', properties: {} })).map((t) => t.name)).toEqual([]);
+    const strict = tools.filter((t) => strictParameters(t.parameters ?? { type: 'object', properties: {} }));
+    for (const t of strict) expect(t.parameters?.additionalProperties, t.name).toBe(false);
   });
 
   it('spells the local server the way the orchestrator does', () => {

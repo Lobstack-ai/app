@@ -2805,6 +2805,7 @@ export class Orchestrator {
           // Provisional: the runtime's own read-only flag arrives with the
           // permission ask. Defaulting to false is the safe direction.
           isReadOnly: false,
+          ...(event.argCheck ? { argCheck: event.argCheck } : {}),
         });
         active.openToolSteps.set(event.toolCallId, {
           stepId: step.id,

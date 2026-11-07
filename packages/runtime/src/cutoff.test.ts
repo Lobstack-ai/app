@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createByokRuntime } from './byok.js';
 import { createLobstackRuntime } from './lobstack.js';
-import { RepeatFailureGuard, takeCutOffCalls, type WireToolCall } from './wire.js';
+import { ToolArgsGate } from './toolArgs.js';
+import { RepeatFailureGuard, type WireToolCall } from './wire.js';
 import type { LocalToolSpec, RuntimeEvent, StartSessionSpec } from '@harness/core';
 
 /*
@@ -11,8 +12,8 @@ import type { LocalToolSpec, RuntimeEvent, StartSessionSpec } from '@harness/cor
  * A research bot on the Gateway wrote a whole document into one tool call, the
  * reply hit the output limit mid-argument, the arguments parsed to null, the
  * tool said "title was empty", and the model did the same thing again -- twelve
- * times, at about thirty cents a call. See "THE LOOP THIS SECTION ENDS" in
- * wire.ts for what changed.
+ * times, at about thirty cents a call. See "THE LOOP THE CUT-OFF PATH ENDS" in
+ * toolArgs.ts for what changed.
  */
 
 function sse(frames: unknown[]): ReadableStream<Uint8Array> {
@@ -164,13 +165,14 @@ describe('a tool call cut off at the length limit (the Gateway engine)', () => {
   });
 
   it('stops a tool that answers the same error three times, even with readable arguments', async () => {
-    // The original symptom exactly: arguments that parse to null, and a
-    // handler that says "title was empty" every time.
+    // The original symptom: arguments the schema accepts, and a handler that
+    // says "title was empty" every time. (`{}` no longer reaches the handler:
+    // it is missing both required fields, so the schema check answers it.)
     const ran: unknown[] = [];
     const bodies: Record<string, unknown>[] = [];
     const rt = createLobstackRuntime({
       apiKey: 'lsk_live_test',
-      fetchImpl: gateway(bodies, (round) => ok(sse([call(`c${round}`, 'post_document', '{}'), USAGE]))),
+      fetchImpl: gateway(bodies, (round) => ok(sse([call(`c${round}`, 'post_document', '{"title":"","markdown":""}'), USAGE]))),
     });
     const tool = { ...postDocument(ran), readOnly: true };
     const s = await rt.startSession(SPEC([tool]));
@@ -254,22 +256,27 @@ describe('a tool call cut off at the length limit (bring your own key, Anthropic
   });
 });
 
-describe('takeCutOffCalls and RepeatFailureGuard', () => {
+describe('reading cut-off calls (ToolArgsGate.take) and RepeatFailureGuard', () => {
   const c = (id: string, args: string): WireToolCall => ({ id, type: 'function', function: { name: 't', arguments: args } });
+  const reason = (g: ToolArgsGate, call: WireToolCall) => {
+    const v = g.check(call, undefined);
+    return v.ok ? null : v.stepError;
+  };
 
   it('leaves good calls and argument-free calls alone', () => {
+    const g = new ToolArgsGate();
     const calls = [c('a', '{"x":1}'), c('b', ''), c('d', '{}')];
-    expect(takeCutOffCalls(calls, false).size).toBe(0);
+    g.take(calls, { hitLength: false, finished: true });
     expect(calls.map((x) => x.function.arguments)).toEqual(['{"x":1}', '', '{}']);
+    expect(calls.map((x) => g.check(x, undefined).ok)).toEqual([true, true, true]);
   });
 
   it('marks an unclosed object as cut off even without a length signal, and junk as invalid', () => {
+    const g = new ToolArgsGate();
     const calls = [c('a', '{"x":"abc'), c('b', 'not json'), c('d', 'null'), c('e', '[1]')];
-    const out = takeCutOffCalls(calls, false);
-    expect(out.get('a')).toBe('length');
-    expect(out.get('b')).toBe('invalid');
-    expect(out.get('d')).toBe('invalid');
-    expect(out.get('e')).toBe('invalid');
+    g.take(calls, { hitLength: false, finished: false });
+    expect(reason(g, calls[0]!)).toMatch(/length limit/);
+    for (const x of calls.slice(1)) expect(reason(g, x)).toMatch(/not valid JSON/);
     expect(calls.every((x) => x.function.arguments === '{}')).toBe(true);
   });
 

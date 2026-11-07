@@ -422,6 +422,8 @@ export interface ToolCallRow {
   simulated?: number;
   /** Migration 43. */
   trust?: string | null;
+  /** Migration 56. */
+  arg_check?: string | null;
 }
 
 export interface ApprovalRow {
@@ -1087,6 +1089,7 @@ export function toToolCall(r: ToolCallRow): ToolCall {
     createdAt: str(r.created_at),
     simulated: intToBool(r.simulated ?? 0),
     trust: r.trust === 'external' ? 'external' : 'internal',
+    ...(r.arg_check === 'repaired' || r.arg_check === 'invalid' || r.arg_check === 'retried' ? { argCheck: r.arg_check } : {}),
   };
 }
 
@@ -1105,6 +1108,7 @@ export function fromToolCall(t: ToolCall): ToolCallRow {
     created_at: t.createdAt,
     simulated: boolToInt(t.simulated ?? false),
     trust: t.trust ?? 'internal',
+    arg_check: t.argCheck ?? null,
   };
 }
 

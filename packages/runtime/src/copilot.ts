@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 
 import { CopilotClient, RuntimeConnection, defineTool } from '@github/copilot-sdk';
+import { ParsedArgsGate } from './toolArgs.js';
 import type {
   CopilotClientOptions,
   CopilotSession,
@@ -38,6 +39,7 @@ import type {
   SessionConfig,
   SessionEvent,
   Tool,
+  ToolResultObject,
 } from '@github/copilot-sdk';
 
 import {
@@ -57,7 +59,7 @@ import {
   type StartSessionSpec,
 } from '@harness/core';
 
-import { connectorNote, detailForCall, intentionForCall, irreversibleWord, kindFor, targetForCall } from './wire.js';
+import { NO_PARAMETERS, connectorNote, detailForCall, intentionForCall, irreversibleWord, kindFor, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -276,6 +278,8 @@ class PermissionBridge {
      * model and this carries the truth to the daemon.
      */
     private readonly simulated: Map<string, string> = new Map(),
+    /** Every call to one of our tools is checked against its schema (toolArgs.ts). */
+    private readonly args: ParsedArgsGate = argsGateFor(localTools),
   ) {}
 
   readonly handler: PermissionHandler = async (request: PermissionRequest) => {
@@ -302,6 +306,11 @@ class PermissionBridge {
     const local = custom ? this.localTools.find((t) => t.name === custom.toolName) : undefined;
     if (custom && local) {
       const args: unknown = custom.args ?? null;
+      // A call that does not fit its schema is refused here, before any card:
+      // nobody is asked to approve a call that would never run. The model reads
+      // what was wrong; the step shows it (SessionStream, tool.execution_complete).
+      const verdict = this.args.check(custom.toolCallId ?? requestId, local.name, args);
+      if (verdict && !verdict.ok) return { kind: 'reject', feedback: verdict.message };
       const body = await detailForCall(local, args, ask.detail);
       // Nothing that could be shown, so nothing to approve. See `detailFor`.
       if (!body.ok) return { kind: 'reject', feedback: body.error };
@@ -593,9 +602,12 @@ class SessionStream {
     private readonly localToolNames: ReadonlySet<string>,
     /** Dry-run answers by tool call id. See `PermissionBridge`. */
     private readonly simulated: Map<string, string> = new Map(),
+    /** The argument check, shared with the bridge and the handlers; per turn, like the other engines. */
+    private readonly args: ParsedArgsGate = new ParsedArgsGate(() => undefined),
   ) {}
 
   beginTurn(): Promise<void> {
+    this.args.begin();
     return new Promise<void>((resolve) => {
       this.settleTurn = resolve;
     });
@@ -653,12 +665,16 @@ class SessionStream {
           q.push({ toolCallId, server: mcpServerName, tool: mcpToolName ?? toolName });
           this.openMcp.set(toolName, q);
         }
+        const local = !mcpServerName && this.localToolNames.has(toolName);
+        // Judged here only when the start carries the arguments; otherwise the ask or the handler judges it.
+        const verdict = local && event.data.arguments !== undefined ? this.args.check(toolCallId, toolName, event.data.arguments) : null;
         this.bus.emit({
           type: 'tool_start',
           toolCallId,
-          server: mcpServerName ?? (this.localToolNames.has(toolName) ? 'harness' : 'builtin'),
+          server: mcpServerName ?? (local ? 'harness' : 'builtin'),
           tool: mcpToolName ?? toolName,
           args: event.data.arguments,
+          ...(verdict?.argCheck ? { argCheck: verdict.argCheck } : {}),
         });
         return;
       }
@@ -670,6 +686,12 @@ class SessionStream {
         if (simulated !== undefined) {
           this.simulated.delete(toolCallId);
           this.bus.emit({ type: 'tool_end', toolCallId, ok: true, result: simulated, simulated: true });
+          return;
+        }
+        /* Refused for its arguments (bridge or handler): a failure, never a success, whatever the SDK calls it. */
+        const verdict = this.args.verdictFor(toolCallId);
+        if (verdict && !verdict.ok) {
+          this.bus.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: verdict.stepError });
           return;
         }
         this.bus.emit({
@@ -824,7 +846,16 @@ export const COPILOT_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   'tool_search_tool', 'read_inbox', 'send_inbox', 'code_review', 'session_store_sql',
 ]);
 
-function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>): Tool<unknown>[] {
+/** The argument check for our own tools; any other tool is the SDK's to judge. */
+function argsGateFor(specs: readonly LocalToolSpec[]): ParsedArgsGate {
+  return new ParsedArgsGate((name) => {
+    const spec = specs.find((t) => t.name === name);
+    return spec ? (spec.parameters ?? NO_PARAMETERS) : undefined;
+  });
+}
+
+/** Exported for its test (toolArgs.test.ts). */
+export function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>, gate: ParsedArgsGate = argsGateFor(specs)): Tool<unknown>[] {
   return specs.map((spec) =>
     defineTool(spec.name, {
       description: spec.description,
@@ -833,6 +864,16 @@ function toSdkTools(specs: LocalToolSpec[], shown: Map<string, string>): Tool<un
       handler: (args: unknown, invocation) => {
         const detail = shown.get(invocation.toolCallId);
         shown.delete(invocation.toolCallId);
+        // The SDK parses the arguments; whether they fit the schema is ours to
+        // check. Usually the permission ask has refused a bad call already; a
+        // read-only tool has no ask, and a session-wide approval skips it, so
+        // the handler checks too. A call that does not fit is a failure, with
+        // what was wrong for the model, and is never run.
+        const verdict = gate.check(invocation.toolCallId, spec.name, args);
+        if (verdict && !verdict.ok) {
+          const failed: ToolResultObject = { textResultForLlm: verdict.message, resultType: 'failure', error: verdict.stepError };
+          return Promise.resolve(failed);
+        }
         return spec.handler(args, detail === undefined ? undefined : { detail });
       },
       // The only place a tool name may decide anything: our own declaration of
@@ -984,11 +1025,12 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     bridge: PermissionBridge,
     stream: SessionStream,
     shown: Map<string, string>,
+    args: ParsedArgsGate,
   ): SessionConfig & ResumeSessionConfig {
     return {
       clientName: opts.clientName ?? DEFAULT_CLIENT_NAME,
       model: spec.model,
-      tools: toSdkTools(spec.localTools, shown),
+      tools: toSdkTools(spec.localTools, shown, args),
       mcpServers: toSdkMcpServers(spec.mcpServers),
       systemMessage: { mode: 'append', content: spec.systemPrompt },
       onPermissionRequest: bridge.handler,
@@ -1029,16 +1071,19 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     const bus = new EventBus();
     const shown = new Map<string, string>();
     const simulated = new Map<string, string>();
-    const bridge = new PermissionBridge(bus, spec.localTools, shown, simulated);
+    /* One argument check per session, seen from the start, the ask and the handler alike. */
+    const args = argsGateFor(spec.localTools);
+    const bridge = new PermissionBridge(bus, spec.localTools, shown, simulated, args);
     const stream = new SessionStream(
       bus,
       spec.model,
       new Set(spec.localTools.map((t) => t.name)),
       simulated,
+      args,
     );
     let session: CopilotSession;
     try {
-      session = await open(baseConfig(spec, bridge, stream, shown));
+      session = await open(baseConfig(spec, bridge, stream, shown, args));
     } catch (err) {
       // No session exists yet, so there is no stream to put an error event on.
       // The caller awaited this promise; give it a message it can show.
