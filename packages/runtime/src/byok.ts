@@ -51,6 +51,8 @@ import { describeRefusal, fetchRetrying } from './retry.js';
 import { newMeter, readAnthropicUsage, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
+  endedEarly,
+  STREAM_CUT_OFF,
   controlSignal,
   describeError,
   freshState,
@@ -1367,9 +1369,13 @@ class ByokSession implements RuntimeSession {
     const calls = new Map<number, WireToolCall>();
     let hitLength = false;
     let finished = false;
+    let sawEnd = false;
 
     for await (const event of sseEvents(body)) {
-      if (event === '[DONE]') break;
+      if (event === '[DONE]') {
+        sawEnd = true;
+        break;
+      }
       let frame: {
         choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
         usage?: unknown;
@@ -1413,6 +1419,8 @@ class ByokSession implements RuntimeSession {
       }
     }
 
+    /* Thrown here, so callModel still reports what the vendor read and will bill (see `meter`). */
+    if (endedEarly({ sawEnd, finished, hitLength, toolCalls: calls.size })) throw new Error(STREAM_CUT_OFF);
     return {
       text,
       hitLength,
@@ -1443,6 +1451,7 @@ class ByokSession implements RuntimeSession {
     const thinkingAt = new Map<number, AnthropicThinking>();
     let hitLength = false;
     let finished = false;
+    let sawEnd = false;
 
     for await (const event of sseEvents(body)) {
       let frame: {
@@ -1518,6 +1527,10 @@ class ByokSession implements RuntimeSession {
           }
           break;
         }
+        case 'message_stop': {
+          sawEnd = true;
+          break;
+        }
         case 'message_delta': {
           if (frame.delta?.stop_reason === 'max_tokens') hitLength = true;
           else if (frame.delta?.stop_reason) finished = true;
@@ -1547,6 +1560,7 @@ class ByokSession implements RuntimeSession {
       hitLength = true;
     }
     open.clear();
+    if (endedEarly({ sawEnd, finished, hitLength, toolCalls: calls.length })) throw new Error(STREAM_CUT_OFF);
 
     const thinking = [...thinkingAt.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b);
     return { text, hitLength, finished, toolCalls: calls, ...(thinking.length ? { thinking } : {}) };

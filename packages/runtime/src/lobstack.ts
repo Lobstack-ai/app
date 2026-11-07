@@ -49,6 +49,8 @@ import { cleanRunId, RunFinisher, runIdHeaders } from './runFinish.js';
 import { newMeter, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
+  endedEarly,
+  STREAM_CUT_OFF,
   controlSignal,
   describeError,
   freshState,
@@ -1180,10 +1182,14 @@ class LobstackSession implements RuntimeSession {
     let hitLength = false;
     /* The model said it was done (any stop reason but the length limit); see ToolArgsGate.take. */
     let finished = false;
+    let sawEnd = false;
 
     try {
       for await (const event of sseEvents(res.body!)) {
-        if (event === '[DONE]') break;
+        if (event === '[DONE]') {
+          sawEnd = true;
+          break;
+        }
         let frame: {
           choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
           usage?: unknown;
@@ -1244,6 +1250,11 @@ class LobstackSession implements RuntimeSession {
     // Gateway did not name, not an answer. Say so instead of "No reply".
     if (!text && calls.size === 0 && !meter.seen) {
       throw new Error('The model sent back nothing. Try again, and send a report if it keeps happening.');
+    }
+    /* Half an answer is not an answer (wire.ts STREAM_CUT_OFF). What was read is still counted. */
+    if (endedEarly({ sawEnd, finished, hitLength, toolCalls: calls.size })) {
+      if (meter.seen) await this.emitUsage(meter, metered, started, true, routeOf());
+      throw new Error(STREAM_CUT_OFF);
     }
 
     await this.emitUsage(meter, metered, started, false, routeOf());

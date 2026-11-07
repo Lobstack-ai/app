@@ -742,6 +742,29 @@ export function appendToLastToolResult(messages: Array<{ role: string; content?:
   return false;
 }
 
+/*
+ * A REPLY WHOSE STREAM STOPPED IS NOT A REPLY (trajectory fuzz, 2026-11-06).
+ *
+ * A stream that fails says so: an error frame, or a read that throws. A stream
+ * whose body simply ends -- a proxy closing the connection cleanly, a host
+ * restarting -- said nothing, and whatever text had arrived was stored as the
+ * model's whole answer: half a sentence, presented as finished. The engines
+ * already refuse an error frame for exactly this reason ("the difference
+ * between 'the model failed' and a silently truncated answer").
+ *
+ * A complete reply always ends with something: `[DONE]`, a finish reason
+ * (Chat Completions), or `message_stop` / a stop reason (Messages). A body that
+ * ended with none of them and no tool call was cut off. Tool calls are left to
+ * ToolArgsGate, which already refuses arguments that were not finished.
+ */
+export const STREAM_CUT_OFF =
+  'The reply stopped part-way: the connection closed before the model finished, so what arrived is not the whole answer. Try again.';
+
+/** Whether a streamed reply ended without any sign that it was complete. */
+export function endedEarly(r: { sawEnd: boolean; finished: boolean; hitLength: boolean; toolCalls: number }): boolean {
+  return !r.sawEnd && !r.finished && !r.hitLength && r.toolCalls === 0;
+}
+
 /** The reasoning in one streamed delta, whichever name the provider used, or ''. */
 export function reasoningOf(delta: StreamChoiceDelta): string {
   const r = delta.reasoning_content ?? delta.reasoning;
