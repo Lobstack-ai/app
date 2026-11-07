@@ -85,6 +85,14 @@ describe('the MCP client', () => {
     expect(pool.find(`beta${NS}list_files`)?.server).toBe('beta');
   });
 
+  it('lists servers in configured order, not in the order they finished connecting', async () => {
+    // The tool list opens the prompt the provider caches, so it has to be the
+    // same bytes every session. `slow` is configured first and answers last.
+    const pool = await connect([stdioSpec('slow', { env: { ECHO_DELAY_MS: '300' } }), stdioSpec('fast')]);
+    expect([...new Set(pool.tools().map((t) => t.server))]).toEqual(['slow', 'fast']);
+    expect(pool.status().map((s) => s.name)).toEqual(['slow', 'fast']);
+  });
+
   it('honours a tool allow-list', async () => {
     const pool = await connect([stdioSpec('echo', { tools: ['list_files'] })]);
     expect(pool.tools().map((t) => t.tool)).toEqual(['list_files']);

@@ -363,6 +363,13 @@ export class McpPool {
   private readonly servers = new Map<string, Connected>();
   private readonly failures = new Map<string, string>();
   private readonly startLogs = new Map<string, StartLog>();
+  /**
+   * The servers in the order they were configured. Servers connect in
+   * parallel, so the maps above fill in whichever order they happen to answer;
+   * listing by this instead keeps the tool list -- the very start of the
+   * prompt the provider caches -- byte-identical between sessions.
+   */
+  private order: string[] = [];
   private closed = false;
 
   static async connect(
@@ -371,6 +378,7 @@ export class McpPool {
     opts: { timeoutMs?: number } = {},
   ): Promise<McpPool> {
     const pool = new McpPool();
+    pool.order = specs.map((s) => safeName(s.name));
     const timeout = opts.timeoutMs ?? CONNECT_TIMEOUT_MS;
     // In parallel: a slow connector must not delay the others, and a stdio
     // server that never starts should cost one timeout, not N of them.
@@ -453,17 +461,27 @@ export class McpPool {
   }
 
   tools(): McpTool[] {
-    return [...this.servers.values()].flatMap((s) => s.tools);
+    return this.inOrder(this.servers).flatMap(([, s]) => s.tools);
+  }
+
+  /** A map's entries in configured order; anything not configured keeps its place after them. */
+  private inOrder<V>(m: Map<string, V>): [string, V][] {
+    const rank = (name: string) => {
+      const i = this.order.indexOf(name);
+      return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    // Array.prototype.sort is stable, so equal ranks keep insertion order.
+    return [...m.entries()].sort(([a], [b]) => rank(a) - rank(b));
   }
 
   status(): McpServerStatus[] {
     return [
-      ...[...this.servers.entries()].map(([name, s]) => ({
+      ...this.inOrder(this.servers).map(([name, s]) => ({
         name,
         connected: true,
         toolCount: s.tools.length,
       })),
-      ...[...this.failures.entries()].map(([name, error]) => {
+      ...this.inOrder(this.failures).map(([name, error]) => {
         const startLog = this.startLogs.get(name);
         return {
           name,
