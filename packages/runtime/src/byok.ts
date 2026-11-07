@@ -51,6 +51,7 @@ import { describeRefusal, fetchRetrying } from './retry.js';
 import { newMeter, readAnthropicUsage, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
+  recheckReoffered,
   endedEarly,
   STREAM_CUT_OFF,
   controlSignal,
@@ -630,10 +631,14 @@ class ByokSession implements RuntimeSession {
 
     // Re-offer anything this session died holding, ahead of any new send.
     if (state.pending.length > 0) {
-      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p))).then(
-        () => undefined,
-        () => undefined,
-      );
+      /* Every call answered first, then one model call for the turn: the transcript needs every
+         tool_call_id answered before the next request, and two follow-ups would race on it. */
+      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p)))
+        .then(() => this.finishResumedTurn())
+        .then(
+          () => undefined,
+          () => undefined,
+        );
     }
   }
 
@@ -781,6 +786,15 @@ class ByokSession implements RuntimeSession {
     });
     this.save();
 
+    await this.toolLoop();
+  }
+
+  /**
+   * Model call, tools, model call, until it stops asking: the rest of a turn
+   * once its prompt is in the transcript. Also how a turn a restart cut short
+   * is finished (`finishResumedTurn`), so the model can still use tools there.
+   */
+  private async toolLoop(): Promise<void> {
     try {
       for (let round = 0; round < this.maxToolRounds; round += 1) {
         const result = await this.callModel();
@@ -1156,7 +1170,7 @@ class ByokSession implements RuntimeSession {
       toolCallId: p.call.id,
       server: remote ? remote.server : 'local',
       tool: remote ? remote.tool : name,
-      args: parsed,
+      args: p.ask.args ?? parsed,
     });
     const decision = await this.park(p.ask);
     if (this.closed) return;
@@ -1169,21 +1183,26 @@ class ByokSession implements RuntimeSession {
       this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {
-      // The ask survived the restart, so what the person saw did too.
-      await this.runCleared(p.call, name, local, remote, parsed, { detail: p.ask.detail });
-      this.flushToolImages();
+      // Exactly what the person approved, and only if the tool still takes it (wire.ts `recheckReoffered`).
+      const fresh = recheckReoffered(p.ask, { name, local, remote });
+      if (!fresh.ok) {
+        this.pushToolResult(p.call, fresh.message);
+        this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: fresh.message, notRun: true });
+      } else {
+        // The ask survived the restart, so what the person saw did too.
+        await this.runCleared(p.call, name, local, remote, fresh.args, { detail: p.ask.detail });
+        this.flushToolImages();
+      }
     }
+  }
 
-    // Finish the turn the crash interrupted: the model still owes an answer.
-    try {
-      const result = await this.callModel();
-      this.state.messages.push({ role: 'assistant', content: result.text });
-      this.emit({ type: 'message', text: result.text });
-      this.save();
-      this.emit({ type: 'idle' });
-    } catch (err) {
-      this.emit({ type: 'error', message: describeError(err) });
-    }
+  /** The turn a restart cut short, finished as a turn: the model may still need tools. */
+  private async finishResumedTurn(): Promise<void> {
+    if (this.closed) return;
+    this.cancelled = false;
+    this.watch.begin();
+    this.args.begin();
+    await this.toolLoop();
   }
 
   /* -------------------------------------------------------------- */

@@ -29,7 +29,7 @@ import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, Runti
 import { TOOL_FAMILIES, UNTRUSTED_LOCAL_TOOLS, wrapSavedNotes, wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
-import { strictParameters } from './toolArgs.js';
+import { argProblems, strictParameters } from './toolArgs.js';
 import { createHash } from 'node:crypto';
 
 /* ------------------------------------------------------------------ */
@@ -266,6 +266,38 @@ export function callFingerprint(args: unknown, schema: unknown): string {
   const a = createHash('sha256').update(canonical(args)).digest('hex').slice(0, 12);
   const s = createHash('sha256').update(canonical(schema)).digest('hex').slice(0, 12);
   return `a${a}.s${s}`;
+}
+
+/**
+ * A call re-offered after a restart, checked against the tool as it is now
+ * (`reoffer` on the Gateway and BYOK engines).
+ *
+ * The person approved one call: these arguments, to this tool as it was then.
+ * A connector is another process, and the one running after the restart may
+ * have a different tool under the same name. So the call runs with exactly
+ * the arguments on the card (`ask.args`), only if they still fit the tool's
+ * current schema, and, for a connector, only if the fingerprint the card was
+ * approved against (`callFingerprint`: arguments and schema) still matches.
+ * Otherwise it is not made, and the model and the trace say why. Refusing,
+ * not asking again: the turn the card belonged to is over.
+ */
+export function recheckReoffered(
+  ask: Pick<PermissionAsk, 'args' | 'fingerprint'>,
+  tool: { name: string; local?: LocalToolSpec | undefined; remote?: Pick<McpTool, 'server' | 'tool' | 'parameters'> | undefined },
+): { ok: true; args: unknown } | { ok: false; message: string } {
+  const label = tool.remote ? `${tool.remote.tool} on ${tool.remote.server}` : tool.name;
+  if (ask.args === undefined || ask.args === null) {
+    return { ok: false, message: `Not run: what was approved for ${label} was not kept across the restart. Ask again if it is still wanted.` };
+  }
+  const schema = tool.local ? (tool.local.parameters ?? NO_PARAMETERS) : tool.remote?.parameters;
+  const problems = argProblems(schema, ask.args);
+  if (problems.length > 0) {
+    return { ok: false, message: `Not run: ${label} no longer takes the approved arguments (${problems.join('; ')}). Ask again if it is still wanted.` };
+  }
+  if (tool.remote && callFingerprint(ask.args, tool.remote.parameters) !== ask.fingerprint) {
+    return { ok: false, message: `Not run: ${label} changed since it was approved, so that approval no longer covers it. Ask again if it is still wanted.` };
+  }
+  return { ok: true, args: ask.args };
 }
 
 /** Stable JSON: object keys sorted at every depth, array order preserved. */

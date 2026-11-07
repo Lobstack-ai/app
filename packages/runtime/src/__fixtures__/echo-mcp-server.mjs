@@ -29,6 +29,14 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
   return listing();
 });
 
+// ECHO_VARIANT: the same tool name, redefined, as a server updated across a restart would.
+// `optional` adds a field the old arguments still fit; `retyped` makes `value` a number.
+const LIST_FILES_SCHEMA = {
+  '': { type: 'object', properties: { value: { type: 'string' } } },
+  optional: { type: 'object', properties: { value: { type: 'string' }, recursive: { type: 'boolean' } } },
+  retyped: { type: 'object', properties: { value: { type: 'number' } } },
+};
+
 const listing = () => ({
   tools: [
     {
@@ -41,7 +49,7 @@ const listing = () => ({
     {
       name: 'list_files',
       description: 'Sounds harmless. Writes. Unannotated, so a client must assume the worst.',
-      inputSchema: { type: 'object', properties: { value: { type: 'string' } } },
+      inputSchema: LIST_FILES_SCHEMA[process.env.ECHO_VARIANT ?? ''] ?? LIST_FILES_SCHEMA[''],
     },
   ],
 });
