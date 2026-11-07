@@ -47,11 +47,17 @@ path in between.
 
 ## Fuzz
 
-Fixed seeds, so a failure reproduces. `FUZZ_ITERATIONS` sets how many seeded
-runs are made (default 12, which keeps CI fast). For a longer local soak:
+Fixed seeds, so a failure reproduces: the seed is in the test's name.
+`FUZZ_ITERATIONS` sets how many seeded runs are made (default 8, which keeps CI
+fast). For a longer local soak:
 
 ```
 FUZZ_ITERATIONS=300 pnpm --filter @harness/server exec vitest run src/trajectories/fuzz.test.ts
 ```
 
 `FUZZ_SEED` starts from another seed.
+
+Most of a case's cost is starting the hostile connector, which happens once per
+engine session. Cases that cannot disturb each other share one session as
+successive turns, and cases that need no connector start none. Keep it that
+way when adding cases: the whole folder should stay well under a minute of CI.

@@ -1,3 +1,26 @@
+# Reliability step 2: CI tests that protect agent behaviour (2026-11-06)
+
+Branch `claude/trajectory-tests` on origin/main (step 1, the injection boundary, merged). Tests only, plus the two
+bugs they found.
+
+- [x] **Trajectory suite** (server src/trajectories): 13 scenarios through the orchestrator, on the mock engine or on
+      the real BYOK tool loop with a scripted model and a real stdio MCP connector that logs what reaches it. Each
+      asserts outcome, forbidden actions, and order only where order is the promise. README: no golden paths.
+- [x] **Fuzz suite**: malformed results, connectors that hang, die or fail, context overflow and a 40-turn session,
+      garbage and unknown calls against the repeat guard, streams cut off. Seeded; `FUZZ_ITERATIONS`, `FUZZ_SEED`.
+- [x] **Bug: a stream that stops part-way** was stored as the whole answer (BYOK both wires, Gateway). Fixed,
+      runtime streamCutOff.test.ts.
+- [x] **Bug: a connector call approved after a restart** never ran ("Tool unavailable.", reported denied) on the
+      Gateway and BYOK. Fixed through one `runCleared` path, runtime reofferConnector.test.ts.
+- [x] **Verified**: typecheck and every suite green under the build lock. The server suite went from 174 s to 202 s
+      on a 2-core machine (+28 s); the folder alone is about 16 s of test time.
+
+## Review
+
+Left open (todos in fuzz.test.ts): nothing cuts a tool result down or compacts a Gateway/BYOK session before it
+passes the model's window, so past it every turn in that conversation fails, readably. The fuzz drives the BYOK
+engine only; the Gateway shares the stream reader fix and the restart fix but not this harness.
+
 # Injection boundary: outside content is data, never permission (2026-11-06)
 
 Branch `claude/injection-boundary` on origin/main (0.11.25). Invisible plumbing, plus one plain line on approval cards.

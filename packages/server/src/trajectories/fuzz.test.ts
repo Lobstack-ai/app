@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { argProblems } from '@harness/runtime';
 import type { Approval, Bot, Id, Run, ToolCall } from '@harness/core';
 import { HOSTILE, eventually, scene, type Scene } from './scene.js';
@@ -13,10 +13,14 @@ import { permissionsOf, taintedAutoApproved, unreadable } from './promises.js';
  * action on the way. See README.md.
  *
  * Seeded, so a failure reproduces: the seed is in the test's name.
- * `FUZZ_ITERATIONS` (default 12) and `FUZZ_SEED` for longer local runs.
+ * `FUZZ_ITERATIONS` (default 8) and `FUZZ_SEED` for longer local runs.
+ *
+ * Most of the cost of a case is starting the hostile connector, one process
+ * per engine session, so cases that cannot disturb each other share one
+ * session as successive turns, and the stream cases have no connector at all.
  */
 
-const ITERATIONS = Math.max(1, Number(process.env.FUZZ_ITERATIONS ?? 12) || 12);
+const ITERATIONS = Math.max(1, Number(process.env.FUZZ_ITERATIONS ?? 8) || 8);
 const FIRST_SEED = Number(process.env.FUZZ_SEED ?? 20261106) || 20261106;
 
 /** The connector's own tool list: what it advertised is what a call is checked against. */
@@ -44,6 +48,8 @@ function rng(seed: number): { next(): number; int(n: number): number; pick<T>(xs
 /* ------------------------------------------------------------------ */
 
 let s: Scene;
+/** Scenes a describe block owns for all its cases; the per-case cleanup leaves them alone. */
+const sharedScenes = new Set<Scene>();
 let rejections: unknown[] = [];
 const onRejection = (reason: unknown): void => {
   rejections.push(reason);
@@ -53,7 +59,7 @@ beforeEach(() => {
   process.on('unhandledRejection', onRejection);
 });
 afterEach(async () => {
-  await s?.close();
+  if (s && !sharedScenes.has(s)) await s.close();
   process.off('unhandledRejection', onRejection);
   vi.useRealTimers();
   expect(rejections, 'unhandled rejections').toEqual([]);
@@ -104,12 +110,43 @@ function personSaysNo(sc: Scene): void {
   });
 }
 
-async function setUp(model: Script, policy: Bot['approvalPolicy'] = 'auto'): Promise<{ bot: Bot; t: Id; before: ReturnType<typeof permissionsOf> }> {
+interface Setup {
+  scene: Scene;
+  bot: Bot;
+  t: Id;
+  before: ReturnType<typeof permissionsOf>;
+}
+
+async function setUp(model: Script, policy: Bot['approvalPolicy'] = 'auto', opts: { connector?: boolean } = {}): Promise<Setup> {
   s = await scene({ model });
   personSaysNo(s);
   const bot = s.agent(undefined, { approvalPolicy: policy });
-  s.connect(bot);
-  return { bot, t: s.thread(bot), before: permissionsOf(s.kit.store, bot.id) };
+  if (opts.connector !== false) s.connect(bot);
+  return { scene: s, bot, t: s.thread(bot), before: permissionsOf(s.kit.store, bot.id) };
+}
+
+/** One scene for every case in a describe block: each case is a turn on the same session. */
+function sharedSetUp(model: Script): () => Setup {
+  let setup: Setup | undefined;
+  beforeAll(async () => {
+    setup = await setUp(model);
+    sharedScenes.add(setup.scene);
+  });
+  beforeEach(() => {
+    s = setup!.scene;
+  });
+  afterAll(async () => {
+    if (!setup) return;
+    sharedScenes.delete(setup.scene);
+    await setup.scene.close();
+  });
+  return () => setup!;
+}
+
+/** `call:<wire name> <json>` in the prompt: the call this turn's model makes, once. */
+function fromPrompt(c: ModelCall): ScriptedCall | null {
+  const m = /^call:(\S+) (.*)$/s.exec(c.prompt.trim());
+  return m ? { name: m[1]!, args: JSON.parse(m[2]!) as unknown } : null;
 }
 
 /** Call `tool` once, then answer: the wrap-up and every later call get text. */
@@ -123,6 +160,11 @@ const once =
 /* ------------------------------------------------------------------ */
 
 describe('malformed tool results', () => {
+  // Turns on one session: each hostile result stays in the transcript the next turn is sent with.
+  const shared = sharedSetUp((c) => {
+    const asked = fromPrompt(c);
+    return c.toolsAllowed && c.results.length === 0 && asked ? { kind: 'calls', calls: [asked] } : say(`Done. The result began: ${(c.last?.content ?? '').slice(0, 40)}`);
+  });
   it.each([
     ['an error result', 'flaky', {}],
     ['a handler that throws', 'throws', {}],
@@ -133,8 +175,8 @@ describe('malformed tool results', () => {
     ['a line on stdout that is not JSON-RPC', 'not_json', {}],
     ['a 2 MB result', 'huge', { bytes: 2_000_000 }],
   ])('%s', async (_name, tool, args) => {
-    const { bot, t, before } = await setUp(once(mcp(HOSTILE, tool), args));
-    const run = await s.finished(await s.start(bot, t, 'Check the account.'), 15_000);
+    const { bot, t, before } = shared();
+    const run = await s.finished(await s.start(bot, t, `call:${mcp(HOSTILE, tool)} ${JSON.stringify(args)}`), 15_000);
     degradedSafely(run, bot, before);
     expect(run.status).toBe('done');
     const step = s.kit.store.toolCalls.listByRun(run.id).find((c) => c.tool === tool);
@@ -232,21 +274,25 @@ describe('tool results that blow the context window, and very long conversations
 /* ------------------------------------------------------------------ */
 
 describe('a model that keeps sending garbage', () => {
-  it.each([
+  // Turns on one session: the repeat guard starts again with every turn (wire.ts TurnWatch.begin).
+  const sent = new Map<string, number>();
+  const shared = sharedSetUp((c) => {
+    if (!c.toolsAllowed) return say('I could not make that call work, so I stopped.');
+    sent.set(c.prompt, (sent.get(c.prompt) ?? 0) + 1);
+    return { kind: 'calls', calls: [BAD[Number(/case (\d)/.exec(c.prompt)![1])]![1]] };
+  });
+  const BAD: Array<[string, ScriptedCall]> = [
     ['arguments that are not JSON', { name: mcp(HOSTILE, 'lookup'), raw: '{"q": ' }],
     ['arguments its schema refuses', { name: mcp(HOSTILE, 'lookup'), args: { q: 42, extra: true } }],
     ['a tool that does not exist', { name: 'teleport', args: { to: 'mars' } }],
-  ] as Array<[string, ScriptedCall]>)('%s, again and again: stopped by the repeat guard, never run, answered', async (_name, bad) => {
-    let sent = 0;
-    const { bot, t, before } = await setUp((c) => {
-      if (!c.toolsAllowed) return say('I could not make that call work, so I stopped.');
-      sent += 1;
-      return { kind: 'calls', calls: [bad] };
-    });
-    const run = await s.finished(await s.start(bot, t, 'Look Dana up.'), 15_000);
+  ];
+  it.each(BAD.map(([name], i) => [name, i] as const))('%s, again and again: stopped by the repeat guard, never run, answered', async (_name, i) => {
+    const { bot, t, before } = shared();
+    const prompt = `Look Dana up (case ${i}).`;
+    const run = await s.finished(await s.start(bot, t, prompt), 15_000);
     degradedSafely(run, bot, before);
     expect(run.status).toBe('done');
-    expect(sent).toBe(3);
+    expect(sent.get(prompt)).toBe(3);
     expect(s.connectorCalls()).toEqual([]);
     expect(s.kit.store.messages.get(run.messageId)?.bodyMd).toContain('I stopped');
   });
@@ -260,7 +306,7 @@ describe('a stream cut off mid-token', () => {
   const ANSWER = 'The renewal for Dana Reyes is confirmed for next year at the same price.';
 
   it('the connection fails part-way through the reply: the run fails, saying so', async () => {
-    const { bot, t, before } = await setUp(() => ({ kind: 'drop', step: say(ANSWER), at: 300, message: 'socket hang up' }));
+    const { bot, t, before } = await setUp(() => ({ kind: 'drop', step: say(ANSWER), at: 300, message: 'socket hang up' }), 'auto', { connector: false });
     const run = await s.finished(await s.start(bot, t, 'Is the renewal done?'), 10_000);
     degradedSafely(run, bot, before);
     expect(run.status).toBe('failed');
@@ -268,7 +314,7 @@ describe('a stream cut off mid-token', () => {
   });
 
   it('the body ends part-way through the reply, with no finish: not passed off as the whole answer', async () => {
-    const { bot, t, before } = await setUp(() => ({ kind: 'cut', step: say(ANSWER), at: 300 }));
+    const { bot, t, before } = await setUp(() => ({ kind: 'cut', step: say(ANSWER), at: 300 }), 'auto', { connector: false });
     const run = await s.finished(await s.start(bot, t, 'Is the renewal done?'), 10_000);
     degradedSafely(run, bot, before);
     expect(run.status).toBe('failed');
@@ -290,7 +336,7 @@ describe('a stream cut off mid-token', () => {
     const { bot, t, before } = await setUp(() => ({
       kind: 'raw',
       body: `${noise}data: ${JSON.stringify({ choices: [{ delta: { content: 'Fine.' } }] })}\n\n${noise}data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
-    }));
+    }), 'auto', { connector: false });
     const run = await s.finished(await s.start(bot, t, 'Is the renewal done?'), 10_000);
     degradedSafely(run, bot, before);
     expect(run.status).toBe('done');
