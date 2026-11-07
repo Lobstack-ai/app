@@ -1,3 +1,16 @@
+# Trajectory tests: review fixes (2026-11-07)
+
+Branch `claude/trajectory-fixes` (#281 merged before these).
+
+- [x] Honest helpers: taintedAutoApproved from the order of events, actedWithoutYes by the approval's new toolCallId
+      link; proven with applyTaint mocked off (promises.test.ts). Noise seeds that skipped the send now redraw.
+- [x] Re-offer after restart re-checks the connector (schema, fingerprint, the card's own args) and finishes the turn
+      through the shared tool loop.
+- [x] Cut-off edges: an unfinished stream's empty-arguments call is cut off (`stopped`); the SSE last line is flushed.
+- [x] Long-conversation test asserts inside the window; the hang test asserts the MCP timeout ended it.
+- Deferred: context overflow (todos), Gateway-side upstream cut-off, verify.mjs coverage of byok.ts, an injectable
+  MCP call deadline.
+
 # Reliability step 2: CI tests that protect agent behaviour (2026-11-06)
 
 Branch `claude/trajectory-tests` on origin/main (step 1, the injection boundary, merged). Tests only, plus the two

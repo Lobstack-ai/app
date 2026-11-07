@@ -49,7 +49,9 @@ import { cleanRunId, RunFinisher, runIdHeaders } from './runFinish.js';
 import { newMeter, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
+  recheckReoffered,
   endedEarly,
+  streamStopped,
   STREAM_CUT_OFF,
   controlSignal,
   describeError,
@@ -471,10 +473,14 @@ class LobstackSession implements RuntimeSession {
 
     // Re-offer anything this session died holding, ahead of any new send.
     if (state.pending.length > 0) {
-      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p))).then(
-        () => undefined,
-        () => undefined,
-      );
+      /* Every call answered first, then one model call for the turn: the transcript needs every
+         tool_call_id answered before the next request, and two follow-ups would race on it. */
+      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p)))
+        .then(() => this.finishResumedTurn())
+        .then(
+          () => undefined,
+          () => undefined,
+        );
     }
   }
 
@@ -593,6 +599,15 @@ class LobstackSession implements RuntimeSession {
     this.state.messages.push({ role: 'user', content: userContent(prompt, images) });
     this.save();
 
+    await this.toolLoop();
+  }
+
+  /**
+   * Model call, tools, model call, until it stops asking: the rest of a turn
+   * once its prompt is in the transcript. Also how a turn a restart cut short
+   * is finished (`finishResumedTurn`), so the model can still use tools there.
+   */
+  private async toolLoop(): Promise<void> {
     try {
       for (let round = 0; round < this.opts.maxToolRounds; round += 1) {
         const result = await this.callModel();
@@ -986,7 +1001,7 @@ class LobstackSession implements RuntimeSession {
       toolCallId: p.call.id,
       server: remote ? remote.server : 'local',
       tool: remote ? remote.tool : name,
-      args: parsed,
+      args: p.ask.args ?? parsed,
     });
     const decision = await this.park(p.ask);
     if (this.closed) return;
@@ -999,21 +1014,31 @@ class LobstackSession implements RuntimeSession {
       this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {
-      // The ask survived the restart, so what the person saw did too.
-      await this.runCleared(p.call, name, local, remote, parsed, { detail: p.ask.detail });
-      this.flushToolImages();
+      // Exactly what the person approved, and only if the tool still takes it (wire.ts `recheckReoffered`).
+      const fresh = recheckReoffered(p.ask, { name, local, remote });
+      if (!fresh.ok) {
+        this.pushToolResult(p.call, fresh.message);
+        this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: fresh.message, notRun: true });
+      } else {
+        // The ask survived the restart, so what the person saw did too.
+        await this.runCleared(p.call, name, local, remote, fresh.args, { detail: p.ask.detail });
+        this.flushToolImages();
+      }
     }
+  }
 
-    // Finish the turn the crash interrupted: the model still owes an answer.
-    try {
-      const result = await this.callModel();
-      this.state.messages.push({ role: 'assistant', content: result.text });
-      this.emit({ type: 'message', text: result.text });
-      this.save();
-      this.emit({ type: 'idle' });
-    } catch (err) {
-      this.emit({ type: 'error', message: describeError(err) });
-    }
+  /**
+   * The turn a restart cut short, finished as a turn: the model may still need
+   * tools. Unless the person pressed Stop while its card was up: then it ends
+   * here, with no model call. `cancelled` is left as it is; the next `runTurn`
+   * clears it, as for any stopped turn.
+   */
+  private async finishResumedTurn(): Promise<void> {
+    if (this.closed) return;
+    if (this.cancelled) return this.finishEarly();
+    this.watch.begin();
+    this.args.begin();
+    await this.toolLoop();
   }
 
   /* -------------------------------------------------------------- */
@@ -1067,7 +1092,7 @@ class LobstackSession implements RuntimeSession {
     return { costUsd: 0, basis: 'unpriced' };
   }
 
-  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; stopped: boolean }> {
     const started = Date.now();
     this.controller = new AbortController();
 
@@ -1272,7 +1297,7 @@ class LobstackSession implements RuntimeSession {
     }
 
     await this.emitUsage(meter, metered, started, false, routeOf());
-    return { text, toolCalls: [...calls.values()], hitLength, finished };
+    return { text, toolCalls: [...calls.values()], hitLength, finished, stopped: streamStopped({ sawEnd, finished, hitLength }) };
   }
 
   private async emitUsage(meter: Meter, metered: LobstackUsageExtension | null, started: number, incomplete: boolean, route: RouteInfo): Promise<void> {

@@ -29,7 +29,7 @@ import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, Runti
 import { TOOL_FAMILIES, UNTRUSTED_LOCAL_TOOLS, wrapSavedNotes, wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
-import { strictParameters } from './toolArgs.js';
+import { argProblems, strictParameters } from './toolArgs.js';
 import { createHash } from 'node:crypto';
 
 /* ------------------------------------------------------------------ */
@@ -104,6 +104,9 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerat
         nl = buffer.indexOf('\n');
       }
     }
+    /* The last line, when the body ended without a newline after it: `data: [DONE]` is still the end. */
+    const last = (buffer + decoder.decode()).trim();
+    if (last.startsWith('data:')) yield last.slice(5).trim();
   } finally {
     reader.releaseLock();
   }
@@ -266,6 +269,42 @@ export function callFingerprint(args: unknown, schema: unknown): string {
   const a = createHash('sha256').update(canonical(args)).digest('hex').slice(0, 12);
   const s = createHash('sha256').update(canonical(schema)).digest('hex').slice(0, 12);
   return `a${a}.s${s}`;
+}
+
+/**
+ * A call re-offered after a restart, checked against the tool as it is now
+ * (`reoffer` on the Gateway and BYOK engines).
+ *
+ * The person approved one call: these arguments, to this tool as it was then.
+ * A connector is another process, and the one running after the restart may
+ * have a different tool under the same name. So the call runs with exactly
+ * the arguments on the card (`ask.args`), only if they still fit the tool's
+ * current schema, and, for a connector, only if the fingerprint the card was
+ * approved against (`callFingerprint`: arguments and schema) still matches.
+ * Otherwise it is not made, and the model and the trace say why. Refusing,
+ * not asking again: the turn the card belonged to is over.
+ */
+export function recheckReoffered(
+  ask: Pick<PermissionAsk, 'args' | 'fingerprint'>,
+  tool: { name: string; local?: LocalToolSpec | undefined; remote?: Pick<McpTool, 'server' | 'tool' | 'parameters'> | undefined },
+): { ok: true; args: unknown } | { ok: false; message: string } {
+  const label = tool.remote ? `${tool.remote.tool} on ${tool.remote.server}` : tool.name;
+  if (ask.args === undefined || ask.args === null) {
+    return { ok: false, message: `Not run: what was approved for ${label} was not kept across the restart. Ask again if it is still wanted.` };
+  }
+  const schema = tool.local ? (tool.local.parameters ?? NO_PARAMETERS) : tool.remote?.parameters;
+  const problems = argProblems(schema, ask.args);
+  if (problems.length > 0) {
+    return { ok: false, message: `Not run: ${label} no longer takes the approved arguments (${problems.join('; ')}). Ask again if it is still wanted.` };
+  }
+  if (tool.remote && !ask.fingerprint) {
+    /* An approval from before fingerprints were kept: there is nothing to compare, which is not the same as a change. */
+    return { ok: false, message: `Not run: this was approved before the app could check that ${label} has not changed since. Ask again if it is still wanted.` };
+  }
+  if (tool.remote && callFingerprint(ask.args, tool.remote.parameters) !== ask.fingerprint) {
+    return { ok: false, message: `Not run: ${label} changed since it was approved, so that approval no longer covers it. Ask again if it is still wanted.` };
+  }
+  return { ok: true, args: ask.args };
 }
 
 /** Stable JSON: object keys sorted at every depth, array order preserved. */
@@ -754,15 +793,23 @@ export function appendToLastToolResult(messages: Array<{ role: string; content?:
  *
  * A complete reply always ends with something: `[DONE]`, a finish reason
  * (Chat Completions), or `message_stop` / a stop reason (Messages). A body that
- * ended with none of them and no tool call was cut off. Tool calls are left to
- * ToolArgsGate, which already refuses arguments that were not finished.
+ * ended with none of them and no tool call was cut off (`endedEarly`). One
+ * that ended so with a tool call is reported as `stopped`, and ToolArgsGate
+ * refuses any call whose arguments that stream left unreadable or empty (cut
+ * off as `stopped`): never run on whatever happened to arrive. A call whose
+ * arguments are complete JSON is taken as written.
  */
 export const STREAM_CUT_OFF =
   'The reply stopped part-way: the connection closed before the model finished, so what arrived is not the whole answer. Try again.';
 
-/** Whether a streamed reply ended without any sign that it was complete. */
+/** Whether a stream ended without any sign that the reply was complete. */
+export function streamStopped(r: { sawEnd: boolean; finished: boolean; hitLength: boolean }): boolean {
+  return !r.sawEnd && !r.finished && !r.hitLength;
+}
+
+/** Whether a streamed text reply (no tool call) ended without any sign that it was complete. */
 export function endedEarly(r: { sawEnd: boolean; finished: boolean; hitLength: boolean; toolCalls: number }): boolean {
-  return !r.sawEnd && !r.finished && !r.hitLength && r.toolCalls === 0;
+  return streamStopped(r) && r.toolCalls === 0;
 }
 
 /** The reasoning in one streamed delta, whichever name the provider used, or ''. */

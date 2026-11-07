@@ -3059,6 +3059,13 @@ export class Orchestrator {
      * same "This can't be undone." and none of them guesses from a name.
      */
     const irreversible = irreversibleFor({ kind: ask.kind, target: ask.target, readOnly: ask.readOnly, irreversible: ask.irreversible, publishes });
+    /*
+     * The tool call this approval is for, by its row id, on every row: the
+     * trail can then say which call a yes allowed, not just which tool.
+     * Absent when the engine did not tie the ask to a call.
+     */
+    const forCall = ask.toolCallId ? active.openToolSteps.get(ask.toolCallId)?.toolCallId : undefined;
+    const callLink = forCall ? { toolCallId: forCall } : {};
 
     /*
      * A DRY RUN STOPS HERE (dryRun.ts). A call that would change something,
@@ -3111,6 +3118,7 @@ export class Orchestrator {
           server: ask.server ?? null,
           reason,
           fingerprint: ask.fingerprint ?? null,
+          ...callLink,
           ...(grantId ? { grantId } : {}),
           // Which of the agent's approval rules decided it, if one did.
           ...(outcome.action !== 'ask' && outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
@@ -3244,6 +3252,7 @@ export class Orchestrator {
         ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
         /* Where the request came from, in one plain line for the card (core taint.ts). */
         ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
+        ...callLink,
       }),
     });
 

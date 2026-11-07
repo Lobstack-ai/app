@@ -51,7 +51,9 @@ import { describeRefusal, fetchRetrying } from './retry.js';
 import { newMeter, readAnthropicUsage, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
+  recheckReoffered,
   endedEarly,
+  streamStopped,
   STREAM_CUT_OFF,
   controlSignal,
   describeError,
@@ -589,6 +591,8 @@ interface TurnResult {
   hitLength: boolean;
   /** The model said it was done: a stop reason other than the length limit (ToolArgsGate.take). */
   finished: boolean;
+  /** The stream ended with no sign the reply was complete (wire.ts `streamStopped`). */
+  stopped: boolean;
   /** Anthropic only, when this turn ran with thinking on. */
   thinking?: AnthropicThinking[];
 }
@@ -630,10 +634,14 @@ class ByokSession implements RuntimeSession {
 
     // Re-offer anything this session died holding, ahead of any new send.
     if (state.pending.length > 0) {
-      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p))).then(
-        () => undefined,
-        () => undefined,
-      );
+      /* Every call answered first, then one model call for the turn: the transcript needs every
+         tool_call_id answered before the next request, and two follow-ups would race on it. */
+      this.queue = Promise.all(state.pending.map((p) => this.reoffer(p)))
+        .then(() => this.finishResumedTurn())
+        .then(
+          () => undefined,
+          () => undefined,
+        );
     }
   }
 
@@ -781,6 +789,15 @@ class ByokSession implements RuntimeSession {
     });
     this.save();
 
+    await this.toolLoop();
+  }
+
+  /**
+   * Model call, tools, model call, until it stops asking: the rest of a turn
+   * once its prompt is in the transcript. Also how a turn a restart cut short
+   * is finished (`finishResumedTurn`), so the model can still use tools there.
+   */
+  private async toolLoop(): Promise<void> {
     try {
       for (let round = 0; round < this.maxToolRounds; round += 1) {
         const result = await this.callModel();
@@ -1156,7 +1173,7 @@ class ByokSession implements RuntimeSession {
       toolCallId: p.call.id,
       server: remote ? remote.server : 'local',
       tool: remote ? remote.tool : name,
-      args: parsed,
+      args: p.ask.args ?? parsed,
     });
     const decision = await this.park(p.ask);
     if (this.closed) return;
@@ -1169,27 +1186,37 @@ class ByokSession implements RuntimeSession {
       this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {
-      // The ask survived the restart, so what the person saw did too.
-      await this.runCleared(p.call, name, local, remote, parsed, { detail: p.ask.detail });
-      this.flushToolImages();
+      // Exactly what the person approved, and only if the tool still takes it (wire.ts `recheckReoffered`).
+      const fresh = recheckReoffered(p.ask, { name, local, remote });
+      if (!fresh.ok) {
+        this.pushToolResult(p.call, fresh.message);
+        this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: fresh.message, notRun: true });
+      } else {
+        // The ask survived the restart, so what the person saw did too.
+        await this.runCleared(p.call, name, local, remote, fresh.args, { detail: p.ask.detail });
+        this.flushToolImages();
+      }
     }
+  }
 
-    // Finish the turn the crash interrupted: the model still owes an answer.
-    try {
-      const result = await this.callModel();
-      this.state.messages.push({ role: 'assistant', content: result.text });
-      this.emit({ type: 'message', text: result.text });
-      this.save();
-      this.emit({ type: 'idle' });
-    } catch (err) {
-      this.emit({ type: 'error', message: describeError(err) });
-    }
+  /**
+   * The turn a restart cut short, finished as a turn: the model may still need
+   * tools. Unless the person pressed Stop while its card was up: then it ends
+   * here, with no model call. `cancelled` is left as it is; the next `runTurn`
+   * clears it, as for any stopped turn.
+   */
+  private async finishResumedTurn(): Promise<void> {
+    if (this.closed) return;
+    if (this.cancelled) return this.finishEarly();
+    this.watch.begin();
+    this.args.begin();
+    await this.toolLoop();
   }
 
   /* -------------------------------------------------------------- */
 
   /** One streamed model call, in whichever wire format this runtime speaks. */
-  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; thinking?: AnthropicThinking[] }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; stopped: boolean; thinking?: AnthropicThinking[] }> {
     const started = Date.now();
     this.controller = new AbortController();
     const anthropic = this.endpoint.vendor === 'anthropic';
@@ -1284,6 +1311,7 @@ class ByokSession implements RuntimeSession {
       toolCalls: result.toolCalls,
       hitLength: result.hitLength,
       finished: result.finished,
+      stopped: result.stopped,
       ...(result.thinking?.length ? { thinking: result.thinking } : {}),
     };
   }
@@ -1433,6 +1461,7 @@ class ByokSession implements RuntimeSession {
       text,
       hitLength,
       finished,
+      stopped: streamStopped({ sawEnd, finished, hitLength }),
       toolCalls: [...calls.values()],
     };
   }
@@ -1571,7 +1600,7 @@ class ByokSession implements RuntimeSession {
     if (endedEarly({ sawEnd, finished, hitLength, toolCalls: calls.length })) throw new Error(STREAM_CUT_OFF);
 
     const thinking = [...thinkingAt.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b);
-    return { text, hitLength, finished, toolCalls: calls, ...(thinking.length ? { thinking } : {}) };
+    return { text, hitLength, finished, stopped: streamStopped({ sawEnd, finished, hitLength }), toolCalls: calls, ...(thinking.length ? { thinking } : {}) };
   }
 }
 

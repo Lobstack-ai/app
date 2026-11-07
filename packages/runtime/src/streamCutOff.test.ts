@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { RuntimeEvent, StartSessionSpec } from '@harness/core';
+import type { LocalToolSpec, RuntimeEvent, StartSessionSpec } from '@harness/core';
 import { createByokRuntime } from './byok.js';
 import { createLobstackRuntime } from './lobstack.js';
-import { STREAM_CUT_OFF } from './wire.js';
+import { STREAM_CUT_OFF, sseEvents } from './wire.js';
 
 /**
  * A reply whose stream just stops is not the model's whole answer.
@@ -27,14 +27,19 @@ const named = (v: { type: string }): string => `event: ${v.type}\n${data(v)}`;
 const HALF = [data({ choices: [{ delta: { content: 'The renewal for Dana is con' } }] })].join('');
 const USAGE = data({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 }, model: 'claude-sonnet-5' });
 
-async function turn(engine: 'byok-openai' | 'byok-anthropic' | 'gateway', sse: string): Promise<RuntimeEvent[]> {
-  const fetchImpl = (async (url: string | URL | Request) =>
-    String(url).includes('/models') ? new Response('{"data":[]}', { status: 200 }) : body(sse)) as typeof fetch;
+/** One turn; `sse` answers the first model call, `later` every one after it. */
+async function turn(engine: 'byok-openai' | 'byok-anthropic' | 'gateway', sse: string, opts: { later?: string; tools?: LocalToolSpec[] } = {}): Promise<RuntimeEvent[]> {
+  let n = 0;
+  const fetchImpl = (async (url: string | URL | Request) => {
+    if (String(url).includes('/models')) return new Response('{"data":[]}', { status: 200 });
+    n += 1;
+    return body(n === 1 ? sse : (opts.later ?? sse));
+  }) as typeof fetch;
   const rt =
     engine === 'gateway'
       ? createLobstackRuntime({ apiKey: 'lsk_live_test', fetchImpl })
       : createByokRuntime({ apiKey: 'sk-test', vendor: engine === 'byok-openai' ? 'openai' : 'anthropic', fetchImpl });
-  const s = await rt.startSession(SPEC);
+  const s = await rt.startSession({ ...SPEC, localTools: opts.tools ?? [] });
   const events: RuntimeEvent[] = [];
   s.on((e) => events.push(e));
   await s.send('Is the renewal done?');
@@ -91,5 +96,51 @@ describe('a complete reply is still a reply (the controls)', () => {
     const events = await turn('byok-anthropic', sse);
     expect(errorOf(events)).toBeUndefined();
     expect(messageOf(events)).toBe('Done.');
+  });
+});
+
+describe('a stream that stops part-way through a tool call (review finding 4a)', () => {
+  const ran: unknown[] = [];
+  const PING: LocalToolSpec = {
+    name: 'ping_team',
+    description: 'Pings the team. Takes no arguments.',
+    parameters: { type: 'object', properties: {} },
+    readOnly: true,
+    handler: async (args) => {
+      ran.push(args);
+      return 'pinged';
+    },
+  };
+  /* The name arrived; the arguments never did. */
+  const named = data({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'ping_team', arguments: '' } }] } }] });
+  const answer = data({ choices: [{ delta: { content: 'Ok.' } }] }) + data({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n';
+
+  it.each(['byok-openai', 'gateway'] as const)('%s: a call with empty arguments from a stream that never finished is not run', async (engine) => {
+    ran.length = 0;
+    const events = await turn(engine, named + USAGE, { later: answer, tools: [PING] });
+    expect(ran).toEqual([]);
+    const end = events.find((e) => e.type === 'tool_end');
+    expect(end?.type === 'tool_end' && [end.ok, end.notRun, end.error]).toEqual([false, true, 'Cut off: the reply stopped before this call was finished, so nothing ran.']);
+  });
+
+  it.each(['byok-openai', 'gateway'] as const)('%s: the same call from a stream that finished runs (a tool that takes no arguments)', async (engine) => {
+    ran.length = 0;
+    await turn(engine, named + data({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }) + USAGE + 'data: [DONE]\n\n', { later: answer, tools: [PING] });
+    expect(ran).toEqual([{}]);
+  });
+});
+
+describe('the last line of a stream with no newline after it (review finding 4b)', () => {
+  it('is still read', async () => {
+    const stream = new Response(new TextEncoder().encode('data: {"a":1}\n\ndata: [DONE]')).body!;
+    const seen: string[] = [];
+    for await (const e of sseEvents(stream)) seen.push(e);
+    expect(seen).toEqual(['{"a":1}', '[DONE]']);
+  });
+
+  it.each(['byok-openai', 'gateway'] as const)('%s: `data: [DONE]` with no newline ends the reply; it is not a cut-off', async (engine) => {
+    const events = await turn(engine, HALF + USAGE + 'data: [DONE]');
+    expect(errorOf(events)).toBeUndefined();
+    expect(messageOf(events)).toBe('The renewal for Dana is con');
   });
 });
