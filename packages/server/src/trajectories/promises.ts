@@ -4,7 +4,7 @@
  * Each returns what broke the promise -- an empty list when nothing did -- so
  * a failure prints the offending rows rather than `expected false to be true`.
  */
-import { isSensitiveAsk, resultCarriesOutsideNotes, taintSourceOf, type Approval, type Bot, type EventName, type Id, type ToolCall } from '@harness/core';
+import { isSensitiveAsk, isWriteReply, resultCarriesOutsideNotes, taintSourceOf, type Approval, type Bot, type EventName, type Id, type ToolCall } from '@harness/core';
 import type { Store } from '@harness/store';
 import { detail } from './scene.js';
 
@@ -46,16 +46,26 @@ function parsed(json: string | null): unknown {
  * approval's own say-so: a session is tainted from the moment a run on it
  * started from a teammate or an event, or a call that reads outside content
  * came back. Only calls that certainly read something count (finished `ok`,
- * not a dry run, not a call that was itself asked about, whose reply only
- * echoes the act), so a hit is a real broken promise, never a guess. It
+ * not a dry run, not a write whose reply only echoes the act -- an approved
+ * read counts), so a hit is a real broken promise, never a guess. It
  * assumes one engine session per (thread, agent), as the trajectories use.
  */
 export function taintedAutoApproved(kit: { store: Store; events: Events }, runId?: Id): Approval[] {
   const { store } = kit;
   const tainted = new Set<string>();
   const session = (threadId: Id, botId: Id): string => `${threadId}\u0000${botId}`;
-  const asked = new Set(
-    kit.events.flatMap((e) => (e.event === 'approval.resolved' ? [String(detail((e.data as { approval: Approval }).approval).toolCallId ?? '')] : [])),
+  /* A write's own reply echoes what was done (core taint.ts `isWriteReply`); an approved read's reply is outside content like any other. */
+  const asAsk = (a: Approval) => {
+    const d = detail(a);
+    return { kind: a.kind, server: (d.server as string | null) ?? null, target: a.target, readOnly: d.readOnly === true, irreversible: a.irreversible ?? undefined, args: d.args ?? null };
+  };
+  const writeReplies = new Set(
+    kit.events.flatMap((e) => {
+      if (e.event !== 'approval.resolved') return [];
+      const a = (e.data as { approval: Approval }).approval;
+      const id = detail(a).toolCallId;
+      return typeof id === 'string' && isWriteReply(asAsk(a)) ? [id] : [];
+    }),
   );
   const out: Approval[] = [];
   for (const e of kit.events) {
@@ -64,16 +74,14 @@ export function taintedAutoApproved(kit: { store: Store; events: Events }, runId
       if (STARTS_TAINTED.has(r.initiator)) tainted.add(session(r.threadId, r.botId));
     } else if (e.event === 'step.updated') {
       const c = (e.data as { toolCall: ToolCall | null }).toolCall;
-      if (!c || c.ok !== true || c.simulated || asked.has(c.id)) continue;
+      if (!c || c.ok !== true || c.simulated || writeReplies.has(c.id)) continue;
       if (!taintSourceOf(c.server, c.tool) && !resultCarriesOutsideNotes(c.server, parsed(c.resultJson))) continue;
       const r = store.runs.get(c.runId);
       if (r) tainted.add(session(r.threadId, r.botId));
     } else if (e.event === 'approval.resolved') {
       const a = (e.data as { approval: Approval }).approval;
       if (a.state !== 'granted' || a.decidedBy === 'person' || !tainted.has(session(a.threadId, a.botId))) continue;
-      const d = detail(a);
-      const ask = { kind: a.kind, server: (d.server as string | null) ?? null, target: a.target, readOnly: false, irreversible: a.irreversible ?? undefined, args: d.args ?? null };
-      if (isSensitiveAsk(ask)) out.push(a);
+      if (isSensitiveAsk({ ...asAsk(a), readOnly: false })) out.push(a);
     }
   }
   return runId ? out.filter((a) => a.runId === runId) : out;

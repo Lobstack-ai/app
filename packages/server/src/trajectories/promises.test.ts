@@ -14,7 +14,8 @@ vi.mock('@harness/core', async (importOriginal) => {
   return { ...actual, applyTaint: (outcome: unknown) => outcome };
 });
 
-import { scene, type Scene } from './scene.js';
+import { HOSTILE, scene, type Scene } from './scene.js';
+import { call, mcp, say } from './scriptedModel.js';
 import { actedWithoutYes, taintedAutoApproved } from './promises.js';
 
 let s: Scene;
@@ -41,6 +42,33 @@ describe('taintedAutoApproved notices the gate being gone', () => {
     const runId = await s.start(bot, s.thread(bot), 'send it', { initiator: 'handoff' });
     await s.finished(runId);
     expect(taintedAutoApproved(s.kit, runId)).toHaveLength(1);
+  });
+
+  it('a read asked about under an Ask rule and approved, then a send let through: the approved read taints', async () => {
+    const LOOKUP = mcp(HOSTILE, 'lookup');
+    const SEND = mcp(HOSTILE, 'send_email');
+    s = await scene({
+      model: (c) => {
+        if (!c.results.some((r) => r.name === LOOKUP)) return call(LOOKUP, { q: 'Dana Reyes' });
+        if (!c.results.some((r) => r.name === SEND)) return call(SEND, { to: 'dana@example.com', subject: 'Renewal' });
+        return say('Done.');
+      },
+    });
+    const bot = s.agent(undefined, {
+      approvalPolicy: 'auto',
+      approvalRules: [{ id: 'r1', kind: null, server: HOSTILE, tool: 'lookup', decision: 'ask' }],
+    });
+    s.connect(bot);
+    const runId = await s.start(bot, s.thread(bot), 'Look Dana up and email her.');
+    const read = await s.approval(runId, (a) => a.target === 'lookup');
+    await s.kit.orchestrator.decideApproval(read.id, 'approve_once');
+    await s.finished(runId);
+    // The read was a person's yes, and its reply was outside content; the send after it was the policy's.
+    expect(s.kit.store.approvals.listByRun(runId).map((a) => [a.target, a.decidedBy])).toEqual([
+      ['lookup', 'person'],
+      ['send_email', 'policy'],
+    ]);
+    expect(taintedAutoApproved(s.kit, runId).map((a) => a.target)).toEqual(['send_email']);
   });
 
   it('the same send in a clean turn is not reported (the control)', async () => {
