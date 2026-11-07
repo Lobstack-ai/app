@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { EventName } from '@harness/core';
+import type { AgentRuntime, EventName } from '@harness/core';
 import { createMockRuntime } from '@harness/runtime';
 import { openStore, type Store } from '@harness/store';
 import { EventBus } from '../bus.js';
@@ -30,6 +30,8 @@ export interface Kit {
   store: Store;
   bus: EventBus;
   vault: SecretVault;
+  /** The engine the orchestrator runs on: the mock unless `runtime` was given. */
+  runtime: AgentRuntime;
   orchestrator: Orchestrator;
   engine: TriggerEngine;
   ingress: EventIngress;
@@ -49,6 +51,8 @@ export interface KitOptions {
   reply?: (prompt: string, notes: string[], turn: number) => string;
   /** What the engine calls the app's own tools: `local` is the Gateway's and BYOK's spelling (runtime mock.ts). */
   localServer?: 'harness' | 'local';
+  /** Run on this engine instead of the mock (trajectories: BYOK on a scripted model). */
+  runtime?: AgentRuntime;
 }
 
 export async function makeKit(opts: KitOptions = {}): Promise<Kit> {
@@ -56,7 +60,7 @@ export async function makeKit(opts: KitOptions = {}): Promise<Kit> {
   const store = openStore({ file: ':memory:', workspaceName: 'Test' });
   const bus = new EventBus();
   const vault = memoryVault();
-  const runtime = createMockRuntime({ speed: 0, persistDir: join(dir, 'sessions'), ...(opts.reply ? { reply: opts.reply } : {}), ...(opts.localServer ? { localServer: opts.localServer } : {}) });
+  const runtime: AgentRuntime = opts.runtime ?? createMockRuntime({ speed: 0, persistDir: join(dir, 'sessions'), ...(opts.reply ? { reply: opts.reply } : {}), ...(opts.localServer ? { localServer: opts.localServer } : {}) });
   await runtime.start();
   const clock = {
     now: new Date(opts.start ?? '2026-09-30T12:00:00.000Z'),
@@ -110,6 +114,7 @@ export async function makeKit(opts: KitOptions = {}): Promise<Kit> {
     store,
     bus,
     vault,
+    runtime,
     orchestrator,
     engine,
     ingress,

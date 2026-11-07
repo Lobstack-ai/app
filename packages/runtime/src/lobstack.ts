@@ -43,12 +43,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { McpPool, type McpResultImage } from './mcp.js';
+import { McpPool, type McpResultImage, type McpTool } from './mcp.js';
 import { fetchRetrying } from './retry.js';
 import { cleanRunId, RunFinisher, runIdHeaders } from './runFinish.js';
 import { newMeter, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
+  endedEarly,
+  STREAM_CUT_OFF,
   controlSignal,
   describeError,
   freshState,
@@ -799,6 +801,23 @@ class LobstackSession implements RuntimeSession {
       shown = { detail: ask.detail };
     }
 
+    await this.runCleared(call, name, local, remote, parsed, shown);
+  }
+
+  /**
+   * Run a call that is cleared to run: its arguments checked and, when it
+   * asked, the person's yes given. One path for a call made now and for one
+   * re-offered after a restart (`reoffer`), so a connector call approved
+   * after a restart reaches its connector exactly as one approved before it.
+   */
+  private async runCleared(
+    call: WireToolCall,
+    name: string,
+    local: LocalToolSpec | undefined,
+    remote: McpTool | undefined,
+    parsed: unknown,
+    shown: { detail: string } | undefined,
+  ): Promise<void> {
     if (remote) {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.
@@ -958,34 +977,31 @@ class LobstackSession implements RuntimeSession {
   /** A call this session died holding: replay its start, re-offer the same id. */
   private async reoffer(p: PendingAskState): Promise<void> {
     const { parsed } = prettyArgs(p.call.function.arguments);
+    /* Looked up as `runToolCall` does: the app's own tool, or a connector's. */
+    const name = p.call.function.name;
+    const local = this.spec.localTools.find((t) => t.name === name);
+    const remote = local ? undefined : this.mcp.find(name);
     this.emit({
       type: 'tool_start',
       toolCallId: p.call.id,
-      server: 'local',
-      tool: p.call.function.name,
+      server: remote ? remote.server : 'local',
+      tool: remote ? remote.tool : name,
       args: parsed,
     });
     const decision = await this.park(p.ask);
     if (this.closed) return;
     const cleared = this.settle(p.ask, decision);
-    const spec = this.spec.localTools.find((t) => t.name === p.call.function.name);
 
     if (decision.decision === 'simulate') {
       this.pushToolResult(p.call, decision.result);
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: decision.result, simulated: true });
-    } else if (!cleared || !spec) {
+    } else if (!cleared || (!local && !remote)) {
       this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {
-      try {
-        // The ask survived the restart, so what the person saw did too.
-        const out = await spec.handler(parsed, { detail: p.ask.detail });
-        this.pushToolResult(p.call, localToolOutput(spec.name, out));
-        this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: out });
-      } catch (err) {
-        this.pushToolResult(p.call, `Error: ${describeError(err)}`);
-        this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: describeError(err) });
-      }
+      // The ask survived the restart, so what the person saw did too.
+      await this.runCleared(p.call, name, local, remote, parsed, { detail: p.ask.detail });
+      this.flushToolImages();
     }
 
     // Finish the turn the crash interrupted: the model still owes an answer.
@@ -1180,10 +1196,14 @@ class LobstackSession implements RuntimeSession {
     let hitLength = false;
     /* The model said it was done (any stop reason but the length limit); see ToolArgsGate.take. */
     let finished = false;
+    let sawEnd = false;
 
     try {
       for await (const event of sseEvents(res.body!)) {
-        if (event === '[DONE]') break;
+        if (event === '[DONE]') {
+          sawEnd = true;
+          break;
+        }
         let frame: {
           choices?: { delta?: StreamChoiceDelta; finish_reason?: string | null }[];
           usage?: unknown;
@@ -1244,6 +1264,11 @@ class LobstackSession implements RuntimeSession {
     // Gateway did not name, not an answer. Say so instead of "No reply".
     if (!text && calls.size === 0 && !meter.seen) {
       throw new Error('The model sent back nothing. Try again, and send a report if it keeps happening.');
+    }
+    /* Half an answer is not an answer (wire.ts STREAM_CUT_OFF). What was read is still counted. */
+    if (endedEarly({ sawEnd, finished, hitLength, toolCalls: calls.size })) {
+      if (meter.seen) await this.emitUsage(meter, metered, started, true, routeOf());
+      throw new Error(STREAM_CUT_OFF);
     }
 
     await this.emitUsage(meter, metered, started, false, routeOf());
