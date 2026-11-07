@@ -165,9 +165,12 @@ describe('thread lifecycle', () => {
         tool: spec.tool,
         args: { id: i },
         isReadOnly: spec.isReadOnly,
+        // What checking the arguments took (migration 56); absent means right first time.
+        ...(i === 1 ? { argCheck: 'retried' as const } : {}),
       });
       expect(JSON.parse(call.argsJson)).toEqual({ id: i });
       expect(call.ok).toBeNull();
+      expect(store.toolCalls.get(call.id)?.argCheck).toBe(i === 1 ? 'retried' : undefined);
 
       const done = store.toolCalls.complete(call.id, { ok: true, result: { n: i } });
       expect(done.ok).toBe(true);

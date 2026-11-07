@@ -29,6 +29,7 @@ import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, Runti
 import { TOOL_FAMILIES, UNTRUSTED_LOCAL_TOOLS, wrapSavedNotes, wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
+import { strictParameters } from './toolArgs.js';
 import { createHash } from 'node:crypto';
 
 /* ------------------------------------------------------------------ */
@@ -112,27 +113,31 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerat
 /* Tools and approvals                                                 */
 /* ------------------------------------------------------------------ */
 
-/** Local tools and connector tools, in the `tools` array Chat Completions wants. */
-export function toWireTools(local: LocalToolSpec[], mcp: McpTool[]): unknown[] {
+/** A tool that declares no parameters is offered, and checked, as taking none. */
+export const NO_PARAMETERS: Record<string, unknown> = Object.freeze({ type: 'object', properties: {} }) as Record<string, unknown>;
+
+/**
+ * Local tools and connector tools, in the `tools` array Chat Completions wants.
+ *
+ * `strict` asks the provider to decode each call against its schema (OpenAI
+ * Structured Outputs), for every tool whose schema strict mode can express;
+ * the rest are sent as before. Only for a host known to accept the field --
+ * see `strictTools` on each engine -- because a host that does not know it may
+ * refuse the whole request.
+ */
+export function toWireTools(local: LocalToolSpec[], mcp: McpTool[], opts: { strict?: boolean } = {}): unknown[] {
+  const fn = (name: string, description: string, parameters: Record<string, unknown>) => {
+    const strict = opts.strict ? strictParameters(parameters) : null;
+    return {
+      type: 'function',
+      function: strict ? { name, description, parameters: strict, strict: true } : { name, description, parameters },
+    };
+  };
   return [
-    ...local.map((t) => ({
-      type: 'function',
-      function: {
-        name: t.name,
-        description: t.description,
-        parameters: t.parameters ?? { type: 'object', properties: {} },
-      },
-    })),
-    ...mcp.map((t) => ({
-      type: 'function',
-      function: {
-        // Namespaced: two connectors may both expose `search`, and a collision
-        // would silently route one server's call to the other.
-        name: t.wireName,
-        description: t.description,
-        parameters: t.parameters,
-      },
-    })),
+    ...local.map((t) => fn(t.name, t.description, t.parameters ?? NO_PARAMETERS)),
+    // Namespaced: two connectors may both expose `search`, and a collision
+    // would silently route one server's call to the other.
+    ...mcp.map((t) => fn(t.wireName, t.description, t.parameters)),
   ];
 }
 
@@ -550,99 +555,10 @@ function splitOutsideNotes(out: unknown): { own: Record<string, unknown>; outsid
 }
 
 /* ------------------------------------------------------------------ */
-/* Cut-off tool calls and repeated failures                            */
+/* Repeated failures                                                   */
 /* ------------------------------------------------------------------ */
 
-/*
- * THE LOOP THIS SECTION ENDS (2026-09-29)
- *
- * A research bot on the Gateway was asked for a document. It wrote the whole
- * document into one `post_document` call, the reply ran past the output limit
- * (the Gateway's default is 4,096 tokens when a caller sends none), and the
- * stream stopped mid-argument. The arguments were half a JSON string, so they
- * parsed to `null`, the tool ran on nothing and answered "title was empty", and
- * the model -- told its title was empty, which was not the problem -- apologised
- * and did exactly the same thing again. Twelve rounds, two dollars, no document.
- *
- * Three things end it:
- *  1. A call whose arguments do not parse never runs. The model is told the
- *     real reason (cut off at the length limit, or not valid JSON) and what to
- *     do instead, and the half-written arguments are replaced with `{}` so they
- *     are not paid for again on every later round.
- *  2. The same tool failing the same way three times in one turn stops the turn
- *     with a plain message, whatever the cause. A model that cannot read its
- *     own error should cost three calls, not twelve.
- *  3. The engines ask for a reply limit instead of taking the Gateway's default.
- */
-
-/** Why a call's arguments could not be used. */
-export type CutOffReason = 'length' | 'invalid';
-
-/**
- * Finds calls whose arguments are not a JSON object, replaces those arguments
- * with `{}` (so the transcript stays valid on every wire and the broken text is
- * not resent), and returns their ids with the reason.
- *
- * `hitLength` is whether the model stopped because it ran out of room; when it
- * did, any unreadable call is presumed cut off rather than malformed.
- */
-export function takeCutOffCalls(calls: WireToolCall[], hitLength: boolean): Map<string, CutOffReason> {
-  const out = new Map<string, CutOffReason>();
-  for (const call of calls) {
-    const raw = call.function.arguments;
-    if (!raw || !raw.trim()) continue; // A tool taking no arguments sends none.
-    let ok = false;
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      ok = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
-    } catch {
-      ok = false;
-    }
-    if (ok) continue;
-    out.set(call.id, hitLength || looksTruncated(raw) ? 'length' : 'invalid');
-    call.function.arguments = '{}';
-  }
-  return out;
-}
-
-/** An object that was opened and never closed reads as cut off, not malformed. */
-function looksTruncated(raw: string): boolean {
-  const t = raw.trim();
-  return t.startsWith('{') && !t.endsWith('}');
-}
-
-/** What the model reads instead of a result, for a call that never ran. */
-export function cutOffToolMessage(name: string, reason: CutOffReason): string {
-  if (reason === 'length') {
-    return (
-      `The ${name} call was cut off: the reply reached its length limit before the arguments ` +
-      'were finished, so nothing ran. Do not send the same call again. ' +
-      (PIECEWISE.has(name)
-        ? 'Send it in pieces instead: call add_part (tool "' +
-          name +
-          '", the same title) once for each part of about 1,500 words -- or ten slides, or a few hundred rows -- ' +
-          `then call ${name} with the same title and the last part. It is joined into one file. ` +
-          (name === 'post_document'
-            ? 'If add_part is not available, split it into parts and post each part as its own document ("… — Part 1", "… — Part 2").'
-            : '')
-        : 'Make it shorter: send less in one call, or split the work across several calls.')
-    );
-  }
-  return (
-    `The ${name} call's arguments were not valid JSON, so nothing ran. ` +
-    'Send the call again with a JSON object that matches the tool’s parameters.'
-  );
-}
-
-/** Tools whose content can be built up with `add_part` (see server/outputs/drafts.ts). */
-const PIECEWISE = new Set(['post_document', 'post_design', 'post_slides', 'post_spreadsheet', 'post_diagram', 'post_file']);
-
-/** The error shown on the step in the thread. */
-export function cutOffStepError(reason: CutOffReason): string {
-  return reason === 'length'
-    ? 'Cut off: the reply hit its length limit before this call was finished, so nothing ran.'
-    : 'The arguments were not valid JSON, so nothing ran.';
-}
+/* A call whose arguments could not be used never runs: see toolArgs.ts. */
 
 /**
  * Counts failures per (tool, arguments, error) within one turn.

@@ -72,10 +72,7 @@ import {
   type StreamChoiceDelta,
   type WireToolCall,
   TurnWatch,
-  takeCutOffCalls,
-  cutOffToolMessage,
-  cutOffStepError,
-  type CutOffReason,
+  NO_PARAMETERS,
   appendToLastToolResult,
   DEFAULT_MAX_TOOL_ROUNDS,
   roundsLeftNote,
@@ -84,6 +81,7 @@ import {
   resolveToolName,
   unknownToolText,
 } from './wire.js';
+import { ToolArgsGate } from './toolArgs.js';
 import {
   type TurnOptions,
   CLIENT_TAG_HEADER,
@@ -554,8 +552,8 @@ class LobstackSession implements RuntimeSession {
     for (const e of this.watch.see(event)) this.deliver(e);
   }
 
-  /** Cut-off calls this turn, by id, and why. See takeCutOffCalls. */
-  private readonly cutOff = new Map<string, CutOffReason>();
+  /** Every call's arguments are read, repaired and checked here first (toolArgs.ts). */
+  private readonly args = new ToolArgsGate();
   private readonly watch = new TurnWatch();
 
   private deliver(event: RuntimeEvent): void {
@@ -589,7 +587,7 @@ class LobstackSession implements RuntimeSession {
     this.cancelled = false;
     this.state.turns += 1;
     this.watch.begin();
-    this.cutOff.clear();
+    this.args.begin();
     this.state.messages.push({ role: 'user', content: userContent(prompt, images) });
     this.save();
 
@@ -606,9 +604,10 @@ class LobstackSession implements RuntimeSession {
           return;
         }
 
-        // Before the calls are stored: a cut-off call's half-written arguments
-        // become `{}` so they are not resent on every later round.
-        for (const [id, why] of takeCutOffCalls(result.toolCalls, result.hitLength)) this.cutOff.set(id, why);
+        // Before the calls are stored: repaired arguments are stored clean, and
+        // a cut-off call's half-written ones become `{}` so they are not resent
+        // on every later round.
+        this.args.take(result.toolCalls, result);
 
         this.state.messages.push({
           role: 'assistant',
@@ -683,19 +682,22 @@ class LobstackSession implements RuntimeSession {
     const local = this.spec.localTools.find((t) => t.name === name);
     const remote = local ? undefined : this.mcp.find(name);
 
-    // Arguments that were cut off (or never valid) never reach a tool or an
-    // approval card. The model is told why; see takeCutOffCalls.
-    const cut = this.cutOff.get(call.id);
-    if (cut) {
+    // Arguments that were cut off, unreadable or not what the tool's schema
+    // allows never reach a tool or an approval card. The model is told exactly
+    // why, which is its one retry; see ToolArgsGate.
+    const schema = local ? (local.parameters ?? NO_PARAMETERS) : remote?.parameters;
+    const verdict = this.args.check(call, schema);
+    if (!verdict.ok) {
       this.emit({
         type: 'tool_start',
         toolCallId: call.id,
         server: remote ? remote.server : 'local',
         tool: remote ? remote.tool : name,
-        args: null,
+        args: verdict.args,
+        argCheck: verdict.argCheck,
       });
-      this.pushToolResult(call, cutOffToolMessage(name, cut));
-      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: cutOffStepError(cut), notRun: true });
+      this.pushToolResult(call, verdict.message);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: verdict.stepError, notRun: true });
       return;
     }
 
@@ -713,7 +715,8 @@ class LobstackSession implements RuntimeSession {
       return;
     }
 
-    const { parsed, detail } = prettyArgs(call.function.arguments);
+    const parsed = verdict.args;
+    const detail = JSON.stringify(parsed, null, 2);
 
     this.emit({
       type: 'tool_start',
@@ -721,6 +724,7 @@ class LobstackSession implements RuntimeSession {
       server: remote ? remote.server : 'local',
       tool: remote ? remote.tool : name,
       args: parsed,
+      ...(verdict.argCheck ? { argCheck: verdict.argCheck } : {}),
     });
 
     // Read-only-ness comes from whoever owns the tool: the harness for a local
@@ -1047,13 +1051,20 @@ class LobstackSession implements RuntimeSession {
     return { costUsd: 0, basis: 'unpriced' };
   }
 
-  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean }> {
     const started = Date.now();
     this.controller = new AbortController();
 
     const asked = this.turn.model?.trim() || this.state.model;
     /* The agent's limits for this turn (modelRouting.ts): price per call, fallback order, allowed list. */
     const route = this.turn.route ?? null;
+    /*
+     * Not strict. The Gateway forwards `tools` verbatim to whichever
+     * OpenAI-compatible provider it routes to (Google, xAI, ...), not only to
+     * OpenAI, and it has no per-provider rule for `strict` yet; a provider that
+     * does not know the field may refuse the request. Every call is still
+     * checked against its schema here (ToolArgsGate) before it runs.
+     */
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
     const inputTokens = estimateTokens({ messages: this.state.messages, tools });
     const tried: string[] = [];
@@ -1167,6 +1178,8 @@ class LobstackSession implements RuntimeSession {
       };
     };
     let hitLength = false;
+    /* The model said it was done (any stop reason but the length limit); see ToolArgsGate.take. */
+    let finished = false;
 
     try {
       for await (const event of sseEvents(res.body!)) {
@@ -1192,7 +1205,9 @@ class LobstackSession implements RuntimeSession {
         if (frame.usage) readOpenAiUsage(meter, frame.usage);
         if (frame.x_lobstack) metered = frame.x_lobstack;
 
-        if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
+        const reason = frame.choices?.[0]?.finish_reason;
+        if (reason === 'length') hitLength = true;
+        else if (reason) finished = true;
         const delta = frame.choices?.[0]?.delta;
         if (!delta) continue;
 
@@ -1232,7 +1247,7 @@ class LobstackSession implements RuntimeSession {
     }
 
     await this.emitUsage(meter, metered, started, false, routeOf());
-    return { text, toolCalls: [...calls.values()], hitLength };
+    return { text, toolCalls: [...calls.values()], hitLength, finished };
   }
 
   private async emitUsage(meter: Meter, metered: LobstackUsageExtension | null, started: number, incomplete: boolean, route: RouteInfo): Promise<void> {

@@ -20,9 +20,9 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
   );
   const insert = db.prepare(
     `INSERT INTO tool_call (id, step_id, run_id, server, tool, args_json, result_json,
-                            is_read_only, ok, injection_json, created_at, simulated, trust)
+                            is_read_only, ok, injection_json, created_at, simulated, trust, arg_check)
      VALUES (@id, @step_id, @run_id, @server, @tool, @args_json, @result_json,
-             @is_read_only, @ok, @injection_json, @created_at, @simulated, @trust)`,
+             @is_read_only, @ok, @injection_json, @created_at, @simulated, @trust, @arg_check)`,
   );
   const completeStmt = db.prepare(
     'UPDATE tool_call SET ok = ?, result_json = ?, injection_json = ?, simulated = ? WHERE id = ? RETURNING *',
@@ -68,6 +68,7 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
         simulated: false,
         // Decided at capture, by where the result will come from (core/src/review.ts).
         trust: toolTrust(input.server, input.tool),
+        ...(input.argCheck ? { argCheck: input.argCheck } : {}),
       };
       insert.run(fromToolCall(call));
       return call;

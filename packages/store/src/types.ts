@@ -9,7 +9,7 @@
 
 import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
-import type { RouteInfo } from '@harness/core';
+import type { ArgCheck, RouteInfo } from '@harness/core';
 import type {
   Effort,
   EvidenceRef,
@@ -354,6 +354,8 @@ export interface ToolCallRepo {
     tool: string;
     args: unknown;
     isReadOnly: boolean;
+    /** See `ToolCall.argCheck`. */
+    argCheck?: ArgCheck;
   }): ToolCall;
   complete(
     id: Id,

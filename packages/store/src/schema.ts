@@ -2072,6 +2072,20 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
+    version: 56,
+    name: 'tool_call_arg_check',
+    /*
+     * What checking a call's arguments took (core runtime.ts `ArgCheck`):
+     * 'repaired', 'invalid' (never run) or 'retried'. NULL when they were
+     * right first time, and on every row written before. There so how often
+     * models get tool arguments wrong is one query, not a guess:
+     *   SELECT arg_check, COUNT(*) FROM tool_call GROUP BY arg_check;
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE tool_call ADD COLUMN arg_check TEXT');
+    },
+  },
+  {
     version: 57,
     name: 'thread_session_taint',
     /*
@@ -2080,8 +2094,6 @@ export const MIGRATIONS: Migration[] = [
      * with the session id because the content stays in the session's context
      * for as long as the session lives, across runs and restarts, and is
      * forgotten with it: a new session id, or the row deleted, starts clean.
-     * 57, not 56: #279 (tool_call_arg_check) has 56, and migrations run by
-     * the set of those not yet applied, so either may land first.
      */
     up: (db) => {
       db.exec('ALTER TABLE thread_session ADD COLUMN taint TEXT');

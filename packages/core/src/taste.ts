@@ -21,6 +21,7 @@
  * cites that does not exist is dropped.
  */
 
+import { parseJsonLoose } from './jsonRepair.js';
 import type { Id, IsoDate } from './domain.js';
 
 export type FeedbackKind =
@@ -261,12 +262,9 @@ export function tastePrompt(events: readonly FeedbackEvent[]): string {
 export function parseTasteAnswer(text: string, events: readonly FeedbackEvent[]): Array<{ text: string; evidence: Id[] }> {
   const m = /\[[\s\S]*\]/.exec(text);
   if (!m) return [];
-  let v: unknown;
-  try {
-    v = JSON.parse(m[0]);
-  } catch {
-    return [];
-  }
+  const read = parseJsonLoose(m[0]);
+  if (!read.ok) return [];
+  const v = read.value;
   if (!Array.isArray(v)) return [];
   const known = new Set(events.map((e) => e.id));
   return v

@@ -20,6 +20,7 @@ export { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.j
 export { McpPool, flattenToolResult, splitWireName, redactWithSpec, setConnectorResultFilter, NS, type McpTool, type McpServerStatus, type StartLog } from './mcp.js';
 export { describeStartFailure, formatStartLog, type StartFailure } from './startFailure.js';
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
+export { argProblems, canValidate, strictParameters } from './toolArgs.js';
 
 /** Options accepted by whichever engine you ask for. */
 export type RuntimeOptions = CopilotRuntimeOptions &

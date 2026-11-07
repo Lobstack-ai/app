@@ -15,7 +15,7 @@ import type { ApprovalRule } from './approvalRules.js';
  * Nothing in here imports a vendor SDK. That is the point.
  */
 
-import type { CostBasis } from './runtime.js';
+import type { ArgCheck, CostBasis } from './runtime.js';
 
 export type Id = string;
 export type IsoDate = string;
@@ -999,6 +999,12 @@ export interface ToolCall {
    * Migration 43; absent from older daemons.
    */
   trust?: 'internal' | 'external';
+  /**
+   * What checking the arguments took (core runtime.ts `ArgCheck`): repaired,
+   * invalid (and so never run), or a retry that then passed. Absent when they
+   * were right first time, and on every call from before migration 56.
+   */
+  argCheck?: ArgCheck;
 }
 
 /* ------------------------------------------------------------------ */

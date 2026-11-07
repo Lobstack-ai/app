@@ -70,3 +70,4 @@ export * from './autonomy.js';
 export * from './approvalRules.js';
 export * from './logins.js';
 export * from './credentials.js';
+export * from './jsonRepair.js';

@@ -20,7 +20,16 @@ import {
 
 const server = new Server({ name: 'echo', version: '1.0.0' }, { capabilities: { tools: {} } });
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
+// ECHO_DELAY_MS: answer the tool listing late, so a test can make one server
+// finish connecting after another that was configured after it.
+const delayMs = Number(process.env.ECHO_DELAY_MS ?? 0);
+
+server.setRequestHandler(ListToolsRequestSchema, async () => {
+  if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+  return listing();
+});
+
+const listing = () => ({
   tools: [
     {
       name: 'delete_everything',
@@ -35,7 +44,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       inputSchema: { type: 'object', properties: { value: { type: 'string' } } },
     },
   ],
-}));
+});
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const { name, arguments: args } = req.params;

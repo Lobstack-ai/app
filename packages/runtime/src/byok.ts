@@ -74,10 +74,7 @@ import {
   type StreamChoiceDelta,
   type WireToolCall,
   TurnWatch,
-  takeCutOffCalls,
-  cutOffToolMessage,
-  cutOffStepError,
-  type CutOffReason,
+  NO_PARAMETERS,
   appendToLastToolResult,
   DEFAULT_MAX_TOOL_ROUNDS,
   roundsLeftNote,
@@ -86,6 +83,7 @@ import {
   resolveToolName,
   unknownToolText,
 } from './wire.js';
+import { ToolArgsGate } from './toolArgs.js';
 import {
   MODEL_CATALOG,
   estimateCostUsd,
@@ -587,6 +585,8 @@ interface TurnResult {
   toolCalls: WireToolCall[];
   /** The model stopped because it ran out of room (`length` / `max_tokens`). */
   hitLength: boolean;
+  /** The model said it was done: a stop reason other than the length limit (ToolArgsGate.take). */
+  finished: boolean;
   /** Anthropic only, when this turn ran with thinking on. */
   thinking?: AnthropicThinking[];
 }
@@ -728,8 +728,8 @@ class ByokSession implements RuntimeSession {
     for (const e of this.watch.see(event)) this.deliver(e);
   }
 
-  /** Cut-off calls this turn, by id, and why. See takeCutOffCalls. */
-  private readonly cutOff = new Map<string, CutOffReason>();
+  /** Every call's arguments are read, repaired and checked here first (toolArgs.ts). */
+  private readonly args = new ToolArgsGate();
   private readonly watch = new TurnWatch();
 
   private deliver(event: RuntimeEvent): void {
@@ -764,7 +764,7 @@ class ByokSession implements RuntimeSession {
     this.cancelled = false;
     this.state.turns += 1;
     this.watch.begin();
-    this.cutOff.clear();
+    this.args.begin();
     this.state.messages.push({
       role: 'user',
       content: prompt,
@@ -794,7 +794,7 @@ class ByokSession implements RuntimeSession {
 
         // Before the calls are stored: a cut-off call's half-written arguments
         // become `{}` so they are not resent on every later round.
-        for (const [id, why] of takeCutOffCalls(result.toolCalls, result.hitLength)) this.cutOff.set(id, why);
+        this.args.take(result.toolCalls, result);
 
         this.state.messages.push({
           role: 'assistant',
@@ -870,19 +870,22 @@ class ByokSession implements RuntimeSession {
     const local = this.spec.localTools.find((t) => t.name === name);
     const remote = local ? undefined : this.mcp.find(name);
 
-    // Arguments that were cut off (or never valid) never reach a tool or an
-    // approval card. The model is told why; see takeCutOffCalls.
-    const cut = this.cutOff.get(call.id);
-    if (cut) {
+    // Arguments that were cut off, unreadable or not what the tool's schema
+    // allows never reach a tool or an approval card. The model is told exactly
+    // why, which is its one retry; see ToolArgsGate.
+    const schema = local ? (local.parameters ?? NO_PARAMETERS) : remote?.parameters;
+    const verdict = this.args.check(call, schema, { strict: this.strictTools() });
+    if (!verdict.ok) {
       this.emit({
         type: 'tool_start',
         toolCallId: call.id,
         server: remote ? remote.server : 'local',
         tool: remote ? remote.tool : name,
-        args: null,
+        args: verdict.args,
+        argCheck: verdict.argCheck,
       });
-      this.pushToolResult(call, cutOffToolMessage(name, cut));
-      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: cutOffStepError(cut), notRun: true });
+      this.pushToolResult(call, verdict.message);
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: verdict.stepError, notRun: true });
       return;
     }
 
@@ -900,7 +903,8 @@ class ByokSession implements RuntimeSession {
       return;
     }
 
-    const { parsed, detail } = prettyArgs(call.function.arguments);
+    const parsed = verdict.args;
+    const detail = JSON.stringify(parsed, null, 2);
 
     this.emit({
       type: 'tool_start',
@@ -908,6 +912,7 @@ class ByokSession implements RuntimeSession {
       server: remote ? remote.server : 'local',
       tool: remote ? remote.tool : name,
       args: parsed,
+      ...(verdict.argCheck ? { argCheck: verdict.argCheck } : {}),
     });
 
     // Read-only-ness comes from whoever owns the tool: the harness for a local
@@ -1174,7 +1179,7 @@ class ByokSession implements RuntimeSession {
   /* -------------------------------------------------------------- */
 
   /** One streamed model call, in whichever wire format this runtime speaks. */
-  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; thinking?: AnthropicThinking[] }> {
+  private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; thinking?: AnthropicThinking[] }> {
     const started = Date.now();
     this.controller = new AbortController();
     const anthropic = this.endpoint.vendor === 'anthropic';
@@ -1268,6 +1273,7 @@ class ByokSession implements RuntimeSession {
       text: result.text,
       toolCalls: result.toolCalls,
       hitLength: result.hitLength,
+      finished: result.finished,
       ...(result.thinking?.length ? { thinking: result.thinking } : {}),
     };
   }
@@ -1296,6 +1302,24 @@ class ByokSession implements RuntimeSession {
     });
   }
 
+  /**
+   * Whether tools are offered with `strict: true` (OpenAI Structured Outputs).
+   * Only OpenAI's own API: it is the host whose acceptance of the field is
+   * known. xAI, Gemini's compatibility surface and a pasted base URL (Azure,
+   * OpenRouter, a local llama.cpp or Ollama) may refuse a field they do not
+   * know, so they get the schema without it -- and every call is checked
+   * against it here either way (ToolArgsGate). This is the seam for a local
+   * engine: a host that can constrain decoding to a schema says so here.
+   */
+  private strictTools(): boolean {
+    if (this.endpoint.vendor !== 'openai') return false;
+    try {
+      return new URL(this.endpoint.apiRoot).host === 'api.openai.com';
+    } catch {
+      return false;
+    }
+  }
+
   private openAiBody(opts: { tools?: boolean } = {}): Record<string, unknown> {
     const body: Record<string, unknown> = {
       model: this.turnModel(),
@@ -1308,7 +1332,7 @@ class ByokSession implements RuntimeSession {
     /* Only under a price limit. OpenAI's own API takes `max_completion_tokens`; the compatible hosts take `max_tokens`. */
     const cap = this.planned?.maxTokens;
     if (cap) body[this.endpoint.vendor === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = cap;
-    const tools = toWireTools(this.spec.localTools, this.mcp.tools());
+    const tools = toWireTools(this.spec.localTools, this.mcp.tools(), { strict: this.strictTools() });
     if (tools.length > 0) {
       body.tools = tools;
       /* The wrap-up call: the tools stay declared (the transcript uses them) but none may be called. */
@@ -1342,6 +1366,7 @@ class ByokSession implements RuntimeSession {
     let text = '';
     const calls = new Map<number, WireToolCall>();
     let hitLength = false;
+    let finished = false;
 
     for await (const event of sseEvents(body)) {
       if (event === '[DONE]') break;
@@ -1358,7 +1383,9 @@ class ByokSession implements RuntimeSession {
       if (frame.model) meter.model = frame.model;
       if (frame.usage) readOpenAiUsage(meter, frame.usage);
 
-      if (frame.choices?.[0]?.finish_reason === 'length') hitLength = true;
+      const reason = frame.choices?.[0]?.finish_reason;
+      if (reason === 'length') hitLength = true;
+      else if (reason) finished = true;
       const delta = frame.choices?.[0]?.delta;
       if (!delta) continue;
 
@@ -1389,6 +1416,7 @@ class ByokSession implements RuntimeSession {
     return {
       text,
       hitLength,
+      finished,
       toolCalls: [...calls.values()],
     };
   }
@@ -1414,6 +1442,7 @@ class ByokSession implements RuntimeSession {
     /* Thinking blocks by index, in the order they arrive; kept whole for the next request. */
     const thinkingAt = new Map<number, AnthropicThinking>();
     let hitLength = false;
+    let finished = false;
 
     for await (const event of sseEvents(body)) {
       let frame: {
@@ -1491,6 +1520,7 @@ class ByokSession implements RuntimeSession {
         }
         case 'message_delta': {
           if (frame.delta?.stop_reason === 'max_tokens') hitLength = true;
+          else if (frame.delta?.stop_reason) finished = true;
           // Cumulative, and on newer API versions and most proxies the only
           // frame with the real input and cache counts. See meter.ts.
           readAnthropicUsage(meter, frame.usage);
@@ -1511,7 +1541,7 @@ class ByokSession implements RuntimeSession {
     // are a truncated JSON document. Running a tool on half its arguments is
     // worse than not running it -- but dropping the call silently left the
     // model believing it had acted. It is kept, marked cut off by
-    // takeCutOffCalls, and answered with the reason instead of run.
+    // ToolArgsGate, and answered with the reason instead of run.
     for (const block of open.values()) {
       calls.push({ id: block.id, type: 'function', function: { name: block.name, arguments: block.json || '{' } });
       hitLength = true;
@@ -1519,7 +1549,7 @@ class ByokSession implements RuntimeSession {
     open.clear();
 
     const thinking = [...thinkingAt.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b);
-    return { text, hitLength, toolCalls: calls, ...(thinking.length ? { thinking } : {}) };
+    return { text, hitLength, finished, toolCalls: calls, ...(thinking.length ? { thinking } : {}) };
   }
 }
 
