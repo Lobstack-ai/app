@@ -49,6 +49,8 @@ interface ApprovalDetail {
   towardAskingLess?: { have: number; need: number } | null;
   /** A command's card: the saved keys it can read, each marked the first time this agent uses it (credentials.ts). */
   secrets?: Array<{ name: string; first: boolean }>;
+  /** Where the request came from, when the run had read outside content first (core taint.ts): one plain line. */
+  cameAfter?: string;
   [key: string]: unknown;
 }
 
@@ -100,6 +102,8 @@ const HEADER_KEYS = new Set([
   'canRememberForSession',
   // The daemon's flag; the card says it in words (risk), not as a row reading "publishes false".
   'publishes',
+  // Said once, under the heading, as a sentence.
+  'cameAfter',
 ]);
 
 /**
@@ -938,6 +942,8 @@ function GenericApprovalCard({
       />
       <h3 className="apr__intent">{approval.intention}</h3>
       {why ? <p className="apr__why">{why}</p> : null}
+      {/* Where it came from, when the agent had read a page, a file or a teammate's message first: plain, never red. */}
+      {typeof structured?.cameAfter === 'string' && structured.cameAfter ? <p className="apr__why apr__from">{structured.cameAfter}</p> : null}
       {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}

@@ -1,3 +1,55 @@
+# Injection boundary: outside content is data, never permission (2026-11-06)
+
+Branch `claude/injection-boundary` on origin/main (0.11.25). Invisible plumbing, plus one plain line on approval cards.
+
+- [x] **Map** every path where outside content reaches a model: connector/browser results, shell, local and Library
+      files, ask_teammate / handoff / split_work, events, recalled memory, skills. Found the Copilot engine passed
+      tool results through unwrapped, and ask_teammate / paid_fetch / find_paid_services were not marked untrusted.
+- [x] **One wrapper** (core injection.ts `wrap`): tags tool_output, event_facts, teammate_message, saved_note;
+      look-alike delimiters (spacing, case, zero-width, full-width, entities) and chat-template/role tags neutralised.
+      One short standing rule in the system prompt.
+- [x] **Copilot engine**: every result wrapped in the post-tool hook (connector, harness by list, SDK reading tools).
+- [x] **Teammate boundary**: a colleague's words reach the receiver inside `<teammate_message trust="peer">`; runs
+      started by a teammate or an event start tainted.
+- [x] **Taint** (core taint.ts, orchestrator `policyFor`): after reading outside content in a turn, a send, post,
+      delete, payment or typing into a site asks first over "Never ask", Allow rules, earned permissions and session
+      rules; with nobody watching it waits in Approvals (review fix 4). Card: `cameAfter`, e.g. "This came after
+      reading a web page." No "Always allow" offered on such a card.
+- [x] **Memory**: notes saved in a tainted turn (remember, remember_about_person, episodes) are `[unverified]`: never
+      in "What you have learned", workspace knowledge or the person's section; recalled only inside `<saved_note>`,
+      and recalling one taints the turn.
+- [x] **Tests**: core injectionBoundary.test.ts (every fixture attempt through every wrapper, the gate, memory);
+      server injectionBoundary.test.ts (end to end on the mock engine, `outside:` rule); UI card line.
+
+## Review
+
+Typecheck and all suites green. Left open: shell is not a filesystem sandbox (an approved command can edit the app's
+data dir or read its token file); channel transcript lines from other agents are labelled but not wrapped or
+tainting; workflow-step and relay hand-ons carry earlier agent output untainted; Copilot's own `store_memory` built-in
+bypasses our memory.
+
+### Review fixes (independent review, 2026-11-06)
+
+- [x] `local` is the app's own server too (Gateway, BYOK): one `isOwnServer` in taint, recall, sensitive check,
+      tool trust, timeline. Server tests run the mock as `local`.
+- [x] Taint per engine session, not per run; persisted with the session id (migration 57) since sessions resume
+      after a restart; a new id or cleared ids start clean. Jobs: planning then work on one session stays held.
+- [x] Shell and computer actions are sensitive in a tainted turn.
+- [x] Unattended + tainted + sensitive: held in Approvals (run waits, notification, reason line, no "Always
+      allow"), not refused. Hard stops unattended (shell, clicks) unchanged. Approvals still expire on restart,
+      attended or not (`reconcileOnBoot`).
+- [x] Copilot: `onPostToolUseFailure` labels failed results (SDK lets it add context only) and frees the MCP
+      call; `write_bash`, `write_powershell`, `task` are outside content.
+- [x] recall_memory: unverified notes go in `<saved_note>`, not under trust="app".
+- [x] Look-alike tags: Cyrillic/Greek/fullwidth letters, `&lt`/`&#60` without `;`, `%3C`/`%2F`, tag
+      characters and Hangul fillers.
+- [x] `tool_end.notRun` (cut off, unknown, could not show, refused) never taints; #279's `argCheck: 'invalid'`
+      read defensively.
+
+- [x] Narrowed (coordinator's decision): a command's own output (shell, Copilot bash/powershell, write_*) and a
+      write's own reply (send, post, delete, pay, destructive; tied to its ask by `PermissionAsk.toolCallId`,
+      `isWriteReply`) do not taint. When unsure it is a read. Residual risk: `curl`/`wget` output is not taint.
+
 # Apps & skills, Grok-style: one window to browse and add (2026-10-27)
 
 Branch `claude/apps-skills-catalog`, on `claude/settings-redesign` (+ `claude/secrets-vault`) with

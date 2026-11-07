@@ -697,7 +697,7 @@ class LobstackSession implements RuntimeSession {
         argCheck: verdict.argCheck,
       });
       this.pushToolResult(call, verdict.message);
-      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: verdict.stepError });
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: verdict.stepError, notRun: true });
       return;
     }
 
@@ -711,7 +711,7 @@ class LobstackSession implements RuntimeSession {
       const msg = unknownToolText(name, this.spec.localTools.map((t) => t.name), this.mcp.tools());
       this.emit({ type: 'tool_start', toolCallId: call.id, server: 'local', tool: name, args: null });
       this.pushToolResult(call, msg);
-      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg });
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: msg, notRun: true });
       return;
     }
 
@@ -750,7 +750,7 @@ class LobstackSession implements RuntimeSession {
       const body = await detailForCall(remote ? undefined : local, parsed, detail);
       if (!body.ok) {
         this.pushToolResult(call, `Error: ${body.error}`);
-        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: body.error });
+        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: body.error, notRun: true });
         return;
       }
       const ask: PermissionAsk = {
@@ -774,6 +774,7 @@ class LobstackSession implements RuntimeSession {
         ...irreversibleWord(local, remote),
         canRememberForSession: true,
         server: remote?.server ?? null,
+        toolCallId: call.id,
         args: parsed,
       };
       // Written before it is emitted, and synchronously: a process killed
@@ -792,7 +793,7 @@ class LobstackSession implements RuntimeSession {
       }
       if (!cleared) {
         this.pushToolResult(call, 'Denied by the user.');
-        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied' });
+        this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied', notRun: true });
         return;
       }
       shown = { detail: ask.detail };
@@ -974,7 +975,7 @@ class LobstackSession implements RuntimeSession {
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: decision.result, simulated: true });
     } else if (!cleared || !spec) {
       this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
-      this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied' });
+      this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {
       try {
         // The ask survived the restart, so what the person saw did too.

@@ -2085,6 +2085,20 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE tool_call ADD COLUMN arg_check TEXT');
     },
   },
+  {
+    version: 57,
+    name: 'thread_session_taint',
+    /*
+     * What an engine session has read from outside (core taint.ts): the one
+     * line an approval card shows, or NULL while it has read nothing. Kept
+     * with the session id because the content stays in the session's context
+     * for as long as the session lives, across runs and restarts, and is
+     * forgotten with it: a new session id, or the row deleted, starts clean.
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE thread_session ADD COLUMN taint TEXT');
+    },
+  },
 ];
 
 /**

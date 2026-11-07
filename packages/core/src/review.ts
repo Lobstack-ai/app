@@ -30,8 +30,19 @@ import type { RunOutcome } from './outcomes.js';
 /** Where a tool's result came from: this app's own words, or the outside world. */
 export type ToolTrust = 'internal' | 'external';
 
-/** The server name of the app's own local tools. Same as toolFamilies.ts LOCAL_SERVER. */
-const LOCAL_TOOL_SERVER = 'harness';
+/**
+ * What each engine calls the app's own tools: Copilot and the mock say
+ * `harness` (toolFamilies.ts LOCAL_SERVER), the Gateway and BYOK engines
+ * `local`. Every check of "is this one of ours" goes through `isOwnServer`,
+ * so a comparison with one spelling cannot treat the other engine's own tools
+ * as a stranger's (taint.ts).
+ */
+export const OWN_TOOL_SERVERS: ReadonlySet<string> = new Set(['harness', 'local']);
+
+/** Whether a tool call ran on the app's own server, on any engine. */
+export function isOwnServer(server: string | null | undefined): boolean {
+  return typeof server === 'string' && OWN_TOOL_SERVERS.has(server);
+}
 
 /**
  * Local tools whose result carries words this app did not write: the shell
@@ -56,6 +67,12 @@ export const UNTRUSTED_LOCAL_TOOLS: ReadonlySet<string> = new Set([
   // Files on the person's computer: whatever anyone put in them (localFiles.ts).
   'read_local_file',
   'list_local_folder',
+  // Another agent's reply (with wait:true): model output shaped by whatever
+  // that agent read. A colleague is not a laundering service (taint.ts).
+  'ask_teammate',
+  // What a paid x402 resource and the service directory returned: the web.
+  'paid_fetch',
+  'find_paid_services',
 ]);
 
 /**
@@ -64,7 +81,7 @@ export const UNTRUSTED_LOCAL_TOOLS: ReadonlySet<string> = new Set([
  * external; of the app's own tools, the ones above.
  */
 export function toolTrust(server: string, tool: string): ToolTrust {
-  if (server !== LOCAL_TOOL_SERVER) return 'external';
+  if (!isOwnServer(server)) return 'external';
   return UNTRUSTED_LOCAL_TOOLS.has(tool) ? 'external' : 'internal';
 }
 

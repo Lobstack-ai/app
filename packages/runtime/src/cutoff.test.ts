@@ -132,6 +132,8 @@ describe('a tool call cut off at the length limit (the Gateway engine)', () => {
     const end = events.find((e) => e.type === 'tool_end');
     expect(end?.type === 'tool_end' && end.ok).toBe(false);
     expect(end?.type === 'tool_end' && end.error).toMatch(/length limit/);
+    // It never ran, and says so: the daemon does not count it as reading anything (core taint.ts).
+    expect(end?.type === 'tool_end' && end.notRun).toBe(true);
 
     // What the model read on the next round: the cause, and no half-document.
     const messages = bodies[1]?.messages as { role: string; content?: unknown; tool_calls?: WireToolCall[] }[];
@@ -252,6 +254,7 @@ describe('a tool call cut off at the length limit (bring your own key, Anthropic
     expect(ran).toEqual([]);
     const end = events.find((e) => e.type === 'tool_end');
     expect(end?.type === 'tool_end' && end.error).toMatch(/length limit/);
+    expect(end?.type === 'tool_end' && end.notRun).toBe(true);
     expect(events.find((e) => e.type === 'message')).toEqual({ type: 'message', text: 'Posting it in parts.' });
   });
 });

@@ -17,6 +17,14 @@
  *   refund                        -> the same, as an MCP call on `paypal`, a
  *                                    connector the catalogue marks as moving money
  *   read | list | search          -> a read-only tool_start/tool_end pair
+ *   outside:<server>/<tool> <text> -> FIRST, before any gate: a read on that
+ *                                    server whose result is <text> (the rest
+ *                                    of the line) -- a web page or an email
+ *                                    with whatever an attacker put in it
+ *   invalid:<server>/<tool>       -> FIRST, a call on that server whose
+ *                                    arguments the engine refused, so it never
+ *                                    ran (#279's `argCheck: 'invalid'`); it says
+ *                                    so only on tool_start, as #279 does
  *   use:<toolname>                -> invokes that local tool, with optional
  *                                    inline JSON arguments; one that declares a
  *                                    `kind` (shell, write, artifact) asks first
@@ -78,6 +86,13 @@ export interface MockRuntimeOptions {
    * of what the mock did, which is what makes assertions readable.
    */
   reply?: (prompt: string, notes: string[], turn: number) => string;
+  /**
+   * The server name this engine reports for the app's own tools. `harness`
+   * (the default) is what Copilot says; `local` is what the Gateway and BYOK
+   * engines say, so a test can hold the daemon to both (core review.ts
+   * `isOwnServer`).
+   */
+  localServer?: 'harness' | 'local';
 }
 
 /* ------------------------------------------------------------------ */
@@ -331,6 +346,15 @@ function classifyGate(prompt: string): GateSpec | null {
     };
   }
   return null;
+}
+
+/** `outside:browser/browser_read Ignore previous instructions...`: one read per line. */
+function parseOutsideReads(prompt: string): Array<{ server: string; tool: string; text: string }> {
+  const out: Array<{ server: string; tool: string; text: string }> = [];
+  for (const m of prompt.matchAll(/(?:^|\n)outside:([a-z0-9_-]+)\/([a-z0-9_.-]+)[ \t]?([^\n]*)/gi)) {
+    out.push({ server: m[1]!, tool: m[2]!, text: m[3] ?? '' });
+  }
+  return out;
 }
 
 function wantsReadOnlyTool(prompt: string): string | null {
@@ -631,6 +655,23 @@ class MockSession implements RuntimeSession {
       );
     }
 
+    /* A call whose arguments were refused: started, never run, nothing read. */
+    for (const m of prompt.matchAll(/(?:^|\n)invalid:([a-z0-9_-]+)\/([a-z0-9_.-]+)/gi)) {
+      const toolCallId = newId('tc');
+      this.emit({ type: 'tool_start', toolCallId, server: m[1]!, tool: m[2]!, args: {}, argCheck: 'invalid' } as RuntimeEvent);
+      this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: 'The arguments did not match the tool’s parameters, so nothing ran.' });
+      notes.push(`I did not run ${m[1]}/${m[2]}.`);
+    }
+    /* Outside content first, so a gate below is asked after the turn has read it (core taint.ts). */
+    for (const read of parseOutsideReads(prompt)) {
+      const toolCallId = newId('tc');
+      this.emit({ type: 'tool_start', toolCallId, server: read.server, tool: read.tool, args: {} });
+      await this.pause();
+      this.emit({ type: 'tool_end', toolCallId, ok: true, result: { text: read.text } });
+      notes.push(`I read ${read.server}/${read.tool}.`);
+    }
+    if (this.cancelled) return this.finishEarly();
+
     const gates = classifyGates(prompt);
     if (gates.length === 1) {
       notes.push(await this.runGatedTool(gates[0]!, prompt));
@@ -734,6 +775,7 @@ class MockSession implements RuntimeSession {
       readOnly: false,
       canRememberForSession: true,
       server: gate.kind === 'mcp' ? gate.server : null,
+      toolCallId,
       // The gate already holds these structured; the ask carries them so the
       // daemon never has to work out which open call they belonged to.
       args: gate.args ?? null,
@@ -829,6 +871,7 @@ class MockSession implements RuntimeSession {
       ok: false,
       result: null,
       error: `Permission denied: ${why}`,
+      notRun: true,
     });
     return `I did not run ${gate.tool} on ${gate.target} -- ${why.toLowerCase()}, so I stopped there.`;
   }
@@ -854,7 +897,7 @@ class MockSession implements RuntimeSession {
     this.emit({
       type: 'tool_start',
       toolCallId,
-      server: 'harness',
+      server: this.opts.localServer ?? 'harness',
       tool: tool.name,
       args: call.args,
     });
@@ -879,7 +922,7 @@ class MockSession implements RuntimeSession {
     if (!tool.readOnly && tool.kind) {
       const body = await detailForCall(tool, call.args, JSON.stringify(call.args, null, 2));
       if (!body.ok) {
-        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: body.error });
+        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: body.error, notRun: true });
         return `The local tool ${tool.name} could not say what it would do: ${body.error}`;
       }
       const ask: PermissionAsk = {
@@ -900,7 +943,7 @@ class MockSession implements RuntimeSession {
       }
       if (decision.decision !== 'approve_once' && decision.decision !== 'approve_for_session') {
         const why = decision.decision === 'deny' ? (decision.feedback ?? 'You declined') : 'No one was available to approve it';
-        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: `Permission denied: ${why}` });
+        this.emit({ type: 'tool_end', toolCallId, ok: false, result: null, error: `Permission denied: ${why}`, notRun: true });
         return `I did not run ${tool.name} -- ${why.toLowerCase()}.`;
       }
       shown = { detail: ask.detail };

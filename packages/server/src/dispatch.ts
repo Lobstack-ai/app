@@ -1,4 +1,5 @@
 import {
+  wrapTeammateMessage,
   type Effort,
   ErrorCodes,
   isAskHuman,
@@ -587,9 +588,15 @@ export class Dispatcher implements TeammateDispatcher {
         threadId: message.threadId,
         botId: toBotId,
         prompt: message.bodyMd,
+        /*
+         * A colleague's words, labelled as a peer's request (injection.ts
+         * `wrapTeammateMessage`): never the person's, never an approval. The
+         * run is marked as having read it (orchestrator `taint`), so whatever
+         * it leads to asks as strictly as if this agent had chosen it.
+         */
         promptForModel:
           `**${this.nameOf(fromBotId)} asked you this, in front of everyone in this ` +
-          `conversation:**\n\n${message.bodyMd}\n\n` +
+          `conversation.** Their message:\n\n${wrapTeammateMessage(this.nameOf(fromBotId), message.bodyMd)}\n\n` +
           `Answer here. Everyone can see your reply.`,
         unattended: input.unattended,
         // A colleague asked, in the open. A person can see it and did not ask

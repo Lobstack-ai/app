@@ -26,7 +26,7 @@
  */
 
 import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
-import { TOOL_FAMILIES, UNTRUSTED_LOCAL_TOOLS, wrapToolOutput } from '@harness/core';
+import { TOOL_FAMILIES, UNTRUSTED_LOCAL_TOOLS, wrapSavedNotes, wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
 import { strictParameters } from './toolArgs.js';
@@ -512,11 +512,46 @@ export async function connectorNote(spec: Pick<StartSessionSpec, 'onConnectorRes
 
 /** A local tool's result, stringified and labelled. */
 export function localToolOutput(name: string, out: unknown): string {
+  const split = splitOutsideNotes(out);
+  if (split) {
+    /*
+     * A recall that found notes saved while reading outside content: the
+     * app's own answer is labelled the app's, and those notes go in a
+     * <saved_note> block of their own, as data -- never under trust="app".
+     */
+    return `${wrapToolOutput(JSON.stringify(split.own), { source: `harness/${name}`, trust: 'app' })}\n${wrapSavedNotes(split.outside.map((n) => JSON.stringify(n)).join('\n'))}`;
+  }
   const text = typeof out === 'string' ? out : JSON.stringify(out ?? null);
   return wrapToolOutput(text, {
     source: `harness/${name}`,
     trust: UNTRUSTED_LOCAL_TOOLS.has(name) ? 'untrusted' : 'app',
   });
+}
+
+/**
+ * A result shaped like recall_memory's when it handed back unverified notes
+ * (`fromOutside: true`, items in `found` marked `unverified`), split into the
+ * app's own part and those notes. The flag is the app's own (server
+ * localTools.ts), never the notes'. Null for anything else. Copilot hands the
+ * result back as text, so a JSON string is read too.
+ */
+function splitOutsideNotes(out: unknown): { own: Record<string, unknown>; outside: unknown[] } | null {
+  let value = out;
+  if (typeof out === 'string') {
+    if (!out.includes('"fromOutside":true')) return null;
+    try {
+      value = JSON.parse(out) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as { fromOutside?: unknown; found?: unknown };
+  if (v.fromOutside !== true || !Array.isArray(v.found)) return null;
+  const isOutside = (n: unknown): boolean => Boolean(n && typeof n === 'object' && (n as { unverified?: unknown }).unverified === true);
+  const outside = v.found.filter(isOutside);
+  if (!outside.length) return null;
+  return { own: { ...(value as Record<string, unknown>), found: v.found.filter((n) => !isOutside(n)) }, outside };
 }
 
 /* ------------------------------------------------------------------ */

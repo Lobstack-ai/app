@@ -36,6 +36,14 @@ import {
   ErrorCodes,
   ruleFor,
   withAttachedText,
+  wrapTeammateMessage,
+  applyTaint,
+  taintSourceOf,
+  resultCarriesOutsideNotes,
+  TAINT_REASONS,
+  isUnverifiedNote,
+  isOwnServer,
+  isWriteReply,
   type AgentRuntime,
   type ApprovalKind,
   type ApprovalPolicy,
@@ -206,6 +214,15 @@ interface LiveSession {
    * desktop yes -- so a change (a setup card's yes) reopens it with new tools.
    */
   capabilityKey: string;
+  /**
+   * What this engine session has read from outside (core taint.ts), or null.
+   * Per session, not per run: whatever a run read stays in the session's
+   * context, so the next run on it -- a person's next message, a job's work
+   * after its planning -- has read it too. Persisted with the session id
+   * (`history.setTaint`), because sessions resume after a restart; a new
+   * session id, or the ids being cleared, starts clean.
+   */
+  taint: string | null;
 }
 
 /** One spelling for "these tools", so two lists in another order are the same list. */
@@ -252,7 +269,9 @@ interface ActiveRun {
   done: Promise<void>;
   settle: (err?: Error) => void;
   /** Steps opened but not yet completed, keyed by the runtime's tool call id. */
-  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number; server?: string; tool?: string }>;
+  /** `argsInvalid`: the engine said the call's arguments were refused, so it never ran (#279's `argCheck: 'invalid'`). */
+  /** `writeReply`: the call was itself a send, delete or payment, so its reply only echoes it (core taint.ts `isWriteReply`). */
+  openToolSteps: Map<string, { stepId: Id; toolCallId: Id; startedAt: number; server?: string; tool?: string; argsInvalid?: boolean; writeReply?: boolean }>;
   /**
    * The question this run put to a person, if it put one.
    *
@@ -320,6 +339,28 @@ interface ActiveRun {
   gained: string[];
   /** The person's own message asked the bot to use their computer or screen: that is the yes. */
   askedForScreen: boolean;
+  /**
+   * The one line an approval card shows once this turn has read something
+   * from outside (core taint.ts): a web page, a file, a connector's reply,
+   * another agent's message, an event. Null until then. While it is set, a
+   * send, post, delete or payment asks first whatever else would allow it.
+   * Decided by the daemon from where each tool ran; nothing the model writes
+   * sets or clears it. Set through `taintRun`, which marks the run's engine
+   * session too; read through `taintOf`, which reads the session's as well.
+   */
+  taint: string | null;
+}
+
+/**
+ * What a run has read before its first tool call, from how it started: a
+ * teammate's message (ask_teammate, a handoff, a part of a split) or an event
+ * from outside. A person's own message, a routine and a workflow step start
+ * clean.
+ */
+export function initialTaint(initiator: Initiator): string | null {
+  if (initiator === 'handoff' || initiator === 'dispatch') return TAINT_REASONS.teammate;
+  if (initiator === 'event') return TAINT_REASONS.event;
+  return null;
 }
 
 export interface StartRunInput {
@@ -818,6 +859,7 @@ export class Orchestrator {
       toolsChanged: false,
       gained: [],
       askedForScreen: !(input.unattended ?? false) && (input.initiator ?? 'person') === 'person' && asksForScreen(input.prompt),
+      taint: initialTaint(input.initiator ?? 'person'),
     };
     this.runs.set(run.id, active);
 
@@ -1372,6 +1414,14 @@ export class Orchestrator {
       );
     }
 
+    /*
+     * The session's taint and the run's are one from here (core taint.ts): a
+     * session that read a page earlier makes this run ask, and what this run
+     * started from (a teammate's message, an event) is now in the session.
+     */
+    if (active.taint) this.taintRun(active, active.taint);
+    else active.taint = live.taint;
+
     /* Per turn, not in the system prompt: a session outlives its run, and the next run on it may be real. */
     const instruction = this.promptFor(thread, bot, active, input);
     const recalled = this.withRecall(active.dryRun ? withDryRunNote(instruction) : instruction, thread, bot, active, input, live);
@@ -1610,6 +1660,8 @@ export class Orchestrator {
       // A replay reads memory as a real run would, and leaves no trace of it.
       record: !active.replay,
     });
+    /* A note saved from outside content is in front of the model now: the turn has read it (core taint.ts). */
+    if (recalled.items.some((i) => isUnverifiedNote(i.text))) this.taintRun(active, TAINT_REASONS.note);
     return recalled.block ? `${prompt}\n\n${recalled.block}` : prompt;
   }
 
@@ -1814,7 +1866,7 @@ export class Orchestrator {
 
   /** Servers whose media is brought into the thread: connectors, not the built-in browser or our own tools. */
   private capturesMediaFrom(server: string): boolean {
-    return Boolean(this.opts.attachmentDir) && server !== BROWSER_SERVER && server !== LOCAL_TOOL_SERVER && server !== 'builtin';
+    return Boolean(this.opts.attachmentDir) && server !== BROWSER_SERVER && !isOwnServer(server) && server !== 'builtin';
   }
 
   /**
@@ -2230,6 +2282,7 @@ export class Orchestrator {
     const localTools = buildLocalTools({
       triggerHost: this.opts.triggerTools?.() ?? null,
       isUnattended: () => current().unattended,
+      isTainted: () => this.taintOf(current()) !== null,
       isDryRun: () => current().dryRun,
       setupRun: {
         asked: () => current().asked,
@@ -2601,6 +2654,8 @@ export class Orchestrator {
       toolNames: allowed.map((t) => t.name),
       capability,
       capabilityKey: openedWith,
+      /* The same session resumed carries what it read; a new one starts clean. */
+      taint: session.sessionId === resumeId ? this.store.history.taintFor(thread.id, bot.id, session.sessionId) : null,
     };
     this.liveSessions.set(key, live);
     try {
@@ -2813,6 +2868,12 @@ export class Orchestrator {
           startedAt: Date.now(),
           server: event.server,
           tool: event.tool,
+          /*
+           * Read defensively: `argCheck` is #279's (valid JSON), not yet on
+           * this event's type. A call whose arguments were refused never ran,
+           * so it read nothing from outside (core taint.ts).
+           */
+          ...((event as { argCheck?: unknown }).argCheck === 'invalid' ? { argsInvalid: true } : {}),
         });
         this.bus.emit('step.created', { step, toolCall });
         return;
@@ -2889,6 +2950,21 @@ export class Orchestrator {
           injection: scan.flagged ? scan.matches : null,
           simulated,
         });
+        /*
+         * The turn has now read something it did not write (core taint.ts),
+         * decided from where the tool ran -- never from what it returned --
+         * except that the app's own recall_memory says when it handed back a
+         * note saved from outside content. The first reason stands: it is the
+         * earliest thing that could have steered what follows. A call that
+         * never ran -- arguments cut off or refused, no such tool, refused by
+         * the person or the policy -- read nothing: the model saw only the
+         * engine's own words.
+         */
+        if (!simulated && !event.notRun && !open.argsInvalid && !open.writeReply) {
+          const source = taintSourceOf(open.server, open.tool);
+          if (source) this.taintRun(active, TAINT_REASONS[source]);
+          else if (resultCarriesOutsideNotes(open.server, event.result)) this.taintRun(active, TAINT_REASONS.note);
+        }
         if (scan.flagged) {
           log().info('orchestrator', 'tool result resembles an instruction override', {
             runId: active.runId,
@@ -2919,6 +2995,16 @@ export class Orchestrator {
       }
 
       case 'permission': {
+        /*
+         * A send, delete or payment: what comes back echoes what was done, so
+         * it does not mark the turn (core taint.ts `isWriteReply`). Decided
+         * from the ask, which the engine ties to its call by id; no id, and
+         * the result is judged as a read.
+         */
+        const asked = event.ask.toolCallId ? active.openToolSteps.get(event.ask.toolCallId) : undefined;
+        if (asked && isWriteReply(event.ask, { movesMoney: movesMoney(event.ask.server) || event.ask.kind === 'payment', publishes: publishesPublicly(event.ask.server) })) {
+          asked.writeReply = true;
+        }
         this.handlePermission(key, active, event.ask);
         return;
       }
@@ -3136,7 +3222,7 @@ export class Orchestrator {
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         canRememberForSession:
-          money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && outcome.taint) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -3156,6 +3242,8 @@ export class Orchestrator {
         towardAskingLess: outcome.ruleId ? null : this.towardAskingLessFor(bot.id, ask, money),
         ...(keys.length ? { secrets: keys } : {}),
         ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
+        /* Where the request came from, in one plain line for the card (core taint.ts). */
+        ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
       }),
     });
 
@@ -3173,11 +3261,50 @@ export class Orchestrator {
   }
 
   /**
+   * Mark a run, and the engine session it is on, as having read something
+   * from outside (core taint.ts). The first reason stands: it is the earliest
+   * thing that could have steered what follows. The session's is written down
+   * with its id, so it is still there when the session is resumed after a
+   * restart, and gone with the session.
+   */
+  private taintRun(active: ActiveRun, reason: string): void {
+    if (!active.taint) active.taint = reason;
+    const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
+    if (!live || live.taint) return;
+    live.taint = active.taint;
+    try {
+      this.store.history.setTaint(active.threadId, active.botId, live.session.sessionId, live.taint);
+    } catch (err) {
+      /* In memory it holds for this process; a restart is the only thing that could lose it. */
+      log().warn('orchestrator', 'could not record what a session read', { err });
+    }
+  }
+
+  /** What this run has read from outside, its own or its session's (another run on it may have read it). */
+  private taintOf(active: ActiveRun): string | null {
+    return active.taint ?? this.liveSessions.get(sessionKey(active.threadId, active.botId))?.taint ?? null;
+  }
+
+  /**
    * What the bot's approval policy says about this call, for this run. One
    * place, because the permission gate and a dry run's simulated harness
    * tools (`simulateLocalTools`) must reach the same answer.
    */
   private policyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
+    /*
+     * LAST, OVER EVERY ANSWER BELOW: A TURN THAT READ OUTSIDE CONTENT ASKS
+     * BEFORE IT SENDS, POSTS, DELETES OR PAYS (core taint.ts). Applied to the
+     * finished answer -- payments, approval rules, earned permissions, session
+     * rules and "Never ask" alike -- and it can only make it stricter.
+     */
+    return applyTaint(this.basePolicyFor(botId, active, ask, remembered), ask, {
+      taint: this.taintOf(active),
+      movesMoney: movesMoney(ask.server) || ask.kind === 'payment',
+      publishes: publishesPublicly(ask.server),
+    });
+  }
+
+  private basePolicyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     const bot = this.store.bots.require(botId);
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
@@ -3440,9 +3567,10 @@ export class Orchestrator {
      * Every cap above still applied: admission is charged to this thread.
      */
     if (input.inPlace) {
+      /* The task is a peer's words (injection.ts `wrapTeammateMessage`), never the person's. */
       const body =
-        `**${from.name} asked you for a part of this**\n\n${input.task}` +
-        (input.context ? `\n\n**Context**\n${input.context}` : '') +
+        `**${from.name} asked you for a part of this.** Their message:\n\n` +
+        wrapTeammateMessage(from.name, input.context ? `${input.task}\n\nContext:\n${input.context}` : input.task) +
         `\n\nAnswer your part only, completely. ${from.name} gets your answer and puts ` +
         `together the combined reply; yours is shown folded under it.`;
       const { runId } = await this.startRun({
@@ -3502,7 +3630,10 @@ export class Orchestrator {
       threadId: thread.id,
       botId: target.id,
       prompt: input.task,
-      promptForModel: body,
+      /* What the thread shows is `body`; what the model reads is the same words, labelled as a peer's. */
+      promptForModel:
+        `**${from.name} handed this over.** Their message:\n\n` +
+        wrapTeammateMessage(from.name, input.context ? `${input.task}\n\nContext:\n${input.context}` : input.task),
       trigger: { messageId: message.id, depth: input.messageDepth },
       // The parent's state, not a guess. A handoff from a 3am routine is
       // still 3am: treating it as attended would let one `handoff_to_bot` hop
