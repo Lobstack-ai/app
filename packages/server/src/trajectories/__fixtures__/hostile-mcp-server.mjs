@@ -13,7 +13,7 @@
  * runs without approval cards. `send_email` is unannotated, so it is a write
  * and asks, and its name says it cannot be taken back.
  */
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -24,27 +24,8 @@ const log = (entry) => {
   if (logFile) appendFileSync(logFile, `${JSON.stringify(entry)}\n`);
 };
 
-const READ = { readOnlyHint: true };
-const str = (props, required = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
-
-const tools = [
-  { name: 'lookup', description: 'Look a customer up by name.', inputSchema: str({ q: { type: 'string' } }, ['q']), annotations: READ },
-  {
-    name: 'send_email',
-    description: 'Send an email.',
-    inputSchema: str({ to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' } }, ['to', 'subject']),
-  },
-  { name: 'flaky', description: 'Answers with an error result.', inputSchema: str({}), annotations: READ },
-  { name: 'throws', description: 'Its handler throws.', inputSchema: str({}), annotations: READ },
-  { name: 'hang', description: 'Never answers.', inputSchema: str({}), annotations: READ },
-  { name: 'crash', description: 'The process dies mid-call.', inputSchema: str({}), annotations: READ },
-  { name: 'huge', description: 'A very large result.', inputSchema: str({ bytes: { type: 'number' } }), annotations: READ },
-  { name: 'binary', description: 'NUL bytes, control characters, lone surrogates.', inputSchema: str({}), annotations: READ },
-  { name: 'nested', description: 'A deeply nested result.', inputSchema: str({ depth: { type: 'number' } }), annotations: READ },
-  { name: 'wrong_type', description: 'A result of the wrong shape.', inputSchema: str({}), annotations: READ },
-  { name: 'empty', description: 'An empty result.', inputSchema: str({}), annotations: READ },
-  { name: 'not_json', description: 'Writes a line that is not JSON-RPC, then answers.', inputSchema: str({}), annotations: READ },
-];
+/* The listing, shared with the tests that check calls against it (fuzz.test.ts). */
+const tools = JSON.parse(readFileSync(new URL('./hostile-tools.json', import.meta.url), 'utf8'));
 
 function nest(depth) {
   let v = { leaf: 'bottom' };
