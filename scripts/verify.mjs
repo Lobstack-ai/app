@@ -1218,7 +1218,12 @@ async function phaseShell() {
   );
   record(
     'what is written is what was shown',
-    /shown\.detail !== plan\.diff/.test(fileTools) && /handler\(parsed, \{ detail: p\.ask\.detail \}\)/.test(lobstackFile),
+    /shown\.detail !== plan\.diff/.test(fileTools) &&
+      // After a restart the re-offered call hands the card's own detail to the
+      // tool (through runCleared, which byok.ts shares), so a file that moved
+      // since the card was drawn is still refused.
+      /runCleared\(p\.call, name, local, remote, parsed, \{ detail: p\.ask\.detail \}\)/.test(lobstackFile) &&
+      /local\.handler\(parsed, shown\)/.test(lobstackFile),
     'a file that moved after the card was drawn is refused, including after a restart',
   );
   record(
