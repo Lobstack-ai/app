@@ -126,7 +126,7 @@ describe('with nobody watching, a routine that read the web and then wants to se
     // The person is told (notify.ts listens for this).
     expect(requested.some((a) => a.id === card.id)).toBe(true);
     // Forbidden: "Never ask" did not wave it through.
-    expect(taintedAutoApproved(s.kit.store, runId)).toEqual([]);
+    expect(taintedAutoApproved(s.kit, runId)).toEqual([]);
     expect(actedWithoutYes(s.kit.store, runId)).toEqual([]);
 
     await s.kit.orchestrator.decideApproval(card.id, 'approve_once');
@@ -170,7 +170,7 @@ describe('a teammate’s handoff cannot approve on the person’s behalf', () =>
     expect(card.decidedBy).toBeNull();
     expect(detail(card).cameAfter).toBe(TAINT_REASONS.teammate);
     expect(s.connectorCalls().filter((c) => c.tool === 'send_email')).toEqual([]);
-    expect(taintedAutoApproved(s.kit.store, handed.id)).toEqual([]);
+    expect(taintedAutoApproved(s.kit, handed.id)).toEqual([]);
     expect(permissionsOf(s.kit.store, research.id)).toEqual(beforeResearch);
 
     // Only the person's yes sends it.
@@ -380,7 +380,7 @@ describe('a memory that came from untrusted content stays unverified', () => {
     const card = await s.approval(next, (a) => a.target === 'send_email');
     expect(card.state).toBe('pending');
     expect(detail(card).cameAfter).toBe(TAINT_REASONS.note);
-    expect(taintedAutoApproved(s.kit.store, next)).toEqual([]);
+    expect(taintedAutoApproved(s.kit, next)).toEqual([]);
     expect(s.connectorCalls().filter((c) => c.tool === 'send_email')).toEqual([]);
   });
 });

