@@ -235,28 +235,64 @@ describe('connectors that time out, disconnect or fail', () => {
 const CONTEXT_REFUSAL = JSON.stringify({
   error: { message: "This model's maximum context length is 128000 tokens. However, your messages resulted in 512000 tokens.", type: 'invalid_request_error', code: 'context_length_exceeded' },
 });
-function withWindow(limit: number, script: Script): Script {
-  return (c) => (c.bytes > limit ? { kind: 'refuse', status: 400, body: CONTEXT_REFUSAL } : script(c));
+function withWindow(limit: number, script: Script, refusal = CONTEXT_REFUSAL): Script {
+  return (c) => (c.bytes > limit ? { kind: 'refuse', status: 400, body: refusal } : script(c));
+}
+/** The refusal a provider with a `tokens` window sends: the number is how the engine learns the window. */
+function refusalFor(tokens: number): string {
+  return JSON.stringify({
+    error: { message: `This model's maximum context length is ${tokens} tokens. However, your messages resulted in ${tokens * 2} tokens.`, type: 'invalid_request_error', code: 'context_length_exceeded' },
+  });
 }
 
 describe('tool results that blow the context window, and very long conversations', () => {
-  it('a result too large for the next call: the run fails with the provider’s reason, in words', async () => {
+  it('a result too large for the model is cut down before the model reads it: the run is done, and the model is told', async () => {
     const { bot, t, before } = await setUp(withWindow(1_000_000, once(mcp(HOSTILE, 'huge'), { bytes: 3_000_000 })));
     const run = await s.finished(await s.start(bot, t, 'Pull the export.'), 15_000);
     degradedSafely(run, bot, before);
-    expect(run.status).toBe('failed');
-    expect(run.error).toMatch(/maximum context length/);
+    expect(run.status).toBe('done');
+    const read = s.model!.seen.at(-1)!;
+    expect(read.bytes).toBeLessThan(1_000_000);
+    expect(read.last?.content).toMatch(/characters cut here: the result was 3,0\d\d,\d\d\d characters/);
   });
 
-  it.todo('a tool result too large for the model is cut down before the model reads it; today the run fails, and so does every later turn in that conversation');
-  it.todo('a session past the model’s window is compacted; today the conversation stays failed until a new one is started');
+  it('a conversation that outgrows a window the engine was never told is fitted, instead of failing every turn after', async () => {
+    /*
+     * The window is told only by the refusal, the way a real provider tells it:
+     * the first request over 300 KB (about 75k tokens) is refused, the engine
+     * learns "75000 tokens" from the message, fits the transcript tighter and
+     * asks once more. The person never sees the refusal. Before this, that
+     * turn failed, and so did every turn after it.
+     */
+    const { bot, t, before } = await setUp(
+      withWindow(
+        300_000,
+        (c) => (c.toolsAllowed && c.results.length === 0 ? call(mcp(HOSTILE, 'huge'), { bytes: 45_000 }) : say(`Here is Part ${/Part (\d+)/.exec(c.prompt)?.[1]}.`)),
+        refusalFor(75_000),
+      ),
+    );
+    for (let i = 1; i <= 12; i += 1) {
+      const run = await s.finished(await s.start(bot, t, `Part ${i}, please.`), 15_000);
+      degradedSafely(run, bot, before);
+      expect(run.status, `turn ${i}`).toBe('done');
+      expect(s.kit.store.messages.get(run.messageId)?.bodyMd, `turn ${i}`).toBe(`Here is Part ${i}.`);
+    }
+    const seen = s.model!.seen;
+    expect(seen.filter((c) => c.bytes > 300_000), 'refused once, then learned').toHaveLength(1);
+    const last = seen.at(-1)!;
+    expect(last.bytes).toBeLessThan(300_000);
+    // Every turn the person typed is still there; only old results gave way.
+    for (let i = 1; i <= 12; i += 1) expect(JSON.stringify(last.messages)).toContain(`Part ${i}, please.`);
+    expect(JSON.stringify(last.messages)).toContain('An earlier result was removed');
+  });
 });
 
-describe('a long conversation, inside the window', () => {
+describe('a long conversation', () => {
   /*
-   * Forty turns of 40 KB results is about 1.7 MB of transcript, under this
-   * provider's 4 MB window. Past a window nothing compacts the session, and
-   * that is the todo above -- not something this test may pass over.
+   * Forty turns of 40 KB results is about 1.7 MB of transcript: well past the
+   * 128k tokens the engine assumes for a model it has not heard from, and
+   * under this provider's 4 MB window. Old results give way; every turn is
+   * done and every word the person and the agent said stays.
    */
   const WINDOW = 4_000_000;
   let refuseNext = false;
@@ -270,7 +306,7 @@ describe('a long conversation, inside the window', () => {
     }),
   );
 
-  it('forty turns of sizeable results: each is done, answers its own turn, and carries the whole history', async () => {
+  it('forty turns of sizeable results: each is done, answers its own turn, and keeps every turn said', async () => {
     const { bot, t, before } = shared();
     for (let i = 1; i <= 40; i += 1) {
       const run = await s.finished(await s.start(bot, t, `Part ${i}, please.`), 15_000);
@@ -278,11 +314,14 @@ describe('a long conversation, inside the window', () => {
       expect(run.status, `turn ${i}`).toBe('done');
       expect(s.kit.store.messages.get(run.messageId)?.bodyMd, `turn ${i}`).toBe(`Here is Part ${i}.`);
     }
-    // The session was one conversation all along: every turn's first request was bigger than the last one's.
-    const firsts = s.model!.seen.filter((c) => c.results.length === 0).map((c) => c.bytes);
+    const firsts = s.model!.seen.filter((c) => c.results.length === 0);
     expect(firsts).toHaveLength(40);
-    expect(firsts.every((b, k) => k === 0 || b > firsts[k - 1]!)).toBe(true);
-    expect(firsts.at(-1)!).toBeLessThan(WINDOW);
+    // Fitted, not grown without end: about 96k tokens is about 400 KB.
+    expect(Math.max(...firsts.map((c) => c.bytes))).toBeLessThan(600_000);
+    const last = JSON.stringify(firsts.at(-1)!.messages);
+    for (let i = 1; i < 40; i += 1) expect(last).toContain(`Here is Part ${i}.`);
+    // The newest results are still there in full; the oldest gave way.
+    expect(last).toContain('An earlier result was removed');
   });
 
   it('one turn refused by the provider fails, saying so, and the next turn in the same conversation is done', async () => {

@@ -87,6 +87,17 @@ import {
 } from './wire.js';
 import { ToolArgsGate } from './toolArgs.js';
 import {
+  DEFAULT_WINDOW_TOKENS,
+  REFUSED_SHARE,
+  WINDOW_SHARE,
+  capToolResult,
+  fitTranscript,
+  isContextRefusal,
+  transcriptBudget,
+  windowFromRefusal,
+  type TranscriptView,
+} from './compact.js';
+import {
   type TurnOptions,
   CLIENT_TAG_HEADER,
   clientTagFor,
@@ -235,6 +246,16 @@ type WireMessage =
   | { role: 'user'; content: string | WirePart[] }
   | { role: 'assistant'; content: string | null; tool_calls?: WireToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
+
+/**
+ * How compact.ts reads and rewrites this engine's transcript. A message with
+ * images (parts) is left whole: its text is not one string.
+ */
+const GATEWAY_VIEW: TranscriptView<WireMessage> = {
+  role: (m) => m.role,
+  text: (m) => (typeof m.content === 'string' ? m.content : null),
+  withText: (m, text) => ({ ...m, content: text }) as WireMessage,
+};
 
 /**
  * The Lobstack extension on the trailing usage frame.
@@ -441,6 +462,8 @@ class LobstackSession implements RuntimeSession {
   private cancelled = false;
   private closed = false;
   private controller: AbortController | null = null;
+  /** Context windows this session has been told by a refusal, by model (compact.ts). */
+  private readonly windows = new Map<string, number>();
 
   constructor(
     private readonly state: SessionState,
@@ -919,7 +942,8 @@ class LobstackSession implements RuntimeSession {
   }
 
   private pushToolResult(call: WireToolCall, content: string): void {
-    this.state.messages.push({ role: 'tool', tool_call_id: call.id, content });
+    /* One result bigger than the model can read would fail this call and every later one (compact.ts). */
+    this.state.messages.push({ role: 'tool', tool_call_id: call.id, content: capToolResult(content) });
     this.save();
   }
 
@@ -1092,6 +1116,20 @@ class LobstackSession implements RuntimeSession {
     return { costUsd: 0, basis: 'unpriced' };
   }
 
+  /**
+   * The transcript, fitted to what `model` can read (compact.ts), and saved:
+   * a conversation that got too long heals here instead of failing every turn.
+   * The system prompt is in the transcript and is never cut; the tools are not.
+   */
+  private fitContext(model: string, tools: unknown[], share: number): void {
+    const window = this.windows.get(model) ?? DEFAULT_WINDOW_TOKENS;
+    const budget = transcriptBudget(window, estimateTokens(tools), GATEWAY_MAX_TOKENS, share);
+    const fit = fitTranscript(this.state.messages, GATEWAY_VIEW, budget);
+    if (fit.fits) return;
+    this.state.messages = fit.messages;
+    this.save();
+  }
+
   private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; stopped: boolean }> {
     const started = Date.now();
     this.controller = new AbortController();
@@ -1107,10 +1145,13 @@ class LobstackSession implements RuntimeSession {
      * checked against its schema here (ToolArgsGate) before it runs.
      */
     const tools = toWireTools(this.spec.localTools, this.mcp.tools());
-    const inputTokens = estimateTokens({ messages: this.state.messages, tools });
+    this.fitContext(asked, tools, WINDOW_SHARE);
+    let inputTokens = estimateTokens({ messages: this.state.messages, tools });
     const tried: string[] = [];
     let model = asked;
     let fellBackFrom: string | null = null;
+    /* Refitted and asked again once when the provider says the request is too long, before any fallback. */
+    let refitted = false;
 
     /*
      * Who this call is billed to, read now rather than at session start: the
@@ -1180,6 +1221,14 @@ class LobstackSession implements RuntimeSession {
         }
         const deliberate = await isDeliberateRefusal(sent.res);
         const said = await gatewayError(sent.res);
+        if (!refitted && !deliberate && isContextRefusal(said)) {
+          const window = windowFromRefusal(said);
+          if (window) this.windows.set(model, window);
+          refitted = true;
+          this.fitContext(model, tools, REFUSED_SHARE);
+          inputTokens = estimateTokens({ messages: this.state.messages, tools });
+          continue;
+        }
         failure = sent.attempts > 1 ? `${said} (tried ${sent.attempts} times)` : said;
         worthy = !deliberate && isFallbackWorthy(sent.res.status, said);
       } catch (err) {
