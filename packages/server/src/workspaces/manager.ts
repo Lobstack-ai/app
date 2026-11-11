@@ -55,6 +55,7 @@ import { ConnectorManager } from '../connectors/manager.js';
 import { Dispatcher } from '../dispatch.js';
 import { log } from '../logger.js';
 import { RepoManager } from '../git.js';
+import { Checkpoints } from '../checkpoints.js';
 import { Orchestrator } from '../orchestrator.js';
 import { replayServiceFor } from '../replay.js';
 import { Scheduler } from '../routines.js';
@@ -510,7 +511,11 @@ export class WorkspaceManager {
     });
     /* Made after the orchestrator, which it needs; a bot's run_routine reaches it through this. */
     let scheduler: Scheduler | null = null;
+    /* Undo for files (checkpoints.ts): beside this workspace's database, like its repositories. */
+    const checkpoints = new Checkpoints(join(registry.dir(id), 'checkpoints'));
+    void checkpoints.prune();
     const orchestrator = new Orchestrator(store, this.opts.runtime, bus, connectors, {
+      checkpoints,
       runRoutine: (routineId, startedBy) => {
         if (!scheduler) return Promise.reject(new Error('Schedules are not running yet.'));
         return scheduler.run(routineId, { unattended: false, startedBy });

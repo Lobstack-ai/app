@@ -1,3 +1,26 @@
+# Harness upgrades from Hermes Agent and Buzz, item 2: undo for files (2026-11-10)
+
+Branch `claude/undo-file-changes`. The plan for items 1-5 is in #283's copy of this file. Hermes checkpoints, done as
+before/after snapshots per run.
+
+- [x] `server/src/checkpoints.ts`: a hidden git store per workspace (`<workspace>/checkpoints`), one shadow index per
+      working copy, refs `refs/lobstack/runs/<runId>/{before,after,undone}`. Never throws, never blocks: no git, a
+      timeout or a full disk costs the run its Undo and nothing else.
+- [x] Before the first `shell` / `edit_file` / `write_file` call in a run (wrapped in the orchestrator, so the model
+      never sees it); again in `finishRun`. A run that changed nothing keeps nothing.
+- [x] Undo puts back only that run's files; a file changed again since is left and listed; ignored files are never
+      touched; commits stay (said on the card); what Undo overwrites is snapshotted first. Pruned after 7 days. RPC
+      `run.undoPlan` / `run.undo`; a notice says what was undone.
+- [x] UI: "Undo changes" under a finished run that could have changed a file (all three run layouts); asked, it lists
+      what goes back and what stays.
+- [x] Tests: checkpoints.test.ts (10, real git: binary, ignored, later runs, a person's edit, commits, prune,
+      failure), undoRun.test.ts (3, through the orchestrator on the mock engine: real run, dry run, no change),
+      UndoChanges.test.tsx. Looked at in the UI with fixtures (a temporary local change, not committed).
+- [x] PROTOCOL_VERSION 10 → 11 (two new methods; unchanged since 0.11.25), protocolSurface.json and harness pin.
+- Verified: typecheck; every suite green (server 1917, ui 1560); verify --quick 116/117, the one failure (P3 "the socket
+  accepts that origin") fails identically on an unchanged checkout here.
+- Not in scope: desktop control and connector actions (not files); the agent's scratch folder (no repository).
+
 # Trajectory tests: review fixes (2026-11-07)
 
 Branch `claude/trajectory-fixes` (#281 merged before these).

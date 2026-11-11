@@ -1428,6 +1428,10 @@ export const handlers: HandlerMap = {
     return { ok: true };
   },
 
+  'run.undoPlan': (p, deps) => deps.orchestrator.undoPlan(p.runId),
+
+  'run.undo': (p, deps) => deps.orchestrator.undoRun(p.runId),
+
   'run.resumeFromStep': async (p, deps) =>
     deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction, callerName(deps)),
 

@@ -1322,6 +1322,25 @@ export class Actions {
     }
   }
 
+  /** What "Undo changes" would put back for a finished run. Null when the daemon cannot say (an older one). */
+  async undoPlan(runId: Id): Promise<MethodResults['run.undoPlan'] | null> {
+    try {
+      return await this.transport.request('run.undoPlan', { runId });
+    } catch {
+      return null;
+    }
+  }
+
+  /** Put back the files a finished run changed. The daemon says what it did in a notice. */
+  async undoRun(runId: Id): Promise<MethodResults['run.undo'] | null> {
+    try {
+      return await this.transport.request('run.undo', { runId });
+    } catch (err) {
+      this.#fail(err);
+      return null;
+    }
+  }
+
   async decide(
     approvalId: Id,
     decision: 'approve_once' | 'approve_for_session' | 'deny',
