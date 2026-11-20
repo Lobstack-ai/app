@@ -26,7 +26,7 @@ import {
   Home as HomeIcon,
   Library as LibraryIcon,
 } from './Icon.js';
-import { BotSigil } from './Sigil.js';
+import { BotSigil, initials } from './Sigil.js';
 import { LobMascot } from './avatars.js';
 import { lobForPresence } from '../lib/liveRuns.js';
 import { unread, useUnread } from '../lib/unread.js';
@@ -69,6 +69,15 @@ export function PresencePip({
 interface Rove {
   'data-rove': string;
   tabIndex: 0 | -1;
+}
+
+/** A count on the narrow rail's icon: the number, small, where the dot was. */
+function RailCount({ n }: { n: number }): JSX.Element {
+  return (
+    <span className="rail-count" aria-hidden="true">
+      {n > 99 ? '99+' : n}
+    </span>
+  );
 }
 
 function RailRow({
@@ -466,6 +475,8 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 {pending}
               </span>
             ) : null}
+            {/* The count itself on the narrow rail, not a dot (A-30). */}
+            {pending > 0 ? <RailCount n={pending} /> : null}
           </RailRow>
           <RailRow
             active={state.view.kind === 'library'}
@@ -514,6 +525,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                   }),
                 ) === 'block';
               const waiting = waitingCount(state, bot.id);
+              const asks = p.pendingApprovals;
               // Paused over its budget, its presence says idle, but it is waiting on
               // you (waitingCount counts it). Only then: a stuck agent stays stuck.
               const live = lobForPresence(p.budgetPaused ? { ...p, pendingApprovals: Math.max(p.pendingApprovals, waiting) } : p);
@@ -542,6 +554,11 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                     row shows the not-ready ring or the idle dot instead.
                   */}
                   <BotSigil id={bot.id} name={bot.name} size={22} state={live} />
+                  {/* On the narrow rail, the agent's letters under its face:
+                      faces differ by colour, and colour alone is not a name (A-30). */}
+                  <span className="rail-initials" aria-hidden="true">
+                    {initials(bot.name)}
+                  </span>
                   {/*
                     UX 18, one state per row, beside the name: at rest
                     nothing; working, a small mark that moves (still under
@@ -580,14 +597,15 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                       }`}
                     />
                   ) : null}
-                  {waiting > 0 ? (
-                    <span className="badge badge--needs" title={`${waiting} waiting on you`}>
-                      {waiting}
+                  {/* The number is its approvals only (A-32), so the agents'
+                      numbers add up to Approvals'. Stuck or paused over budget
+                      is on its face and in its tooltip, not in the count. */}
+                  {asks > 0 ? (
+                    <span className="badge badge--needs" title={`${asks} waiting on you`}>
+                      {asks}
                     </span>
                   ) : null}
-                  {/* The count's stand-in on the icon rail, where there is no
-                      room for a number. */}
-                  {waiting > 0 ? <span className="rail-dot" aria-hidden="true" /> : null}
+                  {asks > 0 ? <RailCount n={asks} /> : null}
                 </RailRow>
               );
             })
@@ -645,8 +663,12 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 }
                 tip={collapsed ? `#${bareChannelName(channel.name)}` : undefined}
               >
-                <span className="rail-row__glyph">
+                <span className="rail-row__glyph rail-row__glyph--hash">
                   <Hash />
+                </span>
+                {/* On the narrow rail every team was the same #; its letters tell them apart (A-30). */}
+                <span className="rail-tile" aria-hidden="true">
+                  {initials(bareChannelName(channel.name))}
                 </span>
                 <span className="rail-row__name">{bareChannelName(channel.name)}</span>
               </RailRow>
