@@ -18,7 +18,7 @@
   height: var(--h-sm);
   padding: 0 var(--s-3);
   border-radius: var(--r-full);
-  background: var(--surface-hover);
+  background: var(--surface-raised);
   border: 1px solid var(--border);
   color: var(--text-muted);
   font-size: var(--t-ui);

@@ -79,7 +79,7 @@
 }
 
 .team-part.is-wait .team-part__status {
-  color: var(--warn);
+  color: var(--wait);
 }
 
 .team-part.is-bad .team-part__status {

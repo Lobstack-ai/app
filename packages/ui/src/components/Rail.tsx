@@ -81,7 +81,8 @@ function RailCount({ n }: { n: number }): JSX.Element {
 }
 
 function RailRow({
-  active,
+  active: activeHere,
+  settingsRow = false,
   onClick,
   onContextMenu,
   tip,
@@ -90,6 +91,8 @@ function RailRow({
   children,
 }: {
   active: boolean;
+  /** The Settings row: while its dialog is open, it is the one active row. */
+  settingsRow?: boolean;
   rove?: Rove;
   /** A channel's row: found by it to keep the open channel in sight. */
   channelId?: string;
@@ -103,6 +106,10 @@ function RailRow({
   tip?: ReactNode;
   children: React.ReactNode;
 }): JSX.Element {
+  /* One active row (A-22): with Settings open, the place under it stops
+     looking selected too -- two rows lit read as two things open. */
+  const settingsOpen = useAppState().settings !== null;
+  const active = settingsOpen ? settingsRow : activeHere;
   const row = (
     <button
       type="button"
@@ -731,6 +738,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
         })}
         <RailRow
           active={state.settings !== null}
+          settingsRow
           rove={rove('settings')}
           onClick={go(() => actions.setView({ kind: 'settings' }))}
           tip={collapsed ? <TipWithKey label="Settings" shortcut="settings" /> : undefined}

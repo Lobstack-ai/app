@@ -45,7 +45,7 @@
 
 /* A run that wants a person, and a run that broke, say so in words and colour. */
 .run__line--wait {
-  color: var(--warn);
+  color: var(--wait);
 }
 
 .run__line--bad {
@@ -64,7 +64,7 @@
 }
 
 .run__line--plain.run__line--wait:hover {
-  color: var(--warn);
+  color: var(--wait);
 }
 
 .run__caret {

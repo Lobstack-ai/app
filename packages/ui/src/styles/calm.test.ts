@@ -107,6 +107,20 @@ function isRed(lit: string): boolean {
   return s >= 0.18 && (h <= 12 || h >= 348);
 }
 
+/*
+ * Amber, and the only property allowed to hold it: a warning -- a budget near
+ * its limit, a risky step, a callout (Brandon, 2026-11-20, as on the Console).
+ * Waiting is not amber: it is --wait, ink. Saturated, hue 20..40, so it is
+ * never the gold (hue ~39 but softer) and never the red.
+ */
+const WARN_PROPS = new Set(['--warn']);
+function isAmber(lit: string): boolean {
+  const rgb = rgbOf(lit);
+  if (!rgb) return false;
+  const { h, s } = hueSat(rgb);
+  return h >= 20 && h <= 40 && s >= 0.7;
+}
+
 /** Gold, and the only properties allowed to hold it. */
 const GOLD_PROPS = new Set(['--yes', '--yes-text']);
 
@@ -130,11 +144,12 @@ describe('the dark theme is calm', () => {
     expect(dark.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('paints no green and no amber, gold only as --yes and red only as --danger', () => {
+  it('paints no green, amber only as --warn, gold only as --yes and red only as --danger', () => {
     const found: string[] = [];
     for (const b of dark) {
       for (const { prop, lit } of literals(b.body)) {
         if (GOLD_PROPS.has(prop)) continue;
+        if (WARN_PROPS.has(prop) && isAmber(lit)) continue;
         if (WARM_PROPS.has(prop) && isApricot(lit)) continue;
         if (DANGER_PROPS.has(prop) && isRed(lit)) continue;
         if (isWarmOrGreen(lit)) found.push(`${b.name} ${prop}: ${lit}`);
@@ -166,6 +181,10 @@ describe('the dark theme is calm', () => {
     expect(ratio('#e5675e', '#0a0a0b')).toBeGreaterThan(4.5); // an error, Failed, "can't be undone" on the ground
     expect(ratio('#e5675e', '#1b1b1f')).toBeGreaterThan(4.5); // the same on a raised card
     expect(ratio('#0b0c0e', '#e5675e')).toBeGreaterThan(4.5); // text on a filled delete button
+    expect(ratio('#f0943c', '#0a0a0b')).toBeGreaterThan(4.5); // a warning on the ground
+    expect(ratio('#f0943c', '#1b1b1f')).toBeGreaterThan(4.5); // the same on a raised card
+    expect(ratio('#9a4a00', '#ffffff')).toBeGreaterThan(4.5); // a warning, light
+    expect(ratio('#9a4a00', '#f4f4f5')).toBeGreaterThan(4.5); // the same on a raised card, light
     expect(ratio('#b42e27', '#ffffff')).toBeGreaterThan(4.5); // light theme: red on white
     expect(ratio('#ffffff', '#b42e27')).toBeGreaterThan(4.5); // light theme: white on a filled delete button
   });
@@ -258,6 +277,10 @@ describe('the dark theme is calm', () => {
     expect(isRed('#b42e27')).toBe(true); // --danger, light
     expect(isRed('#d9b779')).toBe(false); // gold is never the red
     expect(isRed('#a3a6ad')).toBe(false); // a grey is not a red
+    expect(isAmber('#f0943c')).toBe(true); // --warn, dark
+    expect(isAmber('#9a4a00')).toBe(true); // --warn, light
+    expect(isAmber('#d9b779')).toBe(false); // the gold is not a warning
+    expect(isRed('#f0943c')).toBe(false); // nor is the amber a red
     expect(isWarmOrGreen('#71a7e6')).toBe(false); // a blue
     expect(isWarmOrGreen('#b183e0')).toBe(false); // a violet
   });

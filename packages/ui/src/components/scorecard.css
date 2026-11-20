@@ -157,7 +157,7 @@
 .score__chip.is-denied,
 .score__chip.is-abandoned,
 .score__chip.is-waiting {
-  color: var(--warn);
-  border-color: var(--warn-line);
-  background: var(--warn-quiet);
+  color: var(--wait);
+  border-color: var(--wait-line);
+  background: var(--wait-quiet);
 }

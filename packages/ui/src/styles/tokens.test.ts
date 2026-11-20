@@ -60,13 +60,14 @@ const LOBSTACK = {
     '--text': '#f4f4f5',
     '--text-muted': '#a1a1aa',
     /*
-     * No amber and no green (2026-10-14): waiting is ink in a breathing
-     * outline, and gold is a person's yes. One restrained red since
-     * 2026-11-19, for true errors only: Failed, deletes, "This can't be
-     * undone." calm.test.ts holds the rest (red only as --danger).
+     * No green. Waiting is ink in a breathing outline (--wait), and gold is a
+     * person's yes. One restrained red since 2026-11-19, for true errors
+     * only; amber since 2026-11-20 for warnings only, as on the Console.
+     * calm.test.ts holds the rest.
      */
     '--danger': '#e5675e',
-    '--warn': '#f2f2f3',
+    '--warn': '#f0943c',
+    '--wait': '#f2f2f3',
     '--yes': '#d9b779',
   },
   light: {
@@ -78,7 +79,8 @@ const LOBSTACK = {
     '--text': '#0f0f10',
     '--text-muted': '#5c5c60',
     '--danger': '#b42e27',
-    '--warn': '#0f0f10',
+    '--warn': '#9a4a00',
+    '--wait': '#0f0f10',
     '--yes': '#d9b779',
   },
 } as const;

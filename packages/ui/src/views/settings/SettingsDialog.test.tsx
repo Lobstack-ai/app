@@ -122,11 +122,11 @@ describe('Settings, as a dialog', () => {
     }
   });
 
-  it('keeps Log In and Log out in their casing on the account row', async () => {
+  it('keeps Log In and Log Out in the brand casing on the account row', async () => {
     const src = readFileSync(new URL('../../components/LobstackSignIn.tsx', import.meta.url), 'utf8');
     const row = src.slice(src.indexOf('function AccountRow('), src.indexOf('function LobstackGlyph('));
     expect(row).toContain("'Log In'");
-    expect(row).toContain('Log out');
+    expect(row).toContain('Log Out');
   });
 
   it('draws no red and no gold of its own', () => {

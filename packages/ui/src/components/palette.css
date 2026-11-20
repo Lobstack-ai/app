@@ -1,5 +1,7 @@
+/* Fixed, so it covers the whole window (A-23): absolute, it stopped at the
+   main pane and left the rail live beside an open command bar. */
 .palette__scrim {
-  position: absolute;
+  position: fixed;
   inset: 0;
   background: var(--overlay);
   z-index: 50;
@@ -14,7 +16,7 @@
   z-index: 51;
   border-radius: var(--r-lg);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-pop), 0 0 0 1px var(--border);
   overflow: hidden;
   animation: palette-in var(--dur) var(--ease);
 }
@@ -117,12 +119,13 @@
 /*
  * The selected row: the one Enter runs, from the moment the palette opens
  * (UX 23). It was --surface-hover on the palette's --surface-raised, the same
- * grey in the light theme, so nothing looked selected. A darker wash and a
- * bar in ink, in both themes; not gold, which is only for a yes.
+ * grey in the light theme, so nothing looked selected. A darker wash, in
+ * both themes; not gold, which is only for a yes.
  */
 .palette__row.is-active {
+  /* The fill alone: the ink bar on its left edge sat on the curve and made
+     the selected row look inset unevenly (2026-11-20). */
   background: var(--surface-active);
-  box-shadow: inset 2px 0 0 var(--text);
 }
 
 /*

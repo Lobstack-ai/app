@@ -1,7 +1,8 @@
 /* The right drawer. Opens over the centre pane; the rail stays put. */
 
 .drawer__scrim {
-  position: absolute;
+  /* The whole window (A-23), the rail included: it was live beside the drawer. */
+  position: fixed;
   inset: 0;
   background: var(--overlay);
   z-index: 30;

@@ -85,6 +85,13 @@
   color: var(--text);
 }
 
+/* A chip that is on still answers the pointer: it is a toggle, and the next
+   click turns it off (2026-11-20). One step darker, as Settings does. */
+.thread-head__chip--repo.is-open:hover,
+.thread-head__chip.is-on:hover {
+  background: color-mix(in oklab, var(--surface-active), var(--text) 9%);
+}
+
 /* The two save controls are chips too. They were `.btn .btn--quiet` with a
    local class re-normalising the weight the button had just set -- two rules
    arguing, to arrive at what the chip does once. */

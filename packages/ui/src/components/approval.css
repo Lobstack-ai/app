@@ -42,7 +42,13 @@
  * selected one look like a different kind of object.
  */
 .apr.is-selected {
-  box-shadow: var(--shadow-md), 0 0 0 2px var(--edge-on);
+  /* One crisp line where the border was, and a soft halo outside it -- not a
+     second, thicker ring on top of the border, which read as a heavy double
+     frame (2026-11-20). */
+  box-shadow:
+    var(--shadow-md),
+    0 0 0 1px var(--edge-on),
+    0 0 0 4px color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .apr__head {

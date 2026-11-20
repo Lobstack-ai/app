@@ -1,7 +1,14 @@
+/*
+ * Top centre, under the header (A-24). Bottom right, a toast sat on the next
+ * approval card's Deny; a card's buttons are always at its foot, so the top
+ * of the window is the one place a notice covers nothing you press.
+ */
 .toasts {
   position: absolute;
-  right: var(--s-5);
-  bottom: var(--s-5);
+  top: 64px;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -27,7 +34,7 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(-6px);
   }
 }
 
@@ -40,7 +47,7 @@
 @keyframes toast-out {
   to {
     opacity: 0;
-    transform: translateY(6px) scale(0.98);
+    transform: translateY(-6px) scale(0.98);
   }
 }
 
@@ -57,7 +64,7 @@
   place-items: center;
   height: 20px;
   flex: none;
-  color: var(--warn);
+  color: var(--wait);
 }
 
 .toast__text {
@@ -143,7 +150,8 @@
   }
 }
 
-/* An approved toast's happy Lob fades in with a beat of its own (see approval.css). */
-.toast__lob {
+/* An approved toast's check, in ink, fading in with a beat of its own. */
+.toast__icon--done {
+  color: var(--text);
   animation: fade-in var(--dur-slow) var(--ease);
 }

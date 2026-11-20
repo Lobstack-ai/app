@@ -201,8 +201,8 @@
   z-index: 2;
   left: 0;
   right: 0;
-  background: var(--warn-quiet);
-  box-shadow: inset 2px 0 0 var(--warn);
+  background: var(--wait-quiet);
+  box-shadow: inset 2px 0 0 var(--wait);
   pointer-events: none;
 }
 

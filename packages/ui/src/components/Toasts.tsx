@@ -1,8 +1,7 @@
 import { useActions, useAppState } from '../state/app.js';
 import type { Toast } from '../state/store.js';
 import { usePresenceList } from '../lib/presence.js';
-import { Alert, Cross } from './Icon.js';
-import { LobMascot } from './avatars.js';
+import { Alert, Check, Cross } from './Icon.js';
 import './toasts.css';
 
 const toastKey = (t: Toast): string => t.id;
@@ -33,8 +32,11 @@ export function Toasts(): JSX.Element | null {
             if (presence === 'closed' && e.target === e.currentTarget) gone(toast.id);
           }}
         >
+          {/* A check, not the mascot (A-24): the mascot is not a status icon. */}
           {toast.mark === 'approved' ? (
-            <LobMascot size={20} colour="neutral" expression="happy" label="" className="toast__lob" />
+            <span className="toast__icon toast__icon--done">
+              <Check />
+            </span>
           ) : toast.level !== 'info' ? (
             <span className="toast__icon">
               <Alert />
