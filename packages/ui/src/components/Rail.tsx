@@ -676,12 +676,14 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
           active={state.view.kind === 'apps'}
           rove={rove('apps')}
           onClick={go(() => actions.setView({ kind: 'apps' }))}
-          tip={collapsed ? (simple ? 'Apps' : 'Apps & Skills') : undefined}
+          tip={collapsed ? 'Apps & Skills' : undefined}
         >
           <span className="rail-row__glyph">
             <Plug />
           </span>
-          <span className="rail-row__name">{simple ? 'Apps' : 'Apps & Skills'}</span>
+          {/* One name in both modes (UX sweep A-33): the window it opens, the
+              breadcrumb and the menu all say Apps & Skills. */}
+          <span className="rail-row__name">Apps &amp; Skills</span>
           {simple && state.connectors.length > 0 ? (
             <span className="rail-apps" aria-hidden="true">
               {[...new Set(state.connectors.map((c) => c.kind))].slice(0, 3).map((kind) => (

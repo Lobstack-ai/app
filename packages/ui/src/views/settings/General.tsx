@@ -17,7 +17,7 @@ import { isDesktopShell } from '../../lib/platform.js';
  */
 
 const THEMES: SelectOption<ThemeChoice>[] = [
-  { value: 'system', label: 'Follow System' },
+  { value: 'system', label: 'Match system' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ];
@@ -26,6 +26,11 @@ export function GeneralSection(): JSX.Element {
   return (
     <>
       <SectionHead title="General" />
+      {/* First (UX sweep A-34): it changes how every other screen looks, and it
+          sat under Appearance, below the fold. */}
+      <Group label="Mode">
+        <AdvancedRow />
+      </Group>
       <Group label="Account">
         <LobstackSignIn variant="row" />
       </Group>
@@ -197,7 +202,6 @@ function AppearanceGroup(): JSX.Element {
           />
         }
       />
-      <AdvancedRow />
     </Group>
   );
 }
