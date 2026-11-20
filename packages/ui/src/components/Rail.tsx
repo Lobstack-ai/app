@@ -753,6 +753,12 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
             },
             ...(menu.target.kind === 'bot'
               ? [
+                  /* A-27: the details were reachable only through the 16px
+                     mark in the conversation's trail. */
+                  {
+                    label: 'Agent details',
+                    onSelect: go(() => actions.setDrawer({ kind: 'bot', botId: menu.target.id })),
+                  },
                   unreadBots.has(menu.target.id)
                     ? { label: 'Mark as read', onSelect: () => unread.clear(state.activeWorkspaceId, menu.target.id) }
                     : { label: 'Mark unread', onSelect: () => unread.mark(state.activeWorkspaceId, menu.target.id) },

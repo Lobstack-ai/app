@@ -13,128 +13,102 @@ import { BotSigil } from './Sigil.js';
 import { BotIntro } from './Readiness.js';
 import { ChatIntro } from './ChatIntro.js';
 import { useIntro } from '../lib/chatIntro.js';
-import { Bookmark, Branch, Folder, Spark } from './Icon.js';
+import { Bookmark, Bot, Branch, Folder, Spark } from './Icon.js';
 import { SkeletonThread } from './Skeleton.js';
 import { TopBarActions } from './TopBar.js';
+import { OverflowMenu, type MenuItem } from './Menu.js';
+import { Tooltip } from './Tooltip.js';
 import { ConversationsButton } from './Conversations.js';
 import { SecureFormCards } from './SecureForm.js';
 import { SecureRequestCards } from './CredentialForms.js';
 import { BottomFollow } from '../lib/followBottom.js';
 import './thread.css';
 
-function SaveAsRoutine({ threadId, title }: { threadId: string; title: string }): JSX.Element {
-  const actions = useActions();
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState(title);
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        className="thread-head__chip thread-head__chip--save"
-        onClick={() => setOpen(true)}
-        title="Save as schedule"
-        aria-label="Save as schedule"
-      >
-        <Bookmark />
-        <span className="thread-head__chip-name">Save as schedule</span>
-      </button>
-    );
-  }
-  return (
-    <div className="save-routine">
-      <input
-        className="field"
-        value={name}
-        autoFocus
-        aria-label="Schedule name"
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setOpen(false);
-          if (e.key === 'Enter' && name.trim()) {
-            void actions.saveRoutineFromThread(threadId, name.trim());
-            setOpen(false);
-          }
-        }}
-      />
-      <button
-        type="button"
-        className="btn btn--primary"
-        disabled={!name.trim()}
-        onClick={() => {
-          void actions.saveRoutineFromThread(threadId, name.trim());
-          setOpen(false);
-        }}
-      >
-        Save
-      </button>
-      <button type="button" className="btn btn--quiet" onClick={() => setOpen(false)}>
-        Cancel
-      </button>
-    </div>
-  );
-}
-
 /**
- * `distilSkill`'s button, beside `SaveAsRoutine` rather than folded into one
- * menu with it.
+ * The conversation's "More" menu (UX sweep A-28, A-27): Save as skill, Save
+ * as schedule, and the agent's details, behind one ⋯ instead of two chips
+ * that pushed the agent's and the conversation's names off the bar ("Rep…",
+ * "Bump Fas…"). A routine and a skill still answer different questions --
+ * "run this again on a clock" against "remember how to do this" -- so each
+ * keeps its own named item rather than one generic "Save".
  *
- * A routine and a skill answer different questions about the same thread —
- * "run this again on a schedule" against "remember how to do this" — and a
- * person deciding between them benefits from seeing both named on the header
- * rather than picking a generic "Save" and being asked to disambiguate one
- * level down.
+ * Choosing a save opens the same inline name field the chips did.
  */
-function SaveAsSkill({ threadId, title }: { threadId: string; title: string }): JSX.Element {
+function ThreadMore({
+  threadId,
+  title,
+  botId,
+  simple,
+}: {
+  threadId: string;
+  title: string;
+  botId: string | null;
+  simple: boolean;
+}): JSX.Element | null {
   const actions = useActions();
-  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState<'skill' | 'routine' | null>(null);
   const [name, setName] = useState(title);
 
-  if (!open) {
+  if (saving) {
+    const save = (): void => {
+      const n = name.trim();
+      if (!n) return;
+      void (saving === 'skill' ? actions.saveSkillFromThread(threadId, n) : actions.saveRoutineFromThread(threadId, n));
+      setSaving(null);
+    };
     return (
-      <button
-        type="button"
-        className="thread-head__chip thread-head__chip--save"
-        onClick={() => setOpen(true)}
-        title="Save as skill"
-        aria-label="Save as skill"
-      >
-        <Spark />
-        <span className="thread-head__chip-name">Save as skill</span>
-      </button>
+      <div className="save-routine">
+        <input
+          className="field"
+          value={name}
+          autoFocus
+          aria-label={saving === 'skill' ? 'Skill name' : 'Schedule name'}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setSaving(null);
+            if (e.key === 'Enter') save();
+          }}
+        />
+        <button type="button" className="btn btn--primary" disabled={!name.trim()} onClick={save}>
+          Save
+        </button>
+        <button type="button" className="btn btn--quiet" onClick={() => setSaving(null)}>
+          Cancel
+        </button>
+      </div>
     );
   }
+
+  const items: MenuItem[] = [];
+  if (botId) items.push({ label: 'Agent details', glyph: <Bot />, onSelect: () => actions.setDrawer({ kind: 'bot', botId }) });
+  /* Advanced only (A-33). Simple keeps one way to make a schedule, the
+     Automations page, and skills come from the agent's suggestions. */
+  if (!simple) {
+    items.push({
+      label: 'Save as skill',
+      glyph: <Spark />,
+      onSelect: () => {
+        setName(title);
+        setSaving('skill');
+      },
+    });
+    items.push({
+      label: 'Save as schedule',
+      glyph: <Bookmark />,
+      onSelect: () => {
+        setName(title);
+        setSaving('routine');
+      },
+    });
+  }
+  if (items.length === 0) return null;
+  /* One rule for the bar's icons (A-29): an aria-label and the same tooltip. */
   return (
-    <div className="save-routine">
-      <input
-        className="field"
-        value={name}
-        autoFocus
-        aria-label="Skill name"
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setOpen(false);
-          if (e.key === 'Enter' && name.trim()) {
-            void actions.saveSkillFromThread(threadId, name.trim());
-            setOpen(false);
-          }
-        }}
-      />
-      <button
-        type="button"
-        className="btn btn--primary"
-        disabled={!name.trim()}
-        onClick={() => {
-          void actions.saveSkillFromThread(threadId, name.trim());
-          setOpen(false);
-        }}
-      >
-        Save
-      </button>
-      <button type="button" className="btn btn--quiet" onClick={() => setOpen(false)}>
-        Cancel
-      </button>
-    </div>
+    <Tooltip tip="More" side="bottom">
+      <span className="thread-head__more">
+        <OverflowMenu label="More for this conversation" items={items} triggerClassName="topbar__icon" />
+      </span>
+    </Tooltip>
   );
 }
 
@@ -150,7 +124,7 @@ function SaveAsSkill({ threadId, title }: { threadId: string; title: string }): 
  * rule, including the two vetoes that matter — already saved, and already
  * declined. Declining is recorded on the thread rather than in this component,
  * so it survives a restart. Nothing is lost by saying no: "Save as skill" is
- * still in the header, which is also why there is no "are you sure".
+ * still in the More menu (⋯) on the bar, which is also why there is no "are you sure".
  */
 function SkillHint({ threadId, title }: { threadId: string; title: string }): JSX.Element {
   const actions = useActions();
@@ -466,26 +440,30 @@ export function ThreadView(): JSX.Element {
         {/* Not in simple mode: a repository is a developer's binding, and
             "Repository" on every conversation reads as something missing. */}
         {bot && !simple && !inTeam ? (
-          <button
-            type="button"
-            className={`thread-head__chip thread-head__chip--repo${
-              repoOpen ? ' is-open' : ''
-            }${repoChip.bad ? ' is-bad' : ''}`}
-            aria-expanded={repoOpen}
-            aria-controls={REPO_PANEL_ID}
-            aria-label={`Repository: ${repoChip.text}`}
-            onClick={() => setRepoOpen((v) => !v)}
-            title={
+          <Tooltip
+            side="bottom"
+            tip={
               boundRepo
                 ? `${bot.name} runs commands in ${boundRepo.name}`
                 : `${bot.name} has no repository, so it is never offered a way to run commands`
             }
           >
-            {/* A folder: it is where the bot's commands run. The page glyph
-                that was here is Skills' icon, and read as a document. */}
-            <Folder />
-            <span className="thread-head__chip-name">{repoChip.text}</span>
-          </button>
+            <button
+              type="button"
+              className={`thread-head__chip thread-head__chip--repo${
+                repoOpen ? ' is-open' : ''
+              }${repoChip.bad ? ' is-bad' : ''}`}
+              aria-expanded={repoOpen}
+              aria-controls={REPO_PANEL_ID}
+              aria-label={`Repository: ${repoChip.text}`}
+              onClick={() => setRepoOpen((v) => !v)}
+            >
+              {/* A folder: it is where the bot's commands run. The page glyph
+                  that was here is Skills' icon, and read as a document. */}
+              <Folder />
+              <span className="thread-head__chip-name">{repoChip.text}</span>
+            </button>
+          </Tooltip>
         ) : null}
         {/*
           What the bot changed on this thread's branch, once it has changed
@@ -495,11 +473,11 @@ export function ThreadView(): JSX.Element {
           reading; the conversation itself says what the agent did.
         */}
         {!simple && changesSummary(branch.changes) ? (
+          <Tooltip side="bottom" tip={`What changed on ${branch.changes!.branch}, and a pull request`}>
           <button
             type="button"
             className="thread-head__chip thread-head__chip--changes"
             onClick={() => setChangesOpen(true)}
-            title={`What changed on ${branch.changes!.branch}, and a pull request`}
             aria-label={`Changes: ${changesSummary(branch.changes)}`}
           >
             <Branch />
@@ -511,17 +489,11 @@ export function ThreadView(): JSX.Element {
               <span className="chg-del">{'\u2212'}{branch.changes!.deletions}</span>
             </span>
           </button>
+          </Tooltip>
         ) : null}
         {/* Keyed: the name field seeds from the thread's title, and a title
             that arrives later (or a switch to another thread) must reseed it. */}
-        {/* Advanced only (A-33). Simple keeps one way to make a schedule, the
-            Automations page, and skills come from the agent's suggestions. */}
-        {simple ? null : (
-          <>
-            <SaveAsSkill key={`${thread.id}:${title}:skill`} threadId={thread.id} title={title} />
-            <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
-          </>
-        )}
+        <ThreadMore key={`${thread.id}:${title}`} threadId={thread.id} title={title} botId={bot?.id ?? null} simple={simple} />
       </TopBarActions>
 
       {/*

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bot, Channel, ModelDescriptor, Skill } from '@harness/core';
 import { MODEL_CATALOG } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
-import { Store } from '../state/store.js';
+import { Store, type BotFocus } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { Drawer } from './Drawer.js';
 
@@ -111,7 +111,7 @@ function skill(id: string, title: string): Skill {
   };
 }
 
-function renderBot(patch: Partial<Bot> = {}, skills: Skill[] = []): string {
+function renderBot(patch: Partial<Bot> = {}, skills: Skill[] = [], focus?: BotFocus): string {
   const subject: Bot = { ...bot('bot_a', 'Ada'), ...patch };
   const store = new Store();
   const transport = new FixtureTransport();
@@ -124,7 +124,8 @@ function renderBot(patch: Partial<Bot> = {}, skills: Skill[] = []): string {
     // The real catalogue: the model pickers read tier and price off it, and a
     // hand-rolled descriptor is one field behind the domain type by lunchtime.
     models: MODEL_CATALOG,
-    drawer: { kind: 'bot', botId: subject.id },
+    // `focus` opens the tab that holds it (A-25); none is About.
+    drawer: { kind: 'bot', botId: subject.id, ...(focus ? { focus } : {}) },
   });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
@@ -140,22 +141,24 @@ function renderBot(patch: Partial<Bot> = {}, skills: Skill[] = []): string {
  * nowhere on screen to do the thing a user calls teaching the bot their job.
  */
 describe('training a bot from its profile', () => {
-  it('gathers the three things that persist under one heading', () => {
+  /* A-25: what you tell it is on About, under Instructions; what it has
+     learned is on Brain, beside the rest of what it knows. */
+  it('puts the brief and the skills under Instructions, on About', () => {
     const html = renderBot({}, [skill('sk_1', 'Closing the books')]);
-    const training = html.indexOf('Training');
-    expect(training).toBeGreaterThan(-1);
-    for (const block of ['Standing instructions', 'Skills', 'What it has learned']) {
-      expect(html.indexOf(block), block).toBeGreaterThan(training);
+    const instructions = html.indexOf('>Instructions<');
+    expect(instructions).toBeGreaterThan(-1);
+    expect(html).not.toContain('>Training<');
+    for (const block of ['Standing instructions', 'Skills']) {
+      expect(html.indexOf(block), block).toBeGreaterThan(instructions);
     }
+    expect(html).not.toContain('>What it has learned<');
   });
 
   /* The order on screen is the order in the prompt, and it says so. */
-  it('says when the text is read, and in what order', () => {
+  it('says when the text is read, and that what it learned comes after', () => {
     const html = renderBot();
-    expect(html).toContain('read at the start of every conversation');
-    expect(html.indexOf('Standing instructions')).toBeLessThan(
-      html.indexOf('What it has learned'),
-    );
+    expect(html).toContain('Read at the start of every conversation, before what it has learned (Brain)');
+    expect(renderBot({}, [], 'learning')).toContain('>What it has learned<');
   });
 
   /*
@@ -167,7 +170,7 @@ describe('training a bot from its profile', () => {
   });
 
   it('shows what the bot wrote down about you, one line at a time', () => {
-    const html = renderBot({ profileMd: '- prefers metric units\n- ships on Thursdays' });
+    const html = renderBot({ profileMd: '- prefers metric units\n- ships on Thursdays' }, [], 'learning');
     expect(html).toContain('prefers metric units');
     expect(html).toContain('ships on Thursdays');
     expect(html).toContain('2 lines');
@@ -176,7 +179,7 @@ describe('training a bot from its profile', () => {
   });
 
   it('explains where the lines come from when there are none yet', () => {
-    const html = renderBot({ profileMd: '' });
+    const html = renderBot({ profileMd: '' }, [], 'learning');
     expect(html).toContain('remember');
     expect(html).toContain('Write one');
   });
@@ -220,7 +223,7 @@ describe('the bot drawer, models', () => {
       engine,
       models: engine === 'lobstack' ? CATALOGUE : CATALOGUE.slice(1),
       bots: [{ ...bot('bot_a', 'Ada'), ...patch }],
-      drawer: { kind: 'bot', botId: 'bot_a' },
+      drawer: { kind: 'bot', botId: 'bot_a', focus: 'model' },
     });
     return renderToStaticMarkup(
       <RuntimeProvider runtime={{ store, actions, transport }}>
@@ -269,13 +272,16 @@ describe('the bot drawer, models', () => {
 
 /* docs/specs/trust-ux.md: one clear place for trust. */
 describe('the Learning section reads as one thing', () => {
-  it('runs in the order a person acts: suggestions, without asking, how it is doing, settings', () => {
-    const html = renderBot();
+  it('runs in the order a person acts: suggestions, without asking, then settings', () => {
+    const html = renderBot({}, [], 'learning');
     const at = (s: string): number => html.indexOf(s);
+    expect(at('id="bot-learning"')).toBeGreaterThan(-1);
     expect(at('Lobstack notices what you approve')).toBeGreaterThan(at('id="bot-learning"'));
-    expect(at('How it’s doing')).toBeGreaterThan(at('Lobstack notices what you approve'));
-    expect(at('Suggest what to remember after work')).toBeGreaterThan(at('How it’s doing'));
+    expect(at('Suggest what to remember after work')).toBeGreaterThan(at('Lobstack notices what you approve'));
     expect(html).toContain('with no Save needed');
+    // How it is doing is a record, so it is on Activity (A-25), not here.
+    expect(html).not.toContain('How it’s doing');
+    expect(renderBot({}, [], 'performance')).toContain('How it’s doing');
   });
 
   it('shows no Save bar until something in the profile changed', () => {
@@ -286,10 +292,35 @@ describe('the Learning section reads as one thing', () => {
 });
 
 describe('the agent’s details: Notifications (UX 19)', () => {
-  it('has its own switch, beside Approvals', () => {
+  it('has its own switch, on About', () => {
     const html = renderBot();
     expect(html).toContain('id="bot-notifications"');
     expect(html).toContain('Notify me about Ada');
-    expect(html.indexOf('id="bot-approvals"')).toBeLessThan(html.indexOf('id="bot-notifications"'));
+  });
+});
+
+describe('four tabs, not sixteen sections (UX sweep A-25)', () => {
+  it('opens on About, with the four tabs named', () => {
+    const html = renderBot();
+    for (const t of ['About', 'Permissions', 'Brain', 'Activity']) expect(html).toContain(`>${t}</button>`);
+    expect(html).toMatch(/class="drawer__tab is-on" aria-current="page">About</);
+    expect(html).toContain('>Identity<');
+    expect(html).not.toContain('id="bot-approvals"');
+  });
+
+  it('a fix opens the tab that holds it', () => {
+    expect(renderBot({}, [], 'approvals')).toContain('id="bot-approvals"');
+    expect(renderBot({}, [], 'repo')).toContain('id="bot-repo"');
+    expect(renderBot({}, [], 'model')).toContain('id="bot-model"');
+    expect(renderBot({}, [], 'budget')).toContain('>Budget<');
+    expect(renderBot({}, [], 'performance')).toContain('id="bot-performance"');
+  });
+
+  it('every section is on exactly one tab', () => {
+    const ids = ['about', 'approvals', 'model', 'budget'].map((f) =>
+      [...renderBot({}, [], f === 'about' ? undefined : (f as BotFocus)).matchAll(/class="sect-title">([^<]+)</g)].map((m) => m[1]),
+    );
+    const all = ids.flat();
+    expect(new Set(all).size).toBe(all.length);
   });
 });

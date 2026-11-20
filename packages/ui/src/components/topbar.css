@@ -75,6 +75,36 @@
 /* The trail gives way from the end: the page you are on truncates, and the
    bot -- the identity, which the thread bar never let shrink -- keeps its name
    up to the width the old chip had. */
+/*
+ * Who you are talking to and what about are the two names that matter (UX
+ * sweep A-28: "Rep…", "Bump Fas…"). The trail before them -- the workspace,
+ * already named at the top of the sidebar, and the section -- gives way
+ * first: its shrink weight is a thousand times theirs, so it is down to a
+ * few letters before the agent or the title lose one.
+ */
+.crumbs__item:not(.is-last):not(.is-bot) {
+  flex: 0 1000 auto;
+  min-width: 2.5rem;
+}
+
+.crumbs__item:not(.is-last):not(.is-bot) .crumbs__link,
+.crumbs__item:not(.is-last):not(.is-bot) .crumbs__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Narrower than that, with an agent in the trail, the leading crumbs go
+   altogether (the sidebar names both) and the agent's crumb leads. */
+@media (max-width: 1279px) {
+  .crumbs__list:has(.is-bot) .crumbs__item:not(.is-bot):not(.is-last) {
+    display: none;
+  }
+
+  .crumbs__list:has(.is-bot) .crumbs__item.is-bot .crumbs__sep {
+    display: none;
+  }
+}
+
 .crumbs__item.is-last {
   flex: 0 1 auto;
   /* Enough of a title to recognise, however many chips the bar carries. */

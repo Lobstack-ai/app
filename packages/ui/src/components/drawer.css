@@ -104,6 +104,47 @@
   padding: 0 var(--s-5);
 }
 
+/*
+ * The agent drawer's four tabs (A-25). Underlined like a room's tabs, and
+ * held at the top of the scroll so another tab is always one click away.
+ */
+.drawer__tabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: var(--s-5);
+  margin: 0 calc(var(--s-5) * -1);
+  padding: 0 var(--s-5);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-quiet);
+}
+
+.drawer__tab {
+  position: relative;
+  height: 40px;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.drawer__tab:hover,
+.drawer__tab.is-on {
+  color: var(--text);
+}
+
+.drawer__tab.is-on::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
 .drawer__section {
   padding: var(--s-5) 0;
 }
