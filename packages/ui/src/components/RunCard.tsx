@@ -540,7 +540,7 @@ export function RunCard({ run, quiet = false }: {
               <>
                 {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
                 {formatTokens(run.tokensCached)} cached ·{' '}
-                {metered ? 'cost metered by the Lobstack Gateway' : 'cost estimated from published rates'}
+                {metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
                 {' · '}
               </>
             )}
@@ -717,7 +717,7 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
           )}
           <p className="run__foot">
             {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out · {formatTokens(run.tokensCached)} cached ·{' '}
-            {metered ? 'cost metered by the Lobstack Gateway' : 'cost estimated from published rates'}
+            {metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
             {' · '}
             <button type="button" className="linkish run__open" onClick={() => actions.setView({ kind: 'run', runId: run.id })}>
               Open the full record

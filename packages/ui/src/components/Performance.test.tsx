@@ -45,8 +45,8 @@ describe('Performance in an agent’s profile', () => {
     const perf = perfWith();
     const html = renderToStaticMarkup(<PerformanceView perf={perf} who="Repo" onOpenRun={() => undefined} />);
     expect(html).toContain('Median cost');
-    expect(html).toContain('$0.200'); // the median of 0.1, 0.2, 0.5
-    expect(html).toContain('90th percentile');
+    expect(html).toContain('>$0.20<'); // the median of 0.1, 0.2, 0.5, in cents (A-40)
+    expect(html).toContain('Most runs cost under');
     expect(html).toContain('over 3 finished runs');
     expect(html).toContain('Most expensive runs');
     expect(html.indexOf('Rewrite the pricing page')).toBeLessThan(html.indexOf('Small job'));

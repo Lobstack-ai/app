@@ -164,7 +164,7 @@ export async function shellRemoteDaemon(): Promise<RemoteDaemon | null> {
 export async function shellSetRemoteDaemon(url: string, token: string): Promise<void> {
   const invoke = (await waitForBridge())?.invoke;
   if (typeof invoke !== 'function') {
-    throw new Error('Only the desktop app can be pointed at another daemon.');
+    throw new Error('Only the desktop app can connect to another Lobstack server.');
   }
   await invoke('set_remote_daemon', { url, token });
 }
@@ -172,7 +172,7 @@ export async function shellSetRemoteDaemon(url: string, token: string): Promise<
 export async function shellClearRemoteDaemon(): Promise<void> {
   const invoke = (await waitForBridge())?.invoke;
   if (typeof invoke !== 'function') {
-    throw new Error('Only the desktop app can be pointed at another daemon.');
+    throw new Error('Only the desktop app can connect to another Lobstack server.');
   }
   await invoke('clear_remote_daemon');
 }
@@ -241,7 +241,7 @@ export async function probeDaemon(
     return { ok: false, error: 'The address has to start with ws:// or wss://.' };
   }
   if (!token.trim()) {
-    return { ok: false, error: 'A remote daemon requires its token.' };
+    return { ok: false, error: 'A Lobstack server on another computer needs its token.' };
   }
 
   let httpBase: string;
@@ -262,14 +262,14 @@ export async function probeDaemon(
     const res = await fetch(`${httpBase}/healthz`, { signal: controller.signal });
     globalThis.clearTimeout(timer);
     if (!res.ok) {
-      return { ok: false, error: `${httpBase} answered ${res.status}, which is not a daemon.` };
+      return { ok: false, error: `${httpBase} answered ${res.status}, which is not a Lobstack server.` };
     }
     const body = (await res.json()) as { version?: unknown };
     version = typeof body.version === 'string' ? body.version : null;
   } catch {
     return {
       ok: false,
-      error: `Nothing answered at ${httpBase}. Check the address, and that the daemon was started with --host.`,
+      error: `Nothing answered at ${httpBase}. Check the address, and that Lobstack there was started with --host.`,
     };
   }
 
@@ -284,7 +284,7 @@ export async function probeDaemon(
   if (!admitted) {
     return {
       ok: false,
-      error: `${httpBase} is running, but it refused this token. Check the token the daemon printed on startup.`,
+      error: `${httpBase} is running, but it refused this token. Check the token it printed on startup.`,
     };
   }
   return { ok: true, version };

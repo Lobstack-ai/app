@@ -37,7 +37,7 @@ function evidenceLine(p: TasteProposal, events: Map<Id, FeedbackEvent>): string 
     kinds.set(w, (kinds.get(w) ?? 0) + 1);
   }
   const parts = [...kinds].map(([w, n]) => `${n} ${w}${n === 1 ? '' : w.endsWith('s') ? '' : 's'}`);
-  return `Noticed from ${parts.join(' and ')}${p.source === 'model' ? ', by the light model' : ''}`;
+  return `Noticed from ${parts.join(' and ')}${p.source === 'model' ? ', by Nex' : ''}`;
 }
 
 export function useTaste(botId: Id | null): {

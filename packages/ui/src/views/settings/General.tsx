@@ -322,7 +322,7 @@ function ConversationsGroup(): JSX.Element {
           messages the rules are unsure of. A model call each, so off unless on. */}
       {state.simple ? null : (
         <SwitchRow
-          name="Let the light model route messages"
+          name="Let Nex route messages"
           hint="For messages the rules are unsure of, and to suggest taste; not counted in Spend"
           checked={routeOn}
           onChange={(on) => void actions.updateWorkspace({ routeWithModel: on })}

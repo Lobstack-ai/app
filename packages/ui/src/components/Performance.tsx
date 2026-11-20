@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  formatUsd,
   rate,
   type AgentPerformance,
   type ApprovalStats,
@@ -9,7 +8,7 @@ import {
   type RunStatus,
 } from '@harness/core';
 import { useActions } from '../state/app.js';
-import { formatDuration, formatRelative, formatTokens } from '../lib/format.js';
+import { formatCents, formatDuration, formatRelative, formatTokens } from '../lib/format.js';
 import './performance.css';
 
 /*
@@ -22,7 +21,7 @@ import './performance.css';
  */
 
 const percent = (v: number | null): string => (v === null ? '—' : `${Math.round(v * 100)}%`);
-const usd = (v: number | null): string => (v === null ? '—' : formatUsd(v));
+const usd = (v: number | null): string => formatCents(v);
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** "Oct 14", for a week's first day. */
@@ -169,7 +168,7 @@ export function costBars(weeks: readonly MetricsWeek[]): WeekBar[] {
     says:
       w.cost.done === 0
         ? `Week of ${weekLabel(w.from)}: no finished runs.`
-        : `Week of ${weekLabel(w.from)}: ${formatUsd(w.cost.medianUsd ?? 0)} median over ${plural(w.cost.done, 'finished run')}.`,
+        : `Week of ${weekLabel(w.from)}: ${formatCents(w.cost.medianUsd ?? 0)} median over ${plural(w.cost.done, 'finished run')}.`,
   }));
 }
 
@@ -269,7 +268,8 @@ export function PerformanceView({
       <h4 className="sub-title">Cost per finished run</h4>
       <ul className="perf-tiles" aria-label={`What ${who}’s runs cost, last eight weeks`}>
         <Tile label="Median cost" value={usd(cost.medianUsd)} basis={cost.done ? `over ${plural(cost.done, 'finished run')}` : 'Nothing finished yet'} />
-        <Tile label="90th percentile" value={usd(cost.p90Usd)} basis="9 in 10 cost less than this" />
+        {/* Not "90th percentile" (A-40): the label says what the number means. */}
+        <Tile label="Most runs cost under" value={usd(cost.p90Usd)} basis="9 in 10 finished runs" />
         <Tile label="Median time to done" value={cost.medianMs === null ? '—' : formatDuration(cost.medianMs)} basis="from start to finish" />
         <Tile
           label="Median per run"
@@ -283,7 +283,7 @@ export function PerformanceView({
       </p>
 
       <div className="perf-charts">
-        <WeeklyBars title="Median cost per finished run" bars={costBars(perf.weeks)} format={formatUsd} />
+        <WeeklyBars title="Median cost per finished run" bars={costBars(perf.weeks)} format={formatCents} />
         <WeeklyBars title="Finished runs" bars={doneBars(perf.weeks)} format={(v) => String(Math.round(v))} />
       </div>
 
@@ -294,7 +294,7 @@ export function PerformanceView({
             {perf.expensive.map((r) => (
               <li key={r.runId}>
                 <button type="button" className="perf-run" onClick={() => onOpenRun(r.runId)}>
-                  <span className="perf-run__usd">{formatUsd(r.costUsd)}</span>
+                  <span className="perf-run__usd">{formatCents(r.costUsd)}</span>
                   <span className="perf-run__prompt">
                     {botName ? <span className="perf-run__who">{botName(r.botId)} · </span> : null}
                     {r.prompt || 'Untitled run'}
