@@ -33,7 +33,7 @@ describe('"Does without asking" in a bot\'s Learning section', () => {
     expect(html).not.toMatch(/btn--danger/);
   });
 
-  it('the approval card shows "8 of 10 toward asking less", and an earned yes says so', () => {
+  it('the approval card says how many more yeses until the offer, and an earned yes says so', () => {
     const store = new Store();
     const transport = new FixtureTransport();
     const actions = new Actions(store, transport);
@@ -50,7 +50,7 @@ describe('"Does without asking" in a bot\'s Learning section', () => {
           <ApprovalCard approval={a} />
         </RuntimeProvider>,
       );
-    expect(draw(approval)).toContain('8 of 10 toward asking less');
+    expect(draw(approval)).toContain('2 more yeses and it offers to stop asking');
     const earned = draw({ ...approval, state: 'granted', decidedBy: 'policy', decidedByName: 'grant:grt_1', decidedAt: new Date().toISOString() });
     expect(earned).toContain('Approved by an earned permission');
   });
