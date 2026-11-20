@@ -39,7 +39,7 @@ import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
-import { LobMascot } from './components/avatars.js';
+import { LobstackMark } from './components/LobstackMark.js';
 import { ReportDialog, ReportHost } from './components/ReportDialog.js';
 import type { ReportContext } from '@harness/core';
 import { displayChannelName } from './lib/channel.js';
@@ -83,6 +83,13 @@ function Booting({
   onRetry: () => void;
 }): JSX.Element {
   const [slow, setSlow] = useState(false);
+  /*
+   * Twelve seconds with no answer is not "still connecting": stop looking like
+   * a spinner and offer Retry and Send report. It used to say "Connecting…"
+   * forever, with a raw ws:// address under it.
+   */
+  const [gaveUp, setGaveUp] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [report, setReport] = useState<ReportContext | null>(null);
   const inShell = useInShell();
   const reportDialog = report ? <ReportDialog context={report} onClose={() => setReport(null)} /> : null;
@@ -90,8 +97,13 @@ function Booting({
   useEffect(() => {
     if (failed || bootError) return undefined;
     const handle = globalThis.setTimeout(() => setSlow(true), 4000);
-    return () => globalThis.clearTimeout(handle);
-  }, [failed, bootError]);
+    const late = globalThis.setTimeout(() => setGaveUp(true), 12_000);
+    return () => {
+      globalThis.clearTimeout(handle);
+      globalThis.clearTimeout(late);
+    };
+  }, [failed, bootError, attempt]);
+  const down = failed || gaveUp;
 
   /*
    * Two different failures, and only one of them is "nothing is listening".
@@ -106,8 +118,8 @@ function Booting({
     return (
       <div className="app app--booting">
         <div className="boot">
-          <LobMascot size={64} colour="neutral" expression="stuck" label="" />
-          <p className="boot__text">The daemon is running, but it could not open your workspace.</p>
+          <LobstackMark size={48} />
+          <p className="boot__text">Lobstack is running, but it could not open your workspace.</p>
           <pre className="boot__output">{bootError}</pre>
           <p className="boot__detail">
             Nothing has been deleted. Settings &rarr; Data in an earlier version, or the log file
@@ -138,15 +150,13 @@ function Booting({
   return (
     <div className="app app--booting">
       <div className="boot">
-        {/* Lob works while the window looks for the workspace, and goes flat
-            once it has stopped looking: an error is not a spinner. */}
-        <LobMascot size={64} state={failed ? 'stuck' : 'working'} label="" />
-        {failed ? (
+        <LobstackMark size={48} />
+        {down ? (
           <>
             <p className="boot__text">
               {inShell
-                ? 'The workspace did not start.'
-                : 'Can’t reach the workspace. Start the daemon, then retry.'}
+                ? 'Lobstack could not start your workspace.'
+                : 'Can’t reach your workspace. Start the Lobstack background service, then retry.'}
             </p>
             {/*
               * The error, not a path to the error.
@@ -159,7 +169,16 @@ function Booting({
               */}
             <DaemonWhy />
             <div className="boot__actions">
-              <button type="button" className="btn" onClick={onRetry}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setGaveUp(false);
+                  setSlow(false);
+                  setAttempt((n) => n + 1);
+                  onRetry();
+                }}
+              >
                 Retry
               </button>
               <button
@@ -188,8 +207,13 @@ function Booting({
            * that a slow but healthy start still never shows it.
            */
           <>
-            <p className="boot__text">Connecting…</p>
-            {slow ? <code className="boot__path">{url}</code> : null}
+            <p className="boot__text">Opening your workspace…</p>
+            {slow ? (
+              <details className="boot__details">
+                <summary>Taking longer than usual</summary>
+                <code className="boot__path">{url}</code>
+              </details>
+            ) : null}
           </>
         )}
       </div>

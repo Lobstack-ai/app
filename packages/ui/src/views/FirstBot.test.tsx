@@ -106,7 +106,8 @@ describe('a starter job, made into a ready agent', () => {
     const draft = jobDraft(job, [skill('weekly-status-report', 'skl_w')], [], []);
     expect(draft.from?.id).toBe('weekly-report');
     expect(draft.skillIds).toEqual(['skl_w']);
-    expect(draft.scheduleOn).toBe(true);
+    // Offered, never pre-ticked: an unattended schedule is the person's decision.
+    expect(draft.scheduleOn).toBe(false);
   });
 
   it('picks a free name instead of meeting the person with "that name is taken"', () => {
@@ -387,8 +388,8 @@ describe('a template, made into a whole agent', () => {
     expect(draft.librarySlugs).toEqual(['channel-adapt-post', 'distribution-receipt']);
   });
 
-  it('ticks the schedule a job runs on, and offers none for a job that has none', () => {
-    expect(fromTemplate(botTemplate('weekly-report')!, []).scheduleOn).toBe(true);
+  it('never pre-ticks a schedule: the person turns it on', () => {
+    expect(fromTemplate(botTemplate('weekly-report')!, []).scheduleOn).toBe(false);
     expect(fromTemplate(botTemplate('pr-review')!, []).scheduleOn).toBe(false);
   });
 

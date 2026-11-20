@@ -6,7 +6,7 @@ import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { HomePage } from './Home.js';
 
-async function render(first: HomeOverview['firstRun'], edit?: (o: HomeOverview) => void): Promise<string> {
+async function render(first: HomeOverview['firstRun'], edit?: (o: HomeOverview) => void, noAgents = false): Promise<string> {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
@@ -14,7 +14,7 @@ async function render(first: HomeOverview['firstRun'], edit?: (o: HomeOverview) 
   const data = await transport.request('home.overview', {});
   data.firstRun = first;
   edit?.(data);
-  store.set({ view: { kind: 'home' } });
+  store.set({ view: { kind: 'home' }, ...(noAgents ? { bots: [] } : {}) });
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
       <HomePage data={data} />
@@ -40,12 +40,21 @@ describe('Home', () => {
    * setup, and says "AI account", never "engine".
    */
   it('asks what you want help with, in plain words, before any tools', async () => {
-    const html = await render({ realTasks: 0, documents: 0 });
+    const html = await render({ realTasks: 0, documents: 0 }, undefined, true);
     expect(html).toContain('Choose what you want help with');
     expect(html).toContain('Follow up after sales calls');
     expect(html).toContain('More jobs');
     expect(html).not.toContain('Give an agent something to work with');
     expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/\bengine\b/i);
+  });
+
+  it('counts its steps from the steps it shows, and ticks "choose a job" once an agent exists', async () => {
+    const html = await render({ realTasks: 0, documents: 0 });
+    expect(html).toMatch(/2 of 4 done/);
+    expect(html).toContain('agents are ready to work.');
+    // With no agents yet, the jobs are offered once: in the card, not again under Needs you.
+    const empty = await render({ realTasks: 0, documents: 0 }, undefined, true);
+    expect(empty.split('Choose what you want help with').length - 1).toBe(1);
   });
 
   it('offers a task to try that opens ready to send, not sent', async () => {

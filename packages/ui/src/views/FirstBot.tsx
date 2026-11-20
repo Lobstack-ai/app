@@ -95,7 +95,8 @@ export const fromTemplate = (
   librarySlugs: t.skillSlugs.filter((slug) => !skills.some((s) => s.slug === slug) && starterSkill(slug) !== undefined),
   // Everything already connected that the job names, ticked. Unticking is one click; finding it later is a trip.
   connectorIds: connectors.filter((c) => templateKinds(t).some((k) => sameService(c.kind, k))).map((c) => c.id),
-  scheduleOn: Boolean(t.schedule),
+  // Off until the person ticks it: an unattended schedule is a decision, not a default.
+  scheduleOn: false,
 });
 
 /**
@@ -558,18 +559,29 @@ export function Ready({
   onBack: () => void;
 }): JSX.Element {
   const state = useAppState();
+  const actions = useActions();
   const t = draft.from ?? jobTemplate(job);
   const named = draft.name.trim();
   const knows = skillTitles(draft, state.skills);
+  // Somebody already doing this job: say so, rather than quietly offering "Ledger 2".
+  const base = (job.name ?? t.name).trim().toLowerCase();
+  const twin = state.bots.find((b) => !b.archived && b.name.trim().toLowerCase() === base);
 
   return (
     <>
-      <div className="row-gap first__back">
-        <button type="button" className="btn" onClick={onBack}>
-          Back
-        </button>
-        <span className="hint">{job.ask}</span>
-      </div>
+      {twin ? (
+        <section className="block first__twin" role="note">
+          <p>
+            <strong>{twin.name}</strong> already does this job.
+          </p>
+          <div className="row-gap">
+            <button type="button" className="btn btn--sm" onClick={() => void actions.openBot(twin.id)}>
+              Open {twin.name}
+            </button>
+            <span className="hint">Or carry on to make a second one.</span>
+          </div>
+        </section>
+      ) : null}
 
       <section className="block">
         <div className="ready__who">
@@ -618,7 +630,12 @@ export function Ready({
 
       <Asks template={t} guided />
 
-      <div className="row-gap">
+      {/* One footer, pinned to the bottom of the window: Back and Next were
+          split between the top of the page and below the fold. */}
+      <div className="row-gap first__foot">
+        <button type="button" className="btn btn--tall" onClick={onBack}>
+          Back
+        </button>
         <button type="button" className="btn btn--primary btn--tall" disabled={!named || taken} onClick={onNext}>
           Next: its first task
         </button>

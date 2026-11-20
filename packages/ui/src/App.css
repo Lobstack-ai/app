@@ -258,3 +258,15 @@
   user-select: all;
   overflow-wrap: anywhere;
 }
+
+/* The address the window is dialling, folded away: something to send us, not
+   something to read first. */
+.boot__details {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  text-align: center;
+}
+
+.boot__details summary {
+  cursor: pointer;
+}

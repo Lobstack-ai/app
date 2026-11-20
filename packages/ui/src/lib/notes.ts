@@ -25,8 +25,11 @@ export interface Note {
    * See `fitMemory` in core/prompt.ts.
    */
   pinned: boolean;
+  /** A Markdown heading (`## What I have learned here`): shown as a heading, not as a note to pin. */
+  heading: boolean;
 }
 
+const HEADING = /^\s*#{1,6}\s+/;
 const BULLET = /^\s*[-*+]\s+/;
 const PIN = /^\[pin\]\s*/i;
 
@@ -40,11 +43,15 @@ const PIN = /^\[pin\]\s*/i;
 export function readNotes(md: string): Note[] {
   return md
     .split('\n')
-    .map((raw, line) => ({
-      line,
-      text: raw.replace(BULLET, '').trim().replace(PIN, ''),
-      pinned: isPinnedNote(raw),
-    }))
+    .map((raw, line) => {
+      const heading = HEADING.test(raw);
+      return {
+        line,
+        text: heading ? raw.replace(HEADING, '').trim() : raw.replace(BULLET, '').trim().replace(PIN, ''),
+        pinned: !heading && isPinnedNote(raw),
+        heading,
+      };
+    })
     .filter((n) => n.text.length > 0);
 }
 
@@ -78,4 +85,23 @@ export function togglePin(md: string, line: number): string {
     ? `${bullet}${body.replace(PIN, '')}`
     : `${bullet || '- '}[pin] ${body.trim()}`;
   return lines.join('\n');
+}
+
+/**
+ * A note's inline Markdown as pieces: `code` and **bold** are shown as such,
+ * not with their backticks and asterisks; everything else is plain text.
+ */
+export type InlinePiece = { kind: 'text' | 'code' | 'strong'; text: string };
+
+export function inlinePieces(text: string): InlinePiece[] {
+  const out: InlinePiece[] = [];
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*/g;
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index! > at) out.push({ kind: 'text', text: text.slice(at, m.index) });
+    out.push(m[1] !== undefined ? { kind: 'code', text: m[1] } : { kind: 'strong', text: m[2]! });
+    at = m.index! + m[0].length;
+  }
+  if (at < text.length) out.push({ kind: 'text', text: text.slice(at) });
+  return out;
 }

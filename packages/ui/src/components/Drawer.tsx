@@ -33,7 +33,7 @@ import {
 } from '../lib/cron.js';
 import { formatRelative, parseJsonObject, roleLine } from '../lib/format.js';
 import { botPatch } from '../lib/botPatch.js';
-import { dropNote, readNotes, togglePin } from '../lib/notes.js';
+import { dropNote, inlinePieces, readNotes, togglePin } from '../lib/notes.js';
 import { readConnector, toolLabel } from '../lib/connector.js';
 import { APPROVAL_POLICIES } from '../lib/policy.js';
 import { Confirm } from './Menu.js';
@@ -156,16 +156,25 @@ function Notes({
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
-      ) : notes.length === 0 ? (
+      ) : notes.filter((n) => !n.heading).length === 0 ? (
         <p className="hint">
           Nothing yet. The agent writes a line here whenever it uses its <code>remember</code> tool —
           when you correct it, or tell it how you want something done.
         </p>
       ) : (
         <ul className="notes">
-          {notes.map((n) => (
+          {notes.map((n) =>
+            n.heading ? (
+              <li key={n.line} className="note note--head">
+                <span className="note__heading">{n.text}</span>
+              </li>
+            ) : (
             <li key={n.line} className={`note${n.pinned ? ' note--pinned' : ''}`}>
-              <span className="note__text">{n.text}</span>
+              <span className="note__text">
+                {inlinePieces(n.text).map((p, i) =>
+                  p.kind === 'code' ? <code key={i}>{p.text}</code> : p.kind === 'strong' ? <strong key={i}>{p.text}</strong> : p.text,
+                )}
+              </span>
               <button
                 type="button"
                 className="note__pin"
@@ -189,7 +198,8 @@ function Notes({
                 <Cross size={11} />
               </button>
             </li>
-          ))}
+            ),
+          )}
         </ul>
       )}
       <div className="row-gap">

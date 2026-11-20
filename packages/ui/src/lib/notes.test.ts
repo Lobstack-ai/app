@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropNote, readNotes, togglePin } from './notes.js';
+import { dropNote, inlinePieces, readNotes, togglePin } from './notes.js';
 
 describe('reading a bot’s notes as lines', () => {
   it('takes the bullet off what remember wrote', () => {
@@ -10,7 +10,11 @@ describe('reading a bot’s notes as lines', () => {
 
   it('keeps a hand-written heading, because a person put it there', () => {
     const notes = readNotes('## House rules\n\n- never email the CEO directly');
-    expect(notes.map((n) => n.text)).toEqual(['## House rules', 'never email the CEO directly']);
+    // Kept, and shown as a heading (its ## taken off for display, never from the text).
+    expect(notes.map((n) => [n.text, n.heading])).toEqual([
+      ['House rules', true],
+      ['never email the CEO directly', false],
+    ]);
   });
 
   it('is empty for a bot that has learned nothing', () => {
@@ -53,11 +57,33 @@ describe('pinning a note', () => {
     const md = '- prefers metric units\n- ships on Thursdays';
     const pinned = togglePin(md, 1);
     expect(pinned).toBe('- prefers metric units\n- [pin] ships on Thursdays');
-    expect(readNotes(pinned)[1]).toEqual({ line: 1, text: 'ships on Thursdays', pinned: true });
+    expect(readNotes(pinned)[1]).toEqual({ line: 1, text: 'ships on Thursdays', pinned: true, heading: false });
     expect(togglePin(pinned, 1)).toBe(md);
   });
 
   it('gives a bare line a bullet when pinning it', () => {
     expect(togglePin('Only on Tuesdays.', 0)).toBe('- [pin] Only on Tuesdays.');
+  });
+});
+
+describe('notes the agent formatted', () => {
+  it('reads a Markdown heading as a heading, not a note to pin', () => {
+    const notes = readNotes('## What I have learned here\n- Send reports as PDF\n- [pin] Brandon signs off at 5');
+    expect(notes.map((n) => [n.text, n.heading, n.pinned])).toEqual([
+      ['What I have learned here', true, false],
+      ['Send reports as PDF', false, false],
+      ['Brandon signs off at 5', false, true],
+    ]);
+  });
+
+  it('shows `code` and **bold** as such, without their marks', () => {
+    expect(inlinePieces('Run `pnpm test` before **every** push')).toEqual([
+      { kind: 'text', text: 'Run ' },
+      { kind: 'code', text: 'pnpm test' },
+      { kind: 'text', text: ' before ' },
+      { kind: 'strong', text: 'every' },
+      { kind: 'text', text: ' push' },
+    ]);
+    expect(inlinePieces('plain')).toEqual([{ kind: 'text', text: 'plain' }]);
   });
 });

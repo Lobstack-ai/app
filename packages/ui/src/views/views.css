@@ -1402,6 +1402,30 @@
   margin-top: 0;
 }
 
+/* Back, Next and Change the details, pinned to the bottom of the window so
+   the next step is never below the fold. */
+.first__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  align-items: center;
+  padding: var(--s-4) 0;
+  margin-top: var(--s-6);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+/* "Ledger already does this job." Said before the name, not as a " 2". */
+.first__twin {
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+}
+
+.first__twin p {
+  margin: 0 0 var(--s-2);
+}
+
 
 .suggests {
   display: flex;
