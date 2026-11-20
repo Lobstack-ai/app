@@ -222,7 +222,7 @@ export const memoryHandlers: { [M in Methods]: Handler<M> } = {
       `# Memory\n\nExported ${file.exportedAt.slice(0, 10)} from ${ws.name}.\n`,
       section('About you', items.filter((i) => i.scope === 'user')),
       section(`${ws.name} knowledge`, items.filter((i) => i.scope === 'workspace')),
-      ...[...byBot].map(([id, list]) => section(`${botName(id) ?? 'A removed agent'}’s notes`, list)),
+      ...[...byBot].map(([id, list]) => section(`${botName(id) ?? 'A deleted agent'}’s notes`, list)),
       section('Notes for single conversations', items.filter((i) => i.scope === 'thread')),
       section('Notes for clients', items.filter((i) => i.scope === 'client')),
       section('Notes for repositories', items.filter((i) => i.scope === 'repo')),

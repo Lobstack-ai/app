@@ -338,7 +338,7 @@ export function PerformanceView({
 
       {plans + reviews > 0 ? (
         <>
-          <h4 className="sub-title">Delegated jobs</h4>
+          <h4 className="sub-title">Background tasks</h4>
           <table className="perf-table">
             <tbody>
               {plans > 0 ? (

@@ -21,8 +21,8 @@ const SOURCE_WORD: Partial<Record<FeedbackEvent['kind'], string>> = {
   deny_reason: 'reason you gave',
   thumb_down: 'thumbs down',
   thumb_up: 'thumbs up',
-  reject: 'discarded job',
-  accept: 'accepted job',
+  reject: 'discarded result',
+  accept: 'accepted result',
   reroute: 'rerouted message',
 };
 

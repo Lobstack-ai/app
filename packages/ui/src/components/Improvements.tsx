@@ -176,7 +176,7 @@ function ReplayLine({ i }: { i: Improvement }): JSX.Element {
     <div className="imp__replay">
       {r ? (
         <button type="button" className="btn btn--sm btn--quiet" aria-expanded={open} onClick={toggle}>
-          {r.of === 0 ? 'No past jobs to test against' : `Better in ${r.better} of ${r.of} · ${formatReplayUsd(r.costUsd)}`}
+          {r.of === 0 ? 'No past tasks to test against' : `Better in ${r.better} of ${r.of} · ${formatReplayUsd(r.costUsd)}`}
         </button>
       ) : (
         <button
@@ -189,7 +189,7 @@ function ReplayLine({ i }: { i: Improvement }): JSX.Element {
           }}
         >
           {testing ? <Spinner /> : null}
-          {testing ? 'Testing on past jobs…' : 'Test this change'}
+          {testing ? 'Testing on past tasks…' : 'Test this change'}
         </button>
       )}
       {open && report ? <ReplayReportView report={report} /> : null}

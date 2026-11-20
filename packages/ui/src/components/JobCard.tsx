@@ -90,7 +90,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
           ? 'apr job--asking'
           : `job is-${job.status}${jobNeedsPerson(job.status) ? ' needs-you' : ''}${compact ? ' is-compact' : ''}`
       }
-      aria-label={`Delegated job: ${job.title}`}
+      aria-label={`Background task: ${job.title}`}
     >
       {asking ? (
         <>
@@ -108,7 +108,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
           <header className="job__head">
             <BotSigil id={bot?.id} name={bot?.name} size={18} />
             <span className="job__who">
-              {from ? `${from.name} handed this to ${bot?.name ?? 'an agent'}` : `Delegated to ${bot?.name ?? 'an agent'}`}
+              {from ? `${from.name} handed this to ${bot?.name ?? 'an agent'}` : `Handed to ${bot?.name ?? 'an agent'}`}
             </span>
             <span className="job__status">{JOB_STATUS_LABEL[job.status]}</span>
           </header>

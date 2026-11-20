@@ -30,7 +30,7 @@ const MAX_TITLE = 120;
 
 function who(store: Store, m: Message): string {
   if (m.authorKind === 'human') return 'You';
-  if (m.authorKind === 'bot') return store.bots.get(m.authorId)?.name ?? 'A removed agent';
+  if (m.authorKind === 'bot') return store.bots.get(m.authorId)?.name ?? 'A deleted agent';
   return 'Lobstack';
 }
 

@@ -44,7 +44,7 @@ describe('the rail', () => {
     expect(html).toContain('aria-label="Start a team"');
     expect(html).not.toContain('Channels');
     // "Apps", not "Connect Apps" with suggested marks: agents ask for an app when a task needs one (UX 10).
-    expect(html).toContain('>Apps<');
+    expect(html).toContain('>Apps &amp; Skills<');
     expect(html).not.toContain('Connect Apps');
     expect(html).not.toContain('rail-apps');
     expect(html).not.toContain('>Tools<');

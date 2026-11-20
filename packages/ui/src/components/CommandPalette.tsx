@@ -127,7 +127,7 @@ export function paletteGroups(
     view('runs', state.simple ? 'What got done' : 'Runs', 'Everything your agents did, what it cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
     view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
     view('performance', 'Performance', 'What each agent’s work costs and how you answered it', <Timeline />, () => actions.setView({ kind: 'performance' })),
-    view('jobs', 'Jobs', 'Delegated work', <Timeline />, () => actions.setView({ kind: 'jobs' })),
+    view('jobs', 'Background tasks', 'Work handed off to plan, do and bring back', <Timeline />, () => actions.setView({ kind: 'jobs' })),
     { ...view('settings', 'Settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })), keywords: ['preferences', 'options'] },
   ];
   /* Each settings tab by name, once you type: "Labs" or "Memory" found

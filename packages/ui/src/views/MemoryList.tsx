@@ -75,7 +75,7 @@ export function MemoryList(): JSX.Element {
   useEffect(() => actions.listen('memory.changed', () => void load()), [actions, load]);
 
   const botName = useCallback(
-    (id: string) => state.bots.find((b) => b.id === id)?.name ?? 'A removed agent',
+    (id: string) => state.bots.find((b) => b.id === id)?.name ?? 'A deleted agent',
     [state.bots],
   );
   const whose = useCallback(

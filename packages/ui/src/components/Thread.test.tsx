@@ -246,10 +246,10 @@ describe('under a finished reply', () => {
 });
 
 describe('the composer', () => {
-  it('offers Run as a job in a DM, and not in a team', () => {
-    expect(render({ kind: 'dm' })).toContain('Run as a job');
+  it('offers Run in the background in a DM, and not in a team', () => {
+    expect(render({ kind: 'dm' })).toContain('Run in the background');
     const team = render({ kind: 'channel' });
-    expect(team).not.toContain('Run as a job');
+    expect(team).not.toContain('Run in the background');
     expect(team).not.toContain('Thinking:');
   });
 });
