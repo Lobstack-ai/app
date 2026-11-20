@@ -437,14 +437,16 @@
  * device, and a pulsing one is unmistakably now.
  */
 .composer__mic.is-listening {
-  background: var(--danger);
-  color: var(--on-danger);
+  /* Listening is not an error, so not the red: ink, breathing (the same
+     language as "a person is needed"). */
+  background: var(--text);
+  color: var(--bg);
   animation: mic-live var(--loop-pulse) ease-in-out infinite;
 }
 
 .composer__mic.is-listening:hover {
-  background: var(--danger);
-  color: var(--on-danger);
+  background: var(--text);
+  color: var(--bg);
 }
 
 /* Both stops derive from the token, so the halo can never drift away from the
@@ -452,10 +454,10 @@
 @keyframes mic-live {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 35%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--text) 35%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 0%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 0%, transparent);
   }
 }
 
@@ -500,7 +502,7 @@
 }
 
 .composer__speech.is-listening {
-  color: var(--danger);
+  color: var(--text);
 }
 
 /* A failure is read, not glanced at, so it gets the body size. */

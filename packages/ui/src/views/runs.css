@@ -325,8 +325,7 @@ button.runs__row:hover {
 }
 
 .tl__dot--error {
-  background: transparent;
-  border: 1px dashed var(--danger);
+  background: var(--danger);
 }
 
 .tl__kind {

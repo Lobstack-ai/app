@@ -4,9 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The dark theme is calm: no red, no green, and gold only where a person said
- * yes. (2026-10-14; the website's footage is recorded from this app, and the
- * site has neither.)
+ * The dark theme is calm: no green, gold only where a person said yes, and
+ * red only as `--danger` -- something broke or can't be taken back.
+ * (2026-10-14; red for true errors since 2026-11-19, Brandon's call: a grey
+ * "This can't be undone." read as metadata.)
  *
  * Why a test rather than a review note: hygiene.test.ts already keeps every
  * colour literal inside tokens.css, so tokens.css is the one place a red or a
@@ -97,6 +98,15 @@ function literals(body: string): Array<{ prop: string; lit: string }> {
   return out;
 }
 
+/** The one red, and the only property allowed to hold it: errors, Failed, deletes, "can't be undone". */
+const DANGER_PROPS = new Set(['--danger']);
+function isRed(lit: string): boolean {
+  const rgb = rgbOf(lit);
+  if (!rgb) return false;
+  const { h, s } = hueSat(rgb);
+  return s >= 0.18 && (h <= 12 || h >= 348);
+}
+
 /** Gold, and the only properties allowed to hold it. */
 const GOLD_PROPS = new Set(['--yes', '--yes-text']);
 
@@ -120,12 +130,13 @@ describe('the dark theme is calm', () => {
     expect(dark.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('paints no red, no green and no amber -- only gold, and only as --yes', () => {
+  it('paints no green and no amber, gold only as --yes and red only as --danger', () => {
     const found: string[] = [];
     for (const b of dark) {
       for (const { prop, lit } of literals(b.body)) {
         if (GOLD_PROPS.has(prop)) continue;
         if (WARM_PROPS.has(prop) && isApricot(lit)) continue;
+        if (DANGER_PROPS.has(prop) && isRed(lit)) continue;
         if (isWarmOrGreen(lit)) found.push(`${b.name} ${prop}: ${lit}`);
       }
     }
@@ -151,7 +162,12 @@ describe('the dark theme is calm', () => {
     expect(ratio('#0b0c0e', '#d9b779')).toBeGreaterThan(4.5); // text on the Approve button
     expect(ratio('#d9b779', '#0a0a0b')).toBeGreaterThan(4.5); // the Approved stamp on the ground
     expect(ratio('#82868e', '#0a0a0b')).toBeGreaterThan(4.5); // a removed diff line (ink-3)
-    expect(ratio('#a3a6ad', '#1b1b1f')).toBeGreaterThan(4.5); // Failed / Deny (ink-2) on a raised card
+    expect(ratio('#a3a6ad', '#1b1b1f')).toBeGreaterThan(4.5); // Deny (ink-2) on a raised card
+    expect(ratio('#e5675e', '#0a0a0b')).toBeGreaterThan(4.5); // an error, Failed, "can't be undone" on the ground
+    expect(ratio('#e5675e', '#1b1b1f')).toBeGreaterThan(4.5); // the same on a raised card
+    expect(ratio('#0b0c0e', '#e5675e')).toBeGreaterThan(4.5); // text on a filled delete button
+    expect(ratio('#b42e27', '#ffffff')).toBeGreaterThan(4.5); // light theme: red on white
+    expect(ratio('#ffffff', '#b42e27')).toBeGreaterThan(4.5); // light theme: white on a filled delete button
   });
 
   /*
@@ -212,13 +228,14 @@ describe('the dark theme is calm', () => {
     expect(found).toEqual([]);
   });
 
-  it('the light theme has no red or green either', () => {
+  it('the light theme has no green, and red only as --danger', () => {
     const light = blocks().filter((b) => b.body.includes('color-scheme: light'));
     expect(light.length).toBeGreaterThanOrEqual(2);
     const found: string[] = [];
     for (const b of light) {
       for (const { prop, lit } of literals(b.body)) {
         if (GOLD_PROPS.has(prop)) continue;
+        if (DANGER_PROPS.has(prop) && isRed(lit)) continue;
         const rgb = rgbOf(lit);
         if (!rgb) continue;
         const { h, s, l } = hueSat(rgb);
@@ -237,6 +254,10 @@ describe('the dark theme is calm', () => {
     expect(isWarmOrGreen('#d9a441')).toBe(true); // the old --warn amber
     expect(isWarmOrGreen('rgba(232, 65, 66, 0.14)')).toBe(true);
     expect(isWarmOrGreen('#a3a6ad')).toBe(false); // ink-2
+    expect(isRed('#e5675e')).toBe(true); // --danger, dark
+    expect(isRed('#b42e27')).toBe(true); // --danger, light
+    expect(isRed('#d9b779')).toBe(false); // gold is never the red
+    expect(isRed('#a3a6ad')).toBe(false); // a grey is not a red
     expect(isWarmOrGreen('#71a7e6')).toBe(false); // a blue
     expect(isWarmOrGreen('#b183e0')).toBe(false); // a violet
   });
