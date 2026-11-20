@@ -22,7 +22,7 @@ import { openInCanvas } from '../components/Canvas.js';
 import { BotSigil } from '../components/Sigil.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
-import { ArrowOut, Check, Page } from '../components/Icon.js';
+import { Check, ChevronRight, Page } from '../components/Icon.js';
 import { Skeleton, SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { STARTER_JOBS } from '../lib/starterJobs.js';
@@ -309,12 +309,14 @@ function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Eleme
         <span className="hrow__title">{blockedTitle(bot.name, item)}</span>
         <span className="hrow__meta">{item.detail}</span>
       </span>
+      {/* To fix carries the page's strongest button (A-17): an agent that
+          cannot work outranks one waiting for an answer. */}
       {item.fix && item.fixLabel ? (
-        <button type="button" className="btn btn--sm" onClick={() => fix(item.fix!)}>
+        <button type="button" className="btn btn--sm btn--primary" onClick={() => fix(item.fix!)}>
           {item.fixLabel}
         </button>
       ) : (
-        <button type="button" className="btn btn--sm" onClick={() => void actions.openBot(bot.id)}>
+        <button type="button" className="btn btn--sm btn--primary" onClick={() => void actions.openBot(bot.id)}>
           Open
         </button>
       )}
@@ -487,7 +489,10 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
           {shown.map((a) => {
             const bot = botById(state, a.botId);
             return (
-              <li key={a.id} className="hrow">
+              /* The whole row opens it (A-17); the button stays as the
+                 keyboard's way in, and is quiet: four black Review buttons
+                 outshouted the one real fault under To fix. */
+              <li key={a.id} className="hrow hrow--link" onClick={() => void actions.openThread(a.threadId)}>
                 <BotSigil id={a.botId} name={bot?.name} size={22} />
                 <span className="hrow__main">
                   <span className="hrow__title" title={a.intention}>
@@ -500,7 +505,14 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
                     is waiting for your answer · {formatRelative(a.createdAt)}
                   </span>
                 </span>
-                <button type="button" className="btn btn--sm btn--primary" onClick={() => void actions.openThread(a.threadId)}>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void actions.openThread(a.threadId);
+                  }}
+                >
                   Review
                 </button>
               </li>
@@ -510,7 +522,8 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
             <li className="hrow hrow--more">
               <button type="button" className="hlink" onClick={() => actions.setView({ kind: 'approvals' })}>
                 {approvals.length - shown.length} more waiting in Approvals
-                <ArrowOut size={11} />
+                {/* It stays in the app: a chevron, not the leaving-arrow (A-18). */}
+                <ChevronRight size={11} />
               </button>
             </li>
           ) : null}
@@ -536,7 +549,7 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
                 </span>
                 <button
                   type="button"
-                  className="btn btn--sm"
+                  className="btn btn--sm btn--primary"
                   onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}
                 >
                   Change budget
@@ -558,7 +571,7 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
                       {formatRelative(m.lastAt)}
                     </span>
                   </span>
-                  <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'routines' })}>
+                  <button type="button" className="btn btn--sm btn--primary" onClick={() => actions.setView({ kind: 'routines' })}>
                     Decide
                   </button>
                 </li>
@@ -613,10 +626,52 @@ const OUTCOME: Record<string, string> = {
   awaiting_approval: 'Needs you',
 };
 
-function RunRow({ summary, live, inGroup }: { summary: RunSummary; live?: boolean; inGroup?: boolean }): JSX.Element {
+/**
+ * The same task, run several times while you were away, as one row (UX
+ * sweep A-19: "Month-end check" was listed three times, once per agent).
+ * Rows merge on title and outcome, so a failure never hides inside a group
+ * of successes; the newest run of a group is the one the row opens.
+ */
+export function groupRepeats(runs: readonly RunSummary[]): RunSummary[][] {
+  const out: RunSummary[][] = [];
+  const at = new Map<string, RunSummary[]>();
+  for (const r of runs) {
+    const title = (r.threadTitle || r.run.prompt || '').trim();
+    const key = `${r.run.status}\u0000${title}`;
+    const group = title ? at.get(key) : undefined;
+    if (group) group.push(r);
+    else {
+      const g = [r];
+      out.push(g);
+      if (title) at.set(key, g);
+    }
+  }
+  return out;
+}
+
+/** "Repo Watcher, Inbox Triage and Ledger". */
+function nameList(names: readonly string[]): string {
+  const uniq = [...new Set(names)];
+  return uniq.length <= 1 ? (uniq[0] ?? '') : `${uniq.slice(0, -1).join(', ')} and ${uniq[uniq.length - 1]}`;
+}
+
+function RunRow({
+  summary,
+  live,
+  inGroup,
+  repeats,
+}: {
+  summary: RunSummary;
+  live?: boolean;
+  inGroup?: boolean;
+  /** The other runs of the same task this row stands for (A-19). */
+  repeats?: readonly RunSummary[];
+}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const { run, threadTitle } = summary;
+  const all = [summary, ...(repeats ?? [])];
+  const many = all.length > 1;
   const bot = botById(state, run.botId);
   const when = live ? `started ${formatRelative(run.startedAt)}` : formatRelative(run.endedAt ?? run.startedAt);
   const how = run.routineId ? 'on a schedule' : run.initiator === 'person' ? '' : 'started by an agent';
@@ -628,15 +683,25 @@ function RunRow({ summary, live, inGroup }: { summary: RunSummary; live?: boolea
         <span className="hrow__title" title={run.prompt}>
           {threadTitle || run.prompt || 'Untitled conversation'}
         </span>
-        <span className="hrow__meta">
-          {inGroup ? null : (
-            <span style={botHueStyle(run.botId)} className="hrow__bot">
-              {bot?.name ?? 'An agent'}
-            </span>
-          )}
-          {inGroup ? [how, when].filter(Boolean).join(' · ') : `${how ? ` · ${how}` : ''} · ${when}`}
-          {!live && run.costUsd > 0 ? ` · ${formatUsd(run.costUsd)}` : ''}
-        </span>
+        {many ? (
+          <span className="hrow__meta">
+            {all.length} runs: {nameList(all.map((r) => botById(state, r.run.botId)?.name ?? 'an agent'))} · latest {when}
+            {(() => {
+              const cost = all.reduce((sum, r) => sum + (r.run.costUsd || 0), 0);
+              return !live && cost > 0 ? ` · ${formatUsd(cost)}` : '';
+            })()}
+          </span>
+        ) : (
+          <span className="hrow__meta">
+            {inGroup ? null : (
+              <span style={botHueStyle(run.botId)} className="hrow__bot">
+                {bot?.name ?? 'An agent'}
+              </span>
+            )}
+            {inGroup ? [how, when].filter(Boolean).join(' · ') : `${how ? ` · ${how}` : ''} · ${when}`}
+            {!live && run.costUsd > 0 ? ` · ${formatUsd(run.costUsd)}` : ''}
+          </span>
+        )}
       </span>
       <span className={`hstatus hstatus--${run.status}`}>
         {live ? <span className="hstatus__pulse" aria-hidden="true" /> : null}
@@ -732,8 +797,8 @@ function RunList({
         <p className="hsect__empty">{empty}</p>
       ) : (
         <ul className="hlist">
-          {runs.map((r) => (
-            <RunRow key={r.run.id} summary={r} live={live} />
+          {(live ? runs.map((r) => [r]) : groupRepeats(runs)).map(([first, ...rest]) => (
+            <RunRow key={first!.run.id} summary={first!} live={live} repeats={rest} />
           ))}
         </ul>
       )}
@@ -919,12 +984,14 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
             <div className="home__main">
               <NeedsYou needs={needs} guided={Boolean(data && !hidden && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0))} />
               <WorkingNow runs={data?.working} loadingRows={layout.working} />
-              <RunList
-                title="Since you were away"
-                runs={data?.recent}
-                empty="Nothing finished in the last day. Work you put on a schedule shows up here with what it made."
-                loadingRows={layout.recent}
-              />
+              <div className="home__recent">
+                <RunList
+                  title="Since you were away"
+                  runs={data?.recent}
+                  empty="Nothing finished in the last day. Work you put on a schedule shows up here with what it made."
+                  loadingRows={layout.recent}
+                />
+              </div>
             </div>
             <aside className="home__aside">
               <Documents docs={data?.documents} onOpen={openInCanvas} loadingRows={layout.docs} />

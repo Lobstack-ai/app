@@ -29,12 +29,39 @@
   }
 }
 
+.hrow--link {
+  cursor: pointer;
+}
+.hrow--link:hover .hrow__title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .home__main,
 .home__aside {
   display: flex;
   flex-direction: column;
   gap: var(--s-8);
   min-width: 0;
+}
+
+/*
+ * One column (A-20): the history goes last. Stacked as written, a long
+ * "Since you were away" pushed Recent documents and Coming up below the
+ * fold, though they are what you open next. The two columns dissolve into
+ * the grid so the history can be ordered after them.
+ */
+@container home (max-width: 899px) {
+  .home__main,
+  .home__aside {
+    display: contents;
+  }
+  .home__recent {
+    order: 1;
+  }
+  .home__aside > .hlink {
+    order: 2;
+  }
 }
 
 .home__aside > .hlink {
