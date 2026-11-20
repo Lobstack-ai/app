@@ -437,18 +437,25 @@ export function ApprovalInbox(): JSX.Element {
    */
   const askedFor = state.view.kind === 'approvals' ? (state.view.focus ?? null) : null;
   const arrivedFor = useRef<string | null | undefined>(undefined);
+  /* The card arrival just scrolled to: the cursor effect below leaves that one scroll alone. */
+  const arrivalScrolled = useRef<string | null>(null);
   useEffect(() => {
     if (pending.length === 0 || arrivedFor.current === askedFor) return;
     arrivedFor.current = askedFor;
     const target = (askedFor ? pending.find((a) => a.id === askedFor) : undefined) ?? pending[0]!;
     setSelected(target.id);
+    arrivalScrolled.current = target.id;
     const raf = globalThis.requestAnimationFrame ?? ((f: FrameRequestCallback) => setTimeout(f, 0));
     raf(() => {
       const el = cardEl(target.id);
       if (!el) return;
       if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
       el.focus({ preventScroll: true });
-      el.scrollIntoView({ block: askedFor ? 'center' : 'nearest', behavior: scrollMotion() });
+      /* 'start', not 'center': a tool card with its arguments is taller than the
+         window, and centring it leaves its title at the bottom edge. An instant
+         jump, not a smooth one: arriving is navigation, and a smooth scroll is
+         cut short by the cursor effect and by groups above still laying out. */
+      el.scrollIntoView({ block: askedFor ? 'start' : 'nearest' });
     });
   }, [askedFor, pending]);
 
@@ -466,6 +473,11 @@ export function ApprovalInbox(): JSX.Element {
     if (!current) return;
     // The cursor moved because a card was answered: the fold holds the page still.
     if (settling()) return;
+    // Arriving scrolled this card to the top already; "nearest" would pull it back down.
+    if (arrivalScrolled.current === current.id) {
+      arrivalScrolled.current = null;
+      return;
+    }
     const el = globalThis.document?.getElementById(`approval-${current.id}`);
     el?.scrollIntoView({ block: 'nearest', behavior: scrollMotion() });
   }, [current?.id]);

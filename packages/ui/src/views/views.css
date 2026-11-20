@@ -2828,6 +2828,11 @@
  * the transition has two lengths to run between. The margins live inside, so
  * nothing is left behind to jump when the card finally leaves the list.
  */
+/* Scrolled to from the command bar: a little air above the card's top edge. */
+.inbox-fold {
+  scroll-margin-top: var(--s-6);
+}
+
 .inbox-fold.is-leaving {
   overflow: hidden;
   opacity: 0;
