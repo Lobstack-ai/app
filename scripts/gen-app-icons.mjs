@@ -85,14 +85,12 @@ const MARK_RASTER = join(ICONS, 'source/mark.png');
 export const ICO_SIZES = [256, 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128];
 const SMALL_MAX = 32;
 /**
- * How much of the tile the mark fills. The trays and the favicon keep the
- * sizes they have had since 0.11.21: the mark's frame at 66% of the tile
- * (detailed) and its ink at 68% (small). The app icon is bigger -- founder
- * call, 2026-11-05: the app icon is the Lobstack L again (Lob stays in the
- * app) and "needs to be a lot bigger" on the taskbar and in the Dock.
+ * How much of the tile the mark fills. Founder call, 2026-11-05: the app icon
+ * is the Lobstack L again and "needs to be a lot bigger" on the taskbar and
+ * in the Dock -- and, 2026-11-19, the same big L everywhere the desktop app
+ * shows its icon: the trays and the window's favicon too, which had kept the
+ * smaller 0.11.21 sizes (66% frame, 68% ink).
  */
-const MARK_FRAME = 0.66;
-const MARK_INK = 0.68;
 const APP_ICON_FRAME = 0.86;
 const APP_ICON_INK = 0.8;
 const TRAY_SIZES = [16, 20, 24, 32];
@@ -158,11 +156,11 @@ function squircle(cx, cy, r, steps = 360) {
  * whole pixels, so the browser draws it 1:1. The paths draw the sizes where
  * shading cannot survive (see smallSvg).
  */
-async function detailedSvg(size, frame = MARK_FRAME) {
+async function detailedSvg(size, frame = APP_ICON_FRAME) {
   const S = size;
   const r = S / 2;
   const d = squircle(S / 2, S / 2, r);
-  // The mark's 421x512 frame, 66% of the tile's height (56% until 0.11.21: it read small on the taskbar and desktop).
+  // The mark's 421x512 frame, `frame` of the tile's height (86% since 2026-11-05; 56% until 0.11.21).
   const frameH = Math.round(S * frame);
   const frameW = Math.round((frameH * GRID.w) / GRID.h);
   const x = Math.round(S / 2 - frameW / 2);
@@ -214,7 +212,7 @@ export function hintedPlacement(size, inset, ratio = 0.68) {
 }
 
 /** The small, flat, pixel-hinted icon. */
-function smallSvg(size, paths, ratio = MARK_INK) {
+function smallSvg(size, paths, ratio = APP_ICON_INK) {
   // Edge to edge, like every other size: the tile was always cut out full-bleed.
   const inset = 0;
   const S = size;
@@ -361,9 +359,9 @@ async function main() {
     }
 
     /* Trays. */
-    write('tray.png', await rasterise(page, smallSvg(32, paths), 32), '32×32  windows + linux (config)');
+    write('tray.png', await rasterise(page, smallSvg(32, paths, APP_ICON_INK), 32), '32×32  windows + linux (config)');
     for (const size of TRAY_SIZES) {
-      const png = await rasterise(page, smallSvg(size, paths), size);
+      const png = await rasterise(page, smallSvg(size, paths, APP_ICON_INK), size);
       write(`tray/win-${size}.png`, png, `${size}×${size}`);
       const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       if (info.width !== size || info.channels !== 4) throw new Error(`tray ${size}: unexpected raw shape`);
@@ -373,7 +371,7 @@ async function main() {
     write('trayTemplate@2x.png', await rasterise(page, templateSvg(64, paths), 64), '64×64  macOS template');
 
     /* The favicon: the client is served from the daemon too. */
-    const favicon = await rasterise(page, await detailedSvg(256), 256);
+    const favicon = await rasterise(page, await detailedSvg(256, APP_ICON_FRAME), 256);
     const pub = join(ROOT, 'packages/ui/public/icon.png');
     writeFileSync(pub, favicon);
     console.log(`  ${c.ok('✓')} ${'ui/public/icon.png'.padEnd(22)} 256×256  ${c.dim(bytes(favicon.length))}`);
