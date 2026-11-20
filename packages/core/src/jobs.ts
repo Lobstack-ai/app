@@ -139,7 +139,9 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   done: 'Accepted',
   discarded: 'Discarded',
   cancelled: 'Cancelled',
-  failed: 'Stopped',
+  /* "Failed", as a run says it (UX sweep A-16); "Stopped" is what a run you
+     stopped is called, so the two must not share a word. */
+  failed: 'Failed',
 };
 
 /** The most steps a plan may have. More is a project, not a job. */

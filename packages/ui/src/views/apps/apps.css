@@ -25,17 +25,36 @@
   justify-content: center;
 }
 
+/*
+ * On the page's own column (UX sweep A-12): the same width and left edge as
+ * every other page, not a 900px card of its own. Each block inside pads
+ * itself by --s-6, so the panel pads by the page formula less that, and the
+ * content lands exactly on the page's edge.
+ */
 .ax__panel--page {
   position: relative;
-  width: min(900px, 100%);
+  box-sizing: border-box;
+  width: 100%;
   height: auto;
   min-height: 100%;
-  margin: 0 auto;
+  margin: 0;
+  padding-left: max(calc(var(--gutter) - var(--s-6)), calc((100% - var(--page-max)) / 2 - var(--s-6)));
+  padding-right: max(calc(var(--gutter) - var(--s-6)), calc((100% - var(--page-max)) / 2 - var(--s-6)));
   padding-bottom: var(--s-8);
 }
 
 .ax__panel--page .ax-top {
+  /* The page head's top space (.page__head), not the dialog's. */
+  padding-top: var(--s-6);
   padding-right: var(--s-6);
+}
+
+/* The page's title, at the size every other page's is (A-13: it was 17px
+   against 22px). The dialog keeps its own smaller heading. */
+.ax__panel--page .ax-top__title {
+  font-size: var(--t-xl);
+  letter-spacing: -0.02em;
+  line-height: var(--lh-tight);
 }
 
 .ax__panel--page .ax-body {
@@ -193,19 +212,10 @@
   padding: var(--s-3) var(--s-6) var(--s-2);
 }
 
-.ax-chip {
-  flex: none;
-  height: 30px;
-}
-
-.ax-chip.is-on {
-  background: var(--text);
-  color: var(--surface);
-}
-
-.ax-chip.is-on:hover {
-  background: var(--text);
-  color: var(--surface);
+.ax-chip--more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .ax-chip--more svg {
@@ -213,7 +223,6 @@
 }
 
 .ax-chip--more[aria-expanded='true'] {
-  background: var(--surface-hover);
   color: var(--text);
 }
 
@@ -381,7 +390,7 @@
 .ax-pill:focus-visible,
 .ax-viewall:focus-visible,
 .ax-connected:focus-visible,
-.ax-chip:focus-visible,
+.segmented__btn:focus-visible,
 .ax-back:focus-visible,
 .ax-agent:focus-visible,
 .ax-crow__hit:focus-visible,

@@ -1,4 +1,5 @@
 import { canvasState } from '../lib/canvasState.js';
+import { STATUS } from './StatusChip.js';
 import { loadAttachmentUrl } from '../lib/attachmentUrl.js';
 import { openInCanvas } from './Canvas.js';
 import { useEffect, useState } from 'react';
@@ -17,25 +18,8 @@ import { CommandOutput, shellResultOf } from './CommandOutput.js';
 import { Tooltip } from './Tooltip.js';
 import { openPricing, openTopUp } from './TopUp.js';
 
-/**
- * What a run is called, in words a person would use.
- *
- * `tone` decides whether the line is quiet (`text-muted`), amber (a human is
- * needed) or red (it broke). Everything else about a finished run is metadata,
- * and metadata does not get colour.
- */
-export const STATUS: Record<RunStatus, { label: string; tone: string }> = {
-  queued: { label: 'Queued', tone: 'quiet' },
-  running: { label: 'Working', tone: 'quiet' },
-  awaiting_approval: { label: 'Needs you', tone: 'wait' },
-  done: { label: 'Done', tone: 'quiet' },
-  failed: { label: 'Failed', tone: 'bad' },
-  /* Amber, not red, and not quiet. It did not break and it is not finished --
-     it stopped and said what it is waiting for, which is the same call to
-     action as an approval and reads with the same colour. */
-  blocked: { label: 'Waiting on you', tone: 'wait' },
-  cancelled: { label: 'Stopped', tone: 'quiet' },
-};
+/* The status words and tones live with the one status chip (A-16). */
+export { STATUS };
 
 const LIVE: RunStatus[] = ['queued', 'running', 'awaiting_approval'];
 

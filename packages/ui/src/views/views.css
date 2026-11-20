@@ -79,9 +79,11 @@
   width: 100%;
 }
 
-/* A reading page: one column at the measure. Set on the page so the head
-   narrows with the body and the title stays over the text. */
-.page--narrow {
+/* The reading shell: one column at the measure, for a page you read down
+   rather than scan across (Approvals, a first run, the Log In gate). Set on
+   the page so the head narrows with the body and the title stays over the
+   text. The other shell is .page itself. */
+.page--reading {
   --page-max: var(--measure);
 }
 
@@ -1287,6 +1289,13 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* A count inside a segment ("Logins 4"): quieter than its label. */
+.segmented__n {
+  margin-left: 6px;
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+}
+
 /*
  * The sliding pill. Adapted from microkit's sliding tabs (MIT):
  * https://microkit.co/components/sliding-content-tabs -- redone as one
@@ -1827,9 +1836,6 @@
  * thing a person sees, and the temptation to fill the space with boxes is
  * exactly what makes a product feel like a control panel.
  */
-.page--calm {
-  --page-max: var(--measure);
-}
 
 .first__head {
   padding-top: var(--s-16);

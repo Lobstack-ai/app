@@ -105,7 +105,7 @@ export function Tables(): JSX.Element {
   }, [loadList, loadDetail, selected]);
 
   return (
-    <div className="page page--wide">
+    <div className="page">
       <header className="page__head">
         <h1 className="page__title">Tables</h1>
         <p className="page__sub">

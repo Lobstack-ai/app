@@ -56,7 +56,7 @@ export function NotSignedIn(): JSX.Element {
   const onOther = engine === 'copilot' || engine === 'byok';
 
   return (
-    <div className="page page--narrow">
+    <div className="page page--reading">
       <header className="page__head">
         <span className="gate__lob">
           <LobstackMark size={48} />

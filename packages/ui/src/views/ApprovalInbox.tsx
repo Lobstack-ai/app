@@ -575,7 +575,7 @@ export function ApprovalInbox(): JSX.Element {
   const clear = empty && delegated.length === 0;
 
   return (
-    <div className="page page--narrow">
+    <div className="page page--reading">
       <header className="page__head">
         <h1 className="page__title">Approvals</h1>
         <p className="page__sub">

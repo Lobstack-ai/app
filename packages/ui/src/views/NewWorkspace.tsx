@@ -42,7 +42,7 @@ export function NewWorkspace(): JSX.Element {
   };
 
   return (
-    <div className="page page--calm">
+    <div className="page page--reading">
       <header className="page__head first__head">
         <h1 className="page__title first__title">New workspace</h1>
         <p className="first__lead">

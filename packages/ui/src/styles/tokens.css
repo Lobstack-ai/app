@@ -385,8 +385,11 @@
   --titlebar-h: 34px;
   /* How wide a page's content may get, and the least space either side of it.
      Pages centre themselves in whatever the window leaves them (see
-     views.css), so these are the only two numbers that decide the fit. */
-  --page-max: 60rem;
+     views.css), so these are the only two numbers that decide the fit.
+     Two shells only (UX sweep A-12): this wide one for every list, table and
+     dashboard, and a reading one at --measure (.page--reading). There were
+     four widths, so a page's title jumped as you moved between them. */
+  --page-max: 72rem;
   --gutter: clamp(var(--s-4), 3.5vw, var(--s-10));
 
   /* A wash for a hover or a grouped row: the text colour at a whisper, so it
@@ -428,7 +431,7 @@
    column marooned in the middle of a 1920px monitor. */
 @media (min-width: 1600px) {
   :root {
-    --page-max: 72rem;
+    --page-max: 84rem;
     --measure: 50rem;
     --drawer-w: 460px;
   }

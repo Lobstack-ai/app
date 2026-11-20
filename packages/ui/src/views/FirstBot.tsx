@@ -358,7 +358,7 @@ export function FirstBot(): JSX.Element {
   const step = chat ? 0 : stage.at === 'pick' ? 1 : stage.at === 'ready' ? 2 : stage.at === 'task' ? 3 : 0;
 
   return (
-    <div className="page page--calm">
+    <div className="page page--reading">
       <header className={`page__head first__head${step > 0 ? ' first__head--guided' : ''}`}>
         {stage.at === 'pick' ? <LobMascot size={56} label="" className="first__lob" /> : null}
         {step > 0 ? <Steps at={step} /> : null}

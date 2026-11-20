@@ -350,7 +350,10 @@ function Browse({
         </button>
       </div>
 
-      <div className="ax-chips" role="group" aria-label="Show">
+      {/* A filter, so a segmented control like every other filter (UX sweep
+          A-14); underline tabs are kept for moving between pages. */}
+      <div className="ax-chips">
+        <div className="segmented" role="group" aria-label="Show">
         {chips.head.map((c) => (
           <ChipButton key={c.id} on={!searching && filter === c.id} label={c.label} onClick={() => pick(c.id)} />
         ))}
@@ -358,7 +361,7 @@ function Browse({
         {chips.more.length > 0 ? (
           <OverflowMenu
             label="More categories"
-            triggerClassName="sx-filter ax-chip ax-chip--more"
+            triggerClassName="segmented__btn ax-chip--more"
             align="left"
             trigger={
               <>
@@ -369,6 +372,7 @@ function Browse({
             items={chips.more.filter((c) => c.id !== filter).map((c) => ({ label: c.label, onSelect: () => pick(c.id) }))}
           />
         ) : null}
+        </div>
       </div>
 
       <div className="ax-body" ref={body} aria-live="polite" aria-busy={loading}>
@@ -409,7 +413,7 @@ function Browse({
 
 function ChipButton({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }): JSX.Element {
   return (
-    <button type="button" className={`sx-filter ax-chip${on ? ' is-on' : ''}`} aria-pressed={on} onClick={onClick}>
+    <button type="button" className={`segmented__btn${on ? ' is-on' : ''}`} aria-pressed={on} onClick={onClick}>
       {label}
     </button>
   );

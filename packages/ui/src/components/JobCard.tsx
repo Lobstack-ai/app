@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { JOB_STATUS_LABEL, jobNeedsPerson, jobProgress, type Id, type Job, type JobPlan } from '@harness/core';
+import { jobNeedsPerson, jobProgress, type Id, type Job, type JobPlan } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { BotSigil } from './Sigil.js';
@@ -7,6 +7,7 @@ import { Check, Plus, Cross, Steps } from './Icon.js';
 import { canvasState } from '../lib/canvasState.js';
 import { TasteProposals } from './TastePanel.js';
 import { ApprovalHead } from './ApprovalCard.js';
+import { JobStatusChip } from './StatusChip.js';
 import { formatRelative } from '../lib/format.js';
 import './jobcard.css';
 
@@ -110,7 +111,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
             <span className="job__who">
               {from ? `${from.name} handed this to ${bot?.name ?? 'an agent'}` : `Handed to ${bot?.name ?? 'an agent'}`}
             </span>
-            <span className="job__status">{JOB_STATUS_LABEL[job.status]}</span>
+            <JobStatusChip job={job} />
           </header>
           <p className="job__title">{job.title}</p>
         </>

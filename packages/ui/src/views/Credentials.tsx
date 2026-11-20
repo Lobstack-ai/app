@@ -293,18 +293,18 @@ export function VaultTab({ initial = 'all' }: { initial?: VaultFilter }): JSX.El
       />
 
       <div className="sx-vbar">
-        <div className="sx-filters" role="radiogroup" aria-label="Show">
+        <div className="segmented" role="radiogroup" aria-label="Show">
           {VAULT_FILTERS.map((f) => (
             <button
               key={f.id}
               type="button"
               role="radio"
               aria-checked={filter === f.id}
-              className={`sx-filter${filter === f.id ? ' is-on' : ''}`}
+              className={`segmented__btn${filter === f.id ? ' is-on' : ''}`}
               onClick={() => setFilter(f.id)}
             >
               {f.label}
-              <span className="sx-filter__n num">{counts[f.id]}</span>
+              <span className="segmented__n num">{counts[f.id]}</span>
             </button>
           ))}
         </div>
