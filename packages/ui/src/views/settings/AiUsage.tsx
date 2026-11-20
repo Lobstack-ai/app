@@ -99,7 +99,7 @@ export function meterReading(b: LobstackBalance | null): MeterReading | null {
   if (b.included && b.included.usd > 0) {
     const day = resetDay(b.included.resetsAt);
     return {
-      label: 'Included usage',
+      label: 'Included with your plan',
       used: b.included.usedUsd / b.included.usd,
       detail: `${money(b.included.usedUsd)} of ${money(b.included.usd)}`,
       resets: day ? `Resets ${day}` : null,
@@ -173,11 +173,18 @@ function UsageGroup(): JSX.Element {
     <>
       <Group label="Usage">
         {reading ? <UsageMeter reading={reading} /> : null}
+        {reading?.label === 'Included with your plan' ? (
+          /* Two numbers that measure different things sit next to each other here:
+             say which is which, so "$3.20 of $10" beside "$19.23" is not a contradiction. */
+          <p className="sx-row__hint">
+            Counted at provider prices. Past it, Gateway usage is billed at provider price + 50%.
+          </p>
+        ) : null}
         <Row
-          name="This month"
+          name="All agents this month"
           hint={
             spend
-              ? `${formatUsd(spend.totalUsd)} across ${agents} ${agents === 1 ? 'agent' : 'agents'}`
+              ? `${formatUsd(spend.totalUsd)} across ${agents} ${agents === 1 ? 'agent' : 'agents'}, including any on your own keys`
               : 'Adding it up…'
           }
           control={<Pill onClick={openSpend}>Open Spend</Pill>}

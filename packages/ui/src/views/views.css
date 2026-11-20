@@ -905,11 +905,6 @@
   color: var(--text);
 }
 
-.total__credits {
-  font-size: var(--t-sm);
-  color: var(--text-faint);
-}
-
 .bars {
   list-style: none;
   margin: 0;
