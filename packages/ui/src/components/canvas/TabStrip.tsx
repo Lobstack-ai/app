@@ -160,9 +160,9 @@ export function TabStrip({
   };
 
   const menuItems = (key: string): MenuItem[] => [
-    { label: 'Close Tab', onSelect: () => onClose(key) },
-    ...(tabs.length > 1 ? [{ label: 'Close Other Tabs', onSelect: () => onCloseOthers(key) }] : []),
-    { label: 'Close All', onSelect: onCloseAll },
+    { label: 'Close tab', onSelect: () => onClose(key) },
+    ...(tabs.length > 1 ? [{ label: 'Close other tabs', onSelect: () => onCloseOthers(key) }] : []),
+    { label: 'Close all', onSelect: onCloseAll },
   ];
 
   return (

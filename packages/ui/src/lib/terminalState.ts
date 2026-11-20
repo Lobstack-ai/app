@@ -21,7 +21,7 @@ export interface TerminalSnapshot {
   height: number;
   maximized: boolean;
   active: string;
-  /** Bumped by "New Terminal" from a menu or the palette; the panel opens one when it changes. */
+  /** Bumped by "New terminal" from a menu or the palette; the panel opens one when it changes. */
   wantNew: number;
 }
 

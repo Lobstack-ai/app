@@ -131,7 +131,7 @@ export function RoutineRecipe({
                 <div className="recipe__split">
                   <button type="button" className="btn btn--sm" onClick={() => setDraft({ steps: splitIntoSteps(d.instructionMd) })}>
                     <Steps size={13} />
-                    Split Into Steps
+                    Split into steps
                   </button>
                   <span className="flow__detail">Step one is this instruction. Each step can have its own agent, tools and approval.</span>
                 </div>

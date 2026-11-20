@@ -176,7 +176,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
             <>
               <button type="button" className="btn btn--yes btn--tall" disabled={busy} onClick={() => void decidePlan('approve', editing).then(() => setEditing(null))}>
                 <Check />
-                Approve Edited Plan
+                Approve edited plan
               </button>
               <button type="button" className="btn btn--tall" onClick={() => setEditing(null)}>
                 Keep the Original
@@ -209,10 +209,10 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
                 disabled={busy || !changes.trim()}
                 onClick={() => void act(() => actions.ask('job.review', { jobId: job.id, action: 'changes', note: changes })).then(() => setChanges(null))}
               >
-                Send Back
+                Send back
               </button>
               <button type="button" className="btn btn--sm" onClick={() => setChanges(null)}>
-                Never Mind
+                Never mind
               </button>
             </>
           ) : (
@@ -221,7 +221,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
                 Accept
               </button>
               <button type="button" className="btn btn--sm" onClick={() => setChanges('')}>
-                Request Changes
+                Request changes
               </button>
               <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => void act(() => actions.ask('job.review', { jobId: job.id, action: 'discard' }))}>
                 Discard

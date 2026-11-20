@@ -98,7 +98,7 @@ function ConversationsPanel({ channelId, currentId, onDone }: { channelId: strin
     <div className="convs__panel" role="dialog" aria-label="Conversations">
       <div className="convs__head">
         <button type="button" className="btn btn--primary btn--sm" onClick={startNew}>
-          <Plus size={12} /> New Conversation
+          <Plus size={12} /> New conversation
         </button>
         <input
           className="field convs__filter"

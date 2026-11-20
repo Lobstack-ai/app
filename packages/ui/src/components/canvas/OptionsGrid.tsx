@@ -4,7 +4,7 @@ import { useMediaUrl } from '../preview/hooks.js';
 
 /**
  * The options a bot made side by side (D3): "show me three". Each is a
- * version in one series; Use This makes the one picked the newest. Clicking
+ * version in one series; Use this makes the one picked the newest. Clicking
  * a picture looks at that option on its own first.
  */
 export function OptionsGrid({
@@ -19,7 +19,7 @@ export function OptionsGrid({
   options: DesignOption[];
   /** The bytes in front of the tab: that option is ringed. */
   current: string | null;
-  /** The bytes of the series' newest version: that option is the one in use, so it has no Use This. */
+  /** The bytes of the series' newest version: that option is the one in use, so it has no Use this. */
   latest: string | null;
   /** Width over height, so every tile is the design's own shape. */
   aspect: number;
@@ -51,7 +51,7 @@ export function OptionsGrid({
               {inUse ? null : (
                 <button type="button" className="btn btn--sm optgrid__use" disabled={busy !== null} onClick={() => onUse(o)}>
                   {busy === o.artifactId ? <Spinner /> : null}
-                  Use This
+                  Use this
                 </button>
               )}
             </div>

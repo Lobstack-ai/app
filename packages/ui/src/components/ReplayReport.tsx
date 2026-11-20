@@ -29,7 +29,7 @@ export function ReplayReportView({
       {report.note ? <p className="hint">{report.note}</p> : null}
       {report.cases.length > 0 ? (
         <p className="hint">
-          Each past job was run again in Dry Run, once as it was and once with the change. Nothing
+          Each past task was run again in a dry run, once as it was and once with the change. Nothing
           real happened in either.
         </p>
       ) : null}

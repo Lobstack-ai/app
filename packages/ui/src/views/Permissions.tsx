@@ -283,14 +283,14 @@ function FoldersGroup({ bots }: { bots: readonly Bot[] }): JSX.Element {
   );
 }
 
-/** Rules are written on an agent, so "Add Rule" asks which one. */
+/** Rules are written on an agent, so "Add rule" asks which one. */
 function AddRule({ bots, onOpen }: { bots: readonly Bot[]; onOpen: (botId: string) => void }): JSX.Element | null {
   if (bots.length === 0) return null;
   if (bots.length === 1) {
     return (
       <Pill onClick={() => onOpen(bots[0]!.id)}>
         <Plus size={12} />
-        Add Rule
+        Add rule
       </Pill>
     );
   }
@@ -301,7 +301,7 @@ function AddRule({ bots, onOpen }: { bots: readonly Bot[]; onOpen: (botId: strin
       trigger={
         <>
           <Plus size={12} />
-          Add Rule
+          Add rule
           <ChevronDown size={12} />
         </>
       }
@@ -328,7 +328,7 @@ export function PermissionsTab(): JSX.Element {
   return (
     <>
       <SectionHead title="Permissions" />
-      <RuleList label="Always Ask" rules={rules.ask} empty="No rules. Each agent’s preset decides." bots={bots} onOpen={open} />
+      <RuleList label="Always ask" rules={rules.ask} empty="No rules. Each agent’s preset decides." bots={bots} onOpen={open} />
       <RuleList
         label="Allow without Asking"
         rules={rules.allow}

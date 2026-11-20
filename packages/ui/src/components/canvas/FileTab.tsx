@@ -521,7 +521,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
           <OverflowMenu
             label="More for this file"
             items={[
-              ...(older ? [{ label: 'Restore This Version', glyph: <Restore size={14} />, onSelect: restore }] : []),
+              ...(older ? [{ label: 'Restore this version', glyph: <Restore size={14} />, onSelect: restore }] : []),
               ...(view.text !== null ? [{ label: 'Copy', glyph: <CopyIcon size={14} />, onSelect: () => void copyText(view.text ?? '') }] : []),
               { label: 'Save a Copy…', glyph: <Download size={14} />, onSelect: saveCopy },
               /* Media a connector made, or a link previewed: where it came from, kept usable. */
@@ -535,7 +535,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
                           toast('error', err instanceof Error ? err.message : 'That link could not be opened.'),
                         ),
                     },
-                    { label: 'Copy Link', glyph: <CopyIcon size={14} />, onSelect: () => void copyText(target.sourceUrl!, 'Link copied.') },
+                    { label: 'Copy link', glyph: <CopyIcon size={14} />, onSelect: () => void copyText(target.sourceUrl!, 'Link copied.') },
                   ]
                 : []),
               {
@@ -820,7 +820,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
           <>
             {pickable && !point && id ? (
               <button type="button" className="btn btn--sm" onClick={() => setPoint(true)}>
-                <Crosshair size={13} /> {picked ? 'Point Again' : 'Point'}
+                <Crosshair size={13} /> {picked ? 'Point again' : 'Point'}
               </button>
             ) : null}
             <span className="artv__spacer" />

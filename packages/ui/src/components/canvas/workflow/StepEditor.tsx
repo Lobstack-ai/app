@@ -105,7 +105,7 @@ interface Drag {
  * Reorder by dragging the handle: the card follows the pointer and the others
  * slide aside to show where it will land, all with transforms, so nothing
  * reflows until the drop and the list never jumps. The same moves are in each
- * card's menu (Move Up, Move Down) for the keyboard, and on the handle itself
+ * card's menu (Move up, Move down) for the keyboard, and on the handle itself
  * with the arrow keys.
  */
 export function StepEditor({
@@ -296,9 +296,9 @@ export function StepEditor({
                 <OverflowMenu
                   label={`More for ${stepTitle(step, i)}`}
                   items={[
-                    ...(i > 0 ? [{ label: 'Move Up', glyph: <ArrowUp size={14} />, onSelect: () => onChange(moveBy(steps, step.id, -1)) }] : []),
+                    ...(i > 0 ? [{ label: 'Move up', glyph: <ArrowUp size={14} />, onSelect: () => onChange(moveBy(steps, step.id, -1)) }] : []),
                     ...(i < steps.length - 1
-                      ? [{ label: 'Move Down', glyph: <ArrowUp size={14} style={{ transform: 'rotate(180deg)' }} />, onSelect: () => onChange(moveBy(steps, step.id, 1)) }]
+                      ? [{ label: 'Move down', glyph: <ArrowUp size={14} style={{ transform: 'rotate(180deg)' }} />, onSelect: () => onChange(moveBy(steps, step.id, 1)) }]
                       : []),
                     ...(!full ? [{ label: 'Duplicate', glyph: <CopyIcon size={14} />, onSelect: () => onChange(duplicateStep(steps, step.id)) }] : []),
                     ...(steps.length > 1 ? [{ label: 'Remove', glyph: <Trash size={14} />, onSelect: () => remove(step.id) }] : []),
@@ -404,7 +404,7 @@ export function StepEditor({
           ) : (
             <button type="button" className="btn btn--sm btn--quiet wfs__add" onClick={() => add(steps.length)}>
               <Plus size={12} />
-              Add Step
+              Add step
             </button>
           )}
         </div>

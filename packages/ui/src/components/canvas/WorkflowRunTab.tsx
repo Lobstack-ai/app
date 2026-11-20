@@ -16,7 +16,7 @@ import './workflow/workflow.css';
 /**
  * A workflow run, live (W4): the recipe's steps down the rail, each node lit
  * as its step runs. Done steps say what they did, what it cost and how long
- * it took; a failed one says why, in words, with Resume From Here; a step
+ * it took; a failed one says why, in words, with Resume from here; a step
  * waiting on an approval says so and opens the conversation where it waits.
  * A dry run says on its face that nothing was changed, and lists each step's
  * would-be changes.
@@ -240,7 +240,7 @@ export function WorkflowRunView({
                       <span>Fix what it says, then run it again from this step. The steps before it keep what they did.</span>
                       <button type="button" className="btn btn--sm" disabled={busy === s.id} onClick={() => onResume(s.id)}>
                         {busy === s.id ? <Spinner /> : <Refresh size={13} />}
-                        Resume From Here
+                        Resume from here
                       </button>
                     </div>
                   ) : null}

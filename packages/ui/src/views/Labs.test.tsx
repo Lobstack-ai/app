@@ -37,7 +37,7 @@ describe('Early features and computer use in the app', () => {
   it('desktop control lives under Computer: the apps, the kill switch and the record', async () => {
     const html = await wrap(<DesktopControlGroup />);
     expect(html).toContain('Apps agents may use');
-    expect(html).toContain('Stop Now');
+    expect(html).toContain('Stop now');
     expect(html).toContain('Show the Record');
     expect(html).toContain('General › Early features');
   });
@@ -46,11 +46,11 @@ describe('Early features and computer use in the app', () => {
     expect(await wrap(<ComputerBar />)).toBe('');
   });
 
-  it('the live browser waits for its first picture, with no Take Over before there is a page', async () => {
+  it('the live browser waits for its first picture, with no Take over before there is a page', async () => {
     const html = await wrap(<BrowserTab botId="bot_ledger" />);
     expect(html).toContain('Ledger’s browser');
     expect(html).toContain('Waiting for the first picture');
-    expect(html).not.toContain('Take Over');
+    expect(html).not.toContain('Take over');
   });
 
   it('the fixture daemon reports desktop control and its record', async () => {

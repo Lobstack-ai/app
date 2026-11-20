@@ -45,7 +45,7 @@ import './browser.css';
  * (`browser.view`), so frames arrive sized for a sharp picture on this screen
  * -- and still say the page's CSS size, which is all input is mapped onto.
  *
- * Take Over hands the person the page: every click, key, scroll, drag and
+ * Take over hands the person the page: every click, key, scroll, drag and
  * paste goes to it, and the bot's acting tools are refused until they Hand
  * Back -- so a bot and a person never fight over one mouse. A bot that needs
  * a person (a login, a one-time code, a human check) asks, and the request
@@ -505,7 +505,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
             onClick={() => void take('takeover')}
           >
             <Hand size={14} />
-            Take Over
+            Take over
           </button>
         ) : null}
       </div>
@@ -544,7 +544,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
                 </Tooltip>
               ) : null}
               <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={() => void take('handback')}>
-                Hand Back
+                Hand back
               </button>
             </div>
           ) : running && !asking ? (
@@ -718,7 +718,7 @@ function Address({ url, editable, onGo }: { url: string; editable: boolean; onGo
  * A bot asking for the person, at the top of its page: calm, and impossible to miss.
  *
  * A human check (a site asking the browser to prove it is a person) reads
- * differently: the person completes it here with Take Over and presses
+ * differently: the person completes it here with Take over and presses
  * Continue; Skip tells the agent to move on without that site. Some sites
  * only let a person through in a browser with a real window, so the card
  * offers one -- the only way a window ever opens -- and says what it does.
@@ -758,8 +758,8 @@ function HelpPanel({
         {check ? (
           <p className="bhelp__how">
             {windowed
-              ? `It’s also open in a window on your computer: do it there, or here with Take Over. ${name} never answers these itself.`
-              : `Press Take Over to do it yourself. ${name} never answers these itself.`}
+              ? `It’s also open in a window on your computer: do it there, or here with Take over. ${name} never answers these itself.`
+              : `Press Take over to do it yourself. ${name} never answers these itself.`}
           </p>
         ) : null}
         {check && canWindow && !windowed ? (
@@ -776,11 +776,11 @@ function HelpPanel({
       </div>
       <div className="bhelp__actions">
         <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={onDecline}>
-          {check ? 'Skip' : 'Not Now'}
+          {check ? 'Skip' : 'Not now'}
         </button>
         <button type="button" className={`btn btn--sm${check ? '' : ' btn--primary'}`} disabled={busy} onClick={onTakeOver}>
           <Hand size={14} />
-          Take Over
+          Take over
         </button>
         {check ? (
           <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={onContinue}>
@@ -811,7 +811,7 @@ function NowLine({ name, step, now }: { name: string; step: BrowserAction | null
           {step.label}
         </span>
       ) : (
-        <span className="btab__now-what is-quiet">Take Over any time to use it yourself.</span>
+        <span className="btab__now-what is-quiet">Take over any time to use it yourself.</span>
       )}
     </div>
   );

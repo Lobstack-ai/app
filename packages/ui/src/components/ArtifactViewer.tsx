@@ -83,7 +83,7 @@ export interface ViewerTarget {
   seriesId?: Id | null;
   version?: number;
   author?: 'bot' | 'person';
-  /** Where it came from on the web: media a connector made, or a link previewed. Offers Open in Your Browser and Copy Link. */
+  /** Where it came from on the web: media a connector made, or a link previewed. Offers Open in Your Browser and Copy link. */
   sourceUrl?: string;
 }
 

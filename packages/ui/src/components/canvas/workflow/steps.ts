@@ -74,14 +74,14 @@ export function moveStep(steps: readonly WorkflowStep[], from: number, to: numbe
   return out;
 }
 
-/** Move Up (-1) and Move Down (+1), for the keyboard. */
+/** Move up (-1) and Move down (+1), for the keyboard. */
 export function moveBy(steps: readonly WorkflowStep[], id: string, delta: -1 | 1): WorkflowStep[] {
   const from = steps.findIndex((s) => s.id === id);
   return from < 0 ? [...steps] : moveStep(steps, from, from + delta);
 }
 
 /**
- * "Split Into Steps": a one-step routine becomes a workflow whose first step
+ * "Split into steps": a one-step routine becomes a workflow whose first step
  * is the instruction it already had, and an empty second step ready to type
  * into -- splitting into one step would change nothing the person can see.
  */

@@ -11,7 +11,7 @@ import { useSimple } from '../state/app.js';
 export const ADVANCED_ONLY_ITEMS: ReadonlySet<string> = new Set(['view.terminal', 'view.newTerminal']);
 
 /**
- * Help → Keyboard Shortcuts.
+ * Help → Keyboard shortcuts.
  *
  * Read off the menu model rather than written out again, so a key added to a
  * menu is listed here without anyone remembering to. Grouped by the menu it
@@ -59,7 +59,7 @@ export function ShortcutsSheet(): JSX.Element | null {
 
   return (
     <SharedModal
-      title="Keyboard Shortcuts"
+      title="Keyboard shortcuts"
       labelId="shortcuts-title"
       onClose={() => shortcutsSheet.close()}
       footer={
