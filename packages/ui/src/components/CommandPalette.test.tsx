@@ -45,8 +45,8 @@ describe('the palette', () => {
     const doable = groups.find((g) => g.heading === 'Actions')!.entries;
     const next = [...store.getSnapshot().pendingApprovals].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0]!;
     expect(doable.map((e) => e.label)).toEqual([
-      // UX 23: first, the request it approves, in its own words.
-      `Approve: ${next.intention}`,
+      // First, the request waiting, in its own words: it opens the card.
+      `Review: ${next.intention}`,
       'New agent',
       'Start a team',
       'Add an app',
@@ -139,43 +139,55 @@ describe('the command bar (UX 23)', () => {
   const first = (groups: ReturnType<typeof paletteGroups>): string => groups[0]!.entries[0]!.label;
   const labels = (groups: ReturnType<typeof paletteGroups>): string[] => groups.flatMap((g) => g.entries.map((e) => e.label));
 
-  it('"approve" puts Approve next first, naming the request it approves', async () => {
+  const reviewRow = (groups: ReturnType<typeof paletteGroups>) => groups.flatMap((g) => g.entries).find((e) => e.id.startsWith('action-review-next-'))!;
+
+  it('"approve" finds Review next, naming the request it opens', async () => {
     const { store, actions, history } = await setup();
     const s = store.getSnapshot();
     const next = [...s.pendingApprovals].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0]!;
     const groups = paletteGroups(s, actions, history, wide, 'approve');
-    const row = groups[0]!.entries[0]!;
-    expect(row.label).toBe(`Approve: ${next.intention}`);
+    const row = reviewRow(groups);
+    expect(row.label).toBe(`Review: ${next.intention}`);
     expect(row.hint).toContain(s.bots.find((b) => b.id === next.botId)!.name);
     expect(row.full).toBe(true);
     // Approvals itself is found by "approve" too.
     expect(labels(groups)).toContain('Approvals');
   });
 
-  it('Approve next approves exactly the request it named, and nothing if that one was answered', async () => {
+  it('Review next opens the card it named and decides nothing, even for a payment', async () => {
     const { store, actions, history } = await setup();
     const s = store.getSnapshot();
-    const row = paletteGroups(s, actions, history, wide, 'approve')[0]!.entries[0]!;
     const named = [...s.pendingApprovals].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0]!;
-    const calls: Array<[string, string]> = [];
-    const decide = actions.decide.bind(actions);
-    actions.decide = async (id, decision, feedback) => {
-      calls.push([id, decision]);
-      return decide(id, decision, feedback);
+    const calls: string[] = [];
+    actions.decide = async (id) => {
+      calls.push(id);
+      return true;
     };
-    // A newer request arrives after the row was drawn: still the named one.
+    // A newer request arrives after the row was drawn: still the named one opens.
+    const row = reviewRow(paletteGroups(s, actions, history, wide, 'approve'));
     store.set({ pendingApprovals: [{ ...named, id: 'apr_newer', createdAt: new Date(Date.now() + 60_000).toISOString() }, ...s.pendingApprovals] });
     row.run();
-    expect(calls).toEqual([[named.id, 'approve_once']]);
+    expect(calls).toEqual([]);
+    expect(store.getSnapshot().view).toEqual({ kind: 'approvals', focus: named.id });
 
-    // Drawn, then answered elsewhere: running it approves nothing.
-    const again = paletteGroups(store.getSnapshot(), actions, history, wide, 'approve')[0]!.entries[0]!;
-    const target = again.id.replace('action-approve-next-', '');
+    // "pay" finds a payment's row; running it still only opens the card.
+    const pay = { ...named, id: 'apr_pay', kind: 'payment', irreversible: true, intention: 'Pay Acme Supplies $4,800', createdAt: new Date(Date.now() + 120_000).toISOString() } as typeof named;
+    store.set({ pendingApprovals: [pay, ...store.getSnapshot().pendingApprovals] });
+    const payRow = reviewRow(paletteGroups(store.getSnapshot(), actions, history, wide, 'pay'));
+    expect(payRow.label).toBe('Review: Pay Acme Supplies $4,800');
+    expect(payRow.hint).toContain('This can’t be undone.');
+    payRow.run();
+    expect(calls).toEqual([]);
+    expect(store.getSnapshot().view).toEqual({ kind: 'approvals', focus: 'apr_pay' });
+
+    // Drawn, then answered elsewhere: running it says so and opens Approvals.
+    const again = reviewRow(paletteGroups(store.getSnapshot(), actions, history, wide, 'approve'));
+    const target = again.id.replace('action-review-next-', '');
     store.set({ pendingApprovals: store.getSnapshot().pendingApprovals.filter((a) => a.id !== target) });
-    calls.length = 0;
     again.run();
     expect(calls).toEqual([]);
-    expect(store.getSnapshot().toasts.at(-1)?.message).toBe('That request was already answered. Nothing was approved.');
+    expect(store.getSnapshot().toasts.at(-1)?.message).toBe('That request was already answered.');
+    expect(store.getSnapshot().view).toEqual({ kind: 'approvals' });
   });
 
   it('"theme" lists the themes first, and "dark" finds Theme: Dark', async () => {

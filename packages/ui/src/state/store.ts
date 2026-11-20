@@ -67,7 +67,8 @@ export type View =
   | { kind: 'new_channel' }
   /** Make a workspace: a whole separate database with its own everything. */
   | { kind: 'new_workspace' }
-  | { kind: 'approvals' }
+  /** `focus`: the card to open with the keyboard on it (the palette's "Review next"). */
+  | { kind: 'approvals'; focus?: Id }
   | { kind: 'routines' }
   | { kind: 'triggers' }
   /**

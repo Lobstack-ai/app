@@ -428,6 +428,30 @@ export function ApprovalInbox(): JSX.Element {
     if (currentId !== selected) setSelected(currentId);
   }, [ids, currentId, selected]);
 
+  /*
+   * Arriving puts the keyboard on a card: the one asked for (the palette's
+   * "Review next"), else the first. Before this, clicking Approvals in the rail
+   * left focus on the rail row, so the page's own j / k / a did nothing and `j`
+   * moved the rail instead. The card itself takes focus, not its Approve
+   * button: arriving is never one Enter away from a yes.
+   */
+  const askedFor = state.view.kind === 'approvals' ? (state.view.focus ?? null) : null;
+  const arrivedFor = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (pending.length === 0 || arrivedFor.current === askedFor) return;
+    arrivedFor.current = askedFor;
+    const target = (askedFor ? pending.find((a) => a.id === askedFor) : undefined) ?? pending[0]!;
+    setSelected(target.id);
+    const raf = globalThis.requestAnimationFrame ?? ((f: FrameRequestCallback) => setTimeout(f, 0));
+    raf(() => {
+      const el = cardEl(target.id);
+      if (!el) return;
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: askedFor ? 'center' : 'nearest', behavior: scrollMotion() });
+    });
+  }, [askedFor, pending]);
+
   /* Focus moving onto a card -- Tab, a click, UX 6's move to the next Approve -- selects it. */
   useEffect(() => {
     const onFocus = (e: FocusEvent): void => {
