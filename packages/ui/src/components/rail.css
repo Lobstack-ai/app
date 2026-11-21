@@ -388,7 +388,10 @@
  */
 
 /* Only drawn on the icon rail. */
-.rail-dot {
+.rail-dot,
+.rail-count,
+.rail-initials,
+.rail-tile {
   display: none;
 }
 
@@ -488,6 +491,80 @@
 
 .rail.is-collapsed .rail-foot {
   align-items: center;
+}
+
+/*
+ * The narrow rail, told apart without colour (UX sweep A-30): a count on the
+ * icon instead of a bare dot, an agent's two letters under its face, a
+ * team's two letters in a tile instead of the same # on every row.
+ */
+.rail.is-collapsed .rail-count {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-full);
+  background: var(--text);
+  color: var(--bg-rail);
+  font-size: 10px;
+  font-weight: var(--w-semi);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--bg-rail);
+}
+
+.rail.is-collapsed .rail-row:has(.rail-initials) {
+  flex-direction: column;
+  height: 46px;
+  gap: 1px;
+}
+
+.rail.is-collapsed .rail-initials {
+  display: block;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: var(--w-semi);
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.rail.is-collapsed .rail-row.is-active .rail-initials {
+  color: var(--text);
+}
+
+.rail.is-collapsed .rail-row__glyph--hash {
+  display: none;
+}
+
+.rail.is-collapsed .rail-tile {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-md);
+  background: var(--surface-active);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: var(--w-semi);
+  letter-spacing: 0.01em;
+}
+
+/*
+ * More below, or above (A-31): the list fades at whichever edge has more,
+ * so teams under the fold are not invisible. Two covers the rail's colour
+ * that scroll with the content, over two faint shadows fixed to the box:
+ * at the very top or bottom a cover hides that shadow.
+ */
+.rail-scroll {
+  background:
+    linear-gradient(var(--bg-rail) 30%, transparent) center top / 100% 40px no-repeat local,
+    linear-gradient(transparent, var(--bg-rail) 70%) center bottom / 100% 40px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--text) 16%, transparent), transparent) center top / 100% 12px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 16%, transparent), transparent) center bottom / 100% 12px no-repeat scroll;
 }
 
 /* The workspace, as its initial in a tile. */

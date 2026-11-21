@@ -4,7 +4,7 @@ import type { HomeOverview } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { HomePage } from './Home.js';
+import { HomePage, groupRepeats } from './Home.js';
 
 async function render(first: HomeOverview['firstRun'], edit?: (o: HomeOverview) => void, noAgents = false): Promise<string> {
   const store = new Store();
@@ -242,5 +242,24 @@ describe('Working now is work in progress only (UX 13)', () => {
     expect(section.match(/hrow--in-group/g)?.length).toBe(Math.min(5, live.length));
     expect(section).toContain(`<span class="hsect__count">${live.length}</span>`);
     if (live.length > 5) expect(section).toContain(`Show all ${live.length}`);
+  });
+});
+
+describe('repeat runs on Home (UX sweep A-19)', () => {
+  const r = (id: string, title: string, status: string, botId = 'b1') =>
+    ({ run: { id, status, botId, prompt: title, costUsd: 0 }, threadTitle: title }) as never;
+
+  it('folds the same task into one row, newest first', () => {
+    const groups = groupRepeats([r('1', 'Month-end check', 'done'), r('2', 'Supplier invoices', 'done'), r('3', 'Month-end check', 'done', 'b2')]);
+    expect(groups.map((g) => g.map((x: { run: { id: string } }) => x.run.id))).toEqual([['1', '3'], ['2']]);
+  });
+
+  it('never hides a failure inside a group of successes', () => {
+    const groups = groupRepeats([r('1', 'Month-end check', 'done'), r('2', 'Month-end check', 'failed')]);
+    expect(groups).toHaveLength(2);
+  });
+
+  it('leaves untitled runs alone', () => {
+    expect(groupRepeats([r('1', '', 'done'), r('2', '', 'done')])).toHaveLength(2);
   });
 });

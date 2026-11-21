@@ -347,3 +347,36 @@ describe('the sidebar is one Tab stop (UX 22)', () => {
     expect(stops(html)).toEqual(['home']);
   });
 });
+
+/* UX sweep A-30 to A-32: the narrow rail, told apart without colour. */
+describe('the narrow rail', () => {
+  const at = (state: BotPresence['state'], pendingApprovals = 0, budgetPaused = false): Record<string, BotPresence> => ({
+    bot_repo: { botId: 'bot_repo', state, pendingApprovals, activeRuns: 1, spendMtdUsd: 0, budgetPaused },
+  });
+
+  it("gives an agent its two letters, and a team its own tile instead of the same #", () => {
+    const html = render([channel({ name: '#sales-ops' })], [bot()]);
+    expect(html).toContain('class="rail-initials" aria-hidden="true">RW<');
+    expect(html).toContain('class="rail-tile" aria-hidden="true">SO<');
+  });
+
+  it("an agent's count is its approvals only, so the counts add up to Approvals'", () => {
+    // Stuck and paused over budget: waiting on you, but not an approval.
+    const stuck = render([], [bot()], true, at('stuck', 0, true));
+    expect(stuck).not.toContain('badge--needs');
+    expect(stuck).not.toContain('rail-count');
+    const asks = render([], [bot()], true, at('needs_you', 3, true));
+    expect(asks).toContain('title="3 waiting on you">3<');
+    expect(asks).toContain('class="rail-count" aria-hidden="true">3<');
+  });
+});
+
+describe('two letters for a name', () => {
+  it('takes the first two words, or the first two letters of one', async () => {
+    const { initials } = await import('./Sigil.js');
+    expect(initials('Repo Watcher')).toBe('RW');
+    expect(initials('Ledger')).toBe('Le');
+    expect(initials('sales-ops')).toBe('SO');
+    expect(initials('')).toBe('');
+  });
+});

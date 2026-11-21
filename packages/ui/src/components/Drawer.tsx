@@ -102,6 +102,50 @@ export function AgentNotifications({ botId, name }: { botId: string; name: strin
   );
 }
 
+/*
+ * The agent drawer's four tabs (UX sweep A-25): sixteen sections in one
+ * scroll became About (who it is and what it is told), Permissions (what it
+ * may touch, and when it asks), Brain (its model and what it has learned)
+ * and Activity (how it is doing and what it may spend). Underlined, because
+ * they move between panes rather than filter one (A-14).
+ */
+export type DrawerTab = 'about' | 'permissions' | 'brain' | 'activity';
+
+const DRAWER_TABS: ReadonlyArray<{ id: DrawerTab; label: string }> = [
+  { id: 'about', label: 'About' },
+  { id: 'permissions', label: 'Permissions' },
+  { id: 'brain', label: 'Brain' },
+  { id: 'activity', label: 'Activity' },
+];
+
+/** Which tab holds the section a fix or a link points at. */
+export const TAB_OF: Record<BotFocus, DrawerTab> = {
+  approvals: 'permissions',
+  repo: 'permissions',
+  model: 'brain',
+  learning: 'brain',
+  performance: 'activity',
+  budget: 'activity',
+};
+
+function DrawerTabs({ tab, onTab }: { tab: DrawerTab; onTab: (t: DrawerTab) => void }): JSX.Element {
+  return (
+    <nav className="drawer__tabs" aria-label="Agent details">
+      {DRAWER_TABS.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          className={`drawer__tab${tab === t.id ? ' is-on' : ''}`}
+          aria-current={tab === t.id ? 'page' : undefined}
+          onClick={() => onTab(t.id)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 function Section({
   title,
   id,
@@ -275,6 +319,11 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
   const [picking, setPicking] = useState(false);
   const presence = presenceFor(state, bot.id);
   const budget = useRef<HTMLInputElement>(null);
+  /* Arriving to fix something opens the tab that holds it. */
+  const [tab, setTab] = useState<DrawerTab>(() => (focus ? TAB_OF[focus] : 'about'));
+  useEffect(() => {
+    if (focus) setTab(TAB_OF[focus]);
+  }, [focus, bot.id]);
 
   /*
    * The model list, shaped for the dropdown once rather than three times.
@@ -351,7 +400,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
     if (!section) return;
     section.scrollIntoView({ block: 'start' });
     section.querySelector<HTMLElement>('button, input, textarea')?.focus();
-  }, [focus, bot.id]);
+    // `tab`: the section is only in the page once its tab is open.
+  }, [focus, bot.id, tab]);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(bot);
   const patch = (p: Partial<Bot>): void => setDraft((d) => ({ ...d, ...p }));
@@ -362,493 +412,520 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
 
   return (
     <>
-      {/* First, because "it doesn't work" should never be something a person
-          has to discover by asking the bot to do a thing and watching it fail. */}
-      <div className="drawer__section drawer__section--ready">
-        <ReadinessList bot={bot} />
-      </div>
+      {/* Four tabs, not sixteen sections in one scroll (UX sweep A-25). The
+          draft is shared, so an edit on one tab is still there on another and
+          one Save changes keeps them all. */}
+      <DrawerTabs tab={tab} onTab={setTab} />
 
-      <Section title="Identity">
-        {/* The face is a button: it opens the pictures, and the choice is part
-            of the draft, so it saves and reverts with everything else. */}
-        <div className="stack">
-          <span className="label">Name</span>
-          <span className="identity">
-            <button
-              type="button"
-              className={`identity__face${picking ? ' is-open' : ''}`}
-              onClick={() => setPicking((v) => !v)}
-              aria-expanded={picking}
-              title="Change picture"
-            >
-              <BotSigil id={bot.id} name={draft.name} size={40} avatar={draft.avatar} />
-              <span className="identity__edit" aria-hidden="true">
-                <Pencil size={10} />
-              </span>
-            </button>
-            <input
-              className="field identity__name"
-              value={draft.name}
-              aria-label="Name"
-              onChange={(e) => patch({ name: e.target.value })}
-            />
-          </span>
+      {tab === 'about' ? (
+        <>
+        {/* First, because "it doesn't work" should never be something a person
+            has to discover by asking the bot to do a thing and watching it fail. */}
+        <div className="drawer__section drawer__section--ready">
+          <ReadinessList bot={bot} />
         </div>
-        {picking ? (
-          <AvatarPicker
-            botId={bot.id}
-            name={draft.name}
-            value={draft.avatar}
-            onChange={(avatar) => patch({ avatar })}
-          />
-        ) : null}
-        <label className="stack">
-          <span className="label">Role</span>
-          <input
-            className="field"
-            value={draft.role}
-            placeholder="handles inbound support triage"
-            onChange={(e) => patch({ role: e.target.value })}
-          />
-        </label>
-      </Section>
 
-      {/*
-        Training: the three things that persist between conversations.
-
-        They were three unrelated form sections -- "Instructions", "Memory" and
-        "Skills", the last of them below Connectors -- and nothing on the screen
-        said they were the same activity or that they are concatenated into one
-        prompt in a fixed order. A user who wanted to teach a bot how they like
-        the job done had no surface to do it at; they had a settings form. The
-        heading, the lede and the order of the blocks below all match
-        `composeSystemPrompt`, so what is on screen is what the bot is sent.
-      */}
-      <Section title="Training">
-        <p className="drawer__prose">
-          Everything here is read at the start of every conversation, in this order: your
-          instructions, its skills, then what it has learned. It shapes how this agent works — it
-          does not train a model. Nothing here changes what the model knows in general, and none
-          of it leaves your machine except as part of a request.
-        </p>
-
-        <h4 className="sub-title">Standing instructions</h4>
-        <textarea
-          className="field"
-          rows={8}
-          value={draft.systemPrompt}
-          onChange={(e) => patch({ systemPrompt: e.target.value })}
-        />
-        <p className="hint">
-          The brief. What this agent does, what it does not do, and when it should come back to you
-          rather than decide alone.
-        </p>
-
-        <h4 className="sub-title">Skills</h4>
-        <SkillPicker selected={draft.skillIds} onChange={(skillIds) => patch({ skillIds })} />
-
-        <h4 className="sub-title">What it has learned</h4>
-        <Notes value={draft.profileMd} onChange={(profileMd) => patch({ profileMd })} />
-        <MemoryPreview botId={bot.id} />
-      </Section>
-
-      {/* Bots that learn (Labs, on by default), in the order a person acts on
-          it: what is waiting for a decision, what the bot may do without asking,
-          how it is doing, then its switches and budget (saved with this profile;
-          Keep, Reject and Revoke act at once). docs/specs/trust-ux.md. */}
-      {state.workspace?.labsLearning !== false ? (
-        <Section title="Learning" id="bot-learning">
-          <LearningIntro who={bot.name} />
-          <BotImprovements botId={bot.id} who={bot.name} />
-          <BotAutonomy botId={bot.id} who={bot.name} />
-
-          <h4 className="sub-title">How it’s doing</h4>
-          <p className="drawer__prose">The last 30 days, from the runs {bot.name} finished.</p>
-          <BotScorecard botId={bot.id} who={bot.name} />
-
-          <h4 className="sub-title">Settings</h4>
-          <label className="check check--wide">
-            <input
-              type="checkbox"
-              checked={draft.learningEnabled !== false}
-              onChange={(e) => patch({ learningEnabled: e.target.checked })}
+        <Section title="Identity">
+          {/* The face is a button: it opens the pictures, and the choice is part
+              of the draft, so it saves and reverts with everything else. */}
+          <div className="stack">
+            <span className="label">Name</span>
+            <span className="identity">
+              <button
+                type="button"
+                className={`identity__face${picking ? ' is-open' : ''}`}
+                onClick={() => setPicking((v) => !v)}
+                aria-expanded={picking}
+                title="Change picture"
+              >
+                <BotSigil id={bot.id} name={draft.name} size={40} avatar={draft.avatar} />
+                <span className="identity__edit" aria-hidden="true">
+                  <Pencil size={10} />
+                </span>
+              </button>
+              <input
+                className="field identity__name"
+                value={draft.name}
+                aria-label="Name"
+                onChange={(e) => patch({ name: e.target.value })}
+              />
+            </span>
+          </div>
+          {picking ? (
+            <AvatarPicker
+              botId={bot.id}
+              name={draft.name}
+              value={draft.avatar}
+              onChange={(avatar) => patch({ avatar })}
             />
-            <span className="check__label">Suggest what to remember after work</span>
+          ) : null}
+          <label className="stack">
+            <span className="label">Role</span>
+            <input
+              className="field"
+              value={draft.role}
+              placeholder="handles inbound support triage"
+              onChange={(e) => patch({ role: e.target.value })}
+            />
           </label>
-          {state.workspace?.labsLearningAutonomy !== false ? (
+        </Section>
+
+        {/*
+          Training: the three things that persist between conversations.
+
+          They were three unrelated form sections -- "Instructions", "Memory" and
+          "Skills", the last of them below Connectors -- and nothing on the screen
+          said they were the same activity or that they are concatenated into one
+          prompt in a fixed order. A user who wanted to teach a bot how they like
+          the job done had no surface to do it at; they had a settings form. The
+          heading, the lede and the order of the blocks below all match
+          `composeSystemPrompt`, so what is on screen is what the bot is sent.
+        */}
+        <Section title="Instructions" id="bot-instructions">
+          <p className="drawer__prose">
+            Read at the start of every conversation, before what it has learned (Brain). It shapes
+            how this agent works — it does not train a model. Nothing here changes what the model knows in general, and none
+            of it leaves your machine except as part of a request.
+          </p>
+
+          <h4 className="sub-title">Standing instructions</h4>
+          <textarea
+            className="field"
+            rows={8}
+            value={draft.systemPrompt}
+            onChange={(e) => patch({ systemPrompt: e.target.value })}
+          />
+          <p className="hint">
+            The brief. What this agent does, what it does not do, and when it should come back to you
+            rather than decide alone.
+          </p>
+
+          <h4 className="sub-title">Skills</h4>
+          <SkillPicker selected={draft.skillIds} onChange={(skillIds) => patch({ skillIds })} />
+
+        </Section>
+
+        {/* UX 19: this agent's own switch for OS notifications. Acts at once and is kept on this device. */}
+        <Section title="Notifications" id="bot-notifications">
+          <AgentNotifications botId={bot.id} name={bot.name} />
+        </Section>
+        </>
+      ) : null}
+
+      {tab === 'permissions' ? (
+        <>
+        <Section title="Approvals" id="bot-approvals">
+          <h4 className="sub-title">Preset</h4>
+          <div className="radios" role="radiogroup" aria-label="Approval policy">
+            {APPROVAL_POLICIES.map((p) => (
+              <label key={p.value} className={`radio${draft.approvalPolicy === p.value ? ' is-on' : ''}`}>
+                <input
+                  type="radio"
+                  name={`policy-${bot.id}`}
+                  checked={draft.approvalPolicy === p.value}
+                  onChange={() => patch({ approvalPolicy: p.value })}
+                />
+                <span className="radio__main">
+                  <span className="radio__label">{p.label}</span>
+                  <span className="radio__blurb">{p.blurb}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+
+          <h4 className="sub-title">Rules</h4>
+          <p className="drawer__prose">
+            Checked from the top before the preset. The first rule that fits a call decides it. Payments, posting in public,
+            your computer, setup, events and your memory always ask first, whatever a rule says.
+          </p>
+          <ApprovalRulesEditor
+            rules={draft.approvalRules ?? []}
+            onChange={(approvalRules) => patch({ approvalRules })}
+            policy={draft.approvalPolicy}
+            who={bot.name}
+            servers={ruleServers}
+            grants={autonomy.list?.live ?? null}
+            onRevokeGrant={async (grantId) => {
+              await actions.ask('autonomy.revoke', { grantId });
+              autonomy.reload();
+            }}
+          />
+        </Section>
+
+        <Section title="Apps" id="bot-connectors">
+          {state.connectors.length === 0 ? (
+            <>
+              <p className="hint hint--strong">
+                Nothing connected yet. This agent can search and read the web, but cannot touch your tools.
+              </p>
+              <div className="row-gap">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    actions.setDrawer(null);
+                    actions.setView({ kind: 'connectors' });
+                  }}
+                >
+                  {state.simple ? 'Browse apps' : 'Browse connectors'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="checks">
+                {state.connectors.map((c) => {
+                  const reading = readConnector(c);
+                  const given = draft.connectorIds.includes(c.id);
+                  return (
+                    <div key={c.id} className="conn-pick">
+                    <label className="check check--conn">
+                      <input
+                        type="checkbox"
+                        checked={draft.connectorIds.includes(c.id)}
+                        onChange={(e) =>
+                          patch({
+                            connectorIds: e.target.checked
+                              ? [...draft.connectorIds, c.id]
+                              : draft.connectorIds.filter((id) => id !== c.id),
+                          })
+                        }
+                      />
+                      <ConnectorTile kind={c.kind} size={22} />
+                      <span className="check__label">{c.label}</span>
+                      <span className={`state state--${reading.tone}`} title={reading.detail}>
+                        <span className="state__dot" aria-hidden="true" />
+                        {reading.headline}
+                      </span>
+                    </label>
+                    {given ? (
+                      <ConnectorTools
+                        connector={c}
+                        entry={state.catalog.find((e) => e.kind === c.kind)}
+                        draft={draft}
+                        defaultOpen={focus === 'approvals' && c.id === draft.connectorIds[0]}
+                        onChange={(perms) => patch(perms)}
+                      />
+                    ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="hint">
+                What this agent can reach. Only the ones ticked here are offered to it; everything else
+                in Apps &amp; Skills stays out of its hands, whatever its instructions say. Open a
+                connector’s tools to allow, ask about or turn off each one for this agent.
+              </p>
+            </>
+          )}
+        </Section>
+
+        {/* Built in, not a connector: every bot searches and reads the web. The
+            one thing a person does here is sign it in to a site that needs it. */}
+        <Section title="Web" id="bot-web">
+          <p className="hint">
+            {bot.name} can search the web, read pages and use its own browser. It asks before clicking or typing on
+            a site.
+          </p>
+          <BotBrowserSignIn bot={bot} />
+        </Section>
+
+        {/*
+          A repository is the one binding that decides whether this bot can run a
+          command at all, so it sits above Connectors rather than among them: a
+          connector widens what a bot can reach, this one changes what it can do.
+        */}
+        <Section title="Repository" id="bot-repo">
+          {state.repos.length === 0 ? (
+            <>
+              <p className="hint hint--strong">
+                No repository yet. An agent bound to one gets a checkout of its own in every
+                conversation and can build, test and commit in it.
+              </p>
+              {/*
+                This used to close the drawer and navigate to the Repositories
+                screen, which does not exist any more -- and even while it did,
+                it threw away whatever else you had edited in this profile to get
+                you there. The form is right here now, and what it adds is bound
+                to this bot on the way back.
+              */}
+              <RepoAdd onAdded={(repo) => patch({ repoId: repo.id })} />
+            </>
+          ) : (
+            <>
+              <label className="stack">
+                <span className="label">Works in</span>
+                <Select<string>
+                  value={draft.repoId ?? ''}
+                  onChange={(repoId) => patch({ repoId: repoId === '' ? null : repoId })}
+                  options={[
+                    { value: '', label: 'No repository — cannot run commands' },
+                    ...state.repos.map((r) => ({
+                      value: r.id,
+                      label: r.state === 'ready' ? r.name : `${r.name} (${r.state})`,
+                    })),
+                  ]}
+                />
+              </label>
+              <p className="hint">
+                {draft.repoId
+                  ? 'Every command waits for you to approve it, and shows you the exact command ' +
+                    'first. None run on a schedule with nobody watching.'
+                  : 'Without a repository this agent is never offered a way to run commands.'}
+              </p>
+            </>
+          )}
+        </Section>
+
+        <Section title="Tables" id="bot-tables">
+          <BotTables
+            botId={bot.id}
+            onBrowse={() => {
+              actions.setDrawer(null);
+              actions.setView({ kind: 'tables' });
+            }}
+          />
+        </Section>
+
+        {/* Saved keys this agent may use (Settings › Passwords & keys). Ticks act at once. */}
+        <Section title="Keys" id="bot-keys">
+          <AgentKeys botId={bot.id} />
+        </Section>
+
+        {/* Labs: agent payments. Its rules save with their own button, not with
+            this profile's Save changes -- see BotWallet.tsx. */}
+        {state.workspace?.labsPayments ? (
+          <Section title="Wallet" id="bot-wallet">
+            <BotWallet botId={bot.id} />
+          </Section>
+        ) : null}
+        </>
+      ) : null}
+
+      {tab === 'brain' ? (
+        <>
+        <Section title="Model" id="bot-model">
+          {/*
+            Three plain choices first (modelRouting.ts). Each is written into the
+            model policy below, which is what a run reads, so the thinking dial
+            and the side calls keep working exactly as before.
+          */}
+          <PresetPicker
+            value={preset}
+            support={support}
+            models={allowedHere}
+            limits={limits}
+            chosen={draft.modelPolicy.primary}
+            onPick={pickPreset}
+          />
+          {tiersLive ? (
+            <>
+              <label className="stack">
+                <span className="label">Thinking by default</span>
+                <Select<Effort>
+                  value={draft.thinkingDefault ?? DEFAULT_EFFORT}
+                  onChange={(thinkingDefault) => patch({ thinkingDefault })}
+                  options={EFFORTS.map((e) => ({ value: e, label: EFFORT_LABEL[e] }))}
+                  ariaLabel="Thinking by default"
+                />
+              </label>
+              <p className="hint">
+                Quick runs on the Fast model, Deliberate on Main, Deep on Thorough. Pick one for a single message beside
+                the message box; this sets where each conversation starts.
+              </p>
+            </>
+          ) : (
+            <p className="hint">
+              Every run uses the Main model: this engine takes one model per conversation, so Fast, Thorough and the
+              thinking dial are not used here.
+            </p>
+          )}
+          <Collapsible
+            level="h3"
+            label="Advanced"
+            summary="Main, Fast and Thorough models"
+            className="collapse--sub routing__advanced"
+          >
+            {/* Stacked, not paired. Side by side in a 400px drawer each trigger is
+                about 170px, which closes "GPT-5.6 Luna" to "GPT-5…" -- a control
+                whose whole job is to say which model is selected. */}
+            <div className="stack-fields">
+              <label className="stack">
+                <span className="label">Main · for Deliberate</span>
+                <Select<string>
+                  value={draft.modelPolicy.primary}
+                  onChange={(primary) => editPolicy({ ...draft.modelPolicy, primary })}
+                  options={modelOptions}
+                  ariaLabel="Main model, used by Deliberate"
+                />
+              </label>
+              {/*
+                Fast and Thorough are what the thinking dial reaches for: Quick
+                runs on Fast, Deep on Thorough (effort.ts). On Copilot there is no
+                dial -- one model per conversation -- so there they are shown and
+                cannot be changed, and say why, rather than look like they do
+                something.
+              */}
+              <Tooltip tip={tiersLive ? 'Used when you pick Quick for a message' : TIER_NOT_ACTIVE}>
+                <label className="stack">
+                  <span className="label">Fast · for Quick</span>
+                  <Select<string>
+                    value={draft.modelPolicy.light}
+                    onChange={(light) => editPolicy({ ...draft.modelPolicy, light })}
+                    options={modelOptions}
+                    disabled={!tiersLive}
+                    ariaLabel={tiersLive ? 'Fast model, used by Quick' : `Fast model: ${TIER_NOT_ACTIVE}`}
+                  />
+                </label>
+              </Tooltip>
+              <Tooltip tip={tiersLive ? 'Used when you pick Deep for a message' : TIER_NOT_ACTIVE}>
+                <label className="stack">
+                  <span className="label">Thorough · for Deep</span>
+                  <Select<string>
+                    value={draft.modelPolicy.heavy ?? ''}
+                    onChange={(heavy) => editPolicy({ ...draft.modelPolicy, heavy: heavy || undefined })}
+                    options={[{ value: '', label: 'Same as Main' }, ...modelOptions]}
+                    disabled={!tiersLive}
+                    ariaLabel={tiersLive ? 'Thorough model, used by Deep' : `Thorough model: ${TIER_NOT_ACTIVE}`}
+                  />
+                </label>
+              </Tooltip>
+            </div>
+            <p className="hint">
+              The choice above fills these in. Changing Main here makes it “A specific model”, or “Cheapest that can do
+              it” when Main is {routerName}.
+            </p>
+          </Collapsible>
+        </Section>
+
+        <Section title="Model limits" id="bot-limits">
+          <RoutingLimits
+            scope="agent"
+            value={draft.routing?.constraints ?? null}
+            inherited={state.workspace?.modelRouting ?? null}
+            engine={state.engine}
+            models={state.models}
+            onChange={(constraints) =>
+              patch({ routing: { preset, ...(constraints ? { constraints } : {}) } })
+            }
+          />
+        </Section>
+
+        {/* Brain: what it has learned, first (was the end of "Training"; A-25). */}
+        <Section title="What it has learned" id="bot-memory">
+          <Notes value={draft.profileMd} onChange={(profileMd) => patch({ profileMd })} />
+          <MemoryPreview botId={bot.id} />
+        </Section>
+
+        {/* Bots that learn (Labs, on by default), in the order a person acts on
+            it: what is waiting for a decision, what the bot may do without asking,
+            how it is doing, then its switches and budget (saved with this profile;
+            Keep, Reject and Revoke act at once). docs/specs/trust-ux.md. */}
+        {state.workspace?.labsLearning !== false ? (
+          <Section title="Learning" id="bot-learning">
+            <LearningIntro who={bot.name} />
+            <BotImprovements botId={bot.id} who={bot.name} />
+            <BotAutonomy botId={bot.id} who={bot.name} />
+
+
+            <h4 className="sub-title">Settings</h4>
             <label className="check check--wide">
               <input
                 type="checkbox"
-                checked={draft.autonomyEnabled !== false}
-                onChange={(e) => patch({ autonomyEnabled: e.target.checked })}
+                checked={draft.learningEnabled !== false}
+                onChange={(e) => patch({ learningEnabled: e.target.checked })}
               />
-              <span className="check__label">Offer to stop asking for things it has done right many times</span>
+              <span className="check__label">Suggest what to remember after work</span>
             </label>
-          ) : null}
+            {state.workspace?.labsLearningAutonomy !== false ? (
+              <label className="check check--wide">
+                <input
+                  type="checkbox"
+                  checked={draft.autonomyEnabled !== false}
+                  onChange={(e) => patch({ autonomyEnabled: e.target.checked })}
+                />
+                <span className="check__label">Offer to stop asking for things it has done right many times</span>
+              </label>
+            ) : null}
+            <label className="stack">
+              <span className="label">Daily learning budget (USD)</span>
+              <NumberField
+                value={draft.learningBudgetUsd ?? 0.05}
+                min={0}
+                max={5}
+                step={0.01}
+                unit="$"
+                ariaLabel="Daily learning budget in US dollars"
+                onChange={(learningBudgetUsd) => patch({ learningBudgetUsd })}
+              />
+            </label>
+            <p className="hint">
+              Nex writes the suggestions and the short record of each finished job, on {bot.name}’s smallest model. It
+              stops for the day at this amount. 0 turns it off. These three save with Save changes.
+            </p>
+          </Section>
+        ) : null}
+
+        <Section title="Taste" id="bot-taste">
+          <p className="drawer__prose">
+            How you like {bot.name}’s work, noticed from your edits, corrections and thumbs. A preference you keep is read
+            before everything {bot.name} makes.
+          </p>
+          <TastePanel botId={bot.id} who={bot.name} />
+        </Section>
+        </>
+      ) : null}
+
+      {tab === 'activity' ? (
+        <>
+        {/* Performance (core/src/metrics.ts): what its runs cost, how you answered it, what stopped it. Read-only. */}
+        <Section title="Performance" id="bot-performance">
+          <BotPerformance botId={bot.id} who={bot.name} land={focus === 'performance'} />
+        </Section>
+
+        {state.workspace?.labsLearning !== false ? (
+          <Section title="How it’s doing" id="bot-doing">
+            <p className="drawer__prose">The last 30 days, from the runs {bot.name} finished.</p>
+            <BotScorecard botId={bot.id} who={bot.name} />
+          </Section>
+        ) : null}
+
+        <Section title="Budget">
           <label className="stack">
-            <span className="label">Daily learning budget (USD)</span>
+            <span className="label">Bill to</span>
+            <input
+              className="field"
+              list={`clients-${bot.id}`}
+              placeholder={state.workspace?.billTo ? `${state.workspace.billTo} (the workspace's)` : 'No client'}
+              value={draft.billTo ?? ''}
+              maxLength={60}
+              onChange={(e) => patch({ billTo: e.target.value.trim() ? e.target.value : null })}
+            />
+            <BillToSuggestions id={`clients-${bot.id}`} />
+          </label>
+          <p className="hint">
+            The client this agent&rsquo;s runs are for, like &ldquo;Acme&rdquo;. Empty uses the workspace&rsquo;s. Every run
+            records it, and on the Lobstack Gateway each call is tagged with it.
+          </p>
+          <label className="stack">
+            <span className="label">Monthly cap (USD)</span>
             <NumberField
-              value={draft.learningBudgetUsd ?? 0.05}
+              inputRef={budget}
+              value={draft.budgetUsd}
               min={0}
-              max={5}
-              step={0.01}
+              step={5}
               unit="$"
-              ariaLabel="Daily learning budget in US dollars"
-              onChange={(learningBudgetUsd) => patch({ learningBudgetUsd })}
+              ariaLabel="Monthly cap in US dollars"
+              onChange={(budgetUsd) => patch({ budgetUsd })}
             />
           </label>
           <p className="hint">
-            Nex writes the suggestions and the short record of each finished job, on {bot.name}’s smallest model. It
-            stops for the day at this amount. 0 turns it off. These three save with Save changes.
+            Spent {formatUsd(presence.spendMtdUsd)} this month. 0 means no cap. When the cap is hit
+            the agent pauses instead of spending more.
           </p>
         </Section>
+        </>
       ) : null}
-
-      {/* Performance (core/src/metrics.ts): what its runs cost, how you answered it, what stopped it. Read-only. */}
-      <Section title="Performance" id="bot-performance">
-        <BotPerformance botId={bot.id} who={bot.name} land={focus === 'performance'} />
-      </Section>
-
-      <Section title="Taste" id="bot-taste">
-        <p className="drawer__prose">
-          How you like {bot.name}’s work, noticed from your edits, corrections and thumbs. A preference you keep is read
-          before everything {bot.name} makes.
-        </p>
-        <TastePanel botId={bot.id} who={bot.name} />
-      </Section>
-
-      <Section title="Approvals" id="bot-approvals">
-        <h4 className="sub-title">Preset</h4>
-        <div className="radios" role="radiogroup" aria-label="Approval policy">
-          {APPROVAL_POLICIES.map((p) => (
-            <label key={p.value} className={`radio${draft.approvalPolicy === p.value ? ' is-on' : ''}`}>
-              <input
-                type="radio"
-                name={`policy-${bot.id}`}
-                checked={draft.approvalPolicy === p.value}
-                onChange={() => patch({ approvalPolicy: p.value })}
-              />
-              <span className="radio__main">
-                <span className="radio__label">{p.label}</span>
-                <span className="radio__blurb">{p.blurb}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-
-        <h4 className="sub-title">Rules</h4>
-        <p className="drawer__prose">
-          Checked from the top before the preset. The first rule that fits a call decides it. Payments, posting in public,
-          your computer, setup, events and your memory always ask first, whatever a rule says.
-        </p>
-        <ApprovalRulesEditor
-          rules={draft.approvalRules ?? []}
-          onChange={(approvalRules) => patch({ approvalRules })}
-          policy={draft.approvalPolicy}
-          who={bot.name}
-          servers={ruleServers}
-          grants={autonomy.list?.live ?? null}
-          onRevokeGrant={async (grantId) => {
-            await actions.ask('autonomy.revoke', { grantId });
-            autonomy.reload();
-          }}
-        />
-      </Section>
-
-      {/* UX 19: this agent's own switch for OS notifications. Acts at once and is kept on this device. */}
-      <Section title="Notifications" id="bot-notifications">
-        <AgentNotifications botId={bot.id} name={bot.name} />
-      </Section>
-
-      <Section title="Model" id="bot-model">
-        {/*
-          Three plain choices first (modelRouting.ts). Each is written into the
-          model policy below, which is what a run reads, so the thinking dial
-          and the side calls keep working exactly as before.
-        */}
-        <PresetPicker
-          value={preset}
-          support={support}
-          models={allowedHere}
-          limits={limits}
-          chosen={draft.modelPolicy.primary}
-          onPick={pickPreset}
-        />
-        {tiersLive ? (
-          <>
-            <label className="stack">
-              <span className="label">Thinking by default</span>
-              <Select<Effort>
-                value={draft.thinkingDefault ?? DEFAULT_EFFORT}
-                onChange={(thinkingDefault) => patch({ thinkingDefault })}
-                options={EFFORTS.map((e) => ({ value: e, label: EFFORT_LABEL[e] }))}
-                ariaLabel="Thinking by default"
-              />
-            </label>
-            <p className="hint">
-              Quick runs on the Fast model, Deliberate on Main, Deep on Thorough. Pick one for a single message beside
-              the message box; this sets where each conversation starts.
-            </p>
-          </>
-        ) : (
-          <p className="hint">
-            Every run uses the Main model: this engine takes one model per conversation, so Fast, Thorough and the
-            thinking dial are not used here.
-          </p>
-        )}
-        <Collapsible
-          level="h3"
-          label="Advanced"
-          summary="Main, Fast and Thorough models"
-          className="collapse--sub routing__advanced"
-        >
-          {/* Stacked, not paired. Side by side in a 400px drawer each trigger is
-              about 170px, which closes "GPT-5.6 Luna" to "GPT-5…" -- a control
-              whose whole job is to say which model is selected. */}
-          <div className="stack-fields">
-            <label className="stack">
-              <span className="label">Main · for Deliberate</span>
-              <Select<string>
-                value={draft.modelPolicy.primary}
-                onChange={(primary) => editPolicy({ ...draft.modelPolicy, primary })}
-                options={modelOptions}
-                ariaLabel="Main model, used by Deliberate"
-              />
-            </label>
-            {/*
-              Fast and Thorough are what the thinking dial reaches for: Quick
-              runs on Fast, Deep on Thorough (effort.ts). On Copilot there is no
-              dial -- one model per conversation -- so there they are shown and
-              cannot be changed, and say why, rather than look like they do
-              something.
-            */}
-            <Tooltip tip={tiersLive ? 'Used when you pick Quick for a message' : TIER_NOT_ACTIVE}>
-              <label className="stack">
-                <span className="label">Fast · for Quick</span>
-                <Select<string>
-                  value={draft.modelPolicy.light}
-                  onChange={(light) => editPolicy({ ...draft.modelPolicy, light })}
-                  options={modelOptions}
-                  disabled={!tiersLive}
-                  ariaLabel={tiersLive ? 'Fast model, used by Quick' : `Fast model: ${TIER_NOT_ACTIVE}`}
-                />
-              </label>
-            </Tooltip>
-            <Tooltip tip={tiersLive ? 'Used when you pick Deep for a message' : TIER_NOT_ACTIVE}>
-              <label className="stack">
-                <span className="label">Thorough · for Deep</span>
-                <Select<string>
-                  value={draft.modelPolicy.heavy ?? ''}
-                  onChange={(heavy) => editPolicy({ ...draft.modelPolicy, heavy: heavy || undefined })}
-                  options={[{ value: '', label: 'Same as Main' }, ...modelOptions]}
-                  disabled={!tiersLive}
-                  ariaLabel={tiersLive ? 'Thorough model, used by Deep' : `Thorough model: ${TIER_NOT_ACTIVE}`}
-                />
-              </label>
-            </Tooltip>
-          </div>
-          <p className="hint">
-            The choice above fills these in. Changing Main here makes it “A specific model”, or “Cheapest that can do
-            it” when Main is {routerName}.
-          </p>
-        </Collapsible>
-      </Section>
-
-      <Section title="Model limits" id="bot-limits">
-        <RoutingLimits
-          scope="agent"
-          value={draft.routing?.constraints ?? null}
-          inherited={state.workspace?.modelRouting ?? null}
-          engine={state.engine}
-          models={state.models}
-          onChange={(constraints) =>
-            patch({ routing: { preset, ...(constraints ? { constraints } : {}) } })
-          }
-        />
-      </Section>
-
-      {/*
-        A repository is the one binding that decides whether this bot can run a
-        command at all, so it sits above Connectors rather than among them: a
-        connector widens what a bot can reach, this one changes what it can do.
-      */}
-      <Section title="Repository" id="bot-repo">
-        {state.repos.length === 0 ? (
-          <>
-            <p className="hint hint--strong">
-              No repository yet. An agent bound to one gets a checkout of its own in every
-              conversation and can build, test and commit in it.
-            </p>
-            {/*
-              This used to close the drawer and navigate to the Repositories
-              screen, which does not exist any more -- and even while it did,
-              it threw away whatever else you had edited in this profile to get
-              you there. The form is right here now, and what it adds is bound
-              to this bot on the way back.
-            */}
-            <RepoAdd onAdded={(repo) => patch({ repoId: repo.id })} />
-          </>
-        ) : (
-          <>
-            <label className="stack">
-              <span className="label">Works in</span>
-              <Select<string>
-                value={draft.repoId ?? ''}
-                onChange={(repoId) => patch({ repoId: repoId === '' ? null : repoId })}
-                options={[
-                  { value: '', label: 'No repository — cannot run commands' },
-                  ...state.repos.map((r) => ({
-                    value: r.id,
-                    label: r.state === 'ready' ? r.name : `${r.name} (${r.state})`,
-                  })),
-                ]}
-              />
-            </label>
-            <p className="hint">
-              {draft.repoId
-                ? 'Every command waits for you to approve it, and shows you the exact command ' +
-                  'first. None run on a schedule with nobody watching.'
-                : 'Without a repository this agent is never offered a way to run commands.'}
-            </p>
-          </>
-        )}
-      </Section>
-
-      {/* Built in, not a connector: every bot searches and reads the web. The
-          one thing a person does here is sign it in to a site that needs it. */}
-      <Section title="Web" id="bot-web">
-        <p className="hint">
-          {bot.name} can search the web, read pages and use its own browser. It asks before clicking or typing on
-          a site.
-        </p>
-        <BotBrowserSignIn bot={bot} />
-      </Section>
-
-      <Section title="Apps" id="bot-connectors">
-        {state.connectors.length === 0 ? (
-          <>
-            <p className="hint hint--strong">
-              Nothing connected yet. This agent can search and read the web, but cannot touch your tools.
-            </p>
-            <div className="row-gap">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  actions.setDrawer(null);
-                  actions.setView({ kind: 'connectors' });
-                }}
-              >
-                {state.simple ? 'Browse apps' : 'Browse connectors'}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="checks">
-              {state.connectors.map((c) => {
-                const reading = readConnector(c);
-                const given = draft.connectorIds.includes(c.id);
-                return (
-                  <div key={c.id} className="conn-pick">
-                  <label className="check check--conn">
-                    <input
-                      type="checkbox"
-                      checked={draft.connectorIds.includes(c.id)}
-                      onChange={(e) =>
-                        patch({
-                          connectorIds: e.target.checked
-                            ? [...draft.connectorIds, c.id]
-                            : draft.connectorIds.filter((id) => id !== c.id),
-                        })
-                      }
-                    />
-                    <ConnectorTile kind={c.kind} size={22} />
-                    <span className="check__label">{c.label}</span>
-                    <span className={`state state--${reading.tone}`} title={reading.detail}>
-                      <span className="state__dot" aria-hidden="true" />
-                      {reading.headline}
-                    </span>
-                  </label>
-                  {given ? (
-                    <ConnectorTools
-                      connector={c}
-                      entry={state.catalog.find((e) => e.kind === c.kind)}
-                      draft={draft}
-                      defaultOpen={focus === 'approvals' && c.id === draft.connectorIds[0]}
-                      onChange={(perms) => patch(perms)}
-                    />
-                  ) : null}
-                  </div>
-                );
-              })}
-            </div>
-            <p className="hint">
-              What this agent can reach. Only the ones ticked here are offered to it; everything else
-              in Apps &amp; Skills stays out of its hands, whatever its instructions say. Open a
-              connector’s tools to allow, ask about or turn off each one for this agent.
-            </p>
-          </>
-        )}
-      </Section>
-
-      <Section title="Tables" id="bot-tables">
-        <BotTables
-          botId={bot.id}
-          onBrowse={() => {
-            actions.setDrawer(null);
-            actions.setView({ kind: 'tables' });
-          }}
-        />
-      </Section>
-
-      <Section title="Budget">
-        <label className="stack">
-          <span className="label">Bill to</span>
-          <input
-            className="field"
-            list={`clients-${bot.id}`}
-            placeholder={state.workspace?.billTo ? `${state.workspace.billTo} (the workspace's)` : 'No client'}
-            value={draft.billTo ?? ''}
-            maxLength={60}
-            onChange={(e) => patch({ billTo: e.target.value.trim() ? e.target.value : null })}
-          />
-          <BillToSuggestions id={`clients-${bot.id}`} />
-        </label>
-        <p className="hint">
-          The client this agent&rsquo;s runs are for, like &ldquo;Acme&rdquo;. Empty uses the workspace&rsquo;s. Every run
-          records it, and on the Lobstack Gateway each call is tagged with it.
-        </p>
-        <label className="stack">
-          <span className="label">Monthly cap (USD)</span>
-          <NumberField
-            inputRef={budget}
-            value={draft.budgetUsd}
-            min={0}
-            step={5}
-            unit="$"
-            ariaLabel="Monthly cap in US dollars"
-            onChange={(budgetUsd) => patch({ budgetUsd })}
-          />
-        </label>
-        <p className="hint">
-          Spent {formatUsd(presence.spendMtdUsd)} this month. 0 means no cap. When the cap is hit
-          the agent pauses instead of spending more.
-        </p>
-      </Section>
-
-      {/* Labs: agent payments. Its rules save with their own button, not with
-          this profile's Save changes -- see BotWallet.tsx. */}
-      {state.workspace?.labsPayments ? (
-        <Section title="Wallet" id="bot-wallet">
-          <BotWallet botId={bot.id} />
-        </Section>
-      ) : null}
-
-      {/* Saved keys this agent may use (Settings › Passwords & keys). Ticks act at once. */}
-      <Section title="Keys" id="bot-keys">
-        <AgentKeys botId={bot.id} />
-      </Section>
 
       {/* Only while there is something to save. Learning's Keep, Reject and
           Revoke act at once; a greyed Save bar under them read as "press Save

@@ -31,6 +31,21 @@ export function monogram(name: string | undefined): string | null {
   return m ? m[0].toLocaleUpperCase() : null;
 }
 
+/**
+ * Two letters for a name on the narrow sidebar (UX sweep A-30): the first
+ * letters of the first two words ("Repo Watcher" → "RW"), or the first two of
+ * a one-word name ("Ledger" → "Le"). Two, because one letter repeats too
+ * often in a list of agents to tell them apart.
+ */
+export function initials(name: string | undefined): string {
+  const words = (name ?? '').split(/[\s_\-#]+/u).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  if (words.length === 0) return '';
+  const first = (w: string): string => (/[\p{L}\p{N}]/u.exec(w)?.[0] ?? '').toLocaleUpperCase();
+  if (words.length > 1) return first(words[0]!) + first(words[1]!);
+  const letters = [...words[0]!].filter((c) => /[\p{L}\p{N}]/u.test(c));
+  return (letters[0] ?? '').toLocaleUpperCase() + (letters[1] ?? '').toLocaleLowerCase();
+}
+
 export interface SigilProps {
   /** The agent's id. Its default character comes from this. */
   id?: string | null;

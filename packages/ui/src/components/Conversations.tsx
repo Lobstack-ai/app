@@ -4,6 +4,7 @@ import { useActions, useAppState } from '../state/app.js';
 import { formatRelative } from '../lib/format.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { Pencil, Plus, Speech } from './Icon.js';
+import { Tooltip } from './Tooltip.js';
 import './conversations.css';
 
 /**
@@ -43,18 +44,20 @@ export function ConversationsButton(): JSX.Element | null {
   if (!thread) return null;
   return (
     <div className="convs" ref={box}>
-      <button
-        type="button"
-        className={`thread-head__chip${open ? ' is-open' : ''}`}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen((v) => !v)}
-        title="Past conversations, and a new one"
-        aria-label="Conversations"
-      >
-        <Speech />
-        <span className="thread-head__chip-name">Conversations</span>
-      </button>
+      {/* The bar's one rule (A-29): an aria-label and the shared tooltip. */}
+      <Tooltip tip="Past conversations, and a new one" side="bottom">
+        <button
+          type="button"
+          className={`thread-head__chip${open ? ' is-open' : ''}`}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={() => setOpen((v) => !v)}
+          aria-label="Conversations"
+        >
+          <Speech />
+          <span className="thread-head__chip-name">Conversations</span>
+        </button>
+      </Tooltip>
       {open ? <ConversationsPanel channelId={thread.channelId} currentId={thread.id} onDone={() => setOpen(false)} /> : null}
     </div>
   );
