@@ -89,6 +89,17 @@ import {
 } from './wire.js';
 import { ToolArgsGate } from './toolArgs.js';
 import {
+  DEFAULT_WINDOW_TOKENS,
+  REFUSED_SHARE,
+  WINDOW_SHARE,
+  capToolResult,
+  fitTranscript,
+  isContextRefusal,
+  transcriptBudget,
+  windowFromRefusal,
+  type TranscriptView,
+} from './compact.js';
+import {
   MODEL_CATALOG,
   estimateCostUsd,
   findModel,
@@ -303,6 +314,13 @@ export function forPersistence(state: SessionState): SessionState {
   });
   return stripped ? { ...state, messages } : state;
 }
+
+/** How compact.ts reads and rewrites this engine's transcript (images stay on the message). */
+export const BYOK_VIEW: TranscriptView<ByokMessage> = {
+  role: (m) => m.role,
+  text: (m) => (typeof m.content === 'string' ? m.content : null),
+  withText: (m, text) => ({ ...m, content: text }) as ByokMessage,
+};
 
 /* ------------------------------------------------------------------ */
 /* OpenAI-compatible wire                                              */
@@ -609,6 +627,8 @@ class ByokSession implements RuntimeSession {
   private cancelled = false;
   private closed = false;
   private controller: AbortController | null = null;
+  /** Context windows this session has been told by a refusal, by model (compact.ts). */
+  private readonly windows = new Map<string, number>();
 
   constructor(
     private readonly state: SessionState,
@@ -1111,7 +1131,8 @@ class ByokSession implements RuntimeSession {
   }
 
   private pushToolResult(call: WireToolCall, content: string): void {
-    this.state.messages.push({ role: 'tool', toolCallId: call.id, content });
+    /* One result bigger than the model can read would fail this call and every later one (compact.ts). */
+    this.state.messages.push({ role: 'tool', toolCallId: call.id, content: capToolResult(content) });
     this.save();
   }
 
@@ -1215,6 +1236,20 @@ class ByokSession implements RuntimeSession {
 
   /* -------------------------------------------------------------- */
 
+  /**
+   * The transcript, fitted to what `model` can read (compact.ts), and saved:
+   * a conversation that got too long heals here instead of failing every turn.
+   */
+  private fitContext(model: string, reply: number, opts: { tools?: boolean }, share: number): void {
+    const draft = this.endpoint.vendor === 'anthropic' ? this.anthropicBody(opts) : this.openAiBody(opts);
+    const overhead = Math.max(0, estimateTokens(draft) - estimateTokens(this.state.messages));
+    const window = this.windows.get(model) ?? DEFAULT_WINDOW_TOKENS;
+    const fit = fitTranscript(this.state.messages, BYOK_VIEW, transcriptBudget(window, overhead, reply, share));
+    if (fit.fits) return;
+    this.state.messages = fit.messages;
+    this.save();
+  }
+
   /** One streamed model call, in whichever wire format this runtime speaks. */
   private async callModel(opts: { tools?: boolean } = {}): Promise<{ text: string; toolCalls: WireToolCall[]; hitLength: boolean; finished: boolean; stopped: boolean; thinking?: AnthropicThinking[] }> {
     const started = Date.now();
@@ -1235,9 +1270,12 @@ class ByokSession implements RuntimeSession {
     let model = asked;
     let fellBackFrom: string | null = null;
     let res: Response;
+    /* Refitted and asked again once when the vendor says the request is too long, before any fallback. */
+    let refitted = false;
     for (;;) {
       this.planned = null;
       const ceiling = anthropic ? (this.thinkingOn() ? ANTHROPIC_THINKING_MAX_TOKENS : ANTHROPIC_MAX_TOKENS) : ANTHROPIC_MAX_TOKENS;
+      this.fitContext(model, ceiling, opts, refitted ? REFUSED_SHARE : WINDOW_SHARE);
       this.planned = { model, maxTokens: null, route: {} };
       const draft = anthropic ? this.anthropicBody(opts) : this.openAiBody(opts);
       const plan = planCall(model, estimateTokens(draft), ceiling, route);
@@ -1271,6 +1309,12 @@ class ByokSession implements RuntimeSession {
           break;
         }
         const said = await vendorError(sent.res);
+        if (!refitted && isContextRefusal(said)) {
+          const window = windowFromRefusal(said);
+          if (window) this.windows.set(model, window);
+          refitted = true;
+          continue;
+        }
         failure = describeRefusal(url, sent.res.status, said, sent.attempts);
         worthy = isFallbackWorthy(sent.res.status, said);
       } catch (err) {
