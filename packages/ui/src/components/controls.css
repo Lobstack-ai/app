@@ -74,6 +74,16 @@
   animation: menu-in var(--dur) var(--ease);
 }
 
+/*
+ * A menu inside a segmented control (Apps' "More") sits in the control's
+ * stacking context: `.segmented` isolates so its sliding pill can sit behind
+ * the buttons. Its z-index then only counts inside the chip bar, and the rows
+ * after the bar paint over it. Lift the control while its menu is mounted.
+ */
+.segmented:has(.menu__pop) {
+  z-index: 40;
+}
+
 .menu__pop--context {
   position: fixed;
   top: auto;
