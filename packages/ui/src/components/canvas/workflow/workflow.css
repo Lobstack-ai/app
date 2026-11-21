@@ -783,7 +783,7 @@ textarea.autogrow {
   padding: 0 var(--s-1);
   border: 1px solid transparent;
   border-radius: var(--r-sm);
-  background: var(--surface-hover);
+  background: var(--surface-raised);
   color: var(--text);
   font-size: var(--t-ui);
   font-weight: var(--w-medium);

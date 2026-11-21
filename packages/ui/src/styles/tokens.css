@@ -66,7 +66,10 @@
   --surface-raised: #1b1b1f;
   --surface-sunken: #060607;
   --surface-quiet: #101013;
-  --surface-hover: #1b1b1f;
+  /* A wash of the text colour, not a fixed grey: the grey it was equalled
+       --surface-raised, so a hover on a menu, popover or raised card changed
+       nothing (2026-11-20 polish). On --bg it reads as the old grey. */
+  --surface-hover: color-mix(in srgb, var(--text) 7%, transparent);
   --surface-active: #232328;
 
   /* Hairlines. Lobstack's are opaque steps rather than white at a few
@@ -181,15 +184,24 @@
   --yes-ink: #0b0c0e;
   --yes-text: var(--yes);
 
-  /* Waiting is not a hue: white, an outline that breathes (base.css,
-     `breathe`). "This broke" and "this can't be taken back" are the one
+  /* Waiting is not a hue: `--wait` is ink, an outline that breathes
+     (base.css, `breathe`) -- a pip, a badge, a "needs you" ring.
+     A WARNING is amber (`--warn`): something to look at before it becomes a
+     problem -- a budget near its limit, a risky step, a sign-in about to
+     lapse, a callout. Brandon, 2026-11-20: amber, as on the Console, so the
+     two products mean the same thing by it. calm.test.ts allows amber only
+     as --warn, red only as --danger and gold only as --yes.
+     "This broke" and "this can't be taken back" are the one
      restrained red (the danger token) -- errors, Failed, deletes and "This can't be
      undone." (calm.test.ts holds it to a red that clears AA, and nothing
      but --danger may be red). `--on-danger` is text on a filled --danger
      (a confirm-delete button). */
-  --warn: #f2f2f3;
-  --warn-quiet: color-mix(in srgb, var(--warn) 9%, transparent);
-  --warn-line: color-mix(in srgb, var(--warn) 34%, transparent);
+  --wait: #f2f2f3;
+  --wait-quiet: color-mix(in srgb, var(--wait) 9%, transparent);
+  --wait-line: color-mix(in srgb, var(--wait) 34%, transparent);
+  --warn: #f0943c;
+  --warn-quiet: color-mix(in srgb, var(--warn) 12%, transparent);
+  --warn-line: color-mix(in srgb, var(--warn) 45%, transparent);
   --danger: #e5675e;
   --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 55%, transparent);
@@ -313,7 +325,7 @@
      overlays.                                                          */
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */
-  --overlay: rgba(0, 0, 0, 0.55);
+  --overlay: rgba(0, 0, 0, 0.62);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 16px -4px rgba(0, 0, 0, 0.5);
@@ -450,7 +462,7 @@
     --surface-raised: #f4f4f5;
     --surface-sunken: #fafafa;
     --surface-quiet: #fafafa;
-    --surface-hover: #f4f4f5;
+    --surface-hover: color-mix(in srgb, var(--text) 5%, transparent);
     --surface-active: #e4e4e7;
 
     --border: #e8e8e8;
@@ -494,9 +506,12 @@
     --yes: #d9b779;
     --yes-ink: #0b0c0e;
     --yes-text: #7a5a1c;
-    --warn: #0f0f10;
-    --warn-quiet: color-mix(in srgb, var(--warn) 7%, transparent);
-    --warn-line: color-mix(in srgb, var(--warn) 30%, transparent);
+    --wait: #0f0f10;
+    --wait-quiet: color-mix(in srgb, var(--wait) 7%, transparent);
+    --wait-line: color-mix(in srgb, var(--wait) 30%, transparent);
+    --warn: #9a4a00;
+    --warn-quiet: color-mix(in srgb, var(--warn) 9%, transparent);
+    --warn-line: color-mix(in srgb, var(--warn) 40%, transparent);
     --danger: #b42e27;
     --danger-quiet: color-mix(in srgb, var(--danger) 9%, transparent);
     --danger-line: color-mix(in srgb, var(--danger) 50%, transparent);
@@ -528,7 +543,7 @@
     --lob-slate: #5d6a85;
     --lob-neutral: #8e939e;
 
-    --overlay: rgba(24, 24, 32, 0.32);
+    --overlay: rgba(24, 24, 32, 0.42);
 
   --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.06);
     --shadow-md: 0 4px 16px -4px rgba(16, 16, 24, 0.1);
@@ -553,7 +568,7 @@
   --surface-raised: #f4f4f5;
   --surface-sunken: #fafafa;
   --surface-quiet: #fafafa;
-  --surface-hover: #f4f4f5;
+  --surface-hover: color-mix(in srgb, var(--text) 5%, transparent);
   --surface-active: #e4e4e7;
 
   --border: #e8e8e8;
@@ -597,9 +612,12 @@
   --yes: #d9b779;
   --yes-ink: #0b0c0e;
   --yes-text: #7a5a1c;
-  --warn: #0f0f10;
-  --warn-quiet: color-mix(in srgb, var(--warn) 7%, transparent);
-  --warn-line: color-mix(in srgb, var(--warn) 30%, transparent);
+  --wait: #0f0f10;
+  --wait-quiet: color-mix(in srgb, var(--wait) 7%, transparent);
+  --wait-line: color-mix(in srgb, var(--wait) 30%, transparent);
+  --warn: #9a4a00;
+  --warn-quiet: color-mix(in srgb, var(--warn) 9%, transparent);
+  --warn-line: color-mix(in srgb, var(--warn) 40%, transparent);
   --danger: #b42e27;
   --danger-quiet: color-mix(in srgb, var(--danger) 9%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 50%, transparent);
@@ -631,7 +649,7 @@
   --lob-slate: #5d6a85;
   --lob-neutral: #8e939e;
 
-  --overlay: rgba(24, 24, 32, 0.32);
+  --overlay: rgba(24, 24, 32, 0.42);
 
   --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.06);
   --shadow-md: 0 4px 16px -4px rgba(16, 16, 24, 0.1);
@@ -655,7 +673,10 @@
   --surface-raised: #1b1b1f;
   --surface-sunken: #060607;
   --surface-quiet: #101013;
-  --surface-hover: #1b1b1f;
+  /* A wash of the text colour, not a fixed grey: the grey it was equalled
+       --surface-raised, so a hover on a menu, popover or raised card changed
+       nothing (2026-11-20 polish). On --bg it reads as the old grey. */
+  --surface-hover: color-mix(in srgb, var(--text) 7%, transparent);
   --surface-active: #232328;
 
   --border: #26262b;
@@ -704,9 +725,12 @@
   --yes: #d9b779;
   --yes-ink: #0b0c0e;
   --yes-text: var(--yes);
-  --warn: #f2f2f3;
-  --warn-quiet: color-mix(in srgb, var(--warn) 9%, transparent);
-  --warn-line: color-mix(in srgb, var(--warn) 34%, transparent);
+  --wait: #f2f2f3;
+  --wait-quiet: color-mix(in srgb, var(--wait) 9%, transparent);
+  --wait-line: color-mix(in srgb, var(--wait) 34%, transparent);
+  --warn: #f0943c;
+  --warn-quiet: color-mix(in srgb, var(--warn) 12%, transparent);
+  --warn-line: color-mix(in srgb, var(--warn) 45%, transparent);
   --danger: #e5675e;
   --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
   --danger-line: color-mix(in srgb, var(--danger) 55%, transparent);
@@ -740,7 +764,7 @@
 
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */
-  --overlay: rgba(0, 0, 0, 0.55);
+  --overlay: rgba(0, 0, 0, 0.62);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 16px -4px rgba(0, 0, 0, 0.5);

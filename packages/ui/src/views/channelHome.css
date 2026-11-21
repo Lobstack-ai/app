@@ -174,7 +174,7 @@
 
 /* Waiting on you: the white ring that breathes, as everywhere else. */
 .tcard.is-waiting {
-  border-color: var(--warn-line);
+  border-color: var(--wait-line);
 }
 
 .tcard__body {

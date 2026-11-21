@@ -315,7 +315,7 @@ button.runs__row:hover {
 
 .tl__dot--approval {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--warn);
+  box-shadow: inset 0 0 0 1.5px var(--wait);
 }
 
 .tl__dot--error {
@@ -368,7 +368,7 @@ button.runs__row:hover {
 
 /* A denial is a person's answer, not a failure: amber, like the ask was. */
 .tl__step.is-denied .tl__name {
-  color: var(--warn);
+  color: var(--wait);
 }
 
 /* The run's own clock, start to finish, and where on it this step sat. */
@@ -393,7 +393,7 @@ button.runs__row:hover {
 }
 
 .tl__step--approval .tl__bar {
-  background: var(--warn);
+  background: var(--wait);
 }
 
 .tl__step.is-failed .tl__bar {

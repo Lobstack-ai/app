@@ -393,7 +393,7 @@ function AccountRow({
                   {account.kind === 'unverified' ? 'Log In again' : 'Switch account'}
                 </button>
                 <button type="button" className="sx-pill" onClick={onSignOut}>
-                  Log out
+                  Log Out
                 </button>
               </>
             )}
@@ -402,8 +402,8 @@ function AccountRow({
       </div>
       {confirmingSignOut ? (
         <Confirm
-          text="Log out on this computer? The key is forgotten here and stays listed in the Console until you revoke it."
-          confirmLabel="Log out"
+          text="Log Out on this computer? The key is forgotten here and stays listed in the Console until you revoke it."
+          confirmLabel="Log Out"
           working={signingOut}
           onCancel={onSignOutCancel}
           onConfirm={onSignOutConfirm}

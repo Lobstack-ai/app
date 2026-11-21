@@ -66,7 +66,8 @@
   padding: var(--s-1);
   border-radius: var(--r-lg);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-pop);
+  /* The hairline is the edge in the dark theme, where the shadow is not seen. */
+  box-shadow: var(--shadow-pop), 0 0 0 1px var(--border);
   display: flex;
   flex-direction: column;
   gap: 1px;

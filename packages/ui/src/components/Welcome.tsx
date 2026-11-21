@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BOT_TEMPLATES, TEAM_TEMPLATES, teamAgentNames } from '@harness/core';
 import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import { topJobs } from '../lib/starterJobs.js';
 import './welcome.css';
 
@@ -216,6 +217,9 @@ export function Welcome({
       <button type="button" className="btn btn--quiet welcome__skip" onClick={done} disabled={locked}>
         Skip
       </button>
+      {/* The brand, top left as on every first-run screen (Phase 4, item 1):
+          the agents in the picture below are agents, not the company. */}
+      <LobstackMark size={24} className="welcome__brand" />
       <div className="welcome__body welcome__body--start">
         <MeetPicture />
         <h1 className="welcome__title" id="welcome-title">

@@ -196,8 +196,8 @@
 .hstatus--awaiting_approval {
   padding: 1px var(--s-2);
   border-radius: var(--r-full);
-  box-shadow: inset 0 0 0 1px var(--warn-line);
-  color: var(--warn);
+  box-shadow: inset 0 0 0 1px var(--wait-line);
+  color: var(--wait);
   animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 

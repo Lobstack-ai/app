@@ -141,13 +141,13 @@ pre,
 }
 
 .state--wait {
-  color: var(--warn);
+  color: var(--wait);
 }
 
 /* Waiting is a hollow dot whose edge breathes, not a filled amber one. */
 .state--wait .state__dot {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--warn);
+  box-shadow: inset 0 0 0 1.5px var(--wait);
   animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 
@@ -426,8 +426,8 @@ input[type='checkbox'].switch:focus-visible {
 /* Needs you: a white outline on no fill, breathing. */
 .chip--wait {
   background: transparent;
-  box-shadow: inset 0 0 0 1px var(--warn-line);
-  color: var(--warn);
+  box-shadow: inset 0 0 0 1px var(--wait-line);
+  color: var(--wait);
   animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 
@@ -455,7 +455,9 @@ input[type='checkbox'].switch:focus-visible {
      ground AND on the raised approval card, and a background step alone cannot
      do both. This is the one place a hairline is the right answer. */
   border: 1px solid var(--border);
-  background: var(--surface-hover);
+  /* The solid raised grey, not --surface-hover: that is a wash now, which
+     would darken the button to its own border's shade on a raised card. */
+  background: var(--surface-raised);
   color: var(--text);
   font-size: var(--t-ui);
   font-weight: var(--w-medium);
@@ -507,7 +509,7 @@ input[type='checkbox'].switch:focus-visible {
 .btn--primary:disabled {
   opacity: 1;
   border-color: var(--border);
-  background: var(--surface-hover);
+  background: var(--surface-raised);
   color: var(--text-faint);
 }
 

@@ -297,3 +297,10 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* The Lobstack L, top left, opposite Skip. */
+.welcome__brand {
+  position: absolute;
+  top: var(--s-5);
+  left: var(--s-5);
+}
