@@ -168,7 +168,7 @@ export function WalletPanel({
             }}
           >
             {creating ? <Spinner /> : null}
-            {creating ? 'Creating…' : 'Create Wallet'}
+            {creating ? 'Creating…' : 'Create wallet'}
           </button>
         </div>
       </div>
@@ -238,7 +238,7 @@ export function WalletPanel({
 
       <RulesForm rules={wallet.rules} onSave={onSaveRules} />
 
-      <h4 className="sub-title">Recent Payments</h4>
+      <h4 className="sub-title">Recent payments</h4>
       <p className="bw__today">
         Today: <strong>{usd(view.spent.todayUsd)}</strong> spent of {usd(wallet.rules.dailyUsd)} a day
         {view.spent.unattendedTodayUsd > 0 ? `, ${usd(view.spent.unattendedTodayUsd)} of it by scheduled runs` : ''}.
@@ -326,7 +326,7 @@ function RulesForm({ rules, onSave }: { rules: SpendingRules; onSave: (rules: Sp
         if (dirty && !saving && bad.length === 0) void save();
       }}
     >
-      <h4 className="sub-title">Spending Rules</h4>
+      <h4 className="sub-title">Spending rules</h4>
       {RULES.map((r) => (
         <div key={r.key} className="bw__rule">
           <span className="bw__rule-text">
@@ -371,7 +371,7 @@ function RulesForm({ rules, onSave }: { rules: SpendingRules; onSave: (rules: Sp
       <div className="bw__save">
         <button type="submit" className="btn btn--primary btn--sm" disabled={!dirty || saving || bad.length > 0}>
           {saving ? <Spinner /> : null}
-          {saving ? 'Saving…' : 'Save Rules'}
+          {saving ? 'Saving…' : 'Save rules'}
         </button>
         <span className="hint hint--inline">
           {saved && !dirty ? 'Saved. They apply to the next payment.' : dirty ? 'Saved on their own, not with Save changes.' : 'Only you can change these; no agent can.'}

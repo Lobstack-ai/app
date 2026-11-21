@@ -224,9 +224,9 @@ function useDelegatedWaiting(): string[] {
 function DelegatedWaiting({ ids }: { ids: string[] }): JSX.Element | null {
   if (ids.length === 0) return null;
   return (
-    <section className="inbox-group" aria-label="Delegated work">
+    <section className="inbox-group" aria-label="Background tasks">
       <header className="inbox-group__head">
-        <span className="inbox-group__name">Delegated work</span>
+        <span className="inbox-group__name">Background tasks</span>
         <span className="inbox-group__count">{ids.length} waiting</span>
       </header>
       {ids.map((id) => (
@@ -582,7 +582,7 @@ export function ApprovalInbox(): JSX.Element {
           {clear
             ? 'Everything your agents wanted to do, they have done.'
             : empty
-              ? 'Delegated work is waiting for you.'
+              ? 'A background task is waiting for you.'
               : `${pending.length} decision${pending.length === 1 ? '' : 's'} waiting, newest first.`}
         </p>
         {/*

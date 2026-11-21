@@ -22,7 +22,7 @@ describe('the recipe says when', () => {
   it('a routine with no schedule runs only when run', () => {
     expect(routineWhen({ scheduleCron: null, timezone: null, enabled: true, nextRunAt: null }, now)).toEqual({
       headline: 'Only when you run it',
-      detail: 'No schedule. It waits for Run Now.',
+      detail: 'No schedule. It waits for Run now.',
     });
   });
 
@@ -123,7 +123,7 @@ describe('the recipe says where it posts and what it does about a miss', () => {
   });
 
   it('each catch-up policy has a label, a headline and a line; none reads as ask', () => {
-    expect(CATCH_UP.map((c) => c.label)).toEqual(['Ask', 'Run Once', 'Run All', 'Skip']);
+    expect(CATCH_UP.map((c) => c.label)).toEqual(['Ask', 'Run once', 'Run all', 'Skip']);
     expect(catchUpWords(undefined)).toEqual(catchUpWords('ask'));
     expect(catchUpWords('once').headline).toBe('Runs once when the computer wakes');
     expect(catchUpWords('all').headline).toBe('Runs every one it missed');

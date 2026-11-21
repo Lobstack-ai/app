@@ -239,3 +239,18 @@ describe('tables', () => {
     store.close();
   });
 });
+
+describe('a ledger row a person can read (UX sweep A-45)', () => {
+  it('names a run with no prompt by its conversation, never by nothing', () => {
+    const store = freshStore();
+    const bot = store.bots.create({ name: 'Scout', role: '', systemPrompt: '' });
+    const channel = store.channels.dmFor(bot.id, 'Scout');
+    const thread = store.threads.create({ channelId: channel.id, botId: bot.id, title: 'Morning inbox sweep' });
+    const reply = store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: bot.id, bodyMd: '' });
+    store.runs.create({ messageId: reply.id, threadId: thread.id, botId: bot.id, prompt: '', initiator: 'person', client: null });
+    const [row] = store.runs.ledger({});
+    expect(row!.prompt).toBe('Morning inbox sweep');
+    expect(row!.botName).toBe('Scout');
+    store.close();
+  });
+});

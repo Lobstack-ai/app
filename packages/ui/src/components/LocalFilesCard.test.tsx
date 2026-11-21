@@ -34,13 +34,13 @@ function render(approval: Approval, simple: boolean): string {
 }
 
 describe('the card asking to read a file on the computer', () => {
-  it('says it plainly, with Allow once, Allow this folder for the agent, and Deny', () => {
+  it('says it plainly, with Allow once, Approve and remember… (this folder), and Deny', () => {
     for (const simple of [true, false]) {
       const html = render(card, simple);
       expect(html).toContain('Ledger wants to read Desktop/Q3 plan.docx');
       expect(html).toContain('wants to read a file on your computer');
       expect(html).toContain('Allow once');
-      expect(html).toContain('Allow this folder for Ledger');
+      expect(html).toContain('Approve and remember…');
       expect(html).toContain('>Deny<');
       // The target is the daemon's key, never shown as it is.
       expect(html).not.toContain('file:/Users');

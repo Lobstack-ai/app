@@ -270,7 +270,7 @@ export class Connection implements Transport {
       return Promise.reject(
         new RequestError(
           'unreachable',
-          'The daemon is not reachable, so this did not happen. Retry once it is back.',
+          'The Lobstack background service is not reachable, so this did not happen. Retry once it is back.',
         ),
       );
     }
@@ -419,7 +419,7 @@ export class Connection implements Transport {
       p.reject(
         new RequestError(
           'unreachable',
-          'The daemon stopped answering, so this did not happen. Retry once it is back.',
+          'The Lobstack background service stopped answering, so this did not happen. Retry once it is back.',
         ),
       );
     }

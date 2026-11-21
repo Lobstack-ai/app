@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { amountsDiffer, approveRefusal, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
 import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
@@ -237,6 +237,32 @@ function htmlToText(html: string): string {
     .trim();
 }
 
+/*
+ * Money, said as money (UX sweep A-06: a $480 refund read `"amount": 48000`).
+ * Only where the unit is certain -- a guessed unit is worse than the raw
+ * number: a key that says it is in cents, or Stripe, whose amounts are always
+ * in the currency's smallest unit. Anything else stays as it arrived.
+ */
+const ZERO_DECIMAL = new Set(['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'ugx', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']);
+const AMOUNT_KEY = /^(amount|unit_amount|amount_[a-z_]+|[a-z_]+_amount|price|total)$/i;
+const CENTS_KEY = /(_cents|_minor|cents)$/i;
+
+/** "$480.00 USD", or null when the value is not certainly money in minor units. */
+export function moneyValue(key: string, value: unknown, args: Record<string, unknown>, server?: string): string | null {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return null;
+  const minor = CENTS_KEY.test(key) || (server?.toLowerCase() === 'stripe' && AMOUNT_KEY.test(key));
+  if (!minor) return null;
+  const code = typeof args.currency === 'string' && /^[a-z]{3}$/i.test(args.currency) ? args.currency.toLowerCase() : CENTS_KEY.test(key) ? 'usd' : null;
+  if (!code) return null;
+  const major = ZERO_DECIMAL.has(code) ? value : value / 100;
+  try {
+    const text = new Intl.NumberFormat('en-US', { style: 'currency', currency: code.toUpperCase() }).format(major);
+    return `${text} ${code.toUpperCase()}`;
+  } catch {
+    return null;
+  }
+}
+
 /** `to_email` → "To email". */
 function fieldLabel(key: string): string {
   const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
@@ -256,7 +282,7 @@ export interface PlainField {
  * For a message: To, Cc, Subject, then the words in full. For anything else:
  * each argument with a sentence-case label. Exported for its test.
  */
-export function plainFields(tool: string, args: Record<string, unknown>): PlainField[] {
+export function plainFields(tool: string, args: Record<string, unknown>, server?: string): PlainField[] {
   const pick = (keys: string[]): [string, unknown] | undefined => {
     for (const k of keys) {
       const hit = Object.keys(args).find((a) => a.toLowerCase() === k);
@@ -301,10 +327,13 @@ export function plainFields(tool: string, args: Record<string, unknown>): PlainF
       return out;
     }
   }
+  const money = Object.entries(args).some(([k, v]) => moneyValue(k, v, args, server) !== null);
   return Object.entries(args)
     .filter(([, v]) => said(v).trim() !== '')
+    // Said once, inside the amount ("$480.00 USD"), when an amount used it.
+    .filter(([k]) => !(money && k.toLowerCase() === 'currency'))
     .map(([k, v]) => {
-      const value = said(v);
+      const value = moneyValue(k, v, args, server) ?? said(v);
       return { label: fieldLabel(k), value, long: value.length > 120 || value.includes('\n') };
     });
 }
@@ -334,15 +363,29 @@ export function isMessageCall(tool: string, fields: readonly PlainField[]): bool
  * Nothing is dropped either way: opened, it is the plain fields and the same
  * table and payload Advanced shows. The link says what a click will do.
  */
-function PlainCall({ approval, children }: { approval: Approval; children: JSX.Element | null }): JSX.Element | null {
+function PlainCall({
+  approval,
+  advanced = false,
+  children,
+}: {
+  approval: Approval;
+  /**
+   * Advanced (UX sweep A-06): the same labelled list, always shown, since an
+   * engineer reads the arguments too; the raw table and JSON are behind the
+   * fold. The tool id is already on the card's own line there, so the fold
+   * holds only the raw detail.
+   */
+  advanced?: boolean;
+  children: JSX.Element | null;
+}): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const args = callArgs(approval);
   const tool = splitToolId(approval.target)?.tool ?? approval.target;
-  const fields = args ? plainFields(tool, args) : [];
+  const fields = args ? plainFields(tool, args, splitToolId(approval.target)?.server) : [];
   // UX 15: the tool's name is machinery too, so it is folded with the rest.
-  if (fields.length === 0) return <SimpleFold target={approval.target}>{children}</SimpleFold>;
+  if (fields.length === 0) return advanced ? children : <SimpleFold target={approval.target}>{children}</SimpleFold>;
   const id = splitToolId(approval.target);
-  const message = isMessageCall(tool, fields);
+  const message = advanced || isMessageCall(tool, fields);
   const table = (
     <dl className="apr__plain">
       {fields.map((f, i) => (
@@ -355,7 +398,7 @@ function PlainCall({ approval, children }: { approval: Approval; children: JSX.E
   );
   const hidden = (
     <>
-      <ToolLine target={approval.target} plain={id ? humanTool(id.server, id.tool, 'ask') : null} />
+      {advanced ? null : <ToolLine target={approval.target} plain={id ? humanTool(id.server, id.tool, 'ask') : null} />}
       {message ? null : table}
       {children}
     </>
@@ -544,6 +587,13 @@ function Detail({ approval }: { approval: Approval }): JSX.Element | null {
       <SimpleFold target={approval.target}>
         <RawDetail approval={approval} />
       </SimpleFold>
+    );
+  }
+  if (approval.kind === 'mcp' || approval.kind === 'custom_tool') {
+    return (
+      <PlainCall approval={approval} advanced>
+        <RawDetail approval={approval} />
+      </PlainCall>
     );
   }
   return <RawDetail approval={approval} />;
@@ -751,6 +801,86 @@ function accessLabel(approval: Approval): string | null {
   if (approval.target.startsWith('request_connector_writes:')) return 'Allow changes';
   if (approval.target === 'request_computer_control') return 'Yes, for this task';
   return null;
+}
+
+/**
+ * The learning chip in words (UX sweep A-41): "8 of 10 toward asking less"
+ * left a person to work out what 10 meant. It says "offers", not "stops":
+ * at the last yes the agent offers, and the person keeps or rejects it.
+ */
+export function towardLessLine({ have, need }: { have: number; need: number }): string {
+  const left = Math.max(0, need - have);
+  if (left === 0) return 'It can offer to stop asking for this';
+  return `${left} more ${left === 1 ? 'yes' : 'yeses'} and it offers to stop asking`;
+}
+
+/**
+ * "Approve and remember…" (UX sweep A-07): one button where there were three
+ * names for the same idea ("Allow in this conversation", "Always for this
+ * agent", "Allow this folder for …"). It opens a menu that names the scope
+ * and says how it is taken back, so a standing yes is never one click from
+ * momentum.
+ */
+function RememberMenu({
+  scope,
+  disabled,
+  onPick,
+}: {
+  scope: { label: string; says: string };
+  disabled: boolean;
+  onPick: () => void;
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e: MouseEvent): void => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    globalThis.document?.addEventListener('mousedown', away);
+    globalThis.document?.addEventListener('keydown', esc, true);
+    return () => {
+      globalThis.document?.removeEventListener('mousedown', away);
+      globalThis.document?.removeEventListener('keydown', esc, true);
+    };
+  }, [open]);
+  return (
+    <span className="apr__remember" ref={wrap}>
+      <button
+        type="button"
+        className="btn btn--tall"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+      >
+        Approve and remember…
+      </button>
+      {open ? (
+        <span className="apr__remember-menu" role="menu">
+          <button
+            type="button"
+            role="menuitem"
+            className="apr__remember-item"
+            autoFocus
+            onClick={() => {
+              setOpen(false);
+              onPick();
+            }}
+          >
+            <span className="apr__remember-label">{scope.label}</span>
+            <span className="apr__remember-says">{scope.says}</span>
+          </button>
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 /** How long a fresh yes shows the happy Lob. Brief: it is a moment. */
@@ -962,8 +1092,8 @@ function GenericApprovalCard({
         {structured?.server && approval.kind !== 'trigger' && !(simple && toolId) ? <span>{structured.server}</span> : null}
         {structured?.readOnly ? <span className="chip chip--ok">read-only</span> : null}
         {towardLess ? (
-          <span className="chip apr__toward" title="Each clean yes to exactly this counts. At 10, over a few days, the agent offers to stop asking for it beyond this conversation. You keep or reject the offer.">
-            {towardLess.have} of {towardLess.need} toward asking less
+          <span className="chip apr__toward" title="Each clean yes to exactly this counts. At the last one, over a few days, the agent offers to stop asking for it beyond this conversation. You keep or reject the offer.">
+            {towardLessLine(towardLess)}
           </span>
         ) : null}
         {showContext && bot ? (
@@ -1051,21 +1181,17 @@ function GenericApprovalCard({
           </button>
           )}
           {canRemember && approval.kind !== 'trigger' && approval.kind !== 'payment' ? (
-            <button
-              type="button"
-              className="btn btn--tall"
+            <RememberMenu
               disabled={deciding || refusal !== null}
-              onClick={() => decide('approve_for_session')}
-              title={
+              scope={
                 signIn
-                  ? 'This agent signs in with this login from now on without asking, while you are here. Settings › Vault takes it back.'
+                  ? { label: 'Always, for this agent', says: 'This agent signs in with this login from now on without asking, while you are here. Settings › Vault takes it back.' }
                   : files
-                    ? 'This agent reads files in this folder from now on without asking. Settings › Permissions takes it back.'
-                    : 'Yes to this exact request for the rest of this conversation. It ends with the conversation. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.'
+                    ? { label: `This folder, for ${bot?.name ?? 'this agent'}`, says: 'This agent reads files in this folder from now on without asking. Settings › Permissions takes it back.' }
+                    : { label: 'For the rest of this conversation', says: 'Yes to this exact request until the conversation ends. An agent stops asking for good only by earning it: enough clean yeses, then an offer you keep.' }
               }
-            >
-              {signIn ? 'Always for this agent' : files ? `Allow this folder for ${bot?.name ?? 'this agent'}` : 'Allow in this conversation'}
-            </button>
+              onPick={() => decide('approve_for_session')}
+            />
           ) : null}
           {/* Deny is set apart from the two ways of saying yes, so it is never
               the button you hit by momentum. */}

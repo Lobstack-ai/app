@@ -179,7 +179,7 @@ function RepoRow({
       <span className="repo__actions">
         <OverflowMenu
           items={[
-            ...(onCode && repo.state === 'ready' ? [{ label: 'Open Code', glyph: <CodeGlyph />, onSelect: onCode }] : []),
+            ...(onCode && repo.state === 'ready' ? [{ label: 'Open code', glyph: <CodeGlyph />, onSelect: onCode }] : []),
             {
               label: repo.state === 'error' ? 'Try again' : 'Fetch',
               glyph: <Refresh />,

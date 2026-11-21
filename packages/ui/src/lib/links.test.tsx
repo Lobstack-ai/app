@@ -157,7 +157,7 @@ describe('what the canvas shows', () => {
     expect(html).toContain('The server answered HTTP 403.');
     expect(html).not.toContain('could not be shown here:');
     expect(html).toContain('Open in Your Browser');
-    expect(html).toContain('Copy Link');
+    expect(html).toContain('Copy link');
     expect(html).toContain('>https://images.example.com/ref.jpg</p>');
   });
 });

@@ -64,7 +64,7 @@ describe('the pixels the tab asks for', () => {
   });
 });
 
-describe('Take Over input, whatever the picture’s pixels', () => {
+describe('Take over input, whatever the picture’s pixels', () => {
   /*
    * A frame's w/h are the page's CSS size however many pixels its JPEG has
    * (live.ts): the browser sizes frames to the view, so the same page may

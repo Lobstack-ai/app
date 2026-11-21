@@ -177,7 +177,7 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
         kind: 'sub',
         label: 'Theme',
         items: (['system', 'light', 'dark'] as const).map((t) =>
-          item(`view.theme.${t}`, t === 'system' ? 'Match the System' : t === 'light' ? 'Light' : 'Dark', {
+          item(`view.theme.${t}`, t === 'system' ? 'Match System' : t === 'light' ? 'Light' : 'Dark', {
             checked: ctx.theme === t,
           }),
         ),

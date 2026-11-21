@@ -332,8 +332,8 @@ function TestEdit({ skill, body }: { skill: Skill; body: string }): JSX.Element 
           <h4 className="skill-history__title">Test this edit</h4>
           <p className="hint">
             {!bot
-              ? 'No agent uses this skill yet, so there are no past jobs to test against.'
-              : `Runs up to 3 of ${bot.name}'s past jobs again in Dry Run, with and without your edit. Nothing real happens, and nothing is saved.`}
+              ? 'No agent uses this skill yet, so there are no past tasks to test against.'
+              : `Runs up to 3 of ${bot.name}'s past tasks again as a dry run, with and without your edit. Nothing real happens, and nothing is saved.`}
             {bot && budget ? ` ${formatReplayUsd(budget.leftUsd)} left of today's ${formatReplayUsd(budget.budgetUsd)} learning budget.` : ''}
           </p>
         </div>
@@ -353,7 +353,7 @@ function TestEdit({ skill, body }: { skill: Skill; body: string }): JSX.Element 
         </div>
       </div>
       {!changed && !report ? <p className="hint">Edit the instructions above, then test them before you save.</p> : null}
-      {testing ? <p className="hint">Running past jobs in Dry Run. This can take a minute.</p> : null}
+      {testing ? <p className="hint">Running past tasks as a dry run. This can take a minute.</p> : null}
       {report ? (
         <>
           <ReplayReportView report={report} candidateLabel="With your edit" />

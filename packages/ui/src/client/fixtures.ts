@@ -4500,7 +4500,7 @@ export class FixtureTransport implements Transport {
             steps: steps.filter((st) => st.runId === run.id),
             toolCalls: toolCalls.filter((tc) => tc.runId === run.id),
             approvals: approvals.filter((a) => a.runId === run.id),
-            botName: (id) => bots.find((b) => b.id === id)?.name ?? 'A removed agent',
+            botName: (id) => bots.find((b) => b.id === id)?.name ?? 'A deleted agent',
           });
         }
         case 'runs.ledger': {

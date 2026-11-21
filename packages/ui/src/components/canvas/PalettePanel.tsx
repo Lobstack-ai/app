@@ -126,7 +126,7 @@ export function PalettePanel({
           }}
         >
           {busy ? <Spinner /> : kept ? <Check size={12} /> : null}
-          {kept ? 'Kept' : 'Keep This Palette'}
+          {kept ? 'Kept' : 'Keep this palette'}
         </button>
       </div>
     </div>

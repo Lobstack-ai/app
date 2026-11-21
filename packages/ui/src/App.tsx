@@ -558,7 +558,7 @@ export function App(): JSX.Element {
           onStartJob={async (jobId) => {
             // Its conversation opens with the first task typed in the box (startJobAgent).
             const job = starterJob(jobId);
-            if (!job) return { ok: false, message: 'That job is not on the list any more.' };
+            if (!job) return { ok: false, message: 'That background task is not on the list any more.' };
             const made = await startJobAgent(actions, job);
             if (made.ok) actions.finishWelcome();
             return made;

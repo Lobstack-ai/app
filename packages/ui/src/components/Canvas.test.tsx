@@ -159,7 +159,7 @@ describe('restoring a version', () => {
     );
     expect(html).toContain('Version 2 of 4');
     expect(html).toContain('by You · 3 days ago');
-    expect(html).toContain('Restore This Version');
+    expect(html).toContain('Restore this version');
     expect(html).toContain('Go to Latest');
   });
 

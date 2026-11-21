@@ -88,8 +88,8 @@ function EditFoot({ problem, dirty, saving, onCancel, onSave }: { problem: strin
 function RunFoot({
   starting,
   onRun,
-  dryLabel = 'Dry Run',
-  runLabel = 'Run Now',
+  dryLabel = 'Dry run',
+  runLabel = 'Run now',
   note,
   disabled = false,
 }: {
@@ -275,7 +275,7 @@ function RoutineTab({ routineId }: { routineId: Id }): JSX.Element {
         <RunFoot
           starting={starting}
           onRun={(dry) => void start(dry)}
-          note={routine.enabled ? null : 'Off. Run Now still works.'}
+          note={routine.enabled ? null : 'Off. Run now still works.'}
         />
       )}
     </>

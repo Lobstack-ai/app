@@ -1,10 +1,10 @@
 import type { CSSProperties } from 'react';
-import { describeSaving, formatUsd } from '@harness/core';
+import { describeSaving } from '@harness/core';
 import type { SavingDescription, SpendSummary } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
-import { formatTokens } from '../lib/format.js';
+import { formatCents, formatTokens, modelName } from '../lib/format.js';
 import { Coins } from '../components/Icon.js';
 import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
@@ -41,7 +41,7 @@ function Bars({ rows, total }: { rows: BarRow[]; total: number }): JSX.Element {
             <span className="bar__pct">
               {total > 0 ? `${Math.round((row.usd / total) * 100)}%` : '—'}
             </span>
-            <span className="bar__usd">{formatUsd(row.usd)}</span>
+            <span className="bar__usd">{formatCents(row.usd)}</span>
           </>
         );
         return (
@@ -96,7 +96,7 @@ function Savings({ rows }: { rows: SpendSummary['savings'] }): JSX.Element | nul
       <ul className="savings">
         {described.map(({ key, d }) => (
           <li key={key} className={`saving saving--${d.label === 'saved' ? 'named' : 'ceiling'}`}>
-            <span className="saving__usd">{formatUsd(d.usd)}</span>
+            <span className="saving__usd">{formatCents(d.usd)}</span>
             <span className="saving__label">{d.label}</span>
             <span className="saving__note">
               {d.note ?? 'Against the models that were actually asked for — like for like.'}
@@ -119,6 +119,7 @@ function Savings({ rows }: { rows: SpendSummary['savings'] }): JSX.Element | nul
  * missing, and on a long agent turn usually the largest line of the bill.
  */
 function Tokens({ spend }: { spend: SpendSummary }): JSX.Element | null {
+  const models = useAppState().models;
   const rows = spend.byModel;
   if (rows.length === 0) return null;
   const sum = (k: 'requests' | 'tokensIn' | 'tokensCached' | 'tokensCacheWrite' | 'tokensOut') =>
@@ -140,13 +141,15 @@ function Tokens({ spend }: { spend: SpendSummary }): JSX.Element | null {
         <tbody>
           {rows.map((m) => (
             <tr key={m.model}>
-              <th scope="row">{m.model}</th>
+              <th scope="row" title={m.model}>
+                {modelName(models, m.model)}
+              </th>
               <td>{m.requests}</td>
               <td>{formatTokens(m.tokensIn)}</td>
               <td>{formatTokens(m.tokensCached)}</td>
               <td>{formatTokens(m.tokensCacheWrite)}</td>
               <td>{formatTokens(m.tokensOut)}</td>
-              <td>{formatUsd(m.usd)}</td>
+              <td>{formatCents(m.usd)}</td>
             </tr>
           ))}
         </tbody>
@@ -159,7 +162,7 @@ function Tokens({ spend }: { spend: SpendSummary }): JSX.Element | null {
               <td>{formatTokens(sum('tokensCached'))}</td>
               <td>{formatTokens(sum('tokensCacheWrite'))}</td>
               <td>{formatTokens(sum('tokensOut'))}</td>
-              <td>{formatUsd(rows.reduce((n, r) => n + r.usd, 0))}</td>
+              <td>{formatCents(rows.reduce((n, r) => n + r.usd, 0))}</td>
             </tr>
           </tfoot>
         ) : null}
@@ -180,8 +183,8 @@ function caveatOf(spend: SpendSummary): { short: string; long: string } {
   const all = metered + estimated + unpriced;
   if (all > 0 && metered === all) {
     return {
-      short: 'metered by the Lobstack Gateway',
-      long: 'Metered by the Lobstack Gateway; the same figures are in your Console.',
+      short: 'metered by your Lobstack account',
+      long: 'Metered by your Lobstack account; the same figures are on lobstack.ai.',
     };
   }
   const missing =
@@ -234,8 +237,8 @@ function Budgets(): JSX.Element {
               {p.budgetPaused ? <span className="chip chip--bad">paused</span> : null}
               <span className="budget__figures">
                 {capped
-                  ? `${formatUsd(p.spendMtdUsd)} of ${formatUsd(bot.budgetUsd)}`
-                  : `${formatUsd(p.spendMtdUsd)} — no cap`}
+                  ? `${formatCents(p.spendMtdUsd)} of ${formatCents(bot.budgetUsd)}`
+                  : `${formatCents(p.spendMtdUsd)} — no cap`}
               </span>
               {capped ? (
                 <span className="budget__track">
@@ -318,7 +321,7 @@ export function Spend(): JSX.Element {
         ) : (
           <>
             <section className="total">
-              <span className="total__usd">{formatUsd(spend.totalUsd)}</span>
+              <span className="total__usd">{formatCents(spend.totalUsd)}</span>
               <span className="total__caveat">
                 {spend.requests} request{spend.requests === 1 ? '' : 's'}
               </span>
@@ -344,7 +347,7 @@ export function Spend(): JSX.Element {
                 <p className="hint spend__side">
                   Includes the app's own model calls for these agents:{' '}
                   {side
-                    .map((s) => `${SOURCE_LABEL[s.source]}, ${s.requests} request${s.requests === 1 ? '' : 's'} (${formatUsd(s.usd)})`)
+                    .map((s) => `${SOURCE_LABEL[s.source]}, ${s.requests} request${s.requests === 1 ? '' : 's'} (${formatCents(s.usd)})`)
                     .join('; ')}
                   .
                 </p>
@@ -357,7 +360,7 @@ export function Spend(): JSX.Element {
                 total={spend.totalUsd}
                 rows={spend.byModel.map((m) => ({
                   key: m.model,
-                  label: m.model,
+                  label: modelName(state.models, m.model),
                   usd: m.usd,
                   note: `${m.requests} request${m.requests === 1 ? '' : 's'}`,
                 }))}

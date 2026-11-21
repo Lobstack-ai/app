@@ -17,7 +17,7 @@ import './link.css';
  * the app, and on a CDN that refuses framing it is a blank rectangle.
  *
  * When it cannot be shown, the tab says why and keeps the address and the
- * way out in front of the person: Open in Your Browser and Copy Link.
+ * way out in front of the person: Open in Your Browser and Copy link.
  */
 
 type State = { phase: 'loading' } | { phase: 'ready'; file: MethodResults['media.preview'] } | { phase: 'failed'; error: string };
@@ -88,7 +88,7 @@ export function LinkView({ url, error, onOpen, onCopy }: { url: string; error: s
                 <ArrowOut size={13} /> Open in Your Browser
               </button>
               <button type="button" className="btn btn--sm" onClick={onCopy}>
-                <CopyIcon size={13} /> Copy Link
+                <CopyIcon size={13} /> Copy link
               </button>
             </div>
           }

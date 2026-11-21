@@ -37,7 +37,7 @@ export function Group({
   /** Scrolled to by an old link (`settingsSections.ts`): rendered as `sx-<id>`. */
   id?: string;
   label?: string;
-  /** A pill at the right of the label: "Add Rule". */
+  /** A pill at the right of the label: "Add rule". */
   action?: ReactNode;
   /** One line under the card. */
   note?: ReactNode;

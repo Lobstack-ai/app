@@ -41,7 +41,7 @@ export function RestoreBar({
         </button>
         <button type="button" className="btn btn--sm" onClick={onRestore} disabled={busy}>
           {busy ? <Spinner /> : <Restore size={13} />}
-          Restore This Version
+          Restore this version
         </button>
       </span>
     </div>

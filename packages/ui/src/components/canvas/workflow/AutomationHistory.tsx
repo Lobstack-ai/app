@@ -156,7 +156,7 @@ export function HistoryList({
                 </span>
               </button>
               <button type="button" className="btn btn--sm hist__open" onClick={() => onOpenRun(e.workflowRunId)}>
-                Open Run
+                Open run
                 <ArrowOut size={12} />
               </button>
             </div>

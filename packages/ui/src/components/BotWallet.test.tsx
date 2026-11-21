@@ -11,13 +11,13 @@ const draw = (view: Parameters<typeof WalletPanel>[0]['view']): string =>
   );
 
 describe('a bot’s wallet', () => {
-  it('without a wallet, says so and offers Create Wallet', async () => {
+  it('without a wallet, says so and offers Create wallet', async () => {
     const view = await new FixtureTransport().request('wallet.get', { botId: 'bot_repo' });
     expect(view.wallet).toBeNull();
     const html = draw(view);
     expect(html).toContain('No wallet yet.');
-    expect(html).toContain('Create Wallet');
-    expect(html).not.toContain('Spending Rules');
+    expect(html).toContain('Create wallet');
+    expect(html).not.toContain('Spending rules');
   });
 
   it('with a wallet, shows the address, balances, rules and a verified payment with its transaction', async () => {
@@ -35,7 +35,7 @@ describe('a bot’s wallet', () => {
     // The rules, as the form's values.
     for (const v of ['1', '5', '0.1', '0.25']) expect(html).toContain(`value="${v}"`);
     expect(html).toContain('Scheduled runs may spend per day');
-    expect(html).toContain('Save Rules');
+    expect(html).toContain('Save rules');
 
     // Today, and the payments: verified with its link, refused with its reason.
     expect(html).toContain('$0.06');

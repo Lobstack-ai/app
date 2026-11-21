@@ -137,9 +137,9 @@ export function vendorKeys(view: ProviderView | null): VendorKey[] {
 export function lockReason(view: ProviderView | null): string | null {
   if (!view?.overridden) return null;
   return (
-    `A launch flag or the HARNESS_ENGINE environment variable is holding this daemon on ` +
+    `A launch flag or the HARNESS_ENGINE environment variable is holding Lobstack on ` +
     `“${view.engine}”. That wins over anything chosen here, so the choice below is read-only ` +
-    `until the flag is removed and the daemon restarted.`
+    `until the flag is removed and Lobstack restarted.`
   );
 }
 

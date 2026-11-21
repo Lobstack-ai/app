@@ -227,7 +227,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
             }
             onClick={() => void actions.ask('message.markDecision', { messageId: message.id, decided: !message.decidedAt })}
           >
-            {message.decidedAt ? 'Unmark Decision' : 'Mark as Decision'}
+            {message.decidedAt ? 'Unmark decision' : 'Mark as Decision'}
           </button>
         ) : null}
       </header>

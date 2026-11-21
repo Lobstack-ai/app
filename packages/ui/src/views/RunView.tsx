@@ -268,8 +268,8 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
 
         <p className="hint hint--strong">
           {t.costLabel === 'metered'
-            ? 'Every price here is the Lobstack Gateway’s own metered figure, the same one in your Console. '
-            : 'A price marked estimated is worked out from published per-token rates. Only the Lobstack Gateway’s own figures are marked metered. '}
+            ? 'Every price here is your Lobstack account’s own metered figure, the same one on lobstack.ai. '
+            : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
           The total is the same figure Spend adds up.
         </p>
       </div>

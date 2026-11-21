@@ -34,7 +34,7 @@ describe('the palette', () => {
       'Runs',
       'Spend',
       'Performance',
-      'Jobs',
+      'Background tasks',
       'Settings',
     ]);
   });

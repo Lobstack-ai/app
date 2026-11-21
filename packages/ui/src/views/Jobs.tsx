@@ -25,15 +25,15 @@ export function Jobs(): JSX.Element {
   return (
     <div className="page page--narrow">
       <header className="page__head">
-        <h1 className="page__title">Jobs</h1>
+        <h1 className="page__title">Background tasks</h1>
         <p className="page__sub">Work handed to an agent to plan, do in the background and bring back for review.</p>
       </header>
       <div className="page__body">
         {jobs !== null && jobs.length === 0 ? (
           <EmptyState
             glyph={<Timeline />}
-            title="Nothing delegated yet."
-            note="Turn on Delegate under the message box and describe the task. The agent proposes a plan, you approve it, it works in the background, and the result comes back here and in the conversation for you to accept."
+            title="Nothing in the background yet."
+            note="Choose Run in the background under the message box and describe the task. The agent proposes a plan, you approve it, it works in the background, and the result comes back here and in the conversation for you to accept."
           />
         ) : null}
         {open.map((j) => (

@@ -235,8 +235,8 @@ function RunLedger(): JSX.Element {
 
         <p className="hint hint--strong">
           {state.engine === 'lobstack'
-            ? 'Runs on the Lobstack Gateway are metered and tagged with their client, so the same split is in your Console. A cost marked estimated was worked out from published rates.'
-            : 'These costs are estimated from published per-token rates, not a bill. The client is recorded here; only the Lobstack Gateway also tags it on its own ledger.'}{' '}
+            ? 'Runs on your Lobstack account are metered and tagged with their client, so the same split is on lobstack.ai. A cost marked estimated was worked out from published rates.'
+            : 'These costs are estimated from published per-token rates, not a bill. The client is recorded here; only runs on your Lobstack account are also tagged on its own ledger.'}{' '}
           Set who a workspace&rsquo;s runs are billed to in Settings, or per agent in its profile.
         </p>
       </div>

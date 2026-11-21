@@ -88,7 +88,7 @@ function Panel(): JSX.Element {
     }
   }, [actions, thread, bot]);
 
-  // "New Terminal" from the menu or the palette.
+  // "New terminal" from the menu or the palette.
   useEffect(() => {
     if (t.wantNew !== lastWant.current && loaded && !problem) {
       lastWant.current = t.wantNew;

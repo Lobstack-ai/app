@@ -6,7 +6,7 @@ import type { Approval } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { ApprovalCard, plainFields } from './ApprovalCard.js';
+import { ApprovalCard, moneyValue, plainFields } from './ApprovalCard.js';
 
 /**
  * Simple mode's approval card: the fields a person decides on, in plain
@@ -114,11 +114,12 @@ describe('a call that is not a message, in simple mode', () => {
 });
 
 describe('the same card in advanced mode', () => {
-  it('is what it always was: the raw target and the Arguments block', () => {
+  it('keeps the raw target on the card, shows the labelled fields, and folds the Arguments block (A-06)', () => {
     const html = render(email, false);
     expect(html).toContain('resend/send-email');
-    expect(html).toContain('>Arguments<');
-    expect(html).not.toContain('Show details');
+    expect(html).toContain('apr__plain');
+    expect(html).toContain('Show details');
+    expect(html).not.toContain('>Arguments<');
   });
 });
 
@@ -132,6 +133,19 @@ describe('the fields, for other kinds of call', () => {
   it('a Slack post names the channel as To', () => {
     const fields = plainFields('post_message', { channel: '#finance', text: 'Payouts reconciled.' });
     expect(fields.map((f) => f.label)).toEqual(['To', 'Message']);
+  });
+
+  it('a Stripe amount is said as money, with its currency, and the currency row goes', () => {
+    expect(plainFields('create_refund', { charge: 'ch_1', amount: 48000, currency: 'usd' }, 'stripe')).toEqual([
+      { label: 'Charge', value: 'ch_1', long: false },
+      { label: 'Amount', value: '$480.00 USD', long: false },
+    ]);
+  });
+
+  it('a zero-decimal currency is not divided, and an uncertain unit is left alone', () => {
+    expect(moneyValue('amount', 5000, { currency: 'jpy' }, 'stripe')).toBe('¥5,000 JPY');
+    expect(moneyValue('amount', 48000, { currency: 'usd' }, 'shopify')).toBeNull();
+    expect(moneyValue('price_cents', 1999, {})).toBe('$19.99 USD');
   });
 
   it('anything else is its arguments with plain labels', () => {

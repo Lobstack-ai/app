@@ -75,7 +75,7 @@ describe('an approval card on a shared server', () => {
     const html = render(<ApprovalCard approval={approval()} />, asBrandon);
     expect(html).toContain('Only Maaz can approve this. You can deny it or stop the run.');
     expect(button(html, 'Approve')).toContain('disabled');
-    expect(button(html, 'Allow in this conversation')).toContain('disabled');
+    expect(button(html, 'Approve and remember…')).toContain('disabled');
     // Deny stays open to everyone.
     expect(button(html, 'Deny')).not.toContain('disabled');
     expect(html).toContain('Started by Maaz');

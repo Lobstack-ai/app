@@ -491,8 +491,10 @@ export function ThreadView(): JSX.Element {
           What the bot changed on this thread's branch, once it has changed
           anything. Absent otherwise: a chip reading "0 files" on every
           conversation would be noise on the ones that never touch code.
+          Not in Simple (UX sweep A-33): "3 files +10 −4" is a developer's
+          reading; the conversation itself says what the agent did.
         */}
-        {changesSummary(branch.changes) ? (
+        {!simple && changesSummary(branch.changes) ? (
           <button
             type="button"
             className="thread-head__chip thread-head__chip--changes"
@@ -512,8 +514,14 @@ export function ThreadView(): JSX.Element {
         ) : null}
         {/* Keyed: the name field seeds from the thread's title, and a title
             that arrives later (or a switch to another thread) must reseed it. */}
-        <SaveAsSkill key={`${thread.id}:${title}:skill`} threadId={thread.id} title={title} />
-        <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
+        {/* Advanced only (A-33). Simple keeps one way to make a schedule, the
+            Automations page, and skills come from the agent's suggestions. */}
+        {simple ? null : (
+          <>
+            <SaveAsSkill key={`${thread.id}:${title}:skill`} threadId={thread.id} title={title} />
+            <SaveAsRoutine key={`${thread.id}:${title}`} threadId={thread.id} title={title} />
+          </>
+        )}
       </TopBarActions>
 
       {/*

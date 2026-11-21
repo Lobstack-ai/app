@@ -35,7 +35,7 @@ export function routineWhen(
   zone: string | null = null,
 ): Words {
   if (!r.scheduleCron) {
-    return { headline: 'Only when you run it', detail: 'No schedule. It waits for Run Now.' };
+    return { headline: 'Only when you run it', detail: 'No schedule. It waits for Run now.' };
   }
   const parts: string[] = [];
   if (!r.enabled) parts.push('Off, so it will not run until it is turned on');
@@ -158,13 +158,13 @@ export const CATCH_UP: Array<{ value: CatchUpPolicy; label: string; line: string
   },
   {
     value: 'once',
-    label: 'Run Once',
+    label: 'Run once',
     headline: 'Runs once when the computer wakes',
     line: 'However many it missed, it catches up with a single run.',
   },
   {
     value: 'all',
-    label: 'Run All',
+    label: 'Run all',
     headline: 'Runs every one it missed',
     line: 'One after another when the computer wakes, up to a limit.',
   },

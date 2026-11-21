@@ -34,9 +34,9 @@ describe('a routine’s recipe', () => {
       at = i;
     }
     // Read first: the run buttons are there and no editor is.
-    expect(out).toContain('Run Now');
-    expect(out).toContain('Dry Run');
-    expect(out).not.toContain('Split Into Steps');
+    expect(out).toContain('Run now');
+    expect(out).toContain('Dry run');
+    expect(out).not.toContain('Split into steps');
   });
 
   it('a workflow lists its steps, the bot that differs, and the steps that ask differently', async () => {
@@ -56,7 +56,7 @@ describe('a routine’s recipe', () => {
 });
 
 describe('a trigger’s recipe', () => {
-  it('says what wakes it, that nobody is watching, and its limits; Test instead of Run Now', async () => {
+  it('says what wakes it, that nobody is watching, and its limits; Test instead of Run now', async () => {
     const { wrap, actions } = await setup();
     // Triggers are not in the bootstrap; the tab asks for them when it opens before the Triggers page has.
     await actions.refreshTriggers();
@@ -69,7 +69,7 @@ describe('a trigger’s recipe', () => {
     expect(out).toContain('#ops');
     expect(out).toContain('Test');
     expect(out).not.toContain('IF MISSED');
-    expect(out).not.toContain('Run Now');
+    expect(out).not.toContain('Run now');
   });
 });
 
@@ -189,10 +189,10 @@ describe('the live workflow run', () => {
     expect(out).toContain('Open');
     // The step that has not started shows what it will do.
     expect(out).toContain('Draft a short email.');
-    expect(out).not.toContain('Resume From Here');
+    expect(out).not.toContain('Resume from here');
   });
 
-  it('a failed run offers Resume From Here on the failed step, and no Cancel', () => {
+  it('a failed run offers Resume from here on the failed step, and no Cancel', () => {
     const out = draw({
       ...base,
       status: 'failed',
@@ -200,7 +200,7 @@ describe('the live workflow run', () => {
       state: [base.state[0]!, { ...base.state[1]!, status: 'failed', pendingApprovals: 0, summary: 'Leads was renamed to Pipeline.' }, base.state[2]!],
     });
     expect(out).toContain('Leads was renamed to Pipeline.');
-    expect(out).toContain('Resume From Here');
+    expect(out).toContain('Resume from here');
     expect(out).not.toContain('Cancel');
   });
 

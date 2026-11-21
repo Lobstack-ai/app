@@ -54,10 +54,10 @@ export const SECTIONS: readonly Section[] = [
   {
     id: 'activity',
     label: 'Activity',
-    holds: 'Runs, jobs, spend, performance and tables',
+    holds: 'Runs, background tasks, spend, performance and tables',
     pages: [
       { kind: 'runs', label: 'Runs' },
-      { kind: 'jobs', label: 'Jobs' },
+      { kind: 'jobs', label: 'Background tasks' },
       { kind: 'spend', label: 'Spend' },
       { kind: 'performance', label: 'Performance' },
       { kind: 'tables', label: 'Tables' },

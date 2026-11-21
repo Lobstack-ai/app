@@ -210,7 +210,7 @@ function UsageGroup(): JSX.Element {
           hint="Plans, billing and included usage on lobstack.ai"
           control={
             <Pill onClick={openPricing}>
-              Manage Plan
+              Manage plan
               <ArrowOut size={11} />
             </Pill>
           }

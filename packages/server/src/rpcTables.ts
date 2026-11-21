@@ -80,7 +80,7 @@ export const tableHandlers: { [M in Methods]: Handler<M> } = {
       steps: deps.store.steps.listByRun(run.id),
       toolCalls: deps.store.toolCalls.listByRun(run.id),
       approvals: deps.store.approvals.listByRun(run.id),
-      botName: (id) => deps.store.bots.get(id)?.name ?? 'A removed agent',
+      botName: (id) => deps.store.bots.get(id)?.name ?? 'A deleted agent',
     });
   },
 

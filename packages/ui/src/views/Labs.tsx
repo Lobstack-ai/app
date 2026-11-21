@@ -97,7 +97,7 @@ export function DesktopControlGroup(): JSX.Element {
             Or press <kbd className="kbd">Ctrl</kbd> <kbd className="kbd">Alt</kbd> <kbd className="kbd">Esc</kbd> in any app
           </>
         }
-        control={<Pill onClick={() => void actions.ask('computer.stop', {})}>Stop Now</Pill>}
+        control={<Pill onClick={() => void actions.ask('computer.stop', {})}>Stop now</Pill>}
       />
       <Row
         name="What agents did"

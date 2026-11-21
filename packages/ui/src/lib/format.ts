@@ -117,3 +117,21 @@ export function roleLine(role: string | null | undefined): string {
   const text = (role ?? '').trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
 }
+
+/**
+ * Money on a summary (Spend, Performance): dollars and cents, the way a bill
+ * reads (UX sweep A-40: "$0.0061" was a figure for engineers). An amount under
+ * a cent says so rather than rounding to $0.00, which would read as free. The
+ * exact figure stays on each run's own receipt (core `formatUsd`).
+ */
+export function formatCents(usd: number | null | undefined): string {
+  if (usd === null || usd === undefined || !Number.isFinite(usd)) return '—';
+  if (usd === 0) return '$0.00';
+  if (usd > 0 && usd < 0.005) return '<$0.01';
+  return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** A model's display name when the account knows it ("Claude Sonnet 4.5"), else its id. */
+export function modelName(models: ReadonlyArray<{ id: string; name: string }>, id: string): string {
+  return models.find((m) => m.id === id)?.name || id;
+}

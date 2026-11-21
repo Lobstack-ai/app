@@ -47,7 +47,7 @@ describe('reordering', () => {
     expect(ids(moveStep(steps, 9, 0))).toEqual(['a', 'b', 'c', 'd']);
   });
 
-  it('Move Up and Move Down are one place, and stop at the ends', () => {
+  it('Move up and Move down are one place, and stop at the ends', () => {
     expect(ids(moveBy(steps, 'c', -1))).toEqual(['a', 'c', 'b', 'd']);
     expect(ids(moveBy(steps, 'c', 1))).toEqual(['a', 'b', 'd', 'c']);
     expect(ids(moveBy(steps, 'a', -1))).toEqual(['a', 'b', 'c', 'd']);

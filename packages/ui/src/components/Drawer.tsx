@@ -498,8 +498,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             />
           </label>
           <p className="hint">
-            Suggestions and the short record of each finished job use {bot.name}’s light model. It stops for the day at
-            this amount. 0 turns it off. These three save with Save changes.
+            Nex writes the suggestions and the short record of each finished job, on {bot.name}’s smallest model. It
+            stops for the day at this amount. 0 turns it off. These three save with Save changes.
           </p>
         </Section>
       ) : null}

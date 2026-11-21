@@ -70,7 +70,7 @@ describe('a request for help, in the window', () => {
     expect(narrow.toasts).toEqual(['Ledger needs you in its browser.']);
   });
 
-  it('shows a human check with Continue as the one primary action, and Skip instead of Not Now', async () => {
+  it('shows a human check with Continue as the one primary action, and Skip instead of Not now', async () => {
     const { wrap } = await setup();
     browserHelp.put(
       request({
@@ -84,12 +84,12 @@ describe('a request for help, in the window', () => {
     expect(html).toContain('Ledger needs a human check');
     expect(html).toContain('clutch.co wants a human check — complete it in the browser here, then Continue.');
     expect(html).toContain('Skip');
-    expect(html).not.toContain('Not Now');
+    expect(html).not.toContain('Not now');
     expect(html).toMatch(/btn--primary"[^>]*>Continue</);
     expect(html).toContain('never answers these itself');
     // No window opened by itself, so the card never points at one.
     expect(html).not.toContain('window that opened');
-    expect(html).toContain('Press Take Over to do it yourself');
+    expect(html).toContain('Press Take over to do it yourself');
   });
 
   it('hears a request once, though the list on start repeats the event', () => {
@@ -100,17 +100,17 @@ describe('a request for help, in the window', () => {
     expect(opened).toHaveLength(1);
   });
 
-  it('shows the request on the page with Take Over first, then clears it when it ends', async () => {
+  it('shows the request on the page with Take over first, then clears it when it ends', async () => {
     const { wrap } = await setup();
     const r = request();
     browserHelp.put(r);
     let html = wrap(<BrowserTab botId={BROWSING_BOT} />);
     expect(html).toContain('Ledger needs you');
     expect(html).toContain('The bank wants the code it texted you.');
-    expect(html).toContain('Not Now');
-    expect(html).toMatch(/btn--primary[^"]*"[^>]*>.*?Take Over/);
+    expect(html).toContain('Not now');
+    expect(html).toMatch(/btn--primary[^"]*"[^>]*>.*?Take over/);
     expect(html).toContain('Waiting · 10 min left');
-    // One primary action: the bar's own Take Over steps down while the request offers it.
+    // One primary action: the bar's own Take over steps down while the request offers it.
     expect(html).not.toMatch(/btab__take btn--primary/);
     expect(wrap(<BrowserHelpChip botId={BROWSING_BOT} />)).toContain('Needs you');
 

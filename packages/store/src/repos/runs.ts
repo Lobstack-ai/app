@@ -87,7 +87,8 @@ export function makeRunRepo(db: Database): RunRepo {
    * call makes it estimated, and a run with no model call has no label.
    */
   const ledgerStmt = db.prepare(
-    `SELECT r.*, COALESCE(b.name, r.bot_id) AS bot_name,
+    `SELECT r.*, COALESCE(b.name, 'A deleted agent') AS bot_name,
+            (SELECT t.title FROM thread t WHERE t.id = r.thread_id) AS thread_title,
             (SELECT COUNT(*) FROM step s WHERE s.run_id = r.id) AS step_count,
             (SELECT COUNT(*) FROM step s
               WHERE s.run_id = r.id AND s.model IS NOT NULL AND s.model <> '') AS model_steps,
@@ -210,7 +211,7 @@ export function makeRunRepo(db: Database): RunRepo {
         bot_id: f.botId ?? null,
         status: f.status ?? null,
         no_client: f.client === null ? 1 : 0,
-      }) as Array<RunRow & { bot_name: string; step_count: number; model_steps: number; metered_steps: number }>;
+      }) as Array<RunRow & { bot_name: string; thread_title: string | null; step_count: number; model_steps: number; metered_steps: number }>;
       const wantTag = typeof f.client === 'string' ? clientTagFor(f.client) : null;
       return rows
         .filter((r) => (typeof f.client === 'string' ? clientTagFor(r.client) === wantTag : true))
@@ -231,7 +232,9 @@ export function makeRunRepo(db: Database): RunRepo {
             costLabel:
               r.model_steps === 0 ? 'none' : r.metered_steps === r.model_steps ? 'metered' : 'estimated',
             steps: r.step_count,
-            prompt: (run.prompt.split('\n')[0] ?? '').slice(0, 200),
+            /* A run with no prompt of its own (a schedule's, an event's) is named
+               by its conversation, never "A task" (UX sweep A-45). */
+            prompt: ((run.prompt.split('\n')[0] ?? '').trim() || (r.thread_title ?? '').trim()).slice(0, 200),
           };
         });
     },

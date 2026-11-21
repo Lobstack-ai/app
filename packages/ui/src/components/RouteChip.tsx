@@ -31,8 +31,8 @@ export function RouteChip({ message }: { message: Message }): JSX.Element {
     });
 
   const items: MenuItem[] = [
-    ...(intent !== 'chat' ? [{ label: 'Answer Here Instead', onSelect: () => reroute('chat') }] : []),
-    ...(intent !== 'delegate' ? [{ label: 'Delegate It', onSelect: () => reroute('delegate') }] : []),
+    ...(intent !== 'chat' ? [{ label: 'Answer here instead', onSelect: () => reroute('chat') }] : []),
+    ...(intent !== 'delegate' ? [{ label: 'Delegate it', onSelect: () => reroute('delegate') }] : []),
     ...CREATE_KINDS.filter((k) => !(intent === 'create' && k === kind)).map((k) => ({
       label: makeLabel(k),
       onSelect: () => reroute('create', k),

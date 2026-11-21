@@ -241,7 +241,7 @@ export function openStore(opts: OpenStoreOptions): Store {
         const sideUsd = ledger.sideByBot.get(botId) ?? 0;
         return {
           botId,
-          botName: names.get(botId) ?? 'A removed agent',
+          botName: names.get(botId) ?? 'A deleted agent',
           usd: (toMicros(r?.usd ?? 0) + toMicros(sideUsd)) / 1_000_000,
           runs: r?.runs ?? 0,
           requests: ledger.requestsByBot.get(botId) ?? 0,

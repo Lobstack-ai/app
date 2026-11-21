@@ -1,4 +1,4 @@
-/** Open or closed: the Help → Keyboard Shortcuts sheet. A store of one flag. */
+/** Open or closed: the Help → Keyboard shortcuts sheet. A store of one flag. */
 type Listener = () => void;
 
 class ShortcutsSheet {

@@ -651,11 +651,11 @@ export function Composer(): JSX.Element {
               type="button"
               className={`composer__mode${delegating ? ' is-on' : ''}`}
               aria-pressed={delegating}
-              title="Hand this off as a job: a plan to approve, then work in the background, then a result to review"
+              title="Hand this off as a background task: a plan to approve, then work in the background, then a result to review"
               onClick={() => setDelegating((v) => !v)}
             >
               {/* Says what it does: "Delegate" read as a setting nobody had explained. */}
-              Run as a job
+              Run in the background
             </button>
           ) : null}
           {bot && !simple && !isChannel && engineHasEffort(state.engine) ? (
