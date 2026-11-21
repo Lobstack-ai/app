@@ -533,8 +533,7 @@
 }
 
 .shs__dot.is-bad {
-  background: transparent;
-  border: 1px dashed var(--danger);
+  background: var(--danger);
 }
 
 .shs__line {

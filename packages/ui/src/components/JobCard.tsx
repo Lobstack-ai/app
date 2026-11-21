@@ -73,7 +73,15 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
    */
   const asking = job.status === 'awaiting_plan' && !compact;
   const decidePlan = (action: 'approve' | 'cancel', plan?: JobPlan): Promise<void> =>
-    act(() => actions.ask('job.decidePlan', { jobId: job.id, action, ...(plan ? { plan } : {}) }));
+    act(async () => {
+      const done = await actions.ask('job.decidePlan', { jobId: job.id, action, ...(plan ? { plan } : {}) });
+      // A plan's yes says so the way a tool's does (toastApproved): it used to
+      // vanish silently while the Approvals count stayed put.
+      if (done !== null && action === 'approve') {
+        for (const t of actions.store.getSnapshot().toasts) if (t.mark === 'approved') actions.store.dismissToast(t.id);
+        actions.store.toast('info', `Approved: ${job.title}`, { label: 'Watch it work', run: openWork }, 'approved');
+      }
+    });
 
   return (
     <section

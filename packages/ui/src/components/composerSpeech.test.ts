@@ -50,11 +50,13 @@ describe('the speech status line', () => {
     expect(phone).not.toMatch(/\.composer__speech[^{]*\{[^}]*display:\s*none/);
   });
 
-  /* Listening is the one saturated state in the product; it comes from the
-     palette so it cannot drift from the button it describes. */
-  it('takes its colour from the danger token, not a literal', () => {
-    expect(rule('.composer__speech.is-listening')).toContain('var(--danger)');
-    expect(rule('.composer__mic.is-listening')).toContain('var(--danger)');
+  /* Listening comes from the palette so it cannot drift from the button it
+     describes -- and it is ink, not the red: red means an error or
+     something that can't be undone (2026-11-19), and listening is neither. */
+  it('takes its colour from the ink token, not the red or a literal', () => {
+    expect(rule('.composer__speech.is-listening')).toContain('var(--text)');
+    expect(rule('.composer__mic.is-listening')).toContain('var(--text)');
+    expect(rule('.composer__mic.is-listening')).not.toContain('var(--danger)');
     expect(css).not.toMatch(/#da3633/i);
   });
 });

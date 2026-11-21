@@ -346,7 +346,12 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
    */
   const [menu, setMenu] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
   const [confirm, setConfirm] = useState<{ x: number; y: number; target: RailTarget } | null>(null);
-  const [busy, setBusy] = useState(false);
+
+  /* Deleting an agent also stops its schedules: say how many, so nothing stops unnoticed. */
+  const scheduledFor = (botId: string): string => {
+    const n = state.routines.filter((r) => r.botId === botId && r.enabled).length;
+    return n === 0 ? '' : ` Its ${n === 1 ? 'schedule stops' : `${n} schedules stop`} too.`;
+  };  const [busy, setBusy] = useState(false);
 
   // Closed, and the item it ran left focus nowhere: back to the row it was opened from.
   useEffect(() => {
@@ -755,7 +760,11 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               label: menu.target.kind === 'bot' ? 'Delete agent' : 'Delete team',
               danger: true,
               glyph: <Trash />,
-              onSelect: () => setConfirm({ x: menu.x, y: menu.y, target: menu.target }),
+              onSelect: () => {
+                // The confirm names how many schedules stop; make sure they are loaded.
+                if (menu.target.kind === 'bot') void actions.refreshRoutines();
+                setConfirm({ x: menu.x, y: menu.y, target: menu.target });
+              },
             },
           ]}
         />
@@ -773,6 +782,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               <>
                 Delete <strong>{confirm.target.name}</strong>? Its past conversations stay, but it
                 stops running and answering.
+                {scheduledFor(confirm.target.id)}
               </>
             ) : (
               <>

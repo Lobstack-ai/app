@@ -60,13 +60,12 @@ const LOBSTACK = {
     '--text': '#f4f4f5',
     '--text-muted': '#a1a1aa',
     /*
-     * No red and no amber (2026-10-14, the same rule as the website): failed
-     * is ink-2 with a dashed edge, waiting is ink in a breathing outline, and
-     * the one hue is gold for a person's yes. The names stay so every
-     * stylesheet that says "danger" or "warn" follows. calm.test.ts holds the
-     * rest of the rule (no red or green anywhere in a dark block).
+     * No amber and no green (2026-10-14): waiting is ink in a breathing
+     * outline, and gold is a person's yes. One restrained red since
+     * 2026-11-19, for true errors only: Failed, deletes, "This can't be
+     * undone." calm.test.ts holds the rest (red only as --danger).
      */
-    '--danger': '#a3a6ad',
+    '--danger': '#e5675e',
     '--warn': '#f2f2f3',
     '--yes': '#d9b779',
   },
@@ -78,7 +77,7 @@ const LOBSTACK = {
     '--border-strong': '#c8c8cc',
     '--text': '#0f0f10',
     '--text-muted': '#5c5c60',
-    '--danger': '#5c5c60',
+    '--danger': '#b42e27',
     '--warn': '#0f0f10',
     '--yes': '#d9b779',
   },

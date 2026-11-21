@@ -1,7 +1,7 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { ReportContext } from '@harness/core';
 import { ReportDialog } from './ReportDialog.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 
 /**
  * The window's last line of defence.
@@ -43,13 +43,17 @@ export function Broken({ error, componentStack }: { error: Error; componentStack
   return (
     <div className="app app--booting">
       <div className="boot">
-        <LobMascot size={64} colour="neutral" expression="stuck" label="" />
+        <LobstackMark size={48} />
         <p className="boot__text">Something on this screen stopped working.</p>
-        <pre className="boot__output">{error.message || error.name}</pre>
         <p className="boot__detail">
           Reloading the window usually fixes it. Your agents and threads are kept by the workspace, not by this
           window, so they are not affected.
         </p>
+        {/* The plain sentence first; the error is for the report, folded away. */}
+        <details className="boot__details">
+          <summary>Details</summary>
+          <pre className="boot__output">{error.message || error.name}</pre>
+        </details>
         <div className="boot__actions">
           <button type="button" className="btn btn--primary" onClick={() => globalThis.location?.reload()}>
             Reload

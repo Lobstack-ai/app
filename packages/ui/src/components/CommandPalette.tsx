@@ -21,7 +21,6 @@ import { codeContext, toggleCanvas } from '../lib/codeContext.js';
 import { roleLine } from '../lib/format.js';
 import { fuzzyScore } from '../lib/fuzzy.js';
 import { approveNextCandidate, approveNextHint, stillWaiting } from '../lib/approveNext.js';
-import { toastApproved } from './ApprovalCard.js';
 import { appItems } from '../lib/appsCatalog.js';
 import { ConnectorTile } from './ConnectorIcon.js';
 
@@ -148,28 +147,32 @@ export function paletteGroups(
   ): Entry => ({ id: `action-${id}`, label, hint, glyph: glyph(icon), run, ...(kbd ? { kbd } : {}) });
 
   /*
-   * UX 23: "Approve next" names the request it approves, in the card's own
-   * plain sentence, and approves that one by its id or nothing at all.
+   * "Review next" (UX plan, phase 0): names the newest request waiting, in the
+   * card's own plain sentence, and OPENS that card on Approvals with the
+   * keyboard on it. It never decides anything from here: a palette row shows
+   * one line, and a payment or a send that can't be undone deserves the whole
+   * card (its amount, its recipient, its "This can't be undone.") before a
+   * yes. Typing "pay" used to find this row first and approve a payout in two
+   * keystrokes without showing it.
    */
   const next = approveNextCandidate(state);
   const approveNext: Entry[] = next
     ? [
         {
-          id: `action-approve-next-${next.id}`,
-          label: `Approve: ${next.intention}`,
+          id: `action-review-next-${next.id}`,
+          label: `Review: ${next.intention}`,
           hint: approveNextHint(next, state.bots.find((b) => b.id === next.botId)?.name, state.pendingApprovals.length),
           glyph: <BotSigil id={next.botId} name={state.bots.find((b) => b.id === next.botId)?.name} size={24} />,
-          keywords: ['approve next', 'yes', 'allow'],
+          keywords: ['approve next', 'review next', 'yes', 'allow'],
           full: true,
           run: () => {
             const still = stillWaiting(actions.store.getSnapshot(), next.id);
             if (!still) {
-              actions.store.toast('info', 'That request was already answered. Nothing was approved.');
+              actions.store.toast('info', 'That request was already answered.');
+              actions.setView({ kind: 'approvals' });
               return;
             }
-            void actions.decide(still.id, 'approve_once').then((ok) => {
-              if (ok) toastApproved(actions, still);
-            });
+            actions.setView({ kind: 'approvals', focus: still.id });
           },
         },
       ]

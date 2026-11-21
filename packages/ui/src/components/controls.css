@@ -167,6 +167,10 @@
   position: fixed;
   z-index: 50;
   width: 280px;
+  /* Floating over the page, a see-through tint let the badges and avatars
+     under it show through: the tint sits on a solid card. */
+  background: linear-gradient(var(--danger-quiet), var(--danger-quiet)), var(--surface-raised);
+  border: 1px solid var(--danger-line);
   box-shadow: var(--shadow-pop);
   animation: menu-in var(--dur) var(--ease);
 }

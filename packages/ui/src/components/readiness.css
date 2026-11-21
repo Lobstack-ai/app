@@ -85,8 +85,7 @@
 }
 
 .ready__dot--block {
-  background: transparent;
-  border: 1px dashed var(--danger);
+  background: var(--danger);
 }
 
 /* ---------------------------------------------------------------- */

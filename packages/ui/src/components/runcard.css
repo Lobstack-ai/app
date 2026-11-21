@@ -98,8 +98,9 @@
 }
 
 .run__stop:hover {
-  background: var(--danger-quiet);
-  color: var(--danger);
+  /* Stopping is a normal thing to do, not a failure: no red. */
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .run__error {
@@ -175,8 +176,7 @@
 }
 
 .step__kind--error {
-  background: transparent;
-  border: 1px dashed var(--danger);
+  background: var(--danger);
   opacity: 1;
 }
 

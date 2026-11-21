@@ -167,7 +167,11 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
     .find((x) => x.repo);
 
   if (worked && documented) return null;
-  const done = [engine, worked, documented].filter(Boolean).length;
+  // One list, so the count can never disagree with the steps shown (it said
+  // "1 of 3" over four steps). Choosing a job is done once an agent exists.
+  const hasAgent = bots.length > 0;
+  const steps = [engine, hasAgent, worked, documented];
+  const done = steps.filter(Boolean).length;
 
   return (
     <section className="gs" aria-label="Getting started">
@@ -175,7 +179,7 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
         <div>
           <h2 className="gs__heading">Get your first real piece of work done</h2>
           <p className="gs__sub">
-            {done} of 3 done. Setup ends when an agent has finished a task with its tools — not when it has said hello.
+            {done} of {steps.length} done. Setup ends when an agent has finished a task with its tools — not when it has said hello.
           </p>
         </div>
         <button type="button" className="btn btn--quiet btn--sm" onClick={onHide}>
@@ -215,11 +219,11 @@ function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; on
           connector it works best with on its own screen (FirstBot.tsx).
         */}
         <Step
-          done={worked}
+          done={hasAgent}
           title="Choose what you want help with"
           detail={
-            worked
-              ? 'An agent has done real work here.'
+            hasAgent
+              ? `${bots.length === 1 ? 'An agent is' : `${bots.length} agents are`} ready to work.`
               : 'Each one gives you an agent that already knows the job, and a first task to try.'
           }
         >
@@ -442,7 +446,7 @@ function NeedsYouLoading({ rows }: { rows: number }): JSX.Element {
   );
 }
 
-function NeedsYou({ needs }: { needs: ReturnType<typeof useNeedsYou> }): JSX.Element {
+function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeedsYou>; guided?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const { approvals, shown, blocked, paused, missed, checks, improvements, improvementTotal, total, fixes, loaded } = needs;
@@ -463,9 +467,12 @@ function NeedsYou({ needs }: { needs: ReturnType<typeof useNeedsYou> }): JSX.Ele
           title="No agents yet"
           note="An agent does one job for you, and asks before anything that matters goes out."
           action={
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => actions.setView({ kind: 'first_bot' })}>
-              Choose what you want help with
-            </button>
+            // The getting-started card above already offers the jobs: one call to action, not two.
+            guided ? undefined : (
+              <button type="button" className="btn btn--primary btn--sm" onClick={() => actions.setView({ kind: 'first_bot' })}>
+                Choose what you want help with
+              </button>
+            )
           }
         />
       ) : total === 0 && fixes === 0 ? (
@@ -910,7 +917,7 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
 
           <div className="home">
             <div className="home__main">
-              <NeedsYou needs={needs} />
+              <NeedsYou needs={needs} guided={Boolean(data && !hidden && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0))} />
               <WorkingNow runs={data?.working} loadingRows={layout.working} />
               <RunList
                 title="Since you were away"

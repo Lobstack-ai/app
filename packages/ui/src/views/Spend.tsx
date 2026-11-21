@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { describeSaving, formatUsd, usdToCredits } from '@harness/core';
+import { describeSaving, formatUsd } from '@harness/core';
 import type { SavingDescription, SpendSummary } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor } from '../state/store.js';
@@ -319,7 +319,6 @@ export function Spend(): JSX.Element {
           <>
             <section className="total">
               <span className="total__usd">{formatUsd(spend.totalUsd)}</span>
-              <span className="total__credits">{usdToCredits(spend.totalUsd)} credits</span>
               <span className="total__caveat">
                 {spend.requests} request{spend.requests === 1 ? '' : 's'}
               </span>
