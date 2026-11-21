@@ -1,6 +1,6 @@
 {
   "name": "@harness/store",
-  "version": "0.11.25",
+  "version": "0.11.26",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
