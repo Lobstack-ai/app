@@ -1,7 +1,7 @@
 {
   "name": "agent-harness",
   "private": true,
-  "version": "0.11.25",
+  "version": "0.11.26",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {
