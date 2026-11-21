@@ -104,6 +104,7 @@ import type { ThreadImage } from './outputs/design.js';
 import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
+import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -697,6 +698,12 @@ export class Orchestrator {
        * for a bot's `run_routine`. Absent: that tool is not offered.
        */
       runRoutine?: (routineId: Id, startedBy: string | null) => Promise<{ runId: Id }>;
+      /**
+       * Undo for files (checkpoints.ts): the working copy is snapshotted before
+       * a run's first `shell`, `edit_file` or `write_file`, and again when it
+       * ends. Absent: no Undo, and every tool runs exactly as before.
+       */
+      checkpoints?: Checkpoints | null;
     },
   ) {}
 
@@ -2250,6 +2257,23 @@ export class Orchestrator {
             }),
             ...buildFileTools({ repo, cwd: wt.path }),
           ];
+          /*
+           * Undo (checkpoints.ts): every tool here can change the working copy,
+           * so the first call in a run snapshots it before it runs. Awaited, so
+           * the snapshot is of the files before the change; it never throws, so
+           * a snapshot that fails costs the run its Undo and nothing else.
+           */
+          const checkpoints = this.opts.checkpoints;
+          if (checkpoints) {
+            const path = wt.path;
+            repoTools = repoTools.map((tool) => ({
+              ...tool,
+              handler: async (args, shown) => {
+                await checkpoints.begin(current().runId, path);
+                return tool.handler(args, shown);
+              },
+            }));
+          }
         } catch (err) {
           this.bus.emit('notice', {
             level: 'warn',
@@ -3689,6 +3713,34 @@ export class Orchestrator {
     return this.runs.get(live.currentRunId);
   }
 
+  /** What Undo would put back for a finished run (checkpoints.ts). */
+  async undoPlan(runId: Id): Promise<UndoPlan> {
+    this.store.runs.require(runId);
+    const none: UndoPlan = { state: 'none', files: [], changedSince: [], committed: false };
+    if (this.runs.has(runId) || !this.opts.checkpoints) return none;
+    return this.opts.checkpoints.plan(runId);
+  }
+
+  /**
+   * Put back the files a finished run changed. Files changed again since are
+   * left. Said in the thread, so the conversation records it.
+   */
+  async undoRun(runId: Id): Promise<UndoResult> {
+    const run = this.store.runs.require(runId);
+    if (this.runs.has(runId)) throw new Error('This run is still working. Stop it first, then undo its changes.');
+    if (!this.opts.checkpoints) throw new Error('There is nothing to undo for this run.');
+    const result = await this.opts.checkpoints.undo(runId);
+    const bot = this.store.bots.get(run.botId);
+    const n = (k: number): string => `${k} file${k === 1 ? '' : 's'}`;
+    this.bus.emit('notice', {
+      level: 'info',
+      message:
+        `Undid ${bot ? `${bot.name}’s` : 'the'} changes to ${n(result.restored.length)}.` +
+        (result.skipped.length ? ` Left ${n(result.skipped.length)} that changed since: ${result.skipped.slice(0, 3).join(', ')}${result.skipped.length > 3 ? '…' : ''}.` : ''),
+    });
+    return result;
+  }
+
   private finishRun(
     active: ActiveRun,
     status: 'done' | 'failed' | 'cancelled',
@@ -3732,6 +3784,8 @@ export class Orchestrator {
     active.openToolSteps.clear();
 
     const run = this.store.runs.finish(active.runId, status, error);
+    /* The "after" snapshot for Undo (checkpoints.ts). Never awaited; a plan asked for meanwhile waits for it. */
+    void this.opts.checkpoints?.seal(active.runId);
     /*
      * Install-to-first-answer (core firstAnswer.ts): the first answer a person
      * asked for and got, judged on the reply as the agent left it -- before

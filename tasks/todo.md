@@ -20,7 +20,7 @@ Five changes, in order. Each ships on its own branch and PR; nothing merges with
      failure (P3 "the socket accepts that origin") fails identically on an unchanged checkout here.
    - Later (1b): summarise the removed turns with the Light model instead of a notice; Copilot engine is untouched
      (its SDK manages its own context).
-2. **Undo for files** (Hermes checkpoints). Before the first file-changing call in a turn, snapshot the agent's
+2. **Undo for files** (Hermes checkpoints; built on `claude/undo-file-changes`, notes below). Before the first file-changing call in a turn, snapshot the agent's
    workspace into a shadow git store outside it; "Undo changes" on the finished run restores it. Not a tool; the
    model never sees it. Pruned after 7 days. Desktop-control and connector actions are out of scope (not files).
 3. **Risk check before asking** (Hermes smart approvals + floors). A Light-model guard rates a pending action
@@ -33,6 +33,29 @@ Five changes, in order. Each ships on its own branch and PR; nothing merges with
    the Simple-mode finish line. Passive: it never blocks a run or claims "all green".
 5. **Approve with a reaction; answers with receipts** (Buzz). 👍 on an approval card's message approves it
    (same path as Approve, same audit "decided by"); history answers link the exact past messages they used.
+
+# Harness upgrades from Hermes Agent and Buzz, item 2: undo for files (2026-11-10)
+
+Branch `claude/undo-file-changes`. The plan for items 1-5 is in #283's copy of this file. Hermes checkpoints, done as
+before/after snapshots per run.
+
+- [x] `server/src/checkpoints.ts`: a hidden git store per workspace (`<workspace>/checkpoints`), one shadow index per
+      working copy, refs `refs/lobstack/runs/<runId>/{before,after,undone}`. Never throws, never blocks: no git, a
+      timeout or a full disk costs the run its Undo and nothing else.
+- [x] Before the first `shell` / `edit_file` / `write_file` call in a run (wrapped in the orchestrator, so the model
+      never sees it); again in `finishRun`. A run that changed nothing keeps nothing.
+- [x] Undo puts back only that run's files; a file changed again since is left and listed; ignored files are never
+      touched; commits stay (said on the card); what Undo overwrites is snapshotted first. Pruned after 7 days. RPC
+      `run.undoPlan` / `run.undo`; a notice says what was undone.
+- [x] UI: "Undo changes" under a finished run that could have changed a file (all three run layouts); asked, it lists
+      what goes back and what stays.
+- [x] Tests: checkpoints.test.ts (10, real git: binary, ignored, later runs, a person's edit, commits, prune,
+      failure), undoRun.test.ts (3, through the orchestrator on the mock engine: real run, dry run, no change),
+      UndoChanges.test.tsx. Looked at in the UI with fixtures (a temporary local change, not committed).
+- [x] PROTOCOL_VERSION 10 → 11 (two new methods; unchanged since 0.11.25), protocolSurface.json and harness pin.
+- Verified: typecheck; every suite green (server 1917, ui 1560); verify --quick 116/117, the one failure (P3 "the socket
+  accepts that origin") fails identically on an unchanged checkout here.
+- Not in scope: desktop control and connector actions (not files); the agent's scratch folder (no repository).
 
 # Trajectory tests: review fixes (2026-11-07)
 

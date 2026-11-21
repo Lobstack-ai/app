@@ -146,7 +146,7 @@ import type {
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -505,6 +505,24 @@ export interface RunDetail {
   toolCalls: ToolCall[];
 }
 
+/**
+ * What "Undo changes" would put back for a finished run: the files it changed
+ * in its working copy (server checkpoints.ts). `changedSince`: changed again
+ * after the run ended, so Undo leaves them. `committed`: the agent also made
+ * commits, which stay.
+ */
+export interface RunUndoPlan {
+  state: 'none' | 'available' | 'undone';
+  files: Array<{ path: string; change: 'added' | 'changed' | 'deleted' }>;
+  changedSince: string[];
+  committed: boolean;
+}
+
+export interface RunUndoResult {
+  restored: string[];
+  skipped: string[];
+}
+
 export interface MethodParams {
   /** `timeZone`: the window's own zone, so routines a bot makes run on the person's clock. */
   'system.bootstrap': { timeZone?: string };
@@ -616,6 +634,10 @@ export interface MethodParams {
 
   'run.get': { runId: Id };
   'run.interrupt': { runId: Id };
+  /** What Undo would put back for a finished run. */
+  'run.undoPlan': { runId: Id };
+  /** Put back the files a finished run changed; files changed since are left. */
+  'run.undo': { runId: Id };
   /** Fork a failed run and continue from a step rather than from the top. */
   'run.resumeFromStep': { runId: Id; stepId: Id; correction?: string };
 
@@ -1511,6 +1533,8 @@ export interface MethodResults {
 
   'run.get': RunDetail;
   'run.interrupt': { ok: true };
+  'run.undoPlan': RunUndoPlan;
+  'run.undo': RunUndoResult;
   'run.resumeFromStep': { runId: Id };
 
   'approval.list': Approval[];

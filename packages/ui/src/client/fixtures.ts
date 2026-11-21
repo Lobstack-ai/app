@@ -3650,6 +3650,10 @@ export class FixtureTransport implements Transport {
           return this.#runDetail(String(p['runId']));
         case 'run.interrupt':
           return this.#interrupt(String(p['runId']));
+        case 'run.undoPlan':
+          return { state: 'none', files: [], changedSince: [], committed: false };
+        case 'run.undo':
+          throw new Error('There is nothing to undo for this run.');
         case 'run.resumeFromStep':
           return this.#resume(String(p['runId']));
         case 'approval.list':

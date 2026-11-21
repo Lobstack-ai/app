@@ -15,6 +15,7 @@ import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import './runcard.css';
 import { CommandOutput, shellResultOf } from './CommandOutput.js';
 import { Tooltip } from './Tooltip.js';
+import { UndoChanges } from './UndoChanges.js';
 import { openPricing, openTopUp } from './TopUp.js';
 
 /**
@@ -451,6 +452,7 @@ export function RunCard({ run, quiet = false }: {
           </p>
         ) : null}
         <RunError run={run} />
+      <UndoChanges run={run} toolCalls={detail?.toolCalls} />
       </section>
     );
   }
@@ -512,6 +514,7 @@ export function RunCard({ run, quiet = false }: {
       ) : null}
 
       <RunError run={run} />
+      <UndoChanges run={run} toolCalls={detail?.toolCalls} />
 
       {open ? (
         <div className="run__body">
@@ -693,6 +696,7 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
       ) : null}
 
       <RunError run={run} />
+      <UndoChanges run={run} toolCalls={detail?.toolCalls} />
 
       {open ? (
         <div className="run__body">

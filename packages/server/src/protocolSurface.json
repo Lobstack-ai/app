@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -167,6 +167,8 @@
     "run.interrupt",
     "run.resumeFromStep",
     "run.timeline",
+    "run.undo",
+    "run.undoPlan",
     "runs.ledger",
     "search.get",
     "search.set",

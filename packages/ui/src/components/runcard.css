@@ -543,3 +543,58 @@
 .run__stopbtn {
   flex: none;
 }
+
+/*
+ * Undo changes (UndoChanges.tsx): the files a finished reply changed, put
+ * back. Quiet until asked; asked, it lists what goes back and what stays.
+ * Not danger: undo is itself undoable (the daemon keeps what it overwrites).
+ */
+.run__undo {
+  margin: var(--s-1) 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+}
+
+.run__undo--done {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.run__undo--asking {
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  max-width: var(--measure);
+}
+
+.run__undo-line {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--text);
+}
+
+.run__undo-files {
+  margin: 0;
+  padding-left: var(--s-4);
+  font-size: var(--t-sm);
+  line-height: var(--lh-ui);
+}
+
+.run__undo-files code {
+  font-size: 0.95em;
+}
+
+.run__undo-kind,
+.run__undo-note {
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  margin: 0;
+}
+
+.run__undo-actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-1);
+}
