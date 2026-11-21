@@ -1,3 +1,39 @@
+# Harness upgrades from Hermes Agent and Buzz (planned 2026-11-10)
+
+Five changes, in order. Each ships on its own branch and PR; nothing merges without Brandon.
+
+1. **Long conversations never get stuck** (`claude/compact-long-conversations`, this branch). Hermes compresses;
+   we fit. Today a tool result or a transcript past the model's window fails the run, and every later turn in that
+   conversation fails too (the two `it.todo` in trajectories/fuzz.test.ts).
+   - [x] Shared `runtime/src/compact.ts`, pure: cap one tool result (head + tail kept, the cut said in words);
+         fit a transcript to a budget in the least lossy order: old tool results first, then long old texts, then
+         whole oldest turns. Never touches the system prompt or the turn in progress; tool calls stay paired with
+         their results; a notice tells the model that earlier parts were removed.
+   - [x] Budget: 75% of the model's window minus the tools, the system prompt and the reply. A window is learned
+         from the provider's own refusal ("maximum context length is N tokens", "prompt is too long: N > M");
+         128k until then.
+   - [x] Both engines (BYOK, Gateway): cap in `pushToolResult`; fit before every model call, saved, so a stuck
+         conversation heals on its next turn; a context refusal fits harder and asks again once, before any fallback
+         (the refusal names "model", which made it fallback-worthy).
+   - [x] Tests: compact.test.ts (pure), both todos made real, the 40-turn test re-asserted for a capped session.
+   - Verified: typecheck; every package suite green (runtime 328, server 1905); verify --quick 116/117, the one
+     failure (P3 "the socket accepts that origin") fails identically on an unchanged checkout here.
+   - Later (1b): summarise the removed turns with the Light model instead of a notice; Copilot engine is untouched
+     (its SDK manages its own context).
+2. **Undo for files** (Hermes checkpoints). Before the first file-changing call in a turn, snapshot the agent's
+   workspace into a shadow git store outside it; "Undo changes" on the finished run restores it. Not a tool; the
+   model never sees it. Pruned after 7 days. Desktop-control and connector actions are out of scope (not files).
+3. **Risk check before asking** (Hermes smart approvals + floors). A Light-model guard rates a pending action
+   (low / needs you / never), with the command stripped of comments and fenced as data; hard floors (the deny list,
+   payments, credentials, "can't be undone" actions) never reach the guard. Feeds earned autonomy: low-risk
+   actions of a kind the person has approved before stop asking. Behind a Labs switch with evals: 0 injected
+   approvals, 0 floor bypasses.
+4. **"Checked:" on finished work** (Hermes verification ledger). Record what the run actually proved (tests run
+   and their result, files read back, a page loaded) from tool results, never from the model's claims; show it in
+   the Simple-mode finish line. Passive: it never blocks a run or claims "all green".
+5. **Approve with a reaction; answers with receipts** (Buzz). 👍 on an approval card's message approves it
+   (same path as Approve, same audit "decided by"); history answers link the exact past messages they used.
+
 # Trajectory tests: review fixes (2026-11-07)
 
 Branch `claude/trajectory-fixes` (#281 merged before these).

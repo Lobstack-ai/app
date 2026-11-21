@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1409,5 +1409,86 @@ describe('routing on the Gateway', () => {
       { model: 'auto', route: { ...ROUTE, companies: ['anthropic'] } },
     );
     expect(usageOf(events).route?.outsideAllowed).toBe(true);
+  });
+});
+
+/**
+ * Conversations that outgrow the model (compact.ts). Before this, one result
+ * bigger than the window failed the turn, and since it was saved, every turn
+ * after it in that conversation failed the same way.
+ */
+describe('a conversation that outgrows the model, on the Gateway', () => {
+  const REFUSAL = (tokens: number): Response =>
+    new Response(
+      JSON.stringify({ error: { message: `This model's maximum context length is ${tokens} tokens. However, your messages resulted in ${tokens * 3} tokens.`, code: 'context_length_exceeded' } }),
+      { status: 400, headers: { 'content-type': 'application/json' } },
+    );
+  const EXPORT: LocalToolSpec = {
+    name: 'pull_export',
+    description: 'read the export',
+    parameters: { type: 'object', properties: {} },
+    readOnly: true,
+    handler: async () => `HEADER\n${'x'.repeat(3_000_000)}\nLAST LINE`,
+  };
+
+  it('a result bigger than the model can read is cut, start and end kept, and the turn answers', async () => {
+    const bodies: string[] = [];
+    let round = 0;
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async (_url, init) => {
+        bodies.push(String(init?.body));
+        round += 1;
+        return round === 1
+          ? okResponse(sseBody([toolFrame(0, 'call_1', 'pull_export', '{}'), USAGE]))
+          : okResponse(sseBody([textFrame('done'), USAGE]));
+      }),
+    });
+    const s = await rt.startSession(SPEC([EXPORT]));
+    const events = collect(s);
+    await s.send('Pull the export.');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]!.length).toBeLessThan(100_000);
+    const result = (JSON.parse(bodies[1]!) as { messages: Array<{ role: string; content: string }> }).messages.find((m) => m.role === 'tool')!;
+    // Cut inside the data wrapper (wire.ts), which keeps both of its ends: the start and the end of the export survive.
+    expect(result.content.slice(0, 300)).toContain('HEADER');
+    expect(result.content.slice(-300)).toContain('LAST LINE');
+    expect(result.content.slice(-30)).toMatch(/<\/\w+>\s*$/);
+    expect(result.content).toMatch(/characters cut here/);
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+  });
+
+  it('a refusal for length is fitted and asked again once, never shown, and never sent to a fallback model', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lobstack-fit-'));
+    try {
+      const models: string[] = [];
+      const sizes: number[] = [];
+      const WINDOW_BYTES = 120_000; // about 30k tokens
+      const rt = createLobstackRuntime({
+        apiKey: 'lsk_live_test',
+        persistDir: dir,
+        fetchImpl: gateway(async (_url, init) => {
+          const body = String(init?.body);
+          models.push((JSON.parse(body) as { model: string }).model);
+          sizes.push(body.length);
+          return body.length > WINDOW_BYTES ? REFUSAL(30_000) : okResponse(sseBody([textFrame('ok'), USAGE]));
+        }),
+      });
+      const s = await rt.startSession(SPEC());
+      const events = collect(s);
+      // Twelve long messages from the person: about 240 KB of transcript, twice the window.
+      for (let i = 1; i <= 12; i += 1) await s.send(`Note ${i}: ${'y'.repeat(20_000)}`);
+      expect(events.filter((e) => e.type === 'error')).toEqual([]);
+      expect(sizes.filter((n) => n > WINDOW_BYTES), 'refused once, then learned the window').toHaveLength(1);
+      expect(new Set(models)).toEqual(new Set(['claude-sonnet-5']));
+      // The last request fits, starts with the system prompt, and says what was removed.
+      expect(sizes.at(-1)!).toBeLessThan(WINDOW_BYTES);
+      const last = JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]!), 'utf8')) as { messages: Array<{ role: string; content: string }> };
+      expect(last.messages[0]!).toEqual({ role: 'system', content: 'You are a bot.' });
+      expect(last.messages.some((m) => m.content?.includes('Note 12:'))).toBe(true);
+      expect(last.messages.some((m) => m.content?.includes('shortened to fit') || m.content?.includes('Earlier parts of this conversation were removed'))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
