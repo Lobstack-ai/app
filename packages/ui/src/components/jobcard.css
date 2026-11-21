@@ -32,20 +32,6 @@
   font-size: var(--t-sm);
 }
 
-.job__status {
-  flex: none;
-  padding: 1px var(--s-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-full);
-  color: var(--text-muted);
-  font-size: var(--t-xs);
-}
-
-.job.needs-you .job__status {
-  border-color: var(--text);
-  color: var(--text);
-}
-
 .job__title {
   margin: var(--s-2) 0 0;
   color: var(--text);

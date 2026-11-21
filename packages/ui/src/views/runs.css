@@ -6,10 +6,6 @@
  * a person being needed, red for a failure, a bot's own hue for its identity.
  */
 
-/* A page that holds a wide list gets more of the window. */
-.page--wide {
-  --page-max: 84rem;
-}
 
 /* ---------------------------------------------------------------- */
 /* Runs                                                              */
@@ -101,14 +97,14 @@ button.runs__row:hover {
   white-space: nowrap;
 }
 
+/* The same header as every other table (.table th, UX sweep A-15): Runs
+   alone had small capitals. */
 .runs__row--head {
   min-height: 32px;
   border-top: none;
-  font-size: var(--t-xs);
-  font-weight: var(--w-medium);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
   color: var(--text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .runs__when {
@@ -256,11 +252,9 @@ button.runs__row:hover {
 
 .tl__head {
   padding: 0 0 var(--s-2);
-  font-size: var(--t-xs);
-  font-weight: var(--w-medium);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
   color: var(--text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .tl__head > :nth-child(4),

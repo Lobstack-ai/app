@@ -75,7 +75,7 @@ export function NewChannel(): JSX.Element {
   };
 
   return (
-    <div className="page page--calm">
+    <div className="page page--reading">
       <header className="page__head first__head">
         {/* One name for one thing in both modes: a team (`channel` is the data's word). */}
         <h1 className="page__title first__title">Start a team</h1>

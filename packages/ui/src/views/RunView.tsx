@@ -4,7 +4,7 @@ import type { Id, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useSimple } from '../state/app.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatDuration, formatTokens } from '../lib/format.js';
-import { STATUS } from '../components/RunCard.js';
+import { STATUS, chipClass } from '../components/StatusChip.js';
 import { EmptyState } from '../components/EmptyState.js';
 import './views.css';
 import './runs.css';
@@ -177,11 +177,11 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
   const thread = t.threadId;
 
   return (
-    <div className="page page--wide">
+    <div className="page">
       <header className="page__head">
         <h1 className="page__title" style={botHueStyle(t.botId)}>
           <span className="tl__bot">{t.botName}</span>
-          <span className={`chip${status.tone === 'bad' ? ' chip--bad' : status.tone === 'wait' ? ' chip--wait' : ''} tl__status`}>
+          <span className={`${chipClass(status.tone)} tl__status`}>
             {status.label}
           </span>
         </h1>

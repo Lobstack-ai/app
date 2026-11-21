@@ -23,7 +23,7 @@ export function Jobs(): JSX.Element {
   const past = (jobs ?? []).filter((j) => ['done', 'discarded', 'cancelled', 'failed'].includes(j.status));
 
   return (
-    <div className="page page--narrow">
+    <div className="page">
       <header className="page__head">
         <h1 className="page__title">Background tasks</h1>
         <p className="page__sub">Work handed to an agent to plan, do in the background and bring back for review.</p>

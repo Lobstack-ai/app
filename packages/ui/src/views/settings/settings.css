@@ -140,7 +140,6 @@ body:has(.sx) .toasts {
 .sx__close:focus-visible,
 .sx-pill:focus-visible,
 .sx-item:focus-visible,
-.sx-filter:focus-visible,
 .sx-vrow__del:focus-visible,
 .sx-switch:focus-visible {
   outline: 2px solid var(--edge-focus);
@@ -553,44 +552,6 @@ body:has(.sx) .toasts {
   flex-wrap: wrap;
   gap: var(--s-3);
   margin: 0 0 var(--s-3);
-}
-
-.sx-filters {
-  display: flex;
-  flex-wrap: wrap;
-  min-width: 0;
-  gap: var(--s-1);
-}
-
-.sx-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 var(--s-3);
-  border-radius: var(--r-full);
-  color: var(--text-muted);
-  font-size: var(--t-sm);
-  font-weight: var(--w-medium);
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-.sx-filter:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.sx-filter.is-on {
-  background: var(--surface-active);
-  color: var(--text);
-}
-
-.sx-filter__n {
-  color: var(--text-faint);
-}
-
-.sx-filter.is-on .sx-filter__n {
-  color: var(--text-muted);
 }
 
 .sx-search {

@@ -210,7 +210,7 @@ describe('tabs', () => {
     const got = sections(html);
     expect(got[0]!.title).toBe('Apps');
     expect(got[0]!.rows).toEqual(expect.arrayContaining(['Slack', 'Discord', 'Telegram', 'Gmail']));
-    expect(html).toMatch(/class="sx-filter ax-chip is-on" aria-pressed="true">Communication</);
+    expect(html).toMatch(/class="segmented__btn is-on" aria-pressed="true">Communication</);
     const finance = sections(render(b, { filter: 'group:finance' }));
     expect(finance.map((s) => s.title)).toEqual(['Apps', 'Skills']);
     expect(finance[1]!.rows).toContain('Invoice follow-up');

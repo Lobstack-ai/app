@@ -12,8 +12,6 @@ import './sectiontabs.css';
  * one control with two rows. These are navigation, so they are links-shaped
  * and they say so to a screen reader.
  */
-const WIDE = new Set(['runs', 'tables']);
-
 export function SectionTabs({ section, children }: { section: Section; children: ReactNode }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -25,8 +23,9 @@ export function SectionTabs({ section, children }: { section: Section; children:
   }, [state.view.kind]);
 
   return (
-    // Runs and Tables are wide pages (.page--wide); the tabs line up with them.
-    <div className={`room${WIDE.has(here) ? ' room--wide' : ''}`}>
+    // Every page in a room is on the wide shell (A-12), so the tabs line up
+    // with whichever one is open.
+    <div className="room">
       <nav className="room__tabs" aria-label={roomLabel(section.id, section.label, simple)}>
         {section.pages.map((p) => (
           <button

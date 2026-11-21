@@ -6,7 +6,7 @@ import { botHueStyle } from '../lib/botColor.js';
 import { formatTokens } from '../lib/format.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { Select, type SelectOption } from '../components/Select.js';
-import { STATUS } from '../components/RunCard.js';
+import { STATUS, chipClass } from '../components/StatusChip.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { Timeline } from '../components/Icon.js';
 import { BotSigil } from '../components/Sigil.js';
@@ -136,7 +136,7 @@ function RunLedger(): JSX.Element {
   const anyEstimated = (ledger?.runs ?? []).some((r) => r.costLabel === 'estimated');
 
   return (
-    <div className="page page--wide">
+    <div className="page">
       <header className="page__head">
         <h1 className="page__title">Runs</h1>
         <p className="page__sub">
@@ -258,7 +258,7 @@ function RunRow({ run, onOpen }: { run: LedgerRun; onOpen: () => void }): JSX.El
       <span role="cell" className={run.client ? '' : 'runs__none'}>{clientLabel(run.client)}</span>
       <span role="cell" className="runs__prompt">{run.prompt || '—'}</span>
       <span role="cell">
-        <span className={`chip${status.tone === 'bad' ? ' chip--bad' : status.tone === 'wait' ? ' chip--wait' : ''}`}>
+        <span className={chipClass(status.tone)}>
           {status.label}
         </span>
       </span>

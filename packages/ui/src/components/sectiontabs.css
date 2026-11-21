@@ -10,9 +10,6 @@
   min-height: 0;
 }
 
-.room--wide {
-  --page-max: 84rem;
-}
 
 .room__tabs {
   flex: none;
