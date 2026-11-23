@@ -1,3 +1,72 @@
+# Lobstack as the agent operating system (approved 2026-11-22)
+
+Plan: `claude/2026-11-22-lobstack-agent-os-plan.md` (project docs). Brandon approved it on 2026-11-22: open the app
+under Apache-2.0 at Phase 5, not now; support many outside agents, so Lobstack becomes a universal harness and OS;
+Hermes runs as one of them. No new screens: everything lands in places the app already has. Each phase is its own
+PR(s); nothing merges without Brandon. Safety bar for every phase: 0 approvals skipped by an outside agent, 0 payments
+or credential actions without a card, Undo restores every file an outside agent changed.
+
+**Phase 0. Decide and clean** (`claude/os-phase0-readiness`, this branch). Nothing public, LICENSE unchanged.
+- [x] Licence audit: npm runtime (291 packages, nothing copyleft or unknown) and dev (libvips LGPL, dev only), Rust
+      crates (MPL-2.0 file-level only), installer resources, fonts (OFL-1.1). `docs/open-source/READINESS.md`.
+- [x] The Copilot question: the SDK is MIT; the CLI's own licence allows unmodified redistribution inside an app and
+      does not restrict our licence. Not bundled in the installer today. Fetch-on-first-use fallback designed, not
+      built.
+- [x] Secret scan of the full history (gitleaks plus a regex pass, all refs): 21 hits, all fixtures. Nothing to rotate.
+- [x] Cleanup table: what to keep, move to a private repo, or delete before going public. Nothing moved yet.
+- [x] `THIRD_PARTY_NOTICES.md` with the Hermes Agent MIT section (no files copied yet).
+- [x] `scripts/oss-audit.mjs` (offline, ~0.1s), run by `verify.mjs` as phase OSS, `--quick` included.
+- [ ] Brandon: the history decision (publish as is, or a fresh squashed repo) and DCO vs CLA (READINESS.md R3, C5).
+- [ ] Brandon: a written OK from the one outside contributor to relicense his 5 commits (READINESS.md L2).
+
+**Phase 1. Any agent in** (being built in parallel by another session: `claude/os-phase1-any-agent`, three stacked
+PRs; not touched from this branch).
+- [ ] Per-agent engine routing: a multiplexing runtime on `StartSessionSpec.botId`; the model id carries the engine
+      (`acp:claude-code`), so `Bot.modelPolicy` holds it; no swap mid-run.
+- [ ] The ACP outside-agent engine (`packages/runtime/src/acp.ts`, modelled on `copilot.ts`): its permission requests
+      become approval cards, its tool calls become run steps.
+- [ ] Outside agents (Claude Code, Codex, Hermes first; then Gemini CLI, Copilot CLI) in the existing model picker.
+- [ ] Our tools to outside agents over MCP (`spec.localTools` plus connectors as a local stdio server, in ACP
+      `session/new.mcpServers`).
+- [ ] Checkpoints and Undo for their edits (same worktree as `server/checkpoints.ts`).
+- [ ] Receipts for their usage, marked estimated or unpriced.
+- [ ] Conformance tests against the official ACP SDK; the three safety tests above.
+
+**Phase 2. Lobstack out** (other apps drive Lobstack; all off by default, localhost only).
+- [ ] Runs API: `/v1/runs` with live events, steer, stop, approve/deny over the API; Hermes' event names and statuses.
+- [ ] OpenAI-compatible `/v1/chat/completions`, `/v1/responses`, `/v1/capabilities`; approvals still apply.
+- [ ] ACP server (Lobstack agents in Zed, JetBrains, VS Code) and the ACP registry listing.
+- [ ] MCP server: read and post to channels, answer approvals.
+- [ ] Contract tests for the Runs API.
+
+**Phase 3. Move in.**
+- [ ] Import from Hermes, Claude Code, Codex, Cursor and OpenClaw: instructions, skills, MCP servers, permission
+      rules, into the existing Library and Skills screens.
+- [ ] Full `SKILL.md` compatibility (agentskills.io, scripts and references folders) and Agent Plugins v1 packages.
+
+**Phase 4. Deeper harness** (one PR each).
+- [ ] Memory frozen per conversation (prompt cache), with a background check that proposes memories and skills for
+      approval.
+- [ ] Skills an agent writes go through approval; old skills are archived, never deleted.
+- [ ] Smart approvals behind the Labs switch, hard floors never reach the guard (item 3 below).
+- [ ] "Checked:" receipts from tool results (item 4 below).
+- [ ] Background helpers that survive the turn and a restart, with depth and count limits.
+- [ ] Routines: per-job skills, model, pre-run script, last result; at-most-once, stall stop, catch-up window.
+- [ ] Safe places to run commands: Docker, SSH, cloud sandboxes (a setting, not a screen).
+- [ ] Long conversations part 2: summarise removed turns with the Light model.
+
+**Phase 5. Open-source launch** (the checklist is in `docs/open-source/READINESS.md` section 6).
+- [ ] Apache-2.0 LICENSE and NOTICE, licence fields, README licence section.
+- [ ] `THIRD_PARTY_NOTICES.md` lists every Hermes file copied; generated notices ship with the installers.
+- [ ] CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, trademark policy, DCO or CLA, issue templates.
+- [ ] The cleanup PR, branch pruning, the final secret scan, repo settings, then public (Brandon, on the day).
+- [ ] Launch post and site page.
+
+**Phase 6. Federation.**
+- [ ] Hermes gateway protocol compatibility (their published OpenRPC contract, MIT); "compatible with", never their
+      name as our brand.
+- [ ] A2A v1.0 in and out, with an audit log.
+
 # Harness upgrades from Hermes Agent and Buzz (planned 2026-11-10)
 
 Five changes, in order. Each ships on its own branch and PR; nothing merges without Brandon.
