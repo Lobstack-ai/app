@@ -1,0 +1,247 @@
+/**
+ * One engine per agent: the router in front of every engine the daemon runs.
+ *
+ * WHY
+ *
+ * The daemon ran one engine for everything -- the Gateway, your own key, or
+ * Copilot -- so every agent in a workspace answered through the same thing.
+ * An outside agent (Claude Code, Codex, Hermes, ...; see core outsideAgent.ts)
+ * is a different engine, and a person picks it for ONE agent, in that agent's
+ * model picker, while the rest of the team stays on the Gateway. So something
+ * has to decide, per session, which engine serves it. That is this.
+ *
+ * HOW IT DECIDES
+ *
+ *   - By the session's model id. `acp:<agent>` goes to the route whose prefix
+ *     it starts with; anything else goes to the default engine, which is
+ *     whatever the daemon runs (and can still be swapped in Settings).
+ *   - A resumed session by its id. A route's session ids are handed out with
+ *     the route's prefix in front, so an id says which engine minted it, and
+ *     it is only ever given back to that engine. The default engine's ids are
+ *     untouched, so every id already saved in a database keeps working.
+ *   - A resume whose id and model disagree (the agent was moved from the
+ *     Gateway to Claude Code since) is refused, which the orchestrator already
+ *     answers by opening a fresh session. Handing a Gateway id to an outside
+ *     agent, or the reverse, would either fail or open an empty session that
+ *     looks like the old one.
+ *
+ * WHAT IT DOES NOT DO
+ *
+ *   It owns no sessions and no processes. Each engine owns its own; this only
+ *   forwards, and stops every engine when it is stopped.
+ */
+
+import type {
+  AgentRuntime,
+  AuthStatus,
+  ModelDescriptor,
+  PermissionDecision,
+  RunFinishStatus,
+  RuntimeCapabilities,
+  RuntimeEngine,
+  RuntimeEventHandler,
+  RuntimeImage,
+  RuntimeSession,
+  StartSessionSpec,
+  TurnOptions,
+} from '@harness/core';
+
+/** An engine that serves the model ids starting with `prefix`. */
+export interface EngineRoute {
+  /** E.g. `acp:`. Must not be empty: an empty prefix would take every model. */
+  prefix: string;
+  runtime: AgentRuntime;
+}
+
+/** A session id that belongs to a route carries its prefix; the default engine's do not. */
+export function routedSessionId(prefix: string, inner: string): string {
+  return `${prefix}${inner}`;
+}
+
+/**
+ * A route's session, under the id the daemon stores. Everything else is the
+ * route's own session, unchanged.
+ */
+class RoutedSession implements RuntimeSession {
+  readonly sessionId: string;
+
+  constructor(private readonly inner: RuntimeSession, prefix: string) {
+    this.sessionId = routedSessionId(prefix, inner.sessionId);
+  }
+
+  send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
+    return this.inner.send(prompt, images, opts);
+  }
+  decide(requestId: string, decision: PermissionDecision): void {
+    this.inner.decide(requestId, decision);
+  }
+  interrupt(): Promise<void> {
+    return this.inner.interrupt();
+  }
+  close(): Promise<void> {
+    return this.inner.close();
+  }
+  on(handler: RuntimeEventHandler): () => void {
+    return this.inner.on(handler);
+  }
+}
+
+/**
+ * A default-engine session, with one guard: a turn is never handed a model
+ * another engine serves. The thinking dial picks a turn's model from the
+ * agent's Fast/Main/Thorough, and a person may have put an outside agent in
+ * one of those -- sent to the Gateway as a model name it would fail the turn,
+ * so the turn runs on the session's own model instead.
+ */
+class DefaultSession implements RuntimeSession {
+  constructor(
+    private readonly inner: RuntimeSession,
+    private readonly foreign: (model: string) => boolean,
+  ) {}
+
+  get sessionId(): string {
+    return this.inner.sessionId;
+  }
+  send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
+    if (opts?.model && this.foreign(opts.model)) {
+      const { model: _dropped, ...rest } = opts;
+      return this.inner.send(prompt, images, rest);
+    }
+    return this.inner.send(prompt, images, opts);
+  }
+  decide(requestId: string, decision: PermissionDecision): void {
+    this.inner.decide(requestId, decision);
+  }
+  interrupt(): Promise<void> {
+    return this.inner.interrupt();
+  }
+  close(): Promise<void> {
+    return this.inner.close();
+  }
+  on(handler: RuntimeEventHandler): () => void {
+    return this.inner.on(handler);
+  }
+}
+
+export class MultiplexRuntime implements AgentRuntime {
+  private readonly routes: readonly EngineRoute[];
+
+  /**
+   * `base` is read on every call, never cached: the daemon's engine can be
+   * swapped while it runs (RuntimeHost), and the router must follow it.
+   */
+  constructor(
+    private readonly base: () => AgentRuntime,
+    routes: readonly EngineRoute[] = [],
+  ) {
+    for (const r of routes) {
+      if (!r.prefix) throw new Error('An engine route needs a prefix.');
+    }
+    this.routes = routes;
+  }
+
+  /** The default engine's name: what Settings shows and what the daemon was asked to run. */
+  get engine(): RuntimeEngine {
+    return this.base().engine;
+  }
+
+  /** The default engine's. A session for an outside agent is asked about through `capabilitiesFor`. */
+  get capabilities(): RuntimeCapabilities {
+    return this.base().capabilities;
+  }
+
+  capabilitiesFor(model: string): RuntimeCapabilities {
+    const route = this.routeForModel(model);
+    if (route) return route.runtime.capabilitiesFor?.(model) ?? route.runtime.capabilities;
+    const base = this.base();
+    return base.capabilitiesFor?.(model) ?? base.capabilities;
+  }
+
+  /** The route serving this model, or null for the default engine. */
+  routeForModel(model: string | null | undefined): EngineRoute | null {
+    if (typeof model !== 'string') return null;
+    return this.routes.find((r) => model.startsWith(r.prefix)) ?? null;
+  }
+
+  /** The route that minted this session id, or null for the default engine. */
+  routeForSession(sessionId: string): EngineRoute | null {
+    return this.routes.find((r) => sessionId.startsWith(r.prefix)) ?? null;
+  }
+
+  async start(): Promise<void> {
+    /*
+     * The default engine is started as before and its failure is the caller's
+     * to report. A route must never hold the daemon up or take it down: it is
+     * started in the background, and one that will not start simply lists no
+     * models, so nobody can pick it.
+     */
+    for (const r of this.routes) void r.runtime.start().catch(() => undefined);
+    await this.base().start();
+  }
+
+  async stop(): Promise<void> {
+    const results = await Promise.allSettled([this.base().stop(), ...this.routes.map((r) => r.runtime.stop())]);
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+
+  /** The default engine's: the sign-in gate is about it. An outside agent uses the person's own login. */
+  auth(): Promise<AuthStatus> {
+    return this.base().auth();
+  }
+
+  /**
+   * The default engine's models, then each route's. A route may only add ids
+   * under its own prefix -- anything else it lists is dropped -- so it can
+   * never shadow, rename or reprice a model the default engine serves. A
+   * route that fails lists nothing; the default engine's failure is the
+   * caller's, as it was.
+   */
+  async models(): Promise<ModelDescriptor[]> {
+    const [base, ...routed] = await Promise.all([
+      this.base().models(),
+      ...this.routes.map((r) =>
+        r.runtime
+          .models()
+          .then((list) => list.filter((m) => m.id.startsWith(r.prefix)))
+          .catch(() => [] as ModelDescriptor[]),
+      ),
+    ]);
+    const seen = new Set(base.map((m) => m.id));
+    const out = [...base];
+    for (const list of routed) {
+      for (const m of list) {
+        if (seen.has(m.id)) continue;
+        seen.add(m.id);
+        out.push(m);
+      }
+    }
+    return out;
+  }
+
+  async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
+    const route = this.routeForModel(spec.model);
+    if (route) return new RoutedSession(await route.runtime.startSession(spec), route.prefix);
+    return new DefaultSession(await this.base().startSession(spec), (m) => this.routeForModel(m) !== null);
+  }
+
+  async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
+    const owner = this.routeForSession(sessionId);
+    const wanted = this.routeForModel(spec.model);
+    if (owner !== wanted) {
+      throw new Error(
+        'This conversation was with a different engine, so its session cannot be picked up here; a new one starts and the visible history stays.',
+      );
+    }
+    if (owner) {
+      const inner = sessionId.slice(owner.prefix.length);
+      return new RoutedSession(await owner.runtime.resumeSession(inner, spec), owner.prefix);
+    }
+    return new DefaultSession(await this.base().resumeSession(sessionId, spec), (m) => this.routeForModel(m) !== null);
+  }
+
+  /** Only the default engine has anything to tell about a run ending (the Gateway). */
+  finishRun(runId: string, status: RunFinishStatus): void {
+    this.base().finishRun?.(runId, status);
+  }
+}
