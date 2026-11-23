@@ -134,6 +134,13 @@ export interface AcpAgentLaunch {
   /** The program's own arguments before its ACP flags, for a terminal sign-in run "against the agent's own command". */
   programArgs?: readonly string[];
   /**
+   * The agent's program as a person would run it, for a terminal sign-in,
+   * when `command` is something around it: on Windows a `.cmd` agent is
+   * started through cmd.exe with a line built for it, which can't be typed
+   * into PowerShell as it is (safety review, round 4, F5). Absent: `command`.
+   */
+  program?: string;
+  /**
    * The terminal sign-ins the catalogue knows this agent offers: argument
    * lists run after `command` and `programArgs`. A terminal sign-in the agent
    * asks for is run only when its arguments are exactly one of these, and
@@ -616,13 +623,18 @@ type ToolCallish = acp.ToolCallUpdate & { title?: string | null };
  * NEW file under a symlinked folder is where the link leads, not where its
  * name says (safety review, round 2; the same rule as server fileTools
  * `locate`).
+ *
+ * `realpathSync.native`, as the daemon's local-files rules use: on macOS and
+ * Windows it gives the name as the file system stores it -- its real case,
+ * and a long name for a Windows 8.3 short one (`PROGRA~1`) -- where the JS
+ * one keeps whatever was asked (safety review, round 4, B1).
  */
 export function realLocation(abs: string): string {
   let head = abs;
   const rest: string[] = [];
   for (let hops = 0; ; ) {
     try {
-      return join(realpathSync(head), ...[...rest].reverse());
+      return join(realpathSync.native(head), ...[...rest].reverse());
     } catch {
       // A link whose target does not exist yet still leads there: a write through it creates that file.
       try {
@@ -641,31 +653,77 @@ export function realLocation(abs: string): string {
   }
 }
 
+/** File systems that ignore case by default: APFS on macOS, NTFS on Windows. */
+function foldsCase(platform: NodeJS.Platform): boolean {
+  return platform === 'darwin' || platform === 'win32';
+}
+
+/**
+ * `target` relative to `base` with forward slashes: '' when they are the
+ * same place, null when it is outside. Compared as the platform's file
+ * system compares names -- case-insensitively on macOS and Windows, after
+ * Unicode normalisation -- so `/Users/a/Library/...` and `/users/A/library/...`
+ * are one place there (safety review, round 4, B1). Both should already be
+ * real locations (`realLocation`); this only compares.
+ */
+export function samePathOrInside(base: string, target: string, platform: NodeJS.Platform = process.platform): string | null {
+  const fold = foldsCase(platform);
+  const norm = (p: string): string => (fold ? resolve(p).normalize('NFC') : resolve(p));
+  const eq = (x: string, y: string): boolean => (fold ? x.toLowerCase() === y.toLowerCase() : x === y);
+  const b = norm(base);
+  const t = norm(target);
+  if (eq(t, b)) return '';
+  const prefix = b.endsWith(sep) ? b : `${b}${sep}`;
+  if (t.length <= prefix.length || !eq(t.slice(0, prefix.length), prefix)) return null;
+  return t.slice(prefix.length).split(sep).join('/');
+}
+
 /** A path as the agent gave it, relative to the working copy with forward slashes, or null when it is outside. */
-export function relativeInside(root: string, path: string): string | null {
+export function relativeInside(root: string, path: string, platform: NodeJS.Platform = process.platform): string | null {
   if (!path) return null;
   const abs = isAbsolute(path) ? path : resolve(root, path);
-  const base = realLocation(root);
-  const target = realLocation(abs);
-  const rel = relative(base, target);
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-  return rel.split(sep).join('/');
+  return samePathOrInside(realLocation(root), realLocation(abs), platform) || null;
 }
 
 /**
  * Whether a path the agent named is, or leads to, one of the folder's agent
  * settings: by its name as given (`.claude/settings.json`, even when `.claude`
- * links elsewhere) AND by where it really is (safety review, round 3, S1).
+ * links elsewhere) AND by where it really is (safety review, round 3, S1),
+ * including the places the settings' own links lead (`linked`, from
+ * `fingerprint`: `AGENTS.md` when `.claude/CLAUDE.md` links to it; round 4, F2).
  */
-export function touchesAgentSettings(root: string, path: string): boolean {
+export function touchesAgentSettings(root: string, path: string, linked: readonly string[] = []): boolean {
   if (!path) return false;
   const abs = isAbsolute(path) ? path : resolve(root, path);
   for (const base of new Set([resolve(root), realLocation(root)])) {
-    const rel = relative(base, resolve(abs));
-    if (rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) && isAgentSettingsPath(rel.split(sep).join('/'))) return true;
+    const rel = samePathOrInside(base, abs);
+    if (rel && isAgentSettingsPath(rel)) return true;
   }
   const real = relativeInside(root, path);
-  return real !== null && isAgentSettingsPath(real);
+  if (real === null) return false;
+  if (isAgentSettingsPath(real)) return true;
+  const base = realLocation(root);
+  return linked.some((l) => samePathOrInside(join(base, ...l.split('/')), join(base, ...real.split('/'))) !== null);
+}
+
+/**
+ * A file that has another name somewhere (a hard link: `nlink` above 1). A
+ * change by this name changes it there too, wherever that is, and Undo of
+ * the working copy can't be trusted to put that back (safety review, round 4,
+ * F4).
+ */
+export function hasOtherNames(path: string): boolean {
+  try {
+    const st = statSync(path);
+    return st.isFile() && st.nlink > 1;
+  } catch {
+    return false;
+  }
+}
+
+/** Where the folder's agent settings' links lead, root-relative (`fingerprint`). */
+export function agentSettingsLinks(root: string): string[] {
+  return fingerprint(root, agentSettingsIn(root).map((f) => f.path)).linked;
 }
 
 /** The real path of something the agent named: symlinks resolved, in the path and in its parents. */
@@ -684,7 +742,7 @@ function pathsOf(call: ToolCallish): string[] {
   for (const l of call.locations ?? []) if (l.path) out.add(l.path);
   for (const d of diffsOf(call)) out.add(d.path);
   const raw = call.rawInput as Record<string, unknown> | null | undefined;
-  for (const k of ['file_path', 'path', 'filePath']) {
+  for (const k of ['file_path', 'path', 'filePath', 'notebook_path', 'old_path', 'new_path', 'source', 'destination', 'target_path']) {
     const v = raw?.[k];
     if (typeof v === 'string' && v.trim()) out.add(expandHome(v.trim()));
   }
@@ -766,26 +824,38 @@ export function mcpCallOf(call: ToolCallish): { server: string; tool: string } |
 
 /**
  * A call the engine refuses itself, with nobody asked:
- *  - a change to anything in Lobstack's own data (`protectedRoots`: the
- *    database, the vault, what people said yes to, other agents' folders)
- *    outside this session's working copy. Reads there are already refused
- *    by the daemon's local-files rules; a write there could forge a yes or
- *    reach another agent's files, so no card may license it (safety review,
- *    round 3, S4);
+ *  - anything that names a place in Lobstack's own data (`protectedRoots`:
+ *    the database, the vault, what people said yes to, other agents'
+ *    folders, the installed adapters) outside this session's working copy,
+ *    whatever kind the agent gives the call. A write there could forge a yes
+ *    or change another agent's files or the agent programs themselves, so no
+ *    card may license it (safety review, round 3, S4; every kind, round 4,
+ *    F1). Compared as the file system compares names (`samePathOrInside`);
  *  - a read of more than one place outside the working copy, which no one
  *    card could describe truthfully.
  */
-export function refusalFor(call: ToolCallish, root: string, protectedRoots: readonly string[] = []): string | null {
+export function refusalFor(
+  call: ToolCallish,
+  root: string,
+  protectedRoots: readonly string[] = [],
+  platform: NodeJS.Platform = process.platform,
+): string | null {
   const kind = call.kind ?? '';
-  if ((kind === 'edit' || kind === 'delete' || kind === 'move') && protectedRoots.length) {
+  if (protectedRoots.length) {
     const guarded = protectedRoots.map((r) => realLocation(resolve(r)));
+    const work = realLocation(resolve(root));
     for (const p of pathsOf(call)) {
-      if (relativeInside(root, p) !== null) continue;
       const real = realPathOf(root, p);
-      if (guarded.some((g) => real === g || !relative(g, real).startsWith('..') && !isAbsolute(relative(g, real)))) {
-        return 'Lobstack’s own data can’t be changed by an outside agent.';
+      // The working copy is the agent's, even when it lives inside the data folder.
+      if (samePathOrInside(work, real, platform) !== null) continue;
+      if (guarded.some((g) => samePathOrInside(g, real, platform) !== null)) {
+        return 'Lobstack’s own data can’t be used by an outside agent.';
       }
     }
+  }
+  // A settings file with another name could be changed under that one, where no gate looks: refused (round 4, F4).
+  if (CHANGE_KINDS.has(kind) && pathsOf(call).some((p) => hasOtherNames(realPathOf(root, p)) && touchesAgentSettings(root, p))) {
+    return 'That agent settings file has another name elsewhere (a hard link), so a change to it can’t be checked.';
   }
   if (!READ_KINDS.has(kind)) return null;
   const outside = new Set(pathsOf(call).filter((p) => relativeInside(root, p) === null).map((p) => realPathOf(root, p)));
@@ -801,7 +871,7 @@ export function refusalFor(call: ToolCallish, root: string, protectedRoots: read
 export function toPermissionAsk(
   requestId: string,
   call: ToolCallish,
-  ctx: { root: string; server: string; canUndo: boolean },
+  ctx: { root: string; server: string; canUndo: boolean; settingsLinks?: readonly string[] },
 ): PermissionAsk {
   const kind = call.kind ?? 'other';
   const title = (call.title ?? '').trim() || `${kind} (no description)`;
@@ -849,11 +919,12 @@ export function toPermissionAsk(
        * start of an agent may do without asking: a `setup` ask, so it is a
        * person's yes every time, never with nobody watching, never earned.
        */
-      if (all.some((p) => touchesAgentSettings(ctx.root, p))) {
+      if (all.some((p) => touchesAgentSettings(ctx.root, p, ctx.settingsLinks ?? agentSettingsLinks(ctx.root)))) {
         return { ...base, kind: 'setup', target: `agent-settings:${shownPaths.join(', ')}`, detail: diff || pretty(call.rawInput) || title, readOnly: false, irreversible: true };
       }
-      // Undo restores only the working copy, and only with a snapshot behind it.
-      const undoable = allInside && ctx.canUndo;
+      // Undo restores only the working copy, and only with a snapshot behind it -- and not a file with another name elsewhere.
+      const shared = all.some((p) => hasOtherNames(realPathOf(ctx.root, p)));
+      const undoable = allInside && ctx.canUndo && !shared;
       return {
         ...base,
         kind: 'write',
@@ -861,8 +932,18 @@ export function toPermissionAsk(
         detail: diff || pretty(call.rawInput) || title,
         readOnly: false,
         // The never-earnable delete rule reads this (core autonomy.ts `actionClass`).
-        args: kind === 'delete' ? { ...((call.rawInput as Record<string, unknown> | null) ?? {}), delete: true } : (call.rawInput ?? null),
+        args:
+          kind === 'delete' || shared
+            ? {
+                ...((call.rawInput as Record<string, unknown> | null) ?? {}),
+                ...(kind === 'delete' ? { delete: true } : {}),
+                // Never earnable (core autonomy.ts `hard-linked-file`).
+                ...(shared ? { hardLinked: true } : {}),
+              }
+            : (call.rawInput ?? null),
         ...(undoable ? {} : { irreversible: true }),
+        // Never remembered for the session: each such change is its own yes.
+        ...(shared ? { canRememberForSession: false } : {}),
       };
     }
     case 'fetch': {
@@ -1443,8 +1524,10 @@ class AcpSession implements RuntimeSession {
       .filter(isTerminal)
       .map((m) => (m as { args?: unknown }).args)
       .find((a): a is string[] => Array.isArray(a) && known.some((k) => k.length === a.length && k.every((x, i) => x === a[i])));
-    if (pick && this.spec.openTerminal) {
-      const command = this.launch.command;
+    // A cmd.exe line built for starting the agent isn't one to type into the terminal: only the program itself is.
+    const typeable = Boolean(this.launch.program) || !this.launch.windowsVerbatimArguments;
+    if (pick && this.spec.openTerminal && typeable) {
+      const command = this.launch.program ?? this.launch.command;
       const args = [...(this.launch.programArgs ?? []), ...pick];
       const shown = [command, ...args].map((a) => (/^[A-Za-z0-9_\/.:=@+-]+$/.test(a) ? a : JSON.stringify(a))).join(' ');
       const yes = await this.setupCard(
@@ -1816,7 +1899,7 @@ class AcpSession implements RuntimeSession {
     if (!rel || rel.split('/')[0]?.toLowerCase() === '.git') {
       throw acp.RequestError.invalidParams(undefined, 'Only files in the working copy can be read.');
     }
-    const abs = join(realpathSync(this.root), ...rel.split('/'));
+    const abs = join(realLocation(this.root), ...rel.split('/'));
     if (!existsSync(abs)) throw acp.RequestError.resourceNotFound(rel);
     const size = statSync(abs).size;
     if (size > MAX_READ_BYTES) {
@@ -1853,7 +1936,9 @@ class AcpSession implements RuntimeSession {
     const body = await detailForCall(tool, args, rel);
     if (!body.ok) throw acp.RequestError.invalidParams(undefined, body.error);
 
-    const settings = touchesAgentSettings(this.root, p.path);
+    const settings = touchesAgentSettings(this.root, p.path, agentSettingsLinks(this.root));
+    const shared = hasOtherNames(realLocation(isAbsolute(p.path) ? p.path : resolve(this.root, p.path)));
+    if (shared && settings) throw acp.RequestError.invalidParams(undefined, 'That agent settings file has another name elsewhere (a hard link), so a change to it can’t be checked.');
     let current: string | null = null;
     try {
       current = readFileSync(join(realLocation(this.root), ...rel.split('/')), 'utf8');
@@ -1862,7 +1947,8 @@ class AcpSession implements RuntimeSession {
     }
     const shown = this.approvedWrites.get(rel) ?? [];
     // Never licensed by another card: a change to agent settings is always its own `setup` yes.
-    const at = settings ? -1 : shown.findIndex((e) => matchesApproved(e, current, p.content));
+    // Nor is a file with another name elsewhere: what it changes there was never on the card.
+    const at = settings || shared ? -1 : shown.findIndex((e) => matchesApproved(e, current, p.content));
     if (at >= 0) {
       shown.splice(at, 1);
     } else {
@@ -1874,10 +1960,10 @@ class AcpSession implements RuntimeSession {
         target: targetForCall(tool, tool.name, args),
         detail: body.detail,
         readOnly: false,
-        irreversible: settings || tool.irreversible === true || !this.canUndo,
-        canRememberForSession: true,
+        irreversible: settings || shared || tool.irreversible === true || !this.canUndo,
+        canRememberForSession: !shared,
         server: this.server,
-        args,
+        args: shared ? { ...args, hardLinked: true } : args,
       });
       if (decision?.decision === 'simulate') return {};
       if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') {

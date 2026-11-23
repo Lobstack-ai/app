@@ -8,7 +8,7 @@
  *
  * The settings key carries a hash of the files' CONTENT, so a yes holds until
  * one of them changes -- then the card comes back. A place that can't be
- * hashed whole (a link, or more than 2,000 files or 20 MB) has no hash at
+ * hashed whole (a link out of the repository, or more than 2,000 files or 20 MB) has no hash at
  * all: it is never remembered (safety review, round 3, S1 and S2).
  *
  * Kept in one JSON file, written whole (temporary file, then rename), readable
@@ -27,8 +27,8 @@
  */
 
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 interface ConsentData {
   grants: Record<string, string>;
@@ -129,44 +129,71 @@ export const settingsKey = (project: string, agent: string, hash: string): strin
  * working copies of the same repository with the same settings hash the
  * same, whatever their paths or modification times.
  *
+ * A symbolic link is followed when every step of it stays inside the
+ * repository (`.claude/CLAUDE.md -> ../AGENTS.md`, a shared skills folder):
+ * its text and what it leads to are hashed, and where it leads is returned
+ * in `linked` so a change made there by that name is a settings change too
+ * (safety review, round 4, F2).
+ *
  * `hash` is null, with the reason in `problem`, when the places can't be
  * hashed WHOLE, and then nothing about them may be remembered or trusted to
  * be unchanged (safety review, round 3):
- *  - a symbolic link anywhere in them, or as one of their parent folders: what
- *    it points to is outside what was hashed, so a change there would go
- *    unseen (S1);
+ *  - a link, in them or as one of their parent folders, that leads outside
+ *    the repository at any step: what it points to can change unseen (S1);
  *  - more than 2,000 files or 20 MB: hashing only the first ones would let a
  *    change after them go unseen (S2).
  */
-export function fingerprint(root: string, places: readonly string[]): { hash: string | null; problem: string | null } {
+export function fingerprint(root: string, places: readonly string[]): { hash: string | null; problem: string | null; linked: string[] } {
   const h = createHash('sha256');
+  const linked = new Set<string>();
+  const walked = new Set<string>();
   let files = 0;
   let bytes = 0;
   let problem: string | null = null;
   const fail = (why: string): void => {
     problem ??= why;
   };
-  const walk = (rel: string): void => {
-    if (problem) return;
-    const abs = join(root, ...rel.split('/'));
-    let st;
-    try {
-      st = lstatSync(abs);
-    } catch {
-      return;
-    }
-    if (st.isSymbolicLink()) return fail(`${rel} is a link to somewhere else`);
-    if (st.isDirectory()) {
-      h.update(`D\0${rel}\0`);
-      let kids: string[];
+  let realRoot: string;
+  try {
+    realRoot = realpathSync.native(root);
+  } catch {
+    return { hash: null, problem: 'the folder can’t be read', linked: [] };
+  }
+  /** Root-relative, for a real path inside the repository; null outside it. */
+  const inRepo = (real: string): string | null => {
+    const r = relative(realRoot, real);
+    if (r === '') return '';
+    return r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r) ? null : r.split(sep).join('/');
+  };
+  /** Where the link at `abs` finally leads, every step checked; null when it leaves the repository (then `fail` was called). */
+  const follow = (rel: string, abs: string): { real: string; exists: boolean } | null => {
+    let cur = abs;
+    for (let hops = 0; hops < 40; hops++) {
+      const next = resolve(dirname(cur), readlinkSync(cur));
+      let parent: string;
       try {
-        kids = readdirSync(abs);
+        parent = realpathSync.native(dirname(next));
       } catch {
-        return fail(`${rel} can't be read`);
+        parent = dirname(next);
       }
-      for (const k of kids.sort()) walk(`${rel}/${k}`);
-      return;
+      const at = join(parent, basename(next));
+      if (inRepo(at) === null) {
+        fail(`${rel} is a link to outside the repository`);
+        return null;
+      }
+      let st;
+      try {
+        st = lstatSync(at);
+      } catch {
+        return { real: at, exists: false };
+      }
+      if (!st.isSymbolicLink()) return { real: at, exists: true };
+      cur = at;
     }
+    fail(`${rel} is a link that goes round in a loop`);
+    return null;
+  };
+  const hashFile = (rel: string, abs: string): void => {
     files += 1;
     if (files > MAX_FILES) return fail(`there are more than ${MAX_FILES.toLocaleString('en-US')} files in them`);
     let body: Buffer;
@@ -180,19 +207,63 @@ export function fingerprint(root: string, places: readonly string[]): { hash: st
     h.update(`F\0${rel}\0${body.length}\0`);
     h.update(body);
   };
+  const walk = (rel: string, abs: string): void => {
+    if (problem) return;
+    let st;
+    try {
+      st = lstatSync(abs);
+    } catch {
+      return;
+    }
+    if (st.isSymbolicLink()) {
+      h.update(`L\0${rel}\0${readlinkSync(abs)}\0`);
+      const to = follow(rel, abs);
+      if (!to) return;
+      linked.add(inRepo(to.real)!);
+      if (!to.exists) return void h.update('missing\0');
+      return walk(rel, to.real);
+    }
+    if (st.isDirectory()) {
+      let real = abs;
+      try {
+        real = realpathSync.native(abs);
+      } catch {
+        /* as named */
+      }
+      // A link back to a folder already hashed (or to a parent of it) is its text alone.
+      if (walked.has(real)) return void h.update(`S\0${rel}\0`);
+      walked.add(real);
+      h.update(`D\0${rel}\0`);
+      let kids: string[];
+      try {
+        kids = readdirSync(abs);
+      } catch {
+        return fail(`${rel} can't be read`);
+      }
+      for (const k of kids.sort()) walk(`${rel}/${k}`, join(abs, k));
+      return;
+    }
+    hashFile(rel, abs);
+  };
   for (const p of [...places].sort()) {
-    // A parent folder that is a link moves the whole place elsewhere (`.github` -> somewhere, for `.github/hooks`).
+    // A parent folder that is a link moves the whole place (`.github` -> somewhere, for `.github/hooks`).
     const parts = p.split('/');
     for (let i = 1; i < parts.length && !problem; i++) {
+      const prefix = parts.slice(0, i).join('/');
+      const abs = join(root, ...parts.slice(0, i));
       try {
-        if (lstatSync(join(root, ...parts.slice(0, i))).isSymbolicLink()) fail(`${parts.slice(0, i).join('/')} is a link to somewhere else`);
+        if (lstatSync(abs).isSymbolicLink()) {
+          h.update(`L\0${prefix}\0${readlinkSync(abs)}\0`);
+          const to = follow(prefix, abs);
+          if (to) linked.add(inRepo(to.real)!);
+        }
       } catch {
         /* not there */
       }
     }
-    walk(p);
+    walk(p, join(root, ...parts));
   }
-  return problem ? { hash: null, problem } : { hash: h.digest('hex').slice(0, 32), problem: null };
+  return problem ? { hash: null, problem, linked: [] } : { hash: h.digest('hex').slice(0, 32), problem: null, linked: [...linked] };
 }
 
 const MAX_FILES = 2000;

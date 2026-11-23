@@ -404,7 +404,16 @@ export class OutsideAgentCatalog {
           }
           return v;
         };
-        out.push({ id: entry.id, name: `${entry.name} (your login)`, verify, ...(entry.envKeys ? { envKeys: entry.envKeys } : {}), ...commandFor(d.path, variant?.args ?? l.args) });
+        out.push({
+          id: entry.id,
+          name: `${entry.name} (your login)`,
+          verify,
+          ...(entry.envKeys ? { envKeys: entry.envKeys } : {}),
+          ...commandFor(d.path, variant?.args ?? l.args),
+          // What a terminal sign-in types: the program itself (a `.cmd`, not cmd.exe around it), with the catalogue's own sign-ins.
+          program: d.path,
+          ...(entry.terminalSignIn ? { terminalSignIn: entry.terminalSignIn } : {}),
+        });
         continue;
       }
       // Not here. A popular agent is still offered: installed by us when we can pin it, else one message saying where to get it.

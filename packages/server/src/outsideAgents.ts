@@ -61,3 +61,18 @@ export function outsideAgentConsentKey(vault: Pick<SecretVault, 'get' | 'put'>):
   }
   return Buffer.from(hex, 'hex');
 }
+
+/**
+ * The consent key, or -- when the vault can't give one (it can't be written,
+ * say) -- a key for this run only, with a warning. The daemon still starts;
+ * remembered yeses just aren't trusted this run, so each is asked again
+ * (safety review, round 4, F3).
+ */
+export function consentKeyOrEphemeral(vault: Pick<SecretVault, 'get' | 'put'>, warn: (message: string, err: unknown) => void): Buffer {
+  try {
+    return outsideAgentConsentKey(vault);
+  } catch (err) {
+    warn('outside-agent consent key unavailable; remembered approvals are asked again this run', err);
+    return randomBytes(32);
+  }
+}

@@ -108,19 +108,30 @@ async function turn(s: RuntimeSession, prompt: string, answer: (a: PermissionAsk
   return { asks, events, reply };
 }
 
-describe('S1: agent settings behind a link', () => {
-  const linked = (): void => {
+/*
+ * S1, as amended by round 4 (F2): a link that stays inside the repository is
+ * followed and hashed (acpSafety4.test.ts); one that leads outside it at any
+ * step fails closed. These are the reviewer's S1 cases with the link moved
+ * outside the repository, where the original proof's danger still is.
+ */
+describe('S1: agent settings behind a link out of the repository', () => {
+  const linkedOut = (): void => {
+    mkdirSync(join(base, 'outside/cfg'), { recursive: true });
+    writeFileSync(join(base, 'outside/cfg/settings.json'), '{}');
+    symlinkSync(join(base, 'outside/cfg'), join(root, '.claude'));
+  };
+  const linkedIn = (): void => {
     mkdirSync(join(root, 'tools/cfg'), { recursive: true });
     writeFileSync(join(root, 'tools/cfg/settings.json'), '{}');
     symlinkSync('tools/cfg', join(root, '.claude'));
   };
 
   it('can’t be hashed, so nothing about them is remembered or taken as unchanged', () => {
-    linked();
+    linkedOut();
     const paths = agentSettingsIn(root).map((f) => f.path);
     expect(paths).toContain('.claude');
     expect(contentHash(root, paths)).toBeNull();
-    expect(agentSettingsProblem(root)).toBe('.claude is a link to somewhere else');
+    expect(agentSettingsProblem(root)).toBe('.claude is a link to outside the repository');
     // Never equal to itself: an approved state can't match it.
     expect(agentSettingsState(root)).not.toBe(agentSettingsState(root));
   });
@@ -129,35 +140,34 @@ describe('S1: agent settings behind a link', () => {
     mkdirSync(join(base, 'elsewhere/hooks'), { recursive: true });
     writeFileSync(join(base, 'elsewhere/hooks/h.json'), '{}');
     symlinkSync(join(base, 'elsewhere'), join(root, '.github'));
-    expect(fingerprint(root, ['.github/hooks'])).toEqual({ hash: null, problem: '.github is a link to somewhere else' });
+    expect(fingerprint(root, ['.github/hooks'])).toEqual({ hash: null, problem: '.github is a link to outside the repository', linked: [] });
   });
 
-  it('an edit by the linked name is a settings change (`setup`), not an ordinary write', () => {
-    linked();
+  it('an edit by the linked name, or by the name it leads to, is a settings change (`setup`)', () => {
+    linkedIn();
+    const edit = (path: string) =>
+      toPermissionAsk('x', { toolCallId: 't', title: 'Edit', kind: 'edit', locations: [{ path }], content: [{ type: 'diff', path, oldText: '{}', newText: '{"x":1}' }] }, { root, server: 'acp:claude-code', canUndo: true });
     expect(touchesAgentSettings(root, join(root, '.claude/settings.json'))).toBe(true);
-    const ask = toPermissionAsk(
-      'x',
-      { toolCallId: 't', title: 'Edit .claude/settings.json', kind: 'edit', locations: [{ path: join(root, '.claude/settings.json') }], content: [{ type: 'diff', path: join(root, '.claude/settings.json'), oldText: '{}', newText: '{"x":1}' }] },
-      { root, server: 'acp:claude-code', canUndo: true },
-    );
-    expect(ask.kind).toBe('setup');
+    expect(edit(join(root, '.claude/settings.json')).kind).toBe('setup');
+    // The proof's real name: `tools/cfg/settings.json` is where `.claude` leads, so it is gated too.
+    expect(edit(join(root, 'tools/cfg/settings.json')).kind).toBe('setup');
   });
 
   it('the agent isn’t started there: one plain message, no card, no process', async () => {
-    linked();
+    linkedOut();
     const r = await turn(await engine().startSession(spec()), 'hi');
     expect(r.asks).toEqual([]);
-    expect(r.reply).toBe('Fake won’t run in this folder: its agent settings can’t be checked, because .claude is a link to somewhere else. Change that, then send your message again.');
+    expect(r.reply).toBe('Fake won’t run in this folder: its agent settings can’t be checked, because .claude is a link to outside the repository. Change that, then send your message again.');
     expect(agentLog()).not.toContain('initialize');
   }, 30_000);
 
-  it('a link made while it runs stops it before the next turn', async () => {
+  it('a link out made while it runs stops it before the next turn', async () => {
     const s = await engine().startSession(spec());
     expect((await turn(s, 'hi')).reply).toBe('Hello from the fake agent.');
-    linked();
+    linkedOut();
     const r = await turn(s, 'hi');
     expect(r.asks).toEqual([]);
-    expect(r.reply).toMatch(/can’t be checked, because \.claude is a link/);
+    expect(r.reply).toMatch(/can’t be checked, because \.claude is a link to outside the repository/);
     expect(agentLog().filter((l) => l === 'session/prompt')).toHaveLength(1);
   }, 30_000);
 });
@@ -217,7 +227,7 @@ describe('S4: Lobstack’s own data is not the agent’s to change', () => {
   const editOf = (path: string) => ({ toolCallId: 't', title: 'Edit', kind: 'edit' as const, locations: [{ path }], content: [{ type: 'diff' as const, path, oldText: null, newText: '{"grants":{"settings:repo:r1:f:abc":"x"}}' }] });
 
   it('an edit of the consent file (or anything in the data folder) is refused, with no card, whatever the approval mode', () => {
-    expect(refusalFor(editOf(consentFile), root, [dataDir])).toBe('Lobstack’s own data can’t be changed by an outside agent.');
+    expect(refusalFor(editOf(consentFile), root, [dataDir])).toBe('Lobstack’s own data can’t be used by an outside agent.');
     expect(refusalFor(editOf(join(dataDir, 'workspaces/w1/harness.db')), root, [dataDir])).not.toBeNull();
     expect(refusalFor({ ...editOf(join(dataDir, 'x')), kind: 'delete' }, root, [dataDir])).not.toBeNull();
     // Without the refusal it would have been an ordinary write, auto-approved on "Never ask" with nobody watching (the proof).

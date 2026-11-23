@@ -84,3 +84,25 @@ describe('the consent signing key', () => {
     expect(outsideAgentConsentKey(memoryVault()).equals(k)).toBe(false);
   });
 });
+
+/** Safety review, round 4. */
+describe('round 4', () => {
+  it('F3 (T3): a vault that can’t be written doesn’t stop the daemon: a key for this run, and a warning', async () => {
+    const { consentKeyOrEphemeral, outsideAgentConsentKey } = await import('./outsideAgents.js');
+    const broken = { get: () => ({}), put: () => { throw new Error('EROFS'); } };
+    // The proof: unguarded, it throws.
+    expect(() => outsideAgentConsentKey(broken)).toThrow('EROFS');
+    const warned: string[] = [];
+    const k = consentKeyOrEphemeral(broken, (m) => warned.push(m));
+    expect(k).toHaveLength(32);
+    expect(warned).toEqual(['outside-agent consent key unavailable; remembered approvals are asked again this run']);
+    // A fresh one each run, so nothing remembered under a previous one is trusted.
+    expect(consentKeyOrEphemeral(broken, () => {}).equals(k)).toBe(false);
+  });
+
+  it('F5: a `.cmd` agent’s sign-in line for PowerShell is the call operator on the program, every argument single-quoted', () => {
+    expect(terminalLine('C:\\Program Files\\nodejs\\gemini.cmd', ['auth', 'login', '--name=it’s'], 'win32')).toBe(
+      "& 'C:\\Program Files\\nodejs\\gemini.cmd' 'auth' 'login' '--name=it’’s'",
+    );
+  });
+});
