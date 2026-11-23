@@ -51,9 +51,36 @@ describe('easy setup helpers', () => {
     ]);
     const store = { repos } as never;
     const bot = (repoId: string | null, primary = 'acp:codex') => ({ id: 'b1', name: 'Builder', repoId, modelPolicy: { primary } }) as never;
-    expect(outsideAgentProject(bot('r1'), store)).toEqual({ key: 'repo:r1', name: 'app', networkLimited: true });
+    expect(outsideAgentProject(bot('r1'), store)).toEqual({ key: 'repo:r1', name: 'app', networkLimited: true, networkPolicy: expect.stringMatching(/^[0-9a-f]{16}$/) });
     expect(outsideAgentProject(bot('r2'), store)).toEqual({ key: 'repo:r2', name: 'site', networkLimited: false });
     expect(outsideAgentProject(bot(null), store)).toEqual({ key: 'bot:b1', name: 'Builder’s folder', networkLimited: false });
     expect(outsideAgentProject(bot('r1', 'claude-sonnet'), store)).toBeUndefined();
+  });
+});
+
+/** Safety review, round 3: the reviewer's PowerShell proof, and a network yes tied to its list. */
+describe('round 3', () => {
+  it('PowerShell quoting doubles every quote PowerShell ends a string at, curly ones too', () => {
+    const line = terminalLine('agent', ['x’; Start-Process calc; ‘', 'a‚b‛c'], 'win32');
+    expect(line).toBe("& 'agent' 'x’’; Start-Process calc; ‘‘' 'a‚‚b‛‛c'");
+  });
+
+  it('a network yes names its allowed-sites list: the same list in any order is the same, a tighter one is not', () => {
+    const at = (networkAllow: string[]) =>
+      outsideAgentProject({ id: 'b1', name: 'B', repoId: 'r1', modelPolicy: { primary: 'acp:codex' } } as never, { repos: new Map([['r1', { id: 'r1', name: 'app', networkAllow }]]) } as never)!.networkPolicy;
+    expect(at(['a.com', 'b.com'])).toBe(at(['b.com', 'a.com']));
+    expect(at(['a.com'])).not.toBe(at(['a.com', 'b.com']));
+  });
+});
+
+describe('the consent signing key', () => {
+  it('is made once and kept in the vault', async () => {
+    const { memoryVault } = await import('./vault.js');
+    const { outsideAgentConsentKey } = await import('./outsideAgents.js');
+    const v = memoryVault();
+    const k = outsideAgentConsentKey(v);
+    expect(k).toHaveLength(32);
+    expect(outsideAgentConsentKey(v).equals(k)).toBe(true);
+    expect(outsideAgentConsentKey(memoryVault()).equals(k)).toBe(false);
   });
 });

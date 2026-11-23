@@ -38,7 +38,7 @@ import {
   upgradeByokCredential,
 } from './providers.js';
 import { RuntimeHost } from './runtimeHost.js';
-import { outsideAgentRuntime } from './outsideAgents.js';
+import { outsideAgentConsentKey, outsideAgentRuntime } from './outsideAgents.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
@@ -232,7 +232,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * its model picker: their sessions go to the ACP engine, everything else
      * to the engine above. See runtime acp.ts and multiplex.ts.
      */
-    [{ prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir) }],
+    [{ prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir, { protectedRoots: [config.dataDir], consentKey: outsideAgentConsentKey(vault) }) }],
   );
 
   runtime.webSearch = webSearchAccess(resolved);

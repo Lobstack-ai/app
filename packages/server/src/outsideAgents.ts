@@ -1,8 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { delimiter, join } from 'node:path';
 import type { AgentRuntime } from '@harness/core';
 import { OutsideAgentCatalog, createAcpRuntime, npmBeside } from '@harness/runtime';
 
 import { bundledNodeDir, npxCommand } from './connectors/manager.js';
+import type { SecretVault } from './vault.js';
 
 /**
  * The outside-agent engine as the daemon runs it: the agents in the catalogue
@@ -15,7 +17,12 @@ import { bundledNodeDir, npxCommand } from './connectors/manager.js';
  * directories agents run in, and the record of agent processes, so one left
  * by a daemon that died is killed by the next.
  */
-export function outsideAgentRuntime(clientName: string, clientVersion: string, dataDir: string): AgentRuntime {
+export function outsideAgentRuntime(
+  clientName: string,
+  clientVersion: string,
+  dataDir: string,
+  guard: { protectedRoots?: readonly string[]; consentKey?: Buffer } = {},
+): AgentRuntime {
   const node = bundledNodeDir();
   const env: NodeJS.ProcessEnv = node ? { ...process.env, PATH: `${node}${delimiter}${process.env.PATH ?? ''}` } : process.env;
   const npx = npxCommand();
@@ -34,5 +41,23 @@ export function outsideAgentRuntime(clientName: string, clientVersion: string, d
     pidFile: join(dataDir, 'acp-agents.json'),
     // A yes given once (a network-limited project, a folder's own agent settings) is not asked again.
     consentFile: join(dataDir, 'acp-consents.json'),
+    // Each yes signed with a key from the vault, so one written by anything else isn't a yes (safety review, round 3, S4).
+    ...(guard.consentKey ? { consentKey: guard.consentKey } : {}),
+    // Lobstack's own data: an outside agent's change there is refused, with no card.
+    protectedRoots: guard.protectedRoots ?? [dataDir],
   });
+}
+
+/**
+ * The key outside-agent yeses are signed with, kept in the vault (encrypted
+ * under the OS credential store when there is one), made on first use.
+ */
+export function outsideAgentConsentKey(vault: Pick<SecretVault, 'get' | 'put'>): Buffer {
+  const ref = 'lobstack:acp-consent-key';
+  let hex = vault.get(ref).key;
+  if (!hex || !/^[0-9a-f]{64}$/.test(hex)) {
+    hex = randomBytes(32).toString('hex');
+    vault.put(ref, { key: hex });
+  }
+  return Buffer.from(hex, 'hex');
 }

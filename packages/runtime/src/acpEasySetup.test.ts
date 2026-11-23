@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -155,11 +155,14 @@ describe('a yes is asked once and remembered', () => {
   });
 
   it('is kept in one file, and can be forgotten per project', () => {
-    const c = new ConsentStore(consentFile);
+    const key = Buffer.alloc(32, 7);
+    const c = new ConsentStore(consentFile, key);
     c.grant('network:repo:r1:f');
     c.grant('settings:repo:r1:f:abc');
     c.grant('network:repo:r2:f');
-    expect(new ConsentStore(consentFile).has('network:repo:r1:f')).toBe(true);
+    expect(new ConsentStore(consentFile, key).has('network:repo:r1:f')).toBe(true);
+    // Readable by its owner only.
+    if (process.platform !== 'win32') expect(statSync(consentFile).mode & 0o077).toBe(0);
     expect(c.revoke('network:repo:r1')).toBe(1);
     expect(c.has('network:repo:r1:f')).toBe(false);
     expect(c.has('network:repo:r2:f')).toBe(true);
@@ -207,7 +210,7 @@ describe('signing in, inside the app', () => {
 
   it('a terminal sign-in runs in the app’s own terminal panel, with the agent’s own command', async () => {
     const opened: Array<{ command: string; args: readonly string[] }> = [];
-    const rt = engine(launch({ programArgs: [FAKE] }, { FAKE_ACP_AUTH: 'terminal', FAKE_ACP_AUTH_FLAG: join(base, 'signed-in') }));
+    const rt = engine(launch({ programArgs: [FAKE], terminalSignIn: [['login', '--fake']] }, { FAKE_ACP_AUTH: 'terminal', FAKE_ACP_AUTH_FLAG: join(base, 'signed-in') }));
     const s = await rt.startSession(spec({ openTerminal: async (command, args) => (opened.push({ command, args }), true) }));
     const r = await turn(s, 'hi');
     expect(r.asks.map((a) => a.intention)).toEqual(['Sign in to Fake']);

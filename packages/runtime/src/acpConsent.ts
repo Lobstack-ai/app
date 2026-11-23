@@ -3,13 +3,20 @@
  * (Brandon, 2026-11-22: "Let the agents run ... so there is not complications
  * or confusion").
  *
- *   network:<project>:<agent>            run it where the repository limits the network
- *   settings:<project>:<agent>:<hash>    the folder's own agent settings, exactly as they were
+ *   network:<project>:<agent>:<list hash>  run it where the repository limits the network, to exactly this list
+ *   settings:<project>:<agent>:<hash>      the folder's own agent settings, exactly as they were
  *
  * The settings key carries a hash of the files' CONTENT, so a yes holds until
- * one of them changes -- then the card comes back. Kept in one JSON file,
- * written whole (temporary file, then rename). No file: kept for the life of
- * the engine only.
+ * one of them changes -- then the card comes back. A place that can't be
+ * hashed whole (a link, or more than 2,000 files or 20 MB) has no hash at
+ * all: it is never remembered (safety review, round 3, S1 and S2).
+ *
+ * Kept in one JSON file, written whole (temporary file, then rename), readable
+ * by its owner only. Each entry carries an HMAC under a key the file does not
+ * hold (the daemon keeps it in the vault), so an entry written by anything
+ * else -- an outside agent that edits files without asking, say -- is not a
+ * yes (round 3, S4). No key: an in-process one, so nothing survives a restart
+ * that could have been forged. No file: kept for the life of the engine only.
  *
  * Also here: the agent's own session id behind a session that started after
  * such a card (`pending-<id>`), so that conversation can be picked up again
@@ -19,8 +26,8 @@
  * yet; see docs/outside-agents.md.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 interface ConsentData {
@@ -30,8 +37,33 @@ interface ConsentData {
 
 export class ConsentStore {
   private memory: ConsentData = { grants: {}, sessions: {} };
+  private readonly key: Buffer;
 
-  constructor(private readonly file?: string) {}
+  constructor(
+    private readonly file?: string,
+    key?: Buffer,
+  ) {
+    this.key = key && key.length >= 16 ? key : randomBytes(32);
+  }
+
+  private sign(kind: string, name: string, value: string): string {
+    return createHmac('sha256', this.key).update(`${kind}\0${name}\0${value}`).digest('hex');
+  }
+
+  private sealed(kind: string, name: string, value: string): string {
+    return `${value}|${this.sign(kind, name, value)}`;
+  }
+
+  /** The value of an entry this store wrote, or null for one it didn't (or one that was changed). */
+  private opened(kind: string, name: string, stored: string | undefined): string | null {
+    if (typeof stored !== 'string') return null;
+    const cut = stored.lastIndexOf('|');
+    if (cut < 0) return null;
+    const value = stored.slice(0, cut);
+    const mac = Buffer.from(stored.slice(cut + 1), 'hex');
+    const want = Buffer.from(this.sign(kind, name, value), 'hex');
+    return mac.length === want.length && timingSafeEqual(mac, want) ? value : null;
+  }
 
   private read(): ConsentData {
     if (!this.file) return this.memory;
@@ -51,7 +83,8 @@ export class ConsentStore {
     try {
       mkdirSync(dirname(this.file), { recursive: true });
       const tmp = `${this.file}.${process.pid}.${randomUUID()}.tmp`;
-      writeFileSync(tmp, JSON.stringify(d, null, 2));
+      writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
+      chmodSync(tmp, 0o600);
       renameSync(tmp, this.file);
     } catch {
       // Not remembered: the next session asks again, which is the safe direction.
@@ -59,12 +92,12 @@ export class ConsentStore {
   }
 
   has(key: string): boolean {
-    return key in this.read().grants;
+    return this.opened('grant', key, this.read().grants[key]) !== null;
   }
 
   grant(key: string): void {
     const d = this.read();
-    d.grants[key] = new Date().toISOString();
+    d.grants[key] = this.sealed('grant', key, new Date().toISOString());
     this.write(d);
   }
 
@@ -79,33 +112,42 @@ export class ConsentStore {
 
   mapSession(pending: string, real: string): void {
     const d = this.read();
-    d.sessions[pending] = real;
+    d.sessions[pending] = this.sealed('session', pending, real);
     this.write(d);
   }
 
   sessionFor(pending: string): string | null {
-    return this.read().sessions[pending] ?? null;
+    return this.opened('session', pending, this.read().sessions[pending]);
   }
 }
 
-export const networkKey = (project: string, agent: string): string => `network:${project}:${agent}`;
+export const networkKey = (project: string, agent: string, list = ''): string => `network:${project}:${agent}:${list}`;
 export const settingsKey = (project: string, agent: string, hash: string): string => `settings:${project}:${agent}:${hash}`;
 
 /**
- * A hash of what the given places hold: every file's path and bytes (links by
- * where they point), at most 2,000 files and 20 MB. Two working copies of
- * the same repository with the same settings hash the same, whatever their
- * paths or modification times.
+ * A hash of what the given places hold: every file's path and bytes. Two
+ * working copies of the same repository with the same settings hash the
+ * same, whatever their paths or modification times.
+ *
+ * `hash` is null, with the reason in `problem`, when the places can't be
+ * hashed WHOLE, and then nothing about them may be remembered or trusted to
+ * be unchanged (safety review, round 3):
+ *  - a symbolic link anywhere in them, or as one of their parent folders: what
+ *    it points to is outside what was hashed, so a change there would go
+ *    unseen (S1);
+ *  - more than 2,000 files or 20 MB: hashing only the first ones would let a
+ *    change after them go unseen (S2).
  */
-export function contentHash(root: string, places: readonly string[]): string {
+export function fingerprint(root: string, places: readonly string[]): { hash: string | null; problem: string | null } {
   const h = createHash('sha256');
   let files = 0;
   let bytes = 0;
+  let problem: string | null = null;
+  const fail = (why: string): void => {
+    problem ??= why;
+  };
   const walk = (rel: string): void => {
-    if (files >= 2000 || bytes > 20 * 1024 * 1024) {
-      h.update(`\0truncated`);
-      return;
-    }
+    if (problem) return;
     const abs = join(root, ...rel.split('/'));
     let st;
     try {
@@ -113,32 +155,50 @@ export function contentHash(root: string, places: readonly string[]): string {
     } catch {
       return;
     }
-    if (st.isSymbolicLink()) {
-      h.update(`L\0${rel}\0`);
-      return;
-    }
+    if (st.isSymbolicLink()) return fail(`${rel} is a link to somewhere else`);
     if (st.isDirectory()) {
       h.update(`D\0${rel}\0`);
-      let kids: string[] = [];
+      let kids: string[];
       try {
         kids = readdirSync(abs);
       } catch {
-        /* unreadable: its name stands for it */
+        return fail(`${rel} can't be read`);
       }
       for (const k of kids.sort()) walk(`${rel}/${k}`);
       return;
     }
     files += 1;
-    let body: Buffer = Buffer.alloc(0);
+    if (files > MAX_FILES) return fail(`there are more than ${MAX_FILES.toLocaleString('en-US')} files in them`);
+    let body: Buffer;
     try {
       body = readFileSync(abs);
     } catch {
-      /* unreadable: its name and size stand for it */
+      return fail(`${rel} can't be read`);
     }
     bytes += body.length;
-    h.update(`F\0${rel}\0${st.size}\0`);
+    if (bytes > MAX_BYTES) return fail('they hold more than 20 MB');
+    h.update(`F\0${rel}\0${body.length}\0`);
     h.update(body);
   };
-  for (const p of [...places].sort()) walk(p);
-  return h.digest('hex').slice(0, 32);
+  for (const p of [...places].sort()) {
+    // A parent folder that is a link moves the whole place elsewhere (`.github` -> somewhere, for `.github/hooks`).
+    const parts = p.split('/');
+    for (let i = 1; i < parts.length && !problem; i++) {
+      try {
+        if (lstatSync(join(root, ...parts.slice(0, i))).isSymbolicLink()) fail(`${parts.slice(0, i).join('/')} is a link to somewhere else`);
+      } catch {
+        /* not there */
+      }
+    }
+    walk(p);
+  }
+  return problem ? { hash: null, problem } : { hash: h.digest('hex').slice(0, 32), problem: null };
+}
+
+const MAX_FILES = 2000;
+const MAX_BYTES = 20 * 1024 * 1024;
+
+/** The content hash of `places`, or null when they can't be hashed whole (see `fingerprint`). */
+export function contentHash(root: string, places: readonly string[]): string | null {
+  return fingerprint(root, places).hash;
 }

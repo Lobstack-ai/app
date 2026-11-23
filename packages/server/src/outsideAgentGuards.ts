@@ -1,4 +1,5 @@
-import { isOutsideAgentModel, type Bot, type PermissionAsk } from '@harness/core';
+import { createHash } from 'node:crypto';
+import { isOutsideAgentModel, type Bot, type PermissionAsk, type StartSessionSpec } from '@harness/core';
 import { movesMoney } from './connectors/catalog.js';
 import type { Store } from '@harness/store';
 
@@ -14,17 +15,28 @@ import type { Store } from '@harness/store';
  * agent whether to run it there anyway (Brandon, 2026-11-22: "Let the agents
  * run"), and remembers the yes.
  */
-export function outsideAgentProject(bot: Bot, store: Store): { key: string; name: string; networkLimited: boolean } | undefined {
+export function outsideAgentProject(bot: Bot, store: Store): StartSessionSpec['project'] {
   if (!isOutsideAgentModel(bot.modelPolicy.primary)) return undefined;
   const repo = bot.repoId ? store.repos.get(bot.repoId) : undefined;
-  if (repo) return { key: `repo:${repo.id}`, name: repo.name, networkLimited: repo.networkAllow !== null && repo.networkAllow !== undefined };
+  if (repo) {
+    const allow = repo.networkAllow;
+    if (allow === null || allow === undefined) return { key: `repo:${repo.id}`, name: repo.name, networkLimited: false };
+    // Which list a yes was for: a changed list (tightened, say) asks again.
+    const policy = createHash('sha256').update(JSON.stringify([...allow].map(String).sort())).digest('hex').slice(0, 16);
+    return { key: `repo:${repo.id}`, name: repo.name, networkLimited: true, networkPolicy: policy };
+  }
   return { key: `bot:${bot.id}`, name: `${bot.name}’s folder`, networkLimited: false };
 }
 
-/** One command line for the person's own shell in the terminal panel (PowerShell on Windows, a POSIX shell elsewhere). */
+/**
+ * One command line for the person's own shell in the terminal panel
+ * (PowerShell on Windows, a POSIX shell elsewhere). PowerShell ends a
+ * single-quoted string at any of ' ‘ ’ ‚ ‛, not just the ASCII one, so each
+ * is doubled (safety review, round 3).
+ */
 export function terminalLine(command: string, args: readonly string[], platform: NodeJS.Platform = process.platform): string {
   if (platform === 'win32') {
-    const q = (a: string): string => `'${a.replace(/'/g, "''")}'`;
+    const q = (a: string): string => `'${a.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;
     return `& ${[command, ...args].map(q).join(' ')}`;
   }
   const q = (a: string): string => (/^[A-Za-z0-9_\/.:=@+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);

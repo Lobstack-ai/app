@@ -49,6 +49,8 @@ const reg = (id: string): string => `${REGISTRY}/${id}/agent.json`;
 export interface OutsideAgentEntry {
   /** Our id: the model id is `acp:<id>`. */
   id: string;
+  /** The terminal sign-ins it offers, as argument lists after its own program (AcpAgentLaunch.terminalSignIn). Only these are ever run. */
+  terminalSignIn?: readonly (readonly string[])[];
   /** The agent's name; the picker adds "(your login)". */
   name: string;
   homepage: string;
@@ -103,6 +105,16 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     detect: ['claude'],
     launch: { kind: 'adapter', adapter: 'claude-code', args: [] },
     popular: true,
+    /*
+     * The adapter's own terminal sign-ins, run against its own program
+     * (claude-agent-acp 0.109.1, dist/auth-methods.js): Claude subscription,
+     * Anthropic Console, and `claude /login` on a remote machine.
+     */
+    terminalSignIn: [
+      ['--cli', 'auth', 'login', '--claudeai'],
+      ['--cli', 'auth', 'login', '--console'],
+      ['--cli'],
+    ],
     auth: 'Your Claude login (run `claude` once and sign in), or ANTHROPIC_API_KEY in your environment.',
     envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
   },
@@ -367,6 +379,7 @@ export class OutsideAgentCatalog {
         installed: adapterInstalled(adapter, dir),
         install: { sizeMb: adapter.sizeMb, what: `${adapter.package}@${adapter.version}`, run: () => ensureAdapter(adapter, dir, npm, env) },
         ...(entry.envKeys ? { envKeys: entry.envKeys } : {}),
+        ...(entry.terminalSignIn ? { terminalSignIn: entry.terminalSignIn } : {}),
       };
     };
 
