@@ -305,6 +305,14 @@ export interface PermissionAsk {
    * act. See `ruleFor`.
    */
   fingerprint?: string | null;
+  /**
+   * `outside_agent`: the ask came from an outside agent's own tool (runtime
+   * acp.ts), not from one of ours. The daemon then treats an MCP call as one
+   * that may move money, whatever its server is called -- an agent names its
+   * own MCP servers, so `movesMoney(server)` cannot be trusted for it.
+   * Absent: one of our tools or connectors, judged as before.
+   */
+  origin?: 'outside_agent';
 }
 
 export type PermissionDecision =

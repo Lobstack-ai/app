@@ -102,7 +102,7 @@ const installing = new Map<string, Promise<void>>();
 export function ensureAdapter(
   adapter: PinnedAdapter,
   dir: string,
-  npm: { command: string; args: readonly string[] },
+  npm: { command: string; args: readonly string[]; windowsVerbatimArguments?: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   if (adapterInstalled(adapter, dir)) return Promise.resolve();
@@ -121,7 +121,14 @@ export function ensureAdapter(
       execFile(
         npm.command,
         [...npm.args, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', `--registry=${PUBLIC_REGISTRY}`, `--userconfig=${userconfig}`],
-        { cwd: root, env: installEnv(env, userconfig), timeout: INSTALL_TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+        {
+          cwd: root,
+          env: installEnv(env, userconfig),
+          timeout: INSTALL_TIMEOUT_MS,
+          windowsHide: true,
+          maxBuffer: 16 * 1024 * 1024,
+          ...(npm.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+        },
         (err, _stdout, stderr) => {
           if (err) reject(new Error(`Could not install ${adapter.package}@${adapter.version}: ${String(stderr).trim().split('\n').slice(-4).join('\n') || err.message}`));
           else resolve();

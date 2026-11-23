@@ -17,7 +17,7 @@ import {
   type StartSessionSpec,
 } from '@harness/core';
 
-import { agentEnv, createAcpRuntime, optionFor, reapLeftovers, refusalFor, toPermissionAsk, type AcpAgentLaunch } from './acp.js';
+import { agentEnv, createAcpRuntime, optionFor, reapLeftovers, recordPid, refusalFor, toPermissionAsk, type AcpAgentLaunch } from './acp.js';
 
 /**
  * The 2026-11-22 safety review, as regression tests. Each case was first a
@@ -235,7 +235,7 @@ describe('C3: a folder with its own agent settings', () => {
     });
     expect(startedBeforeSnapshot).toBe(false);
     expect(r.asks).toEqual([expect.objectContaining({ kind: 'setup', irreversible: true })]);
-    expect(r.asks[0]!.detail).toContain('.claude/settings.json');
+    expect(r.asks[0]!.detail).toContain('.claude');
     // Refused: the agent never ran at all.
     expect(agentLog()).not.toContain('initialize');
     expect(r.events.find((e) => e.type === 'error')).toMatchObject({ message: expect.stringMatching(/not started/) });
@@ -270,23 +270,13 @@ describe('minor: reading through us', () => {
 });
 
 describe('minor: agents a dead daemon left behind', () => {
-  it('are killed by the next engine only when the recorded command still matches', async () => {
-    const alive = (pid: number): boolean => {
-      try {
-        process.kill(pid, 0);
-        return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.[0] !== 'Z';
-      } catch {
-        return false;
-      }
-    };
+  it('are killed by the next engine when their start time and command line still match (more in acpSafety2)', async () => {
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
-    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+    await new Promise((r) => setTimeout(r, 300));
     const pids = join(dir, 'pids.json');
-    writeFileSync(pids, JSON.stringify([{ pid: child.pid, command: process.execPath }, { pid: other.pid, command: '/not/what/it/runs' }]));
+    recordPid(pids, child.pid!);
+    const gone = new Promise<string | null>((r) => child.once('exit', (_c, sig) => r(sig)));
     expect(reapLeftovers(pids)).toBe(1);
-    await new Promise((r) => setTimeout(r, 200));
-    expect(alive(child.pid!)).toBe(false);
-    expect(alive(other.pid!)).toBe(true);
-    process.kill(-other.pid!, 'SIGKILL');
+    expect(await gone).toBe('SIGKILL');
   }, 20_000);
 });

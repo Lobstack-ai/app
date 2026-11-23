@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ADAPTERS, PUBLIC_REGISTRY, adapterInstalled, adapterPaths, ensureAdapter, installEnv } from './acpAdapters.js';
-import { LEFT_OUT_AMBIGUOUS, OUTSIDE_AGENTS, OutsideAgentCatalog, commandFor, findOnPath, type OutsideAgentEntry } from './acpAgents.js';
+import { LEFT_OUT_AMBIGUOUS, OUTSIDE_AGENTS, OutsideAgentCatalog, commandFor, findOnPath, npmInvocation, quoteWindowsArg, type OutsideAgentEntry } from './acpAgents.js';
 
 /**
  * The catalogue of outside agents, the check for which are installed, and the
@@ -25,9 +25,9 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A program on our fake PATH that writes down every time it is run, and with what. */
-function install(name: string, opts: { executable?: boolean; exit?: number } = {}): string {
+function install(name: string, opts: { executable?: boolean; exit?: number; says?: string } = {}): string {
   const p = join(bin, name);
-  writeFileSync(p, `#!/bin/sh\necho "${name} $*" >> "${marks}"\nexit ${opts.exit ?? 0}\n`);
+  writeFileSync(p, `#!/bin/sh\necho "${name} $*" >> "${marks}"\necho "${opts.says ?? `${name} 1.2.3`}"\nexit ${opts.exit ?? 0}\n`);
   chmodSync(p, opts.executable === false ? 0o644 : 0o755);
   return p;
 }
@@ -152,12 +152,36 @@ describe('finding programs', () => {
     expect(await findOnPath('nope', env())).toBeNull();
   });
 
-  it('starts a Windows .cmd through cmd.exe', () => {
-    expect(commandFor('C:\\npm\\gemini.cmd', ['--acp'], 'win32', { ComSpec: 'C:\\Windows\\cmd.exe' })).toEqual({
+  it('starts a Windows .cmd through cmd.exe with one verbatim, correctly quoted line', () => {
+    expect(commandFor('C:\\Program Files\\nodejs\\gemini.cmd', ['--acp', 'a b'], 'win32', { ComSpec: 'C:\\Windows\\cmd.exe' })).toEqual({
       command: 'C:\\Windows\\cmd.exe',
-      args: ['/d', '/s', '/c', '"C:\\npm\\gemini.cmd"', '--acp'],
+      args: ['/d', '/s', '/c', '""C:\\Program Files\\nodejs\\gemini.cmd" --acp "a b""'],
+      windowsVerbatimArguments: true,
     });
     expect(commandFor('/usr/bin/opencode', ['acp'], 'linux')).toEqual({ command: '/usr/bin/opencode', args: ['acp'] });
+  });
+});
+
+describe('running npm (review round 2)', () => {
+  it('runs npm-cli.js with our Node when it can find it, so nothing goes through cmd.exe', () => {
+    const win = npmInvocation('C:\\Program Files\\nodejs\\npm.cmd', 'C:\\Program Files\\nodejs\\node.exe', 'win32', (p) => p.endsWith('npm-cli.js'));
+    expect(win).toEqual({ command: 'C:\\Program Files\\nodejs\\node.exe', args: ['C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js'] });
+    const posix = npmInvocation('/usr/local/bin/npm', '/node', 'linux', () => true, () => '/usr/local/lib/node_modules/npm/bin/npm-cli.js');
+    expect(posix).toEqual({ command: '/node', args: ['/usr/local/lib/node_modules/npm/bin/npm-cli.js'] });
+  });
+
+  it('falls back to a quoted cmd.exe line when it cannot', () => {
+    const r = npmInvocation('C:\\Program Files\\nodejs\\npm.cmd', 'node', 'win32', () => false);
+    expect(r.windowsVerbatimArguments).toBe(true);
+    expect(r.args.at(-1)).toBe('""C:\\Program Files\\nodejs\\npm.cmd""');
+  });
+
+  it('quotes an argument the way Windows reads it back', () => {
+    expect(quoteWindowsArg('plain')).toBe('plain');
+    expect(quoteWindowsArg('has space')).toBe('"has space"');
+    expect(quoteWindowsArg('say "hi"')).toBe('"say \\"hi\\""');
+    // A trailing backslash before the closing quote is doubled, or it would escape the quote.
+    expect(quoteWindowsArg('C:\\a dir\\')).toBe('"C:\\a dir\\\\"');
   });
 });
 
@@ -191,6 +215,18 @@ describe('what is installed', () => {
     // A different program called `hermes` fails Hermes' documented check, so it is refused.
     expect(await h!.verify!()).toMatch(/not started/);
     expect(ran()).toContain('hermes acp --version');
+  });
+
+  it('refuses a program whose check exits cleanly but does not say what the agent says (review round 2)', async () => {
+    install('claude', { says: '2.0.14' });
+    install('opencode', { says: 'usage: opencode [file]' });
+    install('npm');
+    const catalog = new OutsideAgentCatalog({ env: env(), adapterDir: join(dir, 'a') });
+    const byId = Object.fromEntries((await catalog.launches()).map((l) => [l.id, l]));
+    // Claude Code says "(Claude Code)"; a bare version is some other `claude`.
+    expect(await byId['claude-code']!.verify!()).toMatch(/not started/);
+    // Anything else must at least print a version number.
+    expect(await byId['opencode']!.verify!()).toMatch(/not started/);
   });
 
   it('leaves out an adapter agent when there is no npm or nowhere to install it', async () => {

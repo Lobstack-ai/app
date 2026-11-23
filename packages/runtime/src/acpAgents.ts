@@ -37,8 +37,8 @@
  */
 
 import { execFile } from 'node:child_process';
-import { constants, promises as fsp } from 'node:fs';
-import { delimiter, dirname, extname, join } from 'node:path';
+import { constants, existsSync, promises as fsp, realpathSync } from 'node:fs';
+import { delimiter, dirname, extname, join, win32 } from 'node:path';
 
 import type { AcpAgentLaunch } from './acp.js';
 import { ADAPTERS, adapterPaths, ensureAdapter } from './acpAdapters.js';
@@ -66,6 +66,11 @@ export interface OutsideAgentEntry {
   variants?: Readonly<Record<string, { args: readonly string[]; check?: readonly string[] }>>;
   /** The documented command that must succeed before the first start. Default: `--version`. */
   check?: readonly string[];
+  /**
+   * What that command's output must match, so a program that merely exits 0
+   * is not taken for the agent. Default: a version number.
+   */
+  identity?: RegExp;
   /** How it signs in. Always the person's own account or key, set up in the agent itself. */
   auth: string;
   /**
@@ -90,6 +95,8 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     detect: ['claude'],
     launch: { kind: 'adapter', adapter: 'claude-code', args: [] },
     auth: 'Your Claude login (run `claude` once and sign in), or ANTHROPIC_API_KEY in your environment.',
+    // `claude --version` prints the version and "(Claude Code)".
+    identity: /claude code/i,
     envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
   },
   {
@@ -100,6 +107,8 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     detect: ['codex'],
     launch: { kind: 'adapter', adapter: 'codex', args: [] },
     auth: 'Your ChatGPT login (run `codex` once and sign in), or OPENAI_API_KEY in your environment.',
+    // `codex --version` prints "codex-cli <version>".
+    identity: /codex/i,
     envKeys: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
   },
   {
@@ -200,15 +209,58 @@ export async function findOnPath(bin: string, env: NodeJS.ProcessEnv = process.e
   return null;
 }
 
+/** One argument on a Windows command line, quoted the way cmd.exe and the C runtime read it back. */
+export function quoteWindowsArg(a: string): string {
+  if (a !== '' && !/[\s"&|<>^()%!,;=]/.test(a)) return a;
+  // Backslashes before a quote are doubled, the quote escaped, and cmd's own specials stay inside quotes.
+  return `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+}
+
 /**
  * A program as a command a child process can be started with. On Windows a
- * `.cmd` or `.bat` (what npm installs) has to go through cmd.exe.
+ * `.cmd` or `.bat` (what npm installs) has to go through cmd.exe, and the
+ * line is built here and passed verbatim -- `/s /c` takes one quoted line,
+ * so a program under `C:\Program Files` and its arguments survive intact.
  */
-export function commandFor(path: string, args: readonly string[], platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): { command: string; args: string[] } {
+export function commandFor(
+  path: string,
+  args: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
   if (platform === 'win32' && /\.(cmd|bat)$/i.test(path)) {
-    return { command: env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${path}"`, ...args] };
+    const line = [path, ...args].map(quoteWindowsArg).join(' ');
+    return { command: env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true };
   }
   return { command: path, args: [...args] };
+}
+
+/**
+ * How to run npm: as `node npm-cli.js` when its script can be found (beside a
+ * `npm.cmd`, or behind a POSIX `npm` link), so nothing goes through cmd.exe
+ * at all; otherwise as `commandFor` builds it.
+ */
+export function npmInvocation(
+  npmPath: string,
+  node: string = process.execPath,
+  platform: NodeJS.Platform = process.platform,
+  exists: (p: string) => boolean = existsSync,
+  real: (p: string) => string = (p) => realpathSync(p),
+): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
+  const candidates: string[] = [];
+  if (platform === 'win32') {
+    candidates.push(win32.join(win32.dirname(npmPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'));
+  } else {
+    try {
+      const r = real(npmPath);
+      if (/npm-cli\.js$/.test(r)) candidates.push(r);
+    } catch {
+      /* not a link */
+    }
+    candidates.push(join(dirname(npmPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'));
+  }
+  const cli = candidates.find((c) => exists(c));
+  return cli ? { command: node, args: [cli] } : commandFor(npmPath, [], platform);
 }
 
 /* ------------------------------------------------------------------ */
@@ -238,14 +290,24 @@ export interface CatalogOptions {
 }
 
 /** Run a program's documented check once; null when it succeeded, else why not. Never throws. */
-function runCheck(path: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<string | null> {
+function runCheck(path: string, args: readonly string[], env: NodeJS.ProcessEnv, identity: RegExp): Promise<string | null> {
   const cmd = commandFor(path, args);
   return new Promise((resolve) => {
-    execFile(cmd.command, cmd.args, { env, timeout: 5_000, windowsHide: true }, (err) => {
-      resolve(err ? `${path} did not answer \`${[path, ...args].join(' ')}\` the way the agent it is named for does, so it was not started.` : null);
-    });
+    execFile(
+      cmd.command,
+      cmd.args,
+      { env, timeout: 5_000, windowsHide: true, ...(cmd.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}) },
+      (err, stdout, stderr) => {
+        const said = `${String(stdout)}\n${String(stderr)}`;
+        const ok = !err && identity.test(said);
+        resolve(ok ? null : `${path} did not answer \`${[path, ...args].join(' ')}\` the way the agent it is named for does, so it was not started.`);
+      },
+    );
   });
 }
+
+/** What a version check's output must at least contain: a version number. */
+const VERSION_NUMBER = /\d+\.\d+/;
 
 /**
  * Which outside agents can run here, cached and cheap: a PATH scan with no
@@ -285,7 +347,7 @@ export class OutsideAgentCatalog {
         const key = d.path;
         let v = this.checked.get(key);
         if (!v) {
-          v = runCheck(d.path, check, this.env);
+          v = runCheck(d.path, check, this.env, d.entry.identity ?? VERSION_NUMBER);
           this.checked.set(key, v);
         }
         return v;
@@ -299,7 +361,7 @@ export class OutsideAgentCatalog {
       const dir = this.opts.adapterDir;
       if (!dir || !npmPath) continue;
       const adapter = ADAPTERS[l.adapter]!;
-      const npm = commandFor(npmPath, []);
+      const npm = npmInvocation(npmPath, this.opts.node ?? process.execPath);
       const env = this.env;
       out.push({
         ...base,
