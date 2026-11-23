@@ -41,7 +41,7 @@ import { constants, existsSync, promises as fsp, realpathSync } from 'node:fs';
 import { delimiter, dirname, extname, join, win32 } from 'node:path';
 
 import type { AcpAgentLaunch } from './acp.js';
-import { ADAPTERS, adapterPaths, ensureAdapter } from './acpAdapters.js';
+import { ADAPTERS, adapterInstalled, adapterPaths, ensureAdapter, type PinnedAdapter } from './acpAdapters.js';
 
 const REGISTRY = 'https://github.com/agentclientprotocol/registry/blob/761c5a48b9862f6ff7e537a28154818c78033a36';
 const reg = (id: string): string => `${REGISTRY}/${id}/agent.json`;
@@ -81,6 +81,14 @@ export interface OutsideAgentEntry {
   envKeys?: readonly string[];
   /** Its own documentation says it takes the client's MCP servers (see the header). */
   mcp?: boolean;
+  /**
+   * Listed in the picker even when it is not on this computer (easy setup):
+   * it sets itself up on first use, installed by us (`pinned`, or an adapter)
+   * or with one message saying where to get it.
+   */
+  popular?: boolean;
+  /** When it is not on PATH, the pinned npm package Lobstack installs for it instead (acpAdapters.ts). */
+  pinned?: keyof typeof ADAPTERS;
 }
 
 const OWN = 'Uses your own sign-in or API key, set up in the agent itself. Lobstack never sees it.';
@@ -94,9 +102,8 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     source: reg('claude-acp'),
     detect: ['claude'],
     launch: { kind: 'adapter', adapter: 'claude-code', args: [] },
+    popular: true,
     auth: 'Your Claude login (run `claude` once and sign in), or ANTHROPIC_API_KEY in your environment.',
-    // `claude --version` prints the version and "(Claude Code)".
-    identity: /claude code/i,
     envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
   },
   {
@@ -106,9 +113,8 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     source: reg('codex-acp'),
     detect: ['codex'],
     launch: { kind: 'adapter', adapter: 'codex', args: [] },
+    popular: true,
     auth: 'Your ChatGPT login (run `codex` once and sign in), or OPENAI_API_KEY in your environment.',
-    // `codex --version` prints "codex-cli <version>".
-    identity: /codex/i,
     envKeys: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
   },
   {
@@ -123,8 +129,9 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     variants: { 'hermes-acp': { args: [], check: ['--version'] }, hermes: { args: ['acp'], check: ['acp', '--version'] } },
     auth: 'The provider you set up with `hermes model`. Needs the ACP extra installed (see its docs).',
     mcp: true,
+    popular: true,
   },
-  { id: 'gemini', name: 'Gemini CLI', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
+  { id: 'gemini', name: 'Gemini CLI', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], popular: true, pinned: 'gemini' },
   {
     id: 'copilot',
     name: 'GitHub Copilot CLI',
@@ -134,9 +141,11 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     launch: { kind: 'bin', args: ['--acp'] },
     auth: OWN,
     envKeys: ['COPILOT_GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'],
+    popular: true,
+    pinned: 'copilot',
   },
-  { id: 'opencode', name: 'OpenCode', homepage: 'https://opencode.ai', source: reg('opencode'), detect: ['opencode'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
-  { id: 'cursor', name: 'Cursor', homepage: 'https://cursor.com/docs/cli/acp', source: reg('cursor'), detect: ['cursor-agent'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['CURSOR_API_KEY'] },
+  { id: 'opencode', name: 'OpenCode', homepage: 'https://opencode.ai', source: reg('opencode'), detect: ['opencode'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, popular: true },
+  { id: 'cursor', name: 'Cursor', homepage: 'https://cursor.com/docs/cli/acp', source: reg('cursor'), detect: ['cursor-agent'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['CURSOR_API_KEY'], popular: true },
   {
     id: 'qwen-code',
     name: 'Qwen Code',
@@ -337,40 +346,72 @@ export class OutsideAgentCatalog {
   /** As `AcpAgentLaunch`es, for the ACP engine: what the model picker lists and what can start. */
   async launches(): Promise<AcpAgentLaunch[]> {
     const found = await this.detected();
+    const byId = new Map(found.map((d) => [d.entry.id, d]));
     const npmPath = this.opts.npm === undefined ? await findOnPath('npm', this.env) : this.opts.npm;
+    const dir = this.opts.adapterDir;
+    const node = this.opts.node ?? process.execPath;
+    const env = this.env;
     const out: AcpAgentLaunch[] = [];
-    for (const d of found) {
-      const l = d.entry.launch;
-      const variant = d.entry.variants?.[d.bin];
-      const check = variant?.check ?? d.entry.check ?? ['--version'];
-      const verify = (): Promise<string | null> => {
-        const key = d.path;
-        let v = this.checked.get(key);
-        if (!v) {
-          v = runCheck(d.path, check, this.env, d.entry.identity ?? VERSION_NUMBER);
-          this.checked.set(key, v);
-        }
-        return v;
+
+    /** One of our pinned installs: run with our Node from our folder, installed on first use after a card. */
+    const pinned = (entry: OutsideAgentEntry, adapter: PinnedAdapter, args: readonly string[]): AcpAgentLaunch | null => {
+      if (!dir || !npmPath) return null;
+      const npm = npmInvocation(npmPath, node);
+      const entryFile = adapterPaths(adapter, dir).entry;
+      return {
+        id: entry.id,
+        name: `${entry.name} (your login)`,
+        command: node,
+        args: [entryFile, ...args],
+        programArgs: [entryFile],
+        installed: adapterInstalled(adapter, dir),
+        install: { sizeMb: adapter.sizeMb, what: `${adapter.package}@${adapter.version}`, run: () => ensureAdapter(adapter, dir, npm, env) },
+        ...(entry.envKeys ? { envKeys: entry.envKeys } : {}),
       };
-      const base = { id: d.entry.id, name: `${d.entry.name} (your login)`, verify, ...(d.entry.envKeys ? { envKeys: d.entry.envKeys } : {}) };
-      if (l.kind === 'bin') {
-        out.push({ ...base, ...commandFor(d.path, variant?.args ?? l.args) });
+    };
+
+    for (const entry of this.opts.entries ?? OUTSIDE_AGENTS) {
+      const l = entry.launch;
+      const d = byId.get(entry.id);
+      // An official adapter carries the agent itself: offered whether or not the agent's own CLI is here.
+      if (l.kind === 'adapter') {
+        const p = pinned(entry, ADAPTERS[l.adapter]!, l.args);
+        if (p) out.push(p);
+        else if (entry.popular) out.push(this.missing(entry));
         continue;
       }
-      // An adapter: installed from its pinned lock, run with our Node. None without npm and a folder to put it in.
-      const dir = this.opts.adapterDir;
-      if (!dir || !npmPath) continue;
-      const adapter = ADAPTERS[l.adapter]!;
-      const npm = npmInvocation(npmPath, this.opts.node ?? process.execPath);
-      const env = this.env;
-      out.push({
-        ...base,
-        command: this.opts.node ?? process.execPath,
-        args: [adapterPaths(adapter, dir).entry, ...l.args],
-        prepare: () => ensureAdapter(adapter, dir, npm, env),
-      });
+      if (d) {
+        const variant = entry.variants?.[d.bin];
+        const check = variant?.check ?? entry.check ?? ['--version'];
+        const verify = (): Promise<string | null> => {
+          let v = this.checked.get(d.path);
+          if (!v) {
+            v = runCheck(d.path, check, env, entry.identity ?? VERSION_NUMBER);
+            this.checked.set(d.path, v);
+          }
+          return v;
+        };
+        out.push({ id: entry.id, name: `${entry.name} (your login)`, verify, ...(entry.envKeys ? { envKeys: entry.envKeys } : {}), ...commandFor(d.path, variant?.args ?? l.args) });
+        continue;
+      }
+      // Not here. A popular agent is still offered: installed by us when we can pin it, else one message saying where to get it.
+      if (!entry.popular) continue;
+      const p = entry.pinned ? pinned(entry, ADAPTERS[entry.pinned]!, l.args) : null;
+      out.push(p ?? this.missing(entry));
     }
     return out;
+  }
+
+  /** A popular agent that is not here and that Lobstack cannot install: it says where to get it on first use. */
+  private missing(entry: OutsideAgentEntry): AcpAgentLaunch {
+    return {
+      id: entry.id,
+      name: `${entry.name} (your login)`,
+      command: entry.detect[0] ?? entry.id,
+      args: [...(entry.launch.args ?? [])],
+      installed: false,
+      installHelp: { url: entry.homepage },
+    };
   }
 
   /** Forget what was found, so the next call looks again (after an install, say). */

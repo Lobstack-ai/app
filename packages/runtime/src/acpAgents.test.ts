@@ -186,68 +186,83 @@ describe('running npm (review round 2)', () => {
 });
 
 describe('what is installed', () => {
-  it('lists only what is on PATH, and finding it runs nothing', async () => {
-    const opencode = install('opencode');
-    install('claude');
+  const byId = (ls: Awaited<ReturnType<OutsideAgentCatalog['launches']>>) => Object.fromEntries(ls.map((l) => [l.id, l]));
+
+  it('lists a non-popular agent only when it is on PATH, and finding it runs nothing', async () => {
+    const kiro = install('kiro-cli');
+    const catalog = new OutsideAgentCatalog({ env: env(), adapterDir: join(dir, 'adapters'), node: '/our/node', npm: null });
+    const all = byId(await catalog.launches());
+    expect(all['kiro']).toMatchObject({ name: 'Kiro CLI (your login)', command: kiro, args: ['acp', '--agent-engine=v3'] });
+    expect(all['junie']).toBeUndefined();
+    expect(ran()).toEqual([]);
+  });
+
+  it('always lists the popular ones, which set themselves up on first use (easy setup)', async () => {
     install('npm');
     const catalog = new OutsideAgentCatalog({ env: env(), adapterDir: join(dir, 'adapters'), node: '/our/node' });
-    const launches = await catalog.launches();
-    expect(launches.map((l) => l.id).sort()).toEqual(['claude-code', 'opencode']);
-    expect(launches.find((l) => l.id === 'opencode')).toMatchObject({ name: 'OpenCode (your login)', command: opencode, args: ['acp'] });
-    // Claude Code: the pinned adapter, run with our Node, installed on first start.
-    expect(launches.find((l) => l.id === 'claude-code')).toMatchObject({
+    const all = byId(await catalog.launches());
+    for (const id of ['claude-code', 'codex', 'gemini', 'copilot', 'hermes', 'opencode', 'cursor']) expect(all[id], id).toBeDefined();
+    // Claude Code: the pinned adapter, which carries Claude Code itself, installed after a card.
+    expect(all['claude-code']).toMatchObject({
       command: '/our/node',
       args: [adapterPaths(ADAPTERS['claude-code']!, join(dir, 'adapters')).entry],
+      installed: false,
+      install: { sizeMb: 800, what: '@agentclientprotocol/claude-agent-acp@0.109.1' },
       envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
     });
+    // Gemini and Copilot are npm packages we pin too; Hermes, OpenCode and Cursor say where to get them.
+    expect(all['gemini']).toMatchObject({ installed: false, install: { what: '@google/gemini-cli@0.70.0' }, args: [adapterPaths(ADAPTERS['gemini']!, join(dir, 'adapters')).entry, '--acp'] });
+    expect(all['copilot']).toMatchObject({ installed: false, install: { what: '@github/copilot@1.0.114' } });
+    expect(all['hermes']).toMatchObject({ installed: false, installHelp: { url: 'https://hermes-agent.nousresearch.com' } });
+    expect(all['hermes']!.install).toBeUndefined();
     expect(ran()).toEqual([]);
+  });
+
+  it('uses the person’s own copy when it is on PATH', async () => {
+    const gemini = install('gemini');
+    const all = byId(await new OutsideAgentCatalog({ env: env(), adapterDir: join(dir, 'adapters'), npm: null }).launches());
+    expect(all['gemini']).toMatchObject({ command: gemini, args: ['--acp'] });
+    expect(all['gemini']!.installed).toBeUndefined();
   });
 
   it('checks a program is the agent it is named for only when it is first started, once', async () => {
     install('opencode');
     install('hermes', { exit: 1 });
-    const catalog = new OutsideAgentCatalog({ env: env() });
-    const [h, o] = [...(await catalog.launches())].sort((a, b) => a.id.localeCompare(b.id));
+    const all = byId(await new OutsideAgentCatalog({ env: env(), npm: null }).launches());
     expect(ran()).toEqual([]);
-    expect(await o!.verify!()).toBeNull();
-    expect(await o!.verify!()).toBeNull();
+    expect(await all['opencode']!.verify!()).toBeNull();
+    expect(await all['opencode']!.verify!()).toBeNull();
     expect(ran()).toEqual(['opencode --version']);
     // A different program called `hermes` fails Hermes' documented check, so it is refused.
-    expect(await h!.verify!()).toMatch(/not started/);
+    expect(await all['hermes']!.verify!()).toMatch(/not started/);
     expect(ran()).toContain('hermes acp --version');
   });
 
-  it('refuses a program whose check exits cleanly but does not say what the agent says (review round 2)', async () => {
-    install('claude', { says: '2.0.14' });
+  it('refuses a program whose check exits cleanly but does not print a version (review round 2)', async () => {
     install('opencode', { says: 'usage: opencode [file]' });
-    install('npm');
-    const catalog = new OutsideAgentCatalog({ env: env(), adapterDir: join(dir, 'a') });
-    const byId = Object.fromEntries((await catalog.launches()).map((l) => [l.id, l]));
-    // Claude Code says "(Claude Code)"; a bare version is some other `claude`.
-    expect(await byId['claude-code']!.verify!()).toMatch(/not started/);
-    // Anything else must at least print a version number.
-    expect(await byId['opencode']!.verify!()).toMatch(/not started/);
+    const all = byId(await new OutsideAgentCatalog({ env: env(), npm: null }).launches());
+    expect(await all['opencode']!.verify!()).toMatch(/not started/);
   });
 
-  it('leaves out an adapter agent when there is no npm or nowhere to install it', async () => {
-    install('codex');
-    expect(await new OutsideAgentCatalog({ env: env(), npm: null, adapterDir: join(dir, 'a') }).launches()).toEqual([]);
-    install('npm');
-    expect(await new OutsideAgentCatalog({ env: env() }).launches()).toEqual([]);
+  it('says where to get an adapter agent when there is no npm or nowhere to install it', async () => {
+    const all = byId(await new OutsideAgentCatalog({ env: env(), npm: null, adapterDir: join(dir, 'a') }).launches());
+    expect(all['codex']).toMatchObject({ installed: false, installHelp: { url: 'https://github.com/agentclientprotocol/codex-acp' } });
   });
 
   it('is cached, and looks again after refresh', async () => {
     let t = 0;
-    const catalog = new OutsideAgentCatalog({ env: env(), ttlMs: 1000, now: () => t });
-    expect(await catalog.launches()).toEqual([]);
+    const catalog = new OutsideAgentCatalog({ env: env(), npm: null, ttlMs: 1000, now: () => t });
+    const hermes = async () => byId(await catalog.launches())['hermes']!;
+    expect((await hermes()).installed).toBe(false);
     install('hermes-acp');
-    expect(await catalog.launches()).toEqual([]);
+    expect((await hermes()).installed).toBe(false);
     t = 2000;
-    expect((await catalog.launches()).map((l) => [l.id, l.args])).toEqual([['hermes', []]]);
+    expect(await hermes()).toMatchObject({ args: [] });
+    expect((await hermes()).installed).toBeUndefined();
     rmSync(join(bin, 'hermes-acp'));
-    expect((await catalog.launches()).map((l) => l.id)).toEqual(['hermes']);
+    expect((await hermes()).installed).toBeUndefined();
     catalog.refresh();
-    expect(await catalog.launches()).toEqual([]);
+    expect((await hermes()).installed).toBe(false);
   });
 
   it('uses only the entries it is given', async () => {
@@ -256,3 +271,4 @@ describe('what is installed', () => {
     expect((await new OutsideAgentCatalog({ env: env(), entries }).launches()).map((l) => l.id)).toEqual(['kimi']);
   });
 });
+
