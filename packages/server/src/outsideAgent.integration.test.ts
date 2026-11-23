@@ -139,5 +139,22 @@ describe('an outside agent in a real run', () => {
     await orchestrator.undoRun(runId);
     expect(readFileSync(join(wt, 'README.md'), 'utf8')).toBe('# origin\n');
   }, 60_000);
+
+  it('reaches our own tools over MCP, and each call is our card and our handler', async () => {
+    const { botId, threadId } = await bound();
+    const before = store.memory.list({ scope: 'bot', scopeId: botId }).length;
+    const yes = await runAnswering(threadId, botId, 'mcp:remember {"fact":"Deploys go out on Fridays."}', 'approve_once');
+    expect(store.runs.require(yes).status).toBe('done');
+    const facts = store.memory.list({ scope: 'bot', scopeId: botId }).map((m) => m.text);
+    expect(facts.some((f) => f.includes('Deploys go out on Fridays.'))).toBe(true);
+    expect(facts).toHaveLength(before + 1);
+    // One card for the call: ours, for the tool itself, decided like every other.
+    expect(store.approvals.listByRun(yes)).toEqual([expect.objectContaining({ kind: 'custom_tool', target: 'remember', state: 'granted' })]);
+    expect(store.toolCalls.listByRun(yes).map((c) => c.tool)).toEqual(['remember']);
+
+    const no = await runAnswering(threadId, botId, 'mcp:remember {"fact":"Nothing should be saved."}', 'deny');
+    expect(store.approvals.listByRun(no).map((a) => a.state)).toEqual(['denied']);
+    expect(store.memory.list({ scope: 'bot', scopeId: botId }).some((m) => m.text.includes('Nothing should be saved.'))).toBe(false);
+  }, 60_000);
 });
 
