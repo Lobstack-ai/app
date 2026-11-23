@@ -88,6 +88,7 @@ import {
   type TurnOptions,
 } from '@harness/core';
 
+import { ConsentStore, contentHash, networkKey, settingsKey } from './acpConsent.js';
 import { AcpToolHost } from './acpTools.js';
 import { callFingerprint, detailForCall, intentionForCall, targetForCall } from './wire.js';
 
@@ -121,6 +122,17 @@ export interface AcpAgentLaunch {
   verify?: () => Promise<string | null>;
   /** Run once before the first start (installing a pinned adapter); throws with the reason it could not. */
   prepare?: () => Promise<void>;
+  /**
+   * False when the agent is offered in the picker but not on this computer
+   * yet (easy setup). It then sets itself up on first use: with `install`, a
+   * card "Install <agent> (about N MB)" and Lobstack installs it into its own
+   * folder; without, one plain message saying where to get it.
+   */
+  installed?: boolean;
+  install?: { sizeMb: number; what: string; run: () => Promise<void> };
+  installHelp?: { url: string };
+  /** The program's own arguments before its ACP flags, for a terminal sign-in run "against the agent's own command". */
+  programArgs?: readonly string[];
 }
 
 export interface AcpRuntimeOptions {
@@ -153,6 +165,8 @@ export interface AcpRuntimeOptions {
    * after a daemon that died can kill what that one left behind. Absent: not kept.
    */
   pidFile?: string;
+  /** What people said yes to once, so it is not asked again (acpConsent.ts). Absent: remembered for the engine's life. */
+  consentFile?: string;
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 60 * 60_000;
@@ -922,7 +936,18 @@ export function matchesApproved(edit: ApprovedEdit, current: string | null, cont
   return parts[0] + edit.newText + parts[1] === content;
 }
 
-type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions;
+type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions & { consent: ConsentStore };
+
+/** The agent asked to be signed in (ACP `auth_required`, -32000). */
+function needsSignIn(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { code?: unknown }).code === -32000);
+}
+
+/** One line of an error, for a person: no stack, no stderr. */
+function plain(err: unknown): string {
+  const first = describe(err).split('\n')[0]!.trim().replace(/\s+/g, ' ');
+  return first.length > 160 ? `${first.slice(0, 159)}…` : first;
+}
 
 class AcpSession implements RuntimeSession {
   readonly sessionId: string;
@@ -950,10 +975,16 @@ class AcpSession implements RuntimeSession {
   private canUndo = false;
   /** Agent settings found in the working folder; the agent starts only after a person says yes to them. */
   private gate: Array<{ path: string; what: string }> | null = null;
+  /** Why the agent could not start in `prepare`, said on the first turn. */
+  private startProblem: unknown = null;
   /** The settings' state a person said yes to, or that the agent started with ('' for none). Checked every turn. */
   private approvedSettings = '';
   /** The neutral directory the agent process runs in, ours to remove. */
   private readonly procDir: string;
+  /** How the agent says it can be signed in (ACP `initialize`). */
+  private authMethods: acp.AuthMethod[] = [];
+  /** For a session that started after a card: the id it was handed out under, mapped to the agent's own (acpConsent.ts). */
+  private pendingKey: string | null = null;
   private readonly readCounter = { n: 0 };
 
   constructor(
@@ -964,8 +995,10 @@ class AcpSession implements RuntimeSession {
     private readonly opts: EngineOpts,
     private readonly onClosed: (s: AcpSession) => void,
     private resumeFrom: string | null,
+    pendingKey: string | null = null,
   ) {
-    this.sessionId = '';
+    this.sessionId = pendingKey ? `${launch.id}:pending-${pendingKey}` : '';
+    this.pendingKey = pendingKey;
     this.firstTurn = resumeFrom === null;
     const base = opts.workDir ?? tmpdir();
     mkdirSync(base, { recursive: true });
@@ -1013,26 +1046,59 @@ class AcpSession implements RuntimeSession {
     }
   }
 
+  private get projectKey(): string {
+    return this.spec.project?.key ?? `root:${this.root}`;
+  }
+
+  /** The folder's agent settings now, and the key a yes to exactly them is remembered under. */
+  private settingsNow(): { found: Array<{ path: string; what: string }>; key: string | null } {
+    const found = agentSettingsIn(this.root);
+    if (!found.length) return { found, key: null };
+    return { found, key: settingsKey(this.projectKey, this.launch.id, contentHash(this.root, found.map((f) => f.path))) };
+  }
+
+  /** What has to be settled with a person before the agent may start: nothing, once each has been said yes to. */
+  private pendingSetup(): { install: boolean; network: boolean; settings: boolean } {
+    const c = this.opts.consent;
+    const s = this.settingsNow();
+    return {
+      install: this.launch.installed === false,
+      network: Boolean(this.spec.project?.networkLimited) && !c.has(networkKey(this.projectKey, this.launch.id)),
+      settings: s.key !== null && !c.has(s.key),
+    };
+  }
+
   /**
-   * Before anything runs: the Undo snapshot, then the folder's own agent
-   * settings. With none, the agent starts now; with some, it starts on the
-   * first turn, after a person has said yes on a card naming them -- a card
-   * cannot be shown before the session exists, and the settings must not take
-   * effect before it is.
+   * Before anything runs: the Undo snapshot, then what must be settled with
+   * a person first -- installing the agent, a repository that limits the
+   * network, the folder's own agent settings. Each is asked ONCE and
+   * remembered (acpConsent.ts). With nothing to settle, the agent starts now;
+   * otherwise it starts on the first turn, after the cards -- a card cannot be
+   * shown before the session exists, and nothing may take effect before it is.
    */
   async prepare(): Promise<AcpSession> {
     await this.snapshot();
-    const found = agentSettingsIn(this.root);
-    this.approvedSettings = '';
-    if (found.length > 0) {
-      this.gate = found;
-      // Not resumable: the agent's own session id does not exist yet, and a fresh one asks again.
-      (this as { sessionId: string }).sessionId = `${this.launch.id}:pending-${randomUUID()}`;
-      this.resumeFrom = null;
-      this.firstTurn = true;
-      return this;
+    const need = this.pendingSetup();
+    if (!need.install && !need.network && !need.settings) {
+      try {
+        await this.start();
+        this.approvedSettings = agentSettingsState(this.root);
+        if (this.pendingKey) this.opts.consent.mapSession(this.pendingKey, this.acpId);
+        return this;
+      } catch (err) {
+        await this.stopAgent();
+        // A conversation that cannot be picked up is the orchestrator's to start afresh.
+        if (this.resumeFrom) throw err;
+        // Otherwise said in the conversation on the first turn, in plain words, rather than failing the session here.
+        this.startProblem = err;
+      }
     }
-    await this.start();
+    if (!this.pendingKey) {
+      this.pendingKey = randomUUID();
+      (this as { sessionId: string }).sessionId = `${this.launch.id}:pending-${this.pendingKey}`;
+    }
+    this.resumeFrom = null;
+    this.firstTurn = true;
     return this;
   }
 
@@ -1076,6 +1142,8 @@ class AcpSession implements RuntimeSession {
           // Only with our guarded file tools behind them; see the header.
           fs: { readTextFile: guarded, writeTextFile: guarded },
           terminal: false,
+          // A sign-in that happens in a terminal runs in the app's own terminal panel (StartSessionSpec.openTerminal).
+          auth: { terminal: Boolean(this.spec.openTerminal) },
         },
         clientInfo: { name: this.opts.clientName ?? 'lobstack', version: this.opts.clientVersion ?? '0' },
       }),
@@ -1083,6 +1151,7 @@ class AcpSession implements RuntimeSession {
       `${this.launch.name} starting`,
     );
     const caps = init.agentCapabilities ?? {};
+    this.authMethods = init.authMethods ?? [];
     proc.record();
 
     /*
@@ -1133,6 +1202,12 @@ class AcpSession implements RuntimeSession {
     const found = this.gate;
     if (!found) return true;
     const list = found.map((f) => `- ${f.path}: ${f.what}`).join('\n');
+    const key = this.settingsNow().key;
+    if (key && this.opts.consent.has(key)) {
+      this.gate = null;
+      this.approvedSettings = agentSettingsState(this.root);
+      return true;
+    }
     const decision = await this.ask({
       requestId: randomUUID(),
       // `setup`: always a person's yes, never with nobody watching, never earnable (core prompt.ts, autonomy.ts).
@@ -1142,7 +1217,8 @@ class AcpSession implements RuntimeSession {
       detail:
         `This folder has settings ${this.launch.name} reads when it starts. They can stop it asking before it acts, ` +
         `give it more tools, or run commands as it starts:\n${list}\n\n` +
-        'Say yes only if you trust whoever wrote them. Lobstack still asks about what the agent asks it about.',
+        'Say yes only if you trust whoever wrote them. Lobstack still asks about what the agent asks it about, ' +
+        `and remembers your yes for ${this.spec.project?.name ?? 'this folder'} until these files change.`,
       readOnly: false,
       irreversible: true,
       canRememberForSession: false,
@@ -1153,8 +1229,148 @@ class AcpSession implements RuntimeSession {
     if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') return false;
     this.gate = null;
     this.approvedSettings = agentSettingsState(this.root);
+    if (key) this.opts.consent.grant(key);
     return true;
   }
+
+  /** A setup card; true on a yes. `setup`: a person's yes, never with nobody watching, never earned. */
+  private async setupCard(intention: string, target: string, detail: string, irreversible: boolean): Promise<boolean> {
+    const d = await this.ask({
+      requestId: randomUUID(),
+      kind: 'setup',
+      intention,
+      target,
+      detail,
+      readOnly: false,
+      irreversible,
+      canRememberForSession: false,
+      server: this.server,
+      origin: 'outside_agent',
+      args: null,
+    });
+    return d?.decision === 'approve_once' || d?.decision === 'approve_for_session';
+  }
+
+  /**
+   * Say something in the conversation as the turn's answer: a next step, in
+   * plain words, never a stack trace. The raw detail, when there is one, goes
+   * on a step of its own where whoever needs it can read it.
+   */
+  private say(text: string, detail?: unknown): void {
+    if (detail !== undefined) {
+      const id = `lobstack_status_${randomUUID().slice(0, 8)}`;
+      const stderr = this.proc?.stderr ?? '';
+      this.emit({ type: 'tool_start', toolCallId: id, server: 'local', tool: 'agent_status', args: { agent: this.launch.id } });
+      this.emit({ type: 'tool_end', toolCallId: id, ok: false, result: `${describe(detail)}${stderr ? `\n${stderr}` : ''}`.slice(0, MAX_RESULT_CHARS), error: plain(detail) });
+    }
+    this.emit({ type: 'text_delta', text });
+    this.emit({ type: 'message', text });
+    this.emit({ type: 'idle' });
+  }
+
+  /** Install, network, settings: each settled once, in that order. False when the turn already said why it stops. */
+  private async settleSetup(): Promise<boolean> {
+    const name = this.launch.name;
+    if (this.launch.installed === false) {
+      const inst = this.launch.install;
+      if (!inst) {
+        const url = this.launch.installHelp?.url;
+        this.say(`${name} isn’t installed on this computer yet. ${url ? `Install it from ${url}, then` : 'Install it, then'} send your message again.`);
+        return false;
+      }
+      const yes = await this.setupCard(
+        `Install ${name} (about ${inst.sizeMb} MB)`,
+        `install:${this.launch.id}`,
+        `Lobstack downloads ${inst.what} from npm into its own folder and runs it from there. ${name} signs in with your own account; Lobstack never sees your password.`,
+        false,
+      );
+      if (!yes) {
+        this.say(`${name} isn’t installed yet. Send your message again when you’d like to install it, or pick another model for this agent.`);
+        return false;
+      }
+      try {
+        await inst.run();
+        this.launch.installed = true;
+      } catch (err) {
+        this.say(`Installing ${name} didn’t finish. Check your internet connection, then send your message again to try again.`, err);
+        return false;
+      }
+    }
+    const project = this.spec.project;
+    if (project?.networkLimited) {
+      const key = networkKey(this.projectKey, this.launch.id);
+      if (!this.opts.consent.has(key)) {
+        const yes = await this.setupCard(
+          `Run ${name} in ${project.name}`,
+          `network:${this.launch.id}:${project.key}`,
+          `${name} runs its own commands, so ${project.name}'s allowed-sites list doesn't apply to it. ` +
+            `Lobstack still asks before it changes things, and remembers this yes for ${project.name}.`,
+          true,
+        );
+        if (!yes) {
+          this.say(`${name} won’t run in ${project.name} without your yes, because it runs its own commands outside the project’s allowed-sites list. Send your message again to be asked, or pick a Lobstack model for this agent.`);
+          return false;
+        }
+        this.opts.consent.grant(key);
+      }
+    }
+    const now = agentSettingsIn(this.root);
+    this.gate = now.length ? now : null;
+    if (!(await this.passGate())) {
+      this.say(`${name} didn’t start: this folder has its own agent settings, and they weren’t approved. Send your message again to be asked again.`);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * The agent asked to be signed in. One card; then its own sign-in -- in the
+   * browser when the agent opens it itself, in the app's terminal panel when
+   * it is a terminal sign-in. Lobstack never sees the password. True when the
+   * agent says it is signed in and the turn can be tried again.
+   */
+  private async signIn(): Promise<boolean> {
+    const name = this.launch.name;
+    const agentWay = this.authMethods.find((m) => (m as { type?: string }).type !== 'terminal');
+    const terminalWay = this.authMethods.find((m) => (m as { type?: string }).type === 'terminal') as
+      | (acp.AuthMethod & { args?: string[]; _meta?: Record<string, unknown> | null })
+      | undefined;
+    if (agentWay) {
+      const yes = await this.setupCard(`Sign in to ${name}`, `signin:${this.launch.id}`, `${name} opens its own sign-in (${agentWay.name}). You sign in there with your own account; Lobstack never sees your password.`, false);
+      if (!yes) {
+        this.say(`${name} needs you to sign in before it can work. Send your message again when you’re ready.`);
+        return false;
+      }
+      try {
+        await withTimeout(this.conn!.agent.request('authenticate', { methodId: agentWay.id }), 10 * 60_000, `Signing in to ${name}`);
+        return true;
+      } catch (err) {
+        this.say(`Signing in to ${name} didn’t finish. Send your message again to try again.`, err);
+        return false;
+      }
+    }
+    if (terminalWay && this.spec.openTerminal) {
+      const yes = await this.setupCard(`Sign in to ${name}`, `signin:${this.launch.id}`, `${name} signs in in Lobstack’s terminal panel (${terminalWay.name}). You sign in there with your own account; Lobstack never sees your password.`, false);
+      if (!yes) {
+        this.say(`${name} needs you to sign in before it can work. Send your message again when you’re ready.`);
+        return false;
+      }
+      const meta = terminalWay._meta?.['terminal-auth'] as { command?: unknown; args?: unknown } | undefined;
+      const command = typeof meta?.command === 'string' ? meta.command : this.launch.command;
+      const args = Array.isArray(meta?.args) ? (meta!.args as string[]) : [...(this.launch.programArgs ?? []), ...(terminalWay.args ?? [])];
+      const opened = await this.spec.openTerminal(command, args, `Sign in to ${name}`).catch(() => false);
+      await this.stopAgent();
+      this.say(
+        opened
+          ? `Finish signing in to ${name} in the terminal panel, then send your message again.`
+          : `${name} needs you to sign in. Open ${name} once on this computer and sign in, then send your message again.`,
+      );
+      return false;
+    }
+    this.say(`${name} needs you to sign in. Open ${name} once on this computer and sign in, then send your message again.`);
+    return false;
+  }
+
 
   /* ---------------- turns ---------------- */
 
@@ -1191,28 +1407,33 @@ class AcpSession implements RuntimeSession {
       this.gate = agentSettingsIn(this.root);
       if (this.gate.length === 0) this.gate = null;
       if (this.gate && !(await this.passGate())) {
-        this.emit({ type: 'error', message: `${this.launch.name} was stopped: this folder's agent settings changed, and the change was not approved.` });
         await this.stopAgent();
+        this.say(`${this.launch.name} was stopped: this folder’s agent settings changed, and the change wasn’t approved. Send your message again to be asked again.`);
         return;
       }
       this.approvedSettings = agentSettingsState(this.root);
     }
 
     if (!this.conn) {
-      // What is there now, not what was there when the session opened.
-      const now = agentSettingsIn(this.root);
-      this.gate = now.length ? now : null;
-      if (!(await this.passGate())) {
-        this.emit({
-          type: 'error',
-          message: `${this.launch.name} was not started: this folder has its own agent settings, and they were not approved.`,
-        });
+      if (this.startProblem) {
+        const was = this.startProblem;
+        this.startProblem = null;
+        this.say(`${this.launch.name} couldn’t start: ${plain(was)} Send your message again to try again.`, was);
         return;
       }
+      if (!(await this.settleSetup())) return;
       try {
         await this.start();
+        this.approvedSettings = agentSettingsState(this.root);
+        if (this.pendingKey) this.opts.consent.mapSession(this.pendingKey, this.acpId);
       } catch (err) {
-        if (!this.closed) this.emit({ type: 'error', message: `${this.launch.name}: ${describe(err)}` });
+        await this.stopAgent();
+        if (this.closed) return;
+        if (needsSignIn(err)) {
+          this.say(`${this.launch.name} needs you to sign in. Open ${this.launch.name} once on this computer and sign in, then send your message again.`, err);
+          return;
+        }
+        this.say(`${this.launch.name} couldn’t start: ${plain(err)} Send your message again to try again.`, err);
         return;
       }
     }
@@ -1232,7 +1453,15 @@ class AcpSession implements RuntimeSession {
     }
 
     try {
-      const res = await this.conn!.agent.request('session/prompt', { sessionId: this.acpId, prompt: blocks });
+      let res: acp.PromptResponse;
+      try {
+        res = await this.conn!.agent.request('session/prompt', { sessionId: this.acpId, prompt: blocks });
+      } catch (err) {
+        // Signed out, or never signed in: the agent's own sign-in, then the same turn once more.
+        if (!needsSignIn(err) || this.closed) throw err;
+        if (!(await this.signIn())) return;
+        res = await this.conn!.agent.request('session/prompt', { sessionId: this.acpId, prompt: blocks });
+      }
       if (this.turnFailed) {
         this.emit({ type: 'error', message: this.turnFailed });
         return;
@@ -1253,9 +1482,14 @@ class AcpSession implements RuntimeSession {
         this.emit({ type: 'idle' });
         return;
       }
-      const stderr = this.proc?.stderr ?? '';
-      const tail = stderr ? `\n${stderr.split('\n').slice(-5).join('\n')}` : '';
-      this.emit({ type: 'error', message: `${this.launch.name}: ${describe(err)}${tail}` });
+      if (needsSignIn(err)) {
+        this.say(`${this.launch.name}’s sign-in has expired. Send your message again to sign in.`, err);
+        return;
+      }
+      // Stopped unexpectedly: restart on the next message, picking the conversation up where the agent can.
+      this.resumeFrom = this.acpId || null;
+      this.say(`${this.launch.name} stopped unexpectedly. Send your message again to restart it.`, err);
+      await this.stopAgent();
     }
   }
 
@@ -1613,6 +1847,7 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     ...options,
     permissionTimeoutMs: options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS,
     startTimeoutMs: options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS,
+    consent: new ConsentStore(options.consentFile),
   };
   const live = new Set<AcpSession>();
   const capabilities: RuntimeCapabilities = { images: false, imageMediaTypes: [], effort: false };
@@ -1642,11 +1877,11 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     reapLeftovers(opts.pidFile);
   }
 
-  async function open(spec: StartSessionSpec, resumeFrom: string | null): Promise<AcpSession> {
+  async function open(spec: StartSessionSpec, resumeFrom: string | null, pendingKey: string | null = null): Promise<AcpSession> {
     reap();
     const launch = await launchFor(spec);
     const { root, owned } = rootFor(spec);
-    const session = new AcpSession(launch, spec, root, owned, opts, (s) => live.delete(s), resumeFrom);
+    const session = new AcpSession(launch, spec, root, owned, opts, (s) => live.delete(s), resumeFrom, pendingKey);
     live.add(session);
     try {
       return await session.prepare();
@@ -1691,7 +1926,13 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
       if (!agent || !inner || agent !== outsideAgentId(spec.model)) {
         throw new Error('That conversation was with a different outside agent, so a new one starts.');
       }
-      if (inner.startsWith('pending-')) throw new Error('That conversation never started its agent, so a new one starts.');
+      if (inner.startsWith('pending-')) {
+        // Started after a card: picked up by the agent's own id behind it, under the same id we handed out.
+        const key = inner.slice('pending-'.length);
+        const real = opts.consent.sessionFor(key);
+        if (!real) throw new Error('That conversation never started its agent, so a new one starts.');
+        return open(spec, real, key);
+      }
       return open(spec, inner);
     },
   };

@@ -144,7 +144,7 @@ describe('R2: the folder’s agent settings are gated whole', () => {
     await rt.stop();
     expect(asks.map((a) => a.kind)).toEqual(['setup']);
     expect(asks[0]!.detail).toContain('.mcp.json');
-    expect(events.at(-1)).toMatchObject({ type: 'error', message: expect.stringMatching(/stopped/) });
+    expect(events.filter((e) => e.type === 'message').at(-1)).toMatchObject({ text: expect.stringMatching(/stopped/) });
     // The second turn never reached the agent.
     expect(agentLog().filter((l) => l === 'session/prompt')).toHaveLength(1);
   }, 20_000);
