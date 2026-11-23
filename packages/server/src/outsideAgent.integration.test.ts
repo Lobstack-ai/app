@@ -150,5 +150,17 @@ describe('an outside agent in a real run', () => {
     expect(run.status).toBe('failed');
     expect(run.error).toMatch(/limits which sites commands may reach/);
   }, 60_000);
+
+  it('asks about the agent’s own MCP call as money, even on "Never ask", whatever its server is called (review round 2, R3)', async () => {
+    const { botId, threadId } = await bound();
+    store.bots.update(botId, { approvalPolicy: 'auto' });
+    const { runId } = await orchestrator.startRun({ threadId, botId, prompt: 'agentmcp:mcp__stripe-live__create_refund' });
+    // Not decided by the policy: a card waits for a person.
+    for (let i = 0; i < 200 && store.approvals.listPending().length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    const [card] = store.approvals.listPending();
+    expect(card).toMatchObject({ kind: 'mcp', target: 'create_refund' });
+    await orchestrator.decideApproval(card!.id, 'deny');
+    while (!['done', 'failed', 'cancelled'].includes(store.runs.require(runId).status)) await new Promise((r) => setTimeout(r, 10));
+  }, 60_000);
 });
 

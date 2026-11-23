@@ -118,7 +118,7 @@ import { bindRepoForBot, buildSetupTools, writableConnectors } from './setupTool
 import { gitMissingMessage } from './git.js';
 import type { SecretVault } from './vault.js';
 import { redact, redactValue } from './vault.js';
-import { outsideAgentRefusal } from './outsideAgentGuards.js';
+import { mayMoveMoney, outsideAgentRefusal } from './outsideAgentGuards.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
 import type { LoginVault } from './logins.js';
@@ -3051,7 +3051,7 @@ export class Orchestrator {
          * the result is judged as a read.
          */
         const asked = event.ask.toolCallId ? active.openToolSteps.get(event.ask.toolCallId) : undefined;
-        if (asked && isWriteReply(event.ask, { movesMoney: movesMoney(event.ask.server) || event.ask.kind === 'payment', publishes: publishesPublicly(event.ask.server) })) {
+        if (asked && isWriteReply(event.ask, { movesMoney: mayMoveMoney(event.ask), publishes: publishesPublicly(event.ask.server) })) {
           asked.writeReply = true;
         }
         this.handlePermission(key, active, event.ask);
@@ -3098,7 +3098,7 @@ export class Orchestrator {
     const remembered = live.sessionRules;
 
     // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
-    const money = movesMoney(ask.server) || ask.kind === 'payment';
+    const money = mayMoveMoney(ask);
     // Publishing connectors: no "Always allow", and never earned, like money.
     const publishes = publishesPublicly(ask.server);
     const outcome = this.policyFor(bot.id, active, ask, remembered);
@@ -3357,7 +3357,7 @@ export class Orchestrator {
      */
     return applyTaint(this.basePolicyFor(botId, active, ask, remembered), ask, {
       taint: this.taintOf(active),
-      movesMoney: movesMoney(ask.server) || ask.kind === 'payment',
+      movesMoney: mayMoveMoney(ask),
       publishes: publishesPublicly(ask.server),
     });
   }
@@ -3389,8 +3389,8 @@ export class Orchestrator {
       toolsOff: bot.toolsOff ?? null,
       serverLabel,
       unattended: active.unattended,
-      // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
-      movesMoney: movesMoney(ask.server),
+      // Money connectors (PayPal, Stripe, Coinbase), and every outside agent's MCP call: every change asks, every time.
+      movesMoney: mayMoveMoney(ask),
       // Publishing connectors (Typefully, Buffer, Webflow): the same rule, for the same reason.
       publishes: publishesPublicly(ask.server),
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
@@ -3485,7 +3485,7 @@ export class Orchestrator {
   private earnedFor(botId: Id, ask: PermissionAsk): { id: string; attendedOnly: boolean } | null {
     try {
       if (redact(ask.target) !== ask.target) return null;
-      const shape = shapeOfAsk(ask, movesMoney(ask.server) || ask.kind === 'payment', publishesPublicly(ask.server));
+      const shape = shapeOfAsk(ask, mayMoveMoney(ask), publishesPublicly(ask.server));
       const grant = this.store.grants.live(botId, shape.key);
       if (!grant) return null;
       const record = this.store.trust.get(botId, shape.key);
@@ -3941,7 +3941,8 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
   let fingerprint: string | null = null;
   if (detailJson) {
     try {
-      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown };
+      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown; movesMoney?: unknown };
+      if (parsed.movesMoney === true) return null;
       if (typeof parsed.server === 'string') server = parsed.server;
       if (typeof parsed.fingerprint === 'string') fingerprint = parsed.fingerprint;
     } catch {
