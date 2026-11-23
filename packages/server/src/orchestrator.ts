@@ -1641,6 +1641,14 @@ export class Orchestrator {
     };
   }
 
+  /** The Undo snapshot an engine may take before a turn, when the run has a working copy to snapshot. */
+  private beforeChangeFor(worktree: { path: string } | null, current: () => ActiveRun): { beforeChange?: () => Promise<unknown> } {
+    const checkpoints = this.opts.checkpoints;
+    if (!worktree || !checkpoints) return {};
+    const path = worktree.path;
+    return { beforeChange: () => checkpoints.begin(current().runId, path) };
+  }
+
   /** What this agent's engine can be handed: an outside agent's, or the daemon's (runtime multiplex.ts). */
   private capabilitiesOf(bot: Bot | undefined): RuntimeCapabilities {
     return (bot && this.runtime.capabilitiesFor?.(bot.modelPolicy.primary)) || this.runtime.capabilities;
@@ -2624,6 +2632,8 @@ export class Orchestrator {
       runId: () => current().runId,
       // Read per call, like everything about "the run doing this".
       onConnectorResult: (r: ConnectorResult) => this.captureConnectorMedia(current(), r),
+      /* Undo for an outside agent, which changes files with its own tools (StartSessionSpec.beforeChange). */
+      ...this.beforeChangeFor(worktree, current),
       /*
        * A read the agent's own rules are stricter about is asked about, so the
        * rules decide it (StartSessionSpec.askAboutRead). Read from the store
