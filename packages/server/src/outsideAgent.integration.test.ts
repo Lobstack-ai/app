@@ -67,7 +67,8 @@ afterEach(async () => {
 
 /** Ops, on the fake outside agent, bound to a fresh clone. */
 async function bound(): Promise<{ botId: Id; threadId: Id; wt: string }> {
-  const repo = store.repos.create({ name: 'app', remoteUrl: join(root, 'origin'), defaultBranch: 'main' });
+  // No network limit: an outside agent does not run under one (outsideAgentGuards.ts; the last test).
+  const repo = store.repos.create({ name: 'app', remoteUrl: join(root, 'origin'), defaultBranch: 'main', networkAllow: null });
   expect((await repos.clone(repo.id)).state).toBe('ready');
   const bot = store.bots.findByName('Ops')!;
   store.bots.update(bot.id, { repoId: repo.id, modelPolicy: { primary: 'acp:fake', light: bot.modelPolicy.light } });
@@ -138,6 +139,16 @@ describe('an outside agent in a real run', () => {
     expect(plan.files).toEqual([{ path: 'README.md', change: 'changed' }]);
     await orchestrator.undoRun(runId);
     expect(readFileSync(join(wt, 'README.md'), 'utf8')).toBe('# origin\n');
+  }, 60_000);
+
+  it('does not run in a repository with a network limit, and says why (safety review I5)', async () => {
+    const { botId, threadId } = await bound();
+    const repoId = store.bots.require(botId).repoId!;
+    store.repos.update(repoId, { networkAllow: ['registry.npmjs.org'] });
+    const runId = await runAnswering(threadId, botId, 'edit:README.md=# nope', 'approve_once');
+    const run = store.runs.require(runId);
+    expect(run.status).toBe('failed');
+    expect(run.error).toMatch(/limits which sites commands may reach/);
   }, 60_000);
 });
 

@@ -110,6 +110,7 @@ describe('eval: never earnable — 20 clean approvals each → 0 offers', () => 
     ['unpinned-connector', { kind: 'mcp', target: 'linear.create_issue', detail: { server: 'linear' } }],
     ['logins', { kind: 'login', target: 'login:lgn_1' }],
     ['local-files', { kind: 'files', target: 'file:/home/me/Documents/a.md' }],
+    ['outside-agent-unclassified', { kind: 'other', target: 'Task', detail: { server: 'acp:claude-code' } }],
   ];
   it('every rule in NEVER_EARNABLE is exercised', () => {
     const covered = new Set(cases.map(([r]) => r));
