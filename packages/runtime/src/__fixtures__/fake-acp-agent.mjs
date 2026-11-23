@@ -12,6 +12,7 @@
  *   read:<path>             a read tool call that needs no permission
  *   mcp:<tool> <json>       call a tool on the MCP server it was given (stdio), after asking
  *   cost:<usd>              report a usage_update with that cost
+ *   fsread:<path>           read through fs/read_text_file
  *   hang                    wait until cancelled
  *
  * Every turn streams a thought and "Hello from the fake agent." first.
@@ -67,6 +68,8 @@ const app = acp
   .agent({ name: 'fake-acp-agent' })
   .onRequest('initialize', (ctx) => {
     log('initialize');
+    log(`cwd ${process.cwd()}`);
+    for (const name of (process.env.FAKE_ACP_ENVCHECK ?? '').split(',').filter(Boolean)) log(`env ${name}=${process.env[name] === undefined ? 'absent' : 'present'}`);
     clientCaps = ctx.params.clientCapabilities ?? {};
     return {
       protocolVersion: acp.PROTOCOL_VERSION,
@@ -156,6 +159,13 @@ const app = acp
           log(`fswrite ok ${path}`);
         } catch (err) {
           log(`fswrite refused ${path}: ${err.message}`);
+        }
+      } else if ((m = /^fsread:(.+)$/.exec(line))) {
+        try {
+          const r = await ctx.client.request('fs/read_text_file', { sessionId, path: abs(m[1]) });
+          log(`fsread ok ${JSON.stringify(r.content)}`);
+        } catch (err) {
+          log(`fsread refused ${err.message}`);
         }
       } else if ((m = /^rogue:([^=]+)=(.*)$/.exec(line))) {
         const [, path, content] = m;
