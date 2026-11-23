@@ -122,3 +122,64 @@ describe('swapping the engine', () => {
     expect(auth.detail).toBe('no key');
   });
 });
+
+/**
+ * Outside agents beside the swappable engine (runtime multiplex.ts): a swap
+ * moves the default engine and leaves the outside-agent engine where it is.
+ */
+describe('outside agents beside the default engine', () => {
+  /** A recorder that can open sessions and list models. */
+  function serving(engine: RuntimeEngine, log: string[], models: string[]): AgentRuntime {
+    let n = 0;
+    return {
+      ...recorder(engine, log),
+      async models(): Promise<ModelDescriptor[]> {
+        return models.map((id) => ({ id, name: id, tier: 'balanced', inputUsdPerMTok: 0, outputUsdPerMTok: 0, cachedInputUsdPerMTok: 0 }));
+      },
+      async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
+        const id = `${engine}-${++n}`;
+        log.push(`${engine}.session ${spec.model}`);
+        return { sessionId: id, async send() {}, decide() {}, async interrupt() {}, async close() {}, on: () => () => undefined };
+      },
+      async resumeSession(id: string, spec: StartSessionSpec): Promise<RuntimeSession> {
+        log.push(`${engine}.resume ${id} ${spec.model}`);
+        return { sessionId: id, async send() {}, decide() {}, async interrupt() {}, async close() {}, on: () => () => undefined };
+      },
+    };
+  }
+  const spec = (model: string): StartSessionSpec => ({ threadId: 't', botId: 'b', systemPrompt: '', model, mcpServers: [], localTools: [] });
+
+  it('lists both engines’ models, and keeps the outside agents across a swap', async () => {
+    const log: string[] = [];
+    const acp = serving('mock', log, ['acp:claude-code']);
+    const host = new RuntimeHost(serving('copilot', log, ['gpt-5']), [{ prefix: 'acp:', runtime: acp }]);
+    expect((await host.models()).map((m) => m.id)).toEqual(['gpt-5', 'acp:claude-code']);
+
+    await host.swap(serving('lobstack', log, ['auto', 'claude-sonnet-4-6']));
+    expect((await host.models()).map((m) => m.id)).toEqual(['auto', 'claude-sonnet-4-6', 'acp:claude-code']);
+    // Only the outgoing DEFAULT engine is stopped by a swap; the outside-agent engine keeps running.
+    expect(log).toContain('copilot.stop');
+    expect(log).not.toContain('mock.stop');
+  });
+
+  it('routes each session by its model, before and after a swap', async () => {
+    const log: string[] = [];
+    const host = new RuntimeHost(serving('copilot', log, []), [{ prefix: 'acp:', runtime: serving('mock', log, []) }]);
+    expect((await host.startSession(spec('acp:codex'))).sessionId).toBe('acp:mock-1');
+    expect((await host.startSession(spec('gpt-5'))).sessionId).toBe('copilot-1');
+
+    await host.swap(serving('lobstack', log, []));
+    expect((await host.startSession(spec('acp:codex'))).sessionId).toBe('acp:mock-2');
+    expect((await host.startSession(spec('auto'))).sessionId).toBe('lobstack-1');
+    // A saved outside-agent id still goes back to the engine that minted it.
+    await host.resumeSession('acp:mock-1', spec('acp:codex'));
+    expect(log).toContain('mock.resume mock-1 acp:codex');
+  });
+
+  it('stops the outside-agent engine with the daemon', async () => {
+    const log: string[] = [];
+    const host = new RuntimeHost(recorder('lobstack', log), [{ prefix: 'acp:', runtime: recorder('mock', log) }]);
+    await host.stop();
+    expect(log.sort()).toEqual(['lobstack.stop', 'mock.stop']);
+  });
+});

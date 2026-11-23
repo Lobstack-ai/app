@@ -1,4 +1,4 @@
-import type { AgentRuntime, Bot, Id, ModelCallSource } from '@harness/core';
+import { isOutsideAgentModel, type AgentRuntime, type Bot, type Id, type ModelCallSource } from '@harness/core';
 import type { Store } from '@harness/store';
 import { log } from './logger.js';
 import { ledgerFields } from './usageLedger.js';
@@ -25,6 +25,13 @@ export async function askLightModel(
   ledger?: { store: Store; source: Exclude<ModelCallSource, 'turn'> },
 ): Promise<string | null> {
   const model = input.bot.modelPolicy.light || input.bot.modelPolicy.primary;
+  /*
+   * An outside agent (`acp:...`) is a whole agent program on the person's own
+   * account, not a light model: starting one to sort a message or read
+   * feedback would be slow and spend their quota on a side job. These helpers
+   * are allowed to give up, so they do.
+   */
+  if (isOutsideAgentModel(model)) return null;
   const work = (async (): Promise<string | null> => {
     const session = await runtime.startSession({
       threadId: input.threadId,

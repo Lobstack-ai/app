@@ -45,4 +45,14 @@ describe('a side call to the light model', () => {
     expect(spend.totalUsd).toBeCloseTo(0.00046, 8);
     store.close();
   });
+
+  it('is not made when the agent runs an outside agent: that is a whole program on the person’s own account', async () => {
+    const store = openStore({ file: ':memory:' });
+    const bot = { ...(store.bots.create({ name: 'Cody', role: '', systemPrompt: '' }) as Bot), modelPolicy: { primary: 'acp:claude-code', light: 'acp:claude-code' } };
+    let started = 0;
+    const runtime = { async startSession() { started += 1; throw new Error('must not start'); } } as unknown as AgentRuntime;
+    expect(await askLightModel(runtime, { threadId: 'th_1', bot, prompt: 'p', system: 's' }, 2_000)).toBeNull();
+    expect(started).toBe(0);
+    store.close();
+  });
 });

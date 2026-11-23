@@ -61,6 +61,8 @@ import {
   type UsageDelta,
   type RuntimeImage,
   type RuntimeSession,
+  type RuntimeCapabilities,
+  engineRouteKey,
   type Run,
   type RunStatus,
   type TextAttachment,
@@ -1580,7 +1582,7 @@ export class Orchestrator {
       }
     }
 
-    const canSeeImages = this.runtime.capabilities.images;
+    const canSeeImages = this.capabilitiesOf(this.store.bots.get(active.botId)).images;
     if (images.length > 0 && !canSeeImages) {
       // In the thread, not only in a log. The person is about to read an answer
       // and needs to know it was written without looking at their picture.
@@ -1625,7 +1627,7 @@ export class Orchestrator {
     }
     const engine = this.runtime.engine;
     const route = limits ? callRouteFor(limits, await this.runtime.models().catch(() => []), engine) : null;
-    if (!this.runtime.capabilities.effort) {
+    if (!this.capabilitiesOf(bot).effort) {
       /* Copilot: one model per session, the agent's Main. Checked here, because the engine takes no limits of its own. */
       if (limits && !isAllowed(bot.modelPolicy.primary, limits)) {
         throw new Error(`${prettyModelName(bot.modelPolicy.primary)} is not on ${bot.name}'s allowed list. Pick another model in the agent's settings.`);
@@ -1637,6 +1639,11 @@ export class Orchestrator {
       reasoning: wantsReasoning(effort),
       ...(route ? { route } : {}),
     };
+  }
+
+  /** What this agent's engine can be handed: an outside agent's, or the daemon's (runtime multiplex.ts). */
+  private capabilitiesOf(bot: Bot | undefined): RuntimeCapabilities {
+    return (bot && this.runtime.capabilitiesFor?.(bot.modelPolicy.primary)) || this.runtime.capabilities;
   }
 
   /** End the reasoning block in progress: its first line becomes the step's summary. */
@@ -2034,7 +2041,9 @@ export class Orchestrator {
     const keys = this.opts.credentials?.keysFingerprint({ botId: bot.id, startedBy: active.startedBy }) ?? '';
     /* Skills are in the system prompt, which a session keeps: one added mid-thread (attach_skill's card) reopens it. */
     const skills = [...(current.skillIds ?? [])].sort().join(',');
-    return [repo ? `${repo.id}:${repoState}` : 'none', writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`, `skills:${skills}`].join(';');
+    /* Moving the agent to or from an outside agent (`acp:...`) is a different engine, so a different session. */
+    const engineKey = engineRouteKey(current.modelPolicy.primary);
+    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`, `skills:${skills}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
