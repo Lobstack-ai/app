@@ -207,7 +207,7 @@ describe('what is installed', () => {
       command: '/our/node',
       args: [adapterPaths(ADAPTERS['claude-code']!, join(dir, 'adapters')).entry],
       installed: false,
-      install: { sizeMb: 800, what: '@agentclientprotocol/claude-agent-acp@0.109.1' },
+      install: { sizeMb: 440, what: '@agentclientprotocol/claude-agent-acp@0.109.1' },
       envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
     });
     // Gemini and Copilot are npm packages we pin too; Hermes, OpenCode and Cursor say where to get them.

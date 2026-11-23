@@ -44,7 +44,12 @@ export interface PinnedAdapter {
   bin: string;
   manifest: unknown;
   lock: unknown;
-  /** Roughly what the install takes on disk, measured on Linux x64, for the "Install <agent> (about N MB)" card. */
+  /**
+   * Roughly what the install takes on disk, measured on Linux x64 (glibc), for
+   * the "Install <agent> (about N MB)" card. One platform binary: the locks
+   * record each Linux package's `libc`, so `npm ci` skips the musl one on a
+   * glibc system and the other way round (safety review, round 3, S5).
+   */
   sizeMb: number;
 }
 
@@ -57,7 +62,7 @@ export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
     manifest: claudeManifest,
     lock: claudeLock,
     // It carries Claude Code itself (the Claude Agent SDK), so nothing else has to be installed.
-    sizeMb: 800,
+    sizeMb: 440,
   },
   codex: {
     id: 'codex',
@@ -86,7 +91,7 @@ export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
     bin: 'npm-loader.js',
     manifest: copilotManifest,
     lock: copilotLock,
-    sizeMb: 420,
+    sizeMb: 210,
   },
 };
 
