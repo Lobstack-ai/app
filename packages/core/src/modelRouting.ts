@@ -174,12 +174,13 @@ export function isAllowed(modelId: string, c: RoutingConstraints | null | undefi
   return true;
 }
 
-/** The models a picker may offer under these limits, router left out. */
+/** The models an automatic pick may choose under these limits: the router and outside agents left out. */
 export function allowedModels(
   catalogue: readonly ModelDescriptor[],
   c: RoutingConstraints | null | undefined,
 ): ModelDescriptor[] {
-  return catalogue.filter((m) => !m.router && isAllowed(m.id, c));
+  /* An outside agent is picked by a person, never for them (ModelDescriptor.outsideAgent). */
+  return catalogue.filter((m) => !m.router && !m.outsideAgent && isAllowed(m.id, c));
 }
 
 /** The best model on offer: the highest tier, then the highest price. */

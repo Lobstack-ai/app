@@ -317,3 +317,26 @@ describe('why this model', () => {
     expect(receiptUrl('req 1')).toBe('https://www.lobstack.ai/dashboard/logs?request=req%201');
   });
 });
+
+describe('outside agents in the catalogue', () => {
+  const CLAUDE_CODE: ModelDescriptor = { ...m('acp:claude-code', 'heavy', 0, 0, 'Claude Code (your login)'), outsideAgent: true };
+  const LIGHT_AGENT: ModelDescriptor = { ...m('acp:fast-agent', 'light', 0, 0, 'Fast agent'), outsideAgent: true };
+  const WITH = [CLAUDE_CODE, LIGHT_AGENT, ...CAT];
+
+  it('are never picked for anybody: "best" and "fast" skip them although they cost Lobstack nothing', () => {
+    expect(applyPreset('best', POLICY, 'lobstack', WITH)).toEqual(applyPreset('best', POLICY, 'lobstack', CAT));
+    // ...and a router agent moved onto "a specific model" gets a real model, not an outside agent.
+    expect(applyPreset('specific', { primary: 'auto', light: 'auto' }, 'lobstack', WITH).primary).toBe('gpt-6-astra');
+  });
+
+  it('can still be picked by a person, as Main, and stay there', () => {
+    const p = applyPreset('specific', POLICY, 'lobstack', WITH, null, 'acp:claude-code');
+    expect(p.primary).toBe('acp:claude-code');
+  });
+
+  it('are kept out of the price table, so a price limit never reads them as free', () => {
+    const route = callRouteFor({ maxCallUsd: 0.5 }, WITH, 'lobstack')!;
+    expect(route.prices['acp:claude-code']).toBeUndefined();
+  });
+});
+
