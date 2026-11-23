@@ -1,0 +1,91 @@
+# Third-party notices
+
+This file is for source code, fonts and other material that was **copied into
+this repository** from another project, together with the notice its licence
+asks us to keep.
+
+Packages installed from npm or crates.io are not listed here. They keep their
+own licence files inside their package, and `node scripts/oss-audit.mjs` lists
+them by licence. A notice file generated for the installers is on the
+open-source launch checklist (docs/open-source/READINESS.md, item L4).
+
+When you copy code from another project:
+
+1. Add a section below, or add to an existing one: the project, its upstream
+   URL and commit, and every file in this repository that holds code from it.
+2. Keep any copyright header the copied file had.
+3. Put the project's licence text below, exactly as it was published.
+
+---
+
+## Hermes Agent (Nous Research)
+
+- Upstream: https://github.com/NousResearch/hermes-agent
+- Licence: MIT
+- Reference commit: `0f602c5` (the one the agent-OS plan was read against)
+
+**Files in this repository holding Hermes Agent code: none yet.**
+
+The agent-OS plan (2026-11-22) ports ideas from Hermes Agent into this
+codebase's TypeScript. That includes the ACP adapter, the API server's run
+events, approvals, checkpoints, cron and the background review. If a change
+copies or closely translates Hermes code instead of reimplementing the idea,
+list its files here in the same pull request, like this:
+
+```
+- packages/runtime/src/acp.ts: ACP client loop, from agent/acp_client.py (0f602c5)
+```
+
+Using a protocol, an event name or a published contract (the OpenRPC gateway
+contract, for example) for compatibility is not copying code. Still, name the
+source in the file's header comment.
+
+```
+MIT License
+
+Copyright (c) 2025 Nous Research
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## Fonts
+
+These files are copied into the repository and served by the app itself:
+
+| Files | Font | Licence |
+|---|---|---|
+| `packages/ui/public/fonts/geist-latin.woff2` | Geist, by Vercel | SIL Open Font License 1.1 |
+| `packages/ui/public/fonts/jetbrains-mono-400.woff2`, `jetbrains-mono-500.woff2` | JetBrains Mono, by JetBrains | SIL Open Font License 1.1 |
+
+`packages/server/src/outputs/fonts.ts` embeds the same faces, base64-encoded,
+for rendered documents.
+
+The OFL allows bundling and embedding. It asks that the font's copyright notice
+and the licence travel with it, and that a modified version not use the
+Reserved Font Name. Adding the full OFL text for each family is item L4 on the
+launch checklist.
+
+## Brand marks of connected services
+
+`scripts/brand-svgs/` holds logos of the services the connectors reach. Each
+one is copied from an openly licensed icon set, and its source and licence are
+listed in `scripts/brand-svgs/README.md`. The trademarks stay with their
+owners. We use the marks only to name the service a connector connects to.

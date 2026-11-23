@@ -1680,6 +1680,18 @@ async function packagedBuiltinChecks(staged, nodeRel) {
   }
 }
 
+/*
+ * Open-source readiness (agent-OS plan, Phase 0): every package the app ships
+ * at runtime is under a licence an Apache-2.0 project can carry, or is one a
+ * person has read (scripts/oss-audit.mjs, docs/open-source/READINESS.md).
+ * Reads node_modules only: no network, well under a second, so --quick runs it.
+ */
+async function phaseOss() {
+  phase('OSS', 'Nothing copyleft, unknown or unreviewed ships at runtime');
+  const out = run('node', ['scripts/oss-audit.mjs', '--quiet'], { timeout: 30_000 });
+  record('runtime licences are permissive or reviewed', out.ok, (out.stdout || out.stderr).trim());
+}
+
 /* ================================================================== */
 
 const PHASES = {
@@ -1690,6 +1702,7 @@ const PHASES = {
   4: phase4,
   shell: phaseShell,
   pkg: phasePackaged,
+  oss: phaseOss,
 };
 
 async function main() {
