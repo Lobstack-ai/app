@@ -23,8 +23,12 @@ import type { CallRoute, RouteInfo } from './modelRouting.js';
  * unchanged and remains the default. `byok` talks to a model vendor directly
  * with the user's own key: nothing is metered by us and nothing can be, which
  * is the whole point of it and the reason its costs are only ever `estimated`.
+ * `acp` runs an outside agent (Claude Code, Codex, Hermes, ...) over the Agent
+ * Client Protocol. It is never the daemon's engine: a person picks it for one
+ * agent in that agent's model picker (outsideAgent.ts), and the daemon routes
+ * that agent's sessions to it.
  */
-export type RuntimeEngine = 'copilot' | 'lobstack' | 'byok' | 'mock';
+export type RuntimeEngine = 'copilot' | 'lobstack' | 'byok' | 'mock' | 'acp';
 
 export interface McpServerSpec {
   /** Stable name; becomes the `server` field on a tool call. */
@@ -200,6 +204,17 @@ export interface StartSessionSpec {
    * engine catches anything it throws and carries on without a note.
    */
   onConnectorResult?: (r: ConnectorResult) => Promise<string | null>;
+  /**
+   * Snapshot the working copy for Undo before this run changes it
+   * (server checkpoints.ts). Idempotent per run and never throws, so it can be
+   * called freely. Absent: there is nothing to snapshot (no working copy).
+   *
+   * The native engines never need it: every file-changing tool they can call
+   * is one of ours, and ours snapshot first. An outside agent changes files
+   * with its own tools, so the engine that runs one calls this before each
+   * turn -- before the agent could change anything, asked or not.
+   */
+  beforeChange?: () => Promise<unknown>;
 }
 
 /** One connector call's outcome, as `StartSessionSpec.onConnectorResult` is given it. */

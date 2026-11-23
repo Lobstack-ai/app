@@ -14,9 +14,11 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@harness/core": "workspace:*",
+    "@agentclientprotocol/sdk": "2.4.0",
     "@github/copilot-sdk": "^1.0.11",
+    "@harness/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "ajv": "^8.17.1"
+    "ajv": "^8.17.1",
+    "zod": "^4.5.4"
   }
 }
