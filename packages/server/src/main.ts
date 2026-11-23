@@ -232,7 +232,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * its model picker: their sessions go to the ACP engine, everything else
      * to the engine above. See runtime acp.ts and multiplex.ts.
      */
-    [{ prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION) }],
+    [{ prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir) }],
   );
 
   runtime.webSearch = webSearchAccess(resolved);

@@ -118,6 +118,7 @@ import { bindRepoForBot, buildSetupTools, writableConnectors } from './setupTool
 import { gitMissingMessage } from './git.js';
 import type { SecretVault } from './vault.js';
 import { redact, redactValue } from './vault.js';
+import { outsideAgentRefusal } from './outsideAgentGuards.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
 import type { LoginVault } from './logins.js';
@@ -2068,6 +2069,9 @@ export class Orchestrator {
     active: ActiveRun,
     toolAllowlist?: string[],
   ): Promise<LiveSession> {
+    /* An outside agent where it cannot keep this repository's promises does not start (outsideAgentGuards.ts). */
+    const refusal = outsideAgentRefusal(bot, this.store);
+    if (refusal) throw new Error(refusal);
     /* Before any await: the key must describe the state the tools below are built from. */
     const openedWith = this.capabilityKey(bot, active);
 
@@ -2634,6 +2638,8 @@ export class Orchestrator {
       onConnectorResult: (r: ConnectorResult) => this.captureConnectorMedia(current(), r),
       /* Undo for an outside agent, which changes files with its own tools (StartSessionSpec.beforeChange). */
       ...this.beforeChangeFor(worktree, current),
+      /* Secrets out of a file an outside agent reads through the engine, as out of every local tool's result. */
+      redact: (text: string) => redact(text),
       /*
        * A read the agent's own rules are stricter about is asked about, so the
        * rules decide it (StartSessionSpec.askAboutRead). Read from the store

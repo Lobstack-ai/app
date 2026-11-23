@@ -90,9 +90,14 @@ describe('our tools for an outside agent', () => {
     // One card -- ours, with the tool's own heading -- not the agent's "may I call an MCP tool" as well.
     expect(asks(events)).toEqual([expect.objectContaining({ kind: 'custom_tool', intention: 'Remember: ship friday', target: 'remember', server: null, readOnly: false })]);
     expect(ran).toEqual(['remember ship friday']);
-    // One step, as ours; the agent's echo of the same call is not a second one.
+    // Our step for the call, and the agent's own step for it, which is recorded, never hidden on the title's word.
     const starts = events.filter((e) => e.type === 'tool_start');
-    expect(starts).toEqual([expect.objectContaining({ server: 'local', tool: 'remember', args: { note: 'ship friday' } })]);
+    expect(starts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ server: 'local', tool: 'remember', args: { note: 'ship friday' } }),
+        expect.objectContaining({ server: 'acp:fake' }),
+      ]),
+    );
     // The agent read our result, labelled as the app's own.
     expect(agentLog().find((l) => l.startsWith('mcp result '))).toMatch(/saved/);
   }, 30_000);
@@ -113,14 +118,23 @@ describe('our tools for an outside agent', () => {
     expect(ran).toEqual(['recall']);
   }, 30_000);
 
-  it('arguments that do not fit the schema never reach a card or the handler', async () => {
+  it('arguments that do not fit the schema never reach the handler, and the agent’s ask is not taken as ours', async () => {
     const ran: string[] = [];
     const s = await rt.startSession(spec({ localTools: tools(ran) }));
     const events = await turn(s, 'mcp:remember {"note":42}');
-    expect(asks(events)).toEqual([]);
+    // Not recognised as our call (its arguments do not fit our tool), so the agent's own ask is a card of its own...
+    expect(asks(events)).toEqual([expect.objectContaining({ kind: 'mcp', target: 'remember' })]);
+    // ...and the call that then reaches our gate is refused before any card or handler.
     expect(ran).toEqual([]);
-    expect(events.find((e) => e.type === 'tool_end')).toMatchObject({ ok: false, notRun: true });
+    expect(events.find((e) => e.type === 'tool_end' && e.notRun)).toMatchObject({ ok: false, notRun: true });
   }, 30_000);
+
+  it('does not take the agent’s word for it: a title naming our tool with arguments that do not fit is not ours', async () => {
+    const host = (await AcpToolHost.open({ spec: spec({ localTools: tools([]) }), emit: () => undefined, ask: async () => null }))!;
+    expect(host.isOursCall(`mcp__${host.name}__remember`, null, { note: 'x' })).toBe(true);
+    expect(host.isOursCall(`mcp__${host.name}__remember`, null, { command: 'rm -rf /' })).toBe(false);
+    await host.close();
+  });
 
   it('serves the agent’s connectors through us, with the server’s own annotations and a fingerprint', async () => {
     const s = await rt.startSession(spec({ mcpServers: [ECHO] }));

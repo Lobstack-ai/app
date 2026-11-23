@@ -8,17 +8,24 @@
  * 2026-11-22, plus Hermes Agent from its own documentation (it is not in the
  * registry). Every entry's launch command is the one its source gives, and the
  * source is on the entry. An agent whose command could not be confirmed from
- * an official source is left out, not guessed at.
+ * an official source is left out, not guessed at -- and so is one whose
+ * program name is common enough to belong to something else (`goose`, `bob`,
+ * `nova`, `grok`, `kilo`, ...; safety review, 2026-11-22), until there is a
+ * way to tell them apart that does not mean running a stranger's program.
  *
  * WHAT "INSTALLED" MEANS
  *
  * We never install an agent and never ask for or store anybody's credentials
  * for one. An agent appears in the model picker only when its own program is
  * on this computer's PATH -- which is also the best sign the person has signed
- * in to it -- so the picker is never full of agents nobody can run. For the
- * two that run through a small official adapter (Claude Code, Codex), the
- * program looked for is the agent's own CLI and the adapter, pinned, is run
- * with the person's `npx`.
+ * in to it. Finding it starts no process. The first time a person actually
+ * picks it, its documented check (`--version`, or `hermes acp --version`) is
+ * run once and must succeed, so a different program with the same name is
+ * refused rather than talked to.
+ *
+ * Claude Code and Codex run through the registry's official adapters, which
+ * are installed from a pinned lockfile into a folder of ours (acpAdapters.ts)
+ * -- never a floating `npx`.
  *
  * OUR TOOLS
  *
@@ -31,9 +38,10 @@
 
 import { execFile } from 'node:child_process';
 import { constants, promises as fsp } from 'node:fs';
-import { delimiter, extname, join } from 'node:path';
+import { delimiter, dirname, extname, join } from 'node:path';
 
 import type { AcpAgentLaunch } from './acp.js';
+import { ADAPTERS, adapterPaths, ensureAdapter } from './acpAdapters.js';
 
 const REGISTRY = 'https://github.com/agentclientprotocol/registry/blob/761c5a48b9862f6ff7e537a28154818c78033a36';
 const reg = (id: string): string => `${REGISTRY}/${id}/agent.json`;
@@ -50,11 +58,22 @@ export interface OutsideAgentEntry {
   detect: readonly string[];
   /**
    * How it starts in ACP mode. `bin`: the program found by `detect`, with these
-   * arguments. `npx`: an official adapter package, pinned, run with npx.
+   * arguments (or `variants[bin].args`). `adapter`: an official adapter,
+   * installed from its pinned lock (acpAdapters.ts) and run with our Node.
    */
-  launch: { kind: 'bin'; args: readonly string[] } | { kind: 'npx'; package: string; args: readonly string[] };
+  launch: { kind: 'bin'; args: readonly string[] } | { kind: 'adapter'; adapter: keyof typeof ADAPTERS; args: readonly string[] };
+  /** A found program whose start or check differs from the entry's. */
+  variants?: Readonly<Record<string, { args: readonly string[]; check?: readonly string[] }>>;
+  /** The documented command that must succeed before the first start. Default: `--version`. */
+  check?: readonly string[];
   /** How it signs in. Always the person's own account or key, set up in the agent itself. */
   auth: string;
+  /**
+   * The agent's own sign-in variables, let into its environment when the
+   * person has set them; every other secret-looking variable is kept out
+   * (acp.ts `agentEnv`). The vendors' usual names, not verified per release.
+   */
+  envKeys?: readonly string[];
   /** Its own documentation says it takes the client's MCP servers (see the header). */
   mcp?: boolean;
 }
@@ -69,8 +88,9 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     homepage: 'https://github.com/agentclientprotocol/claude-agent-acp',
     source: reg('claude-acp'),
     detect: ['claude'],
-    launch: { kind: 'npx', package: '@agentclientprotocol/claude-agent-acp@0.109.1', args: [] },
+    launch: { kind: 'adapter', adapter: 'claude-code', args: [] },
     auth: 'Your Claude login (run `claude` once and sign in), or ANTHROPIC_API_KEY in your environment.',
+    envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
   },
   {
     id: 'codex',
@@ -78,21 +98,24 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     homepage: 'https://github.com/agentclientprotocol/codex-acp',
     source: reg('codex-acp'),
     detect: ['codex'],
-    launch: { kind: 'npx', package: '@agentclientprotocol/codex-acp@2.9.0', args: [] },
+    launch: { kind: 'adapter', adapter: 'codex', args: [] },
     auth: 'Your ChatGPT login (run `codex` once and sign in), or OPENAI_API_KEY in your environment.',
+    envKeys: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
   },
   {
     id: 'hermes',
     name: 'Hermes Agent',
     homepage: 'https://hermes-agent.nousresearch.com',
-    // Not in the registry; its own docs give `hermes acp` and say client MCP servers are always added.
+    // Not in the registry; its own docs give `hermes acp` (or the `hermes-acp` launcher) and `hermes acp --version` as the check.
     source: 'https://hermes-agent.nousresearch.com/docs/user-guide/features/acp',
-    detect: ['hermes'],
+    detect: ['hermes-acp', 'hermes'],
     launch: { kind: 'bin', args: ['acp'] },
+    // `hermes` is also the name of another program (a JavaScript engine): the documented check tells them apart.
+    variants: { 'hermes-acp': { args: [], check: ['--version'] }, hermes: { args: ['acp'], check: ['acp', '--version'] } },
     auth: 'The provider you set up with `hermes model`. Needs the ACP extra installed (see its docs).',
     mcp: true,
   },
-  { id: 'gemini', name: 'Gemini CLI', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
+  { id: 'gemini', name: 'Gemini CLI', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
   {
     id: 'copilot',
     name: 'GitHub Copilot CLI',
@@ -101,10 +124,10 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     detect: ['copilot'],
     launch: { kind: 'bin', args: ['--acp'] },
     auth: OWN,
+    envKeys: ['COPILOT_GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'],
   },
   { id: 'opencode', name: 'OpenCode', homepage: 'https://opencode.ai', source: reg('opencode'), detect: ['opencode'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
-  { id: 'cursor', name: 'Cursor', homepage: 'https://cursor.com/docs/cli/acp', source: reg('cursor'), detect: ['cursor-agent'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
-  { id: 'goose', name: 'goose', homepage: 'https://block.github.io/goose/', source: reg('goose'), detect: ['goose'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
+  { id: 'cursor', name: 'Cursor', homepage: 'https://cursor.com/docs/cli/acp', source: reg('cursor'), detect: ['cursor-agent'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['CURSOR_API_KEY'] },
   {
     id: 'qwen-code',
     name: 'Qwen Code',
@@ -113,10 +136,11 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     detect: ['qwen'],
     launch: { kind: 'bin', args: ['--acp', '--experimental-skills'] },
     auth: OWN,
+    envKeys: ['DASHSCOPE_API_KEY'],
   },
   { id: 'kiro', name: 'Kiro CLI', homepage: 'https://kiro.dev/docs/cli/acp/', source: reg('kiro'), detect: ['kiro-cli'], launch: { kind: 'bin', args: ['acp', '--agent-engine=v3'] }, auth: OWN },
   { id: 'junie', name: 'Junie', homepage: 'https://junie.jetbrains.com', source: reg('junie'), detect: ['junie'], launch: { kind: 'bin', args: ['--acp=true'] }, auth: OWN },
-  { id: 'auggie', name: 'Auggie CLI', homepage: 'https://www.augmentcode.com/', source: reg('auggie'), detect: ['auggie'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
+  { id: 'auggie', name: 'Auggie CLI', homepage: 'https://www.augmentcode.com/', source: reg('auggie'), detect: ['auggie'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['AUGMENT_SESSION_AUTH'] },
   {
     id: 'amp',
     name: 'Amp',
@@ -127,41 +151,30 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     launch: { kind: 'bin', args: [] },
     auth: 'Your Amp login, through the `amp-acp` adapter.',
   },
-  { id: 'mistral-vibe', name: 'Mistral Vibe', homepage: 'https://mistral.ai/products/vibe', source: reg('mistral-vibe'), detect: ['vibe-acp'], launch: { kind: 'bin', args: [] }, auth: OWN },
+  { id: 'mistral-vibe', name: 'Mistral Vibe', homepage: 'https://mistral.ai/products/vibe', source: reg('mistral-vibe'), detect: ['vibe-acp'], launch: { kind: 'bin', args: [] }, auth: OWN, envKeys: ['MISTRAL_API_KEY'] },
   { id: 'cline', name: 'Cline', homepage: 'https://cline.bot/cli', source: reg('cline'), detect: ['cline'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   { id: 'qoder', name: 'Qoder CLI', homepage: 'https://qoder.com', source: reg('qoder'), detect: ['qodercli'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
-  { id: 'kilo', name: 'Kilo', homepage: 'https://kilo.ai/', source: reg('kilo'), detect: ['kilo'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
   // Kimi Code and the older Kimi CLI both start as `kimi acp`, so they are one entry.
-  { id: 'kimi', name: 'Kimi Code', homepage: 'https://moonshotai.github.io/kimi-code/', source: reg('kimi-code'), detect: ['kimi'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
-  {
-    id: 'factory-droid',
-    name: 'Factory Droid',
-    homepage: 'https://factory.ai/product/cli',
-    source: reg('factory-droid'),
-    detect: ['droid'],
-    launch: { kind: 'bin', args: ['exec', '--output-format', 'acp-daemon'] },
-    auth: OWN,
-  },
-  { id: 'grok-build', name: 'Grok Build', homepage: 'https://x.ai/cli', source: reg('grok-build'), detect: ['grok'], launch: { kind: 'bin', args: ['agent', 'stdio'] }, auth: OWN },
+  { id: 'kimi', name: 'Kimi Code', homepage: 'https://moonshotai.github.io/kimi-code/', source: reg('kimi-code'), detect: ['kimi'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['MOONSHOT_API_KEY'] },
   { id: 'devin', name: 'Devin', homepage: 'https://docs.devin.ai/cli', source: reg('devin'), detect: ['devin'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
-  { id: 'cortex-code', name: 'Cortex Code', homepage: 'https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code', source: reg('cortex-code'), detect: ['cortex'], launch: { kind: 'bin', args: ['acp', 'serve'] }, auth: OWN },
-  { id: 'bob', name: 'Bob', homepage: 'https://bob.ibm.com', source: reg('bob'), detect: ['bob'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
   { id: 'codebuddy-code', name: 'CodeBuddy Code', homepage: 'https://www.codebuddy.cn/cli/', source: reg('codebuddy-code'), detect: ['codebuddy'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   { id: 'autohand', name: 'Autohand Code', homepage: 'https://github.com/autohandai/code-cli/blob/main/docs/guides/ACP.md', source: reg('autohand'), detect: ['autohand'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   { id: 'stakpak', name: 'Stakpak', homepage: 'https://stakpak.dev', source: reg('stakpak'), detect: ['stakpak'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
   { id: 'crow-cli', name: 'crow-cli', homepage: 'https://crow-ai.dev', source: reg('crow-cli'), detect: ['crow-cli'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
-  { id: 'muse-code', name: 'Muse Code', homepage: 'https://dev.meta.ai/docs/muse-code', source: reg('muse-code'), detect: ['muse'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
   { id: 'harn', name: 'Harn', homepage: 'https://harnlang.com', source: reg('harn'), detect: ['harn'], launch: { kind: 'bin', args: ['serve', 'acp'] }, auth: OWN },
   { id: 'kimchi', name: 'Kimchi', homepage: 'https://kimchi.dev', source: reg('kimchi'), detect: ['kimchi'], launch: { kind: 'bin', args: ['--mode', 'acp'] }, auth: OWN },
   { id: 'corust-agent', name: 'Corust Agent', homepage: 'https://corust.ai/', source: reg('corust-agent'), detect: ['corust-agent-acp'], launch: { kind: 'bin', args: [] }, auth: OWN },
-  { id: 'dirac', name: 'Dirac', homepage: 'https://dirac.run', source: reg('dirac'), detect: ['dirac'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   { id: 'dimcode', name: 'DimCode', homepage: 'https://dimagent.cn/', source: reg('dimcode'), detect: ['dimcode'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
-  { id: 'nova', name: 'Nova', homepage: 'https://www.compassap.ai/portfolio/nova.html', source: reg('nova'), detect: ['nova'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
-  { id: 'minimax-code', name: 'MiniMax Code', homepage: 'https://agent.minimax.io', source: reg('minimax-code'), detect: ['code-acp'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
   { id: 'glm-agent', name: 'GLM Agent', homepage: 'https://github.com/stefandevo/glm-acp-agent', source: reg('glm-acp-agent'), detect: ['glm-acp-agent'], launch: { kind: 'bin', args: [] }, auth: OWN },
   { id: 'pi', name: 'pi', homepage: 'https://github.com/svkozak/pi-acp', source: reg('pi-acp'), detect: ['pi-acp'], launch: { kind: 'bin', args: [] }, auth: OWN },
   { id: 'sigit', name: 'siGit Code', homepage: 'https://github.com/getsigit/sigit', source: reg('sigit'), detect: ['sigit'], launch: { kind: 'bin', args: [] }, auth: OWN },
 ];
+
+/**
+ * Registry agents left out because their program's name is common enough to
+ * be something else on a person's computer. Kept here so the list says why.
+ */
+export const LEFT_OUT_AMBIGUOUS: readonly string[] = ['goose', 'droid (Factory)', 'grok (Grok Build)', 'cortex (Cortex Code)', 'bob (IBM Bob)', 'nova', 'muse (Muse Code)', 'code-acp (MiniMax Code)', 'dirac', 'kilo'];
 
 /* ------------------------------------------------------------------ */
 /* Finding programs                                                    */
@@ -205,33 +218,43 @@ export function commandFor(path: string, args: readonly string[], platform: Node
 export interface DetectedAgent {
   entry: OutsideAgentEntry;
   /** The program found on PATH. */
+  bin: string;
   path: string;
-  /** What `--version` said, once asked; null until then, or when it said nothing. */
-  version: string | null;
 }
 
 export interface CatalogOptions {
   entries?: readonly OutsideAgentEntry[];
   /** The environment agents are found in and started with. */
   env?: NodeJS.ProcessEnv;
-  /** The npx an adapter runs with; found on PATH when not given. */
-  npx?: string | null;
+  /** The npm adapters are installed with; found on PATH when not given. Null: no adapters. */
+  npm?: string | null;
+  /** Where adapters are installed. Absent: adapter agents are not offered. */
+  adapterDir?: string;
+  /** The Node an adapter runs with. Default: this process's own. */
+  node?: string;
   /** How long a detection is trusted. Default: a minute. */
   ttlMs?: number;
-  /** Ask each detected agent for its version, in the background. Default: true. */
-  probeVersions?: boolean;
   now?: () => number;
+}
+
+/** Run a program's documented check once; null when it succeeded, else why not. Never throws. */
+function runCheck(path: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<string | null> {
+  const cmd = commandFor(path, args);
+  return new Promise((resolve) => {
+    execFile(cmd.command, cmd.args, { env, timeout: 5_000, windowsHide: true }, (err) => {
+      resolve(err ? `${path} did not answer \`${[path, ...args].join(' ')}\` the way the agent it is named for does, so it was not started.` : null);
+    });
+  });
 }
 
 /**
  * Which outside agents can run here, cached and cheap: a PATH scan with no
- * process started, redone at most once a `ttlMs`. Never blocks a caller on
- * anything slower; a version probe runs in the background and only adds a
- * detail for the log.
+ * process started, redone at most once a `ttlMs`.
  */
 export class OutsideAgentCatalog {
   private cache: { at: number; list: Promise<DetectedAgent[]> } | null = null;
-  private readonly versions = new Map<string, string | null>();
+  /** The documented check's verdict per program, once it has been run. */
+  private readonly checked = new Map<string, Promise<string | null>>();
 
   constructor(private readonly opts: CatalogOptions = {}) {}
 
@@ -252,15 +275,38 @@ export class OutsideAgentCatalog {
   /** As `AcpAgentLaunch`es, for the ACP engine: what the model picker lists and what can start. */
   async launches(): Promise<AcpAgentLaunch[]> {
     const found = await this.detected();
-    const npx = this.opts.npx === undefined ? await findOnPath('npx', this.env) : this.opts.npx;
+    const npmPath = this.opts.npm === undefined ? await findOnPath('npm', this.env) : this.opts.npm;
     const out: AcpAgentLaunch[] = [];
     for (const d of found) {
       const l = d.entry.launch;
-      let cmd: { command: string; args: string[] };
-      if (l.kind === 'bin') cmd = commandFor(d.path, l.args);
-      else if (npx) cmd = commandFor(npx, ['-y', l.package, ...l.args]);
-      else continue; // an adapter with no npx to run it cannot start, so it is not offered
-      out.push({ id: d.entry.id, name: `${d.entry.name} (your login)`, command: cmd.command, args: cmd.args });
+      const variant = d.entry.variants?.[d.bin];
+      const check = variant?.check ?? d.entry.check ?? ['--version'];
+      const verify = (): Promise<string | null> => {
+        const key = d.path;
+        let v = this.checked.get(key);
+        if (!v) {
+          v = runCheck(d.path, check, this.env);
+          this.checked.set(key, v);
+        }
+        return v;
+      };
+      const base = { id: d.entry.id, name: `${d.entry.name} (your login)`, verify, ...(d.entry.envKeys ? { envKeys: d.entry.envKeys } : {}) };
+      if (l.kind === 'bin') {
+        out.push({ ...base, ...commandFor(d.path, variant?.args ?? l.args) });
+        continue;
+      }
+      // An adapter: installed from its pinned lock, run with our Node. None without npm and a folder to put it in.
+      const dir = this.opts.adapterDir;
+      if (!dir || !npmPath) continue;
+      const adapter = ADAPTERS[l.adapter]!;
+      const npm = commandFor(npmPath, []);
+      const env = this.env;
+      out.push({
+        ...base,
+        command: this.opts.node ?? process.execPath,
+        args: [adapterPaths(adapter, dir).entry, ...l.args],
+        prepare: () => ensureAdapter(adapter, dir, npm, env),
+      });
     }
     return out;
   }
@@ -276,25 +322,16 @@ export class OutsideAgentCatalog {
       entries.map(async (entry) => {
         for (const bin of entry.detect) {
           const path = await findOnPath(bin, this.env);
-          if (path) return { entry, path, version: this.versions.get(entry.id) ?? null };
+          if (path) return { entry, bin, path };
         }
         return null;
       }),
     );
-    const list = found.filter((d): d is DetectedAgent => d !== null);
-    if (this.opts.probeVersions !== false) for (const d of list) this.probe(d);
-    return list;
+    return found.filter((d): d is DetectedAgent => d !== null);
   }
+}
 
-  /** `--version`, in the background, at most once per agent; a hang is killed after five seconds. */
-  private probe(d: DetectedAgent): void {
-    if (this.versions.has(d.entry.id)) return;
-    this.versions.set(d.entry.id, null);
-    const cmd = commandFor(d.path, ['--version']);
-    execFile(cmd.command, cmd.args, { env: this.env, timeout: 5_000, windowsHide: true }, (err, stdout) => {
-      const v = err ? null : String(stdout).trim().split('\n')[0]?.slice(0, 80) || null;
-      this.versions.set(d.entry.id, v);
-      d.version = v;
-    });
-  }
+/** npm beside an npx (the app's bundled Node ships both), or null. */
+export function npmBeside(npx: string): string {
+  return join(dirname(npx), process.platform === 'win32' ? 'npm.cmd' : 'npm');
 }

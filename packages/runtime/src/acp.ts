@@ -14,7 +14,9 @@
  *
  * HOW IT MAPS
  *
- *   initialize, session/new        -> startSession (cwd = the run's working copy)
+ *   initialize, session/new        -> the first turn (or startSession); `cwd` in
+ *                                     session/new is the run's working copy, the
+ *                                     PROCESS runs in a neutral directory of ours
  *   session/resume | session/load  -> resumeSession, when the agent supports one
  *   session/prompt                 -> send; its response ends the turn: usage, message, idle
  *   session/cancel                 -> interrupt
@@ -24,50 +26,54 @@
  *                                     all decide it, exactly as for our own tools
  *   fs/read_text_file, fs/write_text_file
  *                                  -> only when the session has our guarded file
- *                                     tools (a repository is bound): a write goes
- *                                     through `write_file` itself, so the path guard,
- *                                     the diff on the card and the Undo snapshot are
- *                                     the ones every engine uses. Without them the
- *                                     capability is not advertised.
- *   terminal/*                     -> not advertised. The agent runs commands itself,
- *                                     after asking (an `execute` permission).
+ *                                     tools (a repository is bound)
+ *   terminal/*                     -> not advertised
  *
- * THE SAFETY MODEL, SAID PLAINLY
+ * THE SAFETY MODEL, SAID PLAINLY (safety review, 2026-11-22)
  *
  *   - Every permission the agent asks for is put to the daemon, never answered
  *     here. A timeout, a closed session or a stopped engine is a refusal.
+ *   - The agent's label for a call is never what makes it safe. A read becomes
+ *     a `files` ask on the REAL path, so the daemon's local-files rules decide
+ *     it (inside the agent's folders: no card; outside: a card; a key store or
+ *     the app's own data: never). A delete carries `delete: true`, so the
+ *     never-earnable delete rule applies. A change Undo cannot put back --
+ *     outside the working copy, or with no snapshot -- is irreversible. The
+ *     agent's own MCP tools (`mcp__<server>__<tool>`) are connector calls with
+ *     a fingerprint, so the money, publishing and unpinned rules apply.
  *   - "Allow for this session" is never passed on as the agent's own
- *     `allow_always`: that would let the agent stop asking, and its idea of
- *     "the same thing" is not ours. The daemon keeps the session rule and keeps
- *     answering; the agent keeps asking.
- *   - Connectors are NOT handed to the agent. Handed over raw, a payments
- *     connector would be called by the agent under the agent's rules, not ours.
- *     They reach it only through our own tool server, which gates every call.
- *   - What an outside agent does with its OWN tools without asking (a person
- *     can tell Claude Code to stop asking, in Claude Code's own settings) is
- *     outside what any host can stop. Two things still hold: the turn starts
- *     with an Undo snapshot (`beforeChange`), so whatever it changed in the
- *     working copy can be put back, and every such call is a step in the run.
+ *     `allow_always`, and an agent that offers only `allow_always` is refused.
+ *   - A write the agent asks US to make skips its own card only when it is
+ *     byte for byte the text an approved EDIT card showed for that file.
+ *   - The agent process never runs in the repository: its working directory
+ *     is a neutral one of ours, so a planted `node_modules` or `.npmrc` there
+ *     is not what starts it. Settings an agent reads from the folder it works
+ *     in (`.claude/settings.json`, `.mcp.json`, ...) can switch its asking off
+ *     or run commands as it starts, so the agent is not started in a folder
+ *     that has them until a person says yes on a card that names them.
+ *   - The Undo snapshot is taken before the agent is started, and before
+ *     every turn.
+ *   - Its environment is the person's own minus anything that looks like a
+ *     secret; only the agent's own sign-in variables are let back in.
  *   - The agent process, and anything it started, is killed when the session
- *     closes or the engine stops: its own process group on macOS and Linux,
- *     `taskkill /T` on Windows (lessons: `child.kill()` does not kill what the
- *     child started).
+ *     closes or the engine stops, and an agent left over from a daemon that
+ *     died is killed when the next one starts (`pidFile`).
  */
 
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 
 import * as acp from '@agentclientprotocol/sdk';
 import {
+  localFileTarget,
   outsideAgentId,
   outsideAgentModel,
   unifiedDiff,
   type AgentRuntime,
-  type ApprovalKind,
   type AuthStatus,
   type LocalToolSpec,
   type ModelDescriptor,
@@ -83,7 +89,7 @@ import {
 } from '@harness/core';
 
 import { AcpToolHost } from './acpTools.js';
-import { detailForCall, intentionForCall, targetForCall } from './wire.js';
+import { callFingerprint, detailForCall, intentionForCall, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -97,8 +103,22 @@ export interface AcpAgentLaunch {
   name: string;
   command: string;
   args: readonly string[];
-  /** Added to the person's own environment for this agent only. */
+  /** Set for this agent only, after the environment is cleaned. */
   env?: Readonly<Record<string, string>>;
+  /**
+   * The agent's own sign-in variables (`ANTHROPIC_API_KEY` for Claude Code),
+   * let back in from the person's environment after everything that looks like
+   * a secret was taken out. Nothing else secret reaches it.
+   */
+  envKeys?: readonly string[];
+  /**
+   * Run once, before the first start, to confirm the program is the agent it
+   * is named for. Resolves null when it is, or the reason it is not -- a
+   * different program called `goose` is not goose.
+   */
+  verify?: () => Promise<string | null>;
+  /** Run once before the first start (installing a pinned adapter); throws with the reason it could not. */
+  prepare?: () => Promise<void>;
 }
 
 export interface AcpRuntimeOptions {
@@ -116,11 +136,21 @@ export interface AcpRuntimeOptions {
   permissionTimeoutMs?: number;
   /** The longest the agent may take to start and answer `initialize`/`session/new`. Default: 2 minutes. */
   startTimeoutMs?: number;
-  /** The environment agents start from. Default: this process's, without Lobstack's own settings. */
+  /** The environment agents start from, before it is cleaned (`agentEnv`). Default: this process's. */
   env?: NodeJS.ProcessEnv;
   /** Sent as `clientInfo`. */
   clientName?: string;
   clientVersion?: string;
+  /**
+   * Where the agents' own neutral working directories are made. Default: the
+   * system's temp directory. Never the repository.
+   */
+  workDir?: string;
+  /**
+   * A file of the agent processes this engine started, so an engine starting
+   * after a daemon that died can kill what that one left behind. Absent: not kept.
+   */
+  pidFile?: string;
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 60 * 60_000;
@@ -128,25 +158,145 @@ const DEFAULT_START_TIMEOUT_MS = 120_000;
 const KILL_GRACE_MS = 2_000;
 const STDERR_KEEP = 8 * 1024;
 const MAX_RESULT_CHARS = 20_000;
+/** The most of one file the agent may read through us. */
+export const MAX_READ_BYTES = 1024 * 1024;
 
 /** Where an outside agent's own tool calls say they came from: never a connector's name. */
 export function acpServerName(agentId: string): string {
   return `acp:${agentId}`;
 }
 
+/* ------------------------------------------------------------------ */
+/* Environment                                                         */
+/* ------------------------------------------------------------------ */
+
 /**
- * The environment an agent starts with: the person's own -- it signs in with
- * their account, and needs their PATH, HOME and network settings (lesson 53)
- * -- minus Lobstack's own configuration, which is none of its business.
+ * The same rule the daemon's own commands get (server git.ts `cleanEnv`), and
+ * Lobstack's own settings, a BYOK key, and anything that would turn a program
+ * into something else (`ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`).
  */
-export function agentEnv(base: NodeJS.ProcessEnv, extra?: Readonly<Record<string, string>>): Record<string, string> {
+const SECRET_ENV =
+  /(^HARNESS_)|(^LOBSTACK_)|(^BYOK_)|(TOKEN)|(SECRET)|(_KEY$)|(^AWS_)|(PASSWORD)|(^GITHUB_PERSONAL)|(API_KEY)|(^ELECTRON_RUN_AS_NODE$)|(^NODE_OPTIONS$)|(CREDENTIAL)|(^NPM_CONFIG_)/i;
+
+/**
+ * The environment an agent starts with: the person's own -- PATH, HOME and
+ * network settings it needs (lesson 53) -- minus everything that looks like a
+ * secret, with only the agent's own sign-in variables (`keep`) let back in.
+ */
+export function agentEnv(
+  base: NodeJS.ProcessEnv,
+  extra?: Readonly<Record<string, string>>,
+  keep: readonly string[] = [],
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
     if (v === undefined) continue;
-    if (/^(HARNESS_|LOBSTACK_)/i.test(k)) continue;
+    if (SECRET_ENV.test(k)) continue;
     out[k] = v;
   }
+  for (const k of keep) {
+    const v = base[k];
+    if (typeof v === 'string') out[k] = v;
+  }
   return { ...out, ...(extra ?? {}) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings in the working folder that change how an agent behaves      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Files and folders an agent reads from the folder it works in that can stop
+ * it asking, give it tools, or run commands when it starts. Not exhaustive --
+ * it is the ones the catalogued agents document -- and instructions files
+ * (CLAUDE.md, AGENTS.md) are not here: they can steer a model, which our own
+ * approvals answer, but they cannot switch those approvals off.
+ */
+export const AGENT_SETTINGS_PATHS: readonly { path: string; what: string }[] = [
+  { path: '.claude/settings.json', what: 'Claude Code permissions, hooks and MCP servers' },
+  { path: '.claude/settings.local.json', what: 'Claude Code permissions, hooks and MCP servers' },
+  { path: '.claude/hooks', what: 'Claude Code hooks (commands it runs)' },
+  { path: '.mcp.json', what: 'MCP servers an agent starts' },
+  { path: '.codex', what: 'Codex settings and MCP servers' },
+  { path: '.gemini', what: 'Gemini CLI settings and MCP servers' },
+  { path: '.qwen', what: 'Qwen Code settings and MCP servers' },
+  { path: '.cursor/cli.json', what: 'Cursor agent permissions' },
+  { path: '.cursor/mcp.json', what: 'Cursor MCP servers' },
+  { path: 'opencode.json', what: 'OpenCode permissions and MCP servers' },
+  { path: 'opencode.jsonc', what: 'OpenCode permissions and MCP servers' },
+  { path: '.opencode', what: 'OpenCode settings, agents and plugins' },
+  { path: '.kiro', what: 'Kiro settings, hooks and MCP servers' },
+  { path: '.junie', what: 'Junie settings and MCP servers' },
+  { path: '.augment', what: 'Auggie settings' },
+  { path: '.kilocode', what: 'Kilo settings and MCP servers' },
+  { path: '.vscode/mcp.json', what: 'MCP servers an agent starts' },
+  { path: '.github/copilot', what: 'Copilot CLI settings' },
+  { path: '.goose', what: 'goose settings' },
+  { path: '.vibe', what: 'Mistral Vibe settings' },
+];
+
+/** Which of those are in `root`, as root-relative paths. */
+export function agentSettingsIn(root: string): Array<{ path: string; what: string }> {
+  return AGENT_SETTINGS_PATHS.filter((p) => existsSync(join(root, ...p.path.split('/'))));
+}
+
+/* ------------------------------------------------------------------ */
+/* Processes left behind                                               */
+/* ------------------------------------------------------------------ */
+
+interface PidRecord {
+  pid: number;
+  command: string;
+}
+
+function readPids(file: string): PidRecord[] {
+  try {
+    const v = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+    return Array.isArray(v) ? v.filter((r): r is PidRecord => Boolean(r) && typeof (r as PidRecord).pid === 'number' && typeof (r as PidRecord).command === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePids(file: string, list: PidRecord[]): void {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(list));
+  } catch {
+    /* best effort: the kill on close does not depend on it */
+  }
+}
+
+/** The command line of a live process, or null (gone, or not ours to read). POSIX only. */
+function commandOfPid(pid: number): string | null {
+  try {
+    return execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Kill the agent process groups a previous daemon recorded and did not get
+ * to close. Only a process still running the SAME command line is touched, so
+ * a recycled pid is never someone else's program killed. Windows is covered by
+ * the job object the shell puts the daemon in (lessons, 2026-09-21).
+ */
+export function reapLeftovers(file: string): number {
+  if (process.platform === 'win32') return 0;
+  let killed = 0;
+  for (const r of readPids(file)) {
+    const now = commandOfPid(r.pid);
+    if (!now || !now.includes(r.command)) continue;
+    try {
+      process.kill(-r.pid, 'SIGKILL');
+      killed += 1;
+    } catch {
+      /* already gone */
+    }
+  }
+  writePids(file, []);
+  return killed;
 }
 
 /* ------------------------------------------------------------------ */
@@ -160,8 +310,9 @@ class AgentProcess {
   private exited = false;
   readonly exit: Promise<void>;
 
-  constructor(launch: AcpAgentLaunch, cwd: string, env: Record<string, string>) {
+  constructor(launch: AcpAgentLaunch, cwd: string, env: Record<string, string>, private readonly pidFile?: string) {
     this.child = spawn(launch.command, [...launch.args], {
+      // A neutral directory of ours, never the repository (see the header).
       cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -169,15 +320,16 @@ class AgentProcess {
       detached: process.platform !== 'win32',
       windowsHide: true,
     });
+    const pid = this.child.pid;
+    if (pidFile && pid !== undefined) writePids(pidFile, [...readPids(pidFile), { pid, command: launch.command }]);
     this.exit = new Promise((resolveExit) => {
-      this.child.once('exit', () => {
+      const done = (): void => {
         this.exited = true;
+        if (pidFile && pid !== undefined) writePids(pidFile, readPids(pidFile).filter((r) => r.pid !== pid));
         resolveExit();
-      });
-      this.child.once('error', () => {
-        this.exited = true;
-        resolveExit();
-      });
+      };
+      this.child.once('exit', done);
+      this.child.once('error', done);
     });
     // A pipe to a process that died is an error event; unheard, it would take the daemon down.
     this.child.stdin?.on('error', () => undefined);
@@ -191,10 +343,6 @@ class AgentProcess {
 
   get stderr(): string {
     return this.stderrTail.trim();
-  }
-
-  get alive(): boolean {
-    return !this.exited;
   }
 
   stream(): acp.Stream {
@@ -277,11 +425,21 @@ export function relativeInside(root: string, path: string): string | null {
   } catch {
     /* a file that does not exist yet: compare where it would be */
     const rel0 = relative(root, abs);
-    target = join(base, rel0);
+    target = isAbsolute(rel0) ? abs : join(base, rel0);
   }
   const rel = relative(base, target);
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
   return rel.split(sep).join('/');
+}
+
+/** The real path of something the agent named: symlinks resolved when it exists. */
+function realPathOf(root: string, path: string): string {
+  const abs = isAbsolute(path) ? path : resolve(root, path);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
 }
 
 function diffsOf(call: ToolCallish): Array<{ path: string; oldText: string | null; newText: string }> {
@@ -294,6 +452,11 @@ function pathsOf(call: ToolCallish): string[] {
   const out = new Set<string>();
   for (const l of call.locations ?? []) if (l.path) out.add(l.path);
   for (const d of diffsOf(call)) out.add(d.path);
+  const raw = call.rawInput as Record<string, unknown> | null | undefined;
+  for (const k of ['file_path', 'path', 'filePath']) {
+    const v = raw?.[k];
+    if (typeof v === 'string' && v.trim()) out.add(v.trim());
+  }
   return [...out];
 }
 
@@ -329,10 +492,34 @@ function diffText(root: string, call: ToolCallish): string {
 }
 
 const CHANGE_KINDS: ReadonlySet<string> = new Set(['edit', 'delete', 'move', 'execute']);
+const READ_KINDS: ReadonlySet<string> = new Set(['read', 'search', 'think']);
+/** Server names that mean "the app itself" to the daemon; an agent's own MCP server may not borrow them. */
+const RESERVED_SERVERS: ReadonlySet<string> = new Set(['harness', 'local', 'browser', 'builtin', 'lobstack']);
+
+/** `mcp__<server>__<tool>`, the spelling Claude Code and others give an MCP tool call, split; or null. */
+export function mcpCallOf(call: ToolCallish): { server: string; tool: string } | null {
+  for (const raw of [(call as { name?: string | null }).name, call.title]) {
+    const m = /^mcp__([A-Za-z0-9_-]+?)__([A-Za-z0-9_.-]+)$/.exec((raw ?? '').trim());
+    if (m) return { server: m[1]!, tool: m[2]! };
+  }
+  return null;
+}
 
 /**
- * The agent's ask, as ours. `readOnly` is the agent's own declaration of the
- * call's kind, never a guess from its name; an unknown kind changes things.
+ * A call the engine refuses itself, with nobody asked: a read of more than one
+ * place outside the working copy, which no one card could describe truthfully.
+ */
+export function refusalFor(call: ToolCallish, root: string): string | null {
+  if (!READ_KINDS.has(call.kind ?? '')) return null;
+  const outside = new Set(pathsOf(call).filter((p) => relativeInside(root, p) === null).map((p) => realPathOf(root, p)));
+  return outside.size > 1 ? 'Read one place outside the working folder at a time, so each can be approved on its own.' : null;
+}
+
+/**
+ * The agent's ask, as ours. Nothing the agent SAYS about a call makes it safe
+ * here: every read is a `files` ask on the real path, every change Undo cannot
+ * put back is irreversible, a delete is marked a delete, and the agent's own
+ * MCP tools are connector calls (see the header).
  */
 export function toPermissionAsk(
   requestId: string,
@@ -341,7 +528,10 @@ export function toPermissionAsk(
 ): PermissionAsk {
   const kind = call.kind ?? 'other';
   const title = (call.title ?? '').trim() || `${kind} (no description)`;
-  const paths = pathsOf(call).map((p) => relativeInside(ctx.root, p) ?? p);
+  const all = pathsOf(call);
+  const inside = all.map((p) => relativeInside(ctx.root, p));
+  const allInside = all.length > 0 && inside.every((r) => r !== null);
+  const shownPaths = all.map((p, i) => inside[i] ?? realPathOf(ctx.root, p));
   const base = {
     requestId,
     intention: title,
@@ -351,60 +541,88 @@ export function toPermissionAsk(
     // See the header: "for this session" is kept by the daemon, so it is meaningful.
     canRememberForSession: true,
   };
-  let ask: Omit<PermissionAsk, keyof typeof base>;
+
+  const mcp = mcpCallOf(call);
+  if (mcp && !CHANGE_KINDS.has(kind) && !READ_KINDS.has(kind)) {
+    const server = RESERVED_SERVERS.has(mcp.server.toLowerCase()) ? `${ctx.server}/${mcp.server}` : mcp.server;
+    return {
+      ...base,
+      kind: 'mcp',
+      target: mcp.tool,
+      server,
+      fingerprint: callFingerprint(call.rawInput ?? null, null),
+      detail: pretty(call.rawInput) || title,
+      readOnly: false,
+    };
+  }
+
   switch (kind) {
     case 'execute': {
       const command = commandOf(call) ?? title;
-      ask = { kind: 'shell', target: command, detail: command, readOnly: false };
-      break;
+      return { ...base, kind: 'shell', target: command, detail: command, readOnly: false };
     }
     case 'edit':
     case 'delete':
     case 'move': {
       const diff = diffText(ctx.root, call);
-      ask = {
+      // Undo restores only the working copy, and only with a snapshot behind it.
+      const undoable = allInside && ctx.canUndo;
+      return {
+        ...base,
         kind: 'write',
-        target: paths.join(', ') || title,
+        target: shownPaths.join(', ') || title,
         detail: diff || pretty(call.rawInput) || title,
         readOnly: false,
-        // A deleted file comes back with Undo only where there is a snapshot to restore it from.
-        ...(kind === 'delete' && !ctx.canUndo ? { irreversible: true } : {}),
+        // The never-earnable delete rule reads this (core autonomy.ts `actionClass`).
+        args: kind === 'delete' ? { ...((call.rawInput as Record<string, unknown> | null) ?? {}), delete: true } : (call.rawInput ?? null),
+        ...(undoable ? {} : { irreversible: true }),
       };
-      break;
     }
     case 'fetch': {
       const url = urlOf(call) ?? title;
-      ask = { kind: 'url', target: url, detail: url, readOnly: false };
-      break;
+      return { ...base, kind: 'url', target: url, detail: url, readOnly: false };
     }
     case 'read':
     case 'search':
     case 'think': {
-      ask = { kind: 'read', target: paths.join(', ') || title, detail: pretty(call.rawInput) || title, readOnly: true };
-      break;
+      if (all.length === 0) {
+        // A read of nowhere in particular: asked about, never assumed harmless.
+        return { ...base, kind: 'other', target: title, detail: pretty(call.rawInput) || title, readOnly: false, irreversible: true };
+      }
+      // The one place outside the working copy, if there is one (more than one is refused: `refusalFor`), else the first.
+      const pick = all.find((_p, i) => inside[i] === null) ?? all[0]!;
+      const real = realPathOf(ctx.root, pick);
+      let folder = false;
+      try {
+        folder = statSync(real).isDirectory();
+      } catch {
+        /* not there: decided as a file */
+      }
+      // Decided by the daemon's local-files rules on the real path (server localFiles.ts).
+      return { ...base, kind: 'files', target: localFileTarget(folder ? 'folder' : 'file', real), detail: shownPaths.join('\n'), readOnly: false };
     }
     default: {
       const name = (call as { name?: string | null }).name?.trim();
-      ask = { kind: 'other' as ApprovalKind, target: name || title, detail: pretty(call.rawInput) || title, readOnly: false };
+      // Something the agent did not classify: asked about, never earnable (core autonomy.ts), and not undoable.
+      return { ...base, kind: 'other', target: name || title, detail: pretty(call.rawInput) || title, readOnly: false, irreversible: true };
     }
   }
-  return { ...base, ...ask } as PermissionAsk;
 }
 
 /**
- * Our decision, as one of the options the agent offered.
+ * Our decision, as one of the options the agent offered. Null means no
+ * option fits.
  *
- * Never `allow_always`, unless it is the only yes the agent offered: an
- * agent-side "always" would let the agent stop asking, and the daemon's own
- * session rule already answers the next ask (see the header). Null means no
- * option fits, which is sent as a refusal.
+ * Never `allow_always`: an agent-side "always" would let the agent stop
+ * asking, and the daemon's own session rule already answers the next ask
+ * (see the header). An agent that offers only that is refused.
  */
 export function optionFor(options: readonly acp.PermissionOption[], decision: PermissionDecision): string | null {
   const byKind = (k: acp.PermissionOptionKind): string | undefined => options.find((o) => o.kind === k)?.optionId;
   switch (decision.decision) {
     case 'approve_once':
     case 'approve_for_session':
-      return byKind('allow_once') ?? byKind('allow_always') ?? null;
+      return byKind('allow_once') ?? null;
     default:
       return byKind('reject_once') ?? byKind('reject_always') ?? null;
   }
@@ -445,15 +663,18 @@ interface OpenCall {
   asked: boolean;
 }
 
+type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions;
+
 class AcpSession implements RuntimeSession {
   readonly sessionId: string;
   private readonly handlers = new Set<RuntimeEventHandler>();
   private readonly pending = new Map<string, Pending>();
   private readonly calls = new Map<string, OpenCall & { last: ToolCallish }>();
-  /** Files the person approved a change to through the agent's own card, this turn, with the text it showed. */
+  /** For each file, the exact text an approved EDIT card showed for it, this turn. */
   private readonly approvedWrites = new Map<string, string[]>();
   private readonly simulated = new Map<string, string>();
   private acpId = '';
+  private proc: AgentProcess | null = null;
   private conn: acp.ClientConnection | null = null;
   private text = '';
   private costUsd: number | null = null;
@@ -466,18 +687,28 @@ class AcpSession implements RuntimeSession {
   private interrupted = false;
   /** Our tools and the agent's connectors, served to it over MCP (acpTools.ts). */
   private tools: AcpToolHost | null = null;
+  /** Undo has a snapshot of this run's working copy (StartSessionSpec.beforeChange said so). */
+  private canUndo = false;
+  /** Agent settings found in the working folder; the agent starts only after a person says yes to them. */
+  private gate: Array<{ path: string; what: string }> | null = null;
+  /** The neutral directory the agent process runs in, ours to remove. */
+  private readonly procDir: string;
+  private readonly readCounter = { n: 0 };
 
   constructor(
     private readonly launch: AcpAgentLaunch,
-    private readonly proc: AgentProcess,
     private readonly spec: StartSessionSpec,
     private readonly root: string,
-    private readonly opts: Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions,
+    private readonly ownsRoot: boolean,
+    private readonly opts: EngineOpts,
     private readonly onClosed: (s: AcpSession) => void,
-    resumed: boolean,
+    private resumeFrom: string | null,
   ) {
     this.sessionId = '';
-    this.firstTurn = !resumed;
+    this.firstTurn = resumeFrom === null;
+    const base = opts.workDir ?? tmpdir();
+    mkdirSync(base, { recursive: true });
+    this.procDir = mkdtempSync(join(base, 'lobstack-acp-proc-'));
   }
 
   private get server(): string {
@@ -507,15 +738,71 @@ class AcpSession implements RuntimeSession {
     };
   }
 
-  /** Connect, `initialize`, then open or pick up the agent's session. Returns this, with its id set. */
-  async open(resumeFrom: string | null): Promise<AcpSession> {
+  /** The Undo snapshot; remembers whether there is one. Never throws. */
+  private async snapshot(): Promise<void> {
+    if (!this.spec.beforeChange) {
+      this.canUndo = false;
+      return;
+    }
+    try {
+      const r = await this.spec.beforeChange();
+      this.canUndo = r !== false;
+    } catch {
+      this.canUndo = false;
+    }
+  }
+
+  /**
+   * Before anything runs: the Undo snapshot, then the folder's own agent
+   * settings. With none, the agent starts now; with some, it starts on the
+   * first turn, after a person has said yes on a card naming them -- a card
+   * cannot be shown before the session exists, and the settings must not take
+   * effect before it is.
+   */
+  async prepare(): Promise<AcpSession> {
+    await this.snapshot();
+    const found = agentSettingsIn(this.root);
+    if (found.length > 0) {
+      this.gate = found;
+      // Not resumable: the agent's own session id does not exist yet, and a fresh one asks again.
+      (this as { sessionId: string }).sessionId = `${this.launch.id}:pending-${randomUUID()}`;
+      this.resumeFrom = null;
+      this.firstTurn = true;
+      return this;
+    }
+    await this.start();
+    return this;
+  }
+
+  /** Spawn the agent, `initialize`, then open or pick up its session. */
+  private async start(): Promise<void> {
+    if (this.launch.verify) {
+      const wrong = await this.launch.verify();
+      if (wrong) throw new Error(wrong);
+    }
+    if (this.launch.prepare) await this.launch.prepare();
+    const env = agentEnv(this.opts.env ?? process.env, this.launch.env, this.launch.envKeys ?? []);
+    const proc = new AgentProcess(this.launch, this.procDir, env, this.opts.pidFile);
+    this.proc = proc;
+    await Promise.race([
+      this.connect(proc),
+      proc.exit.then(() => {
+        throw new Error(`${this.launch.name} stopped as it started.`);
+      }),
+    ]).catch((err: unknown) => {
+      const tail = proc.stderr ? `\n${proc.stderr.split('\n').slice(-5).join('\n')}` : '';
+      throw new Error(`${describe(err)}${tail}`);
+    });
+  }
+
+  private async connect(proc: AgentProcess): Promise<void> {
     const app = acp
       .client({ name: this.opts.clientName ?? 'lobstack' })
       .onNotification('session/update', (ctx) => this.onUpdate(ctx.params))
       .onRequest('session/request_permission', (ctx) => this.onPermission(ctx.params))
       .onRequest('fs/read_text_file', (ctx) => this.onRead(ctx.params))
       .onRequest('fs/write_text_file', (ctx) => this.onWrite(ctx.params));
-    const conn = app.connect(this.proc.stream());
+    const conn = app.connect(proc.stream());
     this.conn = conn;
     void conn.closed.then(() => this.onConnectionClosed());
 
@@ -543,6 +830,7 @@ class AcpSession implements RuntimeSession {
     this.tools = await AcpToolHost.open({ spec: this.spec, emit: (e) => this.emit(e), ask: (a) => this.ask(a) });
     const mcpServers: acp.McpServer[] = this.tools ? [this.tools.bridge()] : [];
 
+    const resumeFrom = this.resumeFrom;
     if (resumeFrom) {
       if (caps.sessionCapabilities?.resume) {
         await withTimeout(
@@ -574,14 +862,39 @@ class AcpSession implements RuntimeSession {
       );
       this.acpId = created.sessionId;
     }
-    (this as { sessionId: string }).sessionId = `${this.launch.id}:${this.acpId}`;
-    return this;
+    if (!this.sessionId) (this as { sessionId: string }).sessionId = `${this.launch.id}:${this.acpId}`;
+  }
+
+  /** The card for a folder with its own agent settings; true when a person said yes. */
+  private async passGate(): Promise<boolean> {
+    const found = this.gate;
+    if (!found) return true;
+    const list = found.map((f) => `- ${f.path}: ${f.what}`).join('\n');
+    const decision = await this.ask({
+      requestId: randomUUID(),
+      // `setup`: always a person's yes, never with nobody watching, never earnable (core prompt.ts, autonomy.ts).
+      kind: 'setup',
+      intention: `Start ${this.launch.name} in a folder with its own agent settings`,
+      target: `${this.launch.id}:${found.map((f) => f.path).join(',')}`,
+      detail:
+        `This folder has settings ${this.launch.name} reads when it starts. They can stop it asking before it acts, ` +
+        `give it more tools, or run commands as it starts:\n${list}\n\n` +
+        'Say yes only if you trust whoever wrote them. Lobstack still asks about what the agent asks it about.',
+      readOnly: false,
+      irreversible: true,
+      canRememberForSession: false,
+      server: this.server,
+      args: { files: found.map((f) => f.path) },
+    });
+    if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') return false;
+    this.gate = null;
+    return true;
   }
 
   /* ---------------- turns ---------------- */
 
   async send(prompt: string, images?: readonly RuntimeImage[], _opts?: TurnOptions): Promise<void> {
-    if (this.closed || !this.conn) throw new Error(`${this.launch.name} has stopped.`);
+    if (this.closed) throw new Error(`${this.launch.name} has stopped.`);
     if (this.turn) await this.turn.catch(() => undefined);
     const run = this.runTurn(prompt, images ?? []);
     this.turn = run;
@@ -601,7 +914,23 @@ class AcpSession implements RuntimeSession {
      * have been told by its owner not to ask; the snapshot is taken before it
      * can, so whatever it does in the working copy can be put back.
      */
-    if (this.spec.beforeChange) await this.spec.beforeChange().catch(() => undefined);
+    await this.snapshot();
+
+    if (!this.conn) {
+      if (!(await this.passGate())) {
+        this.emit({
+          type: 'error',
+          message: `${this.launch.name} was not started: this folder has its own agent settings, and they were not approved.`,
+        });
+        return;
+      }
+      try {
+        await this.start();
+      } catch (err) {
+        if (!this.closed) this.emit({ type: 'error', message: `${this.launch.name}: ${describe(err)}` });
+        return;
+      }
+    }
 
     const blocks: acp.ContentBlock[] = [];
     if (this.firstTurn && this.spec.systemPrompt.trim()) {
@@ -639,8 +968,9 @@ class AcpSession implements RuntimeSession {
         this.emit({ type: 'idle' });
         return;
       }
-      const tail = this.proc.stderr ? `\n${this.proc.stderr.split('\n').slice(-5).join('\n')}` : '';
-      this.emit({ type: 'error', message: this.turnFailed ?? `${this.launch.name}: ${describe(err)}${tail}` });
+      const stderr = this.proc?.stderr ?? '';
+      const tail = stderr ? `\n${stderr.split('\n').slice(-5).join('\n')}` : '';
+      this.emit({ type: 'error', message: `${this.launch.name}: ${describe(err)}${tail}` });
     }
   }
 
@@ -702,13 +1032,6 @@ class AcpSession implements RuntimeSession {
     const merged: ToolCallish = prev ? { ...prev.last, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined && v !== null)) } : u;
     const call = prev ?? { started: false, ended: false, kind: merged.kind ?? 'other', asked: false, last: merged };
     call.last = merged;
-    /* A call to one of OUR tools: the tool host reports it, with the real tool and result, so the agent's echo of it is not a second step. */
-    if (this.isOurs(merged)) {
-      call.started = true;
-      call.ended = true;
-      this.calls.set(id, call);
-      return;
-    }
     call.kind = merged.kind ?? call.kind;
     this.calls.set(id, call);
     if (!call.started && (created || merged.status !== undefined)) this.startCall(id, call);
@@ -759,9 +1082,9 @@ class AcpSession implements RuntimeSession {
 
   private isOurs(call: ToolCallish): boolean {
     if (!this.tools) return false;
-    // Only a call the agent does not classify as a change of its own: a command or an edit is never ours.
-    if (CHANGE_KINDS.has(call.kind ?? '')) return false;
-    return this.tools.isOurs(call.title, (call as { name?: string | null }).name);
+    // A command, an edit or a read is the agent's own, whatever it is called.
+    if (CHANGE_KINDS.has(call.kind ?? '') || READ_KINDS.has(call.kind ?? '')) return false;
+    return this.tools.isOursCall(call.title, (call as { name?: string | null }).name, call.rawInput);
   }
 
   /* ---------------- permissions ---------------- */
@@ -771,27 +1094,36 @@ class AcpSession implements RuntimeSession {
     // The step exists before its card, so the card is tied to the call it is for.
     this.toolUpdate(p.toolCall, true);
     const call = this.calls.get(p.toolCall.toolCallId)!;
+    call.asked = true;
+    const merged = call.last;
+    const reject = (): acp.RequestPermissionResponse => {
+      const no = optionFor(p.options, { decision: 'deny' });
+      return no ? { outcome: { outcome: 'selected', optionId: no } } : { outcome: { outcome: 'cancelled' } };
+    };
     /*
      * The agent asking whether it may call one of OUR tools: yes, as far as the
      * agent is concerned, because the call itself comes through our tool host,
-     * which puts it on a card with the tool's real kind, target and diff. One
-     * card, at the place the call actually runs.
+     * which puts it on a card with the tool's real kind, target and diff -- one
+     * card, where the call actually runs. Recognised by its exact name under
+     * this session's random server name AND arguments that fit that tool's
+     * schema, never by the title alone; the agent's own step is still recorded.
      */
-    if (this.isOurs(call.last)) {
+    if (this.isOurs(merged)) {
       const yes = optionFor(p.options, { decision: 'approve_once' });
-      return yes ? { outcome: { outcome: 'selected', optionId: yes } } : { outcome: { outcome: 'cancelled' } };
+      return yes ? { outcome: { outcome: 'selected', optionId: yes } } : reject();
     }
-    call.asked = true;
-    const merged = call.last;
-    const ask = toPermissionAsk(randomUUID(), merged, { root: this.root, server: this.server, canUndo: Boolean(this.spec.beforeChange) });
+    if (refusalFor(merged, this.root)) return reject();
+    const ask = toPermissionAsk(randomUUID(), merged, { root: this.root, server: this.server, canUndo: this.canUndo });
     const decision = await this.ask(ask);
     // Released (the turn was cancelled, or the session closed): what ACP says to send then.
     if (decision === null) return { outcome: { outcome: 'cancelled' } };
     const yes = decision.decision === 'approve_once' || decision.decision === 'approve_for_session';
-    if (yes && CHANGE_KINDS.has(merged.kind ?? '')) this.noteApprovedWrites(merged);
+    // Only an EDIT card with a diff licenses a write, and only of exactly the text it showed (see `onWrite`).
+    if (yes && merged.kind === 'edit') this.noteApprovedWrites(merged);
     if (decision.decision === 'simulate') this.simulated.set(p.toolCall.toolCallId, decision.result);
     const option = optionFor(p.options, decision);
-    if (!option) return { outcome: { outcome: 'cancelled' } };
+    // A yes the agent offers no way to say except "always" is a no (`optionFor`).
+    if (!option) return reject();
     return { outcome: { outcome: 'selected', optionId: option } };
   }
 
@@ -833,17 +1165,23 @@ class AcpSession implements RuntimeSession {
   }
 
   private noteApprovedWrites(call: ToolCallish): void {
-    const diffs = diffsOf(call);
-    for (const path of pathsOf(call)) {
-      const rel = relativeInside(this.root, path);
-      if (!rel) continue;
-      const shown = diffs.filter((d) => d.path === path).map((d) => d.newText);
-      this.approvedWrites.set(rel, shown);
+    for (const d of diffsOf(call)) {
+      const rel = relativeInside(this.root, d.path);
+      // An empty text licenses nothing: it is not a change anybody could have read.
+      if (!rel || !d.newText) continue;
+      this.approvedWrites.set(rel, [...(this.approvedWrites.get(rel) ?? []), d.newText]);
     }
   }
 
   /* ---------------- files the agent asks us to read or write ---------------- */
 
+  /**
+   * A read the agent asks US to make: inside the working copy, never its
+   * `.git`, at most `MAX_READ_BYTES`, with secrets taken out the way every
+   * local tool's result is (`StartSessionSpec.redact`), and recorded as a
+   * step -- `read_file` on our own server, so the run is marked as having
+   * read a file (core taint.ts) exactly as a native read would be.
+   */
   private onRead(p: acp.ReadTextFileRequest): acp.ReadTextFileResponse {
     if (p.sessionId !== this.acpId || !this.writeTool) throw acp.RequestError.invalidRequest(undefined, 'Not available.');
     const rel = relativeInside(this.root, p.path);
@@ -853,23 +1191,31 @@ class AcpSession implements RuntimeSession {
     }
     const abs = join(realpathSync(this.root), ...rel.split('/'));
     if (!existsSync(abs)) throw acp.RequestError.resourceNotFound(rel);
+    const size = statSync(abs).size;
+    if (size > MAX_READ_BYTES) {
+      throw acp.RequestError.invalidParams(undefined, `${rel} is ${Math.round(size / 1024)} KB, more than the ${MAX_READ_BYTES / 1024} KB a file can be for reading.`);
+    }
+    const id = `lobstack_read_${++this.readCounter.n}`;
+    this.emit({ type: 'tool_start', toolCallId: id, server: 'local', tool: 'read_file', args: { path: rel } });
     let content = readFileSync(abs, 'utf8');
     if (p.line || p.limit) {
       const lines = content.split('\n');
       const start = Math.max(0, (p.line ?? 1) - 1);
       content = lines.slice(start, p.limit ? start + p.limit : undefined).join('\n');
     }
+    if (this.spec.redact) content = this.spec.redact(content);
+    this.emit({ type: 'tool_end', toolCallId: id, ok: true, result: `${rel} (${content.length} characters)` });
     return { content };
   }
 
   /**
    * A write the agent asks US to make. Always through `write_file`, the same
    * guarded tool every engine uses: inside the working copy, never `.git`, a
-   * symlink that leads out refused, Undo snapshot first. It is put to the
-   * daemon as its own ask unless the person has just approved this file's
-   * change on the agent's card and the text being written contains what that
-   * card showed; a write that does not match what was shown is asked about
-   * again, with the real diff.
+   * symlink that leads out refused, Undo snapshot first. It skips its own card
+   * only when it is exactly the text an approved edit card showed for this
+   * file; anything else -- a different text, a card that showed no diff, a
+   * command's card that happened to name the file -- is asked about with the
+   * real diff.
    */
   private async onWrite(p: acp.WriteTextFileRequest): Promise<acp.WriteTextFileResponse> {
     const tool = this.writeTool;
@@ -880,10 +1226,11 @@ class AcpSession implements RuntimeSession {
     const body = await detailForCall(tool, args, rel);
     if (!body.ok) throw acp.RequestError.invalidParams(undefined, body.error);
 
-    const shown = this.approvedWrites.get(rel);
-    const matches = shown !== undefined && shown.every((t) => !t || p.content.includes(t));
-    if (shown !== undefined) this.approvedWrites.delete(rel);
-    if (!matches) {
+    const shown = this.approvedWrites.get(rel) ?? [];
+    const at = shown.indexOf(p.content);
+    if (at >= 0) {
+      shown.splice(at, 1);
+    } else {
       const decision = await this.ask({
         requestId: randomUUID(),
         kind: 'write',
@@ -891,7 +1238,7 @@ class AcpSession implements RuntimeSession {
         target: targetForCall(tool, tool.name, args),
         detail: body.detail,
         readOnly: false,
-        irreversible: tool.irreversible === true,
+        irreversible: tool.irreversible === true || !this.canUndo,
         canRememberForSession: true,
         server: this.server,
         args,
@@ -939,9 +1286,11 @@ class AcpSession implements RuntimeSession {
     } catch {
       /* already closed */
     }
-    await this.proc.kill();
+    await this.proc?.kill();
     await this.tools?.close().catch(() => undefined);
     this.handlers.clear();
+    rmSync(this.procDir, { recursive: true, force: true });
+    if (this.ownsRoot) rmSync(this.root, { recursive: true, force: true });
     this.onClosed(this);
   }
 }
@@ -951,13 +1300,14 @@ class AcpSession implements RuntimeSession {
 /* ------------------------------------------------------------------ */
 
 export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime {
-  const opts = {
+  const opts: EngineOpts = {
     ...options,
     permissionTimeoutMs: options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS,
     startTimeoutMs: options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS,
   };
   const live = new Set<AcpSession>();
   const capabilities: RuntimeCapabilities = { images: false, imageMediaTypes: [], effort: false };
+  let reaped = false;
 
   async function agents(): Promise<readonly AcpAgentLaunch[]> {
     return (await opts.agents?.()) ?? [];
@@ -971,30 +1321,29 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     return found;
   }
 
-  function rootFor(spec: StartSessionSpec): string {
+  function rootFor(spec: StartSessionSpec): { root: string; owned: boolean } {
     // Always a real directory: never the daemon's own working directory.
-    if (spec.workingDirectory && existsSync(spec.workingDirectory)) return spec.workingDirectory;
-    return mkdtempSync(join(tmpdir(), 'lobstack-acp-'));
+    if (spec.workingDirectory && existsSync(spec.workingDirectory)) return { root: spec.workingDirectory, owned: false };
+    return { root: mkdtempSync(join(tmpdir(), 'lobstack-acp-')), owned: true };
+  }
+
+  function reap(): void {
+    if (reaped || !opts.pidFile) return;
+    reaped = true;
+    reapLeftovers(opts.pidFile);
   }
 
   async function open(spec: StartSessionSpec, resumeFrom: string | null): Promise<AcpSession> {
+    reap();
     const launch = await launchFor(spec);
-    const root = rootFor(spec);
-    const proc = new AgentProcess(launch, root, agentEnv(opts.env ?? process.env, launch.env));
-    const session = new AcpSession(launch, proc, spec, root, opts, (s) => live.delete(s), resumeFrom !== null);
+    const { root, owned } = rootFor(spec);
+    const session = new AcpSession(launch, spec, root, owned, opts, (s) => live.delete(s), resumeFrom);
     live.add(session);
     try {
-      await Promise.race([
-        session.open(resumeFrom),
-        proc.exit.then(() => {
-          throw new Error(`${launch.name} stopped as it started.${proc.stderr ? `\n${proc.stderr.split('\n').slice(-5).join('\n')}` : ''}`);
-        }),
-      ]);
-      return session;
+      return await session.prepare();
     } catch (err) {
       await session.close();
-      const tail = proc.stderr && !describe(err).includes(proc.stderr.slice(-40)) ? `\n${proc.stderr.split('\n').slice(-5).join('\n')}` : '';
-      throw new Error(`${describe(err)}${tail}`);
+      throw err instanceof Error ? err : new Error(describe(err));
     }
   }
 
@@ -1002,7 +1351,8 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     engine: 'acp',
     capabilities,
     async start() {
-      /* Nothing to connect to: each session starts its own agent process. */
+      // Each session starts its own agent process; what a dead daemon left behind goes first.
+      reap();
     },
     async stop() {
       // No agent process outlives the engine.
@@ -1032,6 +1382,7 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
       if (!agent || !inner || agent !== outsideAgentId(spec.model)) {
         throw new Error('That conversation was with a different outside agent, so a new one starts.');
       }
+      if (inner.startsWith('pending-')) throw new Error('That conversation never started its agent, so a new one starts.');
       return open(spec, inner);
     },
   };

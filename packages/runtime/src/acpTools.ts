@@ -45,7 +45,7 @@ import {
 } from '@harness/core';
 
 import { McpPool, type McpTool } from './mcp.js';
-import { ParsedArgsGate } from './toolArgs.js';
+import { ParsedArgsGate, argProblems } from './toolArgs.js';
 import {
   NO_PARAMETERS,
   callFingerprint,
@@ -196,6 +196,27 @@ export class AcpToolHost {
       }
     }
     return false;
+  }
+
+  /**
+   * `isOurs`, and the call's arguments fit that tool's schema: the title alone
+   * is the agent's (or the model's) words, so it is never enough by itself to
+   * say yes to the agent on our behalf (safety review).
+   */
+  isOursCall(title: string | null | undefined, name: string | null | undefined, rawInput: unknown): boolean {
+    if (!this.isOurs(title, name)) return false;
+    const tool = this.toolFrom(title) ?? this.toolFrom(name);
+    if (!tool) return false;
+    const schema = this.schemaOf(tool);
+    return schema !== undefined && argProblems(schema, rawInput ?? {}).length === 0;
+  }
+
+  private toolFrom(v: string | null | undefined): string | null {
+    const t = (v ?? '').trim();
+    for (const sep of ['__', '/', '.', ':']) {
+      for (const p of [`mcp__${this.name}${sep}`, `${this.name}${sep}`]) if (t.startsWith(p)) return t.slice(p.length);
+    }
+    return null;
   }
 
   async close(): Promise<void> {

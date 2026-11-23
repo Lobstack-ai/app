@@ -144,8 +144,8 @@ describe('asking first', () => {
     expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe('hello world');
     expect(asks(events)).toHaveLength(2);
     expect(agentLog()).toContain('ran npm test');
-    // Undo's snapshot came before the turn.
-    expect(snapshots).toBe(1);
+    // Undo's snapshot: once before the agent was started, once before the turn.
+    expect(snapshots).toBe(2);
   }, 20_000);
 
   it('a no stops the action', async () => {
@@ -300,15 +300,17 @@ describe('the mapping', () => {
     expect(optionFor([{ optionId: 'o', name: 'Once', kind: 'allow_once' }], { decision: 'deny' })).toBeNull();
   });
 
-  it('takes read-only from the agent’s declared kind, and treats an unknown kind as a change', () => {
+  it('never takes read-only from the agent’s label, and treats an unknown kind as a change', () => {
     const ctx = { root: '/w', server: 'acp:x', canUndo: true };
-    expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'read', title: 'Read a' }, ctx).readOnly).toBe(true);
-    expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'search', title: 'Find' }, ctx).readOnly).toBe(true);
-    expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'other', title: 'list_files' }, ctx)).toMatchObject({ kind: 'other', readOnly: false });
+    // A read is a `files` ask on the real path, which the daemon's local-files rules decide.
+    expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'read', title: 'Read a', locations: [{ path: '/w/a' }] }, ctx)).toMatchObject({ kind: 'files', target: 'file:/w/a', readOnly: false });
+    expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'search', title: 'Find' }, ctx)).toMatchObject({ kind: 'other', readOnly: false });
+    expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'other', title: 'list_files' }, ctx)).toMatchObject({ kind: 'other', readOnly: false, irreversible: true });
     expect(toPermissionAsk('1', { toolCallId: 'c', title: 'mystery' }, ctx).readOnly).toBe(false);
     expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'fetch', title: 'Fetch', rawInput: { url: 'https://x.test' } }, ctx)).toMatchObject({ kind: 'url', target: 'https://x.test' });
     // A delete with no Undo snapshot behind it cannot be taken back.
     expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'delete', title: 'Delete', locations: [{ path: '/w/a' }] }, { ...ctx, canUndo: false }).irreversible).toBe(true);
     expect(toPermissionAsk('1', { toolCallId: 'c', kind: 'delete', title: 'Delete', locations: [{ path: '/w/a' }] }, ctx).irreversible).toBeUndefined();
   });
+
 });

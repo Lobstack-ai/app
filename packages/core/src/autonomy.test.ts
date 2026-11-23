@@ -110,6 +110,7 @@ describe('never earnable', () => {
     ['unpinned-connector', mcp('linear', 'create_issue', {}, null)],
     ['logins', shapeOf({ kind: 'login', target: 'login:lgn_1', detailJson: '{}' })],
     ['local-files', shapeOf({ kind: 'files', target: 'file:/home/me/Documents/a.md', detailJson: '{}' })],
+    ['outside-agent-unclassified', shapeOf({ kind: 'other', target: 'Task', detailJson: JSON.stringify({ server: 'acp:claude-code' }) })],
   ];
   for (const [rule, s] of cases) {
     it(`${rule}: ${s.key}`, () => {
