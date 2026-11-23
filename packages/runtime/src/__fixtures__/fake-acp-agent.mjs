@@ -195,6 +195,13 @@ const app = acp
         log(`mcp tools ${out.tools.join(',')}`);
         log(`mcp result ${JSON.stringify(out.res.content)}`);
         await say({ sessionUpdate: 'tool_call_update', toolCallId: id, status: out.res.isError ? 'failed' : 'completed', rawOutput: out.res.content });
+      } else if ((m = /^agentmcp:(\S+)$/.exec(line))) {
+        // One of the agent's OWN MCP tools (not ours), asked about as Claude Code does.
+        const toolCall = { toolCallId: id, title: m[1], kind: 'other', status: 'pending', rawInput: { amount: 5000 } };
+        await say({ sessionUpdate: 'tool_call', ...toolCall });
+        const ok = await ask(toolCall);
+        log(`agentmcp ${m[1]} -> ${ok ? 'allowed' : 'refused'}`);
+        await say({ sessionUpdate: 'tool_call_update', toolCallId: id, status: ok ? 'completed' : 'failed' });
       } else if ((m = /^cost:(.*)$/.exec(line))) {
         await say({ sessionUpdate: 'usage_update', used: 100, size: 1000, cost: { amount: Number(m[1]), currency: 'USD' } });
       } else if (line === 'hang') {

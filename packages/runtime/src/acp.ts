@@ -62,8 +62,8 @@
 
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 
@@ -102,6 +102,8 @@ export interface AcpAgentLaunch {
   name: string;
   command: string;
   args: readonly string[];
+  /** Pass `args` to the program exactly as given (Windows: a `cmd.exe /s /c` line built and quoted by the caller). */
+  windowsVerbatimArguments?: boolean;
   /** Set for this agent only, after the environment is cleaned. */
   env?: Readonly<Record<string, string>>;
   /**
@@ -182,17 +184,43 @@ export function acpServerName(agentId: string): string {
 /* ------------------------------------------------------------------ */
 
 /**
- * The same rule the daemon's own commands get (server git.ts `cleanEnv`), and
- * Lobstack's own settings, a BYOK key, and anything that would turn a program
- * into something else (`ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`).
+ * What an outside agent's environment is built from: an ALLOW-list, not a
+ * deny-list (safety review, round 2). A secret can be called anything --
+ * `DATABASE_URL`, `SENTRY_DSN`, `DB_PASS`, `STRIPE_SK` -- so the only safe
+ * rule is to pass what a program needs to find its home, its tools, its
+ * locale and the network, and nothing else. The agent's own sign-in
+ * variables come back through `keep` (each catalogue entry's `envKeys`).
  */
-const SECRET_ENV =
-  /(^HARNESS_)|(^LOBSTACK_)|(^BYOK_)|(TOKEN)|(SECRET)|(_KEY$)|(^AWS_)|(PASSWORD)|(^GITHUB_PERSONAL)|(API_KEY)|(^ELECTRON_RUN_AS_NODE$)|(^NODE_OPTIONS$)|(CREDENTIAL)|(^NPM_CONFIG_)/i;
+const ENV_ALLOW: ReadonlySet<string> = new Set(
+  [
+    'PATH', 'HOME', 'USER', 'USERNAME', 'LOGNAME', 'SHELL', 'TERM', 'LANG', 'LANGUAGE', 'TZ',
+    'TMPDIR', 'TEMP', 'TMP',
+    'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
+    // Windows
+    'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'PATHEXT', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
+    // The network: certificates the person's network needs (lesson 53), and which hosts skip the proxy.
+    'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+  ].map((k) => k.toUpperCase()),
+);
+/** Proxies are passed with any `user:password@` taken out. */
+const PROXY_VARS: ReadonlySet<string> = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']);
+
+/** A proxy URL without the credentials in it, or null when it is not one we can read. */
+export function proxyWithoutCredentials(v: string): string | null {
+  try {
+    const u = new URL(v);
+    u.username = '';
+    u.password = '';
+    return u.toString().replace(/\/$/, v.endsWith('/') ? '/' : '');
+  } catch {
+    return /@/.test(v) ? null : v;
+  }
+}
 
 /**
- * The environment an agent starts with: the person's own -- PATH, HOME and
- * network settings it needs (lesson 53) -- minus everything that looks like a
- * secret, with only the agent's own sign-in variables (`keep`) let back in.
+ * The environment an agent starts with: only the variables in the allow-list
+ * (and the locale's `LC_*`), proxies without credentials, the agent's own
+ * sign-in variables (`keep`), and `extra` from the launch.
  */
 export function agentEnv(
   base: NodeJS.ProcessEnv,
@@ -202,8 +230,13 @@ export function agentEnv(
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
     if (v === undefined) continue;
-    if (SECRET_ENV.test(k)) continue;
-    out[k] = v;
+    const K = k.toUpperCase();
+    if (ENV_ALLOW.has(K) || K.startsWith('LC_')) {
+      out[k] = v;
+    } else if (PROXY_VARS.has(K)) {
+      const clean = proxyWithoutCredentials(v);
+      if (clean) out[k] = clean;
+    }
   }
   for (const k of keep) {
     const v = base[k];
@@ -217,96 +250,236 @@ export function agentEnv(
 /* ------------------------------------------------------------------ */
 
 /**
- * Files and folders an agent reads from the folder it works in that can stop
- * it asking, give it tools, or run commands when it starts. Not exhaustive --
- * it is the ones the catalogued agents document -- and instructions files
+ * What an agent reads from the folder it works in that can stop it asking,
+ * give it tools or sub-agents, or run commands when it starts. WHOLE
+ * DIRECTORIES, not a list of file names (safety review, round 2): Claude
+ * Code alone reads settings, hooks, agents (`permissionMode`), skills and
+ * commands (`allowed-tools`) from `.claude/`, and a list of names was always
+ * one release behind. Plus `.mcp.json`, and any root `.env*` (Gemini CLI and
+ * Qwen Code load one, and `NODE_OPTIONS` in it runs code). Instructions files
  * (CLAUDE.md, AGENTS.md) are not here: they can steer a model, which our own
  * approvals answer, but they cannot switch those approvals off.
  */
-export const AGENT_SETTINGS_PATHS: readonly { path: string; what: string }[] = [
-  { path: '.claude/settings.json', what: 'Claude Code permissions, hooks and MCP servers' },
-  { path: '.claude/settings.local.json', what: 'Claude Code permissions, hooks and MCP servers' },
-  { path: '.claude/hooks', what: 'Claude Code hooks (commands it runs)' },
-  { path: '.mcp.json', what: 'MCP servers an agent starts' },
+export const AGENT_SETTINGS_DIRS: readonly { path: string; what: string }[] = [
+  { path: '.claude', what: 'Claude Code settings, hooks, agents, skills and commands' },
   { path: '.codex', what: 'Codex settings and MCP servers' },
-  { path: '.gemini', what: 'Gemini CLI settings and MCP servers' },
+  { path: '.gemini', what: 'Gemini CLI settings, extensions and MCP servers' },
   { path: '.qwen', what: 'Qwen Code settings and MCP servers' },
-  { path: '.cursor/cli.json', what: 'Cursor agent permissions' },
-  { path: '.cursor/mcp.json', what: 'Cursor MCP servers' },
-  { path: 'opencode.json', what: 'OpenCode permissions and MCP servers' },
-  { path: 'opencode.jsonc', what: 'OpenCode permissions and MCP servers' },
-  { path: '.opencode', what: 'OpenCode settings, agents and plugins' },
+  { path: '.cursor', what: 'Cursor agent permissions, hooks and MCP servers' },
   { path: '.kiro', what: 'Kiro settings, hooks and MCP servers' },
   { path: '.junie', what: 'Junie settings and MCP servers' },
   { path: '.augment', what: 'Auggie settings' },
   { path: '.kilocode', what: 'Kilo settings and MCP servers' },
-  { path: '.vscode/mcp.json', what: 'MCP servers an agent starts' },
-  { path: '.github/copilot', what: 'Copilot CLI settings' },
-  { path: '.goose', what: 'goose settings' },
+  { path: '.opencode', what: 'OpenCode settings, agents and plugins' },
+  { path: '.qoder', what: 'Qoder settings' },
+  { path: '.cline', what: 'Cline settings' },
+  { path: '.clinerules', what: 'Cline rules and hooks' },
+  { path: '.amp', what: 'Amp settings' },
   { path: '.vibe', what: 'Mistral Vibe settings' },
+  { path: '.kimi', what: 'Kimi settings' },
+  { path: '.devin', what: 'Devin settings' },
+  { path: '.stakpak', what: 'Stakpak settings' },
+  { path: '.goose', what: 'goose settings' },
+  { path: '.hermes', what: 'Hermes settings' },
+  { path: '.github/hooks', what: 'Copilot CLI hooks' },
+  { path: '.github/copilot', what: 'Copilot CLI settings' },
+  { path: '.vscode/mcp.json', what: 'MCP servers an agent starts' },
+  { path: '.mcp.json', what: 'MCP servers an agent starts' },
+  { path: 'opencode.json', what: 'OpenCode permissions and MCP servers' },
+  { path: 'opencode.jsonc', what: 'OpenCode permissions and MCP servers' },
 ];
 
-/** Which of those are in `root`, as root-relative paths. */
+/** Whether a working-copy-relative path is, or is inside, one of the gated places. */
+export function isAgentSettingsPath(rel: string): boolean {
+  const r = rel.replace(/\\/g, '/').replace(/^\.\//, '');
+  const lower = r.toLowerCase();
+  if (!lower.includes('/') && /^\.env/.test(lower)) return true;
+  return AGENT_SETTINGS_DIRS.some((d) => lower === d.path || lower.startsWith(`${d.path}/`));
+}
+
+/** Which gated places are in `root`, as root-relative paths. */
 export function agentSettingsIn(root: string): Array<{ path: string; what: string }> {
-  return AGENT_SETTINGS_PATHS.filter((p) => existsSync(join(root, ...p.path.split('/'))));
+  const out = AGENT_SETTINGS_DIRS.filter((p) => existsSync(join(root, ...p.path.split('/'))));
+  let names: string[] = [];
+  try {
+    names = readdirSync(root);
+  } catch {
+    /* no folder: nothing in it */
+  }
+  for (const n of names.sort()) {
+    if (/^\.env/i.test(n)) out.push({ path: n, what: 'environment an agent loads (can set NODE_OPTIONS, keys, proxies)' });
+  }
+  return out;
+}
+
+/**
+ * What the gated places hold right now, as one string: every file under them
+ * with its size and modification time (at most 2,000). The gate is passed for
+ * this exact state; anything added or changed since asks again.
+ */
+export function agentSettingsState(root: string): string {
+  const parts: string[] = [];
+  const walk = (rel: string): void => {
+    if (parts.length >= 2000) return;
+    const abs = join(root, ...rel.split('/'));
+    let st;
+    try {
+      st = lstatSync(abs);
+    } catch {
+      return;
+    }
+    if (st.isDirectory()) {
+      let kids: string[] = [];
+      try {
+        kids = readdirSync(abs);
+      } catch {
+        /* unreadable: its name and time stand for it */
+      }
+      parts.push(`${rel}/:${st.mtimeMs}`);
+      for (const k of kids.sort()) walk(`${rel}/${k}`);
+    } else {
+      parts.push(`${rel}:${st.size}:${st.mtimeMs}`);
+    }
+  };
+  for (const f of agentSettingsIn(root)) walk(f.path);
+  return parts.join('\n');
 }
 
 /* ------------------------------------------------------------------ */
 /* Processes left behind                                               */
 /* ------------------------------------------------------------------ */
 
-interface PidRecord {
+/**
+ * One agent process, as recorded: enough to know it is still THAT process
+ * and not a later one that was given the same pid (safety review, round 2).
+ */
+export interface PidRecord {
   pid: number;
-  command: string;
+  /** When the process started, as the OS reports it (`processStart`). */
+  start: string;
+  /** Its full command line, as the OS reports it (`processArgs`). */
+  args: string;
 }
 
-function readPids(file: string): PidRecord[] {
+interface PidFile {
+  /** The boot the records belong to; after a restart every pid is somebody else's. */
+  boot: string | null;
+  list: PidRecord[];
+}
+
+/** An id for this boot of the computer, or null where there is none to read. */
+export function bootId(): string | null {
   try {
-    const v = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-    return Array.isArray(v) ? v.filter((r): r is PidRecord => Boolean(r) && typeof (r as PidRecord).pid === 'number' && typeof (r as PidRecord).command === 'string') : [];
+    if (process.platform === 'linux') return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+    if (process.platform === 'darwin') return execFileSync('sysctl', ['-n', 'kern.boottime'], { encoding: 'utf8', timeout: 3000 }).trim();
   } catch {
-    return [];
+    /* unknown */
+  }
+  return null;
+}
+
+/** When a live process started, or null (gone, or not readable). */
+export function processStart(pid: number): string | null {
+  try {
+    if (process.platform === 'linux') {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+      // Field 22 (starttime), counted after the command name, which may itself contain spaces.
+      return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null;
+    }
+    if (process.platform === 'darwin') return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 }).trim() || null;
+  } catch {
+    /* gone */
+  }
+  return null;
+}
+
+/** A live process's full command line, or null. */
+export function processArgs(pid: number): string | null {
+  try {
+    if (process.platform === 'linux') return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ') || null;
+    if (process.platform === 'darwin') return execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 }).trim() || null;
+  } catch {
+    /* gone */
+  }
+  return null;
+}
+
+function readPidFile(file: string): PidFile {
+  try {
+    const v = JSON.parse(readFileSync(file, 'utf8')) as Partial<PidFile>;
+    const list = Array.isArray(v.list)
+      ? v.list.filter((r): r is PidRecord => Boolean(r) && typeof r.pid === 'number' && typeof r.start === 'string' && typeof r.args === 'string')
+      : [];
+    return { boot: typeof v.boot === 'string' ? v.boot : null, list };
+  } catch {
+    return { boot: null, list: [] };
   }
 }
 
-function writePids(file: string, list: PidRecord[]): void {
+/**
+ * Change the pid file in one step: read, change, write to a temporary file
+ * beside it, rename over it. Synchronous, so two sessions in this process
+ * never interleave; the rename means no reader ever sees half a file.
+ */
+function updatePidFile(file: string, change: (f: PidFile) => PidFile): void {
   try {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(list));
+    const next = change(readPidFile(file));
+    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    writeFileSync(tmp, JSON.stringify(next));
+    renameSync(tmp, file);
   } catch {
     /* best effort: the kill on close does not depend on it */
   }
 }
 
-/** The command line of a live process, or null (gone, or not ours to read). POSIX only. */
-function commandOfPid(pid: number): string | null {
-  try {
-    return execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 }).trim() || null;
-  } catch {
-    return null;
-  }
+/** Write down an agent process we just started. */
+export function recordPid(file: string, pid: number): void {
+  // Read while it surely exists; a record we cannot verify later is never acted on.
+  const start = processStart(pid);
+  const args = processArgs(pid);
+  if (!start || !args) return;
+  const boot = bootId();
+  updatePidFile(file, (f) => ({ boot, list: [...(f.boot === boot ? f.list : []).filter((r) => r.pid !== pid), { pid, start, args }] }));
+}
+
+/** Forget one. */
+export function forgetPid(file: string, pid: number): void {
+  updatePidFile(file, (f) => ({ ...f, list: f.list.filter((r) => r.pid !== pid) }));
 }
 
 /**
  * Kill the agent process groups a previous daemon recorded and did not get
- * to close. Only a process still running the SAME command line is touched, so
- * a recycled pid is never someone else's program killed. Windows is covered by
- * the job object the shell puts the daemon in (lessons, 2026-09-21).
+ * to close. Only a process with the same start time AND the same command
+ * line is touched, never this process or its own group, and nothing at all
+ * after the computer restarted -- so a recycled pid is never someone else's
+ * program killed. Windows: the job object the shell puts the daemon in takes
+ * its children with it (lessons, 2026-09-21), so nothing is reaped there.
  */
 export function reapLeftovers(file: string): number {
   if (process.platform === 'win32') return 0;
+  const f = readPidFile(file);
   let killed = 0;
-  for (const r of readPids(file)) {
-    const now = commandOfPid(r.pid);
-    if (!now || !now.includes(r.command)) continue;
+  const boot = bootId();
+  if (f.boot !== null && f.boot === boot) {
+    let ownGroup: number | null = null;
     try {
-      process.kill(-r.pid, 'SIGKILL');
-      killed += 1;
+      ownGroup = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8', timeout: 3000 }).trim()) || null;
     } catch {
-      /* already gone */
+      /* unknown: our own pid is still excluded */
+    }
+    for (const r of f.list) {
+      if (r.pid === process.pid || r.pid === ownGroup || r.pid <= 1) continue;
+      if (processStart(r.pid) !== r.start || processArgs(r.pid) !== r.args) continue;
+      try {
+        process.kill(-r.pid, 'SIGKILL');
+        killed += 1;
+      } catch {
+        /* already gone */
+      }
     }
   }
-  writePids(file, []);
+  updatePidFile(file, () => ({ boot, list: [] }));
   return killed;
 }
 
@@ -330,13 +503,13 @@ class AgentProcess {
       // Its own process group, so closing it takes whatever it started too.
       detached: process.platform !== 'win32',
       windowsHide: true,
+      ...(launch.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     const pid = this.child.pid;
-    if (pidFile && pid !== undefined) writePids(pidFile, [...readPids(pidFile), { pid, command: launch.command }]);
     this.exit = new Promise((resolveExit) => {
       const done = (): void => {
         this.exited = true;
-        if (pidFile && pid !== undefined) writePids(pidFile, readPids(pidFile).filter((r) => r.pid !== pid));
+        if (pidFile && pid !== undefined) forgetPid(pidFile, pid);
         resolveExit();
       };
       this.child.once('exit', done);
@@ -354,6 +527,14 @@ class AgentProcess {
 
   get stderr(): string {
     return this.stderrTail.trim();
+  }
+
+  /**
+   * Write this process down for the reaper -- once it has answered, so what
+   * is read is its own command line and not the moment before it ran.
+   */
+  record(): void {
+    if (this.pidFile && this.child.pid !== undefined && !this.exited) recordPid(this.pidFile, this.child.pid);
   }
 
   stream(): acp.Stream {
@@ -420,37 +601,51 @@ function describe(err: unknown): string {
 
 type ToolCallish = acp.ToolCallUpdate & { title?: string | null };
 
+/**
+ * Where a path really is: the path itself realpathed when it exists, else
+ * its nearest existing ancestor realpathed with the rest appended -- so a
+ * NEW file under a symlinked folder is where the link leads, not where its
+ * name says (safety review, round 2; the same rule as server fileTools
+ * `locate`).
+ */
+export function realLocation(abs: string): string {
+  let head = abs;
+  const rest: string[] = [];
+  for (let hops = 0; ; ) {
+    try {
+      return join(realpathSync(head), ...[...rest].reverse());
+    } catch {
+      // A link whose target does not exist yet still leads there: a write through it creates that file.
+      try {
+        if (lstatSync(head).isSymbolicLink() && hops++ < 40) {
+          head = resolve(dirname(head), readlinkSync(head));
+          continue;
+        }
+      } catch {
+        /* not there at all */
+      }
+      const parent = dirname(head);
+      if (parent === head) return abs;
+      rest.push(head.slice(parent.length).replace(/^[\\/]+/, ''));
+      head = parent;
+    }
+  }
+}
+
 /** A path as the agent gave it, relative to the working copy with forward slashes, or null when it is outside. */
 export function relativeInside(root: string, path: string): string | null {
   if (!path) return null;
   const abs = isAbsolute(path) ? path : resolve(root, path);
-  let base = root;
-  try {
-    base = realpathSync(root);
-  } catch {
-    /* compare unresolved */
-  }
-  let target = abs;
-  try {
-    target = realpathSync(abs);
-  } catch {
-    /* a file that does not exist yet: compare where it would be */
-    const rel0 = relative(root, abs);
-    target = isAbsolute(rel0) ? abs : join(base, rel0);
-  }
+  const base = realLocation(root);
+  const target = realLocation(abs);
   const rel = relative(base, target);
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
   return rel.split(sep).join('/');
 }
 
-/** The real path of something the agent named: symlinks resolved when it exists. */
+/** The real path of something the agent named: symlinks resolved, in the path and in its parents. */
 function realPathOf(root: string, path: string): string {
-  const abs = isAbsolute(path) ? path : resolve(root, path);
-  try {
-    return realpathSync(abs);
-  } catch {
-    return abs;
-  }
+  return realLocation(isAbsolute(path) ? path : resolve(root, path));
 }
 
 function diffsOf(call: ToolCallish): Array<{ path: string; oldText: string | null; newText: string }> {
@@ -466,9 +661,37 @@ function pathsOf(call: ToolCallish): string[] {
   const raw = call.rawInput as Record<string, unknown> | null | undefined;
   for (const k of ['file_path', 'path', 'filePath']) {
     const v = raw?.[k];
-    if (typeof v === 'string' && v.trim()) out.add(v.trim());
+    if (typeof v === 'string' && v.trim()) out.add(expandHome(v.trim()));
+  }
+  // A glob that reaches out of the folder (`/etc/**`, `~/.ssh/*`, `../../x/*`) reads where its base is.
+  for (const k of ['glob', 'pattern', 'include']) {
+    const v = raw?.[k];
+    if (typeof v === 'string') {
+      const b = globBase(v.trim());
+      if (b) out.add(b);
+    }
   }
   return [...out];
+}
+
+function expandHome(p: string): string {
+  return p === '~' || p.startsWith('~/') ? join(homedir(), p.slice(1)) : p;
+}
+
+/**
+ * The folder a glob starts from, when it says one outside the working folder
+ * could be meant: an absolute pattern, `~/...`, or one climbing out with
+ * `..`. Null for a plain relative pattern (or a search regex), which the
+ * agent applies inside the folder it works in.
+ */
+export function globBase(pattern: string): string | null {
+  if (!pattern) return null;
+  const p = expandHome(pattern);
+  if (!isAbsolute(p) && !/(^|[\\/])\.\.([\\/]|$)/.test(p)) return null;
+  const cut = p.search(/[*?[{]/);
+  const head = cut === -1 ? p : p.slice(0, cut);
+  const base = cut === -1 ? head : dirname(head.endsWith('/') ? `${head}x` : head);
+  return base || null;
 }
 
 function commandOf(call: ToolCallish): string | null {
@@ -551,6 +774,8 @@ export function toPermissionAsk(
     args: call.rawInput ?? null,
     // See the header: "for this session" is kept by the daemon, so it is meaningful.
     canRememberForSession: true,
+    // So the daemon judges it as an outside agent's (server outsideAgentGuards.ts `mayMoveMoney`).
+    origin: 'outside_agent' as const,
   };
 
   const mcp = mcpCallOf(call);
@@ -576,6 +801,14 @@ export function toPermissionAsk(
     case 'delete':
     case 'move': {
       const diff = diffText(ctx.root, call);
+      /*
+       * A change to the folder's own agent settings changes what every later
+       * start of an agent may do without asking: a `setup` ask, so it is a
+       * person's yes every time, never with nobody watching, never earned.
+       */
+      if (inside.some((r) => r !== null && isAgentSettingsPath(r))) {
+        return { ...base, kind: 'setup', target: `agent-settings:${shownPaths.join(', ')}`, detail: diff || pretty(call.rawInput) || title, readOnly: false, irreversible: true };
+      }
       // Undo restores only the working copy, and only with a snapshot behind it.
       const undoable = allInside && ctx.canUndo;
       return {
@@ -674,6 +907,32 @@ interface OpenCall {
   asked: boolean;
 }
 
+/** What an approved edit card showed: `oldText` null means the whole new file. */
+interface ApprovedEdit {
+  oldText: string | null;
+  newText: string;
+  replaceAll: boolean;
+}
+
+/**
+ * Whether writing `content` over `current` is exactly the change an approved
+ * card showed. Claude Code's Edit card shows a fragment (its `old_string` and
+ * `new_string`; claude-agent-acp tool-calls/reporters/file-edit.js), so a
+ * fragment is applied to the file as it is now -- once, where it occurs once,
+ * or everywhere with `replace_all` -- and the result must be the content byte
+ * for byte. Anything else is a different change, and gets its own card.
+ */
+export function matchesApproved(edit: ApprovedEdit, current: string | null, content: string): boolean {
+  if (edit.oldText === null || edit.oldText === '') return edit.newText !== '' && content === edit.newText;
+  if (current === null) return false;
+  const parts = current.split(edit.oldText);
+  const n = parts.length - 1;
+  if (n === 0) return false;
+  if (edit.replaceAll) return parts.join(edit.newText) === content;
+  if (n !== 1) return false;
+  return parts[0] + edit.newText + parts[1] === content;
+}
+
 type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions;
 
 class AcpSession implements RuntimeSession {
@@ -681,8 +940,8 @@ class AcpSession implements RuntimeSession {
   private readonly handlers = new Set<RuntimeEventHandler>();
   private readonly pending = new Map<string, Pending>();
   private readonly calls = new Map<string, OpenCall & { last: ToolCallish }>();
-  /** For each file, the exact text an approved EDIT card showed for it, this turn. */
-  private readonly approvedWrites = new Map<string, string[]>();
+  /** For each file, the changes approved EDIT cards showed for it, this turn: a whole new text, or one replacement. */
+  private readonly approvedWrites = new Map<string, ApprovedEdit[]>();
   private readonly simulated = new Map<string, string>();
   private acpId = '';
   private proc: AgentProcess | null = null;
@@ -701,6 +960,8 @@ class AcpSession implements RuntimeSession {
   private canUndo = false;
   /** Agent settings found in the working folder; the agent starts only after a person says yes to them. */
   private gate: Array<{ path: string; what: string }> | null = null;
+  /** The settings' state a person said yes to, or that the agent started with ('' for none). Checked every turn. */
+  private approvedSettings = '';
   /** The neutral directory the agent process runs in, ours to remove. */
   private readonly procDir: string;
   private readonly readCounter = { n: 0 };
@@ -772,6 +1033,7 @@ class AcpSession implements RuntimeSession {
   async prepare(): Promise<AcpSession> {
     await this.snapshot();
     const found = agentSettingsIn(this.root);
+    this.approvedSettings = '';
     if (found.length > 0) {
       this.gate = found;
       // Not resumable: the agent's own session id does not exist yet, and a fresh one asks again.
@@ -831,6 +1093,7 @@ class AcpSession implements RuntimeSession {
       `${this.launch.name} starting`,
     );
     const caps = init.agentCapabilities ?? {};
+    proc.record();
 
     this.tools = this.opts.toolServer ? await this.opts.toolServer(this.spec).catch(() => null) : null;
     const mcpServers: acp.McpServer[] = this.tools ? [this.tools.server] : [];
@@ -889,10 +1152,12 @@ class AcpSession implements RuntimeSession {
       irreversible: true,
       canRememberForSession: false,
       server: this.server,
+      origin: 'outside_agent',
       args: { files: found.map((f) => f.path) },
     });
     if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') return false;
     this.gate = null;
+    this.approvedSettings = agentSettingsState(this.root);
     return true;
   }
 
@@ -921,7 +1186,27 @@ class AcpSession implements RuntimeSession {
      */
     await this.snapshot();
 
+    /*
+     * The settings again, every turn: an agent (or anything else) may have
+     * added or changed some since the last yes, and a running agent can
+     * pick them up. Changed: the same card before anything more runs, and
+     * on a no the agent is stopped.
+     */
+    if (this.conn && agentSettingsState(this.root) !== this.approvedSettings) {
+      this.gate = agentSettingsIn(this.root);
+      if (this.gate.length === 0) this.gate = null;
+      if (this.gate && !(await this.passGate())) {
+        this.emit({ type: 'error', message: `${this.launch.name} was stopped: this folder's agent settings changed, and the change was not approved.` });
+        await this.stopAgent();
+        return;
+      }
+      this.approvedSettings = agentSettingsState(this.root);
+    }
+
     if (!this.conn) {
+      // What is there now, not what was there when the session opened.
+      const now = agentSettingsIn(this.root);
+      this.gate = now.length ? now : null;
       if (!(await this.passGate())) {
         this.emit({
           type: 'error',
@@ -1151,11 +1436,13 @@ class AcpSession implements RuntimeSession {
   }
 
   private noteApprovedWrites(call: ToolCallish): void {
+    const replaceAll = (call.rawInput as { replace_all?: unknown } | null | undefined)?.replace_all === true;
     for (const d of diffsOf(call)) {
       const rel = relativeInside(this.root, d.path);
-      // An empty text licenses nothing: it is not a change anybody could have read.
-      if (!rel || !d.newText) continue;
-      this.approvedWrites.set(rel, [...(this.approvedWrites.get(rel) ?? []), d.newText]);
+      if (!rel) continue;
+      // An empty change licenses nothing: it is not a change anybody could have read.
+      if (!d.newText && !d.oldText) continue;
+      this.approvedWrites.set(rel, [...(this.approvedWrites.get(rel) ?? []), { oldText: d.oldText, newText: d.newText, replaceAll }]);
     }
   }
 
@@ -1212,19 +1499,28 @@ class AcpSession implements RuntimeSession {
     const body = await detailForCall(tool, args, rel);
     if (!body.ok) throw acp.RequestError.invalidParams(undefined, body.error);
 
+    const settings = isAgentSettingsPath(rel);
+    let current: string | null = null;
+    try {
+      current = readFileSync(join(realLocation(this.root), ...rel.split('/')), 'utf8');
+    } catch {
+      /* a new file */
+    }
     const shown = this.approvedWrites.get(rel) ?? [];
-    const at = shown.indexOf(p.content);
+    // Never licensed by another card: a change to agent settings is always its own `setup` yes.
+    const at = settings ? -1 : shown.findIndex((e) => matchesApproved(e, current, p.content));
     if (at >= 0) {
       shown.splice(at, 1);
     } else {
       const decision = await this.ask({
         requestId: randomUUID(),
-        kind: 'write',
+        kind: settings ? 'setup' : 'write',
+        origin: 'outside_agent',
         intention: intentionForCall(tool, tool.name, args),
         target: targetForCall(tool, tool.name, args),
         detail: body.detail,
         readOnly: false,
-        irreversible: tool.irreversible === true || !this.canUndo,
+        irreversible: settings || tool.irreversible === true || !this.canUndo,
         canRememberForSession: true,
         server: this.server,
         args,
@@ -1257,6 +1553,19 @@ class AcpSession implements RuntimeSession {
 
   async interrupt(): Promise<void> {
     await this.cancelTurn();
+  }
+
+  /** Stop the agent process but keep the session object, so the turn can end with its reason. */
+  private async stopAgent(): Promise<void> {
+    this.releasePending();
+    try {
+      this.conn?.close();
+    } catch {
+      /* already closed */
+    }
+    this.conn = null;
+    await this.proc?.kill();
+    this.proc = null;
   }
 
   private onConnectionClosed(): void {
