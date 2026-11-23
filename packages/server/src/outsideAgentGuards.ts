@@ -3,24 +3,32 @@ import { movesMoney } from './connectors/catalog.js';
 import type { Store } from '@harness/store';
 
 /**
- * Why an outside agent may not run for this agent here, or null.
+ * The project an outside agent works in, for what it remembers per project
+ * (runtime acpConsent.ts): the repository when the agent has one ready, else
+ * the agent's own folder.
  *
  * A repository with a network allowlist (`networkAllow`, netjail.ts) promises
  * that commands in it reach only the hosts on that list. Our own `shell` keeps
  * that promise; an outside agent runs commands with its own tools, outside the
- * jail, so it cannot. Refused with the reason rather than run unjailed.
+ * jail. So `networkLimited` is set, and the engine asks ONCE per project and
+ * agent whether to run it there anyway (Brandon, 2026-11-22: "Let the agents
+ * run"), and remembers the yes.
  */
-export function outsideAgentRefusal(bot: Bot, store: Store): string | null {
-  if (!isOutsideAgentModel(bot.modelPolicy.primary)) return null;
+export function outsideAgentProject(bot: Bot, store: Store): { key: string; name: string; networkLimited: boolean } | undefined {
+  if (!isOutsideAgentModel(bot.modelPolicy.primary)) return undefined;
   const repo = bot.repoId ? store.repos.get(bot.repoId) : undefined;
-  if (repo && repo.networkAllow !== null && repo.networkAllow !== undefined) {
-    return (
-      `${bot.name} is set to an outside agent, and ${repo.name} limits which sites commands may reach. ` +
-      'An outside agent runs commands with its own tools, where that limit cannot be applied, so it does not run in this repository. ' +
-      'Pick a Lobstack model for this agent, or remove the network limit from the repository.'
-    );
+  if (repo) return { key: `repo:${repo.id}`, name: repo.name, networkLimited: repo.networkAllow !== null && repo.networkAllow !== undefined };
+  return { key: `bot:${bot.id}`, name: `${bot.name}’s folder`, networkLimited: false };
+}
+
+/** One command line for the person's own shell in the terminal panel (PowerShell on Windows, a POSIX shell elsewhere). */
+export function terminalLine(command: string, args: readonly string[], platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') {
+    const q = (a: string): string => `'${a.replace(/'/g, "''")}'`;
+    return `& ${[command, ...args].map(q).join(' ')}`;
   }
-  return null;
+  const q = (a: string): string => (/^[A-Za-z0-9_\/.:=@+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+  return [command, ...args].map(q).join(' ');
 }
 
 /**

@@ -51,6 +51,7 @@ import {
   type Bot,
   type FeedbackKind,
   type Id,
+  type StartSessionSpec,
   type Initiator,
   type ContextMessage,
   type LocalToolSpec,
@@ -118,7 +119,7 @@ import { bindRepoForBot, buildSetupTools, writableConnectors } from './setupTool
 import { gitMissingMessage } from './git.js';
 import type { SecretVault } from './vault.js';
 import { redact, redactValue } from './vault.js';
-import { mayMoveMoney, outsideAgentRefusal } from './outsideAgentGuards.js';
+import { mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
 import type { LoginVault } from './logins.js';
@@ -1642,6 +1643,26 @@ export class Orchestrator {
     };
   }
 
+  /** For an outside agent: its project, and a way to run its sign-in in the app's own terminal panel. */
+  private outsideAgentExtras(bot: Bot, threadId: Id, cwd: string): Pick<StartSessionSpec, 'project' | 'openTerminal'> {
+    const project = outsideAgentProject(bot, this.store);
+    if (!project) return {};
+    const hub = this.opts.terminal;
+    return {
+      project,
+      ...(hub
+        ? {
+            openTerminal: async (command: string, args: readonly string[], title: string) => {
+              if (!hub.available()) return false;
+              const t = hub.open({ cwd, title, botId: bot.id, threadId });
+              hub.input(t.terminalId, `${terminalLine(command, args)}\r`);
+              return true;
+            },
+          }
+        : {}),
+    };
+  }
+
   /** The Undo snapshot an engine may take before a turn, when the run has a working copy to snapshot. */
   private beforeChangeFor(worktree: { path: string } | null, current: () => ActiveRun): { beforeChange?: () => Promise<unknown> } {
     const checkpoints = this.opts.checkpoints;
@@ -2069,9 +2090,6 @@ export class Orchestrator {
     active: ActiveRun,
     toolAllowlist?: string[],
   ): Promise<LiveSession> {
-    /* An outside agent where it cannot keep this repository's promises does not start (outsideAgentGuards.ts). */
-    const refusal = outsideAgentRefusal(bot, this.store);
-    if (refusal) throw new Error(refusal);
     /* Before any await: the key must describe the state the tools below are built from. */
     const openedWith = this.capabilityKey(bot, active);
 
@@ -2640,6 +2658,8 @@ export class Orchestrator {
       ...this.beforeChangeFor(worktree, current),
       /* Secrets out of a file an outside agent reads through the engine, as out of every local tool's result. */
       redact: (text: string) => redact(text),
+      /* What an outside agent remembers per project, and its sign-in in the terminal panel (outsideAgentGuards.ts). */
+      ...this.outsideAgentExtras(bot, thread.id, workspaceDir),
       /*
        * A read the agent's own rules are stricter about is asked about, so the
        * rules decide it (StartSessionSpec.askAboutRead). Read from the store

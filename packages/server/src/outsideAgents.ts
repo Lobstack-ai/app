@@ -32,5 +32,7 @@ export function outsideAgentRuntime(clientName: string, clientVersion: string, d
     agents: () => catalog.launches(),
     workDir: join(dataDir, 'acp'),
     pidFile: join(dataDir, 'acp-agents.json'),
+    // A yes given once (a network-limited project, a folder's own agent settings) is not asked again.
+    consentFile: join(dataDir, 'acp-consents.json'),
   });
 }

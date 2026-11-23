@@ -3,7 +3,7 @@ import { applyApprovalPolicy, earnable } from '@harness/core';
 import { toPermissionAsk } from '@harness/runtime';
 import { movesMoney } from './connectors/catalog.js';
 import { shapeOfAsk } from './autonomy.js';
-import { mayMoveMoney } from './outsideAgentGuards.js';
+import { mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
 
 /**
  * Safety review, round 2, R3: an outside agent names its own MCP servers, so
@@ -31,5 +31,29 @@ describe('an outside agent’s MCP calls and money', () => {
     expect(mayMoveMoney({ server: 'stripe', kind: 'mcp' })).toBe(true);
     expect(mayMoveMoney({ server: 'linear', kind: 'mcp' })).toBe(false);
     expect(mayMoveMoney({ server: 'linear', kind: 'payment' })).toBe(true);
+  });
+});
+
+/** Easy setup: what the engine is told about the project, and the sign-in line typed into the terminal panel. */
+describe('easy setup helpers', () => {
+  it('a sign-in command is one line for the person’s shell, quoted so nothing in it runs as more', () => {
+    expect(terminalLine('/opt/agent/bin/agent', ['login', '--device'], 'linux')).toBe('/opt/agent/bin/agent login --device');
+    expect(terminalLine('/Users/a b/agent', ["it's; rm -rf ~"], 'darwin')).toBe(`'/Users/a b/agent' 'it'\\''s; rm -rf ~'`);
+    expect(terminalLine('C:\\Program Files\\nodejs\\node.exe', ['C:\\x\\cli.js', "it's"], 'win32')).toBe(
+      "& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\x\\cli.js' 'it''s'",
+    );
+  });
+
+  it('a project is its repository (network-limited when it has an allowed-sites list), else the bot’s own folder', () => {
+    const repos = new Map([
+      ['r1', { id: 'r1', name: 'app', networkAllow: ['github.com'] }],
+      ['r2', { id: 'r2', name: 'site', networkAllow: null }],
+    ]);
+    const store = { repos } as never;
+    const bot = (repoId: string | null, primary = 'acp:codex') => ({ id: 'b1', name: 'Builder', repoId, modelPolicy: { primary } }) as never;
+    expect(outsideAgentProject(bot('r1'), store)).toEqual({ key: 'repo:r1', name: 'app', networkLimited: true });
+    expect(outsideAgentProject(bot('r2'), store)).toEqual({ key: 'repo:r2', name: 'site', networkLimited: false });
+    expect(outsideAgentProject(bot(null), store)).toEqual({ key: 'bot:b1', name: 'Builder’s folder', networkLimited: false });
+    expect(outsideAgentProject(bot('r1', 'claude-sonnet'), store)).toBeUndefined();
   });
 });
