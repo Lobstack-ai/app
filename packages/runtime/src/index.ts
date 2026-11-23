@@ -23,7 +23,9 @@ export { describeStartFailure, formatStartLog, type StartFailure } from './start
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
 export { argProblems, canValidate, strictParameters } from './toolArgs.js';
 export { MultiplexRuntime, routedSessionId, type EngineRoute } from './multiplex.js';
-export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions, type AcpToolServer } from './acp.js';
+export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions } from './acp.js';
+export { AcpToolHost, BRIDGE_SOURCE } from './acpTools.js';
+export { OUTSIDE_AGENTS, OutsideAgentCatalog, commandFor, findOnPath, type OutsideAgentEntry, type DetectedAgent, type CatalogOptions } from './acpAgents.js';
 
 /** Options accepted by whichever engine you ask for. */
 export type RuntimeOptions = CopilotRuntimeOptions &
