@@ -9,6 +9,7 @@
 
 import type { AgentRuntime, RuntimeEngine } from '@harness/core';
 
+import { createAcpRuntime, type AcpRuntimeOptions } from './acp.js';
 import { createByokRuntime, type ByokRuntimeOptions } from './byok.js';
 import { createCopilotRuntime, type CopilotRuntimeOptions } from './copilot.js';
 import { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.js';
@@ -22,10 +23,12 @@ export { describeStartFailure, formatStartLog, type StartFailure } from './start
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
 export { argProblems, canValidate, strictParameters } from './toolArgs.js';
 export { MultiplexRuntime, routedSessionId, type EngineRoute } from './multiplex.js';
+export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions, type AcpToolServer } from './acp.js';
 
 /** Options accepted by whichever engine you ask for. */
 export type RuntimeOptions = CopilotRuntimeOptions &
   LobstackRuntimeOptions &
+  AcpRuntimeOptions &
   ByokRuntimeOptions &
   MockRuntimeOptions;
 
@@ -45,6 +48,9 @@ export function createRuntime(engine: RuntimeEngine, opts: RuntimeOptions = {}):
       return createByokRuntime(opts);
     case 'mock':
       return createMockRuntime(opts);
+    case 'acp':
+      // Never the daemon's engine (core outsideAgent.ts); here so the switch is total.
+      return createAcpRuntime(opts);
     default: {
       // `engine` is typed, but it arrives from a config file at runtime.
       const name: string = engine;
@@ -66,6 +72,8 @@ export function describeEngine(engine: RuntimeEngine): string {
       return 'Your own key — talks to the model vendor directly; they bill you, so costs here are estimates.';
     case 'mock':
       return 'Mock engine — deterministic, offline, no credentials required.';
+    case 'acp':
+      return 'Outside agents — Claude Code, Codex, Hermes and others, on your own account, under Lobstack’s approvals.';
     default: {
       const name: string = engine;
       return `Unknown engine "${name}".`;
