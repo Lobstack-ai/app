@@ -190,6 +190,13 @@ export const NEVER_EARNABLE: readonly NeverEarnable[] = [
     applies: (s) => s.kind === 'shell' && isRiskyPush(s.target),
   },
   {
+    // An outside agent's own call that it did not classify (runtime acp.ts):
+    // nothing about it says what it does, so no track record can stand for it.
+    id: 'outside-agent-unclassified',
+    why: 'an outside agent’s action it did not say the kind of',
+    applies: (s) => s.kind === 'other' && typeof s.server === 'string' && s.server.startsWith('acp:'),
+  },
+  {
     // Without a fingerprint a connector call's shape is only the tool's name
     // (the Copilot engine reports no arguments), so a grant would cover
     // every call to the tool. Only an exact shape can be earned.

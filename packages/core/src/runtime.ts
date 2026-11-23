@@ -215,6 +215,12 @@ export interface StartSessionSpec {
    * turn -- before the agent could change anything, asked or not.
    */
   beforeChange?: () => Promise<unknown>;
+  /**
+   * Take secrets out of text an engine hands the agent that did not come
+   * through a local tool's handler (the daemon redacts those itself): a file
+   * an outside agent asks the engine to read. Absent: nothing to redact with.
+   */
+  redact?: (text: string) => string;
 }
 
 /** One connector call's outcome, as `StartSessionSpec.onConnectorResult` is given it. */
