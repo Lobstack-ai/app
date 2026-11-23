@@ -341,6 +341,24 @@ string it was reviewed under:
   LICENSE.md", the GitHub Copilot CLI License (section 2).
 - `khroma`: no field, and its licence file is MIT.
 
+**Outside-agent adapters** (agent-OS Phase 1) are audited separately, from
+their pinned lockfiles in `packages/runtime/src/adapters/<id>/lock.json`.
+They aren't in the installer or this repo's `node_modules`. The app installs
+them from those lockfiles onto the person's computer, on their yes, the first
+time they pick that agent. `ADAPTER_REVIEWED` in `scripts/oss-audit.mjs`:
+
+- `@anthropic-ai/claude-agent-sdk` ("SEE LICENSE IN README.md") and its
+  `-<os>-<arch>[-musl]` builds ("SEE LICENSE IN LICENSE.md"): proprietary,
+  © Anthropic PBC, under Anthropic's legal agreements. Lobstack never
+  redistributes it; npm fetches it from the public registry for the person, who
+  signs in under those terms. The adapter around it,
+  `@agentclientprotocol/claude-agent-acp`, is Apache-2.0.
+- `@github/copilot` and its builds, when Copilot CLI is set up the same way:
+  the same review as above (section 2).
+
+The ACP SDK itself (`@agentclientprotocol/sdk`, a runtime dependency) is
+Apache-2.0 and needs no exception.
+
 To add one: read the licence, add an entry with `why`, and mention it in this
 file.
 
