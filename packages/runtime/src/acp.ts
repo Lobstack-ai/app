@@ -82,6 +82,7 @@ import {
   type TurnOptions,
 } from '@harness/core';
 
+import { AcpToolHost } from './acpTools.js';
 import { detailForCall, intentionForCall, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
@@ -98,12 +99,6 @@ export interface AcpAgentLaunch {
   args: readonly string[];
   /** Added to the person's own environment for this agent only. */
   env?: Readonly<Record<string, string>>;
-}
-
-/** A stdio MCP server the agent should be given in `session/new`, and how to stop it. */
-export interface AcpToolServer {
-  server: { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> };
-  close(): Promise<void>;
 }
 
 export interface AcpRuntimeOptions {
@@ -126,12 +121,6 @@ export interface AcpRuntimeOptions {
   /** Sent as `clientInfo`. */
   clientName?: string;
   clientVersion?: string;
-  /**
-   * Our own tools for the agent, served as a local stdio MCP server
-   * (toolServer.ts). Called once per session; null when there is nothing to
-   * serve. An agent then simply runs without them.
-   */
-  toolServer?: (spec: StartSessionSpec) => Promise<AcpToolServer | null>;
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 60 * 60_000;
@@ -475,7 +464,8 @@ class AcpSession implements RuntimeSession {
   private turnFailed: string | null = null;
   private turn: Promise<void> | null = null;
   private interrupted = false;
-  private tools: AcpToolServer | null = null;
+  /** Our tools and the agent's connectors, served to it over MCP (acpTools.ts). */
+  private tools: AcpToolHost | null = null;
 
   constructor(
     private readonly launch: AcpAgentLaunch,
@@ -545,8 +535,13 @@ class AcpSession implements RuntimeSession {
     );
     const caps = init.agentCapabilities ?? {};
 
-    this.tools = this.opts.toolServer ? await this.opts.toolServer(this.spec).catch(() => null) : null;
-    const mcpServers: acp.McpServer[] = this.tools ? [this.tools.server] : [];
+    /*
+     * Our tools, and the agent's connectors, through our own gate -- never the
+     * connectors themselves (see the header). An agent that ignores MCP servers
+     * still runs, just without them.
+     */
+    this.tools = await AcpToolHost.open({ spec: this.spec, emit: (e) => this.emit(e), ask: (a) => this.ask(a) });
+    const mcpServers: acp.McpServer[] = this.tools ? [this.tools.bridge()] : [];
 
     if (resumeFrom) {
       if (caps.sessionCapabilities?.resume) {
@@ -707,6 +702,13 @@ class AcpSession implements RuntimeSession {
     const merged: ToolCallish = prev ? { ...prev.last, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined && v !== null)) } : u;
     const call = prev ?? { started: false, ended: false, kind: merged.kind ?? 'other', asked: false, last: merged };
     call.last = merged;
+    /* A call to one of OUR tools: the tool host reports it, with the real tool and result, so the agent's echo of it is not a second step. */
+    if (this.isOurs(merged)) {
+      call.started = true;
+      call.ended = true;
+      this.calls.set(id, call);
+      return;
+    }
     call.kind = merged.kind ?? call.kind;
     this.calls.set(id, call);
     if (!call.started && (created || merged.status !== undefined)) this.startCall(id, call);
@@ -755,6 +757,13 @@ class AcpSession implements RuntimeSession {
     this.calls.clear();
   }
 
+  private isOurs(call: ToolCallish): boolean {
+    if (!this.tools) return false;
+    // Only a call the agent does not classify as a change of its own: a command or an edit is never ours.
+    if (CHANGE_KINDS.has(call.kind ?? '')) return false;
+    return this.tools.isOurs(call.title, (call as { name?: string | null }).name);
+  }
+
   /* ---------------- permissions ---------------- */
 
   private async onPermission(p: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
@@ -762,6 +771,16 @@ class AcpSession implements RuntimeSession {
     // The step exists before its card, so the card is tied to the call it is for.
     this.toolUpdate(p.toolCall, true);
     const call = this.calls.get(p.toolCall.toolCallId)!;
+    /*
+     * The agent asking whether it may call one of OUR tools: yes, as far as the
+     * agent is concerned, because the call itself comes through our tool host,
+     * which puts it on a card with the tool's real kind, target and diff. One
+     * card, at the place the call actually runs.
+     */
+    if (this.isOurs(call.last)) {
+      const yes = optionFor(p.options, { decision: 'approve_once' });
+      return yes ? { outcome: { outcome: 'selected', optionId: yes } } : { outcome: { outcome: 'cancelled' } };
+    }
     call.asked = true;
     const merged = call.last;
     const ask = toPermissionAsk(randomUUID(), merged, { root: this.root, server: this.server, canUndo: Boolean(this.spec.beforeChange) });
