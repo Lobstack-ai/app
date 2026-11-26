@@ -2527,7 +2527,7 @@ describe('serving the client and the socket from one origin', () => {
   });
 
   it('serves the built client, falls through to it for client routes, and refuses to escape its root', async () => {
-    const { createHttpServer } = await import('./httpServer.js');
+    const { CONTROL_PANEL_CSP, createHttpServer } = await import('./httpServer.js');
     const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs');
 
     const uiDir = mkdtempSync(join(tmpdir(), 'harness-ui-'));
@@ -2545,6 +2545,7 @@ describe('serving the client and the socket from one origin', () => {
       expect(await index.text()).toContain('client');
       // index.html must never be cached, or a deploy never reaches an open tab.
       expect(index.headers.get('cache-control')).toMatch(/no-cache/);
+      expect(index.headers.get('content-security-policy')).toBe(CONTROL_PANEL_CSP);
 
       const asset = await fetch(`${base}/assets/app-abc123.js`);
       expect(asset.status).toBe(200);
@@ -2552,7 +2553,9 @@ describe('serving the client and the socket from one origin', () => {
       expect(asset.headers.get('cache-control')).toMatch(/immutable/);
 
       // A client route with no extension gets the app.
-      expect((await fetch(`${base}/settings`)).status).toBe(200);
+      const route = await fetch(`${base}/settings`);
+      expect(route.status).toBe(200);
+      expect(route.headers.get('content-security-policy')).toBe(CONTROL_PANEL_CSP);
       // A missing asset is a real 404, not HTML pretending to be JavaScript.
       expect((await fetch(`${base}/assets/missing.js`)).status).toBe(404);
 
