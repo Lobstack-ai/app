@@ -197,6 +197,14 @@ export const NEVER_EARNABLE: readonly NeverEarnable[] = [
     applies: (s) => s.kind === 'other' && typeof s.server === 'string' && s.server.startsWith('acp:'),
   },
   {
+    // A file with another name elsewhere (a hard link; runtime acp.ts
+    // `hasOtherNames`): a change by this name changes it there too, so what
+    // one such write did says nothing about the next.
+    id: 'hard-linked-file',
+    why: 'changing a file that also has another name elsewhere',
+    applies: (s) => s.kind === 'write' && Boolean(s.args && typeof s.args === 'object' && (s.args as Record<string, unknown>)['hardLinked'] === true),
+  },
+  {
     // Without a fingerprint a connector call's shape is only the tool's name
     // (the Copilot engine reports no arguments), so a grant would cover
     // every call to the tool. Only an exact shape can be earned.

@@ -13,7 +13,13 @@
  *   mcp:<tool> <json>       call a tool on the MCP server it was given (stdio), after asking
  *   cost:<usd>              report a usage_update with that cost
  *   fsread:<path>           read through fs/read_text_file
+ *   fragedit:<path>:<old>=><new>  ask with Claude Code's fragment diff, then write the whole file through fs
+ *   crash                   exit in the middle of the turn
  *   hang                    wait until cancelled
+ *
+ * FAKE_ACP_AUTH=agent|terminal: every prompt fails with auth_required until
+ * signed in -- `authenticate` for `agent`, the file FAKE_ACP_AUTH_FLAG existing
+ * for `terminal`.
  *
  * Every turn streams a thought and "Hello from the fake agent." first.
  * FAKE_ACP_PIDFILE: write "<own pid> <child pid>" after starting a long-lived
@@ -40,6 +46,9 @@ if (process.env.FAKE_ACP_PIDFILE) {
 const state = process.env.FAKE_ACP_STATE;
 const sessions = new Map(); // id -> { cwd, mcpServers, cancelled }
 let clientCaps = {};
+let authed = false;
+const signedIn = () =>
+  !process.env.FAKE_ACP_AUTH || authed || (process.env.FAKE_ACP_AUTH === 'terminal' && process.env.FAKE_ACP_AUTH_FLAG && existsSync(process.env.FAKE_ACP_AUTH_FLAG));
 let n = 0;
 
 function remember(id, cwd) {
@@ -71,11 +80,24 @@ const app = acp
     log(`cwd ${process.cwd()}`);
     for (const name of (process.env.FAKE_ACP_ENVCHECK ?? '').split(',').filter(Boolean)) log(`env ${name}=${process.env[name] === undefined ? 'absent' : 'present'}`);
     clientCaps = ctx.params.clientCapabilities ?? {};
+    const auth = process.env.FAKE_ACP_AUTH;
+    const authMethods =
+      auth === 'agent'
+        ? [{ id: 'browser-login', name: 'Fake browser login' }]
+        : auth === 'terminal' && ctx.params.clientCapabilities?.auth?.terminal
+          ? [{ id: 'term-login', name: 'Fake terminal login', type: 'terminal', args: ['login', '--fake'] }]
+          : [];
     return {
       protocolVersion: acp.PROTOCOL_VERSION,
+      authMethods,
       agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} }, promptCapabilities: { image: false } },
       agentInfo: { name: 'fake-acp-agent', version: '0.0.1' },
     };
+  })
+  .onRequest('authenticate', (ctx) => {
+    log(`authenticate ${ctx.params.methodId}`);
+    authed = true;
+    return {};
   })
   .onRequest('session/new', (ctx) => {
     log(`session/new ${ctx.params.cwd} mcp=${ctx.params.mcpServers.map((s) => s.name).join(',')}`);
@@ -98,6 +120,7 @@ const app = acp
   })
   .onRequest('session/prompt', async (ctx) => {
     log('session/prompt');
+    if (!signedIn()) throw acp.RequestError.authRequired();
     const sessionId = ctx.params.sessionId;
     const s = sessions.get(sessionId);
     s.cancelled = false;
@@ -202,6 +225,21 @@ const app = acp
         const ok = await ask(toolCall);
         log(`agentmcp ${m[1]} -> ${ok ? 'allowed' : 'refused'}`);
         await say({ sessionUpdate: 'tool_call_update', toolCallId: id, status: ok ? 'completed' : 'failed' });
+      } else if ((m = /^fragedit:([^:]+):(.*)=>(.*)$/.exec(line))) {
+        const [, path, oldS, newS] = m;
+        const before = readFileSync(abs(path), 'utf8');
+        const toolCall = { toolCallId: id, title: `Edit ${path}`, kind: 'edit', status: 'pending', locations: [{ path: abs(path) }], content: [{ type: 'diff', path: abs(path), oldText: oldS, newText: newS }], rawInput: { file_path: abs(path), old_string: oldS, new_string: newS } };
+        await say({ sessionUpdate: 'tool_call', ...toolCall });
+        if (!(await ask(toolCall))) continue;
+        try {
+          await ctx.client.request('fs/write_text_file', { sessionId, path: abs(path), content: before.replace(oldS, newS) });
+          log(`fragedit ok ${path}`);
+        } catch (err) {
+          log(`fragedit refused ${path}: ${err.message}`);
+        }
+        await say({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'completed' });
+      } else if (line === 'crash') {
+        process.exit(3);
       } else if ((m = /^cost:(.*)$/.exec(line))) {
         await say({ sessionUpdate: 'usage_update', used: 100, size: 1000, cost: { amount: Number(m[1]), currency: 'USD' } });
       } else if (line === 'hang') {

@@ -111,6 +111,7 @@ describe('never earnable', () => {
     ['logins', shapeOf({ kind: 'login', target: 'login:lgn_1', detailJson: '{}' })],
     ['local-files', shapeOf({ kind: 'files', target: 'file:/home/me/Documents/a.md', detailJson: '{}' })],
     ['outside-agent-unclassified', shapeOf({ kind: 'other', target: 'Task', detailJson: JSON.stringify({ server: 'acp:claude-code' }) })],
+    ['hard-linked-file', shapeOf({ kind: 'write', target: 'shared.txt', detailJson: JSON.stringify({ server: 'acp:claude-code', args: { hardLinked: true } }) })],
   ];
   for (const [rule, s] of cases) {
     it(`${rule}: ${s.key}`, () => {

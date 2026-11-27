@@ -238,7 +238,8 @@ describe('C3: a folder with its own agent settings', () => {
     expect(r.asks[0]!.detail).toContain('.claude');
     // Refused: the agent never ran at all.
     expect(agentLog()).not.toContain('initialize');
-    expect(r.events.find((e) => e.type === 'error')).toMatchObject({ message: expect.stringMatching(/not started/) });
+    // Said in the conversation, in plain words, with the next step (easy setup).
+    expect(r.events.find((e) => e.type === 'message')).toMatchObject({ text: expect.stringMatching(/didn’t start.*Send your message again/) });
   }, 20_000);
 
   it('starts it after a yes, and the turn runs', async () => {

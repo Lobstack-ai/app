@@ -100,6 +100,9 @@
         "arm64"
       ],
       "license": "SEE LICENSE IN LICENSE.md",
+      "libc": [
+        "glibc"
+      ],
       "optional": true,
       "os": [
         "linux"
@@ -113,6 +116,9 @@
         "arm64"
       ],
       "license": "SEE LICENSE IN LICENSE.md",
+      "libc": [
+        "musl"
+      ],
       "optional": true,
       "os": [
         "linux"
@@ -126,6 +132,9 @@
         "x64"
       ],
       "license": "SEE LICENSE IN LICENSE.md",
+      "libc": [
+        "glibc"
+      ],
       "optional": true,
       "os": [
         "linux"
@@ -139,6 +148,9 @@
         "x64"
       ],
       "license": "SEE LICENSE IN LICENSE.md",
+      "libc": [
+        "musl"
+      ],
       "optional": true,
       "os": [
         "linux"

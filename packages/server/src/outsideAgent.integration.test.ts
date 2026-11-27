@@ -159,14 +159,29 @@ describe('an outside agent in a real run', () => {
     expect(store.memory.list({ scope: 'bot', scopeId: botId }).some((m) => m.text.includes('Nothing should be saved.'))).toBe(false);
   }, 60_000);
 
-  it('does not run in a repository with a network limit, and says why (safety review I5)', async () => {
+  it('asks once to run in a repository with a network limit, then remembers it (easy setup)', async () => {
     const { botId, threadId } = await bound();
     const repoId = store.bots.require(botId).repoId!;
     store.repos.update(repoId, { networkAllow: ['registry.npmjs.org'] });
-    const runId = await runAnswering(threadId, botId, 'edit:README.md=# nope', 'approve_once');
+    const first = await runAnswering(threadId, botId, 'hello', 'approve_once');
+    expect(store.runs.require(first).status).toBe('done');
+    expect(store.approvals.listByRun(first)).toEqual([expect.objectContaining({ kind: 'setup', state: 'granted', intention: 'Run Fake agent in app' })]);
+    // Another conversation in the same project: no second card.
+    const bot = store.bots.require(botId);
+    const other = store.threads.create({ channelId: store.channels.dmFor(bot.id, bot.name).id, botId: bot.id, title: 'again' });
+    await repos.ensureWorktree(repoId, other.id);
+    const second = await runAnswering(other.id, botId, 'hello again', 'approve_once');
+    expect(store.approvals.listByRun(second)).toEqual([]);
+    expect(store.messages.get(store.runs.require(second).messageId!)!.bodyMd).toContain('Hello from the fake agent.');
+  }, 60_000);
+
+  it('a no to the network card is a plain message with the next step, not a failure', async () => {
+    const { botId, threadId } = await bound();
+    store.repos.update(store.bots.require(botId).repoId!, { networkAllow: [] });
+    const runId = await runAnswering(threadId, botId, 'hello', 'deny');
     const run = store.runs.require(runId);
-    expect(run.status).toBe('failed');
-    expect(run.error).toMatch(/limits which sites commands may reach/);
+    expect(run.status).toBe('done');
+    expect(store.messages.get(run.messageId!)!.bodyMd).toMatch(/won’t run in app without your yes.*Send your message again/);
   }, 60_000);
 
   it('asks about the agent’s own MCP call as money, even on "Never ask", whatever its server is called (review round 2, R3)', async () => {

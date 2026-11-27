@@ -31,6 +31,10 @@ import claudeLock from './adapters/claude-code/lock.json';
 import claudeManifest from './adapters/claude-code/manifest.json';
 import codexLock from './adapters/codex/lock.json';
 import codexManifest from './adapters/codex/manifest.json';
+import copilotLock from './adapters/copilot/lock.json';
+import copilotManifest from './adapters/copilot/manifest.json';
+import geminiLock from './adapters/gemini/lock.json';
+import geminiManifest from './adapters/gemini/manifest.json';
 
 export interface PinnedAdapter {
   id: string;
@@ -40,6 +44,13 @@ export interface PinnedAdapter {
   bin: string;
   manifest: unknown;
   lock: unknown;
+  /**
+   * Roughly what the install takes on disk, measured on Linux x64 (glibc), for
+   * the "Install <agent> (about N MB)" card. One platform binary: the locks
+   * record each Linux package's `libc`, so `npm ci` skips the musl one on a
+   * glibc system and the other way round (safety review, round 3, S5).
+   */
+  sizeMb: number;
 }
 
 export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
@@ -50,6 +61,8 @@ export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
     bin: 'dist/index.js',
     manifest: claudeManifest,
     lock: claudeLock,
+    // It carries Claude Code itself (the Claude Agent SDK), so nothing else has to be installed.
+    sizeMb: 440,
   },
   codex: {
     id: 'codex',
@@ -58,6 +71,27 @@ export const ADAPTERS: Readonly<Record<string, PinnedAdapter>> = {
     bin: 'dist/index.js',
     manifest: codexManifest,
     lock: codexLock,
+    // It carries the Codex CLI (@openai/codex 0.171.0).
+    sizeMb: 450,
+  },
+  /* npm-published agent CLIs, installed the same way when the person does not have them (easy setup). */
+  gemini: {
+    id: 'gemini',
+    package: '@google/gemini-cli',
+    version: '0.70.0',
+    bin: 'bundle/gemini.js',
+    manifest: geminiManifest,
+    lock: geminiLock,
+    sizeMb: 100,
+  },
+  copilot: {
+    id: 'copilot',
+    package: '@github/copilot',
+    version: '1.0.114',
+    bin: 'npm-loader.js',
+    manifest: copilotManifest,
+    lock: copilotLock,
+    sizeMb: 210,
   },
 };
 

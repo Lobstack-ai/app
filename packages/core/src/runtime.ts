@@ -221,6 +221,23 @@ export interface StartSessionSpec {
    * an outside agent asks the engine to read. Absent: nothing to redact with.
    */
   redact?: (text: string) => string;
+  /**
+   * The project this session works in, for what an outside agent remembers
+   * per project (runtime acp.ts): a person's yes to running it where the
+   * repository limits the network, or to the folder's own agent settings.
+   * `key` is stable across threads (the repository's id), unlike the working
+   * copy's path. `networkPolicy` names exactly which allowed-sites list a
+   * yes was given for (a hash), so a changed list asks again. Absent:
+   * nothing is remembered beyond the session.
+   */
+  project?: { key: string; name: string; networkLimited: boolean; networkPolicy?: string };
+  /**
+   * Open the app's own terminal panel and run one command in it, for an
+   * outside agent's sign-in that happens in a terminal. The person types
+   * into it themselves; nothing they type comes back to the engine. Resolves
+   * false when the app has no terminal. Absent: there is none.
+   */
+  openTerminal?: (command: string, args: readonly string[], title: string) => Promise<boolean>;
 }
 
 /** One connector call's outcome, as `StartSessionSpec.onConnectorResult` is given it. */

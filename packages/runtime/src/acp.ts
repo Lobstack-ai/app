@@ -88,6 +88,7 @@ import {
   type TurnOptions,
 } from '@harness/core';
 
+import { ConsentStore, fingerprint, networkKey, settingsKey } from './acpConsent.js';
 import { AcpToolHost } from './acpTools.js';
 import { callFingerprint, detailForCall, intentionForCall, targetForCall } from './wire.js';
 
@@ -121,6 +122,32 @@ export interface AcpAgentLaunch {
   verify?: () => Promise<string | null>;
   /** Run once before the first start (installing a pinned adapter); throws with the reason it could not. */
   prepare?: () => Promise<void>;
+  /**
+   * False when the agent is offered in the picker but not on this computer
+   * yet (easy setup). It then sets itself up on first use: with `install`, a
+   * card "Install <agent> (about N MB)" and Lobstack installs it into its own
+   * folder; without, one plain message saying where to get it.
+   */
+  installed?: boolean;
+  install?: { sizeMb: number; what: string; run: () => Promise<void> };
+  installHelp?: { url: string };
+  /** The program's own arguments before its ACP flags, for a terminal sign-in run "against the agent's own command". */
+  programArgs?: readonly string[];
+  /**
+   * The agent's program as a person would run it, for a terminal sign-in,
+   * when `command` is something around it: on Windows a `.cmd` agent is
+   * started through cmd.exe with a line built for it, which can't be typed
+   * into PowerShell as it is (safety review, round 4, F5). Absent: `command`.
+   */
+  program?: string;
+  /**
+   * The terminal sign-ins the catalogue knows this agent offers: argument
+   * lists run after `command` and `programArgs`. A terminal sign-in the agent
+   * asks for is run only when its arguments are exactly one of these, and
+   * never with a command the agent names itself (`_meta`): the terminal has
+   * the person's whole environment (safety review, round 3, S3).
+   */
+  terminalSignIn?: readonly (readonly string[])[];
 }
 
 export interface AcpRuntimeOptions {
@@ -153,6 +180,19 @@ export interface AcpRuntimeOptions {
    * after a daemon that died can kill what that one left behind. Absent: not kept.
    */
   pidFile?: string;
+  /** What people said yes to once, so it is not asked again (acpConsent.ts). Absent: remembered for the engine's life. */
+  consentFile?: string;
+  /**
+   * The key each remembered yes is signed with, so an entry the engine did
+   * not write is not a yes (acpConsent.ts). Kept where an agent's file edits
+   * can't reach it (the daemon's vault). Absent: a key for this process only.
+   */
+  consentKey?: Buffer;
+  /**
+   * Lobstack's own data folders. An outside agent's change to anything in
+   * them, outside its working copy, is refused with no card (`refusalFor`).
+   */
+  protectedRoots?: readonly string[];
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 60 * 60_000;
@@ -302,36 +342,23 @@ export function agentSettingsIn(root: string): Array<{ path: string; what: strin
 }
 
 /**
- * What the gated places hold right now, as one string: every file under them
- * with its size and modification time (at most 2,000). The gate is passed for
- * this exact state; anything added or changed since asks again.
+ * What the gated places hold right now, as one string: a hash of every file's
+ * path and bytes. The gate is passed for this exact state; anything added or
+ * changed since asks again. When they can't be hashed whole (a link in them,
+ * or too many files: `agentSettingsProblem`), the state is new every time it
+ * is read, so it never matches an approved one (safety review, round 3).
  */
 export function agentSettingsState(root: string): string {
-  const parts: string[] = [];
-  const walk = (rel: string): void => {
-    if (parts.length >= 2000) return;
-    const abs = join(root, ...rel.split('/'));
-    let st;
-    try {
-      st = lstatSync(abs);
-    } catch {
-      return;
-    }
-    if (st.isDirectory()) {
-      let kids: string[] = [];
-      try {
-        kids = readdirSync(abs);
-      } catch {
-        /* unreadable: its name and time stand for it */
-      }
-      parts.push(`${rel}/:${st.mtimeMs}`);
-      for (const k of kids.sort()) walk(`${rel}/${k}`);
-    } else {
-      parts.push(`${rel}:${st.size}:${st.mtimeMs}`);
-    }
-  };
-  for (const f of agentSettingsIn(root)) walk(f.path);
-  return parts.join('\n');
+  return fingerprint(root, agentSettingsIn(root).map((f) => f.path)).hash ?? `unhashable:${randomUUID()}`;
+}
+
+/**
+ * Why the folder's agent settings can't be checked, in words for the person,
+ * or null when they can. Such a folder isn't started in: Lobstack can't
+ * promise to notice a change to them (safety review, round 3, S1 and S2).
+ */
+export function agentSettingsProblem(root: string): string | null {
+  return fingerprint(root, agentSettingsIn(root).map((f) => f.path)).problem;
 }
 
 /* ------------------------------------------------------------------ */
@@ -596,13 +623,18 @@ type ToolCallish = acp.ToolCallUpdate & { title?: string | null };
  * NEW file under a symlinked folder is where the link leads, not where its
  * name says (safety review, round 2; the same rule as server fileTools
  * `locate`).
+ *
+ * `realpathSync.native`, as the daemon's local-files rules use: on macOS and
+ * Windows it gives the name as the file system stores it -- its real case,
+ * and a long name for a Windows 8.3 short one (`PROGRA~1`) -- where the JS
+ * one keeps whatever was asked (safety review, round 4, B1).
  */
 export function realLocation(abs: string): string {
   let head = abs;
   const rest: string[] = [];
   for (let hops = 0; ; ) {
     try {
-      return join(realpathSync(head), ...[...rest].reverse());
+      return join(realpathSync.native(head), ...[...rest].reverse());
     } catch {
       // A link whose target does not exist yet still leads there: a write through it creates that file.
       try {
@@ -621,15 +653,77 @@ export function realLocation(abs: string): string {
   }
 }
 
+/** File systems that ignore case by default: APFS on macOS, NTFS on Windows. */
+function foldsCase(platform: NodeJS.Platform): boolean {
+  return platform === 'darwin' || platform === 'win32';
+}
+
+/**
+ * `target` relative to `base` with forward slashes: '' when they are the
+ * same place, null when it is outside. Compared as the platform's file
+ * system compares names -- case-insensitively on macOS and Windows, after
+ * Unicode normalisation -- so `/Users/a/Library/...` and `/users/A/library/...`
+ * are one place there (safety review, round 4, B1). Both should already be
+ * real locations (`realLocation`); this only compares.
+ */
+export function samePathOrInside(base: string, target: string, platform: NodeJS.Platform = process.platform): string | null {
+  const fold = foldsCase(platform);
+  const norm = (p: string): string => (fold ? resolve(p).normalize('NFC') : resolve(p));
+  const eq = (x: string, y: string): boolean => (fold ? x.toLowerCase() === y.toLowerCase() : x === y);
+  const b = norm(base);
+  const t = norm(target);
+  if (eq(t, b)) return '';
+  const prefix = b.endsWith(sep) ? b : `${b}${sep}`;
+  if (t.length <= prefix.length || !eq(t.slice(0, prefix.length), prefix)) return null;
+  return t.slice(prefix.length).split(sep).join('/');
+}
+
 /** A path as the agent gave it, relative to the working copy with forward slashes, or null when it is outside. */
-export function relativeInside(root: string, path: string): string | null {
+export function relativeInside(root: string, path: string, platform: NodeJS.Platform = process.platform): string | null {
   if (!path) return null;
   const abs = isAbsolute(path) ? path : resolve(root, path);
+  return samePathOrInside(realLocation(root), realLocation(abs), platform) || null;
+}
+
+/**
+ * Whether a path the agent named is, or leads to, one of the folder's agent
+ * settings: by its name as given (`.claude/settings.json`, even when `.claude`
+ * links elsewhere) AND by where it really is (safety review, round 3, S1),
+ * including the places the settings' own links lead (`linked`, from
+ * `fingerprint`: `AGENTS.md` when `.claude/CLAUDE.md` links to it; round 4, F2).
+ */
+export function touchesAgentSettings(root: string, path: string, linked: readonly string[] = []): boolean {
+  if (!path) return false;
+  const abs = isAbsolute(path) ? path : resolve(root, path);
+  for (const base of new Set([resolve(root), realLocation(root)])) {
+    const rel = samePathOrInside(base, abs);
+    if (rel && isAgentSettingsPath(rel)) return true;
+  }
+  const real = relativeInside(root, path);
+  if (real === null) return false;
+  if (isAgentSettingsPath(real)) return true;
   const base = realLocation(root);
-  const target = realLocation(abs);
-  const rel = relative(base, target);
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-  return rel.split(sep).join('/');
+  return linked.some((l) => samePathOrInside(join(base, ...l.split('/')), join(base, ...real.split('/'))) !== null);
+}
+
+/**
+ * A file that has another name somewhere (a hard link: `nlink` above 1). A
+ * change by this name changes it there too, wherever that is, and Undo of
+ * the working copy can't be trusted to put that back (safety review, round 4,
+ * F4).
+ */
+export function hasOtherNames(path: string): boolean {
+  try {
+    const st = statSync(path);
+    return st.isFile() && st.nlink > 1;
+  } catch {
+    return false;
+  }
+}
+
+/** Where the folder's agent settings' links lead, root-relative (`fingerprint`). */
+export function agentSettingsLinks(root: string): string[] {
+  return fingerprint(root, agentSettingsIn(root).map((f) => f.path)).linked;
 }
 
 /** The real path of something the agent named: symlinks resolved, in the path and in its parents. */
@@ -648,7 +742,7 @@ function pathsOf(call: ToolCallish): string[] {
   for (const l of call.locations ?? []) if (l.path) out.add(l.path);
   for (const d of diffsOf(call)) out.add(d.path);
   const raw = call.rawInput as Record<string, unknown> | null | undefined;
-  for (const k of ['file_path', 'path', 'filePath']) {
+  for (const k of ['file_path', 'path', 'filePath', 'notebook_path', 'old_path', 'new_path', 'source', 'destination', 'target_path']) {
     const v = raw?.[k];
     if (typeof v === 'string' && v.trim()) out.add(expandHome(v.trim()));
   }
@@ -729,11 +823,41 @@ export function mcpCallOf(call: ToolCallish): { server: string; tool: string } |
 }
 
 /**
- * A call the engine refuses itself, with nobody asked: a read of more than one
- * place outside the working copy, which no one card could describe truthfully.
+ * A call the engine refuses itself, with nobody asked:
+ *  - anything that names a place in Lobstack's own data (`protectedRoots`:
+ *    the database, the vault, what people said yes to, other agents'
+ *    folders, the installed adapters) outside this session's working copy,
+ *    whatever kind the agent gives the call. A write there could forge a yes
+ *    or change another agent's files or the agent programs themselves, so no
+ *    card may license it (safety review, round 3, S4; every kind, round 4,
+ *    F1). Compared as the file system compares names (`samePathOrInside`);
+ *  - a read of more than one place outside the working copy, which no one
+ *    card could describe truthfully.
  */
-export function refusalFor(call: ToolCallish, root: string): string | null {
-  if (!READ_KINDS.has(call.kind ?? '')) return null;
+export function refusalFor(
+  call: ToolCallish,
+  root: string,
+  protectedRoots: readonly string[] = [],
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  const kind = call.kind ?? '';
+  if (protectedRoots.length) {
+    const guarded = protectedRoots.map((r) => realLocation(resolve(r)));
+    const work = realLocation(resolve(root));
+    for (const p of pathsOf(call)) {
+      const real = realPathOf(root, p);
+      // The working copy is the agent's, even when it lives inside the data folder.
+      if (samePathOrInside(work, real, platform) !== null) continue;
+      if (guarded.some((g) => samePathOrInside(g, real, platform) !== null)) {
+        return 'Lobstack’s own data can’t be used by an outside agent.';
+      }
+    }
+  }
+  // A settings file with another name could be changed under that one, where no gate looks: refused (round 4, F4).
+  if (CHANGE_KINDS.has(kind) && pathsOf(call).some((p) => hasOtherNames(realPathOf(root, p)) && touchesAgentSettings(root, p))) {
+    return 'That agent settings file has another name elsewhere (a hard link), so a change to it can’t be checked.';
+  }
+  if (!READ_KINDS.has(kind)) return null;
   const outside = new Set(pathsOf(call).filter((p) => relativeInside(root, p) === null).map((p) => realPathOf(root, p)));
   return outside.size > 1 ? 'Read one place outside the working folder at a time, so each can be approved on its own.' : null;
 }
@@ -747,7 +871,7 @@ export function refusalFor(call: ToolCallish, root: string): string | null {
 export function toPermissionAsk(
   requestId: string,
   call: ToolCallish,
-  ctx: { root: string; server: string; canUndo: boolean },
+  ctx: { root: string; server: string; canUndo: boolean; settingsLinks?: readonly string[] },
 ): PermissionAsk {
   const kind = call.kind ?? 'other';
   const title = (call.title ?? '').trim() || `${kind} (no description)`;
@@ -795,11 +919,12 @@ export function toPermissionAsk(
        * start of an agent may do without asking: a `setup` ask, so it is a
        * person's yes every time, never with nobody watching, never earned.
        */
-      if (inside.some((r) => r !== null && isAgentSettingsPath(r))) {
+      if (all.some((p) => touchesAgentSettings(ctx.root, p, ctx.settingsLinks ?? agentSettingsLinks(ctx.root)))) {
         return { ...base, kind: 'setup', target: `agent-settings:${shownPaths.join(', ')}`, detail: diff || pretty(call.rawInput) || title, readOnly: false, irreversible: true };
       }
-      // Undo restores only the working copy, and only with a snapshot behind it.
-      const undoable = allInside && ctx.canUndo;
+      // Undo restores only the working copy, and only with a snapshot behind it -- and not a file with another name elsewhere.
+      const shared = all.some((p) => hasOtherNames(realPathOf(ctx.root, p)));
+      const undoable = allInside && ctx.canUndo && !shared;
       return {
         ...base,
         kind: 'write',
@@ -807,8 +932,18 @@ export function toPermissionAsk(
         detail: diff || pretty(call.rawInput) || title,
         readOnly: false,
         // The never-earnable delete rule reads this (core autonomy.ts `actionClass`).
-        args: kind === 'delete' ? { ...((call.rawInput as Record<string, unknown> | null) ?? {}), delete: true } : (call.rawInput ?? null),
+        args:
+          kind === 'delete' || shared
+            ? {
+                ...((call.rawInput as Record<string, unknown> | null) ?? {}),
+                ...(kind === 'delete' ? { delete: true } : {}),
+                // Never earnable (core autonomy.ts `hard-linked-file`).
+                ...(shared ? { hardLinked: true } : {}),
+              }
+            : (call.rawInput ?? null),
         ...(undoable ? {} : { irreversible: true }),
+        // Never remembered for the session: each such change is its own yes.
+        ...(shared ? { canRememberForSession: false } : {}),
       };
     }
     case 'fetch': {
@@ -922,7 +1057,18 @@ export function matchesApproved(edit: ApprovedEdit, current: string | null, cont
   return parts[0] + edit.newText + parts[1] === content;
 }
 
-type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions;
+type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions & { consent: ConsentStore };
+
+/** The agent asked to be signed in (ACP `auth_required`, -32000). */
+function needsSignIn(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { code?: unknown }).code === -32000);
+}
+
+/** One line of an error, for a person: no stack, no stderr. */
+function plain(err: unknown): string {
+  const first = describe(err).split('\n')[0]!.trim().replace(/\s+/g, ' ');
+  return first.length > 160 ? `${first.slice(0, 159)}…` : first;
+}
 
 class AcpSession implements RuntimeSession {
   readonly sessionId: string;
@@ -948,12 +1094,16 @@ class AcpSession implements RuntimeSession {
   private tools: AcpToolHost | null = null;
   /** Undo has a snapshot of this run's working copy (StartSessionSpec.beforeChange said so). */
   private canUndo = false;
-  /** Agent settings found in the working folder; the agent starts only after a person says yes to them. */
-  private gate: Array<{ path: string; what: string }> | null = null;
+  /** Why the agent could not start in `prepare`, said on the first turn. */
+  private startProblem: unknown = null;
   /** The settings' state a person said yes to, or that the agent started with ('' for none). Checked every turn. */
   private approvedSettings = '';
   /** The neutral directory the agent process runs in, ours to remove. */
   private readonly procDir: string;
+  /** How the agent says it can be signed in (ACP `initialize`). */
+  private authMethods: acp.AuthMethod[] = [];
+  /** For a session that started after a card: the id it was handed out under, mapped to the agent's own (acpConsent.ts). */
+  private pendingKey: string | null = null;
   private readonly readCounter = { n: 0 };
 
   constructor(
@@ -964,8 +1114,10 @@ class AcpSession implements RuntimeSession {
     private readonly opts: EngineOpts,
     private readonly onClosed: (s: AcpSession) => void,
     private resumeFrom: string | null,
+    pendingKey: string | null = null,
   ) {
-    this.sessionId = '';
+    this.sessionId = pendingKey ? `${launch.id}:pending-${pendingKey}` : '';
+    this.pendingKey = pendingKey;
     this.firstTurn = resumeFrom === null;
     const base = opts.workDir ?? tmpdir();
     mkdirSync(base, { recursive: true });
@@ -1013,26 +1165,77 @@ class AcpSession implements RuntimeSession {
     }
   }
 
+  private get projectKey(): string {
+    return this.spec.project?.key ?? `root:${this.root}`;
+  }
+
   /**
-   * Before anything runs: the Undo snapshot, then the folder's own agent
-   * settings. With none, the agent starts now; with some, it starts on the
-   * first turn, after a person has said yes on a card naming them -- a card
-   * cannot be shown before the session exists, and the settings must not take
-   * effect before it is.
+   * The folder's agent settings now: which places, their state, why they
+   * can't be checked (if so), and the key a yes to exactly them is
+   * remembered under -- none when there's nothing to say yes to, or when
+   * they can't be checked (never remembered).
+   */
+  private settingsNow(): { found: Array<{ path: string; what: string }>; state: string; problem: string | null; key: string | null } {
+    const found = agentSettingsIn(this.root);
+    const f = fingerprint(this.root, found.map((x) => x.path));
+    const state = f.hash ?? `unhashable:${randomUUID()}`;
+    if (!found.length || !f.hash) return { found, state, problem: f.problem, key: null };
+    return { found, state, problem: null, key: settingsKey(this.projectKey, this.launch.id, f.hash) };
+  }
+
+  /** The network card's key: this project, this agent, and exactly this allowed-sites list (a tighter list asks again). */
+  private get networkConsentKey(): string {
+    return networkKey(this.projectKey, this.launch.id, this.spec.project?.networkPolicy ?? '');
+  }
+
+  /** What has to be settled with a person before the agent may start: nothing, once each has been said yes to. */
+  private pendingSetup(): { install: boolean; network: boolean; settings: boolean; state: string } {
+    const c = this.opts.consent;
+    const s = this.settingsNow();
+    return {
+      install: this.launch.installed === false,
+      network: Boolean(this.spec.project?.networkLimited) && !c.has(this.networkConsentKey),
+      settings: s.found.length > 0 && !(s.key && c.has(s.key)),
+      state: s.state,
+    };
+  }
+
+  /**
+   * Before anything runs: the Undo snapshot, then what must be settled with
+   * a person first -- installing the agent, a repository that limits the
+   * network, the folder's own agent settings. Each is asked ONCE and
+   * remembered (acpConsent.ts). With nothing to settle, the agent starts now;
+   * otherwise it starts on the first turn, after the cards -- a card cannot be
+   * shown before the session exists, and nothing may take effect before it is.
    */
   async prepare(): Promise<AcpSession> {
     await this.snapshot();
-    const found = agentSettingsIn(this.root);
-    this.approvedSettings = '';
-    if (found.length > 0) {
-      this.gate = found;
-      // Not resumable: the agent's own session id does not exist yet, and a fresh one asks again.
-      (this as { sessionId: string }).sessionId = `${this.launch.id}:pending-${randomUUID()}`;
-      this.resumeFrom = null;
-      this.firstTurn = true;
-      return this;
+    const need = this.pendingSetup();
+    if (!need.install && !need.network && !need.settings) {
+      try {
+        this.approvedSettings = need.state;
+        await this.start();
+        if (this.settingsMoved()) {
+          // Changed between the check and the start: the agent may have read the new ones. Asked on the first turn.
+          await this.stopAgent();
+        } else {
+          if (this.pendingKey) this.opts.consent.mapSession(this.pendingKey, this.acpId);
+          return this;
+        }
+      } catch (err) {
+        await this.stopAgent();
+        // A conversation that cannot be picked up is the orchestrator's to start afresh.
+        if (this.resumeFrom) throw err;
+        // Otherwise said in the conversation on the first turn, in plain words, rather than failing the session here.
+        this.startProblem = err;
+      }
     }
-    await this.start();
+    if (!this.pendingKey) {
+      this.pendingKey = randomUUID();
+      (this as { sessionId: string }).sessionId = `${this.launch.id}:pending-${this.pendingKey}`;
+    }
+    this.resumeFrom = null;
+    this.firstTurn = true;
     return this;
   }
 
@@ -1076,6 +1279,8 @@ class AcpSession implements RuntimeSession {
           // Only with our guarded file tools behind them; see the header.
           fs: { readTextFile: guarded, writeTextFile: guarded },
           terminal: false,
+          // A sign-in that happens in a terminal runs in the app's own terminal panel (StartSessionSpec.openTerminal).
+          auth: { terminal: Boolean(this.spec.openTerminal) },
         },
         clientInfo: { name: this.opts.clientName ?? 'lobstack', version: this.opts.clientVersion ?? '0' },
       }),
@@ -1083,6 +1288,7 @@ class AcpSession implements RuntimeSession {
       `${this.launch.name} starting`,
     );
     const caps = init.agentCapabilities ?? {};
+    this.authMethods = init.authMethods ?? [];
     proc.record();
 
     /*
@@ -1128,33 +1334,225 @@ class AcpSession implements RuntimeSession {
     if (!this.sessionId) (this as { sessionId: string }).sessionId = `${this.launch.id}:${this.acpId}`;
   }
 
-  /** The card for a folder with its own agent settings; true when a person said yes. */
-  private async passGate(): Promise<boolean> {
-    const found = this.gate;
-    if (!found) return true;
-    const list = found.map((f) => `- ${f.path}: ${f.what}`).join('\n');
-    const decision = await this.ask({
+  /** The settings no longer hold what was approved (or can't be checked). */
+  private settingsMoved(): boolean {
+    return agentSettingsState(this.root) !== this.approvedSettings;
+  }
+
+  /**
+   * The card for a folder with its own agent settings. 'yes' when there are
+   * none, a yes is remembered for exactly these, or a person says yes now;
+   * 'problem' when they can't be checked (never started in); 'no' otherwise.
+   * After a yes they are read again, and a change made while the card was up
+   * is asked about afresh (safety review, round 3).
+   */
+  private async passGate(): Promise<'yes' | 'no' | 'problem'> {
+    let now = this.settingsNow();
+    for (let tries = 0; tries < 3; tries++) {
+      if (now.problem) return 'problem';
+      if (!now.found.length) {
+        this.approvedSettings = now.state;
+        return 'yes';
+      }
+      if (now.key && this.opts.consent.has(now.key)) {
+        this.approvedSettings = now.state;
+        return 'yes';
+      }
+      const found = now.found;
+      const list = found.map((f) => `- ${f.path}: ${f.what}`).join('\n');
+      const decision = await this.ask({
+        requestId: randomUUID(),
+        // `setup`: always a person's yes, never with nobody watching, never earnable (core prompt.ts, autonomy.ts).
+        kind: 'setup',
+        intention: `Start ${this.launch.name} in a folder with its own agent settings`,
+        target: `${this.launch.id}:${found.map((f) => f.path).join(',')}`,
+        detail:
+          `This folder has settings ${this.launch.name} reads when it starts. They can stop it asking before it acts, ` +
+          `give it more tools, or run commands as it starts:\n${list}\n\n` +
+          'Say yes only if you trust whoever wrote them. Lobstack still asks about what the agent asks it about, ' +
+          `and remembers your yes for ${this.spec.project?.name ?? 'this folder'} until these files change.`,
+        readOnly: false,
+        irreversible: true,
+        canRememberForSession: false,
+        server: this.server,
+        origin: 'outside_agent',
+        args: { files: found.map((f) => f.path) },
+      });
+      if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') return 'no';
+      const after = this.settingsNow();
+      if (after.key === now.key && after.state === now.state) {
+        this.approvedSettings = now.state;
+        if (now.key) this.opts.consent.grant(now.key);
+        return 'yes';
+      }
+      now = after;
+    }
+    return 'no';
+  }
+
+  /** The plain message for settings that can't be checked. */
+  private settingsProblemMessage(problem: string | null): string {
+    return `${this.launch.name} won’t run in this folder: its agent settings can’t be checked, because ${problem ?? 'they can’t be read'}. Change that, then send your message again.`;
+  }
+
+  /** A setup card; true on a yes. `setup`: a person's yes, never with nobody watching, never earned. */
+  private async setupCard(intention: string, target: string, detail: string, irreversible: boolean): Promise<boolean> {
+    const d = await this.ask({
       requestId: randomUUID(),
-      // `setup`: always a person's yes, never with nobody watching, never earnable (core prompt.ts, autonomy.ts).
       kind: 'setup',
-      intention: `Start ${this.launch.name} in a folder with its own agent settings`,
-      target: `${this.launch.id}:${found.map((f) => f.path).join(',')}`,
-      detail:
-        `This folder has settings ${this.launch.name} reads when it starts. They can stop it asking before it acts, ` +
-        `give it more tools, or run commands as it starts:\n${list}\n\n` +
-        'Say yes only if you trust whoever wrote them. Lobstack still asks about what the agent asks it about.',
+      intention,
+      target,
+      detail,
       readOnly: false,
-      irreversible: true,
+      irreversible,
       canRememberForSession: false,
       server: this.server,
       origin: 'outside_agent',
-      args: { files: found.map((f) => f.path) },
+      args: null,
     });
-    if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') return false;
-    this.gate = null;
-    this.approvedSettings = agentSettingsState(this.root);
+    return d?.decision === 'approve_once' || d?.decision === 'approve_for_session';
+  }
+
+  /**
+   * Say something in the conversation as the turn's answer: a next step, in
+   * plain words, never a stack trace. The raw detail, when there is one, goes
+   * on a step of its own where whoever needs it can read it.
+   */
+  private say(text: string, detail?: unknown): void {
+    if (detail !== undefined) {
+      const id = `lobstack_status_${randomUUID().slice(0, 8)}`;
+      const stderr = this.proc?.stderr ?? '';
+      this.emit({ type: 'tool_start', toolCallId: id, server: 'local', tool: 'agent_status', args: { agent: this.launch.id } });
+      this.emit({ type: 'tool_end', toolCallId: id, ok: false, result: `${describe(detail)}${stderr ? `\n${stderr}` : ''}`.slice(0, MAX_RESULT_CHARS), error: plain(detail) });
+    }
+    this.emit({ type: 'text_delta', text });
+    this.emit({ type: 'message', text });
+    this.emit({ type: 'idle' });
+  }
+
+  /** Install, network, settings: each settled once, in that order. False when the turn already said why it stops. */
+  private async settleSetup(): Promise<boolean> {
+    const name = this.launch.name;
+    if (this.launch.installed === false) {
+      const inst = this.launch.install;
+      if (!inst) {
+        const url = this.launch.installHelp?.url;
+        this.say(`${name} isn’t installed on this computer yet. ${url ? `Install it from ${url}, then` : 'Install it, then'} send your message again.`);
+        return false;
+      }
+      const yes = await this.setupCard(
+        `Install ${name} (about ${inst.sizeMb} MB)`,
+        `install:${this.launch.id}`,
+        `Lobstack downloads ${inst.what} from npm into its own folder and runs it from there. ${name} signs in with your own account; Lobstack never sees your password.`,
+        false,
+      );
+      if (!yes) {
+        this.say(`${name} isn’t installed yet. Send your message again when you’d like to install it, or pick another model for this agent.`);
+        return false;
+      }
+      try {
+        await inst.run();
+        this.launch.installed = true;
+      } catch (err) {
+        this.say(`Installing ${name} didn’t finish. Check your internet connection, then send your message again to try again.`, err);
+        return false;
+      }
+    }
+    const project = this.spec.project;
+    if (project?.networkLimited) {
+      const key = this.networkConsentKey;
+      if (!this.opts.consent.has(key)) {
+        const yes = await this.setupCard(
+          `Run ${name} in ${project.name}`,
+          `network:${this.launch.id}:${project.key}`,
+          `${name} runs its own commands, so ${project.name}'s allowed-sites list doesn't apply to it. ` +
+            `Lobstack still asks before it changes things, and remembers this yes for ${project.name}.`,
+          true,
+        );
+        if (!yes) {
+          this.say(`${name} won’t run in ${project.name} without your yes, because it runs its own commands outside the project’s allowed-sites list. Send your message again to be asked, or pick a Lobstack model for this agent.`);
+          return false;
+        }
+        this.opts.consent.grant(key);
+      }
+    }
+    const gate = await this.passGate();
+    if (gate === 'problem') {
+      this.say(this.settingsProblemMessage(agentSettingsProblem(this.root)));
+      return false;
+    }
+    if (gate === 'no') {
+      this.say(`${name} didn’t start: this folder has its own agent settings, and they weren’t approved. Send your message again to be asked again.`);
+      return false;
+    }
     return true;
   }
+
+  /**
+   * The agent asked to be signed in. One card; then its own sign-in -- in the
+   * browser when the agent opens it itself, in the app's terminal panel when
+   * it is a terminal sign-in. Lobstack never sees the password. True when the
+   * agent says it is signed in and the turn can be tried again.
+   */
+  private async signIn(): Promise<boolean> {
+    const name = this.launch.name;
+    const isTerminal = (m: acp.AuthMethod): boolean => (m as { type?: string }).type === 'terminal';
+    const agentWay = this.authMethods.find((m) => !isTerminal(m));
+    if (agentWay) {
+      // The card names the agent from our catalogue, never the agent's own words for its method.
+      const yes = await this.setupCard(`Sign in to ${name}`, `signin:${this.launch.id}`, `${name} opens its own sign-in. You sign in there with your own account; Lobstack never sees your password.`, false);
+      if (!yes) {
+        this.say(`${name} needs you to sign in before it can work. Send your message again when you’re ready.`);
+        return false;
+      }
+      try {
+        await withTimeout(this.conn!.agent.request('authenticate', { methodId: agentWay.id }), 10 * 60_000, `Signing in to ${name}`);
+        return true;
+      } catch (err) {
+        this.say(`Signing in to ${name} didn’t finish. Send your message again to try again.`, err);
+        return false;
+      }
+    }
+    /*
+     * A terminal sign-in: only one the catalogue knows, run with the agent's
+     * own program from the catalogue. Whatever command the agent names in
+     * `_meta['terminal-auth']` is ignored, and the card shows exactly what
+     * will be typed.
+     */
+    const known = this.launch.terminalSignIn ?? [];
+    const pick = this.authMethods
+      .filter(isTerminal)
+      .map((m) => (m as { args?: unknown }).args)
+      .find((a): a is string[] => Array.isArray(a) && known.some((k) => k.length === a.length && k.every((x, i) => x === a[i])));
+    // A cmd.exe line built for starting the agent isn't one to type into the terminal: only the program itself is.
+    const typeable = Boolean(this.launch.program) || !this.launch.windowsVerbatimArguments;
+    if (pick && this.spec.openTerminal && typeable) {
+      const command = this.launch.program ?? this.launch.command;
+      const args = [...(this.launch.programArgs ?? []), ...pick];
+      const shown = [command, ...args].map((a) => (/^[A-Za-z0-9_\/.:=@+-]+$/.test(a) ? a : JSON.stringify(a))).join(' ');
+      const yes = await this.setupCard(
+        `Sign in to ${name}`,
+        `signin:${this.launch.id}`,
+        `${name} signs in in Lobstack’s terminal panel, with this command:\n${shown}\n\nYou sign in there with your own account; Lobstack never sees your password.`,
+        false,
+      );
+      if (!yes) {
+        this.say(`${name} needs you to sign in before it can work. Send your message again when you’re ready.`);
+        return false;
+      }
+      const opened = await this.spec.openTerminal(command, args, `Sign in to ${name}`).catch(() => false);
+      await this.stopAgent();
+      this.say(
+        opened
+          ? `Finish signing in to ${name} in the terminal panel, then send your message again.`
+          : `${name} needs you to sign in. Open ${name} once on this computer and sign in, then send your message again.`,
+      );
+      return false;
+    }
+    this.say(`${name} needs you to sign in. Open ${name} once on this computer and sign in, then send your message again.`);
+    return false;
+  }
+
 
   /* ---------------- turns ---------------- */
 
@@ -1187,32 +1585,44 @@ class AcpSession implements RuntimeSession {
      * pick them up. Changed: the same card before anything more runs, and
      * on a no the agent is stopped.
      */
-    if (this.conn && agentSettingsState(this.root) !== this.approvedSettings) {
-      this.gate = agentSettingsIn(this.root);
-      if (this.gate.length === 0) this.gate = null;
-      if (this.gate && !(await this.passGate())) {
-        this.emit({ type: 'error', message: `${this.launch.name} was stopped: this folder's agent settings changed, and the change was not approved.` });
+    if (this.conn && this.settingsMoved()) {
+      const gate = await this.passGate();
+      if (gate !== 'yes') {
         await this.stopAgent();
+        this.say(
+          gate === 'problem'
+            ? this.settingsProblemMessage(agentSettingsProblem(this.root))
+            : `${this.launch.name} was stopped: this folder’s agent settings changed, and the change wasn’t approved. Send your message again to be asked again.`,
+        );
         return;
       }
-      this.approvedSettings = agentSettingsState(this.root);
     }
 
     if (!this.conn) {
-      // What is there now, not what was there when the session opened.
-      const now = agentSettingsIn(this.root);
-      this.gate = now.length ? now : null;
-      if (!(await this.passGate())) {
-        this.emit({
-          type: 'error',
-          message: `${this.launch.name} was not started: this folder has its own agent settings, and they were not approved.`,
-        });
+      if (this.startProblem) {
+        const was = this.startProblem;
+        this.startProblem = null;
+        this.say(`${this.launch.name} couldn’t start: ${plain(was)} Send your message again to try again.`, was);
         return;
       }
+      if (!(await this.settleSetup())) return;
       try {
         await this.start();
+        if (this.settingsMoved()) {
+          // Changed after the yes, as it started: it may have read them. Stopped before it does anything.
+          await this.stopAgent();
+          this.say(`${this.launch.name} was stopped: this folder’s agent settings changed as it started. Send your message again to be asked about them.`);
+          return;
+        }
+        if (this.pendingKey) this.opts.consent.mapSession(this.pendingKey, this.acpId);
       } catch (err) {
-        if (!this.closed) this.emit({ type: 'error', message: `${this.launch.name}: ${describe(err)}` });
+        await this.stopAgent();
+        if (this.closed) return;
+        if (needsSignIn(err)) {
+          this.say(`${this.launch.name} needs you to sign in. Open ${this.launch.name} once on this computer and sign in, then send your message again.`, err);
+          return;
+        }
+        this.say(`${this.launch.name} couldn’t start: ${plain(err)} Send your message again to try again.`, err);
         return;
       }
     }
@@ -1232,7 +1642,15 @@ class AcpSession implements RuntimeSession {
     }
 
     try {
-      const res = await this.conn!.agent.request('session/prompt', { sessionId: this.acpId, prompt: blocks });
+      let res: acp.PromptResponse;
+      try {
+        res = await this.conn!.agent.request('session/prompt', { sessionId: this.acpId, prompt: blocks });
+      } catch (err) {
+        // Signed out, or never signed in: the agent's own sign-in, then the same turn once more.
+        if (!needsSignIn(err) || this.closed) throw err;
+        if (!(await this.signIn())) return;
+        res = await this.conn!.agent.request('session/prompt', { sessionId: this.acpId, prompt: blocks });
+      }
       if (this.turnFailed) {
         this.emit({ type: 'error', message: this.turnFailed });
         return;
@@ -1253,9 +1671,14 @@ class AcpSession implements RuntimeSession {
         this.emit({ type: 'idle' });
         return;
       }
-      const stderr = this.proc?.stderr ?? '';
-      const tail = stderr ? `\n${stderr.split('\n').slice(-5).join('\n')}` : '';
-      this.emit({ type: 'error', message: `${this.launch.name}: ${describe(err)}${tail}` });
+      if (needsSignIn(err)) {
+        this.say(`${this.launch.name}’s sign-in has expired. Send your message again to sign in.`, err);
+        return;
+      }
+      // Stopped unexpectedly: restart on the next message, picking the conversation up where the agent can.
+      this.resumeFrom = this.acpId || null;
+      this.say(`${this.launch.name} stopped unexpectedly. Send your message again to restart it.`, err);
+      await this.stopAgent();
     }
   }
 
@@ -1397,7 +1820,7 @@ class AcpSession implements RuntimeSession {
       const yes = optionFor(p.options, { decision: 'approve_once' });
       return yes ? { outcome: { outcome: 'selected', optionId: yes } } : reject();
     }
-    if (refusalFor(merged, this.root)) return reject();
+    if (refusalFor(merged, this.root, this.opts.protectedRoots ?? [])) return reject();
     const ask = toPermissionAsk(randomUUID(), merged, { root: this.root, server: this.server, canUndo: this.canUndo });
     const decision = await this.ask(ask);
     // Released (the turn was cancelled, or the session closed): what ACP says to send then.
@@ -1476,7 +1899,7 @@ class AcpSession implements RuntimeSession {
     if (!rel || rel.split('/')[0]?.toLowerCase() === '.git') {
       throw acp.RequestError.invalidParams(undefined, 'Only files in the working copy can be read.');
     }
-    const abs = join(realpathSync(this.root), ...rel.split('/'));
+    const abs = join(realLocation(this.root), ...rel.split('/'));
     if (!existsSync(abs)) throw acp.RequestError.resourceNotFound(rel);
     const size = statSync(abs).size;
     if (size > MAX_READ_BYTES) {
@@ -1513,7 +1936,9 @@ class AcpSession implements RuntimeSession {
     const body = await detailForCall(tool, args, rel);
     if (!body.ok) throw acp.RequestError.invalidParams(undefined, body.error);
 
-    const settings = isAgentSettingsPath(rel);
+    const settings = touchesAgentSettings(this.root, p.path, agentSettingsLinks(this.root));
+    const shared = hasOtherNames(realLocation(isAbsolute(p.path) ? p.path : resolve(this.root, p.path)));
+    if (shared && settings) throw acp.RequestError.invalidParams(undefined, 'That agent settings file has another name elsewhere (a hard link), so a change to it can’t be checked.');
     let current: string | null = null;
     try {
       current = readFileSync(join(realLocation(this.root), ...rel.split('/')), 'utf8');
@@ -1522,7 +1947,8 @@ class AcpSession implements RuntimeSession {
     }
     const shown = this.approvedWrites.get(rel) ?? [];
     // Never licensed by another card: a change to agent settings is always its own `setup` yes.
-    const at = settings ? -1 : shown.findIndex((e) => matchesApproved(e, current, p.content));
+    // Nor is a file with another name elsewhere: what it changes there was never on the card.
+    const at = settings || shared ? -1 : shown.findIndex((e) => matchesApproved(e, current, p.content));
     if (at >= 0) {
       shown.splice(at, 1);
     } else {
@@ -1534,10 +1960,10 @@ class AcpSession implements RuntimeSession {
         target: targetForCall(tool, tool.name, args),
         detail: body.detail,
         readOnly: false,
-        irreversible: settings || tool.irreversible === true || !this.canUndo,
-        canRememberForSession: true,
+        irreversible: settings || shared || tool.irreversible === true || !this.canUndo,
+        canRememberForSession: !shared,
         server: this.server,
-        args,
+        args: shared ? { ...args, hardLinked: true } : args,
       });
       if (decision?.decision === 'simulate') return {};
       if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') {
@@ -1613,6 +2039,7 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     ...options,
     permissionTimeoutMs: options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS,
     startTimeoutMs: options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS,
+    consent: new ConsentStore(options.consentFile, options.consentKey),
   };
   const live = new Set<AcpSession>();
   const capabilities: RuntimeCapabilities = { images: false, imageMediaTypes: [], effort: false };
@@ -1642,11 +2069,11 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     reapLeftovers(opts.pidFile);
   }
 
-  async function open(spec: StartSessionSpec, resumeFrom: string | null): Promise<AcpSession> {
+  async function open(spec: StartSessionSpec, resumeFrom: string | null, pendingKey: string | null = null): Promise<AcpSession> {
     reap();
     const launch = await launchFor(spec);
     const { root, owned } = rootFor(spec);
-    const session = new AcpSession(launch, spec, root, owned, opts, (s) => live.delete(s), resumeFrom);
+    const session = new AcpSession(launch, spec, root, owned, opts, (s) => live.delete(s), resumeFrom, pendingKey);
     live.add(session);
     try {
       return await session.prepare();
@@ -1691,7 +2118,13 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
       if (!agent || !inner || agent !== outsideAgentId(spec.model)) {
         throw new Error('That conversation was with a different outside agent, so a new one starts.');
       }
-      if (inner.startsWith('pending-')) throw new Error('That conversation never started its agent, so a new one starts.');
+      if (inner.startsWith('pending-')) {
+        // Started after a card: picked up by the agent's own id behind it, under the same id we handed out.
+        const key = inner.slice('pending-'.length);
+        const real = opts.consent.sessionFor(key);
+        if (!real) throw new Error('That conversation never started its agent, so a new one starts.');
+        return open(spec, real, key);
+      }
       return open(spec, inner);
     },
   };
