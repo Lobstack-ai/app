@@ -118,6 +118,7 @@ import { bindRepoForBot, buildSetupTools, writableConnectors } from './setupTool
 import { gitMissingMessage } from './git.js';
 import type { SecretVault } from './vault.js';
 import { redact, redactValue } from './vault.js';
+import { mayMoveMoney, outsideAgentRefusal } from './outsideAgentGuards.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
 import type { LoginVault } from './logins.js';
@@ -1641,6 +1642,14 @@ export class Orchestrator {
     };
   }
 
+  /** The Undo snapshot an engine may take before a turn, when the run has a working copy to snapshot. */
+  private beforeChangeFor(worktree: { path: string } | null, current: () => ActiveRun): { beforeChange?: () => Promise<unknown> } {
+    const checkpoints = this.opts.checkpoints;
+    if (!worktree || !checkpoints) return {};
+    const path = worktree.path;
+    return { beforeChange: () => checkpoints.begin(current().runId, path) };
+  }
+
   /** What this agent's engine can be handed: an outside agent's, or the daemon's (runtime multiplex.ts). */
   private capabilitiesOf(bot: Bot | undefined): RuntimeCapabilities {
     return (bot && this.runtime.capabilitiesFor?.(bot.modelPolicy.primary)) || this.runtime.capabilities;
@@ -2060,6 +2069,9 @@ export class Orchestrator {
     active: ActiveRun,
     toolAllowlist?: string[],
   ): Promise<LiveSession> {
+    /* An outside agent where it cannot keep this repository's promises does not start (outsideAgentGuards.ts). */
+    const refusal = outsideAgentRefusal(bot, this.store);
+    if (refusal) throw new Error(refusal);
     /* Before any await: the key must describe the state the tools below are built from. */
     const openedWith = this.capabilityKey(bot, active);
 
@@ -2624,6 +2636,10 @@ export class Orchestrator {
       runId: () => current().runId,
       // Read per call, like everything about "the run doing this".
       onConnectorResult: (r: ConnectorResult) => this.captureConnectorMedia(current(), r),
+      /* Undo for an outside agent, which changes files with its own tools (StartSessionSpec.beforeChange). */
+      ...this.beforeChangeFor(worktree, current),
+      /* Secrets out of a file an outside agent reads through the engine, as out of every local tool's result. */
+      redact: (text: string) => redact(text),
       /*
        * A read the agent's own rules are stricter about is asked about, so the
        * rules decide it (StartSessionSpec.askAboutRead). Read from the store
@@ -3035,7 +3051,7 @@ export class Orchestrator {
          * the result is judged as a read.
          */
         const asked = event.ask.toolCallId ? active.openToolSteps.get(event.ask.toolCallId) : undefined;
-        if (asked && isWriteReply(event.ask, { movesMoney: movesMoney(event.ask.server) || event.ask.kind === 'payment', publishes: publishesPublicly(event.ask.server) })) {
+        if (asked && isWriteReply(event.ask, { movesMoney: mayMoveMoney(event.ask), publishes: publishesPublicly(event.ask.server) })) {
           asked.writeReply = true;
         }
         this.handlePermission(key, active, event.ask);
@@ -3082,7 +3098,7 @@ export class Orchestrator {
     const remembered = live.sessionRules;
 
     // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
-    const money = movesMoney(ask.server) || ask.kind === 'payment';
+    const money = mayMoveMoney(ask);
     // Publishing connectors: no "Always allow", and never earned, like money.
     const publishes = publishesPublicly(ask.server);
     const outcome = this.policyFor(bot.id, active, ask, remembered);
@@ -3341,7 +3357,7 @@ export class Orchestrator {
      */
     return applyTaint(this.basePolicyFor(botId, active, ask, remembered), ask, {
       taint: this.taintOf(active),
-      movesMoney: movesMoney(ask.server) || ask.kind === 'payment',
+      movesMoney: mayMoveMoney(ask),
       publishes: publishesPublicly(ask.server),
     });
   }
@@ -3373,8 +3389,8 @@ export class Orchestrator {
       toolsOff: bot.toolsOff ?? null,
       serverLabel,
       unattended: active.unattended,
-      // Money connectors (PayPal, Stripe, Coinbase): every change asks, every time.
-      movesMoney: movesMoney(ask.server),
+      // Money connectors (PayPal, Stripe, Coinbase), and every outside agent's MCP call: every change asks, every time.
+      movesMoney: mayMoveMoney(ask),
       // Publishing connectors (Typefully, Buffer, Webflow): the same rule, for the same reason.
       publishes: publishesPublicly(ask.server),
       computerGrant: ask.kind === 'computer' && (this.computerGrants.get(`${bot.id}\u0000${redact(ask.target)}`) ?? 0) > Date.now(),
@@ -3469,7 +3485,7 @@ export class Orchestrator {
   private earnedFor(botId: Id, ask: PermissionAsk): { id: string; attendedOnly: boolean } | null {
     try {
       if (redact(ask.target) !== ask.target) return null;
-      const shape = shapeOfAsk(ask, movesMoney(ask.server) || ask.kind === 'payment', publishesPublicly(ask.server));
+      const shape = shapeOfAsk(ask, mayMoveMoney(ask), publishesPublicly(ask.server));
       const grant = this.store.grants.live(botId, shape.key);
       if (!grant) return null;
       const record = this.store.trust.get(botId, shape.key);
@@ -3925,7 +3941,8 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
   let fingerprint: string | null = null;
   if (detailJson) {
     try {
-      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown };
+      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown; movesMoney?: unknown };
+      if (parsed.movesMoney === true) return null;
       if (typeof parsed.server === 'string') server = parsed.server;
       if (typeof parsed.fingerprint === 'string') fingerprint = parsed.fingerprint;
     } catch {

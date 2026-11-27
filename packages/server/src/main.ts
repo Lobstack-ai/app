@@ -1,5 +1,5 @@
 import { usePersonZoneFile } from './routines.js';
-import type { Connector } from '@harness/core';
+import { OUTSIDE_AGENT_PREFIX, type Connector } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
 import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
@@ -8,7 +8,7 @@ import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createRuntime, setConnectorResultFilter } from '@harness/runtime';
+import { createAcpRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
 import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
@@ -226,6 +226,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       baseUrl: resolved.baseUrl,
       vendor: resolved.vendor,
     }),
+    /*
+     * Outside agents (Claude Code, Codex, Hermes, ...), picked per agent in
+     * its model picker: their sessions go to the ACP engine, everything else
+     * to the engine above. See runtime acp.ts and multiplex.ts.
+     */
+    [{ prefix: OUTSIDE_AGENT_PREFIX, runtime: createAcpRuntime({ clientName: config.product.id, clientVersion: DAEMON_VERSION, agents: () => [], workDir: join(config.sessionDir, 'acp'), pidFile: join(config.sessionDir, 'acp-agents.json') }) }],
   );
 
   runtime.webSearch = webSearchAccess(resolved);
