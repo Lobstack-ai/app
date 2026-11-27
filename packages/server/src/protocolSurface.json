@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "methods": [
     "approval.decide",
     "approval.history",
@@ -105,6 +105,8 @@
     "message.send",
     "metrics.agent",
     "metrics.workspace",
+    "outsideAgents.consents.forget",
+    "outsideAgents.consents.list",
     "pack.export",
     "pack.import",
     "pack.preview",

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { delimiter, join } from 'node:path';
 import type { AgentRuntime } from '@harness/core';
-import { OutsideAgentCatalog, createAcpRuntime, npmBeside } from '@harness/runtime';
+import { ConsentStore, OutsideAgentCatalog, createAcpRuntime, npmBeside } from '@harness/runtime';
 
 import { bundledNodeDir, npxCommand } from './connectors/manager.js';
 import type { SecretVault } from './vault.js';
@@ -40,12 +40,26 @@ export function outsideAgentRuntime(
     workDir: join(dataDir, 'acp'),
     pidFile: join(dataDir, 'acp-agents.json'),
     // A yes given once (a network-limited project, a folder's own agent settings) is not asked again.
-    consentFile: join(dataDir, 'acp-consents.json'),
+    consentFile: outsideAgentConsentFile(dataDir),
     // Each yes signed with a key from the vault, so one written by anything else isn't a yes (safety review, round 3, S4).
     ...(guard.consentKey ? { consentKey: guard.consentKey } : {}),
     // Lobstack's own data: an outside agent's change there is refused, with no card.
     protectedRoots: guard.protectedRoots ?? [dataDir],
   });
+}
+
+/** Where outside agents' remembered yeses are kept: the engine's file, and the one Settings lists. */
+export function outsideAgentConsentFile(dataDir: string): string {
+  return join(dataDir, 'acp-consents.json');
+}
+
+/**
+ * The same remembered yeses the engine reads, for Settings to list and
+ * forget (rpcOutsideAgents.ts). The store reads its file on every call, so a
+ * Forget here is what the engine sees the next time an agent starts.
+ */
+export function outsideAgentConsents(dataDir: string, consentKey: Buffer): ConsentStore {
+  return new ConsentStore(outsideAgentConsentFile(dataDir), consentKey);
 }
 
 /**

@@ -102,6 +102,8 @@ export interface AcpAgentLaunch {
   id: string;
   /** What the model picker shows, e.g. "Claude Code (your login)". */
   name: string;
+  /** Whose account it runs on ("Anthropic"), for the picker's "Runs on your own Anthropic account" (ModelDescriptor.ownAccountVendor). */
+  vendor?: string;
   command: string;
   args: readonly string[];
   /** Pass `args` to the program exactly as given (Windows: a `cmd.exe /s /c` line built and quoted by the caller). */
@@ -2106,6 +2108,10 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
         outputUsdPerMTok: 0,
         cachedInputUsdPerMTok: 0,
         outsideAgent: true,
+        // What the picker says instead of a tier and a $0 rate: whose account pays.
+        ...(a.vendor ? { ownAccountVendor: a.vendor } : {}),
+        // Not here yet, and one card installs it: the picker says so.
+        ...(a.installed === false && a.install ? { installsOnFirstUse: true } : {}),
       }));
     },
     async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {

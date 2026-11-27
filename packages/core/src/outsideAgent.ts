@@ -39,3 +39,52 @@ export function outsideAgentModel(agentId: string): string {
 export function engineRouteKey(model: string | null | undefined): string {
   return isOutsideAgentModel(model) ? model! : 'default';
 }
+
+/*
+ * What an outside agent costs, in the words every surface uses (Brandon,
+ * 2026-11-27). Lobstack doesn't bill it -- the person's own account with the
+ * agent's maker does -- so no tier and no "$0.00" is ever shown for one: zero
+ * would read as free, and it isn't.
+ */
+
+/** The line under an outside agent in a model picker: "Runs on your own Anthropic account". */
+export function ownAccountLine(vendor?: string | null): string {
+  const v = vendor?.trim();
+  return v ? `Runs on your own ${v} account` : 'Runs on your own account';
+}
+
+/** In a cost column, for an outside agent's usage that has no figure of its own. */
+export const OWN_ACCOUNT_COST = 'Your own account';
+
+/** The short hint for one that Lobstack installs the first time it is used. */
+export const INSTALLS_ON_FIRST_USE = 'installs on first use';
+
+/**
+ * One yes a person gave an outside agent that is remembered, as Settings ›
+ * Permissions › Outside agents lists it (`outsideAgents.consents.list`).
+ * Display fields only: never the stored key, the content hash it carries, or
+ * the signature.
+ */
+export interface OutsideAgentConsent {
+  /** Opaque, stable while the yes is remembered; what `outsideAgents.consents.forget` takes. */
+  id: string;
+  /**
+   * `settings`: it may start in this project with the project's own agent
+   * settings, exactly as they were. `network`: it may run in this project
+   * although the project limits which sites its commands reach.
+   */
+  kind: 'settings' | 'network';
+  /** The agent's name from the catalogue ("Claude Code"), or its id for one no longer listed. */
+  agentName: string;
+  /** The repository's name, or "<agent>’s folder" for an agent with no repository. */
+  place: string;
+  /** When the yes was given (ISO), or null when it can't be read. */
+  at: string | null;
+}
+
+/** The sentence a remembered yes is listed with: "Claude Code may start in my-repo with its project settings". */
+export function consentSentence(c: Pick<OutsideAgentConsent, 'kind' | 'agentName' | 'place'>): { before: string; place: string; after: string } {
+  return c.kind === 'settings'
+    ? { before: `${c.agentName} may start in `, place: c.place, after: ' with its project settings' }
+    : { before: `${c.agentName} may run in `, place: c.place, after: ' outside your allowed sites' };
+}

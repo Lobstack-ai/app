@@ -215,6 +215,16 @@ describe('what is installed', () => {
     expect(all['copilot']).toMatchObject({ installed: false, install: { what: '@github/copilot@1.0.114' } });
     expect(all['hermes']).toMatchObject({ installed: false, installHelp: { url: 'https://hermes-agent.nousresearch.com' } });
     expect(all['hermes']!.install).toBeUndefined();
+    // Whose account each runs on, for the picker; none for an agent that takes any provider.
+    expect(Object.fromEntries(['claude-code', 'codex', 'gemini', 'copilot', 'cursor', 'hermes', 'opencode'].map((id) => [id, all[id]!.vendor ?? null]))).toEqual({
+      'claude-code': 'Anthropic',
+      codex: 'OpenAI',
+      gemini: 'Google',
+      copilot: 'GitHub',
+      cursor: 'Cursor',
+      hermes: null,
+      opencode: null,
+    });
     expect(ran()).toEqual([]);
   });
 

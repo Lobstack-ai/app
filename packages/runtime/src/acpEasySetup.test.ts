@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentRuntime, LocalToolSpec, PermissionAsk, PermissionDecision, RuntimeEvent, RuntimeSession, StartSessionSpec } from '@harness/core';
 
 import { createAcpRuntime, type AcpAgentLaunch } from './acp.js';
-import { ConsentStore, contentHash } from './acpConsent.js';
+import { ConsentStore, contentHash, parseConsentKey } from './acpConsent.js';
 
 /**
  * Easy setup (Brandon, 2026-11-22: "Let the agents run. Do what's best and
@@ -166,6 +166,81 @@ describe('a yes is asked once and remembered', () => {
     expect(c.revoke('network:repo:r1')).toBe(1);
     expect(c.has('network:repo:r1:f')).toBe(false);
     expect(c.has('network:repo:r2:f')).toBe(true);
+  });
+});
+
+describe('a remembered yes can be listed and forgotten (Settings › Permissions › Outside agents)', () => {
+  it('lists only the yeses this store signed, with when; a forged entry is not one', () => {
+    const key = Buffer.alloc(32, 3);
+    const c = new ConsentStore(consentFile, key);
+    c.grant('settings:repo:r1:claude-code:abc123');
+    const raw = JSON.parse(readFileSync(consentFile, 'utf8')) as { grants: Record<string, string> };
+    raw.grants['network:repo:r9:codex:'] = `${new Date().toISOString()}|${'0'.repeat(64)}`;
+    writeFileSync(consentFile, JSON.stringify(raw));
+    const list = new ConsentStore(consentFile, key).list();
+    expect(list.map((x) => x.key)).toEqual(['settings:repo:r1:claude-code:abc123']);
+    expect(Date.parse(list[0]!.at)).not.toBeNaN();
+    // Another key reads none of them as a yes.
+    expect(new ConsentStore(consentFile, Buffer.alloc(32, 4)).list()).toEqual([]);
+  });
+
+  it('takes a key apart from the right, so a project key with a colon in it still reads', () => {
+    expect(parseConsentKey('network:repo:r1:codex:')).toEqual({ kind: 'network', project: 'repo:r1', agent: 'codex' });
+    expect(parseConsentKey('settings:bot:b7:claude-code:9f0e')).toEqual({ kind: 'settings', project: 'bot:b7', agent: 'claude-code' });
+    expect(parseConsentKey('network:root:C:\\work:hermes:ab')).toEqual({ kind: 'network', project: 'root:C:\\work', agent: 'hermes' });
+    expect(parseConsentKey('install:codex')).toBeNull();
+    expect(parseConsentKey('network:nothing')).toBeNull();
+  });
+
+  it('an exact revoke forgets one yes, not every key it is a prefix of', () => {
+    const c = new ConsentStore(consentFile, Buffer.alloc(32, 5));
+    // An unlimited list's network key ends in ':', so it is a prefix of a limited one's.
+    c.grant('network:repo:r1:f:');
+    c.grant('network:repo:r1:f:abcd');
+    expect(c.revoke('network:repo:r1:f:', true)).toBe(1);
+    expect(c.has('network:repo:r1:f:')).toBe(false);
+    expect(c.has('network:repo:r1:f:abcd')).toBe(true);
+  });
+
+  it('forgotten from another store on the same file: the next start asks again', async () => {
+    const consentKey = Buffer.alloc(32, 9);
+    const rt = createAcpRuntime({ agents: () => [launch()], consentFile, consentKey });
+    runtimes.push(rt);
+    const limited = spec({ project: { key: 'repo:r1', name: 'app', networkLimited: true, networkPolicy: 'p1' } });
+    expect((await turn(await rt.startSession(limited), 'hi')).asks.map((a) => a.kind)).toEqual(['setup']);
+    expect((await turn(await rt.startSession({ ...limited, threadId: 't2' }), 'hi')).asks).toEqual([]);
+
+    // What Settings holds: the same file and key, a different object.
+    const settings = new ConsentStore(consentFile, consentKey);
+    const [row] = settings.list();
+    expect(parseConsentKey(row!.key)).toEqual({ kind: 'network', project: 'repo:r1', agent: 'f' });
+    settings.revoke(row!.key, true);
+
+    // The engine reads the file on every check: asked again at once, no restart.
+    const after = await turn(await rt.startSession({ ...limited, threadId: 't3' }), 'hi');
+    expect(after.asks.map((a) => a.intention)).toEqual(['Run Fake in app']);
+  }, 30_000);
+});
+
+describe('in the model picker, an outside agent says whose account it runs on', () => {
+  it('carries the vendor and "installs on first use" from the catalogue, never a price', async () => {
+    const rt = createAcpRuntime({
+      agents: () => [
+        launch({ id: 'claude-code', name: 'Claude Code (your login)', vendor: 'Anthropic', installed: false, install: { sizeMb: 440, what: 'x@1', run: async () => {} } }),
+        launch({ id: 'hermes', name: 'Hermes Agent (your login)' }),
+        launch({ id: 'opencode', name: 'OpenCode (your login)', installed: false, installHelp: { url: 'https://opencode.ai' } }),
+      ],
+      consentFile,
+    });
+    runtimes.push(rt);
+    const models = await rt.models();
+    expect(models.map((m) => [m.id, m.ownAccountVendor ?? null, m.installsOnFirstUse ?? false])).toEqual([
+      ['acp:claude-code', 'Anthropic', true],
+      ['acp:hermes', null, false],
+      // Not ours to install: it says where to get it on first use, so the picker doesn't promise an install.
+      ['acp:opencode', null, false],
+    ]);
+    expect(models.every((m) => m.outsideAgent && m.inputUsdPerMTok === 0)).toBe(true);
   });
 });
 

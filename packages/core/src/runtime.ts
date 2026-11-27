@@ -581,6 +581,16 @@ export interface ModelDescriptor {
    * because Lobstack does not bill it, not because it is free.
    */
   outsideAgent?: boolean;
+  /**
+   * An outside agent's: whose account it runs on ("Anthropic" for Claude
+   * Code, "OpenAI" for Codex), from the catalogue (runtime acpAgents.ts), so
+   * the picker says "Runs on your own Anthropic account" rather than a tier
+   * and a $0 rate. Absent for one with no single vendor (Hermes, OpenCode):
+   * "Runs on your own account".
+   */
+  ownAccountVendor?: string;
+  /** An outside agent that isn't on this computer yet and that Lobstack installs, after a card, the first time it's used. */
+  installsOnFirstUse?: boolean;
 }
 
 export interface AuthStatus {

@@ -22,8 +22,9 @@
  * such a card (`pending-<id>`), so that conversation can be picked up again
  * after a restart like any other.
  *
- * Forgetting a yes: delete the file (or its entry). There is no screen for it
- * yet; see docs/outside-agents.md.
+ * Forgetting a yes: Settings › Permissions › Outside agents lists each one
+ * with a Forget button (server rpcOutsideAgents.ts), or delete the file (or
+ * its entry); see docs/outside-agents.md.
  */
 
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -101,10 +102,29 @@ export class ConsentStore {
     this.write(d);
   }
 
-  /** Forget every yes whose key starts with `prefix` (all of one project, say). */
-  revoke(prefix: string): number {
+  /**
+   * Every yes this store wrote and still holds, with when it was given. An
+   * entry it didn't write (or one that was changed) isn't a yes, so it isn't
+   * listed either.
+   */
+  list(): Array<{ key: string; at: string }> {
+    const grants = this.read().grants;
+    const out: Array<{ key: string; at: string }> = [];
+    for (const key of Object.keys(grants).sort()) {
+      const at = this.opened('grant', key, grants[key]);
+      if (at !== null) out.push({ key, at });
+    }
+    return out;
+  }
+
+  /**
+   * Forget every yes whose key starts with `prefix` (all of one project, say),
+   * or, with `exact`, the one yes with exactly that key: a network key for an
+   * unlimited list ends in `:`, so as a prefix it would take the others too.
+   */
+  revoke(prefix: string, exact = false): number {
     const d = this.read();
-    const gone = Object.keys(d.grants).filter((k) => k.startsWith(prefix));
+    const gone = Object.keys(d.grants).filter((k) => (exact ? k === prefix : k.startsWith(prefix)));
     for (const k of gone) delete d.grants[k];
     this.write(d);
     return gone.length;
@@ -123,6 +143,26 @@ export class ConsentStore {
 
 export const networkKey = (project: string, agent: string, list = ''): string => `network:${project}:${agent}:${list}`;
 export const settingsKey = (project: string, agent: string, hash: string): string => `settings:${project}:${agent}:${hash}`;
+
+/**
+ * A remembered yes's key taken apart, for a list a person reads: which kind,
+ * which project (`repo:<id>`, `bot:<id>`) and which agent. Read from the
+ * right, because the agent id and the hash never hold a colon and a project
+ * key may (`root:C:\work`). Null for a key that isn't one of these.
+ */
+export function parseConsentKey(key: string): { kind: 'network' | 'settings'; project: string; agent: string } | null {
+  const kind = key.startsWith('network:') ? 'network' : key.startsWith('settings:') ? 'settings' : null;
+  if (!kind) return null;
+  const rest = key.slice(kind.length + 1);
+  const lastCut = rest.lastIndexOf(':');
+  if (lastCut < 0) return null;
+  const head = rest.slice(0, lastCut);
+  const agentCut = head.lastIndexOf(':');
+  if (agentCut <= 0) return null;
+  const project = head.slice(0, agentCut);
+  const agent = head.slice(agentCut + 1);
+  return agent ? { kind, project, agent } : null;
+}
 
 /**
  * A hash of what the given places hold: every file's path and bytes. Two
