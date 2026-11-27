@@ -570,6 +570,35 @@ export const SANDBOXED_PAGE_CSP = [
   "frame-ancestors 'self' tauri: http://tauri.localhost https://tauri.localhost http://localhost:* http://127.0.0.1:*",
 ].join('; ');
 
+/**
+ * The policy for the browser-served control panel.
+ *
+ * The desktop shell has its own Tauri policy, but a UI opened directly from a
+ * daemon does not get that protection. Keep this policy here, next to the
+ * static response that uses it, so a new daemon-served page cannot silently
+ * lose its browser boundary.
+ *
+ * The UI is a bundled SPA: scripts, styles, fonts, workers and frames all come
+ * from this origin. User-visible previews use blob/data URLs, and the client
+ * connects back to the daemon over the same-origin WebSocket. No remote source
+ * is needed by the control panel itself.
+ */
+export const CONTROL_PANEL_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self' ws: wss: http://127.0.0.1:8787 http://localhost:8787",
+  "worker-src 'self' blob:",
+  "frame-src 'self' http://127.0.0.1:8787 http://localhost:8787",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 function serveStatic(
   root: string,
   pathname: string,
@@ -605,6 +634,7 @@ function serveStatic(
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
     'referrer-policy': 'no-referrer',
+    'content-security-policy': CONTROL_PANEL_CSP,
   });
 
   if (req.method === 'HEAD') {
