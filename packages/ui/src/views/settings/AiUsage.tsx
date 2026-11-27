@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatUsd, resetDay, WELCOME_CREDIT_USD, type LobstackBalance } from '@harness/core';
+import { formatUsd, ownAccountLine, resetDay, WELCOME_CREDIT_USD, type LobstackBalance } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { ProviderPanel } from '../../components/ProviderPanel.js';
 import { RoutingLimits } from '../../components/RoutingControls.js';
@@ -279,12 +279,21 @@ function ModelPricesGroup(): JSX.Element {
                       <span className="cell-model">{model.name}</span>
                       <span className="cell-id mono">{model.id}</span>
                     </td>
-                    <td>
-                      <span className="chip">{model.tier}</span>
-                    </td>
-                    <td className="table__right num">{formatUsd(model.inputUsdPerMTok)}</td>
-                    <td className="table__right num">{formatUsd(model.outputUsdPerMTok)}</td>
-                    <td className="table__right num">{formatUsd(model.cachedInputUsdPerMTok)}</td>
+                    {model.outsideAgent ? (
+                      // Not billed by Lobstack, so no tier and no $0.00 rate: whose account it runs on instead.
+                      <td colSpan={4} className="table__muted">
+                        {ownAccountLine(model.ownAccountVendor)}
+                      </td>
+                    ) : (
+                      <>
+                        <td>
+                          <span className="chip">{model.tier}</span>
+                        </td>
+                        <td className="table__right num">{formatUsd(model.inputUsdPerMTok)}</td>
+                        <td className="table__right num">{formatUsd(model.outputUsdPerMTok)}</td>
+                        <td className="table__right num">{formatUsd(model.cachedInputUsdPerMTok)}</td>
+                      </>
+                    )}
                   </tr>
                 ))
               )}

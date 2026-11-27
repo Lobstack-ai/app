@@ -18,6 +18,7 @@ import {
 } from '@harness/core';
 import { NumberField } from './NumberField.js';
 import { Select } from './Select.js';
+import { outsideAgentNote } from '../lib/modelNote.js';
 import './routing.css';
 
 /**
@@ -50,7 +51,9 @@ export function PresetPicker({
   const options = real.map((m) => ({
     value: m.id,
     label: m.name,
-    note: `${m.tier === 'light' ? 'fast' : m.tier === 'heavy' ? 'top tier' : 'mid tier'} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
+    note:
+      outsideAgentNote(m) ??
+      `${m.tier === 'light' ? 'fast' : m.tier === 'heavy' ? 'top tier' : 'mid tier'} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
   }));
   const blurb = (p: RoutingPreset): string => {
     const s = support[p];
