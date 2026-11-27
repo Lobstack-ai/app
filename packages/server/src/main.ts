@@ -8,7 +8,7 @@ import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createAcpRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
+import { createRuntime, setConnectorResultFilter } from '@harness/runtime';
 import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
@@ -38,6 +38,7 @@ import {
   upgradeByokCredential,
 } from './providers.js';
 import { RuntimeHost } from './runtimeHost.js';
+import { outsideAgentRuntime } from './outsideAgents.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
@@ -231,7 +232,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * its model picker: their sessions go to the ACP engine, everything else
      * to the engine above. See runtime acp.ts and multiplex.ts.
      */
-    [{ prefix: OUTSIDE_AGENT_PREFIX, runtime: createAcpRuntime({ clientName: config.product.id, clientVersion: DAEMON_VERSION, agents: () => [], workDir: join(config.sessionDir, 'acp'), pidFile: join(config.sessionDir, 'acp-agents.json') }) }],
+    [{ prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir) }],
   );
 
   runtime.webSearch = webSearchAccess(resolved);

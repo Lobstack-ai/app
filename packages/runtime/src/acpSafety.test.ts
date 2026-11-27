@@ -211,7 +211,7 @@ describe('C1: the agent never runs in the repository', () => {
     expect(agentLog()).not.toContain('PLANTED CODE RAN');
     const cwd = agentLog().find((l) => l.startsWith('cwd '))!.slice(4);
     expect(cwd.startsWith(dir)).toBe(false);
-    expect(agentLog()).toContain(`session/new ${dir} mcp=`);
+    expect(agentLog().some((l) => l.startsWith(`session/new ${dir} mcp=`))).toBe(true);
   }, 20_000);
 
   it('a temporary root it made is removed on close', async () => {

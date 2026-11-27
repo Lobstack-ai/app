@@ -92,6 +92,70 @@ const REVIEWED = {
   },
 };
 
+/**
+ * The outside-agent adapters (packages/runtime/src/adapters/<id>/lock.json):
+ * not in the installer and not in this repository's node_modules, but
+ * installed by the app from these pinned lockfiles onto the person's computer,
+ * on their yes, the first time they use that agent (runtime acpAdapters.ts).
+ * Audited from the lockfile, so a new package or a changed licence in an
+ * adapter's tree fails here before anybody installs it.
+ */
+const ADAPTER_DIR = 'packages/runtime/src/adapters';
+const ADAPTER_REVIEWED = {
+  '@anthropic-ai/claude-agent-sdk': {
+    licence: 'SEE LICENSE IN README.md',
+    verdict: 'proprietary, fetched by the person, not redistributed',
+    why: "Anthropic's Claude Agent SDK (it carries Claude Code). © Anthropic PBC, use under Anthropic's legal agreements (code.claude.com/docs/en/legal-and-compliance). Lobstack never ships it: npm installs it from the public registry onto the person's own computer when they choose Claude Code, and they sign in under those terms.",
+  },
+  '/^@anthropic-ai\\/claude-agent-sdk-(linux|darwin|win32)-(x64|arm64)(-musl)?$/': {
+    licence: 'SEE LICENSE IN LICENSE.md',
+    verdict: 'proprietary, fetched by the person, not redistributed',
+    why: 'The platform builds of @anthropic-ai/claude-agent-sdk, under the same terms.',
+  },
+  '@github/copilot': REVIEWED['@github/copilot'],
+  '/^@github\\/copilot-(linux|linuxmusl|darwin|win32)-(x64|arm64)$/': REVIEWED['/^@github\\/copilot-(linux|linuxmusl|darwin|win32)-(x64|arm64)$/'],
+};
+
+function adapterReviewFor(name) {
+  if (ADAPTER_REVIEWED[name]) return ADAPTER_REVIEWED[name];
+  for (const [key, entry] of Object.entries(ADAPTER_REVIEWED)) {
+    if (key.startsWith('/') && new RegExp(key.slice(1, -1)).test(name)) return entry;
+  }
+  return null;
+}
+
+/** Every package in every adapter lockfile, classified like a runtime package. */
+function auditAdapters() {
+  const dir = join(ROOT, ADAPTER_DIR);
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const id of readdirSync(dir).sort()) {
+    const lock = readJson(join(dir, id, 'lock.json'));
+    if (!lock?.packages) continue;
+    for (const [path, p] of Object.entries(lock.packages)) {
+      if (!path) continue;
+      const name = path.replace(/^.*node_modules\//, '');
+      const declared = typeof p.license === 'string' ? p.license : null;
+      const review = adapterReviewFor(name);
+      let status;
+      let label;
+      if (review) {
+        status = review.licence === declared ? 'reviewed' : 'fail';
+        label = status === 'reviewed' ? review.verdict : `licence changed since review: was ${JSON.stringify(review.licence)}, now ${JSON.stringify(declared)}`;
+      } else if (!declared) {
+        status = 'fail';
+        label = 'no licence declared in the lockfile';
+      } else {
+        const kind = classifyExpression(declared);
+        status = kind === 'permissive' ? 'permissive' : 'fail';
+        label = kind === 'permissive' ? declared : `${kind}: ${declared}`;
+      }
+      out.push({ adapter: id, name, version: p.version, declared, status, label });
+    }
+  }
+  return out;
+}
+
 /** Self-hosted fonts we ship, and their licence. A new font file fails until it is added here. */
 const FONTS = {
   'geist-': 'OFL-1.1 (Geist, Vercel)',
@@ -311,8 +375,10 @@ function main() {
   }
 
   const fonts = auditFonts();
+  const adapters = auditAdapters();
   const failures = [
     ...results.filter((r) => r.status === 'fail').map((r) => `${r.name}@${r.version}: ${r.label}`),
+    ...adapters.filter((a) => a.status === 'fail').map((a) => `adapter ${a.adapter}: ${a.name}@${a.version}: ${a.label}`),
     ...fonts.filter((f) => !f.licence).map((f) => `${f.file}: font with no reviewed licence (add it to FONTS)`),
   ];
 
@@ -323,7 +389,7 @@ function main() {
     const strip = ({ dir, ...rest }) => rest;
     console.log(
       JSON.stringify(
-        { runtime: results.map(strip), dev: dev?.map(strip) ?? null, fonts, missing: runtime.missing, failures },
+        { runtime: results.map(strip), dev: dev?.map(strip) ?? null, fonts, adapters, missing: runtime.missing, failures },
         null,
         2,
       ),
@@ -336,13 +402,20 @@ function main() {
     console.log(
       failures.length
         ? `${failures.length} runtime licence problem(s): ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? '; …' : ''}`
-        : `${results.length} runtime packages, ${reviewed} reviewed exceptions, ${fonts.length} fonts; nothing copyleft or unknown`,
+        : `${results.length} runtime packages, ${reviewed} reviewed exceptions, ${fonts.length} fonts, ${adapters.length} adapter packages (${adapters.filter((a) => a.status === 'reviewed').length} reviewed); nothing copyleft or unknown`,
     );
     process.exit(failures.length ? 1 : 0);
   }
 
   console.log(`\n  Runtime packages: ${results.length}\n`);
   for (const [label, names] of Object.entries(byLicence).sort((a, b) => b[1].length - a[1].length)) {
+    console.log(`  ${String(names.length).padStart(4)}  ${label}`);
+    if (LIST || names.length <= 3) for (const n of names.sort()) console.log(`          ${n}`);
+  }
+  console.log(`\n  Agent adapters (installed on first use from pinned lockfiles, not shipped): ${adapters.length} packages`);
+  const adapterLabels = {};
+  for (const a of adapters) (adapterLabels[a.label] ??= []).push(`${a.adapter}: ${a.name}@${a.version}`);
+  for (const [label, names] of Object.entries(adapterLabels).sort((a, b) => b[1].length - a[1].length)) {
     console.log(`  ${String(names.length).padStart(4)}  ${label}`);
     if (LIST || names.length <= 3) for (const n of names.sort()) console.log(`          ${n}`);
   }

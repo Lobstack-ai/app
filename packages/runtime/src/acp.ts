@@ -88,6 +88,7 @@ import {
   type TurnOptions,
 } from '@harness/core';
 
+import { AcpToolHost } from './acpTools.js';
 import { callFingerprint, detailForCall, intentionForCall, targetForCall } from './wire.js';
 
 /* ------------------------------------------------------------------ */
@@ -152,18 +153,6 @@ export interface AcpRuntimeOptions {
    * after a daemon that died can kill what that one left behind. Absent: not kept.
    */
   pidFile?: string;
-  /**
-   * Our own tools for the agent, served as a local stdio MCP server. Called
-   * once per session; null when there is nothing to serve. An agent then
-   * simply runs without them.
-   */
-  toolServer?: (spec: StartSessionSpec) => Promise<AcpToolServer | null>;
-}
-
-/** A stdio MCP server the agent should be given in `session/new`, and how to stop it. */
-export interface AcpToolServer {
-  server: { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> };
-  close(): Promise<void>;
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 60 * 60_000;
@@ -955,7 +944,8 @@ class AcpSession implements RuntimeSession {
   private turnFailed: string | null = null;
   private turn: Promise<void> | null = null;
   private interrupted = false;
-  private tools: AcpToolServer | null = null;
+  /** Our tools and the agent's connectors, served to it over MCP (acpTools.ts). */
+  private tools: AcpToolHost | null = null;
   /** Undo has a snapshot of this run's working copy (StartSessionSpec.beforeChange said so). */
   private canUndo = false;
   /** Agent settings found in the working folder; the agent starts only after a person says yes to them. */
@@ -1095,8 +1085,13 @@ class AcpSession implements RuntimeSession {
     const caps = init.agentCapabilities ?? {};
     proc.record();
 
-    this.tools = this.opts.toolServer ? await this.opts.toolServer(this.spec).catch(() => null) : null;
-    const mcpServers: acp.McpServer[] = this.tools ? [this.tools.server] : [];
+    /*
+     * Our tools, and the agent's connectors, through our own gate -- never the
+     * connectors themselves (see the header). An agent that ignores MCP servers
+     * still runs, just without them.
+     */
+    this.tools = await AcpToolHost.open({ spec: this.spec, emit: (e) => this.emit(e), ask: (a) => this.ask(a) });
+    const mcpServers: acp.McpServer[] = this.tools ? [this.tools.bridge()] : [];
 
     const resumeFrom = this.resumeFrom;
     if (resumeFrom) {
@@ -1370,6 +1365,13 @@ class AcpSession implements RuntimeSession {
     this.calls.clear();
   }
 
+  private isOurs(call: ToolCallish): boolean {
+    if (!this.tools) return false;
+    // A command, an edit or a read is the agent's own, whatever it is called.
+    if (CHANGE_KINDS.has(call.kind ?? '') || READ_KINDS.has(call.kind ?? '')) return false;
+    return this.tools.isOursCall(call.title, (call as { name?: string | null }).name, call.rawInput);
+  }
+
   /* ---------------- permissions ---------------- */
 
   private async onPermission(p: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
@@ -1383,6 +1385,18 @@ class AcpSession implements RuntimeSession {
       const no = optionFor(p.options, { decision: 'deny' });
       return no ? { outcome: { outcome: 'selected', optionId: no } } : { outcome: { outcome: 'cancelled' } };
     };
+    /*
+     * The agent asking whether it may call one of OUR tools: yes, as far as the
+     * agent is concerned, because the call itself comes through our tool host,
+     * which puts it on a card with the tool's real kind, target and diff -- one
+     * card, where the call actually runs. Recognised by its exact name under
+     * this session's random server name AND arguments that fit that tool's
+     * schema, never by the title alone; the agent's own step is still recorded.
+     */
+    if (this.isOurs(merged)) {
+      const yes = optionFor(p.options, { decision: 'approve_once' });
+      return yes ? { outcome: { outcome: 'selected', optionId: yes } } : reject();
+    }
     if (refusalFor(merged, this.root)) return reject();
     const ask = toPermissionAsk(randomUUID(), merged, { root: this.root, server: this.server, canUndo: this.canUndo });
     const decision = await this.ask(ask);
