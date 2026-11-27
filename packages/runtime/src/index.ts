@@ -21,6 +21,7 @@ export { McpPool, flattenToolResult, splitWireName, redactWithSpec, setConnector
 export { describeStartFailure, formatStartLog, type StartFailure } from './startFailure.js';
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
 export { argProblems, canValidate, strictParameters } from './toolArgs.js';
+export { MultiplexRuntime, routedSessionId, type EngineRoute } from './multiplex.js';
 
 /** Options accepted by whichever engine you ask for. */
 export type RuntimeOptions = CopilotRuntimeOptions &

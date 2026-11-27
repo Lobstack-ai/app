@@ -523,6 +523,18 @@ export interface ModelDescriptor {
    * could be said about it. A flag lets the reader be told the truth instead.
    */
   router?: boolean;
+  /**
+   * This entry is an outside agent (Claude Code, Codex, Hermes, ...), not a
+   * model: picking it runs that agent's own program, signed in with the
+   * person's own account, under Lobstack's approvals, Undo and receipts
+   * (outsideAgent.ts). Optional, and false everywhere it is absent.
+   *
+   * It is in the catalogue so it appears in the existing model picker, and
+   * it is never chosen FOR anybody: "best" and "fast" picks skip it
+   * (modelRouting.ts `allowedModels`), because its prices are zero only
+   * because Lobstack does not bill it, not because it is free.
+   */
+  outsideAgent?: boolean;
 }
 
 export interface AuthStatus {
@@ -635,6 +647,13 @@ export interface AgentRuntime {
    * it returns at once, never throws, and nothing waits on it.
    */
   finishRun?(runId: string, status: RunFinishStatus): void;
+  /**
+   * What a session for this model can be handed. Optional: an engine that
+   * serves one kind of session has only `capabilities`. The daemon's engine
+   * router implements it, because there an outside agent (`acp:...`) and a
+   * Gateway model are served by different engines with different abilities.
+   */
+  capabilitiesFor?(model: string): RuntimeCapabilities;
 }
 
 /** How a run ended, as `AgentRuntime.finishRun` reports it. */

@@ -55,10 +55,23 @@ import type {
   StartSessionSpec,
 } from '@harness/core';
 
+import { MultiplexRuntime, type EngineRoute } from '@harness/runtime';
+
 import { log } from './logger.js';
 
+/*
+ * ONE ENGINE PER AGENT, NOT ONE PER DAEMON
+ *
+ * What is swapped here is the DEFAULT engine: the one every agent on an
+ * ordinary model answers through. Beside it sit the routes (outside agents,
+ * `acp:...`), which a person picks per agent in its model picker. Sessions,
+ * models and capabilities go through a `MultiplexRuntime` that reads the
+ * current default engine on every call, so a swap moves every default-engine
+ * agent and leaves the outside agents where they are. See runtime/multiplex.ts.
+ */
 export class RuntimeHost implements AgentRuntime {
   private current: AgentRuntime;
+  private readonly router: MultiplexRuntime;
 
   /**
    * The Gateway search the built-in `web_search` tool may use, or null.
@@ -69,8 +82,9 @@ export class RuntimeHost implements AgentRuntime {
    */
   webSearch: { url: string; apiKey: string } | null = null;
 
-  constructor(initial: AgentRuntime) {
+  constructor(initial: AgentRuntime, routes: readonly EngineRoute[] = []) {
     this.current = initial;
+    this.router = new MultiplexRuntime(() => this.current, routes);
   }
 
   /** The engine actually in force right now. Read per call, never cached. */
@@ -95,28 +109,36 @@ export class RuntimeHost implements AgentRuntime {
     return this.current;
   }
 
-  start(): Promise<void> {
-    return this.current.start();
+  /** What a session for this model can be handed: an outside agent's engine, or the default one's. */
+  capabilitiesFor(model: string): RuntimeCapabilities {
+    return this.router.capabilitiesFor(model);
   }
 
+  /** The default engine, and the outside-agent engines in the background (they never hold up a start). */
+  start(): Promise<void> {
+    return this.router.start();
+  }
+
+  /** Every engine, outside agents included: no agent process outlives the daemon's engine. */
   stop(): Promise<void> {
-    return this.current.stop();
+    return this.router.stop();
   }
 
   auth(): Promise<AuthStatus> {
     return this.current.auth();
   }
 
+  /** The default engine's models, then the outside agents that can run here. */
   models(): Promise<ModelDescriptor[]> {
-    return this.current.models();
+    return this.router.models();
   }
 
   startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
-    return this.current.startSession(spec);
+    return this.router.startSession(spec);
   }
 
   resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
-    return this.current.resumeSession(sessionId, spec);
+    return this.router.resumeSession(sessionId, spec);
   }
 
   /** To the engine in force; a no-op for one that has nothing to tell (only the Gateway does). */
