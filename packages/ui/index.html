@@ -4,10 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' ws: wss: http://127.0.0.1:8787 http://localhost:8787; worker-src 'self' blob:; frame-src 'self' http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    />
+    <!--
+      No Content-Security-Policy <meta> here, on purpose. This file ships in
+      two places and each already has its own policy:
+        - In the desktop app, Tauri applies `app.security.csp` from
+          tauri.conf.json, which allows the shell's IPC channel (ipc: /
+          http://ipc.localhost) and about: frames.
+        - Opened from the daemon in a browser, the daemon sends
+          CONTROL_PANEL_CSP (packages/server/src/httpServer.ts) as a header.
+      A <meta> policy would be enforced on top of both. In the shell it would
+      block the IPC channel the window uses to talk to the app.
+    -->
     <title>Lobstack</title>
     <!-- The same file the website and the Console serve, rather than a
          redrawing of it: the mark is a rendered form, and every attempt to
