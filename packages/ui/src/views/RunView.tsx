@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatUsd } from '@harness/core';
+import { formatUsd, isOutsideAgentModel, OWN_ACCOUNT_COST } from '@harness/core';
 import type { Id, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useSimple } from '../state/app.js';
 import { botHueStyle } from '../lib/botColor.js';
@@ -32,6 +32,15 @@ const KIND_LABEL: Record<TimelineEntry['kind'], string> = {
   error: 'Error',
   reply: 'Reply',
 };
+
+/**
+ * An outside agent's turn with no figure of its own (Claude Code, Codex, ...):
+ * it ran on the person's own account, so "$0.00 price unknown" would read as
+ * free. Its own estimate, when it gives one, is shown like any other.
+ */
+function ownAccount(e: Pick<TimelineEntry, 'model' | 'costUsd'>): boolean {
+  return isOutsideAgentModel(e.model) && e.costUsd === 0;
+}
 
 function costWord(label: RunTimeline['costLabel'] | TimelineEntry['costLabel']): string {
   if (label === 'metered') return 'metered';
@@ -104,7 +113,9 @@ function Step({
         <span className="tl__bar" style={{ left: `${left}%`, width: `${width}%` }} />
       </span>
       <span className="tl__cost">
-        {entry.kind === 'model' ? (
+        {entry.kind === 'model' && ownAccount(entry) ? (
+          <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
+        ) : entry.kind === 'model' ? (
           <>
             {formatUsd(entry.costUsd)}
             {word ? <span className={`tl__basis tl__basis--${entry.costLabel}`}>{word}</span> : null}
@@ -174,6 +185,9 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
   const started = new Date(t.startedAt);
   const when = started.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const word = costWord(t.costLabel);
+  const models = t.entries.filter((e) => e.kind === 'model');
+  // Every model call was an outside agent's, on the person's own account: no "$0.00" for the run.
+  const allOwnAccount = t.totalUsd === 0 && models.length > 0 && models.every(ownAccount);
   const thread = t.threadId;
 
   return (
@@ -201,8 +215,14 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
       <div className="page__body">
         <section className="tl__sum">
           <div className="tl__sum-total">
-            <span className="total__usd">{formatUsd(t.totalUsd)}</span>
-            {word ? <span className={`tl__basis tl__basis--${t.costLabel}`}>{word}</span> : null}
+            {allOwnAccount ? (
+              <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
+            ) : (
+              <>
+                <span className="total__usd">{formatUsd(t.totalUsd)}</span>
+                {word ? <span className={`tl__basis tl__basis--${t.costLabel}`}>{word}</span> : null}
+              </>
+            )}
           </div>
           <dl className="tl__facts">
             {/* Token counts are for Advanced; simple keeps the cost and the time. */}

@@ -19,6 +19,7 @@ import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type { FirstAnswerView } from './firstAnswer.js';
+import type { OutsideAgentConsent } from './outsideAgent.js';
 import type { AccessView, PersonRole, PersonView } from './access.js';
 import type {
   Approval,
@@ -142,11 +143,16 @@ import type {
  * 10 from 0.11.25: install-to-first-answer in Settings › Updates
  * (`firstAnswer.get`, `firstAnswer.share`).
  *
+ * 11 from 0.11.26: Undo for files.
+ *
+ * 12 from 0.11.27: forgetting an outside agent's remembered yes, in Settings ›
+ * Permissions (`outsideAgents.consents.list`, `outsideAgents.consents.forget`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1446,6 +1452,17 @@ export interface MethodParams {
   'firstAnswer.share': { on: boolean };
 
   /**
+   * Outside agents' remembered yeses (runtime acpConsent.ts), for Settings ›
+   * Permissions › Outside agents: each in plain words, never its key or hash.
+   */
+  'outsideAgents.consents.list': Record<string, never>;
+  /**
+   * Forget one. It takes effect at once: the next time that agent starts
+   * there, it asks again. Admins only on a shared server.
+   */
+  'outsideAgents.consents.forget': { id: string };
+
+  /**
    * People with access to this daemon, for Settings › Where it runs. Anyone
    * connected may list them; only an admin may add or remove. A token is
    * returned exactly once, by `people.add`, and is never stored in the clear.
@@ -1858,6 +1875,9 @@ export interface MethodResults {
   'report.dismissCrash': { ok: true };
   'firstAnswer.get': FirstAnswerView;
   'firstAnswer.share': FirstAnswerView;
+  'outsideAgents.consents.list': OutsideAgentConsent[];
+  /** What is still remembered after it. */
+  'outsideAgents.consents.forget': OutsideAgentConsent[];
 
   /** `owner` is the daemon's own token, which is always an admin. */
   'people.list': { owner: string; people: PersonView[] };

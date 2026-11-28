@@ -3,6 +3,7 @@ import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { teamSceneParam, type TeamScene } from './fixtures/team-scene.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
+import { fixtureOutsideConsents, OUTSIDE_AGENT_MODELS } from './fixtures/outsideAgents.js';
 import { MORE_CATALOG } from './fixtures/catalog.js';
 import {
   LOCAL_FILE_APPROVALS,
@@ -4159,6 +4160,13 @@ export class FixtureTransport implements Transport {
           this.#emit('folders.updated', { botId: g!.botId });
           return g;
         }
+        case 'outsideAgents.consents.list':
+          return fixtureOutsideConsents.map((c) => ({ ...c }));
+        case 'outsideAgents.consents.forget': {
+          const i = fixtureOutsideConsents.findIndex((c) => c.id === p['id']);
+          if (i >= 0) fixtureOutsideConsents.splice(i, 1);
+          return fixtureOutsideConsents.map((c) => ({ ...c }));
+        }
         case 'autonomy.revoke': {
           const g = fixtureGrants.find((x) => x.id === p['grantId'])!;
           Object.assign(g, { revokedAt: new Date().toISOString(), revokedReason: 'revoked' });
@@ -5839,8 +5847,11 @@ const NEX: Bootstrap['models'][number] = {
   cachedInputUsdPerMTok: 0,
   router: true,
 };
-const models: Bootstrap['models'] =
-  FIXTURE_ENGINE === 'mock' || FIXTURE_ENGINE === 'lobstack' ? [NEX, ...MODEL_CATALOG] : MODEL_CATALOG;
+const models: Bootstrap['models'] = [
+  ...(FIXTURE_ENGINE === 'mock' || FIXTURE_ENGINE === 'lobstack' ? [NEX, ...MODEL_CATALOG] : MODEL_CATALOG),
+  // Outside agents are listed beside the engine's models, as the daemon's multiplexed catalogue does.
+  ...OUTSIDE_AGENT_MODELS,
+];
 
 /* ------------------------------------------------------------------ */
 /* Providers                                                           */

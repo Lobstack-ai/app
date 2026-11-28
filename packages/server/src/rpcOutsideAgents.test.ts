@@ -1,0 +1,127 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { consentSentence, type OutsideAgentConsent } from '@harness/core';
+import { ConsentStore, networkKey, settingsKey } from '@harness/runtime';
+import { openStore, type Store } from '@harness/store';
+import { dispatch, type RpcDeps } from './rpc.js';
+import { outsideAgentConsentFile, outsideAgentConsents } from './outsideAgents.js';
+
+/**
+ * Settings › Permissions › Outside agents (Brandon, 2026-11-27): each
+ * remembered yes in plain words, with a Forget that takes effect at once.
+ */
+
+const KEY = Buffer.alloc(32, 11);
+let dir: string;
+let store: Store;
+let consents: ConsentStore;
+let deps: RpcDeps;
+let repoId: string;
+let botId: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'rpc-outside-'));
+  store = openStore({ file: ':memory:', workspaceName: 'Test' });
+  repoId = store.repos.create({ name: 'my-repo', remoteUrl: 'file:///nowhere', defaultBranch: 'main' }).id;
+  botId = store.bots.create({ name: 'Builder', role: '', systemPrompt: '' }).id;
+  consents = outsideAgentConsents(dir, KEY);
+  deps = { store, outsideAgentConsents: consents } as unknown as RpcDeps;
+});
+afterEach(() => {
+  store.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const list = async (d: RpcDeps = deps): Promise<OutsideAgentConsent[]> => (await dispatch('outsideAgents.consents.list', {}, d)) as OutsideAgentConsent[];
+const words = (c: OutsideAgentConsent): string => {
+  const s = consentSentence(c);
+  return `${s.before}${s.place}${s.after}`;
+};
+
+describe('outsideAgents.consents.list', () => {
+  it('says each yes in plain words', async () => {
+    consents.grant(settingsKey(`repo:${repoId}`, 'claude-code', 'a1b2c3d4e5f60718293a4b5c6d7e8f90'));
+    consents.grant(networkKey(`repo:${repoId}`, 'claude-code', '0123456789abcdef'));
+    consents.grant(settingsKey(`bot:${botId}`, 'codex', 'ffeeddccbbaa99887766554433221100'));
+    const rows = await list();
+    expect(rows.map(words).sort()).toEqual([
+      'Claude Code may run in my-repo outside your allowed sites',
+      'Claude Code may start in my-repo with its project settings',
+      'Codex may start in Builder’s folder with its project settings',
+    ]);
+    expect(rows.every((r) => r.at && !Number.isNaN(Date.parse(r.at)))).toBe(true);
+  });
+
+  it('never sends a key, a content hash or a signature', async () => {
+    const hash = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const list16 = '0123456789abcdef';
+    consents.grant(settingsKey(`repo:${repoId}`, 'claude-code', hash));
+    consents.grant(networkKey(`repo:${repoId}`, 'codex', list16));
+    const rows = await list();
+    const wire = JSON.stringify(rows);
+    expect(wire).not.toContain(hash);
+    expect(wire).not.toContain(list16);
+    expect(wire).not.toContain(repoId);
+    expect(wire).not.toContain('settings:');
+    expect(wire).not.toContain('network:');
+    expect(wire).not.toMatch(/[0-9a-f]{64}/);
+    for (const r of rows) expect(Object.keys(r).sort()).toEqual(['agentName', 'at', 'id', 'kind', 'place']);
+  });
+
+  it('lists only yeses signed with the daemon’s key', async () => {
+    new ConsentStore(outsideAgentConsentFile(dir), Buffer.alloc(32, 99)).grant(settingsKey(`repo:${repoId}`, 'codex', 'aa'));
+    expect(await list()).toEqual([]);
+  });
+
+  it('names a project from another workspace without guessing at it', async () => {
+    consents.grant(settingsKey('repo:not-here', 'hermes', 'aa'));
+    expect((await list()).map(words)).toEqual(['Hermes Agent may start in a project that isn’t in this workspace with its project settings']);
+  });
+
+  it('is empty on a daemon with no store', async () => {
+    expect(await list({ store } as unknown as RpcDeps)).toEqual([]);
+  });
+});
+
+describe('outsideAgents.consents.forget', () => {
+  it('forgets exactly that yes, at once: what the engine reads asks again', async () => {
+    const settings = settingsKey(`repo:${repoId}`, 'claude-code', 'aa');
+    // An unlimited list's key ends in ':', a prefix of the limited one's: forgetting one must not take the other.
+    const open = networkKey(`repo:${repoId}`, 'claude-code', '');
+    const limited = networkKey(`repo:${repoId}`, 'claude-code', 'bb');
+    for (const k of [settings, open, limited]) consents.grant(k);
+    // The engine's own store: the same file and key, another object.
+    const engine = new ConsentStore(outsideAgentConsentFile(dir), KEY);
+    const rows = await list();
+    expect(rows).toHaveLength(3);
+    const target = rows.find((r) => r.kind === 'settings')!;
+    const left = (await dispatch('outsideAgents.consents.forget', { id: target.id }, deps)) as OutsideAgentConsent[];
+    expect(left).toHaveLength(2);
+    expect(left.some((r) => r.id === target.id)).toBe(false);
+    expect(engine.has(settings)).toBe(false);
+    expect(engine.has(open)).toBe(true);
+    expect(engine.has(limited)).toBe(true);
+
+    // Each network row forgets only itself.
+    const before = (await list()).filter((r) => r.kind === 'network');
+    await dispatch('outsideAgents.consents.forget', { id: before[0]!.id }, deps);
+    expect([engine.has(open), engine.has(limited)].filter(Boolean)).toHaveLength(1);
+  });
+
+  it('says so for a row that is already gone', async () => {
+    await expect(dispatch('outsideAgents.consents.forget', { id: 'nope' }, deps)).rejects.toThrow(/isn’t remembered/);
+  });
+
+  it('is an admin’s, on a shared server', async () => {
+    consents.grant(settingsKey(`repo:${repoId}`, 'codex', 'aa'));
+    const [row] = await list();
+    await expect(
+      dispatch('outsideAgents.consents.forget', { id: row!.id }, deps, { name: 'maaz', role: 'member', kind: 'person' }),
+    ).rejects.toThrow(/Only an admin/);
+    expect(await list()).toHaveLength(1);
+    await dispatch('outsideAgents.consents.forget', { id: row!.id }, deps, { name: 'owner', role: 'admin', kind: 'owner' });
+    expect(await list()).toEqual([]);
+  });
+});

@@ -1434,3 +1434,18 @@ to `docs/specs/earned-autonomy.md`.
       "8 of 10 toward asking less", "Asks per run" metric + grant ticks, Labs
       sub-toggle + per-bot switch. 1440 / 390.
 - [ ] Evals (step 4 section), `pnpm verify`, real daemon, PR, report.
+
+# Outside agents: own-account label and Forget in Settings (approved 2026-11-27)
+
+Branch `claude/outside-agent-ui-tweaks`.
+- [x] Picker: "Runs on your own <Vendor> account" (vendor from `OUTSIDE_AGENTS` → `ModelDescriptor.ownAccountVendor`),
+      "installs on first use" when Lobstack installs it; never a tier or $ for an outside agent (Drawer, preset picker,
+      AI & Usage table; Spend and run receipts say "Your own account" where its usage has no figure).
+- [x] Settings › Permissions › Outside agents: each remembered yes in plain words with Forget; Forget all past three;
+      empty state. RPC `outsideAgents.consents.list`/`.forget` (display fields only; exact revoke), PROTOCOL_VERSION 12.
+- [x] Tests: runtime (list, parse, exact revoke, forget seen by the engine at once, picker data), server RPC (words, no
+      key/hash on the wire, signed only, admin only), UI (note, list, empty state, fixtures). Screenshots light and dark.
+
+**Review.** An install isn't a stored consent (the program is on disk), so "Codex is installed" isn't a row: forgetting
+it would mean uninstalling, which isn't "not destructive". Spend's caveat still counts an outside agent's unpriced
+requests as "no published rate here"; worded fine, left as it is.

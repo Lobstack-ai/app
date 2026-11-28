@@ -141,6 +141,7 @@ import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
+import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import type { AutonomyService } from './autonomy.js';
 import { browserHandlers } from './rpcBrowser.js';
 import { loginHandlers } from './rpcLogins.js';
@@ -172,7 +173,7 @@ import {
 } from './report.js';
 import { FirstAnswerService } from './firstAnswer.js';
 import { log } from './logger.js';
-import { BYOK_VENDOR_BASE_URL, createRuntime } from '@harness/runtime';
+import { BYOK_VENDOR_BASE_URL, createRuntime, type ConsentStore } from '@harness/runtime';
 import {
   DEFAULT_LOBSTACK_BASE_URL,
   baseUrlRefusal,
@@ -352,6 +353,12 @@ export interface RpcDeps {
    * and there is no switch.
    */
   firstAnswer?: FirstAnswerService;
+  /**
+   * Outside agents' remembered yeses (runtime acpConsent.ts), the same file
+   * the engine reads, for Settings to list and forget. Absent in a test
+   * harness that doesn't need it: nothing is remembered.
+   */
+  outsideAgentConsents?: ConsentStore;
   /**
    * People with their own tokens, on a server several people use. Absent in a
    * test harness and on a daemon built before people existed.
@@ -632,6 +639,8 @@ export const handlers: HandlerMap = {
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
+  /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
+  ...outsideAgentHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 

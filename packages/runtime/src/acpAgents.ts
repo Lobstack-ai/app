@@ -53,6 +53,13 @@ export interface OutsideAgentEntry {
   terminalSignIn?: readonly (readonly string[])[];
   /** The agent's name; the picker adds "(your login)". */
   name: string;
+  /**
+   * Whose account it runs on, for the picker's "Runs on your own <vendor>
+   * account". Only where one company makes the agent and its sign-in; left
+   * out for agents that take any provider (Hermes, OpenCode), which say "Runs
+   * on your own account".
+   */
+  vendor?: string;
   homepage: string;
   /** Where the launch command below was confirmed. */
   source: string;
@@ -100,6 +107,7 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
   {
     id: 'claude-code',
     name: 'Claude Code',
+    vendor: 'Anthropic',
     homepage: 'https://github.com/agentclientprotocol/claude-agent-acp',
     source: reg('claude-acp'),
     detect: ['claude'],
@@ -121,6 +129,7 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
   {
     id: 'codex',
     name: 'Codex',
+    vendor: 'OpenAI',
     homepage: 'https://github.com/agentclientprotocol/codex-acp',
     source: reg('codex-acp'),
     detect: ['codex'],
@@ -143,10 +152,11 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     mcp: true,
     popular: true,
   },
-  { id: 'gemini', name: 'Gemini CLI', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], popular: true, pinned: 'gemini' },
+  { id: 'gemini', name: 'Gemini CLI', vendor: 'Google', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], popular: true, pinned: 'gemini' },
   {
     id: 'copilot',
     name: 'GitHub Copilot CLI',
+    vendor: 'GitHub',
     homepage: 'https://github.com/features/copilot/cli/',
     source: reg('github-copilot-cli'),
     detect: ['copilot'],
@@ -157,7 +167,7 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     pinned: 'copilot',
   },
   { id: 'opencode', name: 'OpenCode', homepage: 'https://opencode.ai', source: reg('opencode'), detect: ['opencode'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, popular: true },
-  { id: 'cursor', name: 'Cursor', homepage: 'https://cursor.com/docs/cli/acp', source: reg('cursor'), detect: ['cursor-agent'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['CURSOR_API_KEY'], popular: true },
+  { id: 'cursor', name: 'Cursor', vendor: 'Cursor', homepage: 'https://cursor.com/docs/cli/acp', source: reg('cursor'), detect: ['cursor-agent'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['CURSOR_API_KEY'], popular: true },
   {
     id: 'qwen-code',
     name: 'Qwen Code',
@@ -169,7 +179,7 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     envKeys: ['DASHSCOPE_API_KEY'],
   },
   { id: 'kiro', name: 'Kiro CLI', homepage: 'https://kiro.dev/docs/cli/acp/', source: reg('kiro'), detect: ['kiro-cli'], launch: { kind: 'bin', args: ['acp', '--agent-engine=v3'] }, auth: OWN },
-  { id: 'junie', name: 'Junie', homepage: 'https://junie.jetbrains.com', source: reg('junie'), detect: ['junie'], launch: { kind: 'bin', args: ['--acp=true'] }, auth: OWN },
+  { id: 'junie', name: 'Junie', vendor: 'JetBrains', homepage: 'https://junie.jetbrains.com', source: reg('junie'), detect: ['junie'], launch: { kind: 'bin', args: ['--acp=true'] }, auth: OWN },
   { id: 'auggie', name: 'Auggie CLI', homepage: 'https://www.augmentcode.com/', source: reg('auggie'), detect: ['auggie'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['AUGMENT_SESSION_AUTH'] },
   {
     id: 'amp',
@@ -181,7 +191,7 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     launch: { kind: 'bin', args: [] },
     auth: 'Your Amp login, through the `amp-acp` adapter.',
   },
-  { id: 'mistral-vibe', name: 'Mistral Vibe', homepage: 'https://mistral.ai/products/vibe', source: reg('mistral-vibe'), detect: ['vibe-acp'], launch: { kind: 'bin', args: [] }, auth: OWN, envKeys: ['MISTRAL_API_KEY'] },
+  { id: 'mistral-vibe', name: 'Mistral Vibe', vendor: 'Mistral', homepage: 'https://mistral.ai/products/vibe', source: reg('mistral-vibe'), detect: ['vibe-acp'], launch: { kind: 'bin', args: [] }, auth: OWN, envKeys: ['MISTRAL_API_KEY'] },
   { id: 'cline', name: 'Cline', homepage: 'https://cline.bot/cli', source: reg('cline'), detect: ['cline'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   { id: 'qoder', name: 'Qoder CLI', homepage: 'https://qoder.com', source: reg('qoder'), detect: ['qodercli'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   // Kimi Code and the older Kimi CLI both start as `kimi acp`, so they are one entry.
@@ -373,6 +383,7 @@ export class OutsideAgentCatalog {
       return {
         id: entry.id,
         name: `${entry.name} (your login)`,
+        ...(entry.vendor ? { vendor: entry.vendor } : {}),
         command: node,
         args: [entryFile, ...args],
         programArgs: [entryFile],
@@ -407,6 +418,7 @@ export class OutsideAgentCatalog {
         out.push({
           id: entry.id,
           name: `${entry.name} (your login)`,
+        ...(entry.vendor ? { vendor: entry.vendor } : {}),
           verify,
           ...(entry.envKeys ? { envKeys: entry.envKeys } : {}),
           ...commandFor(d.path, variant?.args ?? l.args),
@@ -429,6 +441,7 @@ export class OutsideAgentCatalog {
     return {
       id: entry.id,
       name: `${entry.name} (your login)`,
+      ...(entry.vendor ? { vendor: entry.vendor } : {}),
       command: entry.detect[0] ?? entry.id,
       args: [...(entry.launch.args ?? [])],
       installed: false,

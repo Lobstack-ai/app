@@ -70,6 +70,7 @@ import {
   type RoutingPreset,
 } from '@harness/core';
 import { PresetPicker, RoutingLimits } from './RoutingControls.js';
+import { outsideAgentNote } from '../lib/modelNote.js';
 
 
 /** Why the Light and Heavy model controls are disabled. Shown in a Tooltip, and in each control's name. */
@@ -368,7 +369,10 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         // A router has no price of its own; its cost is wherever it lands.
         // `$0.00 per M in` is what the shared shape would print, and free is
         // the one thing it is not.
-        note: m.router ? 'picks the cheapest model that fits each message' : `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
+        // An outside agent says whose account it runs on instead (lib/modelNote.ts).
+        note: m.router
+          ? 'picks the cheapest model that fits each message'
+          : (outsideAgentNote(m) ?? `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`),
       })),
     [allowedHere],
   );

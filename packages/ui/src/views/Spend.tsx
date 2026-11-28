@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { describeSaving } from '@harness/core';
+import { describeSaving, isOutsideAgentModel, OWN_ACCOUNT_COST } from '@harness/core';
 import type { SavingDescription, SpendSummary } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor } from '../state/store.js';
@@ -21,7 +21,12 @@ interface BarRow {
   hue?: CSSProperties;
   onOpen?: () => void;
   openLabel?: string;
+  /** Said in place of the figure: an outside agent's usage, on the person's own account. */
+  usdText?: string;
 }
+
+/** An outside agent's row with no figure: it ran on the person's own account, which "$0.00" would call free. */
+const ownAccountRow = (model: string, usd: number): boolean => isOutsideAgentModel(model) && usd === 0;
 
 function Bars({ rows, total }: { rows: BarRow[]; total: number }): JSX.Element {
   const max = Math.max(total, ...rows.map((r) => r.usd), 0.0001);
@@ -41,7 +46,7 @@ function Bars({ rows, total }: { rows: BarRow[]; total: number }): JSX.Element {
             <span className="bar__pct">
               {total > 0 ? `${Math.round((row.usd / total) * 100)}%` : '—'}
             </span>
-            <span className="bar__usd">{formatCents(row.usd)}</span>
+            <span className="bar__usd">{row.usdText ?? formatCents(row.usd)}</span>
           </>
         );
         return (
@@ -149,7 +154,7 @@ function Tokens({ spend }: { spend: SpendSummary }): JSX.Element | null {
               <td>{formatTokens(m.tokensCached)}</td>
               <td>{formatTokens(m.tokensCacheWrite)}</td>
               <td>{formatTokens(m.tokensOut)}</td>
-              <td>{formatCents(m.usd)}</td>
+              <td>{ownAccountRow(m.model, m.usd) ? OWN_ACCOUNT_COST : formatCents(m.usd)}</td>
             </tr>
           ))}
         </tbody>
@@ -363,6 +368,7 @@ export function Spend(): JSX.Element {
                   label: modelName(state.models, m.model),
                   usd: m.usd,
                   note: `${m.requests} request${m.requests === 1 ? '' : 's'}`,
+                  ...(ownAccountRow(m.model, m.usd) ? { usdText: OWN_ACCOUNT_COST } : {}),
                 }))}
               />
             </section>

@@ -9,6 +9,8 @@ import {
   type Connector,
   type ConnectorCatalogEntry,
   type FolderGrant,
+  consentSentence,
+  type OutsideAgentConsent,
 } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor, type AppState } from '../state/store.js';
@@ -283,6 +285,96 @@ function FoldersGroup({ bots }: { bots: readonly Bot[] }): JSX.Element {
   );
 }
 
+/**
+ * Outside agents' remembered yeses (Brandon, 2026-11-27): each "yes" on a
+ * setup card that isn't asked again, in plain words, with Forget. Forgetting
+ * isn't destructive -- the agent just asks again the next time it starts
+ * there -- so the buttons are the ordinary pill, not a warning. Pure, for the test.
+ */
+export function OutsideAgentConsentList({
+  consents,
+  onForget,
+  onForgetAll,
+  busy = null,
+}: {
+  consents: readonly OutsideAgentConsent[];
+  onForget: (id: string) => void;
+  onForgetAll: () => void;
+  /** The row being forgotten, or `all`. */
+  busy?: string | null;
+}): JSX.Element {
+  return (
+    <Group
+      label="Outside agents"
+      action={
+        consents.length > 3 ? (
+          <Pill onClick={onForgetAll} busy={busy === 'all'}>
+            Forget all
+          </Pill>
+        ) : undefined
+      }
+      note="Outside agents like Claude Code and Codex ask once before they start somewhere new. Forget one and it asks again next time."
+    >
+      {consents.length === 0 ? (
+        <p className="sx-empty">Nothing remembered yet. When you say yes to an outside agent, it shows up here.</p>
+      ) : (
+        <ul className="sx-list" aria-label="What outside agents may do without asking again">
+          {consents.map((c) => {
+            const s = consentSentence(c);
+            const sentence = `${s.before}${s.place}${s.after}`;
+            return (
+              <li key={c.id} className="sx-vrow">
+                <span className="sx-item">
+                  <span className="sx-item__text">
+                    <span className="sx-item__title">
+                      {s.before}
+                      <strong>{s.place}</strong>
+                      {s.after}
+                    </span>
+                    {c.at ? <span className="sx-item__sub">Since {new Date(c.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span> : null}
+                  </span>
+                </span>
+                <Pill onClick={() => onForget(c.id)} busy={busy === c.id} label={`Forget: ${sentence}`}>
+                  Forget
+                </Pill>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Group>
+  );
+}
+
+/** Settings › Permissions › Outside agents, loaded when shown. */
+function OutsideAgentsGroup(): JSX.Element {
+  const actions = useActions();
+  const [consents, setConsents] = useState<OutsideAgentConsent[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void actions.ask('outsideAgents.consents.list', {}).then((c) => live && c && setConsents(c));
+    return () => {
+      live = false;
+    };
+  }, [actions]);
+  const forget = async (ids: readonly string[], key: string): Promise<void> => {
+    setBusy(key);
+    let left: OutsideAgentConsent[] | null = null;
+    for (const id of ids) left = (await actions.ask('outsideAgents.consents.forget', { id })) ?? left;
+    setBusy(null);
+    if (left) setConsents(left);
+  };
+  return (
+    <OutsideAgentConsentList
+      consents={consents}
+      busy={busy}
+      onForget={(id) => void forget([id], id)}
+      onForgetAll={() => void forget(consents.map((c) => c.id), 'all')}
+    />
+  );
+}
+
 /** Rules are written on an agent, so "Add rule" asks which one. */
 function AddRule({ bots, onOpen }: { bots: readonly Bot[]; onOpen: (botId: string) => void }): JSX.Element | null {
   if (bots.length === 0) return null;
@@ -373,6 +465,8 @@ export function PermissionsTab(): JSX.Element {
       </Group>
 
       <FoldersGroup bots={state.bots} />
+
+      <OutsideAgentsGroup />
 
       {state.connectors.length > 0 && bots.length > 0 ? (
         <Group label="By app" bare>

@@ -1,0 +1,92 @@
+/**
+ * Settings › Permissions › Outside agents: the yeses an outside agent's cards
+ * remembered (runtime acpConsent.ts), listed in plain words, each with a
+ * Forget (Brandon, 2026-11-27).
+ *
+ * What goes to the window is display fields only. The stored key carries a
+ * hash of the project's agent settings or of its allowed-sites list, and the
+ * entry carries its signature; neither leaves the daemon. A row's `id` is a
+ * digest of its key, which names the row and nothing else.
+ *
+ * Forget takes effect at once: the engine reads the same file on every check,
+ * so the next time that agent starts there it asks again. A session already
+ * running keeps going; its settings are still checked every turn against what
+ * was approved.
+ */
+
+import { createHash } from 'node:crypto';
+import { ErrorCodes, ProtocolError, type MethodName, type MethodParams, type MethodResults, type OutsideAgentConsent } from '@harness/core';
+import { OUTSIDE_AGENTS, parseConsentKey, type ConsentStore } from '@harness/runtime';
+import type { RpcDeps } from './rpc.js';
+
+type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
+
+type Methods = 'outsideAgents.consents.list' | 'outsideAgents.consents.forget';
+
+/** A row's id: stable while the yes is remembered, and no use for anything but naming it. */
+export function consentId(key: string): string {
+  return createHash('sha256').update(`outside-agent-consent\0${key}`).digest('hex').slice(0, 20);
+}
+
+/** Where a project key points, in words: the repository's name, or the agent's own folder. */
+function placeName(project: string, deps: RpcDeps): string {
+  const cut = project.indexOf(':');
+  const kind = cut > 0 ? project.slice(0, cut) : '';
+  const id = cut > 0 ? project.slice(cut + 1) : '';
+  if (kind === 'repo') {
+    const repo = deps.store.repos.get(id);
+    if (repo) return repo.name;
+  }
+  if (kind === 'bot') {
+    const bot = deps.store.bots.get(id);
+    if (bot) return `${bot.name}’s folder`;
+  }
+  return 'a project that isn’t in this workspace';
+}
+
+/** Every remembered yes as Settings shows it, oldest first. */
+export function listConsents(store: ConsentStore, deps: RpcDeps): Array<OutsideAgentConsent & { key: string }> {
+  const out: Array<OutsideAgentConsent & { key: string }> = [];
+  for (const { key, at } of store.list()) {
+    const parsed = parseConsentKey(key);
+    if (!parsed) continue;
+    const entry = OUTSIDE_AGENTS.find((a) => a.id === parsed.agent);
+    out.push({
+      key,
+      id: consentId(key),
+      kind: parsed.kind,
+      agentName: entry?.name ?? parsed.agent,
+      place: placeName(parsed.project, deps),
+      at: Number.isNaN(Date.parse(at)) ? null : at,
+    });
+  }
+  return out.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '') || a.id.localeCompare(b.id));
+}
+
+/** The display fields alone: the key stays here. */
+const shown = ({ key: _key, ...view }: OutsideAgentConsent & { key: string }): OutsideAgentConsent => view;
+
+/** The daemon's store; a harness without one has nothing remembered. */
+function storeOf(deps: RpcDeps): ConsentStore | null {
+  return deps.outsideAgentConsents ?? null;
+}
+
+export const outsideAgentHandlers: { [M in Methods]: Handler<M> } = {
+  'outsideAgents.consents.list': (_p, deps) => {
+    const store = storeOf(deps);
+    return store ? listConsents(store, deps).map(shown) : [];
+  },
+
+  'outsideAgents.consents.forget': (p, deps) => {
+    // Forgetting only ever makes an agent ask again, but on a shared server the yeses are the owner's to manage.
+    if (deps.caller && deps.caller.role !== 'admin') {
+      throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Only an admin can forget what outside agents were allowed.');
+    }
+    const store = storeOf(deps);
+    const id = typeof p?.id === 'string' ? p.id : '';
+    const row = store ? listConsents(store, deps).find((c) => c.id === id) : undefined;
+    if (!store || !row) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That isn’t remembered any more.');
+    store.revoke(row.key, true);
+    return listConsents(store, deps).map(shown);
+  },
+};
