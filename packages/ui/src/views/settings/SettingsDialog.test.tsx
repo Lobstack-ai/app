@@ -162,4 +162,18 @@ describe('Updates', () => {
     expect(updateLine({ kind: 'restart' }, true)).toBe('Installed. Close and reopen the app to finish.');
     expect(updateLine({ kind: 'failed', phase: 'downloading', message: 'offline' }, true)).toBe('Could not download the update: offline');
   });
+
+  it('links to the open-source licences the build ships, once, under the version card', async () => {
+    const { store, actions, transport } = await booted();
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <SettingsSectionView section="updates" />
+      </RuntimeProvider>,
+    );
+    const links = [...html.matchAll(/<a [^>]*href="\/THIRD_PARTY_LICENSES\.txt"[^>]*>([^<]*)<\/a>/g)];
+    expect(links).toHaveLength(1);
+    expect(links[0]![1]).toBe('Open-source licences');
+    expect(links[0]![0]).toContain('class="linkish"');
+    expect(html).toMatch(/<p class="sx-note"><a [^>]*THIRD_PARTY_LICENSES/);
+  });
 });

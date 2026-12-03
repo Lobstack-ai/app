@@ -1,6 +1,9 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { existsSync, readFileSync } from 'node:fs';
+// @ts-expect-error -- a plain .mjs script with no type declarations; its exports are used as below.
+import { buildThirdPartyLicenses, LICENSES_FILE } from '../../scripts/third-party-licenses.mjs';
 
 const shim = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
 
@@ -22,12 +25,49 @@ function katexWoff2Only(): Plugin {
 }
 
 /**
+ * THIRD_PARTY_LICENSES.txt in dist/, which Settings › Updates links to as
+ * "Open-source licences" (scripts/third-party-licenses.mjs says what is in
+ * it). A build that cannot make it fails. The Copilot CLI's licence goes in
+ * when the packaged daemon beside it carries the CLI: release builds package
+ * the daemon first, so its manifest says. `vite dev` serves it too, made on
+ * request, so the link is not a dead end while working on the UI.
+ */
+function thirdPartyLicenses(): Plugin {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const daemon = `${root}apps/desktop/src-tauri/resources/daemon`;
+  const build = (): string => {
+    let copilotLicense: string | null = null;
+    try {
+      if (JSON.parse(readFileSync(`${daemon}/manifest.json`, 'utf8')).copilotCli) {
+        copilotLicense = `${daemon}/node_modules/@github/copilot/LICENSE.md`;
+      }
+    } catch {
+      // no packaged daemon: a plain UI build, which ships no Copilot CLI
+    }
+    if (copilotLicense && !existsSync(copilotLicense)) throw new Error(`the packaged daemon carries the Copilot CLI but not ${copilotLicense}`);
+    return buildThirdPartyLicenses({ root, copilotLicense }) as string;
+  };
+  return {
+    name: 'third-party-licenses',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: LICENSES_FILE as string, source: build() });
+    },
+    configureServer(server) {
+      server.middlewares.use(`/${LICENSES_FILE as string}`, (_req, res) => {
+        res.setHeader('content-type', 'text/plain; charset=utf-8');
+        res.end(build());
+      });
+    },
+  };
+}
+
+/**
  * The UI is a plain SPA served by the daemon (or by `vite dev` while working on
  * it). It talks to the daemon over a WebSocket only -- there is no proxy here,
  * and nothing in this package may import from @harness/server.
  */
 export default defineConfig({
-  plugins: [react(), katexWoff2Only()],
+  plugins: [react(), katexWoff2Only(), thirdPartyLicenses()],
   resolve: {
     alias: [
       // @harness/core is daemon-side code we consume for its types and its
