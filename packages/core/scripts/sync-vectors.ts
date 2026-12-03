@@ -40,7 +40,6 @@ import {
   chunkAad,
   chunkNonce,
   __vectors,
-  generateRecoverySigner,
   openItem,
   planRecoveryRotation,
   encodeRecoveryWords,
@@ -52,7 +51,8 @@ import {
   itemKeyInfo,
   keyringStatement,
   openKeyring,
-  recoveryAad,
+  recoveryEnvelopeAad,
+  recoveryWrapAddress,
   signSyncDecision,
   syncCode,
   syncPaddedSize,
@@ -170,15 +170,21 @@ async function main(): Promise<void> {
   const restoredJwks: SyncDeviceJwks = !NEW_KEYS && old?.keys?.restored ? old.keys.restored.jwks : await freshJwks(false);
   const restored = await importSyncDeviceKeys(restoredJwks);
   const restoredId = '5e8f1c2a-7b3d-4e9f-a0b1-c2d3e4f5a6b7';
-  const recoverySignerJwk: RelayPrivateJwk = !NEW_KEYS && old?.keys?.recoverySigner ? old.keys.recoverySigner.jwk : (await generateRecoverySigner()).jwk;
-  const recoverySigner = await importSyncDeviceKeys({ ecdh: ephemeralJwk, sign: recoverySignerJwk });
+  // The account's recovery identity (signing + ECDH), and a second one for the "new recovery words" vector.
+  const pinnedRecovery = async (slot: string): Promise<SyncDeviceJwks> => (!NEW_KEYS && old?.keys?.[slot]?.jwks ? old.keys[slot].jwks : freshJwks(false));
+  const recoveryJwks = await pinnedRecovery('recovery');
+  const recovery2Jwks = await pinnedRecovery('recovery2');
+  const recoverySigner = await importSyncDeviceKeys(recoveryJwks);
+  const recovery2 = await importSyncDeviceKeys(recovery2Jwks);
   const recoveryPublic = recoverySigner.publicKeys.sign;
+  const recoveryEcdhPublic = recoverySigner.publicKeys.ecdh;
 
   const secrets = {
     ek1: patternSecret(0x10, 1),
     ek2: patternSecret(0x40, 3),
     ek3: patternSecret(0x55, 9),
     ek4: patternSecret(0x23, 29),
+    ek5: patternSecret(0x3b, 31),
     ik: patternSecret(0xa0, 5),
     ck: patternSecret(0x31, 7),
     rk: patternSecret(0xc3, 11),
@@ -207,15 +213,16 @@ async function main(): Promise<void> {
   };
 
   // ── Wraps ──
-  const wrapCases: { name: string; key: string; to: 'desktop' | 'phone'; address: SyncWrapAddress; nonce: string }[] = [
+  const wrapCases: { name: string; key: string; to: 'desktop' | 'phone' | 'recovery'; address: SyncWrapAddress; nonce: string }[] = [
     { name: 'epoch 2 to the phone, by the desktop (enrolment)', key: secrets.ek2, to: 'phone', address: { accountId, deviceId: phoneId, kind: 'epoch', epoch: 2, by: desktopId }, nonce: patternNonce(0x20) },
     { name: 'epoch 1 to the desktop, by itself (first device)', key: secrets.ek1, to: 'desktop', address: { accountId, deviceId: desktopId, kind: 'epoch', epoch: 1, by: desktopId }, nonce: patternNonce(0x30) },
     { name: 'cloud key to the desktop, by the phone', key: secrets.ck, to: 'desktop', address: { accountId, deviceId: desktopId, kind: 'cloud', epoch: 1, by: phoneId }, nonce: patternNonce(0x40) },
+    { name: 'the recovery wrap for epoch 3, to the recovery ECDH key, by the desktop', key: secrets.ek3, to: 'recovery', address: recoveryWrapAddress(accountId, 3, desktopId), nonce: patternNonce(0x44) },
     { name: 'epoch 4 to the desktop, by the recovery signer (a restore)', key: secrets.ek4, to: 'desktop', address: { accountId, deviceId: desktopId, kind: 'epoch', epoch: 4, by: SYNC_RECOVERY_SIGNER }, nonce: patternNonce(0x48) },
   ];
   const wraps = [];
   for (const [i, c] of wrapCases.entries()) {
-    const recipient = keysOf[c.to].publicKeys.ecdh;
+    const recipient = c.to === 'recovery' ? recoveryEcdhPublic : keysOf[c.to].publicKeys.ecdh;
     const signer = c.address.by === desktopId ? desktop : c.address.by === phoneId ? phone : recoverySigner;
     const made = await __vectors.createSignedWrap(signer.sign, c.key, recipient, c.address, ephemeralJwk, base64urlDecode(c.nonce));
     const oldSig: string | undefined = old?.wraps?.[i]?.wrapSig;
@@ -324,6 +331,7 @@ async function main(): Promise<void> {
     epochs: { 1: secrets.ek1, 2: secrets.ek2 },
     ik: secrets.ik,
     recovery: recoveryPublic,
+    recoveryEcdh: recoveryEcdhPublic,
     roster: [
       { deviceId: desktopId, kind: 'desktop', label: 'MacBook Pro', ...desktop.publicKeys, addedAt: 1_790_000_000_000, addedBy: desktopId },
       { deviceId: phoneId, kind: 'phone', label: 'iPhone', ...phone.publicKeys, addedAt: 1_790_000_600_000, addedBy: desktopId },
@@ -337,15 +345,23 @@ async function main(): Promise<void> {
     epochs: { ...keyring.epochs, 3: secrets.ek3 },
     ik: secrets.ik,
     recovery: recoveryPublic,
+    recoveryEcdh: recoveryEcdhPublic,
     roster: keyring.roster.map((r) => (r.deviceId === phoneId ? { ...r, revokedAt: 1_790_001_000_000 } : r)),
   };
   const restoredEntry = { deviceId: restoredId, kind: 'desktop' as const, label: 'Restored laptop', ...restored.publicKeys, addedAt: 1_790_002_000_000, addedBy: SYNC_RECOVERY_SIGNER };
   const plan = planRecoveryRotation(next, { self: restoredEntry, keep: [desktopId], newEk: secrets.ek4, now: 1_790_002_000_000 });
+  const renewed: SyncKeyring = {
+    ...plan.next,
+    epochs: { ...plan.next.epochs, 5: secrets.ek5 },
+    recovery: recovery2.publicKeys.sign,
+    recoveryEcdh: recovery2.publicKeys.ecdh,
+  };
   const signerOf = { desktop: { id: desktopId, keys: desktop }, recovery: { id: SYNC_RECOVERY_SIGNER, keys: recoverySigner } };
-  const keyringCases: { name: string; keyring: SyncKeyring; address: SyncKeyringAddress; by: 'desktop' | 'recovery'; epochKey: 'ek2' | 'ek3' | 'ek4'; nonce: string }[] = [
+  const keyringCases: { name: string; keyring: SyncKeyring; address: SyncKeyringAddress; by: 'desktop' | 'recovery'; epochKey: 'ek2' | 'ek3' | 'ek4' | 'ek5'; nonce: string }[] = [
     { name: 'the keyring at epoch 2, written by the desktop', keyring, address: { accountId, version: 5, epoch: 2 }, by: 'desktop', epochKey: 'ek2', nonce: patternNonce(0x80) },
     { name: 'its successor: epoch 3, the phone revoked', keyring: next, address: { accountId, version: 6, epoch: 3 }, by: 'desktop', epochKey: 'ek3', nonce: patternNonce(0xb0) },
     { name: 'a restore: epoch 4, the restored laptop added and only the desktop kept, signed by the recovery signer', keyring: plan.next, address: { accountId, version: 7, epoch: 4 }, by: 'recovery', epochKey: 'ek4', nonce: patternNonce(0xc0) },
+    { name: 'new recovery words: epoch 5, recovery keys replaced, signed by the desktop', keyring: renewed, address: { accountId, version: 8, epoch: 5 }, by: 'desktop', epochKey: 'ek5', nonce: patternNonce(0xd0) },
   ];
   const keyrings = [];
   let prevKeyring: SyncKeyring | null = null;
@@ -404,8 +420,8 @@ async function main(): Promise<void> {
   const words = await encodeRecoveryWords(secrets.rk);
   const rkBytes = base64urlDecode(secrets.rk);
   const checksum = new Uint8Array(await crypto.subtle.digest('SHA-256', rkBytes))[0]!;
-  const recoveryBody = { e: 3, ek: secrets.ek3, ik: secrets.ik, rsk: recoverySignerJwk };
-  const recoveryNonce = patternNonce(0xa0);
+  const envelopeBody = { rsk: recoveryJwks.sign, recoveryEcdh: recoveryJwks.ecdh };
+  const envelopeNonce = patternNonce(0xa0);
   const recovery = {
     rk: secrets.rk,
     checksum,
@@ -417,14 +433,18 @@ async function main(): Promise<void> {
       words.map((w, i) => (i % 2 ? w : w.slice(0, Math.min(w.length, 5)))).join('\t'),
     ],
     bip39: BIP39_REFERENCE.map(([entropy, w]) => ({ entropy, words: w })),
-    seal: {
+    envelope: {
       accountId,
-      body: recoveryBody,
+      body: envelopeBody,
       key: await hkdfBytes(rkBytes, SYNC_INFO_RECOVERY),
-      aad: recoveryAad(accountId, recoveryBody.e),
-      nonce: recoveryNonce,
-      sealed: await __vectors.sealRecovery(secrets.rk, recoveryBody, accountId, base64urlDecode(recoveryNonce)),
+      aad: recoveryEnvelopeAad(accountId),
+      nonce: envelopeNonce,
+      sealed: await __vectors.sealRecoveryEnvelope(secrets.rk, envelopeBody, accountId, base64urlDecode(envelopeNonce)),
+      recovery: recoveryPublic,
+      recoveryEcdh: recoveryEcdhPublic,
     },
+    /** The restore replays wraps[3] (the epoch-3 recovery wrap) with keyrings[1], then plans keyrings[2]. */
+    restore: { wrapIndex: 3, keyringIndex: 1, resultIndex: 2 },
   };
 
   // ── Decisions ──
@@ -479,7 +499,8 @@ async function main(): Promise<void> {
       phone: { deviceId: phoneId, jwks: phoneJwks, publicKeys: phone.publicKeys, publicKeyJson: await syncPublicKeyJson(phone.publicKeys) },
       ephemeral: { jwk: ephemeralJwk, publicKey: ephemeral.publicKeys.ecdh },
       restored: { deviceId: restoredId, jwks: restoredJwks, publicKeys: restored.publicKeys },
-      recoverySigner: { jwk: recoverySignerJwk, publicKey: recoveryPublic },
+      recovery: { jwks: recoveryJwks, publicKeys: recoverySigner.publicKeys },
+      recovery2: { jwks: recovery2Jwks, publicKeys: recovery2.publicKeys },
     },
     secrets,
     enrolment,

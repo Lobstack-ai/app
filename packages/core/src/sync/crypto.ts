@@ -26,6 +26,9 @@
  *     approver the confirmed code pinned, or this device itself;
  *   - a keyring is signed, and must be a valid successor of the last one this
  *     device trusted, or be pinned by enrolment or the recovery key;
+ *   - recovery is asymmetric: no device keeps the recovery key (RK). Devices
+ *     wrap each new epoch key to the account's recovery ECDH public key; only
+ *     the RK holder can open the static envelope that holds its private half;
  *   - detectKeyringFork reports two keyrings that cannot both be true.
  *
  * FORMATS, fixed for version 1:
@@ -75,7 +78,7 @@ export const SYNC_HKDF_SALT = 'lobstack-sync-v1';
 export const SYNC_INFO_WRAP = 'lobstack-sync-v1/wrap';
 /** HKDF info prefix for item keys: `lobstack-sync-v1/item|<kind>|<sid>`. */
 export const SYNC_INFO_ITEM = 'lobstack-sync-v1/item';
-/** HKDF info for the key that seals the recovery wrap (from the recovery key). */
+/** HKDF info for the key that seals the static recovery envelope (from the recovery key). */
 export const SYNC_INFO_RECOVERY = 'lobstack-sync-v1/recovery';
 /** HKDF info prefix for a blob's chunk key: `lobstack-sync-v1/blob|<salt>`. */
 export const SYNC_INFO_BLOB = 'lobstack-sync-v1/blob';
@@ -90,9 +93,11 @@ export const SYNC_ENROL_COMMIT_TAG = 'lobstack-sync-v1/enrol-commit' as const;
 /** Hashed into the enrolment code, so it never equals a relay pairing code. */
 export const SYNC_CODE_TAG = 'lobstack-sync-v1/code' as const;
 /**
- * The signer id of the account's recovery signing key. It signs the keyring
- * and the wraps a device restoring from the recovery key writes. Reserved: no
- * device may have it as its id.
+ * The id of the account's recovery identity. As a signer (`by`) it is the
+ * recovery signing key, which signs only a restore's keyring and wraps; as a
+ * wrap recipient (`deviceId`) it is the recovery ECDH key, to which every
+ * epoch key is wrapped. Both private keys exist only inside the static
+ * recovery envelope. Reserved: no device may have it as its id.
  */
 export const SYNC_RECOVERY_SIGNER = 'recovery' as const;
 
@@ -825,12 +830,12 @@ export async function enrolmentRosterEntry(t: SyncEnrolTranscript, addedAt: numb
 /** Who and what a wrap is for, and who made it. All of it goes into the associated data and the signature. */
 export interface SyncWrapAddress {
   accountId: string;
-  /** The device the wrap is sealed to. */
+  /** The device the wrap is sealed to, or SYNC_RECOVERY_SIGNER for a recovery wrap (to the recovery ECDH key). */
   deviceId: string;
   kind: SyncWrapKind;
   /** The epoch number (for `cloud`, the cloud key's generation). */
   epoch: number;
-  /** The device that made and signs the wrap, or SYNC_RECOVERY_SIGNER. */
+  /** The device that made and signs the wrap, or SYNC_RECOVERY_SIGNER (a restore). */
   by: string;
 }
 
@@ -841,7 +846,7 @@ function checkWrapAddress(a: SyncWrapAddress): SyncWrapAddress {
   if (!a || typeof a !== 'object') throw new SyncError('bad_input', 'A wrap address is {accountId, deviceId, kind, epoch, by}.');
   return {
     accountId: requireId(a.accountId, 'accountId'),
-    deviceId: requireDeviceId(a.deviceId, 'deviceId'),
+    deviceId: requireId(a.deviceId, 'deviceId'),
     kind: requireOneOf(a.kind, SYNC_WRAP_KINDS, 'kind'),
     epoch: requirePositive(a.epoch, 'epoch'),
     by: requireId(a.by, 'by'),
@@ -961,20 +966,22 @@ async function unwrapVerified(me: SyncWrapRecipient, wrap: string, a: SyncWrapAd
   return body.k;
 }
 
-/** The sign key `by` speaks with in `trusted`: an active roster device, or the account's recovery signer. Null if neither. */
+/** The sign key `by` speaks with in a keyring: an active roster device, or the account's recovery signer. Null if neither. */
 function trustedSigner(trusted: SyncKeyring, by: string): string | null {
   if (by === SYNC_RECOVERY_SIGNER) return trusted.recovery;
   return activeRosterDevice(trusted.roster, by)?.sign ?? null;
 }
 
 /**
- * Open a wrap from a signer this device already trusts: a rotation, a cloud
- * key, or the wraps a device restoring from the recovery key writes. In order:
+ * Open a wrap from a device this device already trusts: a rotation or a cloud
+ * key. In order:
  *   1. the epoch is at least `minEpoch` (the highest this device has trusted,
  *      from minAcceptableEpoch), or `stale_epoch`;
- *   2. `address.by` is active in `trusted` (the keyring this device last
- *      accepted) or is SYNC_RECOVERY_SIGNER (then `trusted.recovery` signs);
- *   3. `wrapSig` verifies with that key, or `bad_signature`;
+ *   2. `address.by` is a device active in `trusted` (the keyring this device
+ *      last accepted). A wrap signed by SYNC_RECOVERY_SIGNER is refused here:
+ *      it opens only with the restore keyring it belongs to, through
+ *      acceptRestore;
+ *   3. `wrapSig` verifies with that device's key, or `bad_signature`;
  * and only then is anything decrypted. Returns the key.
  */
 export async function openSignedWrap(
@@ -987,20 +994,29 @@ export async function openSignedWrap(
 ): Promise<string> {
   return guard('open_failed', async () => {
     const a = checkWrapAddress(address);
-    const floor = requireNonNegative(minEpoch, 'minEpoch');
-    if (a.epoch < floor) throw new SyncError('stale_epoch', `The wrap is for epoch ${a.epoch}, older than ${floor}.`);
+    checkFloor(a.epoch, minEpoch);
+    if (a.by === SYNC_RECOVERY_SIGNER) throw new SyncError('bad_signature', 'A recovery-signed wrap opens only with its restore keyring (acceptRestore).');
     const k = parseSyncKeyring(trusted);
-    const signer = trustedSigner(k, a.by);
-    if (!signer) throw new SyncError('bad_signature', 'The wrap was made by a signer that is not active in the trusted keyring.');
+    const signer = activeRosterDevice(k.roster, a.by)?.sign;
+    if (!signer) throw new SyncError('bad_signature', 'The wrap was made by a device that is not active in the trusted keyring.');
     if (!(await verifyWrap(signer, wrap, a, wrapSig))) throw new SyncError('bad_signature', 'The wrap signature does not verify.');
     return unwrapVerified(me, wrap, a);
   });
 }
 
-/** Open a wrap this device made for itself (the first device's own wrap, read back). It must be signed with this device's key. */
-export async function openOwnWrap(me: SyncWrapRecipient, wrap: string, wrapSig: string, address: SyncWrapAddress): Promise<string> {
+function checkFloor(epoch: number, minEpoch: unknown): void {
+  const floor = requireNonNegative(minEpoch, 'minEpoch');
+  if (epoch < floor) throw new SyncError('stale_epoch', `The wrap is for epoch ${epoch}, older than ${floor}.`);
+}
+
+/**
+ * Open a wrap this device made for itself (the first device's own wrap, read
+ * back). It must be signed with this device's key and be at least `minEpoch`.
+ */
+export async function openOwnWrap(me: SyncWrapRecipient, wrap: string, wrapSig: string, address: SyncWrapAddress, minEpoch: number): Promise<string> {
   return guard('open_failed', async () => {
     const a = checkWrapAddress(address);
+    checkFloor(a.epoch, minEpoch);
     if (a.by !== a.deviceId) throw new SyncError('bad_signature', 'Not a wrap this device made for itself.');
     if (!(await verifyWrap(me.publicKeys.sign, wrap, a, wrapSig))) throw new SyncError('bad_signature', 'The wrap signature does not verify.');
     return unwrapVerified(me, wrap, a);
@@ -1200,8 +1216,10 @@ export interface SyncKeyring {
   /** Every epoch key so far, by epoch number as a decimal string. */
   epochs: Record<string, string>;
   ik: string;
-  /** The public half of the account's recovery signing key (its private half is only in the recovery wrap). */
+  /** The account's recovery signing public key. Its private half is only in the static recovery envelope. */
   recovery: string;
+  /** The account's recovery ECDH public key. Every epoch key is wrapped to it; its private half is only in the envelope. */
+  recoveryEcdh: string;
   roster: SyncRosterEntry[];
 }
 
@@ -1237,15 +1255,18 @@ function rosterProblem(x: unknown): string | null {
 
 function keyringProblem(x: unknown): string | null {
   if (!plainObject(x)) return 'The keyring is not an object.';
-  if (Object.keys(x).sort().join(',') !== 'epochs,ik,recovery,roster') return 'The keyring must have exactly epochs, ik, recovery and roster.';
+  if (Object.keys(x).sort().join(',') !== 'epochs,ik,recovery,recoveryEcdh,roster') return 'The keyring must have exactly epochs, ik, recovery, recoveryEcdh and roster.';
   if (!plainObject(x.epochs)) return 'epochs must be an object.';
   const epochKeys = Object.keys(x.epochs);
   if (epochKeys.length < 1) return 'epochs must hold at least one key.';
   for (const k of epochKeys) {
     if (!EPOCH_KEY_RE.test(k) || !isSyncSecret(x.epochs[k])) return `epochs["${k.slice(0, 16)}"] is not an epoch number and a 32-byte key.`;
   }
+  const nums = epochKeys.map(Number).sort((a, b) => a - b);
+  if (nums.some((n, i) => n !== i + 1)) return 'epochs must run 1, 2, 3, ... with none missing.';
   if (!isSyncSecret(x.ik)) return 'ik must be a 32-byte key.';
   if (typeof x.recovery !== 'string' || !RAW_POINT_RE.test(x.recovery)) return 'recovery must be a public key.';
+  if (typeof x.recoveryEcdh !== 'string' || !RAW_POINT_RE.test(x.recoveryEcdh)) return 'recoveryEcdh must be a public key.';
   if (!Array.isArray(x.roster) || x.roster.length < 1 || x.roster.length > SYNC_MAX_ROSTER) return `roster must list 1-${SYNC_MAX_ROSTER} devices.`;
   const seen = new Set<string>();
   for (let i = 0; i < x.roster.length; i += 1) {
@@ -1316,7 +1337,10 @@ function withoutRevocation(e: SyncRosterEntry): SyncRosterEntry {
 /**
  * Whether `next`, signed by `by`, may follow `prev`. Throws `bad_keyring` with
  * the reason. For every signer:
- *   - every earlier epoch key, `ik` and `recovery` are unchanged;
+ *   - every earlier epoch key and `ik` are unchanged;
+ *   - `recovery` and `recoveryEcdh` are unchanged, except that a device-signed
+ *     successor that also rotates the epoch may replace both together (the
+ *     person made new recovery words);
  *   - the newest epoch is the same (a roster-only update) or exactly one more,
  *     and that is the only epoch added;
  *   - every earlier roster entry is still there, unchanged, except that an
@@ -1340,9 +1364,15 @@ export function checkKeyringSuccessor(prev: SyncKeyring, next: SyncKeyring, by: 
       throw new SyncError('bad_keyring', `The keyring is not a valid successor: ${why}`);
     };
     if (n.ik !== p.ik) no('the index key changed.');
-    if (n.recovery !== p.recovery) no('the recovery signer changed.');
     const pMax = keyringEpoch(p);
     const nMax = keyringEpoch(n);
+    const signChanged = n.recovery !== p.recovery;
+    const ecdhChanged = n.recoveryEcdh !== p.recoveryEcdh;
+    if (signChanged || ecdhChanged) {
+      if (by === SYNC_RECOVERY_SIGNER) no('a restore may not replace the recovery keys.');
+      if (!signChanged || !ecdhChanged) no('the recovery keys are replaced together or not at all.');
+      if (nMax !== pMax + 1) no('replacing the recovery keys must rotate the epoch.');
+    }
     if (nMax !== pMax && nMax !== pMax + 1) no(`epoch ${nMax} does not follow ${pMax}.`);
     for (const e of Object.keys(p.epochs)) if (n.epochs[e] !== p.epochs[e]) no(`epoch ${e} changed or went missing.`);
     for (const e of Object.keys(n.epochs)) if (p.epochs[e] === undefined && Number(e) !== pMax + 1) no(`epoch ${e} appeared out of order.`);
@@ -1379,7 +1409,8 @@ export type SyncKeyringChange =
   | { type: 'added'; deviceId: string; by: string }
   | { type: 'recovered'; deviceId: string }
   | { type: 'revoked'; deviceId: string; by: string }
-  | { type: 'rotated'; epoch: number; by: string };
+  | { type: 'rotated'; epoch: number; by: string }
+  | { type: 'recoveryReplaced'; by: string };
 
 /** The changes from `prev` to `next` (signed by `by`), in roster order. Shape-checked only; open it first. */
 export function keyringChanges(prev: SyncKeyring, next: SyncKeyring, by: string): SyncKeyringChange[] {
@@ -1393,32 +1424,46 @@ export function keyringChanges(prev: SyncKeyring, next: SyncKeyring, by: string)
       else if (old.revokedAt === undefined && r.revokedAt !== undefined) out.push({ type: 'revoked', deviceId: r.deviceId, by });
     }
     if (keyringEpoch(n) > keyringEpoch(p)) out.push({ type: 'rotated', epoch: keyringEpoch(n), by });
+    if (n.recovery !== p.recovery || n.recoveryEcdh !== p.recoveryEcdh) out.push({ type: 'recoveryReplaced', by });
     return out;
   });
 }
 
 /**
- * Whether `seen` (a keyring at the same or a newer epoch, from the feed) can
- * be a later state of `known` (the one this device trusts). It cannot when an
- * epoch key, `ik` or `recovery` differs, a device in `known` is missing or
- * changed, or a revoked device is active again. That means two signers wrote
- * diverging keyrings: a fork, such as a revoked device and the server showing
- * a device that was offline a different history. The engine must stop syncing
- * and alarm. An older `seen` is not judged here (the epoch floor drops it).
+ * Whether `known` (the keyring this device trusts) and `seen` (any keyring it
+ * is shown: from the feed, or one a restore was built on) cannot both be true.
+ * They cannot when:
+ *   - any epoch they share has a different key, or an epoch at or below the
+ *     older one's newest is missing from either (so a recovery wrap replayed
+ *     from any number of epochs back is caught);
+ *   - `ik` differs;
+ *   - at the same newest epoch, the recovery keys differ;
+ *   - when `seen` is at the same or a newer epoch: a device in `known` is
+ *     missing or changed, or a revoked device is active again. (An older
+ *     `seen` is not compared roster by roster: devices were added since.)
+ * The engine must stop syncing and alarm on a fork.
  */
 export function detectKeyringFork(known: SyncKeyring, seen: SyncKeyring): { fork: false } | { fork: true; reason: string } {
   try {
     const k = parseSyncKeyring(known);
     const s = parseSyncKeyring(seen);
-    if (keyringEpoch(s) < keyringEpoch(k)) return { fork: false };
     if (s.ik !== k.ik) return { fork: true, reason: 'The index key differs.' };
-    if (s.recovery !== k.recovery) return { fork: true, reason: 'The recovery signer differs.' };
-    for (const e of Object.keys(k.epochs)) if (s.epochs[e] !== k.epochs[e]) return { fork: true, reason: `Epoch ${e} has a different key.` };
-    for (const old of k.roster) {
-      const cur = s.roster.find((r) => r.deviceId === old.deviceId);
-      if (!cur) return { fork: true, reason: `Device ${old.deviceId} is missing.` };
-      if (old.revokedAt !== undefined && cur.revokedAt !== old.revokedAt) return { fork: true, reason: `Revoked device ${old.deviceId} is active again or changed.` };
-      if (!sameEntry(withoutRevocation(old), withoutRevocation(cur))) return { fork: true, reason: `Device ${old.deviceId} changed.` };
+    const kMax = keyringEpoch(k);
+    const sMax = keyringEpoch(s);
+    const shared = Math.min(kMax, sMax);
+    for (let e = 1; e <= shared; e += 1) {
+      const a = k.epochs[String(e)];
+      const b = s.epochs[String(e)];
+      if (a !== b) return { fork: true, reason: `Epoch ${e} has a different key, or is missing.` };
+    }
+    if (sMax === kMax && (s.recovery !== k.recovery || s.recoveryEcdh !== k.recoveryEcdh)) return { fork: true, reason: 'The recovery keys differ at the same epoch.' };
+    if (sMax >= kMax) {
+      for (const old of k.roster) {
+        const cur = s.roster.find((r) => r.deviceId === old.deviceId);
+        if (!cur) return { fork: true, reason: `Device ${old.deviceId} is missing.` };
+        if (old.revokedAt !== undefined && cur.revokedAt !== old.revokedAt) return { fork: true, reason: `Revoked device ${old.deviceId} is active again or changed.` };
+        if (!sameEntry(withoutRevocation(old), withoutRevocation(cur))) return { fork: true, reason: `Device ${old.deviceId} changed.` };
+      }
     }
     return { fork: false };
   } catch {
@@ -1840,98 +1885,153 @@ export async function decodeRecoveryWords(input: string | readonly string[]): Pr
   });
 }
 
-/** A fresh recovery signing key pair (made with the first device). The public half goes in the keyring, the private half only in the recovery wrap. */
-export async function generateRecoverySigner(): Promise<{ jwk: RelayPrivateJwk; publicKey: string }> {
-  return guard('bad_key', async () => {
-    const pair = (await subtle().generateKey(ECDSA, true, ['sign', 'verify'])) as { privateKey: SyncCryptoKey; publicKey: SyncCryptoKey };
-    return { jwk: await exportJwk(pair.privateKey), publicKey: await exportRaw(pair.publicKey) };
-  });
-}
-
-/** What the recovery wrap holds: the current epoch, its key, the index key and the recovery signing key. */
-export interface SyncRecoveryBody {
-  e: number;
-  ek: string;
-  ik: string;
+/** What the static recovery envelope holds: the recovery signing and ECDH private keys. */
+export interface SyncRecoveryEnvelopeBody {
   rsk: RelayPrivateJwk;
+  recoveryEcdh: RelayPrivateJwk;
 }
 
-/** Associated data for the recovery wrap: `recovery|<accountId>|<e>`. */
-export function recoveryAad(accountId: string, epoch: number): string {
-  return guardSync('bad_input', () => `recovery|${requireId(accountId, 'accountId')}|${requirePositive(epoch, 'epoch')}`);
+/** Associated data for the static recovery envelope: `recovery|<accountId>`. */
+export function recoveryEnvelopeAad(accountId: string): string {
+  return guardSync('bad_input', () => `recovery|${requireId(accountId, 'accountId')}`);
 }
 
-async function sealRecoveryWith(recoveryKey: string, body: SyncRecoveryBody, accountId: string, nonce?: Uint8Array): Promise<string> {
+async function sealRecoveryEnvelopeWith(recoveryKey: string, body: SyncRecoveryEnvelopeBody, accountId: string, nonce?: Uint8Array): Promise<string> {
   return guard('bad_input', async () => {
-    if (!body || typeof body !== 'object') throw new SyncError('bad_input', 'A recovery body is {e, ek, ik, rsk}.');
-    const e = requirePositive(body.e, 'e');
-    secretBytes(body.ek, 'ek');
-    secretBytes(body.ik, 'ik');
+    if (!body || typeof body !== 'object') throw new SyncError('bad_input', 'An envelope body is {rsk, recoveryEcdh}.');
     const rsk = checkJwk(body.rsk, 'rsk');
+    const ecdh = checkJwk(body.recoveryEcdh, 'recoveryEcdh');
     rawFromJwk(rsk);
+    rawFromJwk(ecdh);
     const key = await hkdfAesKey(secretBytes(recoveryKey, 'The recovery key'), SYNC_INFO_RECOVERY);
-    return sealV1(key, canonicalBytes({ e, ek: body.ek, ik: body.ik, rsk }), recoveryAad(accountId, e), nonce);
+    return sealV1(key, canonicalBytes({ recoveryEcdh: ecdh, rsk }), recoveryEnvelopeAad(accountId), nonce);
   });
 }
 
 /**
- * `recoveryWrap`: seal canonical {e, ek, ik, rsk} under HKDF(RK, info
- * "lobstack-sync-v1/recovery"), associated data recoveryAad(accountId, e).
- * Rewritten at every rotation. Older epoch keys are in the keyring, which ek opens.
+ * New recovery words for an account: a fresh recovery key (shown once as 24
+ * words, then forgotten), a recovery signing key pair and a recovery ECDH key
+ * pair. Returns the static envelope (the two private keys sealed under
+ * HKDF(RK, info "lobstack-sync-v1/recovery"), AAD `recovery|<accountId>`)
+ * for the server, and the two public keys for the keyring. No private key
+ * leaves this call except inside the envelope: no device keeps RK, `rsk` or
+ * the recovery ECDH key.
  */
-export async function sealRecovery(recoveryKey: string, body: SyncRecoveryBody, opts: { accountId: string }): Promise<string> {
-  return sealRecoveryWith(recoveryKey, body, opts?.accountId);
+export async function newRecoverySetup(accountId: string): Promise<{ recoveryKey: string; envelope: string; recovery: string; recoveryEcdh: string }> {
+  return guard('bad_key', async () => {
+    const acct = requireId(accountId, 'accountId');
+    const sign = (await subtle().generateKey(ECDSA, true, ['sign', 'verify'])) as { privateKey: SyncCryptoKey; publicKey: SyncCryptoKey };
+    const ecdh = await generateComputerKeys();
+    const rsk = await exportJwk(sign.privateKey);
+    const ecdhJwk = await exportJwk(ecdh.ecdh);
+    const recoveryKey = newRecoveryKey();
+    return {
+      recoveryKey,
+      envelope: await sealRecoveryEnvelopeWith(recoveryKey, { rsk, recoveryEcdh: ecdhJwk }, acct),
+      recovery: await exportRaw(sign.publicKey),
+      recoveryEcdh: ecdh.publicKey,
+    };
+  });
 }
 
-/**
- * Open the recovery wrap. `epoch` is the server's `account_recovery.epoch`;
- * the body must say the same. Use acceptRecovery, which also opens and pins
- * the keyring.
- */
-export async function openRecovery(recoveryKey: string, sealed: string, opts: { accountId: string; epoch: number }): Promise<SyncRecoveryBody> {
+/** Open the static recovery envelope with the recovery key. Returns the two private keys as JWKs and their public halves. */
+export async function openRecoveryEnvelope(
+  recoveryKey: string,
+  envelope: string,
+  opts: { accountId: string },
+): Promise<SyncRecoveryEnvelopeBody & { recovery: string; recoveryEcdhPublic: string }> {
   return guard('open_failed', async () => {
     const key = await hkdfAesKey(secretBytes(recoveryKey, 'The recovery key'), SYNC_INFO_RECOVERY);
-    const body = parseCanonical(await openV1(key, sealed, recoveryAad(opts.accountId, opts.epoch), 'recovery wrap'), 'recovery wrap');
-    if (!plainObject(body) || Object.keys(body).sort().join(',') !== 'e,ek,ik,rsk' || body.e !== opts.epoch || !isSyncSecret(body.ek) || !isSyncSecret(body.ik)) {
-      throw new SyncError('bad_body', 'The recovery wrap opened but is not {e, ek, ik, rsk} for this epoch.');
-    }
+    const body = parseCanonical(await openV1(key, envelope, recoveryEnvelopeAad(opts?.accountId), 'recovery envelope'), 'recovery envelope');
+    if (!plainObject(body) || Object.keys(body).sort().join(',') !== 'recoveryEcdh,rsk') throw new SyncError('bad_body', 'The recovery envelope is not {recoveryEcdh, rsk}.');
     const rsk = checkJwk(body.rsk, 'rsk');
-    rawFromJwk(rsk);
-    return { e: body.e as number, ek: body.ek, ik: body.ik, rsk };
+    const ecdh = checkJwk(body.recoveryEcdh, 'recoveryEcdh');
+    return { rsk, recoveryEcdh: ecdh, recovery: rawFromJwk(rsk), recoveryEcdhPublic: rawFromJwk(ecdh) };
   });
 }
 
-/** What a restoring device holds after acceptRecovery. */
+/** The address of the recovery wrap for `epoch`, written by `by`: recipient SYNC_RECOVERY_SIGNER, kind `epoch`. */
+export function recoveryWrapAddress(accountId: string, epoch: number, by: string): SyncWrapAddress {
+  return checkWrapAddressPublic({ accountId, deviceId: SYNC_RECOVERY_SIGNER, kind: 'epoch', epoch, by });
+}
+
+function checkWrapAddressPublic(a: SyncWrapAddress): SyncWrapAddress {
+  return guardSync('bad_input', () => checkWrapAddress(a));
+}
+
+/**
+ * The per-epoch recovery wrap: an ordinary signed wrap of the epoch key to the
+ * keyring's `recoveryEcdh`, at recoveryWrapAddress. Any active device writes
+ * it at every rotation (and the first device at setup); only the holder of the
+ * recovery key can open it. `ik` is not in it: it is in the keyring, which the
+ * epoch key opens.
+ */
+export async function createRecoveryWrap(
+  signKey: SyncCryptoKey,
+  ek: string,
+  keyring: SyncKeyring,
+  opts: { accountId: string; epoch: number; by: string },
+): Promise<{ wrap: string; wrapSig: string }> {
+  return guard('bad_input', async () => {
+    const k = parseSyncKeyring(keyring);
+    if (opts?.by === SYNC_RECOVERY_SIGNER) throw new SyncError('bad_input', 'A device writes the recovery wrap, signed with its own key.');
+    return createSignedWrapWith(signKey, ek, k.recoveryEcdh, recoveryWrapAddress(opts.accountId, opts.epoch, opts.by));
+  });
+}
+
+/** What a restoring device holds after acceptRecovery. Forget all of it once the restore is written. */
 export interface SyncRecovered {
   ek: string;
   ik: string;
   keyring: SyncKeyring;
-  /** The recovery signing key: signs the restore keyring and its wraps. */
+  /** The recovery signing key: signs the restore keyring and the wraps to the devices the person ticks. */
   recoverySigner: SyncCryptoKey;
-  recoverySignerJwk: RelayPrivateJwk;
 }
 
 /**
- * A device restoring from the recovery key: open the recovery wrap, then the
- * keyring at that epoch, and check that the keyring's `recovery` key is the
- * one in the wrap and its `ik` matches. The keyring may be stale (a server can
- * replay an old recovery wrap with its old keyring), so the device must next
- * rotate with planRecoveryRotation, wrapping the new key only to the devices
- * the person ticks.
+ * A device restoring from the recovery key. On a fresh device nothing is
+ * trusted but the recovery key, so in order:
+ *   1. RK opens the static envelope (AEAD under HKDF(RK)): the recovery signing
+ *      and ECDH keys, and so their public halves, are authentic;
+ *   2. the recovery ECDH key opens the latest recovery wrap, giving an epoch key;
+ *   3. that key opens the keyring at the wrap's epoch (openKeyring, `prev`
+ *      null): it must list the key as its newest, be signed by a device active
+ *      in it, and carry exactly the envelope's `recovery` and `recoveryEcdh`;
+ *   4. the recovery wrap's signature must verify against a device active in
+ *      that keyring.
+ * Nothing older can be checked: a server with a device revoked since can serve
+ * an older recovery wrap and keyring, or a keyring that device signed. So the
+ * device next rotates with planRecoveryRotation, ticking nothing by default,
+ * and devices that hold the newer keyring flag the result as a fork.
  */
 export async function acceptRecovery(
   recoveryKey: string,
-  recoveryWrap: string,
+  envelope: string,
+  recoveryWrap: { wrap: string; wrapSig: string; epoch: number; by: string },
   keyringCt: string,
   keyringAddress: SyncKeyringAddress,
 ): Promise<SyncRecovered> {
   return guard('open_failed', async () => {
-    const body = await openRecovery(recoveryKey, recoveryWrap, { accountId: keyringAddress?.accountId, epoch: keyringAddress?.epoch });
-    const opened = await openKeyring(body.ek, keyringCt, keyringAddress, null);
-    if (opened.keyring.recovery !== rawFromJwk(body.rsk) || opened.keyring.ik !== body.ik) {
-      throw new SyncError('bad_keyring', 'The keyring does not belong to this recovery key.');
+    const acct = keyringAddress?.accountId;
+    const env = await openRecoveryEnvelope(recoveryKey, envelope, { accountId: acct });
+    if (!recoveryWrap || typeof recoveryWrap !== 'object') throw new SyncError('bad_input', 'Pass the latest recovery wrap.');
+    if (recoveryWrap.epoch !== keyringAddress.epoch) throw new SyncError('bad_keyring', 'The recovery wrap and the keyring are for different epochs.');
+    const address = recoveryWrapAddress(acct, recoveryWrap.epoch, recoveryWrap.by);
+    const me: SyncWrapRecipient = {
+      ecdh: await subtle().importKey('jwk', { ...env.recoveryEcdh, ext: true }, ECDH, false, ['deriveBits']),
+      publicKeys: { ecdh: env.recoveryEcdhPublic, sign: env.recovery },
+    };
+    // The signer is only known once the keyring opens, so the key is held back until every check below passes.
+    const ek = await unwrapVerified(me, recoveryWrap.wrap, address);
+    const opened = await openKeyring(ek, keyringCt, keyringAddress, null);
+    if (opened.keyring.recovery !== env.recovery || opened.keyring.recoveryEcdh !== env.recoveryEcdhPublic) {
+      throw new SyncError('bad_keyring', 'The keyring does not belong to these recovery words.');
     }
-    return { ek: body.ek, ik: body.ik, keyring: opened.keyring, recoverySigner: await importSignJwk(body.rsk, false), recoverySignerJwk: body.rsk };
+    const signer = activeRosterDevice(opened.keyring.roster, address.by)?.sign;
+    if (!signer || !(await verifyWrap(signer, recoveryWrap.wrap, address, recoveryWrap.wrapSig))) {
+      throw new SyncError('bad_signature', 'The recovery wrap was not signed by a device active in the keyring.');
+    }
+    return { ek, ik: opened.keyring.ik, keyring: opened.keyring, recoverySigner: await importSignJwk(env.rsk, false) };
   });
 }
 
@@ -1940,8 +2040,9 @@ export async function acceptRecovery(
  * epoch `newEk`, this device added (`addedBy: "recovery"`), and every active
  * device the person did not tick in `keep` revoked at `now`. Show the whole
  * roster, with added and revoked dates, and tick nothing by default. Wrap
- * `newEk` (signed as SYNC_RECOVERY_SIGNER) only to the returned `wrapTo`, to
- * this device, and into a new recovery wrap.
+ * `newEk` (signed as SYNC_RECOVERY_SIGNER) only to the returned `wrapTo`; wrap
+ * it to this device and to the recovery ECDH key (createRecoveryWrap) signed
+ * with this device's own key; then forget RK and the recovery keys.
  */
 export function planRecoveryRotation(
   keyring: SyncKeyring,
@@ -1958,9 +2059,46 @@ export function planRecoveryRotation(
     if (k.roster.some((r) => r.deviceId === self.deviceId)) throw new SyncError('bad_input', 'This device is already in the roster.');
     if (!Array.isArray(opts.keep)) throw new SyncError('bad_input', 'keep is a list of device ids.');
     const roster = k.roster.map((r) => (r.revokedAt === undefined && !opts.keep.includes(r.deviceId) ? { ...r, revokedAt: now } : r));
-    const next: SyncKeyring = { epochs: { ...k.epochs, [String(keyringEpoch(k) + 1)]: opts.newEk }, ik: k.ik, recovery: k.recovery, roster: [...roster, self as SyncRosterEntry] };
+    const next: SyncKeyring = {
+      epochs: { ...k.epochs, [String(keyringEpoch(k) + 1)]: opts.newEk },
+      ik: k.ik, recovery: k.recovery, recoveryEcdh: k.recoveryEcdh,
+      roster: [...roster, self as SyncRosterEntry],
+    };
     checkKeyringSuccessor(k, next, SYNC_RECOVERY_SIGNER);
     return { next, wrapTo: roster.filter((r) => r.revokedAt === undefined) };
+  });
+}
+
+/**
+ * An existing device taking a restore: the new epoch key arrives in a wrap
+ * signed by SYNC_RECOVERY_SIGNER, together with the restore keyring it opens.
+ * In order: the epoch is at least `minEpoch`; the wrap is addressed to this
+ * device as `prev` lists it; its signature verifies with `prev.recovery`; the
+ * key it carries opens the keyring at the same epoch; and that keyring is a
+ * recovery-signed valid successor of `prev` (openKeyring). Only then is the
+ * key returned. Show "New device added with your recovery key", with Revoke.
+ */
+export async function acceptRestore(
+  me: SyncWrapRecipient,
+  received: { wrap: string; wrapSig: string; address: SyncWrapAddress; keyringCt: string; keyringAddress: SyncKeyringAddress },
+  prev: SyncKeyring,
+  minEpoch: number,
+): Promise<{ ek: string; keyring: SyncKeyring }> {
+  return guard('open_failed', async () => {
+    if (!received || typeof received !== 'object') throw new SyncError('bad_input', 'Pass the restore wrap and keyring.');
+    const a = checkWrapAddress(received.address);
+    checkFloor(a.epoch, minEpoch);
+    const p = parseSyncKeyring(prev);
+    if (a.by !== SYNC_RECOVERY_SIGNER) throw new SyncError('bad_signature', 'Not a restore wrap.');
+    const mine = activeRosterDevice(p.roster, a.deviceId);
+    if (!mine || !me?.publicKeys || mine.ecdh !== me.publicKeys.ecdh) throw new SyncError('bad_key', 'The wrap is not addressed to this device.');
+    const ka = received.keyringAddress;
+    if (!ka || ka.accountId !== a.accountId || ka.epoch !== a.epoch) throw new SyncError('bad_keyring', 'The wrap and the restore keyring are for different epochs.');
+    if (!(await verifyWrap(p.recovery, received.wrap, a, received.wrapSig))) throw new SyncError('bad_signature', 'The restore wrap is not signed by the account recovery key.');
+    const ek = await unwrapVerified(me, received.wrap, a);
+    const opened = await openKeyring(ek, received.keyringCt, ka, p);
+    if (!opened.recovered) throw new SyncError('bad_keyring', 'The keyring with a restore wrap must be a restore.');
+    return { ek, keyring: opened.keyring };
   });
 }
 
@@ -2200,5 +2338,5 @@ export const __vectors = Object.freeze({
   createSignedWrap: createSignedWrapWith,
   sealItem: sealItemWith,
   sealKeyring: sealKeyringWith,
-  sealRecovery: sealRecoveryWith,
+  sealRecoveryEnvelope: sealRecoveryEnvelopeWith,
 });

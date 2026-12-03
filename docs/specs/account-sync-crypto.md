@@ -26,7 +26,7 @@ The website copy is PR W2. The tests in `crypto.test.ts` under "the copy rule" f
 - An unsigned unwrap or a caller-chosen blob key becomes public.
 - `__vectors` is named anywhere other than the vectors script and tests.
 
-**`__vectors`.** No public function takes a nonce, an ephemeral key, a blob key or a signature to reuse; each is made inside. The vectors need them pinned, so `crypto.ts` exports one frozen object, `__vectors`, with the pinned-input versions of `createSignedWrap`, `sealItem`, `sealKeyring` and `sealRecovery`. `sync/index.ts` lists its exports by name and leaves `__vectors` out, so nothing importing `@harness/core` can reach it. A test checks that list against `crypto.ts`. On the website, only the vector test may use it.
+**`__vectors`.** No public function takes a nonce, an ephemeral key, a blob key or a signature to reuse; each is made inside. The vectors need them pinned, so `crypto.ts` exports one frozen object, `__vectors`, with the pinned-input versions of `createSignedWrap`, `sealItem`, `sealKeyring` and `sealRecoveryEnvelope`. `sync/index.ts` lists its exports by name and leaves `__vectors` out, so nothing importing `@harness/core` can reach it. A test checks that list against `crypto.ts`. On the website, only the vector test may use it.
 
 Any change that alters a vector is a wire change. Regenerate the vectors and copy all four files to the website in the same release. A change to `relay/protocol.ts` can alter these vectors too, so re-run `sync:vectors` whenever the relay vectors change.
 
@@ -69,7 +69,7 @@ The yes-or-no checks (`verify*`, `is*`, `detectKeyringFork`) return a value inst
 | `SYNC_KEYRING_SIG_TAG` | `lobstack-sync-v1/keyring-sig` |
 | `SYNC_ENROL_COMMIT_TAG` | `lobstack-sync-v1/enrol-commit` |
 | `SYNC_CODE_TAG` | `lobstack-sync-v1/code` |
-| `SYNC_RECOVERY_SIGNER` | `recovery`: the signer id of the account's recovery signing key |
+| `SYNC_RECOVERY_SIGNER` | `recovery`: the account's recovery identity. As a signer (`by`) it is the recovery signing key; as a wrap recipient (`deviceId`) it is the recovery ECDH key |
 | `SYNC_ITEM_KINDS` | `workspace agent channel thread lease message run approval decision artifact memory routine trigger inbox_message keyring` |
 | `SYNC_KEY_CLASSES` | `e2e`, `cloud` (Phase 1 refuses to write `cloud`) |
 | `SYNC_WRAP_KINDS` | `epoch`, `cloud` |
@@ -95,7 +95,7 @@ A v2 changes the salt, every info string, the tags and the `v1.`/`w1.` prefixes,
 | Blinded id | `base64url(HMAC-SHA256(IK, "id|<kind>|<localId>"))[0..22]`. A decision blinds `<approvalId>|<decisionId>`; a lease blinds the thread id | `blindId` |
 | Blinded group | The same HMAC over `"grp|<threadId>"` (or the agent id, for definitions) | `blindGroup` |
 | Blob | §3.4 | `sealBlob`, `openBlob`, `openChunk`, `blobId`, `isSyncBlobRef`, `chunkAad`, `chunkNonce`, `blobKeyInfo`, `blobChunkCount` |
-| Recovery | §3.5 and §3.6 | `newRecoveryKey`, `encodeRecoveryWords`, `decodeRecoveryWords`, `generateRecoverySigner`, `sealRecovery`, `openRecovery`, `acceptRecovery`, `planRecoveryRotation`, `recoveryAad` |
+| Recovery | §3.5 and §3.6 | `newRecoverySetup`, `openRecoveryEnvelope`, `createRecoveryWrap`, `recoveryWrapAddress`, `acceptRecovery`, `planRecoveryRotation`, `acceptRestore`, `recoveryEnvelopeAad`, `newRecoveryKey`, `encodeRecoveryWords`, `decodeRecoveryWords` |
 | Decision | §3.7 | `createSignedSyncDecision`, `signSyncDecision`, `verifySyncDecisionSignature`, `verifyPayProof`, `isSignedSyncDecision`, `acceptSyncDecision` |
 
 **`IK` never rotates.** Only a full re-encrypt changes it, because changing it changes every `sid`. So a revoked device can still blind ids it knows and follow those items in the feed: when they change, how big they are, which group they're in. That is metadata only, never content, and we accept it.
@@ -127,7 +127,7 @@ A v2 changes the salt, every info string, the tags and the `v1.`/`w1.` prefixes,
 ### 3.2 Wraps (always signed)
 
 **The format.**
-- **Address:** `{accountId, deviceId (recipient), kind: epoch|cloud, epoch, by (signer: a device id or "recovery")}`.
+- **Address:** `{accountId, deviceId (recipient: a device id, or "recovery" for a recovery wrap), kind: epoch|cloud, epoch, by (signer: a device id, or "recovery" for a restore's wraps)}`.
 - **Key and ciphertext:** an ephemeral ECDH key with the recipient's key gives a shared secret. HKDF with info `lobstack-sync-v1/wrap|<ephemeral public>|<recipient public>` turns it into the key for AES-GCM over `canonical {e, k, kind}`.
 - **AAD:** `wrap|<accountId>|<deviceId>|<kind>|<e>|<by>`. On open, the body's `e` and `kind` must match the address.
 - **`wrapSig`:** the signer's signature over `canonical {accountId, by, deviceId, e, kind, v: "lobstack-sync-v1/wrap-sig", wrap}`.
@@ -136,15 +136,19 @@ A v2 changes the salt, every info string, the tags and the `v1.`/`w1.` prefixes,
 
 | Function | Who it's for | Signer must be |
 |---|---|---|
-| `openSignedWrap(me, wrap, wrapSig, address, trusted, minEpoch)` | Rotations, cloud keys, a restore's wraps | The epoch must be at least `minEpoch` (else `stale_epoch`). `by` must be active in `trusted`, the keyring this device last accepted, or be `recovery`, which then verifies with `trusted.recovery` |
+| `openSignedWrap(me, wrap, wrapSig, address, trusted, minEpoch)` | Rotations and cloud keys | The epoch must be at least `minEpoch` (else `stale_epoch`). `by` must be a device active in `trusted`, the keyring this device last accepted. A wrap signed by `recovery` is **refused** here (`bad_signature`), whatever keyring is passed |
+| `acceptRestore(me, {wrap, wrapSig, address, keyringCt, keyringAddress}, prev, minEpoch)` | An existing device taking a restore | `recovery`, verified with `prev.recovery`. The wrap must be addressed to this device as `prev` lists it, and the key it carries must open the restore keyring at the same epoch, which must be a recovery-signed valid successor of `prev`. The key is returned only after all of that |
 | `openEnrolmentWrap(me, wrap, wrapSig, {kind, epoch}, transcript)` | The newcomer | The approver in a confirmed transcript |
-| `openOwnWrap(me, wrap, wrapSig, address)` | A device reading back its own wrap, e.g. the first device | This device (`by` = `deviceId` = this device) |
+| `openOwnWrap(me, wrap, wrapSig, address, minEpoch)` | A device reading back its own wrap, e.g. the first device | This device (`by` = `deviceId` = this device), at least `minEpoch` |
+
+The recovery wrap (recipient `recovery`) is opened only inside `acceptRecovery`, with the recovery ECDH key from the envelope (§3.5).
 
 ### 3.3 The keyring (signed)
 
 **The format.**
-- **Body:** `{epochs: {"<e>": EK_e}, ik, recovery, roster: [{deviceId, kind, label, ecdh, sign, pay?, addedAt, addedBy, revokedAt?}]}`.
-  - `recovery` is the public half of the recovery signing key (§3.5).
+- **Body:** `{epochs: {"<e>": EK_e}, ik, recovery, recoveryEcdh, roster: [{deviceId, kind, label, ecdh, sign, pay?, addedAt, addedBy, revokedAt?}]}`.
+  - `recovery` and `recoveryEcdh` are the public halves of the recovery signing and ECDH keys (§3.5).
+  - Epochs run 1, 2, 3, … with none missing.
   - Exactly those fields, and device ids are unique.
   - `kind` is `desktop`, `phone`, `cloud` or `browser`.
   - A label is at most 256 characters.
@@ -162,19 +166,23 @@ A v2 changes the salt, every info string, the tags and the `v1.`/`w1.` prefixes,
 A `null` open has no anchor: it is only as good as the key that opened it. The newcomer uses `acceptEnrolment` and a restoring device uses `acceptRecovery`; both pin the signer. Nothing else should trust a `null` open.
 
 **`checkKeyringSuccessor(prev, next, by)`.** For every signer:
-- every earlier epoch key, `ik` and `recovery` are unchanged;
+- every earlier epoch key and `ik` are unchanged;
+- `recovery` and `recoveryEcdh` are unchanged, except when the person makes new recovery words: then a **device-signed** successor that also **rotates** the epoch replaces **both** together, and `keyringChanges` reports `{type: "recoveryReplaced"}` for a notice;
 - the newest epoch is the same (a roster-only update) or exactly one more, and that is the only epoch added;
 - every earlier roster entry is unchanged, except that an active device may gain `revokedAt`. A revoked device stays revoked;
 - a new revocation comes with a new epoch.
 
 Beyond that, it depends on the signer:
 - **A device:** it is active before and after, and every new entry names it as `addedBy`.
-- **`recovery`:** the epoch goes up by one, and exactly one active device is added, with `addedBy: "recovery"`.
+- **`recovery`:** the epoch goes up by one, exactly one active device is added, with `addedBy: "recovery"`, and the recovery keys stay the same.
 
 **Not refused: one device revoking all the others.** That is what a person does after losing their other devices. A cap wouldn't stop a hostile signer either, since it could revoke one device per step. Forks are caught another way.
 
 **Forks.** A revoked device still knows the old epoch keys and signed while it was active. Together with the server, it can show a device that was offline during its revocation a different successor; for example, one in which it revokes the device that revoked it. Taken alone, that successor is valid.
-- `detectKeyringFork(known, seen)` reports `{fork: true, reason}` when a keyring at the same or a newer epoch can't be a later state of the one this device trusts: an epoch key, `ik` or `recovery` differs, a known device is missing or changed, or a revoked device is active again.
+- `detectKeyringFork(known, seen)` reports `{fork: true, reason}` when the two can't both be true, whichever is newer:
+  - any epoch they share has a different key (so a restore built on a recovery wrap replayed from any number of epochs back is caught);
+  - `ik` differs, or the recovery keys differ at the same newest epoch;
+  - when `seen` is at the same or a newer epoch, a known device is missing or changed, or a revoked device is active again. An older `seen` skips this roster comparison, because devices were added since.
 - The engine (A3/A4) checks every keyring it sees in the feed with it. On a fork it stops syncing and alarms.
 - `keyringChanges(prev, next, by)` lists who added, recovered, revoked and rotated. The app shows every revocation as a notice ("MacBook revoked iPhone") so that a hostile revocation is seen.
 
@@ -194,21 +202,31 @@ Beyond that, it depends on the signer:
 
 **Words.** `RK` (32 bytes) plus `SHA-256(RK)[0]` gives 33 bytes, or 264 bits. These are split into 24 groups of 11 bits, most significant first, and each group indexes the BIP-39 English list. The result is exactly the BIP-39 24-word mnemonic of `RK`; the official BIP-39 vectors are part of the test vectors. On input, case and whitespace don't matter, and each word may be shortened to any start of at least 4 letters (3-letter words must be typed in full).
 
-**Recovery signing key.** The first device also makes a recovery signing key pair (`generateRecoverySigner`). Its public half is the keyring's `recovery` field. Its private half (`rsk`, a JWK) is kept only inside the recovery wrap. It lets a restored device be accepted by the devices that already exist.
+**No device keeps the recovery key.** `RK` exists only on paper, and in memory for a moment during setup and during a restore. Recovery is asymmetric:
+- **Setup.** `newRecoverySetup(accountId)` makes `RK`, a recovery **signing** key pair and a recovery **ECDH** key pair. It returns:
+  - `recoveryKey`, shown once as 24 words and then forgotten;
+  - the **static envelope**: `canonical {recoveryEcdh, rsk}` (both private keys, as JWKs) sealed under `HKDF(RK, info "lobstack-sync-v1/recovery")` with AAD `recovery|<accountId>`;
+  - the two public keys, which go in the keyring as `recovery` and `recoveryEcdh`.
 
-**Recovery wrap.** `HKDF(RK, info "lobstack-sync-v1/recovery")` seals `canonical {e, ek, ik, rsk}` with AAD `recovery|<accountId>|<e>`. It is rewritten at every rotation. Older epoch keys are in the keyring, which `ek` opens.
+  No private key leaves the call except inside the envelope. The envelope is written once and replaced only when the person makes new recovery words.
+- **Per-epoch recovery wraps.** At every rotation, and at setup, the device that writes the new epoch also writes `createRecoveryWrap(signKey, ek, keyring, {accountId, epoch, by})`. This is an ordinary signed wrap of the epoch key to `keyring.recoveryEcdh`, at address `{accountId, deviceId: "recovery", kind: "epoch", epoch, by: <that device>}`. Only someone with `RK` can open it.
+  - It carries `{e, k, kind}` like every wrap. `ik` isn't in it: it's in the keyring, which the epoch key opens.
+  - Enrolment doesn't change the epoch key, so it doesn't need a new recovery wrap.
 
-**Restore, step by step:**
-1. `acceptRecovery(RK, recoveryWrap, keyringCt, keyringAddress)` opens the wrap, opens the keyring at that epoch, and checks that its `recovery` key is the one inside the wrap and that its `ik` matches.
-2. `planRecoveryRotation(keyring, {self, keep, newEk, now})` builds the next keyring: a new epoch, this device added with `addedBy: "recovery"`, and every active device **not** ticked in `keep` revoked. The app shows the whole roster, with added and revoked dates, and ticks nothing by default.
-3. The device seals that keyring signed as `recovery` (`sealKeyring(next, addr, {deviceId: "recovery", sign: recoverySigner})`). It wraps `newEk`, signed as `recovery`, to the returned `wrapTo` (the ticked devices only) and to itself, and writes a new recovery wrap.
-4. Existing devices accept it through `openKeyring(…, prev)`: the signer is `recovery` with `prev.recovery`, and the restore successor rule holds. They take `newEk` through `openSignedWrap(…, trusted = prev, …)`, which verifies against `prev.recovery`. They show "New device added with your recovery key", with Revoke (`keyringChanges` returns `{type: "recovered"}`).
+**Restore on a fresh device.** On a fresh device only the recovery key is trusted. `acceptRecovery(RK, envelope, {wrap, wrapSig, epoch, by}, keyringCt, keyringAddress)` checks, in order:
+1. `RK` opens the envelope (AEAD under `HKDF(RK)`). That makes the recovery signing and ECDH keys, and so their public halves, authentic.
+2. The recovery ECDH key decrypts the latest recovery wrap, giving a candidate epoch key. Nothing is returned yet.
+3. That key opens the keyring at the wrap's epoch (`openKeyring`, `prev = null`). The keyring must list the key as its newest, be signed by a device active in it, and carry exactly the envelope's `recovery` and `recoveryEcdh`.
+4. The recovery wrap's signature verifies against a device active in that keyring.
 
-**What this doesn't close.** A server can replay an old recovery wrap together with its old keyring, and the restoring device can't tell; it has nothing earlier to compare with. Two things limit the damage:
-- A device revoked after that old keyring shows up there as active. It gets the new key **only if the person ticks it**, and nothing is ticked by default.
-- Existing devices that saw the later keyring hold an epoch key the replay lacks, so `detectKeyringFork` alarms when they see the restore's keyring.
+What this can't establish on its own: that the keyring and the wrap are the *latest* ones. A server, together with a device revoked since, can serve an older recovery wrap with its older keyring. It can also serve a keyring that the revoked device signed while it still held that epoch's key. The rest of the flow limits the damage:
+5. `planRecoveryRotation(keyring, {self, keep, newEk, now})` builds the restore keyring: a new epoch, this device added with `addedBy: "recovery"`, and every active device **not** ticked in `keep` revoked. The app shows the whole roster, with added and revoked dates, and ticks nothing by default.
+6. The device seals that keyring signed as `recovery` (`sealKeyring(next, addr, {deviceId: "recovery", sign: rec.recoverySigner})`). It wraps `newEk`, signed as `recovery`, to `wrapTo` (the ticked devices only). It wraps `newEk` to itself and to `recoveryEcdh` (`createRecoveryWrap`), signed with its own key. Then it forgets `RK` and both recovery private keys.
+7. Existing devices take the restore through `acceptRestore(me, …, prev, minEpoch)` (§3.2). They show "New device added with your recovery key", with Revoke (`keyringChanges` returns `{type: "recovered"}`). A restore built on a replayed or forged keyring fails the successor check against their `prev`, and `detectKeyringFork` alarms on it.
 
-The project spec §1 states this limit.
+**New recovery words.** A device runs `newRecoverySetup` again and writes a device-signed keyring that rotates the epoch and replaces `recovery` and `recoveryEcdh` together. From that epoch on, every recovery wrap goes to the new ECDH key, so the old words can't open future epochs. And because every device's `prev.recovery` has changed, a restore signed with the old key is refused. The server replaces the envelope at the same time. Every device shows the "recovery words replaced" notice.
+
+**What this doesn't close.** Described in project spec §1: on a fresh device, a server with a since-revoked device can present an older or forged keyring. The person sees that device unticked. It gets the new key only if ticked, and current devices flag the result as a fork.
 
 ### 3.6 Not a wallet seed
 
@@ -247,3 +265,17 @@ The words use the BIP-39 word list, and that's all they share with a crypto wall
 | 12 | Approving a payment needs a roster `phone` with a `pay` key and a `payProof` that verifies against it. Another desktop, a browser or the cloud can never approve one in Phase 1 | `payment_needs_pay_key`; `bad_pay_proof` when a phone's proof fails |
 
 A deny is accepted from any roster device.
+
+## 4. Integration rules for the engine (A3/A4)
+
+- **Enrolment uses the sessions.** Use `startNewcomerEnrolment` and `startApproverEnrolment`, never `syncCode`/`enrolCommit` with nonces of your own. The newcomer calls `acceptEnrolment` only after **its own** person has tapped "codes match" (`session.confirm`). Before that it opens nothing and stores nothing it was sent.
+- **Wraps.** Pass the highest epoch you have trusted (`minAcceptableEpoch`) to every opener. Route a wrap signed by `recovery` to `acceptRestore`, never to `openSignedWrap`.
+- **Keyrings.** Open every keyring with the last trusted one as `prev`. Run `detectKeyringFork` on every keyring you see, including older ones. On a fork, stop syncing and alarm. Show every `keyringChanges` entry as a notice.
+- **Rotations.** At every rotation, write a recovery wrap for the new epoch (`createRecoveryWrap`), alongside the wraps to the remaining devices.
+- **Recovery key.** Never store `RK`, `rsk` or the recovery ECDH private key. They live only in the paper words and the envelope.
+
+## 5. Server storage
+
+- **`account_recovery`:** one row per account holding the **static envelope**. It is written at `POST /enable` and replaced only when the person makes new recovery words (in the same request as the rotating keyring).
+- **`account_recovery_wraps`:** one row per account and epoch, written at every rotation by the rotating device: the per-epoch recovery wrap, its signature, and the device that wrote it. `GET /recovery` returns the envelope with the latest recovery wrap. The client fetches the keyring as usual.
+- The server can't check either. A bad envelope or wrap only breaks restore, which the server could do anyway by withholding them.

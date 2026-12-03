@@ -33,7 +33,11 @@ import {
   enrolCommit,
   enrolmentRosterEntry,
   exportSyncDeviceKeys,
-  generateRecoverySigner,
+  newRecoverySetup,
+  openRecoveryEnvelope,
+  createRecoveryWrap,
+  recoveryWrapAddress,
+  acceptRestore,
   generateSyncDeviceKeys,
   importSyncDeviceKeys,
   isSignedSyncDecision,
@@ -52,7 +56,6 @@ import {
   openItem,
   openKeyring,
   openOwnWrap,
-  openRecovery,
   openSignedWrap,
   padPlaintext,
   parseSyncKeyring,
@@ -60,7 +63,6 @@ import {
   sealBlob,
   sealItem,
   sealKeyring,
-  sealRecovery,
   startApproverEnrolment,
   startNewcomerEnrolment,
   syncCode,
@@ -124,19 +126,19 @@ let phone: SyncDeviceKeys;
 let other: SyncDeviceKeys;
 let roster: SyncRosterEntry[];
 let keyring: SyncKeyring;
-let recoveryJwk: Awaited<ReturnType<typeof generateRecoverySigner>>;
+let recSetup: Awaited<ReturnType<typeof newRecoverySetup>>;
 
 beforeAll(async () => {
   desktop = await generateSyncDeviceKeys({ extractable: true });
   phone = await generateSyncDeviceKeys({ pay: true });
   other = await generateSyncDeviceKeys();
-  recoveryJwk = await generateRecoverySigner();
+  recSetup = await newRecoverySetup(ACCOUNT);
   roster = [
     { deviceId: DESKTOP, kind: 'desktop', label: 'MacBook', ...desktop.publicKeys, addedAt: 1, addedBy: DESKTOP },
     { deviceId: PHONE, kind: 'phone', label: 'iPhone', ...phone.publicKeys, addedAt: 2, addedBy: DESKTOP },
     { deviceId: OTHER_DESKTOP, kind: 'desktop', label: 'Studio', ...other.publicKeys, addedAt: 3, addedBy: DESKTOP },
   ];
-  keyring = { epochs: { 1: newSyncSecret(), 2: newSyncSecret() }, ik: newSyncSecret(), recovery: recoveryJwk.publicKey, roster };
+  keyring = { epochs: { 1: newSyncSecret(), 2: newSyncSecret() }, ik: newSyncSecret(), recovery: recSetup.recovery, recoveryEcdh: recSetup.recoveryEcdh, roster };
 });
 
 /** Every .ts/.tsx file under `dir`, skipping node_modules and build output. */
@@ -172,12 +174,13 @@ describe('the copy rule', () => {
   });
 
   it('exports no unsigned unwrap, no caller blob key, and no pinned-nonce hook outside __vectors', () => {
-    for (const name of ['unwrapKey', 'wrapKey', 'sealChunk']) expect(name in cryptoModule).toBe(false);
+    for (const name of ['unwrapKey', 'wrapKey', 'sealChunk', 'unwrapVerified']) expect(name in cryptoModule).toBe(false);
     expect(sealBlob.length).toBe(2);
     expect(createSignedWrap.length).toBe(4);
     expect(sealItem.length).toBe(3);
     expect(sealKeyring.length).toBe(3);
-    expect(sealRecovery.length).toBe(3);
+    for (const name of ['sealRecovery', 'openRecovery', 'generateRecoverySigner', 'sealRecoveryEnvelope']) expect(name in cryptoModule).toBe(false);
+    expect(newRecoverySetup.length).toBe(1);
   });
 
   it('the package index re-exports everything but __vectors', () => {
@@ -325,7 +328,7 @@ describe('enrolment: one-shot sessions, commit, reveal, both people confirm', ()
     // The server writes a keyring of its own and wraps its key to the newcomer.
     const ek = newSyncSecret();
     const fakeRing: SyncKeyring = {
-      epochs: { 1: ek }, ik: newSyncSecret(), recovery: recoveryJwk.publicKey,
+      epochs: { 1: ek }, ik: newSyncSecret(), recovery: recSetup.recovery, recoveryEcdh: recSetup.recoveryEcdh,
       roster: [
         { deviceId: DESKTOP, kind: 'desktop', label: 'MacBook', ...server.publicKeys, addedAt: 1, addedBy: DESKTOP },
         { deviceId: 'dev-new', kind: 'phone', label: 'New phone', ...newcomerKeys.publicKeys, addedAt: 2, addedBy: DESKTOP },
@@ -428,10 +431,13 @@ describe('wraps', () => {
     const own: SyncWrapAddress = { accountId: ACCOUNT, deviceId: DESKTOP, kind: 'epoch', epoch: 1, by: DESKTOP };
     const ek = newSyncSecret();
     const w = await createSignedWrap(desktop.sign, ek, desktop.publicKeys.ecdh, own);
-    expect(await openOwnWrap(desktop, w.wrap, w.wrapSig, own)).toBe(ek);
+    expect(await openOwnWrap(desktop, w.wrap, w.wrapSig, own, 1)).toBe(ek);
+    // The floor (Q5): an epoch-1 wrap read back while the device is at epoch 3.
+    await expectSyncError(openOwnWrap(desktop, w.wrap, w.wrapSig, own, 3), 'stale_epoch');
+    await expectSyncError((openOwnWrap as (...a: unknown[]) => Promise<string>)(desktop, w.wrap, w.wrapSig, own), 'bad_input');
     const byOther = await createSignedWrap(other.sign, ek, desktop.publicKeys.ecdh, own);
-    await expectSyncError(openOwnWrap(desktop, byOther.wrap, byOther.wrapSig, own), 'bad_signature');
-    await expectSyncError(openOwnWrap(desktop, w.wrap, w.wrapSig, { ...own, by: OTHER_DESKTOP }), 'bad_signature');
+    await expectSyncError(openOwnWrap(desktop, byOther.wrap, byOther.wrapSig, own, 1), 'bad_signature');
+    await expectSyncError(openOwnWrap(desktop, w.wrap, w.wrapSig, { ...own, by: OTHER_DESKTOP }, 1), 'bad_signature');
   });
 });
 
@@ -526,6 +532,8 @@ describe('the keyring', () => {
     for (const bad of [
       { ...keyring, extra: 1 },
       { ...keyring, recovery: undefined },
+      { ...keyring, recoveryEcdh: undefined },
+      { ...keyring, epochs: { 1: newSyncSecret(), 3: newSyncSecret() } },
       { ...keyring, epochs: {} },
       { ...keyring, epochs: { 0: newSyncSecret() } },
       { ...keyring, epochs: { '01': newSyncSecret() } },
@@ -726,83 +734,152 @@ describe('recovery key', () => {
     await expectSyncError(decodeRecoveryWords(typo), 'bad_checksum');
   });
 
-
-  it('seals the recovery wrap to the account and epoch', async () => {
-    const rk = newRecoveryKey();
-    const body = { e: 3, ek: newSyncSecret(), ik: newSyncSecret(), rsk: recoveryJwk.jwk };
-    const sealed = await sealRecovery(rk, body, { accountId: ACCOUNT });
-    expect(await openRecovery(rk, sealed, { accountId: ACCOUNT, epoch: 3 })).toEqual(body);
-    await expectSyncError(openRecovery(rk, sealed, { accountId: ACCOUNT, epoch: 2 }), 'open_failed');
-    await expectSyncError(openRecovery(rk, sealed, { accountId: 'other', epoch: 3 }), 'open_failed');
-    await expectSyncError(openRecovery(newRecoveryKey(), sealed, { accountId: ACCOUNT, epoch: 3 }), 'open_failed');
-  });
 });
 
-describe('restoring from the recovery key (finding 3)', () => {
+describe('recovery: asymmetric, and no device keeps the recovery key (round 3)', () => {
   const at = (version: number, epoch: number): SyncKeyringAddress => ({ accountId: ACCOUNT, version, epoch });
+  type Rotation = { keyring: SyncKeyring; ct: string; address: SyncKeyringAddress; recoveryWrap: { wrap: string; wrapSig: string; epoch: number; by: string } };
 
-  async function restore(from: SyncKeyring, keep: string[]) {
-    const rk = newRecoveryKey();
-    const e = keyringEpoch(from);
-    const recoveryWrap = await sealRecovery(rk, { e, ek: from.epochs[String(e)]!, ik: from.ik, rsk: recoveryJwk.jwk }, { accountId: ACCOUNT });
-    const { ct } = await sealKeyring(from, at(4, e), { deviceId: DESKTOP, sign: desktop.sign });
-    const rec = await acceptRecovery(rk, recoveryWrap, ct, at(4, e));
+  /** The desktop rotates `prev` to the next epoch (revoking `revoke`), seals the keyring and writes the recovery wrap, as A4 will. */
+  async function rotate(prev: SyncKeyring, version: number, revoke: string[] = [], replace?: { recovery: string; recoveryEcdh: string }): Promise<Rotation> {
+    const e = keyringEpoch(prev) + 1;
+    const keyringNext: SyncKeyring = {
+      ...prev,
+      epochs: { ...prev.epochs, [String(e)]: newSyncSecret() },
+      roster: prev.roster.map((r) => (revoke.includes(r.deviceId) && r.revokedAt === undefined ? { ...r, revokedAt: 50 + e } : r)),
+      ...(replace ?? {}),
+    };
+    const address = at(version, e);
+    const { ct } = await sealKeyring(keyringNext, address, { deviceId: DESKTOP, sign: desktop.sign });
+    const w = await createRecoveryWrap(desktop.sign, keyringNext.epochs[String(e)]!, keyringNext, { accountId: ACCOUNT, epoch: e, by: DESKTOP });
+    return { keyring: keyringNext, ct, address, recoveryWrap: { ...w, epoch: e, by: DESKTOP } };
+  }
+
+  async function restore(rk: string, envelope: string, from: Rotation, keep: string[]) {
+    const rec = await acceptRecovery(rk, envelope, from.recoveryWrap, from.ct, from.address);
     const N = await generateSyncDeviceKeys();
     const self: SyncRosterEntry = { deviceId: 'dev-restored', kind: 'desktop', label: 'Restored', ...N.publicKeys, addedAt: 100, addedBy: SYNC_RECOVERY_SIGNER };
     const newEk = newSyncSecret();
     const plan = planRecoveryRotation(rec.keyring, { self, keep, newEk, now: 100 });
-    const sealed = await sealKeyring(plan.next, at(5, e + 1), { deviceId: SYNC_RECOVERY_SIGNER, sign: rec.recoverySigner });
-    return { rec, plan, sealed, newEk, N };
+    const e = keyringEpoch(plan.next);
+    const sealed = await sealKeyring(plan.next, at(from.address.version + 1, e), { deviceId: SYNC_RECOVERY_SIGNER, sign: rec.recoverySigner });
+    return { rec, plan, sealed, newEk, N, address: at(from.address.version + 1, e) };
   }
 
-  it('existing devices accept the restore keyring and its wraps, and are told a device was added with the recovery key', async () => {
-    const { plan, sealed, newEk, rec } = await restore(keyring, [DESKTOP, PHONE]);
-    const opened = await openKeyring(newEk, sealed.ct, at(5, 3), keyring);
-    expect(opened).toMatchObject({ by: SYNC_RECOVERY_SIGNER, recovered: true });
-    expect(keyringChanges(keyring, plan.next, SYNC_RECOVERY_SIGNER)).toEqual([
-      { type: 'revoked', deviceId: OTHER_DESKTOP, by: SYNC_RECOVERY_SIGNER },
-      { type: 'recovered', deviceId: 'dev-restored' },
-      { type: 'rotated', epoch: 3, by: SYNC_RECOVERY_SIGNER },
-    ]);
-    // The new epoch key reaches a kept device through a wrap signed by the recovery signer, checked against the keyring it already trusts.
-    const addr: SyncWrapAddress = { accountId: ACCOUNT, deviceId: DESKTOP, kind: 'epoch', epoch: 3, by: SYNC_RECOVERY_SIGNER };
-    const w = await createSignedWrap(rec.recoverySigner, newEk, desktop.publicKeys.ecdh, addr);
-    expect(await openSignedWrap(desktop, w.wrap, w.wrapSig, addr, keyring, 2)).toBe(newEk);
+  it('setup returns the envelope and public keys only; the envelope opens only with the recovery key', async () => {
+    const s = await newRecoverySetup(ACCOUNT);
+    expect(Object.keys(s).sort()).toEqual(['envelope', 'recovery', 'recoveryEcdh', 'recoveryKey']);
+    const env = await openRecoveryEnvelope(s.recoveryKey, s.envelope, { accountId: ACCOUNT });
+    expect(env).toMatchObject({ recovery: s.recovery, recoveryEcdhPublic: s.recoveryEcdh });
+    await expectSyncError(openRecoveryEnvelope(newRecoveryKey(), s.envelope, { accountId: ACCOUNT }), 'open_failed');
+    await expectSyncError(openRecoveryEnvelope(s.recoveryKey, s.envelope, { accountId: 'other' }), 'open_failed');
+    await expectSyncError(createRecoveryWrap(desktop.sign, newSyncSecret(), keyring, { accountId: ACCOUNT, epoch: 2, by: SYNC_RECOVERY_SIGNER }), 'bad_input');
   });
 
-  it('wraps the new key only to the devices the person ticks', async () => {
-    const { plan } = await restore(keyring, []);
+  it('a device that never held the recovery key cannot open the recovery wrap or sign as recovery (Q2a, Q2b, Q4)', async () => {
+    const r3 = await rotate(keyring, 3);
+    // The wrap is to the recovery ECDH key: no device key opens it, even with a valid signer.
+    await expectSyncError(openSignedWrap(other, r3.recoveryWrap.wrap, r3.recoveryWrap.wrapSig, recoveryWrapAddress(ACCOUNT, 3, DESKTOP), r3.keyring, 3), 'open_failed');
+    // Without RK there is no envelope to open, so no restore.
+    await expectSyncError(acceptRecovery(newRecoveryKey(), recSetup.envelope, r3.recoveryWrap, r3.ct, r3.address), 'open_failed');
+    // A revoked device signing a "restore" with a key of its own: refused by every device that trusts the keyring.
+    const r4 = await rotate(r3.keyring, 4, [OTHER_DESKTOP]);
+    const forged = planRecoveryRotation(r3.keyring, { self: { ...roster[2]!, deviceId: 'dev-r2', addedBy: SYNC_RECOVERY_SIGNER }, keep: [OTHER_DESKTOP], newEk: newSyncSecret(), now: 1 });
+    const forgedCt = await sealKeyring(forged.next, at(9, 4), { deviceId: SYNC_RECOVERY_SIGNER, sign: other.sign });
+    await expectSyncError(openKeyring(forged.next.epochs['4']!, forgedCt.ct, at(9, 4), r3.keyring), 'bad_signature');
+    void r4;
+  });
+
+  it('restore works after several rotations, with the same recovery words', async () => {
+    let r = await rotate(keyring, 3);
+    r = await rotate(r.keyring, 4, [OTHER_DESKTOP]);
+    r = await rotate(r.keyring, 5);
+    const { rec, plan, sealed, newEk, address } = await restore(recSetup.recoveryKey, recSetup.envelope, r, [DESKTOP, PHONE]);
+    expect(keyringEpoch(rec.keyring)).toBe(5);
+    expect(rec.ek).toBe(r.keyring.epochs['5']);
+    // Existing devices take it through acceptRestore: the restore keyring and its recovery-signed wrap together.
+    const waddr: SyncWrapAddress = { accountId: ACCOUNT, deviceId: DESKTOP, kind: 'epoch', epoch: 6, by: SYNC_RECOVERY_SIGNER };
+    const w = await createSignedWrap(rec.recoverySigner, newEk, desktop.publicKeys.ecdh, waddr);
+    const got = await acceptRestore(desktop, { wrap: w.wrap, wrapSig: w.wrapSig, address: waddr, keyringCt: sealed.ct, keyringAddress: address }, r.keyring, 5);
+    expect(got).toEqual({ ek: newEk, keyring: plan.next });
+    expect(keyringChanges(r.keyring, plan.next, SYNC_RECOVERY_SIGNER)).toContainEqual({ type: 'recovered', deviceId: 'dev-restored' });
+  });
+
+  it('a recovery-signed wrap opens only with its restore keyring (Q2c, round-3 item 3)', async () => {
+    const r3 = await rotate(keyring, 3);
+    const { rec, sealed, newEk, address } = await restore(recSetup.recoveryKey, recSetup.envelope, r3, [DESKTOP]);
+    const waddr: SyncWrapAddress = { accountId: ACCOUNT, deviceId: DESKTOP, kind: 'epoch', epoch: 4, by: SYNC_RECOVERY_SIGNER };
+    const w = await createSignedWrap(rec.recoverySigner, newEk, desktop.publicKeys.ecdh, waddr);
+    await expectSyncError(openSignedWrap(desktop, w.wrap, w.wrapSig, waddr, r3.keyring, 3), 'bad_signature');
+    // A recovery-signed wrap for an epoch with no restore keyring behind it.
+    const lone = await createSignedWrap(rec.recoverySigner, newSyncSecret(), desktop.publicKeys.ecdh, { ...waddr, epoch: 7 });
+    await expectSyncError(acceptRestore(desktop, { wrap: lone.wrap, wrapSig: lone.wrapSig, address: { ...waddr, epoch: 7 }, keyringCt: sealed.ct, keyringAddress: address }, r3.keyring, 3), 'bad_keyring');
+    // With a device-signed keyring instead of a restore.
+    const r4 = await rotate(r3.keyring, 4);
+    const w4 = await createSignedWrap(rec.recoverySigner, r4.keyring.epochs['4']!, desktop.publicKeys.ecdh, waddr);
+    await expectSyncError(acceptRestore(desktop, { wrap: w4.wrap, wrapSig: w4.wrapSig, address: waddr, keyringCt: r4.ct, keyringAddress: r4.address }, r3.keyring, 3), 'bad_keyring');
+    // Below the floor, or to a device the keyring does not list.
+    await expectSyncError(acceptRestore(desktop, { wrap: w.wrap, wrapSig: w.wrapSig, address: waddr, keyringCt: sealed.ct, keyringAddress: address }, r3.keyring, 5), 'stale_epoch');
+    await expectSyncError(acceptRestore(other, { wrap: w.wrap, wrapSig: w.wrapSig, address: waddr, keyringCt: sealed.ct, keyringAddress: address }, r3.keyring, 3), 'bad_key');
+    expect((await acceptRestore(desktop, { wrap: w.wrap, wrapSig: w.wrapSig, address: waddr, keyringCt: sealed.ct, keyringAddress: address }, r3.keyring, 3)).ek).toBe(newEk);
+  });
+
+  it('new recovery words replace the recovery keys and lock the old words out of future epochs', async () => {
+    const r3 = await rotate(keyring, 3);
+    const fresh = await newRecoverySetup(ACCOUNT);
+    const r4 = await rotate(r3.keyring, 4, [], { recovery: fresh.recovery, recoveryEcdh: fresh.recoveryEcdh });
+    expect((await openKeyring(r4.keyring.epochs['4']!, r4.ct, r4.address, r3.keyring)).keyring).toEqual(r4.keyring);
+    expect(keyringChanges(r3.keyring, r4.keyring, DESKTOP)).toContainEqual({ type: 'recoveryReplaced', by: DESKTOP });
+    // The new words restore; the old ones cannot open the new recovery wrap.
+    expect((await acceptRecovery(fresh.recoveryKey, fresh.envelope, r4.recoveryWrap, r4.ct, r4.address)).ek).toBe(r4.keyring.epochs['4']);
+    await expectSyncError(acceptRecovery(recSetup.recoveryKey, recSetup.envelope, r4.recoveryWrap, r4.ct, r4.address), 'open_failed');
+    // A restore signed with the old recovery key is refused by a device that trusts the new keyring.
+    const old = await acceptRecovery(recSetup.recoveryKey, recSetup.envelope, r3.recoveryWrap, r3.ct, r3.address);
+    const plan = planRecoveryRotation(r4.keyring, { self: { ...roster[2]!, deviceId: 'dev-x', addedBy: SYNC_RECOVERY_SIGNER }, keep: [], newEk: newSyncSecret(), now: 1 });
+    const stale = await sealKeyring(plan.next, at(9, 5), { deviceId: SYNC_RECOVERY_SIGNER, sign: old.recoverySigner });
+    await expectSyncError(openKeyring(plan.next.epochs['5']!, stale.ct, at(9, 5), r4.keyring), 'bad_signature');
+    // The replacement rules.
+    const swap = { recovery: fresh.recovery, recoveryEcdh: fresh.recoveryEcdh };
+    const next4 = { ...r3.keyring, epochs: { ...r3.keyring.epochs, 4: newSyncSecret() } };
+    expect(() => checkKeyringSuccessor(r3.keyring, { ...r3.keyring, ...swap }, DESKTOP), 'without rotating').toThrow(SyncError);
+    expect(() => checkKeyringSuccessor(r3.keyring, { ...next4, recovery: fresh.recovery }, DESKTOP), 'one key only').toThrow(SyncError);
+    expect(() => checkKeyringSuccessor(r3.keyring, { ...next4, ...swap }, SYNC_RECOVERY_SIGNER), 'by a restore').toThrow(SyncError);
+  });
+
+  it('a replayed old recovery wrap: nothing ticked by default, and the result is a fork for current devices (Q3a, Q3b)', async () => {
+    const r3 = await rotate(keyring, 3);
+    const r4 = await rotate(r3.keyring, 4, [OTHER_DESKTOP]);
+    const r5 = await rotate(r4.keyring, 5);
+    // The server replays the epoch-3 wrap and keyring, where OTHER_DESKTOP was still active.
+    const { plan } = await restore(recSetup.recoveryKey, recSetup.envelope, r3, []);
     expect(plan.wrapTo).toEqual([]);
-    expect(plan.next.roster.filter((r) => r.revokedAt === undefined).map((r) => r.deviceId)).toEqual(['dev-restored']);
-    const kept = await restore(keyring, [PHONE]);
-    expect(kept.plan.wrapTo.map((r) => r.deviceId)).toEqual([PHONE]);
-  });
-
-  it('a replayed old recovery wrap gives a since-revoked device nothing unless the person ticks it', async () => {
-    // The server replays the epoch-2 recovery wrap and keyring, in which OTHER_DESKTOP was still active
-    // (it has since been revoked). The restoring device shows it, unticked; it gets no wrap.
-    const { plan } = await restore(keyring, [DESKTOP]);
-    expect(plan.wrapTo.map((r) => r.deviceId)).toEqual([DESKTOP]);
     expect(plan.next.roster.find((r) => r.deviceId === OTHER_DESKTOP)?.revokedAt).toBe(100);
+    // Current devices see a restore at epoch 4 that does not match their epoch-4 key: a fork, two epochs back.
+    expect(detectKeyringFork(r5.keyring, plan.next)).toMatchObject({ fork: true });
+    expect(detectKeyringFork(r4.keyring, plan.next)).toMatchObject({ fork: true });
   });
 
-  it('refuses a restore keyring that does not follow the rules, or a recovery key that is not the account s', async () => {
-    const { plan, rec } = await restore(keyring, [DESKTOP]);
+  it('detectKeyringFork compares shared epochs even when the seen keyring is older (round-3 item 2)', async () => {
+    const r3 = await rotate(keyring, 3);
+    const r4 = await rotate(r3.keyring, 4);
+    expect(detectKeyringFork(r4.keyring, r3.keyring)).toEqual({ fork: false });
+    expect(detectKeyringFork(r4.keyring, keyring)).toEqual({ fork: false });
+    const forgedOld: SyncKeyring = { ...r3.keyring, epochs: { ...r3.keyring.epochs, 3: newSyncSecret() } };
+    expect(detectKeyringFork(r4.keyring, forgedOld)).toMatchObject({ fork: true });
+    const forgedOlder: SyncKeyring = { ...keyring, epochs: { 1: keyring.epochs['1']!, 2: newSyncSecret() } };
+    expect(detectKeyringFork(r4.keyring, forgedOlder)).toMatchObject({ fork: true });
+  });
+
+  it('refuses a restore keyring that does not follow the rules', async () => {
+    const r3 = await rotate(keyring, 3);
+    const { plan } = await restore(recSetup.recoveryKey, recSetup.envelope, r3, [DESKTOP]);
     const twoAdded: SyncKeyring = { ...plan.next, roster: [...plan.next.roster, { ...roster[0]!, deviceId: 'dev-extra', addedBy: SYNC_RECOVERY_SIGNER }] };
-    expect(() => checkKeyringSuccessor(keyring, twoAdded, SYNC_RECOVERY_SIGNER)).toThrow(SyncError);
-    const noRotate: SyncKeyring = { ...plan.next, epochs: keyring.epochs };
-    expect(() => checkKeyringSuccessor(keyring, noRotate, SYNC_RECOVERY_SIGNER)).toThrow(SyncError);
-    // Signed as "recovery" with another key.
-    const fake = await generateRecoverySigner();
-    const fakeKeys = await importSyncDeviceKeys({ ecdh: (await exportSyncDeviceKeys(desktop)).ecdh, sign: fake.jwk });
-    const bad = await sealKeyring(plan.next, at(5, 3), { deviceId: SYNC_RECOVERY_SIGNER, sign: fakeKeys.sign });
-    await expectSyncError(openKeyring(plan.next.epochs['3']!, bad.ct, at(5, 3), keyring), 'bad_signature');
-    // A recovery wrap whose signing key is not the keyring's.
-    const rk = newRecoveryKey();
-    const wrong = await sealRecovery(rk, { e: 2, ek: keyring.epochs['2']!, ik: keyring.ik, rsk: fake.jwk }, { accountId: ACCOUNT });
-    const { ct } = await sealKeyring(keyring, at(4, 2), { deviceId: DESKTOP, sign: desktop.sign });
-    await expectSyncError(acceptRecovery(rk, wrong, ct, at(4, 2)), 'bad_keyring');
-    void rec;
+    expect(() => checkKeyringSuccessor(r3.keyring, twoAdded, SYNC_RECOVERY_SIGNER)).toThrow(SyncError);
+    const noRotate: SyncKeyring = { ...plan.next, epochs: r3.keyring.epochs };
+    expect(() => checkKeyringSuccessor(r3.keyring, noRotate, SYNC_RECOVERY_SIGNER)).toThrow(SyncError);
+    // A recovery wrap whose keyring belongs to other recovery words.
+    const otherWords = await newRecoverySetup(ACCOUNT);
+    await expectSyncError(acceptRecovery(otherWords.recoveryKey, otherWords.envelope, r3.recoveryWrap, r3.ct, r3.address), 'open_failed');
   });
 });
 
@@ -958,10 +1035,11 @@ describe('fuzz: parsing never throws an untyped error', () => {
       await expectTyped(() => openItem(ek, ct, { ...address, kind: pick([...SYNC_ITEM_KINDS, 'x']) as never, version: pick([1, 0, -1, 1.5, 2]) }));
       await expectTyped(() => openSignedWrap(phone, i % 2 ? flip(wrap) : str(120), wrapSig, wrapAddress, keyring, 1));
       await expectTyped(() => openSignedWrap(phone, wrap, flip(wrapSig), wrapAddress, keyring, pick([0, 1, 2, -1, 1.5])));
-      await expectTyped(() => openOwnWrap(phone, flip(wrap), wrapSig, wrapAddress));
+      await expectTyped(() => openOwnWrap(phone, flip(wrap), wrapSig, wrapAddress, 1));
       await expectTyped(() => openEnrolmentWrap(phone, flip(wrap), wrapSig, { kind: 'epoch', epoch: 1 }, mutate({ accountId: ACCOUNT }) as never));
       await expectTyped(() => openKeyring(keyring.epochs['2']!, flip(kr.ct), { accountId: ACCOUNT, version: 1, epoch: 2 }, i % 2 ? keyring : null));
-      await expectTyped(() => openRecovery(ek, flip(ct), { accountId: ACCOUNT, epoch: 1 }));
+      await expectTyped(() => openRecoveryEnvelope(ek, i % 2 ? flip(recSetup.envelope) : flip(ct), { accountId: ACCOUNT }));
+      await expectTyped(() => acceptRecovery(recSetup.recoveryKey, recSetup.envelope, { wrap: flip(wrap), wrapSig, epoch: 2, by: DESKTOP }, kr.ct, { accountId: ACCOUNT, version: 1, epoch: 2 }));
       await expectTyped(() => decodeRecoveryWords(i % 2 ? str(200) : Array.from({ length: 24 }, () => pick(BIP39_ENGLISH)).join(' ')));
       const bytes = new Uint8Array(Math.floor(rand() * 600)).map(() => (rand() < 0.7 ? 0 : Math.floor(rand() * 256)));
       await expectTyped(() => unpadPlaintext(bytes));
@@ -975,7 +1053,11 @@ describe('fuzz: parsing never throws an untyped error', () => {
       await expectTyped(() => openSignedWrap(junk as never, junk as never, junk as never, junk as never, junk as never, junk as never));
       await expectTyped(() => openEnrolmentWrap(phone, wrap, wrapSig, junk as never, junk as never));
       await expectTyped(() => acceptEnrolment(phone, junk as never, junk as never));
-      await expectTyped(() => acceptRecovery(junk as never, junk as never, junk as never, junk as never));
+      await expectTyped(() => acceptRecovery(junk as never, junk as never, junk as never, junk as never, junk as never));
+      await expectTyped(() => acceptRestore(phone, junk as never, junk as never, junk as never));
+      await expectTyped(() => openRecoveryEnvelope(junk as never, junk as never, junk as never));
+      await expectTyped(() => newRecoverySetup(junk as never));
+      await expectTyped(() => createRecoveryWrap(desktop.sign, ek, junk as never, junk as never));
       await expectTyped(() => openKeyring(junk as never, junk as never, junk as never, junk as never));
       await expectTyped(() => sealKeyring(junk as never, junk as never, junk as never));
       await expectTyped(() => startNewcomerEnrolment(junk as never, junk as never));
@@ -984,7 +1066,6 @@ describe('fuzz: parsing never throws an untyped error', () => {
       await expectTyped(() => encodeRecoveryWords(junk as never));
       await expectTyped(() => syncCode(junk as never));
       await expectTyped(() => createSignedWrap(desktop.sign, ek, junk as never, wrapAddress));
-      await expectTyped(() => sealRecovery(ek, junk as never, { accountId: ACCOUNT }));
       await expectTyped(() => openBlob(junk as never, junk as never, junk as never));
       await expectTyped(() => sealBlob(junk as never, junk as never));
       await expectTyped(() => checkSyncPublicKeys(junk));
