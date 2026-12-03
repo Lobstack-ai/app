@@ -37,6 +37,7 @@ import { makeThreadRepo } from './repos/threads.js';
 import { makeFolderGrantRepo } from './repos/folderGrants.js';
 import { makeMilestoneRepo } from './repos/milestones.js';
 import { makeSyncItemRepo, makeSyncMetaRepo, makeSyncOutboxRepo } from './repos/sync.js';
+import { makeSyncRowsRepo } from './repos/syncRows.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
 import { makeWorkspaceRepo } from './repos/workspace.js';
 import { makeRoutineMissRepo } from './repos/routineMisses.js';
@@ -177,6 +178,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const syncOutbox = makeSyncOutboxRepo(db);
   const syncItems = makeSyncItemRepo(db);
   const syncMeta = makeSyncMetaRepo(db);
+  const syncRows = makeSyncRowsRepo(db, workspaceId, syncItems);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
   /* Outcomes and scorecards for everything that happened before they existed (migration 42). */
   if (applied.includes(42)) scores.rebuild();
@@ -313,6 +315,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     syncOutbox,
     syncItems,
     syncMeta,
+    syncRows,
     routines,
     routineMisses,
     workflowRuns,

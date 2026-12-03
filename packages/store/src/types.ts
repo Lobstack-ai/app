@@ -10,7 +10,22 @@
 import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { ArgCheck, RouteInfo } from '@harness/core';
-import type { SyncBodyKind, SyncFieldVersions } from '@harness/core';
+import type {
+  SyncAttachmentCols,
+  SyncArtifactCols,
+  SyncBodyKind,
+  SyncBotCols,
+  SyncChannelCols,
+  SyncFieldVersions,
+  SyncMemoryCols,
+  SyncMessageCols,
+  SyncRoutineCols,
+  SyncRunCols,
+  SyncStepCols,
+  SyncThreadCols,
+  SyncTriggerCols,
+  SyncWorkspaceCols,
+} from '@harness/core';
 import type {
   Effort,
   EvidenceRef,
@@ -695,6 +710,49 @@ export interface SyncItemRepo {
   recordApplied(state: SyncItemState): boolean;
 }
 
+/** The row-backed kinds account sync reads and writes here. `approval` waits for A6 (approvals over sync). */
+export type SyncAppliedKind = 'workspace' | 'agent' | 'channel' | 'thread' | 'message' | 'run' | 'artifact' | 'memory' | 'routine' | 'trigger';
+
+/**
+ * One item's rows, allow-listed columns only (core SYNC_SOURCE_COLUMNS), plus
+ * a bot's local connector and skill ids, which never leave the computer: the
+ * engine turns them into kinds and slugs and back.
+ */
+export interface SyncRowSet {
+  workspace: { workspace: SyncWorkspaceCols };
+  agent: { bot: SyncBotCols; connectorIds: string[]; skillIds: string[] };
+  channel: { channel: SyncChannelCols };
+  thread: { thread: SyncThreadCols };
+  message: { message: SyncMessageCols; attachments: SyncAttachmentCols[] };
+  run: { run: SyncRunCols; steps: SyncStepCols[] };
+  artifact: { artifact: SyncArtifactCols };
+  memory: { memory: SyncMemoryCols };
+  routine: { routine: SyncRoutineCols };
+  trigger: { trigger: SyncTriggerCols };
+}
+
+/**
+ * Account sync's access to item rows (repos/syncRows.ts). The engine never
+ * runs SQL itself; it reads and writes items through this, and every write
+ * is one transaction with the rollback check.
+ */
+export interface SyncRowsRepo {
+  /** This database's own workspace row id (not the registry's id). */
+  workspaceRowId(): string;
+  read<K extends SyncAppliedKind>(kind: K, localId: string): SyncRowSet[K] | undefined;
+  /**
+   * Write a received item and record its version in one transaction.
+   * 'rollback' (and nothing written) when `record.version` is older than the
+   * one recorded. Throws (and writes nothing) when the rows do not fit, for
+   * example a thread whose channel is not here yet.
+   */
+  apply<K extends SyncAppliedKind>(kind: K, rows: SyncRowSet[K], record: SyncItemState): 'applied' | 'rollback';
+  /** A tombstone: removes a routine or trigger, and records the deleted version, in one transaction. */
+  remove(kind: SyncAppliedKind, localId: string, record: SyncItemState): 'applied' | 'rollback';
+  /** Ids of one kind, newest first (spec §5.4 backfill). */
+  listIds(kind: SyncAppliedKind, opts: { limit: number; offset: number }): string[];
+}
+
 /** Small named values: the feed cursor and the like. Never keys. Reserved keys (SYNC_META_RESERVED_KEYS) can be read but not set or deleted. */
 export interface SyncMetaRepo {
   get(key: string): string | undefined;
@@ -1241,6 +1299,7 @@ export interface Store {
   readonly syncOutbox: SyncOutboxRepo;
   readonly syncItems: SyncItemRepo;
   readonly syncMeta: SyncMetaRepo;
+  readonly syncRows: SyncRowsRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */
