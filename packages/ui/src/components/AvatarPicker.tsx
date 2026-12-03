@@ -1,23 +1,31 @@
 import { useRef, useState } from 'react';
-import { STOCK_AVATARS, autoAvatar, readAvatar } from '@harness/core';
+import { LOB_JOBS, STOCK_AVATARS, botFace, readAvatar } from '@harness/core';
 import { imageToAvatar } from '../lib/avatarImage.js';
 import { BotSigil } from './Sigil.js';
 import { Check, Plus, Spinner } from './Icon.js';
 
 /**
- * Choose an agent's picture: Lob in the colour its id gave it (Automatic),
- * Lob in another colour, or an image of your own. Writes to a draft through
- * `onChange`, like every other field of the profile, so it saves (and
- * reverts) with them.
+ * Choose an agent's picture: Lob with the antenna tip its id gave it, or the
+ * job a template dressed it for (Automatic), Lob with another tip, or an
+ * image of your own. Writes to a draft through `onChange`, like every other
+ * field of the profile, so it saves (and reverts) with them.
+ *
+ * An outside agent never wears Lob (Sigil.tsx), so it is offered only its
+ * letters (Automatic) or an image.
  */
 export function AvatarPicker({
   botId,
   name,
+  role = null,
+  outside = false,
   value,
   onChange,
 }: {
   botId: string | null;
   name: string;
+  /** The role as it stands in the draft: a job template's role gives its job face. */
+  role?: string | null;
+  outside?: boolean;
   value: string | null;
   onChange: (value: string | null) => void;
 }): JSX.Element {
@@ -25,12 +33,17 @@ export function AvatarPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const uploaded = value?.startsWith('data:') ? value : null;
-  const auto = botId ? autoAvatar(botId) : null;
+  /* No id yet (a new agent): its face is not known until it exists, so Automatic is the placeholder. */
+  const autoFace = botId ? botFace({ id: botId, role }) : null;
+  const auto = autoFace?.kind === 'lob' ? autoFace.id : null;
   const current = readAvatar(value);
-  /* A legacy key reads as its colour, so it ticks that swatch. Picking the
-     automatic colour saves null, so it stays Automatic if the rule changes. */
+  /* A legacy key reads as its face, so it ticks that swatch. Picking the
+     automatic face saves null, so it stays Automatic if the rule changes. */
   const picked = current.kind === 'stock' ? current.id : null;
   const isAuto = value === null || (picked !== null && picked === auto);
+  /* A job face is never offered, only kept: one a template stamped, whose role has since changed. */
+  const keptJob = picked && !isAuto && LOB_JOBS.some((j) => j.id === picked) ? LOB_JOBS.find((j) => j.id === picked)! : null;
+  const choices = outside ? [] : [...(keptJob ? [keptJob] : []), ...STOCK_AVATARS.filter((a) => a.id !== auto)];
 
   async function pick(file: File | undefined): Promise<void> {
     if (!file) return;
@@ -50,21 +63,25 @@ export function AvatarPicker({
     <div className="avpick">
       <div className="avpick__grid" role="radiogroup" aria-label="Picture">
         <Choice on={isAuto} label="Automatic" onPick={() => onChange(null)}>
-          <BotSigil id={botId} name={name} size={40} avatar={null} />
+          {outside ? (
+            <BotSigil id={botId} name={name} size={40} avatar={null} />
+          ) : (
+            <BotSigil id={null} name={auto ? name : undefined} size={40} avatar={auto ? `stock:${auto}` : null} />
+          )}
         </Choice>
         {uploaded ? (
           <Choice on label="Your image" onPick={() => onChange(uploaded)}>
             <BotSigil id={botId} name={name} size={40} avatar={uploaded} />
           </Choice>
         ) : null}
-        {STOCK_AVATARS.filter((a) => a.id !== auto).map((a) => (
+        {choices.map((a) => (
           <Choice
             key={a.id}
             on={!isAuto && !uploaded && picked === a.id}
             label={a.name}
             onPick={() => onChange(`stock:${a.id}`)}
           >
-            <BotSigil id={botId} name={a.name} size={40} avatar={`stock:${a.id}`} />
+            <BotSigil id={null} name={a.name} size={40} avatar={`stock:${a.id}`} />
           </Choice>
         ))}
         <button

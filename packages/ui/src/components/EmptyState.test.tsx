@@ -26,9 +26,11 @@ describe('an empty state with Lob', () => {
   it('stands Lob where the glyph would be, sized for the screen, in the expression asked', () => {
     const html = renderToStaticMarkup(<EmptyState lob="happy" title="Nothing needs you." />);
     expect(html).toContain('class="empty empty--lob"');
-    expect(html).toContain('mascot lob--blue is-large empty__lob');
+    expect(html).toContain('class="mascot empty__lob"');
     expect(html).toContain('width:64px');
-    expect(html).toContain('lob-eyeline');
+    // Happy: Lob himself, with the happy arcs (the "done" picture).
+    expect(html).toContain('data-look="done"');
+    expect(html).toContain('/avatars/states/done.webp');
     expect(html).not.toContain('<canvas');
     expect(renderToStaticMarkup(<EmptyState tight lob="default" title="No conversations yet" />)).toContain('width:56px');
   });

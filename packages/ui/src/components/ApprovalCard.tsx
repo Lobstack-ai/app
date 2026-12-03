@@ -454,7 +454,7 @@ function ToolLine({ target, plain }: { target: string; plain: string | null }): 
 /** The kinds whose card, in Simple, folds its tool name and detail behind "Show details" (UX 15). */
 /**
  * The top line of every approval card (UX 16), the plan card's too: the
- * agent's own Lob in its colour, its name, what kind of thing it asks, when.
+ * agent's own face, its name, what kind of thing it asks, when.
  */
 /**
  * Who is asking, what kind of thing, and when. Inside an agent's group in the
@@ -475,7 +475,8 @@ export function ApprovalHead({ botId, name, ask, when, grouped = false }: { botI
   }
   return (
     <header className="apr__head">
-      <BotSigil id={botId} name={name} size={22} state="waiting" className="apr__face" />
+      {/* No waiting dot on the face: the card itself is the ask. */}
+      <BotSigil id={botId} name={name} size={22} className="apr__face" />
       <span className="apr__who">
         <span className="apr__name" style={botHueStyle(botId)}>
           {name ?? 'An agent'}
@@ -1039,7 +1040,7 @@ function GenericApprovalCard({
         {/* The moment of a yes: the app's Lob, happy, for a few seconds beside
             the gold stamp (the gold is the stamp's, never Lob's); then the
             line is just the stamp, like every older one above it. */}
-        {justApproved ? <LobMascot size={16} colour="neutral" expression="happy" label="" className="apr__lob" /> : null}
+        {justApproved ? <LobMascot size={16} expression="happy" label="" className="apr__lob" /> : null}
         <span className="apr__verb">
           {verb}
           {earnedGrant(approval) ? ' by an earned permission' : shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}

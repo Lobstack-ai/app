@@ -58,7 +58,7 @@
   min-width: 0;
 }
 
-/* UX 16: every card's top line -- the agent's own Lob in its colour, its
+/* UX 16: every card's top line -- the agent's own face (Sigil.tsx), its
    name, what kind of thing it asks, when. The same on a plan card. */
 .apr__who {
   display: flex;

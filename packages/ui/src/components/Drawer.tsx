@@ -17,7 +17,7 @@ import type {
   Id,
   Routine,
 } from '@harness/core';
-import { CONNECTOR_BLOCKER_LABELS, formatUsd } from '@harness/core';
+import { CONNECTOR_BLOCKER_LABELS, formatUsd, isOutsideAgentModel } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, botsUsingConnector, presenceFor, type BotFocus } from '../state/store.js';
 import { displayChannelName } from '../lib/channel.js';
@@ -459,6 +459,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             <AvatarPicker
               botId={bot.id}
               name={draft.name}
+              role={draft.role}
+              outside={isOutsideAgentModel(draft.modelPolicy.primary)}
               value={draft.avatar}
               onChange={(avatar) => patch({ avatar })}
             />
