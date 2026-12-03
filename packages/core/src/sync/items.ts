@@ -27,7 +27,7 @@
 import { z } from 'zod';
 import { MAX_WORKFLOW_STEPS, type WorkflowStep } from '../canvas.js';
 import type { TriggerCondition } from '../domain.js';
-import { MAX_STEP_CONDITION, MAX_STEP_INSTRUCTION, MAX_STEP_TITLE, MAX_STEP_TOOLS } from '../workflows.js';
+import { MAX_STEP_CONDITION, MAX_STEP_INSTRUCTION, MAX_STEP_TITLE, MAX_STEP_TOOLS, MAX_TOOL_NAME_CHARS } from '../workflows.js';
 import { base64urlDecode, type RelayCard } from '../relay/protocol.js';
 
 /* ------------------------------------------------------------------ */
@@ -184,7 +184,8 @@ const word = z.string().min(1).max(60);
 const count = z.number().int().nonnegative();
 const usd = z.number().finite().nonnegative();
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/, 'is not a sha256');
-const toolName = z.string().min(1).max(200);
+/** As workflows.ts bounds a `server/tool` name, so every routine it accepts encodes. */
+const toolName = z.string().min(1).max(MAX_TOOL_NAME_CHARS);
 
 function fvOf<const F extends readonly [string, ...string[]]>(fields: F) {
   return z.record(z.enum(fields), z.tuple([count, deviceId]));
@@ -229,18 +230,21 @@ export const syncBlobRefBodySchema = z
   .refine((r) => r.n === Math.max(1, Math.ceil(r.bytes / BLOB_CHUNK_BYTES)), { message: 'n is not the chunk count for bytes', path: ['n'] });
 export type SyncBlobRefBody = z.infer<typeof syncBlobRefBodySchema>;
 
-/** A link's address: http or https only. Never file:, javascript:, data: or anything else a viewer might open. */
+/**
+ * A link's address: http or https only, never file:, javascript:, data: or
+ * anything else a viewer might open, and never with `user:password@` in it.
+ */
 const webUrl = z
   .string()
   .max(8_000)
   .refine((v) => {
     try {
       const u = new URL(v);
-      return u.protocol === 'https:' || u.protocol === 'http:';
+      return (u.protocol === 'https:' || u.protocol === 'http:') && u.username === '' && u.password === '';
     } catch {
       return false;
     }
-  }, 'is not an http(s) address');
+  }, 'is not an http(s) address without credentials');
 
 const workspaceBody = z
   .object({

@@ -27,6 +27,19 @@ export function syncOutboxBackoffMs(attempts: number): number {
 /** The sync_meta key of the outbox's rev counter. Never reset, so a rev is never reused. */
 const REV_KEY = 'outbox.rev';
 
+/** sync_meta keys this file owns. `syncMeta` refuses to write or delete them. */
+export const SYNC_META_RESERVED_KEYS: readonly string[] = [REV_KEY];
+
+/**
+ * Every timestamp this file stores or compares goes through here, so the
+ * string comparison `next_attempt_at <= now` always compares one format
+ * (`toISOString`, UTC, milliseconds). Anything unparseable is now.
+ */
+export function syncIso(at?: string): string {
+  const ms = at === undefined ? Number.NaN : Date.parse(at);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : nowIso();
+}
+
 type OutboxRow = {
   kind: string;
   local_id: string;
@@ -54,9 +67,17 @@ const toEntry = (r: OutboxRow): SyncOutboxEntry => ({
  */
 export function makeSyncOutboxRepo(db: Database): SyncOutboxRepo {
   const cols = 'kind, local_id, dirty_at, rev, attempts, last_error, next_attempt_at';
+  /*
+   * The next rev is one past both the counter and every rev still queued, so
+   * a counter that went missing (or was set back by hand) never hands out a
+   * rev a pending row already has.
+   */
   const bumpRev = db.prepare(
-    `INSERT INTO sync_meta (key, value) VALUES ('${REV_KEY}', '1')
-     ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
+    `INSERT INTO sync_meta (key, value)
+       SELECT '${REV_KEY}', CAST(MAX(COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = '${REV_KEY}'), 0),
+                                     COALESCE((SELECT MAX(rev) FROM sync_outbox), 0)) + 1 AS TEXT)
+        WHERE true
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value
      RETURNING CAST(value AS INTEGER) AS rev`,
   );
   /* A new change keeps dirty_at (the item's place in the queue) and starts its failures over. */
@@ -83,20 +104,20 @@ export function makeSyncOutboxRepo(db: Database): SyncOutboxRepo {
   });
 
   return {
-    markDirty(kind, localId, at = nowIso()) {
-      markTx(checkKind(kind), localId, at);
+    markDirty(kind, localId, at) {
+      markTx(checkKind(kind), localId, syncIso(at));
     },
     drain(limit, opts = {}) {
       const max = opts.maxAttempts ?? Number.MAX_SAFE_INTEGER;
-      return (drain.all(max, opts.now ?? nowIso(), Math.max(0, Math.floor(limit))) as OutboxRow[]).map(toEntry);
+      return (drain.all(max, syncIso(opts.now), Math.max(0, Math.floor(limit))) as OutboxRow[]).map(toEntry);
     },
     done(kind, localId, rev) {
       return done.run(kind, localId, rev).changes === 1;
     },
-    failed(kind, localId, rev, error, at = nowIso()) {
+    failed(kind, localId, rev, error, at) {
       const current = one.get(kind, localId) as OutboxRow | undefined;
       if (!current || current.rev !== rev) return false;
-      const next = new Date(Date.parse(at) + syncOutboxBackoffMs(current.attempts + 1)).toISOString();
+      const next = new Date(Date.parse(syncIso(at)) + syncOutboxBackoffMs(current.attempts + 1)).toISOString();
       return failed.run(error.slice(0, MAX_ERROR_CHARS), next, kind, localId, rev).changes === 1;
     },
     get(kind, localId) {
@@ -187,6 +208,10 @@ export function makeSyncItemRepo(db: Database): SyncItemRepo {
   };
 }
 
+function checkWritable(key: string): void {
+  if (SYNC_META_RESERVED_KEYS.includes(key)) throw new Error(`sync_meta key is reserved: ${key}`);
+}
+
 export function makeSyncMetaRepo(db: Database): SyncMetaRepo {
   const get = db.prepare('SELECT value FROM sync_meta WHERE key = ?');
   const set = db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
@@ -196,9 +221,11 @@ export function makeSyncMetaRepo(db: Database): SyncMetaRepo {
       return (get.get(key) as { value: string } | undefined)?.value;
     },
     set(key, value) {
+      checkWritable(key);
       set.run(key, value);
     },
     delete(key) {
+      checkWritable(key);
       return del.run(key).changes === 1;
     },
   };

@@ -375,15 +375,16 @@ describe('sync leak test: markers', () => {
     expect(decodeSyncItem('trigger', encodeSyncItem('trigger', withFilter))).toEqual(withFilter);
   });
 
-  it('sends a link artifact\u2019s address only when it is http(s)', () => {
+  it('sends a link artifact\u2019s address only when it is http(s) and carries no credentials', () => {
     const src = fixtures().artifact;
-    for (const uri of ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,x', 'not a url']) {
+    for (const uri of ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,x', 'not a url', 'https://me:hunter2@ci.example/job/1', 'http://token@ci.example/', 'https://:pw@ci.example/']) {
       expect(() => encodeSyncItem('artifact', { ...src, artifact: { ...src.artifact, uri } }), uri).toThrow(
         expect.objectContaining({ code: 'invalid_body' }),
       );
     }
     const body = encodeSyncItem('artifact', src);
     expect(() => decodeSyncItem('artifact', { ...body, url: 'javascript:alert(1)' })).toThrow(expect.objectContaining({ code: 'invalid_body' }));
+    expect(() => decodeSyncItem('artifact', { ...body, url: 'https://me:hunter2@ci.example/job/1' })).toThrow(expect.objectContaining({ code: 'invalid_body' }));
   });
 
   it('control: a marker in an allow-listed column does come out', () => {

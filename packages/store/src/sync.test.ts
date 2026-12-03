@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { makeSyncItemRepo, syncOutboxBackoffMs } from './repos/sync.js';
+import { makeSyncItemRepo, makeSyncOutboxRepo, syncIso, syncOutboxBackoffMs } from './repos/sync.js';
 import { applyPragmas, currentVersion, migrate, MIGRATIONS } from './schema.js';
 import { openStore } from './store.js';
 import type { SyncItemState } from './types.js';
@@ -150,6 +150,50 @@ describe('sync outbox', () => {
     for (const e of store.syncOutbox.drain(limit, { now: T0 })) store.syncOutbox.failed(e.kind, e.localId, e.rev, 'quota_exceeded', T0);
     // Even once the failing ones are due again, the item that never failed goes first.
     expect(store.syncOutbox.drain(limit, { now: LATER })[0]!.localId).toBe('good');
+    store.close();
+  });
+
+  it('cannot have its rev counter reset through syncMeta', () => {
+    const store = fresh();
+    store.syncOutbox.markDirty('thread', 'thr_1', T0);
+    expect(() => store.syncMeta.delete('outbox.rev')).toThrow(/reserved/);
+    expect(() => store.syncMeta.set('outbox.rev', '0')).toThrow(/reserved/);
+    expect(store.syncMeta.get('outbox.rev')).toBe(String(store.syncOutbox.get('thread', 'thr_1')!.rev));
+    store.close();
+  });
+
+  it('seeds a missing or lowered counter past every queued rev', () => {
+    const db = new Database(':memory:');
+    applyPragmas(db);
+    migrate(db);
+    const outbox = makeSyncOutboxRepo(db);
+    for (let i = 0; i < 5; i++) outbox.markDirty('message', `msg_${i}`, T0);
+    const high = outbox.get('message', 'msg_4')!.rev;
+    db.prepare("DELETE FROM sync_meta WHERE key = 'outbox.rev'").run(); // a future reset, or a hand edit
+    outbox.markDirty('message', 'msg_new', T1);
+    expect(outbox.get('message', 'msg_new')!.rev).toBe(high + 1);
+    db.prepare("UPDATE sync_meta SET value = '1' WHERE key = 'outbox.rev'").run();
+    outbox.markDirty('message', 'msg_0', T2);
+    expect(outbox.get('message', 'msg_0')!.rev).toBe(high + 2);
+    db.close();
+  });
+
+  it('stores and compares one timestamp format whatever the caller passes', () => {
+    const store = fresh();
+    expect(syncIso('2026-12-03T05:00:00-05:00')).toBe(T0);
+    expect(syncIso('not a date')).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    store.syncOutbox.markDirty('run', 'run_1', '2026-12-03T05:00:00-05:00'); // the same instant as T0
+    const e = store.syncOutbox.get('run', 'run_1')!;
+    expect(e.dirtyAt).toBe(T0);
+    expect(() => store.syncOutbox.failed('run', 'run_1', e.rev, 'boom', 'yesterday-ish')).not.toThrow();
+    expect(store.syncOutbox.get('run', 'run_1')!.nextAttemptAt).toMatch(/Z$/);
+    store.syncOutbox.failed('run', 'run_1', e.rev, 'boom', '2026-12-03T05:00:00-05:00');
+    const next = store.syncOutbox.get('run', 'run_1')!.nextAttemptAt!;
+    expect(next).toBe(new Date(Date.parse(T0) + syncOutboxBackoffMs(2)).toISOString());
+    // Due at exactly that instant, written in another zone: still due.
+    const sameInstant = new Date(Date.parse(next)).toISOString().replace('Z', '+00:00');
+    expect(store.syncOutbox.drain(1, { now: sameInstant }).map((x) => x.localId)).toEqual(['run_1']);
+    expect(store.syncOutbox.drain(1, { now: new Date(Date.parse(next) - 1).toISOString().replace('Z', '+00:00') })).toEqual([]);
     store.close();
   });
 

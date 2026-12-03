@@ -695,7 +695,7 @@ export interface SyncItemRepo {
   recordApplied(state: SyncItemState): boolean;
 }
 
-/** Small named values: the feed cursor and the like. Never keys. */
+/** Small named values: the feed cursor and the like. Never keys. Reserved keys (SYNC_META_RESERVED_KEYS) can be read but not set or deleted. */
 export interface SyncMetaRepo {
   get(key: string): string | undefined;
   set(key: string, value: string): void;

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { RelayCard } from '../relay/protocol.js';
+import { MAX_TOOL_NAME_CHARS, MAX_TOOL_PART_CHARS, MAX_TOOL_SERVER_CHARS } from '../workflows.js';
 import {
   SYNC_BODY_KINDS,
   SYNC_BODY_SCHEMAS,
@@ -181,6 +182,22 @@ describe('schemas', () => {
     expect(
       parseSyncBody('inbox_message', { workspaceId: WS, to: DEV, threadId: 'thr_1', botId: 'bot_1', bodyMd: 'hi', attachments: [], sentAt: 1 }),
     ).toBeTruthy();
+  });
+});
+
+describe('tool names', () => {
+  it('encodes a routine whose tool is exactly as long as workflows.ts allows, and no longer', () => {
+    const longest = 's'.repeat(MAX_TOOL_SERVER_CHARS) + '/' + 't'.repeat(MAX_TOOL_PART_CHARS);
+    expect(longest).toHaveLength(MAX_TOOL_NAME_CHARS);
+    const routine = {
+      id: 'rtn_1', bot_id: 'bot_1', name: 'R', instruction_md: 'Go.', tool_allowlist: JSON.stringify([longest]), schedule_cron: null,
+      timezone: null, enabled: 1, post_channel_id: null, catch_up: 'ask', source_thread_id: null,
+      steps_json: JSON.stringify([{ id: 's1', title: 'T', instructionMd: 'Go.', botId: null, toolAllowlist: [longest], approval: null, onlyIf: null, forEach: null }]),
+      created_at: AT,
+    };
+    expect(encodeSyncItem('routine', { workspaceId: WS, routine, fv: {} }).toolAllowlist).toEqual([longest]);
+    const tooLong = JSON.stringify([longest + 't']);
+    expect(() => encodeSyncItem('routine', { workspaceId: WS, routine: { ...routine, tool_allowlist: tooLong }, fv: {} })).toThrow(SyncBodyError);
   });
 });
 
