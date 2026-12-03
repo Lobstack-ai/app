@@ -14,13 +14,17 @@ import {
   SYNC_KEYRING_SIG_TAG,
   SYNC_KEYRING_SID,
   SYNC_PROTOCOL_VERSION,
+  SYNC_RECOVERY_SIGNER,
+  __vectors,
+  acceptRecovery,
+  planRecoveryRotation,
+  verifyEnrolTranscript,
   SYNC_WRAP_SIG_TAG,
   blindGroup,
   blindId,
   blobKeyInfo,
   chunkAad,
   chunkNonce,
-  createSignedWrap,
   decodeRecoveryWords,
   encodeRecoveryWords,
   enrolCommit,
@@ -35,9 +39,6 @@ import {
   openRecovery,
   openSignedWrap,
   recoveryAad,
-  sealItem,
-  sealKeyring,
-  sealRecovery,
   syncCode,
   syncPaddedSize,
   syncPublicKeyJson,
@@ -70,7 +71,10 @@ const accountId = v.accountId;
 const desktopJwks = v.keys.desktop.jwks as SyncDeviceJwks;
 const phoneJwks = v.keys.phone.jwks as SyncDeviceJwks;
 const keysFor = async (who: string) => importSyncDeviceKeys(who === 'phone' ? phoneJwks : desktopJwks);
-const idOf = (who: string) => (who === 'phone' ? v.keys.phone.deviceId : v.keys.desktop.deviceId);
+/** The keys a signer id signs with: a device, or the recovery signer (its JWK sits in the sign slot). */
+const signerKeys = async (by: string) => by === SYNC_RECOVERY_SIGNER
+  ? importSyncDeviceKeys({ ecdh: v.keys.ephemeral.jwk as never, sign: v.keys.recoverySigner.jwk as never })
+  : keysFor(by === v.keys.phone.deviceId ? 'phone' : 'desktop');
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   return base64urlEncode(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))));
@@ -94,7 +98,7 @@ describe('sync test vectors', () => {
     expect(v.constants).toEqual({
       hkdfSalt: SYNC_HKDF_SALT, infoWrap: SYNC_INFO_WRAP, infoItem: SYNC_INFO_ITEM, infoRecovery: SYNC_INFO_RECOVERY, infoBlob: SYNC_INFO_BLOB,
       decisionTag: SYNC_DECISION_TAG, wrapSigTag: SYNC_WRAP_SIG_TAG, keyringSigTag: SYNC_KEYRING_SIG_TAG,
-      enrolCommitTag: SYNC_ENROL_COMMIT_TAG, codeTag: SYNC_CODE_TAG, keyringSid: SYNC_KEYRING_SID,
+      enrolCommitTag: SYNC_ENROL_COMMIT_TAG, codeTag: SYNC_CODE_TAG, keyringSid: SYNC_KEYRING_SID, recoverySigner: SYNC_RECOVERY_SIGNER,
     });
     expect(v.recovery.warning).toBe(RECOVERY_WARNING);
   });
@@ -109,35 +113,40 @@ describe('sync test vectors', () => {
     expect(await syncPublicKeyJson(phone.publicKeys)).toBe(v.keys.phone.publicKeyJson);
   });
 
-  it('commits, reveals and shows the same enrolment code', async () => {
+  it('commits, reveals and shows the same enrolment code, bound to the account', async () => {
     const e = v.enrolment;
     const approver = e.approver as SyncEnrolParty;
     const newcomer = e.newcomer as SyncEnrolParty;
-    expect(canonicalJson({ keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce, v: SYNC_ENROL_COMMIT_TAG })).toBe(e.commitInput);
-    expect(await enrolCommit(newcomer)).toBe(e.commit);
-    expect(await verifyEnrolCommit(e.commit, newcomer)).toBe(true);
-    expect(await verifyEnrolCommit(e.commit, { ...newcomer, label: 'iPad' })).toBe(false);
-    expect(await syncCode(approver, newcomer)).toBe(e.code);
+    expect(canonicalJson({ accountId, deviceId: newcomer.deviceId, keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce, v: SYNC_ENROL_COMMIT_TAG })).toBe(e.commitInput);
+    expect(await enrolCommit(accountId, newcomer)).toBe(e.commit);
+    expect(await verifyEnrolCommit(e.commit, accountId, newcomer)).toBe(true);
+    expect(await verifyEnrolCommit(e.commit, accountId, { ...newcomer, label: 'iPad' })).toBe(false);
+    expect(await verifyEnrolCommit(e.commit, 'another-account', newcomer)).toBe(false);
+    expect(await syncCode({ accountId, approver, newcomer })).toBe(e.code);
+    expect(await syncCode({ accountId: 'another-account', approver, newcomer })).not.toBe(e.code);
     expect(e.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/);
-    expect(await sha256(utf8(e.codeInput))).toBe(await sha256(utf8(canonicalJson(JSON.parse(e.codeInput)))));
+    expect(canonicalJson(JSON.parse(e.codeInput))).toBe(e.codeInput);
+    expect(await verifyEnrolTranscript({ accountId, approver, newcomer, confirmedCode: e.code })).toBe(true);
   });
 
   it('wraps byte for byte, verifies wrapSig, and opens only through a verified signer', async () => {
     for (const w of v.wraps) {
       const address = w.address as SyncWrapAddress;
       const recipient = await keysFor(w.to);
-      const signerId = address.by;
-      const signer = await keysFor(signerId === v.keys.phone.deviceId ? 'phone' : 'desktop');
+      const signer = await signerKeys(address.by);
       expect(wrapAad(address)).toBe(w.aad);
       expect(wrapKeyInfo(v.keys.ephemeral.publicKey, recipient.publicKeys.ecdh)).toBe(w.info);
       expect(canonicalJson({ e: address.epoch, k: w.key, kind: address.kind })).toBe(w.plaintext);
-      const made = await createSignedWrap(signer.sign, w.key, recipient.publicKeys.ecdh, address, { ephemeralJwk: v.keys.ephemeral.jwk as never, nonce: base64urlDecode(w.nonce) });
+      const made = await __vectors.createSignedWrap(signer.sign, w.key, recipient.publicKeys.ecdh, address, v.keys.ephemeral.jwk as never, base64urlDecode(w.nonce));
       expect(made.wrap).toBe(w.wrap);
       expect(canonicalJson(wrapStatement(w.wrap, address))).toBe(w.statementCanonical);
       expect(await verifyWrap(signer.publicKeys.sign, w.wrap, address, w.wrapSig)).toBe(true);
-      expect(await openEnrolmentWrap(recipient, w.wrap, w.wrapSig, address, signer.publicKeys.sign)).toBe(w.key);
-      const roster = (v.keyrings[0]!.keyring as SyncKeyring).roster;
-      expect(await openSignedWrap(recipient, w.wrap, w.wrapSig, address, roster)).toBe(w.key);
+      // Trusted: the epoch-2 keyring, where the desktop and the phone are active and the recovery signer is pinned.
+      expect(await openSignedWrap(recipient, w.wrap, w.wrapSig, address, v.keyrings[0]!.keyring as SyncKeyring, address.epoch)).toBe(w.key);
+      if (address.by === v.keys.desktop.deviceId && address.deviceId === v.keys.phone.deviceId) {
+        const transcript = { accountId, approver: v.enrolment.approver as SyncEnrolParty, newcomer: v.enrolment.newcomer as SyncEnrolParty, confirmedCode: v.enrolment.code };
+        expect(await openEnrolmentWrap(recipient, w.wrap, w.wrapSig, { kind: address.kind, epoch: address.epoch }, transcript)).toBe(w.key);
+      }
       // Intermediates, for debugging a mismatch: ECDH from the recipient's side, then HKDF.
       const pub = await crypto.subtle.importKey('raw', base64urlDecode(v.keys.ephemeral.publicKey), { name: 'ECDH', namedCurve: 'P-256' }, true, []);
       const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, recipient.ecdh, 256));
@@ -171,7 +180,7 @@ describe('sync test vectors', () => {
       const key = secrets[it.epochKey]!;
       expect(itemAad(address)).toBe(it.aad);
       expect(utf8(canonicalJson(it.body)).length).toBe(it.canonicalBytes);
-      const sealed = await sealItem(key, address, it.body, { nonce: base64urlDecode(it.nonce) });
+      const sealed = await __vectors.sealItem(key, address, it.body, base64urlDecode(it.nonce));
       expect(sealed.size).toBe(it.size);
       if ('ct' in it && it.ct) {
         expect(sealed.ct).toBe(it.ct);
@@ -185,18 +194,18 @@ describe('sync test vectors', () => {
     }
   });
 
-  it('signs, seals and opens the keyrings byte for byte, and checks succession', async () => {
+  it('signs, seals and opens the keyrings byte for byte, and checks succession (including the restore)', async () => {
     let prev: SyncKeyring | null = null;
     for (const k of v.keyrings) {
       const keyring = k.keyring as SyncKeyring;
-      const signer = await keysFor(k.by);
-      const statement = await keyringStatement(keyring, k.address, idOf(k.by));
+      const signer = await signerKeys(k.by);
+      const statement = await keyringStatement(keyring, k.address, k.by);
       expect(canonicalJson(statement)).toBe(k.statementCanonical);
-      const sealed = await sealKeyring(keyring, k.address, { deviceId: idOf(k.by), sign: signer.sign }, { nonce: base64urlDecode(k.nonce), keyringSig: k.keyringSig });
+      const sealed = await __vectors.sealKeyring(keyring, k.address, { deviceId: k.by, sign: signer.sign }, base64urlDecode(k.nonce), k.keyringSig);
       expect(sealed.ct).toBe(k.ct);
       expect(sealed.size).toBe(k.size);
       const opened = await openKeyring(secrets[k.epochKey]!, k.ct, k.address, prev);
-      expect(opened).toEqual({ keyring, by: idOf(k.by) });
+      expect(opened).toMatchObject({ keyring, by: k.by, recovered: k.by === SYNC_RECOVERY_SIGNER });
       prev = keyring;
     }
   });
@@ -250,8 +259,17 @@ describe('sync test vectors', () => {
     const s = v.recovery.seal;
     expect(recoveryAad(s.accountId, s.body.e)).toBe(s.aad);
     expect(await hkdf(base64urlDecode(v.recovery.rk), SYNC_INFO_RECOVERY)).toBe(s.key);
-    expect(await sealRecovery(v.recovery.rk, s.body, { accountId: s.accountId, nonce: base64urlDecode(s.nonce) })).toBe(s.sealed);
+    expect(await __vectors.sealRecovery(v.recovery.rk, s.body as never, s.accountId, base64urlDecode(s.nonce))).toBe(s.sealed);
     expect(await openRecovery(v.recovery.rk, s.sealed, { accountId: s.accountId, epoch: s.body.e })).toEqual(s.body);
+    // The restore: open the wrap and the epoch-3 keyring it belongs to, then plan the epoch-4 keyring in the vectors.
+    const k3 = v.keyrings[1]!;
+    const rec = await acceptRecovery(v.recovery.rk, s.sealed, k3.ct, k3.address);
+    expect(rec.keyring).toEqual(k3.keyring);
+    const k4 = v.keyrings[2]!.keyring as SyncKeyring;
+    const self = k4.roster.find((r) => r.deviceId === v.keys.restored.deviceId)!;
+    const plan = planRecoveryRotation(rec.keyring, { self, keep: [v.keys.desktop.deviceId], newEk: secrets.ek4!, now: self.addedAt });
+    expect(plan.next).toEqual(k4);
+    expect(plan.wrapTo.map((r) => r.deviceId)).toEqual([v.keys.desktop.deviceId]);
   });
 
   it('verifies the pinned decision signatures and payProof', async () => {

@@ -4,10 +4,9 @@
  * Every device on a Lobstack account sees the same agents, conversations,
  * approvals and Library, and lobstack.ai stores only ciphertext. This file is
  * everything that has to be the same byte for byte on every device and on the
- * website: device keys, the enrolment commitment and code, signed key wraps,
- * the signed keyring, sealed items, blinded ids, padding, blobs, the recovery
- * words and signed decisions. The wire contract is
- * docs/specs/account-sync-crypto.md.
+ * website: device keys, enrolment, signed key wraps, the signed keyring,
+ * recovery, sealed items, blinded ids, padding, blobs and signed decisions.
+ * The wire contract is docs/specs/account-sync-crypto.md.
  *
  * SAME RULES AS ../relay/protocol.ts, ON PURPOSE. The identical file runs in
  * the daemon (Node 22), in the phone app (a Tauri webview), in a browser, and
@@ -19,18 +18,19 @@
  *
  * THE SERVER IS NOT TRUSTED WITH KEYS. It relays every public key, wrap and
  * keyring, so nothing it hands over is used before it is checked:
- *   - a new device's keys are pinned by a commit-then-reveal exchange and a
- *     six-character code a person compares on both screens (enrolCommit,
- *     syncCode);
- *   - a wrap opens only after its signature verifies against a device that is
- *     active in the roster, or against the approver the code pinned
- *     (openSignedWrap, openEnrolmentWrap);
- *   - the keyring is signed by an active device and must be a valid successor
- *     of the last one this device trusted (openKeyring, checkKeyringSuccessor).
+ *   - enrolment is a one-shot commit-then-reveal exchange whose six-character
+ *     code the person confirms on BOTH screens; the newcomer opens nothing
+ *     until its person has confirmed (startNewcomerEnrolment, acceptEnrolment);
+ *   - a wrap opens only after its signature verifies against a device active
+ *     in the keyring this device trusts, the account's recovery signer, the
+ *     approver the confirmed code pinned, or this device itself;
+ *   - a keyring is signed, and must be a valid successor of the last one this
+ *     device trusted, or be pinned by enrolment or the recovery key;
+ *   - detectKeyringFork reports two keyrings that cannot both be true.
  *
  * FORMATS, fixed for version 1:
  *   - Binary is base64url without padding. A 32-byte secret (epoch key, index
- *     key, cloud key, recovery key, blob key) is 43 characters.
+ *     key, cloud key, recovery key, blob key, enrolment nonce) is 43 characters.
  *   - Public keys are raw P-256 points, 87 characters, as in the relay.
  *   - Everything signed, MACed or digested is canonical JSON, and every signed
  *     object carries its own `v` tag, so one signature is never another.
@@ -40,8 +40,9 @@
  *
  * Every function that can fail throws a SyncError with a code, never anything
  * else; the checks that answer yes or no (verify*, is*) return false instead.
- * Nonces, ephemeral keys and decision ids can be passed in, which is only for
- * the test vectors. Blob keys cannot: sealBlob always makes its own.
+ * No public function takes a nonce, an ephemeral key or a blob key: they are
+ * made fresh inside. The test vectors pin them through `__vectors`, which only
+ * the vectors script and tests may import (a test enforces it).
  */
 import {
   RELAY_CLOCK_SKEW_MS,
@@ -88,6 +89,12 @@ export const SYNC_KEYRING_SIG_TAG = 'lobstack-sync-v1/keyring-sig' as const;
 export const SYNC_ENROL_COMMIT_TAG = 'lobstack-sync-v1/enrol-commit' as const;
 /** Hashed into the enrolment code, so it never equals a relay pairing code. */
 export const SYNC_CODE_TAG = 'lobstack-sync-v1/code' as const;
+/**
+ * The signer id of the account's recovery signing key. It signs the keyring
+ * and the wraps a device restoring from the recovery key writes. Reserved: no
+ * device may have it as its id.
+ */
+export const SYNC_RECOVERY_SIGNER = 'recovery' as const;
 
 /** The item kinds the server can see (spec §3.1). Fixed for v1. */
 export const SYNC_ITEM_KINDS = [
@@ -149,6 +156,9 @@ export type SyncErrorCode =
   | 'bad_body'
   | 'bad_signature'
   | 'bad_keyring'
+  | 'stale_epoch'
+  | 'bad_code'
+  | 'session_used'
   | 'too_large'
   | 'bad_words'
   | 'bad_checksum';
@@ -243,7 +253,7 @@ const RAW_POINT_RE = /^[A-Za-z0-9_-]{87}$/;
 const SIG_RE = /^[A-Za-z0-9_-]{86}$/;
 const DIGEST_RE = /^[A-Za-z0-9_-]{43}$/;
 
-/** A fresh 32-byte secret, base64url: an epoch, index, cloud or recovery key, or an enrolment nonce. */
+/** A fresh 32-byte secret, base64url: an epoch, index, cloud or recovery key. */
 export function newSyncSecret(): string {
   return base64urlEncode(randomBytes(32));
 }
@@ -277,8 +287,19 @@ function requireId(v: unknown, what: string): string {
   return v;
 }
 
+function requireDeviceId(v: unknown, what: string): string {
+  const id = requireId(v, what);
+  if (id === SYNC_RECOVERY_SIGNER) throw new SyncError('bad_input', `${what} may not be "${SYNC_RECOVERY_SIGNER}".`);
+  return id;
+}
+
 function requirePositive(v: unknown, what: string): number {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1) throw new SyncError('bad_input', `${what} must be a positive integer.`);
+  return v;
+}
+
+function requireNonNegative(v: unknown, what: string): number {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new SyncError('bad_input', `${what} must be a non-negative integer.`);
   return v;
 }
 
@@ -439,6 +460,14 @@ async function exportJwk(key: SyncCryptoKey): Promise<RelayPrivateJwk> {
   return checkJwk(await subtle().exportKey('jwk', key), 'The exported key');
 }
 
+async function importSignJwk(jwk: RelayPrivateJwk, extractable: boolean): Promise<SyncCryptoKey> {
+  try {
+    return await subtle().importKey('jwk', { ...jwk, ext: true }, ECDSA, extractable, ['sign']);
+  } catch {
+    throw new SyncError('bad_key', 'Could not import a signing key.');
+  }
+}
+
 /** True for `{ecdh, sign, pay?}` with each an 87-character string, and nothing else. Shape only: see checkSyncPublicKeys. */
 export function isSyncDevicePublicKeys(x: unknown): x is SyncDevicePublicKeys {
   if (!plainObject(x)) return false;
@@ -513,21 +542,20 @@ export async function importSyncDeviceKeys(jwks: SyncDeviceJwks, opts: { extract
     const ext = opts.extractable === true;
     const ecdhJwk = checkJwk(jwks.ecdh, 'ecdh');
     const signJwk = checkJwk(jwks.sign, 'sign');
-    const imp = async (jwk: RelayPrivateJwk, alg: typeof ECDH | typeof ECDSA, usages: ('deriveBits' | 'sign')[]) => {
-      try {
-        return await subtle().importKey('jwk', { ...jwk, ext: true }, alg, ext, usages);
-      } catch {
-        throw new SyncError('bad_key', 'Could not import a device key.');
-      }
-    };
+    let ecdh: SyncCryptoKey;
+    try {
+      ecdh = await subtle().importKey('jwk', { ...ecdhJwk, ext: true }, ECDH, ext, ['deriveBits']);
+    } catch {
+      throw new SyncError('bad_key', 'Could not import a device key.');
+    }
     const keys: SyncDeviceKeys = {
-      ecdh: await imp(ecdhJwk, ECDH, ['deriveBits']),
-      sign: await imp(signJwk, ECDSA, ['sign']),
+      ecdh,
+      sign: await importSignJwk(signJwk, ext),
       publicKeys: { ecdh: rawFromJwk(ecdhJwk), sign: rawFromJwk(signJwk) },
     };
     if (jwks.pay !== undefined) {
       const payJwk = checkJwk(jwks.pay, 'pay');
-      keys.pay = await imp(payJwk, ECDSA, ['sign']);
+      keys.pay = await importSignJwk(payJwk, ext);
       keys.publicKeys.pay = rawFromJwk(payJwk);
     }
     return keys;
@@ -535,48 +563,70 @@ export async function importSyncDeviceKeys(jwks: SyncDeviceJwks, opts: { extract
 }
 
 /* ------------------------------------------------------------------ */
-/* Enrolment: commit, reveal, compare a code                          */
+/* Enrolment: commit, reveal, both people confirm the code             */
 /* ------------------------------------------------------------------ */
 
-/**
- * One side of an enrolment: its public keys, the device kind and label that
- * will go into the roster, and a 32-byte nonce made fresh for this enrolment.
- */
-export interface SyncEnrolParty {
+/** A device as it enrols: its id, public keys, and the kind and label that go into the roster. */
+export interface SyncEnrolSelf {
+  deviceId: string;
   keys: SyncDevicePublicKeys;
   kind: SyncDeviceKind;
   label: string;
-  /** newSyncSecret(), fresh for every enrolment, never reused. */
+}
+
+/** One side of an enrolment: the device plus a 32-byte nonce made inside an enrolment session, used once. */
+export interface SyncEnrolParty extends SyncEnrolSelf {
   nonce: string;
 }
 
-async function checkParty(p: unknown, what: string): Promise<SyncEnrolParty> {
-  if (!plainObject(p)) throw new SyncError('bad_input', `${what} is {keys, kind, label, nonce}.`);
+/**
+ * What both sides hold once their person has tapped "codes match":
+ * the account, both parties, and the code that was confirmed.
+ */
+export interface SyncEnrolTranscript {
+  accountId: string;
+  approver: SyncEnrolParty;
+  newcomer: SyncEnrolParty;
+  confirmedCode: string;
+}
+
+async function checkSelf(p: unknown, what: string): Promise<SyncEnrolSelf> {
+  if (!plainObject(p)) throw new SyncError('bad_input', `${what} is {deviceId, keys, kind, label}.`);
+  const deviceId = requireDeviceId(p.deviceId, `${what}.deviceId`);
   const keys = await checkSyncPublicKeys(p.keys);
   const kind = requireOneOf(p.kind, SYNC_DEVICE_KINDS, `${what}.kind`);
   if (typeof p.label !== 'string' || p.label.length > SYNC_MAX_LABEL_CHARS) throw new SyncError('bad_input', `${what}.label must be at most ${SYNC_MAX_LABEL_CHARS} characters.`);
-  if (!isSyncSecret(p.nonce)) throw new SyncError('bad_input', `${what}.nonce must be 32 bytes of base64url.`);
-  return { keys, kind, label: p.label, nonce: p.nonce };
+  return { deviceId, keys, kind, label: p.label };
+}
+
+async function checkParty(p: unknown, what: string): Promise<SyncEnrolParty> {
+  const self = await checkSelf(p, what);
+  const nonce = (p as Record<string, unknown>).nonce;
+  if (!isSyncSecret(nonce)) throw new SyncError('bad_input', `${what}.nonce must be 32 bytes of base64url.`);
+  return { ...self, nonce };
 }
 
 /**
- * Message 1 of enrolment. The newcomer posts only this commitment:
- * SHA-256(canonical {keys, kind, label, nN, v: "lobstack-sync-v1/enrol-commit"}),
- * base64url. It binds the newcomer to its keys and nonce before it sees
+ * The newcomer's commitment (message 1):
+ * SHA-256(canonical {accountId, deviceId, keys, kind, label, nN, v: "lobstack-sync-v1/enrol-commit"}),
+ * base64url. It binds the newcomer to everything it will reveal before it sees
  * anything from the approver.
  */
-export async function enrolCommit(newcomer: SyncEnrolParty): Promise<string> {
+export async function enrolCommit(accountId: string, newcomer: SyncEnrolParty): Promise<string> {
   return guard('bad_input', async () => {
+    const acct = requireId(accountId, 'accountId');
     const p = await checkParty(newcomer, 'newcomer');
-    return base64urlEncode(await sha256(canonicalBytes({ keys: p.keys, kind: p.kind, label: p.label, nN: p.nonce, v: SYNC_ENROL_COMMIT_TAG })));
+    return base64urlEncode(await sha256(canonicalBytes({
+      accountId: acct, deviceId: p.deviceId, keys: p.keys, kind: p.kind, label: p.label, nN: p.nonce, v: SYNC_ENROL_COMMIT_TAG,
+    })));
   });
 }
 
 /** The approver's check of message 3: the revealed newcomer matches the commitment it received first. False for anything malformed. */
-export async function verifyEnrolCommit(commit: string, newcomer: SyncEnrolParty): Promise<boolean> {
+export async function verifyEnrolCommit(commit: string, accountId: string, newcomer: SyncEnrolParty): Promise<boolean> {
   try {
     if (typeof commit !== 'string' || !DIGEST_RE.test(commit)) return false;
-    return (await enrolCommit(newcomer)) === commit;
+    return (await enrolCommit(accountId, newcomer)) === commit;
   } catch {
     return false;
   }
@@ -586,30 +636,185 @@ const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 /**
  * The six characters both screens show, as `XXX-XXX`:
- * SHA-256(canonical {approver: {keys, kind, label, nA}, newcomer: {keys, kind, label, nN}, v: "lobstack-sync-v1/code"});
+ * SHA-256(canonical {accountId, approver: {deviceId, keys, kind, label, nA},
+ * newcomer: {deviceId, keys, kind, label, nN}, v: "lobstack-sync-v1/code"});
  * bits 0-29 of the digest (the first four bytes, shifted right by two), five
- * at a time, as Crockford base32.
+ * at a time, as Crockford base32. Every key is imported as a real point first.
  *
- * Safe only inside the three-message exchange: (1) the newcomer posts
- * enrolCommit; (2) the approver, having received it, sends its party with nA;
- * (3) the newcomer reveals its party with nN and the approver checks it with
- * verifyEnrolCommit. Neither side can choose its inputs after seeing the
- * other's nonce, so a server in the middle gets one guess at a 30-bit match.
- * Every key is imported as a real point first.
+ * Use the enrolment sessions rather than calling this with nonces of your own:
+ * they make each nonce inside and refuse to use it twice.
  */
-export async function syncCode(approver: SyncEnrolParty, newcomer: SyncEnrolParty): Promise<string> {
+export async function syncCode(enrolment: { accountId: string; approver: SyncEnrolParty; newcomer: SyncEnrolParty }): Promise<string> {
   return guard('bad_input', async () => {
-    const a = await checkParty(approver, 'approver');
-    const n = await checkParty(newcomer, 'newcomer');
+    if (!plainObject(enrolment)) throw new SyncError('bad_input', 'An enrolment is {accountId, approver, newcomer}.');
+    const acct = requireId(enrolment.accountId, 'accountId');
+    const a = await checkParty(enrolment.approver, 'approver');
+    const n = await checkParty(enrolment.newcomer, 'newcomer');
+    if (a.deviceId === n.deviceId) throw new SyncError('bad_input', 'A device cannot enrol itself.');
+    if (a.nonce === n.nonce) throw new SyncError('bad_input', 'The two nonces must differ.');
     const h = await sha256(canonicalBytes({
-      approver: { keys: a.keys, kind: a.kind, label: a.label, nA: a.nonce },
-      newcomer: { keys: n.keys, kind: n.kind, label: n.label, nN: n.nonce },
+      accountId: acct,
+      approver: { deviceId: a.deviceId, keys: a.keys, kind: a.kind, label: a.label, nA: a.nonce },
+      newcomer: { deviceId: n.deviceId, keys: n.keys, kind: n.kind, label: n.label, nN: n.nonce },
       v: SYNC_CODE_TAG,
     }));
     const top30 = (((h[0] as number) << 24) | ((h[1] as number) << 16) | ((h[2] as number) << 8) | (h[3] as number)) >>> 2;
     let s = '';
     for (let i = 5; i >= 0; i -= 1) s += CROCKFORD[(top30 >>> (i * 5)) & 31];
     return `${s.slice(0, 3)}-${s.slice(3)}`;
+  });
+}
+
+/** A code as `XXX-XXX`, read with Crockford's rules (case, spaces and dashes ignored; O is 0, I and L are 1), or null. */
+export function normalizeSyncCode(input: unknown): string | null {
+  if (typeof input !== 'string' || input.length > 32) return null;
+  const s = input.toUpperCase().replace(/[\s-]+/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{6}$/.test(s) ? `${s.slice(0, 3)}-${s.slice(3)}` : null;
+}
+
+/** True only when the transcript is well-formed and its confirmed code is the code its parties give. */
+export async function verifyEnrolTranscript(t: SyncEnrolTranscript): Promise<boolean> {
+  try {
+    if (!plainObject(t)) return false;
+    const confirmed = normalizeSyncCode(t.confirmedCode);
+    return confirmed !== null && (await syncCode(t)) === confirmed;
+  } catch {
+    return false;
+  }
+}
+
+/** The newcomer's side of one enrolment. Every step runs once; to retry, start a new session (new nonce, new commitment). */
+export interface SyncNewcomerSession {
+  /** Message 1: post this, and nothing else, with the enrolment request. */
+  readonly commit: string;
+  /** Message 2 arrives: the approver's party. Returns message 3 (this device's reveal) and the code to show. */
+  receiveApprover(approver: SyncEnrolParty): Promise<{ reveal: SyncEnrolParty; code: string }>;
+  /** The person tapped "codes match" for `code`. Returns the transcript acceptEnrolment needs. */
+  confirm(code: string): SyncEnrolTranscript;
+}
+
+/** The approver's side of one enrolment, started from the newcomer's commitment. One shot, like the newcomer's. */
+export interface SyncApproverSession {
+  /** Message 2: send this to the newcomer. */
+  readonly party: SyncEnrolParty;
+  /** Message 3 arrives: the newcomer's reveal. Checks it against the commitment and returns the code to show. */
+  receiveReveal(newcomer: SyncEnrolParty): Promise<{ code: string }>;
+  /** The person tapped "codes match" for `code`. Returns the transcript to enrol the newcomer from. */
+  confirm(code: string): SyncEnrolTranscript;
+}
+
+function oneShot(): { use: (step: string) => void; burn: () => void } {
+  const used = new Set<string>();
+  let burned = false;
+  return {
+    use(step: string) {
+      if (burned || used.has(step)) throw new SyncError('session_used', 'This enrolment has already been used. Start a new one, with a new nonce and commitment.');
+      used.add(step);
+    },
+    burn() {
+      burned = true;
+    },
+  };
+}
+
+function confirmWith(state: ReturnType<typeof oneShot>, code: string | null, t: Omit<SyncEnrolTranscript, 'confirmedCode'> | null, typed: string): SyncEnrolTranscript {
+  state.use('confirm');
+  if (!code || !t) {
+    state.burn();
+    throw new SyncError('bad_input', 'Nothing to confirm yet.');
+  }
+  if (normalizeSyncCode(typed) !== code) {
+    state.burn();
+    throw new SyncError('bad_code', 'The codes do not match. Start a new enrolment.');
+  }
+  return { ...t, confirmedCode: code };
+}
+
+/**
+ * Start enrolling this device (the newcomer). Makes the nonce `nN` inside and
+ * returns the commitment to post. Then, once: receiveApprover, show the code,
+ * and confirm when the person taps "codes match". The newcomer opens nothing
+ * until then (acceptEnrolment takes the confirmed transcript).
+ */
+export async function startNewcomerEnrolment(accountId: string, self: SyncEnrolSelf): Promise<SyncNewcomerSession> {
+  return guard('bad_input', async () => {
+    const acct = requireId(accountId, 'accountId');
+    const me: SyncEnrolParty = { ...(await checkSelf(self, 'newcomer')), nonce: newSyncSecret() };
+    const commit = await enrolCommit(acct, me);
+    const state = oneShot();
+    let code: string | null = null;
+    let partial: Omit<SyncEnrolTranscript, 'confirmedCode'> | null = null;
+    return {
+      commit,
+      async receiveApprover(approverIn: SyncEnrolParty) {
+        state.use('receive');
+        return guard('bad_input', async () => {
+          try {
+            const approver = await checkParty(approverIn, 'approver');
+            partial = { accountId: acct, approver, newcomer: me };
+            code = await syncCode(partial);
+            return { reveal: me, code };
+          } catch (e) {
+            state.burn();
+            throw e;
+          }
+        });
+      },
+      confirm(typed: string) {
+        return confirmWith(state, code, partial, typed);
+      },
+    };
+  });
+}
+
+/**
+ * Answer an enrolment request (the approver), from the newcomer's commitment.
+ * Makes the nonce `nA` inside. Then, once: receiveReveal (checked against the
+ * commitment), show the code, and confirm when the person taps "codes match".
+ */
+export async function startApproverEnrolment(accountId: string, self: SyncEnrolSelf, commit: string): Promise<SyncApproverSession> {
+  return guard('bad_input', async () => {
+    const acct = requireId(accountId, 'accountId');
+    if (typeof commit !== 'string' || !DIGEST_RE.test(commit)) throw new SyncError('bad_input', 'A commitment is 43 base64url characters.');
+    const party: SyncEnrolParty = { ...(await checkSelf(self, 'approver')), nonce: newSyncSecret() };
+    const state = oneShot();
+    let code: string | null = null;
+    let partial: Omit<SyncEnrolTranscript, 'confirmedCode'> | null = null;
+    return {
+      party,
+      async receiveReveal(newcomerIn: SyncEnrolParty) {
+        state.use('receive');
+        return guard('bad_input', async () => {
+          try {
+            const newcomer = await checkParty(newcomerIn, 'newcomer');
+            if (!(await verifyEnrolCommit(commit, acct, newcomer))) throw new SyncError('bad_code', 'The newcomer revealed something other than what it committed to.');
+            partial = { accountId: acct, approver: party, newcomer };
+            code = await syncCode(partial);
+            return { code };
+          } catch (e) {
+            state.burn();
+            throw e;
+          }
+        });
+      },
+      confirm(typed: string) {
+        return confirmWith(state, code, partial, typed);
+      },
+    };
+  });
+}
+
+/** The roster entry the approver adds for the newcomer of a confirmed transcript. */
+export async function enrolmentRosterEntry(t: SyncEnrolTranscript, addedAt: number): Promise<SyncRosterEntry> {
+  return guard('bad_input', async () => {
+    if (!(await verifyEnrolTranscript(t))) throw new SyncError('bad_code', 'The transcript does not carry a confirmed code.');
+    const n = t.newcomer;
+    const entry: SyncRosterEntry = {
+      deviceId: n.deviceId, kind: n.kind, label: n.label, ecdh: n.keys.ecdh, sign: n.keys.sign,
+      addedAt: requireNonNegative(addedAt, 'addedAt'), addedBy: t.approver.deviceId,
+    };
+    if (n.keys.pay !== undefined) entry.pay = n.keys.pay;
+    return entry;
   });
 }
 
@@ -625,7 +830,7 @@ export interface SyncWrapAddress {
   kind: SyncWrapKind;
   /** The epoch number (for `cloud`, the cloud key's generation). */
   epoch: number;
-  /** The device that made and signs the wrap. */
+  /** The device that made and signs the wrap, or SYNC_RECOVERY_SIGNER. */
   by: string;
 }
 
@@ -636,7 +841,7 @@ function checkWrapAddress(a: SyncWrapAddress): SyncWrapAddress {
   if (!a || typeof a !== 'object') throw new SyncError('bad_input', 'A wrap address is {accountId, deviceId, kind, epoch, by}.');
   return {
     accountId: requireId(a.accountId, 'accountId'),
-    deviceId: requireId(a.deviceId, 'deviceId'),
+    deviceId: requireDeviceId(a.deviceId, 'deviceId'),
     kind: requireOneOf(a.kind, SYNC_WRAP_KINDS, 'kind'),
     epoch: requirePositive(a.epoch, 'epoch'),
     by: requireId(a.by, 'by'),
@@ -669,7 +874,7 @@ async function wrapChannelKey(myEcdhPrivate: SyncCryptoKey, peerPublic: string, 
   return hkdfAesKey(shared, wrapKeyInfo(ephemeralPublic, recipientPublic));
 }
 
-/** What the wrapping device signs: canonical {accountId, by, deviceId, e, kind, v: "lobstack-sync-v1/wrap-sig", wrap}. */
+/** What the wrapping signer signs: canonical {accountId, by, deviceId, e, kind, v: "lobstack-sync-v1/wrap-sig", wrap}. */
 export function wrapStatement(wrap: string, address: SyncWrapAddress): Record<string, unknown> {
   return guardSync('bad_input', () => {
     checkWrapString(wrap);
@@ -678,31 +883,40 @@ export function wrapStatement(wrap: string, address: SyncWrapAddress): Record<st
   });
 }
 
+async function createSignedWrapWith(
+  signKey: SyncCryptoKey,
+  key: string,
+  recipientEcdh: string,
+  address: SyncWrapAddress,
+  ephemeralJwk?: RelayPrivateJwk,
+  nonce?: Uint8Array,
+): Promise<{ wrap: string; wrapSig: string }> {
+  return guard('bad_input', async () => {
+    secretBytes(key, 'The wrapped key');
+    const a = checkWrapAddress(address);
+    await importEcdhPublic(recipientEcdh);
+    const eph = ephemeralJwk ? await importComputerKeys(ephemeralJwk) : await generateComputerKeys();
+    const channel = await wrapChannelKey(eph.ecdh, recipientEcdh, eph.publicKey, recipientEcdh);
+    const iv = nonceOf(nonce);
+    const ct = await gcmEncrypt(channel, iv, utf8(wrapAad(a)), canonicalBytes({ e: a.epoch, k: key, kind: a.kind }));
+    const wrap = `w1.${eph.publicKey}.${base64urlEncode(iv)}.${base64urlEncode(ct)}`;
+    return { wrap, wrapSig: await signCanonical(signKey, wrapStatement(wrap, a)) };
+  });
+}
+
 /**
- * Seal a 32-byte key to one device and sign it with the wrapping device's key:
+ * Seal a 32-byte key to one device and sign it:
  * `w1.<ephemeral public>.<nonce>.<AES-GCM(HKDF(ECDH(eph, recipient)), canonical {e, k, kind})>`,
  * with associated data wrapAad(address), plus `wrapSig` over wrapStatement.
- * A fresh ephemeral key and nonce every call; `ephemeralJwk` and `nonce` are
- * for test vectors only.
+ * A fresh ephemeral key and nonce every call.
  */
 export async function createSignedWrap(
   signKey: SyncCryptoKey,
   key: string,
   recipientEcdh: string,
   address: SyncWrapAddress,
-  opts: { ephemeralJwk?: RelayPrivateJwk; nonce?: Uint8Array } = {},
 ): Promise<{ wrap: string; wrapSig: string }> {
-  return guard('bad_input', async () => {
-    secretBytes(key, 'The wrapped key');
-    const a = checkWrapAddress(address);
-    await importEcdhPublic(recipientEcdh);
-    const eph = opts.ephemeralJwk ? await importComputerKeys(opts.ephemeralJwk) : await generateComputerKeys();
-    const channel = await wrapChannelKey(eph.ecdh, recipientEcdh, eph.publicKey, recipientEcdh);
-    const iv = nonceOf(opts.nonce);
-    const ct = await gcmEncrypt(channel, iv, utf8(wrapAad(a)), canonicalBytes({ e: a.epoch, k: key, kind: a.kind }));
-    const wrap = `w1.${eph.publicKey}.${base64urlEncode(iv)}.${base64urlEncode(ct)}`;
-    return { wrap, wrapSig: await signCanonical(signKey, wrapStatement(wrap, a)) };
-  });
+  return createSignedWrapWith(signKey, key, recipientEcdh, address);
 }
 
 /** True only when `wrapSig` verifies against this raw ECDSA public key for this wrap and address. False for anything malformed. */
@@ -716,10 +930,10 @@ export async function verifyWrap(signPublicKey: string, wrap: string, address: S
   return verifyCanonical(signPublicKey, wrapSig, statement);
 }
 
-/** This device's ECDH private key and its own public half (the wrap key binds both public keys). */
+/** This device: its ECDH private key and its own public keys (the wrap key binds the recipient's public key). */
 export interface SyncWrapRecipient {
   ecdh: SyncCryptoKey;
-  publicKeys: Pick<SyncDevicePublicKeys, 'ecdh'>;
+  publicKeys: Pick<SyncDevicePublicKeys, 'ecdh' | 'sign'>;
 }
 
 /** Decrypt a wrap. Not exported: every caller checks wrapSig first. */
@@ -747,44 +961,73 @@ async function unwrapVerified(me: SyncWrapRecipient, wrap: string, a: SyncWrapAd
   return body.k;
 }
 
+/** The sign key `by` speaks with in `trusted`: an active roster device, or the account's recovery signer. Null if neither. */
+function trustedSigner(trusted: SyncKeyring, by: string): string | null {
+  if (by === SYNC_RECOVERY_SIGNER) return trusted.recovery;
+  return activeRosterDevice(trusted.roster, by)?.sign ?? null;
+}
+
 /**
- * Open a wrap from a device this device already trusts (a rotation, a cloud
- * key, or its own wrap). `address.by` must be active in `roster` (the keyring
- * this device last accepted) and `wrapSig` must verify with its sign key;
- * otherwise `bad_signature`, and nothing is decrypted. Returns the key.
+ * Open a wrap from a signer this device already trusts: a rotation, a cloud
+ * key, or the wraps a device restoring from the recovery key writes. In order:
+ *   1. the epoch is at least `minEpoch` (the highest this device has trusted,
+ *      from minAcceptableEpoch), or `stale_epoch`;
+ *   2. `address.by` is active in `trusted` (the keyring this device last
+ *      accepted) or is SYNC_RECOVERY_SIGNER (then `trusted.recovery` signs);
+ *   3. `wrapSig` verifies with that key, or `bad_signature`;
+ * and only then is anything decrypted. Returns the key.
  */
 export async function openSignedWrap(
   me: SyncWrapRecipient,
   wrap: string,
   wrapSig: string,
   address: SyncWrapAddress,
-  roster: readonly SyncRosterEntry[],
+  trusted: SyncKeyring,
+  minEpoch: number,
 ): Promise<string> {
   return guard('open_failed', async () => {
     const a = checkWrapAddress(address);
-    const signer = activeRosterDevice(roster, a.by);
-    if (!signer) throw new SyncError('bad_signature', 'The wrap was made by a device that is not active in the roster.');
-    if (!(await verifyWrap(signer.sign, wrap, a, wrapSig))) throw new SyncError('bad_signature', 'The wrap signature does not verify.');
+    const floor = requireNonNegative(minEpoch, 'minEpoch');
+    if (a.epoch < floor) throw new SyncError('stale_epoch', `The wrap is for epoch ${a.epoch}, older than ${floor}.`);
+    const k = parseSyncKeyring(trusted);
+    const signer = trustedSigner(k, a.by);
+    if (!signer) throw new SyncError('bad_signature', 'The wrap was made by a signer that is not active in the trusted keyring.');
+    if (!(await verifyWrap(signer, wrap, a, wrapSig))) throw new SyncError('bad_signature', 'The wrap signature does not verify.');
+    return unwrapVerified(me, wrap, a);
+  });
+}
+
+/** Open a wrap this device made for itself (the first device's own wrap, read back). It must be signed with this device's key. */
+export async function openOwnWrap(me: SyncWrapRecipient, wrap: string, wrapSig: string, address: SyncWrapAddress): Promise<string> {
+  return guard('open_failed', async () => {
+    const a = checkWrapAddress(address);
+    if (a.by !== a.deviceId) throw new SyncError('bad_signature', 'Not a wrap this device made for itself.');
+    if (!(await verifyWrap(me.publicKeys.sign, wrap, a, wrapSig))) throw new SyncError('bad_signature', 'The wrap signature does not verify.');
     return unwrapVerified(me, wrap, a);
   });
 }
 
 /**
- * Open the wrap a newcomer receives when it is enrolled. `approverSignPublic`
- * is the approver's sign key from the enrolment whose code the person
- * confirmed (never a key fetched later); `wrapSig` must verify with it, or
- * `bad_signature`. The first device uses it with its own sign key too.
+ * Open the wrap a newcomer receives when it is enrolled. Takes the confirmed
+ * transcript, not a key: the code is recomputed and must equal the code the
+ * person confirmed, the wrap must be addressed from the approver to this
+ * newcomer in this account, this device must be the newcomer, and `wrapSig`
+ * must verify with the approver's sign key from the transcript.
  */
 export async function openEnrolmentWrap(
   me: SyncWrapRecipient,
   wrap: string,
   wrapSig: string,
-  address: SyncWrapAddress,
-  approverSignPublic: string,
+  key: { kind: SyncWrapKind; epoch: number },
+  transcript: SyncEnrolTranscript,
 ): Promise<string> {
   return guard('open_failed', async () => {
-    const a = checkWrapAddress(address);
-    if (!(await verifyWrap(approverSignPublic, wrap, a, wrapSig))) throw new SyncError('bad_signature', 'The wrap signature does not verify against the approver.');
+    if (!(await verifyEnrolTranscript(transcript))) throw new SyncError('bad_code', 'The transcript does not carry the code its parties give.');
+    if (!me || !me.publicKeys || me.publicKeys.ecdh !== transcript.newcomer.keys.ecdh || me.publicKeys.sign !== transcript.newcomer.keys.sign) {
+      throw new SyncError('bad_key', 'This device is not the newcomer of the transcript.');
+    }
+    const a = checkWrapAddress({ accountId: transcript.accountId, deviceId: transcript.newcomer.deviceId, kind: key?.kind, epoch: key?.epoch, by: transcript.approver.deviceId });
+    if (!(await verifyWrap(transcript.approver.keys.sign, wrap, a, wrapSig))) throw new SyncError('bad_signature', 'The wrap signature does not verify against the approver.');
     return unwrapVerified(me, wrap, a);
   });
 }
@@ -888,25 +1131,11 @@ function sealedChars(size: number): number {
   return 'v1.'.length + 16 + 1 + b64Length(size + 16);
 }
 
-/**
- * Seal an item body under the epoch key (`keyClass: 'e2e'`). The plaintext is
- * canonicalJson(body), padded to its bucket. Returns the envelope's `ct` and
- * `size` (the padded length). Throws `too_large` when the sealed string would
- * pass SYNC_MAX_SEALED_CHARS: make it a blob instead.
- *
- * Phase 1 refuses to write `keyClass: 'cloud'` (it is reserved for Phase 3).
- * The keyring is written with sealKeyring, which signs it.
- */
-export async function sealItem(
-  key: string,
-  address: SyncItemAddress,
-  body: unknown,
-  opts: { nonce?: Uint8Array } = {},
-): Promise<{ ct: string; size: number }> {
+async function sealItemWith(key: string, address: SyncItemAddress, body: unknown, nonce?: Uint8Array): Promise<{ ct: string; size: number }> {
   return guard('bad_input', async () => {
     const a = checkItemAddress(address);
     if (a.kind === 'keyring') throw new SyncError('bad_input', 'Write the keyring with sealKeyring.');
-    return sealItemUnchecked(key, a, body, opts.nonce);
+    return sealItemUnchecked(key, a, body, nonce);
   });
 }
 
@@ -917,6 +1146,19 @@ async function sealItemUnchecked(key: string, a: SyncItemAddress, body: unknown,
   if (sealedChars(size) > SYNC_MAX_SEALED_CHARS) throw new SyncError('too_large', 'The item is too large to seal; store it as a blob.');
   const itemKey = await deriveItemKey(key, a.kind, a.sid);
   return { ct: await sealV1(itemKey, padTo(content, size), itemAad(a), nonce), size };
+}
+
+/**
+ * Seal an item body under the epoch key (`keyClass: 'e2e'`). The plaintext is
+ * canonicalJson(body), padded to its bucket. Returns the envelope's `ct` and
+ * `size` (the padded length). Throws `too_large` when the sealed string would
+ * pass SYNC_MAX_SEALED_CHARS: make it a blob instead.
+ *
+ * Phase 1 refuses to write `keyClass: 'cloud'` (it is reserved for Phase 3).
+ * The keyring is written with sealKeyring, which signs it.
+ */
+export async function sealItem(key: string, address: SyncItemAddress, body: unknown): Promise<{ ct: string; size: number }> {
+  return sealItemWith(key, address, body);
 }
 
 /**
@@ -948,7 +1190,7 @@ export interface SyncRosterEntry {
   sign: string;
   pay?: string;
   addedAt: number;
-  /** The device that enrolled this one (itself, for the first device and for recovery). */
+  /** The device that enrolled this one: itself for the first device, SYNC_RECOVERY_SIGNER for a restore. */
   addedBy: string;
   revokedAt?: number;
 }
@@ -958,6 +1200,8 @@ export interface SyncKeyring {
   /** Every epoch key so far, by epoch number as a decimal string. */
   epochs: Record<string, string>;
   ik: string;
+  /** The public half of the account's recovery signing key (its private half is only in the recovery wrap). */
+  recovery: string;
   roster: SyncRosterEntry[];
 }
 
@@ -979,7 +1223,7 @@ function rosterProblem(x: unknown): string | null {
   if (!plainObject(x)) return 'not an object';
   const keys = definedKeys(x);
   if (!keys.every((k) => ROSTER_KEYS.includes(k))) return 'an unknown field';
-  if (!isRelayId(x.deviceId)) return 'deviceId';
+  if (!isRelayId(x.deviceId) || x.deviceId === SYNC_RECOVERY_SIGNER) return 'deviceId';
   if (typeof x.kind !== 'string' || !(SYNC_DEVICE_KINDS as readonly string[]).includes(x.kind)) return 'kind';
   if (typeof x.label !== 'string' || x.label.length > SYNC_MAX_LABEL_CHARS) return 'label';
   if (typeof x.ecdh !== 'string' || !RAW_POINT_RE.test(x.ecdh)) return 'ecdh';
@@ -993,7 +1237,7 @@ function rosterProblem(x: unknown): string | null {
 
 function keyringProblem(x: unknown): string | null {
   if (!plainObject(x)) return 'The keyring is not an object.';
-  if (Object.keys(x).sort().join(',') !== 'epochs,ik,roster') return 'The keyring must have exactly epochs, ik and roster.';
+  if (Object.keys(x).sort().join(',') !== 'epochs,ik,recovery,roster') return 'The keyring must have exactly epochs, ik, recovery and roster.';
   if (!plainObject(x.epochs)) return 'epochs must be an object.';
   const epochKeys = Object.keys(x.epochs);
   if (epochKeys.length < 1) return 'epochs must hold at least one key.';
@@ -1001,6 +1245,7 @@ function keyringProblem(x: unknown): string | null {
     if (!EPOCH_KEY_RE.test(k) || !isSyncSecret(x.epochs[k])) return `epochs["${k.slice(0, 16)}"] is not an epoch number and a 32-byte key.`;
   }
   if (!isSyncSecret(x.ik)) return 'ik must be a 32-byte key.';
+  if (typeof x.recovery !== 'string' || !RAW_POINT_RE.test(x.recovery)) return 'recovery must be a public key.';
   if (!Array.isArray(x.roster) || x.roster.length < 1 || x.roster.length > SYNC_MAX_ROSTER) return `roster must list 1-${SYNC_MAX_ROSTER} devices.`;
   const seen = new Set<string>();
   for (let i = 0; i < x.roster.length; i += 1) {
@@ -1024,8 +1269,8 @@ export function isSyncKeyring(x: unknown): x is SyncKeyring {
 
 /**
  * isSyncKeyring that says why: throws `bad_body` with the first problem. Shape
- * only; a keyring that came over the wire is trusted only through openKeyring,
- * which checks its signature and its succession.
+ * only; a keyring that came over the wire is trusted only through openKeyring
+ * (against the previous keyring), acceptEnrolment or acceptRecovery.
  */
 export function parseSyncKeyring(x: unknown): SyncKeyring {
   let problem: string | null;
@@ -1053,7 +1298,7 @@ export function keyringEpoch(keyring: SyncKeyring): number {
 /**
  * The lowest epoch this device may accept for a keyring, a wrap, a recovery
  * wrap or a new write: the newest it has trusted. The engine keeps
- * `highestSeen` and refuses anything older (a rollback).
+ * `highestSeen` and passes this to openSignedWrap.
  */
 export function minAcceptableEpoch(keyring: SyncKeyring | null, highestSeen = 0): number {
   return Math.max(keyring ? keyringEpoch(keyring) : 0, Number.isSafeInteger(highestSeen) ? highestSeen : 0);
@@ -1063,17 +1308,31 @@ function sameEntry(a: SyncRosterEntry, b: SyncRosterEntry): boolean {
   return canonicalJson(a) === canonicalJson(b);
 }
 
+function withoutRevocation(e: SyncRosterEntry): SyncRosterEntry {
+  const { revokedAt: _revoked, ...rest } = e;
+  return rest as SyncRosterEntry;
+}
+
 /**
- * Whether `next` may follow `prev`. Throws `bad_keyring` with the reason:
- *   - every earlier epoch key is unchanged, and `ik` is unchanged;
+ * Whether `next`, signed by `by`, may follow `prev`. Throws `bad_keyring` with
+ * the reason. For every signer:
+ *   - every earlier epoch key, `ik` and `recovery` are unchanged;
  *   - the newest epoch is the same (a roster-only update) or exactly one more,
  *     and that is the only epoch added;
  *   - every earlier roster entry is still there, unchanged, except that an
  *     active device may gain `revokedAt`; a revoked device stays revoked;
- *   - a new revocation comes with a new epoch (revoking without rotating would
- *     leave the revoked device holding the current key).
+ *   - a new revocation comes with a new epoch.
+ * Signed by a device: that device is active in both; every new entry has it
+ * as `addedBy`.
+ * Signed by SYNC_RECOVERY_SIGNER (a restore): the epoch goes up by one, and
+ * exactly one device is added, with `addedBy: "recovery"`.
+ *
+ * Not refused: one device revoking every other one. It is what a person does
+ * after losing their other devices, and a cap would not stop a hostile signer
+ * (it could revoke one device per step). Forks are caught by
+ * detectKeyringFork instead, and every revocation is shown (keyringChanges).
  */
-export function checkKeyringSuccessor(prev: SyncKeyring, next: SyncKeyring): void {
+export function checkKeyringSuccessor(prev: SyncKeyring, next: SyncKeyring, by: string): void {
   guardSync('bad_keyring', () => {
     const p = parseSyncKeyring(prev);
     const n = parseSyncKeyring(next);
@@ -1081,6 +1340,7 @@ export function checkKeyringSuccessor(prev: SyncKeyring, next: SyncKeyring): voi
       throw new SyncError('bad_keyring', `The keyring is not a valid successor: ${why}`);
     };
     if (n.ik !== p.ik) no('the index key changed.');
+    if (n.recovery !== p.recovery) no('the recovery signer changed.');
     const pMax = keyringEpoch(p);
     const nMax = keyringEpoch(n);
     if (nMax !== pMax && nMax !== pMax + 1) no(`epoch ${nMax} does not follow ${pMax}.`);
@@ -1094,18 +1354,79 @@ export function checkKeyringSuccessor(prev: SyncKeyring, next: SyncKeyring): voi
       if (old.revokedAt !== undefined) {
         if (!sameEntry(old, cur)) no(`revoked device ${old.deviceId} changed.`);
       } else if (cur.revokedAt !== undefined) {
-        const { revokedAt: _r, ...rest } = cur;
-        if (!sameEntry(old, rest as SyncRosterEntry)) no(`device ${old.deviceId} changed.`);
+        if (!sameEntry(old, withoutRevocation(cur))) no(`device ${old.deviceId} changed.`);
         revoked = true;
       } else if (!sameEntry(old, cur)) {
         no(`device ${old.deviceId} changed.`);
       }
     }
     if (revoked && nMax === pMax) no('a revocation must rotate the epoch.');
+    const added = n.roster.filter((r) => !p.roster.some((o) => o.deviceId === r.deviceId));
+    if (by === SYNC_RECOVERY_SIGNER) {
+      if (nMax !== pMax + 1) no('a restore must rotate the epoch.');
+      if (added.length !== 1 || (added[0] as SyncRosterEntry).addedBy !== SYNC_RECOVERY_SIGNER || (added[0] as SyncRosterEntry).revokedAt !== undefined) {
+        no('a restore adds exactly one active device, added by "recovery".');
+      }
+    } else {
+      if (!activeRosterDevice(p.roster, by) || !activeRosterDevice(n.roster, by)) no(`signer ${by} is not active before and after.`);
+      for (const r of added) if (r.addedBy !== by) no(`device ${r.deviceId} says it was added by ${r.addedBy}, but ${by} signed.`);
+    }
   });
 }
 
-/** What the writing device signs: canonical {accountId, bodyDigest, by, epoch, kind: "keyring", v: "lobstack-sync-v1/keyring-sig", version}. */
+/** What a keyring change did, for the notices the app must show ("MacBook revoked iPhone"). */
+export type SyncKeyringChange =
+  | { type: 'added'; deviceId: string; by: string }
+  | { type: 'recovered'; deviceId: string }
+  | { type: 'revoked'; deviceId: string; by: string }
+  | { type: 'rotated'; epoch: number; by: string };
+
+/** The changes from `prev` to `next` (signed by `by`), in roster order. Shape-checked only; open it first. */
+export function keyringChanges(prev: SyncKeyring, next: SyncKeyring, by: string): SyncKeyringChange[] {
+  return guardSync('bad_keyring', () => {
+    const p = parseSyncKeyring(prev);
+    const n = parseSyncKeyring(next);
+    const out: SyncKeyringChange[] = [];
+    for (const r of n.roster) {
+      const old = p.roster.find((o) => o.deviceId === r.deviceId);
+      if (!old) out.push(by === SYNC_RECOVERY_SIGNER ? { type: 'recovered', deviceId: r.deviceId } : { type: 'added', deviceId: r.deviceId, by });
+      else if (old.revokedAt === undefined && r.revokedAt !== undefined) out.push({ type: 'revoked', deviceId: r.deviceId, by });
+    }
+    if (keyringEpoch(n) > keyringEpoch(p)) out.push({ type: 'rotated', epoch: keyringEpoch(n), by });
+    return out;
+  });
+}
+
+/**
+ * Whether `seen` (a keyring at the same or a newer epoch, from the feed) can
+ * be a later state of `known` (the one this device trusts). It cannot when an
+ * epoch key, `ik` or `recovery` differs, a device in `known` is missing or
+ * changed, or a revoked device is active again. That means two signers wrote
+ * diverging keyrings: a fork, such as a revoked device and the server showing
+ * a device that was offline a different history. The engine must stop syncing
+ * and alarm. An older `seen` is not judged here (the epoch floor drops it).
+ */
+export function detectKeyringFork(known: SyncKeyring, seen: SyncKeyring): { fork: false } | { fork: true; reason: string } {
+  try {
+    const k = parseSyncKeyring(known);
+    const s = parseSyncKeyring(seen);
+    if (keyringEpoch(s) < keyringEpoch(k)) return { fork: false };
+    if (s.ik !== k.ik) return { fork: true, reason: 'The index key differs.' };
+    if (s.recovery !== k.recovery) return { fork: true, reason: 'The recovery signer differs.' };
+    for (const e of Object.keys(k.epochs)) if (s.epochs[e] !== k.epochs[e]) return { fork: true, reason: `Epoch ${e} has a different key.` };
+    for (const old of k.roster) {
+      const cur = s.roster.find((r) => r.deviceId === old.deviceId);
+      if (!cur) return { fork: true, reason: `Device ${old.deviceId} is missing.` };
+      if (old.revokedAt !== undefined && cur.revokedAt !== old.revokedAt) return { fork: true, reason: `Revoked device ${old.deviceId} is active again or changed.` };
+      if (!sameEntry(withoutRevocation(old), withoutRevocation(cur))) return { fork: true, reason: `Device ${old.deviceId} changed.` };
+    }
+    return { fork: false };
+  } catch {
+    return { fork: true, reason: 'A keyring could not be read.' };
+  }
+}
+
+/** What the writing signer signs: canonical {accountId, bodyDigest, by, epoch, kind: "keyring", v: "lobstack-sync-v1/keyring-sig", version}. */
 export async function keyringStatement(keyring: SyncKeyring, address: SyncKeyringAddress, by: string): Promise<Record<string, unknown>> {
   return guard('bad_input', async () => ({
     v: SYNC_KEYRING_SIG_TAG,
@@ -1122,48 +1443,66 @@ function keyringItemAddress(a: SyncKeyringAddress): SyncItemAddress {
   return { accountId: a.accountId, keyClass: 'e2e', kind: 'keyring', sid: SYNC_KEYRING_SID, version: a.version, epoch: a.epoch };
 }
 
+async function sealKeyringWith(
+  keyring: SyncKeyring,
+  address: SyncKeyringAddress,
+  signer: { deviceId: string; sign: SyncCryptoKey },
+  nonce?: Uint8Array,
+  givenSig?: string,
+): Promise<{ ct: string; size: number }> {
+  return guard('bad_input', async () => {
+    const k = parseSyncKeyring(keyring);
+    if (address.epoch !== keyringEpoch(k)) throw new SyncError('bad_keyring', 'A keyring is written under its newest epoch.');
+    const signerSign = trustedSigner(k, signer.deviceId);
+    if (!signerSign) throw new SyncError('bad_keyring', 'The signer must be active in the roster, or be the recovery signer.');
+    const statement = await keyringStatement(k, address, signer.deviceId);
+    if (givenSig !== undefined && !(await verifyCanonical(signerSign, givenSig, statement))) throw new SyncError('bad_signature', 'The given keyringSig does not verify.');
+    const keyringSig = givenSig ?? (await signCanonical(signer.sign, statement));
+    return sealItemUnchecked(k.epochs[String(address.epoch)] as string, checkItemAddress(keyringItemAddress(address)), { by: signer.deviceId, keyring: k, keyringSig }, nonce);
+  });
+}
+
 /**
  * Sign and seal the keyring. The sealed body is canonical
  * {by, keyring, keyringSig}. The epoch must be the keyring's newest, the key
  * is that epoch's key from the keyring itself, and the signer must be active
- * in the keyring's roster.
+ * in the keyring's roster, or be SYNC_RECOVERY_SIGNER with the recovery
+ * signing key.
  */
 export async function sealKeyring(
   keyring: SyncKeyring,
   address: SyncKeyringAddress,
   signer: { deviceId: string; sign: SyncCryptoKey },
-  opts: { nonce?: Uint8Array; keyringSig?: string } = {},
 ): Promise<{ ct: string; size: number }> {
-  return guard('bad_input', async () => {
-    const k = parseSyncKeyring(keyring);
-    if (address.epoch !== keyringEpoch(k)) throw new SyncError('bad_keyring', 'A keyring is written under its newest epoch.');
-    const entry = activeRosterDevice(k.roster, signer.deviceId);
-    if (!entry) throw new SyncError('bad_keyring', 'The signer must be active in the roster.');
-    const statement = await keyringStatement(k, address, signer.deviceId);
-    // `keyringSig` is for test vectors only (ECDSA is randomized): it is used only if it verifies.
-    if (opts.keyringSig !== undefined && !(await verifyCanonical(entry.sign, opts.keyringSig, statement))) throw new SyncError('bad_signature', 'The given keyringSig does not verify.');
-    const keyringSig = opts.keyringSig ?? (await signCanonical(signer.sign, statement));
-    return sealItemUnchecked(k.epochs[String(address.epoch)] as string, checkItemAddress(keyringItemAddress(address)), { by: signer.deviceId, keyring: k, keyringSig }, opts.nonce);
-  });
+  return sealKeyringWith(keyring, address, signer);
+}
+
+/** An opened keyring: who signed it, with which key, and whether it was a restore. */
+export interface SyncOpenedKeyring {
+  keyring: SyncKeyring;
+  by: string;
+  signerSign: string;
+  recovered: boolean;
 }
 
 /**
- * Open and check a keyring. In order:
+ * Open and check a keyring. `prev` is required: the last keyring this device
+ * trusted, or an explicit `null` the first time it sees one. In order:
  *   1. it opens under `ek` at this address, and has the signed shape;
  *   2. the address epoch is the keyring's newest and `ek` is that epoch's key
- *      in it (key confirmation: a key the server made cannot produce this);
- *   3. the signer is active in the new roster and its signature verifies;
- *   4. when `prev` (the last keyring this device trusted) is given: the signer
- *      was active in it too, and checkKeyringSuccessor(prev, next) holds.
- * Throws `open_failed`, `bad_body`, `bad_keyring` or `bad_signature`.
+ *      in it (a key the server made cannot produce this);
+ *   3. the signer is active in it (or is its recovery signer) and the
+ *      signature verifies;
+ *   4. with `prev`: the signer was trusted in `prev` with the same key (a
+ *      device active there, or `prev.recovery`), and
+ *      checkKeyringSuccessor(prev, next, by) holds.
+ * With `prev === null` nothing anchors it: it is only as good as the key that
+ * opened it. A newcomer uses acceptEnrolment and a restoring device uses
+ * acceptRecovery, which pin the signer; never trust a `null` open otherwise.
  */
-export async function openKeyring(
-  ek: string,
-  ct: string,
-  address: SyncKeyringAddress,
-  prev: SyncKeyring | null = null,
-): Promise<{ keyring: SyncKeyring; by: string }> {
+export async function openKeyring(ek: string, ct: string, address: SyncKeyringAddress, prev: SyncKeyring | null): Promise<SyncOpenedKeyring> {
   return guard('open_failed', async () => {
+    if (prev === undefined) throw new SyncError('bad_input', 'Pass the previous keyring, or null the first time.');
     const { body } = await openItem(ek, ct, keyringItemAddress(address));
     if (!plainObject(body) || Object.keys(body).sort().join(',') !== 'by,keyring,keyringSig' || !isRelayId(body.by)) {
       throw new SyncError('bad_body', 'The keyring item is not {by, keyring, keyringSig}.');
@@ -1173,17 +1512,49 @@ export async function openKeyring(
     if (address.epoch !== keyringEpoch(keyring) || keyring.epochs[String(address.epoch)] !== ek) {
       throw new SyncError('bad_keyring', 'The keyring does not list the key that opened it as its newest epoch.');
     }
-    const signer = activeRosterDevice(keyring.roster, by);
-    if (!signer) throw new SyncError('bad_signature', 'The keyring was signed by a device that is not active in it.');
-    if (!(await verifyCanonical(signer.sign, body.keyringSig, await keyringStatement(keyring, address, by)))) {
+    const signerSign = trustedSigner(keyring, by);
+    if (!signerSign) throw new SyncError('bad_signature', 'The keyring was signed by a signer that is not active in it.');
+    if (!(await verifyCanonical(signerSign, body.keyringSig, await keyringStatement(keyring, address, by)))) {
       throw new SyncError('bad_signature', 'The keyring signature does not verify.');
     }
-    if (prev) {
-      const before = activeRosterDevice(parseSyncKeyring(prev).roster, by);
-      if (!before || before.sign !== signer.sign) throw new SyncError('bad_signature', 'The keyring was signed by a device that was not active in the previous keyring.');
-      checkKeyringSuccessor(prev, keyring);
+    if (prev !== null) {
+      const before = trustedSigner(parseSyncKeyring(prev), by);
+      if (!before || before !== signerSign) throw new SyncError('bad_signature', 'The keyring was signed by a signer the previous keyring does not trust.');
+      checkKeyringSuccessor(prev, keyring, by);
     }
-    return { keyring, by };
+    return { keyring, by, signerSign, recovered: by === SYNC_RECOVERY_SIGNER };
+  });
+}
+
+/**
+ * The newcomer's whole acceptance, after its person confirmed the code: open
+ * the epoch-key wrap with the transcript (openEnrolmentWrap), open the keyring
+ * with that key, and check that it was signed by the approver's sign key from
+ * the transcript (not only its deviceId), that the approver is active, and
+ * that this device is listed, active, with exactly its own keys, kind and
+ * label. Returns the epoch key and the keyring to trust from now on.
+ */
+export async function acceptEnrolment(
+  me: SyncWrapRecipient,
+  transcript: SyncEnrolTranscript,
+  received: { wrap: string; wrapSig: string; keyringCt: string; keyringAddress: SyncKeyringAddress },
+): Promise<{ ek: string; keyring: SyncKeyring }> {
+  return guard('open_failed', async () => {
+    if (!received || typeof received !== 'object') throw new SyncError('bad_input', 'Pass the wrap and keyring the approver posted.');
+    const addr = received.keyringAddress;
+    if (!addr || addr.accountId !== transcript?.accountId) throw new SyncError('bad_input', 'The keyring is for another account.');
+    const ek = await openEnrolmentWrap(me, received.wrap, received.wrapSig, { kind: 'epoch', epoch: addr.epoch }, transcript);
+    const opened = await openKeyring(ek, received.keyringCt, addr, null);
+    const a = transcript.approver;
+    const n = transcript.newcomer;
+    if (opened.by !== a.deviceId || opened.signerSign !== a.keys.sign) throw new SyncError('bad_signature', 'The keyring was not signed by the approver whose code was confirmed.');
+    const approver = activeRosterDevice(opened.keyring.roster, a.deviceId);
+    if (!approver || approver.ecdh !== a.keys.ecdh) throw new SyncError('bad_keyring', 'The approver is not listed with its keys.');
+    const mine = activeRosterDevice(opened.keyring.roster, n.deviceId);
+    if (!mine || mine.ecdh !== n.keys.ecdh || mine.sign !== n.keys.sign || mine.pay !== n.keys.pay || mine.kind !== n.kind || mine.label !== n.label) {
+      throw new SyncError('bad_keyring', 'This device is not listed, active, with its own keys, kind and label.');
+    }
+    return { ek, keyring: opened.keyring };
   });
 }
 
@@ -1210,6 +1581,10 @@ function requireLocal(v: unknown, what: string): string {
  * Compound ids are joined with "|" before blinding: a decision is
  * blindId(ik, 'decision', `${approvalId}|${decisionId}`), a lease
  * blindId(ik, 'lease', threadId).
+ *
+ * IK never rotates (only a full re-encrypt changes it), so a revoked device
+ * can still blind ids it knows and follow those items' metadata. Accepted:
+ * metadata only, never content.
  */
 export async function blindId(ik: string, kind: SyncItemKind, localId: string): Promise<string> {
   return guard('bad_input', async () => blind(ik, `id|${requireOneOf(kind, SYNC_ITEM_KINDS, 'kind')}|${requireLocal(localId, 'localId')}`));
@@ -1371,7 +1746,7 @@ export async function openBlob(chunks: readonly Uint8Array[], ref: SyncBlobRef, 
 }
 
 /* ------------------------------------------------------------------ */
-/* Recovery key                                                        */
+/* Recovery                                                            */
 /* ------------------------------------------------------------------ */
 
 /** A fresh recovery key: 32 random bytes, base64url. Shown once as 24 words with RECOVERY_WARNING; never sent anywhere. */
@@ -1465,11 +1840,20 @@ export async function decodeRecoveryWords(input: string | readonly string[]): Pr
   });
 }
 
-/** What the recovery wrap holds: the current epoch, its key and the index key. */
+/** A fresh recovery signing key pair (made with the first device). The public half goes in the keyring, the private half only in the recovery wrap. */
+export async function generateRecoverySigner(): Promise<{ jwk: RelayPrivateJwk; publicKey: string }> {
+  return guard('bad_key', async () => {
+    const pair = (await subtle().generateKey(ECDSA, true, ['sign', 'verify'])) as { privateKey: SyncCryptoKey; publicKey: SyncCryptoKey };
+    return { jwk: await exportJwk(pair.privateKey), publicKey: await exportRaw(pair.publicKey) };
+  });
+}
+
+/** What the recovery wrap holds: the current epoch, its key, the index key and the recovery signing key. */
 export interface SyncRecoveryBody {
   e: number;
   ek: string;
   ik: string;
+  rsk: RelayPrivateJwk;
 }
 
 /** Associated data for the recovery wrap: `recovery|<accountId>|<e>`. */
@@ -1477,40 +1861,106 @@ export function recoveryAad(accountId: string, epoch: number): string {
   return guardSync('bad_input', () => `recovery|${requireId(accountId, 'accountId')}|${requirePositive(epoch, 'epoch')}`);
 }
 
-/**
- * `recoveryWrap`: seal canonical {e, ek, ik} under HKDF(RK, info
- * "lobstack-sync-v1/recovery"), associated data recoveryAad(accountId, e).
- * Older epoch keys are in the keyring, which ek opens.
- */
-export async function sealRecovery(
-  recoveryKey: string,
-  body: SyncRecoveryBody,
-  opts: { accountId: string; nonce?: Uint8Array },
-): Promise<string> {
+async function sealRecoveryWith(recoveryKey: string, body: SyncRecoveryBody, accountId: string, nonce?: Uint8Array): Promise<string> {
   return guard('bad_input', async () => {
-    if (!body || typeof body !== 'object') throw new SyncError('bad_input', 'A recovery body is {e, ek, ik}.');
+    if (!body || typeof body !== 'object') throw new SyncError('bad_input', 'A recovery body is {e, ek, ik, rsk}.');
     const e = requirePositive(body.e, 'e');
     secretBytes(body.ek, 'ek');
     secretBytes(body.ik, 'ik');
+    const rsk = checkJwk(body.rsk, 'rsk');
+    rawFromJwk(rsk);
     const key = await hkdfAesKey(secretBytes(recoveryKey, 'The recovery key'), SYNC_INFO_RECOVERY);
-    return sealV1(key, canonicalBytes({ e, ek: body.ek, ik: body.ik }), recoveryAad(opts.accountId, e), opts.nonce);
+    return sealV1(key, canonicalBytes({ e, ek: body.ek, ik: body.ik, rsk }), recoveryAad(accountId, e), nonce);
   });
 }
 
 /**
+ * `recoveryWrap`: seal canonical {e, ek, ik, rsk} under HKDF(RK, info
+ * "lobstack-sync-v1/recovery"), associated data recoveryAad(accountId, e).
+ * Rewritten at every rotation. Older epoch keys are in the keyring, which ek opens.
+ */
+export async function sealRecovery(recoveryKey: string, body: SyncRecoveryBody, opts: { accountId: string }): Promise<string> {
+  return sealRecoveryWith(recoveryKey, body, opts?.accountId);
+}
+
+/**
  * Open the recovery wrap. `epoch` is the server's `account_recovery.epoch`;
- * the body must say the same. A device restoring from the recovery key has no
- * earlier keyring to compare with, so it must rotate the epoch at once and
- * show the whole roster (docs/specs/account-sync-crypto.md §4).
+ * the body must say the same. Use acceptRecovery, which also opens and pins
+ * the keyring.
  */
 export async function openRecovery(recoveryKey: string, sealed: string, opts: { accountId: string; epoch: number }): Promise<SyncRecoveryBody> {
   return guard('open_failed', async () => {
     const key = await hkdfAesKey(secretBytes(recoveryKey, 'The recovery key'), SYNC_INFO_RECOVERY);
     const body = parseCanonical(await openV1(key, sealed, recoveryAad(opts.accountId, opts.epoch), 'recovery wrap'), 'recovery wrap');
-    if (!plainObject(body) || Object.keys(body).sort().join(',') !== 'e,ek,ik' || body.e !== opts.epoch || !isSyncSecret(body.ek) || !isSyncSecret(body.ik)) {
-      throw new SyncError('bad_body', 'The recovery wrap opened but is not {e, ek, ik} for this epoch.');
+    if (!plainObject(body) || Object.keys(body).sort().join(',') !== 'e,ek,ik,rsk' || body.e !== opts.epoch || !isSyncSecret(body.ek) || !isSyncSecret(body.ik)) {
+      throw new SyncError('bad_body', 'The recovery wrap opened but is not {e, ek, ik, rsk} for this epoch.');
     }
-    return { e: body.e as number, ek: body.ek, ik: body.ik };
+    const rsk = checkJwk(body.rsk, 'rsk');
+    rawFromJwk(rsk);
+    return { e: body.e as number, ek: body.ek, ik: body.ik, rsk };
+  });
+}
+
+/** What a restoring device holds after acceptRecovery. */
+export interface SyncRecovered {
+  ek: string;
+  ik: string;
+  keyring: SyncKeyring;
+  /** The recovery signing key: signs the restore keyring and its wraps. */
+  recoverySigner: SyncCryptoKey;
+  recoverySignerJwk: RelayPrivateJwk;
+}
+
+/**
+ * A device restoring from the recovery key: open the recovery wrap, then the
+ * keyring at that epoch, and check that the keyring's `recovery` key is the
+ * one in the wrap and its `ik` matches. The keyring may be stale (a server can
+ * replay an old recovery wrap with its old keyring), so the device must next
+ * rotate with planRecoveryRotation, wrapping the new key only to the devices
+ * the person ticks.
+ */
+export async function acceptRecovery(
+  recoveryKey: string,
+  recoveryWrap: string,
+  keyringCt: string,
+  keyringAddress: SyncKeyringAddress,
+): Promise<SyncRecovered> {
+  return guard('open_failed', async () => {
+    const body = await openRecovery(recoveryKey, recoveryWrap, { accountId: keyringAddress?.accountId, epoch: keyringAddress?.epoch });
+    const opened = await openKeyring(body.ek, keyringCt, keyringAddress, null);
+    if (opened.keyring.recovery !== rawFromJwk(body.rsk) || opened.keyring.ik !== body.ik) {
+      throw new SyncError('bad_keyring', 'The keyring does not belong to this recovery key.');
+    }
+    return { ek: body.ek, ik: body.ik, keyring: opened.keyring, recoverySigner: await importSignJwk(body.rsk, false), recoverySignerJwk: body.rsk };
+  });
+}
+
+/**
+ * The keyring a restoring device writes, signed by SYNC_RECOVERY_SIGNER: a new
+ * epoch `newEk`, this device added (`addedBy: "recovery"`), and every active
+ * device the person did not tick in `keep` revoked at `now`. Show the whole
+ * roster, with added and revoked dates, and tick nothing by default. Wrap
+ * `newEk` (signed as SYNC_RECOVERY_SIGNER) only to the returned `wrapTo`, to
+ * this device, and into a new recovery wrap.
+ */
+export function planRecoveryRotation(
+  keyring: SyncKeyring,
+  opts: { self: SyncRosterEntry; keep: readonly string[]; newEk: string; now: number },
+): { next: SyncKeyring; wrapTo: SyncRosterEntry[] } {
+  return guardSync('bad_input', () => {
+    const k = parseSyncKeyring(keyring);
+    const now = requireNonNegative(opts?.now, 'now');
+    if (!isSyncSecret(opts.newEk)) throw new SyncError('bad_key', 'newEk must be a fresh 32-byte key.');
+    if (Object.values(k.epochs).includes(opts.newEk)) throw new SyncError('bad_key', 'newEk must be new.');
+    const self = { ...opts.self, addedBy: SYNC_RECOVERY_SIGNER, revokedAt: undefined };
+    delete (self as Partial<SyncRosterEntry>).revokedAt;
+    if (rosterProblem(self)) throw new SyncError('bad_input', 'self is not a roster entry.');
+    if (k.roster.some((r) => r.deviceId === self.deviceId)) throw new SyncError('bad_input', 'This device is already in the roster.');
+    if (!Array.isArray(opts.keep)) throw new SyncError('bad_input', 'keep is a list of device ids.');
+    const roster = k.roster.map((r) => (r.revokedAt === undefined && !opts.keep.includes(r.deviceId) ? { ...r, revokedAt: now } : r));
+    const next: SyncKeyring = { epochs: { ...k.epochs, [String(keyringEpoch(k) + 1)]: opts.newEk }, ik: k.ik, recovery: k.recovery, roster: [...roster, self as SyncRosterEntry] };
+    checkKeyringSuccessor(k, next, SYNC_RECOVERY_SIGNER);
+    return { next, wrapTo: roster.filter((r) => r.revokedAt === undefined) };
   });
 }
 
@@ -1595,8 +2045,6 @@ export async function createSignedSyncDecision(
     deviceId: string;
     reason?: string;
     now?: number;
-    /** For test vectors only. */
-    decisionId?: string;
   },
   payKey?: SyncCryptoKey,
 ): Promise<SignedSyncDecision> {
@@ -1608,7 +2056,7 @@ export async function createSignedSyncDecision(
     decision: fields.decision,
     cardDigest: fields.cardDigest,
     deviceId: fields.deviceId,
-    decisionId: fields.decisionId ?? base64urlEncode(randomBytes(16)),
+    decisionId: base64urlEncode(randomBytes(16)),
     issuedAt: fields.now ?? Date.now(),
   };
   if (fields.reason !== undefined) decision.reason = fields.reason;
@@ -1735,3 +2183,22 @@ export async function acceptSyncDecision(input: AcceptSyncDecisionInput): Promis
 
   return { ok: true, decision: d, device, payment };
 }
+
+/* ------------------------------------------------------------------ */
+/* Test-vector hooks                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * FOR THE TEST VECTORS ONLY. The same operations with the nonce, ephemeral
+ * key or signature pinned, so the vectors are byte-for-byte reproducible.
+ * Pinning a nonce or ephemeral key twice under one key breaks AES-GCM, so
+ * nothing but packages/core/scripts/sync-vectors.ts and *.test.ts files may
+ * import this: `sync/index.ts` does not re-export it, and a test fails the
+ * build if any other file names it.
+ */
+export const __vectors = Object.freeze({
+  createSignedWrap: createSignedWrapWith,
+  sealItem: sealItemWith,
+  sealKeyring: sealKeyringWith,
+  sealRecovery: sealRecoveryWith,
+});

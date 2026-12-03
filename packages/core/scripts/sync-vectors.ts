@@ -19,7 +19,6 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { base64urlDecode, base64urlEncode, canonicalJson, utf8, type RelayPrivateJwk } from '../src/relay/protocol.js';
-import { openItem } from '../src/sync/crypto.js';
 import {
   RECOVERY_WARNING,
   SYNC_CODE_TAG,
@@ -33,13 +32,17 @@ import {
   SYNC_KEYRING_SIG_TAG,
   SYNC_KEYRING_SID,
   SYNC_PROTOCOL_VERSION,
+  SYNC_RECOVERY_SIGNER,
   SYNC_WRAP_SIG_TAG,
   blindGroup,
   blindId,
   blobKeyInfo,
   chunkAad,
   chunkNonce,
-  createSignedWrap,
+  __vectors,
+  generateRecoverySigner,
+  openItem,
+  planRecoveryRotation,
   encodeRecoveryWords,
   enrolCommit,
   exportSyncDeviceKeys,
@@ -50,9 +53,6 @@ import {
   keyringStatement,
   openKeyring,
   recoveryAad,
-  sealItem,
-  sealKeyring,
-  sealRecovery,
   signSyncDecision,
   syncCode,
   syncPaddedSize,
@@ -167,11 +167,18 @@ async function main(): Promise<void> {
   const desktop = await importSyncDeviceKeys(desktopJwks);
   const phone = await importSyncDeviceKeys(phoneJwks);
   const ephemeral = await importSyncDeviceKeys({ ecdh: ephemeralJwk, sign: desktopJwks.sign });
+  const restoredJwks: SyncDeviceJwks = !NEW_KEYS && old?.keys?.restored ? old.keys.restored.jwks : await freshJwks(false);
+  const restored = await importSyncDeviceKeys(restoredJwks);
+  const restoredId = '5e8f1c2a-7b3d-4e9f-a0b1-c2d3e4f5a6b7';
+  const recoverySignerJwk: RelayPrivateJwk = !NEW_KEYS && old?.keys?.recoverySigner ? old.keys.recoverySigner.jwk : (await generateRecoverySigner()).jwk;
+  const recoverySigner = await importSyncDeviceKeys({ ecdh: ephemeralJwk, sign: recoverySignerJwk });
+  const recoveryPublic = recoverySigner.publicKeys.sign;
 
   const secrets = {
     ek1: patternSecret(0x10, 1),
     ek2: patternSecret(0x40, 3),
     ek3: patternSecret(0x55, 9),
+    ek4: patternSecret(0x23, 29),
     ik: patternSecret(0xa0, 5),
     ck: patternSecret(0x31, 7),
     rk: patternSecret(0xc3, 11),
@@ -180,22 +187,23 @@ async function main(): Promise<void> {
     nN: patternSecret(0x7a, 19),
   };
   const keysOf = { desktop, phone };
-  const ids = { desktop: desktopId, phone: phoneId };
 
-  // ── Enrolment: commit, reveal, code ──
-  const approver: SyncEnrolParty = { keys: desktop.publicKeys, kind: 'desktop', label: 'MacBook Pro', nonce: secrets.nA };
-  const newcomer: SyncEnrolParty = { keys: phone.publicKeys, kind: 'phone', label: 'iPhone', nonce: secrets.nN };
+  // ── Enrolment: commit, reveal, code (the sessions make nonces inside; the vectors pin them) ──
+  const approver: SyncEnrolParty = { deviceId: desktopId, keys: desktop.publicKeys, kind: 'desktop', label: 'MacBook Pro', nonce: secrets.nA };
+  const newcomer: SyncEnrolParty = { deviceId: phoneId, keys: phone.publicKeys, kind: 'phone', label: 'iPhone', nonce: secrets.nN };
   const enrolment = {
+    accountId,
     approver,
     newcomer,
-    commitInput: canonicalJson({ keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce, v: SYNC_ENROL_COMMIT_TAG }),
-    commit: await enrolCommit(newcomer),
+    commitInput: canonicalJson({ accountId, deviceId: newcomer.deviceId, keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce, v: SYNC_ENROL_COMMIT_TAG }),
+    commit: await enrolCommit(accountId, newcomer),
     codeInput: canonicalJson({
-      approver: { keys: approver.keys, kind: approver.kind, label: approver.label, nA: approver.nonce },
-      newcomer: { keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce },
+      accountId,
+      approver: { deviceId: approver.deviceId, keys: approver.keys, kind: approver.kind, label: approver.label, nA: approver.nonce },
+      newcomer: { deviceId: newcomer.deviceId, keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce },
       v: SYNC_CODE_TAG,
     }),
-    code: await syncCode(approver, newcomer),
+    code: await syncCode({ accountId, approver, newcomer }),
   };
 
   // ── Wraps ──
@@ -203,12 +211,13 @@ async function main(): Promise<void> {
     { name: 'epoch 2 to the phone, by the desktop (enrolment)', key: secrets.ek2, to: 'phone', address: { accountId, deviceId: phoneId, kind: 'epoch', epoch: 2, by: desktopId }, nonce: patternNonce(0x20) },
     { name: 'epoch 1 to the desktop, by itself (first device)', key: secrets.ek1, to: 'desktop', address: { accountId, deviceId: desktopId, kind: 'epoch', epoch: 1, by: desktopId }, nonce: patternNonce(0x30) },
     { name: 'cloud key to the desktop, by the phone', key: secrets.ck, to: 'desktop', address: { accountId, deviceId: desktopId, kind: 'cloud', epoch: 1, by: phoneId }, nonce: patternNonce(0x40) },
+    { name: 'epoch 4 to the desktop, by the recovery signer (a restore)', key: secrets.ek4, to: 'desktop', address: { accountId, deviceId: desktopId, kind: 'epoch', epoch: 4, by: SYNC_RECOVERY_SIGNER }, nonce: patternNonce(0x48) },
   ];
   const wraps = [];
   for (const [i, c] of wrapCases.entries()) {
     const recipient = keysOf[c.to].publicKeys.ecdh;
-    const signer = c.address.by === desktopId ? desktop : phone;
-    const made = await createSignedWrap(signer.sign, c.key, recipient, c.address, { ephemeralJwk, nonce: base64urlDecode(c.nonce) });
+    const signer = c.address.by === desktopId ? desktop : c.address.by === phoneId ? phone : recoverySigner;
+    const made = await __vectors.createSignedWrap(signer.sign, c.key, recipient, c.address, ephemeralJwk, base64urlDecode(c.nonce));
     const oldSig: string | undefined = old?.wraps?.[i]?.wrapSig;
     const keep = !NEW_KEYS && oldSig ? await verifyWrap(signer.publicKeys.sign, made.wrap, c.address, oldSig) : false;
     const pub = await crypto.subtle.importKey('raw', base64urlDecode(recipient), { name: 'ECDH', namedCurve: 'P-256' }, true, []);
@@ -296,7 +305,7 @@ async function main(): Promise<void> {
   const items = [];
   for (const c of itemCases) {
     const keyName = c.address.epoch === 1 ? 'ek1' : 'ek2';
-    const sealed = await sealItem(secrets[keyName], c.address, c.body, { nonce: base64urlDecode(c.nonce) });
+    const sealed = await __vectors.sealItem(secrets[keyName], c.address, c.body, base64urlDecode(c.nonce));
     items.push({
       name: c.name,
       epochKey: keyName,
@@ -310,10 +319,11 @@ async function main(): Promise<void> {
     });
   }
 
-  // ── Keyrings: the current one, and a signed successor (rotation to epoch 3 that revokes the phone) ──
+  // ── Keyrings: epoch 2; its successor (epoch 3, the phone revoked); then a restore (epoch 4, signed by the recovery signer) ──
   const keyring: SyncKeyring = {
     epochs: { 1: secrets.ek1, 2: secrets.ek2 },
     ik: secrets.ik,
+    recovery: recoveryPublic,
     roster: [
       { deviceId: desktopId, kind: 'desktop', label: 'MacBook Pro', ...desktop.publicKeys, addedAt: 1_790_000_000_000, addedBy: desktopId },
       { deviceId: phoneId, kind: 'phone', label: 'iPhone', ...phone.publicKeys, addedAt: 1_790_000_600_000, addedBy: desktopId },
@@ -326,30 +336,37 @@ async function main(): Promise<void> {
   const next: SyncKeyring = {
     epochs: { ...keyring.epochs, 3: secrets.ek3 },
     ik: secrets.ik,
+    recovery: recoveryPublic,
     roster: keyring.roster.map((r) => (r.deviceId === phoneId ? { ...r, revokedAt: 1_790_001_000_000 } : r)),
   };
-  const keyringCases: { name: string; keyring: SyncKeyring; address: SyncKeyringAddress; by: 'desktop' | 'phone'; epochKey: 'ek2' | 'ek3'; nonce: string }[] = [
+  const restoredEntry = { deviceId: restoredId, kind: 'desktop' as const, label: 'Restored laptop', ...restored.publicKeys, addedAt: 1_790_002_000_000, addedBy: SYNC_RECOVERY_SIGNER };
+  const plan = planRecoveryRotation(next, { self: restoredEntry, keep: [desktopId], newEk: secrets.ek4, now: 1_790_002_000_000 });
+  const signerOf = { desktop: { id: desktopId, keys: desktop }, recovery: { id: SYNC_RECOVERY_SIGNER, keys: recoverySigner } };
+  const keyringCases: { name: string; keyring: SyncKeyring; address: SyncKeyringAddress; by: 'desktop' | 'recovery'; epochKey: 'ek2' | 'ek3' | 'ek4'; nonce: string }[] = [
     { name: 'the keyring at epoch 2, written by the desktop', keyring, address: { accountId, version: 5, epoch: 2 }, by: 'desktop', epochKey: 'ek2', nonce: patternNonce(0x80) },
     { name: 'its successor: epoch 3, the phone revoked', keyring: next, address: { accountId, version: 6, epoch: 3 }, by: 'desktop', epochKey: 'ek3', nonce: patternNonce(0xb0) },
+    { name: 'a restore: epoch 4, the restored laptop added and only the desktop kept, signed by the recovery signer', keyring: plan.next, address: { accountId, version: 7, epoch: 4 }, by: 'recovery', epochKey: 'ek4', nonce: patternNonce(0xc0) },
   ];
   const keyrings = [];
+  let prevKeyring: SyncKeyring | null = null;
   for (const [i, c] of keyringCases.entries()) {
-    const signer = keysOf[c.by];
-    const statement = await keyringStatement(c.keyring, c.address, ids[c.by]);
+    const signer = signerOf[c.by];
+    const statement = await keyringStatement(c.keyring, c.address, signer.id);
     const oldSig: string | undefined = !NEW_KEYS ? old?.keyrings?.[i]?.keyringSig : undefined;
     let sealed: { ct: string; size: number };
     try {
-      sealed = await sealKeyring(c.keyring, c.address, { deviceId: ids[c.by], sign: signer.sign }, { nonce: base64urlDecode(c.nonce), keyringSig: oldSig });
+      sealed = await __vectors.sealKeyring(c.keyring, c.address, { deviceId: signer.id, sign: signer.keys.sign }, base64urlDecode(c.nonce), oldSig);
     } catch {
-      sealed = await sealKeyring(c.keyring, c.address, { deviceId: ids[c.by], sign: signer.sign }, { nonce: base64urlDecode(c.nonce) });
+      sealed = await __vectors.sealKeyring(c.keyring, c.address, { deviceId: signer.id, sign: signer.keys.sign }, base64urlDecode(c.nonce));
     }
-    const opened = await openKeyring(secrets[c.epochKey], sealed.ct, c.address, i === 0 ? null : keyring);
+    const opened = await openKeyring(secrets[c.epochKey], sealed.ct, c.address, prevKeyring);
+    prevKeyring = opened.keyring;
     const item = await openItem(secrets[c.epochKey], sealed.ct, { accountId, keyClass: 'e2e', kind: 'keyring', sid: SYNC_KEYRING_SID, version: c.address.version, epoch: c.address.epoch });
     keyrings.push({
       name: c.name,
       epochKey: c.epochKey,
       address: c.address,
-      by: c.by,
+      by: signer.id,
       keyring: opened.keyring,
       statementCanonical: canonicalJson(statement),
       keyringSig: (item.body as { keyringSig: string }).keyringSig,
@@ -387,7 +404,7 @@ async function main(): Promise<void> {
   const words = await encodeRecoveryWords(secrets.rk);
   const rkBytes = base64urlDecode(secrets.rk);
   const checksum = new Uint8Array(await crypto.subtle.digest('SHA-256', rkBytes))[0]!;
-  const recoveryBody = { e: 2, ek: secrets.ek2, ik: secrets.ik };
+  const recoveryBody = { e: 3, ek: secrets.ek3, ik: secrets.ik, rsk: recoverySignerJwk };
   const recoveryNonce = patternNonce(0xa0);
   const recovery = {
     rk: secrets.rk,
@@ -406,7 +423,7 @@ async function main(): Promise<void> {
       key: await hkdfBytes(rkBytes, SYNC_INFO_RECOVERY),
       aad: recoveryAad(accountId, recoveryBody.e),
       nonce: recoveryNonce,
-      sealed: await sealRecovery(secrets.rk, recoveryBody, { accountId, nonce: base64urlDecode(recoveryNonce) }),
+      sealed: await __vectors.sealRecovery(secrets.rk, recoveryBody, accountId, base64urlDecode(recoveryNonce)),
     },
   };
 
@@ -454,13 +471,15 @@ async function main(): Promise<void> {
     constants: {
       hkdfSalt: SYNC_HKDF_SALT, infoWrap: SYNC_INFO_WRAP, infoItem: SYNC_INFO_ITEM, infoRecovery: SYNC_INFO_RECOVERY, infoBlob: SYNC_INFO_BLOB,
       decisionTag: SYNC_DECISION_TAG, wrapSigTag: SYNC_WRAP_SIG_TAG, keyringSigTag: SYNC_KEYRING_SIG_TAG,
-      enrolCommitTag: SYNC_ENROL_COMMIT_TAG, codeTag: SYNC_CODE_TAG, keyringSid: SYNC_KEYRING_SID,
+      enrolCommitTag: SYNC_ENROL_COMMIT_TAG, codeTag: SYNC_CODE_TAG, keyringSid: SYNC_KEYRING_SID, recoverySigner: SYNC_RECOVERY_SIGNER,
     },
     accountId,
     keys: {
       desktop: { deviceId: desktopId, jwks: desktopJwks, publicKeys: desktop.publicKeys, publicKeyJson: await syncPublicKeyJson(desktop.publicKeys) },
       phone: { deviceId: phoneId, jwks: phoneJwks, publicKeys: phone.publicKeys, publicKeyJson: await syncPublicKeyJson(phone.publicKeys) },
       ephemeral: { jwk: ephemeralJwk, publicKey: ephemeral.publicKeys.ecdh },
+      restored: { deviceId: restoredId, jwks: restoredJwks, publicKeys: restored.publicKeys },
+      recoverySigner: { jwk: recoverySignerJwk, publicKey: recoveryPublic },
     },
     secrets,
     enrolment,
