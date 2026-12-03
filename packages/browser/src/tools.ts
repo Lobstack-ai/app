@@ -95,6 +95,8 @@ export interface RegisterOptions {
     /** The Lobstack API's search endpoint and key, when the person is signed in to Lobstack. */
     searchUrl?: string | undefined;
     apiKey?: string | undefined;
+    /** Sent with that search as `x-lobstack-device`. */
+    device?: string | undefined;
     /** The person's own search keys, from the vault. */
     braveKey?: string | undefined;
     tavilyKey?: string | undefined;
@@ -145,6 +147,7 @@ export function registerTools(
         webSearch(query, count, {
           gatewayUrl: web.searchUrl,
           apiKey: web.apiKey,
+          device: web.device,
           braveKey: web.braveKey,
           tavilyKey: web.tavilyKey,
           state: searches,

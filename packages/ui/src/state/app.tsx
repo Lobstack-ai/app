@@ -6,6 +6,8 @@ import {
   type ReactNode,
 } from 'react';
 import type {
+  DeviceView,
+  DevicesList,
   Approval,
   Effort,
   FolderGrant,
@@ -100,6 +102,7 @@ const EVENTS: EventName[] = [
   'provider.signInResult',
   'workspace.updated',
   'phone.updated',
+  'account.changed',
   'notice',
   'share.updated',
 ];
@@ -399,6 +402,7 @@ export class Actions {
         this.refreshSpend(),
         this.refreshFirstAnswer(),
         this.refreshProvider(),
+        this.refreshAccount(),
         this.refreshSharing(),
         this.refreshLiveRuns(),
         this.refreshImprovementCounts(),
@@ -2413,6 +2417,51 @@ export class Actions {
   /* ---------------- shared workspaces ---------------- */
 
   /** What the daemon last knew. Makes no network call; an older daemon leaves it empty. */
+  /**
+   * Who this computer is logged in as. `refresh` lets the daemon ask
+   * lobstack.ai again if its last answer is stale or was offline -- which is
+   * what a reconnect is for.
+   */
+  async refreshAccount(): Promise<void> {
+    try {
+      this.store.set({ account: await this.transport.request('account.get', { refresh: true }) });
+    } catch {
+      /* a daemon from before accounts: nothing to say */
+    }
+  }
+
+  /** Settings › Devices. Never throws: an old daemon reads as unavailable. */
+  async listDevices(): Promise<DevicesList> {
+    try {
+      return await this.transport.request('devices.list', {});
+    } catch {
+      return { status: 'unavailable', devices: [] };
+    }
+  }
+
+  async renameDevice(id: string, name: string): Promise<{ ok: true; device: DeviceView } | { ok: false; message: string }> {
+    try {
+      return { ok: true, device: (await this.transport.request('devices.rename', { id, name })).device };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Log a device out. This computer's own is Log Out, and says so in `signedOut`. */
+  async revokeDevice(id: string): Promise<{ ok: true; signedOut: boolean } | { ok: false; message: string }> {
+    try {
+      const r = await this.transport.request('devices.revoke', { id });
+      if (r.signedOut) {
+        this.store.setEngineSignIn(IDLE);
+        // The daemon swapped to a keyless engine (or will); the gate follows.
+        await this.testProvider();
+      }
+      return { ok: true, signedOut: r.signedOut };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   async refreshSharing(): Promise<void> {
     try {
       this.store.set({ sharing: await this.transport.request('share.status', {}) });

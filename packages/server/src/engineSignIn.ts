@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { hostname, platform, userInfo } from 'node:os';
-import { oauthConfirmCode } from '@harness/core';
+import { deviceHeaderValue, oauthConfirmCode, type DeviceInfo } from '@harness/core';
 import { log } from './logger.js';
 import { rememberSecretForRedaction } from './vault.js';
 
@@ -162,7 +162,16 @@ export class DeviceSignIn {
    * refuses, or answers with a code that is not the one this claim produces.
    */
   async start(
-    input: { baseUrl: string; deviceName: string },
+    input: {
+      baseUrl: string;
+      deviceName: string;
+      /**
+       * This computer, for the device row the site makes on approve (Phase 0,
+       * accounts and devices). Optional on the wire: a site from before it
+       * ignores the field, and one after it makes the row on `/api/v1/me`.
+       */
+      device?: DeviceInfo;
+    },
     onResult: (outcome: DeviceOutcome) => void | Promise<void>,
   ): Promise<DeviceStarted> {
     const base = deviceBaseUrl(input.baseUrl);
@@ -177,7 +186,11 @@ export class DeviceSignIn {
       res = await this.doFetch(`${base}/api/device/start`, {
         method: 'POST',
         redirect: 'error',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          ...(input.device ? { 'x-lobstack-device': deviceHeaderValue(input.device) } : {}),
+        },
         body: JSON.stringify({
           claim_hash: claimHash,
           // A wire value, not the display name, and it stays `lob-bot` after
@@ -188,6 +201,16 @@ export class DeviceSignIn {
           client: 'lob-bot',
           client_version: this.opts.clientVersion,
           device_name: input.deviceName.slice(0, 64),
+          ...(input.device
+            ? {
+                device: {
+                  kind: input.device.kind,
+                  platform: input.device.platform,
+                  name: input.device.name.slice(0, 80),
+                  appVersion: input.device.appVersion,
+                },
+              }
+            : {}),
         }),
         signal: AbortSignal.timeout(15_000),
       });

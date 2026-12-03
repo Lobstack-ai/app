@@ -7,6 +7,7 @@
  * those eleven routes and nothing more -- what to send, and when, is service.ts.
  */
 import type { SignedRelayDecision } from '@harness/core';
+import { lobstackDeviceHeaders } from '../device.js';
 
 export class RelayHttpError extends Error {
   constructor(
@@ -69,6 +70,7 @@ export class RelayClient {
       headers: {
         authorization: `Bearer ${this.key}`,
         'user-agent': this.ua,
+        ...lobstackDeviceHeaders(),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

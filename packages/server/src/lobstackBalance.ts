@@ -1,5 +1,6 @@
 import { parseUsageCredit, type LobstackBalance } from '@harness/core';
 import { DEFAULT_LOBSTACK_BASE_URL } from './providers.js';
+import { lobstackDeviceHeaders } from './device.js';
 
 /**
  * What the signed-in Lobstack account has left, for Settings › AI engine
@@ -23,7 +24,7 @@ export async function fetchLobstackBalance(
   try {
     const res = await f(`${base}/api/v1/usage?range=1d`, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${opts.apiKey}` },
+      headers: { Authorization: `Bearer ${opts.apiKey}`, ...lobstackDeviceHeaders() },
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) return null;

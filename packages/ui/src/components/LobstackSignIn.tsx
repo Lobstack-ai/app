@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { LobstackBalance } from '@harness/core';
+import type { Account, LobstackBalance } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { openUrl } from '../lib/openUrl.js';
 import { copyText } from '../lib/clipboard.js';
@@ -155,6 +155,7 @@ export function LobstackSignIn({
       copied={copied}
       problem={problem}
       balance={balance}
+      identity={state.account?.status === 'ready' ? state.account.account : null}
       {...handlers}
     />
   );
@@ -186,6 +187,7 @@ export function LobstackSignInView({
   copied = false,
   problem = null,
   balance = null,
+  identity = null,
   ...h
 }: {
   phase: SignInPhase;
@@ -200,6 +202,8 @@ export function LobstackSignInView({
   problem?: string | null;
   /** The account's balance (provider.balance), when it was read. */
   balance?: LobstackBalance | null;
+  /** Who, from lobstack.ai (`account.get`), when the site has said. */
+  identity?: Account | null;
 } & SignInHandlers): JSX.Element {
   if (variant === 'row' && phase.kind !== 'waiting') {
     return (
@@ -211,6 +215,7 @@ export function LobstackSignInView({
         signingOut={signingOut}
         checking={checking}
         problem={problem}
+        identity={identity}
         {...h}
       />
     );
@@ -299,6 +304,11 @@ export function accountLineSimple(kind: 'signed-in' | 'stored'): string {
   return kind === 'signed-in' ? 'Signed in · Lobstack' : 'Signed in · not in use';
 }
 
+/** "brandon@example.com · Team plan": who, from lobstack.ai, once the site has said. */
+export function accountLineIdentity(identity: Pick<Account, 'email' | 'plan'>): string {
+  return `${identity.email} · ${identity.plan === 'team' ? 'Team plan' : 'Free plan'}`;
+}
+
 /** The first letter of who, for the avatar. */
 export function accountInitial(orgName: string): string {
   const name = orgName.trim();
@@ -318,6 +328,7 @@ function AccountRow({
   signingOut,
   checking,
   problem,
+  identity,
   onStart,
   onRetry,
   onUseGateway,
@@ -332,6 +343,7 @@ function AccountRow({
   signingOut: boolean;
   checking: boolean;
   problem: string | null;
+  identity: Account | null;
 } & SignInHandlers): JSX.Element {
   const starting = phase.kind === 'starting';
   const simple = useSimple();
@@ -344,7 +356,9 @@ function AccountRow({
     : simple && account.kind !== 'unverified'
       ? accountLineSimple(account.kind)
       : account.kind === 'signed-in'
-        ? 'Logged in'
+        ? identity?.email
+          ? accountLineIdentity(identity)
+          : 'Logged in'
         : account.kind === 'stored'
           ? `Key saved · not in use`
           : account.detail || 'Logged in, but Lobstack didn’t answer';

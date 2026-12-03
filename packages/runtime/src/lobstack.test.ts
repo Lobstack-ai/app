@@ -633,6 +633,29 @@ describe('the Lobstack Gateway adapter', () => {
     expect(seen).toEqual(['lobstack-app/0.8.0']);
   });
 
+  it('tells the Gateway which device is calling, read per call, and never sends a line break', async () => {
+    const seen: Array<string | undefined> = [];
+    let name = 'Studio';
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_good',
+      gatewayDevice: () => `kind=desktop; platform=macos; name=${name}; version=0.11.28`,
+      fetchImpl: async (_url, init) => {
+        seen.push((init?.headers as Record<string, string>)['x-lobstack-device']);
+        return new Response(JSON.stringify({ totals: {} }), { status: 200 });
+      },
+    });
+    await rt.auth();
+    name = "Brandon's MacBook Pro";
+    await rt.auth();
+    name = 'evil\r\nx-other: 1';
+    await rt.auth();
+    expect(seen).toEqual([
+      'kind=desktop; platform=macos; name=Studio; version=0.11.28',
+      "kind=desktop; platform=macos; name=Brandon's MacBook Pro; version=0.11.28",
+      undefined,
+    ]);
+  });
+
   /*
    * Who a call is billed to. The header name is the Gateway's own
    * (CLIENT_TAG_HEADER in lobstack.ai src/lib/clients.ts), and the tag is read

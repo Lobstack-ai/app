@@ -135,6 +135,9 @@ describe('the built-in web tools', () => {
     expect(spec.env).toMatchObject({ LOBSTACK_SEARCH_URL: 'https://lobstack.ai/api/gateway/v1/search', LOBSTACK_API_KEY: 'lsk_live_secret' });
     expect(JSON.stringify(spec.args)).not.toContain('lsk_live_secret');
     expect(builtinBrowserSpec('bt_x').env).not.toHaveProperty('LOBSTACK_API_KEY');
+    // The device line goes with the search, as on every Lobstack call (device.ts); never without it.
+    expect(spec.env?.LOBSTACK_DEVICE).toMatch(/^kind=desktop; platform=(macos|windows|linux)/);
+    expect(builtinBrowserSpec('bt_x').env).not.toHaveProperty('LOBSTACK_DEVICE');
   });
 
   it('is added to every run, once, and gives way to a Browser connector row', async () => {

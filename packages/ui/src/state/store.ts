@@ -1,5 +1,6 @@
 import type {
   AccessView,
+  AccountView,
   Artifact,
   Attachment,
   Approval,
@@ -256,6 +257,12 @@ export interface AppState {
    */
   phone: PhoneRelayView | null;
   /**
+   * Who this computer is logged in to Lobstack as (`account.get`, and the
+   * `account.changed` event). Null until the daemon has said, and for a
+   * daemon from before accounts.
+   */
+  account: AccountView | null;
+  /**
    * Whether the workspace on screen is shared with a Lobstack team, and what
    * is waiting on the person: suggestions, conflicts, edits not yet sent.
    * From `share.status` and the `share.updated` event; never fetched from the
@@ -401,6 +408,7 @@ const EMPTY: AppState = {
   storage: null,
   access: null,
   phone: null,
+  account: null,
   sharing: EMPTY_SHARING,
   shareDialog: false,
   sharedHistory: null,
@@ -1159,6 +1167,10 @@ export class Store {
       case 'provider.signInResult': {
         const d = data as EventPayloads['provider.signInResult'];
         this.set({ engineSignIn: afterResult(this.getSnapshot().engineSignIn, d) });
+        return;
+      }
+      case 'account.changed': {
+        this.set({ account: data as EventPayloads['account.changed'] });
         return;
       }
       case 'phone.updated': {
