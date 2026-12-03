@@ -40,6 +40,7 @@ import {
 import { publishesPublicly } from './connectors/catalog.js';
 import type { StoredTrustRecord, Store } from '@harness/store';
 import type { EventBus } from './bus.js';
+import { isFromSync } from './bus.js';
 import { log } from './logger.js';
 
 const SWEEP_MS = 15 * 60_000;
@@ -129,6 +130,7 @@ export class AutonomyService {
   }
 
   private on(event: EventName, data: unknown): void {
+    if (isFromSync(data)) return; // Work done on another computer (account sync): not this one's to act on.
     try {
       switch (event) {
         case 'approval.resolved':

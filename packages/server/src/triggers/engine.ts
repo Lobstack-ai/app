@@ -24,6 +24,7 @@ import {
 } from '@harness/core';
 import type { InboxEventRow, Store } from '@harness/store';
 import type { EventBus } from '../bus.js';
+import { isFromSync } from '../bus.js';
 import { EVENT_START_DEPTH, type EventIngress } from '../events.js';
 import { log } from '../logger.js';
 import type { Orchestrator } from '../orchestrator.js';
@@ -222,6 +223,8 @@ export class TriggerEngine {
         const { tableId } = data as { tableId: Id | null };
         if (tableId) void this.checkTables(tableId);
       } else if (event === 'run.updated') {
+        // A run that ran on another computer (account sync) is that computer's failure and spend.
+        if (isFromSync(data)) return;
         const { run } = data as { run: Run };
         if (run.status === 'failed') void this.onRunFailed(run);
         if (run.status === 'done' || run.status === 'failed') void this.checkSpend();

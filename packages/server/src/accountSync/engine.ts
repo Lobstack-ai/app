@@ -48,7 +48,7 @@ import {
   type SyncKeyringChange,
   type SyncSources,
 } from '@harness/core';
-import type { SyncAppliedKind, SyncItemState, SyncMetaRepo, SyncOutboxEntry } from '@harness/store';
+import { accountSyncStore, type Store, type SyncAppliedKind, type SyncItemState, type SyncMetaRepo, type SyncOutboxEntry, type SyncParkedRepo } from '@harness/store';
 import { log } from '../logger.js';
 import { BACKOFF_MS } from '../sync/engine.js';
 import type { AccountSyncKeys, AccountSyncTrust } from './keys.js';
@@ -66,6 +66,7 @@ import {
   type LastSynced,
 } from './merge.js';
 import { Outbox } from './outbox.js';
+import { fromWire, toWire } from './wire.js';
 import {
   ENGINE_KINDS,
   META_WORKSPACE_SYNC_ID,
@@ -75,6 +76,7 @@ import {
   readSource,
   removeRows,
   rowsFor,
+  rowsOf,
   syncWorkspaceId,
   workspaceOptedOut,
   type AccountSyncWorkspace,
@@ -90,8 +92,11 @@ export interface AccountSyncHost {
   get(id: string): AccountSyncWorkspace | undefined;
   /** Make a new local workspace for one that arrived from another device (`WorkspaceManager.create`). Returns its id. */
   create(name: string): string;
-  /** Account-wide values (the feed cursor, parked items). One store's sync_meta, chosen by the daemon. */
-  meta: SyncMetaRepo;
+  /**
+   * Where account-wide state lives (the feed cursor, the epoch floor, parked
+   * items): one workspace's store, chosen by the daemon.
+   */
+  account: Store;
 }
 
 export interface AccountSyncOptions {
@@ -135,20 +140,30 @@ export interface AccountSyncStatus {
   skipped: Record<string, number>;
   /** Items waiting for something they refer to (a thread before its channel). */
   parked: number;
+  /** Items that could not be parked because the table was full (MAX_PARKED). They come back on a full re-pull. */
+  parkedOverflow: number;
   backfill: { total: number; remaining: number } | null;
   failures: number;
   lastError: string | null;
 }
 
-/** sync_meta keys, account-wide (host.meta). */
+/** sync_meta keys, account-wide (host.account). */
 const META_CURSOR = 'account.cursor';
-const META_PARKED = 'account.parked';
+/**
+ * The epoch floor by feed position: once the cursor has passed the keyring
+ * item at epoch E (at seq S), every item with a seq after S must be at
+ * epoch E or later. An honest server refuses older-epoch writes after a
+ * rotation (409 stale_epoch), so only a server working with a revoked
+ * device could deliver one. JSON {seq, epoch}.
+ */
+const META_EPOCH_FLOOR = 'account.epochFloor';
 /** sync_meta keys, per workspace. */
 const lastKey = (kind: string, id: string): string => `account.last:${kind}:${id}`;
-const runnerKey = (id: string): string => `account.runner:${id}`;
 const backfillKey = (kind: string): string => `account.backfill:${kind}`;
 
-const MAX_PARKED = 2_000;
+export const MAX_PARKED = 2_000;
+/** Backfill sends the last 90 days of messages, runs and artifacts before older history (spec §5.4). */
+const RECENT_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_CONFLICT_ROUNDS = 3;
 
 /** A put prepared from one outbox entry. */
@@ -161,6 +176,8 @@ interface Prepared {
   body: Body | null;
   hash: string;
   held?: Record<string, unknown>;
+  /** Append-only kinds: the item's first writer, when a conflict settled it. */
+  writer?: string | null;
 }
 
 export class AccountSync {
@@ -184,13 +201,32 @@ export class AccountSync {
     suggestions: 0,
     skipped: {},
     parked: 0,
+    parkedOverflow: 0,
     backfill: null,
     failures: 0,
     lastError: null,
   };
 
   constructor(private readonly opts: AccountSyncOptions) {
-    this.stat.cursor = opts.host.meta.get(META_CURSOR) ?? '0';
+    this.stat.cursor = this.meta().get(META_CURSOR) ?? '0';
+  }
+
+  private meta(): SyncMetaRepo {
+    return this.opts.host.account.syncMeta;
+  }
+
+  private parkedRepo(): SyncParkedRepo {
+    return accountSyncStore(this.opts.host.account).parked;
+  }
+
+  private epochFloor(): { seq: number; epoch: number } {
+    try {
+      const v = JSON.parse(this.meta().get(META_EPOCH_FLOOR) ?? '') as { seq?: unknown; epoch?: unknown };
+      if (Number.isSafeInteger(v.seq) && Number.isSafeInteger(v.epoch)) return { seq: v.seq as number, epoch: v.epoch as number };
+    } catch {
+      /* none yet */
+    }
+    return { seq: 0, epoch: 0 };
   }
 
   /* ---------------- lifecycle ---------------- */
@@ -248,7 +284,7 @@ export class AccountSync {
       skipped: { ...this.stat.skipped },
       epoch: trust ? keyringEpoch(trust.keyring) : null,
       keyringVersion: trust?.version ?? null,
-      parked: this.parked().length,
+      parked: this.parkedRepo().count(),
       backfill: this.stat.backfill ? { total: this.stat.backfill.total, remaining } : null,
     };
   }
@@ -376,20 +412,36 @@ export class AccountSync {
         let trust = this.trust();
         const keyrings = res.items.filter((i) => i.kind === 'keyring').sort((a, b) => a.version - b.version);
         if (res.epoch > keyringEpoch(trust.keyring) || keyrings.some((k) => k.version > trust.version)) trust = await this.refreshKeyring();
+        const since = Number(this.stat.cursor) || 0;
         for (const k of keyrings) {
           try {
             if ((await inspectSeenKeyring(this.opts.keys, k)) === 'behind') {
               trust = await this.refreshKeyring();
-              await inspectSeenKeyring(this.opts.keys, k);
+              // The feed shows a keyring newer than the chain /keyring gave: the server is hiding versions.
+              if ((await inspectSeenKeyring(this.opts.keys, k)) === 'behind') {
+                throw new KeyringAlarm('bad_chain', `The feed shows keyring version ${k.version}, but the keyring history stops at ${trust.version}.`);
+              }
             }
           } catch (e) {
             this.guardStop(e);
           }
         }
-        for (const env of res.items) if (env.kind !== 'keyring') await this.receive(env, trust);
+        for (const env of res.items) {
+          if (!(Number(env.seq) > since)) {
+            // The feed only goes forward: an item at or before the cursor was not asked for.
+            this.count('out_of_order');
+            continue;
+          }
+          if (env.kind === 'keyring') {
+            const floor = this.epochFloor();
+            if (env.epoch > floor.epoch) this.meta().set(META_EPOCH_FLOOR, JSON.stringify({ seq: Number(env.seq), epoch: env.epoch }));
+            continue;
+          }
+          await this.receive(env, trust);
+        }
         await this.retryParked(trust);
         this.stat.cursor = res.cursor;
-        this.opts.host.meta.set(META_CURSOR, res.cursor);
+        this.meta().set(META_CURSOR, res.cursor);
         return res.more;
       });
       if (!more) return;
@@ -436,6 +488,12 @@ export class AccountSync {
       this.count('cloud');
       return 'skipped';
     }
+    const floor = this.epochFloor();
+    if (Number(env.seq) > floor.seq && env.epoch < floor.epoch) {
+      // Written after a rotation this device has already passed, under an older key: a revoked device's write.
+      this.count('stale_epoch');
+      return 'skipped';
+    }
     const ek = trust.keyring.epochs[String(env.epoch)];
     if (!ek) {
       this.count('no_key');
@@ -452,7 +510,7 @@ export class AccountSync {
         epoch: env.epoch,
       });
       if (opened.size !== env.size) throw new Error('the size does not match');
-      body = opened.body;
+      body = env.deleted ? opened.body : fromWire(kind, opened.body);
     } catch {
       this.count('tampered');
       return 'skipped';
@@ -493,6 +551,11 @@ export class AccountSync {
       return 'skipped';
     }
     const state = ws.store.syncItems.get(kind, localId);
+    if (state && env.epoch < state.epoch) {
+      // An item never goes back to an older epoch key: whoever still holds that key may have been revoked.
+      if (!retry) this.count('stale_epoch');
+      return 'skipped';
+    }
     if (state && env.version <= state.version) {
       // A parked item that a merge has since overtaken is simply done.
       if (!retry) this.count(env.version < state.version ? 'rollback' : 'seen');
@@ -505,6 +568,13 @@ export class AccountSync {
       return this.park(env);
     }
     if (SINGLE_WRITER_KINDS.has(kind)) {
+      /*
+       * `writtenBy` is set by the server from the device key that made the
+       * request, not by the writer: this check trusts the server to say who
+       * wrote. A server that lies can only make a run look written by its
+       * runner; it cannot forge the run's content (sealed under the epoch
+       * key). Per-item writer signatures would remove that trust (spec §1).
+       */
       const runner = b.runnerDeviceId;
       if (runner !== env.writtenBy || runner === this.opts.keys.deviceId) {
         this.count('not_the_runner');
@@ -538,10 +608,12 @@ export class AccountSync {
       hash: contentHash(b),
       fieldVersions: (b.fv as SyncFieldVersions | undefined) ?? {},
       deleted: false,
+      // The first writer of an append-only item: kept once set (sync_item.writer).
+      ...(APPEND_ONLY_KINDS.has(kind) ? { writer: state?.writer ?? env.writtenBy } : {}),
     };
     let result: 'applied' | 'rollback';
     try {
-      result = this.quietly(ws, kind, localId, () => applyRows(ws, kind, rowsFor(ws, kind, toApply), record));
+      result = this.quietly(ws, kind, localId, () => applyRows(ws, kind, rowsFor(ws, kind, toApply, this.opts.keys.deviceId), record));
     } catch (e) {
       if (isMissingReference(e)) return this.park(env);
       log().warn('accountSync', 'a received item would not apply', { kind, err: e });
@@ -553,7 +625,6 @@ export class AccountSync {
       return 'skipped';
     }
     this.afterSynced(ws, kind, localId, b, held);
-    if (SINGLE_WRITER_KINDS.has(kind)) ws.store.syncMeta.set(runnerKey(localId), String(b.runnerDeviceId));
     this.stat.applied += 1;
     return 'applied';
   }
@@ -569,6 +640,18 @@ export class AccountSync {
       return 'skipped';
     }
     const { ws, state } = found;
+    if (state.kind !== env.kind) {
+      this.count('wrong_sid');
+      return 'skipped';
+    }
+    if (workspaceOptedOut(ws)) {
+      this.count('kept_here');
+      return 'skipped';
+    }
+    if (env.epoch < state.epoch) {
+      this.count('stale_epoch');
+      return 'skipped';
+    }
     if (env.version <= state.version) {
       this.count(env.version < state.version ? 'rollback' : 'seen');
       return 'skipped';
@@ -601,7 +684,11 @@ export class AccountSync {
       if (!ws) return undefined;
       ws.store.syncMeta.set(META_WORKSPACE_SYNC_ID, syncId);
       // Everything in a workspace that came from another device is already there: no backfill of it.
-      for (const k of ENGINE_KINDS) ws.store.syncMeta.set(backfillKey(k), 'done');
+      for (const k of ENGINE_KINDS) {
+        ws.store.syncMeta.set(backfillKey(k), 'done');
+        ws.store.syncMeta.set(backfillKey(`${k}:recent`), 'done');
+        ws.store.syncMeta.set(backfillKey(`${k}:older`), 'done');
+      }
       this.attach(ws);
       return ws;
     } catch (e) {
@@ -612,35 +699,48 @@ export class AccountSync {
 
   /* ---------------- parking ---------------- */
 
-  private parked(): SyncEnvelope[] {
-    try {
-      const v = JSON.parse(this.opts.host.meta.get(META_PARKED) ?? '[]') as unknown;
-      return Array.isArray(v) ? (v as SyncEnvelope[]) : [];
-    } catch {
-      return [];
-    }
-  }
-
+  /**
+   * Keep an item to try again (sync_parked, migration 59). The table holds the
+   * sealed envelope, newest version per item. Past MAX_PARKED nothing is
+   * dropped silently: the item is counted (status.parkedOverflow) and comes
+   * back with a full re-pull.
+   */
   private park(env: SyncEnvelope): 'parked' {
-    const list = this.parked().filter((p) => p.sid !== env.sid || p.version > env.version);
-    if (!list.some((p) => p.sid === env.sid)) list.push(env);
-    while (list.length > MAX_PARKED) {
-      list.shift();
-      this.count('parked_dropped');
+    const res = this.parkedRepo().park(
+      { sid: env.sid, version: env.version, envelopeJson: JSON.stringify(env), parkedAt: new Date(this.now()).toISOString() },
+      MAX_PARKED,
+    );
+    if (res === 'full') {
+      this.stat.parkedOverflow += 1;
+      this.count('parked_overflow');
+      log().warn('accountSync', 'too many items waiting to apply; one was not kept', { max: MAX_PARKED });
     }
-    this.opts.host.meta.set(META_PARKED, JSON.stringify(list));
     return 'parked';
   }
 
-  /** Items that arrived before what they refer to: try again, oldest first, until a pass makes no progress. */
+  /**
+   * Items that arrived before what they refer to: try again, oldest first,
+   * until a pass makes no progress. Each is removed only once it has been
+   * dealt with (applied, or skipped for good); one parked again stays.
+   */
   private async retryParked(trust: AccountSyncTrust): Promise<void> {
+    const repo = this.parkedRepo();
     for (let round = 0; round < 10; round += 1) {
-      const list = this.parked();
+      const list = repo.list(MAX_PARKED);
       if (list.length === 0) return;
-      this.opts.host.meta.set(META_PARKED, '[]');
       let progress = false;
-      for (const env of list) {
-        if ((await this.receive(env, trust, true)) !== 'parked') progress = true;
+      for (const p of list) {
+        let env: SyncEnvelope;
+        try {
+          env = JSON.parse(p.envelopeJson) as SyncEnvelope;
+        } catch {
+          repo.remove(p.sid, p.version);
+          continue;
+        }
+        if ((await this.receive(env, trust, true)) !== 'parked') {
+          repo.remove(p.sid, p.version);
+          progress = true;
+        }
       }
       if (!progress) return;
     }
@@ -761,13 +861,6 @@ export class AccountSync {
     const me = this.opts.keys.deviceId;
     const state = ws.store.syncItems.get(kind, localId);
     const last = this.getLast(ws, kind, localId);
-    if (SINGLE_WRITER_KINDS.has(kind)) {
-      const runner = ws.store.syncMeta.get(runnerKey(localId));
-      if (runner && runner !== me) {
-        ws.store.syncOutbox.done(kind, localId, entry.rev);
-        return null;
-      }
-    }
     const source = readSource(ws, kind, localId, { me, last });
     const epoch = keyringEpoch(trust.keyring);
     const ek = trust.keyring.epochs[String(epoch)] as string;
@@ -799,6 +892,11 @@ export class AccountSync {
       }
       throw e;
     }
+    if (SINGLE_WRITER_KINDS.has(kind) && body.runnerDeviceId !== me) {
+      // A run that ran on another computer (run.synced_from): only its runner writes it.
+      ws.store.syncOutbox.done(kind, localId, entry.rev);
+      return null;
+    }
     assertNoForbiddenKeys(body);
     const hash = contentHash(body);
     if (state && !state.deleted && state.hash === hash) {
@@ -807,7 +905,7 @@ export class AccountSync {
     }
     const group = this.groupOf(kind, body);
     const grp = group ? await blindGroup(trust.keyring.ik, group) : null;
-    const sealed = await sealItem(ek, address, body);
+    const sealed = await sealItem(ek, address, toWire(kind, body));
     const held = last?.held
       ? Object.fromEntries(Object.entries(last.held).filter(([f]) => sameValue(body[f], last.body[f])))
       : undefined;
@@ -832,6 +930,11 @@ export class AccountSync {
         fieldVersions: (p.body?.fv as SyncFieldVersions | undefined) ?? {},
         deleted: p.body === null,
       };
+      if (APPEND_ONLY_KINDS.has(kind)) {
+        // The first write of an item makes this device its writer; otherwise the writer stays who it was.
+        const w = p.writer ?? ws.store.syncItems.get(kind, entry.localId)?.writer ?? (p.put.baseVersion === null ? this.opts.keys.deviceId : null);
+        if (w) record.writer = w;
+      }
       ws.store.syncItems.recordApplied(record);
       if (p.body) this.afterSynced(ws, kind, entry.localId, p.body, p.held ?? {});
       else ws.store.syncMeta.delete(lastKey(kind, entry.localId));
@@ -856,32 +959,52 @@ export class AccountSync {
     await this.resolveConflict(p, res.theirs, round);
   }
 
-  /** A 409: settle by the kind's rule (spec §5.3) and write again on top of theirs, or stop. */
+  /**
+   * A 409: settle by the kind's rule (spec §5.3) and write again on top of
+   * theirs, or take theirs.
+   *   - theirs at an older epoch than this device last saw for the item is
+   *     not trusted (a revoked device's write): ours goes on top;
+   *   - a delete wins over an edit;
+   *   - LWW kinds merge field by field;
+   *   - append-only kinds: the item's writer (sync_item.writer) writes ours
+   *     on top; anyone else takes theirs, keeping only what a non-writer may
+   *     change (a message's `decidedAt`);
+   *   - single-writer kinds: only the runner writes ours on top.
+   * When the merged or taken version is applied here, a local edit made
+   * while the put was in flight is kept (three-way: a field whose local value
+   * moved since our version stays) and its entry left to push.
+   */
   private async resolveConflict(p: Prepared, theirs: SyncEnvelope, round: number): Promise<void> {
     const { ws, entry, kind } = p;
+    const me = this.opts.keys.deviceId;
     const outbox = ws.store.syncOutbox;
     const at = new Date(this.now()).toISOString();
     const trust = this.trust();
-    const ek = trust.keyring.epochs[String(theirs.epoch)];
+    const prior = ws.store.syncItems.get(kind, entry.localId);
+    const theirsTrusted = !prior || theirs.epoch >= prior.epoch;
     let theirsBody: Body | null = null;
-    if (ek) {
-      try {
-        const opened = await openItem(ek, theirs.ct, {
-          accountId: this.opts.keys.accountId, keyClass: theirs.keyClass, kind, sid: theirs.sid, version: theirs.version, epoch: theirs.epoch,
-        });
-        theirsBody = opened.body as Body;
-      } catch {
-        theirsBody = null;
+    if (theirsTrusted) {
+      const ek = trust.keyring.epochs[String(theirs.epoch)];
+      if (ek) {
+        try {
+          const opened = await openItem(ek, theirs.ct, {
+            accountId: this.opts.keys.accountId, keyClass: theirs.keyClass, kind, sid: theirs.sid, version: theirs.version, epoch: theirs.epoch,
+          });
+          theirsBody = (theirs.deleted ? opened.body : fromWire(kind, opened.body)) as Body;
+        } catch {
+          theirsBody = null;
+        }
       }
+      if (!theirsBody || typeof theirsBody !== 'object') {
+        this.count('tampered');
+        outbox.failed(kind, entry.localId, entry.rev, 'the newer version on the server could not be opened', at);
+        return;
+      }
+    } else {
+      this.count('stale_epoch');
     }
-    if (!theirsBody || typeof theirsBody !== 'object') {
-      this.count('tampered');
-      outbox.failed(kind, entry.localId, entry.rev, 'the newer version on the server could not be opened', at);
-      return;
-    }
-    if (theirs.deleted) {
+    if (theirsTrusted && theirs.deleted) {
       // Deleted elsewhere: the delete wins over an edit here.
-      const prior = ws.store.syncItems.get(kind, entry.localId);
       const record: SyncItemState = {
         sid: theirs.sid, kind, localId: entry.localId, version: theirs.version, epoch: theirs.epoch, hash: '', fieldVersions: {}, deleted: true,
       };
@@ -891,22 +1014,49 @@ export class AccountSync {
     }
 
     let next: Body | null;
-    let applyMerged = false;
-    if (p.body === null) {
-      // Our delete met an edit: the delete still goes, on top of theirs.
-      next = null;
+    /** Apply `next` here once it is written (it differs from what this device sent). */
+    let applyNext = false;
+    let writer: string | null | undefined;
+    if (p.body === null || !theirsTrusted) {
+      // Our delete met an edit (the delete still goes), or theirs is not to be trusted: ours on top.
+      next = p.body;
     } else if (isLwwKind(kind)) {
       try {
-        next = parseSyncBody(kind, mergeLww(kind, p.body, parseSyncBody(kind, theirsBody) as Body)) as Body;
+        next = parseSyncBody(kind, mergeLww(kind, p.body, parseSyncBody(kind, theirsBody as Body) as Body)) as Body;
       } catch {
         this.count('invalid');
         outbox.failed(kind, entry.localId, entry.rev, 'the newer version on the server is not valid', at);
         return;
       }
-      applyMerged = !sameValue(next, p.body);
+      applyNext = !sameValue(next, p.body);
       this.stat.merged += 1;
-    } else if (APPEND_ONLY_KINDS.has(kind) || (SINGLE_WRITER_KINDS.has(kind) && p.body.runnerDeviceId === this.opts.keys.deviceId)) {
-      // The one writer of this item: write ours on top of what is there (a lost reply, a restart mid-push).
+    } else if (APPEND_ONLY_KINDS.has(kind)) {
+      // The first writer: what this device recorded, or, inserting an item someone else already wrote, them.
+      writer = prior?.writer ?? (p.put.baseVersion === null ? theirs.writtenBy : null);
+      if (writer === me) {
+        next = p.body;
+      } else {
+        let taken: Body;
+        try {
+          taken = parseSyncBody(kind, theirsBody as Body) as Body;
+        } catch {
+          this.count('invalid');
+          outbox.failed(kind, entry.localId, entry.rev, 'the newer version on the server is not valid', at);
+          return;
+        }
+        if (kind === 'message' && p.body.decidedAt != null && !sameValue(p.body.decidedAt, taken.decidedAt)) {
+          taken = { ...taken, decidedAt: p.body.decidedAt };
+        }
+        if (sameValue(taken, theirsBody)) {
+          // Nothing of ours to add: take theirs as it is, and stop.
+          await this.applyResolved(p, theirsBody as Body, { version: theirs.version, epoch: theirs.epoch, sid: theirs.sid }, writer);
+          return;
+        }
+        next = taken;
+        applyNext = true;
+      }
+    } else if (SINGLE_WRITER_KINDS.has(kind) && p.body.runnerDeviceId === me) {
+      // The runner: write ours on top of what is there (a lost reply, a restart mid-push).
       next = p.body;
     } else {
       outbox.done(kind, entry.localId, entry.rev);
@@ -915,72 +1065,114 @@ export class AccountSync {
 
     const epoch = keyringEpoch(trust.keyring);
     const address = { accountId: this.opts.keys.accountId, keyClass: 'e2e' as const, kind, sid: theirs.sid, version: theirs.version + 1, epoch };
-    const sealed = await sealItem(trust.keyring.epochs[String(epoch)] as string, address, next ?? { deleted: true });
+    const sealed = await sealItem(trust.keyring.epochs[String(epoch)] as string, address, next ? toWire(kind, next) : { deleted: true });
     const put: SyncPut = { ...p.put, sid: theirs.sid, baseVersion: theirs.version, epoch, ...sealed, deleted: next === null };
     const hash = next ? contentHash(next) : '';
     const res = await this.opts.transport.put(put).catch((e: unknown) => {
       outbox.failed(kind, entry.localId, entry.rev, e instanceof Error ? e.message : String(e), at);
       this.guardStop(e);
     });
-    if (res.ok && next && applyMerged) {
-      // Fields that lost to theirs change here too, through the guard and quietly.
-      const local = this.localBody(ws, kind, entry.localId, this.getLast(ws, kind, entry.localId));
-      const g = kind === 'agent' || kind === 'routine' || kind === 'trigger' ? guardIncoming(kind, local, next, this.getLast(ws, kind, entry.localId)) : { apply: next, held: {}, suggestions: 0 };
-      this.stat.suggestions += g.suggestions;
-      const record: SyncItemState = {
-        sid: theirs.sid, kind, localId: entry.localId, version: res.item.version, epoch, hash, fieldVersions: (next.fv as SyncFieldVersions) ?? {}, deleted: false,
-      };
-      try {
-        this.quietly(ws, kind, entry.localId, () => applyRows(ws, kind, rowsFor(ws, kind, decodeSyncItem(kind, g.apply) as never), record));
-      } catch (e) {
-        log().warn('accountSync', 'a merged item would not apply here', { kind, err: e });
-      }
-      this.afterSynced(ws, kind, entry.localId, next, g.held);
-      // The rows changed under the outbox's feet; the entry still names our rev.
-      outbox.done(kind, entry.localId, entry.rev);
+    if (res.ok && next && applyNext) {
+      await this.applyResolved(p, next, { version: res.item.version, epoch, sid: theirs.sid }, writer);
       this.stat.pushed += 1;
       return;
     }
-    await this.settle({ ...p, put, body: next, hash }, res, round + 1);
+    await this.settle({ ...p, put, body: next, hash, ...(writer !== undefined ? { writer } : {}) }, res, round + 1);
+  }
+
+  /**
+   * Apply a version this device did not send as it stands (a merge, or theirs
+   * taken) and record it. Fields that lost to the other side change here too,
+   * through the guard and quietly. A local edit made since `p` was read
+   * (the outbox entry has a newer rev) is kept: a field whose local value
+   * moved away from what we sent stays as it is here, and the entry is left
+   * for the next push.
+   */
+  private async applyResolved(
+    p: Prepared,
+    body: Body,
+    at: { version: number; epoch: number; sid: string },
+    writer: string | null | undefined,
+  ): Promise<void> {
+    const { ws, entry, kind } = p;
+    const outbox = ws.store.syncOutbox;
+    const last = this.getLast(ws, kind, entry.localId);
+    const local = this.localBody(ws, kind, entry.localId, last);
+    const g = kind === 'agent' || kind === 'routine' || kind === 'trigger' ? guardIncoming(kind, local, body, last) : { apply: body, held: {}, suggestions: 0 };
+    this.stat.suggestions += g.suggestions;
+    const moved = outbox.get(kind, entry.localId)?.rev !== entry.rev;
+    let apply = g.apply;
+    if (moved && local && p.body) {
+      apply = { ...g.apply };
+      for (const f of Object.keys(apply)) {
+        if (f === 'fv') continue;
+        if (!sameValue(local[f], p.body[f])) apply[f] = local[f];
+      }
+    }
+    const record: SyncItemState = {
+      sid: at.sid, kind, localId: entry.localId, version: at.version, epoch: at.epoch, hash: contentHash(body),
+      fieldVersions: (body.fv as SyncFieldVersions | undefined) ?? {}, deleted: false,
+      ...(writer ? { writer } : {}),
+    };
+    try {
+      this.quietly(ws, kind, entry.localId, () =>
+        applyRows(ws, kind, rowsFor(ws, kind, decodeSyncItem(kind, apply) as never, this.opts.keys.deviceId), record),
+      );
+    } catch (e) {
+      log().warn('accountSync', 'a merged item would not apply here', { kind, err: e });
+      ws.store.syncItems.recordApplied(record);
+    }
+    this.afterSynced(ws, kind, entry.localId, body, g.held);
+    // Done only when nothing changed here since: otherwise the newer edit still has to go.
+    if (!moved) outbox.done(kind, entry.localId, entry.rev);
   }
 
   /* ---------------- backfill ---------------- */
 
   /**
-   * When sync is first switched on: mark every item, newest first
-   * (definitions, then threads by last activity, then messages, runs and
-   * artifacts), and let the pusher send them 100 at a time. Each kind is
-   * marked once (a meta flag per workspace); the outbox carries the rest
-   * across restarts, so a backfill that was stopped carries on.
+   * When sync is first switched on: mark every item, newest first (spec
+   * §5.4): definitions, then threads by last activity, then the last 90 days
+   * of messages, runs and artifacts, then older history. The pusher sends
+   * them 100 at a time. Each step is marked once (a meta flag per workspace);
+   * the outbox carries the rest across restarts, so a backfill that was
+   * stopped carries on. An item already in the outbox is left as it is, so a
+   * failing one keeps its backoff.
    */
   async backfill(): Promise<{ total: number; remaining: number }> {
     this.checkRunnable();
     let total = this.stat.backfill?.total ?? 0;
     const base = this.now();
+    const recentFrom = new Date(base - RECENT_MS).toISOString();
+    type Step = { kind: SyncAppliedKind; key: string; since?: string; before?: string };
+    const steps: Step[] = [];
+    for (const kind of ['workspace', 'agent', 'channel', 'routine', 'trigger', 'memory', 'thread'] as const) steps.push({ kind, key: kind });
+    for (const kind of ['message', 'run', 'artifact'] as const) steps.push({ kind, key: `${kind}:recent`, since: recentFrom });
+    for (const kind of ['message', 'run', 'artifact'] as const) steps.push({ kind, key: `${kind}:older`, before: recentFrom });
     let n = 0;
     for (const ws of this.workspaces()) {
       if (workspaceOptedOut(ws)) continue;
       const outbox = this.outboxes.get(ws.id);
-      for (const kind of ENGINE_KINDS) {
-        if (ws.store.syncMeta.get(backfillKey(kind)) === 'done') continue;
-        const ids = kind === 'workspace' ? [syncWorkspaceId(ws)] : [];
-        if (kind !== 'workspace') {
+      const rows = rowsOf(ws);
+      for (const step of steps) {
+        if (ws.store.syncMeta.get(backfillKey(step.key)) === 'done') continue;
+        const ids = step.kind === 'workspace' ? [syncWorkspaceId(ws)] : [];
+        if (step.kind !== 'workspace') {
           for (let offset = 0; ; offset += 500) {
-            const page = ws.store.syncRows.listIds(kind, { limit: 500, offset });
+            const page = rows.listIds(step.kind, { limit: 500, offset, ...(step.since ? { since: step.since } : {}), ...(step.before ? { before: step.before } : {}) });
             ids.push(...page);
             if (page.length < 500) break;
           }
         }
         for (const id of ids) {
-          if (ws.store.syncItems.get(kind, id)) continue;
+          if (ws.store.syncItems.get(step.kind, id) || ws.store.syncOutbox.get(step.kind, id)) continue;
           // The queue drains oldest dirty_at first: newer items get earlier stamps.
-          const at = new Date(base + n).toISOString();
+          const stamp = new Date(base + n).toISOString();
           n += 1;
-          if (outbox) outbox.mark(kind, id, at);
-          else ws.store.syncOutbox.markDirty(kind, id, at);
+          if (outbox) outbox.mark(step.kind, id, stamp);
+          else ws.store.syncOutbox.markDirty(step.kind, id, stamp);
           total += 1;
         }
-        ws.store.syncMeta.set(backfillKey(kind), 'done');
+        ws.store.syncMeta.set(backfillKey(step.key), 'done');
       }
     }
     let remaining = 0;

@@ -39,6 +39,7 @@ import {
 } from '@harness/core';
 import { JobMoveError, type Store } from '@harness/store';
 import type { EventBus } from './bus.js';
+import { isFromSync } from './bus.js';
 import { LOCAL_TOOL_SERVER, type Orchestrator } from './orchestrator.js';
 import { log } from './logger.js';
 import { stepsOrRefuse } from './routineService.js';
@@ -68,6 +69,7 @@ export class JobService {
     private readonly orchestrator: Orchestrator,
   ) {
     this.off = bus.onAny((event, data) => {
+      if (isFromSync(data)) return; // Work done on another computer (account sync): not this one's to act on.
       if (event === 'run.updated') this.onRun((data as { run: Run }).run);
     });
   }

@@ -45,6 +45,7 @@ import {
 } from '@harness/core';
 import type { Store as WorkspaceStore } from '@harness/store';
 import type { EventBus } from './bus.js';
+import { isFromSync } from './bus.js';
 import { log } from './logger.js';
 
 interface Prefs {
@@ -166,6 +167,7 @@ export class FirstAnswerService {
   /** Every workspace's finished runs: the moment a first answer can appear. */
   attach(bus: EventBus): () => void {
     return bus.onAny((event, data) => {
+      if (isFromSync(data)) return; // Work done on another computer (account sync): not this one's to act on.
       if (event === 'run.updated' && (data as { run?: { status?: string } }).run?.status === 'done') void this.maybeSend();
     });
   }

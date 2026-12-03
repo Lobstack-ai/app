@@ -449,7 +449,9 @@ describe('account sync: several devices, one account', () => {
     void trig;
 
     const first = await a.engine.backfill();
-    expect(first.total).toBe(1 + 1 + 1 + 1 + 1 + 230); // workspace, agent, channel, trigger, thread, messages
+    // The agent, channel and thread were already marked by their events; backfill adds the rest.
+    expect(first.total).toBe(1 + 1 + 230); // workspace, trigger, messages
+    expect(first.remaining).toBe(235);
     server.failWritesAfter = 100;
     await a.engine.push().catch(() => undefined);
     expect(server.items.size - 1).toBe(100); // less the keyring
@@ -538,7 +540,7 @@ describe('account sync: several devices, one account', () => {
     track(a);
     const off = new (a.engine.constructor as typeof import('./engine.js').AccountSync)({
       enabled: false,
-      host: { ids: () => [], get: () => undefined, create: () => '', meta: a.ws.store.syncMeta },
+      host: { ids: () => [], get: () => undefined, create: () => '', account: a.ws.store },
       transport: server.transport('devA'),
       keys: a.accountKeys,
     });

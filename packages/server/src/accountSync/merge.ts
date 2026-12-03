@@ -14,7 +14,6 @@
 import { createHash } from 'node:crypto';
 import {
   SYNC_LWW_FIELDS,
-  canonicalJson,
   compareAllowlist,
   compareApproval,
   compareBudget,
@@ -43,14 +42,31 @@ export function lwwFields(kind: SyncLwwKind): readonly string[] {
   return SYNC_LWW_FIELDS[kind];
 }
 
+/**
+ * A stable string for comparing values: keys sorted, undefined dropped.
+ * Not core's canonicalJson, which refuses non-integers: bodies carry dollars
+ * as floats (see wire.ts).
+ */
+export function stableJson(v: unknown): string {
+  const norm = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(norm);
+    if (x && typeof x === 'object') {
+      const o = x as Record<string, unknown>;
+      return Object.fromEntries(Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => [k, norm(o[k])]));
+    }
+    return x;
+  };
+  return JSON.stringify(norm(v) ?? null);
+}
+
 export function sameValue(a: unknown, b: unknown): boolean {
-  return canonicalJson(a ?? null) === canonicalJson(b ?? null);
+  return stableJson(a ?? null) === stableJson(b ?? null);
 }
 
 /** SHA-256 of the body without its field versions: what changed, not when. */
 export function contentHash(body: Body): string {
   const { fv: _fv, ...rest } = body;
-  return createHash('sha256').update(canonicalJson(rest)).digest('hex');
+  return createHash('sha256').update(stableJson(rest)).digest('hex');
 }
 
 type Stamp = [number, string];

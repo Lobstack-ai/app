@@ -31,4 +31,25 @@ export class EventBus {
   }
 }
 
+/*
+ * Events that come from account sync (accountSync/sources.ts) rather than
+ * from work done here: a run that ran on another computer, an agent edited
+ * on another one. The window shows them like any other; automation does not
+ * act on them (a run_failed trigger, spend, learning, notices), because that
+ * work is the other computer's. Marked on the payload object, so the wire
+ * format and EventPayloads stay as they are.
+ */
+const fromSync = new WeakSet<object>();
+
+/** Mark a payload as coming from account sync. Returns it. */
+export function markFromSync<T extends object>(payload: T): T {
+  fromSync.add(payload);
+  return payload;
+}
+
+/** True for a payload account sync emitted. Listeners that start work skip these. */
+export function isFromSync(payload: unknown): boolean {
+  return typeof payload === 'object' && payload !== null && fromSync.has(payload);
+}
+
 export type { Handler };

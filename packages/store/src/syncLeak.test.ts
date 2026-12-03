@@ -65,6 +65,7 @@ const LOCAL_ONLY_TABLES: Record<string, string> = {
   sync_item: 'sync bookkeeping',
   sync_meta: 'sync bookkeeping',
   sync_outbox: 'sync bookkeeping',
+  sync_parked: 'sync bookkeeping: sealed envelopes waiting to apply',
   thread_session: 'spec §3.1: engine sessions are engine-local',
   tool_call: 'spec §10.2: raw tool inputs and outputs stay on the computer',
   trigger_event: 'spec §3.1: trigger events and injections stay local',

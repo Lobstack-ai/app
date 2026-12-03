@@ -142,6 +142,13 @@ export class FakeAccountServer {
     for (const w of [...this.waiters]) w();
   }
 
+  /** Per device: keyring versions from this one on are left out of /keyring (the feed still shows the newest). */
+  private readonly keyringHidden = new Map<string, number>();
+
+  hideKeyringFrom(deviceId: string, version: number): void {
+    this.keyringHidden.set(deviceId, version);
+  }
+
   /** Serve one device a different keyring chain (and wraps) from `fromVersion` on. */
   lieInKeyring(deviceId: string, versions: SyncKeyringVersion[], wraps: FakeWrap[]): void {
     this.keyringLies.set(deviceId, versions);
@@ -230,7 +237,8 @@ export class FakeAccountServer {
         check();
         const lie = this.keyringLies.get(deviceId);
         const all = lie ? [...this.keyringVersions.filter((v) => !lie.some((l) => l.version === v.version)), ...lie].sort((a, b) => a.version - b.version) : this.keyringVersions;
-        return { versions: all.filter((v) => v.version > since).slice(0, 100) };
+        const hidden = this.keyringHidden.get(deviceId) ?? Infinity;
+        return { versions: all.filter((v) => v.version > since && v.version < hidden).slice(0, 100) };
       },
     };
   }

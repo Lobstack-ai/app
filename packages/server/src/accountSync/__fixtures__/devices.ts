@@ -88,8 +88,8 @@ function buildDevice(
         workspaces.set(id, openWs(base.dir, id, name));
         return id;
       },
-      get meta() {
-        return first().store.syncMeta;
+      get account() {
+        return first().store;
       },
     },
     transport: server.transport(base.id),

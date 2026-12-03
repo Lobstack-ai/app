@@ -19,6 +19,7 @@
 import { localDay, nowIso, type EventName, type EventPayloads, type Id } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
+import { isFromSync } from './bus.js';
 import { log } from './logger.js';
 
 const SWEEP_MS = 15 * 60_000;
@@ -73,6 +74,7 @@ export class LearningService {
   }
 
   private on(event: EventName, data: unknown): void {
+    if (isFromSync(data)) return; // Work done on another computer (account sync): not this one's to act on.
     switch (event) {
       case 'run.updated': {
         const { run } = data as EventPayloads['run.updated'];

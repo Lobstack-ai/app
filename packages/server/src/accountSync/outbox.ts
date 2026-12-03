@@ -14,6 +14,7 @@
  */
 import type { EventName } from '@harness/core';
 import type { SyncAppliedKind } from '@harness/store';
+import { isFromSync } from '../bus.js';
 import { syncWorkspaceId, workspaceOptedOut, type AccountSyncWorkspace } from './sources.js';
 
 /** A streaming item is marked at most this often. */
@@ -113,7 +114,8 @@ export class Outbox {
   }
 
   private onEvent(event: EventName, data: unknown): void {
-    if (workspaceOptedOut(this.ws)) return;
+    // What sync itself applied is never sent back (the `quiet` check is the second guard).
+    if (isFromSync(data) || workspaceOptedOut(this.ws)) return;
     if (event === 'memory.changed') {
       this.rescanMemory();
       return;

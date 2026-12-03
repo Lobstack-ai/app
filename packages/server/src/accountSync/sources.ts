@@ -9,8 +9,8 @@
  * change the same way as a local one.
  */
 import type { SyncSources } from '@harness/core';
-import type { Store, SyncAppliedKind, SyncItemState, SyncRowSet } from '@harness/store';
-import type { EventBus } from '../bus.js';
+import { accountSyncStore, type Store, type SyncAppliedKind, type SyncItemState, type SyncRowSet, type SyncRowsRepo } from '@harness/store';
+import { markFromSync, type EventBus } from '../bus.js';
 import type { LastSynced } from './merge.js';
 
 export interface AccountSyncWorkspace {
@@ -41,7 +41,12 @@ export const META_WORKSPACE_OFF = 'account.off';
  * made its own.
  */
 export function syncWorkspaceId(ws: AccountSyncWorkspace): string {
-  return ws.store.syncMeta.get(META_WORKSPACE_SYNC_ID) ?? ws.store.syncRows.workspaceRowId();
+  return ws.store.syncMeta.get(META_WORKSPACE_SYNC_ID) ?? rowsOf(ws).workspaceRowId();
+}
+
+/** The engine's row access for a workspace (store `accountSyncStore`; not on `Store`). */
+export function rowsOf(ws: AccountSyncWorkspace): SyncRowsRepo {
+  return accountSyncStore(ws.store).rows;
 }
 
 export function workspaceOptedOut(ws: AccountSyncWorkspace): boolean {
@@ -68,11 +73,11 @@ export function readSource<K extends SyncAppliedKind>(
   const k = kind as SyncAppliedKind;
   if (k === 'workspace') {
     if (localId !== wsId) return undefined;
-    const r = store.syncRows.read('workspace', store.syncRows.workspaceRowId());
+    const r = rowsOf(ws).read('workspace', rowsOf(ws).workspaceRowId());
     if (!r) return undefined;
     return { workspaceId: wsId, workspace: { ...r.workspace, id: wsId }, fv: {} } as SyncSources[K];
   }
-  const rows = store.syncRows.read(k, localId);
+  const rows = rowsOf(ws).read(k, localId);
   if (!rows) return undefined;
   switch (k) {
     case 'agent': {
@@ -103,7 +108,8 @@ export function readSource<K extends SyncAppliedKind>(
     }
     case 'run': {
       const r = rows as SyncRowSet['run'];
-      return { workspaceId: wsId, run: r.run, steps: r.steps, runnerDeviceId: opts.me } as SyncSources[K];
+      // The runner is the device it ran on: this one, unless it arrived from another (run.synced_from).
+      return { workspaceId: wsId, run: r.run, steps: r.steps, runnerDeviceId: r.syncedFrom ?? opts.me } as SyncSources[K];
     }
     case 'artifact':
       return { workspaceId: wsId, artifact: (rows as SyncRowSet['artifact']).artifact, blobRef: null } as SyncSources[K];
@@ -118,13 +124,13 @@ export function readSource<K extends SyncAppliedKind>(
 }
 
 /** A decoded source back to this workspace's rows: local workspace ids, and local connector and skill ids for kinds and slugs. */
-export function rowsFor<K extends SyncAppliedKind>(ws: AccountSyncWorkspace, kind: K, source: SyncSources[K]): SyncRowSet[K] {
+export function rowsFor<K extends SyncAppliedKind>(ws: AccountSyncWorkspace, kind: K, source: SyncSources[K], me: string): SyncRowSet[K] {
   const { store } = ws;
   const k = kind as SyncAppliedKind;
   switch (k) {
     case 'workspace': {
       const s = source as SyncSources['workspace'];
-      return { workspace: { ...s.workspace, id: store.syncRows.workspaceRowId() } } as SyncRowSet[K];
+      return { workspace: { ...s.workspace, id: rowsOf(ws).workspaceRowId() } } as SyncRowSet[K];
     }
     case 'agent': {
       const s = source as SyncSources['agent'];
@@ -142,13 +148,13 @@ export function rowsFor<K extends SyncAppliedKind>(ws: AccountSyncWorkspace, kin
     }
     case 'run': {
       const s = source as SyncSources['run'];
-      return { run: s.run, steps: s.steps } as SyncRowSet[K];
+      return { run: s.run, steps: s.steps, syncedFrom: s.runnerDeviceId === me ? null : s.runnerDeviceId } as SyncRowSet[K];
     }
     case 'artifact':
       return { artifact: (source as SyncSources['artifact']).artifact } as SyncRowSet[K];
     case 'memory': {
       const m = { ...(source as SyncSources['memory']).memory };
-      if (m.scope === 'workspace') m.scope_id = store.syncRows.workspaceRowId();
+      if (m.scope === 'workspace') m.scope_id = rowsOf(ws).workspaceRowId();
       return { memory: m } as SyncRowSet[K];
     }
     case 'channel':
@@ -168,7 +174,15 @@ export function localIdOf(kind: SyncAppliedKind, body: Record<string, unknown>):
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
-/** Write a received item and fire the events a local change would. */
+/**
+ * Write a received item and fire the events a local change would, each
+ * payload marked `fromSync` (bus.ts): the window shows them, automation
+ * (triggers, spend, learning, notices) leaves them to the computer the work
+ * happened on. Phase 1 spec §5.2 step 4 says "through the store
+ * repositories, so the existing events fire": the write goes through the
+ * store's sync repository (no SQL here), and the events are fired here, by
+ * hand, because the store's repositories fire none themselves.
+ */
 export function applyRows<K extends SyncAppliedKind>(
   ws: AccountSyncWorkspace,
   kind: K,
@@ -176,18 +190,18 @@ export function applyRows<K extends SyncAppliedKind>(
   record: SyncItemState,
 ): 'applied' | 'rollback' {
   const k = kind as SyncAppliedKind;
-  const rowId = k === 'workspace' ? ws.store.syncRows.workspaceRowId() : record.localId;
-  const existed = ws.store.syncRows.read(k, rowId) !== undefined;
-  const result = ws.store.syncRows.apply(kind, rows, record);
+  const rowId = k === 'workspace' ? rowsOf(ws).workspaceRowId() : record.localId;
+  const existed = rowsOf(ws).read(k, rowId) !== undefined;
+  const result = rowsOf(ws).apply(kind, rows, record);
   if (result === 'applied') emitApplied(ws, k, record.localId, existed);
   return result;
 }
 
 export function removeRows(ws: AccountSyncWorkspace, kind: SyncAppliedKind, record: SyncItemState): 'applied' | 'rollback' {
-  const result = ws.store.syncRows.remove(kind, record.localId, record);
+  const result = rowsOf(ws).remove(kind, record.localId, record);
   if (result !== 'applied') return result;
-  if (kind === 'routine') ws.bus.emit('routine.removed', { routineId: record.localId });
-  if (kind === 'trigger') ws.bus.emit('trigger.removed', { triggerId: record.localId });
+  if (kind === 'routine') ws.bus.emit('routine.removed', markFromSync({ routineId: record.localId }));
+  if (kind === 'trigger') ws.bus.emit('trigger.removed', markFromSync({ triggerId: record.localId }));
   return result;
 }
 
@@ -199,49 +213,49 @@ function emitApplied(ws: AccountSyncWorkspace, kind: SyncAppliedKind, localId: s
       return;
     case 'agent': {
       const bot = store.bots.get(localId);
-      if (bot) bus.emit('bot.updated', { bot });
+      if (bot) bus.emit('bot.updated', markFromSync({ bot }));
       return;
     }
     case 'channel': {
       const channel = store.channels.get(localId);
-      if (channel) bus.emit('channel.updated', { channel });
+      if (channel) bus.emit('channel.updated', markFromSync({ channel }));
       return;
     }
     case 'thread': {
       const thread = store.threads.get(localId);
-      if (thread) bus.emit('thread.updated', { thread });
+      if (thread) bus.emit('thread.updated', markFromSync({ thread }));
       return;
     }
     case 'message': {
       const message = store.messages.get(localId);
       if (!message) return;
-      if (existed) bus.emit('message.updated', { message });
-      else bus.emit('message.created', { message, attachments: store.attachments.listByMessage(localId) });
+      if (existed) bus.emit('message.updated', markFromSync({ message }));
+      else bus.emit('message.created', markFromSync({ message, attachments: store.attachments.listByMessage(localId) }));
       return;
     }
     case 'run': {
       const run = store.runs.get(localId);
-      if (run) bus.emit('run.updated', { run });
+      if (run) bus.emit('run.updated', markFromSync({ run }));
       return;
     }
     case 'artifact': {
       const artifact = store.artifacts.get(localId);
-      if (artifact && !existed) bus.emit('artifact.created', { artifact });
+      if (artifact && !existed) bus.emit('artifact.created', markFromSync({ artifact }));
       return;
     }
     case 'memory': {
       const item = store.memory.get(localId);
-      if (item) bus.emit('memory.changed', { scope: item.scope, scopeId: item.scopeId });
+      if (item) bus.emit('memory.changed', markFromSync({ scope: item.scope, scopeId: item.scopeId }));
       return;
     }
     case 'routine': {
       const routine = store.routines.get(localId);
-      if (routine) bus.emit('routine.updated', { routine });
+      if (routine) bus.emit('routine.updated', markFromSync({ routine }));
       return;
     }
     case 'trigger': {
       const trigger = store.triggers.get(localId);
-      if (trigger) bus.emit('trigger.updated', { trigger });
+      if (trigger) bus.emit('trigger.updated', markFromSync({ trigger }));
       return;
     }
   }

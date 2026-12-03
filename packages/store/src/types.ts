@@ -695,6 +695,11 @@ export interface SyncItemState {
   fieldVersions: SyncFieldVersions;
   /** The newest version seen is a tombstone. The row stays so older versions are still refused. */
   deleted: boolean;
+  /**
+   * Append-only kinds: the device that first wrote the item (migration 59).
+   * Set once; a later record never changes it. Null or absent when unknown.
+   */
+  writer?: string | null;
 }
 
 export interface SyncItemRepo {
@@ -724,7 +729,8 @@ export interface SyncRowSet {
   channel: { channel: SyncChannelCols };
   thread: { thread: SyncThreadCols };
   message: { message: SyncMessageCols; attachments: SyncAttachmentCols[] };
-  run: { run: SyncRunCols; steps: SyncStepCols[] };
+  /** `syncedFrom`: the device the run ran on, when not this one (run.synced_from, migration 59). */
+  run: { run: SyncRunCols; steps: SyncStepCols[]; syncedFrom: string | null };
   artifact: { artifact: SyncArtifactCols };
   memory: { memory: SyncMemoryCols };
   routine: { routine: SyncRoutineCols };
@@ -749,8 +755,39 @@ export interface SyncRowsRepo {
   apply<K extends SyncAppliedKind>(kind: K, rows: SyncRowSet[K], record: SyncItemState): 'applied' | 'rollback';
   /** A tombstone: removes a routine or trigger, and records the deleted version, in one transaction. */
   remove(kind: SyncAppliedKind, localId: string, record: SyncItemState): 'applied' | 'rollback';
-  /** Ids of one kind, newest first (spec §5.4 backfill). */
-  listIds(kind: SyncAppliedKind, opts: { limit: number; offset: number }): string[];
+  /**
+   * Ids of one kind, newest first (spec §5.4 backfill). `since`/`before`
+   * bound the kind's time column (created, last active, started), so
+   * backfill can send the last 90 days before older history.
+   */
+  listIds(kind: SyncAppliedKind, opts: { limit: number; offset: number; since?: string; before?: string }): string[];
+}
+
+/** Items waiting to be applied (migration 59): the sealed envelope as it came, one row per item. */
+export interface SyncParkedEntry {
+  sid: string;
+  version: number;
+  envelopeJson: string;
+  parkedAt: string;
+}
+
+export interface SyncParkedRepo {
+  /** Keep an item for later. A newer version replaces an older one; an older one is ignored. False when ignored or full. */
+  park(entry: SyncParkedEntry, max: number): 'parked' | 'older' | 'full';
+  /** Oldest first. */
+  list(limit: number): SyncParkedEntry[];
+  /** Dealt with: remove it, unless a newer version was parked meanwhile. */
+  remove(sid: string, version: number): boolean;
+  count(): number;
+}
+
+/**
+ * Account sync's handle on a store (store.ts `accountSyncStore`): row access
+ * and parked items. Not on `Store`, so nothing but the engine reaches it.
+ */
+export interface AccountSyncStoreHandle {
+  rows: SyncRowsRepo;
+  parked: SyncParkedRepo;
 }
 
 /** Small named values: the feed cursor and the like. Never keys. Reserved keys (SYNC_META_RESERVED_KEYS) can be read but not set or deleted. */
@@ -1299,7 +1336,6 @@ export interface Store {
   readonly syncOutbox: SyncOutboxRepo;
   readonly syncItems: SyncItemRepo;
   readonly syncMeta: SyncMetaRepo;
-  readonly syncRows: SyncRowsRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */

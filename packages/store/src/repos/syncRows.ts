@@ -63,7 +63,15 @@ export function makeSyncRowsRepo(db: Database, workspaceId: string, items: SyncI
    * `insertOnly` fills what the row needs to exist here and is never changed
    * by a later version; `always` is local bookkeeping written either way.
    */
-  function upsert(table: string, row: Record<string, unknown>, insertOnly: Record<string, unknown> = {}, always: Record<string, unknown> = {}): void {
+  function upsert(
+    table: string,
+    allowed: readonly string[],
+    row: Record<string, unknown>,
+    insertOnly: Record<string, unknown> = {},
+    always: Record<string, unknown> = {},
+  ): void {
+    // Only allow-listed columns come from an item; the local ones are named here, never by the caller's row.
+    for (const c of Object.keys(row)) if (!allowed.includes(c)) throw new Error(`${table}.${c} is not an allow-listed column`);
     const all = { ...insertOnly, ...always, ...row };
     const names = Object.keys(all);
     const updates = [...Object.keys(row), ...Object.keys(always)].filter((c) => c !== 'id' && c !== 'created_at');
@@ -101,10 +109,11 @@ export function makeSyncRowsRepo(db: Database, workspaceId: string, items: SyncI
         return { message, attachments };
       }
       case 'run': {
-        const run = one<SyncRunCols>('run', cols('run', 'run'), id);
-        if (!run) return undefined;
+        const row = one<SyncRunCols & { synced_from: string | null }>('run', cols('run', 'run'), id, ['synced_from']);
+        if (!row) return undefined;
+        const { synced_from, ...run } = row;
         const steps = prep(`SELECT ${cols('run', 'step').join(', ')} FROM step WHERE run_id = ? ORDER BY ordinal ASC, id ASC`).all(id) as SyncStepCols[];
-        return { run, steps };
+        return { run, steps, syncedFrom: synced_from };
       }
       case 'artifact': {
         const artifact = one<SyncArtifactCols>('artifact', cols('artifact', 'artifact'), id);
@@ -135,7 +144,7 @@ export function makeSyncRowsRepo(db: Database, workspaceId: string, items: SyncI
       }
       case 'agent': {
         const r = rows as SyncRowSet['agent'];
-        upsert('bot', { ...r.bot }, { workspace_id: workspaceId }, {
+        upsert('bot', cols('agent', 'bot'), { ...r.bot }, { workspace_id: workspaceId }, {
           connector_ids: JSON.stringify(r.connectorIds),
           skill_ids: JSON.stringify(r.skillIds),
           updated_at: now,
@@ -143,40 +152,41 @@ export function makeSyncRowsRepo(db: Database, workspaceId: string, items: SyncI
         return;
       }
       case 'channel':
-        upsert('channel', { ...(rows as SyncRowSet['channel']).channel }, { workspace_id: workspaceId });
+        upsert('channel', cols('channel', 'channel'), { ...(rows as SyncRowSet['channel']).channel }, { workspace_id: workspaceId });
         return;
       case 'thread':
-        upsert('thread', { ...(rows as SyncRowSet['thread']).thread });
+        upsert('thread', cols('thread', 'thread'), { ...(rows as SyncRowSet['thread']).thread });
         return;
       case 'message': {
         const r = rows as SyncRowSet['message'];
-        upsert('message', { ...r.message });
+        upsert('message', cols('message', 'message'), { ...r.message });
         for (const a of r.attachments) {
           if (a.message_id !== r.message.id) throw new Error('an attachment of another message');
-          upsert('attachment', { ...a });
+          upsert('attachment', cols('message', 'attachment'), { ...a });
         }
         return;
       }
       case 'run': {
         const r = rows as SyncRowSet['run'];
-        upsert('run', { ...r.run });
+        // Which device the run ran on, written in the same transaction as the run (never NULL for a synced run).
+        upsert('run', cols('run', 'run'), { ...r.run }, {}, { synced_from: r.syncedFrom });
         for (const s of r.steps) {
           if (s.run_id !== r.run.id) throw new Error('a step of another run');
-          upsert('step', { ...s });
+          upsert('step', cols('run', 'step'), { ...s });
         }
         return;
       }
       case 'artifact':
-        upsert('artifact', { ...(rows as SyncRowSet['artifact']).artifact });
+        upsert('artifact', cols('artifact', 'artifact'), { ...(rows as SyncRowSet['artifact']).artifact });
         return;
       case 'memory':
-        upsert('memory_item', { ...(rows as SyncRowSet['memory']).memory }, {}, { updated_at: now });
+        upsert('memory_item', cols('memory', 'memory_item'), { ...(rows as SyncRowSet['memory']).memory }, {}, { updated_at: now });
         return;
       case 'routine':
-        upsert('routine', { ...(rows as SyncRowSet['routine']).routine });
+        upsert('routine', cols('routine', 'routine'), { ...(rows as SyncRowSet['routine']).routine });
         return;
       case 'trigger':
-        upsert('trigger', { ...(rows as SyncRowSet['trigger']).trigger }, { secret_ref: '' });
+        upsert('trigger', cols('trigger', 'trigger'), { ...(rows as SyncRowSet['trigger']).trigger }, { secret_ref: '' });
         return;
     }
   }
@@ -186,18 +196,18 @@ export function makeSyncRowsRepo(db: Database, workspaceId: string, items: SyncI
     artifact: 'artifact', memory: 'memory_item', routine: 'routine', trigger: 'trigger',
   };
 
-  /** Newest first, for backfill (spec §5.4). */
-  const ORDER: Record<SyncAppliedKind, string> = {
-    workspace: 'created_at DESC',
-    agent: 'created_at DESC',
-    channel: 'created_at DESC',
-    thread: 'last_active_at DESC',
-    message: 'created_at DESC',
-    run: 'started_at DESC',
-    artifact: 'created_at DESC',
-    memory: 'created_at DESC',
-    routine: 'created_at DESC',
-    trigger: 'created_at DESC',
+  /** The time column backfill orders by, newest first (spec §5.4). */
+  const TIME: Record<SyncAppliedKind, string> = {
+    workspace: 'created_at',
+    agent: 'created_at',
+    channel: 'created_at',
+    thread: 'last_active_at',
+    message: 'created_at',
+    run: 'started_at',
+    artifact: 'created_at',
+    memory: 'created_at',
+    routine: 'created_at',
+    trigger: 'created_at',
   };
 
   const applyTx = db.transaction((kind: SyncAppliedKind, rows: SyncRowSet[SyncAppliedKind], record: SyncItemState) => {
@@ -234,11 +244,18 @@ export function makeSyncRowsRepo(db: Database, workspaceId: string, items: SyncI
     },
     listIds(kind, opts) {
       if (kind === 'workspace') return opts.offset > 0 ? [] : [workspaceId];
-      const where = kind === 'memory' ? "WHERE scope IN ('bot', 'workspace')" : '';
-      return (prep(`SELECT id FROM ${TABLE[kind]} ${where} ORDER BY ${ORDER[kind]}, id ASC LIMIT ? OFFSET ?`).all(
-        Math.max(0, Math.floor(opts.limit)),
-        Math.max(0, Math.floor(opts.offset)),
-      ) as { id: string }[]).map((r) => r.id);
+      const t = TIME[kind];
+      const where = [
+        kind === 'memory' ? "scope IN ('bot', 'workspace')" : '1 = 1',
+        `(@since IS NULL OR ${t} >= @since)`,
+        `(@before IS NULL OR ${t} < @before)`,
+      ].join(' AND ');
+      return (prep(`SELECT id FROM ${TABLE[kind]} WHERE ${where} ORDER BY ${t} DESC, id ASC LIMIT @limit OFFSET @offset`).all({
+        since: opts.since ?? null,
+        before: opts.before ?? null,
+        limit: Math.max(0, Math.floor(opts.limit)),
+        offset: Math.max(0, Math.floor(opts.offset)),
+      }) as { id: string }[]).map((r) => r.id);
     },
   };
 }

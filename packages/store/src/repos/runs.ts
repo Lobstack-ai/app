@@ -20,7 +20,8 @@ export function makeRunRepo(db: Database): RunRepo {
     'SELECT * FROM run WHERE thread_id = ? ORDER BY started_at ASC, rowid ASC',
   );
   const selectActive = db.prepare(
-    `SELECT * FROM run WHERE status IN ('running', 'awaiting_approval') ORDER BY started_at ASC`,
+    // A run that ran on another computer (account sync, migration 59) is not active here.
+    `SELECT * FROM run WHERE status IN ('running', 'awaiting_approval') AND synced_from IS NULL ORDER BY started_at ASC`,
   );
   const insert = db.prepare(
     `INSERT INTO run (id, message_id, thread_id, bot_id, status, prompt, error,
@@ -58,10 +59,11 @@ export function makeRunRepo(db: Database): RunRepo {
     `SELECT * FROM run WHERE bot_id = ? AND dry_run = 0 AND ended_at IS NOT NULL
       ORDER BY started_at DESC, rowid DESC LIMIT ?`,
   );
-  const spendByBotStmt = db.prepare('SELECT bot_id AS botId, cost_usd AS usd FROM run WHERE started_at >= ?');
+  /* Spend is this computer's: a run that ran on another one (synced_from) is counted there. */
+  const spendByBotStmt = db.prepare('SELECT bot_id AS botId, cost_usd AS usd FROM run WHERE started_at >= ? AND synced_from IS NULL');
 
   const spendSinceStmt = db.prepare(
-    'SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM run WHERE started_at >= ?',
+    'SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM run WHERE started_at >= ? AND synced_from IS NULL',
   );
   const finishedSinceStmt = db.prepare(
     `SELECT * FROM run
@@ -101,6 +103,7 @@ export function makeRunRepo(db: Database): RunRepo {
         AND (@bot_id IS NULL OR r.bot_id = @bot_id)
         AND (@status IS NULL OR r.status = @status)
         AND (@no_client = 0 OR r.client IS NULL)
+        AND r.synced_from IS NULL
       ORDER BY r.started_at DESC, r.rowid DESC`,
   );
   const clientsStmt = db.prepare(
