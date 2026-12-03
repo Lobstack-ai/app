@@ -628,24 +628,41 @@ export interface MilestoneRepo {
 export interface SyncOutboxEntry {
   kind: SyncBodyKind;
   localId: string;
-  /** When it first became dirty. The queue is oldest first. */
+  /** When it first became dirty. Among items with as many failures, the queue is oldest first. */
   dirtyAt: string;
-  /** Moves on every mark; `done` clears only the rev it pushed. */
+  /** Set anew on every mark, from a counter that never goes back; `done` and `failed` act only on the rev they read. */
   rev: number;
+  /** Failed pushes since the item last changed. */
   attempts: number;
   lastError: string | null;
+  /** Not drained before this (backoff after a failure); null is due now. */
+  nextAttemptAt: string | null;
 }
 
-/** Items with a change not yet pushed. */
+/**
+ * Items with a change not yet pushed. Assumes ONE draining worker per
+ * workspace database: `drain` claims nothing, so two workers would push the
+ * same item twice (harmless to the data, wasteful on the wire).
+ */
 export interface SyncOutboxRepo {
-  /** Mark an item dirty. Idempotent: one row per item, keeping its place in the queue. */
+  /**
+   * Mark an item dirty. Idempotent: one row per item, keeping its place in the
+   * queue. A new change gets a new rev and clears the failure count and
+   * backoff, so an item that hit `maxAttempts` drains again once it is edited.
+   */
   markDirty(kind: SyncBodyKind, localId: string, at?: string): void;
-  /** Up to `limit` entries, oldest first, skipping those failed `maxAttempts` times or more. Claims nothing. */
-  drain(limit: number, opts?: { maxAttempts?: number }): SyncOutboxEntry[];
+  /**
+   * Up to `limit` entries that are due at `now`, fewest failures first, then
+   * oldest. Skips entries that failed `maxAttempts` times or more. Claims nothing.
+   */
+  drain(limit: number, opts?: { maxAttempts?: number; now?: string }): SyncOutboxEntry[];
   /** Pushed. Removes the entry unless it was marked again since `rev` was read. True when removed. */
   done(kind: SyncBodyKind, localId: string, rev: number): boolean;
-  /** A push failed: count it and keep the reason. */
-  failed(kind: SyncBodyKind, localId: string, error: string): void;
+  /**
+   * The push of `rev` failed: count it, keep the reason, and hold the entry
+   * back by `syncOutboxBackoffMs`. A no-op (false) if the item changed since.
+   */
+  failed(kind: SyncBodyKind, localId: string, rev: number, error: string, at?: string): boolean;
   get(kind: SyncBodyKind, localId: string): SyncOutboxEntry | undefined;
   count(): number;
 }
@@ -661,19 +678,21 @@ export interface SyncItemState {
   /** Hash of the body last written or applied, to skip pushing what did not change. */
   hash: string;
   fieldVersions: SyncFieldVersions;
+  /** The newest version seen is a tombstone. The row stays so older versions are still refused. */
+  deleted: boolean;
 }
 
 export interface SyncItemRepo {
   get(kind: SyncBodyKind, localId: string): SyncItemState | undefined;
   bySid(sid: string): SyncItemState | undefined;
   /**
-   * Record a version as applied (pulled) or accepted (pushed). Never goes
-   * backwards: a version below the one recorded is a rollback (spec §1,
-   * guarantee 3) and is refused with false. The same version again is
-   * accepted. Throws if `sid` already belongs to another item.
+   * Record a version as applied (pulled) or accepted (pushed), tombstones
+   * included (`deleted: true`). Never goes backwards: a version below the one
+   * recorded is a rollback (spec §1, guarantee 3) and is refused with false,
+   * even after a delete. The same version again is accepted. Throws if `sid`
+   * already belongs to another item. There is no hard delete on purpose.
    */
   recordApplied(state: SyncItemState): boolean;
-  remove(kind: SyncBodyKind, localId: string): boolean;
 }
 
 /** Small named values: the feed cursor and the like. Never keys. */

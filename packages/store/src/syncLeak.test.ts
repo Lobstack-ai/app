@@ -129,7 +129,8 @@ const WS = 'ws_0000000000000000000a';
 const DEV = '7b0c1f1e-2a3b-4c5d-8e9f-0a1b2c3d4e5f';
 const SHA = 'a'.repeat(64);
 const FV: [number, string] = [1_765_000_000_000, DEV];
-const BLOB = { id: 'blob_1', key: 'S2V5', n: 1, bytes: 10, sha256Plain: SHA, mediaType: 'image/png' };
+/* As crypto.ts (#309) writes one: base64url digests, a 32-byte key and a 16-byte salt. */
+const BLOB = { id: 'B'.repeat(43), key: 'K'.repeat(42) + 'A', salt: 'S'.repeat(21) + 'A', n: 1, bytes: 10, sha256Plain: 'P'.repeat(43), mediaType: 'image/png' };
 
 const CARD: RelayCard = {
   v: 1, approvalId: 'apr_1', requestId: 'req_1', runId: 'run_1', botName: 'Ada', kind: 'shell', heading: 'Run the tests',
@@ -335,6 +336,54 @@ describe('sync leak test: markers', () => {
     const file = { ...src, artifact: { ...src.artifact, kind: 'file', uri: 'LEAK:/Users/me/report.pdf' } };
     expect(JSON.stringify(encodeSyncItem('artifact', widenSource(db, 'artifact', file)))).not.toMatch(/LEAK:/);
     expect(encodeSyncItem('artifact', src).url).toBe('https://ci.example/job/1');
+  });
+
+  /*
+   * The allow-listed JSON columns are the one place a row could smuggle
+   * structure in. Each body is strict all the way down, so a marker field or a
+   * secret-looking key inside one is refused, never carried.
+   */
+  it.each([
+    ['routine', 'steps_json', JSON.stringify([{ id: 's1', title: 'T', instructionMd: 'Do it.', botId: null, toolAllowlist: null, approval: null, onlyIf: null, forEach: null, leak: 'LEAK:steps' }])],
+    ['routine', 'steps_json', JSON.stringify([{ id: 's1', title: 'T', instructionMd: 'Do it.', botId: null, toolAllowlist: null, approval: null, onlyIf: null, forEach: null, githubToken: 'LEAK:token' }])],
+    ['trigger', 'filter_json', JSON.stringify({ match: 'all', conditions: [{ field: 'x', op: 'equals', value: 'y', leak: 'LEAK:filter' }] })],
+    ['trigger', 'filter_json', JSON.stringify({ match: 'all', conditions: [], client_secret: 'LEAK:secret' })],
+    ['agent', 'model_policy', JSON.stringify({ primary: 'gpt-5', light: 'gpt-5-mini', apiKey: 'LEAK:key' })],
+    ['agent', 'tools_off', JSON.stringify([{ secret: 'LEAK:nested' }])],
+  ] as const)('refuses a %s whose %s carries extra fields', (kind, column, json) => {
+    const src = fixtures()[kind] as unknown as Record<string, Record<string, unknown>>;
+    const table = kind === 'agent' ? 'bot' : kind;
+    const marked = { ...src, [table]: { ...src[table], [column]: json } } as never;
+    let body: unknown;
+    try {
+      body = encodeSyncItem(kind, marked);
+    } catch (e) {
+      expect((e as { code?: string }).code).toMatch(/^(invalid_body|forbidden_key)$/);
+      return;
+    }
+    throw new Error(`encoded: ${JSON.stringify(body)}`);
+  });
+
+  it('carries a real workflow and trigger filter intact', () => {
+    const r = fixtures().routine;
+    const steps = [{ id: 's1', title: 'Check', instructionMd: 'Look at CI.', botId: 'bot_1', toolAllowlist: ['github/list'], approval: 'ask_on_write', onlyIf: null, forEach: 'each repo' }];
+    const withSteps = { ...r, routine: { ...r.routine, steps_json: JSON.stringify(steps) } };
+    expect(decodeSyncItem('routine', encodeSyncItem('routine', withSteps))).toEqual(withSteps);
+    const t = fixtures().trigger;
+    const filter = { match: 'any', conditions: [{ field: 'branch', op: 'equals', value: 'main' }, { field: 'draft', op: 'exists' }] };
+    const withFilter = { ...t, trigger: { ...t.trigger, filter_json: JSON.stringify(filter) } };
+    expect(decodeSyncItem('trigger', encodeSyncItem('trigger', withFilter))).toEqual(withFilter);
+  });
+
+  it('sends a link artifact\u2019s address only when it is http(s)', () => {
+    const src = fixtures().artifact;
+    for (const uri of ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,x', 'not a url']) {
+      expect(() => encodeSyncItem('artifact', { ...src, artifact: { ...src.artifact, uri } }), uri).toThrow(
+        expect.objectContaining({ code: 'invalid_body' }),
+      );
+    }
+    const body = encodeSyncItem('artifact', src);
+    expect(() => decodeSyncItem('artifact', { ...body, url: 'javascript:alert(1)' })).toThrow(expect.objectContaining({ code: 'invalid_body' }));
   });
 
   it('control: a marker in an allow-listed column does come out', () => {

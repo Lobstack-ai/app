@@ -25,7 +25,10 @@
  */
 
 import { z } from 'zod';
-import type { RelayCard } from '../relay/protocol.js';
+import { MAX_WORKFLOW_STEPS, type WorkflowStep } from '../canvas.js';
+import type { TriggerCondition } from '../domain.js';
+import { MAX_STEP_CONDITION, MAX_STEP_INSTRUCTION, MAX_STEP_TITLE, MAX_STEP_TOOLS } from '../workflows.js';
+import { base64urlDecode, type RelayCard } from '../relay/protocol.js';
 
 /* ------------------------------------------------------------------ */
 /* Kinds                                                               */
@@ -104,8 +107,9 @@ export class SyncBodyError extends Error {
 /* ------------------------------------------------------------------ */
 
 /**
- * Keys that never appear in a body, at any depth. Matched without regard to
- * case, `_` or `-`, so `secret_ref`, `secretRef` and `SECRET-REF` are one key.
+ * Keys that never appear in a body, at any depth. Matched after folding case
+ * and dropping everything but letters and digits, so `secret_ref`,
+ * `secretRef` and `SECRET-REF` are one key.
  *
  * The first eleven are shared-sync-protocol.md §3 verbatim. The rest are the
  * store's secret- or engine-bearing column names (spec §3.1) and their usual
@@ -118,11 +122,28 @@ export const SYNC_FORBIDDEN_KEYS = [
   'accessToken', 'refreshToken', 'privateKey', 'cookie', 'cookies', 'runtimeSessionId',
 ] as const;
 
+/**
+ * Beyond exact names: a folded key that contains any of these is refused, so
+ * `githubToken`, `client_secret`, `dbPassword` or `x-api-key` cannot slip
+ * past a list of spellings.
+ */
+export const SYNC_FORBIDDEN_FRAGMENTS = ['token', 'secret', 'password', 'apikey', 'credential', 'privatekey', 'cookie'] as const;
+
+/**
+ * Body fields that contain a fragment above and are not secrets. Exact keys,
+ * folded. Anything new that trips a fragment has to be added here on purpose.
+ */
+export const SYNC_FRAGMENT_ALLOWED_KEYS = ['tokensIn', 'tokensOut', 'tokensCached', 'tokensCacheWrite'] as const;
+
 const normKey = (k: string): string => k.toLowerCase().replace(/[^a-z0-9]/g, '');
 const FORBIDDEN = new Set<string>(SYNC_FORBIDDEN_KEYS.map(normKey));
+const FRAGMENT_ALLOWED = new Set<string>(SYNC_FRAGMENT_ALLOWED_KEYS.map(normKey));
 
 export function isForbiddenSyncKey(key: string): boolean {
-  return FORBIDDEN.has(normKey(key));
+  const k = normKey(key);
+  if (FORBIDDEN.has(k)) return true;
+  if (FRAGMENT_ALLOWED.has(k)) return false;
+  return SYNC_FORBIDDEN_FRAGMENTS.some((f) => k.includes(f));
 }
 
 /** Deepest a body may nest. Real bodies are a few levels; this bounds the walk. */
@@ -169,18 +190,57 @@ function fvOf<const F extends readonly [string, ...string[]]>(fields: F) {
   return z.record(z.enum(fields), z.tuple([count, deviceId]));
 }
 
-/** Where a blob is (spec §3.3). Filled by A5; null until a blob is uploaded. */
-export const syncBlobRefSchema = z
+/** Unpadded, canonical base64url of exactly `bytes` bytes (the relay's strict decoder). */
+function b64urlOf(bytes: number) {
+  return z.string().refine((v) => {
+    try {
+      return base64urlDecode(v).length === bytes;
+    } catch {
+      return false;
+    }
+  }, `is not ${bytes} bytes of base64url`);
+}
+/** A SHA-256 digest in base64url, as crypto.ts writes blob ids and plaintext hashes. */
+const digest = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'is not a base64url digest');
+const BLOB_CHUNK_BYTES = 1024 * 1024;
+const MAX_BLOB_CHUNKS = 1024;
+
+/**
+ * Where a blob is (spec §3.3). Filled by A5; null until a blob is uploaded.
+ * Mirrors `SyncBlobRef`/`isSyncBlobRef` in crypto.ts (#309) field for field:
+ * `{id, key, salt, n, bytes, sha256Plain, mediaType?}`, with `n` the chunk
+ * count for `bytes`.
+ *
+ * TODO(#309): once crypto.ts is on main, validate with its `isSyncBlobRef`
+ * and use its `SyncBlobRef` type, and delete this schema and SyncBlobRefBody.
+ * Named apart until then so the two never collide in core's index.
+ */
+export const syncBlobRefBodySchema = z
   .object({
-    id: z.string().min(1).max(100),
-    key: z.string().min(1).max(100),
-    n: z.number().int().min(1),
-    bytes: count,
-    sha256Plain: sha256,
-    mediaType: z.string().max(200),
+    id: digest,
+    key: b64urlOf(32),
+    salt: b64urlOf(16),
+    n: z.number().int().min(1).max(MAX_BLOB_CHUNKS),
+    bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    sha256Plain: digest,
+    mediaType: z.string().max(255).optional(),
   })
-  .strict();
-export type SyncBlobRef = z.infer<typeof syncBlobRefSchema>;
+  .strict()
+  .refine((r) => r.n === Math.max(1, Math.ceil(r.bytes / BLOB_CHUNK_BYTES)), { message: 'n is not the chunk count for bytes', path: ['n'] });
+export type SyncBlobRefBody = z.infer<typeof syncBlobRefBodySchema>;
+
+/** A link's address: http or https only. Never file:, javascript:, data: or anything else a viewer might open. */
+const webUrl = z
+  .string()
+  .max(8_000)
+  .refine((v) => {
+    try {
+      const u = new URL(v);
+      return u.protocol === 'https:' || u.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  }, 'is not an http(s) address');
 
 const workspaceBody = z
   .object({
@@ -265,7 +325,7 @@ const attachmentBody = z
     bytes: count,
     sha256,
     createdAt: iso,
-    blobRef: syncBlobRefSchema.nullable(),
+    blobRef: syncBlobRefBodySchema.nullable(),
   })
   .strict();
 
@@ -387,9 +447,9 @@ const artifactBody = z
     version: z.number().int().min(1),
     author: z.enum(['bot', 'person']),
     /** A link artifact's address. Every other kind's `uri` is a local path or payload, which stays. */
-    url: z.string().max(8_000).nullable(),
+    url: webUrl.nullable(),
     createdAt: iso,
-    blobRef: syncBlobRefSchema.nullable(),
+    blobRef: syncBlobRefBodySchema.nullable(),
   })
   .strict();
 
@@ -410,6 +470,29 @@ const memoryBody = z
   })
   .strict();
 
+/** `WorkflowStep` (core canvas.ts) as a schema, exactly; the type checks below keep the two in step. */
+const workflowStepBody = z
+  .object({
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'is not a step id'),
+    title: z.string().max(MAX_STEP_TITLE),
+    instructionMd: z.string().min(1).max(MAX_STEP_INSTRUCTION),
+    botId: id.nullable(),
+    toolAllowlist: z.array(toolName).max(MAX_STEP_TOOLS).nullable(),
+    approval: z.enum(APPROVAL_POLICIES).nullable(),
+    onlyIf: z.string().max(MAX_STEP_CONDITION).nullable(),
+    forEach: z.string().max(MAX_STEP_CONDITION).nullable(),
+  })
+  .strict();
+
+/** `TriggerCondition` (core domain.ts) as a schema, exactly. */
+const triggerConditionBody = z
+  .object({
+    field: z.string().min(1).max(200),
+    op: z.enum(['equals', 'not_equals', 'contains', 'not_contains', 'exists', 'matches', 'gt', 'lt']),
+    value: z.string().max(2_000).optional(),
+  })
+  .strict();
+
 const routineBody = z
   .object({
     workspaceId: id,
@@ -426,7 +509,7 @@ const routineBody = z
     catchUp: z.enum(['ask', 'once', 'all', 'skip']),
     sourceThreadId: id.nullable(),
     /** A workflow's steps (core canvas.ts); null for a single-instruction routine. */
-    steps: z.array(z.record(z.string(), z.unknown())).max(50).nullable(),
+    steps: z.array(workflowStepBody).min(1).max(MAX_WORKFLOW_STEPS).nullable(),
     createdAt: iso,
     fv: fvOf(SYNC_LWW_FIELDS.routine),
   })
@@ -446,7 +529,7 @@ const triggerBody = z
     actorLogin: z.string().max(100).nullable(),
     enabled: z.boolean(),
     filter: z
-      .object({ match: z.enum(['all', 'any']), conditions: z.array(z.record(z.string(), z.unknown())).max(100) })
+      .object({ match: z.enum(['all', 'any']), conditions: z.array(triggerConditionBody).max(100) })
       .strict(),
     postChannelId: id.nullable(),
     maxPerMinute: count,
@@ -466,7 +549,7 @@ const inboxMessageBody = z
     botId: id,
     bodyMd: z.string().max(1_000_000),
     attachments: z
-      .array(z.object({ name: z.string().max(500), mediaType: z.string().max(200), bytes: count, blobRef: syncBlobRefSchema }).strict())
+      .array(z.object({ name: z.string().max(500), mediaType: z.string().max(200), bytes: count, blobRef: syncBlobRefBodySchema }).strict())
       .max(100),
     sentAt: count,
   })
@@ -501,7 +584,9 @@ export type SyncBody<K extends SyncBodyKind> = SyncBodies[K];
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const _card: Same<z.infer<typeof relayCardSchema>, RelayCard> = true;
-void _card;
+const _step: Same<z.infer<typeof workflowStepBody>, WorkflowStep> = true;
+const _condition: Same<z.infer<typeof triggerConditionBody>, TriggerCondition> = true;
+void [_card, _step, _condition];
 
 /** Validate a body for its kind: forbidden keys first, then the strict schema. Throws `SyncBodyError`. */
 export function parseSyncBody<K extends SyncBodyKind>(kind: K, body: unknown): SyncBodies[K] {
@@ -686,10 +771,10 @@ export interface SyncSources {
   };
   channel: { workspaceId: string; channel: SyncChannelCols; fv: SyncFieldVersions };
   thread: { workspaceId: string; thread: SyncThreadCols; fv: SyncFieldVersions };
-  message: { workspaceId: string; message: SyncMessageCols; attachments: { attachment: SyncAttachmentCols; blobRef: SyncBlobRef | null }[] };
+  message: { workspaceId: string; message: SyncMessageCols; attachments: { attachment: SyncAttachmentCols; blobRef: SyncBlobRefBody | null }[] };
   run: { workspaceId: string; run: SyncRunCols; steps: SyncStepCols[]; runnerDeviceId: string };
   approval: { workspaceId: string; approval: SyncApprovalCols; card: RelayCard; cardDigest: string; runnerDeviceId: string };
-  artifact: { workspaceId: string; artifact: SyncArtifactCols; blobRef: SyncBlobRef | null };
+  artifact: { workspaceId: string; artifact: SyncArtifactCols; blobRef: SyncBlobRefBody | null };
   memory: { workspaceId: string; memory: SyncMemoryCols; fv: SyncFieldVersions };
   routine: { workspaceId: string; routine: SyncRoutineCols; fv: SyncFieldVersions };
   trigger: { workspaceId: string; trigger: SyncTriggerCols; fv: SyncFieldVersions };

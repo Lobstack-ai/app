@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
+import { makeSyncItemRepo, syncOutboxBackoffMs } from './repos/sync.js';
 import { applyPragmas, currentVersion, migrate, MIGRATIONS } from './schema.js';
-import { makeSyncItemRepo } from './repos/sync.js';
 import { openStore } from './store.js';
+import type { SyncItemState } from './types.js';
 
 /*
  * Account sync's local bookkeeping (migration 58, repos/sync.ts; phase 1
@@ -12,10 +13,13 @@ import { openStore } from './store.js';
 const T0 = '2026-12-03T10:00:00.000Z';
 const T1 = '2026-12-03T10:00:01.000Z';
 const T2 = '2026-12-03T10:00:02.000Z';
+const LATER = '2026-12-03T11:00:00.000Z';
 
 function columns(db: Database.Database, table: string): string[] {
   return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
 }
+
+const fresh = () => openStore({ file: ':memory:', workspaceName: 'T' });
 
 describe('migration 58', () => {
   it('adds the three tables to a database at 57 and leaves its rows alone', () => {
@@ -27,8 +31,8 @@ describe('migration 58', () => {
     db.prepare('INSERT INTO workspace (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run('ws_1', 'Before', now, now);
 
     expect(migrate(db)).toEqual([58]);
-    expect(columns(db, 'sync_outbox')).toEqual(['kind', 'local_id', 'dirty_at', 'rev', 'attempts', 'last_error']);
-    expect(columns(db, 'sync_item')).toEqual(['kind', 'local_id', 'sid', 'version', 'epoch', 'hash', 'field_versions_json']);
+    expect(columns(db, 'sync_outbox')).toEqual(['kind', 'local_id', 'dirty_at', 'rev', 'attempts', 'last_error', 'next_attempt_at']);
+    expect(columns(db, 'sync_item')).toEqual(['kind', 'local_id', 'sid', 'version', 'epoch', 'hash', 'field_versions_json', 'deleted']);
     expect(columns(db, 'sync_meta')).toEqual(['key', 'value']);
     expect(db.prepare('SELECT name FROM workspace').get()).toEqual({ name: 'Before' });
 
@@ -41,8 +45,8 @@ describe('migration 58', () => {
     const db = new Database(':memory:');
     applyPragmas(db);
     migrate(db);
-    db.prepare("INSERT INTO sync_outbox (kind, local_id, dirty_at) VALUES ('thread', 'thr_1', ?)").run(T0);
-    expect(() => db.prepare("INSERT INTO sync_outbox (kind, local_id, dirty_at) VALUES ('thread', 'thr_1', ?)").run(T1)).toThrow(/UNIQUE/);
+    db.prepare("INSERT INTO sync_outbox (kind, local_id, dirty_at, rev) VALUES ('thread', 'thr_1', ?, 1)").run(T0);
+    expect(() => db.prepare("INSERT INTO sync_outbox (kind, local_id, dirty_at, rev) VALUES ('thread', 'thr_1', ?, 2)").run(T1)).toThrow(/UNIQUE/);
     db.prepare("INSERT INTO sync_item (kind, local_id, sid, version, epoch, hash) VALUES ('thread', 'thr_1', 'sidA', 1, 1, 'h')").run();
     expect(() => db.prepare("INSERT INTO sync_item (kind, local_id, sid, version, epoch, hash) VALUES ('thread', 'thr_1', 'sidB', 1, 1, 'h')").run()).toThrow(/UNIQUE/);
     expect(() => db.prepare("INSERT INTO sync_item (kind, local_id, sid, version, epoch, hash) VALUES ('thread', 'thr_2', 'sidA', 1, 1, 'h')").run()).toThrow(/UNIQUE/);
@@ -51,75 +55,126 @@ describe('migration 58', () => {
 });
 
 describe('sync outbox', () => {
-  it('marks idempotently: one row, its place kept, rev moving on', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+  it('marks idempotently: one row, its place kept, a new rev each time', () => {
+    const store = fresh();
     store.syncOutbox.markDirty('thread', 'thr_1', T0);
     store.syncOutbox.markDirty('message', 'msg_1', T1);
+    const first = store.syncOutbox.get('thread', 'thr_1')!.rev;
     store.syncOutbox.markDirty('thread', 'thr_1', T2);
     expect(store.syncOutbox.count()).toBe(2);
-    expect(store.syncOutbox.get('thread', 'thr_1')).toEqual({
-      kind: 'thread', localId: 'thr_1', dirtyAt: T0, rev: 2, attempts: 0, lastError: null,
-    });
-    expect(store.syncOutbox.drain(10).map((e) => e.localId)).toEqual(['thr_1', 'msg_1']);
+    expect(store.syncOutbox.get('thread', 'thr_1')).toMatchObject({ kind: 'thread', localId: 'thr_1', dirtyAt: T0, attempts: 0, lastError: null });
+    expect(store.syncOutbox.get('thread', 'thr_1')!.rev).toBeGreaterThan(first);
+    expect(store.syncOutbox.drain(10, { now: T2 }).map((e) => e.localId)).toEqual(['thr_1', 'msg_1']);
     store.close();
   });
 
   it('drains oldest first, in batches, without claiming anything', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+    const store = fresh();
     for (let i = 0; i < 5; i++) store.syncOutbox.markDirty('message', `msg_${i}`, `2026-12-03T10:00:0${5 - i}.000Z`);
-    expect(store.syncOutbox.drain(2).map((e) => e.localId)).toEqual(['msg_4', 'msg_3']);
-    expect(store.syncOutbox.drain(2).map((e) => e.localId)).toEqual(['msg_4', 'msg_3']);
-    expect(store.syncOutbox.drain(0)).toEqual([]);
+    expect(store.syncOutbox.drain(2, { now: LATER }).map((e) => e.localId)).toEqual(['msg_4', 'msg_3']);
+    expect(store.syncOutbox.drain(2, { now: LATER }).map((e) => e.localId)).toEqual(['msg_4', 'msg_3']);
+    expect(store.syncOutbox.drain(0, { now: LATER })).toEqual([]);
     store.close();
   });
 
   it('clears an entry only for the rev that was pushed', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+    const store = fresh();
     store.syncOutbox.markDirty('agent', 'bot_1', T0);
-    const [read] = store.syncOutbox.drain(1);
+    const [read] = store.syncOutbox.drain(1, { now: T0 });
     store.syncOutbox.markDirty('agent', 'bot_1', T1); // changed again while the push was in flight
     expect(store.syncOutbox.done('agent', 'bot_1', read!.rev)).toBe(false);
-    const [again] = store.syncOutbox.drain(1);
-    expect(again!.rev).toBe(2);
+    const [again] = store.syncOutbox.drain(1, { now: T1 });
+    expect(again!.rev).not.toBe(read!.rev);
     expect(store.syncOutbox.done('agent', 'bot_1', again!.rev)).toBe(true);
     expect(store.syncOutbox.count()).toBe(0);
     store.close();
   });
 
-  it('counts failures, keeps a short reason, and can skip items that keep failing', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+  it('never reuses a rev after a row is cleared, so an overlapping drain cannot clear a newer change', () => {
+    const store = fresh();
+    store.syncOutbox.markDirty('thread', 'thr_1', T0);
+    const [a] = store.syncOutbox.drain(1, { now: T0 }); // drain A reads rev r
+    expect(store.syncOutbox.done('thread', 'thr_1', a!.rev)).toBe(true); // drain B pushed and cleared r
+    store.syncOutbox.markDirty('thread', 'thr_1', T1); // a newer change: the row is new
+    expect(store.syncOutbox.get('thread', 'thr_1')!.rev).toBeGreaterThan(a!.rev);
+    expect(store.syncOutbox.done('thread', 'thr_1', a!.rev)).toBe(false); // drain A finishes late
+    expect(store.syncOutbox.count()).toBe(1);
+    store.close();
+  });
+
+  it('counts failures, keeps a short reason, and holds the item back with backoff', () => {
+    const store = fresh();
     store.syncOutbox.markDirty('run', 'run_1', T0);
-    store.syncOutbox.markDirty('run', 'run_2', T1);
-    store.syncOutbox.failed('run', 'run_1', 'x'.repeat(5_000));
-    store.syncOutbox.failed('run', 'run_1', 'quota_exceeded');
-    expect(store.syncOutbox.get('run', 'run_1')).toMatchObject({ attempts: 2, lastError: 'quota_exceeded' });
-    expect(store.syncOutbox.drain(10, { maxAttempts: 2 }).map((e) => e.localId)).toEqual(['run_2']);
-    store.syncOutbox.failed('run', 'run_2', 'y'.repeat(5_000));
-    expect(store.syncOutbox.get('run', 'run_2')!.lastError).toHaveLength(1_000);
+    const rev = store.syncOutbox.get('run', 'run_1')!.rev;
+    expect(store.syncOutbox.failed('run', 'run_1', rev, 'x'.repeat(5_000), T0)).toBe(true);
+    const e = store.syncOutbox.get('run', 'run_1')!;
+    expect(e).toMatchObject({ attempts: 1 });
+    expect(e.lastError).toHaveLength(1_000);
+    expect(e.nextAttemptAt).toBe(new Date(Date.parse(T0) + syncOutboxBackoffMs(1)).toISOString());
+    expect(store.syncOutbox.drain(10, { now: T1 })).toEqual([]); // not due yet
+    expect(store.syncOutbox.drain(10, { now: LATER }).map((x) => x.localId)).toEqual(['run_1']);
+    expect([1, 2, 3, 4, 5, 9].map((n) => syncOutboxBackoffMs(n) / 60_000)).toEqual([1, 2, 4, 8, 15, 15]);
+    store.close();
+  });
+
+  it('ignores a failure reported for a rev the item has moved past', () => {
+    const store = fresh();
+    store.syncOutbox.markDirty('run', 'run_1', T0);
+    const old = store.syncOutbox.get('run', 'run_1')!.rev;
+    store.syncOutbox.markDirty('run', 'run_1', T1);
+    expect(store.syncOutbox.failed('run', 'run_1', old, 'stale', T1)).toBe(false);
+    expect(store.syncOutbox.get('run', 'run_1')).toMatchObject({ attempts: 0, lastError: null, nextAttemptAt: null });
+    store.close();
+  });
+
+  it('drains an item that hit maxAttempts again once it is edited', () => {
+    const store = fresh();
+    store.syncOutbox.markDirty('agent', 'bot_1', T0);
+    for (let i = 0; i < 3; i++) {
+      const rev = store.syncOutbox.get('agent', 'bot_1')!.rev;
+      store.syncOutbox.failed('agent', 'bot_1', rev, 'invalid_body', T0);
+    }
+    expect(store.syncOutbox.drain(10, { maxAttempts: 3, now: LATER })).toEqual([]);
+    store.syncOutbox.markDirty('agent', 'bot_1', T1);
+    expect(store.syncOutbox.drain(10, { maxAttempts: 3, now: T1 })).toMatchObject([
+      { localId: 'bot_1', attempts: 0, lastError: null, nextAttemptAt: null },
+    ]);
+    store.close();
+  });
+
+  it('does not let a batch of failing items starve newer ones', () => {
+    const store = fresh();
+    const limit = 3;
+    for (let i = 0; i < limit; i++) store.syncOutbox.markDirty('message', `bad_${i}`, `2026-12-03T09:00:0${i}.000Z`);
+    store.syncOutbox.markDirty('message', 'good', T0); // newest
+    for (const e of store.syncOutbox.drain(limit, { now: T0 })) store.syncOutbox.failed(e.kind, e.localId, e.rev, 'quota_exceeded', T0);
+    // Even once the failing ones are due again, the item that never failed goes first.
+    expect(store.syncOutbox.drain(limit, { now: LATER })[0]!.localId).toBe('good');
     store.close();
   });
 
   it('refuses a kind that is not an item kind', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+    const store = fresh();
     expect(() => store.syncOutbox.markDirty('connector' as never, 'con_1')).toThrow(/not a sync item kind/);
     store.close();
   });
 });
 
 describe('sync items', () => {
-  const state = (over = {}) => ({
+  const state = (over: Partial<SyncItemState> = {}): SyncItemState => ({
     sid: 'AAAAAAAAAAAAAAAAAAAAAA',
-    kind: 'thread' as const,
+    kind: 'thread',
     localId: 'thr_1',
     version: 3,
     epoch: 1,
     hash: 'h3',
-    fieldVersions: { title: [1_765_000_000_000, 'dev-a'] as [number, string] },
+    fieldVersions: { title: [1_765_000_000_000, 'dev-a'] },
+    deleted: false,
     ...over,
   });
 
   it('records what was applied and reads it back by item and by sid', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+    const store = fresh();
     expect(store.syncItems.recordApplied(state())).toBe(true);
     expect(store.syncItems.get('thread', 'thr_1')).toEqual(state());
     expect(store.syncItems.bySid('AAAAAAAAAAAAAAAAAAAAAA')).toEqual(state());
@@ -128,7 +183,7 @@ describe('sync items', () => {
   });
 
   it('never goes backwards: an older version is a rollback and changes nothing', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+    const store = fresh();
     store.syncItems.recordApplied(state());
     expect(store.syncItems.recordApplied(state({ version: 2, hash: 'h2' }))).toBe(false);
     expect(store.syncItems.get('thread', 'thr_1')!.hash).toBe('h3');
@@ -138,14 +193,24 @@ describe('sync items', () => {
     store.close();
   });
 
+  it('keeps a deleted item at its tombstone version, so an older live version is still refused', () => {
+    const store = fresh();
+    store.syncItems.recordApplied(state());
+    expect(store.syncItems.recordApplied(state({ version: 4, hash: 'tomb', deleted: true }))).toBe(true);
+    expect(store.syncItems.get('thread', 'thr_1')).toMatchObject({ version: 4, deleted: true });
+    expect(store.syncItems.recordApplied(state({ version: 3 }))).toBe(false); // the server replays the old live one
+    expect(store.syncItems.get('thread', 'thr_1')).toMatchObject({ version: 4, deleted: true });
+    expect(store.syncItems.recordApplied(state({ version: 5, hash: 'h5' }))).toBe(true); // a real later write revives it
+    expect(store.syncItems.get('thread', 'thr_1')).toMatchObject({ version: 5, deleted: false });
+    store.close();
+  });
+
   it('refuses a sid that belongs to another item, and bad versions', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+    const store = fresh();
     store.syncItems.recordApplied(state());
     expect(() => store.syncItems.recordApplied(state({ localId: 'thr_2' }))).toThrow(/UNIQUE/);
     expect(() => store.syncItems.recordApplied(state({ version: 0 }))).toThrow(/version/);
     expect(() => store.syncItems.recordApplied(state({ epoch: 0 }))).toThrow(/epoch/);
-    expect(store.syncItems.remove('thread', 'thr_1')).toBe(true);
-    expect(store.syncItems.remove('thread', 'thr_1')).toBe(false);
     store.close();
   });
 
@@ -165,7 +230,7 @@ describe('sync items', () => {
 
 describe('sync meta', () => {
   it('gets, sets and deletes named values', () => {
-    const store = openStore({ file: ':memory:', workspaceName: 'T' });
+    const store = fresh();
     expect(store.syncMeta.get('cursor')).toBeUndefined();
     store.syncMeta.set('cursor', '48213');
     store.syncMeta.set('cursor', '48250');

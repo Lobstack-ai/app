@@ -5,7 +5,9 @@ import type { RelayCard } from '../relay/protocol.js';
 import {
   SYNC_BODY_KINDS,
   SYNC_BODY_SCHEMAS,
+  SYNC_FORBIDDEN_FRAGMENTS,
   SYNC_FORBIDDEN_KEYS,
+  SYNC_FRAGMENT_ALLOWED_KEYS,
   SYNC_LWW_FIELDS,
   SYNC_ROW_KINDS,
   SyncBodyError,
@@ -15,6 +17,7 @@ import {
   isForbiddenSyncKey,
   parseSyncBody,
   safeParseSyncBody,
+  syncBlobRefBodySchema,
   type SyncSources,
 } from './items.js';
 
@@ -79,9 +82,44 @@ describe('forbidden keys', () => {
     for (const k of ['secret_ref', 'secretRef', 'SECRET-REF', 'args_json', 'argsJson', 'result_json', 'config_json', 'credential_ref', 'apiKey', 'api_key', 'Token', 'password']) {
       expect(isForbiddenSyncKey(k), k).toBe(true);
     }
-    for (const k of ['tokensIn', 'tokens_out', 'name', 'bodyMd', 'key', 'secretary', 'tokenCount']) {
+    for (const k of ['tokensIn', 'tokens_out', 'tokensCached', 'tokens_cache_write', 'name', 'bodyMd', 'key', 'salt', 'sha256Plain', 'signature', 'payProof']) {
       expect(isForbiddenSyncKey(k), k).toBe(false);
     }
+  });
+
+  it('refuses any key that contains a secret-looking word, not only the listed spellings', () => {
+    for (const k of [
+      'githubToken', 'id_token', 'tokenCount', 'tokens', 'client_secret', 'secretary', 'dbPassword', 'x-api-key', 'API_KEY_ID',
+      'credentialsPath', 'awsCredential', 'sshPrivateKey', 'private-key-pem', 'setCookie', 'cookieJar',
+    ]) {
+      expect(isForbiddenSyncKey(k), k).toBe(true);
+    }
+  });
+
+  it('allows a fragment only for the exact fields on the allow-list', () => {
+    for (const k of SYNC_FRAGMENT_ALLOWED_KEYS) expect(isForbiddenSyncKey(k), k).toBe(false);
+    for (const k of ['tokensInSecret', 'xTokensIn', 'tokensOutToken']) expect(isForbiddenSyncKey(k), k).toBe(true);
+    for (const k of SYNC_FORBIDDEN_FRAGMENTS) expect(isForbiddenSyncKey(k), k).toBe(true);
+  });
+
+  it('every key any body schema defines passes the guard', () => {
+    const keys = new Set<string>();
+    const walk = (t: unknown): void => {
+      let x = t as { _def?: Record<string, unknown>; shape?: Record<string, unknown> };
+      while (x?._def && ('innerType' in x._def || 'schema' in x._def || 'type' in x._def) && !x.shape) {
+        const d = x._def as { innerType?: unknown; schema?: unknown; type?: unknown };
+        const next = d.innerType ?? d.schema ?? d.type;
+        if (!next || typeof next !== 'object') break;
+        x = next as typeof x;
+      }
+      if (x?.shape) for (const [k, v] of Object.entries(x.shape)) {
+        keys.add(k);
+        walk(v);
+      }
+    };
+    for (const schema of Object.values(SYNC_BODY_SCHEMAS)) walk(schema);
+    expect(keys.size).toBeGreaterThan(100);
+    expect([...keys].filter(isForbiddenSyncKey)).toEqual([]);
   });
 
   it('carries the shared-sync list verbatim', () => {
@@ -143,6 +181,35 @@ describe('schemas', () => {
     expect(
       parseSyncBody('inbox_message', { workspaceId: WS, to: DEV, threadId: 'thr_1', botId: 'bot_1', bodyMd: 'hi', attachments: [], sentAt: 1 }),
     ).toBeTruthy();
+  });
+});
+
+describe('blob refs', () => {
+  /* The shape #309's sealBlob returns and isSyncBlobRef accepts. */
+  const ref = { id: 'B'.repeat(43), key: 'K'.repeat(42) + 'A', salt: 'S'.repeat(21) + 'A', n: 2, bytes: 1024 * 1024 + 1, sha256Plain: 'P'.repeat(43) };
+
+  it('accepts a crypto.ts blob ref, with or without a media type', () => {
+    expect(syncBlobRefBodySchema.parse(ref)).toEqual(ref);
+    expect(syncBlobRefBodySchema.parse({ ...ref, mediaType: 'image/png' })).toMatchObject({ mediaType: 'image/png' });
+  });
+
+  it('refuses one without a salt, with a wrong chunk count, or with keys that are not their size', () => {
+    const { salt: _salt, ...noSalt } = ref;
+    expect(syncBlobRefBodySchema.safeParse(noSalt).success).toBe(false);
+    expect(syncBlobRefBodySchema.safeParse({ ...ref, n: 1 }).success).toBe(false);
+    expect(syncBlobRefBodySchema.safeParse({ ...ref, key: 'K'.repeat(43) }).success).toBe(false); // stray bits: not 32 bytes
+    expect(syncBlobRefBodySchema.safeParse({ ...ref, salt: 'S'.repeat(22) }).success).toBe(false);
+    expect(syncBlobRefBodySchema.safeParse({ ...ref, sha256Plain: 'a'.repeat(64) }).success).toBe(false);
+    expect(syncBlobRefBodySchema.safeParse({ ...ref, extra: 1 }).success).toBe(false);
+  });
+
+  /* Holds the two together once crypto.ts is here (#309). */
+  it('agrees with isSyncBlobRef in crypto.ts whenever crypto.ts exists', async () => {
+    const file = fileURLToPath(new URL('./crypto.ts', import.meta.url));
+    if (!existsSync(file)) return;
+    const mod = (await import(/* @vite-ignore */ file)) as { isSyncBlobRef: (x: unknown) => boolean };
+    const cases = [ref, { ...ref, mediaType: 'text/plain' }, { ...ref, n: 1 }, { ...ref, key: 'K'.repeat(43) }, { ...ref, extra: 1 }];
+    for (const c of cases) expect(syncBlobRefBodySchema.safeParse(c).success, JSON.stringify(c)).toBe(mod.isSyncBlobRef(c));
   });
 });
 
