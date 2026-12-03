@@ -32,7 +32,13 @@ export const SKIP_STEP_TOOL = 'skip_step';
 const APPROVALS: readonly ApprovalPolicy[] = ['ask_always', 'ask_on_write', 'auto'];
 const STEP_ID = /^[A-Za-z0-9_-]{1,40}$/;
 /** `server/tool`, as recorded tool calls and routine allowlists spell it. */
-const TOOL_NAME = /^[^\s/]{1,80}\/[^\s]{1,120}$/;
+/** Longest server part of a `server/tool` name. */
+export const MAX_TOOL_SERVER_CHARS = 80;
+/** Longest tool part of a `server/tool` name. */
+export const MAX_TOOL_PART_CHARS = 120;
+/** Longest `server/tool` name: server, slash, tool. */
+export const MAX_TOOL_NAME_CHARS = MAX_TOOL_SERVER_CHARS + 1 + MAX_TOOL_PART_CHARS;
+const TOOL_NAME = new RegExp(`^[^\\s/]{1,${MAX_TOOL_SERVER_CHARS}}\\/[^\\s]{1,${MAX_TOOL_PART_CHARS}}$`);
 
 /** A step that cannot be used, said so a person (or a bot) can fix it. */
 export class WorkflowStepError extends Error {}
