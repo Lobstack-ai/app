@@ -76,6 +76,7 @@ const keysFor = async (who: string) => importSyncDeviceKeys(who === 'phone' ? ph
 /** The keys a signer id signs with: a device, or the recovery signer (its JWK sits in the sign slot). */
 const signerKeys = async (by: string) => by === SYNC_RECOVERY_SIGNER
   ? keysFor('recovery')
+  : by === v.keys.restored.deviceId ? importSyncDeviceKeys(v.keys.restored.jwks as SyncDeviceJwks)
   : keysFor(by === v.keys.phone.deviceId ? 'phone' : 'desktop');
 
 async function sha256(bytes: Uint8Array): Promise<string> {

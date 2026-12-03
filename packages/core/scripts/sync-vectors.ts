@@ -42,6 +42,7 @@ import {
   __vectors,
   openItem,
   planRecoveryRotation,
+  planRotation,
   encodeRecoveryWords,
   enrolCommit,
   exportSyncDeviceKeys,
@@ -174,6 +175,7 @@ async function main(): Promise<void> {
   const pinnedRecovery = async (slot: string): Promise<SyncDeviceJwks> => (!NEW_KEYS && old?.keys?.[slot]?.jwks ? old.keys[slot].jwks : freshJwks(false));
   const recoveryJwks = await pinnedRecovery('recovery');
   const recovery2Jwks = await pinnedRecovery('recovery2');
+
   const recoverySigner = await importSyncDeviceKeys(recoveryJwks);
   const recovery2 = await importSyncDeviceKeys(recovery2Jwks);
   const recoveryPublic = recoverySigner.publicKeys.sign;
@@ -332,6 +334,7 @@ async function main(): Promise<void> {
     ik: secrets.ik,
     recovery: recoveryPublic,
     recoveryEcdh: recoveryEcdhPublic,
+    recoveryBy: desktopId,
     roster: [
       { deviceId: desktopId, kind: 'desktop', label: 'MacBook Pro', ...desktop.publicKeys, addedAt: 1_790_000_000_000, addedBy: desktopId },
       { deviceId: phoneId, kind: 'phone', label: 'iPhone', ...phone.publicKeys, addedAt: 1_790_000_600_000, addedBy: desktopId },
@@ -346,22 +349,20 @@ async function main(): Promise<void> {
     ik: secrets.ik,
     recovery: recoveryPublic,
     recoveryEcdh: recoveryEcdhPublic,
+    recoveryBy: desktopId,
     roster: keyring.roster.map((r) => (r.deviceId === phoneId ? { ...r, revokedAt: 1_790_001_000_000 } : r)),
   };
   const restoredEntry = { deviceId: restoredId, kind: 'desktop' as const, label: 'Restored laptop', ...restored.publicKeys, addedAt: 1_790_002_000_000, addedBy: SYNC_RECOVERY_SIGNER };
   const plan = planRecoveryRotation(next, { self: restoredEntry, keep: [desktopId], newEk: secrets.ek4, now: 1_790_002_000_000 });
-  const renewed: SyncKeyring = {
-    ...plan.next,
-    epochs: { ...plan.next.epochs, 5: secrets.ek5 },
-    recovery: recovery2.publicKeys.sign,
-    recoveryEcdh: recovery2.publicKeys.ecdh,
-  };
-  const signerOf = { desktop: { id: desktopId, keys: desktop }, recovery: { id: SYNC_RECOVERY_SIGNER, keys: recoverySigner } };
-  const keyringCases: { name: string; keyring: SyncKeyring; address: SyncKeyringAddress; by: 'desktop' | 'recovery'; epochKey: 'ek2' | 'ek3' | 'ek4' | 'ek5'; nonce: string }[] = [
+  // Right after the restore, the restored laptop makes new recovery words (recovery2) and holds them.
+  const renewed: SyncKeyring = planRotation(plan.next, { by: restoredId, newEk: secrets.ek5, now: 1_790_002_000_001, newRecovery: { recovery: recovery2.publicKeys.sign, recoveryEcdh: recovery2.publicKeys.ecdh } });
+
+  const signerOf = { desktop: { id: desktopId, keys: desktop }, recovery: { id: SYNC_RECOVERY_SIGNER, keys: recoverySigner }, restored: { id: restoredId, keys: restored } };
+  const keyringCases: { name: string; keyring: SyncKeyring; address: SyncKeyringAddress; by: 'desktop' | 'recovery' | 'restored'; epochKey: 'ek2' | 'ek3' | 'ek4' | 'ek5'; nonce: string }[] = [
     { name: 'the keyring at epoch 2, written by the desktop', keyring, address: { accountId, version: 5, epoch: 2 }, by: 'desktop', epochKey: 'ek2', nonce: patternNonce(0x80) },
     { name: 'its successor: epoch 3, the phone revoked', keyring: next, address: { accountId, version: 6, epoch: 3 }, by: 'desktop', epochKey: 'ek3', nonce: patternNonce(0xb0) },
     { name: 'a restore: epoch 4, the restored laptop added and only the desktop kept, signed by the recovery signer', keyring: plan.next, address: { accountId, version: 7, epoch: 4 }, by: 'recovery', epochKey: 'ek4', nonce: patternNonce(0xc0) },
-    { name: 'new recovery words: epoch 5, recovery keys replaced, signed by the desktop', keyring: renewed, address: { accountId, version: 8, epoch: 5 }, by: 'desktop', epochKey: 'ek5', nonce: patternNonce(0xd0) },
+    { name: 'new recovery words right after the restore: epoch 5, recovery keys replaced, signed and held by the restored laptop', keyring: renewed, address: { accountId, version: 8, epoch: 5 }, by: 'restored', epochKey: 'ek5', nonce: patternNonce(0xd0) },
   ];
   const keyrings = [];
   let prevKeyring: SyncKeyring | null = null;

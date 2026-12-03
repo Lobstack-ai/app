@@ -308,6 +308,11 @@ function requireNonNegative(v: unknown, what: string): number {
   return v;
 }
 
+function requirePoint(v: unknown, what: string): string {
+  if (typeof v !== 'string' || !RAW_POINT_RE.test(v)) throw new SyncError('bad_input', `${what} must be an 87-character public key.`);
+  return v;
+}
+
 function requireOneOf<T extends string>(v: unknown, list: readonly T[], what: string): T {
   if (typeof v !== 'string' || !(list as readonly string[]).includes(v)) throw new SyncError('bad_input', `${what} must be one of ${list.join(', ')}.`);
   return v as T;
@@ -1220,6 +1225,15 @@ export interface SyncKeyring {
   recovery: string;
   /** The account's recovery ECDH public key. Every epoch key is wrapped to it; its private half is only in the envelope. */
   recoveryEcdh: string;
+  /**
+   * Who last held the recovery key in memory, and so could have kept it: the
+   * first device (setup) or the device that made new recovery words; it must
+   * be active, and revoking it requires new recovery words in the same
+   * successor. After a restore it is SYNC_RECOVERY_SIGNER ("recovery"): the
+   * words were typed on a device the restore cannot vouch for, so the very
+   * next keyring must replace them.
+   */
+  recoveryBy: string;
   roster: SyncRosterEntry[];
 }
 
@@ -1255,7 +1269,7 @@ function rosterProblem(x: unknown): string | null {
 
 function keyringProblem(x: unknown): string | null {
   if (!plainObject(x)) return 'The keyring is not an object.';
-  if (Object.keys(x).sort().join(',') !== 'epochs,ik,recovery,recoveryEcdh,roster') return 'The keyring must have exactly epochs, ik, recovery, recoveryEcdh and roster.';
+  if (Object.keys(x).sort().join(',') !== 'epochs,ik,recovery,recoveryBy,recoveryEcdh,roster') return 'The keyring must have exactly epochs, ik, recovery, recoveryBy, recoveryEcdh and roster.';
   if (!plainObject(x.epochs)) return 'epochs must be an object.';
   const epochKeys = Object.keys(x.epochs);
   if (epochKeys.length < 1) return 'epochs must hold at least one key.';
@@ -1275,6 +1289,10 @@ function keyringProblem(x: unknown): string | null {
     const id = (x.roster[i] as SyncRosterEntry).deviceId;
     if (seen.has(id)) return `roster[${i}]: deviceId listed twice.`;
     seen.add(id);
+  }
+  if (x.recoveryBy !== SYNC_RECOVERY_SIGNER) {
+    const holder = (x.roster as SyncRosterEntry[]).find((r) => r.deviceId === x.recoveryBy);
+    if (!holder || holder.revokedAt !== undefined) return 'recoveryBy must name an active device in the roster, or be "recovery".';
   }
   return null;
 }
@@ -1338,18 +1356,30 @@ function withoutRevocation(e: SyncRosterEntry): SyncRosterEntry {
  * Whether `next`, signed by `by`, may follow `prev`. Throws `bad_keyring` with
  * the reason. For every signer:
  *   - every earlier epoch key and `ik` are unchanged;
- *   - `recovery` and `recoveryEcdh` are unchanged, except that a device-signed
- *     successor that also rotates the epoch may replace both together (the
- *     person made new recovery words);
+ *   - `recovery` and `recoveryEcdh` are replaced together or not at all, and
+ *     replacing them (new recovery words) rotates the epoch;
+ *   - `recoveryBy` names who last held the recovery key. It changes only
+ *     with the keys (to the device that replaced them) or in a restore (to
+ *     "recovery"). Revoking the `recoveryBy` device without replacing the
+ *     keys in the same successor is refused: it could have kept the words,
+ *     and every later epoch is wrapped to them. After a restore
+ *     (`recoveryBy: "recovery"`) the next successor must replace the keys;
  *   - the newest epoch is the same (a roster-only update) or exactly one more,
  *     and that is the only epoch added;
  *   - every earlier roster entry is still there, unchanged, except that an
  *     active device may gain `revokedAt`; a revoked device stays revoked;
  *   - a new revocation comes with a new epoch.
  * Signed by a device: that device is active in both; every new entry has it
- * as `addedBy`.
- * Signed by SYNC_RECOVERY_SIGNER (a restore): the epoch goes up by one, and
- * exactly one device is added, with `addedBy: "recovery"`.
+ * as `addedBy`; if it replaced the recovery keys, `recoveryBy` is itself.
+ * Signed by SYNC_RECOVERY_SIGNER (a restore): the epoch goes up by one,
+ * exactly one device is added, with `addedBy: "recovery"`, the recovery keys
+ * stay (existing devices check the restore against them), and `recoveryBy`
+ * becomes "recovery", so the restoring device's next keyring makes new words.
+ *
+ * Why not replace the words inside the restore itself: the restore is signed
+ * by the old recovery key, and a device seeing it with no earlier keyring (a
+ * later restore, an enrolment) must be able to verify it from the keyring
+ * alone, so the signing key in it has to be the one that signed.
  *
  * Not refused: one device revoking every other one. It is what a person does
  * after losing their other devices, and a cap would not stop a hostile signer
@@ -1368,10 +1398,16 @@ export function checkKeyringSuccessor(prev: SyncKeyring, next: SyncKeyring, by: 
     const nMax = keyringEpoch(n);
     const signChanged = n.recovery !== p.recovery;
     const ecdhChanged = n.recoveryEcdh !== p.recoveryEcdh;
-    if (signChanged || ecdhChanged) {
-      if (by === SYNC_RECOVERY_SIGNER) no('a restore may not replace the recovery keys.');
+    const keysReplaced = signChanged || ecdhChanged;
+    if (keysReplaced) {
+      if (by === SYNC_RECOVERY_SIGNER) no('a restore keeps the recovery keys; the keyring after it replaces them.');
       if (!signChanged || !ecdhChanged) no('the recovery keys are replaced together or not at all.');
       if (nMax !== pMax + 1) no('replacing the recovery keys must rotate the epoch.');
+      if (n.recoveryBy !== by) no('new recovery words are held by the device that made them (recoveryBy).');
+    } else {
+      if (p.recoveryBy === SYNC_RECOVERY_SIGNER) no('the keyring after a restore must make new recovery words.');
+      const expected = by === SYNC_RECOVERY_SIGNER ? SYNC_RECOVERY_SIGNER : p.recoveryBy;
+      if (n.recoveryBy !== expected) no(`recoveryBy must be ${expected}.`);
     }
     if (nMax !== pMax && nMax !== pMax + 1) no(`epoch ${nMax} does not follow ${pMax}.`);
     for (const e of Object.keys(p.epochs)) if (n.epochs[e] !== p.epochs[e]) no(`epoch ${e} changed or went missing.`);
@@ -1391,6 +1427,11 @@ export function checkKeyringSuccessor(prev: SyncKeyring, next: SyncKeyring, by: 
       }
     }
     if (revoked && nMax === pMax) no('a revocation must rotate the epoch.');
+    const holderRevoked = p.roster.some((o) => o.deviceId === p.recoveryBy && o.revokedAt === undefined) &&
+      n.roster.some((r) => r.deviceId === p.recoveryBy && r.revokedAt !== undefined);
+    if (holderRevoked && !keysReplaced && by !== SYNC_RECOVERY_SIGNER) {
+      no(`revoking ${p.recoveryBy}, which set the recovery words, needs new recovery words in the same keyring.`);
+    }
     const added = n.roster.filter((r) => !p.roster.some((o) => o.deviceId === r.deviceId));
     if (by === SYNC_RECOVERY_SIGNER) {
       if (nMax !== pMax + 1) no('a restore must rotate the epoch.');
@@ -1410,7 +1451,7 @@ export type SyncKeyringChange =
   | { type: 'recovered'; deviceId: string }
   | { type: 'revoked'; deviceId: string; by: string }
   | { type: 'rotated'; epoch: number; by: string }
-  | { type: 'recoveryReplaced'; by: string };
+  | { type: 'recoveryReplaced'; by: string; recoveryBy: string };
 
 /** The changes from `prev` to `next` (signed by `by`), in roster order. Shape-checked only; open it first. */
 export function keyringChanges(prev: SyncKeyring, next: SyncKeyring, by: string): SyncKeyringChange[] {
@@ -1424,7 +1465,7 @@ export function keyringChanges(prev: SyncKeyring, next: SyncKeyring, by: string)
       else if (old.revokedAt === undefined && r.revokedAt !== undefined) out.push({ type: 'revoked', deviceId: r.deviceId, by });
     }
     if (keyringEpoch(n) > keyringEpoch(p)) out.push({ type: 'rotated', epoch: keyringEpoch(n), by });
-    if (n.recovery !== p.recovery || n.recoveryEcdh !== p.recoveryEcdh) out.push({ type: 'recoveryReplaced', by });
+    if (n.recovery !== p.recovery || n.recoveryEcdh !== p.recoveryEcdh) out.push({ type: 'recoveryReplaced', by, recoveryBy: n.recoveryBy });
     return out;
   });
 }
@@ -1456,7 +1497,7 @@ export function detectKeyringFork(known: SyncKeyring, seen: SyncKeyring): { fork
       const b = s.epochs[String(e)];
       if (a !== b) return { fork: true, reason: `Epoch ${e} has a different key, or is missing.` };
     }
-    if (sMax === kMax && (s.recovery !== k.recovery || s.recoveryEcdh !== k.recoveryEcdh)) return { fork: true, reason: 'The recovery keys differ at the same epoch.' };
+    if (sMax === kMax && (s.recovery !== k.recovery || s.recoveryEcdh !== k.recoveryEcdh || s.recoveryBy !== k.recoveryBy)) return { fork: true, reason: 'The recovery keys differ at the same epoch.' };
     if (sMax >= kMax) {
       for (const old of k.roster) {
         const cur = s.roster.find((r) => r.deviceId === old.deviceId);
@@ -2037,12 +2078,18 @@ export async function acceptRecovery(
 
 /**
  * The keyring a restoring device writes, signed by SYNC_RECOVERY_SIGNER: a new
- * epoch `newEk`, this device added (`addedBy: "recovery"`), and every active
- * device the person did not tick in `keep` revoked at `now`. Show the whole
- * roster, with added and revoked dates, and tick nothing by default. Wrap
- * `newEk` (signed as SYNC_RECOVERY_SIGNER) only to the returned `wrapTo`; wrap
- * it to this device and to the recovery ECDH key (createRecoveryWrap) signed
- * with this device's own key; then forget RK and the recovery keys.
+ * epoch `newEk`, this device added (`addedBy: "recovery"`), every active
+ * device the person did not tick in `keep` revoked at `now`, and `recoveryBy`
+ * set to "recovery". Its next keyring must make new recovery words
+ * (planRotation with `newRecovery`), and the restore flow writes it at once.
+ *
+ * Show the whole roster, with added and revoked dates, and tick nothing by
+ * default. Say plainly that the list cannot be verified: names and dates can
+ * be forged, so tick only devices the person holds and can confirm. Wrap
+ * `newEk` (signed as SYNC_RECOVERY_SIGNER) only to the returned `wrapTo` and
+ * to this device (no recovery wrap for this epoch: the old words are being
+ * retired). Then forget RK and the recovery private keys, and write the new
+ * words at once.
  */
 export function planRecoveryRotation(
   keyring: SyncKeyring,
@@ -2061,11 +2108,61 @@ export function planRecoveryRotation(
     const roster = k.roster.map((r) => (r.revokedAt === undefined && !opts.keep.includes(r.deviceId) ? { ...r, revokedAt: now } : r));
     const next: SyncKeyring = {
       epochs: { ...k.epochs, [String(keyringEpoch(k) + 1)]: opts.newEk },
-      ik: k.ik, recovery: k.recovery, recoveryEcdh: k.recoveryEcdh,
+      ik: k.ik,
+      recovery: k.recovery,
+      recoveryEcdh: k.recoveryEcdh,
+      recoveryBy: SYNC_RECOVERY_SIGNER,
       roster: [...roster, self as SyncRosterEntry],
     };
     checkKeyringSuccessor(k, next, SYNC_RECOVERY_SIGNER);
     return { next, wrapTo: roster.filter((r) => r.revokedAt === undefined) };
+  });
+}
+
+/** Whether revoking `revoke` from `keyring` needs new recovery words (the person sees new words as part of revoking). */
+export function needsNewRecoveryWords(keyring: SyncKeyring, revoke: readonly string[]): boolean {
+  return guardSync('bad_input', () => {
+    const k = parseSyncKeyring(keyring);
+    if (!Array.isArray(revoke)) throw new SyncError('bad_input', 'revoke is a list of device ids.');
+    return k.recoveryBy === SYNC_RECOVERY_SIGNER || revoke.includes(k.recoveryBy);
+  });
+}
+
+/**
+ * The next keyring a device writes when it rotates: a new epoch `newEk`,
+ * the devices in `revoke` revoked at `now`, and, when `newRecovery` (the
+ * public half of a fresh newRecoverySetup) is given, new recovery words held
+ * by `by`. It is checked with checkKeyringSuccessor, so it refuses to revoke
+ * the `recoveryBy` device (or to follow a restore) without new words: call
+ * needsNewRecoveryWords first and show the person new words as part of the
+ * revoke. Write a recovery wrap for the new epoch to `next.recoveryEcdh`.
+ */
+export function planRotation(
+  keyring: SyncKeyring,
+  opts: { by: string; newEk: string; now: number; revoke?: readonly string[]; newRecovery?: { recovery: string; recoveryEcdh: string } },
+): SyncKeyring {
+  return guardSync('bad_input', () => {
+    const k = parseSyncKeyring(keyring);
+    const now = requireNonNegative(opts?.now, 'now');
+    const by = requireDeviceId(opts.by, 'by');
+    if (!isSyncSecret(opts.newEk) || Object.values(k.epochs).includes(opts.newEk)) throw new SyncError('bad_key', 'newEk must be a fresh 32-byte key.');
+    const revoke = opts.revoke ?? [];
+    if (!Array.isArray(revoke)) throw new SyncError('bad_input', 'revoke is a list of device ids.');
+    if (!opts.newRecovery && needsNewRecoveryWords(k, revoke)) {
+      throw new SyncError('bad_keyring', k.recoveryBy === SYNC_RECOVERY_SIGNER
+        ? 'The keyring after a restore must make new recovery words.'
+        : `Revoking ${k.recoveryBy}, which set the recovery words, needs new recovery words.`);
+    }
+    const next: SyncKeyring = {
+      epochs: { ...k.epochs, [String(keyringEpoch(k) + 1)]: opts.newEk },
+      ik: k.ik,
+      recovery: opts.newRecovery ? requirePoint(opts.newRecovery.recovery, 'newRecovery.recovery') : k.recovery,
+      recoveryEcdh: opts.newRecovery ? requirePoint(opts.newRecovery.recoveryEcdh, 'newRecovery.recoveryEcdh') : k.recoveryEcdh,
+      recoveryBy: opts.newRecovery ? by : k.recoveryBy,
+      roster: k.roster.map((r) => (revoke.includes(r.deviceId) && r.revokedAt === undefined ? { ...r, revokedAt: now } : r)),
+    };
+    checkKeyringSuccessor(k, next, by);
+    return next;
   });
 }
 
