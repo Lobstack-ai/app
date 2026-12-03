@@ -109,7 +109,9 @@ export class Outbox {
   /** Mark now, no throttle (backfill, a rescan). */
   mark(kind: SyncAppliedKind, localId: string, at?: string): void {
     if (workspaceOptedOut(this.ws)) return;
-    this.ws.store.syncOutbox.markDirty(kind, localId, at);
+    // Always stamp with the engine's clock, so event marks and backfill stamps
+    // share one timeline (the queue drains oldest dirty_at first).
+    this.ws.store.syncOutbox.markDirty(kind, localId, at ?? new Date(this.opts.now()).toISOString());
     this.opts.onMark(this.ws.id);
   }
 
