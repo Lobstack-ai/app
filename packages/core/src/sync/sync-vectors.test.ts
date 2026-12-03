@@ -2,46 +2,60 @@ import { describe, expect, it } from 'vitest';
 import vectors from './sync-vectors.json';
 import { base64urlDecode, base64urlEncode, canonicalJson, utf8 } from '../relay/protocol';
 import {
+  RECOVERY_WARNING,
   SYNC_CODE_TAG,
   SYNC_DECISION_TAG,
+  SYNC_ENROL_COMMIT_TAG,
   SYNC_HKDF_SALT,
+  SYNC_INFO_BLOB,
   SYNC_INFO_ITEM,
   SYNC_INFO_RECOVERY,
   SYNC_INFO_WRAP,
+  SYNC_KEYRING_SIG_TAG,
   SYNC_KEYRING_SID,
   SYNC_PROTOCOL_VERSION,
+  SYNC_WRAP_SIG_TAG,
   blindGroup,
   blindId,
+  blobKeyInfo,
   chunkAad,
   chunkNonce,
+  createSignedWrap,
   decodeRecoveryWords,
   encodeRecoveryWords,
+  enrolCommit,
   importSyncDeviceKeys,
   itemAad,
   itemKeyInfo,
+  keyringStatement,
   openBlob,
+  openEnrolmentWrap,
   openItem,
+  openKeyring,
   openRecovery,
-  parseSyncKeyring,
+  openSignedWrap,
   recoveryAad,
-  sealBlob,
   sealItem,
+  sealKeyring,
   sealRecovery,
   syncCode,
   syncPaddedSize,
   syncPublicKeyJson,
-  unwrapKey,
+  verifyEnrolCommit,
   verifyPayProof,
   verifySyncDecisionSignature,
   verifyWrap,
   wrapAad,
-  wrapKey,
+  wrapKeyInfo,
+  wrapStatement,
   type SignedSyncDecision,
+  type SyncBlobRef,
   type SyncDeviceJwks,
+  type SyncEnrolParty,
   type SyncItemAddress,
   type SyncItemKind,
+  type SyncKeyring,
   type SyncWrapAddress,
-  type SyncWrapStatement,
 } from './crypto';
 
 /*
@@ -56,6 +70,7 @@ const accountId = v.accountId;
 const desktopJwks = v.keys.desktop.jwks as SyncDeviceJwks;
 const phoneJwks = v.keys.phone.jwks as SyncDeviceJwks;
 const keysFor = async (who: string) => importSyncDeviceKeys(who === 'phone' ? phoneJwks : desktopJwks);
+const idOf = (who: string) => (who === 'phone' ? v.keys.phone.deviceId : v.keys.desktop.deviceId);
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   return base64urlEncode(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))));
@@ -77,9 +92,11 @@ describe('sync test vectors', () => {
   it('pins the constants', () => {
     expect(v.version).toBe(SYNC_PROTOCOL_VERSION);
     expect(v.constants).toEqual({
-      hkdfSalt: SYNC_HKDF_SALT, infoWrap: SYNC_INFO_WRAP, infoItem: SYNC_INFO_ITEM, infoRecovery: SYNC_INFO_RECOVERY,
-      decisionTag: SYNC_DECISION_TAG, codeTag: SYNC_CODE_TAG, keyringSid: SYNC_KEYRING_SID,
+      hkdfSalt: SYNC_HKDF_SALT, infoWrap: SYNC_INFO_WRAP, infoItem: SYNC_INFO_ITEM, infoRecovery: SYNC_INFO_RECOVERY, infoBlob: SYNC_INFO_BLOB,
+      decisionTag: SYNC_DECISION_TAG, wrapSigTag: SYNC_WRAP_SIG_TAG, keyringSigTag: SYNC_KEYRING_SIG_TAG,
+      enrolCommitTag: SYNC_ENROL_COMMIT_TAG, codeTag: SYNC_CODE_TAG, keyringSid: SYNC_KEYRING_SID,
     });
+    expect(v.recovery.warning).toBe(RECOVERY_WARNING);
   });
 
   it('derives the public keys from the JWKs, and the devices.public_key JSON', async () => {
@@ -88,28 +105,44 @@ describe('sync test vectors', () => {
     expect(desktop.publicKeys).toEqual(v.keys.desktop.publicKeys);
     expect(phone.publicKeys).toEqual(v.keys.phone.publicKeys);
     expect(phone.publicKeys.pay).toBeTruthy();
-    expect(syncPublicKeyJson(desktop.publicKeys)).toBe(v.keys.desktop.publicKeyJson);
-    expect(syncPublicKeyJson(phone.publicKeys)).toBe(v.keys.phone.publicKeyJson);
+    expect(await syncPublicKeyJson(desktop.publicKeys)).toBe(v.keys.desktop.publicKeyJson);
+    expect(await syncPublicKeyJson(phone.publicKeys)).toBe(v.keys.phone.publicKeyJson);
   });
 
-  it('wraps byte for byte, unwraps on the recipient, and verifies wrapSig', async () => {
+  it('commits, reveals and shows the same enrolment code', async () => {
+    const e = v.enrolment;
+    const approver = e.approver as SyncEnrolParty;
+    const newcomer = e.newcomer as SyncEnrolParty;
+    expect(canonicalJson({ keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce, v: SYNC_ENROL_COMMIT_TAG })).toBe(e.commitInput);
+    expect(await enrolCommit(newcomer)).toBe(e.commit);
+    expect(await verifyEnrolCommit(e.commit, newcomer)).toBe(true);
+    expect(await verifyEnrolCommit(e.commit, { ...newcomer, label: 'iPad' })).toBe(false);
+    expect(await syncCode(approver, newcomer)).toBe(e.code);
+    expect(e.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/);
+    expect(await sha256(utf8(e.codeInput))).toBe(await sha256(utf8(canonicalJson(JSON.parse(e.codeInput)))));
+  });
+
+  it('wraps byte for byte, verifies wrapSig, and opens only through a verified signer', async () => {
     for (const w of v.wraps) {
       const address = w.address as SyncWrapAddress;
       const recipient = await keysFor(w.to);
-      const signer = await keysFor(w.by);
+      const signerId = address.by;
+      const signer = await keysFor(signerId === v.keys.phone.deviceId ? 'phone' : 'desktop');
       expect(wrapAad(address)).toBe(w.aad);
+      expect(wrapKeyInfo(v.keys.ephemeral.publicKey, recipient.publicKeys.ecdh)).toBe(w.info);
       expect(canonicalJson({ e: address.epoch, k: w.key, kind: address.kind })).toBe(w.plaintext);
-      expect(await wrapKey(w.key, recipient.publicKeys.ecdh, address, { ephemeralJwk: v.keys.ephemeral.jwk as never, nonce: base64urlDecode(w.nonce) })).toBe(w.wrap);
-      expect(await unwrapKey(recipient.ecdh, w.wrap, address)).toBe(w.key);
+      const made = await createSignedWrap(signer.sign, w.key, recipient.publicKeys.ecdh, address, { ephemeralJwk: v.keys.ephemeral.jwk as never, nonce: base64urlDecode(w.nonce) });
+      expect(made.wrap).toBe(w.wrap);
+      expect(canonicalJson(wrapStatement(w.wrap, address))).toBe(w.statementCanonical);
+      expect(await verifyWrap(signer.publicKeys.sign, w.wrap, address, w.wrapSig)).toBe(true);
+      expect(await openEnrolmentWrap(recipient, w.wrap, w.wrapSig, address, signer.publicKeys.sign)).toBe(w.key);
+      const roster = (v.keyrings[0]!.keyring as SyncKeyring).roster;
+      expect(await openSignedWrap(recipient, w.wrap, w.wrapSig, address, roster)).toBe(w.key);
       // Intermediates, for debugging a mismatch: ECDH from the recipient's side, then HKDF.
       const pub = await crypto.subtle.importKey('raw', base64urlDecode(v.keys.ephemeral.publicKey), { name: 'ECDH', namedCurve: 'P-256' }, true, []);
       const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, recipient.ecdh, 256));
       expect(base64urlEncode(shared)).toBe(w.sharedSecret);
-      expect(await hkdf(shared, SYNC_INFO_WRAP)).toBe(w.wrapKey);
-      const statement = w.statement as SyncWrapStatement;
-      expect(canonicalJson(statement)).toBe(w.statementCanonical);
-      expect(statement.wrap).toBe(w.wrap);
-      expect(await verifyWrap(signer.publicKeys.sign, statement, w.wrapSig)).toBe(true);
+      expect(await hkdf(shared, w.info)).toBe(w.wrapKey);
     }
   });
 
@@ -152,26 +185,47 @@ describe('sync test vectors', () => {
     }
   });
 
-  it('opens the keyring item to a valid keyring', async () => {
-    const item = v.items.find((i) => i.address.kind === 'keyring')!;
-    const opened = await openItem(secrets[item.epochKey]!, (item as { ct: string }).ct, item.address as SyncItemAddress);
-    expect(parseSyncKeyring(opened.body)).toEqual(v.keyring);
+  it('signs, seals and opens the keyrings byte for byte, and checks succession', async () => {
+    let prev: SyncKeyring | null = null;
+    for (const k of v.keyrings) {
+      const keyring = k.keyring as SyncKeyring;
+      const signer = await keysFor(k.by);
+      const statement = await keyringStatement(keyring, k.address, idOf(k.by));
+      expect(canonicalJson(statement)).toBe(k.statementCanonical);
+      const sealed = await sealKeyring(keyring, k.address, { deviceId: idOf(k.by), sign: signer.sign }, { nonce: base64urlDecode(k.nonce), keyringSig: k.keyringSig });
+      expect(sealed.ct).toBe(k.ct);
+      expect(sealed.size).toBe(k.size);
+      const opened = await openKeyring(secrets[k.epochKey]!, k.ct, k.address, prev);
+      expect(opened).toEqual({ keyring, by: idOf(k.by) });
+      prev = keyring;
+    }
   });
 
-  it('seals blobs to the same chunks and ids, and opens them', async () => {
+  it('opens the reference blobs and pins their format', async () => {
     for (const b of v.blobs) {
+      expect(blobKeyInfo(b.salt)).toBe(b.info);
+      expect(await hkdf(base64urlDecode(b.key), b.info)).toBe(b.chunkKey);
+      // Rebuild the chunks from the format alone, then open them with openBlob.
+      const ck = await crypto.subtle.importKey('raw', base64urlDecode(b.chunkKey), 'AES-GCM', false, ['encrypt']);
       const data = blobPattern(b.plaintext.bytes);
-      const sealed = await sealBlob(secrets.blobKey!, data, { accountId });
-      expect(sealed.n).toBe(b.n);
-      expect(sealed.id).toBe(b.id);
-      expect(sealed.sha256Plain).toBe(b.sha256Plain);
+      const chunks: Uint8Array[] = [];
       for (const c of b.chunks) {
-        expect(chunkAad({ accountId, i: c.i, n: b.n })).toBe(c.aad);
+        expect(chunkAad(accountId, b.salt, c.i, b.n)).toBe(c.aad);
         expect(base64urlEncode(chunkNonce(c.i))).toBe(c.nonce);
-        expect(sealed.chunks[c.i]!.length).toBe(c.ctBytes);
-        expect(await sha256(sealed.chunks[c.i]!)).toBe(c.ctSha256);
+        let part = data.slice(c.i * 1048576, (c.i + 1) * 1048576);
+        if (c.i === b.n - 1) {
+          const padded = new Uint8Array(Math.ceil((part.length + 1) / 65536) * 65536);
+          padded.set(part);
+          padded[part.length] = 0x80;
+          part = padded;
+        }
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: chunkNonce(c.i), additionalData: utf8(c.aad), tagLength: 128 }, ck, new Uint8Array(part)));
+        expect(ct.length).toBe(c.ctBytes);
+        expect(await sha256(ct)).toBe(c.ctSha256);
+        chunks.push(ct);
       }
-      const opened = await openBlob(secrets.blobKey!, sealed.chunks, { accountId, n: b.n, bytes: b.plaintext.bytes, sha256Plain: b.sha256Plain, id: b.id });
+      const ref: SyncBlobRef = { id: b.id, key: b.key, salt: b.salt, n: b.n, bytes: b.plaintext.bytes, sha256Plain: b.sha256Plain };
+      const opened = await openBlob(chunks, ref, { accountId });
       expect(opened.length).toBe(data.length);
       expect(await sha256(opened)).toBe(b.sha256Plain);
     }
@@ -200,24 +254,16 @@ describe('sync test vectors', () => {
     expect(await openRecovery(v.recovery.rk, s.sealed, { accountId: s.accountId, epoch: s.body.e })).toEqual(s.body);
   });
 
-  it('shows the same enrolment code', async () => {
-    const c = v.syncCode;
-    expect(canonicalJson({ approver: c.approver, newcomer: c.newcomer, v: SYNC_CODE_TAG })).toBe(c.input);
-    expect(await syncCode(c.approver, c.newcomer)).toBe(c.code);
-    expect(await syncCode(c.newcomer, c.approver)).toBe(c.reversed);
-    expect(c.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/);
-  });
-
   it('verifies the pinned decision signatures and payProof', async () => {
     for (const d of v.decisions) {
       const signed = d.signed as SignedSyncDecision;
       const keys: { sign: string; pay?: string } = d.by === 'phone' ? v.keys.phone.publicKeys : v.keys.desktop.publicKeys;
       expect(canonicalJson(signed.decision)).toBe(d.canonical);
+      expect(signed.decision.accountId).toBe(accountId);
       expect(await verifySyncDecisionSignature(keys.sign, signed)).toBe(true);
       expect(await verifySyncDecisionSignature(keys.sign, { ...signed, decision: { ...signed.decision, issuedAt: signed.decision.issuedAt + 1 } })).toBe(false);
       if (signed.payProof) {
         expect(await verifyPayProof(keys.pay!, signed)).toBe(true);
-        // The pay key is not the sign key: each signature verifies only with its own key.
         expect(await verifyPayProof(keys.sign, signed)).toBe(false);
       }
     }

@@ -19,31 +19,41 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { base64urlDecode, base64urlEncode, canonicalJson, utf8, type RelayPrivateJwk } from '../src/relay/protocol.js';
+import { openItem } from '../src/sync/crypto.js';
 import {
+  RECOVERY_WARNING,
   SYNC_CODE_TAG,
   SYNC_DECISION_TAG,
+  SYNC_ENROL_COMMIT_TAG,
   SYNC_HKDF_SALT,
+  SYNC_INFO_BLOB,
   SYNC_INFO_ITEM,
   SYNC_INFO_RECOVERY,
   SYNC_INFO_WRAP,
+  SYNC_KEYRING_SIG_TAG,
   SYNC_KEYRING_SID,
   SYNC_PROTOCOL_VERSION,
+  SYNC_WRAP_SIG_TAG,
   blindGroup,
   blindId,
+  blobKeyInfo,
   chunkAad,
   chunkNonce,
+  createSignedWrap,
   encodeRecoveryWords,
+  enrolCommit,
   exportSyncDeviceKeys,
   generateSyncDeviceKeys,
   importSyncDeviceKeys,
   itemAad,
   itemKeyInfo,
+  keyringStatement,
+  openKeyring,
   recoveryAad,
-  sealBlob,
   sealItem,
+  sealKeyring,
   sealRecovery,
   signSyncDecision,
-  signWrap,
   syncCode,
   syncPaddedSize,
   syncPublicKeyJson,
@@ -51,13 +61,15 @@ import {
   verifySyncDecisionSignature,
   verifyWrap,
   wrapAad,
-  wrapKey,
+  wrapKeyInfo,
+  wrapStatement,
   type SyncDecision,
   type SyncDeviceJwks,
+  type SyncEnrolParty,
   type SyncItemAddress,
   type SyncKeyring,
+  type SyncKeyringAddress,
   type SyncWrapAddress,
-  type SyncWrapStatement,
 } from '../src/sync/crypto.js';
 
 const FILE = join(dirname(fileURLToPath(import.meta.url)), '../src/sync/sync-vectors.json');
@@ -105,11 +117,6 @@ async function freshEphemeral(): Promise<RelayPrivateJwk> {
   return (await freshJwks(false)).ecdh;
 }
 
-async function keepOrSign(oldSig: string | undefined, verify: (sig: string) => Promise<boolean>, sign: () => Promise<string>): Promise<string> {
-  if (!NEW_KEYS && oldSig && (await verify(oldSig))) return oldSig;
-  return sign();
-}
-
 /** Official BIP-39 24-word vectors (trezor/python-mnemonic vectors.json, English), entropy as base64url. */
 const BIP39_REFERENCE = [
   ['AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art'],
@@ -122,10 +129,37 @@ const BIP39_REFERENCE = [
   ['9YXBGuxSDbV901PGlVSyGomyD7BlCWb6Cp1vdP2YnY8', 'void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold'],
 ] as const;
 
+/** The blob format, built from WebCrypto directly (not from sealBlob, which makes its own key), so the vectors pin it independently. */
+async function referenceBlob(key: string, salt: string, accountId: string, data: Uint8Array) {
+  const base = await crypto.subtle.importKey('raw', base64urlDecode(key), 'HKDF', false, ['deriveKey']);
+  const ck = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: utf8(SYNC_HKDF_SALT), info: utf8(blobKeyInfo(salt)) }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const MiB = 1024 * 1024;
+  const n = Math.max(1, Math.ceil(data.length / MiB));
+  const chunks: Uint8Array[] = [];
+  for (let i = 0; i < n; i += 1) {
+    let part = data.slice(i * MiB, (i + 1) * MiB);
+    if (i === n - 1) {
+      const padded = new Uint8Array(Math.ceil((part.length + 1) / 65536) * 65536);
+      padded.set(part);
+      padded[part.length] = 0x80;
+      part = padded;
+    }
+    chunks.push(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: chunkNonce(i), additionalData: utf8(chunkAad(accountId, salt, i, n)), tagLength: 128 }, ck, new Uint8Array(part))));
+  }
+  const all = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
+  let o = 0;
+  for (const c of chunks) {
+    all.set(c, o);
+    o += c.length;
+  }
+  return { n, chunks, id: await sha256b64(all), sha256Plain: await sha256b64(data) };
+}
+
 async function main(): Promise<void> {
   const accountId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
   const desktopId = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
   const phoneId = '9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+  const oldLaptopId = 'd6e1f0a2-5b3c-4d7e-8f9a-0b1c2d3e4f5a';
 
   const desktopJwks: SyncDeviceJwks = !NEW_KEYS && old ? old.keys.desktop.jwks : await freshJwks(false);
   const phoneJwks: SyncDeviceJwks = !NEW_KEYS && old ? old.keys.phone.jwks : await freshJwks(true);
@@ -137,48 +171,63 @@ async function main(): Promise<void> {
   const secrets = {
     ek1: patternSecret(0x10, 1),
     ek2: patternSecret(0x40, 3),
+    ek3: patternSecret(0x55, 9),
     ik: patternSecret(0xa0, 5),
     ck: patternSecret(0x31, 7),
     rk: patternSecret(0xc3, 11),
     blobKey: patternSecret(0x07, 13),
+    nA: patternSecret(0x61, 17),
+    nN: patternSecret(0x7a, 19),
+  };
+  const keysOf = { desktop, phone };
+  const ids = { desktop: desktopId, phone: phoneId };
+
+  // ── Enrolment: commit, reveal, code ──
+  const approver: SyncEnrolParty = { keys: desktop.publicKeys, kind: 'desktop', label: 'MacBook Pro', nonce: secrets.nA };
+  const newcomer: SyncEnrolParty = { keys: phone.publicKeys, kind: 'phone', label: 'iPhone', nonce: secrets.nN };
+  const enrolment = {
+    approver,
+    newcomer,
+    commitInput: canonicalJson({ keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce, v: SYNC_ENROL_COMMIT_TAG }),
+    commit: await enrolCommit(newcomer),
+    codeInput: canonicalJson({
+      approver: { keys: approver.keys, kind: approver.kind, label: approver.label, nA: approver.nonce },
+      newcomer: { keys: newcomer.keys, kind: newcomer.kind, label: newcomer.label, nN: newcomer.nonce },
+      v: SYNC_CODE_TAG,
+    }),
+    code: await syncCode(approver, newcomer),
   };
 
   // ── Wraps ──
-  const wrapCases: { name: string; key: string; to: 'desktop' | 'phone'; by: 'desktop' | 'phone'; address: SyncWrapAddress; nonce: string }[] = [
-    { name: 'epoch 2 to the phone, by the desktop', key: secrets.ek2, to: 'phone', by: 'desktop', address: { accountId, deviceId: phoneId, kind: 'epoch', epoch: 2 }, nonce: patternNonce(0x20) },
-    { name: 'epoch 1 to the desktop, by itself', key: secrets.ek1, to: 'desktop', by: 'desktop', address: { accountId, deviceId: desktopId, kind: 'epoch', epoch: 1 }, nonce: patternNonce(0x30) },
-    { name: 'cloud key to the desktop, by the phone', key: secrets.ck, to: 'desktop', by: 'phone', address: { accountId, deviceId: desktopId, kind: 'cloud', epoch: 1 }, nonce: patternNonce(0x40) },
+  const wrapCases: { name: string; key: string; to: 'desktop' | 'phone'; address: SyncWrapAddress; nonce: string }[] = [
+    { name: 'epoch 2 to the phone, by the desktop (enrolment)', key: secrets.ek2, to: 'phone', address: { accountId, deviceId: phoneId, kind: 'epoch', epoch: 2, by: desktopId }, nonce: patternNonce(0x20) },
+    { name: 'epoch 1 to the desktop, by itself (first device)', key: secrets.ek1, to: 'desktop', address: { accountId, deviceId: desktopId, kind: 'epoch', epoch: 1, by: desktopId }, nonce: patternNonce(0x30) },
+    { name: 'cloud key to the desktop, by the phone', key: secrets.ck, to: 'desktop', address: { accountId, deviceId: desktopId, kind: 'cloud', epoch: 1, by: phoneId }, nonce: patternNonce(0x40) },
   ];
-  const keysOf = { desktop, phone };
-  const ids = { desktop: desktopId, phone: phoneId };
   const wraps = [];
   for (const [i, c] of wrapCases.entries()) {
     const recipient = keysOf[c.to].publicKeys.ecdh;
-    const wrap = await wrapKey(c.key, recipient, c.address, { ephemeralJwk, nonce: base64urlDecode(c.nonce) });
+    const signer = c.address.by === desktopId ? desktop : phone;
+    const made = await createSignedWrap(signer.sign, c.key, recipient, c.address, { ephemeralJwk, nonce: base64urlDecode(c.nonce) });
+    const oldSig: string | undefined = old?.wraps?.[i]?.wrapSig;
+    const keep = !NEW_KEYS && oldSig ? await verifyWrap(signer.publicKeys.sign, made.wrap, c.address, oldSig) : false;
     const pub = await crypto.subtle.importKey('raw', base64urlDecode(recipient), { name: 'ECDH', namedCurve: 'P-256' }, true, []);
     const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, ephemeral.ecdh, 256));
-    const statement: SyncWrapStatement = { wrap, deviceId: c.address.deviceId, e: c.address.epoch, kind: c.address.kind, by: ids[c.by] };
-    const signer = keysOf[c.by];
-    const wrapSig = await keepOrSign(
-      old?.wraps?.[i]?.wrapSig,
-      (sig) => verifyWrap(signer.publicKeys.sign, statement, sig),
-      () => signWrap(signer.sign, statement),
-    );
+    const info = wrapKeyInfo(ephemeral.publicKeys.ecdh, recipient);
     wraps.push({
       name: c.name,
       key: c.key,
       to: c.to,
-      by: c.by,
       address: c.address,
       aad: wrapAad(c.address),
       plaintext: canonicalJson({ e: c.address.epoch, k: c.key, kind: c.address.kind }),
       nonce: c.nonce,
       sharedSecret: base64urlEncode(shared),
-      wrapKey: await hkdfBytes(shared, SYNC_INFO_WRAP),
-      wrap,
-      statement,
-      statementCanonical: canonicalJson(statement),
-      wrapSig,
+      info,
+      wrapKey: await hkdfBytes(shared, info),
+      wrap: made.wrap,
+      statementCanonical: canonicalJson(wrapStatement(made.wrap, c.address)),
+      wrapSig: keep && oldSig ? oldSig : made.wrapSig,
     });
   }
 
@@ -197,7 +246,6 @@ async function main(): Promise<void> {
   };
   const messageSid = blind.ids[0]!.sid;
   const threadSid = blind.ids[1]!.sid;
-  const threadGrp = blind.groups[0]!.grp;
 
   // ── Padding ──
   const padding = [0, 1, 254, 255, 256, 1023, 1024, 2047, 4095, 65535, 65536, 131071, 200000].map((content) => ({ content, padded: syncPaddedSize(content) }));
@@ -213,20 +261,6 @@ async function main(): Promise<void> {
     info: itemKeyInfo(c.kind, c.sid),
     key: await hkdfBytes(base64urlDecode(secrets[c.epochKey as 'ek1' | 'ek2']), itemKeyInfo(c.kind, c.sid)),
   })));
-
-  // ── Keyring ──
-  const keyring: SyncKeyring = {
-    epochs: { 1: secrets.ek1, 2: secrets.ek2 },
-    ik: secrets.ik,
-    roster: [
-      { deviceId: desktopId, kind: 'desktop', label: 'MacBook Pro', ...desktop.publicKeys, addedAt: 1_790_000_000_000, addedBy: desktopId },
-      { deviceId: phoneId, kind: 'phone', label: 'iPhone', ...phone.publicKeys, addedAt: 1_790_000_600_000, addedBy: desktopId },
-      {
-        deviceId: 'd6e1f0a2-5b3c-4d7e-8f9a-0b1c2d3e4f5a', kind: 'desktop', label: 'Old laptop',
-        ecdh: desktop.publicKeys.ecdh, sign: desktop.publicKeys.sign, addedAt: 1_789_000_000_000, addedBy: desktopId, revokedAt: 1_790_000_300_000,
-      },
-    ],
-  };
 
   // ── Items ──
   const itemCases: { name: string; address: SyncItemAddress; body: unknown; nonce: string; full: boolean }[] = [
@@ -249,13 +283,6 @@ async function main(): Promise<void> {
       address: { accountId, keyClass: 'e2e', kind: 'message', sid: messageSid, version: 4, epoch: 2 },
       body: { deleted: true },
       nonce: patternNonce(0x70),
-      full: true,
-    },
-    {
-      name: 'the keyring',
-      address: { accountId, keyClass: 'e2e', kind: 'keyring', sid: SYNC_KEYRING_SID, version: 5, epoch: 2 },
-      body: keyring,
-      nonce: patternNonce(0x80),
       full: true,
     },
     {
@@ -283,16 +310,70 @@ async function main(): Promise<void> {
     });
   }
 
-  // ── Blobs ──
+  // ── Keyrings: the current one, and a signed successor (rotation to epoch 3 that revokes the phone) ──
+  const keyring: SyncKeyring = {
+    epochs: { 1: secrets.ek1, 2: secrets.ek2 },
+    ik: secrets.ik,
+    roster: [
+      { deviceId: desktopId, kind: 'desktop', label: 'MacBook Pro', ...desktop.publicKeys, addedAt: 1_790_000_000_000, addedBy: desktopId },
+      { deviceId: phoneId, kind: 'phone', label: 'iPhone', ...phone.publicKeys, addedAt: 1_790_000_600_000, addedBy: desktopId },
+      {
+        deviceId: oldLaptopId, kind: 'desktop', label: 'Old laptop',
+        ecdh: desktop.publicKeys.ecdh, sign: desktop.publicKeys.sign, addedAt: 1_789_000_000_000, addedBy: desktopId, revokedAt: 1_790_000_300_000,
+      },
+    ],
+  };
+  const next: SyncKeyring = {
+    epochs: { ...keyring.epochs, 3: secrets.ek3 },
+    ik: secrets.ik,
+    roster: keyring.roster.map((r) => (r.deviceId === phoneId ? { ...r, revokedAt: 1_790_001_000_000 } : r)),
+  };
+  const keyringCases: { name: string; keyring: SyncKeyring; address: SyncKeyringAddress; by: 'desktop' | 'phone'; epochKey: 'ek2' | 'ek3'; nonce: string }[] = [
+    { name: 'the keyring at epoch 2, written by the desktop', keyring, address: { accountId, version: 5, epoch: 2 }, by: 'desktop', epochKey: 'ek2', nonce: patternNonce(0x80) },
+    { name: 'its successor: epoch 3, the phone revoked', keyring: next, address: { accountId, version: 6, epoch: 3 }, by: 'desktop', epochKey: 'ek3', nonce: patternNonce(0xb0) },
+  ];
+  const keyrings = [];
+  for (const [i, c] of keyringCases.entries()) {
+    const signer = keysOf[c.by];
+    const statement = await keyringStatement(c.keyring, c.address, ids[c.by]);
+    const oldSig: string | undefined = !NEW_KEYS ? old?.keyrings?.[i]?.keyringSig : undefined;
+    let sealed: { ct: string; size: number };
+    try {
+      sealed = await sealKeyring(c.keyring, c.address, { deviceId: ids[c.by], sign: signer.sign }, { nonce: base64urlDecode(c.nonce), keyringSig: oldSig });
+    } catch {
+      sealed = await sealKeyring(c.keyring, c.address, { deviceId: ids[c.by], sign: signer.sign }, { nonce: base64urlDecode(c.nonce) });
+    }
+    const opened = await openKeyring(secrets[c.epochKey], sealed.ct, c.address, i === 0 ? null : keyring);
+    const item = await openItem(secrets[c.epochKey], sealed.ct, { accountId, keyClass: 'e2e', kind: 'keyring', sid: SYNC_KEYRING_SID, version: c.address.version, epoch: c.address.epoch });
+    keyrings.push({
+      name: c.name,
+      epochKey: c.epochKey,
+      address: c.address,
+      by: c.by,
+      keyring: opened.keyring,
+      statementCanonical: canonicalJson(statement),
+      keyringSig: (item.body as { keyringSig: string }).keyringSig,
+      nonce: c.nonce,
+      size: sealed.size,
+      ct: sealed.ct,
+    });
+  }
+
+  // ── Blobs (reference construction; sealBlob makes its own key) ──
+  const blobSalt = base64urlEncode(new Uint8Array([0x5a, 0x11, 0x7e, 0x03, 0x99, 0x42, 0xc8, 0x1d, 0x60, 0xfe, 0x2b, 0x37, 0x84, 0x0a, 0xd5, 0x6f]));
   const blobs = [];
   for (const bytes of [0, 100, 1024 * 1024, 1024 * 1024 + 5]) {
-    const sealed = await sealBlob(secrets.blobKey, blobPattern(bytes), { accountId });
+    const sealed = await referenceBlob(secrets.blobKey, blobSalt, accountId, blobPattern(bytes));
     blobs.push({
       plaintext: { pattern: '(k * 31 + 7) mod 256', bytes },
+      key: secrets.blobKey,
+      salt: blobSalt,
+      info: blobKeyInfo(blobSalt),
+      chunkKey: await hkdfBytes(base64urlDecode(secrets.blobKey), blobKeyInfo(blobSalt)),
       n: sealed.n,
       chunks: await Promise.all(sealed.chunks.map(async (ct, i) => ({
         i,
-        aad: chunkAad({ accountId, i, n: sealed.n }),
+        aad: chunkAad(accountId, blobSalt, i, sealed.n),
         nonce: base64urlEncode(chunkNonce(i)),
         ctBytes: ct.length,
         ctSha256: await sha256b64(ct),
@@ -312,6 +393,7 @@ async function main(): Promise<void> {
     rk: secrets.rk,
     checksum,
     words: words.join(' '),
+    warning: RECOVERY_WARNING,
     typed: [
       words.map((w) => w.slice(0, 4)).join(' '),
       `  ${words.map((w) => w.toUpperCase()).join('   ')}\n`,
@@ -328,15 +410,6 @@ async function main(): Promise<void> {
     },
   };
 
-  // ── Enrolment code ──
-  const code = {
-    approver: desktop.publicKeys,
-    newcomer: phone.publicKeys,
-    input: canonicalJson({ approver: desktop.publicKeys, newcomer: phone.publicKeys, v: SYNC_CODE_TAG }),
-    code: await syncCode(desktop.publicKeys, phone.publicKeys),
-    reversed: await syncCode(phone.publicKeys, desktop.publicKeys),
-  };
-
   // ── Decisions ──
   const createdAt = 1_790_000_100_000;
   const decisionCases: { name: string; decision: SyncDecision; by: 'desktop' | 'phone'; pay: boolean }[] = [
@@ -345,7 +418,7 @@ async function main(): Promise<void> {
       by: 'desktop',
       pay: false,
       decision: {
-        v: SYNC_DECISION_TAG, approvalId: 'apr_3f9c2a7b1e5d4c8a9b0e', requestId: 'req-42:toolu_01ABC', decision: 'deny',
+        v: SYNC_DECISION_TAG, accountId, approvalId: 'apr_3f9c2a7b1e5d4c8a9b0e', requestId: 'req-42:toolu_01ABC', decision: 'deny',
         reason: 'Not on a Friday — wait for Monday.', cardDigest: 'Q2FyZERpZ2VzdC1mb3ItdmVjdG9ycy0zMi1ieXRlcyE',
         deviceId: desktopId, decisionId: 'dc_Zm9yLXZlY3RvcnMtb25s', issuedAt: createdAt + 5 * 60_000,
       },
@@ -355,7 +428,7 @@ async function main(): Promise<void> {
       by: 'phone',
       pay: true,
       decision: {
-        v: SYNC_DECISION_TAG, approvalId: 'apr_7d1e0f2a3b4c5d6e7f80', requestId: 'req-43:toolu_02PAY', decision: 'approve_once',
+        v: SYNC_DECISION_TAG, accountId, approvalId: 'apr_7d1e0f2a3b4c5d6e7f80', requestId: 'req-43:toolu_02PAY', decision: 'approve_once',
         cardDigest: 'UGF5bWVudENhcmREaWdlc3QtZm9yLXZlY3RvcnMtMzI', deviceId: phoneId, decisionId: 'dc_cGF5LXZlY3Rvci1vbmx5', issuedAt: createdAt + 60_000,
       },
     },
@@ -376,28 +449,29 @@ async function main(): Promise<void> {
   }
 
   const out = {
-    _about: 'Test vectors for end-to-end encrypted account sync, protocol v1. Generated by packages/core/scripts/sync-vectors.ts; checked by src/sync/sync-vectors.test.ts here and by the copy on lobstack.ai. Every output must match byte for byte, except ECDSA signatures (wrapSig, signature, payProof), which must verify. These keys and secrets are public test values: never use them for anything real.',
+    _about: 'Test vectors for end-to-end encrypted account sync, protocol v1. Generated by packages/core/scripts/sync-vectors.ts; checked by src/sync/sync-vectors.test.ts here and by the copy on lobstack.ai. Every output must match byte for byte, except ECDSA signatures (wrapSig, keyringSig, signature, payProof), which must verify. These keys and secrets are public test values: never use them for anything real.',
     version: SYNC_PROTOCOL_VERSION,
     constants: {
-      hkdfSalt: SYNC_HKDF_SALT, infoWrap: SYNC_INFO_WRAP, infoItem: SYNC_INFO_ITEM, infoRecovery: SYNC_INFO_RECOVERY,
-      decisionTag: SYNC_DECISION_TAG, codeTag: SYNC_CODE_TAG, keyringSid: SYNC_KEYRING_SID,
+      hkdfSalt: SYNC_HKDF_SALT, infoWrap: SYNC_INFO_WRAP, infoItem: SYNC_INFO_ITEM, infoRecovery: SYNC_INFO_RECOVERY, infoBlob: SYNC_INFO_BLOB,
+      decisionTag: SYNC_DECISION_TAG, wrapSigTag: SYNC_WRAP_SIG_TAG, keyringSigTag: SYNC_KEYRING_SIG_TAG,
+      enrolCommitTag: SYNC_ENROL_COMMIT_TAG, codeTag: SYNC_CODE_TAG, keyringSid: SYNC_KEYRING_SID,
     },
     accountId,
     keys: {
-      desktop: { deviceId: desktopId, jwks: desktopJwks, publicKeys: desktop.publicKeys, publicKeyJson: syncPublicKeyJson(desktop.publicKeys) },
-      phone: { deviceId: phoneId, jwks: phoneJwks, publicKeys: phone.publicKeys, publicKeyJson: syncPublicKeyJson(phone.publicKeys) },
+      desktop: { deviceId: desktopId, jwks: desktopJwks, publicKeys: desktop.publicKeys, publicKeyJson: await syncPublicKeyJson(desktop.publicKeys) },
+      phone: { deviceId: phoneId, jwks: phoneJwks, publicKeys: phone.publicKeys, publicKeyJson: await syncPublicKeyJson(phone.publicKeys) },
       ephemeral: { jwk: ephemeralJwk, publicKey: ephemeral.publicKeys.ecdh },
     },
     secrets,
+    enrolment,
     wraps,
     blind,
     padding,
     itemKeys,
-    keyring,
     items,
+    keyrings,
     blobs,
     recovery,
-    syncCode: code,
     decisions,
   };
   writeFileSync(FILE, `${JSON.stringify(out, null, 2)}\n`);

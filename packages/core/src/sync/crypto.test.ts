@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { base64urlDecode, base64urlEncode, canonicalJson, utf8 } from '../relay/protocol';
 import { BIP39_ENGLISH } from './wordlist';
 import {
+  RECOVERY_WARNING,
   SYNC_BLOB_CHUNK_BYTES,
   SYNC_DECISION_TAG,
   SYNC_ITEM_KINDS,
@@ -14,39 +15,50 @@ import {
   blindGroup,
   blindId,
   blobChunkCount,
+  checkKeyringSuccessor,
+  checkSyncPublicKeys,
   createSignedSyncDecision,
+  createSignedWrap,
   decodeRecoveryWords,
   deriveItemKey,
   encodeRecoveryWords,
+  enrolCommit,
   exportSyncDeviceKeys,
   generateSyncDeviceKeys,
   importSyncDeviceKeys,
   isSignedSyncDecision,
+  isSyncBlobRef,
   isSyncKeyring,
   itemAad,
+  keyringEpoch,
+  minAcceptableEpoch,
   newRecoveryKey,
   newSyncSecret,
   openBlob,
   openChunk,
+  openEnrolmentWrap,
   openItem,
+  openKeyring,
   openRecovery,
+  openSignedWrap,
   padPlaintext,
   parseSyncKeyring,
   sealBlob,
-  sealChunk,
   sealItem,
+  sealKeyring,
   sealRecovery,
-  signWrap,
   syncCode,
+  syncPublicKeyJson,
   unpadPlaintext,
-  unwrapKey,
+  verifyEnrolCommit,
   verifyWrap,
-  wrapKey,
   type AcceptSyncDecisionInput,
   type SignedSyncDecision,
   type SyncDeviceKeys,
+  type SyncEnrolParty,
   type SyncItemAddress,
   type SyncKeyring,
+  type SyncKeyringAddress,
   type SyncRosterEntry,
   type SyncSentApproval,
   type SyncWrapAddress,
@@ -92,6 +104,7 @@ let desktop: SyncDeviceKeys;
 let phone: SyncDeviceKeys;
 let other: SyncDeviceKeys;
 let roster: SyncRosterEntry[];
+let keyring: SyncKeyring;
 
 beforeAll(async () => {
   desktop = await generateSyncDeviceKeys({ extractable: true });
@@ -102,6 +115,7 @@ beforeAll(async () => {
     { deviceId: PHONE, kind: 'phone', label: 'iPhone', ...phone.publicKeys, addedAt: 2, addedBy: DESKTOP },
     { deviceId: OTHER_DESKTOP, kind: 'desktop', label: 'Studio', ...other.publicKeys, addedAt: 3, addedBy: DESKTOP },
   ];
+  keyring = { epochs: { 1: newSyncSecret(), 2: newSyncSecret() }, ik: newSyncSecret(), roster };
 });
 
 describe('the copy rule', () => {
@@ -110,6 +124,14 @@ describe('the copy rule', () => {
     const specifiers = (file: string) => Array.from(readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/\bfrom\s+'([^']+)'|\bimport\s*\(\s*'([^']+)'/g), (m) => m[1] ?? m[2]);
     expect(specifiers('./crypto.ts')).toEqual(['../relay/protocol', './wordlist']);
     expect(specifiers('./wordlist.ts')).toEqual([]);
+  });
+
+  it('exports no way to unwrap without a signature, or to seal a blob under a caller key', async () => {
+    const mod = await import('./crypto');
+    expect('unwrapKey' in mod).toBe(false);
+    expect('wrapKey' in mod).toBe(false);
+    expect('sealChunk' in mod).toBe(false);
+    expect(sealBlob.length).toBe(2);
   });
 });
 
@@ -140,44 +162,110 @@ describe('device keys', () => {
     const jwks = await exportSyncDeviceKeys(desktop);
     await expectSyncError(importSyncDeviceKeys({ ...jwks, ecdh: { ...jwks.ecdh, d: 'AAAA' } }), 'bad_key');
   });
+
+  it('imports every public key as a real curve point', async () => {
+    expect(await checkSyncPublicKeys(phone.publicKeys)).toEqual(phone.publicKeys);
+    const notAPoint = base64urlEncode(new Uint8Array([4, ...new Uint8Array(64).fill(7)]));
+    await expectSyncError(checkSyncPublicKeys({ ...phone.publicKeys, pay: notAPoint }), 'bad_key');
+    await expectSyncError(checkSyncPublicKeys({ ...phone.publicKeys, sign: notAPoint }), 'bad_key');
+    await expectSyncError(syncPublicKeyJson({ ecdh: notAPoint, sign: phone.publicKeys.sign }), 'bad_key');
+  });
+});
+
+describe('enrolment: commit, reveal, code', () => {
+  const party = (keys: SyncDeviceKeys, kind: SyncEnrolParty['kind'], label: string): SyncEnrolParty => ({ keys: keys.publicKeys, kind, label, nonce: newSyncSecret() });
+
+  it('binds the newcomer to its keys, kind, label and nonce before it sees the approver', async () => {
+    const n = party(phone, 'phone', 'iPhone');
+    const c = await enrolCommit(n);
+    expect(c).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await verifyEnrolCommit(c, n)).toBe(true);
+    for (const changed of [
+      { ...n, nonce: newSyncSecret() },
+      { ...n, label: 'iPhone 2' },
+      { ...n, kind: 'desktop' as const },
+      { ...n, keys: { ...n.keys, pay: other.publicKeys.sign } },
+      { ...n, keys: other.publicKeys },
+    ]) {
+      expect(await verifyEnrolCommit(c, changed)).toBe(false);
+    }
+    expect(await verifyEnrolCommit('junk', n)).toBe(false);
+  });
+
+  it('the code covers both parties: keys, kind, label and nonce', async () => {
+    const a = party(desktop, 'desktop', 'MacBook');
+    const n = party(phone, 'phone', 'iPhone');
+    const code = await syncCode(a, n);
+    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/);
+    expect(await syncCode(a, n)).toBe(code);
+    const variants = [
+      syncCode({ ...a, nonce: newSyncSecret() }, n),
+      syncCode(a, { ...n, nonce: newSyncSecret() }),
+      syncCode({ ...a, label: 'MacBook Air' }, n),
+      syncCode(a, { ...n, kind: 'browser' }),
+      syncCode(a, { ...n, keys: { ...n.keys, sign: other.publicKeys.sign } }),
+      syncCode(n, a),
+    ];
+    // 30 bits: a collision among these is a 1-in-a-billion event.
+    for (const v of await Promise.all(variants)) expect(v).not.toBe(code);
+  });
+
+  it('refuses keys that are not curve points (no grinding with junk)', async () => {
+    const a = party(desktop, 'desktop', 'MacBook');
+    const n = party(phone, 'phone', 'iPhone');
+    const notAPoint = base64urlEncode(new Uint8Array([4, ...new Uint8Array(64).fill(1)]));
+    await expectSyncError(syncCode(a, { ...n, keys: { ...n.keys, pay: notAPoint } }), 'bad_key');
+    await expectSyncError(enrolCommit({ ...n, keys: { ...n.keys, ecdh: notAPoint } }), 'bad_key');
+    await expectSyncError(syncCode(a, { ...n, nonce: 'short' }), 'bad_input');
+    await expectSyncError(syncCode(a, { ...n, label: 'x'.repeat(300) }), 'bad_input');
+  });
+
+  it('a server in the middle cannot change its keys after the newcomer commits', async () => {
+    // The server commits to its own fake newcomer, sees the approver's nonce, then tries to reveal a different one.
+    const a = party(desktop, 'desktop', 'MacBook');
+    const fake = party(other, 'phone', 'iPhone');
+    const commit = await enrolCommit(fake);
+    const ground = { ...fake, nonce: newSyncSecret() };
+    expect(await verifyEnrolCommit(commit, ground)).toBe(false);
+    expect(await syncCode(a, ground)).toBeDefined();
+  });
 });
 
 describe('wraps', () => {
-  const address: SyncWrapAddress = { accountId: ACCOUNT, deviceId: PHONE, kind: 'epoch', epoch: 3 };
+  const address: SyncWrapAddress = { accountId: ACCOUNT, deviceId: PHONE, kind: 'epoch', epoch: 3, by: DESKTOP };
 
-  it('opens only for the addressed device, kind, epoch and account', async () => {
+  it('opens only through a verified signer, for the addressed device, kind, epoch, account and signer', async () => {
     const ek = newSyncSecret();
-    const wrap = await wrapKey(ek, phone.publicKeys.ecdh, address);
+    const { wrap, wrapSig } = await createSignedWrap(desktop.sign, ek, phone.publicKeys.ecdh, address);
     expect(wrap).toMatch(/^w1\.[A-Za-z0-9_-]{87}\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+$/);
-    expect(await unwrapKey(phone.ecdh, wrap, address)).toBe(ek);
-    await expectSyncError(unwrapKey(desktop.ecdh, wrap, address), 'open_failed');
+    expect(await openSignedWrap(phone, wrap, wrapSig, address, roster)).toBe(ek);
+    expect(await openEnrolmentWrap(phone, wrap, wrapSig, address, desktop.publicKeys.sign)).toBe(ek);
+    // Not the recipient.
+    await expectSyncError(openEnrolmentWrap(desktop, wrap, wrapSig, address, desktop.publicKeys.sign), 'open_failed');
     for (const moved of [
       { ...address, epoch: 4 },
       { ...address, kind: 'cloud' as const },
       { ...address, deviceId: DESKTOP },
       { ...address, accountId: 'another-account' },
+      { ...address, by: OTHER_DESKTOP },
     ]) {
-      await expectSyncError(unwrapKey(phone.ecdh, wrap, moved), 'open_failed');
+      await expectSyncError(openSignedWrap(phone, wrap, wrapSig, moved, roster), 'bad_signature');
     }
   });
 
-  it('refuses a fake wrap without a valid wrapSig', async () => {
-    const ek = newSyncSecret();
-    const wrap = await wrapKey(ek, phone.publicKeys.ecdh, address);
-    const statement = { wrap, deviceId: PHONE, e: 3, kind: 'epoch' as const, by: DESKTOP };
-    const wrapSig = await signWrap(desktop.sign, statement);
-    expect(await verifyWrap(desktop.publicKeys.sign, statement, wrapSig)).toBe(true);
-    // The server swaps in a wrap of its own key: the approver's signature does not cover it.
-    const fake = await wrapKey(newSyncSecret(), phone.publicKeys.ecdh, address);
-    expect(await verifyWrap(desktop.publicKeys.sign, { ...statement, wrap: fake }, wrapSig)).toBe(false);
-    // ... or signs it with a key that is not the approver's.
-    const forged = await signWrap(other.sign, { ...statement, wrap: fake });
-    expect(await verifyWrap(desktop.publicKeys.sign, { ...statement, wrap: fake }, forged)).toBe(false);
-    // Each field of the statement is covered.
-    for (const s of [{ ...statement, e: 4 }, { ...statement, by: OTHER_DESKTOP }, { ...statement, deviceId: DESKTOP }, { ...statement, kind: 'cloud' as const }]) {
-      expect(await verifyWrap(desktop.publicKeys.sign, s, wrapSig)).toBe(false);
-    }
-    expect(await verifyWrap(desktop.publicKeys.sign, statement, 'not-a-signature')).toBe(false);
+  it('refuses a wrap the server made of its own key (fake rotation)', async () => {
+    const serverKeys = await generateSyncDeviceKeys();
+    const fake = await createSignedWrap(serverKeys.sign, newSyncSecret(), phone.publicKeys.ecdh, address);
+    await expectSyncError(openSignedWrap(phone, fake.wrap, fake.wrapSig, address, roster), 'bad_signature');
+    await expectSyncError(openEnrolmentWrap(phone, fake.wrap, fake.wrapSig, address, desktop.publicKeys.sign), 'bad_signature');
+    // A real signature over a different wrap does not carry over.
+    const real = await createSignedWrap(desktop.sign, newSyncSecret(), phone.publicKeys.ecdh, address);
+    await expectSyncError(openSignedWrap(phone, fake.wrap, real.wrapSig, address, roster), 'bad_signature');
+    // A revoked or unknown signer is refused even with a valid signature.
+    const revoked = roster.map((r) => (r.deviceId === DESKTOP ? { ...r, revokedAt: 9 } : r));
+    await expectSyncError(openSignedWrap(phone, real.wrap, real.wrapSig, address, revoked), 'bad_signature');
+    await expectSyncError(openSignedWrap(phone, real.wrap, real.wrapSig, address, []), 'bad_signature');
+    expect(await verifyWrap(desktop.publicKeys.sign, real.wrap, address, 'not-a-signature')).toBe(false);
   });
 });
 
@@ -207,7 +295,6 @@ describe('items', () => {
       await expectSyncError(openItem(ek, ct, moved), 'open_failed');
     }
     await expectSyncError(openItem(newSyncSecret(), ct, address), 'open_failed');
-    // A flipped ciphertext character.
     const flipped = ct.slice(0, -2) + (ct.at(-2) === 'A' ? 'B' : 'A') + ct.at(-1);
     await expectSyncError(openItem(ek, flipped, address), 'open_failed');
   });
@@ -233,9 +320,7 @@ describe('items', () => {
     const junkAfter = good.slice();
     junkAfter[255] = 1;
     await expectSyncError(openItem(ek, await sealRaw(junkAfter), address), 'bad_padding');
-    const unpadded = content.slice();
-    await expectSyncError(openItem(ek, await sealRaw(unpadded), address), 'bad_padding');
-    // Correctly padded but not canonical JSON.
+    await expectSyncError(openItem(ek, await sealRaw(content.slice()), address), 'bad_padding');
     await expectSyncError(openItem(ek, await sealRaw(padPlaintext(utf8('{"n":1, "body_md":"hello"}'))), address), 'bad_body');
     await expectSyncError(openItem(ek, await sealRaw(padPlaintext(new Uint8Array([0xff, 0xfe]))), address), 'bad_body');
   });
@@ -243,16 +328,15 @@ describe('items', () => {
   it('pads and unpads at every bucket edge', () => {
     for (const n of [0, 1, 254, 255, 256, 1023, 1024, 65535, 65536, 70000]) {
       const c = new Uint8Array(n).fill(0x41);
-      const p = padPlaintext(c);
-      expect(unpadPlaintext(p)).toEqual(c);
+      expect(sameBytes(unpadPlaintext(padPlaintext(c)), c)).toBe(true);
     }
     expect(() => unpadPlaintext(new Uint8Array(256))).toThrow(SyncError);
   });
 
-  it("refuses to write keyClass 'cloud' in Phase 1, and anything too large", async () => {
+  it("refuses to write keyClass 'cloud' in Phase 1, the keyring without a signature, and anything too large", async () => {
     await expectSyncError(sealItem(newSyncSecret(), { ...address, keyClass: 'cloud' }, body), 'bad_input');
+    await expectSyncError(sealItem(newSyncSecret(), { ...address, kind: 'keyring', sid: SYNC_KEYRING_SID }, body), 'bad_input');
     await expectSyncError(sealItem(newSyncSecret(), address, { s: 'x'.repeat(SYNC_MAX_SEALED_CHARS) }), 'too_large');
-    // The largest body that fits is still sealable.
     const sealed = await sealItem(newSyncSecret(), address, { s: 'x'.repeat(700_000) });
     expect(sealed.ct.length).toBeLessThanOrEqual(SYNC_MAX_SEALED_CHARS);
   });
@@ -266,23 +350,25 @@ describe('items', () => {
   });
 });
 
-describe('the keyring and key confirmation', () => {
-  it('validates the body', () => {
-    const k: SyncKeyring = { epochs: { 1: newSyncSecret(), 2: newSyncSecret() }, ik: newSyncSecret(), roster };
-    expect(isSyncKeyring(k)).toBe(true);
-    expect(parseSyncKeyring(k)).toBe(k);
+describe('the keyring', () => {
+  const at = (version: number, epoch: number): SyncKeyringAddress => ({ accountId: ACCOUNT, version, epoch });
+  const signer = () => ({ deviceId: DESKTOP, sign: desktop.sign });
+
+  it('validates the body shape', () => {
+    expect(isSyncKeyring(keyring)).toBe(true);
+    expect(parseSyncKeyring(keyring)).toBe(keyring);
     for (const bad of [
-      { ...k, extra: 1 },
-      { ...k, epochs: {} },
-      { ...k, epochs: { 0: newSyncSecret() } },
-      { ...k, epochs: { '01': newSyncSecret() } },
-      { ...k, ik: 'short' },
-      { ...k, roster: [] },
-      { ...k, roster: [roster[0], roster[0]] },
-      { ...k, roster: [{ ...roster[0], kind: 'toaster' }] },
-      { ...k, roster: [{ ...roster[0], sign: 'x' }] },
-      { ...k, roster: [{ ...roster[0], revokedAt: -1 }] },
-      { ...k, roster: [{ ...roster[0], extra: true }] },
+      { ...keyring, extra: 1 },
+      { ...keyring, epochs: {} },
+      { ...keyring, epochs: { 0: newSyncSecret() } },
+      { ...keyring, epochs: { '01': newSyncSecret() } },
+      { ...keyring, ik: 'short' },
+      { ...keyring, roster: [] },
+      { ...keyring, roster: [roster[0], roster[0]] },
+      { ...keyring, roster: [{ ...roster[0], kind: 'toaster' }] },
+      { ...keyring, roster: [{ ...roster[0], sign: 'x' }] },
+      { ...keyring, roster: [{ ...roster[0], revokedAt: -1 }] },
+      { ...keyring, roster: [{ ...roster[0], extra: true }] },
       [],
       null,
     ]) {
@@ -291,17 +377,74 @@ describe('the keyring and key confirmation', () => {
     }
   });
 
-  it('a server-made epoch key cannot open the keyring', async () => {
-    const ek = newSyncSecret();
-    const keyring: SyncKeyring = { epochs: { 1: ek }, ik: newSyncSecret(), roster };
-    const address: SyncItemAddress = { accountId: ACCOUNT, keyClass: 'e2e', kind: 'keyring', sid: SYNC_KEYRING_SID, version: 1, epoch: 1 };
-    const { ct } = await sealItem(ek, address, keyring);
-    // The new device received a wrap; it opens the keyring with what it unwrapped.
-    const wrapAddress: SyncWrapAddress = { accountId: ACCOUNT, deviceId: PHONE, kind: 'epoch', epoch: 1 };
-    const real = await unwrapKey(phone.ecdh, await wrapKey(ek, phone.publicKeys.ecdh, wrapAddress), wrapAddress);
-    expect(parseSyncKeyring((await openItem(real, ct, address)).body).roster.map((r) => r.deviceId)).toContain(DESKTOP);
-    const fake = await unwrapKey(phone.ecdh, await wrapKey(newSyncSecret(), phone.publicKeys.ecdh, wrapAddress), wrapAddress);
-    await expectSyncError(openItem(fake, ct, address), 'open_failed');
+  it('is signed by an active device and opens only with the key it lists (key confirmation)', async () => {
+    const { ct } = await sealKeyring(keyring, at(4, 2), signer());
+    expect(await openKeyring(keyring.epochs['2']!, ct, at(4, 2))).toEqual({ keyring, by: DESKTOP });
+    // A key the server made does not open it.
+    await expectSyncError(openKeyring(newSyncSecret(), ct, at(4, 2)), 'open_failed');
+    // Moved to another version or account.
+    await expectSyncError(openKeyring(keyring.epochs['2']!, ct, at(5, 2)), 'open_failed');
+    await expectSyncError(openKeyring(keyring.epochs['2']!, ct, { ...at(4, 2), accountId: 'other' }), 'open_failed');
+    // Written under an older epoch than its newest.
+    await expectSyncError(sealKeyring(keyring, at(4, 1), signer()), 'bad_keyring');
+    // By a device that is not in it, or is revoked in it.
+    await expectSyncError(sealKeyring(keyring, at(4, 2), { deviceId: 'stranger', sign: desktop.sign }), 'bad_keyring');
+  });
+
+  it('refuses an unsigned or wrongly signed keyring sealed under the real key (a revoked device with the old key)', async () => {
+    const ek = keyring.epochs['2']!;
+    const address: SyncItemAddress = { accountId: ACCOUNT, keyClass: 'e2e', kind: 'keyring', sid: SYNC_KEYRING_SID, version: 4, epoch: 2 };
+    const raw = async (body: unknown) => {
+      const key = await deriveItemKey(ek, 'keyring', SYNC_KEYRING_SID);
+      const iv = new Uint8Array(12);
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8(itemAad(address)), tagLength: 128 }, key, padPlaintext(utf8(canonicalJson(body)))));
+      return `v1.${base64urlEncode(iv)}.${base64urlEncode(ct)}`;
+    };
+    await expectSyncError(openKeyring(ek, await raw(keyring), at(4, 2)), 'bad_body');
+    // Signed by a revoked device: listed, but not active.
+    const withRevoked = { ...keyring, roster: roster.map((r) => (r.deviceId === OTHER_DESKTOP ? { ...r, revokedAt: 5 } : r)) };
+    const good = await sealKeyring(keyring, at(4, 2), signer());
+    const body = (await openItem(ek, good.ct, address)).body as { keyringSig: string };
+    await expectSyncError(openKeyring(ek, await raw({ by: OTHER_DESKTOP, keyring: withRevoked, keyringSig: body.keyringSig }), at(4, 2)), 'bad_signature');
+    // Signed by an active device, but the signature is over another keyring.
+    await expectSyncError(openKeyring(ek, await raw({ by: DESKTOP, keyring: withRevoked, keyringSig: body.keyringSig }), at(4, 2)), 'bad_signature');
+  });
+
+  it('checks succession: rotation, revocation and rollback', async () => {
+    const k2 = keyring;
+    const ek3 = newSyncSecret();
+    const rotated: SyncKeyring = { ...k2, epochs: { ...k2.epochs, 3: ek3 }, roster: roster.map((r) => (r.deviceId === OTHER_DESKTOP ? { ...r, revokedAt: 10 } : r)) };
+    expect(() => checkKeyringSuccessor(k2, rotated)).not.toThrow();
+    const grown: SyncKeyring = { ...k2, roster: [...roster, { ...roster[2]!, deviceId: 'dev-new', addedAt: 9 }] };
+    expect(() => checkKeyringSuccessor(k2, grown)).not.toThrow();
+    const bad: [string, SyncKeyring][] = [
+      ['rollback', { ...k2, epochs: { 1: k2.epochs['1']! } }],
+      ['skips an epoch', { ...k2, epochs: { ...k2.epochs, 4: ek3 } }],
+      ['changes an old epoch', { ...k2, epochs: { ...k2.epochs, 1: newSyncSecret() } }],
+      ['changes ik', { ...k2, ik: newSyncSecret() }],
+      ['drops a device', { ...k2, roster: roster.slice(0, 2) }],
+      ['un-revokes', { ...rotated, roster: roster }],
+      ['changes a key', { ...k2, roster: roster.map((r) => (r.deviceId === PHONE ? { ...r, sign: other.publicKeys.sign } : r)) }],
+      ['revokes without rotating', { ...k2, roster: roster.map((r) => (r.deviceId === PHONE ? { ...r, revokedAt: 10 } : r)) }],
+    ];
+    for (const [why, next] of bad) {
+      const prev = why === 'un-revokes' ? rotated : k2;
+      expect(() => checkKeyringSuccessor(prev, next), why).toThrow(SyncError);
+    }
+    // openKeyring applies it, and the signer must have been active before too.
+    const sealed = await sealKeyring(rotated, at(5, 3), signer());
+    expect((await openKeyring(ek3, sealed.ct, at(5, 3), k2)).keyring).toEqual(rotated);
+    const rollback = await sealKeyring(k2, at(6, 2), signer());
+    await expectSyncError(openKeyring(k2.epochs['2']!, rollback.ct, at(6, 2), rotated), 'bad_keyring');
+    const byNewcomer: SyncKeyring = { ...grown, epochs: { ...k2.epochs, 3: ek3 } };
+    const newKeys = await generateSyncDeviceKeys();
+    byNewcomer.roster = [...roster, { deviceId: 'dev-new', kind: 'desktop', label: 'New', ...newKeys.publicKeys, addedAt: 9, addedBy: DESKTOP }];
+    const sealedByNew = await sealKeyring(byNewcomer, at(5, 3), { deviceId: 'dev-new', sign: newKeys.sign });
+    await expectSyncError(openKeyring(ek3, sealedByNew.ct, at(5, 3), k2), 'bad_signature');
+    expect(keyringEpoch(rotated)).toBe(3);
+    expect(minAcceptableEpoch(rotated, 2)).toBe(3);
+    expect(minAcceptableEpoch(k2, 7)).toBe(7);
+    expect(minAcceptableEpoch(null)).toBe(0);
   });
 
   it('activeRosterDevice skips revoked devices', () => {
@@ -330,41 +473,37 @@ describe('blinded ids', () => {
 describe('blobs', () => {
   const data = new Uint8Array(SYNC_BLOB_CHUNK_BYTES * 2 + 10).map((_, i) => (i * 7) & 255);
 
-  it('round-trip, with the chunk count the length calls for', async () => {
+  it('round-trip, with a fresh key and salt every time', async () => {
     expect(blobChunkCount(0)).toBe(1);
     expect(blobChunkCount(SYNC_BLOB_CHUNK_BYTES)).toBe(1);
     expect(blobChunkCount(SYNC_BLOB_CHUNK_BYTES + 1)).toBe(2);
-    const key = newSyncSecret();
-    const b = await sealBlob(key, data, { accountId: ACCOUNT });
-    expect(b.n).toBe(3);
-    expect(sameBytes(await openBlob(key, b.chunks, { accountId: ACCOUNT, ...b }), data)).toBe(true);
+    const a = await sealBlob(data, { accountId: ACCOUNT, mediaType: 'image/png' });
+    expect(a.ref.n).toBe(3);
+    expect(isSyncBlobRef(a.ref)).toBe(true);
+    expect(sameBytes(await openBlob(a.chunks, a.ref, { accountId: ACCOUNT }), data)).toBe(true);
+    const b = await sealBlob(data, { accountId: ACCOUNT });
+    expect(b.ref.key).not.toBe(a.ref.key);
+    expect(b.ref.salt).not.toBe(a.ref.salt);
+    expect(b.ref.id).not.toBe(a.ref.id);
   });
 
-  it('detects truncation, reordering and a wrong reference (tamper)', async () => {
-    const key = newSyncSecret();
-    const b = await sealBlob(key, data, { accountId: ACCOUNT });
-    const ref = { accountId: ACCOUNT, n: b.n, bytes: b.bytes, sha256Plain: b.sha256Plain };
-    // Dropping the last chunk: the count no longer matches.
-    await expectSyncError(openBlob(key, b.chunks.slice(0, 2), ref), 'open_failed');
-    // Dropping it and claiming n = 2: chunk 1 was sealed as a middle chunk of 3, so it does not open as the last of 2.
-    await expectSyncError(openChunk(key, b.chunks[1]!, { accountId: ACCOUNT, i: 1, n: 2 }), 'open_failed');
-    await expectSyncError(openBlob(key, b.chunks.slice(0, 2), { ...ref, n: 2 }), 'open_failed');
-    // Swapping two chunks.
-    await expectSyncError(openBlob(key, [b.chunks[1]!, b.chunks[0]!, b.chunks[2]!], ref), 'open_failed');
-    // A cut-short chunk.
-    await expectSyncError(openChunk(key, b.chunks[2]!.slice(0, 100), { accountId: ACCOUNT, i: 2, n: 3 }), 'open_failed');
-    // Wrong id, length or plaintext hash.
-    await expectSyncError(openBlob(key, b.chunks, { ...ref, id: base64urlEncode(new Uint8Array(32)) }), 'open_failed');
-    await expectSyncError(openBlob(key, b.chunks, { ...ref, bytes: b.bytes - 1 }), 'open_failed');
-    await expectSyncError(openBlob(key, b.chunks, { ...ref, sha256Plain: base64urlEncode(new Uint8Array(32)) }), 'open_failed');
-    await expectSyncError(openBlob(key, b.chunks, { ...ref, accountId: 'another-account' }), 'open_failed');
-  });
-
-  it('enforces chunk sizes when sealing', async () => {
-    const key = newSyncSecret();
-    await expectSyncError(sealChunk(key, new Uint8Array(10), { accountId: ACCOUNT, i: 0, n: 2 }), 'bad_input');
-    await expectSyncError(sealChunk(key, new Uint8Array(SYNC_BLOB_CHUNK_BYTES + 1), { accountId: ACCOUNT, i: 0, n: 1 }), 'bad_input');
-    await expectSyncError(sealChunk(key, new Uint8Array(1), { accountId: ACCOUNT, i: 2, n: 2 }), 'bad_input');
+  it('detects truncation, reordering, a moved chunk and a wrong reference (tamper)', async () => {
+    const { chunks, ref } = await sealBlob(data, { accountId: ACCOUNT });
+    const opts = { accountId: ACCOUNT };
+    await expectSyncError(openBlob(chunks.slice(0, 2), ref, opts), 'open_failed');
+    // Dropping the last chunk and claiming n = 2: chunk 1 does not open as the last of 2.
+    await expectSyncError(openChunk({ ...ref, n: 2, bytes: SYNC_BLOB_CHUNK_BYTES * 2 }, chunks[1]!, { accountId: ACCOUNT, i: 1 }), 'open_failed');
+    await expectSyncError(openBlob([chunks[1]!, chunks[0]!, chunks[2]!], ref, opts), 'open_failed');
+    await expectSyncError(openChunk(ref, chunks[2]!.slice(0, 100), { accountId: ACCOUNT, i: 2 }), 'open_failed');
+    await expectSyncError(openBlob(chunks, { ...ref, id: base64urlEncode(new Uint8Array(32)) }, opts), 'open_failed');
+    await expectSyncError(openBlob(chunks, { ...ref, sha256Plain: base64urlEncode(new Uint8Array(32)) }, opts), 'open_failed');
+    await expectSyncError(openBlob(chunks, ref, { accountId: 'another-account' }), 'open_failed');
+    // The salt is in the key and the associated data: another salt does not open.
+    await expectSyncError(openChunk({ ...ref, salt: base64urlEncode(new Uint8Array(16)) }, chunks[0]!, { accountId: ACCOUNT, i: 0 }), 'open_failed');
+    // A chunk from another blob, even of the same file.
+    const other = await sealBlob(data, { accountId: ACCOUNT });
+    await expectSyncError(openChunk(ref, other.chunks[0]!, { accountId: ACCOUNT, i: 0 }), 'open_failed');
+    await expectSyncError(openBlob(chunks, { ...ref, bytes: ref.bytes - 1 }, opts), 'open_failed');
   });
 });
 
@@ -375,20 +514,18 @@ describe('recovery key', () => {
     expect(words).toHaveLength(24);
     expect(await decodeRecoveryWords(words)).toBe(rk);
     expect(await decodeRecoveryWords(words.map((w) => w.slice(0, 4).toUpperCase()).join('\n'))).toBe(rk);
+    expect(RECOVERY_WARNING).toMatch(/not a crypto wallet seed/);
   });
 
-  it('says which word is wrong, and catches a typo or a swap by checksum', async () => {
+  it('says which word is wrong, and catches a typo by checksum', async () => {
     const words = 'abandon '.repeat(23).split(' ').filter(Boolean).concat('art');
     expect(await decodeRecoveryWords(words)).toBe(base64urlEncode(new Uint8Array(32)));
     const unknown = [...words];
     unknown[5] = 'qqqq';
-    const e = await expectSyncError(decodeRecoveryWords(unknown), 'bad_words');
-    expect(e.index).toBe(5);
-    // A start that is not on the list, though its first four letters are.
+    expect((await expectSyncError(decodeRecoveryWords(unknown), 'bad_words')).index).toBe(5);
     const wrongTail = [...words];
     wrongTail[0] = 'abanxyz';
     expect((await expectSyncError(decodeRecoveryWords(wrongTail), 'bad_words')).index).toBe(0);
-    // Three letters are not enough unless that is the whole word.
     const short = [...words];
     short[0] = 'aba';
     await expectSyncError(decodeRecoveryWords(short), 'bad_words');
@@ -397,16 +534,6 @@ describe('recovery key', () => {
     const typo = [...words];
     typo[23] = 'zoo';
     await expectSyncError(decodeRecoveryWords(typo), 'bad_checksum');
-    const real = await encodeRecoveryWords(newRecoveryKey());
-    const swapped = [...real];
-    [swapped[3], swapped[4]] = [swapped[4]!, swapped[3]!];
-    if (swapped[3] !== swapped[4]) {
-      // A swap changes the key; it is caught unless the checksum byte happens to match (1 in 256).
-      await decodeRecoveryWords(swapped).then(
-        (rk) => expect(rk).not.toBe(undefined),
-        (err) => expect((err as SyncError).code).toBe('bad_checksum'),
-      );
-    }
   });
 
   it('seals the recovery wrap to the account and epoch', async () => {
@@ -420,18 +547,6 @@ describe('recovery key', () => {
   });
 });
 
-describe('syncCode', () => {
-  it('changes when any public key changes, including the PayKey', async () => {
-    const code = await syncCode(desktop.publicKeys, phone.publicKeys);
-    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/);
-    expect(await syncCode(desktop.publicKeys, phone.publicKeys)).toBe(code);
-    expect(await syncCode(desktop.publicKeys, { ...phone.publicKeys, sign: other.publicKeys.sign })).not.toBe(code);
-    expect(await syncCode(desktop.publicKeys, { ...phone.publicKeys, pay: other.publicKeys.sign })).not.toBe(code);
-    expect(await syncCode(other.publicKeys, phone.publicKeys)).not.toBe(code);
-    await expectSyncError(syncCode({ ecdh: 'x', sign: 'y' }, phone.publicKeys), 'bad_input');
-  });
-});
-
 describe('acceptSyncDecision', () => {
   const createdAt = 1_790_000_000_000;
   const digest = base64urlEncode(new Uint8Array(32).fill(9));
@@ -439,11 +554,12 @@ describe('acceptSyncDecision', () => {
   const now = createdAt + 60_000;
 
   async function decide(keys: SyncDeviceKeys, deviceId: string, over: Partial<Parameters<typeof createSignedSyncDecision>[1]> = {}, payKey?: SyncDeviceKeys['pay']) {
-    return createSignedSyncDecision(keys.sign, { approvalId: 'apr_1', requestId: 'req_1', decision: 'approve_once', cardDigest: digest, deviceId, now, ...over }, payKey);
+    return createSignedSyncDecision(keys.sign, { accountId: ACCOUNT, approvalId: 'apr_1', requestId: 'req_1', decision: 'approve_once', cardDigest: digest, deviceId, now, ...over }, payKey);
   }
   const input = (signed: unknown, over: Partial<AcceptSyncDecisionInput> = {}): AcceptSyncDecisionInput => ({
-    signed, roster, sent, pending: true, seenDecisionIds: new Set(), now, ...over,
+    signed, accountId: ACCOUNT, keyring, sent, pending: true, seenDecisionIds: new Set(), now, ...over,
   });
+  const withRoster = (r: SyncRosterEntry[]): SyncKeyring => ({ ...keyring, roster: r });
 
   it('accepts a valid decision from any roster device', async () => {
     const r = await acceptSyncDecision(input(await decide(other, OTHER_DESKTOP)));
@@ -458,15 +574,16 @@ describe('acceptSyncDecision', () => {
       const r = await acceptSyncDecision(i);
       return r.ok ? 'ok' : r.reason;
     };
+    expect(await reason(input(ok, { keyring: withRoster([roster[1]!, roster[1]!]) }))).toBe('bad_keyring');
     expect(await reason(input({ ...ok, extra: 1 }))).toBe('malformed');
     expect(await reason(input(await decide(phone, 'stranger')))).toBe('not_enrolled');
-    expect(await reason(input(ok, { roster: roster.map((r) => (r.deviceId === PHONE ? { ...r, revokedAt: 5 } : r)) }))).toBe('revoked_device');
-    // Signed by the wrong key for the claimed device.
+    expect(await reason(input(ok, { keyring: withRoster(roster.map((r) => (r.deviceId === PHONE ? { ...r, revokedAt: 5 } : r))) }))).toBe('revoked_device');
     expect(await reason(input(await decide(other, PHONE)))).toBe('bad_signature');
     expect(await reason(input({ ...ok, decision: { ...ok.decision, issuedAt: now + 1 } }))).toBe('bad_signature');
     expect(await reason(input(ok, { seenDecisionIds: new Set([ok.decision.decisionId]) }))).toBe('replayed');
     expect(await reason(input(ok, { pending: false }))).toBe('not_pending');
     expect(await reason(input(ok, { sent: null }))).toBe('not_pending');
+    expect(await reason(input(await decide(phone, PHONE, { accountId: 'another-account' })))).toBe('wrong_approval');
     expect(await reason(input(await decide(phone, PHONE, { approvalId: 'apr_2' })))).toBe('wrong_approval');
     expect(await reason(input(await decide(phone, PHONE, { requestId: 'req_2' })))).toBe('wrong_approval');
     expect(await reason(input(await decide(phone, PHONE, { cardDigest: base64urlEncode(new Uint8Array(32)) })))).toBe('digest_mismatch');
@@ -474,31 +591,24 @@ describe('acceptSyncDecision', () => {
     expect(await reason(input(await decide(phone, PHONE, { now: sent.expiresAt + 1 }), { now: sent.expiresAt }))).toBe('expired');
     expect(await reason(input(await decide(phone, PHONE, { now: now + 2 * 60_000 + 1 })))).toBe('future_dated');
     expect(await reason(input(await decide(phone, PHONE, { now: createdAt - 2 * 60_000 - 1 })))).toBe('before_window');
-    // Order: a replayed decision from a revoked device reports the device first.
-    expect(await reason(input(ok, { roster: roster.filter((r) => r.deviceId !== PHONE), seenDecisionIds: new Set([ok.decision.decisionId]) }))).toBe('not_enrolled');
+    expect(await reason(input(ok, { keyring: withRoster(roster.filter((r) => r.deviceId !== PHONE)), seenDecisionIds: new Set([ok.decision.decisionId]) }))).toBe('not_enrolled');
   });
 
   it('approves a payment only from a phone with a valid payProof', async () => {
     const money = { ...sent, money: true };
-    const reason = async (signed: SignedSyncDecision) => {
-      const r = await acceptSyncDecision(input(signed, { sent: money }));
+    const reason = async (signed: SignedSyncDecision, kr: SyncKeyring = keyring) => {
+      const r = await acceptSyncDecision(input(signed, { sent: money, keyring: kr }));
       return r.ok ? `ok:${r.payment}` : r.reason;
     };
     expect(await reason(await decide(phone, PHONE, {}, phone.pay))).toBe('ok:true');
-    expect(await reason(await decide(phone, PHONE))).toBe('payment_needs_desktop');
-    // A proof made with the sign key instead of the PayKey.
+    expect(await reason(await decide(phone, PHONE))).toBe('payment_needs_pay_key');
     expect(await reason(await decide(phone, PHONE, {}, phone.sign))).toBe('bad_pay_proof');
-    // A proof lifted from another decision.
     const a = await decide(phone, PHONE, {}, phone.pay);
     const b = await decide(phone, PHONE);
     expect(await reason({ ...b, payProof: a.payProof! })).toBe('bad_pay_proof');
-    // Another desktop is refused for money even with a PayKey-shaped proof.
-    expect(await reason(await decide(other, OTHER_DESKTOP, {}, other.sign))).toBe('payment_needs_desktop');
-    // A phone listed without a pay key.
-    const noPay = roster.map((r) => (r.deviceId === PHONE ? { ...r, pay: undefined } : r));
-    const r = await acceptSyncDecision(input(await decide(phone, PHONE, {}, phone.pay), { sent: money, roster: noPay }));
-    expect(r.ok ? 'ok' : r.reason).toBe('payment_needs_desktop');
-    // Saying no to a payment is fine from anywhere.
+    expect(await reason(await decide(other, OTHER_DESKTOP, {}, other.sign))).toBe('payment_needs_pay_key');
+    const noPay = withRoster(roster.map((r) => (r.deviceId === PHONE ? { ...r, pay: undefined } : r)));
+    expect(await reason(await decide(phone, PHONE, {}, phone.pay), noPay)).toBe('payment_needs_pay_key');
     expect(await reason(await decide(other, OTHER_DESKTOP, { decision: 'deny' }))).toBe('ok:false');
   });
 
@@ -506,6 +616,7 @@ describe('acceptSyncDecision', () => {
     const ok = await decide(phone, PHONE);
     expect(isSignedSyncDecision(ok)).toBe(true);
     expect(isSignedSyncDecision({ ...ok, decision: { ...ok.decision, v: 'lobstack-relay-v1/decision' } })).toBe(false);
+    expect(isSignedSyncDecision({ ...ok, decision: { ...ok.decision, accountId: undefined } })).toBe(false);
     expect(isSignedSyncDecision({ ...ok, decision: { ...ok.decision, reason: 'x'.repeat(1001) } })).toBe(false);
     expect(isSignedSyncDecision({ ...ok, payProof: 'short' })).toBe(false);
     expect(ok.decision.v).toBe(SYNC_DECISION_TAG);
@@ -522,7 +633,7 @@ describe('fuzz: parsing never throws an untyped error', () => {
     if (depth > 3 || r < 0.3) return pick([null, true, false, 0, -1, 1.5, 2 ** 60, '', str(20), newSyncSecret(), undefined]);
     if (r < 0.6) return Array.from({ length: Math.floor(rand() * 4) }, () => value(depth + 1));
     const o: Record<string, unknown> = {};
-    const keys = ['epochs', 'ik', 'roster', 'deviceId', 'kind', 'label', 'ecdh', 'sign', 'pay', 'addedAt', 'addedBy', 'revokedAt', 'decision', 'signature', 'payProof', 'v', '1', '__proto__', str(6)];
+    const keys = ['epochs', 'ik', 'roster', 'deviceId', 'kind', 'label', 'ecdh', 'sign', 'pay', 'addedAt', 'addedBy', 'revokedAt', 'decision', 'signature', 'payProof', 'v', '1', 'keys', 'nonce', 'key', 'salt', 'n', 'bytes', 'id', '__proto__', str(6)];
     for (let i = Math.floor(rand() * 6); i > 0; i -= 1) o[pick(keys)] = value(depth + 1);
     return o;
   }
@@ -543,15 +654,23 @@ describe('fuzz: parsing never throws an untyped error', () => {
     }
   };
 
-  it('keyring and decision validators', async () => {
-    const keyring: SyncKeyring = { epochs: { 1: newSyncSecret() }, ik: newSyncSecret(), roster };
-    const signed = await createSignedSyncDecision(phone.sign, { approvalId: 'a', requestId: 'r', decision: 'deny', cardDigest: base64urlEncode(new Uint8Array(32)), deviceId: PHONE });
-    for (let i = 0; i < 2000; i += 1) {
-      const x = i % 3 === 0 ? value(0) : mutate(i % 3 === 1 ? keyring : signed);
+  it('keyring, blobRef, enrolment and decision validators', async () => {
+    const signed = await createSignedSyncDecision(phone.sign, { accountId: ACCOUNT, approvalId: 'a', requestId: 'r', decision: 'deny', cardDigest: base64urlEncode(new Uint8Array(32)), deviceId: PHONE });
+    const party: SyncEnrolParty = { keys: phone.publicKeys, kind: 'phone', label: 'x', nonce: newSyncSecret() };
+    const { ref } = await sealBlob(new Uint8Array(10), { accountId: ACCOUNT });
+    for (let i = 0; i < 1500; i += 1) {
+      const x = i % 4 === 0 ? value(0) : mutate(pick([keyring, signed, party, ref]));
       expect(typeof isSyncKeyring(x)).toBe('boolean');
       expect(typeof isSignedSyncDecision(x)).toBe('boolean');
+      expect(typeof isSyncBlobRef(x)).toBe('boolean');
       await expectTyped(() => parseSyncKeyring(x));
-      const r = await acceptSyncDecision({ signed: x, roster: (i % 5 === 0 ? value(0) : roster) as never, sent: null, pending: true, seenDecisionIds: new Set(), now: 0 });
+      await expectTyped(() => checkKeyringSuccessor(keyring, x as never));
+      if (i % 10 === 0) {
+        await expectTyped(() => enrolCommit(x as never));
+        await expectTyped(() => syncCode(party, x as never));
+        expect(typeof (await verifyEnrolCommit('x', x as never))).toBe('boolean');
+      }
+      const r = await acceptSyncDecision({ signed: x, accountId: ACCOUNT, keyring: (i % 5 === 0 ? value(0) : keyring) as never, sent: null, pending: true, seenDecisionIds: new Set(), now: 0 });
       expect(typeof r.ok).toBe('boolean');
     }
   });
@@ -560,34 +679,44 @@ describe('fuzz: parsing never throws an untyped error', () => {
     const ek = newSyncSecret();
     const address: SyncItemAddress = { accountId: ACCOUNT, keyClass: 'e2e', kind: 'message', sid: 'sid1', version: 1, epoch: 1 };
     const { ct } = await sealItem(ek, address, { a: 1 });
-    const wrapAddress: SyncWrapAddress = { accountId: ACCOUNT, deviceId: PHONE, kind: 'epoch', epoch: 1 };
-    const wrap = await wrapKey(ek, phone.publicKeys.ecdh, wrapAddress);
+    const wrapAddress: SyncWrapAddress = { accountId: ACCOUNT, deviceId: PHONE, kind: 'epoch', epoch: 1, by: DESKTOP };
+    const { wrap, wrapSig } = await createSignedWrap(desktop.sign, ek, phone.publicKeys.ecdh, wrapAddress);
+    const kr = await sealKeyring(keyring, { accountId: ACCOUNT, version: 1, epoch: 2 }, { deviceId: DESKTOP, sign: desktop.sign });
+    const blob = await sealBlob(new Uint8Array(100), { accountId: ACCOUNT });
     const flip = (s: string) => {
       const i = Math.floor(rand() * s.length);
       return s.slice(0, i) + pick(Array.from(ALPHA)) + s.slice(i + 1);
     };
-    for (let i = 0; i < 300; i += 1) {
+    for (let i = 0; i < 250; i += 1) {
       await expectTyped(() => openItem(ek, i % 2 ? flip(ct) : str(80), address));
       await expectTyped(() => openItem(ek, ct, { ...address, kind: pick([...SYNC_ITEM_KINDS, 'x']) as never, version: pick([1, 0, -1, 1.5, 2]) }));
-      await expectTyped(() => unwrapKey(phone.ecdh, i % 2 ? flip(wrap) : str(120), wrapAddress));
+      await expectTyped(() => openSignedWrap(phone, i % 2 ? flip(wrap) : str(120), wrapSig, wrapAddress, roster));
+      await expectTyped(() => openSignedWrap(phone, wrap, flip(wrapSig), wrapAddress, roster));
+      await expectTyped(() => openEnrolmentWrap(phone, flip(wrap), wrapSig, wrapAddress, desktop.publicKeys.sign));
+      await expectTyped(() => openKeyring(keyring.epochs['2']!, flip(kr.ct), { accountId: ACCOUNT, version: 1, epoch: 2 }, i % 2 ? keyring : null));
       await expectTyped(() => openRecovery(ek, flip(ct), { accountId: ACCOUNT, epoch: 1 }));
       await expectTyped(() => decodeRecoveryWords(i % 2 ? str(200) : Array.from({ length: 24 }, () => pick(BIP39_ENGLISH)).join(' ')));
       const bytes = new Uint8Array(Math.floor(rand() * 600)).map(() => (rand() < 0.7 ? 0 : Math.floor(rand() * 256)));
       await expectTyped(() => unpadPlaintext(bytes));
-      await expectTyped(() => openChunk(ek, bytes, { accountId: ACCOUNT, i: 0, n: 1 }));
+      await expectTyped(() => openChunk(blob.ref, bytes, { accountId: ACCOUNT, i: 0 }));
+      await expectTyped(() => openChunk(mutate(blob.ref) as never, blob.chunks[0]!, { accountId: ACCOUNT, i: 0 }));
       await expectTyped(() => sealItem(ek, address, value(0)));
       await expectTyped(() => blindId(pick([ek, str(43), '']), pick([...SYNC_ITEM_KINDS, 'x']) as never, str(10)));
     }
-    // Wrong types where strings and keys are expected.
     for (const junk of [undefined, null, 1, {}, [], 'x']) {
       await expectTyped(() => openItem(junk as never, junk as never, junk as never));
-      await expectTyped(() => unwrapKey(phone.ecdh, junk as never, junk as never));
+      await expectTyped(() => openSignedWrap(junk as never, junk as never, junk as never, junk as never, junk as never));
+      await expectTyped(() => openEnrolmentWrap(phone, wrap, wrapSig, junk as never, junk as never));
+      await expectTyped(() => openKeyring(junk as never, junk as never, junk as never, junk as never));
+      await expectTyped(() => sealKeyring(junk as never, junk as never, junk as never));
       await expectTyped(() => decodeRecoveryWords(junk as never));
       await expectTyped(() => encodeRecoveryWords(junk as never));
       await expectTyped(() => syncCode(junk as never, junk as never));
-      await expectTyped(() => wrapKey(ek, junk as never, wrapAddress));
+      await expectTyped(() => createSignedWrap(desktop.sign, ek, junk as never, wrapAddress));
       await expectTyped(() => sealRecovery(ek, junk as never, { accountId: ACCOUNT }));
-      await expectTyped(() => openBlob(ek, junk as never, junk as never));
+      await expectTyped(() => openBlob(junk as never, junk as never, junk as never));
+      await expectTyped(() => sealBlob(junk as never, junk as never));
+      await expectTyped(() => checkSyncPublicKeys(junk));
     }
     expect(base64urlDecode(base64urlEncode(new Uint8Array([1, 2])))).toEqual(new Uint8Array([1, 2]));
   });
