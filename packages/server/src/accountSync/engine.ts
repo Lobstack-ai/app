@@ -57,7 +57,11 @@ import {
   APPEND_ONLY_KINDS,
   SINGLE_WRITER_KINDS,
   contentHash,
+  extraStamped,
   guardIncoming,
+  mergeExtra,
+  stampExtra,
+  withoutWireFv,
   isLwwKind,
   mergeLww,
   sameValue,
@@ -584,7 +588,7 @@ export class AccountSync {
 
     let decoded: SyncSources[SyncAppliedKind];
     try {
-      decoded = decodeSyncItem(kind, b);
+      decoded = decodeSyncItem(kind, withoutWireFv(kind, b));
     } catch {
       this.count('invalid');
       return 'skipped';
@@ -795,7 +799,7 @@ export class AccountSync {
   }
 
   private getLast(ws: AccountSyncWorkspace, kind: SyncBodyKind, localId: string): LastSynced | undefined {
-    if (!isLwwKind(kind)) return undefined;
+    if (!isLwwKind(kind) && extraStamped(kind).length === 0) return undefined;
     const raw = ws.store.syncMeta.get(lastKey(kind, localId));
     if (!raw) return undefined;
     try {
@@ -810,6 +814,11 @@ export class AccountSync {
     if (isLwwKind(kind)) {
       const last: LastSynced = Object.keys(held).length > 0 ? { body, held } : { body };
       ws.store.syncMeta.set(lastKey(kind, localId), JSON.stringify(last));
+    } else if (extraStamped(kind).length > 0) {
+      // Only the stamped fields and their stamps: the rest of an append-only body is not merged.
+      const kept: Body = { fv: body.fv ?? {} };
+      for (const f of extraStamped(kind)) kept[f] = body[f];
+      ws.store.syncMeta.set(lastKey(kind, localId), JSON.stringify({ body: kept }));
     }
     if (kind === 'memory') {
       const m = ws.store.memory.get(localId);
@@ -884,6 +893,7 @@ export class AccountSync {
     try {
       body = encodeSyncItem(kind, source as never) as Body;
       if (isLwwKind(kind)) body = parseSyncBody(kind, stampLocal(kind, body, last, me, this.now())) as Body;
+      else body = stampExtra(kind, body, last, me, this.now());
     } catch (e) {
       if (e instanceof SyncBodyError && e.code === 'refused') {
         // Something that stays here by design (a thread memory, a cloud agent): never sent.
@@ -981,7 +991,9 @@ export class AccountSync {
     const at = new Date(this.now()).toISOString();
     const trust = this.trust();
     const prior = ws.store.syncItems.get(kind, entry.localId);
-    const theirsTrusted = !prior || theirs.epoch >= prior.epoch;
+    const floor = this.epochFloor();
+    // Not trusted: older than this item's epoch here, or written under an old key after a rotation the feed has passed.
+    const theirsTrusted = (!prior || theirs.epoch >= prior.epoch) && !(Number(theirs.seq) > floor.seq && theirs.epoch < floor.epoch);
     let theirsBody: Body | null = null;
     if (theirsTrusted) {
       const ek = trust.keyring.epochs[String(theirs.epoch)];
@@ -1033,28 +1045,24 @@ export class AccountSync {
     } else if (APPEND_ONLY_KINDS.has(kind)) {
       // The first writer: what this device recorded, or, inserting an item someone else already wrote, them.
       writer = prior?.writer ?? (p.put.baseVersion === null ? theirs.writtenBy : null);
-      if (writer === me) {
-        next = p.body;
-      } else {
-        let taken: Body;
-        try {
-          taken = parseSyncBody(kind, theirsBody as Body) as Body;
-        } catch {
-          this.count('invalid');
-          outbox.failed(kind, entry.localId, entry.rev, 'the newer version on the server is not valid', at);
-          return;
-        }
-        if (kind === 'message' && p.body.decidedAt != null && !sameValue(p.body.decidedAt, taken.decidedAt)) {
-          taken = { ...taken, decidedAt: p.body.decidedAt };
-        }
-        if (sameValue(taken, theirsBody)) {
-          // Nothing of ours to add: take theirs as it is, and stop.
-          await this.applyResolved(p, theirsBody as Body, { version: theirs.version, epoch: theirs.epoch, sid: theirs.sid }, writer);
-          return;
-        }
-        next = taken;
-        applyNext = true;
+      const theirsFull = theirsBody as Body;
+      try {
+        parseSyncBody(kind, withoutWireFv(kind, theirsFull));
+      } catch {
+        this.count('invalid');
+        outbox.failed(kind, entry.localId, entry.rev, 'the newer version on the server is not valid', at);
+        return;
       }
+      // The writer's content, or theirs for anyone else; stamped fields (decidedAt) by newest stamp either way.
+      const base = writer === me ? p.body : { ...theirsFull, fv: theirsFull.fv ?? {} };
+      const merged = mergeExtra(kind, base, p.body, theirsFull);
+      if (writer !== me && sameValue(merged, theirsFull)) {
+        // Nothing of ours to add: take theirs as it is, and stop.
+        await this.applyResolved(p, theirsFull, { version: theirs.version, epoch: theirs.epoch, sid: theirs.sid }, writer);
+        return;
+      }
+      next = merged;
+      applyNext = !sameValue(withoutWireFv(kind, merged), withoutWireFv(kind, p.body));
     } else if (SINGLE_WRITER_KINDS.has(kind) && p.body.runnerDeviceId === me) {
       // The runner: write ours on top of what is there (a lost reply, a restart mid-push).
       next = p.body;
@@ -1116,7 +1124,7 @@ export class AccountSync {
     };
     try {
       this.quietly(ws, kind, entry.localId, () =>
-        applyRows(ws, kind, rowsFor(ws, kind, decodeSyncItem(kind, apply) as never, this.opts.keys.deviceId), record),
+        applyRows(ws, kind, rowsFor(ws, kind, decodeSyncItem(kind, withoutWireFv(kind, apply)) as never, this.opts.keys.deviceId), record),
       );
     } catch (e) {
       log().warn('accountSync', 'a merged item would not apply here', { kind, err: e });

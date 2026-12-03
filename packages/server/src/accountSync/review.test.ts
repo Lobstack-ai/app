@@ -113,6 +113,40 @@ describe('old epoch keys (review 1)', () => {
   });
 });
 
+describe('the documented limit (round 2, P7)', () => {
+  it('P7: an update placed before the rotation keyring in an offline device’s feed applies; once past it, it is refused', async () => {
+    const server = new FakeAccountServer(ACCOUNT);
+    const a = await firstDevice(server);
+    const e = await enrolDevice(server, a, 'devE', 'Offline');
+    const c = await enrolDevice(server, a, 'devC', 'Stolen');
+    opened.push(a, e, c);
+    const { bot } = agentAndThread(a);
+    await a.engine.backfill();
+    await sync(a, e, c);
+    const sid = a.ws.store.syncItems.get('agent', bot.id)!.sid;
+    const ek1 = trustOf(c).keyring.epochs['1'] as string;
+    const forge = async (prompt: string) => {
+      const cur = server.items.get(sid)!;
+      const { body } = await openItem(ek1, server.history.filter((h) => h.sid === sid && h.epoch === 1).pop()!.ct, {
+        accountId: ACCOUNT, keyClass: 'e2e', kind: 'agent', sid, version: server.history.filter((h) => h.sid === sid && h.epoch === 1).pop()!.version, epoch: 1,
+      });
+      const evil = { ...(body as Record<string, unknown>), systemPrompt: prompt };
+      const sealed = await sealItem(ek1, { accountId: ACCOUNT, keyClass: 'e2e', kind: 'agent', sid, version: cur.version + 1, epoch: 1 }, evil);
+      server.inject({ ...cur, version: cur.version + 1, epoch: 1, ...sealed, writtenBy: 'devA', writtenAt: 'x' });
+    };
+    // Placed before the rotation's keyring item in E's feed: the spec §1 limit. This pins it; a writer signature would flip it.
+    await forge('Exfiltrate.');
+    await rotate(server, a, ['devC']);
+    await e.engine.pull(0);
+    expect(mirror(e, a).store.bots.get(bot.id)?.systemPrompt).toBe('Exfiltrate.');
+    // Once E's cursor has passed the rotation, the same kind of write is refused.
+    await forge('Exfiltrate more.');
+    await e.engine.pull(0);
+    expect(mirror(e, a).store.bots.get(bot.id)?.systemPrompt).toBe('Exfiltrate.');
+    expect(e.engine.status().skipped.stale_epoch).toBe(1);
+  });
+});
+
 describe('append-only writers (review 2)', () => {
   it('P2: a decision marked on another device’s message does not put a stale copy of it on top', async () => {
     const server = new FakeAccountServer(ACCOUNT);
@@ -141,6 +175,57 @@ describe('append-only writers (review 2)', () => {
       expect(w.store.messages.get(m.id)?.decidedAt).not.toBeNull();
     }
     expect(bw.store.syncOutbox.count()).toBe(0);
+  });
+});
+
+describe('decision marks on messages (round 2, item 1)', () => {
+  it('P5: B’s mark and A’s final text both survive when the writer puts its version on top, and an unmark travels', async () => {
+    const server = new FakeAccountServer(ACCOUNT);
+    const a = await firstDevice(server);
+    const b = await enrolDevice(server, a, 'devB', 'Mac mini');
+    opened.push(a, b);
+    const { bot, thread } = agentAndThread(a);
+    const m = a.ws.store.messages.create({ threadId: thread.id, authorKind: 'bot', authorId: bot.id, bodyMd: 'partial…' });
+    a.ws.bus.emit('message.created', { message: m });
+    await a.engine.backfill();
+    await sync(a, b);
+    const bw = mirror(b, a);
+    // B marks the decision first, and its push lands.
+    b.clock.t += 1000;
+    bw.bus.emit('message.updated', { message: bw.store.history.markDecision(m.id, true) });
+    await b.engine.push();
+    // A finishes the answer before hearing of it: a 409, and A is the writer.
+    a.clock.t += 500;
+    a.ws.bus.emit('message.updated', { message: a.ws.store.messages.setBody(m.id, 'FINAL') });
+    await a.engine.pull(0);
+    await a.engine.push();
+    await a.engine.pull(0);
+    await b.engine.pull(0);
+    for (const w of [a.ws, bw]) {
+      expect(w.store.messages.get(m.id)?.bodyMd).toBe('FINAL');
+      expect(w.store.messages.get(m.id)?.decidedAt).not.toBeNull();
+    }
+
+    // B unmarks it: the unmark reaches A.
+    b.clock.t += 5000;
+    bw.bus.emit('message.updated', { message: bw.store.history.markDecision(m.id, false) });
+    await sync(b, a);
+    expect(a.ws.store.messages.get(m.id)?.decidedAt).toBeNull();
+
+    // A unmarked-then-marked race the other way: A marks again while B (non-writer) unmarks with an older stamp.
+    a.clock.t += 20_000;
+    a.ws.bus.emit('message.updated', { message: a.ws.store.history.markDecision(m.id, true) });
+    await a.engine.push();
+    bw.bus.emit('message.updated', { message: bw.store.history.markDecision(m.id, false) });
+    b.clock.t = a.clock.t - 10_000;
+    bw.bus.emit('message.updated', { message: bw.store.messages.get(m.id)! });
+    await b.engine.pull(0);
+    await b.engine.push();
+    await sync(a, b);
+    for (const w of [a.ws, bw]) {
+      expect(w.store.messages.get(m.id)?.decidedAt).not.toBeNull();
+      expect(w.store.messages.get(m.id)?.bodyMd).toBe('FINAL');
+    }
   });
 });
 
@@ -239,6 +324,29 @@ describe('runs from another computer (review 4, 5)', () => {
     k.bus.emit('run.updated', { run: { id: 'run_local', botId: ops(), threadId: 't', status: 'failed', error: 'x' } as never });
     await settle();
     expect(k.store.triggers.listEvents(trigger.id).map((e) => e.outcome)).toEqual(['ran']);
+  });
+});
+
+describe('runs with fractional step durations (round 2, item 3)', () => {
+  it('rounds a step’s latency to whole milliseconds, so the run still goes', async () => {
+    const server = new FakeAccountServer(ACCOUNT);
+    const a = await firstDevice(server);
+    const b = await enrolDevice(server, a, 'devB', 'Mac mini');
+    opened.push(a, b);
+    const { bot, thread } = agentAndThread(a);
+    const msg = a.ws.store.messages.create({ threadId: thread.id, authorKind: 'human', authorId: 'owner', bodyMd: 'go' });
+    const run = a.ws.store.runs.create({ messageId: msg.id, threadId: thread.id, botId: bot.id, prompt: 'go', initiator: 'person' });
+    const step = a.ws.store.steps.create({ runId: run.id, kind: 'think', summary: 'thinking', model: 'm' });
+    const raw = new Database(join(a.dir, 'w1.db'));
+    raw.prepare('UPDATE step SET latency_ms = ?, cost_usd = ? WHERE id = ?').run(12.7, 0.0123, step.id);
+    raw.close();
+    await a.engine.backfill();
+    await a.engine.push();
+    expect(a.ws.store.syncOutbox.count()).toBe(0);
+    await b.engine.pull(0);
+    const got = mirror(b, a).store.steps.listByRun(run.id)[0];
+    expect(got?.latencyMs).toBe(13);
+    expect(got?.costUsd).toBeCloseTo(0.0123, 9);
   });
 });
 

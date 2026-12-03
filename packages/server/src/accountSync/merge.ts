@@ -136,6 +136,67 @@ export function mergeLww(kind: SyncLwwKind, ours: Body, theirs: Body): Body {
 }
 
 /* ------------------------------------------------------------------ */
+/* Stamped fields of append-only kinds                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Fields of an append-only item that any device may change, merged last
+ * writer wins like an LWW field: a message's `decidedAt` (marking a decision
+ * on someone else's message, or unmarking it). Their stamps travel in `fv`
+ * on the wire only: the A2 message schema has no `fv`, so it is taken off
+ * (`withoutWireFv`) before validation and kept in `sync_item.fieldVersions`.
+ */
+export const EXTRA_STAMPED: Partial<Record<SyncBodyKind, readonly string[]>> = { message: ['decidedAt'] };
+
+export function extraStamped(kind: SyncBodyKind): readonly string[] {
+  return EXTRA_STAMPED[kind] ?? [];
+}
+
+/** The body without the wire-only `fv` of an append-only kind, ready for its strict schema. */
+export function withoutWireFv(kind: SyncBodyKind, body: Body): Body {
+  if (extraStamped(kind).length === 0 || !('fv' in body)) return body;
+  const { fv: _fv, ...rest } = body;
+  return rest;
+}
+
+/** Stamps for the extra fields of a body encoded here: unchanged since the last sync keeps its stamp, changed is stamped now. */
+export function stampExtra(kind: SyncBodyKind, current: Body, last: LastSynced | undefined, me: string, now: number): Body {
+  const fields = extraStamped(kind);
+  if (fields.length === 0) return current;
+  const lastFv = (last?.body.fv ?? {}) as SyncFieldVersions;
+  const fv: SyncFieldVersions = {};
+  for (const f of fields) {
+    if (last && sameValue(current[f], last.body[f]) && isStamp(lastFv[f])) fv[f] = lastFv[f];
+    else fv[f] = [now, me];
+  }
+  return { ...current, fv };
+}
+
+/** `base` with each extra field taken from whichever of `ours` and `theirs` has the newer stamp. */
+export function mergeExtra(kind: SyncBodyKind, base: Body, ours: Body, theirs: Body): Body {
+  const fields = extraStamped(kind);
+  if (fields.length === 0) return base;
+  const of = (ours.fv ?? {}) as SyncFieldVersions;
+  const tf = (theirs.fv ?? {}) as SyncFieldVersions;
+  const bf = (base.fv ?? {}) as SyncFieldVersions;
+  const out: Body = { ...base };
+  const fv: SyncFieldVersions = {};
+  for (const f of fields) {
+    if (stampWins(of[f], tf[f])) {
+      out[f] = ours[f];
+      fv[f] = of[f] as Stamp;
+    } else if (isStamp(tf[f])) {
+      out[f] = theirs[f];
+      fv[f] = tf[f];
+    } else if (isStamp(bf[f])) {
+      fv[f] = bf[f];
+    }
+  }
+  out.fv = fv;
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
 /* Loosening guard                                                     */
 /* ------------------------------------------------------------------ */
 

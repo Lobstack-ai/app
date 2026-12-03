@@ -103,11 +103,16 @@ describe('syncRows', () => {
       id: 'run_remote_000000000001', thread_id: thread.id, message_id: msg.id, bot_id: bot.id, status: 'running', initiator: 'person',
       routine_id: null, tokens_in: 1, tokens_out: 1, tokens_cached: 0, tokens_cache_write: 0, cost_usd: 7.5, started_at: AT, ended_at: null,
     };
-    expect(rows.apply('run', { run, steps: [], syncedFrom: 'devA' }, record('run', run.id, 1))).toBe('applied');
+    const step = {
+      id: 'stp_remote_00000000001', run_id: run.id, ordinal: 1, kind: 'think', summary: 's', model: 'model-x', tokens_in: 1, tokens_out: 1,
+      tokens_cached: 0, cost_usd: 2.5, latency_ms: 10, created_at: AT,
+    };
+    expect(rows.apply('run', { run, steps: [step], syncedFrom: 'devA' }, record('run', run.id, 1))).toBe('applied');
     expect(rows.read('run', run.id)?.syncedFrom).toBe('devA');
     expect(store.runs.active().map((r) => r.id)).not.toContain(run.id);
     expect(store.runs.spendSince('2026-01-01T00:00:00.000Z')).toBe(0);
     expect(store.runs.spendByBot('2026-01-01T00:00:00.000Z')).toEqual([]);
+    expect(store.steps.spendByModel('2026-01-01T00:00:00.000Z')).toEqual([]);
     store.close();
   });
 

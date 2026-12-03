@@ -109,7 +109,9 @@ export function readSource<K extends SyncAppliedKind>(
     case 'run': {
       const r = rows as SyncRowSet['run'];
       // The runner is the device it ran on: this one, unless it arrived from another (run.synced_from).
-      return { workspaceId: wsId, run: r.run, steps: r.steps, runnerDeviceId: r.syncedFrom ?? opts.me } as SyncSources[K];
+      // An engine may record a fractional duration; the schema (and canonical JSON) want whole milliseconds.
+      const steps = r.steps.map((st) => ({ ...st, latency_ms: Math.max(0, Math.round(Number(st.latency_ms) || 0)) }));
+      return { workspaceId: wsId, run: r.run, steps, runnerDeviceId: r.syncedFrom ?? opts.me } as SyncSources[K];
     }
     case 'artifact':
       return { workspaceId: wsId, artifact: (rows as SyncRowSet['artifact']).artifact, blobRef: null } as SyncSources[K];
