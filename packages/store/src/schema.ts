@@ -2098,6 +2098,52 @@ export const MIGRATIONS: Migration[] = [
     up: (db) => {
       db.exec('ALTER TABLE thread_session ADD COLUMN taint TEXT');
     },
+  },  {
+    version: 58,
+    name: 'account_sync_tables',
+    /*
+     * Account sync's local state (phase 1 spec §5.1, repos/sync.ts). Nothing
+     * here leaves the computer: these are the bookkeeping of what to push and
+     * what was seen, not the items themselves.
+     *
+     * - `sync_outbox`: one row per item with a change not yet pushed. Marking
+     *   an item twice keeps one row and its place in the queue; `rev` moves on
+     *   so a push that read the older state does not clear the newer change.
+     * - `sync_item`: per item, its blinded id and the newest version, epoch,
+     *   body hash and field versions seen. A lower version is never recorded
+     *   (rollback, spec §1 guarantee 3). `sid` is unique: two local items
+     *   never share a blinded id.
+     * - `sync_meta`: the feed cursor and the like. Keys live in the vault.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE sync_outbox (
+          kind       TEXT NOT NULL,
+          local_id   TEXT NOT NULL,
+          dirty_at   TEXT NOT NULL,
+          rev        INTEGER NOT NULL DEFAULT 1,
+          attempts   INTEGER NOT NULL DEFAULT 0,
+          last_error TEXT,
+          PRIMARY KEY (kind, local_id)
+        );
+        CREATE INDEX sync_outbox_dirty_idx ON sync_outbox(dirty_at);
+        CREATE TABLE sync_item (
+          kind                TEXT NOT NULL,
+          local_id            TEXT NOT NULL,
+          sid                 TEXT NOT NULL,
+          version             INTEGER NOT NULL,
+          epoch               INTEGER NOT NULL,
+          hash                TEXT NOT NULL,
+          field_versions_json TEXT NOT NULL DEFAULT '{}',
+          PRIMARY KEY (kind, local_id)
+        );
+        CREATE UNIQUE INDEX sync_item_sid_idx ON sync_item(sid);
+        CREATE TABLE sync_meta (
+          key   TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+      `);
+    },
   },
 ];
 

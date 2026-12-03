@@ -10,6 +10,7 @@
 import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { ArgCheck, RouteInfo } from '@harness/core';
+import type { SyncBodyKind, SyncFieldVersions } from '@harness/core';
 import type {
   Effort,
   EvidenceRef,
@@ -619,6 +620,69 @@ export interface MilestoneRepo {
   mark(key: MilestoneKey, at?: string, source?: MilestoneSource, ref?: string | null): boolean;
 }
 
+/* ------------------------------------------------------------------ */
+/* Account sync bookkeeping (migration 58, repos/sync.ts)              */
+/* ------------------------------------------------------------------ */
+
+/** One item waiting to be pushed. */
+export interface SyncOutboxEntry {
+  kind: SyncBodyKind;
+  localId: string;
+  /** When it first became dirty. The queue is oldest first. */
+  dirtyAt: string;
+  /** Moves on every mark; `done` clears only the rev it pushed. */
+  rev: number;
+  attempts: number;
+  lastError: string | null;
+}
+
+/** Items with a change not yet pushed. */
+export interface SyncOutboxRepo {
+  /** Mark an item dirty. Idempotent: one row per item, keeping its place in the queue. */
+  markDirty(kind: SyncBodyKind, localId: string, at?: string): void;
+  /** Up to `limit` entries, oldest first, skipping those failed `maxAttempts` times or more. Claims nothing. */
+  drain(limit: number, opts?: { maxAttempts?: number }): SyncOutboxEntry[];
+  /** Pushed. Removes the entry unless it was marked again since `rev` was read. True when removed. */
+  done(kind: SyncBodyKind, localId: string, rev: number): boolean;
+  /** A push failed: count it and keep the reason. */
+  failed(kind: SyncBodyKind, localId: string, error: string): void;
+  get(kind: SyncBodyKind, localId: string): SyncOutboxEntry | undefined;
+  count(): number;
+}
+
+/** What this device last saw of one item. */
+export interface SyncItemState {
+  /** The blinded id (core/sync crypto `blindId`). */
+  sid: string;
+  kind: SyncBodyKind;
+  localId: string;
+  version: number;
+  epoch: number;
+  /** Hash of the body last written or applied, to skip pushing what did not change. */
+  hash: string;
+  fieldVersions: SyncFieldVersions;
+}
+
+export interface SyncItemRepo {
+  get(kind: SyncBodyKind, localId: string): SyncItemState | undefined;
+  bySid(sid: string): SyncItemState | undefined;
+  /**
+   * Record a version as applied (pulled) or accepted (pushed). Never goes
+   * backwards: a version below the one recorded is a rollback (spec §1,
+   * guarantee 3) and is refused with false. The same version again is
+   * accepted. Throws if `sid` already belongs to another item.
+   */
+  recordApplied(state: SyncItemState): boolean;
+  remove(kind: SyncBodyKind, localId: string): boolean;
+}
+
+/** Small named values: the feed cursor and the like. Never keys. */
+export interface SyncMetaRepo {
+  get(key: string): string | undefined;
+  set(key: string, value: string): void;
+  delete(key: string): boolean;
+}
+
 /** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */
 export interface FolderGrantRepo {
   /** One agent's, or everybody's, newest first. */
@@ -1154,6 +1218,10 @@ export interface Store {
   readonly folderGrants: FolderGrantRepo;
   /** Install-to-first-answer's two moments (migration 54). */
   readonly milestones: MilestoneRepo;
+  /** Account sync's local bookkeeping (migration 58). See repos/sync.ts. */
+  readonly syncOutbox: SyncOutboxRepo;
+  readonly syncItems: SyncItemRepo;
+  readonly syncMeta: SyncMetaRepo;
   readonly routines: RoutineRepo;
   readonly routineMisses: RoutineMissRepo;
   /** Workflow runs (migration 38). See repos/workflowRuns.ts and core/src/canvas.ts. */

@@ -36,6 +36,7 @@ import { makeStepRepo } from './repos/steps.js';
 import { makeThreadRepo } from './repos/threads.js';
 import { makeFolderGrantRepo } from './repos/folderGrants.js';
 import { makeMilestoneRepo } from './repos/milestones.js';
+import { makeSyncItemRepo, makeSyncMetaRepo, makeSyncOutboxRepo } from './repos/sync.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
 import { makeWorkspaceRepo } from './repos/workspace.js';
 import { makeRoutineMissRepo } from './repos/routineMisses.js';
@@ -173,6 +174,9 @@ export function openStore(opts: OpenStoreOptions): Store {
   const grants = makeAutonomyGrantRepo(db);
   const folderGrants = makeFolderGrantRepo(db);
   const milestones = makeMilestoneRepo(db);
+  const syncOutbox = makeSyncOutboxRepo(db);
+  const syncItems = makeSyncItemRepo(db);
+  const syncMeta = makeSyncMetaRepo(db);
   keepMemoryInStep(bots, workspace, memory, workspaceId);
   /* Outcomes and scorecards for everything that happened before they existed (migration 42). */
   if (applied.includes(42)) scores.rebuild();
@@ -306,6 +310,9 @@ export function openStore(opts: OpenStoreOptions): Store {
     grants,
     folderGrants,
     milestones,
+    syncOutbox,
+    syncItems,
+    syncMeta,
     routines,
     routineMisses,
     workflowRuns,
