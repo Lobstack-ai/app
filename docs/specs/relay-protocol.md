@@ -422,3 +422,4 @@ Changing the `/approve` page's code is the remaining risk named in the spec. Pay
 - A v2 changes all of them and ships new vectors.
 - Additive changes keep v1. The typed code (2026-10, app 0.11.5) added an optional request field, an optional response field, two routes and new vectors, and changed none of the old ones: a 0.11.4 app sends `{}` and pairs by QR as before, and a new app against an older site gets no `shortCode` and shows the QR code alone.
 - Any change to `protocol.ts` that changes a vector is a wire change. Run `pnpm --filter @harness/core relay:vectors`, and copy the new `protocol.ts` and `vectors.json` to the website in the same release.
+- Account sync (`sync/crypto.ts`, [account-sync-crypto.md](account-sync-crypto.md)) builds on `protocol.ts` and is copied to the website the same way. After a relay change, also run `pnpm --filter @harness/core sync:vectors`.
