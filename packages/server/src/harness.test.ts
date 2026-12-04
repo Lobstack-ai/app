@@ -5823,6 +5823,8 @@ describe('team templates (agent channels, step 9)', () => {
     expect(made.bots.map((b) => b.name)).toEqual(['Ledger', 'Collections', 'Spend']);
     for (const [i, bot] of made.bots.entries()) {
       expect(h.store.bots.get(bot.id)?.role).toBe(botTemplate(team.agents[i]!)?.role);
+      /* Ledger wears the eyeshade, recorded on the bot; the others have no job face. */
+      expect(h.store.bots.get(bot.id)?.avatar).toBe(bot.name === 'Ledger' ? 'stock:eyeshade' : null);
       /* Each one has its DM, as bot.create gives it. */
       expect(h.store.channels.list().some((c) => c.kind === 'dm' && c.memberBotIds[0] === bot.id)).toBe(true);
     }

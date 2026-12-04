@@ -15,6 +15,7 @@ import {
   personBrief,
   starterBrief,
   teamTemplate,
+  templateAvatar,
   freeChannelName,
   botTemplate,
   PROTOCOL_VERSION,
@@ -809,6 +810,8 @@ export const handlers: HandlerMap = {
           return added?.skill.id;
         })
         .filter((sid): sid is Id => Boolean(sid));
+      // Help Desk, Counsel, Ledger...: Lob dressed for the job (core avatars.ts LOB_JOBS).
+      const avatar = templateAvatar(t.id);
       bots.push(
         makeBot(deps, {
           name,
@@ -816,6 +819,7 @@ export const handlers: HandlerMap = {
           systemPrompt: t.systemPrompt,
           approvalPolicy: t.approvalPolicy,
           ...(skillIds.length > 0 ? { skillIds } : {}),
+          ...(avatar ? { avatar } : {}),
         }),
       );
       made += 1;

@@ -70,11 +70,6 @@
   animation: welcome-lob-in var(--dur-slow) var(--ease) both;
 }
 
-/* Hello: one blink, a beat after Lob arrives. The welcome's one moment. */
-.welcome__lob .lob-eyes {
-  animation: welcome-hello var(--loop-blink) var(--ease) 1 both;
-}
-
 .welcome__mate {
   margin-bottom: var(--s-2);
   animation: welcome-lob-in var(--dur-slow) var(--ease) var(--dur-fast) both;
@@ -88,15 +83,6 @@
   margin-left: calc(var(--s-5) * -1);
 }
 
-/* The teammates look at Lob, not at you. */
-.welcome__mate--left .lob-eyes {
-  transform: translate(2.6px, 0.6px);
-}
-
-.welcome__mate--right .lob-eyes {
-  transform: translate(-2.6px, 0.6px);
-}
-
 @keyframes welcome-lob-in {
   from {
     opacity: 0;
@@ -108,22 +94,9 @@
   }
 }
 
-@keyframes welcome-hello {
-  0%,
-  10%,
-  18%,
-  100% {
-    transform: scaleY(1);
-  }
-  14% {
-    transform: scaleY(0.12);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .welcome__lob,
-  .welcome__mate,
-  .welcome__lob .lob-eyes {
+  .welcome__mate {
     animation: none;
   }
 }

@@ -3,9 +3,9 @@
  *
  * `Bot.avatar` is one of three things:
  *
- *   - null: Lob in the colour its id lands on (`autoAvatar`). The default,
- *     and what every bot made before avatars existed keeps.
- *   - `stock:<colour>`: a Lob in a colour the person picked.
+ *   - null: Lob with the antenna tip its id lands on (`autoAvatar`), or its
+ *     job's face when a template made it (`botFace`).
+ *   - `stock:<face>`: a Lob face the person picked, or a template's job face.
  *   - a `data:` URL of a small raster image the person uploaded.
  *
  * WHY AN UPLOAD IS STORED INLINE, WHEN ATTACHMENTS ARE NOT
@@ -25,54 +25,118 @@
  * So the declared type must match the file's own magic number.
  */
 
+import { BOT_TEMPLATES } from './templates.js';
+import { isOutsideAgentModel } from './outsideAgent.js';
+
 /**
- * Lob, Lobstack's mascot, in one of eleven colours (2026-10-31).
+ * Lob, Lobstack's mascot: one head, worn by every Lobstack agent (2026-12-02).
  *
- * Every agent is the same character -- one soft body, two tall eyes, nothing
- * else -- and agents differ only by colour. One shape people learn to read as
- * "an agent", and a colour that says which one. The body is the whole avatar:
- * there is no tile behind it.
+ * Agents differ by the tip of Lob's antenna and the accent colour that goes
+ * with it -- twelve of them, below. The eyes are never identity: they say what
+ * Lob himself is doing (ui components/avatars.tsx), and only Lob himself has
+ * them drawn in every state. The art is raster (ui public/avatars, made by
+ * scripts/gen-avatars.mjs), so the colours live in the pictures, not in tokens.
  *
- * A stored value is `stock:<colour>`. The colours are the `--lob-<id>` tokens
- * in tokens.css, tuned per theme: saturated and distinct, never red (errors)
- * and never gold (a person's yes).
- *
- * The ORDER is load-bearing: `autoAvatar` indexes into it, so reordering or
- * removing one changes the colour of every agent that never picked its own.
- * Add at the end.
+ * A stored value is `stock:<tip>`. The ORDER is load-bearing: `autoAvatar`
+ * indexes into it, so reordering or removing one changes the face of every
+ * agent that never picked its own. Add at the end.
  */
-export const STOCK_AVATARS = [
-  { id: 'blue', name: 'Blue' },
-  { id: 'teal', name: 'Teal' },
-  { id: 'violet', name: 'Violet' },
-  { id: 'apricot', name: 'Apricot' },
-  { id: 'sky', name: 'Sky' },
-  { id: 'magenta', name: 'Magenta' },
-  { id: 'indigo', name: 'Indigo' },
-  { id: 'mint', name: 'Mint' },
-  { id: 'purple', name: 'Purple' },
-  { id: 'pink', name: 'Pink' },
-  { id: 'slate', name: 'Slate' },
+export const LOB_TIPS = [
+  { id: 'sphere', name: 'Teal sphere', colour: 'teal' },
+  { id: 'star', name: 'Periwinkle star', colour: 'periwinkle' },
+  { id: 'ring', name: 'Orange ring', colour: 'orange' },
+  { id: 'bolt', name: 'Violet bolt', colour: 'violet' },
+  { id: 'leaf', name: 'Lime leaf', colour: 'lime' },
+  { id: 'diamond', name: 'Cyan diamond', colour: 'cyan' },
+  { id: 'heart', name: 'Pink heart', colour: 'pink' },
+  { id: 'spark', name: 'Coral spark', colour: 'coral' },
+  { id: 'cube', name: 'Indigo cube', colour: 'indigo' },
+  { id: 'moon', name: 'Lavender moon', colour: 'lavender' },
+  { id: 'cone', name: 'Aqua cone', colour: 'aqua' },
+  { id: 'flower', name: 'Rose flower', colour: 'rose' },
 ] as const;
 
-export type StockAvatarId = (typeof STOCK_AVATARS)[number]['id'];
+export type LobTipId = (typeof LOB_TIPS)[number]['id'];
 
 /**
- * Every key an earlier set stored, as the colour that replaces it. Stored
- * values are never rewritten: a bot saved as `stock:fox` keeps that string,
- * the daemon still accepts it, and every client draws an apricot Lob for it.
- * So an older daemon, a pack exported last week and a new client agree
- * without a migration.
+ * Lob dressed for a job: worn by an agent made from one of these templates
+ * (`BOT_TEMPLATES` ids), never offered for any other. Stored as `stock:<job>`
+ * when the agent is made, so it survives the role being edited; an agent made
+ * before that is recognised by its role (`botFace`).
+ */
+export const LOB_JOBS = [
+  { id: 'headset', name: 'Headset', template: 'help-desk' },
+  { id: 'glasses', name: 'Glasses', template: 'counsel' },
+  { id: 'pencil', name: 'Pencil', template: 'content' },
+  { id: 'hardhat', name: 'Hard hat', template: 'ops' },
+  { id: 'eyeshade', name: 'Eyeshade', template: 'ledger' },
+  { id: 'bowtie', name: 'Bow tie', template: 'pipeline' },
+] as const;
+
+export type LobJobId = (typeof LOB_JOBS)[number]['id'];
+
+/** Any face Lob can wear: a tip or a job. */
+export type LobFaceId = LobTipId | LobJobId;
+
+/** The faces a person can pick: the tips. Jobs come only from a template. */
+export const STOCK_AVATARS = LOB_TIPS;
+
+/** @deprecated The name from when faces were colours; a face id now. */
+export type StockAvatarId = LobFaceId;
+
+/** The job face for an agent template, or null when that job has none. */
+export function jobForTemplate(templateId: string | null | undefined): LobJobId | null {
+  return LOB_JOBS.find((j) => j.template === templateId)?.id ?? null;
+}
+
+/** The value `bot.create` stores for an agent made from a template: its job's face, or nothing. */
+export function templateAvatar(templateId: string | null | undefined): string | null {
+  const job = jobForTemplate(templateId);
+  return job ? `stock:${job}` : null;
+}
+
+/**
+ * The eleven colours of the set before this one (2026-10-31 to 2026-12-02),
+ * as the tip that replaces each: the nearest hue, so an agent somebody
+ * dressed in blue is still the bluish one. There was no grey tip to give
+ * slate, so it takes the quietest.
+ */
+const COLOUR_TIPS = {
+  blue: 'star',
+  teal: 'sphere',
+  violet: 'bolt',
+  apricot: 'ring',
+  sky: 'diamond',
+  magenta: 'flower',
+  indigo: 'cube',
+  mint: 'cone',
+  purple: 'moon',
+  pink: 'heart',
+  slate: 'moon',
+} as const satisfies Record<string, LobTipId>;
+
+type LegacyColour = keyof typeof COLOUR_TIPS;
+
+/**
+ * Every key an earlier set stored, as the colour that replaced it then (and
+ * through `COLOUR_TIPS`, the tip that replaces it now). Stored values are
+ * never rewritten: a bot saved as `stock:fox` keeps that string, the daemon
+ * still accepts it, and every client draws the ring for it. So an older
+ * daemon, a pack exported last week and a new client agree without a
+ * migration.
  *
  *   - the first set, 24 animals and objects (shipped 2026-10-12);
  *   - two sets that lived only on branches on 2026-10-30: sixteen creatures,
  *     then Lob in twelve head shapes, stored as `<shape>` or `<shape>-<1..11>`.
- *     A shape with a slot number takes the slot's colour (`SLOTS`).
+ *     A shape with a slot number takes the slot's colour (`SLOTS`);
+ *   - the eleven colours themselves (`COLOUR_TIPS`).
+ *
+ * `bolt` and `spark` from the first set are tips now, and read as those tips:
+ * a bolt was a bolt then too.
  */
-export const LEGACY_AVATARS: Readonly<Record<string, StockAvatarId>> = {
+export const LEGACY_AVATARS: Readonly<Record<string, LegacyColour>> = {
   // The first set.
   robot: 'slate',
-  bolt: 'sky',
   cat: 'apricot',
   fox: 'apricot',
   owl: 'purple',
@@ -94,8 +158,7 @@ export const LEGACY_AVATARS: Readonly<Record<string, StockAvatarId>> = {
   rocket: 'indigo',
   planet: 'violet',
   bulb: 'apricot',
-  spark: 'teal',
-  // The sixteen creatures ('spark' is in both).
+  // The sixteen creatures.
   lob: 'blue',
   antenna: 'sky',
   visor: 'slate',
@@ -127,21 +190,23 @@ export const LEGACY_AVATARS: Readonly<Record<string, StockAvatarId>> = {
 };
 
 /** The shapes set's colour slots, 1..11, as colours. */
-const SLOTS: readonly StockAvatarId[] = [
+const SLOTS: readonly LegacyColour[] = [
   'teal', 'sky', 'blue', 'blue', 'indigo', 'violet', 'violet', 'purple', 'magenta', 'pink', 'slate',
 ];
 
 const SHAPES = new Set(['round', 'squircle', 'tall', 'wide', 'egg', 'dome', 'hex', 'cloud', 'shield', 'peak', 'screen', 'octo']);
 
-/** The part after `stock:`, current or legacy, as the colour to draw; null if neither. */
-export function stockAvatarId(key: string): StockAvatarId | null {
-  if (STOCK_AVATARS.some((a) => a.id === key)) return key as StockAvatarId;
+/** The part after `stock:`, current or legacy, as the face to draw; null if neither. */
+export function stockAvatarId(key: string): LobFaceId | null {
+  if (LOB_TIPS.some((a) => a.id === key) || LOB_JOBS.some((a) => a.id === key)) return key as LobFaceId;
+  if (Object.hasOwn(COLOUR_TIPS, key)) return COLOUR_TIPS[key as LegacyColour];
   const slot = /^([a-z]+)-(\d{1,2})$/.exec(key);
   if (slot) {
     const n = Number(slot[2]);
-    return SHAPES.has(slot[1]!) && n >= 1 && n <= SLOTS.length ? SLOTS[n - 1]! : null;
+    return SHAPES.has(slot[1]!) && n >= 1 && n <= SLOTS.length ? COLOUR_TIPS[SLOTS[n - 1]!] : null;
   }
-  return LEGACY_AVATARS[key] ?? null;
+  const colour = Object.hasOwn(LEGACY_AVATARS, key) ? LEGACY_AVATARS[key] : undefined;
+  return colour ? COLOUR_TIPS[colour] : null;
 }
 
 /** FNV-1a, 32-bit. */
@@ -170,21 +235,66 @@ function avalanche(x: number): number {
 }
 
 /**
- * The colour a bot wears until someone picks one: a pure function of its id.
+ * The tip a bot wears until someone picks one: a pure function of its id.
  * No schema change and nothing to sync -- two clients agree without
  * exchanging anything, and a rename leaves it alone. A test pins a few ids so
- * a change here cannot quietly recolour every bot.
+ * a change here cannot quietly change every bot's face.
  */
-export function autoAvatar(id: string): StockAvatarId {
-  return AUTO_AVATARS[avalanche(fnv1a(`face/${id}`)) % AUTO_AVATARS.length]!;
+export function autoAvatar(id: string): LobTipId {
+  return LOB_TIPS[avalanche(fnv1a(`face/${id}`)) % LOB_TIPS.length]!.id;
+}
+
+/** What to draw for an agent. */
+export type BotFace =
+  | { kind: 'lob'; id: LobFaceId }
+  | { kind: 'image'; src: string }
+  /** An outside agent (`acp:` model): never Lob, a plain tile with its initials. */
+  | { kind: 'outside' }
+  /** No identity yet: a placeholder. */
+  | { kind: 'none' };
+
+/** The roles of the job templates, lower-cased, as their job faces. Built on first use. */
+let jobRoles: Map<string, LobJobId> | null = null;
+
+function jobByRole(role: string): LobJobId | null {
+  if (!jobRoles) {
+    jobRoles = new Map();
+    for (const t of BOT_TEMPLATES) {
+      const job = jobForTemplate(t.id);
+      if (job) jobRoles.set(t.role.trim().toLowerCase(), job);
+    }
+  }
+  return jobRoles.get(role.trim().toLowerCase()) ?? null;
 }
 
 /**
- * The colours the automatic pick draws from: every one but slate. Grey reads
- * as "off" or "disabled" beside the others, so it is only worn when somebody
- * chooses it (Brandon, 2026-11-01).
+ * An agent's face, from what is known about it. In order:
+ *
+ *   1. an outside agent (its model is `acp:<id>`) wears no Lob: it is someone
+ *      else's program, and dressing it as ours would say otherwise. An image
+ *      the person uploaded still wins, being their own choice;
+ *   2. the picture the person chose (`stock:` or an upload);
+ *   3. a job face, when its role is still exactly the one a job template
+ *      gave it (agents made before templates stamped their face);
+ *   4. a tip from its id -- or from its name when it has no id yet.
  */
-const AUTO_AVATARS: readonly StockAvatarId[] = STOCK_AVATARS.map((a) => a.id).filter((id) => id !== 'slate');
+export function botFace(bot: {
+  id?: string | null;
+  name?: string | null;
+  avatar?: string | null;
+  role?: string | null;
+  model?: string | null;
+}): BotFace {
+  const picture = readAvatar(bot.avatar);
+  if (picture.kind === 'image') return picture;
+  if (isOutsideAgentModel(bot.model)) return { kind: 'outside' };
+  if (picture.kind === 'stock') return { kind: 'lob', id: picture.id };
+  const job = bot.role ? jobByRole(bot.role) : null;
+  if (job) return { kind: 'lob', id: job };
+  if (bot.id) return { kind: 'lob', id: autoAvatar(bot.id) };
+  const name = bot.name?.trim();
+  return name ? { kind: 'lob', id: autoAvatar(`name/${name}`) } : { kind: 'none' };
+}
 
 /** About 36KB of image. A 128px WebP is a tenth of that. */
 export const MAX_AVATAR_CHARS = 48_000;
@@ -194,7 +304,7 @@ const RASTER = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 /** What a stored avatar value is. `invalid` covers anything unrecognised. */
 export type AvatarKind =
   | { kind: 'none' }
-  | { kind: 'stock'; id: StockAvatarId }
+  | { kind: 'stock'; id: LobFaceId }
   | { kind: 'image'; src: string }
   | { kind: 'invalid' };
 

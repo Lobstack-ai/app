@@ -1,29 +1,33 @@
 import { useState } from 'react';
-import { autoAvatar, readAvatar } from '@harness/core';
+import { botFace } from '@harness/core';
 import { useOptionalAppState } from '../state/app.js';
-import { LOB_STATE_WORDS, LobEyes, LobFigure, SMALL, livelyAttr, lobSizeClass, type LobState } from './avatars.js';
+import { LOB_STATE_WORDS, LobImage, faceImage, type LobState } from './avatars.js';
 import './sigil.css';
 
 /**
  * An agent's face.
  *
- * 2026-10-31: every agent is Lob, Lobstack's mascot (avatars.tsx), in a
- * colour of its own -- the one it picked, or, until it picks, the one its id
- * lands on (`autoAvatar`, a pure function of the id, so it survives a rename
- * and two clients agree without syncing anything). Lob is drawn straight on
- * the UI, with no tile. An uploaded picture wins over both.
+ * 2026-12-02: every Lobstack agent is Lob (avatars.tsx), with an antenna tip
+ * and colour of its own -- the one it picked, or until it picks, the one its
+ * id lands on (core `botFace`/`autoAvatar`, a pure function of the id, so it
+ * survives a rename and two clients agree without syncing anything). An agent
+ * a job template made wears that job (a headset for Help Desk). An uploaded
+ * picture wins over all of them.
  *
- * What the agent is DOING it says only when the caller passes `state`
- * (2026-11-01, when Lob replaced the orb): then Lob's own eyes say it --
- * glancing while it works, looking up while it waits on you, flat when it is
- * stuck (avatars.tsx) -- so a live agent is one face that moves, never a face
- * with an orb beside it. An uploaded picture has no eyes to move; it gets a
- * band of Lob's eyes across its foot (`LobEyes`). Until 2026-10-30 a ring
- * round the tile said it, which drew a glowing border on every avatar; there
- * is no ring, and no colour for a state.
+ * An OUTSIDE agent (Claude Code, Codex... -- its model is `acp:<id>`) never
+ * wears Lob: it is somebody else's program. It gets a plain tile with its
+ * initials, drawn here in CSS so any outside agent works.
  *
- * The letter is kept for one case: an uploaded image that will not decode.
+ * What the agent is DOING it says only when the caller passes `state`: the
+ * presence dot the sidebar already uses (working, waiting on you, stuck),
+ * pinned to the face's corner. The face itself never changes with state --
+ * only Lob himself has a picture per state (avatars.tsx `LobMascot`).
+ *
+ * Every face is a fixed `size` square, so a row never shifts as it loads.
  */
+
+/** The presence dot for each state, as `.pip--*` in rail.css names them. */
+const PIP: Record<LobState, string> = { working: 'working', waiting: 'needs_you', stuck: 'stuck' };
 
 /** One letter, the first that is a letter or a digit. */
 export function monogram(name: string | undefined): string | null {
@@ -47,84 +51,87 @@ export function initials(name: string | undefined): string {
 }
 
 export interface SigilProps {
-  /** The agent's id. Its default character comes from this. */
+  /** The agent's id. Its default face comes from this. */
   id?: string | null;
-  /** The agent's name, for assistive tech. The mark itself carries no text. */
+  /** The agent's name, for assistive tech, and for the face when there is no id. */
   name?: string;
   size?: number;
-  /** Dims the tile, for an agent that is off or a row that is not current. */
+  /** Dims the face, for an agent that is off or a row that is not current. */
   muted?: boolean;
   className?: string;
   /**
    * The agent's chosen picture (`Bot.avatar`). Left out, it is read from the
    * app state by id, so every place that draws an agent shows its picture
-   * without each being told. `null` forces the default character.
+   * without each being told. `null` forces the default face.
    */
   avatar?: string | null;
-  /** What the agent is doing now, shown by its eyes. Left out: still. */
+  /** What the agent is doing now, shown by a dot at the corner. Left out: nothing. */
   state?: LobState | null;
 }
 
 export function BotSigil({ id, name, size = 24, muted = false, className, avatar, state: live = null }: SigilProps): JSX.Element {
   const state = useOptionalAppState();
   const [broken, setBroken] = useState<string | null>(null);
-  const chosen = avatar !== undefined ? avatar : id ? state?.bots.find((b) => b.id === id)?.avatar ?? null : null;
-  const picture = readAvatar(chosen);
-  const extra = `${size < SMALL ? ' is-small' : ''}${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`;
+  const bot = id ? state?.bots.find((b) => b.id === id) : undefined;
+  const face = botFace({
+    id,
+    name,
+    avatar: avatar !== undefined ? avatar : (bot?.avatar ?? null),
+    role: bot?.role ?? null,
+    model: bot?.modelPolicy?.primary ?? null,
+  });
+  const extra = `${size < 20 ? ' is-small' : ''}${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`;
   const label = `${name ?? 'Agent'}${live ? `, ${LOB_STATE_WORDS[live]}` : ''}`;
+  const box = { width: size, height: size };
+  const pip = live ? <span className={`sigil__pip pip pip--${PIP[live]}`} aria-hidden="true" /> : null;
+  const common = { role: 'img', 'aria-label': label, 'data-lob': live ?? undefined } as const;
 
-  if (picture.kind === 'image' && broken !== picture.src) {
+  if (face.kind === 'image' && broken !== face.src) {
     return (
-      <span className={`sigil sigil--image${extra}`} style={{ width: size, height: size }} role="img" aria-label={label}>
-        <img src={picture.src} alt="" width={size} height={size} draggable={false} onError={() => setBroken(picture.src)} />
-        {live ? <LobEyes state={live} /> : null}
+      <span className={`sigil sigil--image${extra}`} style={box} {...common}>
+        <img src={face.src} alt="" width={size} height={size} draggable={false} onError={() => setBroken(face.src)} />
+        {pip}
       </span>
     );
   }
 
-  if (picture.kind === 'image') {
-    const letter = monogram(name) ?? '?';
+  // An uploaded picture that will not decode, and an outside agent: letters on a plain tile.
+  if (face.kind === 'image' || face.kind === 'outside') {
+    const letters = size < 16 ? (monogram(name) ?? '?') : initials(name) || '?';
     return (
       <span
-        className={`sigil sigil--monogram${extra}`}
-        style={{ width: size, height: size, fontSize: Math.round(size * 0.48) }}
-        role="img"
-        aria-label={label}
+        className={`sigil sigil--letters${face.kind === 'outside' ? ' sigil--outside' : ''}${extra}`}
+        style={{ ...box, fontSize: Math.max(8, Math.round(size * (letters.length > 1 ? 0.38 : 0.46))) }}
+        data-outside={face.kind === 'outside' ? '' : undefined}
+        {...common}
       >
-        <span aria-hidden="true">{letter}</span>
-        {live ? <LobEyes state={live} /> : null}
+        <span aria-hidden="true">{letters}</span>
+        {pip}
       </span>
     );
   }
 
-  const colour = picture.kind === 'stock' ? picture.id : id ? autoAvatar(id) : null;
-
-  // No id and no picture means no identity yet -- a placeholder in the
-  // new-agent form, a message whose author has been deleted. A neutral tile.
-  if (!colour) {
+  // No id, no name and no picture means no identity yet -- a placeholder in
+  // the new-agent form. A neutral tile.
+  if (face.kind === 'none') {
     return (
-      <span className={`sigil sigil--blank${extra}`} style={{ width: size, height: size }} role="img" aria-label={label}>
+      <span className={`sigil sigil--blank${extra}`} style={box} {...common}>
         <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
           <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
             <rect x="8.5" y="11" width="15" height="12" rx="4" />
             <path d="M16 7v4M13 16.5v1M19 16.5v1" />
           </g>
         </svg>
+        {pip}
       </span>
     );
   }
 
+  const image = faceImage(face.id);
   return (
-    <span
-      className={`sigil sigil--lob lob--${colour}${extra}${size >= SMALL ? lobSizeClass(size) : ''}`}
-      style={{ width: size, height: size }}
-      role="img"
-      aria-label={label}
-      data-colour={colour}
-      data-lob={live ?? undefined}
-      {...livelyAttr(size)}
-    >
-      <LobFigure size={size} expression={live === 'stuck' ? 'stuck' : 'default'} />
+    <span className={`sigil sigil--lob${extra}`} style={box} data-face={face.id} {...common}>
+      <LobImage src={image.src} srcSet={image.srcSet} size={size} />
+      {pip}
     </span>
   );
 }

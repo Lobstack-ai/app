@@ -60,6 +60,7 @@ import {
   irreversibleFor,
   folderToAllow,
   botTemplate,
+  templateAvatar,
   DIGEST_CRON,
   DIGEST_TOOLS,
   digestInstruction,
@@ -324,7 +325,8 @@ const bots: Bot[] = [
     budgetUsd: 15,
     repoId: null,
     billTo: null,
-    avatar: null,
+    // Made from the Ledger template, so it wears the eyeshade (core LOB_JOBS).
+    avatar: 'stock:eyeshade',
     archived: false,
     createdAt: iso(40 * DAY),
     updatedAt: iso(9 * DAY),
@@ -5461,7 +5463,7 @@ export class FixtureTransport implements Transport {
       budgetUsd: 20,
       repoId: null,
       billTo: null,
-      avatar: null,
+      avatar: params.avatar ?? null,
       archived: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -5553,6 +5555,7 @@ export class FixtureTransport implements Transport {
           systemPrompt: t.systemPrompt,
           approvalPolicy: t.approvalPolicy,
           ...(skillIds.length > 0 ? { skillIds } : {}),
+          ...(templateAvatar(t.id) ? { avatar: templateAvatar(t.id)! } : {}),
         }),
       );
     }
@@ -6677,7 +6680,8 @@ bots.push({
   systemPrompt: 'You make images and short clips for the team with Higgsfield.',
   profileMd: '',
   modelPolicy: { primary: 'claude-sonnet-5', light: 'gemini-3.7-flash' },
-  // Not Ledger's: its connectors and rules are its own.
+  // Not Ledger's: its connectors, rules and face are its own.
+  avatar: null,
   connectorIds: [],
   approvalRules: [],
   toolsOff: [],

@@ -78,7 +78,7 @@ export function ApprovalTrail({ approvals: all }: { approvals: Approval[] }): JS
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </span>
             <span className="aprtrail__summary">{summarise(decided)}</span>
-            {justApproved && !open ? <LobMascot size={16} colour="neutral" expression="happy" label="" className="aprtrail__lob" /> : null}
+            {justApproved && !open ? <LobMascot size={16} expression="happy" label="" className="aprtrail__lob" /> : null}
           </button>
           {open ? (
             <div className="aprtrail__body">

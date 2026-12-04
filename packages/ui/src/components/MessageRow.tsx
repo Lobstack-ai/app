@@ -181,10 +181,10 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
     >
       <header className="msg__head">
         {/*
-          The author's own face says what the reply is doing (avatars.tsx):
-          eyes glancing while it is written, looking up while the run waits
-          on your yes, flat if it failed. Done, it is still, so a thread read
-          later is a row of quiet faces.
+          The author's face carries what the reply is doing (Sigil.tsx): the
+          presence dot at its corner while it is written, waits on your yes,
+          or failed. Done, there is no dot, so a thread read later is a row
+          of quiet faces.
         */}
         {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={24} state={lobForRun(run)} />}
         <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Agent')}</span>

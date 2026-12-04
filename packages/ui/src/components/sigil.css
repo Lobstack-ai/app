@@ -1,26 +1,24 @@
 /*
- * An agent's face.
+ * An agent's face (Sigil.tsx) and Lob on his own (avatars.tsx).
  *
- * 2026-10-31: Lob, the mascot, in the agent's colour (avatars.tsx), drawn
- * straight on the UI. The neutral tile below is left for the two cases with
- * no colour: the placeholder and an uploaded picture's letter fallback.
+ * 2026-12-02: Lob's heads are pictures (public/avatars), round, with their
+ * own dark visor ground baked in -- the only colour on these faces that is not
+ * a token, because it is the art. Everything else is: the letters tile of an
+ * outside agent, the placeholder, the presence dot.
  *
- * There used to be a ring for the agent's state -- solid, or breathing --
- * drawn as an outer box-shadow, which read as a glow on every avatar. Since
- * 2026-11-01 the state is Lob's eyes ("Lob's states" below), and only where
- * a caller asks for it.
+ * Every face is a circle of a fixed size set inline by the component, so a
+ * row never shifts when its picture arrives.
  */
 
 .sigil {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
-  border-radius: 30%;
-  background: var(--agent-tile);
+  border-radius: var(--r-full);
   color: var(--agent-mark);
   font-weight: var(--w-semi);
   line-height: 1;
-  overflow: hidden;
   transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
 
@@ -32,23 +30,63 @@
   opacity: 0.5;
 }
 
-/* The letter (an uploaded picture that will not decode) and the placeholder:
-   the neutral tile with a hairline, since they have no hue of their own. */
-.sigil--monogram,
-.sigil--blank {
-  box-shadow: inset 0 0 0 1px var(--agent-rim);
+/* Lob's picture, and an uploaded one: the circle is the picture's own edge. */
+.lob-img,
+.sigil--image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
-.sigil--monogram > span {
-  display: block;
+/*
+ * On the light ground the dark visor disc needs an edge to sit on, or its
+ * soft rim reads as a smudge. A hairline in the rim token, inside the circle,
+ * so the size is unchanged. The dark ground needs none.
+ */
+.sigil--lob::before,
+.sigil--image::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--agent-rim);
+  pointer-events: none;
+  opacity: var(--lob-rim, 0);
+}
+
+.sigil--image {
+  background: var(--surface-active);
+}
+
+/*
+ * Letters on a plain tile: an outside agent (Claude Code, Codex...), which
+ * never wears Lob, and an uploaded picture that will not decode. The app's
+ * sans at semibold, muted, on the raised surface with a hairline ring.
+ */
+.sigil--letters {
+  background: var(--surface-active);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text-muted);
+  font-family: var(--font);
   letter-spacing: 0;
 }
 
+.sigil--letters > span:first-child {
+  display: block;
+}
+
+/* No identity yet: the neutral tile with a hairline. */
 .sigil--blank {
+  background: var(--agent-tile);
+  box-shadow: inset 0 0 0 1px var(--agent-rim);
   color: var(--text-faint);
 }
 
-/* A row that is a link lifts its mark very slightly on hover. The rest of the
+/* A row that is a link lifts its face very slightly on hover. The rest of the
    row already has a background change; this is what makes it feel connected
    to the thing you are pointing at rather than a decoration beside it. */
 @media (hover: hover) and (pointer: fine) {
@@ -66,305 +104,88 @@
 }
 
 /* ---------------------------------------------------------------- */
-/* Lob                                                               */
+/* What the agent is doing                                           */
 /* ---------------------------------------------------------------- */
 
-/* Lob stands on the UI itself: no tile, no rim, nothing clipped. */
-.sigil--lob {
-  background: transparent;
-  border-radius: 0;
-  overflow: visible;
+/*
+ * The sidebar's presence dot (rail.css `.pip--*`), pinned to the face's
+ * bottom-right corner and ringed in the ground it sits on (`--sigil-ground`:
+ * the rail's in the rail, a card's on a card) so it reads as a mark, not part
+ * of the face. Working is a filled dot that pulses; waiting on you a ring in
+ * the waiting ink that breathes; stuck a still ring. Never red, never gold.
+ */
+.sigil__pip {
+  --pip-ground: var(--sigil-ground, var(--bg));
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  box-shadow: 0 0 0 2px var(--pip-ground);
 }
 
-.lob--blue { --lob: var(--lob-blue); }
-.lob--teal { --lob: var(--lob-teal); }
-.lob--violet { --lob: var(--lob-violet); }
-.lob--apricot { --lob: var(--lob-apricot); }
-.lob--sky { --lob: var(--lob-sky); }
-.lob--magenta { --lob: var(--lob-magenta); }
-.lob--indigo { --lob: var(--lob-indigo); }
-.lob--mint { --lob: var(--lob-mint); }
-.lob--purple { --lob: var(--lob-purple); }
-.lob--pink { --lob: var(--lob-pink); }
-.lob--slate { --lob: var(--lob-slate); }
-.lob--neutral { --lob: var(--lob-neutral); }
-
-.lob-body {
-  fill: var(--lob);
+.sigil.is-small .sigil__pip {
+  right: -1px;
+  bottom: -1px;
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 0 1.5px var(--pip-ground);
 }
 
-/* A lighter edge along the top right, mixed from the body so it follows it. */
-.lob-hi {
-  fill: none;
-  stroke: color-mix(in oklab, var(--lob) 45%, var(--lob-shine));
-  opacity: 0.8;
+.sigil__pip.pip--working {
+  background: var(--accent-key);
+  animation: pulse var(--loop-pulse) ease-in-out infinite;
 }
 
-.lob-eye {
-  fill: var(--lob-eye);
+.sigil__pip.pip--needs_you,
+.sigil__pip.pip--stuck {
+  background: var(--pip-ground);
 }
 
-.lob-eyeline {
-  fill: none;
-  stroke: var(--lob-eye);
+.sigil__pip.pip--needs_you {
+  box-shadow:
+    inset 0 0 0 1.5px var(--wait),
+    0 0 0 2px var(--pip-ground);
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
 }
 
-.lob-glint {
-  fill: var(--lob-shine);
+.sigil__pip.pip--stuck {
+  box-shadow:
+    inset 0 0 0 1.5px var(--text),
+    0 0 0 2px var(--pip-ground);
 }
 
-/* Glints and the highlight only from 22px up: at 14px they are noise. */
-.is-small .lob-fine {
-  display: none;
+@media (prefers-reduced-motion: reduce) {
+  .sigil__pip.pip--working,
+  .sigil__pip.pip--needs_you {
+    animation: none;
+  }
 }
 
-/* Lob on its own, with no tile: a welcome screen, an empty state. */
+/* ---------------------------------------------------------------- */
+/* Lob on his own                                                    */
+/* ---------------------------------------------------------------- */
+
+/* A welcome screen, an empty state, the app's own small Lob. */
 .mascot {
+  position: relative;
   display: inline-block;
   flex: none;
   line-height: 0;
+  border-radius: var(--r-full);
 }
 
-.mascot svg {
-  display: block;
-  width: 100%;
-  height: 100%;
+.mascot .lob-img {
+  border-radius: var(--r-full);
 }
 
-/* ---------------------------------------------------------------- */
-/* Lob's states                                                      */
-/* ---------------------------------------------------------------- */
-
-/*
- * What an agent is doing, by its eyes (avatars.tsx, `data-lob`). Only
- * transform moves, in the SVG's own units, so the motion scales with the
- * figure: three units is about a pixel and a half at 24px, four at 64px.
- *
- *   working  the eyes glance left, then right, then rest, once a cycle;
- *            from 40px (`is-large`) the whole figure bobs a little with them
- *   waiting  the eyes look up, at the person, and blink once a cycle
- *   stuck    flat eyes (drawn, not animated): nothing moves
- *
- * Reduced motion keeps the pose and drops the movement: eyes aside, eyes up.
- */
-.lob-eyes,
-.lob-form {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform var(--dur-slow) var(--ease);
-}
-
-/*
- * Idle, from 28px (`data-lively`, avatars.tsx LIVELY): mostly still, then a
- * glance aside and back, and a blink near the end of the cycle. Before the
- * states below, so a working or waiting Lob's own motion wins. Neighbours
- * start at different points so a team's cards never move in step.
- */
-[data-lively] .lob-eyes {
-  animation: lob-idle var(--loop-idle) var(--ease-move) infinite;
-}
-
-:nth-child(2n) > [data-lively] .lob-eyes,
-:nth-child(2n) > * > [data-lively] .lob-eyes {
-  animation-delay: -3.3s;
-}
-
-:nth-child(3n) > [data-lively] .lob-eyes,
-:nth-child(3n) > * > [data-lively] .lob-eyes {
-  animation-delay: -6.1s;
-}
-
-[data-lob='working'] .lob-eyes {
-  animation: lob-glance var(--loop-glance) var(--ease-move) infinite;
-}
-
-/* A small mark moves a little further, or the glance is under a pixel. */
-.is-small[data-lob='working'] .lob-eyes {
-  animation-name: lob-glance-small;
-}
-
-.is-large[data-lob='working'] .lob-form {
-  animation: lob-bob var(--loop-glance) var(--ease-move) infinite;
-}
-
-[data-lob='waiting'] .lob-eyes {
-  transform: translate(0.6px, -2.6px);
-  animation: lob-blink var(--loop-blink) var(--ease) infinite;
-}
-
-@keyframes lob-glance {
-  0%,
-  16% {
-    transform: translate(0, 0);
-  }
-  26%,
-  44% {
-    transform: translate(-3px, 0.4px);
-  }
-  56%,
-  74% {
-    transform: translate(3px, 0.4px);
-  }
-  86%,
-  100% {
-    transform: translate(0, 0);
-  }
-}
-
-@keyframes lob-glance-small {
-  0%,
-  16% {
-    transform: translate(0, 0);
-  }
-  26%,
-  44% {
-    transform: translate(-4.2px, 0);
-  }
-  56%,
-  74% {
-    transform: translate(4.2px, 0);
-  }
-  86%,
-  100% {
-    transform: translate(0, 0);
-  }
-}
-
-@keyframes lob-bob {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-1.2px);
-  }
-}
-
-@keyframes lob-idle {
-  0%,
-  44% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  50%,
-  60% {
-    transform: translate(-2.4px, 0.3px) scaleY(1);
-  }
-  66%,
-  86% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  88.5% {
-    transform: translate(0, 0) scaleY(0.12);
-  }
-  91%,
-  100% {
-    transform: translate(0, 0) scaleY(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-lively] .lob-eyes {
-    animation: none;
-  }
-}
-
-/* Eyes up the whole time; a blink is the last few percent of the cycle. */
-@keyframes lob-blink {
-  0%,
-  90%,
-  100% {
-    transform: translate(0.6px, -2.6px) scaleY(1);
-  }
-  94% {
-    transform: translate(0.6px, -2.6px) scaleY(0.12);
-  }
-}
-
-/*
- * Without motion, a pose and a mark, so working and waiting differ in shape
- * and not only in how they move: working holds the eyes aside (further on a
- * small face, or the glance is under a pixel); waiting holds them up and adds
- * a small dot in the waiting colour at the top corner -- not red, not gold.
- * The dot is ringed in the ground it sits on (`--sigil-ground`, the rail's in
- * the rail) so it reads as a mark, not part of the face.
- */
-@media (prefers-reduced-motion: reduce) {
-  [data-lob='working'] .lob-eyes {
-    animation: none;
-    transform: translate(3px, 0.4px);
-  }
-
-  .is-small[data-lob='working'] .lob-eyes {
-    animation: none;
-    transform: translate(4.2px, 0);
-  }
-
-  .is-large[data-lob='working'] .lob-form,
-  [data-lob='waiting'] .lob-eyes {
-    animation: none;
-  }
-
-  .sigil--lob[data-lob='waiting'] {
-    position: relative;
-  }
-
-  .sigil--lob[data-lob='waiting']::after {
-    content: '';
-    position: absolute;
-    top: -1px;
-    right: -2px;
-    width: 6px;
-    height: 6px;
-    border-radius: var(--r-full);
-    background: var(--wait);
-    box-shadow: 0 0 0 1.5px var(--sigil-ground, var(--bg));
-  }
-}
-
-/* An uploaded picture's state: a band of Lob's eyes across its foot. */
-.sigil--image,
-.sigil--monogram {
-  position: relative;
-}
-
-.lob-eyesband {
+.mascot::before {
+  content: '';
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 42%;
-  display: grid;
-  place-items: center;
-  background: color-mix(in oklab, var(--lob-eye) 72%, transparent);
-}
-
-.lob-eyesband svg {
-  display: block;
-  width: 70%;
-  height: 100%;
-  overflow: visible;
-}
-
-.lob-eye--band {
-  fill: var(--lob-shine);
-}
-
-.lob-eyeline--band {
-  fill: none;
-  stroke: var(--lob-shine);
-}
-
-/* ---------------------------------------------------------------- */
-/* An uploaded picture                                               */
-/* ---------------------------------------------------------------- */
-
-.sigil--image {
-  background: var(--surface-active);
-}
-
-.sigil--image img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--agent-rim);
+  pointer-events: none;
+  opacity: var(--lob-rim, 0);
 }
