@@ -3,8 +3,10 @@
  *
  * One function per route in docs/specs/shared-sync-protocol.md §4, plus the
  * three the app needs around them (teams, members, invite). Every call carries
- * the Lobstack key this computer got from Sign in with Lobstack and nothing
- * else that identifies it: no device id, no workspace path, no analytics.
+ * the Lobstack key this computer got from Sign in with Lobstack and the
+ * `X-Lobstack-Device` line every Lobstack call carries (device.ts: kind,
+ * platform, the computer's name, the app version), and nothing else: no
+ * workspace path, no analytics.
  *
  * A non-2xx answer becomes a `SharedHttpError` carrying the status and the
  * site's JSON, so the engine can tell a conflict (409, with both versions)
@@ -14,6 +16,7 @@
  */
 
 import type { PackItemKind, SharedRole, SharedWireItem } from '@harness/core';
+import { lobstackDeviceHeaders } from '../device.js';
 
 export interface SharedSite {
   /** `https://www.lobstack.ai`, or a staging host. No trailing slash. */
@@ -78,6 +81,7 @@ export class SharedClient {
         method,
         headers: {
           authorization: `Bearer ${this.site.apiKey}`,
+          ...lobstackDeviceHeaders(),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

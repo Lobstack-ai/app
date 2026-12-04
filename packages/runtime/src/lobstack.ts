@@ -154,6 +154,13 @@ export interface LobstackRuntimeOptions {
    * field rather than inheriting a name chosen for a different reader.
    */
   gatewayClient?: string;
+  /**
+   * What every Gateway call carries as `x-lobstack-device`
+   * (`kind=desktop; platform=macos; name=…; version=0.11.28`): which of the
+   * person's devices is calling, for Phase 0's device list. Read per call, so
+   * a name the OS reports after the engine was built is the one sent.
+   */
+  gatewayDevice?: () => string;
   /** Stop a runaway loop. Each round trip is one model call. */
   maxToolRounds?: number;
   /** Test seam. */
@@ -219,6 +226,36 @@ async function fetchKeepingAuth(
     target = next.toString();
   }
   throw new Error('Too many Gateway redirects.');
+}
+
+/**
+ * Every request this engine makes goes to the Gateway, so the device line is
+ * added once, here, rather than at each of the four places that build headers.
+ * A header value is never allowed to carry a line break (device.ts cleans it;
+ * this refuses rather than trusts).
+ */
+function withDeviceHeader(f: typeof fetch, device: (() => string) | undefined): typeof fetch {
+  if (!device) return f;
+  return ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    let value = '';
+    try {
+      value = device();
+    } catch {
+      /* no line, then */
+    }
+    if (!value || /[\r\n]/.test(value)) return f(input, init);
+    const given = init?.headers;
+    // Kept a plain object when it was one: the engine's own calls (and the tests' fakes) read it that way.
+    let headers: NonNullable<RequestInit['headers']>;
+    if (given instanceof Headers || Array.isArray(given)) {
+      const h = new Headers(given);
+      h.set('x-lobstack-device', value);
+      headers = h;
+    } else {
+      headers = { ...(given ?? {}), 'x-lobstack-device': value };
+    }
+    return f(input, { ...init, headers });
+  }) as typeof fetch;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1532,7 +1569,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     throw new Error('Gateway URL must use HTTPS without credentials, a query, or a fragment (HTTP is allowed only on loopback).');
   }
   const maxToolRounds = opts.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
-  const f = opts.fetchImpl ?? fetch;
+  const f = withDeviceHeader(opts.fetchImpl ?? fetch, opts.gatewayDevice);
   const dir = opts.persistDir;
   const resolved = { ...opts, baseUrl, maxToolRounds };
 

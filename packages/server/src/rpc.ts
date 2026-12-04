@@ -19,6 +19,7 @@ import {
   freeChannelName,
   botTemplate,
   PROTOCOL_VERSION,
+  cleanDeviceName,
   ProtocolError,
   TRIGGER_CATALOG_INFO,
   triggerEntry,
@@ -204,6 +205,8 @@ import {
 } from './providers.js';
 import { DeviceSignIn, friendlyDeviceName, type DeviceOutcome } from './engineSignIn.js';
 import { fetchLobstackBalance } from './lobstackBalance.js';
+import { AccountError, type AccountService } from './account.js';
+import { thisDevice } from './device.js';
 import type { RuntimeHost } from './runtimeHost.js';
 import type { Renderer } from '@harness/browser/render';
 import type { WorkspaceManager } from './workspaces/manager.js';
@@ -384,6 +387,12 @@ export interface RpcDeps {
    * not available rather than pretending.
    */
   sync?: SharedSync;
+  /**
+   * Who this computer is logged in to Lobstack as, and its devices
+   * (account.ts). Absent in a test harness that does not need it: the
+   * account reads as unavailable and Settings › Devices says so.
+   */
+  account?: AccountService;
 }
 
 /** The name to record for whoever made this call, or null. */
@@ -2988,10 +2997,13 @@ export const handlers: HandlerMap = {
     const saved = writeProviderSettings(deps.config.providerFile, settings);
     // The same legacy flags main.ts starts the engine with, so a daemon pointed
     // at staging stays on staging when the engine is switched here.
-    return swapEngine(
+    const result = await swapEngine(
       deps,
       resolveProvider(saved, deps.vault, null, deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
     );
+    // A pasted or forgotten Lobstack key is a different account, or none.
+    deps.account?.keyChanged();
+    return result;
   },
 
   /*
@@ -3019,8 +3031,10 @@ export const handlers: HandlerMap = {
     const engineAtStart = settings.engine;
     let claimId = '';
     const started = await signIn
-      .start({ baseUrl, deviceName: friendlyDeviceName() }, async (outcome) => {
-        deps.bus.emit('provider.signInResult', await settleEngineSignIn(deps, claimId, outcome, engineAtStart, baseUrl));
+      .start({ baseUrl, deviceName: friendlyDeviceName(), device: thisDevice().info() }, async (outcome) => {
+        const result = await settleEngineSignIn(deps, claimId, outcome, engineAtStart, baseUrl);
+        deps.bus.emit('provider.signInResult', result);
+        if (result.status === 'ready') deps.account?.keyChanged();
       })
       .catch((err: unknown) => {
         throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
@@ -3055,26 +3069,7 @@ export const handlers: HandlerMap = {
    */
   'provider.signOut': async (_p, deps) => {
     requireAdmin(deps, 'Only an admin can change the engine or its key.');
-    const onGateway = deps.runtime.engine === 'lobstack';
-    if (onGateway) refuseWhileBusy(deps);
-    writeCredential(deps.vault, 'lobstack', '');
-    const settings = readProviderSettings(deps.config.providerFile);
-    settings.lobstack.orgName = '';
-    settings.lobstack.keyOrigin = '';
-    const saved = writeProviderSettings(deps.config.providerFile, settings);
-    if (onGateway) {
-      return swapEngine(
-        deps,
-        resolveProvider(saved, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
-      );
-    }
-    const auth = await deps.runtime.auth().catch((err: unknown) => ({
-      authenticated: false,
-      method: 'none' as const,
-      detail: err instanceof Error ? err.message : String(err),
-    }));
-    const models = await deps.runtime.models().catch(() => []);
-    return { provider: providerView(deps), auth, models };
+    return signOutLobstack(deps);
   },
 
   /*
@@ -3123,6 +3118,53 @@ export const handlers: HandlerMap = {
       deps.config.lobstackBaseUrl,
     );
     return { balance: await fetchLobstackBalance({ baseUrl: resolved.baseUrl, apiKey: resolved.apiKey }) };
+  },
+
+  /*
+   * Accounts and devices (Phase 0; account.ts). Reading is anyone's on this
+   * daemon; renaming and logging a device out are the owner's, like Log Out.
+   */
+  'account.get': async (p, deps) => {
+    if (deps.account) return deps.account.get(p.refresh === true);
+    return { status: hasCredential(deps.vault, 'lobstack') ? 'unavailable' : 'signed-out', account: null, checkedAt: null };
+  },
+
+  'devices.list': async (_p, deps) => {
+    if (deps.account) return deps.account.listDevices();
+    return { status: hasCredential(deps.vault, 'lobstack') ? 'unavailable' : 'signed-out', devices: [] };
+  },
+
+  'devices.rename': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can rename devices.');
+    const cleaned = cleanDeviceName(p.name);
+    if (!cleaned.ok) throw new ProtocolError(ErrorCodes.BAD_REQUEST, cleaned.error);
+    const account = requireAccount(deps);
+    try {
+      return { device: await account.renameDevice(String(p.id ?? ''), cleaned.name) };
+    } catch (err) {
+      throw accountProblem(err);
+    }
+  },
+
+  /*
+   * Log a device out. For this computer that is Log Out: refused while an
+   * agent is working (as Log Out is), then revoked on the site -- so the key
+   * dies everywhere, not just here -- and forgotten here even when the site
+   * cannot be reached. Another device is revoked on the site or not at all.
+   */
+  'devices.revoke': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can log devices out.');
+    const account = requireAccount(deps);
+    const id = String(p.id ?? '');
+    const isCurrent = await account.isCurrentDevice(id);
+    if (isCurrent && deps.runtime.engine === 'lobstack') refuseWhileBusy(deps);
+    try {
+      await account.revokeDevice(id, isCurrent);
+    } catch (err) {
+      throw accountProblem(err);
+    }
+    if (isCurrent) await signOutLobstack(deps, { revoked: true });
+    return { ok: true, signedOut: isCurrent };
   },
 
   'provider.test': async (_p, deps) => {
@@ -3461,9 +3503,7 @@ function refuseWhileBusy(deps: RpcDeps): void {
   // to the install -- one provider setting, one credential, one RuntimeHost
   // shared by all of them -- so a swap that only checked here would strand a
   // run mid-turn in a workspace whose scheduler fired while nobody watched.
-  const busy = deps.workspaces
-    ? deps.workspaces.busyRuns()
-    : Math.max(deps.store.runs.active().length, deps.orchestrator.inFlight);
+  const busy = busyRuns(deps);
   if (busy > 0) {
     throw new ProtocolError(
       ErrorCodes.CONFLICT,
@@ -3472,6 +3512,13 @@ function refuseWhileBusy(deps: RpcDeps): void {
         : `${busy} agents are working right now. Wait for them to finish, then switch.`,
     );
   }
+}
+
+/** Runs in flight in every workspace (see `refuseWhileBusy`). */
+function busyRuns(deps: RpcDeps): number {
+  return deps.workspaces
+    ? deps.workspaces.busyRuns()
+    : Math.max(deps.store.runs.active().length, deps.orchestrator.inFlight);
 }
 
 /**
@@ -3486,6 +3533,7 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
       persistDir: deps.config.sessionDir,
       clientName: deps.config.product.id,
       gatewayClient: gatewayClientId(deps.config.product, deps.daemonVersion),
+      gatewayDevice: () => thisDevice().header(),
       apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,
       vendor: resolved.vendor,
@@ -3522,6 +3570,61 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
   const models = await deps.runtime.models().catch(() => []);
   deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
   return { provider: providerView(deps), auth, models };
+}
+
+/**
+ * Forget the Lobstack key on this computer: the body of `provider.signOut`,
+ * and what a revoked key does by itself (account.ts).
+ *
+ * The key itself is not revoked here -- Log Out from Settings › Devices does
+ * that on the site first. When the Gateway is the engine in force it is
+ * rebuilt keyless, through the same swap `provider.set` uses, so the auth gate
+ * appears now instead of the next turn failing with a 401. A person's Log Out
+ * is refused while a bot is working, for the same reason a switch is.
+ *
+ * `revoked`: the key is already dead on the site, so it is forgotten whatever
+ * is running. A bot mid-turn is not swapped out from under (that would strand
+ * its stream); its next call fails on the dead key and the gate shows then.
+ */
+export async function signOutLobstack(deps: RpcDeps, opts: { revoked?: boolean } = {}): Promise<ProviderResult> {
+  const onGateway = deps.runtime.engine === 'lobstack';
+  if (onGateway && !opts.revoked) refuseWhileBusy(deps);
+  const swap = onGateway && busyRuns(deps) === 0;
+  writeCredential(deps.vault, 'lobstack', '');
+  const settings = readProviderSettings(deps.config.providerFile);
+  settings.lobstack.orgName = '';
+  settings.lobstack.keyOrigin = '';
+  const saved = writeProviderSettings(deps.config.providerFile, settings);
+  deps.account?.keyChanged();
+  if (swap) {
+    return swapEngine(
+      deps,
+      resolveProvider(saved, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
+    );
+  }
+  const auth = await deps.runtime.auth().catch((err: unknown) => ({
+    authenticated: false,
+    method: 'none' as const,
+    detail: err instanceof Error ? err.message : String(err),
+  }));
+  const models = await deps.runtime.models().catch(() => []);
+  // Every window re-reads the provider: a revoke arrives with nobody's click behind it.
+  if (opts.revoked) deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
+  return { provider: providerView(deps), auth, models };
+}
+
+function requireAccount(deps: RpcDeps): AccountService {
+  if (!deps.account) throw new ProtocolError(ErrorCodes.CONFLICT, 'This daemon does not manage Lobstack devices.');
+  return deps.account;
+}
+
+/** An account call that failed, as the sentence a window shows. */
+function accountProblem(err: unknown): ProtocolError {
+  if (err instanceof ProtocolError) return err;
+  if (err instanceof AccountError) {
+    return new ProtocolError(err.reason === 'signed-out' ? ErrorCodes.NOT_AUTHENTICATED : err.reason === 'refused' ? ErrorCodes.BAD_REQUEST : ErrorCodes.CONFLICT, err.message);
+  }
+  return new ProtocolError(ErrorCodes.INTERNAL, err instanceof Error ? err.message : String(err));
 }
 
 /* One device sign-in per daemon, for the same reason as the relay below. */

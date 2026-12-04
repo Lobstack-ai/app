@@ -20,7 +20,7 @@ async function booted() {
 }
 
 describe('Settings, as a dialog', () => {
-  it('is a modal dialog with a name, the eight parts with icons, and a close button', () => {
+  it('is a modal dialog with a name, the nine parts with icons, and a close button', () => {
     const html = renderToStaticMarkup(
       <SettingsDialog open={{ section: 'vault' }} onPick={() => undefined} onClose={() => undefined}>
         <p>body</p>
@@ -31,7 +31,7 @@ describe('Settings, as a dialog', () => {
     expect(html).toContain('aria-label="Settings"');
     expect(html).toContain('aria-label="Close settings"');
     const tabs = [...html.matchAll(/class="sx__tab[^"]*"[^>]*>(.*?)<\/button>/g)];
-    expect(tabs).toHaveLength(8);
+    expect(tabs).toHaveLength(9);
     for (const t of tabs) expect(t[1]).toContain('<svg');
     expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual([
       'General',
@@ -40,6 +40,7 @@ describe('Settings, as a dialog', () => {
       'Permissions',
       'Vault',
       'Computer',
+      'Devices',
       'Sharing',
       'Updates',
     ]);

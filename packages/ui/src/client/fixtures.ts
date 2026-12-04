@@ -23,6 +23,8 @@ import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtur
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
 import type {
+  AccountView,
+  DeviceView,
   Approval,
   Artifact,
   Attachment,
@@ -4417,7 +4419,35 @@ export class FixtureTransport implements Transport {
           providerState.lobstack.orgName = '';
           auth = providerAuth();
           this.#emit('provider.changed', { engine: providerState.engine, auth });
+          this.#emit('account.changed', fixtureAccount());
           return { provider: providerView(), auth, models };
+        /* Accounts and devices: this Mac, an iPhone and a Windows PC. `?devices=offline` shows the offline state. */
+        case 'account.get':
+          return fixtureAccount();
+        case 'devices.list':
+          if (!providerState.lobstack.key) return { status: 'signed-out', devices: [] };
+          if (fixtureDevicesOffline) return { status: 'offline', devices: [] };
+          return { status: 'ready', devices: fixtureDevices.map((d) => ({ ...d })) };
+        case 'devices.rename': {
+          const { id, name } = params as MethodParams['devices.rename'];
+          const device = fixtureDevices.find((d) => d.id === id);
+          if (!device) throw new Error('That device is not on your account any more.');
+          device.name = name.trim();
+          return { device: { ...device } };
+        }
+        case 'devices.revoke': {
+          const { id } = params as MethodParams['devices.revoke'];
+          const device = fixtureDevices.find((d) => d.id === id);
+          if (!device) throw new Error('That device is not on your account any more.');
+          fixtureDevices = fixtureDevices.filter((d) => d.id !== id);
+          if (!device.current) return { ok: true, signedOut: false };
+          providerState.lobstack.key = '';
+          providerState.lobstack.orgName = '';
+          auth = providerAuth();
+          this.#emit('provider.changed', { engine: providerState.engine, auth });
+          this.#emit('account.changed', fixtureAccount());
+          return { ok: true, signedOut: true };
+        }
         case 'provider.forgetKey': {
           const { vendor } = params as MethodParams['provider.forgetKey'];
           providerState.byok.keys[vendor] = '';
@@ -5910,6 +5940,31 @@ const fixtureJobs: Job[] = [
   },
 ];
 bindFixtureJobs(fixtureJobs);
+
+/* Settings › Devices in fixture mode: this computer, an iPhone and a Windows PC. */
+let fixtureDevices: DeviceView[] = [
+  { id: 'dev_mac', kind: 'desktop', platform: 'macos', name: 'Brandon’s MacBook Pro', appVersion: '0.11.28', lastSeenAt: new Date().toISOString(), current: true },
+  { id: 'dev_iphone', kind: 'phone', platform: 'ios', name: 'Brandon’s iPhone', appVersion: '1.0.0', lastSeenAt: new Date(Date.now() - 3 * 3600_000).toISOString(), current: false },
+  { id: 'dev_pc', kind: 'desktop', platform: 'windows', name: 'Studio PC', appVersion: '0.11.27', lastSeenAt: new Date(Date.now() - 4 * 86400_000).toISOString(), current: false },
+];
+const fixtureDevicesOffline = new URLSearchParams(globalThis.location?.search ?? '').get('devices') === 'offline';
+
+function fixtureAccount(): AccountView {
+  if (!providerState.lobstack.key) return { status: 'signed-out', account: null, checkedAt: null };
+  return {
+    status: 'ready',
+    account: {
+      userId: 'usr_fixture',
+      email: 'brandon@northwind.dev',
+      name: 'Brandon',
+      avatarUrl: null,
+      org: { id: 'org_fixture', name: 'Northwind' },
+      plan: 'team',
+      deviceId: 'dev_mac',
+    },
+    checkedAt: new Date().toISOString(),
+  };
+}
 
 const providerState = {
   engine: FIXTURE_ENGINE,
