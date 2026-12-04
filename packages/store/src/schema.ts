@@ -2099,6 +2099,59 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE thread_session ADD COLUMN taint TEXT');
     },
   },
+  {
+    version: 58,
+    name: 'account_sync_tables',
+    /*
+     * Account sync's local state (phase 1 spec §5.1, repos/sync.ts). Nothing
+     * here leaves the computer: these are the bookkeeping of what to push and
+     * what was seen, not the items themselves.
+     *
+     * - `sync_outbox`: one row per item with a change not yet pushed. Marking
+     *   an item again keeps one row and its place in the queue, sets a new
+     *   `rev` (from a counter in sync_meta that never goes back, so a push that
+     *   read older state never clears a newer change), and clears the failure
+     *   count. `next_attempt_at` holds a failing item back; NULL is due now.
+     * - `sync_item`: per item, its blinded id and the newest version, epoch,
+     *   body hash and field versions seen. A lower version is never recorded
+     *   (rollback, spec §1 guarantee 3). A deleted item keeps its row, flagged,
+     *   at the tombstone's version, so an older live version is still refused.
+     *   `sid` is unique: two local items never share a blinded id.
+     * - `sync_meta`: the feed cursor, the outbox rev counter and the like.
+     *   Keys live in the vault.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE sync_outbox (
+          kind            TEXT NOT NULL,
+          local_id        TEXT NOT NULL,
+          dirty_at        TEXT NOT NULL,
+          rev             INTEGER NOT NULL,
+          attempts        INTEGER NOT NULL DEFAULT 0,
+          last_error      TEXT,
+          next_attempt_at TEXT,
+          PRIMARY KEY (kind, local_id)
+        );
+        CREATE INDEX sync_outbox_queue_idx ON sync_outbox(attempts, dirty_at);
+        CREATE TABLE sync_item (
+          kind                TEXT NOT NULL,
+          local_id            TEXT NOT NULL,
+          sid                 TEXT NOT NULL,
+          version             INTEGER NOT NULL,
+          epoch               INTEGER NOT NULL,
+          hash                TEXT NOT NULL,
+          field_versions_json TEXT NOT NULL DEFAULT '{}',
+          deleted             INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (kind, local_id)
+        );
+        CREATE UNIQUE INDEX sync_item_sid_idx ON sync_item(sid);
+        CREATE TABLE sync_meta (
+          key   TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 /**

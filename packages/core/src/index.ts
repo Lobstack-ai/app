@@ -74,3 +74,4 @@ export * from './logins.js';
 export * from './credentials.js';
 export * from './jsonRepair.js';
 export * from './account.js';
+export * from './sync/items.js';
