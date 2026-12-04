@@ -1495,6 +1495,10 @@ async function phasePackaged() {
     record('and the terminal\'s pseudo-terminal, which the shipped runtime loads', loads, why);
   }
   record(
+    'and the third-party notices, with Node\'s own licence in the runtime',
+    existsSync(join(res, 'THIRD_PARTY_LICENSES.txt')) && existsSync(join(res, 'runtime/LICENSE')),
+  );
+  record(
     'and npx, which every connector needs',
     existsSync(join(res, process.platform === 'win32' ? 'runtime/npx.cmd' : 'runtime/bin/npx')),
   );
@@ -1690,6 +1694,23 @@ async function phaseOss() {
   phase('OSS', 'Nothing copyleft, unknown or unreviewed ships at runtime');
   const out = run('node', ['scripts/oss-audit.mjs', '--quiet'], { timeout: 30_000 });
   record('runtime licences are permissive or reviewed', out.ok, (out.stdout || out.stderr).trim());
+
+  /* The notices that ship with the app (scripts/third-party-licenses.mjs, READINESS.md L4). */
+  const dir = mkdtempSync(join(tmpdir(), 'harness-notices-'));
+  try {
+    const file = join(dir, 'THIRD_PARTY_LICENSES.txt');
+    const gen = run('node', ['scripts/third-party-licenses.mjs', `--out=${file}`], { timeout: 60_000 });
+    const text = gen.ok && existsSync(file) ? readFileSync(file, 'utf8') : '';
+    const wanted = [/^react@/m, /^better-sqlite3@/m, /The Geist Project Authors/, /Node\.js is licensed for use as follows/, /The Artistic License 2\.0/, /^cssparser .*MPL-2\.0\n +source: https:\/\/crates\.io\//m];
+    const absent = wanted.filter((re) => !re.test(text)).map(String);
+    record(
+      'THIRD_PARTY_LICENSES.txt is made, with npm packages, fonts, Node, npm and the crates',
+      gen.ok && absent.length === 0,
+      gen.ok ? (absent.length ? `missing ${absent.join(', ')}` : `${Math.round(text.length / 1024)} kB`) : (gen.stderr || gen.stdout).trim().split('\n')[0],
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /* ================================================================== */

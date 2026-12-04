@@ -22,15 +22,15 @@ packages/cli/.spike/
 # ~140 MB of things that are generated, not authored.
 apps/desktop/src-tauri/resources/
 
-# The promo film's OUTPUT. The film is reproducible from
-# `scripts/promo/` + `scripts/promo/shots/` with one command, so the 5.6 MB
-# encode is a build artefact, not a source file. The shots themselves ARE
-# committed: they are the product as it looked on a given day, and a film that
-# cannot be re-cut against the same frames is not reproducible.
+# Old promo film output.
 apps/desktop/promo/
 
-# Width variants from `record-flows.mjs --width=N` are for review, not history (about 10MB each).
-docs/flows/desktop-[0-9]*-*/
+# Review artefacts: `record-flows.mjs` (docs/flows/), `shoot-controls.mjs`
+# (docs/controls/) and `pnpm smoke` (docs/verify-*.png) write here. Attach what
+# a change needs to its pull request instead of committing it.
+docs/flows/
+docs/controls/
+/docs/*.png
 
 # release logs, written by release.yml
 ci-build.log

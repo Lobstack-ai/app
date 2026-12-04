@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ApprovalPolicy, Bot, BotTemplate, Connector, ConnectorCatalogEntry, Id, Skill } from '@harness/core';
-import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS, CONNECTOR_BLOCKER_LABELS, skillLibrary, starterSkill } from '@harness/core';
+import { BOT_TEMPLATES, BOT_TEMPLATE_GROUPS, CONNECTOR_BLOCKER_LABELS, skillLibrary, starterSkill, templateAvatar } from '@harness/core';
 import { BotSigil } from '../components/Sigil.js';
 import { ConnectorTile } from '../components/ConnectorIcon.js';
 import { Check } from '../components/Icon.js';
@@ -174,6 +174,8 @@ async function makeAgent(actions: Actions, draft: Draft, opts: { open?: boolean 
     if (skill) installed.push(skill.id);
   }
   const skillIds = [...draft.skillIds, ...installed];
+  // Help Desk, Counsel, Ledger...: Lob dressed for the job (core avatars.ts LOB_JOBS).
+  const avatar = templateAvatar(draft.from?.id);
   return actions.createBot(
     {
       name: draft.name.trim(),
@@ -182,6 +184,7 @@ async function makeAgent(actions: Actions, draft: Draft, opts: { open?: boolean 
       approvalPolicy: draft.approvalPolicy,
       ...(skillIds.length > 0 ? { skillIds } : {}),
       ...(draft.connectorIds.length > 0 ? { connectorIds: draft.connectorIds } : {}),
+      ...(avatar ? { avatar } : {}),
     },
     opts,
   );
@@ -585,7 +588,7 @@ export function Ready({
 
       <section className="block">
         <div className="ready__who">
-          <BotSigil id={t.id} name={draft.name} size={40} />
+          <BotSigil id={t.id} name={draft.name} size={40} avatar={templateAvatar(t.id) ?? undefined} />
           <label className="stack ready__name">
             <span className="label">Its name</span>
             <input
@@ -814,9 +817,10 @@ export function Catalogue({
                      * It is NOT a preview of the bot's mark, and cannot be: a
                      * bot's mark comes from the bot's own id so that it survives
                      * a rename, and that id does not exist until the bot does.
-                     * This identifies the template.
+                     * This identifies the template -- except a job template's,
+                     * which IS the face its agent will wear (`templateAvatar`).
                      */}
-                    <BotSigil id={t.id} name={t.name} size={26} />
+                    <BotSigil id={t.id} name={t.name} size={26} avatar={templateAvatar(t.id) ?? undefined} />
                   </span>
                   <span className="suggest__name">{t.name}</span>
                   <span className="suggest__blurb">{t.blurb}</span>

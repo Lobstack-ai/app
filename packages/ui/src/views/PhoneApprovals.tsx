@@ -36,7 +36,7 @@ export function PhoneTab(): JSX.Element {
 
   if (!phone) {
     return (
-      <Group id="devices" label="Manage devices">
+      <Group id="devices" label="Phone approvals">
         <p className="sx-empty">
           <Spinner size={12} /> Loading…
         </p>
@@ -48,7 +48,7 @@ export function PhoneTab(): JSX.Element {
     <>
       <Group
         id="devices"
-        label="Manage devices"
+        label="Phone approvals"
         note="Payments show on the phone, but you approve them here. Scheduled runs never ask your phone."
       >
         <Row name="This computer" hint="Online now" lead={<span className="sx-dot is-on" aria-hidden="true" />} />

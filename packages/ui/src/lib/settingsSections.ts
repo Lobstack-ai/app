@@ -1,8 +1,8 @@
 /**
- * Settings' eight parts, and where every older link to Settings lands.
+ * Settings' parts, and where every older link to Settings lands.
  *
  * Settings was a page with ten tabs; it is a dialog with eight parts now
- * (views/settings). Every link that was ever written -- a readiness fix that
+ * (views/settings), nine since Devices (Phase 0, accounts and devices). Every link that was ever written -- a readiness fix that
  * opens "engine", the menu's About that opens "about", a toast that says "see
  * Settings › Logins" -- still has to land on the thing it meant, so the old
  * ids are kept as names that map onto a part and, where the part is long, a
@@ -12,7 +12,7 @@
  */
 
 /** The parts, in the order the dialog's list shows them. */
-export type SettingsSection = 'general' | 'ai' | 'memory' | 'permissions' | 'vault' | 'computer' | 'sharing' | 'updates';
+export type SettingsSection = 'general' | 'ai' | 'memory' | 'permissions' | 'vault' | 'computer' | 'devices' | 'sharing' | 'updates';
 
 /** The ids the ten-tab page used. Still accepted everywhere a part is. */
 export type LegacySettingsTab = 'engine' | 'logins' | 'runs' | 'phone' | 'labs' | 'about';
@@ -33,6 +33,7 @@ export const SETTINGS_SECTION_IDS: readonly SettingsSection[] = [
   'permissions',
   'vault',
   'computer',
+  'devices',
   'sharing',
   'updates',
 ];

@@ -44,7 +44,7 @@ jobs:
           ${TAG} is tagged. Every release goes on the site; every good one gets a builder post.
 
           - [ ] Once it is published: add it to the top of lobstack's \`src/lib/app-releases.ts\` (About's "What's shipped" and the Changelog both read it)
-          - [ ] Short builder video (the app's real screens, music, the nav's lockup; see \`scripts/promo/\`)
+          - [ ] Short builder video (the app's real screens, music, the nav's lockup)
           - [ ] X post with the video
           - [ ] LinkedIn post with the video
           - [ ] Facebook post with the video
@@ -55,7 +55,7 @@ jobs:
           - LinkedIn: https://www.lobstack.ai/download?utm_source=linkedin&utm_campaign=${cmp}
           - Facebook: https://www.lobstack.ai/download?utm_source=facebook&utm_campaign=${cmp}
 
-          What shipped: [RELEASE_NOTES_${TAG}.md](https://github.com/${REPO}/blob/${TAG}/RELEASE_NOTES_${TAG}.md) · [the release](https://github.com/${REPO}/releases/tag/${TAG})
+          What shipped: [release-notes/${TAG}.md](https://github.com/${REPO}/blob/${TAG}/release-notes/${TAG}.md) · [the release](https://github.com/${REPO}/releases/tag/${TAG})
 
           Only fixes in this one? Tick the site line, then close it as not worth a post.
           EOF

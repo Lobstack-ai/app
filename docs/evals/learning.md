@@ -1,8 +1,7 @@
 # Evals: agents that learn
 
-What has to stay true for agents that learn, and how it is checked. The spec is
-`docs/specs/bots-that-learn.md`. Each step adds its own section; every eval here
-runs in `pnpm verify` with its package's tests.
+What has to stay true for agents that learn, and how it is checked. Each step adds its own section; every eval here runs in
+`pnpm verify` with its package's tests.
 
 ---
 

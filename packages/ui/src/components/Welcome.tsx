@@ -49,9 +49,9 @@ export type StartJob = (jobId: string) => Promise<{ ok: true } | { ok: false; me
 function MeetPicture(): JSX.Element {
   return (
     <div className="welcome__pic welcome__pic--meet" aria-hidden="true">
-      <LobMascot size={64} colour="teal" label="" className="welcome__mate welcome__mate--left" />
-      <LobMascot size={112} colour="blue" label="" className="welcome__lob" />
-      <LobMascot size={64} colour="violet" label="" className="welcome__mate welcome__mate--right" />
+      <LobMascot size={64} face="star" label="" className="welcome__mate welcome__mate--left" />
+      <LobMascot size={112} label="" className="welcome__lob" />
+      <LobMascot size={64} face="bolt" label="" className="welcome__mate welcome__mate--right" />
     </div>
   );
 }

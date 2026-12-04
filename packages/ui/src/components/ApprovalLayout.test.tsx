@@ -25,11 +25,12 @@ async function card(pick: (a: Approval[]) => Approval, edit?: (a: Approval) => A
 const byId = (id: string) => (list: Approval[]) => list.find((a) => a.id === id)!;
 
 describe('one approval card (UX 16)', () => {
-  it('leads with the agent’s own Lob in its colour, not a grey one', async () => {
+  it('leads with the agent’s own face, not a grey placeholder', async () => {
     const { html } = await card(byId('apr_write'));
     const head = html.slice(html.indexOf('<header class="apr__head">'), html.indexOf('</header>'));
     expect(head).toContain('sigil--lob');
-    expect(head).toMatch(/data-colour="(?!neutral)[a-z]+"/);
+    expect(head).toMatch(/data-face="[a-z]+"/);
+    expect(head).toContain('/avatars/');
     expect(head).toContain('Repo Watcher');
     expect(head).toContain('wants to change a file');
   });

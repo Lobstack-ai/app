@@ -127,7 +127,7 @@ can walk:
   including the failure where somebody has no Copilot subscription — which
   should say so plainly rather than looking broken.
 - **Errors have nowhere to go.** The shell swallows daemon output into a
-  console nobody sees. `START-HERE.md` currently tells you to run the web
+  console nobody sees. The Windows section of `CONTRIBUTING.md` tells you to run the web
   script instead and read the error there. That is a fine instruction for you
   and no instruction at all for a stranger. See item 5.
 - **The empty workspace.** `FirstBot` exists. It should be walked end to end
@@ -306,7 +306,7 @@ the store. The blast radius of that key is everything.
 
 **Was: 1–2 days.**
 
-Called out in `START-HERE.md` already — and the way it was called out was
+Called out in the Windows notes (now in `CONTRIBUTING.md`) already — and the way it was called out was
 wrong. Chromium binds its cookie encryption to the OS account: DPAPI on
 Windows, the Keychain on macOS. On both of the platforms this is being built
 for, a copied profile does **not** open on another machine. On Linux there is

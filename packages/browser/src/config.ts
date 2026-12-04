@@ -44,6 +44,8 @@ export interface BrowserConfig {
     searchUrl: string | undefined;
     /** LOBSTACK_API_KEY: the key for it. */
     apiKey: string | undefined;
+    /** LOBSTACK_DEVICE: the `x-lobstack-device` line every Lobstack call carries (server device.ts). */
+    device: string | undefined;
     /** HARNESS_BRAVE_API_KEY / HARNESS_TAVILY_API_KEY: the person's own search keys, tried first. */
     braveKey: string | undefined;
     tavilyKey: string | undefined;
@@ -100,6 +102,7 @@ export function parseArgs(
     web: {
       searchUrl: env.LOBSTACK_SEARCH_URL?.trim() || undefined,
       apiKey: env.LOBSTACK_API_KEY?.trim() || undefined,
+      device: env.LOBSTACK_DEVICE?.trim() || undefined,
       braveKey: env.HARNESS_BRAVE_API_KEY?.trim() || undefined,
       tavilyKey: env.HARNESS_TAVILY_API_KEY?.trim() || undefined,
       fallbackUrl: env.HARNESS_SEARCH_FALLBACK_URL?.trim() || undefined,

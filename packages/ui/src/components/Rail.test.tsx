@@ -175,6 +175,21 @@ describe('an agent at work, in the rail', () => {
     expect(html).not.toContain('rail-working');
     expect(html).not.toContain('badge');
   });
+
+  /* The face's dot stands down where the row already says it, so nothing is said twice. */
+  it('says waiting once: the count, not also a ring on the face', () => {
+    const waiting = render([], [bot()], true, at('needs_you', 2));
+    expect(waiting).toContain('badge--needs');
+    expect(waiting).toMatch(/class="sigil sigil--lob sigil--told"/);
+    const working = render([], [bot()], true, at('working'));
+    expect(working).toContain('rail-working');
+    // Only while the name shows: on the narrow rail the face says it again (rail.css).
+    expect(working).toMatch(/class="sigil sigil--lob sigil--told sigil--told-wide"/);
+    const stuck = render([], [bot()], true, at('stuck'));
+    expect(stuck).not.toContain('sigil--told');
+    const rail = readFileSync(new URL('./rail.css', import.meta.url), 'utf8');
+    expect(rail).toContain('.rail:not(.is-collapsed) .rail-row .sigil--told-wide .sigil__pip');
+  });
 });
 
 /* UX 18: what each row says, beside the name. */

@@ -4,9 +4,14 @@ This is Phase 0 of the agent-OS plan (`claude/2026-11-22-lobstack-agent-os-plan.
 in the project docs). Brandon decided on 2026-11-22 to open this repository
 under **Apache-2.0 at Phase 5, not now**.
 
-**Nothing here makes anything public, and the LICENSE is unchanged.** This file
-records what we found, what has to happen before launch, and where each thing
-goes.
+**Update, 2026-12-02.** Brandon decided the launch terms: **Apache-2.0**, the
+**DCO** (not a CLA), and the **existing git history published as it is**. The
+licence, the community files and the clean-out (L1–L3, L5, C1–C6, R1) landed
+in one PR; the ticks in section 6 say what's done. Nothing here makes the
+repository public: that is R7, a setting, on the day.
+
+This file records what we found, what has to happen before launch, and where
+each thing goes.
 
 Short version:
 
@@ -136,7 +141,6 @@ The Docker image (`Dockerfile`, published on tags) copies the production
 | `packages/ui/public/fonts/geist-latin.woff2` | Geist (Vercel) | OFL-1.1 |
 | `packages/ui/public/fonts/jetbrains-mono-400.woff2`, `-500.woff2` | JetBrains Mono (JetBrains) | OFL-1.1 |
 | `packages/server/src/outputs/fonts.ts` (base64 of the same faces) | same | OFL-1.1 |
-| `scripts/promo/geist.b64`, `mono.b64` (promo tooling) | same | OFL-1.1 |
 
 The OFL allows bundling and embedding. It asks that the copyright and the
 licence text travel with the font. The repo has no OFL text today, so adding
@@ -288,7 +292,20 @@ gitleaks git --log-opts="--all" --redact --no-banner .
 
 "Move" means move to a private repo. The obvious home is a private
 `Lobstack-ai/internal` repo, or the claude.ai project docs where the plans
-already live. Nothing has been moved yet.
+already live.
+
+**Done on 2026-12-02 (R1).** Everything marked "move" was deleted from the
+tree; the private history and the project docs keep the copies. In detail:
+`tasks/` (all of it, `lessons.md` included), eight of the ten `docs/specs/`
+(the two protocol specs stay, edited for an outside reader), `docs/flows/`,
+`docs/controls/`, the old `docs/*.png` with `docs/README.md` that described
+them, `scripts/promo/` with `scripts/record-promo.mjs` and its `promo` scripts,
+`START-HERE.md` (folded into CONTRIBUTING) and the `task.yml` issue template.
+The release notes moved to `release-notes/vX.Y.Z.md`, because `release.yml`
+uses the tag's file as the GitHub release body and `announce.yml` links it.
+Recorder output (`docs/flows/`, `docs/controls/`, `docs/*.png`) is now
+git-ignored. Code comments that cite a removed plan or spec by path were left
+as they are.
 
 | What | Where | How much | Proposal | Why |
 |---|---|---|---|---|
@@ -370,14 +387,16 @@ Do these in order. Each one is a PR unless it says "setting".
 
 **Licence and notices**
 
-- [ ] **L1. Apache-2.0.** Replace `LICENSE` with the Apache-2.0 text and add a
+- [x] **L1. Apache-2.0.** Replace `LICENSE` with the Apache-2.0 text and add a
       `NOTICE` ("Lobstack, Copyright 2026 Lobstack"). Set `"license":
       "Apache-2.0"` in every `package.json` and `license = "Apache-2.0"` in
       `Cargo.toml`. Rewrite the README's License section: Apache-2.0, with the
       Copilot CLI excepted.
-- [ ] **L2. Outside contributor sign-off.** A written OK from Mian Maaz Ullah
+- [x] **L2. Outside contributor sign-off.** A written OK from Mian Maaz Ullah
       Khan for his 5 commits, or the agreement that already assigns them.
-- [ ] **L3. Trademark policy** (`TRADEMARKS.md`). "Lobstack" and the L mark
+      *Done: Brandon confirmed on 2026-12-02 that Maaz OK'd relicensing his
+      commits under Apache-2.0.*
+- [x] **L3. Trademark policy** (`TRADEMARKS.md`). "Lobstack" and the L mark
       are not licensed. Forks must change the name, the icons and
       `product.config.json`'s display name, bundle id and support URLs. Saying
       "compatible with Lobstack" or "based on Lobstack" is fine.
@@ -388,45 +407,49 @@ Do these in order. Each one is a PR unless it says "setting".
       (MPL ones with a source link) and the Copilot CLI `LICENSE.md` when it's
       bundled. Show it in Settings › About (a small UI change, reviewed as
       one).
-- [ ] **L5. THIRD_PARTY_NOTICES.md is current.** It must list every file that
+- [x] **L5. THIRD_PARTY_NOTICES.md is current.** It must list every file that
       holds Hermes Agent code copied in Phases 1–4.
 
 **Community files**
 
-- [ ] **C1. CONTRIBUTING.md.** It exists. Rewrite it for outsiders: setup,
+- [x] **C1. CONTRIBUTING.md.** It exists. Rewrite it for outsiders: setup,
       `HARNESS_ENGINE=mock`, tests and `verify --quick`, the UI review rule,
       the commit style and the DCO sign-off (C5). Fold in `START-HERE.md`.
-- [ ] **C2. SECURITY.md.** It exists. Change "this repository is private" to
+- [x] **C2. SECURITY.md.** It exists. Change "this repository is private" to
       public wording. Keep private reporting through GitHub security
       advisories, and add a response time you can keep alone (for example,
       "an answer within 3 working days").
-- [ ] **C3. CODE_OF_CONDUCT.md.** Contributor Covenant 2.1. Enforcement contact:
+- [x] **C3. CODE_OF_CONDUCT.md.** Contributor Covenant 2.1. Enforcement contact:
       a lobstack.ai address.
-- [ ] **C4. Issue templates.** `bug.yml`, `feature.yml` and `task.yml` exist.
+- [x] **C4. Issue templates.** `bug.yml`, `feature.yml` and `task.yml` exist.
       Keep `task.yml` for maintainers, or drop it (chores and release steps are
       internal work). Add a link to
       the Discord Guild in `config.yml`, and set `blank_issues_enabled: false`.
-- [ ] **C5. DCO, not a CLA.** Recommended: the Developer Certificate of Origin
+      *Done: `task.yml` dropped.*
+- [x] **C5. DCO, not a CLA.** Recommended: the Developer Certificate of Origin
       (`git commit -s`, checked by the DCO GitHub App). It's lighter for
       contributors and normal for Apache-2.0. **The trade-off:** without a CLA
       you can't later relicense outside contributions under a non-open licence.
       If you want that door open (for an enterprise edition built from
       community code), use a CLA (CLA Assistant) instead. Decide this before the
       first outside PR is merged.
-- [ ] **C6. PR template.** It exists. Add the DCO line and "no UI change
+      *Decided 2026-12-02: DCO. CONTRIBUTING explains `git commit -s`; the PR
+      template asks for it. Installing the DCO GitHub App is part of R5.*
+- [x] **C6. PR template.** It exists. Add the DCO line and "no UI change
       without screenshots".
 
 **Repository**
 
-- [ ] **R1. Clean-out PR.** Apply the table in section 4: move `tasks/` and
+- [x] **R1. Clean-out PR.** Apply the table in section 4: move `tasks/` and
       most of `docs/specs/`, release notes, `docs/flows/`, `docs/controls/`,
       `scripts/promo/`, and delete the old root screenshots.
 - [ ] **R2. Branches.** Delete the 73 `ci-logs/*` branches and the merged
       work branches. Change `release.yml` to upload logs as artifacts.
-- [ ] **R3. History decision (Brandon).** Either publish the history as it is
+- [x] **R3. History decision (Brandon).** Either publish the history as it is
       (two personal emails and internal commit messages stay visible), or
       launch from a fresh repo with one squashed "initial public commit" and
       keep the private one for history.
+      *Decided 2026-12-02: publish the history as it is.*
 - [ ] **R4. Final scans.** `gitleaks git --log-opts=--all` on exactly what goes
       public. Re-read the threat model and the production notes.
 - [ ] **R5. Settings.**

@@ -601,6 +601,8 @@ export interface SearchOptions {
   /** `https://www.lobstack.ai/api/gateway/v1/search`, when the person is signed in to Lobstack. */
   gatewayUrl?: string | undefined;
   apiKey?: string | undefined;
+  /** Sent as `x-lobstack-device` with the Lobstack search. */
+  device?: string | undefined;
   /** The person's own Brave Search key, from the vault. */
   braveKey?: string | undefined;
   /** The person's own Tavily key, from the vault. */
@@ -823,7 +825,7 @@ async function searchOnce(q: string, count: number, opts: SearchOptions, state: 
   const common = { query: q, count, fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs };
   if (opts.braveKey) apis.push({ id: 'brave', call: () => braveSearch({ ...common, apiKey: opts.braveKey!, url: opts.braveUrl }) });
   if (opts.tavilyKey) apis.push({ id: 'tavily', call: () => tavilySearch({ ...common, apiKey: opts.tavilyKey!, url: opts.tavilyUrl }) });
-  if (opts.gatewayUrl && opts.apiKey) apis.push({ id: 'lobstack', call: () => lobstackSearch({ ...common, apiKey: opts.apiKey!, url: opts.gatewayUrl! }) });
+  if (opts.gatewayUrl && opts.apiKey) apis.push({ id: 'lobstack', call: () => lobstackSearch({ ...common, apiKey: opts.apiKey!, url: opts.gatewayUrl!, device: opts.device }) });
 
   const why: string[] = [];
   for (const api of apis) {

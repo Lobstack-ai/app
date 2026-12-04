@@ -11,7 +11,7 @@
  * Engineering and Finance add a thread to Repo Watcher and Ledger rather than
  * a second agent each.
  */
-import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
+import { CHANNEL_TEAM_DEFAULTS, templateAvatar } from '@harness/core';
 import type { Approval, Bot, Channel, Message, Run, Step, Thread, ToolCall } from '@harness/core';
 
 const MIN = 60_000;
@@ -42,7 +42,16 @@ export interface Call {
 export interface Scene {
   key: string;
   /** A new agent, or an existing one's id to add the thread to. */
-  agent: { name: string; role: string; systemPrompt: string; budgetUsd: number } | string;
+  agent:
+    | {
+        name: string;
+        role: string;
+        systemPrompt: string;
+        budgetUsd: number;
+        /** The job template it was made from, which gives its face (core LOB_JOBS). */
+        template?: string;
+      }
+    | string;
   title: string;
   ask: string;
   reply: string;
@@ -74,6 +83,7 @@ const SCENES: Scene[] = [
     key: 'sales',
     agent: {
       name: 'Pipeline',
+      template: 'pipeline',
       role: 'Sales: demo follow-ups, CRM notes and the weekly pipeline',
       systemPrompt: 'You follow up after sales calls from the notes in Notion. Answer what the prospect actually asked.',
       budgetUsd: 15,
@@ -124,6 +134,7 @@ const SCENES: Scene[] = [
     key: 'marketing',
     agent: {
       name: 'Campaigns',
+      template: 'content',
       role: 'Marketing: launch posts, the newsletter and the content calendar',
       systemPrompt: 'You turn what shipped into posts people want to read. Plain words, no hype.',
       budgetUsd: 15,
@@ -157,6 +168,7 @@ const SCENES: Scene[] = [
     key: 'support',
     agent: {
       name: 'Help Desk',
+      template: 'help-desk',
       role: 'Support: answers the inbox and flags bugs to engineering',
       systemPrompt: 'You answer support email. Link known bugs to their Linear issue; never promise a date.',
       budgetUsd: 20,
@@ -222,6 +234,7 @@ const SCENES: Scene[] = [
     key: 'ops',
     agent: {
       name: 'Ops',
+      template: 'ops',
       role: 'Operations: the weekly report, vendors and on-call handoffs',
       systemPrompt: 'You write the weekly operations report from Linear. Lead with what is late.',
       budgetUsd: 10,
@@ -291,6 +304,7 @@ const SCENES: Scene[] = [
     key: 'legal',
     agent: {
       name: 'Counsel',
+      template: 'counsel',
       role: 'Legal: contract review against the company playbook',
       systemPrompt: 'You review contracts against legal/playbook.md. Flag what departs from it; you are not a lawyer and say so when it matters.',
       budgetUsd: 20,
@@ -422,7 +436,7 @@ export function seedScenes(
         budgetUsd: s.agent.budgetUsd,
         repoId: null,
         billTo: null,
-        avatar: null,
+        avatar: templateAvatar(s.agent.template),
         archived: false,
         createdAt: iso(30 * DAY),
         updatedAt: iso(3 * DAY),
