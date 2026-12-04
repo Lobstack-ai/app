@@ -31,6 +31,7 @@ import {
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from '../bus.js';
+import { isFromSync } from '../bus.js';
 import { log } from '../logger.js';
 import type { SecretVault } from '../vault.js';
 import { RelayHttpError, type RelayClient, type RelayDecisionRow } from './client.js';
@@ -272,6 +273,7 @@ export class PhoneRelay {
   attach(ws: RelayWorkspace): () => void {
     this.workspaces.set(ws.id, ws);
     const off = ws.bus.onAny((event, data) => {
+      if (isFromSync(data)) return; // Work done on another computer (account sync): not this one's to act on.
       if (event === 'approval.requested') void this.mirror(ws, (data as { approval: Approval }).approval);
       else if (event === 'approval.resolved') this.resolved((data as { approval: Approval }).approval);
       else if (event === 'run.updated') this.runChanged((data as { run: Run }).run);

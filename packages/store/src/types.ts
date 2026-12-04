@@ -10,7 +10,22 @@
 import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { ArgCheck, RouteInfo } from '@harness/core';
-import type { SyncBodyKind, SyncFieldVersions } from '@harness/core';
+import type {
+  SyncAttachmentCols,
+  SyncArtifactCols,
+  SyncBodyKind,
+  SyncBotCols,
+  SyncChannelCols,
+  SyncFieldVersions,
+  SyncMemoryCols,
+  SyncMessageCols,
+  SyncRoutineCols,
+  SyncRunCols,
+  SyncStepCols,
+  SyncThreadCols,
+  SyncTriggerCols,
+  SyncWorkspaceCols,
+} from '@harness/core';
 import type {
   Effort,
   EvidenceRef,
@@ -680,6 +695,11 @@ export interface SyncItemState {
   fieldVersions: SyncFieldVersions;
   /** The newest version seen is a tombstone. The row stays so older versions are still refused. */
   deleted: boolean;
+  /**
+   * Append-only kinds: the device that first wrote the item (migration 59).
+   * Set once; a later record never changes it. Null or absent when unknown.
+   */
+  writer?: string | null;
 }
 
 export interface SyncItemRepo {
@@ -693,6 +713,81 @@ export interface SyncItemRepo {
    * already belongs to another item. There is no hard delete on purpose.
    */
   recordApplied(state: SyncItemState): boolean;
+}
+
+/** The row-backed kinds account sync reads and writes here. `approval` waits for A6 (approvals over sync). */
+export type SyncAppliedKind = 'workspace' | 'agent' | 'channel' | 'thread' | 'message' | 'run' | 'artifact' | 'memory' | 'routine' | 'trigger';
+
+/**
+ * One item's rows, allow-listed columns only (core SYNC_SOURCE_COLUMNS), plus
+ * a bot's local connector and skill ids, which never leave the computer: the
+ * engine turns them into kinds and slugs and back.
+ */
+export interface SyncRowSet {
+  workspace: { workspace: SyncWorkspaceCols };
+  agent: { bot: SyncBotCols; connectorIds: string[]; skillIds: string[] };
+  channel: { channel: SyncChannelCols };
+  thread: { thread: SyncThreadCols };
+  message: { message: SyncMessageCols; attachments: SyncAttachmentCols[] };
+  /** `syncedFrom`: the device the run ran on, when not this one (run.synced_from, migration 59). */
+  run: { run: SyncRunCols; steps: SyncStepCols[]; syncedFrom: string | null };
+  artifact: { artifact: SyncArtifactCols };
+  memory: { memory: SyncMemoryCols };
+  routine: { routine: SyncRoutineCols };
+  trigger: { trigger: SyncTriggerCols };
+}
+
+/**
+ * Account sync's access to item rows (repos/syncRows.ts). The engine never
+ * runs SQL itself; it reads and writes items through this, and every write
+ * is one transaction with the rollback check.
+ */
+export interface SyncRowsRepo {
+  /** This database's own workspace row id (not the registry's id). */
+  workspaceRowId(): string;
+  read<K extends SyncAppliedKind>(kind: K, localId: string): SyncRowSet[K] | undefined;
+  /**
+   * Write a received item and record its version in one transaction.
+   * 'rollback' (and nothing written) when `record.version` is older than the
+   * one recorded. Throws (and writes nothing) when the rows do not fit, for
+   * example a thread whose channel is not here yet.
+   */
+  apply<K extends SyncAppliedKind>(kind: K, rows: SyncRowSet[K], record: SyncItemState): 'applied' | 'rollback';
+  /** A tombstone: removes a routine or trigger, and records the deleted version, in one transaction. */
+  remove(kind: SyncAppliedKind, localId: string, record: SyncItemState): 'applied' | 'rollback';
+  /**
+   * Ids of one kind, newest first (spec §5.4 backfill). `since`/`before`
+   * bound the kind's time column (created, last active, started), so
+   * backfill can send the last 90 days before older history.
+   */
+  listIds(kind: SyncAppliedKind, opts: { limit: number; offset: number; since?: string; before?: string }): string[];
+}
+
+/** Items waiting to be applied (migration 59): the sealed envelope as it came, one row per item. */
+export interface SyncParkedEntry {
+  sid: string;
+  version: number;
+  envelopeJson: string;
+  parkedAt: string;
+}
+
+export interface SyncParkedRepo {
+  /** Keep an item for later. A newer version replaces an older one; an older one is ignored. False when ignored or full. */
+  park(entry: SyncParkedEntry, max: number): 'parked' | 'older' | 'full';
+  /** Oldest first. */
+  list(limit: number): SyncParkedEntry[];
+  /** Dealt with: remove it, unless a newer version was parked meanwhile. */
+  remove(sid: string, version: number): boolean;
+  count(): number;
+}
+
+/**
+ * Account sync's handle on a store (store.ts `accountSyncStore`): row access
+ * and parked items. Not on `Store`, so nothing but the engine reaches it.
+ */
+export interface AccountSyncStoreHandle {
+  rows: SyncRowsRepo;
+  parked: SyncParkedRepo;
 }
 
 /** Small named values: the feed cursor and the like. Never keys. Reserved keys (SYNC_META_RESERVED_KEYS) can be read but not set or deleted. */

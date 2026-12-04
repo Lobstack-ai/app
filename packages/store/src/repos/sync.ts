@@ -139,6 +139,7 @@ type ItemRow = {
   hash: string;
   field_versions_json: string;
   deleted: number;
+  writer: string | null;
 };
 
 function parseFieldVersions(text: string): SyncFieldVersions {
@@ -165,18 +166,20 @@ const toState = (r: ItemRow): SyncItemState => ({
   hash: r.hash,
   fieldVersions: parseFieldVersions(r.field_versions_json),
   deleted: r.deleted === 1,
+  ...(r.writer !== null ? { writer: r.writer } : {}),
 });
 
 export function makeSyncItemRepo(db: Database): SyncItemRepo {
-  const cols = 'sid, kind, local_id, version, epoch, hash, field_versions_json, deleted';
+  const cols = 'sid, kind, local_id, version, epoch, hash, field_versions_json, deleted, writer';
   const one = db.prepare(`SELECT ${cols} FROM sync_item WHERE kind = ? AND local_id = ?`);
   const bySid = db.prepare(`SELECT ${cols} FROM sync_item WHERE sid = ?`);
   /* The WHERE on the update is the rollback check: an older version changes nothing, tombstone or not. */
   const upsert = db.prepare(
-    `INSERT INTO sync_item (${cols}) VALUES (@sid, @kind, @local_id, @version, @epoch, @hash, @field_versions_json, @deleted)
+    `INSERT INTO sync_item (${cols}) VALUES (@sid, @kind, @local_id, @version, @epoch, @hash, @field_versions_json, @deleted, @writer)
      ON CONFLICT(kind, local_id) DO UPDATE SET
        sid = excluded.sid, version = excluded.version, epoch = excluded.epoch,
-       hash = excluded.hash, field_versions_json = excluded.field_versions_json, deleted = excluded.deleted
+       hash = excluded.hash, field_versions_json = excluded.field_versions_json, deleted = excluded.deleted,
+       writer = COALESCE(sync_item.writer, excluded.writer)
      WHERE excluded.version >= sync_item.version`,
   );
 
@@ -202,6 +205,7 @@ export function makeSyncItemRepo(db: Database): SyncItemRepo {
           hash: s.hash,
           field_versions_json: JSON.stringify(s.fieldVersions),
           deleted: s.deleted ? 1 : 0,
+          writer: s.writer ?? null,
         }).changes === 1
       );
     },

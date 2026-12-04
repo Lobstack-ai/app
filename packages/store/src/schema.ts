@@ -2152,6 +2152,40 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 59,
+    name: 'account_sync_engine',
+    /*
+     * What the account sync engine (A3, server/src/accountSync) keeps beside
+     * migration 58's tables. Forward only; nothing existing changes.
+     *
+     * - `sync_item.writer`: the device that first wrote an append-only item
+     *   (a message, an artifact). Only it may write the item over a newer
+     *   version; any other device takes theirs (phase 1 spec §5.3).
+     * - `run.synced_from`: the device a run came from when it ran on another
+     *   computer. NULL for a run that ran here. Such a run is shown, but is
+     *   not this computer's work: it is not active here, and it is not in
+     *   this computer's spend.
+     * - `sync_parked`: items that arrived before what they refer to (a thread
+     *   before its channel) or while a change of their own was waiting here.
+     *   One row per item (the newest version), the envelope as it came:
+     *   still sealed, so nothing readable is kept. A row goes only once the
+     *   item has been dealt with.
+     */
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE sync_item ADD COLUMN writer TEXT;
+        ALTER TABLE run ADD COLUMN synced_from TEXT;
+        CREATE TABLE sync_parked (
+          sid           TEXT PRIMARY KEY,
+          version       INTEGER NOT NULL,
+          envelope_json TEXT NOT NULL,
+          parked_at     TEXT NOT NULL
+        );
+        CREATE INDEX sync_parked_at_idx ON sync_parked(parked_at);
+      `);
+    },
+  },
 ];
 
 /**

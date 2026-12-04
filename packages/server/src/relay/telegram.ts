@@ -15,6 +15,7 @@ import type { SecretVault } from '../vault.js';
 import type { RelayWorkspace } from './service.js';
 import { TelegramApiError, type TelegramBotApi } from './telegramApi.js';
 import { checkPress, newPressSecret, signPress, type PressTarget } from './telegramPress.js';
+import { isFromSync } from '../bus.js';
 
 /*
  * APPROVE FROM TELEGRAM.
@@ -282,6 +283,7 @@ export class TelegramApprovals {
   attach(ws: RelayWorkspace): () => void {
     this.workspaces.set(ws.id, ws);
     const off = ws.bus.onAny((event, data) => {
+      if (isFromSync(data)) return; // Work done on another computer (account sync): not this one's to act on.
       if (event === 'approval.requested') void this.send(ws, (data as { approval: Approval }).approval);
       else if (event === 'approval.resolved') this.resolved((data as { approval: Approval }).approval);
       else if (event === 'run.updated') this.runChanged((data as { run: Run }).run);

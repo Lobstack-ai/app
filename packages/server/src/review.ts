@@ -55,6 +55,7 @@ import {
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
+import { isFromSync } from './bus.js';
 import { askLightModel } from './lightModel.js';
 import { log } from './logger.js';
 import type { TasteService } from './taste.js';
@@ -133,6 +134,7 @@ export class ReviewService {
   /* ---------------------------------------------------------------- */
 
   private on(event: EventName, data: unknown): void {
+    if (isFromSync(data)) return; // Work done on another computer (account sync): not this one's to act on.
     if (event === 'run.updated') {
       const { run } = data as EventPayloads['run.updated'];
       if (!run.endedAt) return;

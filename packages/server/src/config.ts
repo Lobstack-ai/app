@@ -200,6 +200,12 @@ export interface ServerConfig {
   /** Legacy Gateway credential flags. Still honoured; no longer the only way. */
   lobstackApiKey: string;
   lobstackBaseUrl: string;
+  /**
+   * End-to-end encrypted account sync (phase 1, accountSync/). Off by default
+   * and nothing starts it yet: the keys (A4) and the routes (W3/W4) come
+   * later. `--account-sync=true` or HARNESS_ACCOUNT_SYNC=1 turns the flag on.
+   */
+  accountSync?: boolean;
   /** Where the agent is allowed to treat files as its working directory. */
   workDir: string;
   /**
@@ -462,6 +468,7 @@ export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides
     logLevel: parseLogLevel(pick('log-level', 'HARNESS_LOG_LEVEL', 'info')),
     logDir: join(dataDir, 'logs'),
     dev: flags.get('dev') === 'true' || process.env.HARNESS_DEV === '1',
+    accountSync: flags.get('account-sync') === 'true' || process.env.HARNESS_ACCOUNT_SYNC === '1',
     allowedOrigins: (process.env.HARNESS_ALLOWED_ORIGINS ?? '')
       .split(',')
       .map((o) => o.trim())

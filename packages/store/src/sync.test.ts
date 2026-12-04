@@ -30,14 +30,14 @@ describe('migration 58', () => {
     const now = new Date().toISOString();
     db.prepare('INSERT INTO workspace (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run('ws_1', 'Before', now, now);
 
-    expect(migrate(db)).toEqual([58]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 58))).toEqual([58]);
     expect(columns(db, 'sync_outbox')).toEqual(['kind', 'local_id', 'dirty_at', 'rev', 'attempts', 'last_error', 'next_attempt_at']);
     expect(columns(db, 'sync_item')).toEqual(['kind', 'local_id', 'sid', 'version', 'epoch', 'hash', 'field_versions_json', 'deleted']);
     expect(columns(db, 'sync_meta')).toEqual(['key', 'value']);
     expect(db.prepare('SELECT name FROM workspace').get()).toEqual({ name: 'Before' });
 
     // Forward only, and applied once.
-    expect(migrate(db)).toEqual([]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 58))).toEqual([]);
     db.close();
   });
 

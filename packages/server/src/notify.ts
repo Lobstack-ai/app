@@ -1,6 +1,7 @@
 import type {
   Job, Approval, Bot, Run, RoutineMiss } from '@harness/core';
 import type { EventBus } from './bus.js';
+import { isFromSync } from './bus.js';
 import type { Store } from '@harness/store';
 import { log } from './logger.js';
 
@@ -141,6 +142,7 @@ export function attachNotifier(
   const jobNoticed = new Set<string>();
 
   return bus.onAny((event, data) => {
+    if (isFromSync(data)) return; // Work done on another computer (account sync): not this one's to act on.
     /*
      * Delegated work that needs the person (a plan to approve, a result to
      * review) or that stopped. Not every move: "working" is not news.

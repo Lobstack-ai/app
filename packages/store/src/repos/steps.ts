@@ -92,6 +92,8 @@ export function makeStepRepo(db: Database): StepRepo {
             SUM(tokens_out) AS tokensOut
        FROM step
       WHERE created_at >= ? AND model IS NOT NULL AND model <> ''
+        -- Steps of a run that ran on another computer (account sync) are that computer's spend.
+        AND run_id NOT IN (SELECT id FROM run WHERE synced_from IS NOT NULL)
       GROUP BY model ORDER BY usd DESC`,
   );
 

@@ -37,6 +37,8 @@ import { makeThreadRepo } from './repos/threads.js';
 import { makeFolderGrantRepo } from './repos/folderGrants.js';
 import { makeMilestoneRepo } from './repos/milestones.js';
 import { makeSyncItemRepo, makeSyncMetaRepo, makeSyncOutboxRepo } from './repos/sync.js';
+import { makeSyncRowsRepo } from './repos/syncRows.js';
+import { makeSyncParkedRepo } from './repos/syncParked.js';
 import { makeToolCallRepo } from './repos/toolCalls.js';
 import { makeWorkspaceRepo } from './repos/workspace.js';
 import { makeRoutineMissRepo } from './repos/routineMisses.js';
@@ -52,7 +54,7 @@ import { makeComputerActionRepo } from './repos/computer.js';
 import { makeUsageRepo } from './repos/usage.js';
 import { makeScoreRepo } from './repos/scores.js';
 import { makeMetricsRepo } from './repos/metrics.js';
-import type { BotRepo, MemoryRepo, OpenStoreOptions, Store, WorkspaceRepo } from './types.js';
+import type { AccountSyncStoreHandle, BotRepo, MemoryRepo, OpenStoreOptions, Store, WorkspaceRepo } from './types.js';
 
 /**
  * First instant of the current month on this computer's clock, as an ISO
@@ -132,6 +134,20 @@ export function openUserMemory(file: string): MemoryRepo & { close(): void } {
   return Object.assign(repo, { close: () => db.close() });
 }
 
+/** Account sync's handles, kept off `Store` so only code that asks by name (the engine) reaches them. */
+const syncHandles = new WeakMap<Store, AccountSyncStoreHandle>();
+
+/**
+ * Account sync's narrow handle on a store: item rows and parked items
+ * (repos/syncRows.ts, repos/syncParked.ts). For `server/src/accountSync`
+ * only; a test fails if anything else imports it.
+ */
+export function accountSyncStore(store: Store): AccountSyncStoreHandle {
+  const h = syncHandles.get(store);
+  if (!h) throw new Error('not a store opened with openStore');
+  return h;
+}
+
 export function openStore(opts: OpenStoreOptions): Store {
   const db = new Database(opts.file);
   applyPragmas(db);
@@ -177,6 +193,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const syncOutbox = makeSyncOutboxRepo(db);
   const syncItems = makeSyncItemRepo(db);
   const syncMeta = makeSyncMetaRepo(db);
+  const syncHandle: AccountSyncStoreHandle = { rows: makeSyncRowsRepo(db, workspaceId, syncItems), parked: makeSyncParkedRepo(db) };
   keepMemoryInStep(bots, workspace, memory, workspaceId);
   /* Outcomes and scorecards for everything that happened before they existed (migration 42). */
   if (applied.includes(42)) scores.rebuild();
@@ -289,7 +306,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     return attachments.referenceCount(sha256) + artifacts.referenceCount(sha256);
   }
 
-  return {
+  const store: Store = {
     blobReferences,
     workspace,
     bots,
@@ -339,4 +356,6 @@ export function openStore(opts: OpenStoreOptions): Store {
       db.close();
     },
   };
+  syncHandles.set(store, syncHandle);
+  return store;
 }
