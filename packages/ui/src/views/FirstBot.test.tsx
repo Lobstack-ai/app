@@ -343,11 +343,14 @@ describe('a template’s skills, resolved against this workspace', () => {
       <Catalogue onPick={() => undefined} onBack={() => undefined} />,
     );
     expect(html).not.toContain('sigil--blank');
-    /* Since 2026-10-30 each card is Lob in a colour chosen from
-       the template id, and no per-agent hue is written inline. */
+    /* Each card is Lob with a tip chosen from the template id (2026-12-02),
+       and no per-agent hue is written inline. */
     expect(html).not.toMatch(/--bot-\d+/);
-    const faces = new Set([...html.matchAll(/data-colour="([a-z]+)"/g)].map((m) => m[1]));
+    const faces = new Set([...html.matchAll(/data-face="([a-z]+)"/g)].map((m) => m[1]));
     expect(faces.size).toBeGreaterThan(3);
+    /* A job template's card shows the face its agent will wear. */
+    expect(faces.has('headset')).toBe(true);
+    expect(faces.has('glasses')).toBe(true);
   });
 });
 

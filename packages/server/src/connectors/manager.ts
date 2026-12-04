@@ -15,6 +15,7 @@ import { linearAuthorization, relayOrigin } from './signIn.js';
 import { parseWatchedAddresses, type WalletChain } from '../builtin/wallet.js';
 import { isDiscordToken, isTelegramToken } from '../builtin/messaging.js';
 import { isServiceAccountToken } from '../builtin/onepassword-token.js';
+import { thisDevice } from '../device.js';
 import {
   MCP_OAUTH_KEY,
   bearer,
@@ -254,7 +255,7 @@ export const BROWSER_CALL_TIMEOUT_MS = 32 * 60_000;
 function runEnv(opts: { botId: Id; threadId?: Id; search?: WebSearchAccess | null; env?: Record<string, string> }): Record<string, string> {
   return {
     ...(opts.env ?? {}),
-    ...(opts.search ? { LOBSTACK_SEARCH_URL: opts.search.url, LOBSTACK_API_KEY: opts.search.apiKey } : {}),
+    ...(opts.search ? { LOBSTACK_SEARCH_URL: opts.search.url, LOBSTACK_API_KEY: opts.search.apiKey, LOBSTACK_DEVICE: thisDevice().header() } : {}),
     HARNESS_BOT_ID: opts.botId,
     ...(opts.threadId ? { HARNESS_THREAD_ID: opts.threadId } : {}),
   };
@@ -269,7 +270,7 @@ export function builtinBrowserSpec(botId: Id, search: WebSearchAccess | null = n
     args: [...args, '--allow=*', `--profile=default--${botId}`],
     env: {
       ...browserEnv(),
-      ...(search ? { LOBSTACK_SEARCH_URL: search.url, LOBSTACK_API_KEY: search.apiKey } : {}),
+      ...(search ? { LOBSTACK_SEARCH_URL: search.url, LOBSTACK_API_KEY: search.apiKey, LOBSTACK_DEVICE: thisDevice().header() } : {}),
       ...extra,
     },
     callTimeoutMs: BROWSER_CALL_TIMEOUT_MS,

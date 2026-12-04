@@ -474,7 +474,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 stands in for the collapsed rail's dot too, so there is one
                 signal, not two. */}
             <span className="rail-row__glyph">
-              {pending > 0 ? <LobMascot size={16} colour="neutral" state="waiting" label="" /> : <Inbox />}
+              {pending > 0 ? <LobMascot size={16} state="waiting" label="" /> : <Inbox />}
             </span>
             <span className="rail-row__name">Approvals</span>
             {pending > 0 ? (
@@ -513,7 +513,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               {...rove('empty:agents')}
               onClick={go(() => actions.setView({ kind: 'first_bot' }))}
             >
-              <LobMascot size={20} colour="neutral" label="" className="rail-empty__lob" />
+              <LobMascot size={20} expression="idle" label="" className="rail-empty__lob" />
               No agents yet — add one.
             </button>
           ) : (
@@ -555,12 +555,27 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 >
                   {/*
                     One signal per row. While the agent works, waits on you or
-                    is stuck, its own face says so -- eyes glancing, looking
-                    up, flat (avatars.tsx) -- so activity across every team can
-                    be read down the sidebar; at rest the face is still and the
-                    row shows the not-ready ring or the idle dot instead.
+                    is stuck, a dot on its face's corner says so (Sigil.tsx);
+                    at rest the row shows the not-ready ring or the idle dot
+                    instead. Where the row already says it -- the count of
+                    asks, the working mark beside the name -- the face's dot
+                    stands down (rail.css `.sigil--told`), so nothing is said
+                    twice. On the narrow rail the name is gone, so working
+                    is the face's again.
                   */}
-                  <BotSigil id={bot.id} name={bot.name} size={22} state={live} />
+                  <BotSigil
+                    id={bot.id}
+                    name={bot.name}
+                    size={22}
+                    state={live}
+                    className={
+                      live === 'waiting' && asks > 0
+                        ? 'sigil--told'
+                        : live === 'working' && p.state === 'working' && waiting === 0
+                          ? 'sigil--told sigil--told-wide'
+                          : undefined
+                    }
+                  />
                   {/* On the narrow rail, the agent's letters under its face:
                       faces differ by colour, and colour alone is not a name (A-30). */}
                   <span className="rail-initials" aria-hidden="true">
@@ -651,7 +666,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               {...rove('empty:teams')}
               onClick={go(() => actions.setView({ kind: 'new_channel' }))}
             >
-              <LobMascot size={20} colour="neutral" label="" className="rail-empty__lob" />
+              <LobMascot size={20} expression="idle" label="" className="rail-empty__lob" />
               No teams yet. Start one.
             </button>
           ) : (

@@ -9,6 +9,8 @@
  * routes and nothing more, and `InboxPoller` decides when to call them.
  */
 
+import { lobstackDeviceHeaders } from '../device.js';
+
 export class InboxHttpError extends Error {
   constructor(
     readonly status: number,
@@ -65,6 +67,7 @@ export class InboxClient {
       headers: {
         authorization: `Bearer ${this.key}`,
         'user-agent': this.ua,
+        ...lobstackDeviceHeaders(),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

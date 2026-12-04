@@ -161,9 +161,9 @@ describe('bootstrap', () => {
      * should have moved and did not. A 0.4.x window then met a 0.3.1 daemon
      * and threw `attachments is not iterable` instead of saying which two
      * versions were in the room. 3 for 0.11.14: the learning methods. 4 for
-     * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts. 8 for agent channels as a team. 9 for the browser window, at the person's word (browser.window). 10 for install-to-first-answer (firstAnswer.get, firstAnswer.share). 11 for undo for files (run.undoPlan, run.undo). 12 for forgetting outside agents' remembered yeses (outsideAgents.consents.list, outsideAgents.consents.forget).
+     * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts. 8 for agent channels as a team. 9 for the browser window, at the person's word (browser.window). 10 for install-to-first-answer (firstAnswer.get, firstAnswer.share). 11 for undo for files (run.undoPlan, run.undo). 12 for forgetting outside agents' remembered yeses (outsideAgents.consents.list, outsideAgents.consents.forget). 13 for accounts and devices (account.get, devices.list, devices.rename, devices.revoke).
      */
-    expect(boot.protocolVersion).toBe(12);
+    expect(boot.protocolVersion).toBe(13);
     // Sent so the client can name what it reached, not just its protocol.
     expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');
@@ -5823,6 +5823,8 @@ describe('team templates (agent channels, step 9)', () => {
     expect(made.bots.map((b) => b.name)).toEqual(['Ledger', 'Collections', 'Spend']);
     for (const [i, bot] of made.bots.entries()) {
       expect(h.store.bots.get(bot.id)?.role).toBe(botTemplate(team.agents[i]!)?.role);
+      /* Ledger wears the eyeshade, recorded on the bot; the others have no job face. */
+      expect(h.store.bots.get(bot.id)?.avatar).toBe(bot.name === 'Ledger' ? 'stock:eyeshade' : null);
       /* Each one has its DM, as bot.create gives it. */
       expect(h.store.channels.list().some((c) => c.kind === 'dm' && c.memberBotIds[0] === bot.id)).toBe(true);
     }

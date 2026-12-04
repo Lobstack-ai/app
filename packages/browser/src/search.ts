@@ -243,12 +243,18 @@ function sameSite(a: string, b: string): boolean {
  * `x-lobstack-cost-usd`. A same-site redirect (lobstack.ai to www) keeps the
  * key; any other is refused, so the key never leaves Lobstack's own hosts.
  */
-export async function lobstackSearch(call: ProviderCall & { apiKey: string; url: string }): Promise<ProviderAnswer> {
+export async function lobstackSearch(call: ProviderCall & { apiKey: string; url: string; device?: string | undefined }): Promise<ProviderAnswer> {
   const f = call.fetchImpl ?? fetch;
   let target = call.url;
   const init: RequestInit = {
     method: 'POST',
-    headers: { authorization: `Bearer ${call.apiKey}`, 'content-type': 'application/json', accept: 'application/json' },
+    headers: {
+      authorization: `Bearer ${call.apiKey}`,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      // Never a line break into a header (server device.ts cleans it; this does not trust that).
+      ...(call.device && !/[\r\n]/.test(call.device) ? { 'x-lobstack-device': call.device } : {}),
+    },
     /* The route takes 1 to 400 characters. */
     body: JSON.stringify({ query: call.query.slice(0, 400), count: call.count }),
     signal: AbortSignal.timeout(call.timeoutMs ?? API_TIMEOUT_MS),

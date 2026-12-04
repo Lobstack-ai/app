@@ -1,6 +1,6 @@
 # Relay protocol v1: approve from your phone
 
-The wire contract for [phone-approvals.md](phone-approvals.md). Three parts build to it:
+The wire contract for approving from your phone: a Lobstack computer sends an approval card, sealed end to end, through lobstack.ai to a paired phone, and the phone's signed answer comes back the same way. Three parts build to it:
 
 - **Shared crypto:** `packages/core/src/relay/protocol.ts`, exported from `@harness/core`. It is one file with no imports. The website copies it verbatim, together with `vectors.json` and the vector test.
 - **Website:** the lobstack repo (Next.js 16, Supabase, Vercel). It holds the tables, `/api/relay/*`, the `/approve` pages, Web Push and the purge cron.
@@ -112,7 +112,7 @@ The phone window is one of `15m`, **`1h` (the default)**, `4h` or `run`. `relayE
 
 ## 3. Tables (Supabase / Postgres)
 
-Write one migration under `supabase/migrations/`, for example `2026MMDD_relay.sql`. Follow the repo's naming and `applied-migrations.json` rules. Brandon applies it.
+Write one migration under `supabase/migrations/`, for example `2026MMDD_relay.sql`. Follow the repo's naming and `applied-migrations.json` rules. The Lobstack team applies it.
 
 **RLS:** every table has RLS enabled, no policies, and `revoke all … from anon, authenticated`. Only the service role, meaning our API routes, touches them. The phone reads everything through `/api/relay/phone/*`.
 
@@ -369,7 +369,7 @@ After 15 minutes every step answers `410 expired` (a claimed slot can still be c
    - A card with **`truncated`** says so, and Approve needs a second tap.
 6. On a tap, the phone runs `createSignedDecision(sign, {…, cardDigest: digest})`. For Deny it first seals the reason with `sealReason`. Then it posts `POST /api/relay/phone/decisions`. The screen shows "Sent…".
 7. The daemon receives the decision and runs `acceptDecision`.
-   - If it passes: `openReason` if there is one, then `decideApproval(approvalId, decision, feedback, via: "phone:<phoneId>")`. The trail reads "Approved from Brandon's iPhone". Then ack `applied`.
+   - If it passes: `openReason` if there is one, then `decideApproval(approvalId, decision, feedback, via: "phone:<phoneId>")`. The trail reads "Approved from Sam's iPhone". Then ack `applied`.
    - If it fails: ack `rejected` with the reason code.
    - Either way the `decisionId` is marked as seen.
 8. The phone polls `GET /api/relay/phone/cards/{id}` every 2 s for up to 60 s and shows "Done ✓". Otherwise it shows the plain meaning of the reason: `not_pending` means "Already decided on your computer", `expired` means "Expired", and `payment_needs_desktop` means "Payments are approved on your computer".

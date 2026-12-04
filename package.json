@@ -2,6 +2,7 @@
   "name": "agent-harness",
   "private": true,
   "version": "0.11.27",
+  "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {
@@ -33,9 +34,7 @@
     "win:web": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-web.ps1",
     "win:app": "powershell -ExecutionPolicy Bypass -File scripts/windows/run-app.ps1",
     "win:build": "powershell -ExecutionPolicy Bypass -File scripts/windows/build-app.ps1",
-    "package:daemon": "node scripts/package-daemon.mjs",
-    "promo:shots": "node scripts/promo/grab-shots.mjs",
-    "promo": "node scripts/record-promo.mjs"
+    "package:daemon": "node scripts/package-daemon.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",

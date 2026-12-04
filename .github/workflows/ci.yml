@@ -58,7 +58,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Every installer and updater lesson in tasks/lessons.md is encoded as a
+      # Every installer and updater lesson learned so far is encoded as a
       # check in this phase, and until now not one of them ran anywhere except
       # on a laptop where somebody remembered to type `pnpm verify`. They are
       # the checks that cannot be written as unit tests, because what they

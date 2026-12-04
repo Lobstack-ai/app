@@ -20,7 +20,7 @@ import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
 import { readRuntimeFile } from './voice/runtime.js';
-import type { RpcDeps } from './rpc.js';
+import { signOutLobstack, type RpcDeps } from './rpc.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault, redact } from './vault.js';
 import { readLaunchSecrets, watchForShellExit } from './launchSecrets.js';
@@ -44,6 +44,8 @@ import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
 import { PhoneRelay, RelayClient, TelegramApprovals, telegramBotApi } from './relay/index.js';
 import { SharedSync } from './sync/engine.js';
+import { AccountService } from './account.js';
+import { ThisDevice, setThisDevice, thisDevice } from './device.js';
 import { catalogEntry } from './connectors/catalog.js';
 import { createRenderer } from '@harness/browser/render';
 
@@ -125,6 +127,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     packaged: process.env.HARNESS_PACKAGED === '1',
     dataDir: config.dataDir,
   });
+
+  /*
+   * This computer, as every Lobstack call names it (device.ts). The better
+   * name (a Mac's Computer Name) is asked for in the background; nothing
+   * waits on it.
+   */
+  setThisDevice(new ThisDevice(DAEMON_VERSION));
+  void thisDevice().warm();
 
   /*
    * The vault and the session directory stay per install, not per workspace.
@@ -224,6 +234,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       persistDir: config.sessionDir,
       clientName: config.product.id,
       gatewayClient: gatewayClientId(config.product, DAEMON_VERSION),
+      gatewayDevice: () => thisDevice().header(),
       // Each adapter reads only what it understands and ignores the rest.
       apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,
@@ -650,7 +661,32 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    */
   const people = new PeopleStore(config.dataDir, { ownerName: config.ownerName });
 
+  /*
+   * Who this computer is logged in to Lobstack as, and its devices
+   * (account.ts). Asked once the socket is up, then hourly; a key revoked on
+   * lobstack.ai signs this computer out the way Log Out does.
+   */
+  const account = new AccountService({
+    site: () => {
+      const { apiKey, baseUrl } = resolveProvider(
+        readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
+      );
+      return apiKey ? { baseUrl, apiKey } : null;
+    },
+    onChange: (view) => {
+      try {
+        workspaces.active().bus.emit('account.changed', view);
+      } catch {
+        /* no workspace open: the window asks with account.get when it connects */
+      }
+    },
+    onRevoked: async () => {
+      await signOutLobstack(deps, { revoked: true });
+    },
+  });
+
   const deps: RpcDeps = {
+    account,
     mcpSignIn,
     people,
     get store() {
@@ -791,6 +827,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   ready = true;
   /* A first answer whose report did not get through last time: one more try, if it is switched on. */
   void firstAnswer.maybeSend();
+  account.start();
   const auth = await runtime.auth().catch(() => null);
   printBanner(
     config,
@@ -830,6 +867,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     phoneRelay.stop();
     telegramApprovals.stop();
     sync.stop();
+    account.stop();
     await triggerHub.stop();
     // No shell outlives the app that opened it.
     terminal.closeAll();

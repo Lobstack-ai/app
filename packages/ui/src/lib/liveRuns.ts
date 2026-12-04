@@ -2,7 +2,8 @@ import type { BotPresence, Id, Run, RunStatus } from '@harness/core';
 import type { LobState } from '../components/avatars.js';
 
 /**
- * Live activity, for Lob's eyes (avatars.tsx; until 2026-11-01, the orb).
+ * Live activity: an agent's presence dot (Sigil.tsx) and Lob's own eyes
+ * (avatars.tsx `LobMascot`). Until 2026-11-01, the orb.
  *
  * An agent doing something right now shows it in these places:
  *

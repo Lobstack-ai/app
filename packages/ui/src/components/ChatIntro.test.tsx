@@ -240,7 +240,8 @@ describe('the welcome', () => {
   it('is one step: Lob meeting you, above the choice, with nothing to click through first', () => {
     const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} />);
     expect(html).toContain('Meet your agents');
-    expect(html).toContain('class="mascot lob--blue is-large welcome__lob"');
+    expect(html).toContain('class="mascot welcome__lob"');
+    expect(html).toContain('/avatars/tips/sphere.webp');
     expect(html).toContain('Skip');
     expect(html).not.toContain('>Next<');
     expect(html).not.toContain('>Back<');

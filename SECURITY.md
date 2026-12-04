@@ -1,12 +1,33 @@
 # Security
 
-## Reporting
+## Reporting a vulnerability
 
-This repository is private, so report through the organisation's public
-intake, where only the Lobstack team can see it:
-**[Report a vulnerability](https://github.com/Lobstack-ai/.github/security/advisories/new)**.
-Please do not open a public issue. What to include, what to expect and the
-disclosure window are in the [org security policy](https://github.com/Lobstack-ai/.github/blob/main/SECURITY.md).
+Please report it privately, not in a public issue, discussion or pull request:
+**[Report a vulnerability](https://github.com/Lobstack-ai/app/security/advisories/new)**
+(GitHub's private vulnerability reporting). Only you and the Lobstack
+maintainers can see the report.
+
+What to include:
+
+- what an attacker can do, and what they need first (a token, a file on disk,
+  a page the person visits, a message to an agent);
+- the steps to reproduce it, and the version (Settings › About, or
+  `tauri.conf.json`);
+- your operating system, and whether it's the desktop app, `pnpm dev` or the
+  container.
+
+What happens next:
+
+- **You get an answer within 3 working days**, saying whether we can reproduce
+  it and what we plan to do.
+- We fix it on a private branch, release the fix, then publish the advisory
+  with credit to you, unless you'd rather not be named.
+- Please give us 90 days from your report before you disclose it publicly, or
+  less if the fix ships sooner. If something is being exploited in the wild,
+  tell us and we'll move faster.
+
+Only the latest release gets security fixes. The app updates itself, so that's
+the version almost everyone runs.
 
 ## What this software is, security-wise
 

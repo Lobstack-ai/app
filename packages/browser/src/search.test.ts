@@ -69,6 +69,18 @@ describe('provider order', () => {
     expect(r.meta).toMatchObject({ searchProvider: 'lobstack', searchCostUsd: 0.005 });
   });
 
+  it('Lobstack’s search carries the device line it was given, and only Lobstack’s', async () => {
+    const sent: Record<string, string | undefined> = {};
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      sent[url.includes('brave') ? 'brave' : 'lobstack'] = (init?.headers as Record<string, string>)['x-lobstack-device'];
+      return url.includes('brave') ? json({ status: 401 }) : json({ status: 200, body: RESULTS });
+    }) as typeof fetch;
+    const device = 'kind=desktop; platform=macos; name=Studio; version=0.11.28';
+    await webSearch('blue widget', 3, { braveKey: 'b', braveUrl: all.braveUrl, apiKey: 'lsk_key', gatewayUrl: all.gatewayUrl, device, fetchImpl: f, state: quiet() });
+    expect(sent).toEqual({ brave: undefined, lobstack: device });
+  });
+
   it('with no key and no sign-in, straight to the browser', async () => {
     const browse = vi.fn(browseDdg);
     const r = await webSearch('blue widget', 3, { state: quiet(), browse });

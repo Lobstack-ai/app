@@ -69,7 +69,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
   const final = job.status === 'done' || job.status === 'discarded' || job.status === 'cancelled' || job.status === 'failed';
   /*
    * UX 16: a plan waiting for a yes is an approval, so it is drawn as one --
-   * the same card as a tool's: the agent's Lob in its colour, what, why,
+   * the same card as a tool's: the agent's own face, what, why,
    * Approve (gold) · Edit · Deny. Every other state keeps the job's own card.
    */
   const asking = job.status === 'awaiting_plan' && !compact;

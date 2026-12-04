@@ -19,6 +19,7 @@ import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type { FirstAnswerView } from './firstAnswer.js';
+import type { AccountView, DeviceView, DevicesList } from './account.js';
 import type { OutsideAgentConsent } from './outsideAgent.js';
 import type { AccessView, PersonRole, PersonView } from './access.js';
 import type {
@@ -148,11 +149,15 @@ import type {
  * 12 from 0.11.27: forgetting an outside agent's remembered yes, in Settings ›
  * Permissions (`outsideAgents.consents.list`, `outsideAgents.consents.forget`).
  *
+ * 13 from 0.11.28: accounts and devices (Phase 0) -- who you are on Lobstack
+ * (`account.get`, the `account.changed` event) and Settings › Devices
+ * (`devices.list`, `devices.rename`, `devices.revoke`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1424,6 +1429,23 @@ export interface MethodParams {
   'provider.balance': Record<string, never>;
 
   /**
+   * Who this computer is logged in to Lobstack as (`/api/v1/me`), as the
+   * daemon last heard it. `refresh` asks the site again when the last answer
+   * is stale or was "offline"; the answer then also arrives as
+   * `account.changed`.
+   */
+  'account.get': { refresh?: boolean };
+  /** Settings › Devices: this person's devices, from lobstack.ai. Never throws for offline; says so in `status`. */
+  'devices.list': Record<string, never>;
+  /** Rename one of them. Only the owner of the install. */
+  'devices.rename': { id: string; name: string };
+  /**
+   * Log a device out: the site revokes it and its key. This computer's own id
+   * is the same as Log Out here, and `signedOut` says it happened.
+   */
+  'devices.revoke': { id: string };
+
+  /**
    * "Send report", step one: gather and clean what the daemon knows (version,
    * system, engine name, the log's last lines). Sends nothing. The window
    * composes the payload from this with `composeReport` and shows it.
@@ -1823,6 +1845,10 @@ export interface MethodResults {
   'provider.signOut': ProviderResult;
   'provider.forgetKey': ProviderResult;
   'provider.balance': { balance: LobstackBalance | null };
+  'account.get': AccountView;
+  'devices.list': DevicesList;
+  'devices.rename': { device: DeviceView };
+  'devices.revoke': { ok: true; signedOut: boolean };
   'spend.summary': SpendSummary;
 
   'run.timeline': RunTimeline;
@@ -2469,6 +2495,9 @@ export interface EventPayloads {
    * second key.
    */
   'provider.signInStarted': EngineSignInStarted;
+
+  /** Who this computer is logged in as changed: a sign-in, a Log Out, a revoked key, or the site answering again. */
+  'account.changed': AccountView;
 
   'provider.signInResult': {
     claimId: string;
