@@ -21,6 +21,9 @@
  *                          no browser), and the Copilot CLI when asked for
  *   runtime/               a Node distribution, including npm and npx
  *   manifest.json          what this build contains, for the shell and for us
+ *   THIRD_PARTY_LICENSES.txt  the notices of everything above that is not ours
+ *                          (third-party-licenses.mjs); packaging stops if it
+ *                          cannot be made
  *
  * Two decisions worth knowing about.
  *
@@ -52,6 +55,7 @@ import {
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { buildThirdPartyLicenses, LICENSES_FILE, nodeLicensePath } from './third-party-licenses.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -156,6 +160,9 @@ function copyRuntime(dest) {
   const distRoot = win ? binDir : resolve(binDir, '..');
 
   mkdirSync(dest, { recursive: true });
+  // Node's notice (MIT, and the licences of the libraries it bundles) travels
+  // with the copy. Throws when this Node has none: see nodeLicensePath.
+  cpSync(nodeLicensePath(), join(dest, 'LICENSE'));
 
   if (win) {
     // On Windows the launchers are real files, not symlinks.
@@ -384,6 +391,20 @@ function copyCopilotCli(dest) {
 async function main() {
   console.log(`\n  ${c.bold('Packaging the daemon')}`);
 
+  /*
+   * The notices first, before anything is deleted: a build that cannot say
+   * what it ships stops here, with the last good package still in place.
+   * Written at the end, once we know whether the Copilot CLI went in.
+   */
+  step('Third-party licences');
+  let notices;
+  try {
+    notices = buildThirdPartyLicenses({ root: ROOT });
+  } catch (err) {
+    throw new Error(`could not generate ${LICENSES_FILE}: ${err?.message ?? err}`);
+  }
+  ok(LICENSES_FILE, 'npm packages, fonts, Node, npm and the Rust crates');
+
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(OUT, { recursive: true });
 
@@ -572,6 +593,19 @@ async function main() {
     terminalPty: pty ? pty.pkg : null,
   };
   writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  step('Notices');
+  if (copilot) {
+    // The CLI's own licence, which it requires to travel with it (READINESS.md section 2).
+    const copilotLicense = join(OUT, 'node_modules', '@github', 'copilot', 'LICENSE.md');
+    try {
+      notices = buildThirdPartyLicenses({ root: ROOT, copilotLicense });
+    } catch (err) {
+      throw new Error(`could not generate ${LICENSES_FILE} with the Copilot CLI: ${err?.message ?? err}`);
+    }
+  }
+  writeFileSync(join(OUT, LICENSES_FILE), notices);
+  ok(LICENSES_FILE, `${bytes(Buffer.byteLength(notices))}${copilot ? ', with the Copilot CLI License' : ''}`);
 
   step('Result');
   const total = dirSize(OUT);

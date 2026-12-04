@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { firstAnswerLine, type FirstAnswerView } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { updateReport } from '../../components/ReportDialog.js';
-import { codeSigning, isDesktopShell, runUpdate, updateChannel, type UpdateChannel, type UpdateState } from '../../lib/platform.js';
+import { codeSigning, isDesktopShell, runUpdate, updateChannel, waitForBridge, type UpdateChannel, type UpdateState } from '../../lib/platform.js';
 import { Group, Pill, Row, SectionHead, SwitchRow } from './ui.js';
 
 /*
@@ -80,6 +80,27 @@ export function updateLine(state: UpdateState, configured: boolean): string {
   }
 }
 
+/** The notices file the UI build puts beside index.html (scripts/third-party-licenses.mjs). */
+export const LICENSES_HREF = '/THIRD_PARTY_LICENSES.txt';
+
+/**
+ * "Open-source licences": the notices of everything the app ships that is not
+ * ours. A browser opens the link itself, in a new tab. A desktop webview has
+ * no tab to open, so the file is read from the app's own origin and handed to
+ * the system's text viewer, the way an attachment's Open is (`open_artifact`).
+ */
+async function openLicences(): Promise<void> {
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') {
+    globalThis.open?.(LICENSES_HREF, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  const res = await fetch(LICENSES_HREF);
+  if (!res.ok || (res.headers.get('content-type') ?? '').includes('html')) throw new Error('This build has no licence file.');
+  const data = new Uint8Array(await res.arrayBuffer());
+  await invoke('open_artifact', { name: 'THIRD_PARTY_LICENSES.txt', data: Array.from(data) });
+}
+
 function VersionGroup(): JSX.Element {
   const state0 = useAppState();
   const actions = useActions();
@@ -97,7 +118,26 @@ function VersionGroup(): JSX.Element {
   const busy = state.kind === 'checking' || state.kind === 'downloading' || state.kind === 'installing';
 
   return (
-    <Group label="Lobstack">
+    <Group
+      label="Lobstack"
+      note={
+        <a
+          className="linkish"
+          href={LICENSES_HREF}
+          target="_blank"
+          rel="noreferrer noopener"
+          onClick={(e) => {
+            if (!desktop) return;
+            e.preventDefault();
+            void openLicences().catch((err: unknown) =>
+              actions.store.toast('error', err instanceof Error ? err.message : 'The licence file could not be opened.'),
+            );
+          }}
+        >
+          Open-source licences
+        </a>
+      }
+    >
       <Row
         name={`Version ${version}`}
         hint={
