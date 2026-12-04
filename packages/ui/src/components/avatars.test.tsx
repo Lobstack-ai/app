@@ -1,130 +1,168 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { STOCK_AVATARS, autoAvatar } from '@harness/core';
-import { LobMascot } from './avatars.js';
+import { LOB_JOBS, LOB_TIPS, autoAvatar, botTemplate, type Bot } from '@harness/core';
+import { Actions, RuntimeProvider } from '../state/app.js';
+import { Store } from '../state/store.js';
+import { FixtureTransport } from '../client/fixtures.js';
+import { LOB_STATE_IMAGES, LobMascot, faceImage } from './avatars.js';
 import { BotSigil, monogram } from './Sigil.js';
+import { AvatarPicker } from './AvatarPicker.js';
 
-const css = (f: string): string => readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8');
+const here = (f: string): string => fileURLToPath(new URL(f, import.meta.url));
+const css = (f: string): string => readFileSync(here(f), 'utf8');
+const PUBLIC = here('../../public');
 
-describe('Lob, in a colour per agent', () => {
-  it('has a style and a token, in every theme, for every colour core lists', () => {
-    const sigil = css('./sigil.css');
-    const tokens = css('../styles/tokens.css');
-    for (const a of STOCK_AVATARS) {
-      expect(sigil, a.id).toContain(`.lob--${a.id} { --lob: var(--lob-${a.id}); }`);
-      expect(tokens.match(new RegExp(`--lob-${a.id}:`, 'g'))?.length, a.id).toBe(4);
+function bot(patch: Partial<Bot> = {}): Bot {
+  return {
+    id: 'bot_a',
+    workspaceId: 'ws',
+    name: 'Ada',
+    role: 'writes things',
+    systemPrompt: '',
+    profileMd: '',
+    modelPolicy: { primary: 'claude-sonnet-5', light: 'gpt-5.6-luna' },
+    connectorIds: [],
+    skillIds: [],
+    approvalPolicy: 'ask_on_write',
+    budgetUsd: 20,
+    repoId: null,
+    billTo: null,
+    avatar: null,
+    archived: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ...patch,
+  };
+}
+
+/** A face as the app draws it: the bot read from the app state by id. */
+function face(b: Bot, props: { size?: number; name?: string } = {}): string {
+  const store = new Store();
+  const transport = new FixtureTransport();
+  store.set({ bots: [b] });
+  return renderToStaticMarkup(
+    <RuntimeProvider runtime={{ store, actions: new Actions(store, transport), transport }}>
+      <BotSigil id={b.id} name={props.name ?? b.name} size={props.size ?? 22} />
+    </RuntimeProvider>,
+  );
+}
+
+const faceOf = (html: string): string | undefined => /data-face="([a-z]+)"/.exec(html)?.[1];
+
+describe('the Lob-family pictures', () => {
+  it('has a 128px picture for every face, and 256px for the ones Lob wears big', () => {
+    for (const t of LOB_TIPS) {
+      expect(existsSync(join(PUBLIC, 'avatars/tips', `${t.id}.webp`)), t.id).toBe(true);
+      expect(existsSync(join(PUBLIC, 'avatars/tips', `${t.id}@2x.webp`)), t.id).toBe(true);
+    }
+    for (const j of LOB_JOBS) expect(existsSync(join(PUBLIC, 'avatars/jobs', `${j.id}.webp`)), j.id).toBe(true);
+    for (const s of LOB_STATE_IMAGES) {
+      expect(existsSync(join(PUBLIC, 'avatars/states', `${s}.webp`)), s).toBe(true);
+      expect(existsSync(join(PUBLIC, 'avatars/states', `${s}@2x.webp`)), s).toBe(true);
+    }
+    // Every path the component writes is one of those files.
+    for (const id of [...LOB_TIPS, ...LOB_JOBS].map((f) => f.id)) {
+      expect(existsSync(join(PUBLIC, faceImage(id).src)), id).toBe(true);
     }
   });
 
-  it('gives an agent with no picture the colour its id lands on', () => {
-    const html = renderToStaticMarkup(<BotSigil id="bot_triage" name="Inbox triage" />);
-    expect(html).toContain('sigil--lob');
-    expect(html).toContain(`lob--${autoAvatar('bot_triage')}`);
-    expect(html).not.toContain('>I<');
-  });
-
-  it('draws a picked colour, and maps keys from every earlier set to a colour', () => {
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" avatar="stock:mint" />)).toContain('data-colour="mint"');
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" avatar="stock:robot" />)).toContain('data-colour="slate"');
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" avatar="stock:round-1" />)).toContain('data-colour="teal"');
-  });
-
-  it('is one character: one body, two eyes, no mouth, no colour inline', () => {
-    for (const a of STOCK_AVATARS) {
-      const html = renderToStaticMarkup(<BotSigil id="x" avatar={`stock:${a.id}`} size={48} />);
-      expect(html.match(/class="lob-body"/g)?.length, a.id).toBe(1);
-      expect(html.match(/class="lob-eye"/g)?.length, a.id).toBe(2);
-      expect(html).not.toMatch(/#[0-9a-f]{3,6}/i);
+  it('stays small: under 400KB together', () => {
+    let total = 0;
+    for (const dir of ['tips', 'jobs', 'states']) {
+      for (const f of readdirSync(join(PUBLIC, 'avatars', dir))) total += statSync(join(PUBLIC, 'avatars', dir, f)).size;
     }
+    expect(total).toBeLessThan(400 * 1024);
   });
 
-  it('draws no ring: status is the dot beside the name, not a border', () => {
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" />)).not.toContain('data-state');
+  it('leaves the app icon and the brand mark alone', () => {
+    expect(existsSync(join(PUBLIC, 'icon.png'))).toBe(true);
+    expect(existsSync(join(PUBLIC, 'brand/lobbot-mark-128.png'))).toBe(true);
+  });
+});
+
+describe('an agent’s face', () => {
+  it('is Lob with the tip its id lands on, a fixed square that cannot shift as it loads', () => {
+    const html = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" size={22} />);
+    expect(faceOf(html)).toBe(autoAvatar('bot_a'));
+    expect(html).toContain('style="width:22px;height:22px"');
+    expect(html).toContain('width="22" height="22"');
+    expect(html).toContain(`src="/avatars/tips/${autoAvatar('bot_a')}.webp"`);
+    // Crisp at 2x: the browser picks the 256px picture when it needs it.
+    expect(html).toMatch(/srcSet="[^"]*128w, [^"]*@2x\.webp 256w" sizes="22px"/);
+    expect(html).toContain('aria-label="Ada"');
   });
 
-  /*
-   * 2026-11-01: the orb is gone and Lob's eyes say what an agent is doing.
-   * The state is an attribute the CSS moves; a stuck face is drawn flat.
-   */
-  it('says a state by the eyes alone, with the words for assistive tech', () => {
-    const working = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" state="working" />);
-    expect(working).toContain('data-lob="working"');
-    expect(working).toContain('aria-label="Ada, working"');
-    expect(working.match(/class="lob-eye"/g)?.length).toBe(2);
-    const waiting = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" state="waiting" />);
-    expect(waiting).toContain('aria-label="Ada, waiting on you"');
-    const stuck = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" state="stuck" />);
-    expect(stuck).toContain('lob-eyeline');
-    expect(stuck).not.toContain('class="lob-eye"');
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" />)).not.toContain('data-lob');
+  it('is the same face everywhere for the same agent, and survives a rename', () => {
+    const a = face(bot());
+    const b = face(bot({ name: 'Grace' }));
+    expect(faceOf(a)).toBe(faceOf(b));
+    expect(faceOf(face(bot(), { size: 40 }))).toBe(faceOf(a));
+    expect(faceOf(renderToStaticMarkup(<BotSigil id="bot_a" name="Someone else" />))).toBe(faceOf(a));
   });
 
-  it('gives an uploaded picture a band of eyes for its state, inside its own frame', () => {
-    const png = `data:image/png;base64,${btoa('\x89PNG\r\n\x1a\n')}`;
-    const html = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" avatar={png} state="working" />);
-    expect(html).toContain('<img');
-    expect(html).toContain('class="lob-eyesband" data-lob="working"');
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" avatar={png} />)).not.toContain('lob-eyesband');
+  it('wears what the person picked, an old colour mapped onto its tip', () => {
+    expect(faceOf(face(bot({ avatar: 'stock:heart' })))).toBe('heart');
+    expect(faceOf(face(bot({ avatar: 'stock:blue' })))).toBe('star');
   });
 
-  it('moves calmly: transform only, on loop tokens, still under reduced motion, never gold', () => {
-    const sigil = css('./sigil.css').replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const kf of ['lob-glance', 'lob-blink', 'lob-bob', 'lob-idle']) {
-      const body = new RegExp(`@keyframes ${kf} \\{([\\s\\S]*?)\\n\\}`).exec(sigil)?.[1] ?? '';
-      expect(body, kf).toMatch(/transform/);
-      expect(body, kf).not.toMatch(/opacity|fill|color/);
+  it('is dressed for the job when a job template made it', () => {
+    expect(faceOf(face(bot({ avatar: 'stock:headset' })))).toBe('headset');
+    expect(faceOf(face(bot({ role: botTemplate('counsel')!.role })))).toBe('glasses');
+    const html = face(bot({ avatar: 'stock:eyeshade' }));
+    expect(html).toContain('src="/avatars/jobs/eyeshade.webp"');
+    // Not by name: an agent called Help Desk with its own role is an ordinary agent.
+    expect(faceOf(face(bot({ name: 'Help Desk', role: 'my own thing' })))).toBe(autoAvatar('bot_a'));
+  });
+
+  it('never puts Lob on an outside agent: its initials on a plain tile', () => {
+    for (const model of ['acp:claude-code', 'acp:codex', 'acp:some-new-agent']) {
+      const html = face(bot({ name: 'Claude Code', modelPolicy: { primary: model, light: 'gpt-5.6-luna' }, avatar: 'stock:star' }));
+      expect(html).toContain('sigil--outside');
+      expect(html).not.toContain('/avatars/');
+      expect(html).toContain('>CC<');
     }
-    expect(sigil).toMatch(/animation: lob-glance var\(--loop-glance\)/);
-    expect(sigil).toMatch(/animation: lob-blink var\(--loop-blink\)/);
-    const reduced = sigil.slice(sigil.indexOf('@media (prefers-reduced-motion: reduce) {\n  [data-lob'));
-    expect(reduced).toMatch(/\[data-lob='working'\] \.lob-eyes[\s\S]*?animation: none;\s*transform: translate/);
-    expect(reduced).toMatch(/\[data-lob='waiting'\] \.lob-eyes\s*\{\s*animation: none/);
-    expect(sigil).toMatch(/animation: lob-idle var\(--loop-idle\)/);
-    expect(sigil).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\[data-lively\] \.lob-eyes\s*\{\s*animation: none/);
-    expect(sigil).not.toMatch(/--yes|d9b779/i);
+    expect(face(bot({ name: 'Codex', modelPolicy: { primary: 'acp:codex', light: 'x' } }), { size: 14 })).toContain('>C<');
+    const tile = css('./sigil.css').slice(css('./sigil.css').indexOf('.sigil--letters {'));
+    expect(tile).toMatch(/background: var\(--surface-active\)/);
+    expect(tile).toMatch(/font-family: var\(--font\)/);
   });
 
-  it('has a little idle life from 28px only, so lists stay calm', () => {
-    expect(renderToStaticMarkup(<LobMascot size={28} label="" />)).toContain('data-lively=""');
-    expect(renderToStaticMarkup(<LobMascot size={24} label="" />)).not.toContain('data-lively');
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" size={40} />)).toContain('data-lively=""');
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" size={20} />)).not.toContain('data-lively');
-  });
-
-  it('has a neutral Lob for the app itself, in every theme', () => {
-    expect(css('./sigil.css')).toContain('.lob--neutral { --lob: var(--lob-neutral); }');
-    expect(css('../styles/tokens.css').match(/--lob-neutral:/g)?.length).toBe(4);
-    expect(renderToStaticMarkup(<LobMascot size={16} colour="neutral" state="waiting" label="" />)).toContain('lob--neutral is-small');
-  });
-
-  it('drops the glints and highlight at small sizes', () => {
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" size={14} />)).toContain('is-small');
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" size={48} />)).not.toContain('is-small');
-  });
-
-  it('draws the mascot alone in four expressions, all by the eyes', () => {
-    const def = renderToStaticMarkup(<LobMascot />);
-    const working = renderToStaticMarkup(<LobMascot expression="working" />);
-    const happy = renderToStaticMarkup(<LobMascot expression="happy" />);
-    const stuck = renderToStaticMarkup(<LobMascot expression="stuck" />);
-    expect(def).toContain('aria-label="Lob, the Lobstack mascot"');
-    expect(new Set([def, working, happy, stuck]).size).toBe(4);
-    expect(happy).toContain('lob-eyeline');
-    expect(renderToStaticMarkup(<LobMascot label="" />)).toContain('aria-hidden="true"');
-  });
-
-  it('shows an uploaded image, and the default colour for anything it cannot read', () => {
+  it('shows an uploaded image, and the default face for anything it cannot read', () => {
     const png = `data:image/png;base64,${btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))}`;
-    expect(renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" avatar={png} />)).toContain('<img');
+    expect(renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" avatar={png} />)).toContain(`src="${png}"`);
     const junk = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" avatar="AB" />);
-    expect(junk).not.toContain('<img');
-    expect(junk).toContain(`data-colour="${autoAvatar('bot_a')}"`);
+    expect(faceOf(junk)).toBe(autoAvatar('bot_a'));
   });
 
-  it('is a neutral placeholder with no id and no picture', () => {
+  it('says a state with the sidebar’s presence dot and the words, never by changing the face', () => {
+    const still = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" />);
+    expect(still).not.toContain('data-lob');
+    expect(still).not.toContain('sigil__pip');
+    for (const [state, pip, words] of [
+      ['working', 'working', 'working'],
+      ['waiting', 'needs_you', 'waiting on you'],
+      ['stuck', 'stuck', 'stuck'],
+    ] as const) {
+      const html = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" state={state} />);
+      expect(html).toContain(`data-lob="${state}"`);
+      expect(html).toContain(`class="sigil__pip pip pip--${pip}"`);
+      expect(html).toContain(`aria-label="Ada, ${words}"`);
+      expect(faceOf(html)).toBe(faceOf(still));
+    }
+  });
+
+  it('keeps status colours to their meanings: no gold, no red, no colour literal', () => {
+    const sigil = css('./sigil.css');
+    expect(sigil).not.toMatch(/--yes|--danger|--warn/);
+    expect(sigil.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+  });
+
+  it('is a neutral placeholder with nothing to go on, and falls back to the name with no id', () => {
     expect(renderToStaticMarkup(<BotSigil />)).toContain('sigil--blank');
+    expect(faceOf(renderToStaticMarkup(<BotSigil name="Ada" />))).toBeTruthy();
   });
 
   it('renders outside the app without a runtime', () => {
@@ -134,5 +172,63 @@ describe('Lob, in a colour per agent', () => {
   it('keeps the letter for when a picture fails', () => {
     expect(monogram('  ✦ ')).toBeNull();
     expect(monogram('Ünder')).toBe('Ü');
+  });
+});
+
+describe('Lob himself', () => {
+  it('has a picture for each state, by the eyes: working, waiting on you, idle, done', () => {
+    const working = renderToStaticMarkup(<LobMascot state="working" />);
+    const waiting = renderToStaticMarkup(<LobMascot state="waiting" />);
+    const idle = renderToStaticMarkup(<LobMascot expression="idle" />);
+    const done = renderToStaticMarkup(<LobMascot expression="happy" />);
+    expect(working).toContain('/avatars/states/working.webp');
+    expect(waiting).toContain('/avatars/states/waiting-on-you.webp');
+    expect(idle).toContain('/avatars/states/idle.webp');
+    expect(done).toContain('/avatars/states/done.webp');
+    // Stuck is never red: he rests, and the words say it.
+    expect(renderToStaticMarkup(<LobMascot state="stuck" />)).toContain('/avatars/states/idle.webp');
+  });
+
+  it('is the teal sphere at rest, or a teammate’s tip on the welcome', () => {
+    const def = renderToStaticMarkup(<LobMascot />);
+    expect(def).toContain('aria-label="Lob, the Lobstack mascot"');
+    expect(def).toContain('/avatars/tips/sphere.webp');
+    expect(renderToStaticMarkup(<LobMascot face="star" />)).toContain('/avatars/tips/star.webp');
+    expect(renderToStaticMarkup(<LobMascot label="" />)).toContain('aria-hidden="true"');
+  });
+});
+
+describe('the picture picker', () => {
+  const pick = (props: Partial<Parameters<typeof AvatarPicker>[0]> = {}): string =>
+    renderToStaticMarkup(<AvatarPicker botId="bot_a" name="Ada" value={null} onChange={() => undefined} {...props} />);
+
+  it('offers the twelve tips, the automatic one as Automatic, and no job faces', () => {
+    const html = pick();
+    const faces = [...html.matchAll(/data-face="([a-z]+)"/g)].map((m) => m[1]);
+    expect(faces).toHaveLength(12);
+    expect(new Set(faces).size).toBe(12);
+    expect(faces[0]).toBe(autoAvatar('bot_a'));
+    expect(faces.some((f) => LOB_JOBS.some((j) => j.id === f))).toBe(false);
+  });
+
+  it('shows a template agent its job as Automatic, and keeps a stamped job when the role changed', () => {
+    const auto = pick({ role: botTemplate('help-desk')!.role });
+    expect([...auto.matchAll(/data-face="([a-z]+)"/g)][0]![1]).toBe('headset');
+    const kept = pick({ value: 'stock:headset', role: 'something else now' });
+    expect(kept).toMatch(/aria-checked="true" aria-label="Headset"/);
+  });
+
+  it('offers an outside agent only its letters or an image of its own', () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    store.set({ bots: [bot({ name: 'Codex', modelPolicy: { primary: 'acp:codex', light: 'x' } })] });
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions: new Actions(store, transport), transport }}>
+        <AvatarPicker botId="bot_a" name="Codex" outside value={null} onChange={() => undefined} />
+      </RuntimeProvider>,
+    );
+    expect(html).not.toContain('/avatars/');
+    expect(html).toContain('sigil--outside');
+    expect(html).toContain('Upload');
   });
 });

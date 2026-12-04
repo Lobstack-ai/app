@@ -1,6 +1,7 @@
 {
-  "version": 12,
+  "version": 13,
   "methods": [
+    "account.get",
     "approval.decide",
     "approval.history",
     "approval.list",
@@ -60,6 +61,9 @@
     "connector.signInOptions",
     "connector.test",
     "connector.update",
+    "devices.list",
+    "devices.rename",
+    "devices.revoke",
     "document.docx",
     "feedback.thumb",
     "firstAnswer.get",

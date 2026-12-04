@@ -10,11 +10,10 @@ import './channelActivity.css';
  * The team header's live count: the app's own small Lob and "2 agents working".
  *
  * In the top bar beside the breadcrumb, on a team's home, and only while
- * something in that team is going. The Lob is `neutral`, no agent's colour,
- * because the count is nobody's in particular; its eyes glance while agents
- * work, and look up when all that is left is waiting on your yes ("1 agent
- * waiting on you"). When the last run ends the eyes come to rest and the chip
- * fades. DMs have no count: there is one agent, and its own face in the
+ * something in that team is going. It is Lob himself, no agent's face,
+ * because the count is nobody's in particular; his eyes are open pills while
+ * agents work, and big and round when all that is left is waiting on your yes
+ * ("1 agent waiting on you"). When the last run ends the chip fades. DMs have no count: there is one agent, and its own face in the
  * sidebar says what it is doing.
  */
 export function ChannelActivity(): JSX.Element | null {
@@ -90,7 +89,7 @@ function Count({ channelId }: { channelId: Id }): JSX.Element | null {
   if ((!live && !settling) || !words) return null;
   return (
     <span className={`chact${live ? '' : ' is-settling'}`} role="status">
-      <LobMascot size={16} colour="neutral" state={live} label="" className="chact__lob" />
+      <LobMascot size={16} state={live} label="" className="chact__lob" />
       <span className="chact__text">{words}</span>
     </span>
   );

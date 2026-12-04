@@ -1,6 +1,7 @@
 {
   "name": "@harness/core",
   "version": "0.11.28",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -12,7 +13,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "relay:vectors": "tsx scripts/relay-vectors.ts"
+    "relay:vectors": "tsx scripts/relay-vectors.ts",
+    "sync:vectors": "tsx scripts/sync-vectors.ts"
   },
   "dependencies": {
     "zod": "^3.24.1"

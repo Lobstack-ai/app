@@ -49,7 +49,7 @@ describe('Settings › Phone approvals', () => {
     const html = render(<PhoneTab />, base);
     expect(html).toContain('lobstack.ai carries it and can’t read it');
     expect(html).not.toMatch(/sealed|window/i);
-    expect(html).toContain('Manage devices');
+    expect(html).toContain('Phone approvals');
     expect(html).toContain('This computer');
     expect(html).not.toContain('won’t buzz yet');
     expect(html).toContain('Payments show on the phone, but you approve them here.');

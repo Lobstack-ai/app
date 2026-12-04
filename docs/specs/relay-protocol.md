@@ -1,6 +1,6 @@
 # Relay protocol v1: approve from your phone
 
-The wire contract for [phone-approvals.md](phone-approvals.md). Three parts build to it:
+The wire contract for approving from your phone: a Lobstack computer sends an approval card, sealed end to end, through lobstack.ai to a paired phone, and the phone's signed answer comes back the same way. Three parts build to it:
 
 - **Shared crypto:** `packages/core/src/relay/protocol.ts`, exported from `@harness/core`. It is one file with no imports. The website copies it verbatim, together with `vectors.json` and the vector test.
 - **Website:** the lobstack repo (Next.js 16, Supabase, Vercel). It holds the tables, `/api/relay/*`, the `/approve` pages, Web Push and the purge cron.
@@ -112,7 +112,7 @@ The phone window is one of `15m`, **`1h` (the default)**, `4h` or `run`. `relayE
 
 ## 3. Tables (Supabase / Postgres)
 
-Write one migration under `supabase/migrations/`, for example `2026MMDD_relay.sql`. Follow the repo's naming and `applied-migrations.json` rules. Brandon applies it.
+Write one migration under `supabase/migrations/`, for example `2026MMDD_relay.sql`. Follow the repo's naming and `applied-migrations.json` rules. The Lobstack team applies it.
 
 **RLS:** every table has RLS enabled, no policies, and `revoke all … from anon, authenticated`. Only the service role, meaning our API routes, touches them. The phone reads everything through `/api/relay/phone/*`.
 
@@ -369,7 +369,7 @@ After 15 minutes every step answers `410 expired` (a claimed slot can still be c
    - A card with **`truncated`** says so, and Approve needs a second tap.
 6. On a tap, the phone runs `createSignedDecision(sign, {…, cardDigest: digest})`. For Deny it first seals the reason with `sealReason`. Then it posts `POST /api/relay/phone/decisions`. The screen shows "Sent…".
 7. The daemon receives the decision and runs `acceptDecision`.
-   - If it passes: `openReason` if there is one, then `decideApproval(approvalId, decision, feedback, via: "phone:<phoneId>")`. The trail reads "Approved from Brandon's iPhone". Then ack `applied`.
+   - If it passes: `openReason` if there is one, then `decideApproval(approvalId, decision, feedback, via: "phone:<phoneId>")`. The trail reads "Approved from Sam's iPhone". Then ack `applied`.
    - If it fails: ack `rejected` with the reason code.
    - Either way the `decisionId` is marked as seen.
 8. The phone polls `GET /api/relay/phone/cards/{id}` every 2 s for up to 60 s and shows "Done ✓". Otherwise it shows the plain meaning of the reason: `not_pending` means "Already decided on your computer", `expired` means "Expired", and `payment_needs_desktop` means "Payments are approved on your computer".
@@ -422,3 +422,4 @@ Changing the `/approve` page's code is the remaining risk named in the spec. Pay
 - A v2 changes all of them and ships new vectors.
 - Additive changes keep v1. The typed code (2026-10, app 0.11.5) added an optional request field, an optional response field, two routes and new vectors, and changed none of the old ones: a 0.11.4 app sends `{}` and pairs by QR as before, and a new app against an older site gets no `shortCode` and shows the QR code alone.
 - Any change to `protocol.ts` that changes a vector is a wire change. Run `pnpm --filter @harness/core relay:vectors`, and copy the new `protocol.ts` and `vectors.json` to the website in the same release.
+- Account sync (`sync/crypto.ts`, [account-sync-crypto.md](account-sync-crypto.md)) builds on `protocol.ts` and is copied to the website the same way. After a relay change, also run `pnpm --filter @harness/core sync:vectors`.

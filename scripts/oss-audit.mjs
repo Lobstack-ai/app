@@ -10,7 +10,7 @@
  *   node scripts/oss-audit.mjs           # summary; exit 1 on a new problem
  *   node scripts/oss-audit.mjs --list    # every runtime package, by licence
  *   node scripts/oss-audit.mjs --dev     # also report (never fail on) dev-only packages
- *   node scripts/oss-audit.mjs --json    # machine-readable
+ *   node scripts/oss-audit.mjs --json    # machine-readable (third-party-licenses.mjs reads this)
  *   node scripts/oss-audit.mjs --quiet   # one line, for verify.mjs
  *
  * **No network.** It reads node_modules and nothing else, so it needs an
@@ -33,7 +33,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -386,7 +386,9 @@ function main() {
   for (const r of results) (byLicence[r.label] ??= []).push(`${r.name}@${r.version}`);
 
   if (JSON_OUT) {
-    const strip = ({ dir, ...rest }) => rest;
+    // `path` (the package's directory, relative to the repo) is what
+    // third-party-licenses.mjs reads each package's own licence file from.
+    const strip = ({ dir, ...rest }) => ({ ...rest, path: relative(ROOT, dir).split(sep).join('/') });
     console.log(
       JSON.stringify(
         { runtime: results.map(strip), dev: dev?.map(strip) ?? null, fonts, adapters, missing: runtime.missing, failures },

@@ -225,31 +225,12 @@
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
 
-  /* --- Lob, the agent mascot (2026-10-31) ---------------------------
-     Every agent is the same character in a colour of its own, drawn
-     straight on the UI with no tile. Eleven colours, saturated and far
-     apart, because colour is the only thing that tells two agents apart.
-     No red (errors) and no gold (a person's yes); apricot is the one warm
-     hue and calm.test.ts allows exactly it. Light is tuned separately: the
-     same hues, deeper, so the body holds against white and the dark eyes
-     still read.                                                       */
-  --lob-eye: #0b0d12;
-  --lob-shine: #ffffff;
-  --lob-blue: #6f95f7;
-  --lob-teal: #1fa8ac;
-  --lob-violet: #a083f5;
-  --lob-apricot: #f39a54;
-  --lob-sky: #5ec0f0;
-  --lob-magenta: #e070d4;
-  --lob-indigo: #7f80f3;
-  --lob-mint: #5ce0cc;
-  --lob-purple: #c47ae6;
-  --lob-pink: #f07ac4;
-  --lob-slate: #9aa6bd;
-  /* The app's own Lob, where a state is nobody's in particular ("2 agents
-     working", an approval waiting): no agent's colour, so it is never
-     mistaken for one. Pale on dark; a mid grey on light. */
-  --lob-neutral: #d6d8de;
+  /* --- Lob, the agent mascot (2026-12-02) ---------------------------
+     Lob's heads are pictures (public/avatars) whose colours are the art,
+     not tokens. The one thing the theme decides is whether the round dark
+     visor disc gets a hairline edge (sigil.css): on the light ground it
+     needs one to sit on, on the dark ground it does not. 0 or 1.       */
+  --lob-rim: 0;
 
   /* --- type ---------------------------------------------------------
      One sans carries the interface. Mono appears ONLY where the content
@@ -367,14 +348,6 @@
   --loop-sweep: 2s;
   --loop-dots: 1.4s;
   --loop-spin: 800ms;
-  /* Lob's states (sigil.css): a working agent's eyes glance aside and back
-     once a cycle; a waiting one blinks once a cycle. Slower than a pulse,
-     because a face that moves fast reads as nervous, not busy. */
-  --loop-glance: 3.6s;
-  --loop-blink: 5.2s;
-  /* An idle Lob from 28px (sigil.css): one glance and one blink a cycle,
-     long enough that a screen of them never moves in step or feels busy. */
-  --loop-idle: 9.4s;
   /* On-screen movement that starts and stops of its own accord (Lob's eyes). */
   --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
   /* Something that has just finished, calming and then leaving: the team's
@@ -528,20 +501,7 @@
     --agent-mark-2: #8b8b92;
     --agent-ring: #0f0f10;
 
-    --lob-eye: #10131a;
-    --lob-shine: #ffffff;
-    --lob-blue: #3b6fe0;
-    --lob-teal: #0b7f86;
-    --lob-violet: #7a55e0;
-    --lob-apricot: #e57a26;
-    --lob-sky: #1f97d4;
-    --lob-magenta: #c23cb3;
-    --lob-indigo: #5552d6;
-    --lob-mint: #19b8a3;
-    --lob-purple: #9b44cc;
-    --lob-pink: #d6449f;
-    --lob-slate: #5d6a85;
-    --lob-neutral: #8e939e;
+    --lob-rim: 1;
 
     --overlay: rgba(24, 24, 32, 0.42);
 
@@ -634,20 +594,7 @@
   --agent-mark-2: #8b8b92;
   --agent-ring: #0f0f10;
 
-  --lob-eye: #10131a;
-  --lob-shine: #ffffff;
-  --lob-blue: #3b6fe0;
-  --lob-teal: #0b7f86;
-  --lob-violet: #7a55e0;
-  --lob-apricot: #e57a26;
-  --lob-sky: #1f97d4;
-  --lob-magenta: #c23cb3;
-  --lob-indigo: #5552d6;
-  --lob-mint: #19b8a3;
-  --lob-purple: #9b44cc;
-  --lob-pink: #d6449f;
-  --lob-slate: #5d6a85;
-  --lob-neutral: #8e939e;
+  --lob-rim: 1;
 
   --overlay: rgba(24, 24, 32, 0.42);
 
@@ -747,20 +694,7 @@
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
 
-  --lob-eye: #0b0d12;
-  --lob-shine: #ffffff;
-  --lob-blue: #6f95f7;
-  --lob-teal: #1fa8ac;
-  --lob-violet: #a083f5;
-  --lob-apricot: #f39a54;
-  --lob-sky: #5ec0f0;
-  --lob-magenta: #e070d4;
-  --lob-indigo: #7f80f3;
-  --lob-mint: #5ce0cc;
-  --lob-purple: #c47ae6;
-  --lob-pink: #f07ac4;
-  --lob-slate: #9aa6bd;
-  --lob-neutral: #d6d8de;
+  --lob-rim: 0;
 
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */

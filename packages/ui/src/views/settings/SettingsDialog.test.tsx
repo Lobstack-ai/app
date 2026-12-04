@@ -20,7 +20,7 @@ async function booted() {
 }
 
 describe('Settings, as a dialog', () => {
-  it('is a modal dialog with a name, the eight parts with icons, and a close button', () => {
+  it('is a modal dialog with a name, the nine parts with icons, and a close button', () => {
     const html = renderToStaticMarkup(
       <SettingsDialog open={{ section: 'vault' }} onPick={() => undefined} onClose={() => undefined}>
         <p>body</p>
@@ -31,7 +31,7 @@ describe('Settings, as a dialog', () => {
     expect(html).toContain('aria-label="Settings"');
     expect(html).toContain('aria-label="Close settings"');
     const tabs = [...html.matchAll(/class="sx__tab[^"]*"[^>]*>(.*?)<\/button>/g)];
-    expect(tabs).toHaveLength(8);
+    expect(tabs).toHaveLength(9);
     for (const t of tabs) expect(t[1]).toContain('<svg');
     expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual([
       'General',
@@ -40,6 +40,7 @@ describe('Settings, as a dialog', () => {
       'Permissions',
       'Vault',
       'Computer',
+      'Devices',
       'Sharing',
       'Updates',
     ]);
@@ -161,5 +162,19 @@ describe('Updates', () => {
     expect(updateLine({ kind: 'current' }, true)).toBe('You are on the latest version.');
     expect(updateLine({ kind: 'restart' }, true)).toBe('Installed. Close and reopen the app to finish.');
     expect(updateLine({ kind: 'failed', phase: 'downloading', message: 'offline' }, true)).toBe('Could not download the update: offline');
+  });
+
+  it('links to the open-source licences the build ships, once, under the version card', async () => {
+    const { store, actions, transport } = await booted();
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <SettingsSectionView section="updates" />
+      </RuntimeProvider>,
+    );
+    const links = [...html.matchAll(/<a [^>]*href="\/THIRD_PARTY_LICENSES\.txt"[^>]*>([^<]*)<\/a>/g)];
+    expect(links).toHaveLength(1);
+    expect(links[0]![1]).toBe('Open-source licences');
+    expect(links[0]![0]).toContain('class="linkish"');
+    expect(html).toMatch(/<p class="sx-note"><a [^>]*THIRD_PARTY_LICENSES/);
   });
 });

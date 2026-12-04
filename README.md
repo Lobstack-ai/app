@@ -67,8 +67,7 @@ Read this before anything else.
   on lobstack.ai for your team, and keys, conversations and memory stay on each
   person's computer.
 
-What changed in each version is in the `RELEASE_NOTES_v*.md` files at the root
-of this repository, and on [lobstack.ai/docs/changelog](https://www.lobstack.ai/docs/changelog).
+What changed in each version is in [`release-notes/`](release-notes/), and on [lobstack.ai/docs/changelog](https://www.lobstack.ai/docs/changelog).
 
 ---
 
@@ -964,20 +963,31 @@ default, early, and macOS and Windows only.
 
 ## License
 
-Proprietary, all rights reserved. See [LICENSE](./LICENSE). The
-Lobstack app is not open source: you may read this repository, but using,
-copying, changing or redistributing the code needs Lobstack's written
-permission. Using the app you
-download from lobstack.ai is covered by the [Terms of
-Service](https://www.lobstack.ai/terms). Third-party packages keep their own
-licences.
+Lobstack is open source under the [Apache License 2.0](./LICENSE). See
+[NOTICE](./NOTICE). You may use, change and redistribute it, commercially
+too, on the licence's terms.
 
-Versions up to and including 0.11.3 were published under Apache-2.0, and copies
-taken under that licence keep it. The change applies from this commit on.
+**One component is not covered: the GitHub Copilot CLI.** `@github/copilot`
+and its platform packages are © GitHub, under the GitHub Copilot CLI License,
+and not under this project's licence. The installers don't bundle it; the app
+finds the copy you install yourself. When it is redistributed (the Docker image
+does), it goes unmodified with its own `LICENSE.md`. The SDK the app imports,
+`@github/copilot-sdk`, is MIT. Using it needs your own GitHub account and
+Copilot subscription, under GitHub's terms; running a commercial service on
+other people's subscriptions is a separate GitHub service-terms question (see
+"Three ways to run your agents" above).
 
-The license covers *this* code. `@github/copilot-sdk` is MIT, but its **service** terms
-are separate and unresolved — read "Three ways to run your agents" above before shipping
-anything commercially on other people's Copilot subscriptions.
+Every other third-party package keeps its own licence.
+[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) lists material copied into
+this repository, and `node scripts/oss-audit.mjs` lists the packages by licence.
+
+**The name and the logo are not licensed.** Apache-2.0 doesn't grant
+trademark rights. "Lobstack" and the L mark are Lobstack's trademarks; a fork
+must ship under its own name and icons. [TRADEMARKS.md](./TRADEMARKS.md) says
+what is fine ("based on Lobstack" is) and what to change.
+
+Contributions are welcome under the same licence, signed off with the
+[Developer Certificate of Origin](./CONTRIBUTING.md#sign-off-dco).
 
 ---
 
@@ -986,4 +996,4 @@ anything commercially on other people's Copilot subscriptions.
 - [lobstack.ai](https://www.lobstack.ai)
 - [Download the app](https://www.lobstack.ai/download)
 - [Docs](https://www.lobstack.ai/docs) · [App docs](https://www.lobstack.ai/docs/app) · [Changelog](https://www.lobstack.ai/docs/changelog)
-- [Threat model](docs/THREAT-MODEL.md) · [Security policy](SECURITY.md)
+- [Threat model](docs/THREAT-MODEL.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)

@@ -24,7 +24,20 @@ When you copy code from another project:
 - Licence: MIT
 - Reference commit: `0f602c5` (the one the agent-OS plan was read against)
 
-**Files in this repository holding Hermes Agent code: none yet.**
+**Files in this repository holding Hermes Agent code: none.**
+
+Checked on 2026-12-02 by searching the whole tree for Hermes and Nous Research
+and reading every hit. The mentions are of two kinds, and neither is copied
+code:
+
+- Hermes Agent as one of the outside agents Lobstack can run over ACP
+  (`packages/runtime/src/acpAgents.ts` holds its catalogue entry, with the
+  launch command from Hermes' own documentation, and other files name it in
+  comments and UI text). That's running Hermes as a separate program, not
+  copying it.
+- `packages/server/src/checkpoints.ts`, Undo for the files an agent changed,
+  takes the idea of Hermes' checkpoints and implements it independently in
+  TypeScript on git. No Hermes code was copied or translated.
 
 The agent-OS plan (2026-11-22) ports ideas from Hermes Agent into this
 codebase's TypeScript. That includes the ACP adapter, the API server's run
