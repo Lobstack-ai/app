@@ -34,7 +34,9 @@ git tag v0.2.0 && git push --tags
 The tag push builds on Windows, macOS and Linux, checks that the tag matches
 `tauri.conf.json`, runs `pnpm verify --phase=pkg`, and opens a **draft** release
 with the artifacts attached. Draft, because somebody should install one before
-the world can.
+the world can. The release body is `release-notes/vX.Y.Z.md` when that file is
+in the tagged commit, and GitHub's generated notes when it isn't, so write it in
+the version-bump PR.
 
 **Rehearse first, and mean it.** `publish` has `needs: build`, so one failing
 platform means no release at all — not a partial one. That is exactly how v0.1.0

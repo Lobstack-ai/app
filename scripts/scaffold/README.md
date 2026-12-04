@@ -39,8 +39,7 @@ sagebot\
     docs\PRODUCTION.md      what is left before this is shippable
     docs\THREAT-MODEL.md    what the app can reach, and what it cannot
     docs\RELEASING.md       certificates, signing, updates
-    docs\flows\             screenshots of every UX flow
-    START-HERE.md           the long version of this page
+    CONTRIBUTING.md         the long version of this page (Windows section)
 ```
 
 Your data — the workspace database, the encrypted connector vault, engine

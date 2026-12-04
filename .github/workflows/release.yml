@@ -92,7 +92,7 @@ jobs:
             # does not. `--generate-notes` lists merged pull requests, which
             # describes the work to whoever did it and describes nothing at all
             # to somebody deciding whether to install this.
-            NOTES="RELEASE_NOTES_${TAG}.md"
+            NOTES="release-notes/${TAG}.md"
             if [ -f "$NOTES" ]; then
               gh release create "$TAG" --draft --notes-file "$NOTES" --title "Lobstack ${TAG#v}"
               echo "  opened draft release $TAG with $NOTES"

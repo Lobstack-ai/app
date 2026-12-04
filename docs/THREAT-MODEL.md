@@ -52,7 +52,7 @@ at something hostile.
   while a card is waiting, and a phone's answer is acted on only after this
   computer checks its signature. lobstack.ai sees that a card is waiting, its
   size, and whether the answer was approve or deny. Payments can't be approved
-  from the phone. docs/specs/phone-approvals.md has the rest.
+  from the phone. docs/specs/relay-protocol.md has the wire contract.
 - **A report, only when you press Send report**, and only after you have seen
   it: the app's version, your system and processor, the engine's name, what
   failed with its error and stack, the last 200 lines of the daemon log, and a

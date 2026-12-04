@@ -1,10 +1,10 @@
 # Spec: Shared workspaces — the sync wire contract
 
-Status: built 2026-09-30 (site branch claude/shared-bots, app branch claude/shared-bots-app) · 2026-09-29 · follows [shared-workspaces.md](./shared-workspaces.md) (approved)
+Status: built 2026-09-30. Shared workspaces put a team's agents, skills, knowledge page and schedules on lobstack.ai; keys, conversations and memory never leave each person's computer.
 
 This is what the website (lobstack repo: Next.js 16, Supabase, Vercel) and the app's sync engine (packages/server) both build against. The item format already exists in the app: `packages/core/src/packs.ts` (`packItemSchema`, format `lobstackPack: 1`). The rule that nothing shared can make a bot on your machine ask less already exists too: `planUpdate`, `planCreate` and `applyPack`. Nothing on the server applies that rule. The receiving app applies it, every time.
 
-Out of scope here: conversations, runs, approvals, credentials, repos and a bot's notes. They never leave the machine (§4 of the parent spec).
+Out of scope here: conversations, runs, approvals, credentials, repos and a bot's notes. They never leave the machine (they are local by design).
 
 ## 1. Identity
 
@@ -23,13 +23,13 @@ The server works out who is calling like this, with the service-role client:
 
 The key's own `org_id` is **not** used. A device key is minted for whichever org the person approved it in (often their personal org). What counts is the person, and the org the shared workspace belongs to. No new scope is required: device keys carry `inference, usage:read` and keep working.
 
-Open question for Brandon: a key minted in the Console also has `created_by`, so it would act as its creator here too. If that's unwanted, add a `sharing` scope, give it to device keys (`DEVICE_KEY_SCOPES` in src/lib/device-auth.ts), and check it in step 1.
+Open question: a key minted in the Console also has `created_by`, so it would act as its creator here too. If that's unwanted, add a `sharing` scope, give it to device keys (`DEVICE_KEY_SCOPES` in src/lib/device-auth.ts), and check it in step 1.
 
 Wherever this spec says "person", it means `users.id`. `edited_by` columns store it, and responses show `users.name` (falling back to the part of `users.email` before the @).
 
 ## 2. Tables
 
-These go in one new migration, for example `supabase/migrations/20261001_shared_workspaces.sql`. Add it to `repo_files_pending_application` in `supabase/applied-migrations.json` so `check:migrations` passes. Brandon applies it; agents never do.
+These go in one new migration, for example `supabase/migrations/20261001_shared_workspaces.sql`. Add it to `repo_files_pending_application` in `supabase/applied-migrations.json` so `check:migrations` passes. The Lobstack team applies it.
 
 RLS is on and no policies are added. Routes use the service-role client, like every other route here (see 20260911d).
 
@@ -167,7 +167,7 @@ Returns every workspace in every org I'm a member of, where `stopped_at is null`
       "name": "Lobstack Eng",
       "org": { "id": "3a9c…", "name": "Lobstack", "slug": "lobstack" },
       "role": "member",
-      "createdBy": "Brandon",
+      "createdBy": "Sam",
       "createdAt": "2026-09-29T12:00:00.000Z",
       "items": 14,
       "cursor": "48213"
@@ -224,7 +224,7 @@ request
 { "baseVersion": 6, "kind": "bot", "data": { … } }
 
 200
-{ "item": { …the stored item, version 7, editedBy "Brandon"… }, "cursor": "48241" }
+{ "item": { …the stored item, version 7, editedBy "Sam"… }, "cursor": "48241" }
 ```
 
 **Conflict: 409**, with both versions so the app can show "Maaz changed Coder 5 min ago: keep theirs, keep mine, keep both":
@@ -282,7 +282,7 @@ request  { "baseVersion": 8 }
 ```
 
 - Owner or admin only. A member gets **403** `{ "error": "Only an owner or admin can delete shared items." }`.
-- The row stays. On every other machine the delete arrives as a choice: "Brandon deleted Scribe. [Delete here] [Keep it]".
+- The row stays. On every other machine the delete arrives as a choice: "Sam deleted Scribe. [Delete here] [Keep it]".
 - Conflicts work as in §4.4.
 
 ### 4.8 `POST /api/v1/shared/{ws}/leave`
