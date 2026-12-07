@@ -129,6 +129,8 @@ export interface ActResult {
 
 export async function sendTransfer(payments: PaymentService, store: Store, botId: Id, planId: Id, unattended: boolean, deps: ChainDeps = {}): Promise<ActResult> {
   const net = payments.network;
+  /* Read from the vault before the checks, so nothing runs between them and the send; judged below, where it always was. */
+  const account = await payments.account(botId);
   const found = payments.actionable(botId, planId);
   if ('refused' in found) throw new Error(found.refused);
   const p = found.payment;
@@ -138,7 +140,6 @@ export async function sendTransfer(payments: PaymentService, store: Store, botId
     store.payments.setStatus(p.id, 'refused', { verification: v.why });
     throw new Error(v.why);
   }
-  const account = payments.account(botId);
   if (!account || account.address.toLowerCase() !== p.from.toLowerCase()) throw new Error('This agent’s key is not on this computer, so it cannot sign.');
 
   const client = createWalletClient({ account, chain: chainFor(net), transport: transportFor(net, deps) });

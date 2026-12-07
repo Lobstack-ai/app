@@ -78,10 +78,10 @@ describe('the consent signing key', () => {
     const { memoryVault } = await import('./vault.js');
     const { outsideAgentConsentKey } = await import('./outsideAgents.js');
     const v = memoryVault();
-    const k = outsideAgentConsentKey(v);
+    const k = await outsideAgentConsentKey(v);
     expect(k).toHaveLength(32);
-    expect(outsideAgentConsentKey(v).equals(k)).toBe(true);
-    expect(outsideAgentConsentKey(memoryVault()).equals(k)).toBe(false);
+    expect((await outsideAgentConsentKey(v)).equals(k)).toBe(true);
+    expect((await outsideAgentConsentKey(memoryVault())).equals(k)).toBe(false);
   });
 });
 
@@ -89,15 +89,15 @@ describe('the consent signing key', () => {
 describe('round 4', () => {
   it('F3 (T3): a vault that can’t be written doesn’t stop the daemon: a key for this run, and a warning', async () => {
     const { consentKeyOrEphemeral, outsideAgentConsentKey } = await import('./outsideAgents.js');
-    const broken = { get: () => ({}), put: () => { throw new Error('EROFS'); } };
+    const broken = { get: async () => ({}), put: async () => { throw new Error('EROFS'); } };
     // The proof: unguarded, it throws.
-    expect(() => outsideAgentConsentKey(broken)).toThrow('EROFS');
+    await expect(outsideAgentConsentKey(broken)).rejects.toThrow('EROFS');
     const warned: string[] = [];
-    const k = consentKeyOrEphemeral(broken, (m) => warned.push(m));
+    const k = await consentKeyOrEphemeral(broken, (m) => warned.push(m));
     expect(k).toHaveLength(32);
     expect(warned).toEqual(['outside-agent consent key unavailable; remembered approvals are asked again this run']);
     // A fresh one each run, so nothing remembered under a previous one is trusted.
-    expect(consentKeyOrEphemeral(broken, () => {}).equals(k)).toBe(false);
+    expect((await consentKeyOrEphemeral(broken, () => {})).equals(k)).toBe(false);
   });
 
   it('F5: a `.cmd` agent’s sign-in line for PowerShell is the call operator on the program, every argument single-quoted', () => {

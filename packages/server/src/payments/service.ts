@@ -28,6 +28,7 @@ import {
   type SpendVerdict,
 } from '@harness/core';
 import type { Store } from '@harness/store';
+import { serialQueue } from '../serial.js';
 import { rememberSecretForRedaction, type SecretVault } from '../vault.js';
 import { balancesOf, type ChainDeps } from './chain.js';
 
@@ -39,6 +40,8 @@ export const PLAN_ID_RE = /\b(pay_[0-9a-f]{20})\b/;
 
 export class PaymentService {
   readonly network: PaymentNetwork;
+  /** `create`, one at a time: two at once must not each make a key for the same agent (serial.ts). */
+  private readonly serial = serialQueue();
 
   constructor(
     private readonly store: Store,
@@ -63,21 +66,23 @@ export class PaymentService {
   }
 
   /** Give a bot its own wallet, once. A second call returns the first. */
-  create(botId: Id): BotWallet {
-    this.store.bots.require(botId);
-    const existing = this.wallet(botId);
-    if (existing && this.vault.has(this.ref(botId))) return existing;
-    if (existing) throw new Error('This agent has a wallet address but its key is missing from this computer. It cannot pay.');
-    const privateKey = generatePrivateKey();
-    rememberSecretForRedaction(privateKey);
-    const account = privateKeyToAccount(privateKey);
-    this.vault.put(this.ref(botId), { privateKey });
-    return this.store.payments.createWallet({ botId, network: this.network.id, address: account.address, rules: DEFAULT_SPENDING_RULES });
+  create(botId: Id): Promise<BotWallet> {
+    return this.serial(async () => {
+      this.store.bots.require(botId);
+      const existing = this.wallet(botId);
+      if (existing && (await this.vault.has(this.ref(botId)))) return existing;
+      if (existing) throw new Error('This agent has a wallet address but its key is missing from this computer. It cannot pay.');
+      const privateKey = generatePrivateKey();
+      rememberSecretForRedaction(privateKey);
+      const account = privateKeyToAccount(privateKey);
+      await this.vault.put(this.ref(botId), { privateKey });
+      return this.store.payments.createWallet({ botId, network: this.network.id, address: account.address, rules: DEFAULT_SPENDING_RULES });
+    });
   }
 
   /** The signer. Only plan-bound code calls this (transfer.ts, x402.ts). */
-  account(botId: Id): PrivateKeyAccount | null {
-    const key = this.vault.get(this.ref(botId)).privateKey;
+  async account(botId: Id): Promise<PrivateKeyAccount | null> {
+    const key = (await this.vault.get(this.ref(botId))).privateKey;
     if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) return null;
     rememberSecretForRedaction(key);
     return privateKeyToAccount(key as `0x${string}`);

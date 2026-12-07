@@ -163,7 +163,7 @@ import type { ReviewService } from './review.js';
 import type { JobService } from './jobs.js';
 import { systemMemory } from './memory.js';
 import { distilSkill } from './skills-distill.js';
-import { redact, rememberSecretForRedaction, type SecretVault } from './vault.js';
+import { redact, rememberSecretForRedaction, vaultUpdate, type SecretVault } from './vault.js';
 import { PaymentService } from './payments/service.js';
 import {
   ReportSendError,
@@ -1558,7 +1558,7 @@ export const handlers: HandlerMap = {
       }
     }
     const current = p.connectorId ? deps.store.connectors.get(p.connectorId) : undefined;
-    const previous = current?.credentialRef ? readStoredOAuth(deps.vault.get(current.credentialRef)) : null;
+    const previous = current?.credentialRef ? readStoredOAuth(await deps.vault.get(current.credentialRef)) : null;
 
     let claimId = '';
     let started: { claimId: string; url: string; expiresAt: string };
@@ -1583,7 +1583,7 @@ export const handlers: HandlerMap = {
             return { ok: false, message };
           }
           try {
-            const connector = saveMcpSignIn(deps, entry.kind, p.connectorId, newConfig, outcome.oauth);
+            const connector = await saveMcpSignIn(deps, entry.kind, p.connectorId, newConfig, outcome.oauth);
             deps.bus.emit('connector.signInResult', { claimId, status: 'done', connectorId: connector.id });
             return { ok: true };
           } catch (err) {
@@ -1618,14 +1618,14 @@ export const handlers: HandlerMap = {
     return applyToken(deps, 'github', 'github', p.connectorId, { access_token: gh.token });
   },
 
-  'connector.browserSignIn': (p, deps) => {
+  'connector.browserSignIn': async (p, deps) => {
     const connector = deps.store.connectors.get(p.connectorId);
     if (!connector || connector.kind !== 'browser') {
       throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That browser connector has been removed.');
     }
     const bot = deps.store.bots.get(p.botId);
     if (!bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That agent no longer exists.');
-    const built = deps.connectors.buildSpec(connector, { botId: bot.id });
+    const built = await deps.connectors.buildSpec(connector, { botId: bot.id });
     if (!built.spec || built.spec.transport !== 'stdio' || !built.spec.command) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, built.error ?? 'This browser connector can’t start yet.');
     }
@@ -1670,7 +1670,7 @@ export const handlers: HandlerMap = {
     const row = bot.connectorIds
       .map((id) => deps.store.connectors.get(id))
       .find((c) => c?.kind === 'browser');
-    const fromRow = row ? deps.connectors.buildSpec(row, { botId: bot.id }).spec : null;
+    const fromRow = row ? (await deps.connectors.buildSpec(row, { botId: bot.id })).spec : null;
 
     if (!fromRow && engineState() === 'missing') {
       deps.bus.emit('notice', { level: 'info', message: 'No Edge or Chrome on this computer — downloading a browser (about 150 MB, once)…' });
@@ -1705,7 +1705,7 @@ export const handlers: HandlerMap = {
 
   'connector.add': (p, deps) => addConnector(deps, p),
 
-  'connector.update': (p, deps) => {
+  'connector.update': async (p, deps) => {
     const current = deps.store.connectors.get(p.connectorId);
     if (!current) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connector has been removed.');
     const entry = catalogEntry(current.kind);
@@ -1730,19 +1730,22 @@ export const handlers: HandlerMap = {
     }
 
     refuseWalletSecrets(entry, config);
-    const stored = current.credentialRef ? deps.vault.get(current.credentialRef) : {};
-    const secrets = { ...stored, ...incoming };
-    for (const field of entry.fields) {
-      if (!field.required) continue;
-      const present = field.secret ? Boolean(secrets[field.key]) : Boolean(config[field.key]);
-      if (!present) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
-    }
-
+    /* Read, checked and written in one turn (`vaultUpdate`): a sign-in or a token refresh landing in between is not written over. */
     let credentialRef = current.credentialRef;
-    if (Object.keys(incoming).length > 0) {
-      credentialRef = credentialRef ?? newId('con');
-      deps.vault.put(credentialRef, secrets);
-    }
+    await vaultUpdate(deps.vault, async () => {
+      const stored = current.credentialRef ? await deps.vault.get(current.credentialRef) : {};
+      const secrets = { ...stored, ...incoming };
+      for (const field of entry.fields) {
+        if (!field.required) continue;
+        const present = field.secret ? Boolean(secrets[field.key]) : Boolean(config[field.key]);
+        if (!present) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
+      }
+
+      if (Object.keys(incoming).length > 0) {
+        credentialRef = credentialRef ?? newId('con');
+        await deps.vault.put(credentialRef, secrets);
+      }
+    });
 
     const label = p.label?.trim();
     deps.store.connectors.update(current.id, {
@@ -1755,7 +1758,7 @@ export const handlers: HandlerMap = {
     });
 
     // A running session holds the old server; the next run gets the new one.
-    const test = deps.connectors.test(current.id);
+    const test = await deps.connectors.test(current.id);
     const settled = deps.store.connectors.require(current.id);
     deps.bus.emit('connector.updated', { connector: settled });
     if (!test.ok) {
@@ -1764,9 +1767,9 @@ export const handlers: HandlerMap = {
     return settled;
   },
 
-  'connector.remove': (p, deps) => {
+  'connector.remove': async (p, deps) => {
     const connector = deps.store.connectors.require(p.connectorId);
-    if (connector.credentialRef) deps.vault.remove(connector.credentialRef);
+    if (connector.credentialRef) await deps.vault.remove(connector.credentialRef);
     // Detach it from every bot, or a bot keeps pointing at a connector that
     // no longer exists and silently starts without it on every run.
     for (const bot of deps.store.bots.list({ includeArchived: true })) {
@@ -1789,7 +1792,7 @@ export const handlers: HandlerMap = {
   'connector.test': async (p, deps) => {
     const result = p.deep
       ? await deps.connectors.probe(p.connectorId)
-      : deps.connectors.test(p.connectorId);
+      : await deps.connectors.test(p.connectorId);
     deps.bus.emit('connector.updated', {
       connector: deps.store.connectors.require(p.connectorId),
     });
@@ -1813,7 +1816,7 @@ export const handlers: HandlerMap = {
    * something true to render the whole way through. Awaiting it here would
    * time the call out and leave the caller with no idea whether it worked.
    */
-  'repo.add': (p, deps) => {
+  'repo.add': async (p, deps) => {
     const name = p.name.trim();
     if (!name) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A repository needs a name.');
     if (deps.store.repos.findByName(name)) {
@@ -1885,9 +1888,9 @@ export const handlers: HandlerMap = {
       );
     }
 
-    const token = p.token?.trim() || connectorToken(deps, p.useConnector);
+    const token = p.token?.trim() || (await connectorToken(deps, p.useConnector));
     const credentialKey = token ? `repo:${name}` : null;
-    if (token && credentialKey) deps.vault.put(credentialKey, { token });
+    if (token && credentialKey) await deps.vault.put(credentialKey, { token });
 
     const repo = deps.store.repos.create({
       name,
@@ -1965,7 +1968,7 @@ export const handlers: HandlerMap = {
     if (url.protocol !== 'https:' || url.username || url.password) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Only a plain https address can be checked.');
     }
-    const token = p.token?.trim() || connectorToken(deps, p.useConnector);
+    const token = p.token?.trim() || (await connectorToken(deps, p.useConnector));
     return probeRemote(url.toString(), token);
   },
 
@@ -2379,7 +2382,7 @@ export const handlers: HandlerMap = {
     return updateTrigger(triggerService(deps), triggerId, patch);
   },
 
-  'trigger.rotateSecret': (p, deps) => {
+  'trigger.rotateSecret': async (p, deps) => {
     const trigger = deps.store.triggers.require(p.triggerId);
     if (trigger.source !== 'github') {
       throw new ProtocolError(
@@ -2388,7 +2391,7 @@ export const handlers: HandlerMap = {
       );
     }
     const secret = mintTriggerSecret();
-    deps.vault.put(trigger.secretRef, { secret });
+    await deps.vault.put(trigger.secretRef, { secret });
     rememberSecretForRedaction(secret);
     return { secret };
   },
@@ -2769,8 +2772,8 @@ export const handlers: HandlerMap = {
 
   /* ---------------- shared workspaces, through lobstack.ai ---------------- */
 
-  'share.status': (_p, deps) => {
-    if (!deps.sync || !deps.workspaces) return { ...EMPTY_SHARING, signedIn: hasCredential(deps.vault, 'lobstack') };
+  'share.status': async (_p, deps) => {
+    if (!deps.sync || !deps.workspaces) return { ...EMPTY_SHARING, signedIn: await hasCredential(deps.vault, 'lobstack') };
     return deps.sync.view(deps.workspaces.activeId);
   },
   'share.teams': (_p, deps) => sharingCall(async () => ({ teams: await sharing(deps).sync.teams() })),
@@ -2850,11 +2853,11 @@ export const handlers: HandlerMap = {
     return { filename: packFileName(pack.name), text: serialisePack(pack), items: pack.items.length };
   },
 
-  'pack.preview': (p, deps) =>
-    importSummary(applyPack(packDeps(deps), readPack(p.text), { dryRun: true, labelFor: connectorLabel })),
+  'pack.preview': async (p, deps) =>
+    importSummary(await applyPack(packDeps(deps), readPack(p.text), { dryRun: true, labelFor: connectorLabel })),
 
-  'pack.import': (p, deps) => {
-    const result = applyPack(packDeps(deps), readPack(p.text), {
+  'pack.import': async (p, deps) => {
+    const result = await applyPack(packDeps(deps), readPack(p.text), {
       accept: p.accept ?? [],
       labelFor: connectorLabel,
     });
@@ -2876,14 +2879,14 @@ export const handlers: HandlerMap = {
 
   'search.get': (_p, deps) => searchView(deps),
 
-  'search.set': (p, deps) => {
+  'search.set': async (p, deps) => {
     // The keys belong to the install, like the engine's: every agent searches on them.
     requireAdmin(deps, 'Only an admin can change the search keys.');
     if (!isSearchKeyProvider(p.provider)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Brave or Tavily.');
     if (typeof p.apiKey !== 'string' || p.apiKey.length > 512 || /\s/.test(p.apiKey.trim())) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That does not look like a key.');
     }
-    writeSearchKey(deps.vault, p.provider, p.apiKey);
+    await writeSearchKey(deps.vault, p.provider, p.apiKey);
     return searchView(deps);
   },
 
@@ -2923,86 +2926,94 @@ export const handlers: HandlerMap = {
 
     refuseWhileBusy(deps);
 
-    const settings = readProviderSettings(deps.config.providerFile);
-    const before = structuredClone(settings);
-    settings.engine = p.engine;
+    /*
+     * The settings file and the keys are read, checked and written in one turn
+     * (`vaultUpdate`): the vault calls in the middle wait, and a sign-in or a
+     * second `provider.set` must not write the file between this read and
+     * this write.
+     */
+    const saved = await vaultUpdate(deps.vault, async () => {
+      const settings = readProviderSettings(deps.config.providerFile);
+      const before = structuredClone(settings);
+      settings.engine = p.engine;
 
-    if (typeof p.baseUrl === 'string') {
-      if (p.engine === 'byok') settings.byok.baseUrl = p.baseUrl;
-      else if (p.engine === 'lobstack') {
-        const baseUrl = p.baseUrl.trim() ? normaliseGatewayBaseUrl(p.baseUrl) : DEFAULT_LOBSTACK_BASE_URL;
-        if (!baseUrl) {
-          throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Gateway URL must use HTTPS (HTTP is allowed only on loopback).');
+      if (typeof p.baseUrl === 'string') {
+        if (p.engine === 'byok') settings.byok.baseUrl = p.baseUrl;
+        else if (p.engine === 'lobstack') {
+          const baseUrl = p.baseUrl.trim() ? normaliseGatewayBaseUrl(p.baseUrl) : DEFAULT_LOBSTACK_BASE_URL;
+          if (!baseUrl) {
+            throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Gateway URL must use HTTPS (HTTP is allowed only on loopback).');
+          }
+          settings.lobstack.baseUrl = baseUrl;
         }
-        settings.lobstack.baseUrl = baseUrl;
       }
-    }
-    if (p.engine === 'byok' && p.vendor && isByokVendor(p.vendor)) {
-      settings.byok.vendor = p.vendor;
-    }
+      if (p.engine === 'byok' && p.vendor && isByokVendor(p.vendor)) {
+        settings.byok.vendor = p.vendor;
+      }
 
-    /*
-     * A stored key goes only where it was saved to go.
-     *
-     * Without this, anyone able to call `provider.set` could point the base URL
-     * at a server of their own and the next turn would hand it the stored key
-     * as a Bearer token. So when the address a key would be sent to changes, the
-     * key has to come with it, typed again in the same call. Normalised the
-     * same way the settings file is, so `https://www.lobstack.ai/api/gateway/v1`
-     * and `https://www.lobstack.ai` are the same place.
-     */
-    const vendor = settings.byok.vendor;
-    /*
-     * Where the key will go after this call. A legacy `--lobstack-url` /
-     * `LOBSTACK_BASE_URL` outranks the stored Gateway address (resolveProvider),
-     * so with one in force the stored address does not decide anything.
-     */
-    const urlPinned = p.engine === 'lobstack' && Boolean(normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl));
-    const destination =
-      p.engine === 'copilot' ? '' : keyDestination(sanitiseProviderSettings(settings), p.engine, vendor, BYOK_VENDOR_BASE_URL);
-    if (p.engine !== 'copilot' && typeof p.apiKey !== 'string' && !urlPinned) {
-      const stored = p.engine === 'lobstack' ? readCredential(deps.vault, 'lobstack') : readByokCredential(deps.vault, vendor);
-      // Saved since keys were bound: its own record. Saved before: where the
-      // settings sent it until this call.
-      const boundTo =
-        boundOrigin(before, p.engine, vendor) ||
-        keyDestination(sanitiseProviderSettings(before), p.engine, vendor, BYOK_VENDOR_BASE_URL);
-      if (stored && boundTo !== destination) {
-        throw new ProtocolError(
-          ErrorCodes.CONFLICT,
-          `The key saved for ${boundTo} is not sent anywhere else. Enter the key again to use it with ${destination}.`,
+      /*
+       * A stored key goes only where it was saved to go.
+       *
+       * Without this, anyone able to call `provider.set` could point the base URL
+       * at a server of their own and the next turn would hand it the stored key
+       * as a Bearer token. So when the address a key would be sent to changes, the
+       * key has to come with it, typed again in the same call. Normalised the
+       * same way the settings file is, so `https://www.lobstack.ai/api/gateway/v1`
+       * and `https://www.lobstack.ai` are the same place.
+       */
+      const vendor = settings.byok.vendor;
+      /*
+       * Where the key will go after this call. A legacy `--lobstack-url` /
+       * `LOBSTACK_BASE_URL` outranks the stored Gateway address (resolveProvider),
+       * so with one in force the stored address does not decide anything.
+       */
+      const urlPinned = p.engine === 'lobstack' && Boolean(normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl));
+      const destination =
+        p.engine === 'copilot' ? '' : keyDestination(sanitiseProviderSettings(settings), p.engine, vendor, BYOK_VENDOR_BASE_URL);
+      if (p.engine !== 'copilot' && typeof p.apiKey !== 'string' && !urlPinned) {
+        const stored = p.engine === 'lobstack' ? await readCredential(deps.vault, 'lobstack') : await readByokCredential(deps.vault, vendor);
+        // Saved since keys were bound: its own record. Saved before: where the
+        // settings sent it until this call.
+        const boundTo =
+          boundOrigin(before, p.engine, vendor) ||
+          keyDestination(sanitiseProviderSettings(before), p.engine, vendor, BYOK_VENDOR_BASE_URL);
+        if (stored && boundTo !== destination) {
+          throw new ProtocolError(
+            ErrorCodes.CONFLICT,
+            `The key saved for ${boundTo} is not sent anywhere else. Enter the key again to use it with ${destination}.`,
+          );
+        }
+      }
+
+      // Undefined keeps what is stored; '' is an explicit forget. The difference
+      // is what lets someone switch back to a provider they set up last week.
+      if (typeof p.apiKey === 'string' && p.engine === 'lobstack') {
+        const kept = await writeCredential(
+          deps.vault, 'lobstack', p.apiKey, deps.config.lobstackBaseUrl || settings.lobstack.baseUrl,
         );
+        bindKey(settings, 'lobstack', vendor, kept ? destination : '');
+        // A pasted (or forgotten) key says nothing about whose it is, so the
+        // name the last sign-in left would now describe the wrong account.
+        settings.lobstack.orgName = '';
       }
-    }
+      // A BYOK key belongs to the vendor it was typed for (the one just chosen,
+      // set above). Every other vendor's key stays where it is, so switching
+      // vendor and back never needs a re-paste.
+      if (typeof p.apiKey === 'string' && p.engine === 'byok') {
+        const kept = await writeByokCredential(deps.vault, settings.byok.vendor, p.apiKey);
+        bindKey(settings, 'byok', vendor, kept ? destination : '');
+      }
 
-    // Undefined keeps what is stored; '' is an explicit forget. The difference
-    // is what lets someone switch back to a provider they set up last week.
-    if (typeof p.apiKey === 'string' && p.engine === 'lobstack') {
-      const kept = writeCredential(
-        deps.vault, 'lobstack', p.apiKey, deps.config.lobstackBaseUrl || settings.lobstack.baseUrl,
-      );
-      bindKey(settings, 'lobstack', vendor, kept ? destination : '');
-      // A pasted (or forgotten) key says nothing about whose it is, so the
-      // name the last sign-in left would now describe the wrong account.
-      settings.lobstack.orgName = '';
-    }
-    // A BYOK key belongs to the vendor it was typed for (the one just chosen,
-    // set above). Every other vendor's key stays where it is, so switching
-    // vendor and back never needs a re-paste.
-    if (typeof p.apiKey === 'string' && p.engine === 'byok') {
-      const kept = writeByokCredential(deps.vault, settings.byok.vendor, p.apiKey);
-      bindKey(settings, 'byok', vendor, kept ? destination : '');
-    }
-
-    const saved = writeProviderSettings(deps.config.providerFile, settings);
+      return writeProviderSettings(deps.config.providerFile, settings);
+    });
     // The same legacy flags main.ts starts the engine with, so a daemon pointed
     // at staging stays on staging when the engine is switched here.
     const result = await swapEngine(
       deps,
-      resolveProvider(saved, deps.vault, null, deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
+      await resolveProvider(saved, deps.vault, null, deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
     );
     // A pasted or forgotten Lobstack key is a different account, or none.
-    deps.account?.keyChanged();
+    await deps.account?.keyChanged();
     return result;
   },
 
@@ -3034,7 +3045,7 @@ export const handlers: HandlerMap = {
       .start({ baseUrl, deviceName: friendlyDeviceName(), device: thisDevice().info() }, async (outcome) => {
         const result = await settleEngineSignIn(deps, claimId, outcome, engineAtStart, baseUrl);
         deps.bus.emit('provider.signInResult', result);
-        if (result.status === 'ready') deps.account?.keyChanged();
+        if (result.status === 'ready') await deps.account?.keyChanged();
       })
       .catch((err: unknown) => {
         throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
@@ -3086,20 +3097,24 @@ export const handlers: HandlerMap = {
     if (!isByokVendor(p.vendor)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown vendor "${String(p.vendor)}".`);
     }
-    const settings = readProviderSettings(deps.config.providerFile);
-    const inUse = deps.runtime.engine === 'byok' && settings.byok.vendor === p.vendor;
-    if (inUse) refuseWhileBusy(deps);
-    writeByokCredential(deps.vault, p.vendor, '');
-    delete settings.byok.keyOrigins[p.vendor];
-    writeProviderSettings(deps.config.providerFile, settings);
-    if (inUse) return swapEngine(deps, resolveProvider(settings, deps.vault, 'byok'));
+    /* The settings file is read and written in one turn, as in `provider.set`: the vault call in the middle waits. */
+    const { settings, inUse } = await vaultUpdate(deps.vault, async () => {
+      const settings = readProviderSettings(deps.config.providerFile);
+      const inUse = deps.runtime.engine === 'byok' && settings.byok.vendor === p.vendor;
+      if (inUse) refuseWhileBusy(deps);
+      await writeByokCredential(deps.vault, p.vendor, '');
+      delete settings.byok.keyOrigins[p.vendor];
+      writeProviderSettings(deps.config.providerFile, settings);
+      return { settings, inUse };
+    });
+    if (inUse) return swapEngine(deps, await resolveProvider(settings, deps.vault, 'byok'));
     const auth = await deps.runtime.auth().catch((err: unknown) => ({
       authenticated: false,
       method: 'none' as const,
       detail: err instanceof Error ? err.message : String(err),
     }));
     const models = await deps.runtime.models().catch(() => []);
-    return { provider: providerView(deps), auth, models };
+    return { provider: await providerView(deps), auth, models };
   },
 
   /*
@@ -3110,7 +3125,7 @@ export const handlers: HandlerMap = {
    */
   'provider.balance': async (_p, deps) => {
     const settings = readProviderSettings(deps.config.providerFile);
-    const resolved = resolveProvider(
+    const resolved = await resolveProvider(
       settings,
       deps.vault,
       'lobstack',
@@ -3126,12 +3141,12 @@ export const handlers: HandlerMap = {
    */
   'account.get': async (p, deps) => {
     if (deps.account) return deps.account.get(p.refresh === true);
-    return { status: hasCredential(deps.vault, 'lobstack') ? 'unavailable' : 'signed-out', account: null, checkedAt: null };
+    return { status: (await hasCredential(deps.vault, 'lobstack')) ? 'unavailable' : 'signed-out', account: null, checkedAt: null };
   },
 
   'devices.list': async (_p, deps) => {
     if (deps.account) return deps.account.listDevices();
-    return { status: hasCredential(deps.vault, 'lobstack') ? 'unavailable' : 'signed-out', devices: [] };
+    return { status: (await hasCredential(deps.vault, 'lobstack')) ? 'unavailable' : 'signed-out', devices: [] };
   },
 
   'devices.rename': async (p, deps) => {
@@ -3174,7 +3189,7 @@ export const handlers: HandlerMap = {
       detail: err instanceof Error ? err.message : String(err),
     }));
     const models = await deps.runtime.models().catch(() => []);
-    return { provider: providerView(deps), auth, models };
+    return { provider: await providerView(deps), auth, models };
   },
 
   /* ---------------- send report ---------------- */
@@ -3292,10 +3307,10 @@ export const handlers: HandlerMap = {
     telegram.cancelPairing();
     return relay.view();
   },
-  'phone.telegramRemove': (_p, deps) => {
+  'phone.telegramRemove': async (_p, deps) => {
     requireAdmin(deps, 'Only an admin can turn off Telegram approvals.');
     const { relay, telegram } = requireTelegram(deps);
-    telegram.remove();
+    await telegram.remove();
     return relay.view();
   },
 
@@ -3315,7 +3330,7 @@ export const handlers: HandlerMap = {
     const payments = paymentsFor(deps);
     if (!payments.enabled()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Turn on Payments in Settings → Labs first.');
     try {
-      payments.create(p.botId);
+      await payments.create(p.botId);
     } catch (err) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
     }
@@ -3569,7 +3584,7 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
   deps.runtime.webSearch = webSearchAccess(resolved);
   const models = await deps.runtime.models().catch(() => []);
   deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
-  return { provider: providerView(deps), auth, models };
+  return { provider: await providerView(deps), auth, models };
 }
 
 /**
@@ -3590,16 +3605,16 @@ export async function signOutLobstack(deps: RpcDeps, opts: { revoked?: boolean }
   const onGateway = deps.runtime.engine === 'lobstack';
   if (onGateway && !opts.revoked) refuseWhileBusy(deps);
   const swap = onGateway && busyRuns(deps) === 0;
-  writeCredential(deps.vault, 'lobstack', '');
+  await writeCredential(deps.vault, 'lobstack', '');
   const settings = readProviderSettings(deps.config.providerFile);
   settings.lobstack.orgName = '';
   settings.lobstack.keyOrigin = '';
   const saved = writeProviderSettings(deps.config.providerFile, settings);
-  deps.account?.keyChanged();
+  await deps.account?.keyChanged();
   if (swap) {
     return swapEngine(
       deps,
-      resolveProvider(saved, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
+      await resolveProvider(saved, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
     );
   }
   const auth = await deps.runtime.auth().catch((err: unknown) => ({
@@ -3610,7 +3625,7 @@ export async function signOutLobstack(deps: RpcDeps, opts: { revoked?: boolean }
   const models = await deps.runtime.models().catch(() => []);
   // Every window re-reads the provider: a revoke arrives with nobody's click behind it.
   if (opts.revoked) deps.bus.emit('provider.changed', { engine: deps.runtime.engine, auth });
-  return { provider: providerView(deps), auth, models };
+  return { provider: await providerView(deps), auth, models };
 }
 
 function requireAccount(deps: RpcDeps): AccountService {
@@ -3670,7 +3685,7 @@ async function settleEngineSignIn(
     if (currentBase !== baseUrl) {
       return { claimId, status: 'error', message: 'The Gateway address changed while signing in. Sign in again.' };
     }
-    writeCredential(deps.vault, 'lobstack', outcome.apiKey, baseUrl);
+    await writeCredential(deps.vault, 'lobstack', outcome.apiKey, baseUrl);
     // Remembered beside the key so every window can say which account this
     // computer is on -- and so "Sign in" is not the only thing it can offer.
     const named = readProviderSettings(deps.config.providerFile);
@@ -3711,7 +3726,7 @@ async function settleEngineSignIn(
       const settings = readProviderSettings(deps.config.providerFile);
       await swapEngine(
         deps,
-        resolveProvider(settings, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
+        await resolveProvider(settings, deps.vault, 'lobstack', deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
       );
     } else {
       await handlers['provider.set']({ engine: 'lobstack' }, deps);
@@ -3738,11 +3753,11 @@ async function settleEngineSignIn(
  * kind still waiting on its vendor be added, because the only way that
  * happens is the relay having an app for it (checked by the caller).
  */
-function addConnector(
+async function addConnector(
   deps: RpcDeps,
   p: MethodParams['connector.add'],
   opts: { extraSecrets?: Record<string, string>; viaSignIn?: boolean } = {},
-): Connector {
+): Promise<Connector> {
   const entry = catalogEntry(p.kind);
   if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${p.kind}".`);
   if (entry.builtIn) {
@@ -3782,7 +3797,7 @@ function addConnector(
   Object.assign(secrets, opts.extraSecrets ?? {});
 
   const credentialRef = Object.keys(secrets).length > 0 ? newId('con') : null;
-  if (credentialRef) deps.vault.put(credentialRef, secrets);
+  if (credentialRef) await deps.vault.put(credentialRef, secrets);
 
   const connector = deps.store.connectors.create({
     kind: p.kind,
@@ -3795,7 +3810,7 @@ function addConnector(
     addedBy: callerName(deps),
   });
 
-  const test = deps.connectors.test(connector.id);
+  const test = await deps.connectors.test(connector.id);
   const settled = deps.store.connectors.require(connector.id);
   deps.bus.emit('connector.updated', { connector: settled });
   if (!test.ok) {
@@ -3836,27 +3851,29 @@ function publicConfig(entry: ConnectorCatalogEntry, raw: Record<string, unknown>
  * record goes to the vault under the connector's own credential ref, beside
  * any token it also has, so removing the connector removes it.
  */
-function saveMcpSignIn(
+async function saveMcpSignIn(
   deps: RpcDeps,
   kind: string,
   connectorId: Id | undefined,
   config: Record<string, unknown>,
   oauth: StoredOAuth,
-): Connector {
+): Promise<Connector> {
   const record = writeStoredOAuth(oauth);
   if (!connectorId) {
     return addConnector(deps, { kind, config }, { extraSecrets: { [MCP_OAUTH_KEY]: record }, viaSignIn: true });
   }
   const current = deps.store.connectors.require(connectorId);
   const ref = current.credentialRef ?? newId('con');
-  deps.vault.put(ref, { ...(current.credentialRef ? deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record });
+  await vaultUpdate(deps.vault, async () =>
+    deps.vault.put(ref, { ...(current.credentialRef ? await deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record }),
+  );
   deps.store.connectors.update(current.id, {
     ...(current.credentialRef ? {} : { credentialRef: ref }),
     // Signed in again, so it is now whoever signed in's account.
     ...(deps.caller ? { addedBy: deps.caller.name } : {}),
   });
   // Through update, for the test it runs and the event it emits.
-  return handlers['connector.update']({ connectorId, config: {}, secrets: {} }, deps) as Connector;
+  return handlers['connector.update']({ connectorId, config: {}, secrets: {} }, deps);
 }
 
 /* One relay client per daemon: the pending claims outlive any one request. */
@@ -3888,7 +3905,9 @@ async function applyToken(
     const current = deps.store.connectors.require(connectorId);
     if (record) {
       const ref = current.credentialRef ?? newId('con');
-      deps.vault.put(ref, { ...(current.credentialRef ? deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record });
+      await vaultUpdate(deps.vault, async () =>
+        deps.vault.put(ref, { ...(current.credentialRef ? await deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record }),
+      );
       deps.store.connectors.update(current.id, {
         ...(current.credentialRef ? {} : { credentialRef: ref }),
         ...(deps.caller ? { addedBy: deps.caller.name } : {}),
@@ -3896,7 +3915,7 @@ async function applyToken(
     }
     const stored = storedConfig(current.configJson);
     const config = Object.fromEntries(Object.entries(fields.config).filter(([k]) => !stored[k]));
-    return handlers['connector.update']({ connectorId, config, secrets }, deps) as Connector;
+    return handlers['connector.update']({ connectorId, config, secrets }, deps);
   }
   return addConnector(
     deps,
@@ -3914,12 +3933,12 @@ function changesDeps(deps: RpcDeps): ChangesDeps {
      * this repository. Else a GitHub connection's, which is how a public
      * clone added without a token can still be pushed and PR'd.
      */
-    tokenFor: (repo) => {
-      const own = repo.credentialKey ? deps.vault.get(repo.credentialKey).token : undefined;
+    tokenFor: async (repo) => {
+      const own = repo.credentialKey ? (await deps.vault.get(repo.credentialKey)).token : undefined;
       if (own) return own;
       for (const c of deps.store.connectors.list()) {
         if (c.kind !== 'github' || !c.credentialRef) continue;
-        const token = deps.vault.get(c.credentialRef).token;
+        const token = (await deps.vault.get(c.credentialRef)).token;
         if (token) return token;
       }
       return null;
@@ -3937,33 +3956,33 @@ async function changesCall<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-function connectorToken(deps: RpcDeps, connectorId: Id | undefined): string | null {
+async function connectorToken(deps: RpcDeps, connectorId: Id | undefined): Promise<string | null> {
   if (!connectorId) return null;
   const connector = deps.store.connectors.get(connectorId);
   if (!connector) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connection has been removed.');
   if (connector.kind !== 'github' && connector.kind !== 'gitlab') {
     throw new ProtocolError(ErrorCodes.BAD_REQUEST, `A ${connector.label} connection can’t be used to clone.`);
   }
-  const token = connector.credentialRef ? deps.vault.get(connector.credentialRef).token : undefined;
+  const token = connector.credentialRef ? (await deps.vault.get(connector.credentialRef)).token : undefined;
   if (!token) {
     throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${connector.label} has no token saved. Add one on its page.`);
   }
   return token;
 }
 
-function searchView(deps: RpcDeps): SearchSettingsView {
-  const brave = readSearchKey(deps.vault, 'brave');
-  const tavily = readSearchKey(deps.vault, 'tavily');
+async function searchView(deps: RpcDeps): Promise<SearchSettingsView> {
+  const brave = await readSearchKey(deps.vault, 'brave');
+  const tavily = await readSearchKey(deps.vault, 'tavily');
   return {
     brave: { hasKey: brave.length > 0, keyHint: searchKeyHint(brave) },
     tavily: { hasKey: tavily.length > 0, keyHint: searchKeyHint(tavily) },
-    lobstack: { signedIn: hasCredential(deps.vault, 'lobstack') },
+    lobstack: { signedIn: await hasCredential(deps.vault, 'lobstack') },
   };
 }
 
-function providerView(deps: RpcDeps): ProviderView {
+async function providerView(deps: RpcDeps): Promise<ProviderView> {
   const settings = readProviderSettings(deps.config.providerFile);
-  const view = describeProviders(
+  const view = await describeProviders(
     settings,
     deps.vault,
     deps.runtime.engine,
@@ -4014,7 +4033,7 @@ export async function dispatch(
  * secret that is not registered for redaction can appear in a log line or a
  * stored model transcript.
  */
-function makeTrigger(
+async function makeTrigger(
   deps: RpcDeps,
   input: {
     botId: Id;
@@ -4026,7 +4045,7 @@ function makeTrigger(
     toolAllowlist: string[];
     sourceThreadId: Id | null;
   },
-): { trigger: Trigger; secret: string; url: string | null } {
+): Promise<{ trigger: Trigger; secret: string; url: string | null }> {
   const secret = mintTriggerSecret();
   const trigger = deps.store.triggers.create({
     botId: input.botId,
@@ -4041,7 +4060,7 @@ function makeTrigger(
     repoFilter: input.repoFilter,
     actorLogin: input.actorLogin,
   });
-  deps.vault.put(trigger.secretRef, { secret });
+  await deps.vault.put(trigger.secretRef, { secret });
   rememberSecretForRedaction(secret);
   deps.bus.emit('trigger.updated', { trigger });
 

@@ -25,13 +25,13 @@ const idOf = (v: unknown): string => {
 export const loginHandlers: { [M in Methods]: Handler<M> } = {
   'login.list': (_p, deps) => vaultOf(deps).list(deps.caller ?? null),
   'login.save': (p, deps) => vaultOf(deps).save(deps.caller ?? null, p ?? { site: '', username: '' }),
-  'login.remove': (p, deps) => ({ ok: vaultOf(deps).remove(deps.caller ?? null, idOf(p?.id)) }),
-  'login.reveal': (p, deps) => ({ password: vaultOf(deps).reveal(deps.caller ?? null, idOf(p?.id)) }),
+  'login.remove': async (p, deps) => ({ ok: await vaultOf(deps).remove(deps.caller ?? null, idOf(p?.id)) }),
+  'login.reveal': async (p, deps) => ({ password: await vaultOf(deps).reveal(deps.caller ?? null, idOf(p?.id)) }),
   'login.requests': (_p, deps) => deps.logins?.requests() ?? [],
-  'login.submit': (p, deps) => {
+  'login.submit': async (p, deps) => {
     if (!p || typeof p.requestId !== 'string') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Which request?');
     return {
-      login: vaultOf(deps).submit(deps.caller ?? null, {
+      login: await vaultOf(deps).submit(deps.caller ?? null, {
         requestId: p.requestId,
         site: String(p.site ?? ''),
         username: String(p.username ?? ''),

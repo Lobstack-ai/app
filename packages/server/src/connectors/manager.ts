@@ -4,7 +4,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Connector, ConnectorCheckOutcome, Id, McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
-import type { SecretVault } from '../vault.js';
+import { vaultUpdate, type SecretVault } from '../vault.js';
 import { catalogEntry } from './catalog.js';
 import { FIRST_START_TIMEOUT_MS, RUN_FIRST_START_TIMEOUT_MS, checkConnector, type CheckDeps, type CheckPool } from './check.js';
 import { McpPool } from '@harness/runtime';
@@ -1255,7 +1255,7 @@ export class ConnectorManager {
    * Anything unconfigured or unknown is skipped rather than failing the run --
    * a broken connector should not stop a bot that does not need it.
    */
-  specsFor(
+  async specsFor(
     connectorIds: readonly Id[],
     opts: {
       toolAllowlist?: readonly string[];
@@ -1278,14 +1278,14 @@ export class ConnectorManager {
        */
       toolsOff?: readonly string[];
     },
-  ): { specs: McpServerSpec[]; skipped: string[] } {
+  ): Promise<{ specs: McpServerSpec[]; skipped: string[] }> {
     const specs: McpServerSpec[] = [];
     const skipped: string[] = [];
 
     for (const id of connectorIds) {
       const connector = this.store.connectors.get(id);
       if (!connector) continue;
-      const built = this.buildSpec(connector, { botId: opts.profileScope.botId });
+      const built = await this.buildSpec(connector, { botId: opts.profileScope.botId });
       if (!built.spec) {
         skipped.push(`${connector.label}: ${built.error ?? 'not configured'}`);
         continue;
@@ -1367,7 +1367,7 @@ export class ConnectorManager {
     const connector = this.store.connectors.get(id);
     if (!connector?.credentialRef) return;
     const ref = connector.credentialRef;
-    const secrets = this.vault.get(ref);
+    const secrets = await this.vault.get(ref);
     const oauth = readStoredOAuth(secrets);
     if (!oauth || !needsRefresh(oauth)) return;
 
@@ -1375,10 +1375,14 @@ export class ConnectorManager {
       ...(this.checkDeps.fetch ? { fetch: this.checkDeps.fetch } : {}),
       relayOrigin: relayOrigin(loadProduct().oauthRelay),
     });
-    // Signed in again while this was in flight: that sign-in wins.
-    const latest = this.vault.get(ref);
-    if (latest[MCP_OAUTH_KEY] !== secrets[MCP_OAUTH_KEY]) return;
-    this.vault.put(ref, { ...latest, [MCP_OAUTH_KEY]: writeStoredOAuth(result.oauth) });
+    // Signed in again while this was in flight: that sign-in wins. Checked and written in one turn (`vaultUpdate`).
+    const written = await vaultUpdate(this.vault, async () => {
+      const latest = await this.vault.get(ref);
+      if (latest[MCP_OAUTH_KEY] !== secrets[MCP_OAUTH_KEY]) return false;
+      await this.vault.put(ref, { ...latest, [MCP_OAUTH_KEY]: writeStoredOAuth(result.oauth) });
+      return true;
+    });
+    if (!written) return;
 
     if (!result.ok && result.permanent) {
       const label = catalogEntry(connector.kind)?.label ?? connector.label;
@@ -1391,9 +1395,9 @@ export class ConnectorManager {
   }
 
   /** The stored config and its vaulted secrets, or why they cannot be read. */
-  private readRow(
+  private async readRow(
     connector: Connector,
-  ): { config: Record<string, unknown>; secrets: Record<string, string> } | { error: string } {
+  ): Promise<{ config: Record<string, unknown>; secrets: Record<string, string> } | { error: string }> {
     let config: Record<string, unknown> = {};
     try {
       const parsed: unknown = JSON.parse(connector.configJson || '{}');
@@ -1403,18 +1407,18 @@ export class ConnectorManager {
     } catch {
       return { error: 'Stored configuration is unreadable.' };
     }
-    const secrets = connector.credentialRef ? this.vault.get(connector.credentialRef) : {};
+    const secrets = connector.credentialRef ? await this.vault.get(connector.credentialRef) : {};
     return { config, secrets };
   }
 
-  buildSpec(
+  async buildSpec(
     connector: Connector,
     ctx: SpecContext = {},
-  ): { spec: McpServerSpec | null; error: string | null } {
+  ): Promise<{ spec: McpServerSpec | null; error: string | null }> {
     const recipe = RECIPES[connector.kind];
     if (!recipe) return { spec: null, error: `No recipe for connector kind "${connector.kind}".` };
 
-    const read = this.readRow(connector);
+    const read = await this.readRow(connector);
     if ('error' in read) return { spec: null, error: read.error };
     const { config, secrets } = read;
     const problem = recipe.validate?.(config, secrets) ?? null;
@@ -1439,10 +1443,10 @@ export class ConnectorManager {
    * pass it leaves the check outcome empty. The screen reads an empty outcome
    * as "not checked yet", never as green.
    */
-  test(connectorId: Id): { ok: boolean; message: string } {
+  async test(connectorId: Id): Promise<{ ok: boolean; message: string }> {
     const connector = this.store.connectors.require(connectorId);
     const entry = catalogEntry(connector.kind);
-    const { spec, error } = this.buildSpec(connector);
+    const { spec, error } = await this.buildSpec(connector);
 
     if (!spec) {
       const message = error ?? 'Not configured.';
@@ -1512,7 +1516,7 @@ export class ConnectorManager {
     }
     // A sign-in close to expiry is renewed first, so the check tests the token a run would get.
     await this.refreshSignIns([connectorId]);
-    const read = this.readRow(connector);
+    const read = await this.readRow(connector);
     if ('error' in read) return this.record(connectorId, 'misconfigured', read.error, []);
 
     // Until it has started once, a start may include downloading it.
@@ -1566,7 +1570,7 @@ export class ConnectorManager {
   private async withPool<T>(connectorId: Id, use: (pool: CheckPool) => Promise<T>): Promise<T> {
     const connector = this.store.connectors.require(connectorId);
     await this.refreshSignIns([connectorId]);
-    const { spec, error } = this.buildSpec(this.store.connectors.require(connector.id));
+    const { spec, error } = await this.buildSpec(this.store.connectors.require(connector.id));
     if (!spec) throw new Error(error ?? 'This connector is not set up.');
     const connect =
       this.checkDeps.connect ??

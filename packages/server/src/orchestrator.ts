@@ -118,6 +118,7 @@ import { continueNote, selfCheckFor } from './selfCheck.js';
 import { bindRepoForBot, buildSetupTools, writableConnectors } from './setupTools.js';
 import { gitMissingMessage } from './git.js';
 import type { SecretVault } from './vault.js';
+import type { MaybePromise } from './serial.js';
 import { redact, redactValue } from './vault.js';
 import { mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
 import { log } from './logger.js';
@@ -657,12 +658,12 @@ export class Orchestrator {
        * each run because the engine can change between runs. Absent or null:
        * bots search in their own browser.
        */
-      webSearch?: () => { url: string; apiKey: string } | null;
+      webSearch?: () => MaybePromise<{ url: string; apiKey: string } | null>;
       /**
        * What else the browser server is told at the start of a run: the
        * person's own search keys and the human-check socket (humanCheck.ts).
        */
-      browserEnv?: () => Record<string, string>;
+      browserEnv?: () => MaybePromise<Record<string, string>>;
       /**
        * The person's own memory (`me/memory.db`), shared by every workspace on
        * this install. Absent: no user-scope section and no user recall.
@@ -2136,7 +2137,7 @@ export class Orchestrator {
     // A hosted connector's sign-in is renewed here if it is close to expiry;
     // one that cannot be renewed is skipped below with the reason, not fatal.
     await this.connectors.refreshSignIns(bot.connectorIds);
-    const { specs: connectorSpecs, skipped } = this.connectors.specsFor(bot.connectorIds, {
+    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds, {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
       // Tools the person turned off for this agent are not in its toolset (migration 48).
       ...(bot.toolsOff?.length ? { toolsOff: bot.toolsOff } : {}),
@@ -2156,13 +2157,13 @@ export class Orchestrator {
      * wins a clash, and the built-in browser is not one of them: a web page
      * drives it, and it has no use for a key.
      */
-    const keyedSpecs = withKeyEnv(connectorSpecs, this.opts.credentials?.connectorKeys({ botId: bot.id, startedBy: active.startedBy }) ?? []);
+    const keyedSpecs = withKeyEnv(connectorSpecs, (await this.opts.credentials?.connectorKeys({ botId: bot.id, startedBy: active.startedBy })) ?? []);
     const specs = withBuiltinWeb(keyedSpecs, {
       botId: bot.id,
       threadId: thread.id,
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
-      search: this.opts.webSearch?.() ?? null,
-      env: this.opts.browserEnv?.() ?? {},
+      search: (await this.opts.webSearch?.()) ?? null,
+      env: (await this.opts.browserEnv?.()) ?? {},
     });
     if (skipped.length > 0) {
       this.bus.emit('notice', {
@@ -2279,9 +2280,9 @@ export class Orchestrator {
           const vault = this.opts.credentials;
           const secrets = vault
             ? {
-                secrets: (command: string) => {
+                secrets: async (command: string) => {
                   const who = { botId: bot.id, startedBy: current().startedBy };
-                  return { env: vault.envFor(who, vault.keysForCommand(who, command)), used: (names: string[]) => vault.markUsed(who, names) };
+                  return { env: await vault.envFor(who, vault.keysForCommand(who, command)), used: (names: string[]) => vault.markUsed(who, names) };
                 },
               }
             : {};

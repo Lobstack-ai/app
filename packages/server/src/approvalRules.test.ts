@@ -137,15 +137,15 @@ describe('tools turned off leave the toolset', () => {
   it('a connector spec carries them as excluded, and an allow-list loses them', async () => {
     w = await world();
     const c = w.store.connectors.create({ kind: 'filesystem', label: 'Files', transport: 'stdio', config: { root: w.dir } });
-    const plain = w.connectors.specsFor([c.id], { profileScope: { botId: w.botId }, toolsOff: ['filesystem/write_file', 'github/x'] });
+    const plain = await w.connectors.specsFor([c.id], { profileScope: { botId: w.botId }, toolsOff: ['filesystem/write_file', 'github/x'] });
     expect(plain.specs[0]?.excludeTools).toEqual(['write_file']);
-    const listed = w.connectors.specsFor([c.id], {
+    const listed = await w.connectors.specsFor([c.id], {
       profileScope: { botId: w.botId },
       toolAllowlist: ['filesystem/read_file', 'filesystem/write_file'],
       toolsOff: ['filesystem/write_file'],
     });
     expect(listed.specs[0]?.tools).toEqual(['read_file']);
-    const none = w.connectors.specsFor([c.id], { profileScope: { botId: w.botId } });
+    const none = await w.connectors.specsFor([c.id], { profileScope: { botId: w.botId } });
     expect(none.specs[0]?.excludeTools).toBeUndefined();
   });
 });

@@ -473,7 +473,7 @@ const ORDER: PackItemKind[] = ['connector', 'skill', 'bot', 'routine', 'trigger'
 /** A pack or a shared workspace wrote it: history says "imported" (skill versions are local). */
 const IMPORTED = { source: 'import' } as const;
 
-export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): PackImport {
+export async function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): Promise<PackImport> {
   const { store } = deps;
   const accept = new Set(opts.accept ?? []);
   const labelFor = opts.labelFor ?? ((k: string) => k);
@@ -518,7 +518,7 @@ export function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions = {}): 
   result.accepted = result.suggestions.filter((s) => accept.has(s.id)).map((s) => s.id);
   if (!opts.dryRun) {
     for (const { ref, secret } of pendingSecrets) {
-      deps.vault?.put(ref, { secret });
+      await deps.vault?.put(ref, { secret });
       rememberSecretForRedaction(secret);
     }
     deps.links.save(state);

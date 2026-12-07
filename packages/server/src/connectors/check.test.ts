@@ -468,10 +468,10 @@ describe('connector check: http-mcp, over the network', () => {
 /* ------------------------------------------------------------------ */
 
 describe('ConnectorManager records what a check found, and when', () => {
-  function setup(checkDeps: CheckDeps) {
+  async function setup(checkDeps: CheckDeps) {
     const store = openStore({ file: ':memory:', workspaceName: 'Test' });
     const vault = memoryVault();
-    vault.put('con_ref', { token: 'ghp_x' });
+    await vault.put('con_ref', { token: 'ghp_x' });
     const connector = store.connectors.create({
       kind: 'github',
       label: 'GitHub',
@@ -482,9 +482,9 @@ describe('ConnectorManager records what a check found, and when', () => {
     return { store, manager: new ConnectorManager(store, vault, checkDeps), id: connector.id };
   }
 
-  it('adding a connector does not claim anything was contacted', () => {
-    const { store, manager, id } = setup(deps({}));
-    expect(manager.test(id).ok).toBe(true);
+  it('adding a connector does not claim anything was contacted', async () => {
+    const { store, manager, id } = await setup(deps({}));
+    expect((await manager.test(id)).ok).toBe(true);
     const row = store.connectors.require(id);
     expect(row.checkOutcome).toBeNull();
     expect(row.checkedAt).toBeNull();
@@ -492,7 +492,7 @@ describe('ConnectorManager records what a check found, and when', () => {
   });
 
   it('a check writes the outcome and a timestamp together', async () => {
-    const { store, manager, id } = setup(deps({ response: () => json(401, {}) }));
+    const { store, manager, id } = await setup(deps({ response: () => json(401, {}) }));
     const before = Date.now();
     const report = await manager.probe(id);
     expect(report).toMatchObject({ ok: false, outcome: 'auth_failed' });
@@ -505,7 +505,7 @@ describe('ConnectorManager records what a check found, and when', () => {
 
   it('a later good check replaces the verdict', async () => {
     let good = false;
-    const { store, manager, id } = setup(
+    const { store, manager, id } = await setup(
       deps({ response: () => (good ? json(200, {}) : json(401, {})) }),
     );
     await manager.probe(id);

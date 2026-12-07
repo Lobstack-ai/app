@@ -102,14 +102,14 @@ export interface BindDeps {
  * The token a clone of this host uses: a GitHub connector's, the bot's own
  * first, so a person who connected GitHub never sets up git credentials too.
  */
-export function cloneTokenFor(deps: Pick<BindDeps, 'store' | 'vault'>, botId: Id, host: string): string | null {
+export async function cloneTokenFor(deps: Pick<BindDeps, 'store' | 'vault'>, botId: Id, host: string): Promise<string | null> {
   const kind = /(^|\.)github\.com$/i.test(host) ? 'github' : /(^|\.)gitlab\.com$/i.test(host) ? 'gitlab' : null;
   if (!kind) return null;
   const bot = deps.store.bots.get(botId);
   const all = deps.store.connectors.list().filter((c) => c.kind === kind && c.credentialRef);
   const ordered = [...all.filter((c) => bot?.connectorIds.includes(c.id)), ...all.filter((c) => !bot?.connectorIds.includes(c.id))];
   for (const c of ordered) {
-    const token = deps.vault.get(c.credentialRef!).token;
+    const token = (await deps.vault.get(c.credentialRef!)).token;
     if (token) return token;
   }
   return null;
@@ -127,19 +127,19 @@ export async function bindRepoForBot(
   if (!(await hasGit())) return { ok: false, repo: null, text: gitMissingMessage(), changed: false };
 
   const host = new URL(ref.url).host;
-  const token = cloneTokenFor(deps, botId, host);
+  const token = await cloneTokenFor(deps, botId, host);
   let repo = deps.store.repos.list().find((r) => r.kind === 'clone' && sameRemote(r.remoteUrl, ref.url));
   const before = deps.store.bots.get(botId);
   const wasReady = Boolean(repo && repo.state === 'ready' && before?.repoId === repo.id);
   if (!repo) {
     const name = freeName(deps.store, ref);
     const credentialKey = token ? `repo:${name}` : null;
-    if (token && credentialKey) deps.vault.put(credentialKey, { token });
+    if (token && credentialKey) await deps.vault.put(credentialKey, { token });
     repo = deps.store.repos.create({ name, remoteUrl: ref.url, defaultBranch: 'main', credentialKey });
   } else if (!repo.credentialKey && token) {
     /* An earlier add without access: lend it the connector's token now. */
     const credentialKey = `repo:${repo.name}`;
-    deps.vault.put(credentialKey, { token });
+    await deps.vault.put(credentialKey, { token });
     repo = deps.store.repos.update(repo.id, { credentialKey });
   }
 

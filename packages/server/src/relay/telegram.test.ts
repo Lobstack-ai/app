@@ -207,8 +207,8 @@ let clock: number | null;
 let changes: number;
 let decideCalls: unknown[][];
 
-function make(): TelegramApprovals {
-  return new TelegramApprovals({
+function make(): Promise<TelegramApprovals> {
+  return TelegramApprovals.open({
     vault,
     api: () => tg.api,
     window: () => window,
@@ -236,7 +236,7 @@ beforeEach(async () => {
   clock = null;
   changes = 0;
   decideCalls = [];
-  telegram = make();
+  telegram = await make();
   const ws: RelayWorkspace = {
     id: 'ws1',
     store,
@@ -326,9 +326,9 @@ describe('pairing a chat', () => {
     expect(tg.messages.at(-1)?.text).toMatch(/Paired with Lobstack/);
     // The token is in the vault and nowhere a window can see.
     expect(JSON.stringify(telegram.view())).not.toContain(TOKEN);
-    expect(vault.get('relay:telegram-approvals').state).toContain(TOKEN);
+    expect((await vault.get('relay:telegram-approvals')).state).toContain(TOKEN);
     // A second daemon on the same install knows the same chat.
-    const again = make();
+    const again = await make();
     expect(again.view().chat?.person).toBe('@brandon');
     again.stop();
   });
@@ -424,7 +424,7 @@ describe('an approval in Telegram', () => {
     const m = await card(approval.id);
     expect(m.buttons.map((b) => b.text)).toEqual(['Deny', 'Open in Lobstack']);
     expect(m.text).toMatch(/This moves money\. You can deny it here; approve it on the computer\./);
-    const secret = (JSON.parse(vault.get('relay:telegram-approvals').state!) as { secret: string }).secret;
+    const secret = (JSON.parse((await vault.get('relay:telegram-approvals')).state!) as { secret: string }).secret;
     const deny = m.buttons.find((b) => b.text === 'Deny')!.callback_data!;
     const exp = parseInt(deny.split('.')[2]!, 36) * 1000;
     const press = tg.press(m, 'Approve', OWNER.userId, signPress(secret, 'approve', approval.id, exp, OWNER));
@@ -476,7 +476,7 @@ describe('an approval in Telegram', () => {
   it('takes the buttons off when the time runs out', async () => {
     await pairChat();
     telegram.stop();
-    telegram = new TelegramApprovals({ vault, api: () => tg.api, window: () => window, expiry: (c) => c + 150, pollWaitS: 1, retryMs: 20, lingerMs: 500 });
+    telegram = await TelegramApprovals.open({ vault, api: () => tg.api, window: () => window, expiry: (c) => c + 150, pollWaitS: 1, retryMs: 20, lingerMs: 500 });
     telegram.attach({ id: 'ws1', store, bus, orchestrator });
     const approval = raise();
     const m = await card(approval.id);
@@ -492,7 +492,7 @@ describe('an approval in Telegram', () => {
     const approval = raise();
     const m = await card(approval.id);
     telegram.stop();
-    const next = make();
+    const next = await make();
     await next.start();
     expect(m.buttons).toEqual([]);
     expect(m.text).toMatch(/Lobstack restarted/);
@@ -503,8 +503,8 @@ describe('an approval in Telegram', () => {
     await pairChat();
     const approval = raise();
     const m = await card(approval.id);
-    expect(telegram.remove()).toEqual({ bot: null, chat: null, pairing: null, problem: null });
-    expect(vault.get('relay:telegram-approvals')).toEqual({});
+    expect(await telegram.remove()).toEqual({ bot: null, chat: null, pairing: null, problem: null });
+    expect(await vault.get('relay:telegram-approvals')).toEqual({});
     await until(() => m.buttons.length === 0);
     expect(m.text).toMatch(/turned off/);
   });

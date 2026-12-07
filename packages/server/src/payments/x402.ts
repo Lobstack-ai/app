@@ -115,8 +115,8 @@ async function request(url: string, req: Pick<PaidRequest, 'method' | 'body'>, h
   return { res, text };
 }
 
-function clientFor(payments: PaymentService, botId: Id): x402HTTPClient | null {
-  const account = payments.account(botId);
+async function clientFor(payments: PaymentService, botId: Id): Promise<x402HTTPClient | null> {
+  const account = await payments.account(botId);
   if (!account) return null;
   const core = new x402Client();
   registerExactEvmScheme(core, { signer: account, networks: [payments.network.id as `eip155:${number}`] });
@@ -144,7 +144,7 @@ export async function planX402(payments: PaymentService, store: Store, req: Paid
   }
   if (first.res.status !== 402) return { kind: 'free', status: first.res.status, text: first.text.slice(0, MAX_TEXT_CHARS) };
 
-  const http = clientFor(payments, req.botId);
+  const http = await clientFor(payments, req.botId);
   if (!http) return { kind: 'error', error: 'This agent’s key is not on this computer, so it cannot sign.' };
   let required: PaymentRequired;
   try {
@@ -253,6 +253,13 @@ export interface PaidResponse {
 
 export async function payX402(payments: PaymentService, store: Store, botId: Id, planId: Id, unattended: boolean, deps: HttpDeps = {}): Promise<PaidResponse> {
   sweep();
+  /*
+   * The signer is read from the vault first, and that is the only wait: from
+   * `actionable` to `setStatus(sent)` below nothing else can run, so the same
+   * plan cannot pass these checks twice. Whether there is a signer is still
+   * answered where it always was, after the plan's own refusals.
+   */
+  const http = await clientFor(payments, botId);
   const found = payments.actionable(botId, planId);
   if ('refused' in found) throw new Error(found.refused);
   const p = found.payment;
@@ -268,7 +275,6 @@ export async function payX402(payments: PaymentService, store: Store, botId: Id,
     store.payments.setStatus(p.id, 'refused', { verification: v.why });
     throw new Error(v.why);
   }
-  const http = clientFor(payments, botId);
   if (!http) throw new Error('This agent’s key is not on this computer, so it cannot sign.');
 
   held.delete(p.id); // one use, whatever happens next

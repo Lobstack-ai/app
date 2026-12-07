@@ -75,7 +75,7 @@ async function makeHarness(): Promise<Harness> {
 
   const site = fakeAccountSite();
   const key = site.user('brandon@example.com', 'Brandon');
-  writeCredential(vault, 'lobstack', key, BASE);
+  await writeCredential(vault, 'lobstack', key, BASE);
   const settings = readProviderSettings(config.providerFile);
   settings.lobstack.baseUrl = BASE;
   settings.lobstack.orgName = 'Northwind';
@@ -96,8 +96,8 @@ async function makeHarness(): Promise<Harness> {
     workspaceDir: dir,
   };
   deps.account = new AccountService({
-    site: () => {
-      const apiKey = readCredential(vault, 'lobstack');
+    site: async () => {
+      const apiKey = await readCredential(vault, 'lobstack');
       return apiKey ? { baseUrl: BASE, apiKey } : null;
     },
     onChange: (view) => bus.emit('account.changed', view),
@@ -168,7 +168,7 @@ describe('account.get', () => {
     await h.call('account.get', { refresh: true });
     await h.call('account.get', { refresh: true });
     expect(h.site.requests.filter((r) => r.path === '/api/v1/me')).toHaveLength(1);
-    writeCredential(h.deps.vault, 'lobstack', '');
+    await writeCredential(h.deps.vault, 'lobstack', '');
     expect(await h.call<AccountView>('account.get')).toEqual({ status: 'signed-out', account: null, checkedAt: null });
   });
 
@@ -181,7 +181,7 @@ describe('account.get', () => {
     expect(h.logs.filter(([level]) => level === 'warn' || level === 'error')).toEqual([]);
     expect(h.logs.filter(([, scope]) => scope === 'account')).toHaveLength(1);
     // Still signed in: a missing route is not a dead key.
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe(h.key);
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe(h.key);
     expect(await h.call<DevicesList>('devices.list')).toEqual({ status: 'unavailable', devices: [] });
     await expect(h.call('provider.get')).resolves.toMatchObject({ lobstack: { hasKey: true } });
   });
@@ -192,7 +192,7 @@ describe('account.get', () => {
     const off = await h.deps.account!.refresh();
     expect(off.status).toBe('offline');
     expect(off.account).toEqual(ready.account);
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe(h.key);
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe(h.key);
   });
 });
 
@@ -202,7 +202,7 @@ describe('a key revoked on lobstack.ai', () => {
     h.site.revokeKey(h.key);
     await h.deps.account!.refresh();
     await settle();
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('');
     expect(readProviderSettings(h.deps.config.providerFile).lobstack.orgName).toBe('');
     const last = h.events.filter((e) => e.event === 'account.changed').at(-1)?.data as AccountView;
     expect(last.status).toBe('signed-out');
@@ -214,7 +214,7 @@ describe('a key revoked on lobstack.ai', () => {
     h.site.revokeKey(h.key);
     expect(await h.call<DevicesList>('devices.list')).toEqual({ status: 'signed-out', devices: [] });
     await settle();
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('');
   });
 });
 
@@ -246,21 +246,21 @@ describe('Settings › Devices', () => {
     const phone = h.site.device(h.key, { kind: 'phone', platform: 'ios', name: 'iPhone' });
     expect(await h.call('devices.revoke', { id: phone })).toEqual({ ok: true, signedOut: false });
     expect(h.site.devices(h.key).map((d) => d.id)).not.toContain(phone);
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe(h.key);
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe(h.key);
   });
 
   it('logging this computer out revokes its key on the site and forgets it here', async () => {
     const me = await h.call<AccountView>('account.get', { refresh: true });
     expect(await h.call('devices.revoke', { id: me.account!.deviceId })).toEqual({ ok: true, signedOut: true });
     expect(h.site.revokedKeys.has(h.key)).toBe(true);
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('');
   });
 
   it('logging this computer out works offline: the key is forgotten here anyway', async () => {
     const me = await h.call<AccountView>('account.get', { refresh: true });
     h.site.offline = true;
     expect(await h.call('devices.revoke', { id: me.account!.deviceId })).toEqual({ ok: true, signedOut: true });
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('');
   });
 
   it('offline: the list says so, and renaming another device refuses in words', async () => {

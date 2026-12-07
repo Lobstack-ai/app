@@ -56,9 +56,9 @@ afterEach(() => {
 const noBus = { emit: () => undefined };
 
 describe('the list and the vault', () => {
-  it('keeps the password only in the vault, encrypted; the list has the site and user name', () => {
+  it('keeps the password only in the vault, encrypted; the list has the site and user name', async () => {
     const logins = new LoginVault(dir, openVault(), noBus);
-    const saved = logins.save(OWNER, { site: 'https://Trader.Example.com/login', username: 'acme-ops', password: PASSWORD });
+    const saved = await logins.save(OWNER, { site: 'https://Trader.Example.com/login', username: 'acme-ops', password: PASSWORD });
     expect(saved).toMatchObject({ site: 'trader.example.com', username: 'acme-ops', includeSubdomains: false, allowUnattended: false, agents: [] });
     expect(JSON.stringify(saved)).not.toContain(PASSWORD);
 
@@ -68,62 +68,62 @@ describe('the list and the vault', () => {
     // A fresh daemon, the same key: the same login, the same password.
     const again = new LoginVault(dir, openVault(), noBus);
     expect(again.list(OWNER)).toHaveLength(1);
-    expect(again.reveal(OWNER, saved.id)).toBe(PASSWORD);
+    expect(await again.reveal(OWNER, saved.id)).toBe(PASSWORD);
   });
 
-  it('an edit re-encrypts; an edit without a password keeps it', () => {
+  it('an edit re-encrypts; an edit without a password keeps it', async () => {
     const logins = new LoginVault(dir, openVault(), noBus);
-    const saved = logins.save(OWNER, { site: 'example.com', username: 'me', password: PASSWORD });
+    const saved = await logins.save(OWNER, { site: 'example.com', username: 'me', password: PASSWORD });
     const before = readFileSync(join(dir, 'vault.json'), 'utf8');
-    logins.save(OWNER, { id: saved.id, site: 'example.com', username: 'me', allowUnattended: true });
+    await logins.save(OWNER, { id: saved.id, site: 'example.com', username: 'me', allowUnattended: true });
     const after = readFileSync(join(dir, 'vault.json'), 'utf8');
     expect(after).not.toBe(before);
-    expect(logins.reveal(OWNER, saved.id)).toBe(PASSWORD);
+    expect(await logins.reveal(OWNER, saved.id)).toBe(PASSWORD);
     expect(logins.list(OWNER)[0]!.allowUnattended).toBe(true);
-    logins.save(OWNER, { id: saved.id, site: 'example.com', username: 'me', password: 'a-new-password-1' });
-    expect(logins.reveal(OWNER, saved.id)).toBe('a-new-password-1');
+    await logins.save(OWNER, { id: saved.id, site: 'example.com', username: 'me', password: 'a-new-password-1' });
+    expect(await logins.reveal(OWNER, saved.id)).toBe('a-new-password-1');
   });
 
-  it('the same site and user name again changes the saved login rather than adding a second', () => {
+  it('the same site and user name again changes the saved login rather than adding a second', async () => {
     const logins = new LoginVault(dir, openVault(), noBus);
-    const a = logins.save(OWNER, { site: 'example.com', username: 'Me', password: PASSWORD });
-    const b = logins.save(OWNER, { site: 'https://example.com/', username: 'me', password: 'another-pass-2' });
+    const a = await logins.save(OWNER, { site: 'example.com', username: 'Me', password: PASSWORD });
+    const b = await logins.save(OWNER, { site: 'https://example.com/', username: 'me', password: 'another-pass-2' });
     expect(b.id).toBe(a.id);
     expect(logins.list(OWNER)).toHaveLength(1);
   });
 
-  it('delete is real: gone from the list and from the vault file', () => {
+  it('delete is real: gone from the list and from the vault file', async () => {
     const vault = openVault();
     const logins = new LoginVault(dir, vault, noBus);
-    const saved = logins.save(OWNER, { site: 'example.com', username: 'me', password: PASSWORD });
-    expect(vault.has(`login:${saved.id}`)).toBe(true);
-    logins.remove(OWNER, saved.id);
-    expect(vault.has(`login:${saved.id}`)).toBe(false);
+    const saved = await logins.save(OWNER, { site: 'example.com', username: 'me', password: PASSWORD });
+    expect(await vault.has(`login:${saved.id}`)).toBe(true);
+    await logins.remove(OWNER, saved.id);
+    expect(await vault.has(`login:${saved.id}`)).toBe(false);
     expect(readFileSync(join(dir, 'vault.json'), 'utf8')).not.toContain(saved.id);
     expect(logins.list(OWNER)).toEqual([]);
-    expect(() => logins.reveal(OWNER, saved.id)).toThrow(/not in your list/);
+    await expect(logins.reveal(OWNER, saved.id)).rejects.toThrow(/not in your list/);
   });
 
-  it('refuses what cannot be saved, in words', () => {
+  it('refuses what cannot be saved, in words', async () => {
     const logins = new LoginVault(dir, openVault(), noBus);
-    expect(() => logins.save(OWNER, { site: 'http://example.com', username: 'me', password: PASSWORD })).toThrow(/without encryption/);
-    expect(() => logins.save(OWNER, { site: 'example.com', username: '', password: PASSWORD })).toThrow(/user name/);
-    expect(() => logins.save(OWNER, { site: 'example.com', username: 'me', password: 'abc' })).toThrow(/at least 4/);
-    expect(() => logins.save(OWNER, { site: 'example.com', username: 'me' })).toThrow(/Type the password/);
-    expect(() => logins.save(OWNER, { site: 'https://10.0.0.1', username: 'me', password: PASSWORD, includeSubdomains: true })).toThrow(/no subdomains/);
+    await expect(logins.save(OWNER, { site: 'http://example.com', username: 'me', password: PASSWORD })).rejects.toThrow(/without encryption/);
+    await expect(logins.save(OWNER, { site: 'example.com', username: '', password: PASSWORD })).rejects.toThrow(/user name/);
+    await expect(logins.save(OWNER, { site: 'example.com', username: 'me', password: 'abc' })).rejects.toThrow(/at least 4/);
+    await expect(logins.save(OWNER, { site: 'example.com', username: 'me' })).rejects.toThrow(/Type the password/);
+    await expect(logins.save(OWNER, { site: 'https://10.0.0.1', username: 'me', password: PASSWORD, includeSubdomains: true })).rejects.toThrow(/no subdomains/);
   });
 });
 
 describe('whose a login is (a server several people use)', () => {
-  it('on a shared server each person sees and uses only their own', () => {
+  it('on a shared server each person sees and uses only their own', async () => {
     const logins = new LoginVault(dir, openVault(), noBus, { shared: () => true });
-    const mine = logins.save(OWNER, { site: 'example.com', username: 'brandon', password: PASSWORD });
-    const sams = logins.save(SAM, { site: 'example.com', username: 'sam', password: 'sams-password-9' });
+    const mine = await logins.save(OWNER, { site: 'example.com', username: 'brandon', password: PASSWORD });
+    const sams = await logins.save(SAM, { site: 'example.com', username: 'sam', password: 'sams-password-9' });
 
     expect(logins.list(OWNER).map((l) => l.username)).toEqual(['brandon']);
     expect(logins.list(SAM).map((l) => l.username)).toEqual(['sam']);
-    expect(() => logins.reveal(SAM, mine.id)).toThrow(/not in your list/);
-    expect(() => logins.remove(SAM, mine.id)).toThrow(/not in your list/);
+    await expect(logins.reveal(SAM, mine.id)).rejects.toThrow(/not in your list/);
+    await expect(logins.remove(SAM, mine.id)).rejects.toThrow(/not in your list/);
 
     // In a run: only the starter's own. A run nobody is recorded as starting gets nobody's.
     expect(logins.usable(mine.id, { startedBy: 'Brandon' })).not.toBeNull();
@@ -145,9 +145,9 @@ describe('whose a login is (a server several people use)', () => {
     expect(await dispatch('login.reveal', { id: mine.id }, deps, OWNER)).toEqual({ password: PASSWORD });
   });
 
-  it('one person, one list: every login is usable in every run', () => {
+  it('one person, one list: every login is usable in every run', async () => {
     const logins = new LoginVault(dir, openVault(), noBus, { shared: () => false });
-    const saved = logins.save(OWNER, { site: 'example.com', username: 'brandon', password: PASSWORD });
+    const saved = await logins.save(OWNER, { site: 'example.com', username: 'brandon', password: PASSWORD });
     expect(logins.usable(saved.id, { startedBy: null })).not.toBeNull();
   });
 });
@@ -161,8 +161,8 @@ describe('the secure form', () => {
     expect(request).toMatchObject({ botId: 'bot_1', site: 'trader.example.com', reason: 'To read your fills.' });
 
     // Somebody else may not fill in Brandon's run's form.
-    expect(() => logins.submit(SAM, { requestId: request!.id, site: 'trader.example.com', username: 'x', password: PASSWORD })).toThrow(/Only Brandon/);
-    logins.submit(OWNER, { requestId: request!.id, site: 'trader.example.com', username: 'acme-ops', password: PASSWORD, allowUnattended: false });
+    await expect(logins.submit(SAM, { requestId: request!.id, site: 'trader.example.com', username: 'x', password: PASSWORD })).rejects.toThrow(/Only Brandon/);
+    await logins.submit(OWNER, { requestId: request!.id, site: 'trader.example.com', username: 'acme-ops', password: PASSWORD, allowUnattended: false });
     const answer = await waiting;
     expect(answer).toMatchObject({ outcome: 'saved', login: { site: 'trader.example.com', username: 'acme-ops' } });
     expect(JSON.stringify(answer)).not.toContain(PASSWORD);
@@ -197,7 +197,7 @@ describe('the secure form', () => {
 
   it('fill_login refuses an unattended run unless the login allows it -- even if the engine never asked', async () => {
     const logins = new LoginVault(dir, openVault(), noBus);
-    const saved = logins.save(OWNER, { site: 'example.com', username: 'me', password: PASSWORD });
+    const saved = await logins.save(OWNER, { site: 'example.com', username: 'me', password: PASSWORD });
     const sent: unknown[] = [];
     const tools = buildLoginTools({
       logins,
@@ -210,7 +210,7 @@ describe('the secure form', () => {
     const fill = tools.find((t) => t.name === 'fill_login')!;
     expect(await fill.handler({ loginId: saved.id })).toMatchObject({ ok: false, error: expect.stringMatching(/Allow in scheduled runs/) });
     expect(sent).toEqual([]);
-    logins.save(OWNER, { id: saved.id, site: 'example.com', username: 'me', allowUnattended: true });
+    await logins.save(OWNER, { id: saved.id, site: 'example.com', username: 'me', allowUnattended: true });
     expect(await fill.handler({ loginId: saved.id })).toMatchObject({ ok: true, result: 'Filled the sign-in form on example.com' });
     expect(sent).toEqual([{ site: 'example.com', includeSubdomains: false, username: 'me', password: PASSWORD, submit: true }]);
   });
@@ -390,7 +390,7 @@ describe('a whole run, grepped for the password', () => {
 
   it('a run with nobody watching cannot sign in with a login not marked for it', async () => {
     const bot = h.store.bots.findByName('Research')!;
-    const saved = h.logins.save(null, { site: 'example.com', username: 'me', password: PASSWORD });
+    const saved = await h.logins.save(null, { site: 'example.com', username: 'me', password: PASSWORD });
     h.logins.allowAgent(saved.id, bot.id);
     const routine = h.store.routines.create({ botId: bot.id, name: 'Sign in', instructionMd: `use:fill_login {"loginId":"${saved.id}"}`, toolAllowlist: [] });
     const { runId } = await h.scheduler.run(routine.id, { unattended: true });
@@ -400,7 +400,7 @@ describe('a whole run, grepped for the password', () => {
     const call = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'fill_login');
     expect(call?.ok).toBe(false);
 
-    h.logins.save(null, { id: saved.id, site: 'example.com', username: 'me', allowUnattended: true });
+    await h.logins.save(null, { id: saved.id, site: 'example.com', username: 'me', allowUnattended: true });
     const again = await h.scheduler.run(routine.id, { unattended: true });
     await h.orchestrator.waitFor(again.runId);
     expect(h.filled.map((f) => f.site)).toEqual(['example.com']);

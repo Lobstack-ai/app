@@ -14,6 +14,7 @@ import type { Orchestrator } from './orchestrator.js';
 import { log } from './logger.js';
 import { channelFor } from './postTarget.js';
 import { TriggerLimiter } from './triggers/limits.js';
+import type { MaybePromise } from './serial.js';
 
 /**
  * Event ingress. M3.1-M3.4.
@@ -111,7 +112,7 @@ export interface EventIngressDeps {
   bus: EventBus;
   orchestrator: Orchestrator;
   /** Reads the trigger's signing secret out of the vault. */
-  secretFor: (trigger: Trigger) => string | null;
+  secretFor: (trigger: Trigger) => MaybePromise<string | null>;
   /**
    * The caps, shared with every other source in this workspace so a bot's
    * ten-a-minute is ten across all of its triggers. Omitted: its own.
@@ -148,7 +149,7 @@ export class EventIngress {
     /* Only GitHub triggers have a route here; every other source arrives its own way. */
     if (!trigger || trigger.source !== 'github') return 'not_found';
 
-    const secret = this.deps.secretFor(trigger);
+    const secret = await this.deps.secretFor(trigger);
     if (secret === null || !signatureMatches(input.body, secret, input.signature)) {
       /*
        * Nothing recorded. This is the one branch reachable by anybody who can

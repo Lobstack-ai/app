@@ -344,8 +344,8 @@ export function byokCredentialRef(vendor: ByokVendor): string {
   return `${LEGACY_BYOK_REF}:${vendor}`;
 }
 
-function readRef(vault: SecretVault, ref: string): string {
-  const key = (vault.get(ref).apiKey ?? '').trim();
+async function readRef(vault: SecretVault, ref: string): Promise<string> {
+  const key = ((await vault.get(ref)).apiKey ?? '').trim();
   // Anything we are about to hand to an HTTP client is also something that can
   // end up in a log line or an error body. The redactor is the only reason a
   // stack trace from the engine is safe to show a user verbatim.
@@ -353,13 +353,13 @@ function readRef(vault: SecretVault, ref: string): string {
   return key;
 }
 
-function writeRef(vault: SecretVault, ref: string, key: string): boolean {
+async function writeRef(vault: SecretVault, ref: string, key: string): Promise<boolean> {
   const trimmed = key.trim();
   if (!trimmed) {
-    vault.remove(ref);
+    await vault.remove(ref);
     return false;
   }
-  vault.put(ref, { apiKey: trimmed });
+  await vault.put(ref, { apiKey: trimmed });
   rememberSecretForRedaction(trimmed);
   return true;
 }
@@ -370,9 +370,9 @@ function writeRef(vault: SecretVault, ref: string, key: string): boolean {
  * Typed to `'lobstack'` alone so nothing can reach the retired shared BYOK
  * slot by accident; BYOK keys go through `readByokCredential`.
  */
-export function readCredential(vault: SecretVault, engine: 'lobstack', baseUrl?: string): string {
+export async function readCredential(vault: SecretVault, engine: 'lobstack', baseUrl?: string): Promise<string> {
   if (baseUrl !== undefined) {
-    const entry = vault.get(credentialRef(engine));
+    const entry = await vault.get(credentialRef(engine));
     const bound = entry.origin ?? DEFAULT_LOBSTACK_BASE_URL;
     if (!credentialOrigin(baseUrl) || credentialOrigin(baseUrl) !== bound) return '';
   }
@@ -380,14 +380,14 @@ export function readCredential(vault: SecretVault, engine: 'lobstack', baseUrl?:
 }
 
 /** Store the Gateway key, or clear it when `key` is empty. Returns whether one is now set. */
-export function writeCredential(
+export async function writeCredential(
   vault: SecretVault, engine: 'lobstack', key: string, baseUrl = DEFAULT_LOBSTACK_BASE_URL,
-): boolean {
+): Promise<boolean> {
   const trimmed = key.trim();
   if (!trimmed) return writeRef(vault, credentialRef(engine), '');
   const origin = credentialOrigin(baseUrl);
   if (!origin) throw new Error('Gateway credentials require HTTPS (HTTP is allowed only on loopback).');
-  vault.put(credentialRef(engine), { apiKey: trimmed, origin });
+  await vault.put(credentialRef(engine), { apiKey: trimmed, origin });
   rememberSecretForRedaction(trimmed);
   return true;
 }
@@ -400,24 +400,24 @@ function credentialOrigin(raw: string): string {
   return url.origin;
 }
 
-export function hasCredential(vault: SecretVault, engine: 'lobstack'): boolean {
-  return readCredential(vault, engine).length > 0;
+export async function hasCredential(vault: SecretVault, engine: 'lobstack'): Promise<boolean> {
+  return (await readCredential(vault, engine)).length > 0;
 }
 
 /** One vendor's stored BYOK key, or `''`. The other vendors' keys are not touched. */
-export function readByokCredential(vault: SecretVault, vendor: ByokVendor): string {
+export function readByokCredential(vault: SecretVault, vendor: ByokVendor): Promise<string> {
   return readRef(vault, byokCredentialRef(vendor));
 }
 
 /** Store one vendor's key, or clear it when `key` is empty. Other vendors keep theirs. */
-export function writeByokCredential(vault: SecretVault, vendor: ByokVendor, key: string): boolean {
+export function writeByokCredential(vault: SecretVault, vendor: ByokVendor, key: string): Promise<boolean> {
   return writeRef(vault, byokCredentialRef(vendor), key);
 }
 
 /** Which vendors have a key stored. Booleans only -- this is what the UI gets. */
-export function storedByokVendors(vault: SecretVault): Record<ByokVendor, boolean> {
+export async function storedByokVendors(vault: SecretVault): Promise<Record<ByokVendor, boolean>> {
   const out = {} as Record<ByokVendor, boolean>;
-  for (const vendor of BYOK_VENDORS) out[vendor] = readByokCredential(vault, vendor).length > 0;
+  for (const vendor of BYOK_VENDORS) out[vendor] = (await readByokCredential(vault, vendor)).length > 0;
   return out;
 }
 
@@ -448,10 +448,10 @@ export type ByokUpgrade =
  * failed upgrade costs a re-paste at worst and never a key. Idempotent: once
  * the old slot is gone it returns `none`.
  */
-export function upgradeByokCredential(vault: SecretVault, vendor: ByokVendor): ByokUpgrade {
-  if (!vault.has(LEGACY_BYOK_REF)) return { status: 'none' };
+export async function upgradeByokCredential(vault: SecretVault, vendor: ByokVendor): Promise<ByokUpgrade> {
+  if (!(await vault.has(LEGACY_BYOK_REF))) return { status: 'none' };
 
-  const legacy = readRef(vault, LEGACY_BYOK_REF);
+  const legacy = await readRef(vault, LEGACY_BYOK_REF);
   if (!legacy) {
     return {
       status: 'kept',
@@ -460,17 +460,17 @@ export function upgradeByokCredential(vault: SecretVault, vendor: ByokVendor): B
     };
   }
 
-  const current = readByokCredential(vault, vendor);
+  const current = await readByokCredential(vault, vendor);
   if (current && current !== legacy) {
     return { status: 'kept', vendor, reason: `a different key is already stored for ${vendor}` };
   }
   if (!current) {
-    writeByokCredential(vault, vendor, legacy);
-    if (readByokCredential(vault, vendor) !== legacy) {
+    await writeByokCredential(vault, vendor, legacy);
+    if ((await readByokCredential(vault, vendor)) !== legacy) {
       return { status: 'kept', vendor, reason: `the key did not read back from its new place under ${vendor}` };
     }
   }
-  vault.remove(LEGACY_BYOK_REF);
+  await vault.remove(LEGACY_BYOK_REF);
   return { status: 'moved', vendor };
 }
 
@@ -666,7 +666,7 @@ export interface ResolvedProvider {
  * they do; a stored setting that could override a test harness would make those
  * runs non-deterministic and, worse, occasionally expensive.
  */
-export function resolveProvider(
+export async function resolveProvider(
   settings: ProviderSettings,
   vault: SecretVault,
   override: RuntimeEngine | null,
@@ -674,7 +674,7 @@ export function resolveProvider(
   keyOverride = '',
   /** Legacy `--lobstack-url` / `LOBSTACK_BASE_URL`. */
   urlOverride = '',
-): ResolvedProvider {
+): Promise<ResolvedProvider> {
   const engine: RuntimeEngine = override ?? settings.engine;
   const overridden = override != null && override !== settings.engine;
   const gatewayBase = normaliseGatewayBaseUrl(urlOverride.trim() || settings.lobstack.baseUrl || DEFAULT_LOBSTACK_BASE_URL);
@@ -687,9 +687,9 @@ export function resolveProvider(
   // BYOK reads the key of the vendor in use; the other vendors' keys wait.
   let stored =
     engine === 'lobstack'
-      ? readCredential(vault, 'lobstack', gatewayBase)
+      ? await readCredential(vault, 'lobstack', gatewayBase)
       : engine === 'byok'
-        ? readByokCredential(vault, settings.byok.vendor)
+        ? await readByokCredential(vault, settings.byok.vendor)
         : '';
   // A BYOK key goes only where it was saved to go, checked here too and not
   // only when settings change: a bot with file tools can edit provider.json,
@@ -765,14 +765,14 @@ export interface ProviderStatus {
   };
 }
 
-export function describeProviders(
+export async function describeProviders(
   settings: ProviderSettings,
   vault: SecretVault,
   active: RuntimeEngine,
   overridden: boolean,
-): ProviderStatus {
-  const lobKey = readCredential(vault, 'lobstack', settings.lobstack.baseUrl);
-  const byokKey = readByokCredential(vault, settings.byok.vendor);
+): Promise<ProviderStatus> {
+  const lobKey = await readCredential(vault, 'lobstack', settings.lobstack.baseUrl);
+  const byokKey = await readByokCredential(vault, settings.byok.vendor);
   return {
     engine: active,
     configured: settings.engine,
@@ -791,7 +791,7 @@ export function describeProviders(
       baseUrl: settings.byok.baseUrl,
       hasKey: byokKey.length > 0,
       keyHint: describeCredential(byokKey),
-      stored: storedByokVendors(vault),
+      stored: await storedByokVendors(vault),
     },
   };
 }
@@ -818,19 +818,19 @@ export function searchKeyRef(provider: SearchKeyProviderId): string {
   return `search:${provider}`;
 }
 
-export function readSearchKey(vault: SecretVault, provider: SearchKeyProviderId): string {
+export function readSearchKey(vault: SecretVault, provider: SearchKeyProviderId): Promise<string> {
   return readRef(vault, searchKeyRef(provider));
 }
 
 /** Save a search key, or forget it with ''. Returns whether one is now saved. */
-export function writeSearchKey(vault: SecretVault, provider: SearchKeyProviderId, key: string): boolean {
+export function writeSearchKey(vault: SecretVault, provider: SearchKeyProviderId, key: string): Promise<boolean> {
   return writeRef(vault, searchKeyRef(provider), key);
 }
 
 /** The browser server's environment for the saved keys. Empty when none is saved. */
-export function searchKeyEnv(vault: SecretVault): Record<string, string> {
-  const brave = readSearchKey(vault, 'brave');
-  const tavily = readSearchKey(vault, 'tavily');
+export async function searchKeyEnv(vault: SecretVault): Promise<Record<string, string>> {
+  const brave = await readSearchKey(vault, 'brave');
+  const tavily = await readSearchKey(vault, 'tavily');
   return {
     ...(brave ? { HARNESS_BRAVE_API_KEY: brave } : {}),
     ...(tavily ? { HARNESS_TAVILY_API_KEY: tavily } : {}),

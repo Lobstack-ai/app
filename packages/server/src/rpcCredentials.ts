@@ -48,33 +48,33 @@ function ownerOnly(deps: RpcDeps): void {
 export const credentialHandlers: { [M in Methods]: Handler<M> } = {
   'secret.list': (_p, deps) => vaultOf(deps).listSecrets(deps.caller ?? null),
   'secret.save': (p, deps) => vaultOf(deps).saveSecret(deps.caller ?? null, p ?? { name: '' }),
-  'secret.remove': (p, deps) => ({ ok: vaultOf(deps).removeSecret(deps.caller ?? null, idOf(p?.id)) }),
-  'secret.reveal': (p, deps) => {
+  'secret.remove': async (p, deps) => ({ ok: await vaultOf(deps).removeSecret(deps.caller ?? null, idOf(p?.id)) }),
+  'secret.reveal': async (p, deps) => {
     ownerOnly(deps);
-    return { value: vaultOf(deps).revealSecret(deps.caller ?? null, idOf(p?.id)) };
+    return { value: await vaultOf(deps).revealSecret(deps.caller ?? null, idOf(p?.id)) };
   },
 
   'card.list': (_p, deps) => vaultOf(deps).listCards(deps.caller ?? null),
   'card.save': (p, deps) => vaultOf(deps).saveCard(deps.caller ?? null, p ?? { nickname: '' }),
-  'card.remove': (p, deps) => ({ ok: vaultOf(deps).removeCard(deps.caller ?? null, idOf(p?.id)) }),
-  'card.reveal': (p, deps) => {
+  'card.remove': async (p, deps) => ({ ok: await vaultOf(deps).removeCard(deps.caller ?? null, idOf(p?.id)) }),
+  'card.reveal': async (p, deps) => {
     ownerOnly(deps);
     return vaultOf(deps).revealCard(deps.caller ?? null, idOf(p?.id));
   },
 
   'bank.list': (_p, deps) => vaultOf(deps).listBanks(deps.caller ?? null),
   'bank.save': (p, deps) => vaultOf(deps).saveBank(deps.caller ?? null, p ?? { nickname: '' }),
-  'bank.remove': (p, deps) => ({ ok: vaultOf(deps).removeBank(deps.caller ?? null, idOf(p?.id)) }),
-  'bank.reveal': (p, deps) => {
+  'bank.remove': async (p, deps) => ({ ok: await vaultOf(deps).removeBank(deps.caller ?? null, idOf(p?.id)) }),
+  'bank.reveal': async (p, deps) => {
     ownerOnly(deps);
     return vaultOf(deps).revealBank(deps.caller ?? null, idOf(p?.id));
   },
 
   /* Only the caller's own: on a shared server, the requests from runs they started. */
   'secure.requests': (_p, deps) => deps.credentials?.requests(deps.caller ?? null) ?? [],
-  'secure.submit': (p, deps) => {
+  'secure.submit': async (p, deps) => {
     if (!p || typeof p.requestId !== 'string') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Which request?');
-    return { ok: vaultOf(deps).submit(deps.caller ?? null, p) };
+    return { ok: await vaultOf(deps).submit(deps.caller ?? null, p) };
   },
   'secure.skip': (p, deps) => ({ ok: vaultOf(deps).skip(deps.caller ?? null, idOf(p?.requestId)) }),
 

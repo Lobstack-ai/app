@@ -62,18 +62,18 @@ describe('parseRepoRef', () => {
 });
 
 describe('request_repo_binding: bind and copy, with the connected GitHub account', () => {
-  it('lends the GitHub connector’s token to a GitHub repository, the bot’s own connector first', () => {
+  it('lends the GitHub connector’s token to a GitHub repository, the bot’s own connector first', async () => {
     const store = openStore({ file: ':memory:' });
     const vault = memoryVault();
-    vault.put('v:other', { token: 'tok-other' });
-    vault.put('v:mine', { token: 'tok-mine' });
+    await vault.put('v:other', { token: 'tok-other' });
+    await vault.put('v:mine', { token: 'tok-mine' });
     const other = store.connectors.create({ kind: 'github', label: 'GitHub (team)', transport: 'stdio', config: {}, credentialRef: 'v:other' });
     const mine = store.connectors.create({ kind: 'github', label: 'GitHub', transport: 'stdio', config: {}, credentialRef: 'v:mine' });
     const bot = store.bots.create({ name: 'Product Engineer', role: '', systemPrompt: '' });
-    expect(cloneTokenFor({ store, vault }, bot.id, 'github.com')).toBe('tok-other');
+    expect(await cloneTokenFor({ store, vault }, bot.id, 'github.com')).toBe('tok-other');
     store.bots.update(bot.id, { connectorIds: [mine.id] });
-    expect(cloneTokenFor({ store, vault }, bot.id, 'github.com')).toBe('tok-mine');
-    expect(cloneTokenFor({ store, vault }, bot.id, 'example.com')).toBeNull();
+    expect(await cloneTokenFor({ store, vault }, bot.id, 'github.com')).toBe('tok-mine');
+    expect(await cloneTokenFor({ store, vault }, bot.id, 'example.com')).toBeNull();
     expect(other.id).toBeTruthy();
   });
 
@@ -87,7 +87,7 @@ describe('request_repo_binding: bind and copy, with the connected GitHub account
 
     const store = openStore({ file: ':memory:' });
     const vault = memoryVault();
-    const repos = new RepoManager(store, join(d, 'repos'), (k) => vault.get(k).token ?? null);
+    const repos = new RepoManager(store, join(d, 'repos'), async (k) => (await vault.get(k)).token ?? null);
     const events: string[] = [];
     const bot = store.bots.create({ name: 'Product Engineer', role: '', systemPrompt: '' });
     const ref = { url: `file://${origin}`, owner: 'local', name: 'origin' };
@@ -261,7 +261,7 @@ describe('a yes carries the run on with the new tools', () => {
     });
     const bus = new EventBus();
     const orchestrator = new Orchestrator(store, runtime, bus, new ConnectorManager(store, vault), { workDir: dir, attachmentDir: dir, vault });
-    vault.put('v:gh', { token: 'ghp_x' });
+    await vault.put('v:gh', { token: 'ghp_x' });
     const gh = store.connectors.create({ kind: 'github', label: 'GitHub', transport: 'stdio', config: {}, credentialRef: 'v:gh' });
     const bot = store.bots.create({ name: 'Product Engineer', role: '', systemPrompt: '', approvalPolicy: 'auto' });
     store.bots.update(bot.id, { connectorIds: [gh.id] });
