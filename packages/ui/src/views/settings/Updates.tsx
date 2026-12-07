@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { firstAnswerLine, type FirstAnswerView } from '@harness/core';
+import { firstAnswerLine, perfSummary, type FirstAnswerView, type PerfSnapshot } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { updateReport } from '../../components/ReportDialog.js';
 import { codeSigning, isDesktopShell, runUpdate, updateChannel, waitForBridge, type UpdateChannel, type UpdateState } from '../../lib/platform.js';
@@ -21,6 +21,7 @@ export function UpdatesSection(): JSX.Element {
       <SectionHead title="Updates" />
       <VersionGroup />
       <FirstAnswerGroup />
+      <SpeedGroup />
       <ReportGroup />
     </>
   );
@@ -243,6 +244,45 @@ function FirstAnswerGroup(): JSX.Element | null {
           void actions.answerFirstAnswer(on).finally(() => setBusy(false));
         }}
       />
+    </Group>
+  );
+}
+
+/**
+ * How long the app took to open this time, and the memory its background
+ * service is using (core perf.ts). Two lines, in words. Measured here and
+ * shown here: nothing about it is sent, so there is nothing to switch on.
+ */
+export function SpeedRows({ snapshot }: { snapshot: PerfSnapshot }): JSX.Element | null {
+  const { startup, startupHint, memory, memoryHint } = perfSummary(snapshot);
+  if (!startup && !memory) return null;
+  return (
+    <>
+      {startup ? <Row name={startup} hint={startupHint ?? undefined} /> : null}
+      {memory ? <Row name={memory} hint={memoryHint ?? undefined} /> : null}
+    </>
+  );
+}
+
+function SpeedGroup(): JSX.Element | null {
+  const actions = useActions();
+  const [snapshot, setSnapshot] = useState<PerfSnapshot | null>(null);
+  useEffect(() => {
+    let live = true;
+    /* Quiet: a daemon that cannot say leaves the group out; it is not worth a toast. */
+    void actions
+      .perfSnapshot()
+      .then((s) => live && setSnapshot(s));
+    return () => {
+      live = false;
+    };
+  }, [actions]);
+  if (!snapshot) return null;
+  const summary = perfSummary(snapshot);
+  if (!summary.startup && !summary.memory) return null;
+  return (
+    <Group label="Speed and memory" note="Measured on this computer. It is not sent anywhere.">
+      <SpeedRows snapshot={snapshot} />
     </Group>
   );
 }

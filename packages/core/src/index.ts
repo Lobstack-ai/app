@@ -65,6 +65,7 @@ export * from './payments.js';
 export * from './lobstackCredit.js';
 export * from './outcomes.js';
 export * from './metrics.js';
+export * from './perf.js';
 export * from './improvements.js';
 export * from './review.js';
 export * from './replay.js';

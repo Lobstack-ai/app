@@ -139,6 +139,8 @@ import { artifactHandlers } from './rpcArtifacts.js';
 import { tasteHandlers } from './rpcTaste.js';
 import { learningHandlers } from './rpcLearning.js';
 import { metricsHandlers } from './rpcMetrics.js';
+import { perfHandlers } from './rpcPerf.js';
+import { timedRequest } from './perf.js';
 import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
@@ -635,6 +637,8 @@ export const handlers: HandlerMap = {
   ...tasteHandlers,
   ...learningHandlers,
   ...metricsHandlers,
+  /* Speed and memory, measured here and kept here. See rpcPerf.ts. */
+  ...perfHandlers,
   ...improvementHandlers,
   /* Watching and taking over a bot's browser. See rpcBrowser.ts. */
   ...browserHandlers,
@@ -3994,7 +3998,8 @@ export async function dispatch(
    * or a sign-in callback that finishes later, carries the right caller with it.
    */
   const scoped: RpcDeps = caller ? (Object.create(deps, { caller: { value: caller } }) as RpcDeps) : deps;
-  return handler((params ?? {}) as MethodParams[MethodName], scoped);
+  /* Timed, with the database time spent on it (perf.ts). The answer and any error pass through untouched. */
+  return timedRequest(method, () => handler((params ?? {}) as MethodParams[MethodName], scoped));
 }
 
 /* ------------------------------------------------------------------ */
