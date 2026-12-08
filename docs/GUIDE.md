@@ -199,7 +199,7 @@ pnpm --filter @harness/desktop exec tauri build     # build installers
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="readme/start-light.png">
-    <img src="readme/start-dark.png" alt="What do you want help with? Plain jobs such as following up after sales calls, sorting the support inbox and reconciling payouts, each making a ready agent." width="800">
+    <img src="readme/start-dark.png" alt="Meet your agents: start a team (Sales, Finance, Support, Marketing) or one agent for one job, such as following up after sales calls, sorting the support inbox or reconciling payouts." width="800">
   </picture>
 </p>
 

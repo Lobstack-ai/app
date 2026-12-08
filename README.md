@@ -90,6 +90,13 @@ Delegate a whole job: it plans first, works in the background, and runs on a sch
 Pick an outside agent in an agent's model picker the way you'd pick a model. It runs on **your own
 account** with that tool, under Lobstack's rules:
 
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/picker-light.png">
+  <img src="docs/readme/picker-dark.png" alt="An agent's Brain settings with the model list open: Claude Opus 5 and GPT-5.5 from the Lobstack API, then Claude Code, Codex and Hermes Agent, each running on your own login." width="860">
+</picture>
+</div>
+
 | Inside Lobstack, an outside agent… | |
 | --- | :---: |
 | asks before it changes a file or runs a command, on the same approval card | ✅ |
