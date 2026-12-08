@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- viewport-fit=cover: the page draws under the notch and the home bar,
+         and phone.css keeps content inside env(safe-area-inset-*). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <!-- No Content-Security-Policy <meta>, for the reason index.html gives:
+         the iPhone shell (N1) sets its own policy. -->
+    <title>Lobstack</title>
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/phone/main.tsx"></script>
+  </body>
+</html>

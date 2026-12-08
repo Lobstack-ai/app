@@ -25,10 +25,11 @@ apps/desktop/src-tauri/resources/
 # Old promo film output.
 apps/desktop/promo/
 
-# Review artefacts: `record-flows.mjs` (docs/flows/), `shoot-controls.mjs`
+# Review artefacts: `record-flows.mjs` (docs/flows/), `phone-shots.mjs` (docs/phone/), `shoot-controls.mjs`
 # (docs/controls/) and `pnpm smoke` (docs/verify-*.png) write here. Attach what
 # a change needs to its pull request instead of committing it.
 docs/flows/
+docs/phone/
 docs/controls/
 /docs/*.png
 

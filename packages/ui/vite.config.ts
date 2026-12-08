@@ -78,7 +78,21 @@ export default defineConfig({
   },
   server: { port: 5173 },
   preview: { port: 4173, strictPort: true },
-  build: { target: 'es2022', sourcemap: true },
+  build: {
+    target: 'es2022',
+    sourcemap: true,
+    /*
+     * Two pages. index.html is the desktop app, unchanged. phone.html is the
+     * iPhone app's screens (src/phone/), which import only what they use, so
+     * the terminal, diagrams, PDF reader and canvas stay out of its bundle.
+     */
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        phone: fileURLToPath(new URL('./phone.html', import.meta.url)),
+      },
+    },
+  },
   /* pdf.js's worker is an ES module; keep it one in the build. */
   worker: { format: 'es' },
 });
