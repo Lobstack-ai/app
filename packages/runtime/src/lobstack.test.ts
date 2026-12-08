@@ -645,13 +645,13 @@ describe('the Lobstack Gateway adapter', () => {
       },
     });
     await rt.auth();
-    name = "Brandon's MacBook Pro";
+    name = "Dan's MacBook Pro";
     await rt.auth();
     name = 'evil\r\nx-other: 1';
     await rt.auth();
     expect(seen).toEqual([
       'kind=desktop; platform=macos; name=Studio; version=0.11.28',
-      "kind=desktop; platform=macos; name=Brandon's MacBook Pro; version=0.11.28",
+      "kind=desktop; platform=macos; name=Dan's MacBook Pro; version=0.11.28",
       undefined,
     ]);
   });

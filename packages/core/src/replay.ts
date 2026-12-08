@@ -139,7 +139,7 @@ function overlap(a: Set<string>, b: Set<string>): number {
 /**
  * What a correction asked for, as phrases an output can be checked for.
  *
- * Deliberately narrow. Quoted text ("sign off with 'Best, Brandon'") is the
+ * Deliberately narrow. Quoted text ("sign off with 'Best, Dan'") is the
  * clearest; after that, the words following "use", "include", "add",
  * "mention", "say", "call it" or "sign off with", up to punctuation. A
  * correction that names nothing checkable gives no checks, and the judge

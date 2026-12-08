@@ -161,10 +161,10 @@ describe('Settings › Phone approvals › Telegram', () => {
   it('shows the paired chat and who answers, never the token', () => {
     const html = render(<PhoneTab />, {
       ...base,
-      telegram: { ...tg, bot: '@lob_bot', chat: { name: 'Ops', person: '@brandon', pairedAt: '2026-10-13T09:00:00.000Z' } },
+      telegram: { ...tg, bot: '@lob_bot', chat: { name: 'Ops', person: '@dan', pairedAt: '2026-10-13T09:00:00.000Z' } },
     });
     expect(html).toContain('@lob_bot · Ops');
-    expect(html).toContain('answered by @brandon');
+    expect(html).toContain('answered by @dan');
     expect(html).toContain('Turn off</button>');
     expect(html).not.toContain('type="password"');
   });

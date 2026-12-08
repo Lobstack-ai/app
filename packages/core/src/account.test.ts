@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { cleanDeviceName, desktopPlatform, deviceHeaderValue, headerSafe, parseDeviceHeader, parseDevices, parseMe } from './account.js';
 
 describe('X-Lobstack-Device', () => {
-  const info = { kind: 'desktop' as const, platform: 'macos' as const, name: 'Brandon’s MacBook Pro', appVersion: '0.11.28' };
+  const info = { kind: 'desktop' as const, platform: 'macos' as const, name: 'Dan’s MacBook Pro', appVersion: '0.11.28' };
 
   it('is the contract’s shape, with a curly apostrophe made straight rather than dropped', () => {
-    expect(deviceHeaderValue(info)).toBe("kind=desktop; platform=macos; name=Brandon's MacBook Pro; version=0.11.28");
+    expect(deviceHeaderValue(info)).toBe("kind=desktop; platform=macos; name=Dan's MacBook Pro; version=0.11.28");
   });
 
   it('can never carry a line break, a separator or anything outside printable ASCII', () => {

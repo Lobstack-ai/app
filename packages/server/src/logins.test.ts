@@ -35,7 +35,7 @@ import { setLogger, log, type Logger } from './logger.js';
  */
 
 const PASSWORD = 'Hunter2-correct-horse';
-const OWNER: Caller = { name: 'Brandon', role: 'admin', kind: 'owner' };
+const OWNER: Caller = { name: 'Dan', role: 'admin', kind: 'owner' };
 const SAM: Caller = { name: 'Sam', role: 'member', kind: 'person' };
 
 let dir: string;
@@ -117,18 +117,18 @@ describe('the list and the vault', () => {
 describe('whose a login is (a server several people use)', () => {
   it('on a shared server each person sees and uses only their own', async () => {
     const logins = new LoginVault(dir, openVault(), noBus, { shared: () => true });
-    const mine = await logins.save(OWNER, { site: 'example.com', username: 'brandon', password: PASSWORD });
+    const mine = await logins.save(OWNER, { site: 'example.com', username: 'dan', password: PASSWORD });
     const sams = await logins.save(SAM, { site: 'example.com', username: 'sam', password: 'sams-password-9' });
 
-    expect(logins.list(OWNER).map((l) => l.username)).toEqual(['brandon']);
+    expect(logins.list(OWNER).map((l) => l.username)).toEqual(['dan']);
     expect(logins.list(SAM).map((l) => l.username)).toEqual(['sam']);
     await expect(logins.reveal(SAM, mine.id)).rejects.toThrow(/not in your list/);
     await expect(logins.remove(SAM, mine.id)).rejects.toThrow(/not in your list/);
 
     // In a run: only the starter's own. A run nobody is recorded as starting gets nobody's.
-    expect(logins.usable(mine.id, { startedBy: 'Brandon' })).not.toBeNull();
+    expect(logins.usable(mine.id, { startedBy: 'Dan' })).not.toBeNull();
     expect(logins.usable(mine.id, { startedBy: 'Sam' })).toBeNull();
-    expect(logins.usable(sams.id, { startedBy: 'Brandon' })).toBeNull();
+    expect(logins.usable(sams.id, { startedBy: 'Dan' })).toBeNull();
     expect(logins.usable(mine.id, { startedBy: null })).toBeNull();
     expect(logins.policy(mine.id, { botId: 'bot_1', startedBy: 'Sam', unattended: false })).toBeNull();
     expect(logins.forRun({ startedBy: 'Sam' }).map((l) => l.username)).toEqual(['sam']);
@@ -137,7 +137,7 @@ describe('whose a login is (a server several people use)', () => {
   it('over the socket, each caller gets their own list', async () => {
     const logins = new LoginVault(dir, openVault(), noBus, { shared: () => true });
     const deps = { logins } as unknown as RpcDeps;
-    const mine = (await dispatch('login.save', { site: 'example.com', username: 'brandon', password: PASSWORD }, deps, OWNER)) as SavedLogin;
+    const mine = (await dispatch('login.save', { site: 'example.com', username: 'dan', password: PASSWORD }, deps, OWNER)) as SavedLogin;
     await dispatch('login.save', { site: 'example.com', username: 'sam', password: 'sams-password-9' }, deps, SAM);
     expect(((await dispatch('login.list', {}, deps, SAM)) as SavedLogin[]).map((l) => l.username)).toEqual(['sam']);
     await expect(dispatch('login.reveal', { id: mine.id }, deps, SAM)).rejects.toThrow(/not in your list/);
@@ -147,7 +147,7 @@ describe('whose a login is (a server several people use)', () => {
 
   it('one person, one list: every login is usable in every run', async () => {
     const logins = new LoginVault(dir, openVault(), noBus, { shared: () => false });
-    const saved = await logins.save(OWNER, { site: 'example.com', username: 'brandon', password: PASSWORD });
+    const saved = await logins.save(OWNER, { site: 'example.com', username: 'dan', password: PASSWORD });
     expect(logins.usable(saved.id, { startedBy: null })).not.toBeNull();
   });
 });
@@ -156,12 +156,12 @@ describe('the secure form', () => {
   it('waits for the person; the password goes to the vault; the agent gets id, site, user name', async () => {
     const events: Array<{ event: string; data: unknown }> = [];
     const logins = new LoginVault(dir, openVault(), { emit: (event: string, data: unknown) => void events.push({ event, data }) } as never);
-    const waiting = logins.ask({ botId: 'bot_1', runId: 'run_1', threadId: 'th_1', site: 'trader.example.com', reason: 'To read your fills.', startedBy: 'Brandon' });
+    const waiting = logins.ask({ botId: 'bot_1', runId: 'run_1', threadId: 'th_1', site: 'trader.example.com', reason: 'To read your fills.', startedBy: 'Dan' });
     const [request] = logins.requests();
     expect(request).toMatchObject({ botId: 'bot_1', site: 'trader.example.com', reason: 'To read your fills.' });
 
-    // Somebody else may not fill in Brandon's run's form.
-    await expect(logins.submit(SAM, { requestId: request!.id, site: 'trader.example.com', username: 'x', password: PASSWORD })).rejects.toThrow(/Only Brandon/);
+    // Somebody else may not fill in Dan's run's form.
+    await expect(logins.submit(SAM, { requestId: request!.id, site: 'trader.example.com', username: 'x', password: PASSWORD })).rejects.toThrow(/Only Dan/);
     await logins.submit(OWNER, { requestId: request!.id, site: 'trader.example.com', username: 'acme-ops', password: PASSWORD, allowUnattended: false });
     const answer = await waiting;
     expect(answer).toMatchObject({ outcome: 'saved', login: { site: 'trader.example.com', username: 'acme-ops' } });

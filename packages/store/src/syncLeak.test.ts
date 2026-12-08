@@ -200,7 +200,7 @@ function fixtures(): { [K in SyncRowKind]: SyncSources[K] } {
       workspaceId: WS,
       approval: {
         id: 'apr_1', run_id: 'run_1', thread_id: 'thr_1', bot_id: 'bot_1', request_id: 'req_1', state: 'granted', decided_at: AT,
-        decided_by_name: 'Brandon', decided_via: 'phone', decided_via_label: 'iPhone',
+        decided_by_name: 'Dan', decided_via: 'phone', decided_via_label: 'iPhone',
       },
       card: CARD, cardDigest: 'ZGlnZXN0', runnerDeviceId: DEV,
     },

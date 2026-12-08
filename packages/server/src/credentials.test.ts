@@ -44,7 +44,7 @@ const CVC = '987';
 const ROUTING = '110000000';
 const ACCOUNT = '000123456789';
 const MERCHANT = 'checkout.lumen-goods.example';
-const OWNER: Caller = { name: 'Brandon', role: 'admin', kind: 'owner' };
+const OWNER: Caller = { name: 'Dan', role: 'admin', kind: 'owner' };
 const SAM: Caller = { name: 'Sam', role: 'member', kind: 'person' };
 
 let dir: string;
@@ -130,7 +130,7 @@ describe('who may use a key', () => {
   it('on a shared server, a run gets only its starter’s keys', async () => {
     const c = new CredentialVault(dir, openVault(), noBus, { shared: () => true });
     await c.saveSecret(OWNER, { name: 'STRIPE_KEY', value: KEY_VALUE, agents: ['bot_1'] });
-    expect(await c.envFor({ botId: 'bot_1', startedBy: 'Brandon' })).toEqual({ STRIPE_KEY: KEY_VALUE });
+    expect(await c.envFor({ botId: 'bot_1', startedBy: 'Dan' })).toEqual({ STRIPE_KEY: KEY_VALUE });
     expect(await c.envFor({ botId: 'bot_1', startedBy: 'Sam' })).toEqual({});
     expect(await c.envFor({ botId: 'bot_1', startedBy: null })).toEqual({});
   });
@@ -239,7 +239,7 @@ describe('bank accounts', () => {
 
 describe('the secure form', () => {
   const tools = (c: CredentialVault, unattended = false, runId = 'run_1') =>
-    buildSecretTools({ credentials: c, bus: new EventBus(), botId: 'bot_1', threadId: 'th_1', run: () => ({ runId, startedBy: 'Brandon', unattended }) });
+    buildSecretTools({ credentials: c, bus: new EventBus(), botId: 'bot_1', threadId: 'th_1', run: () => ({ runId, startedBy: 'Dan', unattended }) });
 
   it('request_secret waits; the value goes to the vault; the agent gets $NAME and may use it', async () => {
     const events: string[] = [];
@@ -248,13 +248,13 @@ describe('the secure form', () => {
     const waiting = request.handler({ name: 'STRIPE_KEY', reason: 'To list this month’s payouts.', whereToGet: 'Stripe › Developers › API keys' });
     const [req] = c.requests();
     expect(req).toMatchObject({ kind: 'secret', name: 'STRIPE_KEY', whereFrom: 'Stripe › Developers › API keys', botId: 'bot_1' });
-    await expect(c.submit(SAM, { requestId: req!.id, secret: { name: 'STRIPE_KEY', value: KEY_VALUE } })).rejects.toThrow(/Only Brandon/);
+    await expect(c.submit(SAM, { requestId: req!.id, secret: { name: 'STRIPE_KEY', value: KEY_VALUE } })).rejects.toThrow(/Only Dan/);
     await c.submit(OWNER, { requestId: req!.id, secret: { name: 'STRIPE_KEY', value: KEY_VALUE } });
     const out = (await waiting) as { ok: boolean; use: string; result: string };
     expect(out).toMatchObject({ ok: true, outcome: 'saved', name: 'STRIPE_KEY', use: '$STRIPE_KEY' });
     expect(JSON.stringify(out)).not.toContain(KEY_VALUE);
     expect(events.join('\n')).not.toContain(KEY_VALUE);
-    expect(await c.envFor({ botId: 'bot_1', startedBy: 'Brandon' })).toEqual({ STRIPE_KEY: KEY_VALUE });
+    expect(await c.envFor({ botId: 'bot_1', startedBy: 'Dan' })).toEqual({ STRIPE_KEY: KEY_VALUE });
     /* Asked again once saved: no card, just the name. */
     expect(await request.handler({ name: 'STRIPE_KEY', reason: 'again' })).toMatchObject({ ok: true, use: '$STRIPE_KEY' });
     expect(c.requests()).toEqual([]);
@@ -594,7 +594,7 @@ describe('review 9: the secure form’s requests are each person’s own', () =>
   it('on a shared server, a caller sees only requests from runs they started, and the event carries none', async () => {
     const events: Array<{ event: string; data: { requests?: unknown[] } }> = [];
     const c = new CredentialVault(dir, openVault(), { emit: (event: string, data: never) => void events.push({ event, data }) } as never, { shared: () => true });
-    void c.ask({ kind: 'secret', botId: 'b', runId: 'r1', threadId: 't', name: 'X_KEY', reason: 'x', whereFrom: null, startedBy: 'Brandon' });
+    void c.ask({ kind: 'secret', botId: 'b', runId: 'r1', threadId: 't', name: 'X_KEY', reason: 'x', whereFrom: null, startedBy: 'Dan' });
     const deps = { credentials: c } as unknown as RpcDeps;
     expect(((await dispatch('secure.requests', {}, deps, OWNER)) as SecureRequest[]).length).toBe(1);
     expect(((await dispatch('secure.requests', {}, deps, SAM)) as SecureRequest[]).length).toBe(0);
@@ -653,10 +653,10 @@ describe('review 1, 2, 6: what the gate and the session key see', () => {
     const k = await h.credentials.saveSecret(null, { name: 'STRIPE_KEY', value: KEY_VALUE, agents: [bot.id] });
     const gate = h.orchestrator as unknown as Gate;
     const as = (startedBy: string | null) => ({ startedBy, runId: 'r', askedForScreen: false });
-    const brandon = gate.capabilityKey(bot, as('Brandon'));
-    expect(gate.capabilityKey(bot, as('Sam'))).not.toBe(brandon);
+    const dan = gate.capabilityKey(bot, as('Dan'));
+    expect(gate.capabilityKey(bot, as('Sam'))).not.toBe(dan);
     await h.credentials.saveSecret(null, { id: k.id, name: 'STRIPE_KEY', value: 'sk_test_FAKE_rotated_value_000' });
-    expect(gate.capabilityKey(bot, as('Brandon'))).not.toBe(brandon);
+    expect(gate.capabilityKey(bot, as('Dan'))).not.toBe(dan);
   });
 });
 
@@ -705,11 +705,11 @@ describe('review 2nd pass', () => {
 describe('review 3rd pass', () => {
   it('2: a holder’s name, a postcode and a SWIFT code are not redacted; nor is a key that looks like a number', async () => {
     const c = new CredentialVault(dir, openVault(), noBus);
-    await c.saveCard(OWNER, { nickname: 'W', number: CARD_DIGITS, expiry: '12/30', cardholder: 'Brandon Crenshaw', postcode: '60463' });
+    await c.saveCard(OWNER, { nickname: 'W', number: CARD_DIGITS, expiry: '12/30', cardholder: 'Dan Fischer', postcode: '10001' });
     await c.saveBank(OWNER, { nickname: 'B', holder: 'Pat Q Example', routing: ROUTING, account: ACCOUNT, swift: 'DEUTDEFF500' });
     await c.saveSecret(OWNER, { name: 'DOOR_CODE', value: 'ab1234' });
-    expect(redact('"author": "Brandon Crenshaw"')).toBe('"author": "Brandon Crenshaw"');
-    expect(redact('zip 60463, holder Pat Q Example, bic DEUTDEFF500')).toBe('zip 60463, holder Pat Q Example, bic DEUTDEFF500');
+    expect(redact('"author": "Dan Fischer"')).toBe('"author": "Dan Fischer"');
+    expect(redact('zip 10001, holder Pat Q Example, bic DEUTDEFF500')).toBe('zip 10001, holder Pat Q Example, bic DEUTDEFF500');
     expect(redact('build ab1234 done')).toBe('build ab1234 done');
     /* The numbers still are, grouped or not. */
     expect(redact('acct 0001 2345 6789')).not.toContain('2345');

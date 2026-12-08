@@ -5943,8 +5943,8 @@ bindFixtureJobs(fixtureJobs);
 
 /* Settings › Devices in fixture mode: this computer, an iPhone and a Windows PC. */
 let fixtureDevices: DeviceView[] = [
-  { id: 'dev_mac', kind: 'desktop', platform: 'macos', name: 'Brandon’s MacBook Pro', appVersion: '0.11.28', lastSeenAt: new Date().toISOString(), current: true },
-  { id: 'dev_iphone', kind: 'phone', platform: 'ios', name: 'Brandon’s iPhone', appVersion: '1.0.0', lastSeenAt: new Date(Date.now() - 3 * 3600_000).toISOString(), current: false },
+  { id: 'dev_mac', kind: 'desktop', platform: 'macos', name: 'Dan’s MacBook Pro', appVersion: '0.11.28', lastSeenAt: new Date().toISOString(), current: true },
+  { id: 'dev_iphone', kind: 'phone', platform: 'ios', name: 'Dan’s iPhone', appVersion: '1.0.0', lastSeenAt: new Date(Date.now() - 3 * 3600_000).toISOString(), current: false },
   { id: 'dev_pc', kind: 'desktop', platform: 'windows', name: 'Studio PC', appVersion: '0.11.27', lastSeenAt: new Date(Date.now() - 4 * 86400_000).toISOString(), current: false },
 ];
 const fixtureDevicesOffline = new URLSearchParams(globalThis.location?.search ?? '').get('devices') === 'offline';
@@ -5955,8 +5955,8 @@ function fixtureAccount(): AccountView {
     status: 'ready',
     account: {
       userId: 'usr_fixture',
-      email: 'brandon@northwind.dev',
-      name: 'Brandon',
+      email: 'dan@northwind.com',
+      name: 'Dan',
       avatarUrl: null,
       org: { id: 'org_fixture', name: 'Northwind' },
       plan: 'team',

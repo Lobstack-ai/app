@@ -146,7 +146,7 @@ describe('a new workspace', () => {
     const firstBots = first.store.bots.list();
     expect(firstBots.length).toBeGreaterThan(0);
 
-    const second = h.manager.create('Brandon Inc');
+    const second = h.manager.create('Dan Inc');
     const secondHandle = h.manager.get(second.id)!;
 
     // Its own file, not the first one's.
@@ -210,7 +210,7 @@ describe('a new workspace', () => {
     h.manager.startSchedulers();
     expect(h.manager.active().scheduler.running).toBe(true);
 
-    const second = h.manager.create('Brandon Inc');
+    const second = h.manager.create('Dan Inc');
     expect(h.manager.get(second.id)!.scheduler.running).toBe(true);
   });
 
@@ -867,9 +867,9 @@ describe('a workspace name', () => {
 
   it('is trimmed, and still updates the switcher', async () => {
     const h = await rig();
-    await h.call('workspace.update', { patch: { name: '  Brandon Inc  ' } });
-    expect(h.manager.active().store.workspace.get().name).toBe('Brandon Inc');
-    expect(h.manager.list()[0]!.name).toBe('Brandon Inc');
+    await h.call('workspace.update', { patch: { name: '  Dan Inc  ' } });
+    expect(h.manager.active().store.workspace.get().name).toBe('Dan Inc');
+    expect(h.manager.list()[0]!.name).toBe('Dan Inc');
   });
 
   it('leaves other fields alone', async () => {

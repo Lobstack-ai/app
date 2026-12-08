@@ -71,12 +71,12 @@ describe('skill history', () => {
   it('a change appends n+1; a save with the same words appends nothing', () => {
     const store = fresh();
     const { skill } = store.skills.upsert(skillInput('notes', 'v1'));
-    const two = store.skills.edit(skill.id, { body: 'v2' }, { source: 'user', createdBy: 'Brandon' });
+    const two = store.skills.edit(skill.id, { body: 'v2' }, { source: 'user', createdBy: 'Dan' });
     expect(two.currentVersion).toBe(2);
     const same = store.skills.edit(skill.id, { body: 'v2', tags: ['x'] });
     expect(same.currentVersion).toBe(2);
     expect(store.skills.versions(skill.id).map((v) => v.n)).toEqual([2, 1]);
-    expect(store.skills.version(skill.id, 2)?.createdBy).toBe('Brandon');
+    expect(store.skills.version(skill.id, 2)?.createdBy).toBe('Dan');
   });
 
   it('every write path is versioned: a re-paste, a rename, Save as skill', () => {

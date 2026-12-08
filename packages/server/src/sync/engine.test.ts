@@ -133,8 +133,8 @@ afterEach(() => {
   }
 });
 
-/** Brandon's workspace: Coder (GitHub, a custom connector, a skill, notes), Scribe, a routine that is on. */
-function brandonsBots(store: Store): { coder: Bot; scribe: Bot } {
+/** Dan's workspace: Coder (GitHub, a custom connector, a skill, notes), Scribe, a routine that is on. */
+function dansBots(store: Store): { coder: Bot; scribe: Bot } {
   const github = store.connectors.create({ kind: 'github', label: 'GitHub', transport: 'stdio', config: {}, credentialRef: 'con_secret_ref' });
   const internal = store.connectors.create({
     kind: 'http-mcp',
@@ -152,7 +152,7 @@ function brandonsBots(store: Store): { coder: Bot; scribe: Bot } {
     connectorIds: [github.id, internal.id],
     skillIds: [review.id],
   });
-  store.bots.update(coder.id, { budgetUsd: 20, profileMd: '- Brandon keeps his notes private' });
+  store.bots.update(coder.id, { budgetUsd: 20, profileMd: '- Dan keeps his notes private' });
   const scribe = store.bots.create({ name: 'Scribe', role: 'writes notes', systemPrompt: 'Take notes.', connectorIds: [] });
   store.routines.create({
     botId: coder.id,
@@ -168,42 +168,42 @@ function brandonsBots(store: Store): { coder: Bot; scribe: Bot } {
 const bot = (a: App, ws: string, name: string): Bot | undefined =>
   a.ws(ws).store.bots.list().find((b) => b.name === name);
 
-/** Brandon shares; Maaz adds. Returns both apps and Maaz's workspace id. */
+/** Dan shares; Maaz adds. Returns both apps and Maaz's workspace id. */
 async function sharedPair(opts: { maazRole?: 'member' | 'viewer' | 'admin' } = {}) {
   const fake = fakeLobstack();
-  const brandon = app('Brandon', fake.person('Brandon', 'owner'), fake);
+  const dan = app('Dan', fake.person('Dan', 'owner'), fake);
   const maaz = app('Maaz', fake.person('Maaz', opts.maazRole ?? 'member'), fake);
-  brandonsBots(brandon.ws('ws1').store);
-  const view = await brandon.sync.share('ws1', fake.teamId);
+  dansBots(dan.ws('ws1').store);
+  const view = await dan.sync.share('ws1', fake.teamId);
   const available = await maaz.sync.available();
   const maazWs = await maaz.sync.add(available[0]!.id);
-  return { fake, brandon, maaz, maazWs, sharedId: view.shared!.id };
+  return { fake, dan, maaz, maazWs, sharedId: view.shared!.id };
 }
 
 /* ------------------------------------------------------------------ */
 
 describe('share, add, edit, pull', () => {
   it('shares a workspace and a teammate gets the same bots, without anything private', async () => {
-    const { fake, brandon, maaz, maazWs, sharedId } = await sharedPair();
+    const { fake, dan, maaz, maazWs, sharedId } = await sharedPair();
 
     const stored = fake.items(sharedId);
     expect(stored.map((i) => `${i.kind}:${i.data.name ?? i.data.slug ?? i.data.label ?? 'knowledge'}`).sort()).toEqual(
       [
         'bot:Coder',
         'bot:Scribe',
-        // The starter bots Brandon's first workspace came with are his bots too.
-        ...brandon.ws('ws1').store.bots.list().filter((b) => !['Coder', 'Scribe'].includes(b.name)).map((b) => `bot:${b.name}`),
+        // The starter bots Dan's first workspace came with are his bots too.
+        ...dan.ws('ws1').store.bots.list().filter((b) => !['Coder', 'Scribe'].includes(b.name)).map((b) => `bot:${b.name}`),
         'connector:Internal tools',
         'knowledge:knowledge',
         'routine:Morning review',
-        ...brandon.ws('ws1').store.skills.list().map((s) => `skill:${s.slug}`),
+        ...dan.ws('ws1').store.skills.list().map((s) => `skill:${s.slug}`),
       ].sort(),
     );
-    expect(stored.every((i) => i.version === 1 && i.editedBy === 'Brandon')).toBe(true);
+    expect(stored.every((i) => i.version === 1 && i.editedBy === 'Dan')).toBe(true);
 
     // Maaz: the same bots, and none of the starters his new workspace came with.
     const names = maaz.ws(maazWs).store.bots.list().map((b) => b.name).sort();
-    expect(names).toEqual(brandon.ws('ws1').store.bots.list().map((b) => b.name).sort());
+    expect(names).toEqual(dan.ws('ws1').store.bots.list().map((b) => b.name).sort());
     const coder = bot(maaz, maazWs, 'Coder')!;
     expect(coder.systemPrompt).toBe('You review code.');
     expect(coder.approvalPolicy).toBe('ask_on_write');
@@ -212,10 +212,10 @@ describe('share, add, edit, pull', () => {
 
     // Nothing private went anywhere: not notes, not credential refs, not local ids.
     const sent = fake.requests.map((r) => r.body).join('\n');
-    for (const secret of ['Brandon keeps his notes private', 'con_secret_ref', 'con_internal_ref', 'connectorIds', 'profileMd']) {
+    for (const secret of ['Dan keeps his notes private', 'con_secret_ref', 'con_internal_ref', 'connectorIds', 'profileMd']) {
       expect(sent).not.toContain(secret);
     }
-    for (const row of brandon.ws('ws1').store.bots.list()) expect(sent).not.toContain(row.id);
+    for (const row of dan.ws('ws1').store.bots.list()) expect(sent).not.toContain(row.id);
 
     // Adding pushed nothing back: the starters were archived, not shared.
     expect(fake.requests.filter((r) => r.person === 'Maaz' && r.method === 'PUT')).toHaveLength(0);
@@ -241,7 +241,7 @@ describe('share, add, edit, pull', () => {
   });
 
   it('pushes an edit on save and the other app pulls it, with who and when', async () => {
-    const { fake, brandon, maaz, maazWs, sharedId } = await sharedPair();
+    const { fake, dan, maaz, maazWs, sharedId } = await sharedPair();
     const coder = bot(maaz, maazWs, 'Coder')!;
     maaz.ws(maazWs).store.bots.update(coder.id, { systemPrompt: 'You review code, kindly.' });
     maaz.ws(maazWs).bus.emit('bot.updated', { bot: maaz.ws(maazWs).store.bots.require(coder.id) });
@@ -254,9 +254,9 @@ describe('share, add, edit, pull', () => {
     expect(stored.version).toBe(2);
     expect(stored.editedBy).toBe('Maaz');
 
-    await brandon.sync.syncNow('ws1');
-    expect(bot(brandon, 'ws1', 'Coder')!.systemPrompt).toBe('You review code, kindly.');
-    const info = (await brandon.sync.view('ws1')).items[`bot:${bot(brandon, 'ws1', 'Coder')!.id}`]!;
+    await dan.sync.syncNow('ws1');
+    expect(bot(dan, 'ws1', 'Coder')!.systemPrompt).toBe('You review code, kindly.');
+    const info = (await dan.sync.view('ws1')).items[`bot:${bot(dan, 'ws1', 'Coder')!.id}`]!;
     expect(info.editedBy).toBe('Maaz');
     expect(info.version).toBe(2);
     expect(info.waiting).toBe(false);
@@ -291,87 +291,87 @@ describe('share, add, edit, pull', () => {
 
 describe('the guard: a teammate can never make your bots ask you less', () => {
   it('a loosening change arrives as a suggestion; Apply here applies it', async () => {
-    const { fake, brandon, sharedId } = await sharedPair();
+    const { fake, dan, sharedId } = await sharedPair();
     const coderItem = fake.items(sharedId).find((i) => i.kind === 'bot' && i.data.name === 'Coder')!;
     fake.edit(sharedId, coderItem.id, 'Maaz', (d) => ({ ...d, approvalPolicy: 'auto', budgetUsd: 0 }));
 
-    const view = await brandon.sync.syncNow('ws1');
-    expect(bot(brandon, 'ws1', 'Coder')!.approvalPolicy).toBe('ask_on_write');
-    expect(bot(brandon, 'ws1', 'Coder')!.budgetUsd).toBe(20);
+    const view = await dan.sync.syncNow('ws1');
+    expect(bot(dan, 'ws1', 'Coder')!.approvalPolicy).toBe('ask_on_write');
+    expect(bot(dan, 'ws1', 'Coder')!.budgetUsd).toBe(20);
     const approval = view.suggestions.find((s) => s.field === 'approvalPolicy')!;
     expect(approval.message).toBe('Maaz set Coder to Never ask.');
     expect([approval.applyLabel, approval.keepLabel]).toEqual(['Apply here', 'Keep asking']);
     expect(view.suggestions.find((s) => s.field === 'budgetUsd')?.message).toBe('Maaz took the budget cap off Coder.');
 
-    const after = await brandon.sync.answer('ws1', approval.id, true);
-    expect(bot(brandon, 'ws1', 'Coder')!.approvalPolicy).toBe('auto');
+    const after = await dan.sync.answer('ws1', approval.id, true);
+    expect(bot(dan, 'ws1', 'Coder')!.approvalPolicy).toBe('auto');
     expect(after.suggestions.map((s) => s.field)).toEqual(['budgetUsd']);
     // Answering is not an edit: nothing is pushed back.
-    await brandon.sync.syncNow('ws1');
-    expect(fake.requests.filter((r) => r.person === 'Brandon' && r.method === 'PUT')).toHaveLength(0);
+    await dan.sync.syncNow('ws1');
+    expect(fake.requests.filter((r) => r.person === 'Dan' && r.method === 'PUT')).toHaveLength(0);
   });
 
   it('Keep asking keeps it here, and a later edit here does not undo the teammate’s setting for everyone', async () => {
-    const { fake, brandon, sharedId } = await sharedPair();
+    const { fake, dan, sharedId } = await sharedPair();
     const coderItem = fake.items(sharedId).find((i) => i.kind === 'bot' && i.data.name === 'Coder')!;
     fake.edit(sharedId, coderItem.id, 'Maaz', (d) => ({ ...d, approvalPolicy: 'auto' }));
-    const view = await brandon.sync.syncNow('ws1');
+    const view = await dan.sync.syncNow('ws1');
     const s = view.suggestions.find((x) => x.field === 'approvalPolicy')!;
-    const kept = await brandon.sync.answer('ws1', s.id, false);
+    const kept = await dan.sync.answer('ws1', s.id, false);
     expect(kept.suggestions).toHaveLength(0);
-    expect(bot(brandon, 'ws1', 'Coder')!.approvalPolicy).toBe('ask_on_write');
+    expect(bot(dan, 'ws1', 'Coder')!.approvalPolicy).toBe('ask_on_write');
 
-    brandon.ws('ws1').store.bots.update(bot(brandon, 'ws1', 'Coder')!.id, { systemPrompt: 'Review carefully.' });
-    await brandon.sync.syncNow('ws1');
+    dan.ws('ws1').store.bots.update(bot(dan, 'ws1', 'Coder')!.id, { systemPrompt: 'Review carefully.' });
+    await dan.sync.syncNow('ws1');
     const stored = fake.items(sharedId).find((i) => i.id === coderItem.id)!;
     expect(stored.data.systemPrompt).toBe('Review carefully.');
     expect(stored.data.approvalPolicy).toBe('auto');
   });
 
   it('a tightening change applies straight away', async () => {
-    const { fake, brandon, sharedId } = await sharedPair();
+    const { fake, dan, sharedId } = await sharedPair();
     const coderItem = fake.items(sharedId).find((i) => i.kind === 'bot' && i.data.name === 'Coder')!;
     fake.edit(sharedId, coderItem.id, 'Maaz', (d) => ({ ...d, approvalPolicy: 'ask_always', budgetUsd: 5 }));
-    const view = await brandon.sync.syncNow('ws1');
-    expect(bot(brandon, 'ws1', 'Coder')!.approvalPolicy).toBe('ask_always');
-    expect(bot(brandon, 'ws1', 'Coder')!.budgetUsd).toBe(5);
+    const view = await dan.sync.syncNow('ws1');
+    expect(bot(dan, 'ws1', 'Coder')!.approvalPolicy).toBe('ask_always');
+    expect(bot(dan, 'ws1', 'Coder')!.budgetUsd).toBe(5);
     expect(view.suggestions).toHaveLength(0);
   });
 
   it('a routine arrives off, and no pull or push ever switches it on or off for someone else', async () => {
-    const { fake, brandon, maaz, maazWs, sharedId } = await sharedPair();
+    const { fake, dan, maaz, maazWs, sharedId } = await sharedPair();
     const routine = maaz.ws(maazWs).store.routines.list()[0]!;
     expect(routine.enabled).toBe(false);
-    expect(brandon.ws('ws1').store.routines.list()[0]!.enabled).toBe(true);
+    expect(dan.ws('ws1').store.routines.list()[0]!.enabled).toBe(true);
 
-    // Brandon changes the instructions: they arrive, and it stays off.
-    const br = brandon.ws('ws1').store.routines.list()[0]!;
-    brandon.ws('ws1').store.routines.update(br.id, { instructionMd: 'Review and summarise.' });
-    await brandon.sync.syncNow('ws1');
+    // Dan changes the instructions: they arrive, and it stays off.
+    const br = dan.ws('ws1').store.routines.list()[0]!;
+    dan.ws('ws1').store.routines.update(br.id, { instructionMd: 'Review and summarise.' });
+    await dan.sync.syncNow('ws1');
     await maaz.sync.syncNow(maazWs);
     expect(maaz.ws(maazWs).store.routines.require(routine.id).instructionMd).toBe('Review and summarise.');
     expect(maaz.ws(maazWs).store.routines.require(routine.id).enabled).toBe(false);
 
-    // Maaz edits his (off) copy: the push must not switch Brandon's off.
+    // Maaz edits his (off) copy: the push must not switch Dan's off.
     maaz.ws(maazWs).store.routines.update(routine.id, { name: 'Morning code review' });
     await maaz.sync.syncNow(maazWs);
     const stored = fake.items(sharedId).find((i) => i.kind === 'routine')!;
     expect(stored.data.enabled).toBe(true);
     expect(stored.data.name).toBe('Morning code review');
-    await brandon.sync.syncNow('ws1');
-    expect(brandon.ws('ws1').store.routines.require(br.id).enabled).toBe(true);
-    expect(brandon.ws('ws1').store.routines.require(br.id).name).toBe('Morning code review');
+    await dan.sync.syncNow('ws1');
+    expect(dan.ws('ws1').store.routines.require(br.id).enabled).toBe(true);
+    expect(dan.ws('ws1').store.routines.require(br.id).name).toBe('Morning code review');
   });
 
   it('a delete arrives as a choice', async () => {
-    const { brandon, maaz, maazWs } = await sharedPair();
-    brandon.ws('ws1').store.bots.archive(bot(brandon, 'ws1', 'Scribe')!.id);
-    await brandon.sync.syncNow('ws1');
+    const { dan, maaz, maazWs } = await sharedPair();
+    dan.ws('ws1').store.bots.archive(bot(dan, 'ws1', 'Scribe')!.id);
+    await dan.sync.syncNow('ws1');
 
     const view = await maaz.sync.syncNow(maazWs);
     expect(bot(maaz, maazWs, 'Scribe')).toBeDefined();
     const del = view.suggestions.find((s) => s.field === 'delete')!;
-    expect(del.message).toBe('Brandon deleted Scribe.');
+    expect(del.message).toBe('Dan deleted Scribe.');
     expect([del.applyLabel, del.keepLabel]).toEqual(['Delete here', 'Keep it']);
     await maaz.sync.answer(maazWs, del.id, true);
     expect(bot(maaz, maazWs, 'Scribe')).toBeUndefined();
@@ -385,7 +385,7 @@ describe('the guard: a teammate can never make your bots ask you less', () => {
     expect(fake.items(sharedId).find((i) => i.data.name === 'Scribe')!.deleted).toBe(false);
     expect(maaz.notices.some((n) => /removed from this computer only/.test(n))).toBe(true);
     // And a later change to it does not bring it back here.
-    fake.edit(sharedId, fake.items(sharedId).find((i) => i.data.name === 'Scribe')!.id, 'Brandon', (d) => ({ ...d, role: 'x' }));
+    fake.edit(sharedId, fake.items(sharedId).find((i) => i.data.name === 'Scribe')!.id, 'Dan', (d) => ({ ...d, role: 'x' }));
     await maaz.sync.syncNow(maazWs);
     expect(bot(maaz, maazWs, 'Scribe')).toBeUndefined();
   });
@@ -394,9 +394,9 @@ describe('the guard: a teammate can never make your bots ask you less', () => {
 describe('conflicts', () => {
   async function clash() {
     const pair = await sharedPair();
-    const { brandon, maaz, maazWs } = pair;
-    brandon.ws('ws1').store.bots.update(bot(brandon, 'ws1', 'Coder')!.id, { systemPrompt: 'Brandon’s version.' });
-    await brandon.sync.syncNow('ws1');
+    const { dan, maaz, maazWs } = pair;
+    dan.ws('ws1').store.bots.update(bot(dan, 'ws1', 'Coder')!.id, { systemPrompt: 'Dan’s version.' });
+    await dan.sync.syncNow('ws1');
     maaz.ws(maazWs).store.bots.update(bot(maaz, maazWs, 'Coder')!.id, { systemPrompt: 'Maaz’s version.' });
     const view = await maaz.sync.syncNow(maazWs);
     return { ...pair, view };
@@ -407,7 +407,7 @@ describe('conflicts', () => {
     expect(view.conflicts).toHaveLength(1);
     const c = view.conflicts[0]!;
     expect(c.name).toBe('Coder');
-    expect(c.message).toMatch(/^Brandon changed Coder/);
+    expect(c.message).toMatch(/^Dan changed Coder/);
     expect(c.canKeepBoth).toBe(true);
     // The pull did not overwrite Maaz's unsent edit.
     expect(bot(maaz, maazWs, 'Coder')!.systemPrompt).toBe('Maaz’s version.');
@@ -417,31 +417,31 @@ describe('conflicts', () => {
   it('keep theirs', async () => {
     const { maaz, maazWs, view } = await clash();
     const after = await maaz.sync.resolve(maazWs, view.conflicts[0]!.itemId, 'theirs');
-    expect(bot(maaz, maazWs, 'Coder')!.systemPrompt).toBe('Brandon’s version.');
+    expect(bot(maaz, maazWs, 'Coder')!.systemPrompt).toBe('Dan’s version.');
     expect(after.conflicts).toHaveLength(0);
     expect(after.shared?.waiting).toBe(0);
   });
 
   it('keep mine', async () => {
-    const { fake, brandon, maaz, maazWs, view, sharedId } = await clash();
+    const { fake, dan, maaz, maazWs, view, sharedId } = await clash();
     await maaz.sync.resolve(maazWs, view.conflicts[0]!.itemId, 'mine');
     const stored = fake.items(sharedId).find((i) => i.id === view.conflicts[0]!.itemId)!;
     expect(stored.version).toBe(3);
     expect(stored.data.systemPrompt).toBe('Maaz’s version.');
-    await brandon.sync.syncNow('ws1');
-    expect(bot(brandon, 'ws1', 'Coder')!.systemPrompt).toBe('Maaz’s version.');
+    await dan.sync.syncNow('ws1');
+    expect(bot(dan, 'ws1', 'Coder')!.systemPrompt).toBe('Maaz’s version.');
   });
 
   it('keep both', async () => {
-    const { fake, brandon, maaz, maazWs, view, sharedId } = await clash();
+    const { fake, dan, maaz, maazWs, view, sharedId } = await clash();
     await maaz.sync.resolve(maazWs, view.conflicts[0]!.itemId, 'both');
-    expect(bot(maaz, maazWs, 'Coder')!.systemPrompt).toBe('Brandon’s version.');
+    expect(bot(maaz, maazWs, 'Coder')!.systemPrompt).toBe('Dan’s version.');
     expect(bot(maaz, maazWs, 'Coder (mine)')!.systemPrompt).toBe('Maaz’s version.');
     const bots = fake.items(sharedId).filter((i) => i.kind === 'bot').map((i) => i.data.name);
     expect(bots).toContain('Coder');
     expect(bots).toContain('Coder (mine)');
-    await brandon.sync.syncNow('ws1');
-    expect(bot(brandon, 'ws1', 'Coder (mine)')).toBeDefined();
+    await dan.sync.syncNow('ws1');
+    expect(bot(dan, 'ws1', 'Coder (mine)')).toBeDefined();
   });
 });
 
@@ -462,10 +462,10 @@ describe('offline, stopped, never shared', () => {
   });
 
   it('when sharing is stopped, every app keeps its copy and stops pulling', async () => {
-    const { fake, brandon, maaz, maazWs, sharedId } = await sharedPair();
-    await brandon.sync.stopSharing('ws1');
+    const { fake, dan, maaz, maazWs, sharedId } = await sharedPair();
+    await dan.sync.stopSharing('ws1');
     expect(fake.workspaces().find((w) => w.id === sharedId)!.stoppedAt).not.toBeNull();
-    expect((await brandon.sync.view('ws1')).shared).toBeNull();
+    expect((await dan.sync.view('ws1')).shared).toBeNull();
 
     const before = fake.requests.length;
     const view = await maaz.sync.syncNow(maazWs);
@@ -487,7 +487,7 @@ describe('offline, stopped, never shared', () => {
   it('a workspace that was never shared makes no request at all', async () => {
     const fake = fakeLobstack();
     const solo = app('Solo', fake.person('Solo', 'owner'), fake);
-    brandonsBots(solo.ws('ws1').store);
+    dansBots(solo.ws('ws1').store);
     solo.sync.start();
     const ws = solo.ws('ws1');
     ws.bus.emit('bot.updated', { bot: ws.store.bots.list()[0]! });
@@ -508,10 +508,10 @@ describe('offline, stopped, never shared', () => {
   });
 
   it('a viewer receives changes and never pushes', async () => {
-    const { fake, brandon, maaz, maazWs } = await sharedPair({ maazRole: 'viewer' });
+    const { fake, dan, maaz, maazWs } = await sharedPair({ maazRole: 'viewer' });
     maaz.ws(maazWs).store.bots.update(bot(maaz, maazWs, 'Coder')!.id, { role: 'mine only' });
-    brandon.ws('ws1').store.bots.update(bot(brandon, 'ws1', 'Scribe')!.id, { role: 'writes minutes' });
-    await brandon.sync.syncNow('ws1');
+    dan.ws('ws1').store.bots.update(bot(dan, 'ws1', 'Scribe')!.id, { role: 'writes minutes' });
+    await dan.sync.syncNow('ws1');
     const view = await maaz.sync.syncNow(maazWs);
     expect(fake.requests.filter((r) => r.person === 'Maaz' && r.method !== 'GET')).toHaveLength(0);
     expect(bot(maaz, maazWs, 'Scribe')!.role).toBe('writes minutes');
@@ -521,7 +521,7 @@ describe('offline, stopped, never shared', () => {
 
 describe('history and restore', () => {
   it('lists versions newest first and restores one for everybody', async () => {
-    const { fake, brandon, maaz, maazWs, sharedId } = await sharedPair();
+    const { fake, dan, maaz, maazWs, sharedId } = await sharedPair();
     const coder = bot(maaz, maazWs, 'Coder')!;
     maaz.ws(maazWs).store.bots.update(coder.id, { systemPrompt: 'Second.' });
     await maaz.sync.syncNow(maazWs);
@@ -532,13 +532,13 @@ describe('history and restore', () => {
     expect(history.map((v) => [v.version, v.editedBy])).toEqual([
       [3, 'Maaz'],
       [2, 'Maaz'],
-      [1, 'Brandon'],
+      [1, 'Dan'],
     ]);
     await maaz.sync.restore(maazWs, itemId, 1);
     expect(bot(maaz, maazWs, 'Coder')!.systemPrompt).toBe('You review code.');
     expect(fake.items(sharedId).find((i) => i.id === itemId)!.version).toBe(4);
-    await brandon.sync.syncNow('ws1');
-    expect(bot(brandon, 'ws1', 'Coder')!.systemPrompt).toBe('You review code.');
+    await dan.sync.syncNow('ws1');
+    expect(bot(dan, 'ws1', 'Coder')!.systemPrompt).toBe('You review code.');
   });
 });
 

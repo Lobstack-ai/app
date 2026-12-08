@@ -19,7 +19,7 @@ afterEach(() => {
 describe('people tokens', () => {
   it('stores only a hash of the token, owner-only, and never the token itself', () => {
     const dir = tempDir();
-    const people = new PeopleStore(dir, { ownerName: 'Brandon' });
+    const people = new PeopleStore(dir, { ownerName: 'Dan' });
     const { person, token } = people.add('Maaz');
 
     expect(person).toMatchObject({ name: 'Maaz', role: 'member', lastUsedAt: null });
@@ -35,7 +35,7 @@ describe('people tokens', () => {
   });
 
   it('knows who a token belongs to, and nobody for a wrong one', () => {
-    const people = new PeopleStore(tempDir(), { ownerName: 'Brandon' });
+    const people = new PeopleStore(tempDir(), { ownerName: 'Dan' });
     const maaz = people.add('Maaz');
     const ana = people.add('Ana', 'admin');
 
@@ -46,7 +46,7 @@ describe('people tokens', () => {
   });
 
   it('stops a token working the moment it is revoked', () => {
-    const people = new PeopleStore(tempDir(), { ownerName: 'Brandon' });
+    const people = new PeopleStore(tempDir(), { ownerName: 'Dan' });
     const { token } = people.add('Maaz');
     expect(people.verify(token)).not.toBeNull();
 
@@ -57,20 +57,20 @@ describe('people tokens', () => {
   });
 
   it('refuses a duplicate name, the owner’s name, and a bad name', () => {
-    const people = new PeopleStore(tempDir(), { ownerName: 'Brandon' });
+    const people = new PeopleStore(tempDir(), { ownerName: 'Dan' });
     people.add('Maaz');
     expect(() => people.add('maaz')).toThrow(/already has access/);
-    expect(() => people.add('brandon')).toThrow(/owner/);
+    expect(() => people.add('dan')).toThrow(/owner/);
     expect(() => people.add('')).toThrow(PeopleError);
   });
 
   it('sees a token another process added, without a restart', () => {
     const dir = tempDir();
-    const daemon = new PeopleStore(dir, { ownerName: 'Brandon' });
+    const daemon = new PeopleStore(dir, { ownerName: 'Dan' });
     expect(daemon.shared).toBe(false);
 
     // The command line is a second store over the same file.
-    const cli = new PeopleStore(dir, { ownerName: 'Brandon' });
+    const cli = new PeopleStore(dir, { ownerName: 'Dan' });
     const { token } = cli.add('Maaz');
 
     expect(daemon.shared).toBe(true);
@@ -81,7 +81,7 @@ describe('people tokens', () => {
 
   it('records when a token was last used', () => {
     let now = new Date('2026-09-29T10:00:00Z');
-    const people = new PeopleStore(tempDir(), { ownerName: 'Brandon', now: () => now });
+    const people = new PeopleStore(tempDir(), { ownerName: 'Dan', now: () => now });
     const { token } = people.add('Maaz');
     people.verify(token);
     expect(people.list()[0]!.lastUsedAt).toBe('2026-09-29T10:00:00.000Z');
@@ -92,7 +92,7 @@ describe('people tokens', () => {
 
   it('says so when the file is broken, rather than reading it as nobody', () => {
     const dir = tempDir();
-    const people = new PeopleStore(dir, { ownerName: 'Brandon' });
+    const people = new PeopleStore(dir, { ownerName: 'Dan' });
     writeFileSync(people.file, '{ not json');
     expect(() => people.list()).toThrow(/not valid JSON/);
   });

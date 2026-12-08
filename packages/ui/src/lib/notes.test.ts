@@ -68,11 +68,11 @@ describe('pinning a note', () => {
 
 describe('notes the agent formatted', () => {
   it('reads a Markdown heading as a heading, not a note to pin', () => {
-    const notes = readNotes('## What I have learned here\n- Send reports as PDF\n- [pin] Brandon signs off at 5');
+    const notes = readNotes('## What I have learned here\n- Send reports as PDF\n- [pin] Dan signs off at 5');
     expect(notes.map((n) => [n.text, n.heading, n.pinned])).toEqual([
       ['What I have learned here', true, false],
       ['Send reports as PDF', false, false],
-      ['Brandon signs off at 5', false, true],
+      ['Dan signs off at 5', false, true],
     ]);
   });
 

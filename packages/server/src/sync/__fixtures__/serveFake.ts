@@ -3,14 +3,14 @@
  *
  *   npx tsx src/sync/__fixtures__/serveFake.ts 8886
  *
- * Brandon is the team's owner and Maaz a member; their device keys are
- * lsk_test_brandon and lsk_test_maaz.
+ * Dan is the team's owner and Maaz a member; their device keys are
+ * lsk_test_dan and lsk_test_maaz.
  */
 import { fakeLobstack } from './fakeLobstack.js';
 
 const port = Number(process.argv[2] ?? '8886');
 const fake = fakeLobstack({ team: 'Lobstack Eng' });
-fake.person('Brandon', 'owner');
+fake.person('Dan', 'owner');
 fake.person('Maaz', 'member');
 fake.person('Dana', 'viewer');
 await fake.listen(port);
