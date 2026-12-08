@@ -1,0 +1,51 @@
+Scope: all 10 workspace projects
+Lockfile is up to date, resolution step is skipped
+Packages: +420
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 0, reused 0, downloaded 1, added 0
+Progress: resolved 0, reused 0, downloaded 25, added 4
+Progress: resolved 0, reused 0, downloaded 48, added 12
+Progress: resolved 0, reused 0, downloaded 60, added 16
+Progress: resolved 0, reused 0, downloaded 67, added 16
+Progress: resolved 0, reused 0, downloaded 71, added 20
+Progress: resolved 0, reused 0, downloaded 99, added 28
+Progress: resolved 0, reused 0, downloaded 127, added 36
+Progress: resolved 0, reused 0, downloaded 152, added 44
+Progress: resolved 0, reused 0, downloaded 166, added 47
+Progress: resolved 0, reused 0, downloaded 232, added 66
+Progress: resolved 0, reused 0, downloaded 277, added 81
+Progress: resolved 0, reused 0, downloaded 368, added 111
+Progress: resolved 0, reused 0, downloaded 415, added 136
+Progress: resolved 0, reused 0, downloaded 415, added 149
+Progress: resolved 0, reused 0, downloaded 415, added 256
+Progress: resolved 0, reused 0, downloaded 415, added 345
+Progress: resolved 0, reused 0, downloaded 415, added 420, done
+node_modules/koffi install$ node ./cnoke.cjs -P . -D src/koffi --prebuild --release
+node_modules/esbuild postinstall$ node install.js
+node_modules/vite/node_modules/esbuild postinstall$ node install.js
+node_modules/better-sqlite3 install$ prebuild-install || node-gyp rebuild --release
+node_modules/koffi install: Done
+node_modules/esbuild postinstall: Done
+node_modules/vite/node_modules/esbuild postinstall: Done
+node_modules/better-sqlite3 install: Done
+
+Done in 18.5s using pnpm v10.28.0
+
+> agent-harness@0.11.28 verify /Users/runner/work/app/app
+> node scripts/verify.mjs --phase=pkg
+
+
+  [1mPhase verification[0m
+
+[36mPKG[0m  [1mThe installed app does not need the workspace[0m
+     [31m✗[0m  the daemon packages
+[2m          exit 1; the last 3 line(s) of its output:[0m
+            Packaging the daemon
+          Third-party licences
+            packaging failed: could not generate THIRD_PARTY_LICENSES.txt: the licence audit failed, so there is no notice file to ship: exit 0
+
+  [1m0 passed[0m[31m, 1 failed[0m
+
+  [31m✗[0m PKG  the daemon packages
+
+ ELIFECYCLE  Command failed with exit code 1.
