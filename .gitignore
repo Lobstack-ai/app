@@ -40,3 +40,13 @@ ci-log-out/
 # Written by `pnpm perf` (scripts/perf-baseline.mjs): one machine's numbers.
 # The budgets they are checked against, perf/budgets.json, are committed.
 perf/out/
+
+# The iPhone page alone, for apps/mobile: `pnpm --filter @harness/ui build:phone`.
+packages/ui/dist-phone/
+
+# apps/mobile: Cargo output, and the schemas tauri-build writes. The rest of
+# gen/ (gen/apple, the Xcode project `tauri ios init` makes) is not ignored on
+# purpose: Codemagic makes it on its Mac for now, and it gets committed once a
+# Mac has made it (the Phase 2 iPhone spec, N1).
+apps/mobile/src-tauri/target/
+apps/mobile/src-tauri/gen/schemas/

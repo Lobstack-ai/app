@@ -61,12 +61,18 @@ function thirdPartyLicenses(): Plugin {
   };
 }
 
+const page = (name: string): string => fileURLToPath(new URL(`./${name}.html`, import.meta.url));
+
 /**
  * The UI is a plain SPA served by the daemon (or by `vite dev` while working on
  * it). It talks to the daemon over a WebSocket only -- there is no proxy here,
  * and nothing in this package may import from @harness/server.
+ *
+ * `vite build --mode phone` (`pnpm build:phone`) builds the iPhone app's page
+ * alone into dist-phone/, which apps/mobile packages. The desktop's dist/ is
+ * untouched by it.
  */
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), katexWoff2Only(), thirdPartyLicenses()],
   resolve: {
     alias: [
@@ -86,13 +92,11 @@ export default defineConfig({
      * iPhone app's screens (src/phone/), which import only what they use, so
      * the terminal, diagrams, PDF reader and canvas stay out of its bundle.
      */
+    outDir: mode === 'phone' ? 'dist-phone' : 'dist',
     rollupOptions: {
-      input: {
-        index: fileURLToPath(new URL('./index.html', import.meta.url)),
-        phone: fileURLToPath(new URL('./phone.html', import.meta.url)),
-      },
+      input: mode === 'phone' ? { phone: page('phone') } : { index: page('index'), phone: page('phone') },
     },
   },
   /* pdf.js's worker is an ES module; keep it one in the build. */
   worker: { format: 'es' },
-});
+}));
