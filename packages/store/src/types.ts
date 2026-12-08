@@ -1209,6 +1209,27 @@ export interface PaymentRepo {
   }): ChainPayment;
   get(id: Id): ChainPayment | null;
   setStatus(id: Id, status: ChainPaymentStatus, extra?: { txHash?: string | null; verification?: string | null }): ChainPayment;
+  /**
+   * Move a payment out of `planned`, once. Returns null when it is no longer
+   * `planned` (someone else took it), so two sends of one plan cannot both go.
+   */
+  claim(
+    id: Id,
+    status: ChainPaymentStatus,
+    extra?: {
+      txHash?: string | null;
+      verification?: string | null;
+      /** Whether a scheduled run is sending it, which may differ from who planned it. */
+      unattended?: boolean;
+      /** The nonce it was signed with, kept in the plan. */
+      nonce?: number;
+    },
+  ): ChainPayment | null;
+  /**
+   * The payment that holds this transaction hash, if any: one that is not `failed` first, since a failed one may never have gone out.
+   * Hashes are kept in lower case and found whatever case they are asked for in (a facilitator may send mixed case).
+   */
+  byTxHash(txHash: string): ChainPayment | null;
   listByBot(botId: Id, limit?: number): ChainPayment[];
   listSince(botId: Id, sinceIso: string): ChainPayment[];
   listByRun(runId: Id): ChainPayment[];

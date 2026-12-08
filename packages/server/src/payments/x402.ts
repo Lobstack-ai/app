@@ -25,7 +25,7 @@ import type { PaymentPayload, PaymentRequired, PaymentRequirements } from '@x402
 import { fromAtomic, usdcToUsd, type ChainPayment, type Id, type PaymentPlanDetail } from '@harness/core';
 import type { Store } from '@harness/store';
 import { simulateCalls, transfersFromLogs, type ChainDeps } from './chain.js';
-import { PLAN_TTL_MS, type PaymentService } from './service.js';
+import { madeOnAnEarlierDay, PLAN_TTL_MS, type PaymentService } from './service.js';
 import { shortOfUsdc, verifyPayment } from './transfer.js';
 
 const EIP3009_ABI = [
@@ -270,6 +270,12 @@ export async function payX402(payments: PaymentService, store: Store, botId: Id,
   if ('refused' in found) throw new Error(found.refused);
   const p = found.payment;
   if (p.kind !== 'x402') throw new Error(`Plan ${planId} is a transfer; send_payment acts on those.`);
+  const stale = madeOnAnEarlierDay(p);
+  if (stale) {
+    held.delete(p.id);
+    store.payments.setStatus(p.id, 'expired', { verification: stale });
+    throw new Error(stale);
+  }
   const h = held.get(p.id);
   if (!h) {
     store.payments.setStatus(p.id, 'expired', { verification: 'The signed authorization is gone (the app restarted, or it expired). Nothing was sent.' });

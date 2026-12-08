@@ -287,6 +287,8 @@ export interface PaymentPlanDetail {
   simulated: { ok: boolean; error?: string; transfers: BalanceChange[] };
   /** Gas limit set for the transaction (transfers only; the facilitator pays gas for x402). */
   gasLimit?: string;
+  /** The wallet nonce a transfer was signed with, written when it is sent: how one that can never land is told from one still on its way. */
+  nonce?: number;
   /** For x402: the resource and what the seller said it is. */
   resource?: { url: string; description?: string };
   verdict: SpendVerdict;

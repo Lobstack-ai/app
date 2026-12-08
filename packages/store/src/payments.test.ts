@@ -29,6 +29,20 @@ describe('bot wallets and payments (migration 40)', () => {
       plan: { simulated: { ok: true, transfers: [] }, verdict: { verdict: 'allow', why: 'small' } },
     });
     expect(p.id).toMatch(/^pay_/);
+    // A plan is taken once: the second claim finds it no longer planned and changes nothing.
+    expect(store.payments.byTxHash('0x' + 'a'.repeat(64))).toBeNull();
+    expect(store.payments.claim(p.id, 'sent', { txHash: '0x' + 'a'.repeat(64), unattended: true, nonce: 7 })).toMatchObject({
+      status: 'sent',
+      txHash: '0x' + 'a'.repeat(64),
+      unattended: true, // who sent it, not who planned it
+      plan: { nonce: 7, verdict: { verdict: 'allow' } },
+    });
+    expect(store.payments.byTxHash('0x' + 'a'.repeat(64))?.id).toBe(p.id);
+    expect(store.payments.claim(p.id, 'failed', { verification: 'late' })).toBeNull();
+    expect(store.payments.get(p.id)).toMatchObject({ status: 'sent', verification: null });
+    // Hashes are kept in lower case and found in any case.
+    expect(store.payments.setStatus(p.id, 'sent', { txHash: '0x' + 'A'.repeat(64) }).txHash).toBe('0x' + 'a'.repeat(64));
+    expect(store.payments.byTxHash('0x' + 'A'.repeat(64))?.id).toBe(p.id);
     const done = store.payments.setStatus(p.id, 'verified', { txHash: '0x' + 'a'.repeat(64), verification: 'Transfer seen.' });
     expect(done).toMatchObject({ status: 'verified', txHash: '0x' + 'a'.repeat(64), verification: 'Transfer seen.' });
     expect(store.payments.listByBot(bot.id)).toHaveLength(1);
