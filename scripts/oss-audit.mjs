@@ -396,7 +396,16 @@ function main() {
         2,
       ),
     );
-    process.exit(failures.length ? 1 : 0);
+    /*
+     * exitCode and return, never process.exit(), after writing to stdout.
+     * On macOS a pipe is written asynchronously, so exiting straight after a
+     * write this size (~600 kB) cuts the JSON off at the pipe buffer, exit 0,
+     * and third-party-licenses.mjs cannot parse it. That is how v0.11.28
+     * shipped without a macOS build. Linux and Windows write pipes
+     * synchronously, which is why only the Mac failed.
+     */
+    process.exitCode = failures.length ? 1 : 0;
+    return;
   }
 
   if (QUIET) {
@@ -406,7 +415,8 @@ function main() {
         ? `${failures.length} runtime licence problem(s): ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? '; …' : ''}`
         : `${results.length} runtime packages, ${reviewed} reviewed exceptions, ${fonts.length} fonts, ${adapters.length} adapter packages (${adapters.filter((a) => a.status === 'reviewed').length} reviewed); nothing copyleft or unknown`,
     );
-    process.exit(failures.length ? 1 : 0);
+    process.exitCode = failures.length ? 1 : 0;
+    return;
   }
 
   console.log(`\n  Runtime packages: ${results.length}\n`);
@@ -436,7 +446,8 @@ function main() {
     console.log(`\n  ✗ ${failures.length} problem(s):`);
     for (const f of failures) console.log(`        ${f}`);
     console.log(`\n  Read the licence. If it is fine, add it to REVIEWED in scripts/oss-audit.mjs with why.\n`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   console.log(`\n  ✓ nothing copyleft, unknown or unreviewed at runtime\n`);
 }
