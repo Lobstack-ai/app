@@ -80,6 +80,7 @@ import {
 import type { McpServerSpec } from '@harness/core';
 import type { EventBus } from './bus.js';
 import { log } from './logger.js';
+import { serialQueue } from './serial.js';
 import { rememberExactSecretForRedaction, writeFileAtomic, type SecretVault } from './vault.js';
 
 export const CREDENTIALS_FILE = 'credentials.json';
@@ -146,6 +147,12 @@ interface Pending {
   startedBy: string | null;
   timer: ReturnType<typeof setTimeout>;
   finish: (outcome: SecureRequestOutcome) => void;
+  /**
+   * Set while the form's save is waiting on the vault. A skip, a cancelled run
+   * or the time running out in that moment is kept here, not acted on: if the
+   * save lands the answer is "saved", and only if it fails is this one given.
+   */
+  held?: { later: SecureRequestOutcome | null };
 }
 
 const secretView = (s: StoredSecret): SavedSecret => ({
@@ -245,6 +252,8 @@ export class CredentialVault {
   /** For each agent and card, the approval whose fill is running now (`settleCvc`). */
   private readonly currentFill = new Map<string, Id>();
   private readonly ttlMs: number;
+  /** Saves and removals, one at a time: each reads the list, waits for the vault, then writes the list (serial.ts). */
+  private readonly serial = serialQueue();
 
   constructor(
     dataDir: string,
@@ -309,15 +318,15 @@ export class CredentialVault {
    * holder's name, a postcode or a SWIFT code -- encrypted, but not secrets
    * to blank out of every file and log.
    */
-  private read(r: string): Record<string, string> {
-    const record = this.vault.get(r, { plain: PLAIN_FIELDS });
+  private async read(r: string): Promise<Record<string, string>> {
+    const record = await this.vault.get(r, { plain: PLAIN_FIELDS });
     this.register(record);
     return record;
   }
 
-  private write(r: string, record: Record<string, string>): void {
+  private async write(r: string, record: Record<string, string>): Promise<void> {
     this.register(record);
-    this.vault.put(r, record, { plain: PLAIN_FIELDS });
+    await this.vault.put(r, record, { plain: PLAIN_FIELDS });
   }
 
   private register(record: Record<string, string>): void {
@@ -339,7 +348,12 @@ export class CredentialVault {
       .map(secretView);
   }
 
-  saveSecret(caller: Caller | null | undefined, input: SecretInput): SavedSecret {
+  saveSecret(caller: Caller | null | undefined, input: SecretInput): Promise<SavedSecret> {
+    return this.serial(() => this.saveSecretNow(caller, input));
+  }
+
+  /** `saveSecret`, for a caller already inside the queue (`submit`). */
+  private async saveSecretNow(caller: Caller | null | undefined, input: SecretInput): Promise<SavedSecret> {
     const owner = caller?.name ?? null;
     const named = normalizeSecretName(String(input?.name ?? ''));
     if (!named.ok) throw bad(named.reason);
@@ -360,9 +374,9 @@ export class CredentialVault {
     if (!existing && this.cache.secrets.length >= MAX_EACH) throw new ProtocolError(ErrorCodes.CONFLICT, `This computer keeps at most ${MAX_EACH} keys.`);
 
     const id = existing?.id ?? newId('sec');
-    const secret = value ?? (existing ? this.read(ref.secret(existing.id)).value : undefined);
+    const secret = value ?? (existing ? (await this.read(ref.secret(existing.id))).value : undefined);
     if (!secret) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved value for this key cannot be read any more. Paste it again.');
-    this.write(ref.secret(id), { value: secret });
+    await this.write(ref.secret(id), { value: secret });
 
     const now = nowIso();
     const agents = Array.isArray(input.agents) ? [...new Set(input.agents.filter((a) => typeof a === 'string'))] : (existing?.agents ?? []);
@@ -387,25 +401,27 @@ export class CredentialVault {
     try {
       this.persist();
     } catch (err) {
-      if (!existing) this.vault.remove(ref.secret(id));
+      if (!existing) await this.vault.remove(ref.secret(id));
       throw err;
     }
     log().info('credentials', existing ? 'a saved key changed' : 'a key was saved', { name: next.name });
     return secretView(next);
   }
 
-  removeSecret(caller: Caller | null | undefined, id: Id): boolean {
-    const s = this.find(this.cache.secrets, caller, id, 'key');
-    this.vault.remove(ref.secret(s.id));
-    this.cache = { ...this.cache, secrets: this.cache.secrets.filter((x) => x.id !== s.id) };
-    this.persist();
-    log().info('credentials', 'a saved key was removed', { name: s.name });
-    return true;
+  removeSecret(caller: Caller | null | undefined, id: Id): Promise<boolean> {
+    return this.serial(async () => {
+      const s = this.find(this.cache.secrets, caller, id, 'key');
+      await this.vault.remove(ref.secret(s.id));
+      this.cache = { ...this.cache, secrets: this.cache.secrets.filter((x) => x.id !== s.id) };
+      this.persist();
+      log().info('credentials', 'a saved key was removed', { name: s.name });
+      return true;
+    });
   }
 
-  revealSecret(caller: Caller | null | undefined, id: Id): string {
+  async revealSecret(caller: Caller | null | undefined, id: Id): Promise<string> {
     const s = this.find(this.cache.secrets, caller, id, 'key');
-    const value = this.read(ref.secret(s.id)).value;
+    const value = (await this.read(ref.secret(s.id))).value;
     if (!value) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved value for this key cannot be read. Paste it again.');
     return value;
   }
@@ -436,12 +452,13 @@ export class CredentialVault {
    * The environment a command or a connector of this agent gets: name ->
    * value, for the keys granted to it. Read at execution, never earlier.
    */
-  envFor(run: CredentialRun, only?: readonly string[]): Record<string, string> {
+  async envFor(run: CredentialRun, only?: readonly string[]): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
-    for (const s of this.cache.secrets) {
+    /* Which keys, decided now: the list as it is at the call, not as it is after the first read comes back. */
+    for (const s of [...this.cache.secrets]) {
       if (!this.belongs(s, run.startedBy) || !s.agents.includes(run.botId)) continue;
       if (only && !only.includes(s.name)) continue;
-      const value = this.read(ref.secret(s.id)).value;
+      const value = (await this.read(ref.secret(s.id))).value;
       if (value) out[s.name] = value;
     }
     return out;
@@ -458,11 +475,11 @@ export class CredentialVault {
   }
 
   /** The granted keys with the connectors each may go to (`withKeyEnv`). Values read now. */
-  connectorKeys(run: CredentialRun): ConnectorKey[] {
+  async connectorKeys(run: CredentialRun): Promise<ConnectorKey[]> {
     const out: ConnectorKey[] = [];
-    for (const s of this.cache.secrets) {
+    for (const s of [...this.cache.secrets]) {
       if (!this.belongs(s, run.startedBy) || !s.agents.includes(run.botId)) continue;
-      const value = this.read(ref.secret(s.id)).value;
+      const value = (await this.read(ref.secret(s.id))).value;
       if (value) out.push({ name: s.name, value, connectors: s.connectors ?? [] });
     }
     return out;
@@ -511,7 +528,12 @@ export class CredentialVault {
       .map(cardView);
   }
 
-  saveCard(caller: Caller | null | undefined, input: CardInput): SavedCard {
+  saveCard(caller: Caller | null | undefined, input: CardInput): Promise<SavedCard> {
+    return this.serial(() => this.saveCardNow(caller, input));
+  }
+
+  /** `saveCard`, for a caller already inside the queue (`submit`). */
+  private async saveCardNow(caller: Caller | null | undefined, input: CardInput): Promise<SavedCard> {
     const owner = caller?.name ?? null;
     const existing = input?.id ? this.find(this.cache.cards, caller, input.id, 'card') : undefined;
     const number = digitsOnly(String(input?.number ?? ''));
@@ -519,7 +541,7 @@ export class CredentialVault {
       if (!number) throw bad('Type the card number.');
       if (!luhnValid(number)) throw bad('That card number is not right. Check the digits.');
     }
-    const prior = existing ? this.read(ref.card(existing.id)) : {};
+    const prior = existing ? await this.read(ref.card(existing.id)) : {};
     let expMonth = existing?.expMonth ?? 0;
     let expYear = existing?.expYear ?? 0;
     if (input.expiry !== undefined && String(input.expiry).trim()) {
@@ -541,7 +563,7 @@ export class CredentialVault {
 
     const id = existing?.id ?? newId('crd');
     /* No CVC, ever: there is no field for one here, and nothing else writes this ref. */
-    this.write(ref.card(id), { number: fullNumber, cardholder, postcode });
+    await this.write(ref.card(id), { number: fullNumber, cardholder, postcode });
     const now = nowIso();
     const next: StoredCard = {
       id,
@@ -559,25 +581,27 @@ export class CredentialVault {
     try {
       this.persist();
     } catch (err) {
-      if (!existing) this.vault.remove(ref.card(id));
+      if (!existing) await this.vault.remove(ref.card(id));
       throw err;
     }
     log().info('credentials', existing ? 'a saved card changed' : 'a card was saved', { last4 });
     return cardView(next);
   }
 
-  removeCard(caller: Caller | null | undefined, id: Id): boolean {
-    const c = this.find(this.cache.cards, caller, id, 'card');
-    this.vault.remove(ref.card(c.id));
-    this.cache = { ...this.cache, cards: this.cache.cards.filter((x) => x.id !== c.id) };
-    this.persist();
-    log().info('credentials', 'a saved card was removed', { last4: c.last4 });
-    return true;
+  removeCard(caller: Caller | null | undefined, id: Id): Promise<boolean> {
+    return this.serial(async () => {
+      const c = this.find(this.cache.cards, caller, id, 'card');
+      await this.vault.remove(ref.card(c.id));
+      this.cache = { ...this.cache, cards: this.cache.cards.filter((x) => x.id !== c.id) };
+      this.persist();
+      log().info('credentials', 'a saved card was removed', { last4: c.last4 });
+      return true;
+    });
   }
 
-  revealCard(caller: Caller | null | undefined, id: Id): { number: string; cardholder: string; postcode: string } {
+  async revealCard(caller: Caller | null | undefined, id: Id): Promise<{ number: string; cardholder: string; postcode: string }> {
     const c = this.find(this.cache.cards, caller, id, 'card');
-    const r = this.read(ref.card(c.id));
+    const r = await this.read(ref.card(c.id));
     if (!r.number) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved number for this card cannot be read. Type it again.');
     return { number: r.number, cardholder: r.cardholder ?? '', postcode: r.postcode ?? '' };
   }
@@ -592,10 +616,10 @@ export class CredentialVault {
   }
 
   /** The card's details, for the one call that sends them to the browser. */
-  cardSecret(id: Id): CardSecret | null {
+  async cardSecret(id: Id): Promise<CardSecret | null> {
     const c = this.cache.cards.find((x) => x.id === id);
     if (!c) return null;
-    const r = this.read(ref.card(id));
+    const r = await this.read(ref.card(id));
     if (!r.number) return null;
     return { number: r.number, cardholder: r.cardholder ?? '', postcode: r.postcode ?? '', expMonth: c.expMonth, expYear: c.expYear };
   }
@@ -612,10 +636,15 @@ export class CredentialVault {
       .map(bankView);
   }
 
-  saveBank(caller: Caller | null | undefined, input: BankInput): SavedBankAccount {
+  saveBank(caller: Caller | null | undefined, input: BankInput): Promise<SavedBankAccount> {
+    return this.serial(() => this.saveBankNow(caller, input));
+  }
+
+  /** `saveBank`, for a caller already inside the queue (`submit`). */
+  private async saveBankNow(caller: Caller | null | undefined, input: BankInput): Promise<SavedBankAccount> {
     const owner = caller?.name ?? null;
     const existing = input?.id ? this.find(this.cache.banks, caller, input.id, 'bank account') : undefined;
-    const prior = existing ? this.read(ref.bank(existing.id)) : {};
+    const prior = existing ? await this.read(ref.bank(existing.id)) : {};
     const pick = (key: 'holder' | 'routing' | 'account' | 'iban' | 'swift', max: number): string => {
       const given = (input as unknown as Record<string, unknown>)[key];
       return typeof given === 'string' && given.trim() ? given.replace(/\s+/g, key === 'holder' ? ' ' : '').trim().slice(0, max) : (prior[key] ?? '');
@@ -636,7 +665,7 @@ export class CredentialVault {
     const nickname = oneLine(input.nickname, MAX_NICKNAME) || existing?.nickname || `Account ${last4}`;
 
     const id = existing?.id ?? newId('bnk');
-    this.write(ref.bank(id), { holder, routing, account, iban, swift });
+    await this.write(ref.bank(id), { holder, routing, account, iban, swift });
     const now = nowIso();
     const next: StoredBank = {
       id,
@@ -652,25 +681,27 @@ export class CredentialVault {
     try {
       this.persist();
     } catch (err) {
-      if (!existing) this.vault.remove(ref.bank(id));
+      if (!existing) await this.vault.remove(ref.bank(id));
       throw err;
     }
     log().info('credentials', existing ? 'a saved bank account changed' : 'a bank account was saved', { last4 });
     return bankView(next);
   }
 
-  removeBank(caller: Caller | null | undefined, id: Id): boolean {
-    const b = this.find(this.cache.banks, caller, id, 'bank account');
-    this.vault.remove(ref.bank(b.id));
-    this.cache = { ...this.cache, banks: this.cache.banks.filter((x) => x.id !== b.id) };
-    this.persist();
-    log().info('credentials', 'a saved bank account was removed', { last4: b.last4 });
-    return true;
+  removeBank(caller: Caller | null | undefined, id: Id): Promise<boolean> {
+    return this.serial(async () => {
+      const b = this.find(this.cache.banks, caller, id, 'bank account');
+      await this.vault.remove(ref.bank(b.id));
+      this.cache = { ...this.cache, banks: this.cache.banks.filter((x) => x.id !== b.id) };
+      this.persist();
+      log().info('credentials', 'a saved bank account was removed', { last4: b.last4 });
+      return true;
+    });
   }
 
-  revealBank(caller: Caller | null | undefined, id: Id): BankSecret {
+  async revealBank(caller: Caller | null | undefined, id: Id): Promise<BankSecret> {
     const b = this.find(this.cache.banks, caller, id, 'bank account');
-    const r = this.read(ref.bank(b.id));
+    const r = await this.read(ref.bank(b.id));
     return { holder: r.holder ?? '', routing: r.routing ?? '', account: r.account ?? '', iban: r.iban ?? '', swift: r.swift ?? '' };
   }
 
@@ -683,9 +714,9 @@ export class CredentialVault {
     return b && this.belongs(b, run.startedBy) ? bankView(b) : null;
   }
 
-  bankSecret(id: Id): BankSecret | null {
+  async bankSecret(id: Id): Promise<BankSecret | null> {
     if (!this.cache.banks.some((x) => x.id === id)) return null;
-    const r = this.read(ref.bank(id));
+    const r = await this.read(ref.bank(id));
     if (!r.holder) return null;
     return { holder: r.holder, routing: r.routing ?? '', account: r.account ?? '', iban: r.iban ?? '', swift: r.swift ?? '' };
   }
@@ -830,6 +861,10 @@ export class CredentialVault {
         timer: setTimeout(() => p.finish({ outcome: 'expired' }), this.ttlMs),
         finish: (outcome) => {
           if (this.pending.get(request.id) !== p) return;
+          if (p.held && outcome.outcome !== 'saved') {
+            p.held.later ??= outcome;
+            return;
+          }
           clearTimeout(p.timer);
           this.pending.delete(request.id);
           this.announce();
@@ -852,8 +887,20 @@ export class CredentialVault {
   }
 
   /** The secure form, filled: saved to the vault, and the waiting agent told the name (or nickname and last 4). */
-  submit(caller: Caller | null | undefined, input: SecureSubmit): boolean {
-    const p = this.waiting(caller, String(input?.requestId ?? ''));
+  submit(caller: Caller | null | undefined, input: SecureSubmit): Promise<boolean> {
+    /* In the queue from the first line: the same form sent twice finds, the second time, no request waiting. */
+    const held = this.hold(String(input?.requestId ?? ''));
+    return this.serial(async () => {
+      try {
+        return await this.submitNow(caller, input, this.waiting(caller, String(input?.requestId ?? '')));
+      } catch (err) {
+        if (held) this.release(held);
+        throw err;
+      }
+    });
+  }
+
+  private async submitNow(caller: Caller | null | undefined, input: SecureSubmit, p: Pending): Promise<boolean> {
     const kind = p.request.kind;
     if (kind === 'secret') {
       if (!input.secret) throw bad('Paste the value.');
@@ -868,7 +915,7 @@ export class CredentialVault {
         return true;
       }
       if (typeof input.secret.value !== 'string' || !input.secret.value) throw bad('Paste the value.');
-      const saved = this.saveSecret(caller, {
+      const saved = await this.saveSecretNow(caller, {
         name: wanted,
         value: input.secret.value,
         description: input.secret.description ?? p.request.reason,
@@ -881,15 +928,35 @@ export class CredentialVault {
     if (kind === 'card') {
       if (!input.card) throw bad('Type the card details.');
       const { id: _drop, ...card } = input.card;
-      const saved = this.saveCard(caller, card);
+      const saved = await this.saveCardNow(caller, card);
       p.finish({ outcome: 'saved', kind: 'card', card: { id: saved.id, nickname: saved.nickname, brand: saved.brand, last4: saved.last4 } });
       return true;
     }
     if (!input.bank) throw bad('Type the account details.');
     const { id: _drop, ...bank } = input.bank;
-    const saved = this.saveBank(caller, bank);
+    const saved = await this.saveBankNow(caller, bank);
     p.finish({ outcome: 'saved', kind: 'bank', bank: { id: saved.id, nickname: saved.nickname, last4: saved.last4 } });
     return true;
+
+  }
+
+  /**
+   * Mark a request as having a save under way, from the moment the form is
+   * sent, before the queue is entered: a skip in the same instant comes after
+   * the form, and waits for it. Null when another send already holds it.
+   */
+  private hold(requestId: Id): Pending | null {
+    const p = this.pending.get(requestId);
+    if (!p || p.held) return null;
+    p.held = { later: null };
+    return p;
+  }
+
+  /** The form's save failed: the request waits again, unless it was skipped, cancelled or timed out meanwhile. */
+  private release(p: Pending): void {
+    const later = p.held?.later ?? null;
+    delete p.held;
+    if (later) p.finish(later);
   }
 
   skip(caller: Caller | null | undefined, requestId: Id): boolean {

@@ -298,7 +298,7 @@ export function buildTriggerTools(ctx: TriggerToolContext): LocalToolSpec[] {
         const found = own(a.trigger_id);
         if ('error' in found) return { ok: false, error: found.error };
         try {
-          const t = updateTrigger(ctx.host.service, found.id, {
+          const t = await updateTrigger(ctx.host.service, found.id, {
             ...(a.name !== undefined ? { name: str(a.name) } : {}),
             ...(a.prompt !== undefined ? { instructionMd: str(a.prompt) } : {}),
             ...(a.config !== undefined ? { config: asObj(a.config) } : {}),

@@ -26,6 +26,7 @@ import type { Store } from '@harness/store';
 import type { EventBus } from '../bus.js';
 import { mintTriggerSecret } from '../events.js';
 import { channelProblem } from '../postTarget.js';
+import type { MaybePromise } from '../serial.js';
 import { rememberSecretForRedaction, type SecretVault } from '../vault.js';
 import { describeInboxError, type InboxClient } from './inbox.js';
 
@@ -43,7 +44,7 @@ export interface TriggerServiceDeps {
   bus: EventBus;
   vault: SecretVault;
   /** A lobstack.ai inbox client when signed in, else null. */
-  inbox: () => InboxClient | null;
+  inbox: () => MaybePromise<InboxClient | null>;
   /** The daemon's own address for a GitHub hook, or null on a loopback daemon. */
   eventUrl: (triggerId: Id) => string | null;
   /** Something changed: re-read triggers (folder watchers) and wake the poller. */
@@ -238,7 +239,7 @@ export async function createTrigger(
       inboxId: inbox?.id ?? null,
       enabled,
     });
-    vault.put(trigger.secretRef, { secret });
+    await vault.put(trigger.secretRef, { secret });
     rememberSecretForRedaction(secret);
     announce(deps, trigger);
     return { trigger, secret, url: inbox?.url ?? deps.eventUrl(trigger.id), problem: null };
@@ -275,7 +276,7 @@ export async function createTrigger(
     enabled,
   });
   if (signingSecret) {
-    vault.put(trigger.secretRef, { secret: signingSecret });
+    await vault.put(trigger.secretRef, { secret: signingSecret });
     rememberSecretForRedaction(signingSecret);
   }
   /* A table trigger starts from now: the rows already there are not news. */
@@ -285,7 +286,7 @@ export async function createTrigger(
 }
 
 async function makeInbox(deps: TriggerServiceDeps, name: string): Promise<{ id: string; url: string }> {
-  const client = deps.inbox();
+  const client = await deps.inbox();
   if (!client) {
     throw new ProtocolError(
       ErrorCodes.CONFLICT,
@@ -320,7 +321,7 @@ export interface TriggerPatch {
   signingSecret?: string | null;
 }
 
-export function updateTrigger(deps: TriggerServiceDeps, triggerId: Id, p: TriggerPatch): Trigger {
+export async function updateTrigger(deps: TriggerServiceDeps, triggerId: Id, p: TriggerPatch): Promise<Trigger> {
   const { store } = deps;
   const current = store.triggers.get(triggerId);
   if (!current) return bad('No such event.');
@@ -363,10 +364,10 @@ export function updateTrigger(deps: TriggerServiceDeps, triggerId: Id, p: Trigge
   if (p.signingSecret !== undefined) {
     const secret = cleanSecret(p.signingSecret);
     if (secret) {
-      deps.vault.put(current.secretRef, { secret });
+      await deps.vault.put(current.secretRef, { secret });
       rememberSecretForRedaction(secret);
     } else if (current.source !== 'github') {
-      deps.vault.remove(current.secretRef);
+      await deps.vault.remove(current.secretRef);
     }
   }
 
@@ -389,14 +390,14 @@ export async function removeTrigger(deps: TriggerServiceDeps, triggerId: Id): Pr
   const trigger = deps.store.triggers.get(triggerId);
   if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such event.');
   /* The secret goes with it. A credential nothing points at is one nobody will ever rotate. */
-  deps.vault.remove(trigger.secretRef);
+  await deps.vault.remove(trigger.secretRef);
   deps.store.triggers.remove(trigger.id);
   deps.bus.emit('trigger.removed', { triggerId: trigger.id });
   deps.changed?.();
   let problem: string | null = null;
   if (trigger.inboxId) {
     /* Revoke the address too, so nothing keeps posting into a queue nobody reads. */
-    const client = deps.inbox();
+    const client = await deps.inbox();
     try {
       if (!client) throw new Error('not signed in');
       await client.remove(trigger.inboxId);
@@ -411,7 +412,7 @@ export async function rotateUrl(deps: TriggerServiceDeps, triggerId: Id): Promis
   const trigger = deps.store.triggers.get(triggerId);
   if (!trigger) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'No such event.');
   if (!trigger.inboxId) bad('This event does not receive webhooks through lobstack.ai.');
-  const client = deps.inbox();
+  const client = await deps.inbox();
   if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first (Settings).');
   try {
     return await client.rotate(trigger.inboxId!);

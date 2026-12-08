@@ -19,10 +19,10 @@ function memoryVault(): SecretVault & { entries: Map<string, Record<string, stri
   const entries = new Map<string, Record<string, string>>();
   return {
     entries,
-    put: (ref, s) => void entries.set(ref, s),
-    get: (ref) => entries.get(ref) ?? {},
-    remove: (ref) => void entries.delete(ref),
-    has: (ref) => entries.has(ref),
+    put: async (ref, s) => void entries.set(ref, s),
+    get: async (ref) => entries.get(ref) ?? {},
+    remove: async (ref) => void entries.delete(ref),
+    has: async (ref) => entries.has(ref),
   };
 }
 
@@ -178,12 +178,12 @@ describe('packFromWorkspace', () => {
 });
 
 describe('applyPack', () => {
-  it('round-trips a workspace to another machine', () => {
+  it('round-trips a workspace to another machine', async () => {
     brandonsWorkspace(brandon);
     maaz.store.connectors.create({ kind: 'github', label: 'My GitHub', transport: 'stdio', config: {} });
     const pack = viaFile(packFromWorkspace(brandon.deps));
 
-    const result = applyPack(maaz.deps, pack, { labelFor: (k) => ({ github: 'GitHub', linear: 'Linear' })[k] ?? k });
+    const result = await applyPack(maaz.deps, pack, { labelFor: (k) => ({ github: 'GitHub', linear: 'Linear' })[k] ?? k });
 
     const bots = maaz.store.bots.list();
     expect(bots.map((b) => b.name).sort()).toEqual(['Coder', 'Scribe']);
@@ -207,7 +207,7 @@ describe('applyPack', () => {
     const trigger = maaz.store.triggers.list()[0]!;
     expect(trigger.enabled).toBe(false);
     expect(trigger.secretRef).not.toBe('trigger:brandons-secret');
-    expect(maaz.vault.get(trigger.secretRef).secret).toMatch(/.{20,}/);
+    expect((await maaz.vault.get(trigger.secretRef)).secret).toMatch(/.{20,}/);
     expect(result.switchedOff.sort()).toEqual(['CI failed', 'Daily report']);
     // The knowledge page.
     expect(maaz.store.workspace.get().knowledgeMd).toBe('# Lobstack\nWe ship.');
@@ -232,10 +232,10 @@ describe('applyPack', () => {
     }
   });
 
-  it('is idempotent: the same file twice changes nothing the second time', () => {
+  it('is idempotent: the same file twice changes nothing the second time', async () => {
     brandonsWorkspace(brandon);
     const pack = viaFile(packFromWorkspace(brandon.deps));
-    applyPack(maaz.deps, pack);
+    await applyPack(maaz.deps, pack);
     const before = {
       bots: maaz.store.bots.list(),
       skills: maaz.store.skills.list(),
@@ -243,7 +243,7 @@ describe('applyPack', () => {
       triggers: maaz.store.triggers.list(),
       channels: maaz.store.channels.list(),
     };
-    const second = applyPack(maaz.deps, pack);
+    const second = await applyPack(maaz.deps, pack);
     expect(second.entries.every((e) => e.action === 'unchanged' || e.action === 'choice')).toBe(true);
     expect(second.entries.filter((e) => e.action === 'choice').map((e) => e.kind)).toEqual(['connector']);
     expect(second.changed.bots).toEqual([]);
@@ -256,10 +256,10 @@ describe('applyPack', () => {
     }).toEqual(before);
   });
 
-  it('a dry run says what would happen and changes nothing', () => {
+  it('a dry run says what would happen and changes nothing', async () => {
     brandonsWorkspace(brandon);
     const pack = viaFile(packFromWorkspace(brandon.deps));
-    const preview = applyPack(maaz.deps, pack, { dryRun: true });
+    const preview = await applyPack(maaz.deps, pack, { dryRun: true });
     expect(maaz.store.bots.list()).toEqual([]);
     expect(maaz.store.skills.list()).toEqual([]);
     expect(maaz.store.triggers.list()).toEqual([]);
@@ -268,19 +268,19 @@ describe('applyPack', () => {
     expect(maaz.vault.entries.size).toBe(0);
     expect(preview.changed.bots).toEqual([]);
 
-    const real = applyPack(maaz.deps, pack);
+    const real = await applyPack(maaz.deps, pack);
     expect(real.entries).toEqual(preview.entries);
     expect(real.suggestions).toEqual(preview.suggestions);
     expect(real.needs).toEqual(preview.needs);
   });
 
-  it('never makes a bot here ask less: "Never ask" arrives as a suggestion', () => {
+  it('never makes a bot here ask less: "Never ask" arrives as a suggestion', async () => {
     const { coder } = brandonsWorkspace(brandon);
-    applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
 
     brandon.store.bots.update(coder, { approvalPolicy: 'auto', role: 'writes and ships code' });
     const v2 = viaFile(packFromWorkspace(brandon.deps));
-    const result = applyPack(maaz.deps, v2);
+    const result = await applyPack(maaz.deps, v2);
 
     const mine = maaz.store.bots.findByName('Coder')!;
     expect(mine.approvalPolicy).toBe('ask_on_write');
@@ -291,57 +291,57 @@ describe('applyPack', () => {
     expect(result.accepted).toEqual([]);
   });
 
-  it('applies "Never ask" only when the person says yes', () => {
+  it('applies "Never ask" only when the person says yes', async () => {
     const { coder } = brandonsWorkspace(brandon);
-    applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     brandon.store.bots.update(coder, { approvalPolicy: 'auto' });
     const v2 = viaFile(packFromWorkspace(brandon.deps));
-    const id = applyPack(maaz.deps, v2, { dryRun: true }).suggestions.find((x) => x.field === 'approvalPolicy')!.id;
+    const id = (await applyPack(maaz.deps, v2, { dryRun: true })).suggestions.find((x) => x.field === 'approvalPolicy')!.id;
 
-    const result = applyPack(maaz.deps, v2, { accept: [id] });
+    const result = await applyPack(maaz.deps, v2, { accept: [id] });
     expect(result.accepted).toEqual([id]);
     expect(maaz.store.bots.findByName('Coder')!.approvalPolicy).toBe('auto');
   });
 
-  it('tightening applies straight away', () => {
+  it('tightening applies straight away', async () => {
     const { coder } = brandonsWorkspace(brandon);
-    applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     brandon.store.bots.update(coder, { approvalPolicy: 'ask_always', budgetUsd: 5 });
-    const result = applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     const mine = maaz.store.bots.findByName('Coder')!;
     expect(mine.approvalPolicy).toBe('ask_always');
     expect(mine.budgetUsd).toBe(5);
     expect(result.suggestions.filter((s) => s.itemKind === 'bot')).toEqual([]);
   });
 
-  it('asks about a connector kind once it could be bound here', () => {
+  it('asks about a connector kind once it could be bound here', async () => {
     const { coder } = brandonsWorkspace(brandon);
-    applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     // Maaz connects Linear. Brandon's next edit names it, as it always did.
     const linear = maaz.store.connectors.create({ kind: 'linear', label: 'Linear', transport: 'http', config: {} });
     brandon.store.bots.update(coder, { role: 'still writes code' });
-    const result = applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     const s = result.suggestions.find((x) => x.itemKind === 'bot' && x.field === 'connectorKinds')!;
     expect(s.message).toBe('Brandon gave Coder 1 more connector: linear.');
     expect(maaz.store.bots.findByName('Coder')!.connectorIds).not.toContain(linear.id);
     // "Apply here", pressed later: the same version again, with that one answer.
     maaz.store.bots.update(maaz.store.bots.findByName('Coder')!.id, { role: 'edited here since' });
-    applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)), { accept: [s.id] });
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)), { accept: [s.id] });
     const after = maaz.store.bots.findByName('Coder')!;
     expect(after.connectorIds).toContain(linear.id);
     // Only the answer applied; the edit made here since was not overwritten.
     expect(after.role).toBe('edited here since');
   });
 
-  it('holds a higher budget, a wider tool list and a routine turned on', () => {
+  it('holds a higher budget, a wider tool list and a routine turned on', async () => {
     const { coder } = brandonsWorkspace(brandon);
     // Brandon's routine is on already; Maaz's arrives off.
-    applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     const routine = brandon.store.routines.list()[0]!;
     brandon.store.routines.update(routine.id, { toolAllowlist: [], instructionMd: 'Write a shorter report.' });
     brandon.store.bots.update(coder, { budgetUsd: 100 });
 
-    const result = applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     const mine = maaz.store.routines.list()[0]!;
     expect(mine.instructionMd).toBe('Write a shorter report.');
     expect(mine.toolAllowlist).toEqual(['github/list_issues']);
@@ -358,11 +358,11 @@ describe('applyPack', () => {
     );
   });
 
-  it('adds a custom connector only when accepted, without its token, and binds it', () => {
+  it('adds a custom connector only when accepted, without its token, and binds it', async () => {
     brandonsWorkspace(brandon);
     const pack = viaFile(packFromWorkspace(brandon.deps));
-    const add = applyPack(maaz.deps, pack, { dryRun: true }).suggestions.find((s) => s.field === 'add')!;
-    applyPack(maaz.deps, pack, { accept: [add.id] });
+    const add = (await applyPack(maaz.deps, pack, { dryRun: true })).suggestions.find((s) => s.field === 'add')!;
+    await applyPack(maaz.deps, pack, { accept: [add.id] });
 
     const custom = maaz.store.connectors.list().find((c) => c.kind === 'http-mcp')!;
     expect(custom.label).toBe('Internal tools');
@@ -371,7 +371,7 @@ describe('applyPack', () => {
     expect(maaz.store.bots.findByName('Coder')!.connectorIds).toContain(custom.id);
   });
 
-  it('links a skill that is already here and the same, and asks about one that differs', () => {
+  it('links a skill that is already here and the same, and asks about one that differs', async () => {
     brandonsWorkspace(brandon);
     installStarterSkill(maaz.store, 'code-review');
     maaz.store.skills.upsert({
@@ -387,7 +387,7 @@ describe('applyPack', () => {
       source: 'paste',
     });
     const pack = viaFile(packFromWorkspace(brandon.deps));
-    const result = applyPack(maaz.deps, pack);
+    const result = await applyPack(maaz.deps, pack);
     const byName = Object.fromEntries(result.entries.filter((e) => e.kind === 'skill').map((e) => [e.name, e.action]));
     expect(byName).toEqual({ 'Review what a linter cannot': 'unchanged', 'House style': 'choice' });
     expect(maaz.store.skills.bySlug('house-style')!.body).toBe('Long sentences.');
@@ -398,28 +398,28 @@ describe('applyPack', () => {
     expect(maaz.store.skills.list()).toHaveLength(2);
   });
 
-  it('fetches a skill a bot names from the library when nobody sent it', () => {
+  it('fetches a skill a bot names from the library when nobody sent it', async () => {
     brandonsWorkspace(brandon);
     const pack = viaFile(packFromWorkspace(brandon.deps));
     const withoutSkills: Pack = { ...pack, items: pack.items.filter((i) => i.kind !== 'skill') };
-    const result = applyPack(maaz.deps, withoutSkills);
+    const result = await applyPack(maaz.deps, withoutSkills);
     expect(result.fromLibrary).toEqual(['code-review']);
     expect(result.missingSkills).toEqual(['house-style']);
     expect(maaz.store.bots.findByName('Coder')!.skillIds).toHaveLength(1);
   });
 
-  it('creates a "Never ask" bot asking before it changes anything', () => {
+  it('creates a "Never ask" bot asking before it changes anything', async () => {
     const { coder } = brandonsWorkspace(brandon);
     brandon.store.bots.update(coder, { approvalPolicy: 'auto' });
-    const result = applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     expect(maaz.store.bots.findByName('Coder')!.approvalPolicy).toBe('ask_on_write');
     expect(result.suggestions.find((s) => s.field === 'approvalPolicy')!.message).toBe('Brandon set Coder to Never ask.');
   });
 
-  it('gives a bot a new name when the name is taken here', () => {
+  it('gives a bot a new name when the name is taken here', async () => {
     brandonsWorkspace(brandon);
     maaz.store.bots.create({ name: 'Coder', role: 'mine', systemPrompt: '' });
-    const result = applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     expect(maaz.store.bots.list().map((b) => b.name).sort()).toEqual(['Coder', 'Coder 2', 'Scribe']);
     expect(result.entries.find((e) => e.kind === 'bot' && e.name === 'Coder')!.detail).toMatch(/Coder 2/);
     // Its routine went to the new bot, not to Maaz's own Coder.
@@ -427,34 +427,34 @@ describe('applyPack', () => {
     expect(maaz.store.routines.list()[0]!.botId).toBe(coder2.id);
   });
 
-  it('a delete is a choice and removes nothing unless accepted', () => {
+  it('a delete is a choice and removes nothing unless accepted', async () => {
     brandonsWorkspace(brandon);
     const pack = viaFile(packFromWorkspace(brandon.deps));
-    applyPack(maaz.deps, pack);
+    await applyPack(maaz.deps, pack);
     const scribe = botItem(pack, 'Scribe');
     const tombstone: Pack = { ...pack, items: [{ ...scribe, version: scribe.version + 1, deleted: true }] };
 
-    const held = applyPack(maaz.deps, tombstone, { dryRun: true });
+    const held = await applyPack(maaz.deps, tombstone, { dryRun: true });
     const del = held.suggestions.find((s) => s.field === 'delete')!;
     expect(del.message).toBe('Brandon deleted Scribe.');
     expect([del.applyLabel, del.keepLabel]).toEqual(['Delete here', 'Keep it']);
     expect(maaz.store.bots.findByName('Scribe')!.archived).toBe(false);
 
-    applyPack(maaz.deps, tombstone, { accept: [del.id] });
+    await applyPack(maaz.deps, tombstone, { accept: [del.id] });
     expect(maaz.store.bots.list().map((b) => b.name)).toEqual(['Coder']);
   });
 
-  it('keeps the knowledge page here and asks, when both have written one', () => {
+  it('keeps the knowledge page here and asks, when both have written one', async () => {
     brandonsWorkspace(brandon);
     maaz.store.workspace.update({ knowledgeMd: '# Maaz notes' });
-    const result = applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
     expect(maaz.store.workspace.get().knowledgeMd).toBe('# Maaz notes');
     expect(result.suggestions.find((s) => s.itemKind === 'knowledge')!.message).toBe(
       'Brandon’s knowledge page is different from the one here.',
     );
   });
 
-  it('keeps templates that arrive and sends them on', () => {
+  it('keeps templates that arrive and sends them on', async () => {
     brandonsWorkspace(brandon);
     const pack = viaFile(packFromWorkspace(brandon.deps));
     pack.items.push({
@@ -473,7 +473,7 @@ describe('applyPack', () => {
         skillSlugs: [],
       },
     });
-    applyPack(maaz.deps, pack);
+    await applyPack(maaz.deps, pack);
     expect(packFromWorkspace(maaz.deps).items.find((i) => i.kind === 'template')?.id).toBe('shr_tpl_triage');
   });
 });

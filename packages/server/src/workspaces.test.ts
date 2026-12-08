@@ -340,8 +340,8 @@ describe('deleting a workspace', () => {
       config: { url: 'https://example.invalid' },
       credentialRef: 'cred-1',
     });
-    h.deps.vault.put('cred-1', { token: 'shhh' });
-    expect(h.deps.vault.has('cred-1')).toBe(true);
+    await h.deps.vault.put('cred-1', { token: 'shhh' });
+    expect(await h.deps.vault.has('cred-1')).toBe(true);
     expect(connector.id).toBeTruthy();
 
     await h.call('workspace.create', { name: 'Marketing' });
@@ -351,7 +351,7 @@ describe('deleting a workspace', () => {
     await h.call('workspace.remove', { workspaceId: first, confirmName: 'Lobstack' });
 
     expect(existsSync(dir)).toBe(false);
-    expect(h.deps.vault.has('cred-1')).toBe(false);
+    expect(await h.deps.vault.has('cred-1')).toBe(false);
     expect(h.manager.get(first)).toBeUndefined();
     expect(h.manager.active().store.workspace.get().name).toBe('Marketing');
   });

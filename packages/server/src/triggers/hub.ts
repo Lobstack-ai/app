@@ -6,6 +6,7 @@ import type { ConnectorManager } from '../connectors/manager.js';
 import { EventIngress } from '../events.js';
 import { log } from '../logger.js';
 import type { Orchestrator } from '../orchestrator.js';
+import type { MaybePromise } from '../serial.js';
 import type { SecretVault } from '../vault.js';
 import { TriggerEngine, type FetchedText, type FolderFs } from './engine.js';
 import { InboxClient, InboxPoller, type InboxEvent, type Stored } from './inbox.js';
@@ -25,7 +26,7 @@ import type { TriggerToolHost } from './tools.js';
 export interface TriggerHubOptions {
   vault: SecretVault;
   /** lobstack.ai and the device key, or null when not signed in. Read every time. */
-  site: () => { origin: string; apiKey: string } | null;
+  site: () => MaybePromise<{ origin: string; apiKey: string } | null>;
   userAgent: string;
   /** The daemon's own address for a GitHub hook (server mode), or null. */
   eventUrl: (triggerId: Id) => string | null;
@@ -86,8 +87,8 @@ export class TriggerHub {
     for (const a of this.attached.values()) a.engine.stop();
   }
 
-  inboxClient(): InboxClient | null {
-    const site = this.opts.site();
+  async inboxClient(): Promise<InboxClient | null> {
+    const site = await this.opts.site();
     if (!site?.apiKey) return null;
     return new InboxClient({
       origin: site.origin,
@@ -113,7 +114,7 @@ export class TriggerHub {
       store: ws.store,
       bus: ws.bus,
       orchestrator: ws.orchestrator,
-      secretFor: (trigger) => this.opts.vault.get(trigger.secretRef).secret ?? null,
+      secretFor: async (trigger) => (await this.opts.vault.get(trigger.secretRef)).secret ?? null,
       limiter,
     });
     const engine = new TriggerEngine({
@@ -190,16 +191,17 @@ export class TriggerHub {
     return 'unknown';
   }
 
-  status(): {
+  async status(): Promise<{
     signedIn: boolean;
     polling: boolean;
     webhookTriggers: number;
     lastPollAt: string | null;
     problem: string | null;
-  } {
+  }> {
+    const signedIn = (await this.opts.site()) !== null;
     const s = this.poller.status();
     return {
-      signedIn: this.opts.site() !== null,
+      signedIn,
       polling: s.polling,
       webhookTriggers: this.webhookTriggerCount(),
       lastPollAt: s.lastPollAt,

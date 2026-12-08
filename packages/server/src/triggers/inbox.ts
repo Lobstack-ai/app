@@ -10,6 +10,7 @@
  */
 
 import { lobstackDeviceHeaders } from '../device.js';
+import type { MaybePromise } from '../serial.js';
 
 export class InboxHttpError extends Error {
   constructor(
@@ -161,7 +162,7 @@ export type Stored = 'stored' | 'duplicate' | 'unknown';
 
 export interface InboxPollerOptions {
   /** A client when signed in, null when not. Read before every poll. */
-  client: () => InboxClient | null;
+  client: () => MaybePromise<InboxClient | null>;
   /** True while at least one enabled trigger here reads an inbox. */
   wanted: () => boolean;
   /** Write one event to the workspace that owns its inbox. Must not throw for a bad body. */
@@ -253,7 +254,7 @@ export class InboxPoller {
 
   /** One pass: poll once, store, ack, hand over. Exposed for tests. Returns the wait before the next. */
   async once(): Promise<number> {
-    const client = this.opts.client();
+    const client = await this.opts.client();
     if (!client || !this.opts.wanted()) {
       this.statusValue = { ...this.statusValue, polling: false, problem: client ? null : this.statusValue.problem };
       return IDLE_MS;

@@ -352,7 +352,7 @@ describe('the rules every source shares', () => {
     kit.bus.emit('run.updated', { run: { id: 'r', botId: bot(), threadId: 't', status: 'failed', error: 'x' } as never });
     await settle();
     expect(log(t)).toEqual([]); // enabled() filters it before fire
-    updateTrigger(kit.service, t.id, { enabled: true });
+    await updateTrigger(kit.service, t.id, { enabled: true });
     kit.store.bots.archive(bot());
     const out = await kit.engine.fire(kit.store.triggers.require(t.id), { summary: 's', fields: {} }, { deliveryId: 'd1', eventName: 'x' });
     expect(out.outcome).toBe('paused');

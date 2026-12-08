@@ -66,12 +66,12 @@ export function outsideAgentConsents(dataDir: string, consentKey: Buffer): Conse
  * The key outside-agent yeses are signed with, kept in the vault (encrypted
  * under the OS credential store when there is one), made on first use.
  */
-export function outsideAgentConsentKey(vault: Pick<SecretVault, 'get' | 'put'>): Buffer {
+export async function outsideAgentConsentKey(vault: Pick<SecretVault, 'get' | 'put'>): Promise<Buffer> {
   const ref = 'lobstack:acp-consent-key';
-  let hex = vault.get(ref).key;
+  let hex = (await vault.get(ref)).key;
   if (!hex || !/^[0-9a-f]{64}$/.test(hex)) {
     hex = randomBytes(32).toString('hex');
-    vault.put(ref, { key: hex });
+    await vault.put(ref, { key: hex });
   }
   return Buffer.from(hex, 'hex');
 }
@@ -82,9 +82,9 @@ export function outsideAgentConsentKey(vault: Pick<SecretVault, 'get' | 'put'>):
  * remembered yeses just aren't trusted this run, so each is asked again
  * (safety review, round 4, F3).
  */
-export function consentKeyOrEphemeral(vault: Pick<SecretVault, 'get' | 'put'>, warn: (message: string, err: unknown) => void): Buffer {
+export async function consentKeyOrEphemeral(vault: Pick<SecretVault, 'get' | 'put'>, warn: (message: string, err: unknown) => void): Promise<Buffer> {
   try {
-    return outsideAgentConsentKey(vault);
+    return await outsideAgentConsentKey(vault);
   } catch (err) {
     warn('outside-agent consent key unavailable; remembered approvals are asked again this run', err);
     return randomBytes(32);

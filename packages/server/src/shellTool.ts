@@ -2,6 +2,7 @@ import type { LocalToolSpec, Repo } from '@harness/core';
 import type { ShellLive } from './terminal.js';
 import { cleanEnv, run } from './git.js';
 import { netJail, type NetJail } from './netjail.js';
+import type { MaybePromise } from './serial.js';
 import { redact } from './vault.js';
 
 /**
@@ -145,7 +146,7 @@ export interface ShellToolContext {
    * command and a key taken back is gone from it. Their values go into the
    * command's environment under their names; `used` is told which.
    */
-  secrets?: (command: string) => { env: Record<string, string>; used: (names: string[]) => void };
+  secrets?: (command: string) => MaybePromise<{ env: Record<string, string>; used: (names: string[]) => void }>;
 }
 
 const asString = (v: unknown, fallback = ''): string =>
@@ -259,7 +260,7 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
        * are the person's, given to this agent on purpose.
        */
       /* Only the keys this command names (or that the person set for every command): credentials.ts `keysForCommand`. */
-      const secrets = ctx.secrets?.(command) ?? null;
+      const secrets = (await ctx.secrets?.(command)) ?? null;
       const injected = secrets?.env ?? {};
       const names = Object.keys(injected);
       /* A key the command printed is gone before anything else sees the output: the result, and the terminal panel. */

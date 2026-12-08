@@ -217,7 +217,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * safely the old entry stays as it was and the log says why. Never the key.
    */
   try {
-    const upgrade = upgradeByokCredential(vault, providerSettings.byok.vendor);
+    const upgrade = await upgradeByokCredential(vault, providerSettings.byok.vendor);
     if (upgrade.status === 'moved') {
       log().info('daemon', 'moved the BYOK key to its vendor slot', { vendor: upgrade.vendor });
     } else if (upgrade.status === 'kept') {
@@ -227,7 +227,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // An unwritable vault must not stop the daemon; the old slot is untouched.
     log().warn('daemon', 'could not move the BYOK key to its vendor slot', { err });
   }
-  const resolved = resolveProvider(
+  const resolved = await resolveProvider(
     providerSettings,
     vault,
     config.engineOverride,
@@ -236,7 +236,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
 
   // Outside agents' remembered yeses are signed with this; the engine and Settings share it (outsideAgents.ts).
-  const consentKey = consentKeyOrEphemeral(vault, (message, err) => log().warn('daemon', message, { error: err instanceof Error ? err.message : String(err) }));
+  const consentKey = await consentKeyOrEphemeral(vault, (message, err) => log().warn('daemon', message, { error: err instanceof Error ? err.message : String(err) }));
   const runtime = new RuntimeHost(
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
@@ -359,8 +359,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * credit at the Gateway's per-call price; with no sign-in it is null and the
    * bot searches in its own browser, as before.
    */
-  const signedInSearch = (): { url: string; apiKey: string } | null => {
-    const { apiKey, baseUrl: base } = resolveProvider(
+  const signedInSearch = async (): Promise<{ url: string; apiKey: string } | null> => {
+    const { apiKey, baseUrl: base } = await resolveProvider(
       readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
     );
     if (!apiKey) return null;
@@ -372,8 +372,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * computer's Lobstack sign-in, whichever workspace a card comes from. It
    * does nothing -- no request of any kind -- until a phone is paired.
    */
-  const relayClient = (): RelayClient | null => {
-    const { apiKey, baseUrl: base } = resolveProvider(
+  const relayClient = async (): Promise<RelayClient | null> => {
+    const { apiKey, baseUrl: base } = await resolveProvider(
       readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
     );
     if (!apiKey) return null;
@@ -383,7 +383,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return null;
     }
   };
-  const phoneRelay = new PhoneRelay({
+  const phoneRelay = await PhoneRelay.open({
     vault,
     client: relayClient,
     // A phone answers as the owner of this daemon: on a shared server, the
@@ -394,7 +394,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * Approve from Telegram, next to the phone: the person's own bot, long-polled
    * from here (no public URL). Silent until a token is saved in Settings.
    */
-  const telegramApprovals = new TelegramApprovals({
+  const telegramApprovals = await TelegramApprovals.open({
     vault,
     api: (token) => telegramBotApi(token),
     window: () => phoneRelay.currentWindow(),
@@ -420,8 +420,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    */
   const triggerHub = new TriggerHub({
     vault,
-    site: () => {
-      const { apiKey, baseUrl: base } = resolveProvider(
+    site: async () => {
+      const { apiKey, baseUrl: base } = await resolveProvider(
         readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
       );
       if (!apiKey) return null;
@@ -448,8 +448,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       },
       announce: () => manager?.refresh(),
     },
-    site: () => {
-      const { apiKey, baseUrl } = resolveProvider(
+    site: async () => {
+      const { apiKey, baseUrl } = await resolveProvider(
         readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
       );
       if (!apiKey) return null;
@@ -581,9 +581,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     // Read at each run: switching engine in Settings switches this with it.
     // On another engine, the app's Lobstack sign-in still searches (signedInSearch).
-    webSearch: () => runtime.webSearch ?? signedInSearch(),
+    webSearch: async () => runtime.webSearch ?? (await signedInSearch()),
     /* The person's own search keys, read at each run so a key saved in Settings works from the next one. */
-    browserEnv: () => ({ ...searchKeyEnv(vault), HARNESS_CHECK_SOCKET: humanChecks.path }),
+    browserEnv: async () => ({ ...(await searchKeyEnv(vault)), HARNESS_CHECK_SOCKET: humanChecks.path }),
     vault,
     workDir: config.workDir,
     dataDir: config.dataDir,
@@ -677,8 +677,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * lobstack.ai signs this computer out the way Log Out does.
    */
   const account = new AccountService({
-    site: () => {
-      const { apiKey, baseUrl } = resolveProvider(
+    site: async () => {
+      const { apiKey, baseUrl } = await resolveProvider(
         readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
       );
       return apiKey ? { baseUrl, apiKey } : null;

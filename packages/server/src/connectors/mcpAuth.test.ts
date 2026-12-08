@@ -421,7 +421,7 @@ describe('standard MCP sign-in', () => {
     // Nothing of the sign-in in the database row.
     expect(connector.configJson).not.toContain(w.fake.lastAccess);
     expect(connector.configJson).not.toContain(MCP_OAUTH_KEY);
-    const stored = readStoredOAuth(w.vault.get(connector.credentialRef!));
+    const stored = readStoredOAuth(await w.vault.get(connector.credentialRef!));
     expect(stored).toMatchObject({ via: 'mcp', serverUrl: `${PUBLIC}/mcp`, tokens: { access_token: w.fake.lastAccess } });
     expect(stored?.client?.client_id).toBe('client-1');
     expect(stored?.expiresAt).toBeGreaterThan(Date.now());
@@ -429,7 +429,7 @@ describe('standard MCP sign-in', () => {
 
   it('hands the token over as a bearer header, and the server accepts it', async () => {
     const connector = await signIn();
-    const { specs, skipped } = w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
+    const { specs, skipped } = await w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
     expect(skipped).toEqual([]);
     const spec = specs[0]!;
     expect(spec).toMatchObject({ transport: 'http', url: `${PUBLIC}/mcp` });
@@ -494,7 +494,7 @@ describe('standard MCP sign-in', () => {
     await w.browse(again.url);
     await waitFor(() => results(w).find((r) => r.claimId === again.claimId));
     expect(w.store.connectors.list()).toHaveLength(1);
-    const stored = readStoredOAuth(w.vault.get(connector.credentialRef!));
+    const stored = readStoredOAuth(await w.vault.get(connector.credentialRef!));
     expect(stored?.tokens.access_token).not.toBe(firstToken);
     expect(stored?.tokens.access_token).toBe(w.fake.lastAccess);
   });
@@ -502,25 +502,25 @@ describe('standard MCP sign-in', () => {
   it('renews a token close to expiry before a run, once for two runs at the same time', async () => {
     const connector = await signIn();
     const ref = connector.credentialRef!;
-    const stored = readStoredOAuth(w.vault.get(ref))!;
-    w.vault.put(ref, { ...w.vault.get(ref), [MCP_OAUTH_KEY]: writeStoredOAuth({ ...stored, expiresAt: Date.now() + 30_000 }) });
+    const stored = readStoredOAuth(await w.vault.get(ref))!;
+    await w.vault.put(ref, { ...await w.vault.get(ref), [MCP_OAUTH_KEY]: writeStoredOAuth({ ...stored, expiresAt: Date.now() + 30_000 }) });
     const old = stored.tokens.access_token;
 
     await Promise.all([w.deps.connectors.refreshSignIns([connector.id]), w.deps.connectors.refreshSignIns([connector.id])]);
     expect(w.fake.refreshGrants).toBe(1);
 
-    const renewed = readStoredOAuth(w.vault.get(ref))!;
+    const renewed = readStoredOAuth(await w.vault.get(ref))!;
     expect(renewed.tokens.access_token).not.toBe(old);
     expect(renewed.expiresAt).toBeGreaterThan(Date.now() + 30 * 60_000);
-    const { specs } = w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
+    const { specs } = await w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
     expect(specs[0]?.headers?.Authorization).toBe(`Bearer ${renewed.tokens.access_token}`);
   });
 
   it('a refused renewal signs the connector out, and a run skips it with the reason instead of failing', async () => {
     const connector = await signIn();
     const ref = connector.credentialRef!;
-    const stored = readStoredOAuth(w.vault.get(ref))!;
-    w.vault.put(ref, { ...w.vault.get(ref), [MCP_OAUTH_KEY]: writeStoredOAuth({ ...stored, expiresAt: Date.now() - 1000 }) });
+    const stored = readStoredOAuth(await w.vault.get(ref))!;
+    await w.vault.put(ref, { ...await w.vault.get(ref), [MCP_OAUTH_KEY]: writeStoredOAuth({ ...stored, expiresAt: Date.now() - 1000 }) });
     w.fake.revoke();
 
     await w.deps.connectors.refreshSignIns([connector.id]);
@@ -528,7 +528,7 @@ describe('standard MCP sign-in', () => {
     expect(row).toMatchObject({ status: 'error', checkOutcome: 'auth_failed' });
     expect(row.statusMessage).toMatch(/Press Sign in again/);
 
-    const { specs, skipped } = w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
+    const { specs, skipped } = await w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
     expect(specs).toEqual([]);
     expect(skipped[0]).toMatch(/Linear: The sign-in to Linear has ended.*Press Sign in again/);
     // Not retried on every run: signed out stays signed out until a new sign-in.
@@ -539,16 +539,16 @@ describe('standard MCP sign-in', () => {
   it('a renewal that cannot reach the service keeps the sign-in for next time', async () => {
     const connector = await signIn();
     const ref = connector.credentialRef!;
-    const stored = readStoredOAuth(w.vault.get(ref))!;
-    w.vault.put(ref, { ...w.vault.get(ref), [MCP_OAUTH_KEY]: writeStoredOAuth({ ...stored, expiresAt: Date.now() - 1000 }) });
+    const stored = readStoredOAuth(await w.vault.get(ref))!;
+    await w.vault.put(ref, { ...await w.vault.get(ref), [MCP_OAUTH_KEY]: writeStoredOAuth({ ...stored, expiresAt: Date.now() - 1000 }) });
     await new Promise<void>((r) => w.fake.server.close(() => r()));
     w.fake.server.closeAllConnections?.();
 
     await w.deps.connectors.refreshSignIns([connector.id]);
-    const after = readStoredOAuth(w.vault.get(ref))!;
+    const after = readStoredOAuth(await w.vault.get(ref))!;
     expect(after.signedOut).toBeFalsy();
     expect(after.tokens.refresh_token).toBe(stored.tokens.refresh_token);
-    const { skipped } = w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
+    const { skipped } = await w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
     expect(skipped[0]).toMatch(/could not be renewed just now/);
     // Restart so afterEach can close it.
     await new Promise<void>((r) => w.fake.server.listen(0, '127.0.0.1', () => r()));
@@ -556,7 +556,7 @@ describe('standard MCP sign-in', () => {
 
   it('never writes a token to the log, an event or the database', async () => {
     const connector = await signIn();
-    const stored = readStoredOAuth(w.vault.get(connector.credentialRef!))!;
+    const stored = readStoredOAuth(await w.vault.get(connector.credentialRef!))!;
     const secrets = [stored.tokens.access_token, stored.tokens.refresh_token!];
 
     // Even a careless line that carries one is scrubbed, because every token
@@ -796,7 +796,7 @@ describe('a sign-in through the https hand-back', () => {
     expect(connector.kind).toBe('calendly');
     // The fake's token endpoint refuses a redirect_uri that differs from the authorize request's,
     // so a token here means the exchange named the https page too.
-    const stored = readStoredOAuth(w.vault.get(connector.credentialRef!));
+    const stored = readStoredOAuth(await w.vault.get(connector.credentialRef!));
     expect(stored).toMatchObject({ via: 'mcp', serverUrl: CALENDLY, redirectUri: HAND_BACK, tokens: { access_token: w.fake.lastAccess } });
   });
 

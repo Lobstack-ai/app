@@ -318,8 +318,8 @@ let phones: PhoneRelay;
 let signedIn: boolean;
 let decideCalls: unknown[][];
 
-function makeRelay(): PhoneRelay {
-  return new PhoneRelay({
+function makeRelay(): Promise<PhoneRelay> {
+  return PhoneRelay.open({
     vault,
     client: () => (signedIn ? new RelayClient({ origin: 'https://relay.test', apiKey: 'lsk_test_key', fetch: relay.fetch }) : null),
     pollWaitS: 1,
@@ -340,7 +340,7 @@ beforeEach(async () => {
   relay = new FakeRelay();
   signedIn = true;
   decideCalls = [];
-  phones = makeRelay();
+  phones = await makeRelay();
   const ws: RelayWorkspace = {
     id: 'ws1',
     store,
@@ -361,10 +361,10 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function until<T>(fn: () => T | undefined | null | false, ms = 5000): Promise<T> {
+async function until<T>(fn: () => T | undefined | null | false | Promise<T | undefined | null | false>, ms = 5000): Promise<T> {
   const start = Date.now();
   for (;;) {
-    const v = fn();
+    const v = await fn();
     if (v) return v;
     if (Date.now() - start > ms) throw new Error('timed out');
     await tick(5);
@@ -381,8 +381,8 @@ async function pair(label = 'iPhone · Safari'): Promise<FakePhone> {
   const url = view.pairing!.step === 'waiting' ? view.pairing!.url : '';
   const phone = new FakePhone(relay);
   await phone.scan(url, { label });
-  const confirm = await until(() => {
-    const p = phones.view().pairing;
+  const confirm = await until(async () => {
+    const p = (await phones.view()).pairing;
     return p?.step === 'confirm' ? p : null;
   });
   expect(confirm.code).toBe(phone.code);
@@ -434,13 +434,13 @@ describe('pairing', () => {
   it('shows a QR link, checks the MAC, shows the same code as the phone, and pairs on Pair', async () => {
     const phone = await pair();
     expect(relay.phones.get(phone.phoneId)?.status).toBe('active');
-    expect(phones.view().pairing).toBeNull();
+    expect((await phones.view()).pairing).toBeNull();
     // The secret rides only in the link's fragment. (The public key also goes
     // to lobstack.ai, so a phone can type the code instead of scanning.)
     expect(relay.requests.filter((r) => r.startsWith('POST /api/relay/pairings'))).toHaveLength(2);
     // Kept in the vault: a second daemon on the same install trusts the same phone.
-    const again = makeRelay();
-    expect(again.view().phones.map((p) => p.phoneId)).toEqual([phone.phoneId]);
+    const again = await makeRelay();
+    expect((await again.view()).phones.map((p) => p.phoneId)).toEqual([phone.phoneId]);
     again.stop();
   });
 
@@ -450,8 +450,8 @@ describe('pairing', () => {
     expect(waiting?.shortCode).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
     const phone = new FakePhone(relay);
     await phone.type(waiting!.shortCode!.toLowerCase().replace('-', ''));
-    const confirm = await until(() => {
-      const p = phones.view().pairing;
+    const confirm = await until(async () => {
+      const p = (await phones.view()).pairing;
       return p?.step === 'confirm' ? p : null;
     });
     expect(confirm.code).toBe(phone.code);
@@ -479,15 +479,15 @@ describe('pairing', () => {
     const view = await phones.startPairing();
     const url = view.pairing!.step === 'waiting' ? view.pairing!.url : '';
     await new FakePhone(relay).scan(url, { badMac: true });
-    const failed = await until(() => (phones.view().pairing?.step === 'failed' ? phones.view().pairing : null));
+    const failed = await until(async () => ((await phones.view()).pairing?.step === 'failed' ? (await phones.view()).pairing : null));
     expect(failed).toEqual({ step: 'failed', message: 'Pairing didn’t work. Try again.' });
-    expect(phones.view().phones).toEqual([]);
+    expect((await phones.view()).phones).toEqual([]);
     expect((relay.pairings.values().next().value as { reason?: string }).reason).toBe('mac_failed');
   });
 
   it('is not offered until the computer is signed in with Lobstack', async () => {
     signedIn = false;
-    expect(phones.view()).toMatchObject({ available: false, reason: expect.stringMatching(/Log In with Lobstack/) });
+    expect(await phones.view()).toMatchObject({ available: false, reason: expect.stringMatching(/Log In with Lobstack/) });
     await expect(phones.startPairing()).rejects.toThrow(/Log In with Lobstack/);
     expect(relay.requests).toEqual([]);
   });
@@ -502,7 +502,7 @@ describe('nothing leaves the computer until a phone is paired', () => {
     expect(relay.requests).toEqual([]);
     // Opening Settings asks one yes-or-no question -- can lobstack.ai buzz a
     // phone? -- and nothing about any card or phone.
-    expect(await makeRelay().refresh()).toMatchObject({ phones: [], notifications: 'available' });
+    expect(await (await makeRelay()).refresh()).toMatchObject({ phones: [], notifications: 'available' });
     expect(relay.requests).toEqual(['GET /api/relay/notifications']);
   });
 });
@@ -511,8 +511,8 @@ describe('a card on the phone', () => {
   it('goes out sealed, is approved from the phone through decideApproval, and the trail says so', async () => {
     const phone = await pair();
     const { runId, approval } = await ask();
-    await until(() => phones.view().out[approval.id]);
-    expect(phones.view().out[approval.id]).toEqual(['iPhone · Safari']);
+    await until(async () => (await phones.view()).out[approval.id]);
+    expect((await phones.view()).out[approval.id]).toEqual(['iPhone · Safari']);
     expect(relay.buzzes).toBe(1);
 
     const opened = await phone.open(approval.id);
@@ -526,13 +526,13 @@ describe('a card on the phone', () => {
     expect(decideCalls[0]!.slice(0, 2)).toEqual([approval.id, 'approve_once']);
     await until(() => relay.cardFor(approval.id)?.state === 'decided');
     expect(relay.acks.at(-1)).toEqual({ decisionId: expect.any(String), outcome: 'applied' });
-    expect(phones.view().out).toEqual({});
+    expect((await phones.view()).out).toEqual({});
   });
 
   it('carries a deny and its reason, which only the computer can read', async () => {
     const phone = await pair();
     const { runId, approval } = await ask();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     const signed = await phone.answer(approval.id, 'deny', 'Not without a backup.');
     expect(JSON.stringify(signed)).not.toContain('backup');
     await orchestrator.waitFor(runId);
@@ -543,7 +543,7 @@ describe('a card on the phone', () => {
   it('is withdrawn when it is decided on the computer, and the long-poll stops', async () => {
     await pair();
     const { runId, approval } = await ask();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     await orchestrator.decideApproval(approval.id, 'approve_once');
     await until(() => relay.cardFor(approval.id)?.state === 'withdrawn');
     expect(relay.cardFor(approval.id)).toMatchObject({ withdrawReason: 'decided_on_computer', sealed: null });
@@ -557,7 +557,7 @@ describe('a card on the phone', () => {
   it('is withdrawn when its run ends', async () => {
     await pair();
     const approval = raise();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     const run = store.runs.finish(approval.runId, 'failed', 'stopped');
     bus.emit('run.updated', { run });
     await until(() => relay.cardFor(approval.id)?.state === 'withdrawn');
@@ -567,9 +567,9 @@ describe('a card on the phone', () => {
   it('is withdrawn at the next start when the daemon stopped with it out', async () => {
     await pair();
     const approval = raise();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     phones.stop();
-    const next = makeRelay();
+    const next = await makeRelay();
     await next.start();
     expect(relay.cardFor(approval.id)).toMatchObject({ state: 'withdrawn', withdrawReason: 'expired' });
     next.stop();
@@ -580,7 +580,7 @@ describe('what the phone cannot do', () => {
   it('shows a payment but cannot approve it; a deny from the phone is fine', async () => {
     const phone = await pair();
     const approval = raise({ money: true });
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     expect((await phone.open(approval.id)).card.money).toBe(true);
 
     await phone.answer(approval.id, 'approve_once');
@@ -598,12 +598,12 @@ describe('what the phone cannot do', () => {
   it('refuses a replayed answer', async () => {
     const phone = await pair();
     const approval = raise();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     const signed = await phone.answer(approval.id, 'deny');
     await until(() => relay.acks.length === 1);
     // The relay hands the same signed answer back again, for another card.
     const second = raise();
-    await until(() => phones.view().out[second.id]);
+    await until(async () => (await phones.view()).out[second.id]);
     relay.injected.push({ decisionId: signed.decision.decisionId, cardId: 'x', approvalId: second.id, phoneId: phone.phoneId, signed });
     await until(() => relay.acks.length === 2);
     expect(relay.acks[1]).toMatchObject({ outcome: 'rejected', reason: 'replayed' });
@@ -613,7 +613,7 @@ describe('what the phone cannot do', () => {
   it('refuses an answer the phone did not sign', async () => {
     const phone = await pair();
     const approval = raise();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     const stranger = await generatePhoneKeys();
     const { card, digest } = await phone.open(approval.id);
     const forged = await createSignedDecision(stranger.sign, {
@@ -644,7 +644,7 @@ describe('removing a phone', () => {
   it('forgets its key here first, then tells lobstack.ai; an answer from it is refused after', async () => {
     const phone = await pair();
     const approval = raise();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     const { card, digest } = await phone.open(approval.id);
     const view = await phones.removePhone(phone.phoneId);
     expect(view.phones).toEqual([]);
@@ -665,16 +665,16 @@ describe('removing a phone', () => {
   it('drops a phone that removed itself, when lobstack.ai says so', async () => {
     const phone = await pair();
     const approval = raise();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     relay.phones.get(phone.phoneId)!.status = 'removed';
-    await until(() => phones.view().phones.length === 0);
+    await until(async () => (await phones.view()).phones.length === 0);
     await until(() => !relay.phones.has(phone.phoneId));
   });
 });
 
 describe('notifications at lobstack.ai', () => {
   it('asks when Settings opens, before any phone is paired', async () => {
-    expect(phones.view().notifications).toBe('unknown');
+    expect((await phones.view()).notifications).toBe('unknown');
     relay.notificationsAvailable = false;
     expect((await phones.refresh()).notifications).toBe('unavailable');
     expect(relay.requests).toContain('GET /api/relay/notifications');
@@ -691,19 +691,19 @@ describe('notifications at lobstack.ai', () => {
     relay.notificationsAvailable = null;
     expect((await phones.refresh()).notifications).toBe('unknown');
     signedIn = false;
-    expect(phones.view().notifications).toBe('unknown');
+    expect((await phones.view()).notifications).toBe('unknown');
   });
 });
 
 describe('the window', () => {
   it('defaults to an hour and can be changed', async () => {
-    expect(phones.view().window).toBe('1h');
-    expect(phones.setWindow('15m').window).toBe('15m');
+    expect((await phones.view()).window).toBe('1h');
+    expect((await phones.setWindow('15m')).window).toBe('15m');
     const phone = await pair();
     const approval = raise();
-    await until(() => phones.view().out[approval.id]);
+    await until(async () => (await phones.view()).out[approval.id]);
     const { card } = await phone.open(approval.id);
     expect(card.expiresAt - card.createdAt).toBe(15 * 60_000);
-    expect(() => phones.setWindow('2h' as never)).toThrow(/Unknown window/);
+    await expect(phones.setWindow('2h' as never)).rejects.toThrow(/Unknown window/);
   });
 });

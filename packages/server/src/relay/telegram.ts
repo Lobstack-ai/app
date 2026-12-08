@@ -151,21 +151,27 @@ export class TelegramApprovals {
   private readonly retryMs: number;
   private readonly lingerMs: number;
 
-  constructor(private readonly opts: TelegramApprovalsOptions) {
+  /** Made by `open`, which reads the saved state first: reading the vault takes an `await`, and a constructor cannot wait. */
+  private constructor(private readonly opts: TelegramApprovalsOptions, state: StoredState) {
     this.now = opts.now ?? (() => Date.now());
     this.pollWaitS = opts.pollWaitS ?? 25;
     this.retryMs = opts.retryMs ?? 5000;
     this.lingerMs = opts.lingerMs ?? LINGER_MS;
-    this.state = this.load();
+    this.state = state;
+  }
+
+  /** Telegram approvals, with the bot and chat the vault holds. */
+  static async open(opts: TelegramApprovalsOptions): Promise<TelegramApprovals> {
+    return new TelegramApprovals(opts, await TelegramApprovals.load(opts.vault));
   }
 
   /* ---------------------------------------------------------------- */
   /* Persistence and the view                                          */
   /* ---------------------------------------------------------------- */
 
-  private load(): StoredState {
+  private static async load(vault: SecretVault): Promise<StoredState> {
     try {
-      const raw = this.opts.vault.get(VAULT_REF).state;
+      const raw = (await vault.get(VAULT_REF)).state;
       if (!raw) return { ...EMPTY };
       const s = JSON.parse(raw) as Partial<StoredState>;
       return {
@@ -182,10 +188,20 @@ export class TelegramApprovals {
     }
   }
 
-  private save(): void {
+  /**
+   * Write the state as it is at this call. The vault applies writes in the
+   * order they were made (vault.ts), so a later save is never overwritten by
+   * an earlier one, awaited or not.
+   */
+  private save(): Promise<void> {
     this.state.outstanding = [...this.out.values()].map((o) => ({ chatId: o.chatId, messageId: o.messageId, text: o.text }));
-    if (!this.state.token) this.opts.vault.remove(VAULT_REF);
-    else this.opts.vault.put(VAULT_REF, { state: JSON.stringify(this.state) });
+    if (!this.state.token) return this.opts.vault.remove(VAULT_REF);
+    return this.opts.vault.put(VAULT_REF, { state: JSON.stringify(this.state) });
+  }
+
+  /** `save`, from a timer or an event handler that has nobody to hand a failure to. */
+  private saveSoon(): void {
+    this.save().catch((err: unknown) => log().error('telegram-approvals', 'the Telegram pairing could not be saved', { err }));
   }
 
   view(): TelegramApprovalsView {
@@ -243,7 +259,7 @@ export class TelegramApprovals {
     }
     this.state.bot = `@${me.username}`;
     this.state.secret ??= newPressSecret();
-    this.save();
+    await this.save();
     this.problem = null;
     const code = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
     this.pairing = { code, link: `https://t.me/${me.username}?start=${code}`, expiresAt: this.now() + PAIRING_TTL_MS };
@@ -264,12 +280,12 @@ export class TelegramApprovals {
   }
 
   /** Forget the token, the chat and the key. Buttons already out stop working with the key. */
-  remove(): TelegramApprovalsView {
+  async remove(): Promise<TelegramApprovalsView> {
     this.closeAll('Lobstack approvals were turned off for this chat.');
     this.state = { ...EMPTY };
     this.pairing = null;
     this.problem = null;
-    this.save();
+    await this.save();
     this.abort.abort();
     this.abort = new AbortController();
     this.changed();
@@ -300,7 +316,7 @@ export class TelegramApprovals {
     if (left.length === 0) return;
     const api = this.api();
     this.state.outstanding = [];
-    this.save();
+    await this.save();
     if (!api) return;
     for (const m of left) await this.close(api, m.chatId, m.messageId, m.text, 'Lobstack restarted, so this is no longer waiting.');
   }
@@ -388,7 +404,7 @@ export class TelegramApprovals {
     t.unref?.();
     o.timer = t;
     this.out.set(approval.id, o);
-    this.save();
+    await this.save();
     this.ensurePolling();
   }
 
@@ -399,7 +415,7 @@ export class TelegramApprovals {
     if (o.timer) clearTimeout(o.timer);
     this.out.delete(approvalId);
     this.lingerUntil = this.now() + this.lingerMs;
-    this.save();
+    this.saveSoon();
     const api = this.api();
     if (api) void this.close(api, o.chatId, o.messageId, o.text, why);
   }
@@ -509,7 +525,7 @@ export class TelegramApprovals {
     this.state.paired = paired;
     this.pairing = null;
     this.problem = null;
-    this.save();
+    await this.save();
     this.changed();
     try {
       await api.call('sendMessage', {

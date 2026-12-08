@@ -90,7 +90,7 @@ export async function makeKit(opts: KitOptions = {}): Promise<Kit> {
     store,
     bus,
     orchestrator,
-    secretFor: (t) => vault.get(t.secretRef).secret ?? null,
+    secretFor: async (t) => (await vault.get(t.secretRef)).secret ?? null,
     limiter,
   });
   const engine: TriggerEngine = new TriggerEngine({

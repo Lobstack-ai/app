@@ -9,6 +9,7 @@ import {
 } from '@harness/core';
 import { lobstackDeviceHeaders } from './device.js';
 import { log } from './logger.js';
+import type { MaybePromise } from './serial.js';
 
 /*
  * WHO YOU ARE ON LOBSTACK, AND WHICH DEVICES ARE YOURS.
@@ -48,7 +49,7 @@ export interface AccountSite {
 
 export interface AccountServiceOptions {
   /** The Lobstack sign-in on this computer, read fresh each time; null when there is none. */
-  site: () => AccountSite | null;
+  site: () => MaybePromise<AccountSite | null>;
   /** Every window, told when the view changes. */
   onChange: (view: AccountView) => void;
   /** The key was revoked: sign out the way Log Out does. */
@@ -97,23 +98,23 @@ export class AccountService {
   }
 
   /** The last answer, adjusted for a sign-in that changed since. */
-  current(): AccountView {
-    const site = this.opts.site();
+  async current(): Promise<AccountView> {
+    const site = await this.opts.site();
     if (!site) this.set({ status: 'signed-out', account: null, checkedAt: null }, '');
     else if (keyId(site.apiKey) !== this.keyId) this.set({ status: 'unavailable', account: null, checkedAt: null }, keyId(site.apiKey));
     return this.view;
   }
 
   /** After a sign-in, a pasted key or a Log Out: the view follows the key now, and a new key is asked about. */
-  keyChanged(): void {
+  async keyChanged(): Promise<void> {
     const before = this.keyId;
-    const view = this.current();
+    const view = await this.current();
     if (view.status !== 'signed-out' && this.keyId !== before) void this.refresh();
   }
 
   /** Whether `id` is this computer's own device row. */
   async isCurrentDevice(id: string): Promise<boolean> {
-    const known = this.current().account?.deviceId;
+    const known = (await this.current()).account?.deviceId;
     if (known) return known === id;
     const list = await this.listDevices();
     return list.devices.some((d) => d.id === id && d.current);
@@ -121,7 +122,7 @@ export class AccountService {
 
   /** For `account.get { refresh }`: ask again only when the answer is stale or was offline. */
   async get(refresh = false): Promise<AccountView> {
-    const view = this.current();
+    const view = await this.current();
     const stale = this.now() - this.lastAsk > (view.status === 'offline' ? RETRY_AFTER_MS : this.opts.intervalMs ?? ACCOUNT_REFRESH_MS);
     if (refresh && view.status !== 'signed-out' && (stale || view.checkedAt === null)) return this.refresh();
     return view;
@@ -148,7 +149,7 @@ export class AccountService {
   }
 
   async listDevices(): Promise<DevicesList> {
-    const site = this.opts.site();
+    const site = await this.opts.site();
     if (!site) return { status: 'signed-out', devices: [] };
     const answer = await this.call(site, 'GET', '/api/v1/devices');
     if (answer.kind === 'ok') {
@@ -186,7 +187,7 @@ export class AccountService {
   }
 
   private async mutate(method: 'PATCH' | 'DELETE', id: string, body?: unknown): Promise<Answer & { kind: 'ok' }> {
-    const site = this.opts.site();
+    const site = await this.opts.site();
     if (!site) throw new AccountError('signed-out', 'Log In with Lobstack first.');
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) throw new AccountError('refused', 'That is not one of your devices.');
     const answer = await this.call(site, method, `/api/v1/devices/${encodeURIComponent(id)}`, body);
@@ -198,13 +199,13 @@ export class AccountService {
   }
 
   private async ask(): Promise<AccountView> {
-    const site = this.opts.site();
+    const site = await this.opts.site();
     if (!site) return this.set({ status: 'signed-out', account: null, checkedAt: null }, '');
     const id = keyId(site.apiKey);
     this.lastAsk = this.now();
     const answer = await this.call(site, 'GET', '/api/v1/me');
     // Signed out, or into another account, while the request was out.
-    const after = this.opts.site();
+    const after = await this.opts.site();
     if (!after || keyId(after.apiKey) !== id) return this.current();
 
     const kept = id === this.keyId ? this.view.account : null;
@@ -281,7 +282,7 @@ export class AccountService {
       .catch((err: unknown) => log().warn('account', 'could not sign out after the key was revoked', { err }))
       .finally(() => {
         this.revoking = null;
-        this.current();
+        return this.current();
       });
   }
 
