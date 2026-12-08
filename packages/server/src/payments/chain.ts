@@ -171,6 +171,26 @@ export async function readReceipt(
   }
 }
 
+/**
+ * Has any of the network's RPCs heard of this transaction, waiting or in a block?
+ * Each one is asked by itself. 'unsure' when none had it and at least one did not answer.
+ */
+export async function seenOnChain(network: PaymentNetwork, hash: `0x${string}`, deps: ChainDeps = {}): Promise<'somewhere' | 'nowhere' | 'unsure'> {
+  const opts = { ...(deps.fetchImpl ? { fetchFn: deps.fetchImpl } : {}), timeout: 15_000, retryCount: 1 };
+  const answers = await Promise.all(
+    network.rpc.map(async (url) => {
+      try {
+        const client = createPublicClient({ chain: chainFor(network), transport: http(url, opts) });
+        return (await client.request({ method: 'eth_getTransactionByHash', params: [hash] })) ? 'yes' : 'no';
+      } catch {
+        return 'unsure';
+      }
+    }),
+  );
+  if (answers.includes('yes')) return 'somewhere';
+  return answers.every((a) => a === 'no') ? 'nowhere' : 'unsure';
+}
+
 /** Did `from` send exactly `amount` of `asset` to `to` in these transfers? */
 export function sawTransfer(transfers: readonly BalanceChange[], asset: string, from: string, to: string, amount: bigint): boolean {
   const a = asset.toLowerCase();

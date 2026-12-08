@@ -1213,7 +1213,20 @@ export interface PaymentRepo {
    * Move a payment out of `planned`, once. Returns null when it is no longer
    * `planned` (someone else took it), so two sends of one plan cannot both go.
    */
-  claim(id: Id, status: ChainPaymentStatus, extra?: { txHash?: string | null; verification?: string | null }): ChainPayment | null;
+  claim(
+    id: Id,
+    status: ChainPaymentStatus,
+    extra?: {
+      txHash?: string | null;
+      verification?: string | null;
+      /** Whether a scheduled run is sending it, which may differ from who planned it. */
+      unattended?: boolean;
+      /** The nonce it was signed with, kept in the plan. */
+      nonce?: number;
+    },
+  ): ChainPayment | null;
+  /** The payment that holds this transaction hash, if any: one that is not `failed` first, since a failed one may never have gone out. */
+  byTxHash(txHash: string): ChainPayment | null;
   listByBot(botId: Id, limit?: number): ChainPayment[];
   listSince(botId: Id, sinceIso: string): ChainPayment[];
   listByRun(runId: Id): ChainPayment[];

@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeFunctionData, erc20Abi, keccak256, parseTransaction, pad, toHex, type Hex } from 'viem';
 import { encodePaymentRequiredHeader, encodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
 import { MONAD_TESTNET, type PermissionAsk } from '@harness/core';
@@ -9,7 +9,7 @@ import { memoryVault } from '../vault.js';
 import { TRANSFER_TOPIC } from './chain.js';
 import { PaymentService } from './service.js';
 import { buildPaymentTools } from './tools.js';
-import { sendTransfer } from './transfer.js';
+import { sendTransfer, verifyPayment } from './transfer.js';
 import { __clearHeld } from './x402.js';
 
 /*
@@ -33,8 +33,15 @@ interface Chain {
   arrived: number;
   /** While set, a broadcast waits here before the node acts on it: a send held open. */
   hold: Promise<void> | null;
-  /** What the node does with a broadcast: take it, refuse it, or take it and lose the reply. */
-  broadcast: 'ok' | 'refuse' | 'lose-reply';
+  /** What the node does with a broadcast: take it, refuse it, take it and lose the reply, or never get it at all. */
+  broadcast: 'ok' | 'refuse' | 'lose-reply' | 'drop';
+  /** What a refusing node says. */
+  refusal: { code: number; message: string };
+  /** What a node says to a transaction it already has (a second try after a lost reply). */
+  resent: { code: number; message: string };
+  /** Transactions this wallet made that the test did not send: they use up nonces. */
+  nonceBase: number;
+  blocks: number;
   /** False: transactions are taken but not in a block yet, so there is no receipt. */
   mined: boolean;
 }
@@ -77,7 +84,7 @@ function rpc(method: string, params: unknown[]): unknown {
     case 'eth_getBlockByNumber':
       return { number: '0x10', baseFeePerGas: toHex(1_000_000_000n), timestamp: toHex(Math.floor(Date.now() / 1000)), hash: `0x${'1'.repeat(64)}`, transactions: [] };
     case 'eth_getTransactionCount':
-      return toHex(chain.sent.length);
+      return toHex(chain.nonceBase + chain.sent.length);
     case 'eth_estimateGas':
       return toHex(60_000n);
     case 'eth_call': {
@@ -98,8 +105,8 @@ function rpc(method: string, params: unknown[]): unknown {
       const raw = params[0] as Hex;
       const tx = parseTransaction(raw);
       const hash = keccak256(raw);
-      if (chain.broadcast === 'refuse') throw new Error('insufficient funds for gas * price + value');
-      if (chain.sent.includes(hash)) throw new Error('already known');
+      if (chain.broadcast === 'refuse') throw Object.assign(new Error(chain.refusal.message), { code: chain.refusal.code });
+      if (chain.sent.includes(hash)) throw Object.assign(new Error(chain.resent.message), { code: chain.resent.code });
       chain.sent.push(hash);
       const from = '0x' + '0'.repeat(40); // the receipt below is built from the wallet we know sent it
       void from;
@@ -107,6 +114,8 @@ function rpc(method: string, params: unknown[]): unknown {
       chain.receipts.set(hash, { status: e.revert ? '0x0' : '0x1', logs: e.logs });
       return hash;
     }
+    case 'eth_getTransactionByHash':
+      return chain.sent.includes(String(params[0])) ? { hash: params[0], from: walletAddress, to: USDC, blockNumber: chain.mined ? '0x11' : null } : null;
     case 'eth_getTransactionReceipt': {
       const r = chain.receipts.get(String(params[0]));
       if (!r || !chain.mined) return null;
@@ -118,7 +127,7 @@ function rpc(method: string, params: unknown[]): unknown {
       };
     }
     case 'eth_blockNumber':
-      return '0x11';
+      return toHex(0x11 + chain.blocks++); // a new block every time it is asked, so a wait for a receipt looks again
     default:
       throw new Error(`fake chain: ${method} not supported`);
   }
@@ -134,12 +143,13 @@ const fakeFetch: typeof fetch = async (input, init) => {
     try {
       return { jsonrpc: '2.0', id: b.id, result: rpc(b.method, b.params) };
     } catch (err) {
-      return { jsonrpc: '2.0', id: b.id, error: { code: b.method === 'eth_sendRawTransaction' ? -32000 : -32601, message: (err as Error).message } };
+      return { jsonrpc: '2.0', id: b.id, error: { code: (err as { code?: number }).code ?? -32601, message: (err as Error).message } };
     }
   };
   if (!Array.isArray(body) && body.method === 'eth_sendRawTransaction') {
     chain.arrived += 1;
     if (chain.hold) await chain.hold;
+    if (chain.broadcast === 'drop') throw new TypeError('fetch failed'); // it never reached a node
     const answer = one(body);
     // The node took it, and the answer never came back: what a timeout after submit looks like.
     if (chain.broadcast === 'lose-reply' && 'result' in answer) throw new TypeError('fetch failed');
@@ -222,7 +232,7 @@ beforeEach(() => {
   payments = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch });
   const w = payments.create(botId);
   walletAddress = w.address.toLowerCase();
-  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], arrived: 0, hold: null, broadcast: 'ok', mined: true };
+  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0 };
   sellerPrice = 50_000n;
   paidSignatures = 0;
   unattended = false;
@@ -435,6 +445,159 @@ describe('sends running at the same time', () => {
     expect(out.payment).toMatchObject({ status: 'verified', txHash: chain.sent[0] });
     expect(chain.sent).toHaveLength(1);
   }, 20_000);
+});
+
+describe('review of the claim: one transaction per payment, and nothing left counted that did not go', () => {
+  const direct = { fetchImpl: fakeFetch, waitMs: 300 };
+  const capOfOne = () => store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 1, autoApproveUsd: 1, unattendedDailyUsd: 0, allowedPayees: [] });
+
+  it('two plans for the same amount to the same payee, sent at once, are two transactions', async () => {
+    store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 5, autoApproveUsd: 1, unattendedDailyUsd: 0, allowedPayees: [] });
+    const ids = [await plan('0.4'), await plan('0.4')];
+    const out = await atOnce(ids);
+    expect(out.map((o) => (o.result as { status?: string } | undefined)?.status)).toEqual(['verified', 'verified']);
+    expect(chain.sent).toHaveLength(2);
+    expect(new Set(chain.sent).size).toBe(2);
+    expect(new Set(ids.map((id) => store.payments.get(id)!.txHash))).toEqual(new Set(chain.sent));
+    expect(ids.map((id) => store.payments.get(id)!.plan.nonce).sort()).toEqual([0, 1]);
+    expect(payments.spent(botId).todayUsd).toBeCloseTo(0.8); // and 0.8 moved
+  });
+
+  it('sends from one wallet take turns even through different PaymentService objects', async () => {
+    const ids = [await plan('0.4'), await plan('0.4')];
+    const release = holdSends();
+    const other = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch });
+    other.account = payments.account.bind(payments);
+    const both = Promise.all([sendTransfer(payments, store, botId, ids[0]!, false, direct), sendTransfer(other, store, botId, ids[1]!, false, direct)]);
+    await sleep(200);
+    expect(chain.arrived).toBe(1); // the second has not read a nonce, let alone signed
+    release();
+    expect((await both).map((r) => r.payment.status)).toEqual(['verified', 'verified']);
+    expect(new Set(chain.sent).size).toBe(2);
+  });
+
+  it('a claim is refused for a transaction another payment already holds', async () => {
+    const [a, b] = [await plan('0.4'), await plan('0.4')];
+    const hash = `0x${'c'.repeat(64)}`;
+    expect(payments.claim(botId, a, false, hash, 0)).toMatchObject({ status: 'sent', txHash: hash });
+    expect(() => payments.claim(botId, b, false, hash, 0)).toThrow(new RegExp(`Plan ${b} would have been the very same transaction as plan ${a}, which is sent\\. Nothing was sent for it`));
+    expect(store.payments.get(b)).toMatchObject({ status: 'failed', txHash: null });
+    expect(payments.spent(botId).todayUsd).toBeCloseTo(0.4);
+  });
+
+  it('"nonce too low" for a transaction no RPC has heard of is a send that did not happen', async () => {
+    capOfOne();
+    const id = await plan('0.75');
+    chain.broadcast = 'refuse';
+    chain.refusal = { code: -32000, message: 'nonce too low' };
+    const out = await sendTransfer(payments, store, botId, id, false, direct);
+    expect(out.payment.status).toBe('failed');
+    expect(out.text).toBe('Not sent: nonce too low. No money moved.');
+    expect(payments.spent(botId).todayUsd).toBe(0);
+  });
+
+  it('a send left as sent that can never go through is failed the next time the agent plans, and stops counting', async () => {
+    capOfOne();
+    const id = await plan('0.75');
+    chain.broadcast = 'drop';
+    const stuck = await sendTransfer(payments, store, botId, id, false, direct);
+    expect(stuck.payment).toMatchObject({ status: 'sent', plan: { nonce: 0 } });
+    expect(payments.spent(botId).todayUsd).toBe(0.75);
+    chain.broadcast = 'ok';
+    // Still possible: the wallet has not moved past its nonce. It stays counted.
+    const early = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.5', why: 'test' })) as { planned: boolean };
+    expect(early.planned).toBe(false);
+    expect(store.payments.get(id)!.status).toBe('sent');
+    // A different transaction takes that nonce. Now it never can.
+    chain.nonceBase = 1;
+    const next = await plan('0.75');
+    expect(store.payments.get(id)).toMatchObject({ status: 'failed', verification: expect.stringMatching(/another transaction took this one’s place .*\(nonce 0\)/) });
+    expect((await call('send_payment', { plan_id: next })).result).toMatchObject({ status: 'verified' });
+    expect(payments.spent(botId).todayUsd).toBe(0.75);
+  }, 30_000);
+
+  it('check_transaction settles a payment left as sent once its receipt is there', async () => {
+    const id = await plan('0.25');
+    chain.broadcast = 'lose-reply';
+    chain.mined = false;
+    const stuck = await sendTransfer(payments, store, botId, id, false, direct);
+    expect(stuck.payment.status).toBe('sent');
+    const hash = stuck.payment.txHash!;
+    expect(await tool('check_transaction').handler({ tx_hash: hash })).toMatchObject({ status: 'pending' });
+    expect(store.payments.get(id)!.status).toBe('sent');
+    chain.mined = true;
+    expect(await tool('check_transaction').handler({ tx_hash: hash })).toMatchObject({ status: 'success', payment: 'verified' });
+    expect(store.payments.get(id)!.status).toBe('verified');
+  }, 30_000);
+
+  it.each([
+    ['transaction underpriced', -32000],
+    ['rate limited', -32005],
+    ['the method eth_sendRawTransaction does not exist', -32601],
+    ['internal error', -32603],
+  ])('a transaction the first RPC took is not failed because a later one said "%s"', async (message, code) => {
+    capOfOne();
+    const id = await plan('0.75');
+    chain.broadcast = 'lose-reply';
+    chain.resent = { code, message };
+    chain.mined = false;
+    const out = await sendTransfer(payments, store, botId, id, false, direct);
+    expect(chain.sent).toHaveLength(1); // it is out
+    expect(out.payment).toMatchObject({ status: 'sent', txHash: chain.sent[0] });
+    expect(payments.spent(botId).todayUsd).toBe(0.75);
+    chain.mined = true;
+    expect(await tool('check_transaction').handler({ tx_hash: chain.sent[0] })).toMatchObject({ payment: 'verified' });
+  }, 30_000);
+
+  it('a refusal is not believed while an RPC cannot say whether it has the transaction', async () => {
+    const id = await plan('0.25');
+    chain.broadcast = 'refuse';
+    const deaf: typeof fetch = async (input, init) => {
+      const body = JSON.parse(String(init?.body)) as { method?: string };
+      if (body.method === 'eth_getTransactionByHash' && String(input).includes(new URL(MONAD_TESTNET.rpc[1]!).host)) throw new TypeError('fetch failed');
+      return fakeFetch(input, init);
+    };
+    const out = await sendTransfer(payments, store, botId, id, false, { fetchImpl: deaf, waitMs: 300 });
+    expect(out.payment.status).toBe('sent');
+    expect(payments.spent(botId).todayUsd).toBe(0.25);
+  }, 30_000);
+
+  it('a plan made before midnight UTC is not sent after it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-03-01T23:58:00.000Z'));
+      const id = await plan('0.25');
+      vi.setSystemTime(new Date('2026-03-02T00:02:00.000Z'));
+      await expect(sendTransfer(payments, store, botId, id, false, direct)).rejects.toThrow(/was made before midnight UTC, and the daily limits count by the day\. Nothing was sent\. Make a new plan\./);
+      expect(chain.arrived).toBe(0);
+      expect(store.payments.get(id)!.status).toBe('expired');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a plan made with a person watching and sent by a scheduled run counts against the scheduled allowance', async () => {
+    store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 5, autoApproveUsd: 0.2, unattendedDailyUsd: 0.2, allowedPayees: [] });
+    const id = await plan('0.15');
+    expect(store.payments.get(id)!.unattended).toBe(false);
+    const out = await sendTransfer(payments, store, botId, id, true, direct);
+    expect(out.payment).toMatchObject({ status: 'verified', unattended: true });
+    expect(payments.spent(botId).unattendedTodayUsd).toBe(0.15);
+    unattended = true;
+    const more = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.1', why: 'test' })) as { planned: boolean; plan: string };
+    expect(more.planned).toBe(false);
+    expect(more.plan).toMatch(/Over the \$0\.2 scheduled runs may spend today/);
+  });
+
+  it('verifyPayment waits for the receipt even when handed waitMs: undefined', async () => {
+    const id = await plan('0.25');
+    const sent = await sendTransfer(payments, store, botId, id, false, direct);
+    store.payments.setStatus(id, 'sent');
+    chain.mined = false;
+    setTimeout(() => (chain.mined = true), 500);
+    const out = await verifyPayment(payments, store, id, sent.payment.txHash as `0x${string}`, { fetchImpl: fakeFetch, waitMs: undefined });
+    expect(out.payment.status).toBe('verified');
+  });
 });
 
 describe('Plan → Act → Verify: x402', () => {

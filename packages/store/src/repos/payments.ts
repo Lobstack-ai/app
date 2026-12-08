@@ -109,9 +109,13 @@ export function makePaymentRepo(db: Database): PaymentRepo {
   );
   // Compare-and-set: only a row still `planned` is taken, so a plan is claimed once.
   const claim = db.prepare(
-    `UPDATE chain_payment SET status = ?, tx_hash = COALESCE(?, tx_hash), verification = COALESCE(?, verification), updated_at = ?
-     WHERE id = ? AND status = 'planned' RETURNING *`,
+    `UPDATE chain_payment SET status = @status, tx_hash = COALESCE(@tx_hash, tx_hash), verification = COALESCE(@verification, verification),
+            unattended = COALESCE(@unattended, unattended),
+            plan_json = CASE WHEN @nonce IS NULL THEN plan_json ELSE json_set(plan_json, '$.nonce', @nonce) END,
+            updated_at = @now
+     WHERE id = @id AND status = 'planned' RETURNING *`,
   );
+  const byTxHash = db.prepare("SELECT * FROM chain_payment WHERE tx_hash = ? ORDER BY (status = 'failed'), created_at LIMIT 1");
   const listByBot = db.prepare('SELECT * FROM chain_payment WHERE bot_id = ? ORDER BY created_at DESC LIMIT ?');
   const listSince = db.prepare('SELECT * FROM chain_payment WHERE bot_id = ? AND created_at >= ? ORDER BY created_at');
   const listByRun = db.prepare('SELECT * FROM chain_payment WHERE run_id = ? ORDER BY created_at');
@@ -165,8 +169,20 @@ export function makePaymentRepo(db: Database): PaymentRepo {
       if (!row) throw new Error(`payment not found: ${id}`);
       return toPayment(row);
     },
-    claim(id: Id, status: ChainPaymentStatus, extra: { txHash?: string | null; verification?: string | null } = {}) {
-      const row = claim.get(status, extra.txHash ?? null, extra.verification ?? null, nowIso(), id) as PaymentRow | undefined;
+    claim(id: Id, status: ChainPaymentStatus, extra: { txHash?: string | null; verification?: string | null; unattended?: boolean; nonce?: number } = {}) {
+      const row = claim.get({
+        id,
+        status,
+        tx_hash: extra.txHash ?? null,
+        verification: extra.verification ?? null,
+        unattended: extra.unattended === undefined ? null : extra.unattended ? 1 : 0,
+        nonce: extra.nonce ?? null,
+        now: nowIso(),
+      }) as PaymentRow | undefined;
+      return row ? toPayment(row) : null;
+    },
+    byTxHash(txHash: string) {
+      const row = byTxHash.get(txHash) as PaymentRow | undefined;
       return row ? toPayment(row) : null;
     },
     listByBot(botId: Id, limit = 50) {

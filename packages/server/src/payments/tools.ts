@@ -19,6 +19,7 @@ import type { Store } from '@harness/store';
 import { describeTransfers, publicClient, readReceipt } from './chain.js';
 import { searchBazaar } from './discover.js';
 import { PLAN_ID_RE, type PaymentService } from './service.js';
+import { settleOne, settleSent } from './settle.js';
 import { describePlan, planTransfer, sendTransfer } from './transfer.js';
 import { checkUrl, payX402, planX402, type HttpDeps } from './x402.js';
 
@@ -110,6 +111,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
       handler: async (args) => {
         const a = obj(args);
         if (!payments.wallet(ctx.botId)) return { planned: false, note: noWallet() };
+        await settleSent(payments, store, ctx.botId, deps); // a send left unconfirmed is looked at again before it is counted
         const plan = await planTransfer(payments, store, { botId: ctx.botId, runId: ctx.runId(), to: str(a.to), amountUsdc: str(a.amount_usdc), unattended: ctx.isUnattended() }, deps);
         if ('error' in plan) return { planned: false, error: plan.error };
         return {
@@ -134,8 +136,9 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
       },
       targetFor: (args) => str(obj(args).plan_id),
       intentionFor: () => 'Send a payment',
-      detailFor: (args) => {
+      detailFor: async (args) => {
         const id = str(obj(args).plan_id);
+        await settleSent(payments, store, ctx.botId, deps);
         const found = payments.actionable(ctx.botId, id);
         if ('refused' in found) throw new Error(found.refused);
         return describePlan(payments, found.payment);
@@ -176,6 +179,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
       },
       detailFor: async (args) => {
         const a = obj(args);
+        await settleSent(payments, store, ctx.botId, deps);
         const plan = await planX402(
           payments,
           store,
@@ -213,7 +217,7 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
     },
     {
       name: 'check_transaction',
-      description: `Read a transaction on ${net.name}: whether it succeeded, its block, and the token transfers in it.`,
+      description: `Read a transaction on ${net.name}: whether it succeeded, its block, and the token transfers in it. For one of your own payments still marked sent, it also settles the payment: verified, or failed if it can never go through.`,
       readOnly: true,
       parameters: {
         type: 'object',
@@ -223,12 +227,17 @@ export function buildPaymentTools(ctx: PaymentToolContext): LocalToolSpec[] {
       handler: async (args) => {
         const hash = str(obj(args).tx_hash).trim();
         if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) throw new Error('That is not a transaction hash (0x and 64 hex characters).');
+        // One of this agent's own payments, left as sent: say what became of it, and record it.
+        const own = store.payments.byTxHash(hash.toLowerCase());
+        const settled = own && own.botId === ctx.botId ? await settleOne(payments, store, own, deps).catch(() => null) : null;
+        const payment = settled ? { payment: settled.payment.status, receipt: settled.text } : {};
         const r = await readReceipt(net, hash as `0x${string}`, deps);
         if (r.status === 'missing') {
           const pending = await publicClient(net, deps).getTransaction({ hash: hash as `0x${string}` }).then(() => true, () => false);
-          return { found: pending, status: pending ? 'pending' : 'not found' };
+          return { found: pending, status: pending ? 'pending' : 'not found', ...payment };
         }
         return {
+          ...payment,
           status: r.status,
           block: r.blockNumber?.toString() ?? null,
           transfers: describeTransfers(net, r.transfers, (x) => x),

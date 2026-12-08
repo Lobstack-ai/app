@@ -17,6 +17,7 @@ import {
   evaluateSpend,
   fromAtomic,
   spentSoFar,
+  utcDay,
   type BotWallet,
   type BotWalletView,
   type ChainPayment,
@@ -125,18 +126,34 @@ export class PaymentService {
    * `sent` (which counts against the limits) in one step with no await in it.
    * So of two sends running at once, the second is judged with the first
    * already counted, and one plan is taken once. Call it last, right before
-   * the bytes leave; `txHash` is the transaction about to go out, when known.
+   * the bytes leave; `txHash` and `nonce` are the transaction about to go out.
+   *
+   * It also refuses a plan made on an earlier UTC day (the limits count a
+   * payment on the day its plan was made, so that one would count against no
+   * day), refuses a transaction another payment already holds (two payments
+   * must never share one transfer), and writes down who is sending it, so the
+   * scheduled-run allowance counts what scheduled runs sent.
    */
-  claim(botId: Id, planId: Id, unattended: boolean, txHash?: string): ChainPayment {
+  claim(botId: Id, planId: Id, unattended: boolean, txHash?: string, nonce?: number): ChainPayment {
     const out = this.store.tx((): { payment: ChainPayment } | { refused: string } => {
       const found = this.actionable(botId, planId);
       if ('refused' in found) return found;
+      if (utcDay(found.payment.createdAt) !== utcDay(new Date().toISOString())) {
+        const why = `Plan ${planId} was made before midnight UTC, and the daily limits count by the day. Nothing was sent. Make a new plan.`;
+        this.store.payments.setStatus(planId, 'expired', { verification: why });
+        return { refused: why };
+      }
+      const twin = txHash ? this.store.payments.byTxHash(txHash) : null;
+      if (twin && twin.id !== planId && twin.status !== 'failed') {
+        this.store.payments.setStatus(planId, 'failed', { verification: `Not sent: it would have been the very same transaction as plan ${twin.id}` });
+        return { refused: `Plan ${planId} would have been the very same transaction as plan ${twin.id}, which is ${twin.status}. Nothing was sent for it. Make a new plan.` };
+      }
       const v = this.verdict(botId, { ...found.payment, unattended });
       if (v.verdict === 'refuse') {
         this.store.payments.setStatus(planId, 'refused', { verification: v.why });
         return { refused: v.why };
       }
-      const taken = this.store.payments.claim(planId, 'sent', { txHash });
+      const taken = this.store.payments.claim(planId, 'sent', { txHash, unattended, nonce });
       return taken ? { payment: taken } : { refused: `Plan ${planId} is ${this.store.payments.get(planId)?.status ?? 'gone'}, so it cannot be acted on again. Make a new plan.` };
     });
     if ('refused' in out) throw new Error(out.refused);

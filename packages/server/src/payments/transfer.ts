@@ -4,12 +4,15 @@
  * plan:   simulate the transfer (eth_simulateV1), estimate gas (Monad charges
  *         the LIMIT, so it is set from the estimate, not a wallet default),
  *         check gas money, judge it against the rules, record it as planned.
- * act:    only a planned, unexpired payment; signed here; then claimed
- *         (re-judged and marked sent in one step, PaymentService.claim) and
- *         only then broadcast, so two sends at once cannot both pass the rules.
+ * act:    only a planned, unexpired payment; one at a time per wallet; signed
+ *         here; then claimed (re-judged and marked sent in one step,
+ *         PaymentService.claim) and only then broadcast, so two sends at once
+ *         cannot both pass the rules or sign the same transaction.
  * verify: read the receipt and check the Transfer log matches the plan.
  */
 import { BaseError, createWalletClient, keccak256, RpcRequestError, type Hex } from 'viem';
+import { seenOnChain } from './chain.js';
+import { oneSendAtATime } from './sendQueue.js';
 import {
   explorerTx,
   fromAtomic,
@@ -143,36 +146,46 @@ export async function sendTransfer(payments: PaymentService, store: Store, botId
   const account = payments.account(botId);
   if (!account || account.address.toLowerCase() !== p.from.toLowerCase()) throw new Error('This agent’s key is not on this computer, so it cannot sign.');
 
-  // Sign first, so the hash is known before anything is sent. Nothing has left this computer yet.
-  const client = createWalletClient({ account, chain: chainFor(net), transport: transportFor(net, deps) });
-  let raw: Hex;
-  try {
-    const request = await client.prepareTransactionRequest({
-      to: net.usdc.address,
-      data: usdcTransferData(p.payTo as `0x${string}`, BigInt(p.amount)),
-      ...(p.plan.gasLimit ? { gas: BigInt(p.plan.gasLimit) } : {}),
-    });
-    raw = await client.signTransaction(request as Parameters<typeof client.signTransaction>[0]);
-  } catch (err) {
-    return notSent(store, p.id, message(err), 'planned');
-  }
-  const hash = keccak256(raw);
+  // One send at a time for this wallet (sendQueue.ts), through to its receipt, so each reads a nonce the last one has used up.
+  return oneSendAtATime(`${net.id}:${p.from.toLowerCase()}`, async () => {
+    const still = payments.actionable(botId, p.id); // it may have been sent while this one waited its turn
+    if ('refused' in still) throw new Error(still.refused);
 
-  // The checks above ran before an await, so they are a courtesy. This is the one that holds.
-  payments.claim(botId, p.id, unattended, hash);
-  try {
-    await client.sendRawTransaction({ serializedTransaction: raw });
-  } catch (err) {
-    const refusal = refusedByNode(err);
-    if (refusal) return notSent(store, p.id, refusal, 'sent');
-    // No answer (a timeout, a dropped connection), or an answer that means the network already
-    // has it: the transaction may be out. Keep it counted and look for it.
-    const looked = await verifyPayment(payments, store, p.id, hash, deps);
-    if (looked.payment.status !== 'sent') return looked;
-    const text = `The network did not confirm the send (${nodeSaid(err)}), so it may still go through. It stays counted against today’s limit. Check it with check_transaction: ${explorerTx(net, hash)}`;
-    return { payment: store.payments.setStatus(p.id, 'sent', { verification: text }), text };
-  }
-  return verifyPayment(payments, store, p.id, hash, deps);
+    // Sign first, so the hash is known before anything is sent. Nothing has left this computer yet.
+    const client = createWalletClient({ account, chain: chainFor(net), transport: transportFor(net, deps) });
+    let raw: Hex;
+    let nonce: number | undefined;
+    try {
+      const request = await client.prepareTransactionRequest({
+        to: net.usdc.address,
+        data: usdcTransferData(p.payTo as `0x${string}`, BigInt(p.amount)),
+        ...(p.plan.gasLimit ? { gas: BigInt(p.plan.gasLimit) } : {}),
+      });
+      nonce = request.nonce;
+      raw = await client.signTransaction(request as Parameters<typeof client.signTransaction>[0]);
+    } catch (err) {
+      return notSent(store, p.id, message(err), 'planned');
+    }
+    const hash = keccak256(raw);
+
+    // The checks above ran before an await, so they are a courtesy. This is the one that holds.
+    payments.claim(botId, p.id, unattended, hash, nonce);
+    try {
+      await client.sendRawTransaction({ serializedTransaction: raw });
+    } catch (err) {
+      // The error is only what the last RPC tried said. An earlier one may have taken the
+      // transaction, so a refusal counts only when no RPC has heard of it.
+      const refusal = refusedByNode(err);
+      if (refusal && (await seenOnChain(net, hash, deps)) === 'nowhere') return notSent(store, p.id, refusal, 'sent');
+      // No answer (a timeout, a dropped connection), or the network has it after all:
+      // the transaction may be out. Keep it counted and look for it.
+      const looked = await verifyPayment(payments, store, p.id, hash, deps);
+      if (looked.payment.status !== 'sent') return looked;
+      const text = `The network did not confirm the send (${nodeSaid(err)}), so it may still go through. It stays counted against today’s limit. Check it with check_transaction: ${explorerTx(net, hash)}`;
+      return { payment: store.payments.setStatus(p.id, 'sent', { verification: text }), text };
+    }
+    return verifyPayment(payments, store, p.id, hash, deps);
+  });
 }
 
 /** A send that certainly did not happen: mark it failed, which frees its allowance. */
@@ -185,15 +198,15 @@ function notSent(store: Store, id: Id, why: string, from: 'planned' | 'sent'): A
 }
 
 /**
- * What a node said when it refused the broadcast, or null when it is not
- * certain the transaction stayed here. "Already known" and "nonce too low" are
- * answers too, but they are what a second try hears after a first one got
- * through unheard, so they do not count as a refusal.
+ * What a node said when it refused the broadcast, or null when it did not
+ * answer. "Already known" is an answer too, but it is what a second try hears
+ * after a first one got through unheard, so it is not a refusal. A refusal is
+ * still only one RPC's word: the caller checks that no RPC has the transaction.
  */
 function refusedByNode(err: unknown): string | null {
   if (!(err instanceof BaseError) || !err.walk((e) => e instanceof RpcRequestError)) return null;
   const why = nodeSaid(err);
-  return /already known|known transaction|already imported|already exists|nonce too low|nonce is too low/i.test(why) ? null : why;
+  return /already known|known transaction|already imported|already exists/i.test(why) ? null : why;
 }
 
 /** The node's own words when it gave any, which say more than viem's summary of the error code. */
@@ -209,7 +222,7 @@ export async function verifyPayment(payments: PaymentService, store: Store, paym
   const net = payments.network;
   const p = store.payments.get(paymentId);
   if (!p) throw new Error(`payment not found: ${paymentId}`);
-  const receipt = await readReceipt(net, hash, { waitMs: 20_000, ...deps });
+  const receipt = await readReceipt(net, hash, { ...deps, waitMs: deps.waitMs ?? 20_000 });
   const link = explorerTx(net, hash);
   let status: ChainPayment['status'];
   let verification: string;
