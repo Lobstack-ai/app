@@ -42,7 +42,14 @@ export async function settleOne(payments: PaymentService, store: Store, p: Chain
   const now = { ...deps, waitMs: 0 };
   const receipt = await readReceipt(net, hash, now);
   // Called failed, and the chain has it after all: put it right. (A reverted one is failed already.)
-  if (p.status === 'failed') return receipt.ok ? verifyPayment(payments, store, p.id, hash, now) : null;
+  if (p.status === 'failed') {
+    // Unless the receipt is another payment's. A send that was refused keeps its hash, and a new plan
+    // for the same amount and payee signs the very same transaction while the nonce has not moved.
+    // When that one goes out, the receipt is its, not this one's. byTxHash gives the holder that is
+    // not failed first, and otherwise the oldest, so one transaction never verifies two payments.
+    if (!receipt.ok || store.payments.byTxHash(hash)?.id !== p.id) return null;
+    return verifyPayment(payments, store, p.id, hash, now);
+  }
   if (receipt.status !== 'missing') return verifyPayment(payments, store, p.id, hash, now);
 
   // No receipt. It can still never arrive: when the wallet has moved past this

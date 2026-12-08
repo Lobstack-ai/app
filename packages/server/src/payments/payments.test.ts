@@ -663,6 +663,28 @@ describe('last review: a payment that went out is never left failed, and nothing
     expect(store.payments.get(never)!.status).toBe('failed');
   });
 
+  it('a refused send and its retry sign the same transaction; the receipt belongs to the retry alone', async () => {
+    store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 1, autoApproveUsd: 1, unattendedDailyUsd: 0, allowedPayees: [] });
+    const first = await plan('0.4');
+    chain.broadcast = 'refuse';
+    const refused = await sendTransfer(payments, store, botId, first, false, direct);
+    expect(refused.payment.status).toBe('failed');
+    chain.broadcast = 'ok';
+    // Same amount, same payee, and the nonce has not moved: the same bytes, so the same hash.
+    const second = await plan('0.4');
+    const sent = await sendTransfer(payments, store, botId, second, false, direct);
+    expect(sent.payment.status).toBe('verified');
+    expect(sent.payment.txHash).toBe(refused.payment.txHash);
+    // Settling, by either road, finds a receipt for that hash. It is the second payment's.
+    await settleSent(payments, store, botId, { fetchImpl: fakeFetch });
+    expect(await check(sent.payment.txHash!)).not.toHaveProperty('payment');
+    await plan('0.1');
+    expect(store.payments.get(first)!.status).toBe('failed');
+    expect(store.payments.get(second)!.status).toBe('verified');
+    expect(chain.sent).toHaveLength(1);
+    expect(payments.spent(botId).todayUsd).toBe(0.4); // once
+  });
+
   it('after a day, "no RPC has it" is not believed: it stays sent, and the agent is told it could not be confirmed', async () => {
     noon();
     const id = await plan('0.25');
