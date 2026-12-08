@@ -1,0 +1,29 @@
+[package]
+name = "lobstack-mobile"
+version = "0.1.0"
+description = "Lobstack for iPhone"
+edition = "2021"
+rust-version = "1.90"
+# Not part of any Cargo workspace (the repo has none; apps/desktop has its own
+# Cargo.lock too), so nothing in the Linux or Windows CI compiles this crate.
+# It is built on Codemagic's Mac by `tauri ios build` (codemagic.yaml).
+publish = false
+
+[lib]
+# `staticlib` is what Xcode links into the iOS app; `cdylib` and `rlib` are
+# what `tauri ios dev` and `cargo check` on a computer use.
+name = "lobstack_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

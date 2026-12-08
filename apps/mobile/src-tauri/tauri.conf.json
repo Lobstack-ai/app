@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lobstack",
+  "version": "0.1.0",
+  "identifier": "ai.lobstack.app",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @harness/ui dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm --filter @harness/ui build:phone",
+    "frontendDist": "../../../packages/ui/dist-phone"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Lobstack",
+        "url": "phone.html"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' https://www.lobstack.ai https://*.supabase.co; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.png"],
+    "iOS": {
+      "minimumSystemVersion": "16.0"
+    },
+    "publisher": "Lobstack",
+    "copyright": "© 2026 Lobstack",
+    "category": "Productivity",
+    "shortDescription": "Your agents, on your phone."
+  }
+}

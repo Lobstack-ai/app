@@ -43,6 +43,12 @@ importers:
         specifier: ^2.2.5
         version: 2.11.4
 
+  apps/mobile:
+    devDependencies:
+      '@tauri-apps/cli':
+        specifier: ^2.2.5
+        version: 2.11.4
+
   packages/browser:
     dependencies:
       '@modelcontextprotocol/sdk':
