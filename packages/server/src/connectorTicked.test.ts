@@ -47,15 +47,16 @@ describe('a connector ticked for a bot reaches the next run in the same thread',
     const signedIn = (ref: string) =>
       vault.put(ref, { [MCP_OAUTH_KEY]: writeStoredOAuth({ v: 1, via: 'mcp', tokens: { access_token: `at-${ref}`, token_type: 'Bearer' }, expiresAt: null }) });
     // A busy prospecting agent: many connectors, keyed and signed in.
-    const others = ['perplexity', 'hunter', 'apify', 'climbx', 'stripe-hosted', 'airtable-hosted'].map((kind) => {
-      vault.put(`v:${kind}`, { token: `tok-${kind}` });
-      return store.connectors.create({ kind, label: kind, transport: 'http', config: {}, credentialRef: `v:${kind}` });
-    });
-    for (const kind of ['zapier', 'apollo', 'attio', 'exa']) {
-      signedIn(`v:${kind}`);
+    const others = [];
+    for (const kind of ['perplexity', 'hunter', 'apify', 'climbx', 'stripe-hosted', 'airtable-hosted']) {
+      await vault.put(`v:${kind}`, { token: `tok-${kind}` });
       others.push(store.connectors.create({ kind, label: kind, transport: 'http', config: {}, credentialRef: `v:${kind}` }));
     }
-    signedIn('v:tavily');
+    for (const kind of ['zapier', 'apollo', 'attio', 'exa']) {
+      await signedIn(`v:${kind}`);
+      others.push(store.connectors.create({ kind, label: kind, transport: 'http', config: {}, credentialRef: `v:${kind}` }));
+    }
+    await signedIn('v:tavily');
     const tavily = store.connectors.create({ kind: 'tavily', label: 'Tavily', transport: 'http', config: {}, credentialRef: 'v:tavily' });
 
     const bot = store.bots.create({ name: 'Prospecting', role: '', systemPrompt: '', approvalPolicy: 'auto' });

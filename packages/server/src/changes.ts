@@ -13,6 +13,7 @@ import {
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import { authedRemote, git, trimGitError, type RepoManager } from './git.js';
+import type { MaybePromise } from './serial.js';
 
 /*
  * A THREAD'S BRANCH, READ BACK AND SENT ON.
@@ -45,7 +46,7 @@ export interface ChangesDeps {
   store: Store;
   repos: RepoManager;
   /** A token that can push to this repository: its own credential, else the GitHub connector's. */
-  tokenFor: (repo: Repo) => string | null;
+  tokenFor: (repo: Repo) => MaybePromise<string | null>;
   /** Injected so tests never reach GitHub. */
   fetch?: typeof fetch;
 }
@@ -263,7 +264,7 @@ export async function pushBranch(deps: ChangesDeps, threadId: Id, repoId: Id): P
   if (status.stdout.trim()) throw new ChangesError('Commit the changes first; a push sends commits, not edits.');
 
   if (repo.kind === 'clone') {
-    const token = deps.tokenFor(repo);
+    const token = await deps.tokenFor(repo);
     // Never `--force`: if the remote branch moved, the person should find out,
     // not have someone else's commits replaced.
     const res = await git(['push', '--porcelain', authedRemote(repo.remoteUrl, token), `${branch}:refs/heads/${branch}`], {
@@ -409,7 +410,7 @@ export async function openPullRequest(
 
   const remote = changes.remote;
   const manualUrl = remote ? compareUrl(remote, repo.defaultBranch, branch) : null;
-  const token = remote?.host === 'github' ? deps.tokenFor(repo) : null;
+  const token = remote?.host === 'github' ? await deps.tokenFor(repo) : null;
   if (!remote || remote.host !== 'github' || !remote.slug || !token) {
     if (!manualUrl) throw new ChangesError('The branch is pushed, but this remote has no web page to open a pull request on.');
     return { url: manualUrl, number: null, created: false, manual: true };

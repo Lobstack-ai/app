@@ -29,7 +29,7 @@ import {
   type SpendVerdict,
 } from '@harness/core';
 import type { Store } from '@harness/store';
-import { rememberSecretForRedaction, type SecretVault } from '../vault.js';
+import { rememberSecretForRedaction, vaultUpdate, type SecretVault } from '../vault.js';
 import { balancesOf, type ChainDeps } from './chain.js';
 
 /** A plan older than this is not acted on: the balances it simulated may be gone. */
@@ -37,6 +37,10 @@ export const PLAN_TTL_MS = 15 * 60_000;
 
 /** `pay_` + 20 hex: how a plan is named on its card, and found again from it. */
 export const PLAN_ID_RE = /\b(pay_[0-9a-f]{20})\b/;
+
+/** The wallet row and the vault disagree: said plainly, because "the key is missing" would send someone looking for the wrong thing. */
+export const WALLET_KEY_MISMATCH =
+  'This agent’s wallet address does not match the key saved on this computer, so it cannot pay. Nothing was sent.';
 
 export class PaymentService {
   readonly network: PaymentNetwork;
@@ -63,22 +67,43 @@ export class PaymentService {
     return this.store.payments.wallet(botId, this.network.id);
   }
 
-  /** Give a bot its own wallet, once. A second call returns the first. */
-  create(botId: Id): BotWallet {
-    this.store.bots.require(botId);
-    const existing = this.wallet(botId);
-    if (existing && this.vault.has(this.ref(botId))) return existing;
-    if (existing) throw new Error('This agent has a wallet address but its key is missing from this computer. It cannot pay.');
-    const privateKey = generatePrivateKey();
-    rememberSecretForRedaction(privateKey);
-    const account = privateKeyToAccount(privateKey);
-    this.vault.put(this.ref(botId), { privateKey });
-    return this.store.payments.createWallet({ botId, network: this.network.id, address: account.address, rules: DEFAULT_SPENDING_RULES });
+  /**
+   * Give a bot its own wallet, once. A second call returns the first.
+   *
+   * One at a time for the whole vault (`vaultUpdate`), not for this object:
+   * the RPC layer makes a new PaymentService for every call, so a queue kept
+   * here would let two calls each make a key, the second key written over the
+   * first in the vault while the first's address went into the database --
+   * an address whose key is gone. The row and the vault are looked at inside
+   * the turn, so the second call finds what the first made.
+   */
+  create(botId: Id): Promise<BotWallet> {
+    return vaultUpdate(this.vault, async () => {
+      this.store.bots.require(botId);
+      const existing = this.wallet(botId);
+      if (existing) {
+        const key = (await this.vault.get(this.ref(botId))).privateKey;
+        if (!key) throw new Error('This agent has a wallet address but its key is missing from this computer. It cannot pay.');
+        if (!this.keyMatches(key, existing.address)) throw new Error(WALLET_KEY_MISMATCH);
+        return existing;
+      }
+      const privateKey = generatePrivateKey();
+      rememberSecretForRedaction(privateKey);
+      const account = privateKeyToAccount(privateKey);
+      await this.vault.put(this.ref(botId), { privateKey });
+      return this.store.payments.createWallet({ botId, network: this.network.id, address: account.address, rules: DEFAULT_SPENDING_RULES });
+    });
+  }
+
+  /** Whether a saved key is the key of this address. A damaged key is not. */
+  private keyMatches(key: string, address: string): boolean {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(key)) return false;
+    return privateKeyToAccount(key as `0x${string}`).address.toLowerCase() === address.toLowerCase();
   }
 
   /** The signer. Only plan-bound code calls this (transfer.ts, x402.ts). */
-  account(botId: Id): PrivateKeyAccount | null {
-    const key = this.vault.get(this.ref(botId)).privateKey;
+  async account(botId: Id): Promise<PrivateKeyAccount | null> {
+    const key = (await this.vault.get(this.ref(botId))).privateKey;
     if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) return null;
     rememberSecretForRedaction(key);
     return privateKeyToAccount(key as `0x${string}`);

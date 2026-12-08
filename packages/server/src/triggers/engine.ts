@@ -563,7 +563,7 @@ export class TriggerEngine {
     const config = trigger.config as unknown as WebhookConfig;
     const signature = config.signature ?? 'none';
     if (signature !== 'none') {
-      const secret = this.deps.vault.get(trigger.secretRef).secret ?? null;
+      const secret = (await this.deps.vault.get(trigger.secretRef)).secret ?? null;
       const verdict = verifySignature(signature, { body: row.body, headers: row.headers, receivedAt: row.receivedAt }, secret);
       if (!verdict.ok) {
         /*

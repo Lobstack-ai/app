@@ -58,6 +58,7 @@ import {
 import { parseLoginSite, subdomainsRefusal } from '@harness/browser/login-site';
 import type { EventBus } from './bus.js';
 import { log } from './logger.js';
+import { serialQueue } from './serial.js';
 import { writeFileAtomic, type SecretVault } from './vault.js';
 
 export const LOGINS_FILE = 'logins.json';
@@ -91,6 +92,12 @@ interface Pending {
   startedBy: string | null;
   timer: ReturnType<typeof setTimeout>;
   finish: (outcome: LoginRequestOutcome) => void;
+  /**
+   * Set while the form's save is waiting on the vault. A skip, a cancelled run
+   * or the time running out in that moment is kept here, not acted on: if the
+   * save lands the answer is "saved", and only if it fails is this one given.
+   */
+  held?: { later: LoginRequestOutcome | null };
 }
 
 const view = (l: StoredLogin): SavedLogin => ({
@@ -110,6 +117,8 @@ export class LoginVault {
   private cache: LoginsFile = { version: 1, logins: [] };
   private readonly pending = new Map<Id, Pending>();
   private readonly ttlMs: number;
+  /** Saves and removals, one at a time: each reads the list, waits for the vault, then writes the list (serial.ts). */
+  private readonly serial = serialQueue();
 
   constructor(
     dataDir: string,
@@ -190,7 +199,12 @@ export class LoginVault {
    * one afresh; an edit without one keeps the saved password, re-encrypted
    * under a new IV all the same, so "edit" never leaves an old ciphertext.
    */
-  save(caller: Caller | null | undefined, input: LoginInput): SavedLogin {
+  save(caller: Caller | null | undefined, input: LoginInput): Promise<SavedLogin> {
+    return this.serial(() => this.saveNow(caller, input));
+  }
+
+  /** `save`, for a caller already inside the queue (`submit`). */
+  private async saveNow(caller: Caller | null | undefined, input: LoginInput): Promise<SavedLogin> {
     const owner = this.ownerFor(caller);
     const parsed = parseLoginSite(String(input.site ?? ''));
     if (!parsed.ok) throw new ProtocolError(ErrorCodes.BAD_REQUEST, parsed.reason);
@@ -218,9 +232,9 @@ export class LoginVault {
     if (!existing && this.cache.logins.length >= MAX_LOGINS) throw new ProtocolError(ErrorCodes.CONFLICT, `This computer keeps at most ${MAX_LOGINS} logins.`);
 
     const id = existing?.id ?? newId('lgn');
-    const secret = password || (existing ? this.vault.get(vaultRef(existing.id)).password : undefined);
+    const secret = password || (existing ? (await this.vault.get(vaultRef(existing.id))).password : undefined);
     if (!secret) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved password for this login cannot be read any more. Type it again.');
-    this.vault.put(vaultRef(id), { password: secret });
+    await this.vault.put(vaultRef(id), { password: secret });
 
     const keepAgents = existing
       ? Array.isArray(input.agents)
@@ -245,7 +259,7 @@ export class LoginVault {
     try {
       this.persist();
     } catch (err) {
-      if (!existing) this.vault.remove(vaultRef(id));
+      if (!existing) await this.vault.remove(vaultRef(id));
       throw err;
     }
     log().info('logins', existing ? 'a saved login changed' : 'a login was saved', { site: next.site });
@@ -253,19 +267,21 @@ export class LoginVault {
   }
 
   /** Gone: from the list and from the vault, both. */
-  remove(caller: Caller | null | undefined, id: Id): boolean {
-    const login = this.mine(caller, id);
-    this.vault.remove(vaultRef(login.id));
-    this.cache = { version: 1, logins: this.cache.logins.filter((l) => l.id !== login.id) };
-    this.persist();
-    log().info('logins', 'a saved login was removed', { site: login.site });
-    return true;
+  remove(caller: Caller | null | undefined, id: Id): Promise<boolean> {
+    return this.serial(async () => {
+      const login = this.mine(caller, id);
+      await this.vault.remove(vaultRef(login.id));
+      this.cache = { version: 1, logins: this.cache.logins.filter((l) => l.id !== login.id) };
+      this.persist();
+      log().info('logins', 'a saved login was removed', { site: login.site });
+      return true;
+    });
   }
 
   /** The password, for its own person's Settings. Never logged. */
-  reveal(caller: Caller | null | undefined, id: Id): string {
+  async reveal(caller: Caller | null | undefined, id: Id): Promise<string> {
     const login = this.mine(caller, id);
-    const password = this.vault.get(vaultRef(login.id)).password;
+    const password = (await this.vault.get(vaultRef(login.id))).password;
     if (!password) throw new ProtocolError(ErrorCodes.CONFLICT, 'The saved password for this login cannot be read. Type it again.');
     return password;
   }
@@ -309,8 +325,8 @@ export class LoginVault {
    * registers it for redaction as it is read, so from here on the daemon's
    * own logs and transcripts cannot carry it either.
    */
-  secret(id: Id): string | null {
-    return this.vault.get(vaultRef(id)).password ?? null;
+  async secret(id: Id): Promise<string | null> {
+    return (await this.vault.get(vaultRef(id))).password ?? null;
   }
 
   touch(id: Id): void {
@@ -356,6 +372,10 @@ export class LoginVault {
         timer: setTimeout(() => p.finish({ outcome: 'expired' }), this.ttlMs),
         finish: (outcome) => {
           if (this.pending.get(request.id) !== p) return;
+          if (p.held && outcome.outcome !== 'saved') {
+            p.held.later ??= outcome;
+            return;
+          }
           clearTimeout(p.timer);
           this.pending.delete(request.id);
           this.announce();
@@ -382,18 +402,48 @@ export class LoginVault {
   submit(
     caller: Caller | null | undefined,
     input: { requestId: Id; site: string; username: string; password: string; includeSubdomains?: boolean; allowUnattended?: boolean },
-  ): SavedLogin {
-    const p = this.waiting(caller, input.requestId);
-    if (typeof input.password !== 'string' || !input.password) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Type the password.');
-    const login = this.save(caller, {
-      site: input.site,
-      username: input.username,
-      password: input.password,
-      includeSubdomains: input.includeSubdomains === true,
-      allowUnattended: input.allowUnattended === true,
+  ): Promise<SavedLogin> {
+    const held = this.hold(input.requestId);
+    /* In the queue from the first line: the same form sent twice finds, the second time, no request waiting. */
+    return this.serial(async () => {
+      let p: Pending;
+      let login: SavedLogin;
+      try {
+        p = this.waiting(caller, input.requestId);
+        if (typeof input.password !== 'string' || !input.password) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Type the password.');
+        login = await this.saveNow(caller, {
+          site: input.site,
+          username: input.username,
+          password: input.password,
+          includeSubdomains: input.includeSubdomains === true,
+          allowUnattended: input.allowUnattended === true,
+        });
+      } catch (err) {
+        if (held) this.release(held);
+        throw err;
+      }
+      p.finish({ outcome: 'saved', login: { id: login.id, site: login.site, username: login.username } });
+      return login;
     });
-    p.finish({ outcome: 'saved', login: { id: login.id, site: login.site, username: login.username } });
-    return login;
+  }
+
+  /**
+   * Mark a request as having a save under way, from the moment the form is
+   * sent, before the queue is entered: a skip in the same instant comes after
+   * the form, and waits for it. Null when another send already holds it.
+   */
+  private hold(requestId: Id): Pending | null {
+    const p = this.pending.get(requestId);
+    if (!p || p.held) return null;
+    p.held = { later: null };
+    return p;
+  }
+
+  /** The form's save failed: the request waits again, unless it was skipped, cancelled or timed out meanwhile. */
+  private release(p: Pending): void {
+    const later = p.held?.later ?? null;
+    delete p.held;
+    if (later) p.finish(later);
   }
 
   skip(caller: Caller | null | undefined, requestId: Id): boolean {

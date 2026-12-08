@@ -11,8 +11,11 @@ import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { RuntimeProvider, applyTheme, createRuntime, readTheme } from './state/app.js';
 import { daemonUrlFromShell, isDesktopShell } from './lib/platform.js';
 import { installExternalLinks } from './lib/openUrl.js';
+import { watchFirstPaint } from './lib/launchMarks.js';
 
 applyTheme(readTheme());
+// When the window first draws, for the launch time in Settings › Updates. Stays on this computer.
+watchFirstPaint();
 
 // A `target="_blank"` link does nothing in a webview; open web links in Lobstack's browser.
 if (isDesktopShell()) installExternalLinks();

@@ -11,6 +11,7 @@ import {
   toMicros,
   newId,
   nowIso,
+  perf,
   type BotPresence,
   type Id,
   type PresenceState,
@@ -121,6 +122,26 @@ function keepMemoryInStep(bots: BotRepo, workspace: WorkspaceRepo, memory: Memor
 }
 
 /**
+ * Count the time of every call on a repo, under `<repo>.<method>` (core perf.ts).
+ *
+ * Done here, on the objects the rest of the app holds, rather than in each of
+ * the three hundred statements: the name a person can act on is the store call
+ * ("threads.listByChannel is slow"), and a statement's SQL can carry a table
+ * name somebody typed. The cost is two clock reads per call. Calls a repo
+ * makes on itself through its own closure are inside the call that made them.
+ */
+function countCalls<T extends object>(repoName: string, repo: T): T {
+  const target = repo as Record<string, unknown>;
+  for (const key of Object.keys(target)) {
+    const fn = target[key];
+    if (typeof fn === 'function') {
+      target[key] = perf.wrapDb(`${repoName}.${key}`, fn as (...args: unknown[]) => unknown);
+    }
+  }
+  return repo;
+}
+
+/**
  * The person's own memory, outside every workspace: `<dataDir>/me/memory.db`.
  * Items only (scope `user`), never part of a shared workspace's sync, and kept
  * on this computer.
@@ -130,7 +151,7 @@ export function openUserMemory(file: string): MemoryRepo & { close(): void } {
   applyPragmas(db);
   db.exec(MEMORY_DDL);
   ensureMemoryColumns(db);
-  const repo = makeMemoryRepo(db);
+  const repo = countCalls('userMemory', makeMemoryRepo(db));
   return Object.assign(repo, { close: () => db.close() });
 }
 
@@ -356,6 +377,21 @@ export function openStore(opts: OpenStoreOptions): Store {
       db.close();
     },
   };
+  /*
+   * Every repo's calls are timed from here on (core perf.ts). After the
+   * object is built, so the store's own wiring above (`keepMemoryInStep`) is
+   * inside the calls it wraps, and before anyone else holds a repo.
+   */
+  for (const [name, value] of Object.entries(store)) {
+    if (name === 'close') continue;
+    if (typeof value === 'function') {
+      (store as unknown as Record<string, unknown>)[name] = perf.wrapDb(`store.${name}`, value as (...args: unknown[]) => unknown);
+    } else if (value && typeof value === 'object') {
+      countCalls(name, value);
+    }
+  }
+  countCalls('sync.rows', syncHandle.rows);
+  countCalls('sync.parked', syncHandle.parked);
   syncHandles.set(store, syncHandle);
   return store;
 }

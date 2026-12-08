@@ -34,6 +34,7 @@ import type { EventBus } from '../bus.js';
 import { isFromSync } from '../bus.js';
 import { log } from '../logger.js';
 import type { SecretVault } from '../vault.js';
+import type { MaybePromise } from '../serial.js';
 import { RelayHttpError, type RelayClient, type RelayDecisionRow } from './client.js';
 
 /*
@@ -134,7 +135,7 @@ type Pairing =
 export interface PhoneRelayOptions {
   vault: SecretVault;
   /** A client for lobstack.ai with this install's device key, or null when not signed in. */
-  client: () => RelayClient | null;
+  client: () => MaybePromise<RelayClient | null>;
   /** The person a phone answers as on a shared server: the daemon's owner. */
   owner?: () => Caller | undefined;
   now?: () => number;
@@ -166,20 +167,26 @@ export class PhoneRelay {
   private readonly pollWaitS: number;
   private readonly retryMs: number;
 
-  constructor(private readonly opts: PhoneRelayOptions) {
+  /** Made by `open`, which reads the saved state first: reading the vault takes an `await`, and a constructor cannot wait. */
+  private constructor(private readonly opts: PhoneRelayOptions, state: StoredState) {
     this.now = opts.now ?? (() => Date.now());
     this.pollWaitS = opts.pollWaitS ?? 25;
     this.retryMs = opts.retryMs ?? 5000;
-    this.state = this.load();
+    this.state = state;
+  }
+
+  /** The relay, with the pairing the vault holds. */
+  static async open(opts: PhoneRelayOptions): Promise<PhoneRelay> {
+    return new PhoneRelay(opts, await PhoneRelay.load(opts.vault));
   }
 
   /* ---------------------------------------------------------------- */
   /* Persistence                                                       */
   /* ---------------------------------------------------------------- */
 
-  private load(): StoredState {
+  private static async load(vault: SecretVault): Promise<StoredState> {
     try {
-      const raw = this.opts.vault.get(VAULT_REF).state;
+      const raw = (await vault.get(VAULT_REF)).state;
       if (!raw) return { ...EMPTY };
       const s = JSON.parse(raw) as Partial<StoredState>;
       return {
@@ -195,9 +202,19 @@ export class PhoneRelay {
     }
   }
 
-  private save(): void {
+  /**
+   * Write the state as it is at this call. The vault applies writes in the
+   * order they were made (vault.ts), so a later save is never overwritten by
+   * an earlier one, awaited or not.
+   */
+  private save(): Promise<void> {
     this.state.outstanding = [...this.out.keys()];
-    this.opts.vault.put(VAULT_REF, { state: JSON.stringify(this.state) });
+    return this.opts.vault.put(VAULT_REF, { state: JSON.stringify(this.state) });
+  }
+
+  /** `save`, from a timer or an event handler that has nobody to hand a failure to. */
+  private saveSoon(): void {
+    this.save().catch((err: unknown) => log().error('phone-relay', 'the phone pairing could not be saved', { err }));
   }
 
   /* ---------------------------------------------------------------- */
@@ -219,19 +236,19 @@ export class PhoneRelay {
 
   /** Something drawn in Settings changed elsewhere (Telegram): send the view again. */
   changed(): void {
-    this.emit();
+    this.emitSoon();
   }
 
-  view(): PhoneRelayView {
-    const view = this.phoneView();
+  async view(): Promise<PhoneRelayView> {
+    const view = await this.phoneView();
     if (!this.telegram) return view;
     const out = { ...view.out };
     for (const id of this.telegram.outIds()) out[id] = [...(out[id] ?? []), 'Telegram'];
     return { ...view, out, telegram: this.telegram.view() };
   }
 
-  private phoneView(): PhoneRelayView {
-    const signedIn = this.opts.client() !== null;
+  private async phoneView(): Promise<PhoneRelayView> {
+    const signedIn = (await this.opts.client()) !== null;
     const reason = !signedIn
       ? 'Log In with Lobstack first, in Settings › AI Account.'
       : this.scopeMissing
@@ -260,9 +277,14 @@ export class PhoneRelay {
     };
   }
 
-  private emit(): void {
-    const phone = this.view();
+  private async emit(): Promise<void> {
+    const phone = await this.view();
     for (const ws of this.workspaces.values()) ws.bus.emit('phone.updated', { phone });
+  }
+
+  /** `emit`, from a timer or an event handler. */
+  private emitSoon(): void {
+    this.emit().catch((err: unknown) => log().warn('phone-relay', 'the phone view could not be sent', { err }));
   }
 
   /* ---------------------------------------------------------------- */
@@ -292,12 +314,12 @@ export class PhoneRelay {
   async start(): Promise<void> {
     const left = this.state.outstanding;
     if (left.length === 0) return;
-    const client = this.opts.client();
+    const client = await this.opts.client();
     if (!client) return;
     try {
       for (let i = 0; i < left.length; i += 100) await client.withdraw(left.slice(i, i + 100), 'expired');
       this.state.outstanding = [];
-      this.save();
+      await this.save();
     } catch (err) {
       log().warn('phone-relay', 'could not withdraw the cards left from the last run; lobstack.ai expires them anyway', { err });
     }
@@ -321,7 +343,7 @@ export class PhoneRelay {
     }
     const keys = await generateComputerKeys();
     this.state.computerKey = await exportComputerKeys(keys);
-    this.save();
+    await this.save();
     this.computer = keys;
     return keys;
   }
@@ -334,8 +356,8 @@ export class PhoneRelay {
     return ch;
   }
 
-  private requireClient(): RelayClient {
-    const client = this.opts.client();
+  private async requireClient(): Promise<RelayClient> {
+    const client = await this.opts.client();
     if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first, in Settings › AI Account.');
     return client;
   }
@@ -360,7 +382,7 @@ export class PhoneRelay {
   /* ---------------------------------------------------------------- */
 
   async startPairing(): Promise<PhoneRelayView> {
-    const client = this.requireClient();
+    const client = await this.requireClient();
     if (this.pairing && this.pairing.step !== 'failed') await this.cancelPairing(this.pairing.pairingId).catch(() => undefined);
     const keys = await this.computerKeys();
     let opened: { pairingId: string; expiresAt: string; shortCode?: string };
@@ -370,7 +392,7 @@ export class PhoneRelay {
       opened = await client.openPairing(keys.publicKey);
     } catch (err) {
       this.pairing = { step: 'failed', message: this.problem(err) };
-      this.emit();
+      await this.emit();
       return this.view();
     }
     this.scopeMissing = false;
@@ -379,7 +401,7 @@ export class PhoneRelay {
     const shortCode = typeof opened.shortCode === 'string' ? (formatPairingShortCode(opened.shortCode) ?? undefined) : undefined;
     const pairing: Pairing = { step: 'waiting', pairingId: opened.pairingId, url, expiresAt: opened.expiresAt, secret, ...(shortCode ? { shortCode } : {}) };
     this.pairing = pairing;
-    this.emit();
+    await this.emit();
     void this.watchPairing(client, pairing, keys);
     return this.view();
   }
@@ -396,7 +418,7 @@ export class PhoneRelay {
         if (this.now() > deadline) break;
         if (err instanceof RelayHttpError && err.status < 500 && err.status !== 429) {
           this.pairing = { step: 'failed', message: this.problem(err) };
-          this.emit();
+          await this.emit();
           return;
         }
         await sleep(Math.min(this.retryMs, 2000));
@@ -418,7 +440,7 @@ export class PhoneRelay {
           // the relay, or someone in the middle, swapped them. Refuse, and say only that it failed.
           await client.cancelPairing(p.pairingId, 'mac_failed').catch(() => undefined);
           this.pairing = { step: 'failed', message: 'Pairing didn’t work. Try again.' };
-          this.emit();
+          await this.emit();
           return;
         }
         this.pairing = {
@@ -428,7 +450,7 @@ export class PhoneRelay {
           code: await pairingCode(keys.publicKey, phone.publicKeys),
           phone: { phoneId: phone.phoneId, label: phone.label, publicKeys: phone.publicKeys },
         };
-        this.emit();
+        await this.emit();
         return;
       }
       if (res.status !== 'open' || this.now() > deadline) break;
@@ -436,7 +458,7 @@ export class PhoneRelay {
     if (this.pairing === p) {
       await client.cancelPairing(p.pairingId, 'expired').catch(() => undefined);
       this.pairing = { step: 'failed', message: 'Time ran out before a phone paired. Try again.' };
-      this.emit();
+      await this.emit();
     }
   }
 
@@ -446,21 +468,21 @@ export class PhoneRelay {
     if (!p || p.step !== 'confirm' || p.pairingId !== pairingId) {
       throw new ProtocolError(ErrorCodes.CONFLICT, 'There is no phone waiting to be paired.');
     }
-    const client = this.requireClient();
+    const client = await this.requireClient();
     // Kept here first: this list is what a decision is checked against.
     const stored: StoredPhone = { ...p.phone, pairedAt: new Date(this.now()).toISOString() };
     this.state.phones = [...this.state.phones.filter((x) => x.phoneId !== stored.phoneId), stored];
-    this.save();
+    await this.save();
     try {
       await client.confirmPairing(pairingId, stored.phoneId);
       this.pairing = null;
       this.push.set(stored.phoneId, 'none');
     } catch (err) {
       this.state.phones = this.state.phones.filter((x) => x.phoneId !== stored.phoneId);
-      this.save();
+      await this.save();
       this.pairing = { step: 'failed', message: this.problem(err) };
     }
-    this.emit();
+    await this.emit();
     return this.view();
   }
 
@@ -468,9 +490,9 @@ export class PhoneRelay {
     const p = this.pairing;
     this.pairing = null;
     if (p && p.step !== 'failed' && p.pairingId === pairingId) {
-      await this.opts.client()?.cancelPairing(pairingId, 'user').catch(() => undefined);
+      await (await this.opts.client())?.cancelPairing(pairingId, 'user').catch(() => undefined);
     }
-    this.emit();
+    await this.emit();
     return this.view();
   }
 
@@ -480,16 +502,15 @@ export class PhoneRelay {
 
   /** Remove a phone. Its key goes first -- that is the part that matters -- then lobstack.ai is told. */
   async removePhone(phoneId: string): Promise<PhoneRelayView> {
-    this.forgetPhone(phoneId);
-    await this.opts
-      .client()
+    await this.forgetPhone(phoneId);
+    await (await this.opts.client())
       ?.deletePhone(phoneId)
       .catch((err: unknown) => log().warn('phone-relay', 'lobstack.ai was not told about the removed phone', { err }));
-    this.emit();
+    await this.emit();
     return this.view();
   }
 
-  private forgetPhone(phoneId: string): void {
+  private async forgetPhone(phoneId: string): Promise<void> {
     this.state.phones = this.state.phones.filter((p) => p.phoneId !== phoneId);
     this.channels.delete(phoneId);
     this.push.delete(phoneId);
@@ -497,14 +518,14 @@ export class PhoneRelay {
       const i = o.sent.phoneIds.indexOf(phoneId);
       if (i >= 0) o.sent = { ...o.sent, phoneIds: o.sent.phoneIds.filter((x) => x !== phoneId) };
     }
-    this.save();
+    await this.save();
   }
 
-  setWindow(window: PhoneWindow): PhoneRelayView {
+  async setWindow(window: PhoneWindow): Promise<PhoneRelayView> {
     if (!WINDOWS.includes(window)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Unknown window.');
     this.state.window = window;
-    this.save();
-    this.emit();
+    await this.save();
+    await this.emit();
     return this.view();
   }
 
@@ -514,7 +535,7 @@ export class PhoneRelay {
    * which phones can.
    */
   async refresh(): Promise<PhoneRelayView> {
-    const client = this.opts.client();
+    const client = await this.opts.client();
     if (!client) return this.view();
     if (this.notificationsAt === 0 || this.now() - this.notificationsAt >= NOTIFICATIONS_EVERY_MS) {
       try {
@@ -526,7 +547,7 @@ export class PhoneRelay {
       }
     }
     if (this.state.phones.length === 0) {
-      this.emit();
+      await this.emit();
       return this.view();
     }
     try {
@@ -537,7 +558,7 @@ export class PhoneRelay {
         const remote = there.get(local.phoneId);
         if (!remote || remote.status === 'removed') {
           // Removed from the phone, or gone from lobstack.ai: stop trusting it here.
-          this.forgetPhone(local.phoneId);
+          await this.forgetPhone(local.phoneId);
           if (remote) await client.deletePhone(local.phoneId).catch(() => undefined);
         } else {
           this.push.set(local.phoneId, remote.push);
@@ -546,7 +567,7 @@ export class PhoneRelay {
     } catch (err) {
       this.problem(err);
     }
-    this.emit();
+    await this.emit();
     return this.view();
   }
 
@@ -558,7 +579,7 @@ export class PhoneRelay {
     if (this.state.phones.length === 0 || approval.state !== 'pending') return;
     // A scheduled run never asks a phone. It refuses risky steps on its own.
     if (approval.initiator === 'routine') return;
-    const client = this.opts.client();
+    const client = await this.opts.client();
     if (!client || this.out.has(approval.id)) return;
 
     const bot = ws.store.bots.get(approval.botId);
@@ -607,33 +628,34 @@ export class PhoneRelay {
       t.unref?.();
       o.timer = t;
       this.out.set(approval.id, o);
-      this.save();
-      this.emit();
+      await this.save();
+      await this.emit();
       this.ensurePolling();
     } catch (err) {
       const why = this.problem(err);
       if (err instanceof RelayHttpError && err.status === 404) void this.refresh();
       log().warn('phone-relay', 'a card could not be sent to the phone', { reason: why });
-      if (this.scopeMissing) this.emit();
+      if (this.scopeMissing) await this.emit();
     }
   }
 
+  /** Take a card off the list. The caller saves: `withdraw` from a timer, `take` waiting for it. */
   private forget(approvalId: string): Out | undefined {
     const o = this.out.get(approvalId);
     if (!o) return undefined;
     if (o.timer) clearTimeout(o.timer);
     this.out.delete(approvalId);
-    this.save();
     return o;
   }
 
   private withdraw(approvalIds: string[], reason: 'decided_on_computer' | 'run_ended' | 'expired'): void {
     const ids = approvalIds.filter((id) => this.forget(id));
     if (ids.length === 0) return;
-    this.emit();
-    void this.opts
-      .client()
-      ?.withdraw(ids, reason)
+    this.saveSoon();
+    this.emitSoon();
+    void Promise.resolve()
+      .then(() => this.opts.client())
+      .then((client) => client?.withdraw(ids, reason))
       .catch((err: unknown) => log().warn('phone-relay', 'could not withdraw a card; lobstack.ai expires it anyway', { err }));
   }
 
@@ -663,14 +685,14 @@ export class PhoneRelay {
   /** Long-poll only while a card is out. With nothing waiting, there is no traffic. */
   private async pollLoop(): Promise<void> {
     while (this.out.size > 0 && !this.stopped) {
-      const client = this.opts.client();
+      const client = await this.opts.client();
       if (!client) return;
       try {
         const res = await client.pollDecisions(this.pollWaitS, this.abort.signal);
         for (const phoneId of res.removedPhones ?? []) {
-          if (this.state.phones.some((p) => p.phoneId === phoneId)) this.forgetPhone(phoneId);
+          if (this.state.phones.some((p) => p.phoneId === phoneId)) await this.forgetPhone(phoneId);
           await client.deletePhone(phoneId).catch(() => undefined);
-          this.emit();
+          await this.emit();
         }
         for (const d of res.decisions ?? []) await this.take(client, d);
       } catch (err) {
@@ -729,8 +751,8 @@ export class PhoneRelay {
     } finally {
       this.applying.delete(approvalId);
     }
-    this.forget(approvalId);
-    this.emit();
+    if (this.forget(approvalId)) await this.save();
+    await this.emit();
     await ack('applied');
   }
 

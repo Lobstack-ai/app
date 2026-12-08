@@ -75,6 +75,7 @@ import {
   type PackImport,
   type PackLinkStore,
 } from '../packs.js';
+import type { MaybePromise } from '../serial.js';
 import type { SecretVault } from '../vault.js';
 import { SharedClient, SharedHttpError, SharedOffline, type Conflict409, type SharedSite } from './client.js';
 import type { SharedSyncState } from './state.js';
@@ -103,7 +104,7 @@ export interface SyncHost {
 export interface SharedSyncOptions {
   host: SyncHost;
   /** The Lobstack key and host, or null when this computer is not signed in. Read at each call. */
-  site: () => SharedSite | null;
+  site: () => MaybePromise<SharedSite | null>;
   vault?: SecretVault;
   fetch?: typeof fetch;
   /** Words for a connector kind: "GitHub". */
@@ -237,8 +238,8 @@ export class SharedSync {
 
   /* ---------------- what the window reads ---------------- */
 
-  view(id: string): SharingView {
-    const signedIn = this.opts.site() !== null;
+  async view(id: string): Promise<SharingView> {
+    const signedIn = (await this.opts.site()) !== null;
     const st = this.state(id);
     const ws = this.opts.host.get(id);
     if (!st || !ws) return { signedIn, shared: null, suggestions: [], conflicts: [], items: {}, needs: [] };
@@ -318,13 +319,13 @@ export class SharedSync {
   /* ---------------- the teams and workspaces on lobstack.ai ---------------- */
 
   async teams(): Promise<SharedTeam[]> {
-    const { teams } = await this.client().teams();
+    const { teams } = await (await this.client()).teams();
     return teams;
   }
 
   /** Shared workspaces this person could add, leaving out the ones already here. */
   async available(): Promise<SharedAvailable[]> {
-    const { workspaces } = await this.client().list();
+    const { workspaces } = await (await this.client()).list();
     const here = new Set(
       this.opts.host
         .ids()
@@ -343,7 +344,7 @@ export class SharedSync {
     return this.enqueue(id, async () => {
       if (this.state(id)) throw new SharingError('This workspace is already shared.');
       const ws = this.ws(id);
-      const client = this.client();
+      const client = await this.client();
       const deps = this.deps(ws);
       const pack = packFromWorkspace(deps);
       const items = pack.items.map((i) => ({ kind: i.kind, id: i.id, data: i.data }));
@@ -399,7 +400,7 @@ export class SharedSync {
    * everyone as a new shared bot.
    */
   async add(sharedId: string): Promise<string> {
-    const client = this.client();
+    const client = await this.client();
     const { workspaces } = await client.list();
     const w = workspaces.find((x) => x.id === sharedId);
     if (!w) throw new SharingError('That shared workspace is not available to you any more.');
@@ -448,7 +449,7 @@ export class SharedSync {
     return this.enqueue(id, async () => {
       const st = this.need(id);
       try {
-        await this.call(id, () => this.client().leave(st.sharedId));
+        await this.call(id, async () => (await this.client()).leave(st.sharedId));
       } catch (err) {
         // Already gone from the team: leaving here is still the right outcome.
         if (!(err instanceof SharedHttpError && err.status === 404)) throw err;
@@ -462,7 +463,7 @@ export class SharedSync {
     return this.enqueue(id, async () => {
       const st = this.need(id);
       if (!isSharedAdmin(st.role)) throw new SharingError('Only an owner or admin can stop sharing.');
-      await this.call(id, () => this.client().stop(st.sharedId));
+      await this.call(id, async () => (await this.client()).stop(st.sharedId));
       this.unshare(id);
       return this.announceView(id);
     });
@@ -470,12 +471,12 @@ export class SharedSync {
 
   async members(id: string): Promise<SharedMembers> {
     const st = this.need(id);
-    return this.call(id, () => this.client().members(st.sharedId));
+    return this.call(id, async () => (await this.client()).members(st.sharedId));
   }
 
   async invite(id: string, email: string, role: 'admin' | 'member' | 'viewer'): Promise<{ email: string; emailDelivered: boolean }> {
     const st = this.need(id);
-    const res = await this.call(id, () => this.client().invite(st.sharedId, email, role));
+    const res = await this.call(id, async () => (await this.client()).invite(st.sharedId, email, role));
     return { email, emailDelivered: res.emailDelivered };
   }
 
@@ -499,7 +500,7 @@ export class SharedSync {
   private async pullPass(id: string): Promise<void> {
     const st = this.need(id);
     const ws = this.ws(id);
-    const client = this.client();
+    const client = await this.client();
     const deps = this.deps(ws);
     const rt = this.rt(id);
     rt.syncing = true;
@@ -513,7 +514,7 @@ export class SharedSync {
           res = await this.call(id, () => client.changes(st.sharedId, cursor));
         } catch (err) {
           if (err instanceof SharedHttpError && (err.status === 410 || err.status === 404)) {
-            this.ended(id, err.status === 410 ? 'stopped' : 'gone');
+            await this.ended(id, err.status === 410 ? 'stopped' : 'gone');
             return;
           }
           throw err;
@@ -551,7 +552,7 @@ export class SharedSync {
       }
 
       if (apply.length > 0) {
-        const result = this.applyItems(ws, deps, st, apply, []);
+        const result = await this.applyItems(ws, deps, st, apply, []);
         for (const item of apply) st.server[item.id] = newest.get(item.id)!;
         this.replaceSuggestions(st, new Set(apply.map((i) => i.id)), result);
         this.refreshLocal(deps, st, apply.map((i) => i.id));
@@ -569,7 +570,7 @@ export class SharedSync {
     const st = this.need(id);
     if (!canEditShared(st.role)) return;
     const ws = this.ws(id);
-    const client = this.client();
+    const client = await this.client();
     const deps = this.deps(ws);
     const current = this.exportLocal(deps, true);
     const conflicted = new Set(st.conflicts.map((c) => c.itemId));
@@ -608,7 +609,7 @@ export class SharedSync {
           this.save(id, deps, st);
           continue;
         }
-        if (this.endedBy(id, err)) return;
+        if (await this.endedBy(id, err)) return;
         throw err;
       }
     }
@@ -623,8 +624,8 @@ export class SharedSync {
         ? mergeForPush(item.kind, known.data as Record<string, unknown>, base, item.data as Record<string, unknown>)
         : (item.data as Record<string, unknown>);
     try {
-      const res = await this.call(id, () =>
-        this.client().put(st.sharedId, item.id, { baseVersion: known?.version ?? null, kind: item.kind, data }),
+      const res = await this.call(id, async () =>
+        (await this.client()).put(st.sharedId, item.id, { baseVersion: known?.version ?? null, kind: item.kind, data }),
       );
       st.server[item.id] = res.item;
       st.local[item.id] = item.data as Record<string, unknown>;
@@ -659,7 +660,7 @@ export class SharedSync {
           return;
         }
       }
-      if (this.endedBy(id, err)) return;
+      if (await this.endedBy(id, err)) return;
       throw err;
     }
   }
@@ -679,7 +680,7 @@ export class SharedSync {
       if (accept && item && item.version === s.version) {
         const parsed = packItemSchema.safeParse(item);
         if (parsed.success) {
-          this.applyItems(ws, deps, st, [parsed.data], [suggestionId]);
+          await this.applyItems(ws, deps, st, [parsed.data], [suggestionId]);
           this.refreshLocal(deps, st, [s.itemId]);
         }
       }
@@ -708,7 +709,7 @@ export class SharedSync {
         if (parsed.success) {
           // A delete kept is a delete here; anything else goes through the guard.
           const accept = theirs.deleted ? [`${theirs.id}@${theirs.version}:delete`] : [];
-          const result = this.applyItems(ws, deps, st, [parsed.data], accept);
+          const result = await this.applyItems(ws, deps, st, [parsed.data], accept);
           this.replaceSuggestions(st, new Set([itemId]), result);
         }
         st.server[itemId] = theirs;
@@ -721,7 +722,7 @@ export class SharedSync {
         st.conflicts = st.conflicts.filter((x) => x.itemId !== itemId);
         if (c.mineDeleted) {
           // Deleted here, changed there: delete it on top of their version.
-          const res = await this.call(id, () => this.client().remove(st.sharedId, itemId, theirs.version));
+          const res = await this.call(id, async () => (await this.client()).remove(st.sharedId, itemId, theirs.version));
           st.server[itemId] = res.item;
           this.forgetLocalRow(deps, itemId, res.item.version);
           this.save(id, deps, st);
@@ -729,8 +730,8 @@ export class SharedSync {
         }
         if (theirs.deleted) {
           // Deleted there, changed here: bring it back, then put this version on top.
-          const restored = await this.call(id, () =>
-            this.client().restore(st.sharedId, itemId, theirs.version - 1, theirs.version),
+          const restored = await this.call(id, async () =>
+            (await this.client()).restore(st.sharedId, itemId, theirs.version - 1, theirs.version),
           );
           st.server[itemId] = restored.item;
         } else {
@@ -746,7 +747,7 @@ export class SharedSync {
       st.conflicts = st.conflicts.filter((x) => x.itemId !== itemId);
       this.splitOff(ws, deps, st, itemId);
       if (parsed.success && !theirs.deleted) {
-        const result = this.applyItems(ws, deps, st, [parsed.data], []);
+        const result = await this.applyItems(ws, deps, st, [parsed.data], []);
         this.replaceSuggestions(st, new Set([itemId]), result);
       }
       st.server[itemId] = theirs;
@@ -807,7 +808,7 @@ export class SharedSync {
 
   async history(id: string, itemId: string): Promise<SharedVersion[]> {
     const st = this.need(id);
-    const { versions } = await this.call(id, () => this.client().history(st.sharedId, itemId));
+    const { versions } = await this.call(id, async () => (await this.client()).history(st.sharedId, itemId));
     const kind = st.server[itemId]?.kind ?? 'bot';
     return versions.map((v) => ({
       version: v.version,
@@ -826,10 +827,10 @@ export class SharedSync {
       const ws = this.ws(id);
       const deps = this.deps(ws);
       try {
-        const res = await this.call(id, () => this.client().restore(st.sharedId, itemId, version, known.version));
+        const res = await this.call(id, async () => (await this.client()).restore(st.sharedId, itemId, version, known.version));
         const parsed = packItemSchema.safeParse(res.item);
         if (parsed.success) {
-          const result = this.applyItems(ws, deps, st, [parsed.data], []);
+          const result = await this.applyItems(ws, deps, st, [parsed.data], []);
           this.replaceSuggestions(st, new Set([itemId]), result);
         }
         st.server[itemId] = res.item;
@@ -905,7 +906,7 @@ export class SharedSync {
     this.opts.host.announce();
   }
 
-  private ended(id: string, why: 'stopped' | 'gone'): void {
+  private async ended(id: string, why: 'stopped' | 'gone'): Promise<void> {
     const st = this.state(id);
     const ws = this.opts.host.get(id);
     if (!st || !ws) return;
@@ -917,13 +918,13 @@ export class SharedSync {
           ? `Sharing ${st.name} was stopped. Your copy stays on this computer.`
           : `${st.name} is no longer shared with you. Your copy stays on this computer.`,
     });
-    ws.bus.emit('share.updated', this.view(id));
+    ws.bus.emit('share.updated', await this.view(id));
   }
 
   /** 410/404 from any route: the workspace is no longer shared with this person. */
-  private endedBy(id: string, err: unknown): boolean {
+  private async endedBy(id: string, err: unknown): Promise<boolean> {
     if (err instanceof SharedHttpError && (err.status === 410 || err.status === 404)) {
-      this.ended(id, err.status === 410 ? 'stopped' : 'gone');
+      await this.ended(id, err.status === 410 ? 'stopped' : 'gone');
       return true;
     }
     return false;
@@ -975,14 +976,14 @@ export class SharedSync {
     return out;
   }
 
-  private applyItems(
+  private async applyItems(
     ws: SyncWorkspace,
     deps: PackDeps,
     st: SharedSyncState,
     items: PackItem[],
     accept: string[],
-  ): PackImport {
-    const result = applyPack(
+  ): Promise<PackImport> {
+    const result = await applyPack(
       deps,
       { lobstackPack: PACK_FORMAT, name: st.name, exportedAt: nowIso(), exportedBy: null, items },
       { accept, ...(this.opts.labelFor ? { labelFor: this.opts.labelFor } : {}) },
@@ -1054,8 +1055,8 @@ export class SharedSync {
 
   /* ---------------- helpers: network, timers, queue ---------------- */
 
-  private client(): SharedClient {
-    const site = this.opts.site();
+  private async client(): Promise<SharedClient> {
+    const site = await this.opts.site();
     if (!site) throw new SharingError('Sharing needs Log In with Lobstack. Log In, then try again.');
     if (this.refusedKey === site.apiKey) {
       throw new SharingError('Log In with Lobstack again to keep shared workspaces in step.');
@@ -1073,7 +1074,7 @@ export class SharedSync {
     } catch (err) {
       if (err instanceof SharedHttpError) {
         if (err.status === 401) {
-          this.refusedKey = this.opts.site()?.apiKey ?? null;
+          this.refusedKey = (await this.opts.site())?.apiKey ?? null;
           const name = this.state(id)?.name ?? 'shared workspaces';
           rt.problem = `Log In with Lobstack again to keep ${name} in step.`;
           throw new SharingError(rt.problem);
@@ -1116,7 +1117,7 @@ export class SharedSync {
     rt.timer = this.setTimer(() => {
       rt.timer = null;
       void this.enqueue(id, async () => {
-        if (!this.state(id) || !this.opts.site()) return;
+        if (!this.state(id) || !(await this.opts.site())) return;
         try {
           await this.cycle(id);
           rt.failures = 0;
@@ -1128,7 +1129,7 @@ export class SharedSync {
             });
           }
         }
-        this.opts.host.get(id)?.bus.emit('share.updated', this.view(id));
+        this.opts.host.get(id)?.bus.emit('share.updated', await this.view(id));
         if (this.running && this.state(id)) this.schedule(id, this.nextDelay(id));
       });
     }, delayMs);
@@ -1140,13 +1141,13 @@ export class SharedSync {
     rt.pushTimer = this.setTimer(() => {
       rt.pushTimer = null;
       void this.enqueue(id, async () => {
-        if (!this.state(id) || !this.opts.site()) return;
+        if (!this.state(id) || !(await this.opts.site())) return;
         try {
           await this.pushPass(id);
         } catch {
           // Kept as a difference; the next pull cycle sends it.
         }
-        this.opts.host.get(id)?.bus.emit('share.updated', this.view(id));
+        this.opts.host.get(id)?.bus.emit('share.updated', await this.view(id));
       });
     }, this.opts.pushDelayMs ?? 1500);
   }
@@ -1168,8 +1169,8 @@ export class SharedSync {
     return this.rt(id).failures;
   }
 
-  private announceView(id: string): SharingView {
-    const v = this.view(id);
+  private async announceView(id: string): Promise<SharingView> {
+    const v = await this.view(id);
     this.opts.host.get(id)?.bus.emit('share.updated', v);
     return v;
   }

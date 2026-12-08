@@ -161,9 +161,9 @@ describe('bootstrap', () => {
      * should have moved and did not. A 0.4.x window then met a 0.3.1 daemon
      * and threw `attachments is not iterable` instead of saying which two
      * versions were in the room. 3 for 0.11.14: the learning methods. 4 for
-     * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts. 8 for agent channels as a team. 9 for the browser window, at the person's word (browser.window). 10 for install-to-first-answer (firstAnswer.get, firstAnswer.share). 11 for undo for files (run.undoPlan, run.undo). 12 for forgetting outside agents' remembered yeses (outsideAgents.consents.list, outsideAgents.consents.forget). 13 for accounts and devices (account.get, devices.list, devices.rename, devices.revoke).
+     * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts. 8 for agent channels as a team. 9 for the browser window, at the person's word (browser.window). 10 for install-to-first-answer (firstAnswer.get, firstAnswer.share). 11 for undo for files (run.undoPlan, run.undo). 12 for forgetting outside agents' remembered yeses (outsideAgents.consents.list, outsideAgents.consents.forget). 13 for accounts and devices (account.get, devices.list, devices.rename, devices.revoke). 14 for speed and memory (perf.snapshot, perf.mark).
      */
-    expect(boot.protocolVersion).toBe(13);
+    expect(boot.protocolVersion).toBe(14);
     // Sent so the client can name what it reached, not just its protocol.
     expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');
@@ -1153,7 +1153,7 @@ describe('connectors', () => {
 
     expect(connector.configJson).not.toMatch(/ghp_/);
     expect(connector.credentialRef).toBeTruthy();
-    expect(h.deps.vault.get(connector.credentialRef!).token).toBe('ghp_supersecrettoken1234567890');
+    expect((await h.deps.vault.get(connector.credentialRef!)).token).toBe('ghp_supersecrettoken1234567890');
 
     // Nothing anywhere in the database carries the token.
     const everything = JSON.stringify(h.store.connectors.list());
@@ -1179,10 +1179,10 @@ describe('connectors', () => {
       useConnector: connector.id,
     });
     expect(repo.credentialKey).toBe('repo:borrowed');
-    expect(h.deps.vault.get('repo:borrowed').token).toBe('ghp_borrowedtoken1234567890');
+    expect((await h.deps.vault.get('repo:borrowed')).token).toBe('ghp_borrowedtoken1234567890');
 
     await h.call('connector.remove', { connectorId: connector.id });
-    expect(h.deps.vault.get('repo:borrowed').token).toBe('ghp_borrowedtoken1234567890');
+    expect((await h.deps.vault.get('repo:borrowed')).token).toBe('ghp_borrowedtoken1234567890');
   });
 
   it('will not lend a token that is not a git credential', async () => {
@@ -1219,10 +1219,10 @@ describe('connectors', () => {
     expect(renamed.label).toBe('Work GitHub');
     expect(JSON.parse(renamed.configJson)).toEqual({ owner: 'acme-2', writes: 'yes' });
     expect(renamed.credentialRef).toBe(c.credentialRef);
-    expect(h.deps.vault.get(c.credentialRef).token).toBe('ghp_firsttoken1234567890abcd');
+    expect((await h.deps.vault.get(c.credentialRef)).token).toBe('ghp_firsttoken1234567890abcd');
 
     await h.call('connector.update', { connectorId: c.id, secrets: { token: 'ghp_secondtoken1234567890abc' } });
-    expect(h.deps.vault.get(c.credentialRef).token).toBe('ghp_secondtoken1234567890abc');
+    expect((await h.deps.vault.get(c.credentialRef)).token).toBe('ghp_secondtoken1234567890abc');
 
     // Clearing a setting removes it; the token never reaches the row.
     const cleared = await h.call<{ configJson: string }>('connector.update', {
@@ -1266,7 +1266,7 @@ describe('connectors', () => {
 
     await h.call('connector.remove', { connectorId: connector.id });
     expect(h.store.bots.require(bot.id).connectorIds).toEqual([]);
-    expect(h.deps.vault.has(connector.id)).toBe(false);
+    expect(await h.deps.vault.has(connector.id)).toBe(false);
   });
 
   it('builds a runnable spec and masks credentials when reporting it', async () => {
@@ -1640,7 +1640,7 @@ describe('artifacts', () => {
     const connector = h.store.connectors.require(result.connectorId);
     expect(connector.kind).toBe('slack');
     expect(JSON.parse(connector.configJson).teamId).toBe('T9');
-    expect(h.deps.vault.get(connector.credentialRef!)).toEqual({ botToken: 'xoxb-new' });
+    expect(await h.deps.vault.get(connector.credentialRef!)).toEqual({ botToken: 'xoxb-new' });
     // The token is in the vault, never the row.
     expect(connector.configJson).not.toContain('xoxb');
 
@@ -2337,7 +2337,7 @@ describe('routine allowlists reach the tools that matter', () => {
       kind: 'filesystem',
       config: { root: h.dir },
     });
-    const { specs } = h.deps.connectors.specsFor([connector.id], {
+    const { specs } = await h.deps.connectors.specsFor([connector.id], {
       toolAllowlist: ['filesystem/read_file'],
       profileScope: { botId: 'bt_0000000000000000test' as Id },
     });
@@ -2347,7 +2347,7 @@ describe('routine allowlists reach the tools that matter', () => {
     expect(specs[0]?.tools).toEqual(['read_file']);
 
     // A connector with nothing allowed is dropped entirely.
-    const none = h.deps.connectors.specsFor([connector.id], {
+    const none = await h.deps.connectors.specsFor([connector.id], {
       toolAllowlist: ['github/create_issue'],
       profileScope: { botId: 'bt_0000000000000000test' as Id },
     });

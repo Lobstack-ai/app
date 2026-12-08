@@ -25,6 +25,8 @@
     "docker:build": "docker build -t agent-harness .",
     "docker:up": "docker compose up -d --build",
     "verify": "node scripts/verify.mjs",
+    "perf": "node scripts/perf-baseline.mjs",
+    "perf:check": "node scripts/check-perf.mjs",
     "check:versions": "node scripts/check-versions.mjs",
     "set:version": "node scripts/set-version.mjs",
     "export-catalogs": "node scripts/export-catalogs.mjs",

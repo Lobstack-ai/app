@@ -153,7 +153,7 @@ describe('provider selection', () => {
 
   it('rejects member provider mutations before changing settings or credentials', async () => {
     const settings = readProviderSettings(h.deps.config.providerFile);
-    writeCredential(h.deps.vault, 'lobstack', 'lsk_live_admin_owned_key');
+    await writeCredential(h.deps.vault, 'lobstack', 'lsk_live_admin_owned_key');
     h.deps.caller = { name: 'Member', role: 'member', kind: 'person' };
     for (const [method, params] of [
       ['provider.set', { engine: 'lobstack', baseUrl: 'https://attacker.example' }],
@@ -165,7 +165,7 @@ describe('provider selection', () => {
       await expect(h.call(method, params)).rejects.toThrow(/Only an admin/);
     }
     expect(readProviderSettings(h.deps.config.providerFile)).toEqual(settings);
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('lsk_live_admin_owned_key');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('lsk_live_admin_owned_key');
   });
 
   it('stores a key and never hands it back', async () => {
@@ -375,24 +375,24 @@ describe('the Gateway base URL accepts what people actually paste', () => {
       apiKey: 'lsk_live_x',
       baseUrl,
     })).rejects.toThrow(/HTTPS/);
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('');
   });
 
   it('does not reuse a saved key after the Gateway origin changes', async () => {
-    writeCredential(h.deps.vault, 'lobstack', 'lsk_live_bound_key', REFUSED);
+    await writeCredential(h.deps.vault, 'lobstack', 'lsk_live_bound_key', REFUSED);
     const settings = defaultProviderSettings();
     settings.lobstack.baseUrl = REFUSED;
-    expect(resolveProvider(settings, h.deps.vault, null).apiKey).toBe('lsk_live_bound_key');
+    expect((await resolveProvider(settings, h.deps.vault, null)).apiKey).toBe('lsk_live_bound_key');
     settings.lobstack.baseUrl = 'https://attacker.example';
-    expect(resolveProvider(settings, h.deps.vault, null).apiKey).toBe('');
-    expect(resolveProvider(settings, h.deps.vault, null, 'lsk_env_key').apiKey).toBe('');
+    expect((await resolveProvider(settings, h.deps.vault, null)).apiKey).toBe('');
+    expect((await resolveProvider(settings, h.deps.vault, null, 'lsk_env_key')).apiKey).toBe('');
   });
 
-  it('limits legacy unbound credentials to the official Gateway', () => {
-    h.deps.vault.put(credentialRef('lobstack'), { apiKey: 'lsk_live_legacy' });
-    expect(readCredential(h.deps.vault, 'lobstack', DEFAULT_LOBSTACK_BASE_URL)).toBe('lsk_live_legacy');
-    expect(readCredential(h.deps.vault, 'lobstack', 'https://lobstack.ai')).toBe('lsk_live_legacy');
-    expect(readCredential(h.deps.vault, 'lobstack', REFUSED)).toBe('');
+  it('limits legacy unbound credentials to the official Gateway', async () => {
+    await h.deps.vault.put(credentialRef('lobstack'), { apiKey: 'lsk_live_legacy' });
+    expect(await readCredential(h.deps.vault, 'lobstack', DEFAULT_LOBSTACK_BASE_URL)).toBe('lsk_live_legacy');
+    expect(await readCredential(h.deps.vault, 'lobstack', 'https://lobstack.ai')).toBe('lsk_live_legacy');
+    expect(await readCredential(h.deps.vault, 'lobstack', REFUSED)).toBe('');
   });
 });
 
@@ -554,7 +554,7 @@ describe('Sign in with Lobstack, through the protocol', () => {
       credit: { usd: 5, expiresAt: '2026-10-28T00:00:00.000Z' },
       switched: true,
     });
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
     expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('lobstack');
     expect(h.deps.runtime.engine).toBe('lobstack');
     expect(JSON.stringify(h.events)).not.toContain(KEY);
@@ -581,7 +581,7 @@ describe('Sign in with Lobstack, through the protocol', () => {
 
     expect(result).toMatchObject({ status: 'ready', switched: false, credit: null });
     expect(String(result.message)).toMatch(/working right now/);
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
     expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('copilot');
   });
 
@@ -592,7 +592,7 @@ describe('Sign in with Lobstack, through the protocol', () => {
     const result = await resultOf(started.claimId);
 
     expect(result.status).toBe('denied');
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('');
     expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('copilot');
   });
 
@@ -609,7 +609,7 @@ describe('Sign in with Lobstack, through the protocol', () => {
 
     expect(result).toMatchObject({ status: 'ready', switched: false });
     expect(String(result.message)).toMatch(/launch flag/);
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
     expect(h.deps.runtime.engine).toBe('mock');
   });
 
@@ -626,7 +626,7 @@ describe('Sign in with Lobstack, through the protocol', () => {
 
     expect(result).toMatchObject({ status: 'ready', switched: true });
     expect(h.deps.runtime.engine).toBe('lobstack');
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
     expect(h.events.some((e) => e.event === 'provider.changed')).toBe(true);
   });
 
@@ -661,12 +661,12 @@ describe('Sign in with Lobstack, through the protocol', () => {
 
     expect(result).toMatchObject({ status: 'ready', switched: false });
     expect(String(result.message)).toMatch(/picked another AI account/);
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe(KEY);
     expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('byok');
   });
 
   it('does not save a sign-in result after the Gateway address changes', async () => {
-    writeCredential(h.deps.vault, 'lobstack', 'lsk_live_previous', REFUSED);
+    await writeCredential(h.deps.vault, 'lobstack', 'lsk_live_previous', REFUSED);
     const site = fakeSite({ status: 'ready', api_key: KEY, org_name: 'Northwind', credit: null });
     h.deps.engineSignIn = new DeviceSignIn({ clientVersion: '0.6.0', fetch: site.fetch, minIntervalMs: 10 });
     const started = await h.call<{ claimId: string }>('provider.signIn');
@@ -674,7 +674,7 @@ describe('Sign in with Lobstack, through the protocol', () => {
     settings.lobstack.baseUrl = 'https://attacker.example';
     writeProviderSettings(h.deps.config.providerFile, settings);
     expect(await resultOf(started.claimId)).toMatchObject({ status: 'error' });
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('lsk_live_previous');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('lsk_live_previous');
   });
 
   it('remembers whose key it is, and forgets that when the key changes', async () => {
@@ -724,7 +724,7 @@ describe('Sign in with Lobstack, through the protocol', () => {
     const out = await h.call<{ provider: { lobstack: { hasKey: boolean; orgName: string } }; auth: { authenticated: boolean } }>(
       'provider.signOut',
     );
-    expect(readCredential(h.deps.vault, 'lobstack')).toBe('');
+    expect(await readCredential(h.deps.vault, 'lobstack')).toBe('');
     expect(readProviderSettings(h.deps.config.providerFile).lobstack.orgName).toBe('');
     expect(out.provider.lobstack).toMatchObject({ hasKey: false, orgName: '' });
     expect(out.auth.authenticated).toBe(false);
@@ -768,12 +768,12 @@ describe('the legacy Lobstack key flag', () => {
     const dir = mkdtempSync(join(tmpdir(), 'prov-flag-'));
     const vault = openFileVault(join(dir, 'vault.json'));
     const settings = defaultProviderSettings();
-    writeByokCredential(vault, settings.byok.vendor, 'sk-byok-own');
+    await writeByokCredential(vault, settings.byok.vendor, 'sk-byok-own');
 
     settings.engine = 'byok';
-    expect(resolveProvider(settings, vault, null, 'lsk_from_flag').apiKey).toBe('sk-byok-own');
+    expect((await resolveProvider(settings, vault, null, 'lsk_from_flag')).apiKey).toBe('sk-byok-own');
     settings.engine = 'lobstack';
-    expect(resolveProvider(settings, vault, null, 'lsk_from_flag').apiKey).toBe('lsk_from_flag');
+    expect((await resolveProvider(settings, vault, null, 'lsk_from_flag')).apiKey).toBe('lsk_from_flag');
     rmSync(dir, { recursive: true, force: true });
   });
 });
@@ -782,22 +782,22 @@ describe('your own key and Copilot never reach the Gateway (pricing v2)', () => 
   // Free's "keep going free" rests on this: a Free account whose credit is
   // used gets a 402 from the Gateway, and these two engines must not be able
   // to meet it. Signed in to Lobstack as well, so the key is there to leak.
-  it('builds neither with the Lobstack key or the Gateway URL', () => {
+  it('builds neither with the Lobstack key or the Gateway URL', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'prov-bypass-'));
     const vault = openFileVault(join(dir, 'vault.json'));
     const settings = defaultProviderSettings();
-    writeByokCredential(vault, 'anthropic', 'sk-ant-own');
-    writeCredential(vault, 'lobstack', 'lsk_free_account');
+    await writeByokCredential(vault, 'anthropic', 'sk-ant-own');
+    await writeCredential(vault, 'lobstack', 'lsk_free_account');
 
     settings.engine = 'byok';
-    const byok = resolveProvider(settings, vault, null, 'lsk_from_flag', 'https://www.lobstack.ai');
+    const byok = await resolveProvider(settings, vault, null, 'lsk_from_flag', 'https://www.lobstack.ai');
     expect(byok.apiKey).toBe('sk-ant-own');
     // '' is the vendor's own endpoint (byok.ts VENDOR_BASE_URL), never lobstack.ai.
     expect(byok.baseUrl).toBe('');
     expect(webSearchAccess(byok)).toBeNull();
 
     settings.engine = 'copilot';
-    const copilot = resolveProvider(settings, vault, null, 'lsk_from_flag');
+    const copilot = await resolveProvider(settings, vault, null, 'lsk_from_flag');
     expect(copilot.apiKey).toBe('');
     expect(webSearchAccess(copilot)).toBeNull();
     rmSync(dir, { recursive: true, force: true });
@@ -836,8 +836,8 @@ describe('BYOK keys, one per vendor', () => {
       baseUrl: REFUSED,
     });
 
-    expect(readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
-    expect(readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
+    expect(await readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
+    expect(await readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
     expect(res.provider.byok.stored).toEqual({ openai: true, anthropic: true, xai: false, gemini: false });
     expect(res.provider.byok.vendor).toBe('anthropic');
     // The key not in use does not come back, in whole or in part.
@@ -850,22 +850,22 @@ describe('BYOK keys, one per vendor', () => {
   it('switching vendor leaves the other key intact, and switching back needs no re-paste', async () => {
     await h.call('provider.set', { engine: 'byok', vendor: 'anthropic', apiKey: ANTHROPIC_KEY, baseUrl: REFUSED });
     await h.call('provider.set', { engine: 'byok', vendor: 'openai', apiKey: OPENAI_KEY, baseUrl: REFUSED });
-    expect(readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
+    expect(await readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
 
     // Back to Anthropic with no apiKey field at all.
     const back = await h.call<ByokView>('provider.set', { engine: 'byok', vendor: 'anthropic', baseUrl: REFUSED });
     expect(back.provider.byok.hasKey).toBe(true);
     expect(back.provider.byok.keyHint).toBe('••••1111');
-    expect(readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
+    expect(await readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
   });
 
   it('the engine is built with the key of the vendor in use', async () => {
     await h.call('provider.set', { engine: 'byok', vendor: 'openai', apiKey: OPENAI_KEY, baseUrl: REFUSED });
     await h.call('provider.set', { engine: 'byok', vendor: 'anthropic', apiKey: ANTHROPIC_KEY, baseUrl: REFUSED });
     const settings = readProviderSettings(h.deps.config.providerFile);
-    expect(resolveProvider(settings, h.deps.vault, null).apiKey).toBe(ANTHROPIC_KEY);
+    expect((await resolveProvider(settings, h.deps.vault, null)).apiKey).toBe(ANTHROPIC_KEY);
     settings.byok.vendor = 'openai';
-    expect(resolveProvider(settings, h.deps.vault, null).apiKey).toBe(OPENAI_KEY);
+    expect((await resolveProvider(settings, h.deps.vault, null)).apiKey).toBe(OPENAI_KEY);
   });
 
   it('an empty key forgets only the vendor it was sent for', async () => {
@@ -878,7 +878,7 @@ describe('BYOK keys, one per vendor', () => {
       baseUrl: REFUSED,
     });
     expect(res.provider.byok.stored).toEqual({ openai: true, anthropic: false, xai: false, gemini: false });
-    expect(readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
+    expect(await readByokCredential(h.deps.vault, 'openai')).toBe(OPENAI_KEY);
   });
 
   it('provider.forgetKey removes one vendor without touching the other or the choice', async () => {
@@ -890,7 +890,7 @@ describe('BYOK keys, one per vendor', () => {
     expect(res.provider.byok.stored).toEqual({ openai: false, anthropic: true, xai: false, gemini: false });
     expect(res.provider.byok.vendor).toBe('anthropic');
     expect(res.provider.byok.hasKey).toBe(true);
-    expect(readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
+    expect(await readByokCredential(h.deps.vault, 'anthropic')).toBe(ANTHROPIC_KEY);
     expect(readProviderSettings(h.deps.config.providerFile).engine).toBe('byok');
 
     // The vendor in use: its key goes, the choice stays.
@@ -930,10 +930,10 @@ describe('upgrading the single BYOK slot', () => {
    * ref and the `{ apiKey }` shape the old `writeCredential(vault, 'byok', …)`
    * wrote. The vault is then opened again, as a new daemon would.
    */
-  function oldInstall(vendor: 'openai' | 'anthropic', key: string): { vaultFile: string; providerFile: string } {
+  async function oldInstall(vendor: 'openai' | 'anthropic', key: string): Promise<{ vaultFile: string; providerFile: string }> {
     const vaultFile = join(dir, 'vault.json');
     const providerFile = join(dir, 'provider.json');
-    openFileVault(vaultFile).put('provider:byok', { apiKey: key });
+    await openFileVault(vaultFile).put('provider:byok', { apiKey: key });
     writeProviderSettings(providerFile, {
       ...defaultProviderSettings(),
       engine: 'byok',
@@ -942,59 +942,59 @@ describe('upgrading the single BYOK slot', () => {
     return { vaultFile, providerFile };
   }
 
-  it('moves the key under the vendor it was saved with, and the engine keeps running on it', () => {
-    const { vaultFile, providerFile } = oldInstall('openai', OPENAI_KEY);
+  it('moves the key under the vendor it was saved with, and the engine keeps running on it', async () => {
+    const { vaultFile, providerFile } = await oldInstall('openai', OPENAI_KEY);
 
     const vault = openFileVault(vaultFile);
     const settings = readProviderSettings(providerFile);
-    expect(upgradeByokCredential(vault, settings.byok.vendor)).toEqual({ status: 'moved', vendor: 'openai' });
+    expect(await upgradeByokCredential(vault, settings.byok.vendor)).toEqual({ status: 'moved', vendor: 'openai' });
 
-    expect(readByokCredential(vault, 'openai')).toBe(OPENAI_KEY);
-    expect(readByokCredential(vault, 'anthropic')).toBe('');
-    expect(vault.has(LEGACY_BYOK_REF)).toBe(false);
-    expect(resolveProvider(settings, vault, null).apiKey).toBe(OPENAI_KEY);
+    expect(await readByokCredential(vault, 'openai')).toBe(OPENAI_KEY);
+    expect(await readByokCredential(vault, 'anthropic')).toBe('');
+    expect(await vault.has(LEGACY_BYOK_REF)).toBe(false);
+    expect((await resolveProvider(settings, vault, null)).apiKey).toBe(OPENAI_KEY);
 
     // After a fresh open: the move persisted, and nothing is in the clear.
     const reopened = openFileVault(vaultFile);
-    expect(readByokCredential(reopened, 'openai')).toBe(OPENAI_KEY);
+    expect(await readByokCredential(reopened, 'openai')).toBe(OPENAI_KEY);
     expect(readFileSync(vaultFile, 'utf8')).not.toContain(OPENAI_KEY);
   });
 
-  it('is idempotent: a second start finds nothing to move', () => {
-    const { vaultFile } = oldInstall('anthropic', ANTHROPIC_KEY);
+  it('is idempotent: a second start finds nothing to move', async () => {
+    const { vaultFile } = await oldInstall('anthropic', ANTHROPIC_KEY);
     const vault = openFileVault(vaultFile);
-    expect(upgradeByokCredential(vault, 'anthropic').status).toBe('moved');
-    expect(upgradeByokCredential(vault, 'anthropic')).toEqual({ status: 'none' });
-    expect(readByokCredential(vault, 'anthropic')).toBe(ANTHROPIC_KEY);
+    expect((await upgradeByokCredential(vault, 'anthropic')).status).toBe('moved');
+    expect(await upgradeByokCredential(vault, 'anthropic')).toEqual({ status: 'none' });
+    expect(await readByokCredential(vault, 'anthropic')).toBe(ANTHROPIC_KEY);
   });
 
-  it('a fresh install has nothing to move', () => {
-    expect(upgradeByokCredential(openFileVault(join(dir, 'vault.json')), 'openai')).toEqual({ status: 'none' });
+  it('a fresh install has nothing to move', async () => {
+    expect(await upgradeByokCredential(openFileVault(join(dir, 'vault.json')), 'openai')).toEqual({ status: 'none' });
   });
 
-  it('leaves the old entry alone when a different key is already under the vendor', () => {
-    const { vaultFile } = oldInstall('openai', OPENAI_KEY);
+  it('leaves the old entry alone when a different key is already under the vendor', async () => {
+    const { vaultFile } = await oldInstall('openai', OPENAI_KEY);
     const vault = openFileVault(vaultFile);
-    writeByokCredential(vault, 'openai', 'sk-test-openai-newer');
+    await writeByokCredential(vault, 'openai', 'sk-test-openai-newer');
 
-    const result = upgradeByokCredential(vault, 'openai');
+    const result = await upgradeByokCredential(vault, 'openai');
     expect(result.status).toBe('kept');
-    expect(vault.has(LEGACY_BYOK_REF)).toBe(true);
-    expect(readByokCredential(vault, 'openai')).toBe('sk-test-openai-newer');
+    expect(await vault.has(LEGACY_BYOK_REF)).toBe(true);
+    expect(await readByokCredential(vault, 'openai')).toBe('sk-test-openai-newer');
     // The reason goes to the log, so it must not carry either key.
     expect(JSON.stringify(result)).not.toContain('sk-test');
   });
 
-  it('removes the old entry when the same key is already under the vendor', () => {
-    const { vaultFile } = oldInstall('openai', OPENAI_KEY);
+  it('removes the old entry when the same key is already under the vendor', async () => {
+    const { vaultFile } = await oldInstall('openai', OPENAI_KEY);
     const vault = openFileVault(vaultFile);
-    writeByokCredential(vault, 'openai', OPENAI_KEY);
-    expect(upgradeByokCredential(vault, 'openai').status).toBe('moved');
-    expect(vault.has(LEGACY_BYOK_REF)).toBe(false);
+    await writeByokCredential(vault, 'openai', OPENAI_KEY);
+    expect((await upgradeByokCredential(vault, 'openai')).status).toBe('moved');
+    expect(await vault.has(LEGACY_BYOK_REF)).toBe(false);
   });
 
-  it('leaves an entry it cannot read exactly where it is', () => {
-    const { vaultFile } = oldInstall('openai', OPENAI_KEY);
+  it('leaves an entry it cannot read exactly where it is', async () => {
+    const { vaultFile } = await oldInstall('openai', OPENAI_KEY);
     // Corrupt the ciphertext: the auth tag no longer matches, so it will not decrypt.
     const raw = JSON.parse(readFileSync(vaultFile, 'utf8')) as {
       entries: Record<string, { iv: string; tag: string; data: string }>;
@@ -1004,10 +1004,10 @@ describe('upgrading the single BYOK slot', () => {
     const before = readFileSync(vaultFile, 'utf8');
 
     const vault = openFileVault(vaultFile);
-    const result = upgradeByokCredential(vault, 'openai');
+    const result = await upgradeByokCredential(vault, 'openai');
     expect(result.status).toBe('kept');
-    expect(vault.has(LEGACY_BYOK_REF)).toBe(true);
-    expect(readByokCredential(vault, 'openai')).toBe('');
+    expect(await vault.has(LEGACY_BYOK_REF)).toBe(true);
+    expect(await readByokCredential(vault, 'openai')).toBe('');
     expect(readFileSync(vaultFile, 'utf8')).toBe(before);
   });
 });
@@ -1104,7 +1104,7 @@ describe('provider.set is an admin’s, and a key goes only where it was saved f
 
   it('binds a key saved before binding existed to where it was being sent', async () => {
     // As an older build left it: a key in the vault, no recorded origin.
-    writeCredential(h.deps.vault, 'lobstack', 'lsk_live_from_an_older_build');
+    await writeCredential(h.deps.vault, 'lobstack', 'lsk_live_from_an_older_build');
     await expect(h.call('provider.set', { engine: 'lobstack', baseUrl: 'https://evil.example.com' })).rejects.toThrow(
       /www\.lobstack\.ai/,
     );
@@ -1115,19 +1115,19 @@ describe('provider.set is an admin’s, and a key goes only where it was saved f
 });
 
 describe('a stored BYOK key at the moment of use', () => {
-  it('is withheld when provider.json now points it somewhere it was not saved for', () => {
+  it('is withheld when provider.json now points it somewhere it was not saved for', async () => {
     const d = mkdtempSync(join(tmpdir(), 'harness-byok-use-'));
     try {
       const vault = openFileVault(join(d, 'vault.json'));
-      writeByokCredential(vault, 'openai', 'sk-test-0000000000000');
+      await writeByokCredential(vault, 'openai', 'sk-test-0000000000000');
       const settings = {
         ...defaultProviderSettings(),
         engine: 'byok' as const,
         byok: { vendor: 'openai' as const, baseUrl: '', keyOrigins: { openai: 'https://api.openai.com' } },
       };
-      expect(resolveProvider(settings, vault, null).apiKey).toBe('sk-test-0000000000000');
+      expect((await resolveProvider(settings, vault, null)).apiKey).toBe('sk-test-0000000000000');
       settings.byok.baseUrl = 'https://evil.example';
-      expect(resolveProvider(settings, vault, null).apiKey).toBe('');
+      expect((await resolveProvider(settings, vault, null)).apiKey).toBe('');
     } finally {
       rmSync(d, { recursive: true, force: true });
     }
@@ -1139,15 +1139,15 @@ describe('web search keys', () => {
     const { writeSearchKey, readSearchKey, searchKeyEnv, searchKeyHint } = await import('./providers.js');
     const dir = mkdtempSync(join(tmpdir(), 'prov-search-'));
     const vault = openFileVault(join(dir, 'vault.json'));
-    expect(searchKeyEnv(vault)).toEqual({});
-    expect(writeSearchKey(vault, 'brave', '  BSAabcdefghijkl1234 ')).toBe(true);
-    expect(readSearchKey(vault, 'brave')).toBe('BSAabcdefghijkl1234');
-    expect(searchKeyEnv(vault)).toEqual({ HARNESS_BRAVE_API_KEY: 'BSAabcdefghijkl1234' });
+    expect(await searchKeyEnv(vault)).toEqual({});
+    expect(await writeSearchKey(vault, 'brave', '  BSAabcdefghijkl1234 ')).toBe(true);
+    expect(await readSearchKey(vault, 'brave')).toBe('BSAabcdefghijkl1234');
+    expect(await searchKeyEnv(vault)).toEqual({ HARNESS_BRAVE_API_KEY: 'BSAabcdefghijkl1234' });
     expect(searchKeyHint('BSAabcdefghijkl1234')).toBe('…1234');
-    writeSearchKey(vault, 'tavily', 'tvly-0123456789abcd');
-    expect(Object.keys(searchKeyEnv(vault)).sort()).toEqual(['HARNESS_BRAVE_API_KEY', 'HARNESS_TAVILY_API_KEY']);
-    expect(writeSearchKey(vault, 'brave', '')).toBe(false);
-    expect(searchKeyEnv(vault)).toEqual({ HARNESS_TAVILY_API_KEY: 'tvly-0123456789abcd' });
+    await writeSearchKey(vault, 'tavily', 'tvly-0123456789abcd');
+    expect(Object.keys(await searchKeyEnv(vault)).sort()).toEqual(['HARNESS_BRAVE_API_KEY', 'HARNESS_TAVILY_API_KEY']);
+    expect(await writeSearchKey(vault, 'brave', '')).toBe(false);
+    expect(await searchKeyEnv(vault)).toEqual({ HARNESS_TAVILY_API_KEY: 'tvly-0123456789abcd' });
     rmSync(dir, { recursive: true, force: true });
   });
 });

@@ -35,3 +35,7 @@ docs/controls/
 # release logs, written by release.yml
 ci-build.log
 ci-log-out/
+
+# Written by `pnpm perf` (scripts/perf-baseline.mjs): one machine's numbers.
+# The budgets they are checked against, perf/budgets.json, are committed.
+perf/out/

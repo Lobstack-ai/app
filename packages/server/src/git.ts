@@ -4,6 +4,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import { ErrorCodes, ProtocolError, type Id, type Repo } from '@harness/core';
 import type { Store } from '@harness/store';
+import type { MaybePromise } from './serial.js';
 
 /**
  * Git, and the worktree a thread works in.
@@ -429,7 +430,7 @@ export class RepoManager {
     private readonly store: Store,
     private readonly reposDir: string,
     /** Resolves a vault key to a token. Injected so this file never reads the vault. */
-    private readonly secretFor: (key: string) => string | null,
+    private readonly secretFor: (key: string) => MaybePromise<string | null>,
   ) {}
 
   /** `<dataDir>/repos/<id>` — the repository's whole world. */
@@ -508,7 +509,7 @@ export class RepoManager {
     if (repo.kind === 'local') return this.readyLocal(repo);
 
     this.store.repos.setState(repoId, 'cloning');
-    const token = repo.credentialKey ? this.secretFor(repo.credentialKey) : null;
+    const token = repo.credentialKey ? await this.secretFor(repo.credentialKey) : null;
     const remote = authedRemote(repo.remoteUrl, token);
     const gitDir = this.gitDirFor(repoId);
 

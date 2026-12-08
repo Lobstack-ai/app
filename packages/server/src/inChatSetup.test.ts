@@ -113,7 +113,7 @@ describe('request_connector: three outcomes', () => {
   it('in the workspace, not this agent’s: "Give Ledger access to Stripe", and a yes ticks it', async () => {
     const w = world();
     const vault = memoryVault();
-    vault.put('v:stripe', { apiKey: SECRET });
+    await vault.put('v:stripe', { apiKey: SECRET });
     const stripe = w.store.connectors.create({ kind: 'stripe', label: 'Stripe', transport: 'stdio', config: { account: SECRET }, credentialRef: 'v:stripe' });
     const args = { service: 'stripe', reason: 'To check this week’s payouts.' };
     expect(w.tool.targetFor!(args)).toBe(`request_connector:grant:${resolveService('Stripe').kind}`);
@@ -145,7 +145,7 @@ describe('request_connector: three outcomes', () => {
 
     /* What the window does: connector.add with the person's key, straight to the vault. */
     const vault = memoryVault();
-    vault.put('v:linear', { apiKey: SECRET });
+    await vault.put('v:linear', { apiKey: SECRET });
     const linear = w.store.connectors.create({ kind: LINEAR, label: 'Linear', transport: 'http', config: {}, credentialRef: 'v:linear' });
     const out = await w.tool.handler(args);
     expect(out).toMatchObject({ ok: true, app: 'Linear' });
@@ -345,7 +345,7 @@ describe('a yes on the card carries the run on', () => {
     expect(h.prompts[0]).toMatch(/Apps and skills: an app you do not have/);
 
     /* The window: connector.add with the key (to the vault), then the yes. */
-    h.vault.put('v:lin', { apiKey: SECRET });
+    await h.vault.put('v:lin', { apiKey: SECRET });
     const linear = h.store.connectors.create({ kind: LINEAR, label: 'Linear', transport: 'http', config: {}, credentialRef: 'v:lin' });
     await dispatch('approval.decide', { approvalId: c!.id, decision: 'approve_once' }, h.deps);
     await h.orchestrator.waitFor(started.runId);

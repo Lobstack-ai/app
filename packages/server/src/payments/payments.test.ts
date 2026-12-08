@@ -230,13 +230,13 @@ async function call(name: string, args: Record<string, unknown>): Promise<{ poli
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   __clearHeld();
   store = openStore({ file: ':memory:', workspaceName: 'Acme' });
   store.workspace.update({ labsPayments: true });
   botId = store.bots.create({ name: 'Buyer', role: 'ops', systemPrompt: '', approvalPolicy: 'auto' }).id;
   payments = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch });
-  const w = payments.create(botId);
+  const w = await payments.create(botId);
   walletAddress = w.address.toLowerCase();
   chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0, lag: false };
   sellerPrice = 50_000n;
@@ -249,10 +249,10 @@ describe('a bot wallet', () => {
     const vault = memoryVault();
     const s = new PaymentService(store, vault, { fetchImpl: fakeFetch });
     const other = store.bots.create({ name: 'Other', role: 'ops', systemPrompt: '', approvalPolicy: 'auto' }).id;
-    const w = s.create(other);
-    expect(vault.get(`wallet:${other}:${MONAD_TESTNET.id}`).privateKey).toMatch(/^0x[0-9a-f]{64}$/);
-    expect(JSON.stringify(store.payments.wallet(other, MONAD_TESTNET.id))).not.toContain(vault.get(`wallet:${other}:${MONAD_TESTNET.id}`).privateKey);
-    expect(s.create(other).address).toBe(w.address);
+    const w = await s.create(other);
+    expect((await vault.get(`wallet:${other}:${MONAD_TESTNET.id}`)).privateKey).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(JSON.stringify(store.payments.wallet(other, MONAD_TESTNET.id))).not.toContain((await vault.get(`wallet:${other}:${MONAD_TESTNET.id}`)).privateKey);
+    expect((await s.create(other)).address).toBe(w.address);
     const status = (await tool('wallet_status').handler({})) as { address: string; balances: { USDC: string } };
     expect(status.address.toLowerCase()).toBe(walletAddress);
     expect(status.balances.USDC).toBe('2');

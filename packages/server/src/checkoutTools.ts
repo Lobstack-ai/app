@@ -336,14 +336,14 @@ export function buildCheckoutTools(ctx: Ctx): LocalToolSpec[] {
     let values: string[] = [];
     let answer: { ok: boolean; text: string; host: string | null } | null;
     if (kind === 'card') {
-      const card = ctx.credentials.cardSecret(id);
-      /* Taken whatever happens next: a security code is for this one fill. */
+      /* Taken whatever happens next: a security code is for this one fill. Before the vault is asked, so a read that fails cannot leave it held. */
       const cvc = ctx.credentials.takeCvc(ctx.botId, target);
+      const card = await ctx.credentials.cardSecret(id);
       if (!card) return { ok: false, error: 'This card cannot be read any more. Ask the person to add it again in Settings › Passwords & keys.' };
       values = [card.number, card.cardholder, card.postcode, cvc ?? ''];
       answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, page: approved.page, amount: approved.pageAmount, card: { ...card, cvc } });
     } else {
-      const bank = ctx.credentials.bankSecret(id);
+      const bank = await ctx.credentials.bankSecret(id);
       if (!bank) return { ok: false, error: 'This bank account cannot be read any more. Ask the person to add it again in Settings › Passwords & keys.' };
       values = [bank.holder, bank.routing, bank.account, bank.iban, bank.swift];
       answer = await ctx.hub.fillPayment(ctx.botId, { host: approved.merchant, page: approved.page, amount: approved.pageAmount, bank });

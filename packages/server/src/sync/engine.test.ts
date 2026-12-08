@@ -226,7 +226,7 @@ describe('share, add, edit, pull', () => {
 
   it('says what is missing on this computer, and never installs a custom connector by itself', async () => {
     const { maaz, maazWs } = await sharedPair();
-    const view = maaz.sync.view(maazWs);
+    const view = await maaz.sync.view(maazWs);
     expect(view.shared?.team.name).toBe('Lobstack Eng');
     expect(view.shared?.role).toBe('member');
     expect(view.needs).toContain('Coder needs GitHub: connect yours');
@@ -256,7 +256,7 @@ describe('share, add, edit, pull', () => {
 
     await brandon.sync.syncNow('ws1');
     expect(bot(brandon, 'ws1', 'Coder')!.systemPrompt).toBe('You review code, kindly.');
-    const info = brandon.sync.view('ws1').items[`bot:${bot(brandon, 'ws1', 'Coder')!.id}`]!;
+    const info = (await brandon.sync.view('ws1')).items[`bot:${bot(brandon, 'ws1', 'Coder')!.id}`]!;
     expect(info.editedBy).toBe('Maaz');
     expect(info.version).toBe(2);
     expect(info.waiting).toBe(false);
@@ -279,13 +279,13 @@ describe('share, add, edit, pull', () => {
       seen.push(maaz.sync.delayFor(maazWs));
     }
     expect(seen).toEqual([...BACKOFF_MS, BACKOFF_MS[4]]);
-    expect(maaz.sync.view(maazWs).shared?.problem).toMatch(/^Offline\./);
+    expect((await maaz.sync.view(maazWs)).shared?.problem).toMatch(/^Offline\./);
     fake.offline = false;
     maaz.timers.splice(0);
     maaz.sync.touch(maazWs);
     await maaz.runTimers();
     expect(maaz.sync.failures(maazWs)).toBe(0);
-    expect(maaz.sync.view(maazWs).shared?.problem).toBeNull();
+    expect((await maaz.sync.view(maazWs)).shared?.problem).toBeNull();
   });
 });
 
@@ -451,13 +451,13 @@ describe('offline, stopped, never shared', () => {
     fake.offline = true;
     maaz.ws(maazWs).store.bots.update(bot(maaz, maazWs, 'Coder')!.id, { role: 'reviews and ships' });
     await expect(maaz.sync.syncNow(maazWs)).rejects.toThrow();
-    expect(maaz.sync.view(maazWs).shared?.waiting).toBe(1);
+    expect((await maaz.sync.view(maazWs)).shared?.waiting).toBe(1);
 
     const again = maaz.restart();
-    expect(again.sync.view(maazWs).shared?.waiting).toBe(1);
+    expect((await again.sync.view(maazWs)).shared?.waiting).toBe(1);
     fake.offline = false;
     await again.sync.syncNow(maazWs);
-    expect(again.sync.view(maazWs).shared?.waiting).toBe(0);
+    expect((await again.sync.view(maazWs)).shared?.waiting).toBe(0);
     expect(fake.items(sharedId).find((i) => i.data.name === 'Coder')!.data.role).toBe('reviews and ships');
   });
 
@@ -465,7 +465,7 @@ describe('offline, stopped, never shared', () => {
     const { fake, brandon, maaz, maazWs, sharedId } = await sharedPair();
     await brandon.sync.stopSharing('ws1');
     expect(fake.workspaces().find((w) => w.id === sharedId)!.stoppedAt).not.toBeNull();
-    expect(brandon.sync.view('ws1').shared).toBeNull();
+    expect((await brandon.sync.view('ws1')).shared).toBeNull();
 
     const before = fake.requests.length;
     const view = await maaz.sync.syncNow(maazWs);
@@ -479,7 +479,7 @@ describe('offline, stopped, never shared', () => {
   it('leaving keeps the copy here and hides it from the list', async () => {
     const { maaz, maazWs } = await sharedPair();
     await maaz.sync.leave(maazWs);
-    expect(maaz.sync.view(maazWs).shared).toBeNull();
+    expect((await maaz.sync.view(maazWs)).shared).toBeNull();
     expect(bot(maaz, maazWs, 'Coder')).toBeDefined();
     expect(await maaz.sync.available()).toHaveLength(0);
   });
@@ -494,7 +494,7 @@ describe('offline, stopped, never shared', () => {
     solo.sync.saved('ws1');
     await solo.runTimers();
     expect(fake.requests).toHaveLength(0);
-    expect(solo.sync.view('ws1').shared).toBeNull();
+    expect((await solo.sync.view('ws1')).shared).toBeNull();
   });
 
   it('signed out, a shared workspace makes no request and says why', async () => {
@@ -504,7 +504,7 @@ describe('offline, stopped, never shared', () => {
     maaz.sync.touch(maazWs);
     await maaz.runTimers();
     expect(fake.requests.length).toBe(before);
-    expect(maaz.sync.view(maazWs).shared?.problem).toBe('Log In with Lobstack to keep Engineering in step.');
+    expect((await maaz.sync.view(maazWs)).shared?.problem).toBe('Log In with Lobstack to keep Engineering in step.');
   });
 
   it('a viewer receives changes and never pushes', async () => {
@@ -527,7 +527,7 @@ describe('history and restore', () => {
     await maaz.sync.syncNow(maazWs);
     maaz.ws(maazWs).store.bots.update(coder.id, { systemPrompt: 'Third.' });
     await maaz.sync.syncNow(maazWs);
-    const itemId = maaz.sync.view(maazWs).items[`bot:${coder.id}`]!.itemId;
+    const itemId = (await maaz.sync.view(maazWs)).items[`bot:${coder.id}`]!.itemId;
     const history = await maaz.sync.history(maazWs, itemId);
     expect(history.map((v) => [v.version, v.editedBy])).toEqual([
       [3, 'Maaz'],

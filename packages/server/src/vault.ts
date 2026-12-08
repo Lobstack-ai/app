@@ -17,6 +17,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import type { VaultKeyCandidate } from './launchSecrets.js';
 import { log } from './logger.js';
+import { serialQueue, type SerialQueue } from './serial.js';
 
 /**
  * Secret storage.
@@ -64,14 +65,33 @@ const secretValues = (record: Record<string, string>, opts?: VaultFieldOptions):
     .filter(([k]) => !opts?.plain?.includes(k))
     .map(([, v]) => v);
 
+/**
+ * THE INTERFACE IS ASYNCHRONOUS (2026-12-07)
+ *
+ * Every method returns a promise. Nothing about the file vault needs that: it
+ * is here so the vault can later sit behind a broker in the desktop shell
+ * (the next step of the vault hardening work), where a read is a round trip to another
+ * process and may wait for the person, without touching the callers again.
+ *
+ * What an implementation must keep, because callers rely on it:
+ *
+ *  - Calls take effect in the order they were made. A `get` made after a
+ *    `put` sees that `put`, whether or not the `put` was awaited first.
+ *  - A failed write rejects, and leaves the entry as it was before.
+ *  - A `get` never rejects for a missing or undecryptable entry: it resolves
+ *    to an empty object.
+ *
+ * A read-then-write (`get`, change, `put`) is NOT atomic across its awaits.
+ * A caller that does one and can be entered twice must keep its own order.
+ */
 export interface SecretVault {
   /** Store a set of secrets under a reference. Overwrites. */
-  put(ref: string, secrets: Record<string, string>, opts?: VaultFieldOptions): void;
-  /** Read secrets back. Returns an empty object when the ref is unknown. */
-  get(ref: string, opts?: VaultFieldOptions): Record<string, string>;
+  put(ref: string, secrets: Record<string, string>, opts?: VaultFieldOptions): Promise<void>;
+  /** Read secrets back. Resolves to an empty object when the ref is unknown. */
+  get(ref: string, opts?: VaultFieldOptions): Promise<Record<string, string>>;
   /** Forget a reference entirely. */
-  remove(ref: string): void;
-  has(ref: string): boolean;
+  remove(ref: string): Promise<void>;
+  has(ref: string): Promise<boolean>;
   /**
    * Where the key that encrypts this vault lives, for Settings to state
    * honestly. Absent on an in-memory vault.
@@ -79,6 +99,31 @@ export interface SecretVault {
   readonly keySource?: VaultKeySource;
   /** Entries no key this daemon holds can open. Zero on a healthy install. */
   readonly unreadable?: number;
+}
+
+const updateQueues = new WeakMap<SecretVault, SerialQueue>();
+
+/**
+ * Read an entry, decide, and write it back, with no other such update of this
+ * vault in between.
+ *
+ * For the entries more than one thing rewrites in part: a connector's ref
+ * holds its token and its sign-in record, and Settings, a finished sign-in and
+ * the background token refresh each read it, change their own field and write
+ * the whole entry. Before the interface was asynchronous each of those was one
+ * uninterrupted step. Run through here they still take turns. A plain `put`
+ * that replaces an entry whole does not need this.
+ *
+ * Not re-entrant: a task must not call `vaultUpdate` on the same vault and
+ * wait for it.
+ */
+export function vaultUpdate<T>(vault: SecretVault, task: () => Promise<T>): Promise<T> {
+  let queue = updateQueues.get(vault);
+  if (!queue) {
+    queue = serialQueue();
+    updateQueues.set(vault, queue);
+  }
+  return queue(task);
 }
 
 /**
@@ -405,13 +450,28 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
     }
   }
 
+  /*
+   * ONE WRITER AT A TIME
+   *
+   * Each method below is an `async` function with no `await` inside it, so its
+   * whole body -- change the entry in memory, write the file, roll back if the
+   * write failed -- runs to the end inside the call, before the promise is
+   * even returned. Two `put`s started together cannot interleave, a `get`
+   * cannot see an entry whose write is still in flight, and the file is
+   * replaced by rename, so it is the old vault or the new one at every
+   * instant. The promise only carries the result (or the error) back.
+   *
+   * Do not add an `await` to these bodies without adding a queue in front of
+   * them: the rollback restores `before`, which is only right while nothing
+   * else can write between the change and the failure.
+   */
   return {
     keySource,
     get unreadable() {
       return unreadable;
     },
 
-    put(ref, secrets, opts) {
+    async put(ref, secrets, opts) {
       // Every stored value becomes redactable. This is the only place secrets
       // enter the process from the outside, so it is the only place that has
       // to remember them.
@@ -428,7 +488,7 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
       reported.delete(ref);
     },
 
-    get(ref, opts) {
+    async get(ref, opts) {
       const entry = file.entries[ref];
       if (!entry) return {};
       // A failed tag returns {} rather than throwing, so the connector reports
@@ -442,7 +502,7 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
       return record;
     },
 
-    remove(ref) {
+    async remove(ref) {
       if (!(ref in file.entries)) return;
       const before = file.entries[ref]!;
       delete file.entries[ref];
@@ -454,7 +514,7 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
       }
     },
 
-    has(ref) {
+    async has(ref) {
       return Object.prototype.hasOwnProperty.call(file.entries, ref);
     },
   };
@@ -463,14 +523,15 @@ export function openFileVault(vaultFile: string, opts: OpenVaultOptions = {}): S
 /** Non-persistent vault for tests. */
 export function memoryVault(): SecretVault {
   const map = new Map<string, Record<string, string>>();
+  // As in the file vault: no `await` inside, so each call is applied when it is made.
   return {
-    put: (ref, s, opts) => {
+    put: async (ref, s, opts) => {
       for (const value of secretValues(s, opts)) rememberSecretForRedaction(value);
       map.set(ref, { ...s });
     },
-    get: (ref) => ({ ...(map.get(ref) ?? {}) }),
-    remove: (ref) => void map.delete(ref),
-    has: (ref) => map.has(ref),
+    get: async (ref) => ({ ...(map.get(ref) ?? {}) }),
+    remove: async (ref) => void map.delete(ref),
+    has: async (ref) => map.has(ref),
   };
 }
 

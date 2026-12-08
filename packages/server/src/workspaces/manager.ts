@@ -62,6 +62,7 @@ import { Scheduler } from '../routines.js';
 import type { TriggerToolHost } from '../triggers/tools.js';
 import { seedIfEmpty } from '../seed.js';
 import type { SecretVault } from '../vault.js';
+import type { MaybePromise } from '../serial.js';
 import { PaymentService } from '../payments/service.js';
 import type { AgentRuntime } from '@harness/core';
 import { WorkspaceRegistry, type WorkspaceProblem } from './registry.js';
@@ -120,9 +121,9 @@ export interface WorkspaceManagerOptions {
   /** Where each workspace's bots make triggers (`create_trigger`). */
   triggerTools?: (ws: { id: string; store: Store; bus: EventBus }) => TriggerToolHost | null;
   /** The Gateway search for the built-in web tools, read at each run. See Orchestrator. */
-  webSearch?: () => { url: string; apiKey: string } | null;
+  webSearch?: () => MaybePromise<{ url: string; apiKey: string } | null>;
   /** The browser server's search keys and human-check socket, read at each run (main.ts). */
-  browserEnv?: () => Record<string, string>;
+  browserEnv?: () => MaybePromise<Record<string, string>>;
   /** The PDF and PNG renderer, one for the whole daemon. See Orchestrator. */
   renderer?: Renderer | null;
   /** The person's own memory, one for the whole install. See Orchestrator. */
@@ -394,7 +395,7 @@ export class WorkspaceManager {
     }
 
     for (const connector of handle.store.connectors.list()) {
-      if (connector.credentialRef) this.opts.vault.remove(connector.credentialRef);
+      if (connector.credentialRef) await this.opts.vault.remove(connector.credentialRef);
     }
 
     const wasActive = id === this.activeIdValue;
@@ -505,8 +506,8 @@ export class WorkspaceManager {
      * workspace appearing in another's file tree would be the same class of
      * mistake the one-file-per-workspace design exists to prevent.
      */
-    const repos = new RepoManager(store, join(registry.dir(id), 'repos'), (key) => {
-      const secrets = this.opts.vault.get(key);
+    const repos = new RepoManager(store, join(registry.dir(id), 'repos'), async (key) => {
+      const secrets = await this.opts.vault.get(key);
       return secrets.token ?? null;
     });
     /* Made after the orchestrator, which it needs; a bot's run_routine reaches it through this. */

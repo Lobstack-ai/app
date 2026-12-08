@@ -23,11 +23,11 @@ afterEach(() => {
 const vaultFile = (): string => join(dir, 'vault.json');
 
 describe('the vault key', () => {
-  it('uses a key file when the shell supplies nothing', () => {
+  it('uses a key file when the shell supplies nothing', async () => {
     const vault = openFileVault(vaultFile());
-    vault.put('c1', { token: 'abcdefghijklmnop' });
+    await vault.put('c1', { token: 'abcdefghijklmnop' });
     expect(existsSync(join(dir, 'vault.key'))).toBe(true);
-    expect(openFileVault(vaultFile()).get('c1')).toEqual({ token: 'abcdefghijklmnop' });
+    expect(await openFileVault(vaultFile()).get('c1')).toEqual({ token: 'abcdefghijklmnop' });
   });
 
   /*
@@ -37,24 +37,24 @@ describe('the vault key', () => {
    * copied home directory, a backup or a synced folder carries the ciphertext
    * and nothing that can open it.
    */
-  it('encrypts with the shell-supplied key, and leaves no key on disk', () => {
+  it('encrypts with the shell-supplied key, and leaves no key on disk', async () => {
     const key = randomBytes(32).toString('base64');
     process.env[KEY_ENV] = key;
 
     const vault = openFileVault(vaultFile());
-    vault.put('c1', { token: 'sk-notarealcredential-000' });
+    await vault.put('c1', { token: 'sk-notarealcredential-000' });
 
     expect(existsSync(join(dir, 'vault.key'))).toBe(false);
     const onDisk = readFileSync(vaultFile(), 'utf8');
     expect(onDisk).not.toContain('notarealcredential');
 
     // The same key opens it again...
-    expect(openFileVault(vaultFile()).get('c1')).toEqual({ token: 'sk-notarealcredential-000' });
+    expect(await openFileVault(vaultFile()).get('c1')).toEqual({ token: 'sk-notarealcredential-000' });
 
     // ...and a different one does not. A failed auth tag returns nothing
     // rather than throwing, so a tampered or foreign vault degrades to empty.
     process.env[KEY_ENV] = randomBytes(32).toString('base64');
-    expect(openFileVault(vaultFile()).get('c1')).toEqual({});
+    expect(await openFileVault(vaultFile()).get('c1')).toEqual({});
   });
 
   it('refuses a key of the wrong length rather than falling back', () => {
@@ -64,16 +64,16 @@ describe('the vault key', () => {
     expect(() => openFileVault(vaultFile())).toThrow(/expected 32/);
   });
 
-  it('reads a vault written before the credential store existed', () => {
+  it('reads a vault written before the credential store existed', async () => {
     // What an upgrade looks like: a vault and a key file already on disk, and
     // the shell handing back that same key from the keychain it adopted it
     // into.
     const before = openFileVault(vaultFile());
-    before.put('c1', { token: 'github_pat_11ABCDEFGHIJKLMNOPQRST' });
+    await before.put('c1', { token: 'github_pat_11ABCDEFGHIJKLMNOPQRST' });
     const adopted = readFileSync(join(dir, 'vault.key'), 'utf8').trim();
 
     process.env[KEY_ENV] = adopted;
-    expect(openFileVault(vaultFile()).get('c1')).toEqual({
+    expect(await openFileVault(vaultFile()).get('c1')).toEqual({
       token: 'github_pat_11ABCDEFGHIJKLMNOPQRST',
     });
   });
@@ -113,9 +113,9 @@ function captureLog(): { warnings: Array<{ message: string; fields?: Record<stri
 }
 
 describe('vault entries v2', () => {
-  it('writes v2 with a key id and AAD, and keeps the file version an older build understands', () => {
+  it('writes v2 with a key id and AAD, and keeps the file version an older build understands', async () => {
     const key = randomBytes(32);
-    openFileVault(vaultFile(), { keys: [keychain(key)] }).put('connector:a', { token: 'sk-abcdefghijklmnop' });
+    await openFileVault(vaultFile(), { keys: [keychain(key)] }).put('connector:a', { token: 'sk-abcdefghijklmnop' });
     const file = onDisk();
     // 1, not 2: an older build discards a file whose version it does not know,
     // and would then overwrite it on its next write.
@@ -124,7 +124,7 @@ describe('vault entries v2', () => {
     expect(JSON.stringify(file)).not.toContain('abcdefghijklmnop');
   });
 
-  it('migrates v1 entries to v2 when it opens, and they still read', () => {
+  it('migrates v1 entries to v2 when it opens, and they still read', async () => {
     const key = randomBytes(32);
     writeFileSync(
       vaultFile(),
@@ -132,8 +132,8 @@ describe('vault entries v2', () => {
     );
     const vault = openFileVault(vaultFile(), { keys: [keychain(key)] });
     expect(onDisk().entries['connector:a']).toMatchObject({ v: 2, kid: keyId(key) });
-    expect(vault.get('connector:a')).toEqual({ token: 'ghp_v1secretvalue000' });
-    expect(openFileVault(vaultFile(), { keys: [keychain(key)] }).get('connector:a')).toEqual({ token: 'ghp_v1secretvalue000' });
+    expect(await vault.get('connector:a')).toEqual({ token: 'ghp_v1secretvalue000' });
+    expect(await openFileVault(vaultFile(), { keys: [keychain(key)] }).get('connector:a')).toEqual({ token: 'ghp_v1secretvalue000' });
   });
 
   /*
@@ -141,11 +141,11 @@ describe('vault entries v2', () => {
    * someone able to write the file could move one bot's wallet key under
    * another's ref. Now the move is detected and logged, and nothing is returned.
    */
-  it('detects an entry moved to another ref, returns nothing, and logs it as a security event', () => {
+  it('detects an entry moved to another ref, returns nothing, and logs it as a security event', async () => {
     const key = randomBytes(32);
     const vault = openFileVault(vaultFile(), { keys: [keychain(key)] });
-    vault.put('wallet:A', { privateKey: '0xaaaa' });
-    vault.put('wallet:B', { privateKey: '0xbbbb' });
+    await vault.put('wallet:A', { privateKey: '0xaaaa' });
+    await vault.put('wallet:B', { privateKey: '0xbbbb' });
     const file = onDisk();
     file.entries['wallet:B'] = file.entries['wallet:A']!;
     writeFileSync(vaultFile(), JSON.stringify(file));
@@ -153,8 +153,8 @@ describe('vault entries v2', () => {
     const logs = captureLog();
     try {
       const reopened = openFileVault(vaultFile(), { keys: [keychain(key)] });
-      expect(reopened.get('wallet:B')).toEqual({});
-      expect(reopened.get('wallet:A')).toEqual({ privateKey: '0xaaaa' });
+      expect(await reopened.get('wallet:B')).toEqual({});
+      expect(await reopened.get('wallet:A')).toEqual({ privateKey: '0xaaaa' });
       expect(reopened.unreadable).toBe(1);
       const event = logs.warnings.find((w) => w.fields?.event === 'security');
       expect(event?.fields).toMatchObject({ ref: 'wallet:B', format: 2 });
@@ -165,10 +165,10 @@ describe('vault entries v2', () => {
     }
   });
 
-  it('writes atomically: a write that fails leaves the old file, the old value, and no temp file', () => {
+  it('writes atomically: a write that fails leaves the old file, the old value, and no temp file', async () => {
     const key = randomBytes(32);
     const vault = openFileVault(vaultFile(), { keys: [keychain(key)] });
-    vault.put('c1', { token: 'first-value-000000' });
+    await vault.put('c1', { token: 'first-value-000000' });
     expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
 
     // A rename over a non-empty directory fails on every platform, after the
@@ -185,33 +185,33 @@ describe('vault entries v2', () => {
     const saved = readFileSync(vaultFile(), 'utf8');
     rmSync(vaultFile());
     mkdirSync(join(vaultFile(), 'child'), { recursive: true });
-    expect(() => vault.put('c1', { token: 'second-value-00000' })).toThrow();
-    expect(() => vault.put('c2', { token: 'another-value-0000' })).toThrow();
-    expect(vault.get('c1')).toEqual({ token: 'first-value-000000' });
-    expect(vault.has('c2')).toBe(false);
+    await expect(vault.put('c1', { token: 'second-value-00000' })).rejects.toThrow();
+    await expect(vault.put('c2', { token: 'another-value-0000' })).rejects.toThrow();
+    expect(await vault.get('c1')).toEqual({ token: 'first-value-000000' });
+    expect(await vault.has('c2')).toBe(false);
     rmSync(vaultFile(), { recursive: true });
     writeFileSync(vaultFile(), saved);
-    expect(openFileVault(vaultFile(), { keys: [keychain(key)] }).get('c1')).toEqual({ token: 'first-value-000000' });
+    expect(await openFileVault(vaultFile(), { keys: [keychain(key)] }).get('c1')).toEqual({ token: 'first-value-000000' });
   });
 
-  it('keeps an entry no key opens exactly as it was, rather than losing it', () => {
+  it('keeps an entry no key opens exactly as it was, rather than losing it', async () => {
     const stranger = randomBytes(32);
     const entry = v1Entry({ token: 'unknown-key-value' }, stranger);
     writeFileSync(vaultFile(), JSON.stringify({ version: 1, entries: { 'connector:x': entry } }));
     const logs = captureLog();
     try {
       const vault = openFileVault(vaultFile(), { keys: [keychain(randomBytes(32))] });
-      expect(vault.get('connector:x')).toEqual({});
+      expect(await vault.get('connector:x')).toEqual({});
       expect(onDisk().entries['connector:x']).toEqual(entry);
       // Once a key that opens it turns up, it is still there to read.
-      expect(openFileVault(vaultFile(), { keys: [keychain(stranger)] }).get('connector:x')).toEqual({ token: 'unknown-key-value' });
+      expect(await openFileVault(vaultFile(), { keys: [keychain(stranger)] }).get('connector:x')).toEqual({ token: 'unknown-key-value' });
     } finally {
       logs.restore();
     }
   });
 
   /* D4 is deferred, but the format change touches wallets: prove they sign. */
-  it('a wallet key stored before the change still signs afterwards', () => {
+  it('a wallet key stored before the change still signs afterwards', async () => {
     const fileKey = randomBytes(32);
     writeFileSync(join(dir, 'vault.key'), fileKey.toString('base64'));
     const privateKey = generatePrivateKey();
@@ -220,16 +220,16 @@ describe('vault entries v2', () => {
       JSON.stringify({ version: 1, entries: { 'wallet:bot1:10143': v1Entry({ privateKey }, fileKey) } }),
     );
     const vault = openFileVault(vaultFile(), { keys: [keychain(randomBytes(32))] });
-    const back = vault.get('wallet:bot1:10143').privateKey as `0x${string}`;
+    const back = (await vault.get('wallet:bot1:10143')).privateKey as `0x${string}`;
     expect(privateKeyToAccount(back).address).toBe(privateKeyToAccount(privateKey).address);
   });
 });
 
 describe('re-keying under the keychain, and the key file going away', () => {
-  it('re-encrypts a file-key vault under the keychain key, then deletes vault.key', () => {
+  it('re-encrypts a file-key vault under the keychain key, then deletes vault.key', async () => {
     // An install from before this version: a key file, and v1 entries under it.
     const before = openFileVault(vaultFile());
-    before.put('c1', { token: 'github_pat_11ABCDEFGHIJKLMNOPQRST' });
+    await before.put('c1', { token: 'github_pat_11ABCDEFGHIJKLMNOPQRST' });
     const fileKey = Buffer.from(readFileSync(join(dir, 'vault.key'), 'utf8').trim(), 'base64');
 
     // First launch of this version: a NEW key, from the keychain only, with
@@ -240,30 +240,30 @@ describe('re-keying under the keychain, and the key file going away', () => {
     expect(vault.keySource).toBe('keychain');
     expect(existsSync(join(dir, 'vault.key'))).toBe(false);
     expect(onDisk().entries.c1).toMatchObject({ v: 2, kid: keyId(fresh) });
-    expect(vault.get('c1')).toEqual({ token: 'github_pat_11ABCDEFGHIJKLMNOPQRST' });
+    expect(await vault.get('c1')).toEqual({ token: 'github_pat_11ABCDEFGHIJKLMNOPQRST' });
 
     // The point: what is left on disk opens with neither the old key nor no key.
-    expect(openFileVault(vaultFile(), { key: fileKey }).get('c1')).toEqual({});
-    expect(openFileVault(vaultFile(), { keys: [keychain(fresh)] }).get('c1')).toEqual({ token: 'github_pat_11ABCDEFGHIJKLMNOPQRST' });
+    expect(await openFileVault(vaultFile(), { key: fileKey }).get('c1')).toEqual({});
+    expect(await openFileVault(vaultFile(), { keys: [keychain(fresh)] }).get('c1')).toEqual({ token: 'github_pat_11ABCDEFGHIJKLMNOPQRST' });
   });
 
-  it('deletes the file even when the shell has no old key to offer, since the daemon reads it itself', () => {
-    openFileVault(vaultFile()).put('c1', { token: 'value-under-the-file-key' });
+  it('deletes the file even when the shell has no old key to offer, since the daemon reads it itself', async () => {
+    await openFileVault(vaultFile()).put('c1', { token: 'value-under-the-file-key' });
     const vault = openFileVault(vaultFile(), { keys: [keychain(randomBytes(32))] });
-    expect(vault.get('c1')).toEqual({ token: 'value-under-the-file-key' });
+    expect(await vault.get('c1')).toEqual({ token: 'value-under-the-file-key' });
     expect(existsSync(join(dir, 'vault.key'))).toBe(false);
   });
 
-  it('keeps the key file when the credential store is unavailable, and says so', () => {
-    openFileVault(vaultFile()).put('c1', { token: 'value-under-the-file-key' });
+  it('keeps the key file when the credential store is unavailable, and says so', async () => {
+    await openFileVault(vaultFile()).put('c1', { token: 'value-under-the-file-key' });
     const vault = openFileVault(vaultFile());
     expect(vault.keySource).toBe('file');
     expect(existsSync(join(dir, 'vault.key'))).toBe(true);
-    expect(vault.get('c1')).toEqual({ token: 'value-under-the-file-key' });
+    expect(await vault.get('c1')).toEqual({ token: 'value-under-the-file-key' });
   });
 
-  it('never deletes the key file for a key that is not the keychain\u2019s', () => {
-    openFileVault(vaultFile()).put('c1', { token: 'value-under-the-file-key' });
+  it('never deletes the key file for a key that is not the keychain\u2019s', async () => {
+    await openFileVault(vaultFile()).put('c1', { token: 'value-under-the-file-key' });
     // HARNESS_VAULT_KEY (a container) re-keys, but is not the keychain.
     const vault = openFileVault(vaultFile(), { key: randomBytes(32) });
     expect(vault.keySource).toBe('environment');
@@ -273,16 +273,16 @@ describe('re-keying under the keychain, and the key file going away', () => {
     expect(existsSync(join(dir, 'vault.key'))).toBe(true);
   });
 
-  it('a fresh install with a keychain key never writes a key file at all', () => {
+  it('a fresh install with a keychain key never writes a key file at all', async () => {
     const vault = openFileVault(vaultFile(), { keys: [keychain(randomBytes(32))] });
-    vault.put('c1', { token: 'fresh-install-value' });
+    await vault.put('c1', { token: 'fresh-install-value' });
     expect(existsSync(join(dir, 'vault.key'))).toBe(false);
   });
 });
 
 describe('an unreadable vault file', () => {
-  it('is copied aside, and the old key file is not deleted on the strength of it', () => {
-    openFileVault(vaultFile()).put('c1', { token: 'sk-abcdefghijklmnop' });
+  it('is copied aside, and the old key file is not deleted on the strength of it', async () => {
+    await openFileVault(vaultFile()).put('c1', { token: 'sk-abcdefghijklmnop' });
     expect(existsSync(join(dir, 'vault.key'))).toBe(true);
 
     writeFileSync(vaultFile(), '{"version":1,"entr'); // truncated
