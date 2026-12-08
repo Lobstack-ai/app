@@ -808,6 +808,18 @@ async fn save_artifact(
     Ok(true)
 }
 
+/// Wall-clock milliseconds since 1970: the one clock the shell, the daemon and
+/// the window share, so the moments of a launch can be put in order.
+fn epoch_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+/// When `run()` began, for the launch time shown in Settings › Updates.
+static SHELL_STARTED_MS: std::sync::OnceLock<u128> = std::sync::OnceLock::new();
+
 fn port_is_open() -> bool {
     TcpStream::connect_timeout(
         &format!("{DAEMON_HOST}:{DAEMON_PORT}").parse().expect("valid address"),
@@ -969,6 +981,16 @@ fn spawn_daemon(app: &tauri::AppHandle) -> Option<Child> {
     };
     // `HARNESS_SECRETS` is not a secret: it tells the daemon a line is coming.
     command.env("HARNESS_SECRETS", "stdin");
+    /*
+     * Two times and nothing else: when this app opened, and when it started
+     * the daemon. The daemon adds its own and the window's, and Settings ›
+     * Updates shows how long opening took. They stay on this computer
+     * (packages/core/src/perf.ts).
+     */
+    if let Some(started) = SHELL_STARTED_MS.get() {
+        command.env("HARNESS_SHELL_STARTED_MS", started.to_string());
+    }
+    command.env("HARNESS_SHELL_SPAWN_MS", epoch_ms().to_string());
     // A debug build serves the window from Vite (http://localhost:5173), an
     // origin a packaged daemon refuses. Development mode allows it.
     if cfg!(debug_assertions) {
@@ -1859,6 +1881,8 @@ fn kill_switch() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 }
 
 pub fn run() {
+    // The first thing, so the launch time counts everything after it.
+    let _ = SHELL_STARTED_MS.set(epoch_ms());
     let context = tauri::generate_context!();
 
     /*

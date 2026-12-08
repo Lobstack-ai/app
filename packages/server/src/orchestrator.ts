@@ -3,6 +3,9 @@ import { buildRequestHelpTool } from './browserHelp.js';
 import type { TerminalHub } from './terminal.js';
 import type { DesktopService } from './desktop/service.js';
 import {
+  perf,
+  toolSchemaChars,
+  type PerfOffered,
   DEFAULT_EFFORT,
   irreversibleFor,
   modelForEffort,
@@ -90,6 +93,7 @@ import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
 import { recallForTurn, systemMemory } from './memory.js';
 import { ledgerFields } from './usageLedger.js';
+import { sampleMemory } from './perf.js';
 import { read as readAttachment } from './attachments.js';
 import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { captureMedia, captureMemory, type CaptureMemory } from './mediaCapture.js';
@@ -181,6 +185,8 @@ function threadOfKey(key: string): Id {
 
 interface LiveSession {
   session: RuntimeSession;
+  /** What the model is offered on every request of this session, counted once when it opened (core perf.ts). */
+  offered: PerfOffered;
   botId: Id;
   /** Kept beside the key so every teardown path can filter without parsing. */
   threadId: Id;
@@ -873,6 +879,9 @@ export class Orchestrator {
       taint: initialTaint(input.initiator ?? 'person'),
     };
     this.runs.set(run.id, active);
+    /* The clock for time-to-first-token and the run's total starts here, where the person's wait does (core perf.ts). */
+    sampleMemory();
+    perf.runStarted(run.id);
 
     // Fire and forget. Every failure path inside ends in finishRun.
     void this.execute(active, thread, bot, input).catch((err: unknown) => {
@@ -1413,6 +1422,7 @@ export class Orchestrator {
     this.emitPresence();
 
     const live = await this.ensureSession(thread, bot, active, input.toolAllowlist);
+    perf.runOffered(active.runId, live.offered);
 
     // An invariant now, not a rule: the map is keyed by the pair, so a session
     // found under (thread, bot) is this bot's by construction. Kept as a cheap
@@ -2712,6 +2722,12 @@ export class Orchestrator {
     const key = sessionKey(thread.id, bot.id);
     const live: LiveSession = {
       session,
+      offered: {
+        tools: guarded.length,
+        connectors: specs.length,
+        toolSchemaChars: toolSchemaChars(guarded),
+        systemPromptChars: systemPrompt.length,
+      },
       botId: bot.id,
       threadId: thread.id,
       unsubscribe: () => undefined,
@@ -2848,6 +2864,7 @@ export class Orchestrator {
       return;
     }
 
+    perf.runEvent(active.runId, event);
     switch (event.type) {
       case 'text_delta': {
         this.closeThinking(active);
@@ -3792,6 +3809,8 @@ export class Orchestrator {
     error: string | null,
   ): void {
     if (!this.runs.has(active.runId)) return; // already settled
+    sampleMemory();
+    perf.runFinished(active.runId, status);
     this.closeThinking(active);
     this.runs.delete(active.runId);
     this.desktop?.released(active.runId);

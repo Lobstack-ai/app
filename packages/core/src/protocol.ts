@@ -72,6 +72,7 @@ import type { CreateKind, Intent } from './router.js';
 import type { FeedbackEvent, TasteProposal } from './taste.js';
 import type { Scorecard, ScoredRun } from './outcomes.js';
 import type { AgentPerformance, WorkspacePerformance } from './metrics.js';
+import type { PerfSnapshot } from './perf.js';
 import type { ComputerAction } from './computer.js';
 import type { LoginInput, LoginRequest, SavedLogin } from './logins.js';
 import type { BankInput, CardInput, SavedBankAccount, SavedCard, SavedSecret, SecretInput, SecureRequest, SecureSubmit } from './credentials.js';
@@ -153,11 +154,14 @@ import type {
  * (`account.get`, the `account.changed` event) and Settings › Devices
  * (`devices.list`, `devices.rename`, `devices.revoke`).
  *
+ * 14 after 0.11.28: speed and memory, measured on this computer and shown in
+ * Settings › Updates (`perf.snapshot`, `perf.mark`). See perf.ts.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1303,6 +1307,18 @@ export interface MethodParams {
   'metrics.agent': { botId: Id };
   /** The same for the whole workspace, with a line per agent. */
   'metrics.workspace': Record<string, never>;
+  /**
+   * How fast this daemon started, what its requests and database calls cost,
+   * and the memory it holds (core perf.ts). Read on this computer and answered
+   * to this window; nothing is sent anywhere.
+   */
+  'perf.snapshot': Record<string, never>;
+  /**
+   * The window's two moments of a launch -- it drew something, it could be
+   * used -- as wall-clock milliseconds. The daemon keeps the first of each and
+   * ignores any other name.
+   */
+  'perf.mark': { name: string; at: number };
 
   /* Tables: small structured records a workspace keeps. See tables.ts. */
   'table.list': Record<string, never>;
@@ -1855,6 +1871,8 @@ export interface MethodResults {
   'runs.ledger': LedgerSummary;
   'metrics.agent': AgentPerformance;
   'metrics.workspace': WorkspacePerformance;
+  'perf.snapshot': PerfSnapshot;
+  'perf.mark': { ok: true };
 
   'table.list': TableSummary[];
   'table.get': { table: DataTable; rows: TableRow[]; access: TableAccess[] };

@@ -48,6 +48,7 @@ import { AccountService } from './account.js';
 import { ThisDevice, setThisDevice, thisDevice } from './device.js';
 import { catalogEntry } from './connectors/catalog.js';
 import { createRenderer } from '@harness/browser/render';
+import { markProcessStart, markStartup, startMemorySampler } from './perf.js';
 
 /**
  * Reported on the daemon's HTTP surface.
@@ -73,6 +74,12 @@ const DAEMON_VERSION = '0.11.28';
  * Same entry point, same code. That was the point of the interface.
  */
 export async function main(argv = process.argv.slice(2)): Promise<void> {
+  /*
+   * The first two moments of a launch (perf.ts): when this process began, and
+   * when its code had loaded. Times only; they stay in memory on this computer.
+   */
+  markProcessStart();
+  markStartup('daemon.mainStart');
   /*
    * Secrets first, before the config and long before anything is spawned.
    *
@@ -173,6 +180,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    */
   const vault = openFileVault(config.vaultFile, { keys: launch.vaultKeys });
   log().info('daemon', 'vault open', { keySource: vault.keySource, unreadable: vault.unreadable });
+  markStartup('daemon.vaultOpen');
 
   /*
    * The engine comes from three places in a fixed order — an explicit flag or
@@ -287,6 +295,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       err,
     });
   }
+  markStartup('daemon.engineStarted');
 
   // The one state worth waking someone for.
   const notifier = buildNotifier({
@@ -614,6 +623,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       };
     },
   });
+  markStartup('daemon.workspacesOpen');
   void phoneRelay.start();
   void telegramApprovals.start();
   manager = workspaces;
@@ -825,6 +835,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   });
 
   ready = true;
+  markStartup('daemon.listening');
+  /* Memory, read every two seconds from here on; the timer never keeps the process alive (perf.ts). */
+  const stopMemorySampler = startMemorySampler();
   /* A first answer whose report did not get through last time: one more try, if it is switched on. */
   void firstAnswer.maybeSend();
   account.start();
@@ -859,6 +872,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     ready = false;
+    stopMemorySampler();
     log().info('daemon', `${signal} — shutting down`);
     await server.close();
     await new Promise<void>((done) => http.close(() => done()));

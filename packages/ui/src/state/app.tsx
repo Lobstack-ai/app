@@ -38,8 +38,9 @@ import type {
   SharingView,
 } from '@harness/core';
 import { PROTOCOL_VERSION } from '@harness/core';
+import { reportLaunch } from '../lib/launchMarks.js';
 import { shouldSuggestSkill } from '@harness/core';
-import { teamTemplate, type FirstAnswerView } from '@harness/core';
+import { teamTemplate, type FirstAnswerView, type PerfSnapshot } from '@harness/core';
 import { Connection } from '../client/connection.js';
 import { FIXTURE_UNREAD, FixtureTransport, fixturesRequested } from '../client/fixtures.js';
 import type {
@@ -410,6 +411,8 @@ export class Actions {
         // does not, and a bound bot must not read as "removed" because of that.
         this.store.getSnapshot().reposLoaded ? undefined : this.refreshRepos(),
       ]);
+      /* The window has its data: the end of a launch, told to the daemon once (lib/launchMarks.ts). */
+      reportLaunch((name, at) => this.transport.request('perf.mark', { name, at }));
 
       // A sign-in that was waiting when the connection dropped, and that the
       // daemon no longer has (it finished, or the daemon restarted): its
@@ -1707,6 +1710,19 @@ export class Actions {
    * it in the store: a timeline or a table is read when it is on screen and
    * nowhere else, so holding it here would only be a second copy to go stale.
    */
+  /**
+   * Speed and memory for Settings › Updates (core perf.ts). Null, quietly,
+   * when the daemon cannot say or answers with something else (a demo).
+   */
+  async perfSnapshot(): Promise<PerfSnapshot | null> {
+    try {
+      const s = await this.transport.request('perf.snapshot', {});
+      return s && typeof s === 'object' && 'startup' in s && 'memory' in s ? s : null;
+    } catch {
+      return null;
+    }
+  }
+
   async ask<M extends MethodName>(method: M, params: MethodParams[M]): Promise<MethodResults[M] | null> {
     try {
       return await this.transport.request(method, params);

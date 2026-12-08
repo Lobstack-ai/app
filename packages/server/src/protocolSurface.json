@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "methods": [
     "account.get",
     "approval.decide",
@@ -117,6 +117,8 @@
     "people.add",
     "people.list",
     "people.remove",
+    "perf.mark",
+    "perf.snapshot",
     "phone.pair",
     "phone.pairCancel",
     "phone.pairConfirm",
