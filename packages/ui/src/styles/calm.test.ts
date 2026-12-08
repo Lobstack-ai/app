@@ -192,6 +192,8 @@ describe('the dark theme is calm', () => {
       'components/approvalRules.css', // an approval rule's "Allow", and an earned permission's
       'components/setupcard.css', // an in-chat setup card's yes: "Connected", "Added"
       'components/ApprovalLayout.test.tsx', // checks gold is on Approve and nowhere else on the card
+      'phone/Decide.tsx', // the phone's Approve, and Approve with Face ID
+      'phone/screens.test.tsx', // checks the phone paints gold on Approve and nowhere else
     ]);
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {

@@ -2755,13 +2755,18 @@ export interface CreateRuntimeOptions {
   url?: string;
   /** The socket's token, when the shell supplied the URL. See `Connection`. */
   token?: string | null;
+  /**
+   * A transport made by the caller. The phone entry (phone/runtime.ts) brings
+   * its own; the desktop leaves it unset and gets the fixtures or the socket.
+   */
+  transport?: Transport;
 }
 
 export function createRuntime(opts: CreateRuntimeOptions = {}): AppRuntime {
   const store = new Store();
-  const transport: Transport = fixturesRequested()
+  const transport: Transport = opts.transport ?? (fixturesRequested()
     ? new FixtureTransport()
-    : new Connection(opts.url ? { url: opts.url, token: opts.token ?? null } : {});
+    : new Connection(opts.url ? { url: opts.url, token: opts.token ?? null } : {}));
   const actions = new Actions(store, transport);
 
   transport.onStatus((status) => store.setStatus(status));
