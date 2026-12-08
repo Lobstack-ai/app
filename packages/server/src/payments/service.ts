@@ -119,6 +119,31 @@ export class PaymentService {
   }
 
   /**
+   * Take a planned payment for sending, or throw the reason it may not go.
+   *
+   * The plan is read again, judged again against today's payments, and marked
+   * `sent` (which counts against the limits) in one step with no await in it.
+   * So of two sends running at once, the second is judged with the first
+   * already counted, and one plan is taken once. Call it last, right before
+   * the bytes leave; `txHash` is the transaction about to go out, when known.
+   */
+  claim(botId: Id, planId: Id, unattended: boolean, txHash?: string): ChainPayment {
+    const out = this.store.tx((): { payment: ChainPayment } | { refused: string } => {
+      const found = this.actionable(botId, planId);
+      if ('refused' in found) return found;
+      const v = this.verdict(botId, { ...found.payment, unattended });
+      if (v.verdict === 'refuse') {
+        this.store.payments.setStatus(planId, 'refused', { verification: v.why });
+        return { refused: v.why };
+      }
+      const taken = this.store.payments.claim(planId, 'sent', { txHash });
+      return taken ? { payment: taken } : { refused: `Plan ${planId} is ${this.store.payments.get(planId)?.status ?? 'gone'}, so it cannot be acted on again. Make a new plan.` };
+    });
+    if ('refused' in out) throw new Error(out.refused);
+    return out.payment;
+  }
+
+  /**
    * The approval policy for a `payment` ask (Orchestrator.policyFor).
    *
    * The plan is found from its id on the card, so what is judged is what the

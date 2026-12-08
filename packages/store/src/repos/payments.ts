@@ -107,6 +107,11 @@ export function makePaymentRepo(db: Database): PaymentRepo {
     `UPDATE chain_payment SET status = ?, tx_hash = COALESCE(?, tx_hash), verification = COALESCE(?, verification), updated_at = ?
      WHERE id = ? RETURNING *`,
   );
+  // Compare-and-set: only a row still `planned` is taken, so a plan is claimed once.
+  const claim = db.prepare(
+    `UPDATE chain_payment SET status = ?, tx_hash = COALESCE(?, tx_hash), verification = COALESCE(?, verification), updated_at = ?
+     WHERE id = ? AND status = 'planned' RETURNING *`,
+  );
   const listByBot = db.prepare('SELECT * FROM chain_payment WHERE bot_id = ? ORDER BY created_at DESC LIMIT ?');
   const listSince = db.prepare('SELECT * FROM chain_payment WHERE bot_id = ? AND created_at >= ? ORDER BY created_at');
   const listByRun = db.prepare('SELECT * FROM chain_payment WHERE run_id = ? ORDER BY created_at');
@@ -159,6 +164,10 @@ export function makePaymentRepo(db: Database): PaymentRepo {
       const row = setStatus.get(status, extra.txHash ?? null, extra.verification ?? null, nowIso(), id) as PaymentRow | undefined;
       if (!row) throw new Error(`payment not found: ${id}`);
       return toPayment(row);
+    },
+    claim(id: Id, status: ChainPaymentStatus, extra: { txHash?: string | null; verification?: string | null } = {}) {
+      const row = claim.get(status, extra.txHash ?? null, extra.verification ?? null, nowIso(), id) as PaymentRow | undefined;
+      return row ? toPayment(row) : null;
     },
     listByBot(botId: Id, limit = 50) {
       return (listByBot.all(botId, limit) as PaymentRow[]).map(toPayment);

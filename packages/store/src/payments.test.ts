@@ -29,6 +29,10 @@ describe('bot wallets and payments (migration 40)', () => {
       plan: { simulated: { ok: true, transfers: [] }, verdict: { verdict: 'allow', why: 'small' } },
     });
     expect(p.id).toMatch(/^pay_/);
+    // A plan is taken once: the second claim finds it no longer planned and changes nothing.
+    expect(store.payments.claim(p.id, 'sent', { txHash: '0x' + 'a'.repeat(64) })).toMatchObject({ status: 'sent', txHash: '0x' + 'a'.repeat(64) });
+    expect(store.payments.claim(p.id, 'failed', { verification: 'late' })).toBeNull();
+    expect(store.payments.get(p.id)).toMatchObject({ status: 'sent', verification: null });
     const done = store.payments.setStatus(p.id, 'verified', { txHash: '0x' + 'a'.repeat(64), verification: 'Transfer seen.' });
     expect(done).toMatchObject({ status: 'verified', txHash: '0x' + 'a'.repeat(64), verification: 'Transfer seen.' });
     expect(store.payments.listByBot(bot.id)).toHaveLength(1);

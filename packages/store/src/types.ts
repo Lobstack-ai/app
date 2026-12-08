@@ -1209,6 +1209,11 @@ export interface PaymentRepo {
   }): ChainPayment;
   get(id: Id): ChainPayment | null;
   setStatus(id: Id, status: ChainPaymentStatus, extra?: { txHash?: string | null; verification?: string | null }): ChainPayment;
+  /**
+   * Move a payment out of `planned`, once. Returns null when it is no longer
+   * `planned` (someone else took it), so two sends of one plan cannot both go.
+   */
+  claim(id: Id, status: ChainPaymentStatus, extra?: { txHash?: string | null; verification?: string | null }): ChainPayment | null;
   listByBot(botId: Id, limit?: number): ChainPayment[];
   listSince(botId: Id, sinceIso: string): ChainPayment[];
   listByRun(runId: Id): ChainPayment[];
