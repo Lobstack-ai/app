@@ -115,7 +115,7 @@ export function makePaymentRepo(db: Database): PaymentRepo {
             updated_at = @now
      WHERE id = @id AND status = 'planned' RETURNING *`,
   );
-  const byTxHash = db.prepare("SELECT * FROM chain_payment WHERE tx_hash = ? ORDER BY (status = 'failed'), created_at LIMIT 1");
+  const byTxHash = db.prepare("SELECT * FROM chain_payment WHERE lower(tx_hash) = ? ORDER BY (status = 'failed'), created_at LIMIT 1");
   const listByBot = db.prepare('SELECT * FROM chain_payment WHERE bot_id = ? ORDER BY created_at DESC LIMIT ?');
   const listSince = db.prepare('SELECT * FROM chain_payment WHERE bot_id = ? AND created_at >= ? ORDER BY created_at');
   const listByRun = db.prepare('SELECT * FROM chain_payment WHERE run_id = ? ORDER BY created_at');
@@ -165,7 +165,7 @@ export function makePaymentRepo(db: Database): PaymentRepo {
       return row ? toPayment(row) : null;
     },
     setStatus(id: Id, status: ChainPaymentStatus, extra: { txHash?: string | null; verification?: string | null } = {}) {
-      const row = setStatus.get(status, extra.txHash ?? null, extra.verification ?? null, nowIso(), id) as PaymentRow | undefined;
+      const row = setStatus.get(status, extra.txHash?.toLowerCase() ?? null, extra.verification ?? null, nowIso(), id) as PaymentRow | undefined;
       if (!row) throw new Error(`payment not found: ${id}`);
       return toPayment(row);
     },
@@ -173,7 +173,7 @@ export function makePaymentRepo(db: Database): PaymentRepo {
       const row = claim.get({
         id,
         status,
-        tx_hash: extra.txHash ?? null,
+        tx_hash: extra.txHash?.toLowerCase() ?? null,
         verification: extra.verification ?? null,
         unattended: extra.unattended === undefined ? null : extra.unattended ? 1 : 0,
         nonce: extra.nonce ?? null,
@@ -182,7 +182,7 @@ export function makePaymentRepo(db: Database): PaymentRepo {
       return row ? toPayment(row) : null;
     },
     byTxHash(txHash: string) {
-      const row = byTxHash.get(txHash) as PaymentRow | undefined;
+      const row = byTxHash.get(txHash.toLowerCase()) as PaymentRow | undefined;
       return row ? toPayment(row) : null;
     },
     listByBot(botId: Id, limit = 50) {

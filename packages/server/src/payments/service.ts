@@ -138,10 +138,10 @@ export class PaymentService {
     const out = this.store.tx((): { payment: ChainPayment } | { refused: string } => {
       const found = this.actionable(botId, planId);
       if ('refused' in found) return found;
-      if (utcDay(found.payment.createdAt) !== utcDay(new Date().toISOString())) {
-        const why = `Plan ${planId} was made before midnight UTC, and the daily limits count by the day. Nothing was sent. Make a new plan.`;
-        this.store.payments.setStatus(planId, 'expired', { verification: why });
-        return { refused: why };
+      const stale = madeOnAnEarlierDay(found.payment);
+      if (stale) {
+        this.store.payments.setStatus(planId, 'expired', { verification: stale });
+        return { refused: stale };
       }
       const twin = txHash ? this.store.payments.byTxHash(txHash) : null;
       if (twin && twin.id !== planId && twin.status !== 'failed') {
@@ -210,4 +210,14 @@ export class PaymentService {
       payments: this.store.payments.listByBot(botId, 25),
     };
   }
+}
+
+/**
+ * Why a plan made on an earlier UTC day may not be sent, or null when it was made today.
+ * The limits count a payment on the day its plan was made, so one made before
+ * midnight and sent after it would count against no day at all.
+ */
+export function madeOnAnEarlierDay(p: Pick<ChainPayment, 'id' | 'createdAt'>): string | null {
+  if (utcDay(p.createdAt) === utcDay(new Date().toISOString())) return null;
+  return `Plan ${p.id} was made before midnight UTC, and the daily limits count by the day. Nothing was sent. Make a new plan.`;
 }

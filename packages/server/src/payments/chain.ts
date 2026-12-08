@@ -171,6 +171,38 @@ export async function readReceipt(
   }
 }
 
+/** What a node says to a transaction it already has: an answer, but not a refusal. */
+export const ALREADY_KNOWN_RE = /already known|known transaction|already imported|already exists/i;
+
+/**
+ * Listen in on a broadcast. The transport tries each RPC in turn, with
+ * retries, and reports only the last error, so the error cannot say whether an
+ * earlier try was taken. This counts the tries, and how many were answered
+ * with a clear "no": a JSON-RPC error that is not "already known" and not an
+ * internal error (which says nothing about what became of the transaction).
+ * A try that timed out, was cut off, or came back as anything else may have
+ * been taken.
+ */
+export function watchBroadcasts(deps: ChainDeps = {}): { deps: ChainDeps; everyTryRefused: () => boolean } {
+  const inner = deps.fetchImpl ?? fetch;
+  let tries = 0;
+  let refused = 0;
+  const fetchImpl: typeof fetch = async (input, init) => {
+    if (typeof init?.body !== 'string' || !init.body.includes('"eth_sendRawTransaction"')) return inner(input, init);
+    tries += 1;
+    const res = await inner(input, init);
+    try {
+      const body = (await res.clone().json()) as { error?: { code?: number; message?: string } } | null;
+      const error = res.ok && body && !Array.isArray(body) ? body.error : undefined;
+      if (error && error.code !== -32603 && !ALREADY_KNOWN_RE.test(error.message ?? '')) refused += 1;
+    } catch {
+      /* not JSON: not a clear answer */
+    }
+    return res;
+  };
+  return { deps: { ...deps, fetchImpl }, everyTryRefused: () => tries > 0 && refused === tries };
+}
+
 /**
  * Has any of the network's RPCs heard of this transaction, waiting or in a block?
  * Each one is asked by itself. 'unsure' when none had it and at least one did not answer.

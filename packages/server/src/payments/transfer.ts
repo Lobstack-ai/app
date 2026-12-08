@@ -11,7 +11,7 @@
  * verify: read the receipt and check the Transfer log matches the plan.
  */
 import { BaseError, createWalletClient, keccak256, RpcRequestError, type Hex } from 'viem';
-import { seenOnChain } from './chain.js';
+import { ALREADY_KNOWN_RE, seenOnChain, watchBroadcasts } from './chain.js';
 import { oneSendAtATime } from './sendQueue.js';
 import {
   explorerTx,
@@ -152,7 +152,8 @@ export async function sendTransfer(payments: PaymentService, store: Store, botId
     if ('refused' in still) throw new Error(still.refused);
 
     // Sign first, so the hash is known before anything is sent. Nothing has left this computer yet.
-    const client = createWalletClient({ account, chain: chainFor(net), transport: transportFor(net, deps) });
+    const heard = watchBroadcasts(deps);
+    const client = createWalletClient({ account, chain: chainFor(net), transport: transportFor(net, heard.deps) });
     let raw: Hex;
     let nonce: number | undefined;
     try {
@@ -173,10 +174,11 @@ export async function sendTransfer(payments: PaymentService, store: Store, botId
     try {
       await client.sendRawTransaction({ serializedTransaction: raw });
     } catch (err) {
-      // The error is only what the last RPC tried said. An earlier one may have taken the
-      // transaction, so a refusal counts only when no RPC has heard of it.
+      // The error is only what the last RPC tried said. It did not go out only if every try was
+      // answered with a clear no, and no RPC has heard of it. If any try may have been taken,
+      // "no RPC has heard of it" proves nothing this soon: it stays sent, and settle.ts decides later.
       const refusal = refusedByNode(err);
-      if (refusal && (await seenOnChain(net, hash, deps)) === 'nowhere') return notSent(store, p.id, refusal, 'sent');
+      if (refusal && heard.everyTryRefused() && (await seenOnChain(net, hash, deps)) === 'nowhere') return notSent(store, p.id, refusal, 'sent');
       // No answer (a timeout, a dropped connection), or the network has it after all:
       // the transaction may be out. Keep it counted and look for it.
       const looked = await verifyPayment(payments, store, p.id, hash, deps);
@@ -206,7 +208,7 @@ function notSent(store: Store, id: Id, why: string, from: 'planned' | 'sent'): A
 function refusedByNode(err: unknown): string | null {
   if (!(err instanceof BaseError) || !err.walk((e) => e instanceof RpcRequestError)) return null;
   const why = nodeSaid(err);
-  return /already known|known transaction|already imported|already exists/i.test(why) ? null : why;
+  return ALREADY_KNOWN_RE.test(why) ? null : why;
 }
 
 /** The node's own words when it gave any, which say more than viem's summary of the error code. */

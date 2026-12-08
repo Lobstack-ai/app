@@ -40,6 +40,9 @@ describe('bot wallets and payments (migration 40)', () => {
     expect(store.payments.byTxHash('0x' + 'a'.repeat(64))?.id).toBe(p.id);
     expect(store.payments.claim(p.id, 'failed', { verification: 'late' })).toBeNull();
     expect(store.payments.get(p.id)).toMatchObject({ status: 'sent', verification: null });
+    // Hashes are kept in lower case and found in any case.
+    expect(store.payments.setStatus(p.id, 'sent', { txHash: '0x' + 'A'.repeat(64) }).txHash).toBe('0x' + 'a'.repeat(64));
+    expect(store.payments.byTxHash('0x' + 'A'.repeat(64))?.id).toBe(p.id);
     const done = store.payments.setStatus(p.id, 'verified', { txHash: '0x' + 'a'.repeat(64), verification: 'Transfer seen.' });
     expect(done).toMatchObject({ status: 'verified', txHash: '0x' + 'a'.repeat(64), verification: 'Transfer seen.' });
     expect(store.payments.listByBot(bot.id)).toHaveLength(1);

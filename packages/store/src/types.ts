@@ -1225,7 +1225,10 @@ export interface PaymentRepo {
       nonce?: number;
     },
   ): ChainPayment | null;
-  /** The payment that holds this transaction hash, if any: one that is not `failed` first, since a failed one may never have gone out. */
+  /**
+   * The payment that holds this transaction hash, if any: one that is not `failed` first, since a failed one may never have gone out.
+   * Hashes are kept in lower case and found whatever case they are asked for in (a facilitator may send mixed case).
+   */
   byTxHash(txHash: string): ChainPayment | null;
   listByBot(botId: Id, limit?: number): ChainPayment[];
   listSince(botId: Id, sinceIso: string): ChainPayment[];

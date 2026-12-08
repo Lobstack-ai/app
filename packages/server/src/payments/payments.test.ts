@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeFunctionData, erc20Abi, keccak256, parseTransaction, pad, toHex, type Hex } from 'viem';
 import { encodePaymentRequiredHeader, encodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
 import { MONAD_TESTNET, type PermissionAsk } from '@harness/core';
@@ -10,6 +10,7 @@ import { TRANSFER_TOPIC } from './chain.js';
 import { PaymentService } from './service.js';
 import { buildPaymentTools } from './tools.js';
 import { sendTransfer, verifyPayment } from './transfer.js';
+import { settleSent } from './settle.js';
 import { __clearHeld } from './x402.js';
 
 /*
@@ -42,6 +43,8 @@ interface Chain {
   /** Transactions this wallet made that the test did not send: they use up nonces. */
   nonceBase: number;
   blocks: number;
+  /** True: the RPCs trail the chain. They have no receipt for, and have not heard of, what was sent. */
+  lag: boolean;
   /** False: transactions are taken but not in a block yet, so there is no receipt. */
   mined: boolean;
 }
@@ -115,10 +118,10 @@ function rpc(method: string, params: unknown[]): unknown {
       return hash;
     }
     case 'eth_getTransactionByHash':
-      return chain.sent.includes(String(params[0])) ? { hash: params[0], from: walletAddress, to: USDC, blockNumber: chain.mined ? '0x11' : null } : null;
+      return chain.sent.includes(String(params[0])) && !chain.lag ? { hash: params[0], from: walletAddress, to: USDC, blockNumber: chain.mined ? '0x11' : null } : null;
     case 'eth_getTransactionReceipt': {
       const r = chain.receipts.get(String(params[0]));
-      if (!r || !chain.mined) return null;
+      if (!r || !chain.mined || chain.lag) return null;
       return {
         transactionHash: params[0], blockHash: `0x${'2'.repeat(64)}`, blockNumber: '0x11', transactionIndex: '0x0',
         from: walletAddress, to: USDC, cumulativeGasUsed: '0xea60', gasUsed: '0xea60', effectiveGasPrice: '0x3b9aca00',
@@ -191,6 +194,9 @@ beforeAll(async () => {
   sellerUrl = `http://127.0.0.1:${(seller.address() as AddressInfo).port}`;
 });
 afterAll(() => new Promise<void>((r) => seller.close(() => r())));
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /* ---- the app side ---- */
 let store: Store;
@@ -232,7 +238,7 @@ beforeEach(() => {
   payments = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch });
   const w = payments.create(botId);
   walletAddress = w.address.toLowerCase();
-  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0 };
+  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0, lag: false };
   sellerPrice = 50_000n;
   paidSignatures = 0;
   unattended = false;
@@ -497,6 +503,8 @@ describe('review of the claim: one transaction per payment, and nothing left cou
   });
 
   it('a send left as sent that can never go through is failed the next time the agent plans, and stops counting', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-01T12:00:00.000Z'));
     capOfOne();
     const id = await plan('0.75');
     chain.broadcast = 'drop';
@@ -508,8 +516,12 @@ describe('review of the claim: one transaction per payment, and nothing left cou
     const early = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.5', why: 'test' })) as { planned: boolean };
     expect(early.planned).toBe(false);
     expect(store.payments.get(id)!.status).toBe('sent');
-    // A different transaction takes that nonce. Now it never can.
+    // A different transaction takes that nonce. Now it never can -- but that is not believed straight away.
     chain.nonceBase = 1;
+    const soon = (await tool('plan_payment').handler({ to: PAYEE, amount_usdc: '0.5', why: 'test' })) as { planned: boolean };
+    expect(soon.planned).toBe(false);
+    expect(store.payments.get(id)!.status).toBe('sent');
+    vi.setSystemTime(Date.now() + 4 * 60_000);
     const next = await plan('0.75');
     expect(store.payments.get(id)).toMatchObject({ status: 'failed', verification: expect.stringMatching(/another transaction took this one’s place .*\(nonce 0\)/) });
     expect((await call('send_payment', { plan_id: next })).result).toMatchObject({ status: 'verified' });
@@ -597,6 +609,127 @@ describe('review of the claim: one transaction per payment, and nothing left cou
     setTimeout(() => (chain.mined = true), 500);
     const out = await verifyPayment(payments, store, id, sent.payment.txHash as `0x${string}`, { fetchImpl: fakeFetch, waitMs: undefined });
     expect(out.payment.status).toBe('verified');
+  });
+});
+
+describe('last review: a payment that went out is never left failed, and nothing waits long', () => {
+  const direct = { fetchImpl: fakeFetch, waitMs: 300 };
+  const noon = () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-01T12:00:00.000Z'));
+  };
+  const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const check = (hash: string) => tool('check_transaction').handler({ tx_hash: hash }) as Promise<{ payment?: string; receipt?: string }>;
+
+  it('RPCs that trail the chain: not failed for three minutes, and put right when the receipt appears', async () => {
+    noon();
+    store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 1, autoApproveUsd: 1, unattendedDailyUsd: 0, allowedPayees: [] });
+    const id = await plan('0.75');
+    chain.broadcast = 'lose-reply'; // it went out
+    chain.lag = true; // and the RPCs do not know yet: no receipt, hash unknown, nonce moved on
+    const out = await sendTransfer(payments, store, botId, id, false, direct);
+    const hash = out.payment.txHash!;
+    expect(out.payment.status).toBe('sent');
+    // Straight away, and a minute on: all three signs of "never went out" are there, and it is not believed.
+    expect((await check(hash)).payment).toBeUndefined();
+    later(60_000);
+    expect((await check(hash)).payment).toBeUndefined();
+    expect(store.payments.get(id)!.status).toBe('sent');
+    expect(payments.spent(botId).todayUsd).toBe(0.75);
+    // Four minutes on it is believed...
+    later(3 * 60_000);
+    expect((await check(hash)).payment).toBe('failed');
+    expect(payments.spent(botId).todayUsd).toBe(0);
+    // ...and that is not the last word. The RPCs catch up; it is verified and counted again.
+    chain.lag = false;
+    expect(await check(hash)).toMatchObject({ payment: 'verified', receipt: expect.stringMatching(/^Verified on Monad testnet/) });
+    expect(store.payments.get(id)!.status).toBe('verified');
+    expect(payments.spent(botId).todayUsd).toBe(0.75);
+  }, 30_000);
+
+  it('a failed payment whose receipt turns up is put right the next time the agent plans, yesterday\'s too', async () => {
+    noon();
+    const id = await plan('0.25');
+    const out = await sendTransfer(payments, store, botId, id, false, direct);
+    chain.lag = true; // the RPCs lost sight of it, and it was called failed
+    store.payments.setStatus(id, 'failed', { verification: 'Not sent: another transaction took this one’s place' });
+    const never = await plan('0.25'); // failed before anything was signed: no hash, nothing to look for
+    store.payments.claim(never, 'failed', { verification: 'Not sent: no network' });
+    expect(payments.spent(botId).todayUsd).toBe(0);
+    later(13 * 60 * 60_000); // the next UTC day
+    chain.lag = false;
+    await plan('0.1');
+    expect(store.payments.get(id)).toMatchObject({ status: 'verified', txHash: out.payment.txHash });
+    expect(store.payments.get(never)!.status).toBe('failed');
+  });
+
+  it('after a day, "no RPC has it" is not believed: it stays sent, and the agent is told it could not be confirmed', async () => {
+    noon();
+    const id = await plan('0.25');
+    chain.broadcast = 'drop';
+    const out = await sendTransfer(payments, store, botId, id, false, direct);
+    chain.broadcast = 'ok';
+    chain.nonceBase = 1; // everything says it never went out
+    later(25 * 60 * 60_000);
+    const said = await check(out.payment.txHash!);
+    expect(said).toMatchObject({ payment: 'sent', receipt: expect.stringMatching(/could not be confirmed.*It stays marked sent/) });
+    expect(store.payments.get(id)!.status).toBe('sent');
+  }, 30_000);
+
+  it('a broadcast one RPC may have taken is not failed on a later refusal, even when no RPC has heard of it yet', async () => {
+    const id = await plan('0.25');
+    chain.broadcast = 'lose-reply'; // the first RPC takes it and the reply is lost
+    chain.resent = { code: -32000, message: 'transaction underpriced' }; // the next ones refuse it
+    chain.lag = true; // and none of them can find it yet
+    const out = await sendTransfer(payments, store, botId, id, false, direct);
+    expect(chain.sent).toHaveLength(1);
+    expect(out.payment.status).toBe('sent');
+    expect(payments.spent(botId).todayUsd).toBe(0.25);
+    chain.lag = false;
+    expect((await check(out.payment.txHash!)).payment).toBe('verified');
+  }, 30_000);
+
+  it('an internal error from every RPC is not a clear refusal either', async () => {
+    const id = await plan('0.25');
+    chain.broadcast = 'refuse';
+    chain.refusal = { code: -32603, message: 'internal error' };
+    const out = await sendTransfer(payments, store, botId, id, false, direct);
+    expect(out.payment.status).toBe('sent');
+  }, 30_000);
+
+  it('looking again at unsettled payments does not hold a plan or a card up when the network hangs', async () => {
+    const id = await plan('0.25');
+    chain.broadcast = 'lose-reply';
+    chain.mined = false;
+    await sendTransfer(payments, store, botId, id, false, direct);
+    const hung: typeof fetch = (input, init) => (String(init?.body).includes('eth_getTransactionReceipt') ? new Promise(() => undefined) : fakeFetch(input, init));
+    const started = Date.now();
+    await settleSent(payments, store, botId, { fetchImpl: hung }, 200);
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(store.payments.get(id)!.status).toBe('sent'); // unsettled is still counted
+  }, 30_000);
+
+  it('an x402 plan made before midnight UTC is not paid after it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-01T23:58:00.000Z'));
+    const t = tool('paid_fetch');
+    const args = { url: `${sellerUrl}/gas`, max_usdc: 0.1, why: 'test' };
+    const detail = await t.detailFor!(args);
+    const id = /pay_[0-9a-f]{20}/.exec(detail)![0];
+    vi.setSystemTime(new Date('2026-03-02T00:02:00.000Z'));
+    await expect(t.handler(args, { detail })).rejects.toThrow(/was made before midnight UTC, and the daily limits count by the day\. Nothing was sent\. Make a new plan\./);
+    expect(paidSignatures).toBe(0);
+    expect(store.payments.get(id)!.status).toBe('expired');
+  });
+
+  it('a payment is found by its hash whatever case the hash is written in', async () => {
+    const id = await plan('0.25');
+    const mixed = `0x${'aB'.repeat(32)}`;
+    chain.receipts.set(mixed.toLowerCase(), { status: '0x1', logs: [transferLog(walletAddress, PAYEE, 250_000n)] });
+    chain.sent.push(mixed.toLowerCase());
+    store.payments.claim(id, 'sent', { txHash: mixed }); // as a facilitator might send it
+    expect(store.payments.get(id)!.txHash).toBe(mixed.toLowerCase());
+    expect((await check(`0x${'AB'.repeat(32)}`)).payment).toBe('verified');
   });
 });
 
