@@ -204,7 +204,8 @@ describe('provider selection', () => {
       baseUrl: REFUSED,
     });
     expect(back.provider.lobstack.hasKey).toBe(true);
-  });
+    // Three engine swaps: about 1.5 s alone, but past the 5 s default when the whole suite runs at once.
+  }, 20_000);
 
   it('an explicit empty key forgets it, which undefined must not', async () => {
     await h.call('provider.set', { engine: 'lobstack', apiKey: 'lsk_live_forgetme', baseUrl: REFUSED });
