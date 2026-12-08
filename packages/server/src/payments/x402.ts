@@ -258,6 +258,12 @@ export async function payX402(payments: PaymentService, store: Store, botId: Id,
    * `actionable` to `setStatus(sent)` below nothing else can run, so the same
    * plan cannot pass these checks twice. Whether there is a signer is still
    * answered where it always was, after the plan's own refusals.
+   *
+   * FOR THE BROKER AND THE SHELL SIGNER (vault hardening V2, V13): this order
+   * is only right while a read cannot prompt and cannot fail. Once the vault
+   * can ask the person or refuse, it must become check, read, check again:
+   * a plan that is refused must never raise a prompt, and a vault error must
+   * never be what the agent hears in place of the plan's own refusal.
    */
   const http = await clientFor(payments, botId);
   const found = payments.actionable(botId, planId);

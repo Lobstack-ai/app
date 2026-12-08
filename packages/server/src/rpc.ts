@@ -1706,33 +1706,37 @@ export const handlers: HandlerMap = {
   'connector.add': (p, deps) => addConnector(deps, p),
 
   'connector.update': async (p, deps) => {
-    const current = deps.store.connectors.get(p.connectorId);
-    if (!current) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connector has been removed.');
-    const entry = catalogEntry(current.kind);
-    if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${current.kind}".`);
-
-    // The same rule as add: the catalogue, not the client, says what is secret.
-    const secretKeys = new Set(entry.fields.filter((f) => f.secret).map((f) => f.key));
-    const known = new Set(entry.fields.map((f) => f.key));
-    const config: Record<string, unknown> = { ...storedConfig(current.configJson) };
-    const incoming: Record<string, string> = {};
-    for (const [key, value] of Object.entries({ ...(p.config ?? {}), ...(p.secrets ?? {}) })) {
-      if (!known.has(key)) continue;
-      if (secretKeys.has(key)) {
-        const v = String(value ?? '').trim();
-        // Empty keeps what is stored: the form never shows a secret back.
-        if (v) incoming[key] = v;
-      } else if (value === '' || value === null || value === undefined) {
-        delete config[key];
-      } else {
-        config[key] = value;
-      }
-    }
-
-    refuseWalletSecrets(entry, config);
-    /* Read, checked and written in one turn (`vaultUpdate`): a sign-in or a token refresh landing in between is not written over. */
-    let credentialRef = current.credentialRef;
+    /*
+     * The row and its vault entry are read, checked and written in one turn
+     * (`vaultUpdate`), row included: two updates of a connector that has no
+     * entry yet must not each make one, and a sign-in or a token refresh
+     * landing in between is not written over.
+     */
     await vaultUpdate(deps.vault, async () => {
+      const current = deps.store.connectors.get(p.connectorId);
+      if (!current) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That connector has been removed.');
+      const entry = catalogEntry(current.kind);
+      if (!entry) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown connector "${current.kind}".`);
+
+      // The same rule as add: the catalogue, not the client, says what is secret.
+      const secretKeys = new Set(entry.fields.filter((f) => f.secret).map((f) => f.key));
+      const known = new Set(entry.fields.map((f) => f.key));
+      const config: Record<string, unknown> = { ...storedConfig(current.configJson) };
+      const incoming: Record<string, string> = {};
+      for (const [key, value] of Object.entries({ ...(p.config ?? {}), ...(p.secrets ?? {}) })) {
+        if (!known.has(key)) continue;
+        if (secretKeys.has(key)) {
+          const v = String(value ?? '').trim();
+          // Empty keeps what is stored: the form never shows a secret back.
+          if (v) incoming[key] = v;
+        } else if (value === '' || value === null || value === undefined) {
+          delete config[key];
+        } else {
+          config[key] = value;
+        }
+      }
+
+      refuseWalletSecrets(entry, config);
       const stored = current.credentialRef ? await deps.vault.get(current.credentialRef) : {};
       const secrets = { ...stored, ...incoming };
       for (const field of entry.fields) {
@@ -1741,25 +1745,26 @@ export const handlers: HandlerMap = {
         if (!present) throw new ProtocolError(ErrorCodes.BAD_REQUEST, `${field.label} is required.`);
       }
 
+      let credentialRef = current.credentialRef;
       if (Object.keys(incoming).length > 0) {
         credentialRef = credentialRef ?? newId('con');
         await deps.vault.put(credentialRef, secrets);
       }
-    });
 
-    const label = p.label?.trim();
-    deps.store.connectors.update(current.id, {
-      ...(label ? { label } : {}),
-      config,
-      credentialRef,
-      // A new key or token is a new account, possibly somebody else's. A label
-      // or a setting changed by someone is not, and leaves the name alone.
-      ...(deps.caller && Object.keys(incoming).length > 0 ? { addedBy: deps.caller.name } : {}),
+      const label = p.label?.trim();
+      deps.store.connectors.update(current.id, {
+        ...(label ? { label } : {}),
+        config,
+        credentialRef,
+        // A new key or token is a new account, possibly somebody else's. A label
+        // or a setting changed by someone is not, and leaves the name alone.
+        ...(deps.caller && Object.keys(incoming).length > 0 ? { addedBy: deps.caller.name } : {}),
+      });
     });
 
     // A running session holds the old server; the next run gets the new one.
-    const test = await deps.connectors.test(current.id);
-    const settled = deps.store.connectors.require(current.id);
+    const test = await deps.connectors.test(p.connectorId);
+    const settled = deps.store.connectors.require(p.connectorId);
     deps.bus.emit('connector.updated', { connector: settled });
     if (!test.ok) {
       deps.bus.emit('notice', { level: 'warn', message: `${settled.label}: ${test.message}` });
@@ -3846,6 +3851,26 @@ function publicConfig(entry: ConnectorCatalogEntry, raw: Record<string, unknown>
 }
 
 /**
+ * Put a sign-in record in a connector's vault entry, beside what is there.
+ *
+ * The row is read inside the turn (`vaultUpdate`), not before it: a connector
+ * with no entry yet gets one ref, however many updates arrive together, and
+ * the row is pointed at it before the next update looks.
+ */
+async function putSignInRecord(deps: RpcDeps, connectorId: Id, record: string): Promise<void> {
+  await vaultUpdate(deps.vault, async () => {
+    const current = deps.store.connectors.require(connectorId);
+    const ref = current.credentialRef ?? newId('con');
+    await deps.vault.put(ref, { ...(current.credentialRef ? await deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record });
+    deps.store.connectors.update(current.id, {
+      ...(current.credentialRef ? {} : { credentialRef: ref }),
+      // Signed in again, so it is now whoever signed in's account.
+      ...(deps.caller ? { addedBy: deps.caller.name } : {}),
+    });
+  });
+}
+
+/**
  * A finished standard MCP sign-in, saved: a new connector with the settings
  * given at the start, or the existing one with its sign-in replaced. The
  * record goes to the vault under the connector's own credential ref, beside
@@ -3862,16 +3887,7 @@ async function saveMcpSignIn(
   if (!connectorId) {
     return addConnector(deps, { kind, config }, { extraSecrets: { [MCP_OAUTH_KEY]: record }, viaSignIn: true });
   }
-  const current = deps.store.connectors.require(connectorId);
-  const ref = current.credentialRef ?? newId('con');
-  await vaultUpdate(deps.vault, async () =>
-    deps.vault.put(ref, { ...(current.credentialRef ? await deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record }),
-  );
-  deps.store.connectors.update(current.id, {
-    ...(current.credentialRef ? {} : { credentialRef: ref }),
-    // Signed in again, so it is now whoever signed in's account.
-    ...(deps.caller ? { addedBy: deps.caller.name } : {}),
-  });
+  await putSignInRecord(deps, connectorId, record);
   // Through update, for the test it runs and the event it emits.
   return handlers['connector.update']({ connectorId, config: {}, secrets: {} }, deps);
 }
@@ -3902,18 +3918,8 @@ async function applyToken(
   // A sign-in record is not a form field: it goes to the vault by the reserved path.
   const { [MCP_OAUTH_KEY]: record, ...secrets } = fields.secrets;
   if (connectorId) {
-    const current = deps.store.connectors.require(connectorId);
-    if (record) {
-      const ref = current.credentialRef ?? newId('con');
-      await vaultUpdate(deps.vault, async () =>
-        deps.vault.put(ref, { ...(current.credentialRef ? await deps.vault.get(ref) : {}), [MCP_OAUTH_KEY]: record }),
-      );
-      deps.store.connectors.update(current.id, {
-        ...(current.credentialRef ? {} : { credentialRef: ref }),
-        ...(deps.caller ? { addedBy: deps.caller.name } : {}),
-      });
-    }
-    const stored = storedConfig(current.configJson);
+    if (record) await putSignInRecord(deps, connectorId, record);
+    const stored = storedConfig(deps.store.connectors.require(connectorId).configJson);
     const config = Object.fromEntries(Object.entries(fields.config).filter(([k]) => !stored[k]));
     return handlers['connector.update']({ connectorId, config, secrets }, deps);
   }

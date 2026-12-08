@@ -92,6 +92,12 @@ interface Pending {
   startedBy: string | null;
   timer: ReturnType<typeof setTimeout>;
   finish: (outcome: LoginRequestOutcome) => void;
+  /**
+   * Set while the form's save is waiting on the vault. A skip, a cancelled run
+   * or the time running out in that moment is kept here, not acted on: if the
+   * save lands the answer is "saved", and only if it fails is this one given.
+   */
+  held?: { later: LoginRequestOutcome | null };
 }
 
 const view = (l: StoredLogin): SavedLogin => ({
@@ -366,6 +372,10 @@ export class LoginVault {
         timer: setTimeout(() => p.finish({ outcome: 'expired' }), this.ttlMs),
         finish: (outcome) => {
           if (this.pending.get(request.id) !== p) return;
+          if (p.held && outcome.outcome !== 'saved') {
+            p.held.later ??= outcome;
+            return;
+          }
           clearTimeout(p.timer);
           this.pending.delete(request.id);
           this.announce();
@@ -393,20 +403,47 @@ export class LoginVault {
     caller: Caller | null | undefined,
     input: { requestId: Id; site: string; username: string; password: string; includeSubdomains?: boolean; allowUnattended?: boolean },
   ): Promise<SavedLogin> {
+    const held = this.hold(input.requestId);
     /* In the queue from the first line: the same form sent twice finds, the second time, no request waiting. */
     return this.serial(async () => {
-      const p = this.waiting(caller, input.requestId);
-      if (typeof input.password !== 'string' || !input.password) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Type the password.');
-      const login = await this.saveNow(caller, {
-        site: input.site,
-        username: input.username,
-        password: input.password,
-        includeSubdomains: input.includeSubdomains === true,
-        allowUnattended: input.allowUnattended === true,
-      });
+      let p: Pending;
+      let login: SavedLogin;
+      try {
+        p = this.waiting(caller, input.requestId);
+        if (typeof input.password !== 'string' || !input.password) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Type the password.');
+        login = await this.saveNow(caller, {
+          site: input.site,
+          username: input.username,
+          password: input.password,
+          includeSubdomains: input.includeSubdomains === true,
+          allowUnattended: input.allowUnattended === true,
+        });
+      } catch (err) {
+        if (held) this.release(held);
+        throw err;
+      }
       p.finish({ outcome: 'saved', login: { id: login.id, site: login.site, username: login.username } });
       return login;
     });
+  }
+
+  /**
+   * Mark a request as having a save under way, from the moment the form is
+   * sent, before the queue is entered: a skip in the same instant comes after
+   * the form, and waits for it. Null when another send already holds it.
+   */
+  private hold(requestId: Id): Pending | null {
+    const p = this.pending.get(requestId);
+    if (!p || p.held) return null;
+    p.held = { later: null };
+    return p;
+  }
+
+  /** The form's save failed: the request waits again, unless it was skipped, cancelled or timed out meanwhile. */
+  private release(p: Pending): void {
+    const later = p.held?.later ?? null;
+    delete p.held;
+    if (later) p.finish(later);
   }
 
   skip(caller: Caller | null | undefined, requestId: Id): boolean {

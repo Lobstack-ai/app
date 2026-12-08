@@ -147,6 +147,12 @@ interface Pending {
   startedBy: string | null;
   timer: ReturnType<typeof setTimeout>;
   finish: (outcome: SecureRequestOutcome) => void;
+  /**
+   * Set while the form's save is waiting on the vault. A skip, a cancelled run
+   * or the time running out in that moment is kept here, not acted on: if the
+   * save lands the answer is "saved", and only if it fails is this one given.
+   */
+  held?: { later: SecureRequestOutcome | null };
 }
 
 const secretView = (s: StoredSecret): SavedSecret => ({
@@ -855,6 +861,10 @@ export class CredentialVault {
         timer: setTimeout(() => p.finish({ outcome: 'expired' }), this.ttlMs),
         finish: (outcome) => {
           if (this.pending.get(request.id) !== p) return;
+          if (p.held && outcome.outcome !== 'saved') {
+            p.held.later ??= outcome;
+            return;
+          }
           clearTimeout(p.timer);
           this.pending.delete(request.id);
           this.announce();
@@ -879,46 +889,74 @@ export class CredentialVault {
   /** The secure form, filled: saved to the vault, and the waiting agent told the name (or nickname and last 4). */
   submit(caller: Caller | null | undefined, input: SecureSubmit): Promise<boolean> {
     /* In the queue from the first line: the same form sent twice finds, the second time, no request waiting. */
+    const held = this.hold(String(input?.requestId ?? ''));
     return this.serial(async () => {
-      const p = this.waiting(caller, String(input?.requestId ?? ''));
-      const kind = p.request.kind;
-      if (kind === 'secret') {
-        if (!input.secret) throw bad('Paste the value.');
-        const wanted = input.secret.name || p.request.name || '';
-        const named = normalizeSecretName(wanted);
-        /* Saved from this agent's request: this agent may use it. A key saved again keeps the agents it had. */
-        const before = named.ok ? this.listSecrets(caller).find((s) => s.name === named.name) : undefined;
-        if (input.secret.useSaved === true) {
-          if (!before) throw new ProtocolError(ErrorCodes.NOT_FOUND, `No key called ${named.ok ? named.name : wanted} is saved. Paste its value instead.`);
-          this.grant(before.id, p.request.botId, true);
-          p.finish({ outcome: 'saved', kind: 'secret', secret: { id: before.id, name: before.name } });
-          return true;
-        }
-        if (typeof input.secret.value !== 'string' || !input.secret.value) throw bad('Paste the value.');
-        const saved = await this.saveSecretNow(caller, {
-          name: wanted,
-          value: input.secret.value,
-          description: input.secret.description ?? p.request.reason,
-          whereFrom: p.request.whereFrom,
-          agents: [...new Set([...(before?.agents ?? []), p.request.botId])],
-        });
-        p.finish({ outcome: 'saved', kind: 'secret', secret: { id: saved.id, name: saved.name } });
-        return true;
+      try {
+        return await this.submitNow(caller, input, this.waiting(caller, String(input?.requestId ?? '')));
+      } catch (err) {
+        if (held) this.release(held);
+        throw err;
       }
-      if (kind === 'card') {
-        if (!input.card) throw bad('Type the card details.');
-        const { id: _drop, ...card } = input.card;
-        const saved = await this.saveCardNow(caller, card);
-        p.finish({ outcome: 'saved', kind: 'card', card: { id: saved.id, nickname: saved.nickname, brand: saved.brand, last4: saved.last4 } });
-        return true;
-      }
-      if (!input.bank) throw bad('Type the account details.');
-      const { id: _drop, ...bank } = input.bank;
-      const saved = await this.saveBankNow(caller, bank);
-      p.finish({ outcome: 'saved', kind: 'bank', bank: { id: saved.id, nickname: saved.nickname, last4: saved.last4 } });
-      return true;
-  
     });
+  }
+
+  private async submitNow(caller: Caller | null | undefined, input: SecureSubmit, p: Pending): Promise<boolean> {
+    const kind = p.request.kind;
+    if (kind === 'secret') {
+      if (!input.secret) throw bad('Paste the value.');
+      const wanted = input.secret.name || p.request.name || '';
+      const named = normalizeSecretName(wanted);
+      /* Saved from this agent's request: this agent may use it. A key saved again keeps the agents it had. */
+      const before = named.ok ? this.listSecrets(caller).find((s) => s.name === named.name) : undefined;
+      if (input.secret.useSaved === true) {
+        if (!before) throw new ProtocolError(ErrorCodes.NOT_FOUND, `No key called ${named.ok ? named.name : wanted} is saved. Paste its value instead.`);
+        this.grant(before.id, p.request.botId, true);
+        p.finish({ outcome: 'saved', kind: 'secret', secret: { id: before.id, name: before.name } });
+        return true;
+      }
+      if (typeof input.secret.value !== 'string' || !input.secret.value) throw bad('Paste the value.');
+      const saved = await this.saveSecretNow(caller, {
+        name: wanted,
+        value: input.secret.value,
+        description: input.secret.description ?? p.request.reason,
+        whereFrom: p.request.whereFrom,
+        agents: [...new Set([...(before?.agents ?? []), p.request.botId])],
+      });
+      p.finish({ outcome: 'saved', kind: 'secret', secret: { id: saved.id, name: saved.name } });
+      return true;
+    }
+    if (kind === 'card') {
+      if (!input.card) throw bad('Type the card details.');
+      const { id: _drop, ...card } = input.card;
+      const saved = await this.saveCardNow(caller, card);
+      p.finish({ outcome: 'saved', kind: 'card', card: { id: saved.id, nickname: saved.nickname, brand: saved.brand, last4: saved.last4 } });
+      return true;
+    }
+    if (!input.bank) throw bad('Type the account details.');
+    const { id: _drop, ...bank } = input.bank;
+    const saved = await this.saveBankNow(caller, bank);
+    p.finish({ outcome: 'saved', kind: 'bank', bank: { id: saved.id, nickname: saved.nickname, last4: saved.last4 } });
+    return true;
+
+  }
+
+  /**
+   * Mark a request as having a save under way, from the moment the form is
+   * sent, before the queue is entered: a skip in the same instant comes after
+   * the form, and waits for it. Null when another send already holds it.
+   */
+  private hold(requestId: Id): Pending | null {
+    const p = this.pending.get(requestId);
+    if (!p || p.held) return null;
+    p.held = { later: null };
+    return p;
+  }
+
+  /** The form's save failed: the request waits again, unless it was skipped, cancelled or timed out meanwhile. */
+  private release(p: Pending): void {
+    const later = p.held?.later ?? null;
+    delete p.held;
+    if (later) p.finish(later);
   }
 
   skip(caller: Caller | null | undefined, requestId: Id): boolean {

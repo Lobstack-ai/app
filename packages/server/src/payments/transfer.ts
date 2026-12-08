@@ -20,7 +20,7 @@ import {
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import { balancesOf, chainFor, publicClient, readReceipt, sawTransfer, simulateCalls, transfersFromLogs, transportFor, usdcTransferData, type ChainDeps } from './chain.js';
-import type { PaymentService } from './service.js';
+import { WALLET_KEY_MISMATCH, type PaymentService } from './service.js';
 
 /** Margin on the gas estimate. Small, because on Monad the whole limit is paid. */
 const GAS_MARGIN = 115n; // percent
@@ -129,7 +129,15 @@ export interface ActResult {
 
 export async function sendTransfer(payments: PaymentService, store: Store, botId: Id, planId: Id, unattended: boolean, deps: ChainDeps = {}): Promise<ActResult> {
   const net = payments.network;
-  /* Read from the vault before the checks, so nothing runs between them and the send; judged below, where it always was. */
+  /*
+   * Read from the vault before the checks, so nothing runs between them and the send; judged below, where it always was.
+   *
+   * FOR THE BROKER AND THE SHELL SIGNER (vault hardening V2, V13): this order
+   * is only right while a read cannot prompt and cannot fail. Once the vault
+   * can ask the person or refuse, it must become check, read, check again:
+   * a plan that is refused must never raise a prompt, and a vault error must
+   * never be what the agent hears in place of the plan's own refusal.
+   */
   const account = await payments.account(botId);
   const found = payments.actionable(botId, planId);
   if ('refused' in found) throw new Error(found.refused);
@@ -140,7 +148,8 @@ export async function sendTransfer(payments: PaymentService, store: Store, botId
     store.payments.setStatus(p.id, 'refused', { verification: v.why });
     throw new Error(v.why);
   }
-  if (!account || account.address.toLowerCase() !== p.from.toLowerCase()) throw new Error('This agent’s key is not on this computer, so it cannot sign.');
+  if (!account) throw new Error('This agent’s key is not on this computer, so it cannot sign.');
+  if (account.address.toLowerCase() !== p.from.toLowerCase()) throw new Error(WALLET_KEY_MISMATCH);
 
   const client = createWalletClient({ account, chain: chainFor(net), transport: transportFor(net, deps) });
   let hash: Hex;

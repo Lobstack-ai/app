@@ -5,11 +5,14 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { openStore } from '@harness/store';
 import type { Caller } from '@harness/core';
-import { privateKeyToAccount } from 'viem/accounts';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { slowVault } from './__fixtures__/slowVault.js';
+import { EventBus } from './bus.js';
+import { ConnectorManager } from './connectors/manager.js';
 import { CredentialVault } from './credentials.js';
 import { LoginVault } from './logins.js';
-import { PaymentService } from './payments/service.js';
+import { PaymentService, WALLET_KEY_MISMATCH } from './payments/service.js';
+import { dispatch, type RpcDeps } from './rpc.js';
 import { serialQueue } from './serial.js';
 import { forgetSecretsForRedaction, memoryVault, openFileVault, vaultUpdate, type SecretVault } from './vault.js';
 
@@ -339,6 +342,122 @@ describe('the vault’s callers, on a vault that answers late', () => {
     expect(account?.address).toBe(a.address);
     const stored = (await vault.get(`wallet:${botId}:${payments.network.id}`)).privateKey as `0x${string}`;
     expect(privateKeyToAccount(stored).address).toBe(a.address);
+  });
+
+  it('wallets: two services on one vault, as the RPC layer makes them, still make one wallet', async () => {
+    // `wallet.create` builds a new PaymentService for every call (rpc.ts `paymentsFor`),
+    // so the turn has to belong to the vault, not to the object.
+    const store = openStore({ file: ':memory:', workspaceName: 'Acme' });
+    const botId = store.bots.create({ name: 'Buyer', role: 'ops', systemPrompt: '', approvalPolicy: 'auto' }).id;
+    const vault = slowVault(memoryVault());
+    const [a, b] = await Promise.all([new PaymentService(store, vault).create(botId), new PaymentService(store, vault).create(botId)]);
+    expect(b.address).toBe(a.address);
+    expect(vault.log.filter((l) => l.startsWith('put wallet:'))).toHaveLength(1);
+    // The address in the database is the address of the key in the vault.
+    const payments = new PaymentService(store, vault);
+    const stored = (await vault.get(`wallet:${botId}:${payments.network.id}`)).privateKey as `0x${string}`;
+    expect(privateKeyToAccount(stored).address).toBe(payments.wallet(botId)?.address);
+  });
+
+  it('wallets: the same, through the socket’s own `wallet.create`', async () => {
+    const store = openStore({ file: ':memory:', workspaceName: 'Acme' });
+    store.workspace.update({ labsPayments: true });
+    const botId = store.bots.create({ name: 'Buyer', role: 'ops', systemPrompt: '', approvalPolicy: 'auto' }).id;
+    const vault = slowVault(memoryVault());
+    const deps = { store, vault } as unknown as RpcDeps;
+    const results = await Promise.allSettled([dispatch('wallet.create', { botId }, deps, OWNER), dispatch('wallet.create', { botId }, deps, OWNER)]);
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(vault.log.filter((l) => l.startsWith('put wallet:'))).toHaveLength(1);
+    const payments = new PaymentService(store, vault);
+    const stored = (await vault.get(`wallet:${botId}:${payments.network.id}`)).privateKey as `0x${string}`;
+    expect(privateKeyToAccount(stored).address).toBe(payments.wallet(botId)?.address);
+  }, 30_000);
+
+  it('wallets: an address whose key in the vault is another key is said plainly, and nothing is minted over it', async () => {
+    const store = openStore({ file: ':memory:', workspaceName: 'Acme' });
+    const botId = store.bots.create({ name: 'Buyer', role: 'ops', systemPrompt: '', approvalPolicy: 'auto' }).id;
+    const vault = memoryVault();
+    const payments = new PaymentService(store, vault);
+    const made = await payments.create(botId);
+    const ref = `wallet:${botId}:${payments.network.id}`;
+    const other = generatePrivateKey();
+    await vault.put(ref, { privateKey: other });
+    await expect(payments.create(botId)).rejects.toThrow(WALLET_KEY_MISMATCH);
+    // Left exactly as found: the row, and the key that was there.
+    expect(payments.wallet(botId)?.address).toBe(made.address);
+    expect((await vault.get(ref)).privateKey).toBe(other);
+    // A key that is gone is still the other sentence.
+    await vault.remove(ref);
+    await expect(payments.create(botId)).rejects.toThrow(/key is missing from this computer/);
+  });
+
+  it('connectors: two updates at once of a connector with no vault entry make one entry, not two', async () => {
+    const store = openStore({ file: ':memory:', workspaceName: 'Acme' });
+    const vault = slowVault(memoryVault());
+    const deps = { store, vault, bus: new EventBus(), connectors: new ConnectorManager(store, vault) } as unknown as RpcDeps;
+    const connector = store.connectors.create({ kind: 'github', label: 'GitHub', transport: 'stdio', config: {}, credentialRef: null });
+    await Promise.all([
+      dispatch('connector.update', { connectorId: connector.id, secrets: { token: 'ghp_FAKEfirst0000000000000000' } }, deps, OWNER),
+      dispatch('connector.update', { connectorId: connector.id, secrets: { token: 'ghp_FAKEsecond000000000000000' } }, deps, OWNER),
+    ]);
+    const refs = new Set(vault.log.filter((l) => l.startsWith('put ')).map((l) => l.slice(4)));
+    expect(refs.size).toBe(1);
+    const ref = store.connectors.require(connector.id).credentialRef;
+    expect([...refs]).toEqual([ref]);
+    expect(await vault.get(ref!)).toEqual({ token: 'ghp_FAKEsecond000000000000000' });
+  });
+
+  it('logins: a form skipped while its save is in flight is saved, and the agent is told saved', async () => {
+    const vault = slowVault(openVault());
+    const logins = new LoginVault(dir, vault, noBus);
+    const waiting = logins.ask({ botId: 'bot_1', runId: 'run_1', threadId: 'th_1', site: 'example.com', reason: 'To sign in.', startedBy: null });
+    const [request] = logins.requests();
+    const saving = logins.submit(OWNER, { requestId: request!.id, site: 'example.com', username: 'me', password: PASSWORD });
+    logins.skip(OWNER, request!.id);
+    logins.cancel('run_1');
+    await saving;
+    expect(await waiting).toMatchObject({ outcome: 'saved' });
+    expect(logins.list(OWNER)).toHaveLength(1);
+    expect(logins.requests()).toEqual([]);
+  });
+
+  it('logins: skipped while a save is in flight that then fails: nothing saved, and the agent is told skipped', async () => {
+    const vault = slowVault(openVault());
+    const logins = new LoginVault(dir, vault, noBus);
+    const waiting = logins.ask({ botId: 'bot_1', runId: 'run_1', threadId: 'th_1', site: 'example.com', reason: 'To sign in.', startedBy: null });
+    const [request] = logins.requests();
+    vault.failNext();
+    const saving = logins.submit(OWNER, { requestId: request!.id, site: 'example.com', username: 'me', password: PASSWORD });
+    logins.skip(OWNER, request!.id);
+    await expect(saving).rejects.toThrow(/could not be written/);
+    expect(await waiting).toMatchObject({ outcome: 'skipped' });
+    expect(logins.list(OWNER)).toEqual([]);
+  });
+
+  it('logins: a save that fails with nobody skipping leaves the form waiting, to be sent again', async () => {
+    const vault = slowVault(openVault());
+    const logins = new LoginVault(dir, vault, noBus);
+    const waiting = logins.ask({ botId: 'bot_1', runId: 'run_1', threadId: 'th_1', site: 'example.com', reason: 'To sign in.', startedBy: null });
+    const [request] = logins.requests();
+    const form = { requestId: request!.id, site: 'example.com', username: 'me', password: PASSWORD };
+    vault.failNext();
+    await expect(logins.submit(OWNER, form)).rejects.toThrow(/could not be written/);
+    expect(logins.requests()).toHaveLength(1);
+    await logins.submit(OWNER, form);
+    expect(await waiting).toMatchObject({ outcome: 'saved' });
+  });
+
+  it('keys: a form whose run ends while its save is in flight is saved, and the agent is told saved', async () => {
+    const vault = slowVault(openVault());
+    const c = new CredentialVault(dir, vault, noBus);
+    const waiting = c.ask({ kind: 'secret', botId: 'bot_1', runId: 'run_1', threadId: 'th_1', name: 'STRIPE_KEY', reason: 'To list payouts.', whereFrom: null, startedBy: null });
+    const [request] = c.requests();
+    const saving = c.submit(OWNER, { requestId: request!.id, secret: { name: 'STRIPE_KEY', value: KEY_VALUE } });
+    c.skip(OWNER, request!.id);
+    c.cancel('run_1');
+    expect(await saving).toBe(true);
+    expect(await waiting).toMatchObject({ outcome: 'saved' });
+    expect(c.listSecrets(OWNER)).toHaveLength(1);
   });
 
   it('wallets: a vault that fails the write makes no wallet row', async () => {
