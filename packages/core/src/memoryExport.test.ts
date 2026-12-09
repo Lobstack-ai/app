@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMemoryExport,
+  headingText,
   isStarterKnowledgeLine,
   memoryBucket,
   memoryDisplay,
   memoryText,
   shortenAtBoundary,
   stripStarterKnowledge,
+  tidyBlankLines,
   tidyEpisodeText,
   type MemoryExportFile,
 } from './memoryExport.js';
@@ -174,5 +176,37 @@ describe('the old starter guidance in the knowledge', () => {
     const own = '# Workspace knowledge\n- We invoice monthly.';
     expect(stripStarterKnowledge(own)).toBe(own);
     expect(stripStarterKnowledge('')).toBe('');
+  });
+});
+
+describe('whitespace, without slow regexes', () => {
+  it('tidies blank lines and reads headings', () => {
+    expect(tidyBlankLines('\n  \nA\n\n\n\nB  \n \n')).toBe('A\n\nB');
+    expect(headingText('  ## Customers ')).toBe('Customers');
+    expect(headingText('#nope')).toBeNull();
+    expect(headingText('####### seven')).toBeNull();
+    expect(headingText('- a bullet')).toBeNull();
+  });
+
+  it('stays fast on 100k spaces', () => {
+    const spaces = ' '.repeat(100_000);
+    const nasty = [spaces, `${spaces}\n${spaces}x`, `#${spaces}`, `${spaces}#`, `word${spaces}`, `\n${spaces}\n`.repeat(3)];
+    const start = performance.now();
+    for (const t of nasty) {
+      tidyBlankLines(t);
+      headingText(t);
+      stripStarterKnowledge(t);
+      shortenAtBoundary(t, 400);
+      tidyEpisodeText(t);
+      memoryText(t);
+    }
+    const md = buildMemoryExport({
+      workspaceName: 'W',
+      exportedAt: '2026-12-09T00:00:00.000Z',
+      items: nasty.map((text, i) => item({ scope: 'workspace', scopeId: 'ws', text, ord: i })),
+      botName: () => undefined,
+    }).markdown;
+    expect(md.length).toBeGreaterThan(0);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });

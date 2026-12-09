@@ -55,11 +55,47 @@ export function stripStarterKnowledge(md: string): string {
   if (!has(STARTER_LINES[1]!) || !has(STARTER_LINES[4]!)) return md;
   const kept = lines.filter((l) => !isStarterKnowledgeLine(l));
   // The blank lines that separated the starter paragraphs go with them.
-  return kept
-    .join('\n')
-    .replace(/^(\s*\n)+/, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/\s+$/, '');
+  return tidyBlankLines(kept.join('\n'));
+}
+
+/*
+ * Whitespace handled with plain string operations, not regexes: a pattern like
+ * `\s+$` or `(\s*\n)+` backtracks quadratically on a long run of spaces, and
+ * these run on text a person (or an agent) wrote.
+ */
+
+/** No blank lines at the start, at most one blank line in a row, nothing trailing. Linear. */
+export function tidyBlankLines(text: string): string {
+  const out: string[] = [];
+  let blank = false;
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') {
+      blank = out.length > 0;
+      continue;
+    }
+    if (blank) out.push('');
+    blank = false;
+    out.push(line);
+  }
+  return out.join('\n').trimEnd();
+}
+
+/** The text with any of `chars` taken off its end. Linear. */
+function trimEndOf(text: string, chars: string): string {
+  let end = text.length;
+  while (end > 0 && (chars.includes(text[end - 1]!) || text[end - 1]!.trim() === '')) end -= 1;
+  return text.slice(0, end);
+}
+
+/** A Markdown heading's text (`## Customers` -> `Customers`), or null. Linear. */
+export function headingText(line: string): string | null {
+  const t = line.trimStart();
+  let n = 0;
+  while (n < t.length && t[n] === '#') n += 1;
+  if (n < 1 || n > 6) return null;
+  const rest = t.slice(n);
+  if (rest === '' || rest[0]!.trim() !== '') return null;
+  return rest.trim();
 }
 
 /* ------------------------------------------------------------------ */
@@ -105,7 +141,7 @@ export function shortenAtBoundary(text: string, max: number): string {
   const sentenceEnd = Math.max(...[...head.matchAll(/[.!?…]["'”’)]?(?=\s|$)/g)].map((m) => (m.index ?? -1) + m[0].length));
   if (sentenceEnd >= max * 0.6) return head.slice(0, sentenceEnd).trim();
   const space = head.lastIndexOf(' ');
-  const cut = (space > max * 0.5 ? head.slice(0, space) : head).replace(/[\s,;:–—-]+$/, '');
+  const cut = trimEndOf(space > max * 0.5 ? head.slice(0, space) : head, ',;:–—-');
   return `${cut}…`;
 }
 
@@ -249,9 +285,9 @@ function knowledgeLines(list: MemoryItem[]): string[] {
   const out: string[] = [];
   for (const it of [...list].sort((a, b) => a.ord - b.ord)) {
     if (isStarterKnowledgeLine(memoryText(it.text).text)) continue;
-    const heading = /^\s*(#{1,6})\s+(.*)$/.exec(it.text);
-    if (heading) {
-      out.push('', `### ${heading[2]!.trim()}`, '');
+    const heading = headingText(it.text);
+    if (heading !== null) {
+      out.push('', `### ${heading}`, '');
       continue;
     }
     if (isStructuralLine(it.text)) continue;
@@ -346,7 +382,7 @@ export function buildMemoryExport(input: MemoryExportInput): MemoryExport {
   }
   if (business.length) {
     md.push('## About your business', '', '_Every agent reads this on every request._', '');
-    md.push(...knowledgeLines(knowledge).join('\n').replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n').split('\n'), '');
+    md.push(...tidyBlankLines(knowledgeLines(knowledge).join('\n')).split('\n'), '');
   }
   for (const [id, a] of agentList) {
     md.push(`## ${botName(id)}`, '');
@@ -377,7 +413,7 @@ export function buildMemoryExport(input: MemoryExportInput): MemoryExport {
 
   return {
     json: JSON.stringify(file, null, 2),
-    markdown: `${md.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`,
+    markdown: `${tidyBlankLines(md.join('\n'))}\n`,
     count: live.length,
     ids: ordered.map((i) => i.id),
   };

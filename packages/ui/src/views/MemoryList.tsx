@@ -480,7 +480,8 @@ function Row({ item, by, place }: { item: MemoryItem; by: string | null; place: 
 
   async function save(): Promise<void> {
     setEditing(false);
-    const next = draft.replace(/\s*\n+\s*/g, ' ').trim();
+    // One line, without a regex over whitespace (see core tidyBlankLines).
+    const next = draft.split('\n').map((l) => l.trim()).filter(Boolean).join(' ');
     if (!next || next === d.text) {
       setDraft(d.text);
       return;
