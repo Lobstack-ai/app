@@ -74,7 +74,7 @@ async function makeHarness(): Promise<Harness> {
   setLogger({ dir: null, file: null, debug: line('debug'), info: line('info'), warn: line('warn'), error: line('error') });
 
   const site = fakeAccountSite();
-  const key = site.user('brandon@example.com', 'Brandon');
+  const key = site.user('dan@example.com', 'Dan');
   await writeCredential(vault, 'lobstack', key, BASE);
   const settings = readProviderSettings(config.providerFile);
   settings.lobstack.baseUrl = BASE;
@@ -122,7 +122,7 @@ async function makeHarness(): Promise<Harness> {
 }
 
 beforeEach(async () => {
-  setThisDevice(new ThisDevice('0.11.28', { os: 'darwin', fallbackName: 'Brandons-MacBook-Pro', computerName: async () => 'Brandon’s MacBook Pro' }));
+  setThisDevice(new ThisDevice('0.11.28', { os: 'darwin', fallbackName: 'Dans-MacBook-Pro', computerName: async () => 'Dan’s MacBook Pro' }));
   h = await makeHarness();
 });
 
@@ -144,8 +144,8 @@ describe('account.get', () => {
     const view = await h.call<AccountView>('account.get', { refresh: true });
     expect(view.status).toBe('ready');
     expect(view.account).toMatchObject({
-      email: 'brandon@example.com',
-      name: 'Brandon',
+      email: 'dan@example.com',
+      name: 'Dan',
       org: { id: 'org_1', name: 'Northwind' },
       plan: 'team',
     });
@@ -161,7 +161,7 @@ describe('account.get', () => {
     await thisDeviceWarm();
     await h.call('account.get', { refresh: true });
     const [row] = h.site.devices(h.key);
-    expect(row).toMatchObject({ kind: 'desktop', platform: 'macos', name: "Brandon's MacBook Pro", appVersion: '0.11.28' });
+    expect(row).toMatchObject({ kind: 'desktop', platform: 'macos', name: "Dan's MacBook Pro", appVersion: '0.11.28' });
   });
 
   it('does not ask again while the answer is fresh, and reads signed-out with no key', async () => {
@@ -221,7 +221,7 @@ describe('a key revoked on lobstack.ai', () => {
 describe('Settings › Devices', () => {
   it('lists the person’s devices, this computer marked current', async () => {
     await h.call('account.get', { refresh: true });
-    h.site.device(h.key, { kind: 'phone', platform: 'ios', name: 'Brandon’s iPhone', appVersion: '1.0.0' });
+    h.site.device(h.key, { kind: 'phone', platform: 'ios', name: 'Dan’s iPhone', appVersion: '1.0.0' });
     const list = await h.call<DevicesList>('devices.list');
     expect(list.status).toBe('ready');
     expect(list.devices.map((d) => [d.kind, d.platform, d.current])).toEqual([
@@ -287,8 +287,8 @@ describe('X-Lobstack-Device', () => {
     await h.call('devices.list');
     expect(h.site.requests.length).toBeGreaterThan(1);
     for (const r of h.site.requests) {
-      expect(r.device).toBe("kind=desktop; platform=macos; name=Brandon's MacBook Pro; version=0.11.28");
-      expect(parseDeviceHeader(r.device)).toEqual({ kind: 'desktop', platform: 'macos', name: "Brandon's MacBook Pro", version: '0.11.28' });
+      expect(r.device).toBe("kind=desktop; platform=macos; name=Dan's MacBook Pro; version=0.11.28");
+      expect(parseDeviceHeader(r.device)).toEqual({ kind: 'desktop', platform: 'macos', name: "Dan's MacBook Pro", version: '0.11.28' });
     }
   });
 
@@ -299,9 +299,9 @@ describe('X-Lobstack-Device', () => {
   });
 
   it('a Computer Name that is an address or the login name is not used', () => {
-    expect(computerNameOrNull('brandon@example.com', 'brandon')).toBeNull();
-    expect(computerNameOrNull('brandon', 'brandon')).toBeNull();
-    expect(computerNameOrNull('  Studio\n Mac  ', 'brandon')).toBe('Studio Mac');
+    expect(computerNameOrNull('dan@example.com', 'dan')).toBeNull();
+    expect(computerNameOrNull('dan', 'dan')).toBeNull();
+    expect(computerNameOrNull('  Studio\n Mac  ', 'dan')).toBe('Studio Mac');
     expect(computerNameOrNull('x'.repeat(200), 'b')).toHaveLength(80);
   });
 

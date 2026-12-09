@@ -301,7 +301,7 @@ describe('through the protocol', () => {
     await expect(dispatch('repo.file', { repoId: repo.id, threadId, path: '../secret.txt' }, rpc, person)).rejects.toThrow(
       /not a file in this repository/,
     );
-    const owner = { name: 'Brandon', role: 'admin', kind: 'owner' } as const;
+    const owner = { name: 'Dan', role: 'admin', kind: 'owner' } as const;
     expect(((await dispatch('repo.grep', { repoId: repo.id, query: 'hello' }, rpc, owner)) as { hits: unknown[] }).hits).toHaveLength(1);
     expect(((await dispatch('repo.branches', { repoId: repo.id, threadId }, rpc, owner)) as { threadBranch: string }).threadBranch).toBe(
       `lob/${threadId}`,

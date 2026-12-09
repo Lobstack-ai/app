@@ -8,8 +8,8 @@ const BODY = 'Write the weekly update as bullets.\nLead with what shipped.\nThan
 
 describe('applySkillEdit', () => {
   it('replaces exactly one line, keeping its indent', () => {
-    expect(applySkillEdit(BODY, 'Thanks', 'Sign off with "Best, Brandon"')).toBe(
-      'Write the weekly update as bullets.\nLead with what shipped.\nSign off with "Best, Brandon"',
+    expect(applySkillEdit(BODY, 'Thanks', 'Sign off with "Best, Dan"')).toBe(
+      'Write the weekly update as bullets.\nLead with what shipped.\nSign off with "Best, Dan"',
     );
     expect(applySkillEdit('a\n  - b\nc', '- b', '- d')).toBe('a\n  - d\nc');
   });
@@ -28,7 +28,7 @@ const raw = (over: Partial<RawProposal> = {}): RawProposal => ({
   kind: 'skill_edit',
   scope: 'bot',
   target: 'skl_1',
-  text: 'Sign off with "Best, Brandon"',
+  text: 'Sign off with "Best, Dan"',
   rationale: 'Corrected the sign-off twice.',
   confidence: 0.8,
   evidence: ['fbk_1', 'fbk_2'],
@@ -55,7 +55,7 @@ describe('a suggested skill edit', () => {
     const r = validateProposals([raw(), raw({ find: '', text: 'Keep it under 100 words.' })], ctx());
     expect(r.dropped).toEqual([]);
     expect(r.kept.map((k) => [k.kind, k.scope, k.scopeId, k.targetId, k.beforeText, k.afterText])).toEqual([
-      ['skill_edit', 'bot', 'bot_1', 'skl_1', 'Thanks', 'Sign off with "Best, Brandon"'],
+      ['skill_edit', 'bot', 'bot_1', 'skl_1', 'Thanks', 'Sign off with "Best, Dan"'],
       ['skill_edit', 'bot', 'bot_1', 'skl_1', null, 'Keep it under 100 words.'],
     ]);
   });
@@ -66,7 +66,7 @@ describe('a suggested skill edit', () => {
   });
   it('drops what the skill already says, and what is waiting already', () => {
     expect(reason(raw({ text: 'Lead with what shipped.' }))).toBe('duplicate');
-    expect(reason(raw(), ctx({ pending: [{ kind: 'skill_edit', afterText: 'Sign off with "Best, Brandon"' }] }))).toBe('duplicate');
+    expect(reason(raw(), ctx({ pending: [{ kind: 'skill_edit', afterText: 'Sign off with "Best, Dan"' }] }))).toBe('duplicate');
   });
   it('the same rules as every kind: evidence, trust, policy, length', () => {
     expect(reason(raw({ evidence: [] }))).toBe('no_evidence');

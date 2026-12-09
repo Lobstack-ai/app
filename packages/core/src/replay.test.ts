@@ -52,7 +52,7 @@ describe('picking cases', () => {
 
 describe('correctionTargets', () => {
   it('takes quoted phrases first', () => {
-    expect(correctionTargets('No -- sign off with "Best, Brandon" please')).toEqual(['best, brandon']);
+    expect(correctionTargets('No -- sign off with "Best, Dan" please')).toEqual(['best, dan']);
     expect(correctionTargets("Call the file 'q3-summary.pdf' next time")).toEqual(['q3-summary.pdf']);
   });
   it('falls back to what follows use/include/add', () => {
@@ -69,11 +69,11 @@ describe('checks and the verdict', () => {
   it('a check the candidate passes and the baseline fails makes it better', () => {
     const checks = buildChecks({
       baselineOutput: 'Here is the update.\nThanks',
-      candidateOutput: 'Here is the update.\nBest, Brandon',
-      corrections: ['Sign off with "Best, Brandon"'],
+      candidateOutput: 'Here is the update.\nBest, Dan',
+      corrections: ['Sign off with "Best, Dan"'],
       sentText: null,
     });
-    expect(checks).toEqual([{ name: 'Includes “best, brandon”', baseline: false, candidate: true }]);
+    expect(checks).toEqual([{ name: 'Includes “best, dan”', baseline: false, candidate: true }]);
     expect(caseVerdict(checks, 'baseline')).toBe('better');
   });
 

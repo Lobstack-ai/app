@@ -127,8 +127,8 @@ describe('one-click sign-in through the relay', () => {
 
 describe('a token becomes connector fields', () => {
   it('fills GitHub’s owner from whose token it is', async () => {
-    const f = await fieldsForToken('github', { access_token: 'gho_x' }, (async () => json({ login: 'brandon' })) as typeof fetch);
-    expect(f).toEqual({ config: { owner: 'brandon' }, secrets: { token: 'gho_x' } });
+    const f = await fieldsForToken('github', { access_token: 'gho_x' }, (async () => json({ login: 'dan' })) as typeof fetch);
+    expect(f).toEqual({ config: { owner: 'dan' }, secrets: { token: 'gho_x' } });
   });
 
   it('keeps Slack’s workspace, and Notion and Linear as API keys', async () => {

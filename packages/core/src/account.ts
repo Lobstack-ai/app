@@ -17,7 +17,7 @@ export type DevicePlatform = 'macos' | 'windows' | 'linux' | 'ios' | 'android' |
 export interface DeviceInfo {
   kind: 'desktop';
   platform: 'macos' | 'windows' | 'linux';
-  /** A name the person recognises: "Brandon’s MacBook Pro". At most 80 characters. */
+  /** A name the person recognises: "Dan’s MacBook Pro". At most 80 characters. */
   name: string;
   appVersion: string;
 }
@@ -85,8 +85,8 @@ export function desktopPlatform(os: string): DeviceInfo['platform'] {
  * One part of the header, safe to send: printable ASCII only (so no CR or LF
  * can start a header of its own), no `;` (the part separator), spaces folded,
  * at most `max` characters. Curly quotes become straight ones first, because
- * "Brandon’s MacBook Pro" is the commonest name there is and dropping the
- * apostrophe would make it "Brandons".
+ * "Dan’s MacBook Pro" is the commonest name there is and dropping the
+ * apostrophe would make it "Dans".
  */
 export function headerSafe(raw: string, max: number): string {
   return raw
@@ -102,7 +102,7 @@ export function headerSafe(raw: string, max: number): string {
 }
 
 /**
- * `X-Lobstack-Device: kind=desktop; platform=macos; name=Brandon's MacBook Pro; version=0.11.28`
+ * `X-Lobstack-Device: kind=desktop; platform=macos; name=Dan's MacBook Pro; version=0.11.28`
  *
  * The site creates this computer's device row from it when the key has none
  * yet (a key from before Phase 0). A name with nothing printable left is left

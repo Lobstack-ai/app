@@ -10,7 +10,7 @@ const base: MenuContext = {
   mac: false,
   version: '0.10.1',
   workspaces: [
-    { id: 'w1', name: 'brandon’s workspace' },
+    { id: 'w1', name: 'dan’s workspace' },
     { id: 'w2', name: 'Acme' },
   ],
   activeWorkspaceId: 'w1',
@@ -80,7 +80,7 @@ describe('the menu bar', () => {
       expect(all).toContain('Check For Updates…');
       expect(all).toContain('Create Workspace…');
       // The user's own words stay theirs.
-      expect(all).toContain('brandon’s workspace');
+      expect(all).toContain('dan’s workspace');
     }
     expect(labels(buildMenus(base)[0]!.items)).toContain('Log Out');
     expect(labels(buildMenus({ ...base, signedIn: false })[0]!.items)).toContain('Log In With Lobstack…');

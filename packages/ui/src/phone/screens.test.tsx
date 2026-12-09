@@ -201,7 +201,7 @@ describe('Settings · Devices', () => {
     const devices = await transport.request('devices.list', {});
     expect(devices.devices.find((d) => d.current)?.id).toBe(FIXTURE_PHONE_ID);
     const t = text(wrap(<DevicesView devices={devices} />));
-    expect(t).toContain('Brandon’s MacBook Pro');
+    expect(t).toContain('Dan’s MacBook Pro');
     expect(t).toContain('Online · runs your agents');
     expect(t).toContain('This phone · approves with Face ID');
     expect(t).toContain('Last seen 4 days ago');

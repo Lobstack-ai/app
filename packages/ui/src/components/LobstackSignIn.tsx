@@ -304,7 +304,7 @@ export function accountLineSimple(kind: 'signed-in' | 'stored'): string {
   return kind === 'signed-in' ? 'Signed in · Lobstack' : 'Signed in · not in use';
 }
 
-/** "brandon@example.com · Team plan": who, from lobstack.ai, once the site has said. */
+/** "dan@example.com · Team plan": who, from lobstack.ai, once the site has said. */
 export function accountLineIdentity(identity: Pick<Account, 'email' | 'plan'>): string {
   return `${identity.email} · ${identity.plan === 'team' ? 'Team plan' : 'Free plan'}`;
 }

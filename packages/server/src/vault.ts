@@ -53,7 +53,7 @@ import { serialQueue, type SerialQueue } from './serial.js';
 /**
  * Fields of an entry that are kept encrypted but are not secrets to blank out
  * of every log and file: a cardholder's or account holder's name, a SWIFT
- * code. Registering "Brandon Crenshaw" for redaction would rewrite every
+ * code. Registering "Dan Fischer" for redaction would rewrite every
  * file that names its author.
  */
 export interface VaultFieldOptions {

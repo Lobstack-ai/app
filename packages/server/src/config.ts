@@ -256,7 +256,7 @@ export interface ServerConfig {
   remote: boolean;
   /**
    * What the owner -- whoever holds the daemon's own token -- is called in the
-   * trail on a server several people use: "Started by Brandon". Only shown
+   * trail on a server several people use: "Started by Dan". Only shown
    * once somebody else has a token. `--owner-name` or `HARNESS_OWNER_NAME`.
    */
   ownerName: string;

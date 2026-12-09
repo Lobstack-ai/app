@@ -59,7 +59,7 @@ function approval(over: Partial<Approval> = {}): Approval {
   };
 }
 
-const asBrandon: AccessView = { you: { name: 'Brandon', role: 'admin' }, shared: true };
+const asDan: AccessView = { you: { name: 'Dan', role: 'admin' }, shared: true };
 const asMaaz: AccessView = { you: { name: 'Maaz', role: 'member' }, shared: true };
 const alone: AccessView = { you: { name: 'Owner', role: 'admin' }, shared: false };
 
@@ -72,7 +72,7 @@ function button(html: string, label: string): string {
 
 describe('an approval card on a shared server', () => {
   it('greys out Approve for somebody who did not start the run, and says who can', () => {
-    const html = render(<ApprovalCard approval={approval()} />, asBrandon);
+    const html = render(<ApprovalCard approval={approval()} />, asDan);
     expect(html).toContain('Only Maaz can approve this. You can deny it or stop the run.');
     expect(button(html, 'Approve')).toContain('disabled');
     expect(button(html, 'Approve and remember…')).toContain('disabled');
@@ -90,7 +90,7 @@ describe('an approval card on a shared server', () => {
   it('says who approved it', () => {
     const html = render(
       <ApprovalCard approval={approval({ state: 'granted', decidedBy: 'person', decidedByName: 'Maaz', decidedAt: ISO })} />,
-      asBrandon,
+      asDan,
     );
     expect(html).toContain('Approved by Maaz');
   });
@@ -134,7 +134,7 @@ describe('a run on a shared server', () => {
   };
 
   it('says who started it, and only when the server is shared', () => {
-    expect(render(<RunCard run={run} />, asBrandon)).toContain('Started by Maaz');
+    expect(render(<RunCard run={run} />, asDan)).toContain('Started by Maaz');
     expect(render(<RunCard run={run} />, alone)).not.toContain('Started by');
   });
 });
@@ -154,7 +154,7 @@ describe('whose account a connector uses', () => {
 
 describe('Settings › People with access', () => {
   const list = {
-    owner: 'Brandon',
+    owner: 'Dan',
     people: [
       { name: 'Maaz', role: 'member' as const, createdAt: ISO, lastUsedAt: ISO },
       { name: 'Ana', role: 'admin' as const, createdAt: ISO, lastUsedAt: null },
@@ -162,9 +162,9 @@ describe('Settings › People with access', () => {
   };
 
   it('lists everyone with access, and lets an admin add and remove', () => {
-    const html = render(<PeopleSection initialList={list} />, asBrandon, { remote: true });
+    const html = render(<PeopleSection initialList={list} />, asDan, { remote: true });
     expect(html).toContain('People with access');
-    expect(html).toContain('Brandon');
+    expect(html).toContain('Dan');
     expect(html).toContain('Admin · the server’s own token');
     expect(html).toContain('Maaz');
     expect(html).toContain('Member · last used');
@@ -183,7 +183,7 @@ describe('Settings › People with access', () => {
   it('shows a new token once, with Copy', () => {
     const html = render(
       <PeopleSection initialList={list} initialToken={{ name: 'Maaz', token: 'lbp_example' }} />,
-      asBrandon,
+      asDan,
       { remote: true },
     );
     expect(html).toContain('lbp_example');

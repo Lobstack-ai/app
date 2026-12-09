@@ -166,7 +166,7 @@ class FakeTelegram {
       message: {
         message_id: this.nextMessage++,
         chat: { id: from.chatId, type: from.type ?? 'private', title: from.type === 'group' ? 'Ops' : undefined },
-        from: { id: from.userId, is_bot: false, username: from.username ?? 'brandon' },
+        from: { id: from.userId, is_bot: false, username: from.username ?? 'dan' },
         text,
       },
     });
@@ -180,7 +180,7 @@ class FakeTelegram {
       update_id: this.nextUpdate++,
       callback_query: {
         id,
-        from: { id: userId, is_bot: false, username: userId === OWNER.userId ? 'brandon' : 'someone' },
+        from: { id: userId, is_bot: false, username: userId === OWNER.userId ? 'dan' : 'someone' },
         message: { message_id: m.messageId, chat: { id: m.chatId, type: 'private' } },
         data: data ?? button?.callback_data,
       },
@@ -319,7 +319,7 @@ describe('pairing a chat', () => {
     await pairChat();
     expect(telegram.view()).toMatchObject({
       bot: '@lob_approvals_bot',
-      chat: { name: 'Your private chat with the bot', person: '@brandon' },
+      chat: { name: 'Your private chat with the bot', person: '@dan' },
       pairing: null,
       problem: null,
     });
@@ -329,7 +329,7 @@ describe('pairing a chat', () => {
     expect((await vault.get('relay:telegram-approvals')).state).toContain(TOKEN);
     // A second daemon on the same install knows the same chat.
     const again = await make();
-    expect(again.view().chat?.person).toBe('@brandon');
+    expect(again.view().chat?.person).toBe('@dan');
     again.stop();
   });
 
@@ -381,7 +381,7 @@ describe('an approval in Telegram', () => {
     await until(() => tg.answer(press));
     expect(tg.answer(press)).toBe('Approved');
     await until(() => m.buttons.length === 0);
-    expect(m.text).toMatch(/Approved from Telegram by @brandon\.$/);
+    expect(m.text).toMatch(/Approved from Telegram by @dan\.$/);
     await orchestrator.waitFor(runId);
     expect(telegram.outIds()).toEqual([]);
   });
@@ -402,7 +402,7 @@ describe('an approval in Telegram', () => {
     const m = await card(approval.id);
     const press = tg.press(m, 'Approve', 3003);
     await until(() => tg.answer(press));
-    expect(tg.answer(press)).toBe('Only @brandon can answer this.');
+    expect(tg.answer(press)).toBe('Only @dan can answer this.');
     expect(store.approvals.get(approval.id)?.state).toBe('pending');
     expect(decideCalls).toEqual([]);
   });
