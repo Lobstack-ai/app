@@ -225,12 +225,19 @@
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
 
-  /* --- Lob, the agent mascot (2026-12-02) ---------------------------
-     Lob's heads are pictures (public/avatars) whose colours are the art,
-     not tokens. The one thing the theme decides is whether the round dark
-     visor disc gets a hairline edge (sigil.css): on the light ground it
-     needs one to sit on, on the dark ground it does not. 0 or 1.       */
-  --lob-rim: 0;
+  /* --- Lob, the agent mascot (2026-12-02; cut out 2026-12-09) -------
+     Lob's heads are pictures (public/avatars) on a transparent ground
+     whose colours are the art, not tokens. The theme decides their depth
+     (sigil.css `.lob-img`): on the dark ground a faint glow in the
+     face's own accent (`--lob-glow` of its `--lob-tint`) over a close
+     shadow; on the light ground a soft two-step contact shadow
+     (`--lob-near`, `--lob-far`). The sizes scale with the face there.
+     `--image-rim`: whether an uploaded picture gets a hairline edge,
+     0 or 1.                                                          */
+  --image-rim: 0;
+  --lob-glow: 30%;
+  --lob-near: rgb(0 0 0 / 0.55);
+  --lob-far: rgb(0 0 0 / 0);
 
   /* --- type ---------------------------------------------------------
      One sans carries the interface. Mono appears ONLY where the content
@@ -501,7 +508,10 @@
     --agent-mark-2: #8b8b92;
     --agent-ring: #0f0f10;
 
-    --lob-rim: 1;
+    --image-rim: 1;
+    --lob-glow: 0%;
+    --lob-near: rgb(16 16 24 / 0.24);
+    --lob-far: rgb(16 16 24 / 0.11);
 
     --overlay: rgba(24, 24, 32, 0.42);
 
@@ -594,7 +604,10 @@
   --agent-mark-2: #8b8b92;
   --agent-ring: #0f0f10;
 
-  --lob-rim: 1;
+  --image-rim: 1;
+  --lob-glow: 0%;
+  --lob-near: rgb(16 16 24 / 0.24);
+  --lob-far: rgb(16 16 24 / 0.11);
 
   --overlay: rgba(24, 24, 32, 0.42);
 
@@ -694,7 +707,10 @@
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
 
-  --lob-rim: 0;
+  --image-rim: 0;
+  --lob-glow: 30%;
+  --lob-near: rgb(0 0 0 / 0.55);
+  --lob-far: rgb(0 0 0 / 0);
 
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */

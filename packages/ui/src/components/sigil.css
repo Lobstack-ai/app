@@ -1,13 +1,17 @@
 /*
  * An agent's face (Sigil.tsx) and Lob on his own (avatars.tsx).
  *
- * 2026-12-02: Lob's heads are pictures (public/avatars), round, with their
- * own dark visor ground baked in -- the only colour on these faces that is not
- * a token, because it is the art. Everything else is: the letters tile of an
- * outside agent, the placeholder, the presence dot.
+ * 2026-12-09: Lob's heads are pictures (public/avatars) cut out on a
+ * transparent ground -- no disc, no ring. Their colours are the art. What
+ * the theme decides is their depth (`--lob-glow`, `--lob-near`, `--lob-far`
+ * in tokens.css, drawn by `.lob-img` below): a soft contact shadow under
+ * the head on a light ground; on a dark ground a faint glow in the face's
+ * own accent (`--lob-tint`, set per face) and a shadow, so the silver reads
+ * against black. Everything else is a token: the
+ * letters tile of an outside agent, the placeholder, the presence dot.
  *
- * Every face is a circle of a fixed size set inline by the component, so a
- * row never shifts when its picture arrives.
+ * Every face has a fixed box set inline by the component, so a row never
+ * shifts when its picture arrives.
  */
 
 .sigil {
@@ -30,8 +34,7 @@
   opacity: 0.5;
 }
 
-/* Lob's picture, and an uploaded one: the circle is the picture's own edge. */
-.lob-img,
+/* An uploaded picture: the circle is the picture's own edge. */
 .sigil--image img {
   display: block;
   width: 100%;
@@ -42,12 +45,7 @@
   user-select: none;
 }
 
-/*
- * On the light ground the dark visor disc needs an edge to sit on, or its
- * soft rim reads as a smudge. A hairline in the rim token, inside the circle,
- * so the size is unchanged. The dark ground needs none.
- */
-.sigil--lob::before,
+/* On the light ground an uploaded picture needs an edge to sit on. */
 .sigil--image::before {
   content: '';
   position: absolute;
@@ -55,7 +53,47 @@
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px var(--agent-rim);
   pointer-events: none;
-  opacity: var(--lob-rim, 0);
+  opacity: var(--image-rim, 0);
+}
+
+/*
+ * Lob's head: no clip, no fill, no ring. Without the disc the head is drawn
+ * a little larger in the same box (the kit leaves room for the tallest tip
+ * and the bow tie), grown from just below the middle so the antenna, not the
+ * chin, takes the extra. Small, he is drawn larger still (below).
+ */
+.sigil--lob {
+  border-radius: 0;
+}
+
+.lob-img {
+  --lob-u: 1px;
+  --lob-tint: transparent;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scale(1.1);
+  transform-origin: 50% 60%;
+  filter:
+    drop-shadow(0 0 calc(var(--lob-u) * 3) color-mix(in srgb, var(--lob-tint) var(--lob-glow, 0%), transparent))
+    drop-shadow(0 calc(var(--lob-u) * 1) calc(var(--lob-u) * 1.5) var(--lob-near, transparent))
+    drop-shadow(0 calc(var(--lob-u) * 3) calc(var(--lob-u) * 5) var(--lob-far, transparent));
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+/* 28px and under (rail rows, lists): the shell fills the box and the tip
+   rises past its top edge, so visor and eyes stay readable. */
+.is-compact .lob-img {
+  transform: scale(1.28);
+  transform-origin: 50% 70%;
+}
+
+.is-small .lob-img {
+  transform: scale(1.36);
+  transform-origin: 50% 72%;
 }
 
 .sigil--image {
@@ -94,11 +132,23 @@
   .sel__opt:hover .sigil {
     transform: translateY(-1px);
   }
+
+  /* Lob's head also tilts, a little, as if he looked up. */
+  .rail-row:hover .sigil--lob,
+  .sel__opt:hover .sigil--lob,
+  .avpick__choice:hover .sigil--lob,
+  .identity__face:hover .sigil--lob {
+    transform: translateY(-1px) rotate(-2deg);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .rail-row:hover .sigil,
-  .sel__opt:hover .sigil {
+  .sel__opt:hover .sigil,
+  .rail-row:hover .sigil--lob,
+  .sel__opt:hover .sigil--lob,
+  .avpick__choice:hover .sigil--lob,
+  .identity__face:hover .sigil--lob {
     transform: none;
   }
 }
@@ -119,6 +169,7 @@
   position: absolute;
   right: -2px;
   bottom: -2px;
+  z-index: 1;
   width: 8px;
   height: 8px;
   border-radius: var(--r-full);
@@ -131,6 +182,23 @@
   width: 6px;
   height: 6px;
   box-shadow: 0 0 0 1.5px var(--pip-ground);
+}
+
+/* On Lob the dot sits on the head's lower-right edge, not the box corner,
+   which the round head leaves empty. */
+.sigil--lob .sigil__pip {
+  right: calc(17% - 4px);
+  bottom: calc(14% - 4px);
+}
+
+.sigil--lob.is-compact .sigil__pip {
+  right: calc(10% - 4px);
+  bottom: calc(9% - 4px);
+}
+
+.sigil--lob.is-small .sigil__pip {
+  right: calc(9% - 3px);
+  bottom: calc(8% - 3px);
 }
 
 .sigil__pip.pip--working {
@@ -173,19 +241,5 @@
   display: inline-block;
   flex: none;
   line-height: 0;
-  border-radius: var(--r-full);
-}
-
-.mascot .lob-img {
-  border-radius: var(--r-full);
-}
-
-.mascot::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--agent-rim);
-  pointer-events: none;
-  opacity: var(--lob-rim, 0);
+  transition: transform var(--dur-fast) var(--ease);
 }
