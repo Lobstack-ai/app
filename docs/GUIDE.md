@@ -85,8 +85,11 @@ What changed in each version is in [`release-notes/`](../release-notes/), and on
 - **Schedules and Events.** Under **Automations**: a finished thread becomes
   a schedule, with steps if you want them. An event starts one from a webhook,
   a folder, a table or a page that changes. Both run while the app is running.
-- **Memory.** **Settings › Memory** lists everything your agents remember, and
-  what is about you stays on this computer.
+- **Memory.** **Settings › Memory** shows what your agents remember in three
+  parts: about your business (read by every agent on every request), what each
+  agent knows, and what each agent has done. Search it, pin what matters,
+  forget what is wrong. **Export** saves a readable copy (.md) or a backup to
+  import later (.json). What is about you stays on this computer.
 - **Approve from your phone.** Pair a phone once and waiting approvals reach
   it.
 - **Web access built in.** Every agent can search, read pages and use a browser.

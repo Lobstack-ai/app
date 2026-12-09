@@ -93,7 +93,7 @@ import {
   starterSkill,
   type ReportPayload,
   memoryLines,
-  renderMemory,
+  buildMemoryExport,
   type MemoryEvent,
   type MemoryItem,
   type Job,
@@ -3875,8 +3875,13 @@ export class FixtureTransport implements Transport {
           return { item, events: this.#memoryEvents.filter((e) => e.itemId === item.id) };
         }
         case 'memory.export': {
-          const items = this.#memory().filter((i) => !i.forgottenAt);
-          return { json: JSON.stringify({ format: 'lobstack-memory', version: 1, items }, null, 2), markdown: renderMemory(items), count: items.length };
+          const out = buildMemoryExport({
+            workspaceName: workspace.name,
+            exportedAt: new Date().toISOString(),
+            items: this.#memory(),
+            botName: (id) => bots.find((b) => b.id === id)?.name,
+          });
+          return { json: out.json, markdown: out.markdown, count: out.count };
         }
         case 'memory.import':
           return { imported: 0, skipped: 0 };
@@ -5775,8 +5780,62 @@ export class FixtureTransport implements Transport {
       items.push(decided);
       this.#memEvent(decided.id, 'create', null, decided.text, 'run_demo');
     }
+    items.push(...this.#memoryVolume());
     this.#memoryItems = items;
     return items;
+  }
+
+  /**
+   * Enough memory to need the grouping, the search and the filters: four
+   * agents with what they know and what they have done, some of it long, one
+   * past job cut mid-word the way builds before 0.11.29 cut them.
+   */
+  #memoryVolume(): MemoryItem[] {
+    const out: MemoryItem[] = [];
+    const at = (d: string): string => `2026-${d}T15:00:00.000Z`;
+    const add = (botId: string, kind: MemoryItem['kind'], text: string, day: string, extra: Partial<MemoryItem> = {}): void => {
+      const by = kind === 'episode' ? { kind: 'bot' as const, id: botId } : { kind: 'person' as const, id: 'owner' };
+      const it = this.#memItem('bot', botId, text, 200 + out.length, by);
+      Object.assign(it, { kind, createdAt: at(day), updatedAt: at(day), source: kind === 'episode' ? 'episode' : 'edit' }, extra);
+      out.push(it);
+    };
+    const ep = (botId: string, text: string, day: string, useCount = 0): void => add(botId, 'episode', text, day, { useCount });
+
+    add('bot_repo', 'preference', '- Dan wants dependency bumps grouped by risk: patch releases together, anything major on its own branch with a short note on what changed.', '10-02', { useCount: 7 });
+    add('bot_repo', 'lesson', '- Run the integration suite before saying a change is safe; the unit tests alone missed the auth regression in October.', '10-19', { useCount: 11 });
+    ep('bot_repo', 'Asked to review the pull request that moves sessions to Redis. Read the diff and the load test, flagged that the session TTL was set in two places, and suggested one constant. The person merged it after the fix.', '11-28', 3);
+    ep('bot_repo', 'Asked why the nightly staging build failed. Found an expired registry token in the deploy job, opened a pull request rotating it to the vault secret, and noted the old token should be revoked.', '11-21', 1);
+    ep('bot_repo', 'Asked for a summary of what shipped this sprint. Listed eleven merged pull requests grouped by area, with the two breaking changes first and links to their migration notes.', '11-14');
+    ep('bot_repo', 'Asked to bump the Postgres driver. Opened a branch, ran the full suite, found one query relying on the old timestamp parsing, fixed it in the same pull request, and asked for review from the data team before merging it into the release branch.', '11-07', 2);
+    ep('bot_repo', 'Asked to check whether the rate limiter handles bursts. Wrote a small load script, showed that the limiter allowed double the limit for one second after a restart, and opened an issue with the numbers.', '10-30');
+    ep('bot_repo', 'Asked to tidy the CHANGELOG before the release. Merged duplicate entries, moved two items to the right version, and kept the wording of each entry as the authors wrote it.', '10-24');
+
+    add('bot_triage', 'preference', '- Refund questions always go to a person, even when the policy answer is obvious.', '09-30', { useCount: 14, pinned: true, text: '- [pin] Refund questions always go to a person, even when the policy answer is obvious.' });
+    add('bot_triage', 'fact', '- The status page is the source of truth during an outage; link it rather than guessing a time to fix.', '10-11', { useCount: 5 });
+    add('bot_triage', 'lesson', '- Ask for the browser and time zone before anything else when someone cannot log in.', '10-22', { useCount: 9 });
+    ep('bot_triage', 'Sorted 38 overnight emails: 21 questions answered from the help docs, 9 bugs filed with steps to reproduce, 6 billing questions passed to finance, and 2 marked as spam.', '12-06', 2);
+    ep('bot_triage', 'Asked to draft a reply to a customer upset about a double charge. Wrote a short apology, confirmed the refund was already on its way with the date, and left it for a person to send.', '12-03');
+    ep('bot_triage', '[unverified] Read a forum thread reporting slow exports for large workspaces and filed a bug with the three examples from the thread and the times they reported.', '11-29');
+    ep('bot_triage', 'Asked for a weekly summary of what customers asked about most. Grouped 140 conversations into seven themes, with exports and log-in trouble at the top, and quoted two typical messages for each theme so the team could see the actual wording customers use, then posted the document to the support channel for the Monday meeting, with a short note on which themes had grown since last week and which had gone quiet.'.slice(0, 400), '11-24', 4);
+    ep('bot_triage', 'Asked to find every open ticket about the mobile app. Found 17, merged 5 duplicates, and tagged the rest by device.', '11-17');
+
+    add('bot_ledger', 'decision', '- We decided to book Stripe fees as a separate expense line, not netted against revenue.', '10-05', { useCount: 6 });
+    add('bot_ledger', 'preference', '- Show amounts in euros with two decimals and a thin space before the currency sign.', '10-14', { useCount: 2 });
+    ep('bot_ledger', 'Reconciled the November payouts: 42 matched, 2 off by the same 0.30 fee, explained as a fee change on the 14th. Showed the two adjusting entries before writing them.', '12-02', 1);
+    ep('bot_ledger', 'Asked why October revenue looked low. Found three invoices dated in October but paid in November, and showed revenue both ways so the person could choose.', '11-12');
+    ep('bot_ledger', 'Asked to prepare the quarterly VAT summary. Built the table from the ledger, flagged one supplier invoice missing a VAT number, and left the filing itself to the accountant.', '10-28', 2);
+    ep('bot_ledger', 'Asked to check the refund total for September. Matched every refund to its original charge and found one refund issued twice, which the person then reversed.', '10-09');
+
+    add('bot_studio', 'preference', '- Brand images are warm, natural light, no text baked into the picture.', '10-07', { useCount: 8, pinned: true, text: '- [pin] Brand images are warm, natural light, no text baked into the picture.' });
+    add('bot_studio', 'fact', '- Social posts are square, 1080 by 1080; stories are 1080 by 1920.', '10-07', { useCount: 4 });
+    add('bot_studio', 'lesson', '- Show two or three options as small previews before making the full-size version.', '10-26', { useCount: 6 });
+    add('bot_studio', 'taste', '- [pin] Muted colours over saturated ones.', '11-02', { pinned: true });
+    ep('bot_studio', 'Made four images for the winter newsletter in the brand style, showed small previews first, and made the full-size versions of the two the person picked.', '12-05', 1);
+    ep('bot_studio', 'Asked for a six-second loop for the website header. Made two versions from the sunset image, one slower, and posted both so the team could compare them.', '11-26');
+    ep('bot_studio', 'Asked to redo the team photos with the same background. Matched the light and the backdrop across seven portraits and kept faces untouched.', '11-19', 2);
+    ep('bot_studio', '[unverified] Collected reference images from three design sites for the spring campaign and posted a board with where each one came from.', '11-11');
+    ep('bot_studio', 'Asked to make the product shots match the new packaging. Rebuilt the set of twelve with the new label, kept the same angles as the old set so the shop pages would not shift, checked the colour of the label against the printed sample under daylight, and saved the set to the shared folder with a short note on which shots still need a retouch, and asked the person to approve the set before it went live on the shop.'.slice(0, 400), '11-03', 3);
+    return out;
   }
 
   #memItem(scope: MemoryItem['scope'], scopeId: string, text: string, ord: number, by: MemoryItem['createdBy'], pinned = false): MemoryItem {
