@@ -195,8 +195,7 @@ const workspace: Workspace = {
   knowledgeMd: [
     '# House facts',
     '',
-    'Anything every agent should know before it acts.',
-    '',
+    '- Northwind builds billing software for small logistics firms; about 300 customers.',
     '- The production API is `api-gateway`, deployed from `main` on merge.',
     '- Staging is rebuilt nightly at 02:00 UTC; it is safe to break.',
     '- Customer-facing wording goes through Priya before it ships.',
