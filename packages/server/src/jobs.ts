@@ -18,10 +18,25 @@
  * `propose_plan` has its reply taken as the plan; a working run that ends
  * without `submit_for_review` goes to review with its reply as the summary.
  * Nothing waits forever on a model remembering a tool.
+ *
+ * NOTHING IS LEFT "WORKING" WITH NOTHING RUNNING. A job in `planning` or
+ * `running` always has a run behind it, or one about to start:
+ *
+ *  - A job's next run waits for the thread to be free (`whenFree`). The run
+ *    that called `propose_plan` or `submit_for_review` is still finishing its
+ *    turn when the card asks the person; a quick Approve used to be refused
+ *    ("still working on the previous message"), and the job failed with it.
+ *  - A run stopped from anywhere but the card (Stop in the job's thread) stops
+ *    the job with it.
+ *  - On boot nothing is running, so a job that was planning or working when the
+ *    app closed is failed and says why (`reconcileOnBoot`). Its run was failed
+ *    without the job hearing: by the previous shutdown, or by the orchestrator's
+ *    own boot reconcile before this service existed.
  */
 
 import type { TasteService } from './taste.js';
 import {
+  canMoveJob,
   changesPrompt,
   cleanPlan,
   ErrorCodes,
@@ -34,6 +49,7 @@ import {
   type Job,
   type JobDecisionAction,
   type JobPlan,
+  type JobStatus,
   type Routine,
   type Run,
 } from '@harness/core';
@@ -62,6 +78,11 @@ export class JobService {
    * by a restart is failed on boot like any other, and the job with it.
    */
   private readonly planningRuns = new Set<Id>();
+  /**
+   * The run a job is waiting to start until its thread is free, by job id. In
+   * memory: after a restart the job is failed on boot instead.
+   */
+  private readonly next = new Map<Id, () => Promise<void>>();
 
   constructor(
     private readonly store: Store,
@@ -81,6 +102,50 @@ export class JobService {
   private changed(job: Job): Job {
     this.bus.emit('job.updated', { job });
     return job;
+  }
+
+  /** Fail a job whose next run could not start, unless it is already over (cancelled meanwhile). */
+  private failed(jobId: Id, err: unknown): void {
+    const job = this.store.jobs.get(jobId);
+    if (!job || jobIsFinal(job.status) || !canMoveJob(job.status, 'failed')) return;
+    this.changed(this.store.jobs.move(job.id, 'failed', { resultSummary: err instanceof Error ? err.message : String(err) }));
+  }
+
+  /**
+   * Start a job's next run now, or as soon as the run still going in its
+   * thread ends (`onRun`). It starts only if the job is still `expect` then.
+   */
+  private async whenFree(job: Job, expect: JobStatus, start: () => Promise<void>): Promise<void> {
+    const go = async (): Promise<void> => {
+      if (this.store.jobs.get(job.id)?.status !== expect) return;
+      await start();
+    };
+    if (this.orchestrator.isBusy(job.threadId, job.ownerBotId)) {
+      this.next.set(job.id, go);
+      return;
+    }
+    await go();
+  }
+
+  /**
+   * Nothing runs when a workspace opens, so a job that was planning or working
+   * when the app closed will never hear its run end. Fail it, saying why,
+   * rather than show it "Working" for ever.
+   */
+  reconcileOnBoot(): Job[] {
+    const stranded: Job[] = [];
+    for (const job of this.store.jobs.list({ open: true, limit: 500 })) {
+      if (job.status !== 'planning' && job.status !== 'running') continue;
+      stranded.push(
+        this.changed(
+          this.store.jobs.move(job.id, 'failed', {
+            resultSummary: 'The app closed while this was in progress, so it stopped. Hand it over again to start it afresh.',
+          }),
+        ),
+      );
+    }
+    if (stranded.length > 0) log().info('jobs', 'failed jobs left in progress by the last run of the app', { count: stranded.length });
+    return stranded;
   }
 
   /* ---------------- starting ---------------- */
@@ -149,34 +214,39 @@ export class JobService {
     this.bus.emit('message.created', { message: card });
   }
 
-  private async startPlanning(job: Job, startedBy: string | null, revise?: { note: string; previous: JobPlan | null }): Promise<void> {
-    await this.orchestrator.releaseSession(job.threadId, job.ownerBotId);
-    try {
-      const { runId } = await this.orchestrator.startRun({
-        threadId: job.threadId,
-        botId: job.ownerBotId,
-        prompt: planningPrompt(job.brief, revise),
-        initiator: job.origin === 'person' ? 'person' : 'handoff',
-        toolAllowlist: PLANNING_TOOLS,
-        startedBy,
-      });
-      this.planningRuns.add(runId);
-    } catch (err) {
-      this.changed(this.store.jobs.move(job.id, 'failed', { resultSummary: err instanceof Error ? err.message : String(err) }));
-      throw err;
-    }
+  private startPlanning(job: Job, startedBy: string | null, revise?: { note: string; previous: JobPlan | null }): Promise<void> {
+    return this.whenFree(job, 'planning', async () => {
+      await this.orchestrator.releaseSession(job.threadId, job.ownerBotId);
+      try {
+        const { runId } = await this.orchestrator.startRun({
+          threadId: job.threadId,
+          botId: job.ownerBotId,
+          prompt: planningPrompt(job.brief, revise),
+          initiator: job.origin === 'person' ? 'person' : 'handoff',
+          toolAllowlist: PLANNING_TOOLS,
+          startedBy,
+        });
+        this.planningRuns.add(runId);
+      } catch (err) {
+        this.failed(job.id, err);
+        throw err;
+      }
+    });
   }
 
-  private async startWork(job: Job, prompt: string): Promise<void> {
-    // The planning session had a narrow tool list; let it go so the next run
-    // resumes the same engine session with every tool.
-    await this.orchestrator.releaseSession(job.threadId, job.ownerBotId);
-    try {
-      await this.orchestrator.startRun({ threadId: job.threadId, botId: job.ownerBotId, prompt, initiator: job.origin === 'person' ? 'person' : 'handoff' });
-    } catch (err) {
-      this.changed(this.store.jobs.move(job.id, 'failed', { resultSummary: err instanceof Error ? err.message : String(err) }));
-      throw err;
-    }
+  private startWork(job: Job, prompt: string): Promise<void> {
+    return this.whenFree(job, 'running', async () => {
+      // The planning session had a narrow tool list; let it go so the next run
+      // resumes the same engine session with every tool. Only once the thread
+      // is free: releasing it under a run still going would cut that run off.
+      await this.orchestrator.releaseSession(job.threadId, job.ownerBotId);
+      try {
+        await this.orchestrator.startRun({ threadId: job.threadId, botId: job.ownerBotId, prompt, initiator: job.origin === 'person' ? 'person' : 'handoff' });
+      } catch (err) {
+        this.failed(job.id, err);
+        throw err;
+      }
+    });
   }
 
   /* ---------------- from the bot's tools ---------------- */
@@ -190,6 +260,8 @@ export class JobService {
     this.bus.emit('step.created', { step, toolCall: null });
     if (job.autoApprovePlan) {
       const running = this.changed(this.store.jobs.move(job.id, 'running', { plan }));
+      // This planning run is still going (it called the tool), so the work starts once it ends.
+      void this.startWork(running, executionPrompt(running.brief, plan)).catch(() => undefined);
       return { job: running, approvedAlready: true };
     }
     return { job: this.changed(this.store.jobs.move(job.id, 'awaiting_plan', { plan })), approvedAlready: false };
@@ -283,6 +355,7 @@ export class JobService {
   async cancel(jobId: Id): Promise<Job> {
     const job = this.store.jobs.get(jobId);
     if (!job) throw new JobMoveError('That job no longer exists.');
+    this.next.delete(job.id);
     for (const run of this.store.runs.listByThread(job.threadId)) {
       if (run.status === 'queued' || run.status === 'running' || run.status === 'awaiting_approval') {
         await this.orchestrator.interrupt(run.id).catch(() => undefined);
@@ -306,12 +379,36 @@ export class JobService {
   /* ---------------- when a run ends ---------------- */
 
   private onRun(run: Run): void {
-    if (run.status !== 'done' && run.status !== 'failed' && run.status !== 'blocked') return;
+    if (run.status !== 'done' && run.status !== 'failed' && run.status !== 'blocked' && run.status !== 'cancelled') return;
     const job = this.store.jobs.forThread(run.threadId);
     const planning = this.planningRuns.delete(run.id);
-    if (!job || jobIsFinal(job.status)) return;
+    if (!job) return;
+    if (jobIsFinal(job.status)) {
+      this.next.delete(job.id);
+      return;
+    }
+    if (run.botId !== job.ownerBotId) return; // not the job's own agent: nothing of the job's ended
+    /*
+     * The job was waiting for this run to end before its next one: the tail of
+     * the previous step (a planning turn finishing after propose_plan, a note
+     * after submit_for_review). However it ended, the job goes on: its plan was
+     * approved, or its review answered, already.
+     */
+    const waiting = this.next.get(job.id);
+    if (waiting) {
+      if (this.orchestrator.isBusy(job.threadId, job.ownerBotId)) return; // another run took the thread; wait for that one
+      this.next.delete(job.id);
+      void waiting().catch(() => undefined);
+      return;
+    }
     try {
       const reply = this.store.messages.get(run.messageId)?.bodyMd.trim() ?? '';
+      if (run.status === 'cancelled') {
+        // Stopped somewhere other than the card (Stop in the job's own thread):
+        // the job stops with it, instead of "Working" with nothing running.
+        if (job.status === 'planning' || job.status === 'running') this.changed(this.store.jobs.move(job.id, 'cancelled'));
+        return;
+      }
       if (run.status === 'failed') {
         if (job.status === 'planning' || job.status === 'running') {
           this.changed(this.store.jobs.move(job.id, 'failed', { resultSummary: run.error ?? 'The run failed.' }));
@@ -319,12 +416,7 @@ export class JobService {
         return;
       }
       if (run.status === 'blocked') return; // waiting on the person, in the job's own thread
-      if (planning && job.status === 'running') {
-        // Auto-approved inside the planning run; the work starts now it has ended.
-        if (job.plan) void this.startWork(job, executionPrompt(job.brief, job.plan)).catch(() => undefined);
-        return;
-      }
-      if (planning && job.status === 'awaiting_plan') return;
+      if (planning && (job.status === 'running' || job.status === 'awaiting_plan')) return;
       if (job.status === 'planning') {
         // Ended without propose_plan: its reply is the plan, one step per line it gave.
         const lines = reply.split('\n').map((l) => l.replace(/^\s*(?:\d+[.)]|[-*])\s+/, '').trim()).filter(Boolean);
