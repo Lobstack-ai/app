@@ -25,8 +25,8 @@ describe('Approve next (UX 23)', () => {
   it('passes over what a yes from here cannot settle: an app an agent asked for, another person’s run', () => {
     const setup = approval('setup', '2026-11-03T10:00:00Z', { kind: 'setup' as Approval['kind'], target: 'request_connector:connect:slack' });
     const theirs = approval('theirs', '2026-11-02T10:00:00Z', { startedBy: 'Sam' });
-    const mine = approval('mine', '2026-11-01T10:00:00Z', { startedBy: 'Brandon' });
-    const access = { shared: true, you: { name: 'Brandon', role: 'member' } } as never;
+    const mine = approval('mine', '2026-11-01T10:00:00Z', { startedBy: 'Dan' });
+    const access = { shared: true, you: { name: 'Dan', role: 'member' } } as never;
     const next = approveNextCandidate({ pendingApprovals: [setup, theirs, mine], access });
     expect(next?.id).toBe('mine');
   });

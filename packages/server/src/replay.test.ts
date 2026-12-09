@@ -20,8 +20,8 @@ afterEach(async () => {
 });
 
 const SKILL_V1 = 'Write the weekly update as short bullet points.';
-const SKILL_FIXED = `${SKILL_V1}\nSign off with "Best, Brandon"`;
-const CORRECTION = 'No -- sign off with "Best, Brandon", like I asked.';
+const SKILL_FIXED = `${SKILL_V1}\nSign off with "Best, Dan"`;
+const CORRECTION = 'No -- sign off with "Best, Dan", like I asked.';
 
 function service(world: ReplayWorld, extra: Partial<ConstructorParameters<typeof ReplayService>[0]> = {}) {
   return new ReplayService({
@@ -55,9 +55,9 @@ describe('replay: a skill corrected twice the same way', () => {
     expect(report.cases).toHaveLength(2);
     expect(report.better).toBe(2);
     for (const c of report.cases) {
-      expect(c.checks).toEqual([{ name: 'Includes “best, brandon”', baseline: false, candidate: true }]);
-      expect(c.candidateOutput).toContain('Best, Brandon');
-      expect(c.baselineOutput).not.toContain('Best, Brandon');
+      expect(c.checks).toEqual([{ name: 'Includes “best, dan”', baseline: false, candidate: true }]);
+      expect(c.candidateOutput).toContain('Best, Dan');
+      expect(c.baselineOutput).not.toContain('Best, Dan');
       expect(c.costUsd).toBeGreaterThan(0);
     }
     expect(report.costUsd).toBeCloseTo(report.cases.reduce((s, c) => s + c.costUsd, 0), 6);
@@ -87,7 +87,7 @@ describe('replay: a skill corrected twice the same way', () => {
     // Since that run, someone already fixed it.
     saveVersion({ store: w.store, bus: w.bus }, { skillId, body: SKILL_FIXED, source: 'user' });
     const report = await service(w).run({ botId: w.botId, change: { kind: 'skill', skillId, body: SKILL_FIXED } });
-    expect(report.cases[0]!.baselineOutput).not.toContain('Best, Brandon');
+    expect(report.cases[0]!.baselineOutput).not.toContain('Best, Dan');
   });
 });
 
@@ -139,11 +139,11 @@ describe('replay: safety', () => {
     const before = counts(w);
     const report = await service(w).run({
       botId: w.botId,
-      change: { kind: 'memory', scope: 'bot', scopeId: w.botId, text: 'Sign off with "Best, Brandon" on the weekly update' },
+      change: { kind: 'memory', scope: 'bot', scopeId: w.botId, text: 'Sign off with "Best, Dan" on the weekly update' },
     });
     expect(report.better).toBe(1);
-    expect(w.engine.systems.at(-1)).toContain('Best, Brandon');
-    expect(w.engine.systems.at(-2)).not.toContain('Best, Brandon');
+    expect(w.engine.systems.at(-1)).toContain('Best, Dan');
+    expect(w.engine.systems.at(-2)).not.toContain('Best, Dan');
     expect(counts(w)).toEqual(before);
     expect(w.store.memory.list({}).find((m) => m.id === item.id)?.useCount ?? 0).toBe(0);
   });
@@ -232,7 +232,7 @@ describe('replay over RPC', () => {
     const { versions } = await call<MethodResults['skill.versions']>('skill.versions', { skillId });
     expect(versions.map((v) => [v.n, v.source])).toEqual([[2, 'user'], [1, 'user']]);
     const { diff } = await call<MethodResults['skill.diff']>('skill.diff', { skillId, a: 1, b: 2 });
-    expect(diff).toContain('+Sign off with "Best, Brandon"');
+    expect(diff).toContain('+Sign off with "Best, Dan"');
     const restored = await call<MethodResults['skill.restore']>('skill.restore', { skillId, n: 1 });
     expect(restored.version.n).toBe(3);
     expect(restored.skill.body).toBe(SKILL_V1);

@@ -14,8 +14,8 @@ import { dispatch, type RpcDeps } from './rpc.js';
  */
 
 const BODY = 'Write the weekly update as three short bullets.\nLead with what shipped.';
-const FIX = 'Sign off with "Best, Brandon"';
-const CORRECTION = 'No -- sign off with "Best, Brandon", like I asked.';
+const FIX = 'Sign off with "Best, Dan"';
+const CORRECTION = 'No -- sign off with "Best, Dan", like I asked.';
 
 let w: ReplayWorld | undefined;
 afterEach(async () => {
@@ -125,7 +125,7 @@ describe('the join: a suggested skill edit', () => {
     const x = await world();
     w = x.w;
     const lesson = w.store.improvements.propose({
-      botId: w.botId, scope: 'bot', scopeId: w.botId, kind: 'lesson', afterText: 'Sign off with "Best, Brandon" on the weekly update',
+      botId: w.botId, scope: 'bot', scopeId: w.botId, kind: 'lesson', afterText: 'Sign off with "Best, Dan" on the weekly update',
       evidence: [], confidence: 0.6, source: 'review',
     });
     const deps = { store: w.store, bus: w.bus, orchestrator: w.orchestrator, runtime: w.engine.runtime } as unknown as RpcDeps;
@@ -146,7 +146,7 @@ describe('the join: a suggested skill edit', () => {
 
 describe('eval (join): the kept version scores better in at least 4 of 5', () => {
   const CASES = [
-    'Sign off with "Best, Brandon"',
+    'Sign off with "Best, Dan"',
     'Sign off with "Net 30 terms apply."',
     'Sign off with "Upgrading: restart the app."',
     'Sign off with "Blockers: none"',

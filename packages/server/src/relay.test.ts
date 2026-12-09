@@ -90,9 +90,9 @@ describe('together: a team run or a relay (agent channels, step 2)', () => {
   });
 
   it('tells the lead who is on it, to split the work, and to answer once', () => {
-    const text = teamPrompt({ ask: 'Check the books and the deals', teammates: ['Pipeline'], person: 'Brandon' });
+    const text = teamPrompt({ ask: 'Check the books and the deals', teammates: ['Pipeline'], person: 'Dan' });
     expect(text.startsWith('Check the books and the deals')).toBe(true);
-    expect(text).toMatch(/Brandon wants Pipeline and you on this together/);
+    expect(text).toMatch(/Dan wants Pipeline and you on this together/);
     expect(text).toMatch(/split_work: one task for Pipeline/);
     expect(text).toMatch(/ONE combined answer/);
     expect(text).toMatch(/folded under your answer/);
@@ -118,14 +118,14 @@ describe('relayPrompt: what each agent is told', () => {
   };
 
   it('tells the first agent who comes next, and not to ask them to start', () => {
-    const text = relayPrompt({ store, message: asked, relay: { ...relay, steps: [{ ...relay.steps[0]!, status: 'waiting' }, relay.steps[1]!] }, index: 0, person: 'Brandon' });
+    const text = relayPrompt({ store, message: asked, relay: { ...relay, steps: [{ ...relay.steps[0]!, status: 'waiting' }, relay.steps[1]!] }, index: 0, person: 'Dan' });
     expect(text).toMatch(/step 1 of 2/);
     expect(text).toMatch(/Product Engineer goes after you/);
     expect(text).toMatch(/Do not ask them to start/);
   });
 
   it('hands the second agent what the first posted', () => {
-    const text = relayPrompt({ store, message: asked, relay, index: 1, person: 'Brandon' });
+    const text = relayPrompt({ store, message: asked, relay, index: 1, person: 'Dan' });
     expect(text).toMatch(/step 2 of 2/);
     expect(text).toMatch(/Prospecting went before you/);
     expect(text).toContain('Acme Dental');
@@ -134,7 +134,7 @@ describe('relayPrompt: what each agent is told', () => {
 
   it('says plainly when the one before did not finish', () => {
     const failed: Relay = { ...relay, steps: [{ ...relay.steps[0]!, status: 'failed' }, relay.steps[1]!] };
-    expect(relayPrompt({ store, message: asked, relay: failed, index: 1, person: 'Brandon' })).toMatch(/did not finish/);
+    expect(relayPrompt({ store, message: asked, relay: failed, index: 1, person: 'Dan' })).toMatch(/did not finish/);
   });
 
   it('knows who is waiting for a turn', () => {

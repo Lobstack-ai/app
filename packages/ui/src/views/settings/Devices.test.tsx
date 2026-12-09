@@ -36,9 +36,9 @@ describe('Settings › Devices', () => {
     expect(list.status).toBe('ready');
     const html = await render(<DevicesSection initial={list} />);
     expect(html).toContain('id="sx-title">Devices</h2>');
-    expect(html).toContain('Brandon’s MacBook Pro');
+    expect(html).toContain('Dan’s MacBook Pro');
     expect(html).toContain('macOS · This computer');
-    expect(html).toContain('Brandon’s iPhone');
+    expect(html).toContain('Dan’s iPhone');
     expect(html).toContain('iOS · Last seen 3 hrs ago');
     expect(html).toContain('Studio PC');
     expect(html).toContain('Windows · Last seen 4 days ago');
@@ -52,7 +52,7 @@ describe('Settings › Devices', () => {
     const { actions } = await booted();
     const list = await actions.listDevices();
     const html = await render(<DevicesGroup list={list} onRetry={noop} onChanged={noop} confirming="dev_iphone" />);
-    expect(html).toContain('Log out <strong>Brandon’s iPhone</strong>? It will need to log in again.');
+    expect(html).toContain('Log out <strong>Dan’s iPhone</strong>? It will need to log in again.');
     expect(html).toMatch(/>Log Out<\/button>/);
     expect(html).toContain('Cancel');
   });
@@ -95,13 +95,13 @@ describe('Settings › Devices', () => {
 
 describe('the account row', () => {
   it('shows the email and plan once lobstack.ai has said who it is', () => {
-    expect(accountLineIdentity({ email: 'b@northwind.dev', plan: 'team' })).toBe('b@northwind.dev · Team plan');
+    expect(accountLineIdentity({ email: 'd@northwind.com', plan: 'team' })).toBe('d@northwind.com · Team plan');
     const html = renderToStaticMarkup(
       <LobstackSignInView
         phase={{ kind: 'idle' }}
         account={{ kind: 'signed-in', orgName: 'Northwind', keyHint: '••••b2', detail: '' }}
         variant="row"
-        identity={{ userId: 'u', email: 'b@northwind.dev', name: 'B', avatarUrl: null, org: { id: 'o', name: 'Northwind' }, plan: 'free', deviceId: 'd' }}
+        identity={{ userId: 'u', email: 'd@northwind.com', name: 'D', avatarUrl: null, org: { id: 'o', name: 'Northwind' }, plan: 'free', deviceId: 'd' }}
         onStart={noop}
         onOpen={noop}
         onCopy={noop}
@@ -113,6 +113,6 @@ describe('the account row', () => {
         onSignOutConfirm={noop}
       />,
     );
-    expect(html).toContain('b@northwind.dev · Free plan');
+    expect(html).toContain('d@northwind.com · Free plan');
   });
 });

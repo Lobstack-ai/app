@@ -46,8 +46,8 @@ function machine(person: string, workspaceName = 'Engineering'): Machine {
   };
 }
 
-/** Brandon's workspace: two bots, a custom connector, skills, a routine and a trigger. */
-function brandonsWorkspace(m: Machine): { coder: string; scribe: string } {
+/** Dan's workspace: two bots, a custom connector, skills, a routine and a trigger. */
+function dansWorkspace(m: Machine): { coder: string; scribe: string } {
   const { store } = m;
   const github = store.connectors.create({ kind: 'github', label: 'GitHub', transport: 'stdio', config: {}, credentialRef: 'con_secret_ref' });
   const linear = store.connectors.create({ kind: 'linear', label: 'Linear', transport: 'http', config: {} });
@@ -65,7 +65,7 @@ function brandonsWorkspace(m: Machine): { coder: string; scribe: string } {
     description: 'How we write.',
     body: 'Short sentences.',
     version: '1.0.0',
-    author: 'Brandon',
+    author: 'Dan',
     license: 'MIT',
     category: 'Writing',
     tags: ['style'],
@@ -79,7 +79,7 @@ function brandonsWorkspace(m: Machine): { coder: string; scribe: string } {
     connectorIds: [github.id, linear.id, internal.id],
     skillIds: [review.id, house.id],
   });
-  store.bots.update(coder.id, { budgetUsd: 20, profileMd: '- Brandon likes tabs' });
+  store.bots.update(coder.id, { budgetUsd: 20, profileMd: '- Dan likes tabs' });
   const scribe = store.bots.create({ name: 'Scribe', role: 'writes notes', systemPrompt: 'Take notes.', connectorIds: [linear.id] });
   store.routines.create({
     botId: coder.id,
@@ -93,7 +93,7 @@ function brandonsWorkspace(m: Machine): { coder: string; scribe: string } {
     name: 'CI failed',
     kind: 'ci_failed',
     instructionMd: 'Look at the failure.',
-    secretRef: 'trigger:brandons-secret',
+    secretRef: 'trigger:dans-secret',
     repoFilter: 'lobstack/app',
   });
   store.workspace.update({ knowledgeMd: '# Lobstack\nWe ship.' });
@@ -113,35 +113,35 @@ function botItem(pack: Pack, name: string): PackItemOf<'bot'> {
   return item;
 }
 
-let brandon: Machine;
+let dan: Machine;
 let maaz: Machine;
 
 beforeEach(() => {
-  brandon = machine('Brandon');
+  dan = machine('Dan');
   maaz = machine('Maaz');
 });
 
 afterEach(() => {
-  brandon.store.close();
+  dan.store.close();
   maaz.store.close();
 });
 
 describe('packFromWorkspace', () => {
   it('writes kinds and slugs, never local ids, secrets or notes', () => {
-    brandonsWorkspace(brandon);
-    const pack = packFromWorkspace(brandon.deps);
+    dansWorkspace(dan);
+    const pack = packFromWorkspace(dan.deps);
     const text = serialisePack(pack);
 
     for (const row of [
-      ...brandon.store.bots.list(),
-      ...brandon.store.connectors.list(),
-      ...brandon.store.skills.list(),
-      ...brandon.store.routines.list(),
-      ...brandon.store.triggers.list(),
+      ...dan.store.bots.list(),
+      ...dan.store.connectors.list(),
+      ...dan.store.skills.list(),
+      ...dan.store.routines.list(),
+      ...dan.store.triggers.list(),
     ]) {
       expect(text).not.toContain(row.id);
     }
-    for (const secret of ['con_secret_ref', 'con_internal_ref', 'brandons-secret', 'Brandon likes tabs']) {
+    for (const secret of ['con_secret_ref', 'con_internal_ref', 'dans-secret', 'Dan likes tabs']) {
       expect(text).not.toContain(secret);
     }
 
@@ -150,7 +150,7 @@ describe('packFromWorkspace', () => {
     expect(coder.data.skillSlugs).toEqual(['code-review', 'house-style']);
     expect(coder.data.customConnectors).toHaveLength(1);
     expect(coder.data.budgetUsd).toBe(20);
-    expect(coder.editedBy).toBe('Brandon');
+    expect(coder.editedBy).toBe('Dan');
     expect(pack.items.map((i) => i.kind).sort()).toEqual(
       ['bot', 'bot', 'connector', 'knowledge', 'routine', 'skill', 'skill', 'trigger'].sort(),
     );
@@ -158,30 +158,30 @@ describe('packFromWorkspace', () => {
   });
 
   it('keeps ids and versions when nothing changed, and bumps only what did', () => {
-    const { coder } = brandonsWorkspace(brandon);
-    const first = packFromWorkspace(brandon.deps);
-    const again = packFromWorkspace(brandon.deps);
+    const { coder } = dansWorkspace(dan);
+    const first = packFromWorkspace(dan.deps);
+    const again = packFromWorkspace(dan.deps);
     expect(again.items).toEqual(first.items);
 
-    brandon.store.bots.update(coder, { systemPrompt: 'You write careful code.' });
-    const third = packFromWorkspace(brandon.deps);
+    dan.store.bots.update(coder, { systemPrompt: 'You write careful code.' });
+    const third = packFromWorkspace(dan.deps);
     const versions = (p: Pack): Record<string, number> => Object.fromEntries(p.items.map((i) => [i.id, i.version]));
     const bumped = Object.entries(versions(third)).filter(([id, v]) => versions(first)[id] !== v);
     expect(bumped).toEqual([[botItem(first, 'Coder').id, 2]]);
   });
 
   it('exports chosen bots with only what they use', () => {
-    const { scribe } = brandonsWorkspace(brandon);
-    const pack = packFromWorkspace(brandon.deps, { botIds: [scribe] });
+    const { scribe } = dansWorkspace(dan);
+    const pack = packFromWorkspace(dan.deps, { botIds: [scribe] });
     expect(pack.items.map((i) => `${i.kind}:${'name' in i.data ? i.data.name : ''}`)).toEqual(['bot:Scribe']);
   });
 });
 
 describe('applyPack', () => {
   it('round-trips a workspace to another machine', async () => {
-    brandonsWorkspace(brandon);
+    dansWorkspace(dan);
     maaz.store.connectors.create({ kind: 'github', label: 'My GitHub', transport: 'stdio', config: {} });
-    const pack = viaFile(packFromWorkspace(brandon.deps));
+    const pack = viaFile(packFromWorkspace(dan.deps));
 
     const result = await applyPack(maaz.deps, pack, { labelFor: (k) => ({ github: 'GitHub', linear: 'Linear' })[k] ?? k });
 
@@ -206,7 +206,7 @@ describe('applyPack', () => {
     expect(maaz.store.routines.list().map((r) => [r.name, r.enabled, r.nextRunAt])).toEqual([['Daily report', false, null]]);
     const trigger = maaz.store.triggers.list()[0]!;
     expect(trigger.enabled).toBe(false);
-    expect(trigger.secretRef).not.toBe('trigger:brandons-secret');
+    expect(trigger.secretRef).not.toBe('trigger:dans-secret');
     expect((await maaz.vault.get(trigger.secretRef)).secret).toMatch(/.{20,}/);
     expect(result.switchedOff.sort()).toEqual(['CI failed', 'Daily report']);
     // The knowledge page.
@@ -233,8 +233,8 @@ describe('applyPack', () => {
   });
 
   it('is idempotent: the same file twice changes nothing the second time', async () => {
-    brandonsWorkspace(brandon);
-    const pack = viaFile(packFromWorkspace(brandon.deps));
+    dansWorkspace(dan);
+    const pack = viaFile(packFromWorkspace(dan.deps));
     await applyPack(maaz.deps, pack);
     const before = {
       bots: maaz.store.bots.list(),
@@ -257,8 +257,8 @@ describe('applyPack', () => {
   });
 
   it('a dry run says what would happen and changes nothing', async () => {
-    brandonsWorkspace(brandon);
-    const pack = viaFile(packFromWorkspace(brandon.deps));
+    dansWorkspace(dan);
+    const pack = viaFile(packFromWorkspace(dan.deps));
     const preview = await applyPack(maaz.deps, pack, { dryRun: true });
     expect(maaz.store.bots.list()).toEqual([]);
     expect(maaz.store.skills.list()).toEqual([]);
@@ -275,27 +275,27 @@ describe('applyPack', () => {
   });
 
   it('never makes a bot here ask less: "Never ask" arrives as a suggestion', async () => {
-    const { coder } = brandonsWorkspace(brandon);
-    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const { coder } = dansWorkspace(dan);
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
 
-    brandon.store.bots.update(coder, { approvalPolicy: 'auto', role: 'writes and ships code' });
-    const v2 = viaFile(packFromWorkspace(brandon.deps));
+    dan.store.bots.update(coder, { approvalPolicy: 'auto', role: 'writes and ships code' });
+    const v2 = viaFile(packFromWorkspace(dan.deps));
     const result = await applyPack(maaz.deps, v2);
 
     const mine = maaz.store.bots.findByName('Coder')!;
     expect(mine.approvalPolicy).toBe('ask_on_write');
     expect(mine.role).toBe('writes and ships code');
     const s = result.suggestions.find((x) => x.field === 'approvalPolicy')!;
-    expect(s.message).toBe('Brandon set Coder to Never ask.');
+    expect(s.message).toBe('Dan set Coder to Never ask.');
     expect([s.applyLabel, s.keepLabel]).toEqual(['Apply here', 'Keep asking']);
     expect(result.accepted).toEqual([]);
   });
 
   it('applies "Never ask" only when the person says yes', async () => {
-    const { coder } = brandonsWorkspace(brandon);
-    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
-    brandon.store.bots.update(coder, { approvalPolicy: 'auto' });
-    const v2 = viaFile(packFromWorkspace(brandon.deps));
+    const { coder } = dansWorkspace(dan);
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
+    dan.store.bots.update(coder, { approvalPolicy: 'auto' });
+    const v2 = viaFile(packFromWorkspace(dan.deps));
     const id = (await applyPack(maaz.deps, v2, { dryRun: true })).suggestions.find((x) => x.field === 'approvalPolicy')!.id;
 
     const result = await applyPack(maaz.deps, v2, { accept: [id] });
@@ -304,10 +304,10 @@ describe('applyPack', () => {
   });
 
   it('tightening applies straight away', async () => {
-    const { coder } = brandonsWorkspace(brandon);
-    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
-    brandon.store.bots.update(coder, { approvalPolicy: 'ask_always', budgetUsd: 5 });
-    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const { coder } = dansWorkspace(dan);
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
+    dan.store.bots.update(coder, { approvalPolicy: 'ask_always', budgetUsd: 5 });
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
     const mine = maaz.store.bots.findByName('Coder')!;
     expect(mine.approvalPolicy).toBe('ask_always');
     expect(mine.budgetUsd).toBe(5);
@@ -315,18 +315,18 @@ describe('applyPack', () => {
   });
 
   it('asks about a connector kind once it could be bound here', async () => {
-    const { coder } = brandonsWorkspace(brandon);
-    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
-    // Maaz connects Linear. Brandon's next edit names it, as it always did.
+    const { coder } = dansWorkspace(dan);
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
+    // Maaz connects Linear. Dan's next edit names it, as it always did.
     const linear = maaz.store.connectors.create({ kind: 'linear', label: 'Linear', transport: 'http', config: {} });
-    brandon.store.bots.update(coder, { role: 'still writes code' });
-    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    dan.store.bots.update(coder, { role: 'still writes code' });
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
     const s = result.suggestions.find((x) => x.itemKind === 'bot' && x.field === 'connectorKinds')!;
-    expect(s.message).toBe('Brandon gave Coder 1 more connector: linear.');
+    expect(s.message).toBe('Dan gave Coder 1 more connector: linear.');
     expect(maaz.store.bots.findByName('Coder')!.connectorIds).not.toContain(linear.id);
     // "Apply here", pressed later: the same version again, with that one answer.
     maaz.store.bots.update(maaz.store.bots.findByName('Coder')!.id, { role: 'edited here since' });
-    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)), { accept: [s.id] });
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)), { accept: [s.id] });
     const after = maaz.store.bots.findByName('Coder')!;
     expect(after.connectorIds).toContain(linear.id);
     // Only the answer applied; the edit made here since was not overwritten.
@@ -334,14 +334,14 @@ describe('applyPack', () => {
   });
 
   it('holds a higher budget, a wider tool list and a routine turned on', async () => {
-    const { coder } = brandonsWorkspace(brandon);
-    // Brandon's routine is on already; Maaz's arrives off.
-    await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
-    const routine = brandon.store.routines.list()[0]!;
-    brandon.store.routines.update(routine.id, { toolAllowlist: [], instructionMd: 'Write a shorter report.' });
-    brandon.store.bots.update(coder, { budgetUsd: 100 });
+    const { coder } = dansWorkspace(dan);
+    // Dan's routine is on already; Maaz's arrives off.
+    await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
+    const routine = dan.store.routines.list()[0]!;
+    dan.store.routines.update(routine.id, { toolAllowlist: [], instructionMd: 'Write a shorter report.' });
+    dan.store.bots.update(coder, { budgetUsd: 100 });
 
-    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
     const mine = maaz.store.routines.list()[0]!;
     expect(mine.instructionMd).toBe('Write a shorter report.');
     expect(mine.toolAllowlist).toEqual(['github/list_issues']);
@@ -349,18 +349,18 @@ describe('applyPack', () => {
     expect(maaz.store.bots.findByName('Coder')!.budgetUsd).toBe(20);
     expect(result.suggestions.map((s) => s.message).sort()).toEqual(
       [
-        'Brandon let Daily report use any tool.',
-        'Brandon raised Coder’s budget to $100 a month.',
-        'Brandon turned Daily report on.',
+        'Dan let Daily report use any tool.',
+        'Dan raised Coder’s budget to $100 a month.',
+        'Dan turned Daily report on.',
         // Not added last time, so offered again: a custom connector is only ever added by a yes.
-        'Brandon uses a custom connector, Internal tools: https://mcp.internal.example/sse. Check it before you add it.',
+        'Dan uses a custom connector, Internal tools: https://mcp.internal.example/sse. Check it before you add it.',
       ].sort(),
     );
   });
 
   it('adds a custom connector only when accepted, without its token, and binds it', async () => {
-    brandonsWorkspace(brandon);
-    const pack = viaFile(packFromWorkspace(brandon.deps));
+    dansWorkspace(dan);
+    const pack = viaFile(packFromWorkspace(dan.deps));
     const add = (await applyPack(maaz.deps, pack, { dryRun: true })).suggestions.find((s) => s.field === 'add')!;
     await applyPack(maaz.deps, pack, { accept: [add.id] });
 
@@ -372,7 +372,7 @@ describe('applyPack', () => {
   });
 
   it('links a skill that is already here and the same, and asks about one that differs', async () => {
-    brandonsWorkspace(brandon);
+    dansWorkspace(dan);
     installStarterSkill(maaz.store, 'code-review');
     maaz.store.skills.upsert({
       slug: 'house-style',
@@ -386,21 +386,21 @@ describe('applyPack', () => {
       tags: [],
       source: 'paste',
     });
-    const pack = viaFile(packFromWorkspace(brandon.deps));
+    const pack = viaFile(packFromWorkspace(dan.deps));
     const result = await applyPack(maaz.deps, pack);
     const byName = Object.fromEntries(result.entries.filter((e) => e.kind === 'skill').map((e) => [e.name, e.action]));
     expect(byName).toEqual({ 'Review what a linter cannot': 'unchanged', 'House style': 'choice' });
     expect(maaz.store.skills.bySlug('house-style')!.body).toBe('Long sentences.');
     const replace = result.suggestions.find((s) => s.field === 'replace')!;
-    expect(replace.message).toBe('House style is already here, and Brandon’s is different.');
+    expect(replace.message).toBe('House style is already here, and Dan’s is different.');
     // Coder still gets both skills: bots match skills by slug.
     expect(maaz.store.bots.findByName('Coder')!.skillIds).toHaveLength(2);
     expect(maaz.store.skills.list()).toHaveLength(2);
   });
 
   it('fetches a skill a bot names from the library when nobody sent it', async () => {
-    brandonsWorkspace(brandon);
-    const pack = viaFile(packFromWorkspace(brandon.deps));
+    dansWorkspace(dan);
+    const pack = viaFile(packFromWorkspace(dan.deps));
     const withoutSkills: Pack = { ...pack, items: pack.items.filter((i) => i.kind !== 'skill') };
     const result = await applyPack(maaz.deps, withoutSkills);
     expect(result.fromLibrary).toEqual(['code-review']);
@@ -409,17 +409,17 @@ describe('applyPack', () => {
   });
 
   it('creates a "Never ask" bot asking before it changes anything', async () => {
-    const { coder } = brandonsWorkspace(brandon);
-    brandon.store.bots.update(coder, { approvalPolicy: 'auto' });
-    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const { coder } = dansWorkspace(dan);
+    dan.store.bots.update(coder, { approvalPolicy: 'auto' });
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
     expect(maaz.store.bots.findByName('Coder')!.approvalPolicy).toBe('ask_on_write');
-    expect(result.suggestions.find((s) => s.field === 'approvalPolicy')!.message).toBe('Brandon set Coder to Never ask.');
+    expect(result.suggestions.find((s) => s.field === 'approvalPolicy')!.message).toBe('Dan set Coder to Never ask.');
   });
 
   it('gives a bot a new name when the name is taken here', async () => {
-    brandonsWorkspace(brandon);
+    dansWorkspace(dan);
     maaz.store.bots.create({ name: 'Coder', role: 'mine', systemPrompt: '' });
-    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
     expect(maaz.store.bots.list().map((b) => b.name).sort()).toEqual(['Coder', 'Coder 2', 'Scribe']);
     expect(result.entries.find((e) => e.kind === 'bot' && e.name === 'Coder')!.detail).toMatch(/Coder 2/);
     // Its routine went to the new bot, not to Maaz's own Coder.
@@ -428,15 +428,15 @@ describe('applyPack', () => {
   });
 
   it('a delete is a choice and removes nothing unless accepted', async () => {
-    brandonsWorkspace(brandon);
-    const pack = viaFile(packFromWorkspace(brandon.deps));
+    dansWorkspace(dan);
+    const pack = viaFile(packFromWorkspace(dan.deps));
     await applyPack(maaz.deps, pack);
     const scribe = botItem(pack, 'Scribe');
     const tombstone: Pack = { ...pack, items: [{ ...scribe, version: scribe.version + 1, deleted: true }] };
 
     const held = await applyPack(maaz.deps, tombstone, { dryRun: true });
     const del = held.suggestions.find((s) => s.field === 'delete')!;
-    expect(del.message).toBe('Brandon deleted Scribe.');
+    expect(del.message).toBe('Dan deleted Scribe.');
     expect([del.applyLabel, del.keepLabel]).toEqual(['Delete here', 'Keep it']);
     expect(maaz.store.bots.findByName('Scribe')!.archived).toBe(false);
 
@@ -445,23 +445,23 @@ describe('applyPack', () => {
   });
 
   it('keeps the knowledge page here and asks, when both have written one', async () => {
-    brandonsWorkspace(brandon);
+    dansWorkspace(dan);
     maaz.store.workspace.update({ knowledgeMd: '# Maaz notes' });
-    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(brandon.deps)));
+    const result = await applyPack(maaz.deps, viaFile(packFromWorkspace(dan.deps)));
     expect(maaz.store.workspace.get().knowledgeMd).toBe('# Maaz notes');
     expect(result.suggestions.find((s) => s.itemKind === 'knowledge')!.message).toBe(
-      'Brandon’s knowledge page is different from the one here.',
+      'Dan’s knowledge page is different from the one here.',
     );
   });
 
   it('keeps templates that arrive and sends them on', async () => {
-    brandonsWorkspace(brandon);
-    const pack = viaFile(packFromWorkspace(brandon.deps));
+    dansWorkspace(dan);
+    const pack = viaFile(packFromWorkspace(dan.deps));
     pack.items.push({
       kind: 'template',
       id: 'shr_tpl_triage',
       version: 1,
-      editedBy: 'Brandon',
+      editedBy: 'Dan',
       editedAt: '2026-09-29T12:00:00.000Z',
       data: {
         name: 'Triage',
@@ -486,9 +486,9 @@ describe('fileLinkStore', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it('keeps links in the workspace folder, so ids survive a restart', () => {
-    brandonsWorkspace(brandon);
+    dansWorkspace(dan);
     const file = join(dir, 'shared-items.json');
-    const deps = { ...brandon.deps, links: fileLinkStore(file) };
+    const deps = { ...dan.deps, links: fileLinkStore(file) };
     const first = packFromWorkspace(deps);
     const second = packFromWorkspace({ ...deps, links: fileLinkStore(file) });
     expect(second.items.map((i) => i.id)).toEqual(first.items.map((i) => i.id));

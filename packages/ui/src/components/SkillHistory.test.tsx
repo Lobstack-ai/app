@@ -34,7 +34,7 @@ describe('a skill\'s history', () => {
 
   it('names a change by its first line', () => {
     expect(changeLine(undefined, v(1, '# Notes\nKeep it short.'))).toBe('Notes');
-    expect(changeLine(v(1, 'Keep it short.'), v(2, 'Keep it short.\nSign off with "Best, Brandon"'))).toBe('Sign off with "Best, Brandon"');
+    expect(changeLine(v(1, 'Keep it short.'), v(2, 'Keep it short.\nSign off with "Best, Dan"'))).toBe('Sign off with "Best, Dan"');
     expect(changeLine(v(1, 'a\nb'), v(2, 'a'))).toBe('Removed: b');
     expect(changeLine(v(1, 'a'), v(2, 'a', { description: 'new' }))).toBe('Changed when to use it');
   });

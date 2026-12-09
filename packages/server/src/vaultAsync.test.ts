@@ -233,7 +233,7 @@ describe('read, decide, write, on a vault that answers late', () => {
   });
 });
 
-const OWNER: Caller = { name: 'Brandon', role: 'admin', kind: 'owner' };
+const OWNER: Caller = { name: 'Dan', role: 'admin', kind: 'owner' };
 const noBus = { emit: () => undefined };
 const PASSWORD = 'Hunter2-correct-horse';
 const KEY_VALUE = 'sk_test_FAKE_0123456789abcdefNOTREAL';

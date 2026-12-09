@@ -154,7 +154,7 @@ describe('who may open one', () => {
    */
   it('lets the person at this computer open one, arriving as the owner', async () => {
     const { hub } = hubWith();
-    const deps = { terminal: hub, caller: { name: 'Brandon', role: 'admin', kind: 'owner' } } as unknown as RpcDeps;
+    const deps = { terminal: hub, caller: { name: 'Dan', role: 'admin', kind: 'owner' } } as unknown as RpcDeps;
     const t = await terminalHandlers['terminal.open']({ cols: 80, rows: 24 }, deps);
     expect(t.botId).toBeNull();
     expect(terminalHandlers['terminal.list']({} as never, deps)).toMatchObject({ available: true, terminals: [{ terminalId: t.terminalId }] });
@@ -164,7 +164,7 @@ describe('who may open one', () => {
   it('opens for the owner through dispatch, the way a window calls it', async () => {
     const { hub } = hubWith();
     const deps = { terminal: hub } as unknown as RpcDeps;
-    const owner = { name: 'Brandon', role: 'admin', kind: 'owner' } as const;
+    const owner = { name: 'Dan', role: 'admin', kind: 'owner' } as const;
     const t = (await dispatch('terminal.open', { cols: 80, rows: 24 }, deps, owner)) as { terminalId: string };
     expect(await dispatch('terminal.list', {}, deps, owner)).toMatchObject({ terminals: [{ terminalId: t.terminalId }] });
     await expect(dispatch('terminal.list', {}, deps, { ...owner, kind: 'person' })).rejects.toThrow(/someone else's computer/);

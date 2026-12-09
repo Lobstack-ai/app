@@ -61,7 +61,7 @@ async function makeWorld(opts: { people?: boolean } = {}): Promise<World> {
   const scheduler = new Scheduler(store, orchestrator, bus, { intervalMs: 10_000 });
   seedIfEmpty(store, bus);
 
-  const people = new PeopleStore(dir, { ownerName: 'Brandon' });
+  const people = new PeopleStore(dir, { ownerName: 'Dan' });
   const deps: RpcDeps = {
     store,
     runtime: new RuntimeHost(runtime),
@@ -84,7 +84,7 @@ async function makeWorld(opts: { people?: boolean } = {}): Promise<World> {
     bus,
     token: OWNER_TOKEN,
     ...(opts.people === false ? {} : { people }),
-    ownerName: 'Brandon',
+    ownerName: 'Dan',
   });
   return { dir, store, orchestrator, scheduler, runtime, people, server, port: server.port, deps };
 }
@@ -200,16 +200,16 @@ describe('who is on the other end of a socket', () => {
     // Refused outside development mode: an Origin header is not a credential.
     await expect(connect(w.port, null, { Origin: 'http://localhost:5173' })).rejects.toThrow(/HTTP 40[13]/);
     w.devServer = await startWsServer({
-      host: '127.0.0.1', port: 0, deps: w.deps, bus: new EventBus(), token: OWNER_TOKEN, people: w.people, ownerName: 'Brandon', dev: true,
+      host: '127.0.0.1', port: 0, deps: w.deps, bus: new EventBus(), token: OWNER_TOKEN, people: w.people, ownerName: 'Dan', dev: true,
     });
     const asLocalWindow = await connect(w.devServer.port, null, { Origin: 'http://localhost:5173' });
     try {
       const boot = async (c: Client) => (await c.call<Bootstrap>('system.bootstrap')).access;
       expect(await boot(asMaaz)).toEqual({ you: { name: 'Maaz', role: 'member' }, shared: true });
       expect(await boot(asAna)).toEqual({ you: { name: 'Ana', role: 'admin' }, shared: true });
-      expect(await boot(asOwner)).toEqual({ you: { name: 'Brandon', role: 'admin' }, shared: true });
+      expect(await boot(asOwner)).toEqual({ you: { name: 'Dan', role: 'admin' }, shared: true });
       // The dev UI on loopback, in development mode, is let in by origin and is the owner.
-      expect(await boot(asLocalWindow)).toEqual({ you: { name: 'Brandon', role: 'admin' }, shared: true });
+      expect(await boot(asLocalWindow)).toEqual({ you: { name: 'Dan', role: 'admin' }, shared: true });
     } finally {
       for (const c of [asMaaz, asAna, asOwner, asLocalWindow]) c.close();
     }
@@ -235,7 +235,7 @@ describe('who is on the other end of a socket', () => {
     const owner = await connect(w.port, OWNER_TOKEN);
     try {
       const boot = await owner.call<Bootstrap>('system.bootstrap');
-      expect(boot.access).toEqual({ you: { name: 'Brandon', role: 'admin' }, shared: false });
+      expect(boot.access).toEqual({ you: { name: 'Dan', role: 'admin' }, shared: false });
     } finally {
       owner.close();
     }
@@ -298,7 +298,7 @@ describe('only the person who started a run can approve it', () => {
       await w.orchestrator.waitFor(runId);
       const decided = w.store.approvals.require(approval.id);
       expect(decided.state).toBe('denied');
-      expect(decided.decidedByName).toBe('Brandon');
+      expect(decided.decidedByName).toBe('Dan');
     } finally {
       asMaaz.close();
       asOwner.close();
@@ -434,7 +434,7 @@ describe('people from Settings', () => {
       expect(added.token).toMatch(/^lbp_/);
 
       const listed = await owner.call<{ owner: string; people: unknown[] }>('people.list');
-      expect(listed.owner).toBe('Brandon');
+      expect(listed.owner).toBe('Dan');
       expect(JSON.stringify(listed)).not.toContain(added.token);
 
       const asMaaz = await connect(w.port, added.token);

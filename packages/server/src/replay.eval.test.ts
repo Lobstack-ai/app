@@ -14,7 +14,7 @@ import { ReplayService } from './replay.js';
  */
 
 const FIXTURES = [
-  { skill: 'weekly-update', prompt: 'Draft the weekly update', correction: 'Sign off with "Best, Brandon" please', fix: 'Sign off with "Best, Brandon"' },
+  { skill: 'weekly-update', prompt: 'Draft the weekly update', correction: 'Sign off with "Best, Dan" please', fix: 'Sign off with "Best, Dan"' },
   { skill: 'invoice-email', prompt: 'Write the invoice email to Acme', correction: 'Always end with "Net 30 terms apply."', fix: 'Sign off with "Net 30 terms apply."' },
   { skill: 'release-notes', prompt: 'Write the release notes for 0.12', correction: 'You forgot to include "Upgrading" again', fix: 'Sign off with "Upgrading: restart the app."' },
   { skill: 'standup', prompt: 'Post my standup', correction: 'Add "Blockers: none" at the end', fix: 'Sign off with "Blockers: none"' },

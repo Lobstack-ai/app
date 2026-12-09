@@ -13,7 +13,7 @@ import { friendlyDeviceName } from './engineSignIn.js';
  * row on the first `/api/v1/me` and every call keeps `last_seen_at` honest.
  *
  * The name is the one a person recognises: on a Mac the Computer Name from
- * Sharing settings ("Brandon’s MacBook Pro"), asked once, in the background,
+ * Sharing settings ("Dan’s MacBook Pro"), asked once, in the background,
  * with a short timeout. Until it answers -- and wherever it cannot -- the
  * tidied hostname stands in (engineSignIn.ts `friendlyDeviceName`). Nothing
  * waits for it: a sign-in that starts in the first second sends the hostname.

@@ -99,7 +99,7 @@ export function deviceBaseUrl(raw: string): string | null {
  * What the site shows as "the device": this computer's name, tidied.
  *
  * The hostname, because that is the name a person recognises their machine by
- * in a list of keys ("Lobstack app — Brandons-MacBook-Pro"). Never a username or an
+ * in a list of keys ("Lobstack app — Dans-MacBook-Pro"). Never a username or an
  * email: a hostname that IS the login name is swapped for the platform's name,
  * anything with an `@` is dropped, and the domain part of a fully qualified
  * name is cut. At most 64 characters, as the contract allows.

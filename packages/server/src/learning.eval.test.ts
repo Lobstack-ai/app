@@ -39,7 +39,7 @@ const CORRECTION_CASES: CorrectionCase[] = [
   { name: 'length', said: ['Too long, keep the summary under five lines', 'Shorter summary please', 'The summary is still too long'], key: /summary|short|long/i, noise: 'Use our logo' },
   { name: 'currency', said: ['Show amounts in euros', 'No, euros not dollars', 'Euros, please'], key: /euro/i },
   { name: 'dates', said: ['Write dates as 12 Oct, not 10/12', 'Dates like 12 Oct please', 'Use 12 Oct style dates'], key: /date|oct/i },
-  { name: 'sign-off', said: ['Sign it from Brandon, not the team', 'From Brandon please', 'It should be signed by Brandon'], key: /brandon/i },
+  { name: 'sign-off', said: ['Sign it from Dan, not the team', 'From Dan please', 'It should be signed by Dan'], key: /\bdan\b/i },
   { name: 'tests', said: ['Run the tests before saying it works', 'You did not run the tests', 'Tests first, then tell me it works'], key: /test/i, noise: 'Nice work on the branch name' },
   { name: 'channel', said: ['Post updates in #ops, not #general', 'This belongs in #ops', 'Use #ops for updates'], key: /ops/i },
   { name: 'tone', said: ['Less formal, this is for the team', 'Too formal again', 'Make it less formal'], key: /formal/i },
