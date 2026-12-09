@@ -158,7 +158,8 @@
   border-top: 1px solid var(--border-quiet);
   background: var(--surface);
   list-style: none;
-  scrollbar-width: thin;
+  /* Thin bar: base.css styles it (a standard `scrollbar-width` here would
+     bring back WebView2's arrow buttons). */
 }
 
 .film__thumb {

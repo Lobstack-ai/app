@@ -413,10 +413,22 @@
 
 .rail.is-collapsed .rail-scroll {
   overflow-x: hidden;
+  /*
+   * One rhythm (4px base, 2026-12-08): the same 8px above and below every
+   * hairline, 4px between items, every item 40px wide on the rail's centre
+   * line. The gutter is reserved on both edges so a scrollbar, when the list
+   * really does overflow, cannot push the column off centre.
+   */
+  scrollbar-gutter: stable both-edges;
+  padding-bottom: var(--s-2);
 }
 
 .rail.is-collapsed .rail-section {
-  padding: var(--s-3) var(--s-3) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-2) 0 0;
 }
 
 .rail.is-collapsed .rail-section--top {
@@ -425,7 +437,8 @@
 
 .rail.is-collapsed .rail-section__head {
   justify-content: center;
-  margin: 0 0 var(--s-1);
+  width: 40px;
+  margin: 0;
   padding: 0;
 }
 
@@ -437,11 +450,12 @@
 
 .rail.is-collapsed .rail-section__add {
   width: 40px;
-  height: 28px;
+  height: 32px;
   margin: 0;
 }
 
 .rail.is-collapsed .rail-row {
+  flex: none;
   justify-content: center;
   gap: 0;
   width: 40px;
@@ -491,6 +505,9 @@
 
 .rail.is-collapsed .rail-foot {
   align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-2) 0;
+  padding-bottom: max(var(--s-2), env(safe-area-inset-bottom));
 }
 
 /*
@@ -519,8 +536,8 @@
 
 .rail.is-collapsed .rail-row:has(.rail-initials) {
   flex-direction: column;
-  height: 46px;
-  gap: 1px;
+  height: 48px;
+  gap: 3px;
 }
 
 .rail.is-collapsed .rail-initials {
@@ -564,8 +581,19 @@
   background:
     linear-gradient(var(--bg-rail) 30%, transparent) center top / 100% 40px no-repeat local,
     linear-gradient(transparent, var(--bg-rail) 70%) center bottom / 100% 40px no-repeat local,
-    linear-gradient(var(--border), var(--border)) center top / 100% 1px no-repeat scroll,
-    linear-gradient(var(--border), var(--border)) center bottom / 100% 1px no-repeat scroll;
+    linear-gradient(var(--border), var(--border)) center top / calc(100% - 2 * var(--s-3)) 1px no-repeat scroll,
+    linear-gradient(var(--border), var(--border)) center bottom / calc(100% - 2 * var(--s-3)) 1px no-repeat scroll;
+}
+
+/* Only a hairline, and only while the pointer is over the list (base.css
+   hides the thumb otherwise): the rail is navigation, not a document. */
+.rail-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.rail-scroll::-webkit-scrollbar-thumb,
+.rail-scroll::-webkit-scrollbar-thumb:hover {
+  border-width: 2px;
 }
 
 /* The workspace, as its initial in a tile. */
@@ -573,15 +601,15 @@
   position: relative;
   display: flex;
   justify-content: center;
-  padding: var(--s-2) var(--s-3) 0;
+  padding: var(--s-2) 0;
 }
 
 .wss__tile {
   position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--r-md);
   background: var(--surface-active);
   color: var(--text);

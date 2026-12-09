@@ -79,6 +79,11 @@
   --border-strong: #3a3a41;
   --border-quiet: #1e1e23;
 
+  /* Scrollbar thumb (base.css): resting, under the pointer, dragged. */
+  --scroll-thumb: rgba(244, 244, 245, 0.18);
+  --scroll-thumb-hover: rgba(244, 244, 245, 0.34);
+  --scroll-thumb-active: rgba(244, 244, 245, 0.48);
+
   /* --- text ---------------------------------------------------------
      Three levels and no more. Most interfaces look muddy because they
      have six greys doing the work of three.                            */
@@ -143,10 +148,11 @@
   --chart-5: var(--bot-2);
   --chart-6: var(--text-muted);
 
-  /* Performance's weekly bars (Performance.tsx): one series, so one colour.
-     The chart blue, a step darker in dark so it sits in the lightness band
-     a mark needs on this ground (checked with the dataviz validator). */
-  --metric-bar: #5b95d6;
+  /* Performance's weekly bars (Performance.tsx): one series, so one colour,
+     and the brand's: ink, a step off full so the week under the pointer can
+     go to full ink (--text). Was the chart blue until 2026-12-08 ("doesn't
+     match the monochrome brand"). Over 3:1 against the page in both themes. */
+  --metric-bar: #a1a1aa;
 
   /* The page a document is printed on, in both themes: a logo preview sits
      on it because that is where the logo will actually appear. */
@@ -442,6 +448,10 @@
     --border-strong: #c8c8cc;
     --border-quiet: #f0f0f0;
 
+    --scroll-thumb: rgba(15, 15, 16, 0.2);
+    --scroll-thumb-hover: rgba(15, 15, 16, 0.38);
+    --scroll-thumb-active: rgba(15, 15, 16, 0.52);
+
     --text: #0f0f10;
     --text-muted: #5c5c60;
     --text-faint: #71717a;
@@ -471,7 +481,7 @@
     --bot-8: #4a5fb0;
     --bot-9: #4f5d7a;
     --bot-10: #2c6bb0;
-    --metric-bar: var(--bot-10);
+    --metric-bar: #52525b;
 
     /* The same rules as dark: gold only for yes (a deeper gold for the
        Approved stamp, so it clears AA on white), ink for waiting, grey for
@@ -535,6 +545,10 @@
   --border-strong: #c8c8cc;
   --border-quiet: #f0f0f0;
 
+  --scroll-thumb: rgba(15, 15, 16, 0.2);
+  --scroll-thumb-hover: rgba(15, 15, 16, 0.38);
+  --scroll-thumb-active: rgba(15, 15, 16, 0.52);
+
   --text: #0f0f10;
   --text-muted: #5c5c60;
   --text-faint: #71717a;
@@ -564,7 +578,7 @@
   --bot-8: #4a5fb0;
   --bot-9: #4f5d7a;
   --bot-10: #2c6bb0;
-  --metric-bar: var(--bot-10);
+  --metric-bar: #52525b;
 
   /* The same rules as dark: gold only for yes (a deeper gold for the
      Approved stamp, so it clears AA on white), ink for waiting, grey for
@@ -629,6 +643,10 @@
   --border: #26262b;
   --border-strong: #3a3a41;
   --border-quiet: #1e1e23;
+
+  --scroll-thumb: rgba(244, 244, 245, 0.18);
+  --scroll-thumb-hover: rgba(244, 244, 245, 0.34);
+  --scroll-thumb-active: rgba(244, 244, 245, 0.48);
 
   --text: #f4f4f5;
   --text-muted: #a1a1aa;
@@ -744,6 +762,6 @@
     --chart-4: #a3449e;
     --chart-5: #4a55b8;
     --chart-6: #57606a;
-    --metric-bar: #2c6bb0;
+    --metric-bar: #3f3f46;
   }
 }

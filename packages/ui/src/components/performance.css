@@ -6,7 +6,17 @@
 
 .perf {
   display: grid;
-  gap: var(--s-3);
+  gap: var(--s-4);
+}
+
+/* A heading inside .perf already has the grid's gap above it; the extra
+   space says "new part" without a rule. */
+.perf > .sub-title {
+  margin: var(--s-4) 0 0;
+}
+
+.perf > .sub-title:first-child {
+  margin-top: 0;
 }
 
 .perf__notes {
@@ -27,16 +37,16 @@
 }
 
 .perf__line {
-  margin: 0;
-  font-size: var(--t-xs);
+  margin: calc(-1 * var(--s-1)) 0 0;
+  font-size: var(--t-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .perf-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--s-2);
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--s-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -44,20 +54,27 @@
 
 .perf-tile {
   display: grid;
-  gap: 2px;
-  padding: var(--s-3);
+  align-content: start;
+  gap: var(--s-1);
+  padding: var(--s-4);
   border: 1px solid var(--border-quiet);
   border-radius: var(--r-md);
   background: var(--surface);
 }
 
 .perf-tile__label {
-  font-size: var(--t-xs);
-  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: var(--w-medium);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
 }
 
 .perf-tile__value {
+  margin-top: 2px;
   font-size: var(--t-xl);
+  line-height: 1.15;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -72,27 +89,29 @@
 
 .perf-charts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--s-3);
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--s-4) var(--s-8);
+  margin-top: var(--s-2);
 }
 
 .perf-chart {
   margin: 0;
   display: grid;
-  gap: 2px;
+  align-content: start;
+  gap: var(--s-1);
   min-width: 0;
 }
 
 .perf-chart__title {
-  font-size: var(--t-xs);
-  font-weight: 600;
+  font-size: var(--t-ui);
+  font-weight: var(--w-semi);
   color: var(--text);
 }
 
 .perf-chart__readout {
-  margin: 0;
+  margin: 0 0 var(--s-2);
   min-height: 1.4em;
-  font-size: var(--t-xs);
+  font-size: var(--t-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
@@ -100,7 +119,7 @@
 .perf-chart__svg {
   display: block;
   width: 100%;
-  max-width: 400px;
+  max-width: 560px;
   height: auto;
   overflow: visible;
   font-family: var(--font);
@@ -108,12 +127,30 @@
 }
 
 .perf-chart__base {
-  stroke: var(--border-quiet);
+  stroke: var(--border-strong);
   stroke-width: 1;
+}
+
+.perf-chart__grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
 }
 
 .perf-chart__bar {
   fill: var(--metric-bar);
+  transition: fill var(--dur-fast) var(--ease);
+}
+
+.perf-chart__week.is-active .perf-chart__bar,
+.perf-chart__week:focus-visible .perf-chart__bar {
+  fill: var(--text);
+}
+
+.perf-chart__value {
+  font-size: 11px;
+  font-weight: var(--w-semi);
+  fill: var(--text);
 }
 
 .perf-chart__hit {
@@ -135,10 +172,37 @@
   fill: var(--text-faint);
 }
 
+.perf-chart__tick.is-active {
+  fill: var(--text);
+}
+
+.perf-chart__table {
+  margin-top: var(--s-1);
+}
+
 .perf-chart__table summary {
-  font-size: var(--t-xs);
+  width: max-content;
+  font-size: var(--t-sm);
   color: var(--text-muted);
   cursor: pointer;
+}
+
+.perf-chart__table summary:hover {
+  color: var(--text);
+}
+
+.perf-chart__table table {
+  margin-top: var(--s-2);
+}
+
+.perf .num,
+.perf-table .num {
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-chart__table .num,
+.perf-table .num {
+  text-align: right;
 }
 
 .perf-chart__table table,
@@ -153,7 +217,7 @@
 .perf-chart__table td,
 .perf-table th,
 .perf-table td {
-  padding: 3px var(--s-3) 3px 0;
+  padding: var(--s-2) var(--s-4) var(--s-2) 0;
   text-align: left;
   font-weight: 400;
   border-bottom: 1px solid var(--border-quiet);
@@ -163,27 +227,40 @@
   color: var(--text-muted);
 }
 
+.perf-chart__table thead th,
+.perf-table thead th {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: var(--w-medium);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
 .perf-runs {
   display: grid;
   gap: 2px;
-  margin: 0;
+  /* Rows hang their hover wash outside the column, so the text lines up
+     with the headings above (it sat 8px in: "tight left padding"). */
+  margin: 0 calc(-1 * var(--s-2));
   padding: 0;
   list-style: none;
 }
 
 .perf-run {
   display: grid;
-  grid-template-columns: 4.5rem 1fr auto;
-  gap: var(--s-2);
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  gap: var(--s-4);
   align-items: baseline;
   width: 100%;
-  padding: var(--s-1) var(--s-2);
+  min-height: 36px;
+  padding: var(--s-2);
   border: 0;
   border-radius: var(--r-sm);
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: var(--t-xs);
+  font-size: var(--t-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -231,4 +308,18 @@
 
 .perf-agents__note {
   color: var(--text-muted);
+}
+
+/* "How you answered": a small table, not a full-width one with its numbers
+   a screen apart; counts and shares right-aligned in columns of their own. */
+.perf > .perf-table {
+  width: min(100%, 30rem);
+}
+
+.perf > .perf-table td {
+  text-align: right;
+}
+
+.perf > .perf-table td[colspan] {
+  text-align: left;
 }

@@ -759,26 +759,96 @@ kbd {
   border: 0;
 }
 
-/* Scrollbars: present, thin, never loud. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
+/*
+ * Scrollbars: thin, overlay-looking, and out of the way until wanted.
+ *
+ * WHY THE STANDARD PROPERTIES ARE FENCED OFF. Chromium (WebView2 on Windows)
+ * reads `scrollbar-width` / `scrollbar-color` when they are set and then
+ * IGNORES every `::-webkit-scrollbar` rule -- and its own thin bar on Windows
+ * is the chunky classic one with arrow buttons at both ends (Brandon's
+ * screenshots, 2026-12-08). So the standard pair is only for engines without
+ * the pseudo-elements (Firefox); WebView2 and WebKit get the styled bar below:
+ * no buttons, a transparent track, a thumb that is barely there until the
+ * pointer is over the scroller and darkens under the pointer itself.
+ *
+ * Wheel, keyboard and touch scrolling are untouched: this paints the bar, it
+ * does not change what scrolls.
+ */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  *:hover,
+  *:focus-within {
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
 }
 
 *::-webkit-scrollbar {
   width: 10px;
   height: 10px;
+  background: transparent;
 }
 
-*::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border: 3px solid transparent;
-  background-clip: content-box;
-  border-radius: var(--r-full);
+*::-webkit-scrollbar-button,
+*::-webkit-scrollbar-corner {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
 }
 
 *::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* A 4px pill inside a 10px gutter: the border is the inset, clipped away. */
+*::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--r-full);
+  min-height: 32px;
+}
+
+*:hover::-webkit-scrollbar-thumb,
+*:focus-within::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-thumb);
+}
+
+/*
+ * Chromium does not restyle a scrollbar pseudo-element when the only rule
+ * that changes on :hover is the pseudo-element's own -- the thumb would stay
+ * hidden. Any ordinary declaration under the same state makes it recompute
+ * (checked in headless Chromium, 2026-12-08); this one changes nothing else.
+ */
+*:hover,
+*:focus-within {
+  --scroll-shown: 1;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
+  border-width: 2px;
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--scroll-thumb-active);
+  border-width: 2px;
+}
+
+/* High contrast: the system's own bar, in the system's own colours. */
+@media (forced-colors: active) {
+  * {
+    scrollbar-color: auto;
+  }
+
+  *::-webkit-scrollbar-thumb,
+  *:hover::-webkit-scrollbar-thumb {
+    background-color: CanvasText;
+  }
 }
 
 /* Touch: the same design, with targets a thumb can actually hit. */

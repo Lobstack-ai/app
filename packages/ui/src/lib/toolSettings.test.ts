@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalRule } from '@harness/core';
-import { toolCounts, toolSetting, withToolSetting } from './toolSettings.js';
+import { askFirstOnServer, toolCounts, toolSetting, withToolSetting } from './toolSettings.js';
 
 const person: ApprovalRule = { id: 'p', kind: 'write', server: null, tool: null, decision: 'deny', when: { path: { prefix: 'reports', outside: true } } };
 
@@ -78,5 +78,31 @@ describe('a switch never overrules a stricter rule the person wrote', () => {
     const ask: ApprovalRule = { id: 'r_ask', kind: 'mcp', server: 'slack', tool: null, decision: 'ask' };
     const out = withToolSetting({ approvalRules: [ask, deny], toolsOff: [] }, 'slack', 'post_message', 'ask');
     expect(out.approvalRules.map((r) => r.id)).toEqual(['r_ask', 'r_general', 'tool_slack_post_message']);
+  });
+});
+
+describe('askFirstOnServer: the bulk "Ask first for all" (2026-12-08)', () => {
+  const sw = (tool: string, decision: 'allow' | 'ask') => ({ id: `tool_hf_${tool}`, kind: 'mcp' as const, server: 'hf', tool, decision, source: 'tools' as const });
+
+  it('replaces every unconditional allow and ask on the app with one ask rule', () => {
+    const bot = { approvalRules: [sw('get_a', 'allow'), sw('gen_b', 'allow'), sw('del_c', 'ask'), { id: 'x', kind: 'mcp' as const, server: 'slack', tool: null, decision: 'allow' as const }], toolsOff: ['hf/zap'] };
+    const out = askFirstOnServer(bot, 'hf')!;
+    expect(out.replaced).toBe(3);
+    expect(out.approvalRules.map((r) => [r.server, r.tool, r.decision])).toEqual([
+      ['hf', null, 'ask'],
+      ['slack', null, 'allow'],
+    ]);
+  });
+
+  it('never turns a refusal into a question: Don’t allow and conditional rules stay, above it', () => {
+    const deny = { id: 'd', kind: 'mcp' as const, server: 'hf', tool: 'delete_*', decision: 'deny' as const };
+    const cond = { id: 'c', kind: 'mcp' as const, server: 'hf', tool: 'post', when: { channel: 'general' }, decision: 'allow' as const };
+    const out = askFirstOnServer({ approvalRules: [sw('get_a', 'allow'), deny, cond] }, 'hf')!;
+    expect(out.approvalRules.map((r) => r.id)).toEqual(['d', 'server_hf_ask', 'c']);
+  });
+
+  it('is nothing to do once the app already asks for everything', () => {
+    const once = askFirstOnServer({ approvalRules: [sw('get_a', 'allow')] }, 'hf')!;
+    expect(askFirstOnServer({ approvalRules: once.approvalRules }, 'hf')).toBeNull();
   });
 });

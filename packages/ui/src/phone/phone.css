@@ -31,6 +31,16 @@ html.ph-doc body {
   background: var(--bg);
 }
 
+/*
+ * One scroller, the document, so iOS gives it its own momentum and rubber
+ * band and there is never a second bar inside the first. A row reached by
+ * keyboard or by find-in-page stops clear of the tab bar and the notch.
+ */
+html.ph-doc {
+  scroll-padding-top: calc(env(safe-area-inset-top, 0px) + var(--s-4));
+  scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 64px + var(--s-8));
+}
+
 html.ph-doc body {
   font-size: var(--pt-body);
   line-height: var(--lh-ui);
@@ -838,6 +848,7 @@ html[data-frame='iphone'] .ph {
 
 .ph-prose pre {
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding: var(--s-3);
   border-radius: var(--r-md);
   background: var(--surface-sunken);
@@ -924,6 +935,7 @@ html[data-frame='iphone'] .ph {
   display: flex;
   flex-direction: column;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding: var(--s-3);
   border-radius: var(--r-md);
   background: var(--surface-sunken);
@@ -1386,6 +1398,19 @@ html[data-frame='iphone'] .ph {
   display: flex;
   gap: var(--s-2);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--ph-gutter);
+  /* A swipe row: the chips at its edge say there is more, a bar does not. */
+  scrollbar-width: none;
+}
+
+.ph-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.ph-chips > * {
+  scroll-snap-align: start;
 }
 
 /* 34pt to look at, 44pt to press: the padding around the pill takes the rest. */

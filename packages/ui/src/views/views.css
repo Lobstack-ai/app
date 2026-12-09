@@ -910,6 +910,7 @@
 }
 
 .bars {
+  --bar-cols: minmax(120px, 180px) minmax(80px, 1fr) 11.5rem 3rem 5rem;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -917,10 +918,14 @@
 
 .bar {
   display: grid;
-  grid-template-columns: 180px minmax(80px, 1fr) auto 44px 72px;
+  /* The note column is a fixed width, not `auto`: each row is its own grid,
+     so an `auto` column made every track a different length ("64 runs · 391
+     requests" is wider than "9 runs · 31 requests") and the bars stopped
+     sharing a right edge. */
+  grid-template-columns: var(--bar-cols);
   align-items: center;
   gap: var(--s-4);
-  min-height: 40px;
+  min-height: 44px;
   border-top: 1px solid var(--border-quiet);
   font-size: var(--t-ui);
 }
@@ -958,11 +963,13 @@
 
 .bar__hit {
   display: grid;
-  grid-template-columns: 180px minmax(80px, 1fr) auto 44px 72px;
+  grid-template-columns: var(--bar-cols);
   align-items: center;
   gap: var(--s-4);
-  width: 100%;
-  min-height: 40px;
+  /* Wider than the row by the wash's inset on both sides, so the amounts end
+     on the same edge as a plain row's (they sat 16px short). */
+  width: calc(100% + 2 * var(--s-2));
+  min-height: 44px;
   text-align: left;
   padding: var(--s-1) var(--s-2);
   margin: 0 calc(var(--s-2) * -1);
@@ -1007,7 +1014,11 @@
 }
 
 .usage-table thead th {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
   font-weight: var(--w-medium);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-faint);
 }
 
@@ -1191,9 +1202,13 @@
 }
 
 .bar__note {
+  overflow: hidden;
   font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
   color: var(--text-faint);
+  text-align: right;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .bar__pct,

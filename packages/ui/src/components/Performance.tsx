@@ -71,18 +71,30 @@ export function WeeklyBars({
   format: (v: number) => string;
 }): JSX.Element {
   const [active, setActive] = useState<number | null>(null);
-  // Drawn at the size it is shown (max-width in performance.css), so text and bars are not scaled.
-  const W = 400;
-  const H = 100;
-  const top = 10;
-  const base = H - 18;
+  /*
+   * The plot (UI polish, 2026-12-08). Ink bars on two grey gridlines -- the
+   * baseline and the top value -- with the y labels in a gutter of their own
+   * on the left, so the top label can never sit on the first bar (it did:
+   * "$0.76" over October's bar in Brandon's screenshot). A date under every
+   * week, or every other week when the slots are too narrow to hold one each.
+   * Hovering or focusing a week lifts its bar to full ink and puts its value
+   * over it, and the line above the plot says the week in words.
+   */
+  const W = 480;
+  const H = 150;
+  const left = 44;
+  const right = 4;
+  const top = 18;
+  const base = H - 24;
   const values = bars.map((b) => b.value).filter((v): v is number => v !== null);
   const max = Math.max(...values, 0);
-  const slot = W / Math.max(1, bars.length);
-  const bw = Math.min(24, slot * 0.6);
+  const slot = (W - left - right) / Math.max(1, bars.length);
+  const bw = Math.min(28, slot * 0.56);
   const y = (v: number): number => (max === 0 ? base : base - (v / max) * (base - top));
   const latest = [...bars].reverse().find((b) => b.value !== null);
   const readout = active !== null ? bars[active]!.says : latest ? latest.says : 'Nothing to count yet.';
+  const every = slot >= 46 ? 1 : 2;
+  const cx = (i: number): number => left + slot * i + slot / 2;
   return (
     <figure className="perf-chart">
       <figcaption className="perf-chart__title">{title}</figcaption>
@@ -96,20 +108,31 @@ export function WeeklyBars({
         aria-label={`${title}. ${bars.map((b) => b.says).join(' ')}`}
         onMouseLeave={() => setActive(null)}
       >
-        <line className="perf-chart__base" x1={0} x2={W} y1={base} y2={base} />
+        {max > 0 ? (
+          <>
+            <line className="perf-chart__grid" x1={left} x2={W - right} y1={top} y2={top} />
+            <text className="perf-chart__tick perf-chart__tick--y" x={left - 8} y={top} dominantBaseline="middle" textAnchor="end">
+              {format(max)}
+            </text>
+          </>
+        ) : null}
+        <line className="perf-chart__base" x1={left} x2={W - right} y1={base} y2={base} />
+        <text className="perf-chart__tick perf-chart__tick--y" x={left - 8} y={base} dominantBaseline="middle" textAnchor="end">
+          {format(0)}
+        </text>
         {bars.map((b, i) => {
-          const cx = slot * i + slot / 2;
           const h = b.value === null ? 0 : Math.max(b.value > 0 ? 2 : 0, base - y(b.value));
           const r = Math.min(4, h);
-          const x = cx - bw / 2;
+          const x = cx(i) - bw / 2;
           const d =
             h > 0
               ? `M${x},${base} V${base - h + r} Q${x},${base - h} ${x + r},${base - h} H${x + bw - r} Q${x + bw},${base - h} ${x + bw},${base - h + r} V${base} Z`
               : '';
+          const on = active === i;
           return (
             <g
               key={b.from}
-              className={`perf-chart__week${active === i ? ' is-active' : ''}`}
+              className={`perf-chart__week${on ? ' is-active' : ''}`}
               onMouseEnter={() => setActive(i)}
               onFocus={() => setActive(i)}
               onBlur={() => setActive(null)}
@@ -117,26 +140,23 @@ export function WeeklyBars({
             >
               <title>{b.says}</title>
               {/* The hit target is the whole week's slot, not the bar. */}
-              <rect className="perf-chart__hit" x={slot * i} y={0} width={slot} height={H} />
+              <rect className="perf-chart__hit" x={left + slot * i} y={0} width={slot} height={base} rx={4} />
               {d ? <path className="perf-chart__bar" d={d} /> : null}
+              {on && b.value !== null ? (
+                <text className="perf-chart__value" x={cx(i)} y={Math.max(10, base - h - 6)} textAnchor="middle">
+                  {format(b.value)}
+                </text>
+              ) : null}
             </g>
           );
         })}
-        {bars.length > 0 ? (
-          <>
-            <text className="perf-chart__tick" x={slot / 2} y={H - 4} textAnchor="middle">
-              {weekLabel(bars[0]!.from)}
+        {bars.map((b, i) =>
+          i % every === (bars.length - 1) % every ? (
+            <text key={b.from} className={`perf-chart__tick${active === i ? ' is-active' : ''}`} x={cx(i)} y={H - 6} textAnchor="middle">
+              {weekLabel(b.from)}
             </text>
-            <text className="perf-chart__tick" x={W - slot / 2} y={H - 4} textAnchor="middle">
-              {weekLabel(bars[bars.length - 1]!.from)}
-            </text>
-          </>
-        ) : null}
-        {max > 0 ? (
-          <text className="perf-chart__tick" x={0} y={top + 4} textAnchor="start">
-            {format(max)}
-          </text>
-        ) : null}
+          ) : null,
+        )}
       </svg>
       <details className="perf-chart__table">
         <summary>Show as a table</summary>
@@ -144,14 +164,16 @@ export function WeeklyBars({
           <thead>
             <tr>
               <th scope="col">Week of</th>
-              <th scope="col">{title}</th>
+              <th scope="col" className="num">
+                {title}
+              </th>
             </tr>
           </thead>
           <tbody>
             {bars.map((b) => (
               <tr key={b.from}>
                 <td>{weekLabel(b.from)}</td>
-                <td>{b.value === null ? '—' : format(b.value)}</td>
+                <td className="num">{b.value === null ? '—' : format(b.value)}</td>
               </tr>
             ))}
           </tbody>
