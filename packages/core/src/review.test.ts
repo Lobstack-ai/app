@@ -262,4 +262,11 @@ describe('episodes', () => {
     expect(cleanEpisode('')).toBeNull();
     expect(cleanEpisode('ok')).toBeNull();
   });
+  it('shortens a long summary at a sentence or a word, never mid-word', () => {
+    const long = `${'Built the deck and posted it. '.repeat(10)}Then the person asked for the entity name to be changed everywhere and saved the entire set again.`;
+    const out = cleanEpisode(long)!;
+    expect(out.length).toBeLessThanOrEqual(401);
+    expect(out).toMatch(/(\.|…)$/);
+    expect(long.startsWith(out.replace(/…$/, ''))).toBe(true);
+  });
 });

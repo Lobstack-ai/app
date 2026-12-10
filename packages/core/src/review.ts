@@ -21,6 +21,7 @@ import type { FeedbackKind } from './taste.js';
 import type { EvidenceRef, ImprovementKind } from './improvements.js';
 import { BATCH_KEEPABLE, DETECTED_ONLY_KINDS, IMPROVEMENT_KINDS, IMPROVEMENT_MAX_CHARS } from './improvements.js';
 import { isStructuralLine, lineSimilarity, type MemoryItem, type MemoryScope } from './memory.js';
+import { shortenAtBoundary } from './memoryExport.js';
 import type { RunOutcome } from './outcomes.js';
 
 /* ------------------------------------------------------------------ */
@@ -675,7 +676,8 @@ export function episodePrompt(run: Pick<ReviewRun, 'prompt' | 'reply' | 'toolCal
 
 /**
  * An episode as stored: at most three lines and 400 characters, nothing that
- * reads like an address. Null when there is nothing worth keeping.
+ * reads like an address. Null when there is nothing worth keeping. Shortened
+ * at a sentence or a word, never mid-word ("…and saved the en").
  */
 export function cleanEpisode(text: string | null): string | null {
   if (!text) return null;
@@ -685,7 +687,7 @@ export function cleanEpisode(text: string | null): string | null {
     .map((l) => l.replace(/^\s*[-*•]\s*/, '').trim())
     .filter(Boolean)
     .slice(0, 3);
-  const joined = lines.join(' ').replace(/\s+/g, ' ').trim().slice(0, 400);
+  const joined = shortenAtBoundary(lines.join(' ').replace(/\s+/g, ' ').trim(), 400);
   if (joined.length < 8) return null;
   const scrubbed = joined
     .replace(/\bhttps?:\/\/\S+/gi, '[link]')

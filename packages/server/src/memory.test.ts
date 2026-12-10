@@ -8,6 +8,7 @@ import { EventBus } from './bus.js';
 import { buildLocalTools } from './localTools.js';
 import { recallForTurn, systemMemory, USER_SCOPE_ID } from './memory.js';
 import { dispatch, type RpcDeps } from './rpc.js';
+import { dropStarterKnowledge, seedIfEmpty } from './seed.js';
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -138,7 +139,9 @@ describe('memory.* protocol', () => {
     const out = await a.call<{ json: string; markdown: string; count: number }>('memory.export');
     expect(out.count).toBe(3);
     expect(out.markdown).toContain('## About you');
-    expect(out.markdown).toContain('## Ada’s notes');
+    expect(out.markdown).toContain('## About your business');
+    expect(out.markdown).toContain('### What Ada knows');
+    expect(out.markdown).toMatch(/^# Memory: Acme\n/);
 
     const b = setup();
     const res = await b.call<{ imported: number; skipped: number }>('memory.import', { json: out.json });
@@ -146,6 +149,56 @@ describe('memory.* protocol', () => {
     expect(b.store.bots.require(b.bot.id).profileMd).toBe('- [pin] Ships on Fridays');
     expect(await b.call('memory.import', { json: out.json })).toEqual({ imported: 0, skipped: 3 });
     await expect(b.call('memory.import', { json: '{"nope":1}' })).rejects.toThrow(/not a memory export/);
+  });
+
+  it('round-trips everything a person would call memory: kinds, pins, unverified notes and past jobs', async () => {
+    const a = setup();
+    a.store.workspace.update({ knowledgeMd: '## Customers\n- [pin] Clients are architecture firms\n- VAT is 23%' });
+    await a.call('memory.create', { scope: 'bot', scopeId: a.bot.id, text: 'Lead with the number', kind: 'lesson' });
+    a.store.memory.create(
+      { scope: 'bot', scopeId: a.bot.id, kind: 'episode', text: '[unverified] Drafted three posts from the site.', source: 'episode' },
+      { kind: 'bot', id: a.bot.id },
+    );
+    const out = await a.call<{ json: string; markdown: string; count: number }>('memory.export');
+    expect(out.count).toBe(4); // the heading is layout, not memory
+    expect(out.markdown).not.toContain('[unverified]');
+    expect(out.markdown).toContain('not yet confirmed');
+
+    const b = setup();
+    expect(await b.call('memory.import', { json: out.json })).toEqual({ imported: 4, skipped: 0 });
+    const again = await b.call<{ json: string; count: number }>('memory.export');
+    const strip = (j: string) => (JSON.parse(j) as { items: Array<Record<string, unknown>> }).items.map(({ scope, bot, kind, text, pinned }) => ({ scope, bot, kind, text, pinned }));
+    expect(strip(again.json)).toEqual(strip(out.json));
+    const episode = b.store.memory.list({ scope: 'bot', kind: 'episode' })[0]!;
+    expect(episode.expiresAt).not.toBeNull(); // a past job still expires after an import
+    expect(b.store.bots.require(b.bot.id).profileMd).toBe('- Lead with the number'); // never written into the notes
+  });
+
+  it('takes the old starter guidance out of the knowledge, and leaves the person’s lines', async () => {
+    const { store } = setup();
+    store.workspace.update({
+      knowledgeMd: [
+        '# Workspace knowledge',
+        '',
+        'Anything written here is read by every bot on every task. Use it for the facts',
+        'you would otherwise repeat in each conversation: what the company does, who the',
+        'customers are, which systems matter, how you like work reported back.',
+        '',
+        'Keep it short. This text is prepended to every request, so it is the one piece of',
+        'context you pay for continuously.',
+        'The legal entity is Acme Inc.',
+      ].join('\n'),
+    });
+    expect(dropStarterKnowledge(store)).toBe(true);
+    expect(store.workspace.get().knowledgeMd).toBe('The legal entity is Acme Inc.');
+    expect(store.memory.list({ scope: 'workspace' }).map((i) => i.text)).toEqual(['The legal entity is Acme Inc.']);
+    expect(dropStarterKnowledge(store)).toBe(false);
+  });
+
+  it('starts a new workspace with empty knowledge: nothing billed on every request until somebody writes it', () => {
+    const store = openStore({ file: ':memory:', workspaceName: 'Fresh' });
+    seedIfEmpty(store, new EventBus(), { agents: false });
+    expect(store.workspace.get().knowledgeMd).toBe('');
   });
 });
 

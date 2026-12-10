@@ -12,12 +12,14 @@
  */
 
 import {
+  buildMemoryExport,
   clientTagFor,
+  EPISODE_TTL_DAYS,
   ErrorCodes,
   MEMORY_KINDS,
   MEMORY_SCOPES,
   ProtocolError,
-  renderMemory,
+  type MemoryExportFile,
   type MemoryItem,
   type MemoryKind,
   type MemoryScope,
@@ -110,24 +112,6 @@ function changed(deps: RpcDeps, item: MemoryItem): void {
   if (item.scope === 'workspace' && deps.workspaces) deps.sync?.saved(deps.workspaces.activeId);
 }
 
-interface ExportedItem {
-  scope: MemoryScope;
-  /** A bot's name for bot scope, so an import elsewhere can find the same bot. */
-  bot?: string;
-  kind: MemoryKind;
-  text: string;
-  pinned: boolean;
-  source: string;
-  createdAt: string;
-}
-
-interface ExportFile {
-  format: 'lobstack-memory';
-  version: 1;
-  exportedAt: string;
-  items: ExportedItem[];
-}
-
 function liveItems(deps: RpcDeps): MemoryItem[] {
   return [...(deps.userMemory?.list() ?? []), ...deps.store.memory.list()];
 }
@@ -198,48 +182,25 @@ export const memoryHandlers: { [M in Methods]: Handler<M> } = {
 
   'memory.export': (_p, deps) => {
     const items = liveItems(deps);
-    const botName = (id: string): string | undefined => deps.store.bots.get(id)?.name;
-    const file: ExportFile = {
-      format: 'lobstack-memory',
-      version: 1,
+    // One builder for both files (core memoryExport.ts): the window, the tests and the fixture client read the same thing.
+    const out = buildMemoryExport({
+      workspaceName: deps.store.workspace.get().name,
       exportedAt: new Date().toISOString(),
-      items: items.map((i) => ({
-        scope: i.scope,
-        ...(i.scope === 'bot' && botName(i.scopeId) ? { bot: botName(i.scopeId)! } : {}),
-        kind: i.kind,
-        text: i.text,
-        pinned: i.pinned,
-        source: i.source,
-        createdAt: i.createdAt,
-      })),
-    };
-
-    const ws = deps.store.workspace.get();
-    const section = (title: string, list: MemoryItem[]): string => (list.length ? `## ${title}\n\n${renderMemory(list)}\n` : '');
-    const byBot = new Map<string, MemoryItem[]>();
-    for (const i of items.filter((x) => x.scope === 'bot')) byBot.set(i.scopeId, [...(byBot.get(i.scopeId) ?? []), i]);
-    const markdown = [
-      `# Memory\n\nExported ${file.exportedAt.slice(0, 10)} from ${ws.name}.\n`,
-      section('About you', items.filter((i) => i.scope === 'user')),
-      section(`${ws.name} knowledge`, items.filter((i) => i.scope === 'workspace')),
-      ...[...byBot].map(([id, list]) => section(`${botName(id) ?? 'A deleted agent'}’s notes`, list)),
-      section('Notes for single conversations', items.filter((i) => i.scope === 'thread')),
-      section('Notes for clients', items.filter((i) => i.scope === 'client')),
-      section('Notes for repositories', items.filter((i) => i.scope === 'repo')),
-    ]
-      .filter(Boolean)
-      .join('\n');
-
+      items,
+      botName: (id) => deps.store.bots.get(id)?.name,
+      repoName: (id) => deps.store.repos.get(id)?.name,
+    });
+    const written = new Set(out.ids);
     const actor = OWNER;
-    deps.store.memory.recordExport(items.filter((i) => i.scope !== 'user').map((i) => i.id), actor);
-    deps.userMemory?.recordExport(items.filter((i) => i.scope === 'user').map((i) => i.id), actor);
-    return { json: JSON.stringify(file, null, 2), markdown, count: items.length };
+    deps.store.memory.recordExport(items.filter((i) => i.scope !== 'user' && written.has(i.id)).map((i) => i.id), actor);
+    deps.userMemory?.recordExport(items.filter((i) => i.scope === 'user' && written.has(i.id)).map((i) => i.id), actor);
+    return { json: out.json, markdown: out.markdown, count: out.count };
   },
 
   'memory.import': (p, deps) => {
-    let file: ExportFile;
+    let file: MemoryExportFile;
     try {
-      file = JSON.parse(p.json) as ExportFile;
+      file = JSON.parse(p.json) as MemoryExportFile;
     } catch {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That file is not a memory export. Choose the .json file Export wrote.');
     }
@@ -266,8 +227,18 @@ export const memoryHandlers: { [M in Methods]: Handler<M> } = {
         const text = cleanText(raw.text);
         const exists = repo.list({ scope, scopeId }).some((i) => i.text.replace(/^\s*[-*+]\s+/, '') === text.replace(/^\s*[-*+]\s+/, ''));
         if (exists) { skipped += 1; continue; }
+        const kind = checkKind(raw.kind) ?? 'fact';
         const item = repo.create(
-          { scope, scopeId, text, kind: checkKind(raw.kind) ?? 'fact', source: 'import', ...(raw.pinned ? { pinned: true } : {}) },
+          {
+            scope,
+            scopeId,
+            text,
+            kind,
+            source: 'import',
+            ...(raw.pinned ? { pinned: true } : {}),
+            // A past job lasts as long here as it would have where it was written: it is a record, not a rule.
+            ...(kind === 'episode' ? { expiresAt: new Date(Date.now() + EPISODE_TTL_DAYS * 86_400_000).toISOString() } : {}),
+          },
           OWNER,
         );
         touched.set(`${scope}:${scopeId}`, item);

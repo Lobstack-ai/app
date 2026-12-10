@@ -338,3 +338,18 @@ describe('presence during a reply, as the daemon has it', () => {
     expect(seen.at(-1)).toBe('idle');
   });
 });
+
+describe('the sample knowledge reads as facts', () => {
+  it('has headings and bullets only: no guidance sentence that the export would show as a fact', async () => {
+    const t = new FixtureTransport();
+    const b = await t.request('system.bootstrap', {});
+    const { HOUSEHOLD_WORKSPACE } = await import('./fixtures/household.js');
+    for (const md of [b.workspace!.knowledgeMd, HOUSEHOLD_WORKSPACE.knowledgeMd]) {
+      const prose = md.split('\n').filter((l) => l.trim() && !/^\s*(#|[-*+]\s)/.test(l));
+      expect(prose).toEqual([]);
+    }
+    const out = await t.request('memory.export', {});
+    expect(out.markdown).toContain('## About your business');
+    expect(out.markdown).not.toMatch(/Anything every agent should know/);
+  });
+});

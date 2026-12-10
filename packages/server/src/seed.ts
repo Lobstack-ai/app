@@ -5,6 +5,7 @@ import {
   SEED_SKILL_SLUGS,
   SEED_TEMPLATE_IDS,
   starterSkill,
+  stripStarterKnowledge,
 } from '@harness/core';
 import type { Store } from '@harness/store';
 import type { Skill } from '@harness/core';
@@ -138,18 +139,12 @@ export function seedIfEmpty(store: Store, bus: EventBus, opts: { agents?: boolea
       if (!installStarterSkill(store, slug)) throw new Error(`starter skill not found: ${slug}`);
     }
 
-    store.workspace.update({
-      knowledgeMd: [
-        '# Workspace knowledge',
-        '',
-        'Anything written here is read by every agent on every task. Use it for the facts',
-        'you would otherwise repeat in each conversation: what the company does, who the',
-        'customers are, which systems matter, how you like work reported back.',
-        '',
-        'Keep it short. This text is prepended to every request, so it is the one piece of',
-        'context you pay for continuously.',
-      ].join('\n'),
-    });
+    /*
+     * No starter text in the knowledge. It used to hold instructions about the
+     * box itself, which every agent then read -- and was billed for -- on
+     * every request, and which an export showed as if it were a fact. The
+     * guidance is the editor's placeholder now (Settings › Memory).
+     */
   });
 
   for (const bot of store.bots.list()) bus.emit('bot.updated', { bot });
@@ -161,6 +156,19 @@ export function seedIfEmpty(store: Store, bus: EventBus, opts: { agents?: boolea
     bots: agents ? SEED_TEMPLATE_IDS.length : 0,
     skills: SEED_SKILL_SLUGS.length,
   });
+  return true;
+}
+
+/**
+ * Take the old starter guidance out of a workspace's knowledge, once, when it
+ * is still there. Idempotent: a workspace without it is not touched, and the
+ * person's own lines are kept exactly as they were (core `stripStarterKnowledge`).
+ */
+export function dropStarterKnowledge(store: Store): boolean {
+  const md = store.workspace.get().knowledgeMd;
+  const next = stripStarterKnowledge(md);
+  if (next === md) return false;
+  store.workspace.update({ knowledgeMd: next });
   return true;
 }
 
