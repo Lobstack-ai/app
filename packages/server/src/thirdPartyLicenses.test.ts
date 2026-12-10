@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /*
@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SCRIPT = join(ROOT, 'scripts/third-party-licenses.mjs');
 const PACKAGER = join(ROOT, 'scripts/package-daemon.mjs');
+const AUDIT = join(ROOT, 'scripts/oss-audit.mjs');
 
 let dir: string;
 let text: string;
@@ -94,6 +95,33 @@ describe('THIRD_PARTY_LICENSES.txt', () => {
     expect(run.stderr).toContain('left-pad@1.0.0: copyleft: GPL-3.0');
     expect(existsSync(out)).toBe(false);
   });
+
+  /*
+   * v0.11.28 shipped with no macOS build: on macOS a pipe is written
+   * asynchronously, so the audit's process.exit() straight after printing its
+   * ~600 kB report cut the JSON off (exit 0) and generation failed. Linux and
+   * Windows write pipes synchronously, so CI never saw it. This preload makes
+   * stdout asynchronous here too, the way it is on a Mac.
+   */
+  it('gets the whole audit report even when stdout is written asynchronously, as on macOS', () => {
+    const preload = join(dir, 'async-stdout.mjs');
+    writeFileSync(
+      preload,
+      'const write = process.stdout.write.bind(process.stdout);\n' +
+        'process.stdout.write = (chunk, enc, cb) => { setImmediate(() => write(chunk, enc, cb)); return true; };\n',
+    );
+    const run = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, AUDIT, '--json'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+      timeout: 60_000,
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout.length).toBeGreaterThan(64 * 1024);
+    const report = JSON.parse(run.stdout);
+    expect(report.failures).toEqual([]);
+    expect(report.runtime.length).toBeGreaterThan(100);
+  }, 90_000);
 
   it('stops packaging, before the last package is touched, when it cannot be made', () => {
     const failing = join(dir, 'failing-audit.mjs');
