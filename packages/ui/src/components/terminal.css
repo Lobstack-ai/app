@@ -165,7 +165,8 @@
 /* xterm paints its own background; the scrollbar rail matches the panel. */
 .term__xterm .xterm-viewport {
   background: transparent;
-  scrollbar-width: thin;
+  /* Thin bar: base.css styles it (a standard `scrollbar-width` here would
+     bring back WebView2's arrow buttons). */
 }
 
 .term__problem {

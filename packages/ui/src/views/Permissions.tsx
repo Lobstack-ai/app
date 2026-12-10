@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   APPROVAL_POLICY_LABELS,
   formatUsd,
@@ -20,6 +20,7 @@ import { Collapsible } from '../components/Collapsible.js';
 import { OverflowMenu } from '../components/Menu.js';
 import { ChevronDown, ChevronRight, Plus } from '../components/Icon.js';
 import { Group, Pill, SectionHead } from './settings/ui.js';
+import { PermissionGroups } from './PermissionGroups.js';
 import '../components/approvalRules.css';
 
 /**
@@ -170,42 +171,6 @@ export function gatherRules(
     }
   }
   return out;
-}
-
-function RuleList({
-  label,
-  rules,
-  empty,
-  bots,
-  onOpen,
-}: {
-  label: string;
-  rules: GatheredRule[];
-  empty: string;
-  bots: readonly Bot[];
-  onOpen: (botId: string) => void;
-}): JSX.Element {
-  return (
-    <Group label={label} action={<AddRule bots={bots} onOpen={onOpen} />}>
-      {rules.length === 0 ? (
-        <p className="sx-empty">{empty}</p>
-      ) : (
-        <ul className="sx-list" aria-label={label}>
-          {rules.map((r) => (
-            <li key={`${r.botId}:${r.rule.id}`}>
-              <button type="button" className="sx-item" onClick={() => onOpen(r.botId)}>
-                <span className="sx-item__text">
-                  <span className="sx-item__title">{r.subject}</span>
-                  <span className="sx-item__sub">{r.botName}</span>
-                </span>
-                <ChevronRight size={14} className="sx-item__chev" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Group>
-  );
 }
 
 /**
@@ -409,33 +374,47 @@ export function PermissionsTab(): JSX.Element {
     void actions.refreshCatalog();
   }, [actions]);
   const bots = state.bots.filter((b) => !b.archived);
-  const label = (server: string): string => {
-    const c = state.connectors.find((x) => x.kind === server);
-    return c ? shortLabel(c, state.catalog.find((e) => e.kind === server)) : server;
-  };
-  const rules = gatherRules(bots, label);
+  const { connectors, catalog } = state;
+  const label = useCallback(
+    (server: string): string => {
+      const c = connectors.find((x) => x.kind === server);
+      return c ? shortLabel(c, catalog.find((e) => e.kind === server)) : server;
+    },
+    [connectors, catalog],
+  );
   const open = (botId: string): void => actions.setDrawer({ kind: 'bot', botId, focus: 'approvals' });
   const spent = (id: string): number => presenceFor(state as AppState, id).spendMtdUsd;
 
   return (
     <>
       <SectionHead title="Permissions" />
-      <RuleList label="Always ask" rules={rules.ask} empty="No rules. Each agent’s preset decides." bots={bots} onOpen={open} />
-      <RuleList
-        label="Allow without Asking"
-        rules={rules.allow}
-        empty="No rules. Payments, posting and your computer always ask."
-        bots={bots}
-        onOpen={open}
-      />
-      {rules.deny.length > 0 ? (
-        <RuleList label="Don’t Allow" rules={rules.deny} empty="" bots={bots} onOpen={open} />
-      ) : null}
-
+      {/*
+        Every rule, grouped by app (or agent) and folded, with a search and a
+        filter (Brandon, 2026-12-08). It replaced three flat lists -- Always
+        ask, Allow without Asking, Don't Allow -- that ran to hundreds of rows
+        once a big connector had a switch set on every tool.
+      */}
       <Group
-        label="Each agent"
-        note="Payments, posting in public, your computer, setup, events and files outside an agent’s folders always ask first, whatever is set here."
+        bare
+        note="Payments, posting in public, your computer, setup, events and files outside an agent’s folders always ask first, whatever a rule says."
       >
+        <PermissionGroups
+          bots={bots}
+          serverLabel={label}
+          onOpen={open}
+          action={<AddRule bots={bots} onOpen={open} />}
+          onBulk={async (botId, approvalRules) => {
+            try {
+              await actions.updateBot(botId, { approvalRules });
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+        />
+      </Group>
+
+      <Group label="Each agent">
         {bots.length === 0 ? (
           <p className="sx-empty">No agents yet.</p>
         ) : (

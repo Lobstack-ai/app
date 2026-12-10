@@ -6964,6 +6964,71 @@ if (new URLSearchParams(globalThis.location?.search ?? '').get('firstrun') === '
 }
 
 /*
+ * `?agents=3` / `8` / `20`: that many agents in the rail, the fixture's own
+ * first and made-up copies after them, to check the rail's rhythm at a few,
+ * some and too many to fit (UI polish, 2026-12-08).
+ */
+{
+  const want = Number(new URLSearchParams(globalThis.location?.search ?? '').get('agents'));
+  if (Number.isInteger(want) && want > 0) {
+    const live = bots.filter((b) => !b.archived);
+    const names = ['Pitch Deck Builder', 'Content', 'Manga', 'Lead Desk', 'Events', 'Code Doctor', 'Research', 'Hiring', 'Support', 'Finance Ops'];
+    for (let i = live.length; i < want; i += 1) {
+      const from = live[i % live.length]!;
+      const copy: Bot = { ...from, id: `bot_more_${i}`, name: `${names[i % names.length]}${i >= live.length + names.length ? ` ${i}` : ''}`, avatar: null };
+      bots.push(copy);
+      live.push(copy);
+    }
+    const keep = new Set(live.slice(0, want).map((b) => b.id));
+    for (let i = bots.length - 1; i >= 0; i -= 1) if (!bots[i]!.archived && !keep.has(bots[i]!.id)) bots.splice(i, 1);
+  }
+}
+
+/*
+ * `?perms=many`: about three hundred tool switches across four agents and
+ * three apps -- what a person ends up with after clicking Allow on every tool
+ * of a big connector (Brandon's Settings › Permissions, 2026-12-08) -- so the
+ * grouped Permissions page can be checked at that size.
+ */
+if (new URLSearchParams(globalThis.location?.search ?? '').get('perms') === 'many') {
+  if (!connectors.some((c) => c.kind === 'higgsfield')) {
+    connectors.push({ ...connectors[0]!, id: 'con_higgsfield', kind: 'higgsfield', label: 'Higgsfield', configJson: '{}', credentialRef: null, statusMessage: 'Connected.' });
+  }
+  const verbs = ['get', 'list', 'search', 'generate', 'create', 'update', 'delete', 'publish', 'export', 'cancel', 'upload', 'show'];
+  const nouns: Record<string, string[]> = {
+    higgsfield: ['preferences', 'project', 'folder', 'video_batch', 'image_batch', 'audio_batch', 'preset', 'voice', 'website', 'canvas', 'job', 'workspace', 'account_overview'],
+    slack: ['message', 'channel', 'reaction', 'canvas', 'reminder', 'user_profile'],
+    'stripe-hosted': ['refund', 'invoice', 'customer', 'payment_link', 'payout', 'subscription'],
+  };
+  const live = bots.filter((b) => !b.archived).slice(0, 4);
+  live.forEach((bot, bi) => {
+    const rules: NonNullable<Bot['approvalRules']> = [...(bot.approvalRules ?? [])];
+    const servers = Object.keys(nouns);
+    let n = 0;
+    const cap: Record<string, number> = { higgsfield: 50 + bi * 3, slack: 14, 'stripe-hosted': 10 };
+    for (const server of servers) {
+      let made = 0;
+      for (const noun of nouns[server]!) {
+        for (const verb of verbs) {
+          if (made >= cap[server]!) break;
+          n += 1;
+          if ((n + bi) % 3 === 0 && server !== 'higgsfield') continue;
+          const writes = !['get', 'list', 'search', 'show'].includes(verb);
+          const decision = verb === 'delete' && n % 4 === 0 ? 'deny' : writes && n % 3 === 0 ? 'ask' : 'allow';
+          const tool = `${verb}_${noun}`;
+          if (rules.some((r) => r.server === server && r.tool === tool)) continue;
+          rules.push({ id: `tool_${server}_${tool}`, kind: 'mcp', server, tool, decision, source: 'tools' });
+          made += 1;
+        }
+      }
+    }
+    bot.approvalRules = rules;
+    const cons = connectors.filter((c) => servers.includes(c.kind)).map((c) => c.id);
+    bot.connectorIds = [...new Set([...bot.connectorIds, ...cons])];
+  });
+}
+
+/*
  * Install-to-first-answer (core firstAnswer.ts): installed an hour ago, the
  * first answer 3 min 12 s later. `?firstrun=new` has no answer yet.
  * `&shared=1` starts with the switch on and the number sent.
