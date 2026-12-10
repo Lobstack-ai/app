@@ -327,7 +327,7 @@ function placeFor(state: AppState): Place {
 /**
  * The phone header.
  *
- * Below 760px the rail is a slide-over rather than a column, so something has
+ * Below 760px the side navigation is a slide-over rather than two columns, so something has
  * to open it and say where you are. It is display:none on a desktop width.
  */
 function MobileBar({ onMenu }: { onMenu: () => void }): JSX.Element {
@@ -496,6 +496,7 @@ export function App(): JSX.Element {
         else if (s.apps && s.view.kind === 'apps' && s.apps.page) actions.store.setAppsPage(null);
         else if (s.apps && s.view.kind !== 'apps') actions.store.closeApps();
         else if (s.drawer) actions.setDrawer(null);
+        else if (railState.getSnapshot().peek) railState.peekAt(null);
         else setNavOpen(false);
       }
     };

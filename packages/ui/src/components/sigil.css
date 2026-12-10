@@ -128,13 +128,13 @@
    row already has a background change; this is what makes it feel connected
    to the thing you are pointing at rather than a decoration beside it. */
 @media (hover: hover) and (pointer: fine) {
-  .rail-row:hover .sigil,
+  .np-row:hover .sigil,
   .sel__opt:hover .sigil {
     transform: translateY(-1px);
   }
 
   /* Lob's head also tilts, a little, as if he looked up. */
-  .rail-row:hover .sigil--lob,
+  .np-row:hover .sigil--lob,
   .sel__opt:hover .sigil--lob,
   .avpick__choice:hover .sigil--lob,
   .identity__face:hover .sigil--lob {
@@ -143,9 +143,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rail-row:hover .sigil,
+  .np-row:hover .sigil,
   .sel__opt:hover .sigil,
-  .rail-row:hover .sigil--lob,
+  .np-row:hover .sigil--lob,
   .sel__opt:hover .sigil--lob,
   .avpick__choice:hover .sigil--lob,
   .identity__face:hover .sigil--lob {

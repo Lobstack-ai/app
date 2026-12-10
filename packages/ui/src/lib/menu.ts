@@ -167,7 +167,7 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
     label: 'View',
     items: [
       item('view.palette', 'Command Palette…', { accel: 'Mod+K' }),
-      item('view.rail', ctx.railCollapsed ? 'Show Sidebar Labels' : 'Hide Sidebar Labels', { accel: 'Mod+B' }),
+      item('view.rail', ctx.railCollapsed ? 'Show Sidebar Panel' : 'Hide Sidebar Panel', { accel: 'Mod+B' }),
       // Ctrl+` on every platform, as in VS Code and Cursor (on a Mac ⌘` is the system's).
       item('view.terminal', 'Terminal', { accel: 'Ctrl+`' }),
       item('view.newTerminal', 'New Terminal'),

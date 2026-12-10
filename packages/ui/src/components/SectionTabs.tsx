@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { rememberSectionPage, roomLabel, type Section } from '../lib/sections.js';
+import { panelShows, useRail } from '../lib/railState.js';
 import './sectiontabs.css';
 
 /**
@@ -17,6 +18,8 @@ export function SectionTabs({ section, children }: { section: Section; children:
   const actions = useActions();
   const simple = useSimple();
   const here = state.view.kind === 'run' ? 'runs' : state.view.kind;
+  // The side panel already lists this room's pages while it shows them (dual-side-nav.md).
+  const listed = panelShows(useRail(), section.id);
 
   useEffect(() => {
     rememberSectionPage(state.view.kind);
@@ -26,6 +29,7 @@ export function SectionTabs({ section, children }: { section: Section; children:
     // Every page in a room is on the wide shell (A-12), so the tabs line up
     // with whichever one is open.
     <div className="room">
+      {listed ? null : (
       <nav className="room__tabs" aria-label={roomLabel(section.id, section.label, simple)}>
         {section.pages.map((p) => (
           <button
@@ -39,6 +43,7 @@ export function SectionTabs({ section, children }: { section: Section; children:
           </button>
         ))}
       </nav>
+      )}
       <div className="room__page">{children}</div>
     </div>
   );

@@ -199,22 +199,21 @@ export function TopBar(): JSX.Element {
 
   return (
     <header className={`topbar${phoneEmpty ? ' topbar--phone-empty' : ''}`}>
-      <Tooltip
-        side="bottom"
-        tip={
-          <TipWithKey label={rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'} shortcut="rail" />
-        }
-      >
-        <button
-          type="button"
-          className="topbar__icon topbar__rail"
-          aria-label={rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-expanded={!rail.collapsed}
-          onClick={() => railState.toggle()}
-        >
-          <SidebarIcon size={16} />
-        </button>
-      </Tooltip>
+      {/* Only while the panel is hidden: shown, it has its own ⇤ (dual-side-nav.md), and two
+          buttons for one switch side by side read as two different things. */}
+      {rail.collapsed ? (
+        <Tooltip side="bottom" tip={<TipWithKey label="Expand sidebar" shortcut="rail" />}>
+          <button
+            type="button"
+            className="topbar__icon topbar__rail"
+            aria-label="Expand sidebar"
+            aria-expanded={false}
+            onClick={() => railState.toggle()}
+          >
+            <SidebarIcon size={16} />
+          </button>
+        </Tooltip>
+      ) : null}
 
       {/* Pattern: ReUI c-breadcrumb-1 (https://reui.io/r/c-breadcrumb-1.json). */}
       <nav className="crumbs" aria-label="Breadcrumb">

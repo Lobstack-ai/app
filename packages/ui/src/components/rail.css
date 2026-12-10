@@ -1,36 +1,251 @@
 /*
- * The rail.
+ * The side navigation (docs/design/dual-side-nav.md).
  *
- * It answers one question -- who needs me? -- and then gets out of the way.
- * There is no card, no pill, no rule and no border on the right: the rail sits
- * on its own ground and the thread sits on the page, and the tiny step between
- * them is the whole separation. The only colour in the column is a presence dot
- * and, when something is genuinely waiting, one count.
+ * Two columns, both on the left: the rail -- eight places that never move --
+ * and the panel beside it (navpanel.css). No card, no pill, no border on the
+ * right of the rail: it sits on its own ground, and one hairline is the
+ * whole separation from the panel. The only colour is a presence dot and,
+ * when something is genuinely waiting, one count in ink.
  */
 
-.rail {
+.sidenav {
   --sigil-ground: var(--bg-rail);
   position: relative;
-  width: var(--rail-w);
-  min-width: var(--rail-w);
+  z-index: 30;
   display: flex;
-  flex-direction: column;
+  flex: none;
+  min-height: 0;
   background: var(--bg-rail);
   user-select: none;
-  transition:
-    width var(--dur) var(--ease),
-    min-width var(--dur) var(--ease);
+}
+
+/* ---------------------------------------------------------------- */
+/* The rail                                                          */
+/* ---------------------------------------------------------------- */
+
+/*
+ * One rhythm (4px base, 2026-12-08): 8px above and below each group, 4px
+ * between items, every item 48px wide on the rail's centre line.
+ */
+.rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--rail-w-icon);
+  min-width: var(--rail-w-icon);
+  padding: var(--s-2) 0;
+  padding-bottom: max(var(--s-2), env(safe-area-inset-bottom));
+  background: var(--bg-rail);
+}
+
+.rail-places {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-1);
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding-top: var(--s-2);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable both-edges;
+}
+
+.rail-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-1);
+  flex: none;
+  padding-top: var(--s-2);
+}
+
+/*
+ * A place: its glyph, and a small word under it. The active one is an ink
+ * wash on the glyph's tile -- no bar, no border, no hue.
+ */
+.rail-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: none;
+  width: 52px;
+  height: 50px;
+  padding: 0;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.rail-item__glyph {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 28px;
+  border-radius: var(--r-md);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.rail-item__glyph svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rail-item__label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: var(--w-medium);
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-item:hover {
+  color: var(--text);
+}
+
+.rail-item:hover .rail-item__glyph {
+  background: var(--surface-hover);
+}
+
+.rail-item.is-active {
+  color: var(--text);
+}
+
+.rail-item.is-active .rail-item__glyph {
+  background: var(--accent-quiet);
+}
+
+/* Labels off (right-click the rail): a 40px square, the glyph alone. */
+.sidenav.no-labels .rail-item {
+  width: 40px;
+  height: 40px;
+}
+
+.sidenav.no-labels .rail-item__label {
+  display: none;
+}
+
+.sidenav.no-labels .rail-item__glyph {
+  width: 40px;
+  height: 40px;
+}
+
+/* A count at the glyph's corner: ink on paper, the strongest neutral there is. */
+.rail-count {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-full);
+  background: var(--text);
+  color: var(--bg-rail);
+  font-size: 10px;
+  font-weight: var(--w-semi);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--bg-rail);
+}
+
+.sidenav.no-labels .rail-count {
+  top: 1px;
+  right: 0;
+}
+
+/* Something unread, or an update waiting: a small ink dot at the corner. */
+.rail-dot {
+  position: absolute;
+  top: 4px;
+  right: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--bg-rail);
+  box-shadow: inset 0 0 0 1.5px var(--wait), 0 0 0 2px var(--bg-rail);
+  animation: breathe var(--loop-breathe) ease-in-out infinite;
+}
+
+.rail-dot--ink {
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--bg-rail);
+  animation: none;
+}
+
+.sidenav.no-labels .rail-dot {
+  top: 6px;
+  right: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rail {
-    transition: none;
+  .rail-dot {
+    animation: none;
   }
 }
 
-/* No .rail-head: the mark row is gone (2026-10-01); the menu bar above the
-   window is its top edge now, and the workspace switcher is the rail's first row. */
-/* Connection trouble is the one thing allowed to interrupt the rail. */
+/* The person signed in, at the very bottom: their picture or two letters. */
+.rail-account {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-top: var(--s-1);
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: var(--w-semi);
+  letter-spacing: 0.02em;
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+
+.rail-account:hover {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
+}
+
+.rail-account img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Connection trouble, on the rail: one dot under the workspace. */
+.rail-conn-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: var(--s-1) 0 0;
+  padding: 0;
+  border-radius: var(--r-full);
+  background: currentColor;
+}
+
+.rail-conn-dot--wait {
+  color: var(--warn);
+}
+
+.rail-conn-dot--bad {
+  color: var(--danger);
+}
+
+.rail-places::-webkit-scrollbar {
+  width: 4px;
+}
+
+/* Connection trouble, in words: the one thing allowed to interrupt the panel. */
 .rail-conn {
   display: flex;
   align-items: center;
@@ -71,170 +286,6 @@
   text-underline-offset: 2px;
 }
 
-.rail-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding-bottom: var(--s-4);
-}
-
-.rail-section {
-  padding: var(--s-4) var(--s-3) var(--s-2);
-}
-
-/* The workspace-wide rows under the switcher: no heading, less air. */
-.rail-section--top {
-  padding-top: var(--s-2);
-  padding-bottom: 0;
-}
-
-/*
- * Heading on the left, the way to add on the right.
- *
- * The add button used to sit under the list, so its position depended on how
- * many bots you had and, past about eight, it was below the fold -- the way to
- * make the ninth was the one control you had to scroll to find.
- */
-.rail-section__head {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  margin: 0 0 var(--s-2);
-  padding: 0 var(--s-3);
-}
-
-.rail-section__title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--t-sm);
-  font-weight: var(--w-normal);
-  color: var(--text-faint);
-}
-
-/*
- * Quiet until the section is under the cursor, then plain.
- *
- * It is never hidden, because a control that appears on hover cannot be found
- * by anyone who has not already found it -- and it keeps a visible focus ring,
- * because that is the only way to reach it from the keyboard.
- */
-.rail-section__add {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-right: -4px;
-  border-radius: var(--r-sm);
-  color: var(--text-faint);
-  opacity: 0.55;
-  transition:
-    background var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease),
-    opacity var(--dur-fast) var(--ease);
-}
-
-.rail-section:hover .rail-section__add,
-.rail-section__add:focus-visible {
-  opacity: 1;
-}
-
-.rail-section__add:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-  opacity: 1;
-}
-
-.rail-empty {
-  margin: 0;
-  padding: 0 var(--s-3);
-  font-size: var(--t-sm);
-  color: var(--text-faint);
-}
-
-/*
- * The empty state is the affordance when there is nothing else in the section.
- * A heading with a `+` is enough once a list exists; with an empty list under
- * it, the sentence saying so may as well be the way out of it.
- */
-.rail-empty--btn {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  width: 100%;
-  text-align: left;
-  border-radius: var(--r-md);
-  padding: var(--s-2) var(--s-3);
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-.rail-empty--btn:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-/* The app's own Lob beside "No agents yet", resting: an empty list, not an error. */
-.rail-empty__lob {
-  opacity: 0.9;
-}
-
-/*
- * A comfortable 38px row. The active one is a soft accent wash -- no bar, no
- * border, no capsule outline.
- */
-.rail-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  width: 100%;
-  height: 38px;
-  padding: 0 var(--s-3);
-  border-radius: var(--r-md);
-  color: var(--text-muted);
-  font-size: var(--t-ui);
-  text-align: left;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-.rail-row:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.rail-row.is-active {
-  background: var(--accent-quiet);
-  color: var(--text);
-  font-weight: var(--w-medium);
-}
-
-.rail-row__name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* An agent's name and, beside it, what it is doing (UX 18). */
-.rail-row__label {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  flex: 1;
-  min-width: 0;
-}
-
-.rail-row__label > .rail-row__name {
-  flex: 0 1 auto;
-}
-
-/* Something it said that you have not opened: the name in full ink, bold. */
-.rail-row__name.is-unread {
-  color: var(--text);
-  font-weight: var(--w-semi);
-}
-
 /* Working: three small dots that rise in turn. Ink, never gold. */
 .rail-working {
   display: inline-flex;
@@ -271,49 +322,6 @@
     opacity: 0.8;
   }
 }
-
-.rail-row__glyph {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  color: var(--text-faint);
-  flex: none;
-}
-
-.rail-row:hover .rail-row__glyph,
-.rail-row.is-active .rail-row__glyph {
-  color: var(--text-muted);
-}
-
-.rail-foot {
-  flex: none;
-  padding: var(--s-2) var(--s-3);
-  padding-bottom: max(var(--s-3), env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-/* Simple mode's "Connect Apps" row: a few app marks, overlapping, at its end. */
-.rail-apps {
-  display: inline-flex;
-  margin-left: auto;
-  padding-left: var(--s-2);
-}
-
-.rail-apps > * + * {
-  margin-left: -4px;
-}
-
-.rail.is-collapsed .rail-apps {
-  display: none;
-}
-
-/* ---------------------------------------------------------------- */
-/* Presence dot, count                                               */
-/* ---------------------------------------------------------------- */
-/* The bot mark itself lives in sigil.css.                           */
 
 /* 6px, and always beside a name -- never the only thing saying what is true. */
 .pip {
@@ -373,235 +381,12 @@
   flex: none;
 }
 
-/* ---------------------------------------------------------------- */
-/* The icon rail                                                     */
-/* ---------------------------------------------------------------- */
-
-/*
- * Pattern: ReUI c-sidebar-2 (https://reui.io/r/c-sidebar-2.json).
- *
- * The same rows, 40px square: glyphs and sigils only, each name visually
- * hidden but still in the button (so it keeps its accessible name) and shown
- * as a tooltip beside it. A count has no room here, so it becomes a dot on the
- * icon; the presence pip moves onto the sigil's corner. Section headings go,
- * and each section's `+` stays where the heading was.
- */
-
-/* Only drawn on the icon rail. */
-.rail-dot,
-.rail-count,
-.rail-initials,
-.rail-tile {
-  display: none;
-}
-
-.rail.is-collapsed {
-  width: var(--rail-w-icon);
-  min-width: var(--rail-w-icon);
-}
-
-.rail.is-collapsed .rail-conn {
-  justify-content: center;
-  margin: 0 var(--s-3) var(--s-2);
-  padding: var(--s-2) 0;
-}
-
-.rail.is-collapsed .rail-conn__text,
-.rail.is-collapsed .rail-conn__cta {
-  display: none;
-}
-
-.rail.is-collapsed .rail-scroll {
-  overflow-x: hidden;
-  /*
-   * One rhythm (4px base, 2026-12-08): the same 8px above and below every
-   * hairline, 4px between items, every item 40px wide on the rail's centre
-   * line. The gutter is reserved on both edges so a scrollbar, when the list
-   * really does overflow, cannot push the column off centre.
-   */
-  scrollbar-gutter: stable both-edges;
-  padding-bottom: var(--s-2);
-}
-
-.rail.is-collapsed .rail-section {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s-1);
-  padding: var(--s-2) 0 0;
-}
-
-.rail.is-collapsed .rail-section--top {
-  padding-top: var(--s-2);
-}
-
-.rail.is-collapsed .rail-section__head {
-  justify-content: center;
-  width: 40px;
-  margin: 0;
-  padding: 0;
-}
-
-.rail.is-collapsed .rail-section__title,
-.rail.is-collapsed .rail-empty,
-.rail.is-collapsed .rail-row .badge {
-  display: none;
-}
-
-.rail.is-collapsed .rail-section__add {
-  width: 40px;
-  height: 32px;
-  margin: 0;
-}
-
-.rail.is-collapsed .rail-row {
-  flex: none;
-  justify-content: center;
-  gap: 0;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-}
-
-.rail.is-collapsed .rail-working {
-  display: none;
-}
-
-.rail.is-collapsed .rail-row__label {
-  flex: none;
-  gap: 0;
-}
-
-.rail.is-collapsed .rail-row__name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.rail.is-collapsed .rail-row .pip {
-  position: absolute;
-  right: 7px;
-  bottom: 7px;
-  box-shadow: 0 0 0 2px var(--bg-rail);
-}
-
-.rail.is-collapsed .rail-dot,
-.wss--compact .rail-dot {
-  display: block;
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-full);
-  background: var(--bg-rail);
-  box-shadow: inset 0 0 0 1.5px var(--wait), 0 0 0 2px var(--bg-rail);
-  animation: breathe var(--loop-breathe) ease-in-out infinite;
-}
-
-.rail.is-collapsed .rail-foot {
-  align-items: center;
-  gap: var(--s-1);
-  padding: var(--s-2) 0;
-  padding-bottom: max(var(--s-2), env(safe-area-inset-bottom));
-}
-
-/*
- * The narrow rail, told apart without colour (UX sweep A-30): a count on the
- * icon instead of a bare dot, an agent's two letters under its face, a
- * team's two letters in a tile instead of the same # on every row.
- */
-.rail.is-collapsed .rail-count {
-  display: grid;
-  place-items: center;
-  position: absolute;
-  top: 1px;
-  right: 0;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--r-full);
-  background: var(--text);
-  color: var(--bg-rail);
-  font-size: 10px;
-  font-weight: var(--w-semi);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 2px var(--bg-rail);
-}
-
-.rail.is-collapsed .rail-row:has(.rail-initials) {
-  flex-direction: column;
-  height: 48px;
-  gap: 3px;
-}
-
-.rail.is-collapsed .rail-initials {
-  display: block;
-  color: var(--text-muted);
-  font-size: 9.5px;
-  font-weight: var(--w-semi);
-  line-height: 1;
-  letter-spacing: 0.02em;
-}
-
-.rail.is-collapsed .rail-row.is-active .rail-initials {
-  color: var(--text);
-}
-
-.rail.is-collapsed .rail-row__glyph--hash {
-  display: none;
-}
-
-.rail.is-collapsed .rail-tile {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-md);
-  background: var(--surface-active);
-  color: var(--text);
-  font-size: 11px;
-  font-weight: var(--w-semi);
-  letter-spacing: 0.01em;
-}
-
-/*
- * More below, or above (A-31): the list fades at whichever edge has more,
- * so teams under the fold are not invisible. Two covers the rail's colour
- * that scroll with the content, over two hairlines fixed to the box: at the
- * very top or bottom a cover hides that line. A hairline, not a shadow: the
- * blurred shadow read as a smudge across the Teams heading (2026-11-20).
- */
-.rail-scroll {
-  background:
-    linear-gradient(var(--bg-rail) 30%, transparent) center top / 100% 40px no-repeat local,
-    linear-gradient(transparent, var(--bg-rail) 70%) center bottom / 100% 40px no-repeat local,
-    linear-gradient(var(--border), var(--border)) center top / calc(100% - 2 * var(--s-3)) 1px no-repeat scroll,
-    linear-gradient(var(--border), var(--border)) center bottom / calc(100% - 2 * var(--s-3)) 1px no-repeat scroll;
-}
-
-/* Only a hairline, and only while the pointer is over the list (base.css
-   hides the thumb otherwise): the rail is navigation, not a document. */
-.rail-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-
-.rail-scroll::-webkit-scrollbar-thumb,
-.rail-scroll::-webkit-scrollbar-thumb:hover {
-  border-width: 2px;
-}
-
 /* The workspace, as its initial in a tile. */
 .wss--compact {
   position: relative;
   display: flex;
   justify-content: center;
-  padding: var(--s-2) 0;
+  padding: 0;
 }
 
 .wss__tile {
@@ -642,64 +427,32 @@
   border-radius: var(--r-lg);
 }
 
-/*
- * The grab strip on the rail's edge: a few pixels of hit area over the seam,
- * a hairline when the pointer finds it.
- */
-.rail-edge {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: -4px;
-  z-index: 20;
-  width: 8px;
-  padding: 0;
-  cursor: ew-resize;
-  background: none;
-}
-
-.rail-edge::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 2px;
-  background: transparent;
-  transition: background var(--dur-fast) var(--ease);
-}
-
-.rail-edge:hover::after {
-  background: var(--border-strong);
-}
-
 /* ---------------------------------------------------------------- */
-/* Phone: the rail is a slide-over                                   */
+/* Phone width: rail and panel are one slide-over                    */
 /* ---------------------------------------------------------------- */
 
 @media (max-width: 760px) {
-  .rail {
+  .sidenav {
     position: fixed;
     top: 0;
     bottom: 0;
     left: 0;
     z-index: 80;
-    width: min(300px, 86vw);
-    min-width: 0;
+    width: min(340px, 90vw);
     padding-top: env(safe-area-inset-top);
     transform: translateX(-100%);
     transition: transform var(--dur-slow) var(--ease);
     box-shadow: var(--shadow-pop);
   }
 
-  .app.is-nav-open .rail {
+  .app.is-nav-open .sidenav {
     transform: none;
   }
+}
 
-  .rail-row,
-  .rail-add {
-    height: 46px;
-    font-size: var(--t-body);
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .sidenav {
+    transition: none;
   }
 }
 
@@ -915,9 +668,3 @@
   font-size: var(--t-sm);
 }
 
-/* A face's state dot where the row already says it (Rail.tsx): the count of
-   asks always, the working mark only while the name is showing. */
-.rail-row .sigil--told:not(.sigil--told-wide) .sigil__pip,
-.rail:not(.is-collapsed) .rail-row .sigil--told-wide .sigil__pip {
-  display: none;
-}

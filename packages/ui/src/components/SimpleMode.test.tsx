@@ -7,6 +7,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { Rail } from './Rail.js';
+import { railState } from '../lib/railState.js';
 import { TopBar, TopBarProvider } from './TopBar.js';
 import { AdvancedSection } from '../views/Settings.js';
 import { roomLabel } from '../lib/sections.js';
@@ -38,13 +39,14 @@ function render(node: ReactNode, simple: boolean, channels: Channel[] = [channel
 describe('the rail', () => {
   /* "Teams" with its "+" even before there is one: starting a team has one obvious way in, in both modes. */
   it('in simple mode: agents, Teams with a way to start one, and one Apps row in place of Tools', () => {
+    railState.choose('teams');
     const html = render(<Rail />, true, []);
     expect(html).toContain('Agents');
     expect(html).toContain('>Teams<');
     expect(html).toContain('aria-label="Start a team"');
     expect(html).not.toContain('Channels');
     // "Apps", not "Connect Apps" with suggested marks: agents ask for an app when a task needs one (UX 10).
-    expect(html).toContain('>Apps &amp; Skills<');
+    expect(html).toContain('aria-label="Apps &amp; Skills"');
     expect(html).not.toContain('Connect Apps');
     expect(html).not.toContain('rail-apps');
     expect(html).not.toContain('>Tools<');
@@ -54,6 +56,7 @@ describe('the rail', () => {
 
   /* A channel is a team with a home (agent channels, step 6): the ones you have are one click away, and the "+" starts another. */
   it('in simple mode: the teams that exist, and the way to start one', () => {
+    railState.choose('teams');
     const html = render(<Rail />, true);
     expect(html).toContain('>Teams<');
     expect(html).toContain('>eng<');
@@ -64,7 +67,7 @@ describe('the rail', () => {
   it('in advanced mode: Teams, and Apps & Skills where Tools was', () => {
     const html = render(<Rail />, false);
     expect(html).toContain('>Teams<');
-    expect(html).toContain('>Apps &amp; Skills<');
+    expect(html).toContain('aria-label="Apps &amp; Skills"');
     expect(html).not.toContain('>Tools<');
     expect(html).not.toContain('Connect Apps');
   });
