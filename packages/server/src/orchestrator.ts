@@ -1247,6 +1247,19 @@ export class Orchestrator {
     if (this.sessions.has(key)) await this.closeSessionByKey(key);
   }
 
+  /**
+   * Whether this bot has a run in flight in this thread -- the one-run-per-
+   * session rule `checkCanStart` enforces. Delegation asks before it starts a
+   * job's next run, so it waits for the previous one to end instead of being
+   * refused (jobs.ts, `whenFree`).
+   */
+  isBusy(threadId: Id, botId: Id): boolean {
+    for (const live of this.runs.values()) {
+      if (live.threadId === threadId && live.botId === botId) return true;
+    }
+    return false;
+  }
+
   /** Delegated jobs, attached after construction like the dispatcher. See jobs.ts. */
   private jobs: JobHooks | null = null;
 

@@ -547,6 +547,8 @@ export class WorkspaceManager {
     dispatcher.reconcileRelaysOnBoot();
     const jobs = new JobService(store, bus, orchestrator);
     orchestrator.attachJobs(jobs);
+    // After reconcileOnBoot too: nothing is running now, so no job is still planning or working.
+    jobs.reconcileOnBoot();
     const taste = new TasteService(store, bus, { runtime: this.opts.runtime, userMemory: this.opts.userMemory ?? null });
     jobs.attachTaste(taste);
     orchestrator.attachFeedback(taste);
