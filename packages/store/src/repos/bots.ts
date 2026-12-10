@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import { DEFAULT_MODEL_POLICY, isOutsideAgentModel, newId, normalizeBotRuntime, nowIso, type Bot, type Id } from '@harness/core';
+import { DEFAULT_MODEL_POLICY, newId, normalizeBotRuntime, nowIso, type Bot, type Id } from '@harness/core';
 import { boolToInt, fromBot, toBot, toJsonText, type BotRow } from '../rows.js';
 import type { BotRepo } from '../types.js';
 
@@ -101,13 +101,15 @@ export function makeBotRepo(db: Database, workspaceId: string): BotRepo {
     update(id, patch) {
       const current = require(id);
       /*
-       * An outside agent sent as a model (an older window, a pack, the API)
-       * becomes the runtime; a runtime of its own in the patch wins.
+       * A patch that sets the model policy without saying the runtime speaks
+       * the old way (a pack, a tool, the API): its `primary` says the runtime
+       * too -- an agent program there is the runtime, a model there means the
+       * workspace's, exactly as before migration 60. A runtime in the patch wins.
        */
       const next: Bot = normalizeBotRuntime({
         ...current,
         ...patch,
-        ...(patch.modelPolicy && patch.runtime === undefined && isOutsideAgentModel(patch.modelPolicy.primary) ? { runtime: null } : {}),
+        ...(patch.modelPolicy && patch.runtime === undefined ? { runtime: null } : {}),
         // Never let a patch rewrite identity or creation time.
         id: current.id,
         workspaceId: current.workspaceId,

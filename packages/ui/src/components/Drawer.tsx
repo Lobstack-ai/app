@@ -720,8 +720,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
       {tab === 'brain' ? (
         <>
         <Section title="Runtime" id="bot-runtime">
-          <label className="stack">
-            <span className="label">Runtime</span>
+          <div className="stack">
             <Select<string>
               value={runtime ?? ''}
               onChange={(v) => patch({ runtime: v || null })}
@@ -741,7 +740,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
               ]}
               ariaLabel="Runtime"
             />
-          </label>
+          </div>
           {runtime ? (
             <p className="hint">
               {runtimeRow?.status === 'not_installed' && runtimeRow.installSizeMb
@@ -856,6 +855,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
           )}
         </Section>
 
+        {/* Limits are on the models Lobstack, Copilot or a key serve: nothing to limit on another runtime. */}
+        {runtime ? null : (
         <Section title="Model limits" id="bot-limits">
           <RoutingLimits
             scope="agent"
@@ -868,6 +869,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             }
           />
         </Section>
+        )}
 
         {/* Brain: what it has learned, first (was the end of "Training"; A-25). */}
         <Section title="What it has learned" id="bot-memory">

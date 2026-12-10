@@ -297,8 +297,13 @@ command nobody approved.
 
 ## Three ways to run your agents
 
-Settings › **AI Account** picks which service answers your agents. In code each
-one is an *engine*: one interface with six methods, three real implementations,
+Settings › AI & Usage › **Runtime** picks what runs your agents: Lobstack first,
+then "Other runtimes" (GitHub Copilot, your own API key, and agent programs
+such as Claude Code or Codex). The account runtimes below are for the whole
+workspace; an agent program is picked per agent, in its Brain tab › Runtime,
+and the model pickers list only real models (docs/design/run-any-agent.md).
+In code each
+account runtime is an *engine*: one interface with six methods, three real implementations,
 and no vendor type crossing the seam. They are the **Lobstack API**, **GitHub
 Copilot**, and **your own key** (OpenAI or Anthropic, called directly; `byok` in
 flags and code).

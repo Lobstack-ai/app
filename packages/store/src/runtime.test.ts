@@ -74,15 +74,27 @@ describe('bots.runtime', () => {
     again.close();
   });
 
-  it('moves an outside agent sent as a model into runtime, and keeps a runtime when only the model changes', () => {
+  it('reads a model policy sent without a runtime the old way: its primary says the runtime too', () => {
     const store = openStore({ file: ':memory:', workspaceName: 'W' });
     const bot = store.bots.create({ name: 'Coder', role: 'codes', systemPrompt: '' });
     const legacy = store.bots.update(bot.id, { modelPolicy: { primary: 'acp:gemini', light: 'gpt-5.6-luna' } });
     expect(legacy.runtime).toBe('acp:gemini');
     expect(legacy.modelPolicy.primary).toBe(DEFAULT_MODEL_POLICY.primary);
+    // A model there, with no runtime said: back on the workspace's runtime, as picking a model did before.
     const model = store.bots.update(bot.id, { modelPolicy: { primary: 'gpt-5.5', light: 'gpt-5.6-luna' } });
-    expect(model.runtime).toBe('acp:gemini');
+    expect(model.runtime).toBeNull();
     expect(model.modelPolicy.primary).toBe('gpt-5.5');
+    store.close();
+  });
+
+  it('keeps the runtime when the patch says it, whatever the models are', () => {
+    const store = openStore({ file: ':memory:', workspaceName: 'W' });
+    const bot = store.bots.create({ name: 'Coder', role: 'codes', systemPrompt: '' });
+    const on = store.bots.update(bot.id, { runtime: 'acp:gemini', modelPolicy: { primary: 'gpt-5.5', light: 'gpt-5.6-luna' } });
+    expect(on.runtime).toBe('acp:gemini');
+    expect(on.modelPolicy.primary).toBe('gpt-5.5');
+    // Something else changes: the runtime stays.
+    expect(store.bots.update(bot.id, { name: 'Coder 2' }).runtime).toBe('acp:gemini');
     const back = store.bots.update(bot.id, { runtime: null });
     expect(back.runtime).toBeNull();
     expect(back.modelPolicy.primary).toBe('gpt-5.5');

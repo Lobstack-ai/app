@@ -5,7 +5,7 @@ import { accountRows, agentRows, STATUS_WORDS, type RuntimeRow } from '../lib/ru
 import { RUNTIME_MARKS } from '../lib/runtimeMarks.js';
 import { lockReason, type Engine } from '../lib/provider.js';
 import { openUrl } from '../lib/openUrl.js';
-import { ArrowOut, Check, ChevronDown, ChevronRight } from './Icon.js';
+import { ArrowOut, Check, ChevronDown, ChevronRight, KeyIcon } from './Icon.js';
 import { LobstackMark } from './LobstackMark.js';
 import { ProviderPanel } from './ProviderPanel.js';
 import { Select } from './Select.js';
@@ -27,6 +27,8 @@ export function RuntimeMark({ mark, size = 28 }: { mark: RuntimeRow['mark']; siz
     <span className={`rt-mark rt-mark--${mark.kind}`} style={{ width: size, height: size }} aria-hidden="true">
       {mark.kind === 'lobstack' ? (
         <LobstackMark size={inner} />
+      ) : mark.kind === 'key' ? (
+        <KeyIcon size={inner} />
       ) : mark.kind === 'brand' ? (
         <svg viewBox="0 0 24 24" width={inner} height={inner} fill="currentColor" role="presentation">
           <path d={RUNTIME_MARKS[mark.slug].path} />
@@ -155,7 +157,7 @@ export function RuntimeList(): JSX.Element {
   const [lobstack, ...otherAccounts] = accounts;
   const others = [...otherAccounts, ...agents];
   /* A row that needs something, or the runtime in use, should not be hidden behind a fold. */
-  const [expanded, setExpanded] = useState(engine !== 'lobstack' && engine !== '');
+  const [expanded, setExpanded] = useState(lobstack ? !lobstack.isDefault : false);
   const [open, setOpen] = useState<string | null>(state.auth?.authenticated === false ? (engine || 'lobstack') : null);
   const locked = lockReason(state.provider);
   const toggle = (id: string): void => setOpen((o) => (o === id ? null : id));

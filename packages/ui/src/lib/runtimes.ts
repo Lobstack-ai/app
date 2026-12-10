@@ -40,7 +40,7 @@ export interface RuntimeRow {
   /** The one plain line under the name. */
   line: string;
   /** Lobstack's own mark, a brand mark, or an initials tile. */
-  mark: { kind: 'lobstack' } | { kind: 'brand'; slug: RuntimeMarkSlug } | { kind: 'initials'; text: string };
+  mark: { kind: 'lobstack' } | { kind: 'key' } | { kind: 'brand'; slug: RuntimeMarkSlug } | { kind: 'initials'; text: string };
   /** Null: nothing worth saying. */
   status: RuntimeStatus | null;
   /** One plain line for an error or a sign-in, from what it last said. */
@@ -57,7 +57,7 @@ export interface RuntimeRow {
 const ACCOUNTS: Record<AccountRuntime, Pick<RuntimeRow, 'line' | 'mark'>> = {
   lobstack: { line: 'Your Lobstack account — free credit to start', mark: { kind: 'lobstack' } },
   copilot: { line: 'Uses your GitHub Copilot plan', mark: { kind: 'brand', slug: 'githubcopilot' } },
-  byok: { line: 'OpenAI, Anthropic, xAI, Gemini or any compatible host', mark: { kind: 'initials', text: 'K' } },
+  byok: { line: 'OpenAI, Anthropic, xAI, Gemini or any compatible host', mark: { kind: 'key' } },
 };
 
 /**
@@ -113,13 +113,16 @@ export function accountRows(input: {
   auth: AuthStatus | null;
   provider: ProviderView | null;
 }): RuntimeRow[] {
+  /* The engine running now; when that isn't an account (the demo engine), the one Settings has chosen. */
+  const isAccount = input.engine === 'lobstack' || input.engine === 'copilot' || input.engine === 'byok';
+  const chosen = isAccount ? input.engine : (input.provider?.configured ?? null);
   return (['lobstack', 'copilot', 'byok'] as const).map((id) => ({
     id,
     kind: 'account' as const,
     name: ACCOUNT_RUNTIME_NAME[id],
     ...ACCOUNTS[id],
     ...accountStatus(id, input.engine, input.auth, input.provider),
-    isDefault: input.engine === id,
+    isDefault: chosen === id,
   }));
 }
 

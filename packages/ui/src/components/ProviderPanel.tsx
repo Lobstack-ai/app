@@ -87,6 +87,8 @@ export function ProviderPanel({
 
   const [choice, setChoice] = useState<Engine>(engine ?? view?.configured ?? 'lobstack');
   const fixed = engine !== undefined;
+  /* The runtime in use: the engine running now, or (the demo engine) the one chosen. Same rule as lib/runtimes.ts. */
+  const current = state.engine === 'lobstack' || state.engine === 'copilot' || state.engine === 'byok' ? state.engine : view?.configured;
   const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(view));
   const vendorSeg = useSlidingIndicator<HTMLDivElement>(draft.byok.vendor);
   const [busy, setBusy] = useState<'idle' | 'saving' | 'testing'>('idle');
@@ -276,7 +278,9 @@ export function ProviderPanel({
         </div>
       ) : null}
 
-      {choice === 'copilot' && dense ? (
+      {choice === 'copilot' && fixed ? (
+        <p className="hint">Nothing to enter: it uses the GitHub Copilot sign-in on this computer. Not signed in? Run copilot once in a terminal.</p>
+      ) : choice === 'copilot' && dense ? (
         <p className="hint">Nothing to enter: the Copilot CLI holds the login. Not logged in? Run copilot in a terminal once.</p>
       ) : choice === 'copilot' ? (
         <p className="hint hint--strong">
@@ -378,11 +382,11 @@ export function ProviderPanel({
         <button
           type="button"
           className="btn btn--primary"
-          disabled={frozen || !dirty}
+          disabled={frozen || !(dirty || (fixed && current !== choice))}
           onClick={() => void apply()}
         >
           {busy === 'saving' ? <Spinner /> : <Check />}
-          {busy === 'saving' ? 'Switching…' : fixed ? (view?.configured === choice ? 'Save' : 'Use as default') : 'Save and switch'}
+          {busy === 'saving' ? 'Switching…' : fixed ? (current === choice ? 'Save' : 'Use as default') : 'Save and switch'}
         </button>
         <button
           type="button"
@@ -405,7 +409,7 @@ export function ProviderPanel({
           {note}
         </p>
       ) : null}
-      {fixed && detail && view?.configured === choice ? (
+      {fixed && detail && current === choice ? (
         <Collapsible label="Details" className="collapse--sub" level="h3">
           <code className="gate__said-text">{detail}</code>
         </Collapsible>

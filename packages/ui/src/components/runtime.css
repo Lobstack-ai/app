@@ -233,3 +233,7 @@
     white-space: normal;
   }
 }
+
+.rt-detail__use > :last-child:not(:first-child) {
+  flex: 0 1 260px;
+}
