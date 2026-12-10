@@ -1,7 +1,7 @@
 {
   "name": "agent-harness",
   "private": true,
-  "version": "0.11.28",
+  "version": "0.11.29",
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@10.28.0",

@@ -115,7 +115,12 @@ function runAudit(root) {
     // reported below
   }
   if (out.status !== 0 || !report) {
-    const why = report?.failures?.length ? report.failures.join('; ') : (out.stderr || out.error?.message || `exit ${out.status}`).trim();
+    const why = report?.failures?.length
+      ? report.failures.join('; ')
+      : (out.stderr || out.error?.message || '').trim() ||
+        (out.status === 0
+          ? `it exited 0 but its ${Buffer.byteLength(out.stdout ?? '')} bytes of output are not complete JSON (cut off?)`
+          : `exit ${out.status}`);
     throw new Error(`the licence audit failed, so there is no notice file to ship: ${why}`);
   }
   return report;
