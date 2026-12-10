@@ -60,8 +60,15 @@ export function ProviderPanel({
   collapsible = false,
   signIn = true,
   dense = false,
+  engine,
 }: {
   title?: string;
+  /**
+   * Settings › AI & Usage › Runtime: one runtime's row is open, so this is
+   * that runtime's setup alone -- no choice of three above it, the account's
+   * own words folded under Details, and the button says what it does.
+   */
+  engine?: Engine;
   collapsible?: boolean;
   /**
    * Settings' AI & Usage: the row above already says which account and
@@ -78,7 +85,8 @@ export function ProviderPanel({
   const actions = useActions();
   const view = state.provider;
 
-  const [choice, setChoice] = useState<Engine>(view?.configured ?? 'lobstack');
+  const [choice, setChoice] = useState<Engine>(engine ?? view?.configured ?? 'lobstack');
+  const fixed = engine !== undefined;
   const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(view));
   const vendorSeg = useSlidingIndicator<HTMLDivElement>(draft.byok.vendor);
   const [busy, setBusy] = useState<'idle' | 'saving' | 'testing'>('idle');
@@ -106,9 +114,9 @@ export function ProviderPanel({
    */
   useEffect(() => {
     if (!view) return;
-    setChoice(view.configured);
+    setChoice(engine ?? view.configured);
     setDraft(draftFrom(view));
-  }, [view]);
+  }, [view, engine]);
 
   const locked = lockReason(view);
   const frozen = locked !== null || busy !== 'idle';
@@ -205,7 +213,7 @@ export function ProviderPanel({
         * paraphrase this screen has ever carried turned all of them into
         * "broken". Quoting costs nothing and is sometimes the whole answer.
         */}
-      {detail ? (
+      {detail && !fixed ? (
         <div className={`gate__said${signedIn ? ' gate__said--ok' : ''}`}>
           <span className="gate__said-label">What it said</span>
           <code className="gate__said-text">{detail}</code>
@@ -214,6 +222,7 @@ export function ProviderPanel({
 
       {locked ? <p className="hint err prov__locked">{locked}</p> : null}
 
+      {fixed ? null : (
       <div className="prov__choices" role="radiogroup" aria-label="AI account">
         {ENGINES.map((e) => (
           <button
@@ -238,6 +247,7 @@ export function ProviderPanel({
           </button>
         ))}
       </div>
+      )}
 
       {choice === 'byok' ? (
         <div className="stack">
@@ -372,7 +382,7 @@ export function ProviderPanel({
           onClick={() => void apply()}
         >
           {busy === 'saving' ? <Spinner /> : <Check />}
-          {busy === 'saving' ? 'Switching…' : 'Save and switch'}
+          {busy === 'saving' ? 'Switching…' : fixed ? (view?.configured === choice ? 'Save' : 'Use as default') : 'Save and switch'}
         </button>
         <button
           type="button"
@@ -394,6 +404,11 @@ export function ProviderPanel({
         <p className="hint hint--strong" role="status">
           {note}
         </p>
+      ) : null}
+      {fixed && detail && view?.configured === choice ? (
+        <Collapsible label="Details" className="collapse--sub" level="h3">
+          <code className="gate__said-text">{detail}</code>
+        </Collapsible>
       ) : null}
       {dense ? (
         <p className="hint">Switching stops any agent that is working now. Your conversations stay.</p>

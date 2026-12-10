@@ -17,7 +17,7 @@ import type {
   Id,
   Routine,
 } from '@harness/core';
-import { CONNECTOR_BLOCKER_LABELS, formatUsd, isOutsideAgentModel } from '@harness/core';
+import { CONNECTOR_BLOCKER_LABELS, formatUsd, botRuntime, modelsForRuntime } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, botsUsingConnector, presenceFor, type BotFocus } from '../state/store.js';
 import { displayChannelName } from '../lib/channel.js';
@@ -70,7 +70,8 @@ import {
   type RoutingPreset,
 } from '@harness/core';
 import { PresetPicker, RoutingLimits } from './RoutingControls.js';
-import { outsideAgentNote } from '../lib/modelNote.js';
+import { accountRows, agentRows, runtimeLabel, STATUS_WORDS } from '../lib/runtimes.js';
+import { RuntimeMark } from './RuntimeList.js';
 
 
 /** Why the Light and Heavy model controls are disabled. Shown in a Tooltip, and in each control's name. */
@@ -340,16 +341,27 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
    * workspace's, tightened by its own -- and the preset they allow.
    */
   const limits = effectiveConstraints(state.workspace?.modelRouting ?? null, draft.routing?.constraints ?? null);
-  const support = presetSupport(state.engine, state.models);
+  /*
+   * Runtime first (agentRuntime.ts): what runs this agent. The model pickers
+   * below list only that runtime's models -- never another agent program,
+   * which is a runtime, not a model -- and an agent program with no list of
+   * its own here says it uses its own model setting.
+   */
+  const runtime = botRuntime(draft);
+  const runtimeModels = useMemo(() => modelsForRuntime(state.models, runtime), [state.models, runtime]);
+  const accountModels = useMemo(() => modelsForRuntime(state.models, null), [state.models]);
+  const runtimeRows = useMemo(() => agentRows(state.models), [state.models]);
+  const runtimeRow = runtime ? runtimeRows.find((r) => r.id === runtime) ?? null : null;
+  const support = presetSupport(state.engine, accountModels);
   const preset = presetOf(draft.modelPolicy, draft.routing);
   const allowedHere = useMemo(
-    () => state.models.filter((m) => (m.router ? support.cheapest.ok : isAllowed(m.id, limits))),
-    [state.models, limits, support.cheapest.ok],
+    () => runtimeModels.filter((m) => (m.router ? support.cheapest.ok : isAllowed(m.id, limits))),
+    [runtimeModels, limits, support.cheapest.ok],
   );
-  const routerName = state.models.find((m) => m.router)?.name ?? 'the router';
+  const routerName = accountModels.find((m) => m.router)?.name ?? 'the router';
   const pickPreset = (p: RoutingPreset, model?: string): void =>
     patch({
-      modelPolicy: applyPreset(p, draft.modelPolicy, state.engine, state.models, limits, model),
+      modelPolicy: applyPreset(p, draft.modelPolicy, state.engine, accountModels, limits, model),
       routing: { preset: p, ...(draft.routing?.constraints ? { constraints: draft.routing.constraints } : {}) },
     });
   /* An edit under Advanced: the preset follows what Main now is. */
@@ -369,10 +381,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         // A router has no price of its own; its cost is wherever it lands.
         // `$0.00 per M in` is what the shared shape would print, and free is
         // the one thing it is not.
-        // An outside agent says whose account it runs on instead (lib/modelNote.ts).
-        note: m.router
-          ? 'picks the cheapest model that fits each message'
-          : (outsideAgentNote(m) ?? `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`),
+        note: m.router ? 'picks the cheapest model that fits each message' : `${m.tier} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
       })),
     [allowedHere],
   );
@@ -460,7 +469,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
               botId={bot.id}
               name={draft.name}
               role={draft.role}
-              outside={isOutsideAgentModel(draft.modelPolicy.primary)}
+              outside={botRuntime(draft) !== null}
               value={draft.avatar}
               onChange={(avatar) => patch({ avatar })}
             />
@@ -710,7 +719,48 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
 
       {tab === 'brain' ? (
         <>
+        <Section title="Runtime" id="bot-runtime">
+          <label className="stack">
+            <span className="label">Runtime</span>
+            <Select<string>
+              value={runtime ?? ''}
+              onChange={(v) => patch({ runtime: v || null })}
+              options={[
+                {
+                  value: '',
+                  label: runtimeLabel(null, state.models, state.engine),
+                  note: 'Changed in Settings › AI & Usage',
+                  glyph: <RuntimeMark mark={accountRows({ engine: state.engine, auth: state.auth, provider: state.provider }).find((r) => r.isDefault)?.mark ?? { kind: 'lobstack' }} size={20} />,
+                },
+                ...runtimeRows.map((r) => ({
+                  value: r.id,
+                  label: r.name,
+                  note: r.status ? `${r.line} · ${STATUS_WORDS[r.status]}` : r.line,
+                  glyph: <RuntimeMark mark={r.mark} size={20} />,
+                })),
+              ]}
+              ariaLabel="Runtime"
+            />
+          </label>
+          {runtime ? (
+            <p className="hint">
+              {runtimeRow?.status === 'not_installed' && runtimeRow.installSizeMb
+                ? `Not on this computer yet: it installs the first time ${draft.name} answers, after you say yes. `
+                : runtimeRow?.status === 'not_installed'
+                  ? 'Not on this computer yet: install it from Settings › AI & Usage › Runtime. '
+                  : runtimeRow?.status === 'needs_sign_in'
+                    ? 'It asks you to sign in in the conversation. '
+                    : ''}
+              It asks before it changes anything, like every agent.
+            </p>
+          ) : null}
+        </Section>
+
         <Section title="Model" id="bot-model">
+          {runtime ? (
+            <p className="hint">Uses {runtimeRow?.name ?? 'that runtime'}’s own model setting.</p>
+          ) : (
+          <>
           {/*
             Three plain choices first (modelRouting.ts). Each is written into the
             model policy below, which is what a run reads, so the thinking dial
@@ -802,6 +852,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
               it” when Main is {routerName}.
             </p>
           </Collapsible>
+          </>
+          )}
         </Section>
 
         <Section title="Model limits" id="bot-limits">
@@ -810,7 +862,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             value={draft.routing?.constraints ?? null}
             inherited={state.workspace?.modelRouting ?? null}
             engine={state.engine}
-            models={state.models}
+            models={accountModels}
             onChange={(constraints) =>
               patch({ routing: { preset, ...(constraints ? { constraints } : {}) } })
             }

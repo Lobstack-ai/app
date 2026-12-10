@@ -19,6 +19,7 @@ const BOT: Bot = {
   billTo: null,
   thinkingDefault: 'deep',
   routing: { preset: 'cheapest', constraints: { maxCallUsd: 0.05 } },
+  runtime: 'acp:claude-code',
   avatar: null,
   archived: false,
   createdAt: '2026-01-01T00:00:00.000Z',

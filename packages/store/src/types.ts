@@ -132,6 +132,8 @@ export interface BotRepo {
     connectorIds?: Id[];
     skillIds?: Id[];
     modelPolicy?: Bot['modelPolicy'];
+    /** What runs it: null or absent for the workspace's runtime (Bot.runtime). */
+    runtime?: string | null;
     avatar?: string | null;
   }): Bot;
   /**

@@ -273,6 +273,8 @@ export interface BotRow {
   autonomy_enabled?: number | null;
   /** Migration 49. JSON of BotRouting; null for none. */
   routing_json?: string | null;
+  /** Migration 60. An outside agent's `acp:<id>`; null for the workspace's runtime. */
+  runtime?: string | null;
   /** Migration 48. JSON lists; absent on a database from before it. */
   approval_rules?: string | null;
   tools_off?: string | null;
@@ -616,6 +618,11 @@ function parseToolsOff(text: string | null | undefined): string[] {
 }
 
 export function toBot(r: BotRow): Bot {
+  /* A row written by sync or an older daemon may still carry an outside agent in its model policy: read it as today's runtime. */
+  return normalizeBotRuntime(rawBot(r));
+}
+
+function rawBot(r: BotRow): Bot {
   return {
     id: str(r.id),
     workspaceId: str(r.workspace_id),
@@ -638,6 +645,7 @@ export function toBot(r: BotRow): Bot {
     toolsOff: parseToolsOff(r.tools_off),
     learningBudgetUsd: typeof r.learning_budget_usd === 'number' && r.learning_budget_usd >= 0 ? r.learning_budget_usd : DEFAULT_LEARNING_BUDGET_USD,
     routing: cleanBotRouting(readJson(r.routing_json)),
+    runtime: cleanRuntime(r.runtime),
     archived: intToBool(r.archived),
     createdAt: str(r.created_at),
     updatedAt: str(r.updated_at),
@@ -667,6 +675,7 @@ export function fromBot(b: Bot): BotRow {
     tools_off: toJsonText(b.toolsOff ?? [], '[]'),
     learning_budget_usd: typeof b.learningBudgetUsd === 'number' && b.learningBudgetUsd >= 0 ? b.learningBudgetUsd : DEFAULT_LEARNING_BUDGET_USD,
     routing_json: routingJson(cleanBotRouting(b.routing ?? null)),
+    runtime: cleanRuntime(b.runtime),
     archived: boolToInt(b.archived),
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -1532,7 +1541,7 @@ export function fromArtifact(a: Artifact): ArtifactRow {
  * throwing, so nothing failed. The list lives beside the type in
  * `@harness/core` now, with a compile-time assertion that the two agree.
  */
-import { INITIATORS, isEffort, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome } from '@harness/core';
+import { INITIATORS, isEffort, cleanRuntime, normalizeBotRuntime, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome } from '@harness/core';
 export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */

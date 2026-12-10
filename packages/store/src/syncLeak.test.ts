@@ -147,7 +147,7 @@ function fixtures(): { [K in SyncRowKind]: SyncSources[K] } {
       bot: {
         id: 'bot_1', name: 'Ada', avatar: 'stock:otter', role: 'reviews pull requests', system_prompt: 'Be useful.',
         model_policy: JSON.stringify({ primary: 'gpt-5', light: 'gpt-5-mini' }), approval_policy: 'ask_on_write',
-        budget_usd: 20, archived: 0, thinking_default: 'deliberate', tools_off: JSON.stringify(['shell']), created_at: AT,
+        budget_usd: 20, archived: 0, thinking_default: 'deliberate', tools_off: JSON.stringify(['shell']), created_at: AT, runtime: null,
       },
       connectorKinds: ['github'], skillSlugs: ['code-review'], placement: 'computer', runnerDeviceId: DEV, fv: { budgetUsd: FV },
     },

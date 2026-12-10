@@ -157,11 +157,16 @@ import type {
  * 14 after 0.11.28: speed and memory, measured on this computer and shown in
  * Settings › Updates (`perf.snapshot`, `perf.mark`). See perf.ts.
  *
+ * 15 after 0.11.29: an agent's runtime is its own field (`Bot.runtime`,
+ * agentRuntime.ts). An agent that runs on another agent program no longer
+ * carries it as its model, so an older window would show it on the
+ * workspace's runtime: the two must not run together.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */

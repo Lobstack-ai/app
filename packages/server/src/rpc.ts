@@ -1,5 +1,6 @@
 import {
   isEffort,
+  cleanRuntime,
   cleanBotRouting,
   cleanConstraints,
   HISTORY_RETENTION_CHOICES,
@@ -685,6 +686,12 @@ export const handlers: HandlerMap = {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Thinking is Quick, Deliberate or Deep.');
     }
     if (patch.autonomyEnabled !== undefined) patch.autonomyEnabled = patch.autonomyEnabled === true;
+    /* Runtime (agentRuntime.ts): null for the workspace's, or an agent program's `acp:<id>`; nothing else is one. */
+    if (patch.runtime !== undefined && patch.runtime !== null) {
+      const runtime = cleanRuntime(patch.runtime);
+      if (!runtime) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That isn’t a runtime this app knows.');
+      patch.runtime = runtime;
+    }
     /* Routing (modelRouting.ts): only a known preset, only the four US companies, a positive limit. */
     if (patch.routing !== undefined) patch.routing = cleanBotRouting(patch.routing);
     // Clearer permissions (migration 48): cleaned, never guessed at. A list that is not one is refused with a sentence.

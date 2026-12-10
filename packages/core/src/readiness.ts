@@ -11,6 +11,7 @@
  * answer then updates on the same events that change its inputs, and a check
  * that needed a round trip would be one more thing that can be stale.
  */
+import { botRuntime, runtimeName } from './agentRuntime.js';
 import type { BotPresence, Bot, Connector, Repo } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 
@@ -81,8 +82,17 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
 
   // The model. An empty list means the engine has not said what it offers,
   // which is not evidence the choice is wrong.
-  const primary = bot.modelPolicy.primary.trim();
-  if (!primary) {
+  const runtime = botRuntime(bot);
+  const primary = (runtime ?? bot.modelPolicy.primary).trim();
+  if (runtime) {
+    // Another agent program runs it, with its own model setting: say which, not a model.
+    const m = models.find((x) => x.id === runtime);
+    items.push(
+      models.length > 0 && !m
+        ? item('model', 'warn', 'Runtime', `${runtime.slice(4)} isn’t available on this computer.`, { kind: 'bot', field: 'model' }, 'Choose a runtime')
+        : item('model', 'ok', 'Runtime', m ? runtimeName(m) : runtime.slice(4), null, null),
+    );
+  } else if (!primary) {
     items.push(
       item('model', 'block', 'Model', 'No model is chosen.', { kind: 'bot', field: 'model' }, 'Choose a model'),
     );
