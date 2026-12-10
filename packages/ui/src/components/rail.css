@@ -138,7 +138,14 @@
   height: 40px;
 }
 
-/* A count at the glyph's corner: ink on paper, the strongest neutral there is. */
+/*
+ * A count at the glyph's corner (Approvals): a soft grey pill with the
+ * text's own ink. The strongest count on the rail, so it is still the first
+ * thing read down it, but not a black blot -- ten agents waiting should not
+ * look like an alarm. Opaque (the rail's ground mixed in), because it sits
+ * over the icon. Never gold (a yes given), never red (an error), never
+ * amber (a warning).
+ */
 .rail-count {
   position: absolute;
   top: 0;
@@ -149,10 +156,10 @@
   height: 16px;
   padding: 0 4px;
   border-radius: var(--r-full);
-  background: var(--text);
-  color: var(--bg-rail);
+  background: color-mix(in srgb, var(--text) 14%, var(--bg-rail));
+  color: var(--text);
   font-size: 10px;
-  font-weight: var(--w-semi);
+  font-weight: var(--w-medium);
   line-height: 1;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 2px var(--bg-rail);
@@ -611,20 +618,33 @@
   color: var(--text-faint);
 }
 
-/* A count for somewhere you are not. Quieter than the one on a bot row, which
-   is about the workspace you are in and therefore actionable right now. */
 /*
- * Needs you (UX 18): the count in the strongest neutral there is -- ink on
- * paper, paper on ink -- so it is the first thing read down the rail. Not
- * gold: gold means a yes has been given, and this is one still owed.
+ * Needs you (UX 18), on an agent's row: how many of its asks wait on you, as
+ * a soft neutral pill -- a faint tint of the text on the row's ground, the
+ * number in the muted ink, medium weight. Light on purpose: a list where
+ * every agent waits should read as a list, not a column of black dots. On a
+ * row you point at or are on, the number takes the full ink with the name.
+ * Not gold: gold means a yes has been given, and this is one still owed.
+ * Not red or amber either: nothing is wrong.
  */
 .badge--needs {
-  background: var(--text);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   box-shadow: none;
-  color: var(--bg);
-  font-weight: var(--w-semi);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
 }
 
+.np-row:hover .badge--needs,
+.np-row.is-active .badge--needs {
+  color: var(--text);
+}
+
+/* A count for somewhere you are not. Quieter than the one on a bot row, which
+   is about the workspace you are in and therefore actionable right now. */
 .badge--quiet {
   background: var(--surface-raised);
   color: var(--text-faint);

@@ -204,8 +204,8 @@ describe('an agent at work, in the rail', () => {
     expect(working).toMatch(/class="sigil sigil--lob is-compact sigil--told"/);
     const stuck = render([], [bot()], true, at('stuck'));
     expect(stuck).not.toContain('sigil--told');
-    const panel = readFileSync(new URL('./navpanel.css', import.meta.url), 'utf8');
-    expect(panel).toContain('.np-row .sigil--told .sigil__pip');
+    const sigil = readFileSync(new URL('./sigil.css', import.meta.url), 'utf8');
+    expect(sigil).toMatch(/\.sigil--told \.sigil__pip \{\s*display: none;/);
   });
 });
 
@@ -251,10 +251,13 @@ describe('sidebar states (UX 18)', () => {
 
 describe('the needs-you count stays neutral (UX 18)', () => {
   const css = readFileSync(new URL('./rail.css', import.meta.url), 'utf8');
-  it('is ink on paper, never the gold of a yes', () => {
+  it('is a soft neutral pill, never the gold of a yes, the red of an error or the amber of a warning', () => {
     const rule = css.slice(css.indexOf('.badge--needs {'), css.indexOf('}', css.indexOf('.badge--needs {')));
-    expect(rule).toContain('background: var(--text)');
-    expect(rule).not.toMatch(/gold|#d9b779|--yes|--success/i);
+    // A faint tint of the text, not a solid block of ink.
+    expect(rule).toMatch(/background: color-mix\(in srgb, var\(--text\) \d+%, transparent\)/);
+    expect(rule).not.toContain('background: var(--text)');
+    expect(rule).toContain('color: var(--text-muted)');
+    expect(rule).not.toMatch(/gold|#d9b779|--yes|--success|--danger|--error|--warn|amber/i);
   });
 
   it('the working mark is still under reduced motion', () => {
@@ -426,7 +429,10 @@ describe('the rail', () => {
     expect(html).toContain('class="rail-count" aria-hidden="true">3<');
     const css = readFileSync(new URL('./rail.css', import.meta.url), 'utf8');
     const rule = css.slice(css.indexOf('.rail-count {'), css.indexOf('}', css.indexOf('.rail-count {')));
-    expect(rule).toContain('background: var(--text)');
+    // Soft but opaque (it sits over the icon), the number in the full ink.
+    expect(rule).toMatch(/background: color-mix\(in srgb, var\(--text\) \d+%, var\(--bg-rail\)\)/);
+    expect(rule).toContain('color: var(--text);');
+    expect(rule).not.toMatch(/gold|#d9b779|--yes|--success|--danger|--error|--warn|amber/i);
   });
 
   it("an agent's count is its approvals only, so the counts add up to Approvals'", () => {

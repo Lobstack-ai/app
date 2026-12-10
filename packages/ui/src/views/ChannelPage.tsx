@@ -267,7 +267,14 @@ function Team({ channel, overview }: { channel: Channel; overview: ChannelOvervi
                   title={s?.threadId ? 'Open the conversation' : `Message ${bot.name} directly`}
                   onClick={() => void (s?.threadId ? actions.openThread(s.threadId) : actions.openBot(bot.id))}
                 >
-                  <BotSigil id={bot.id} name={bot.name} size={36} />
+                  {/* The card says the state in words; the face moves with it (sigil.css). */}
+                  <BotSigil
+                    id={bot.id}
+                    name={bot.name}
+                    size={36}
+                    state={s && s.tone !== 'ready' ? s.tone : null}
+                    className="sigil--told"
+                  />
                   <span className="tcard__body">
                     <span className="tcard__name">
                       <span className="tcard__name-text">{bot.name}</span>

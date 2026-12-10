@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { botFace } from '@harness/core';
 import { useOptionalAppState } from '../state/app.js';
+import { prefersReducedMotion } from '../lib/presence.js';
 import { LOB_STATE_WORDS, LobImage, faceImage, type LobState } from './avatars.js';
 import './sigil.css';
 
@@ -20,8 +21,11 @@ import './sigil.css';
  *
  * What the agent is DOING it says only when the caller passes `state`: the
  * presence dot the sidebar already uses (working, waiting on you, stuck),
- * pinned to the face's corner. The face itself never changes with state --
- * only Lob himself has a picture per state (avatars.tsx `LobMascot`).
+ * pinned to the face's corner. The picture itself never changes with state --
+ * only Lob himself has a picture per state (avatars.tsx `LobMascot`) -- but
+ * the head moves with it (sigil.css, "Lob's face moves"), from `data-lob`:
+ * it breathes while working, nudges now and then while waiting on you, and
+ * settles once when the work ends (`done`, below).
  *
  * Every face is a fixed `size` square, so a row never shifts as it loads.
  */
@@ -50,6 +54,36 @@ export function initials(name: string | undefined): string {
   return (letters[0] ?? '').toLocaleUpperCase() + (letters[1] ?? '').toLocaleLowerCase();
 }
 
+/** How long `done` stays on a face: one settle. tokens.css --dur-lob-done. */
+export const DONE_MS = 720;
+
+/**
+ * True for one beat after `live` goes from working or waiting to nothing: the
+ * work just ended, and the head settles once. Only on a change seen here -- a
+ * face that mounts at rest never settles -- and never under reduced motion.
+ * A face that goes stuck, or comes back from stuck, does not settle.
+ */
+export function settles(before: LobState | null, now: LobState | null): boolean {
+  return !now && (before === 'working' || before === 'waiting');
+}
+
+export function useJustDone(live: LobState | null): boolean {
+  const [done, setDone] = useState(false);
+  const was = useRef(live);
+  useEffect(() => {
+    const before = was.current;
+    was.current = live;
+    if (!settles(before, live) || prefersReducedMotion()) {
+      setDone(false);
+      return undefined;
+    }
+    setDone(true);
+    const t = setTimeout(() => setDone(false), DONE_MS);
+    return () => clearTimeout(t);
+  }, [live]);
+  return done;
+}
+
 export interface SigilProps {
   /** The agent's id. Its default face comes from this. */
   id?: string | null;
@@ -72,6 +106,7 @@ export interface SigilProps {
 export function BotSigil({ id, name, size = 24, muted = false, className, avatar, state: live = null }: SigilProps): JSX.Element {
   const state = useOptionalAppState();
   const [broken, setBroken] = useState<string | null>(null);
+  const done = useJustDone(live);
   const bot = id ? state?.bots.find((b) => b.id === id) : undefined;
   const face = botFace({
     id,
@@ -84,7 +119,7 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
   const label = `${name ?? 'Agent'}${live ? `, ${LOB_STATE_WORDS[live]}` : ''}`;
   const box = { width: size, height: size };
   const pip = live ? <span className={`sigil__pip pip pip--${PIP[live]}`} aria-hidden="true" /> : null;
-  const common = { role: 'img', 'aria-label': label, 'data-lob': live ?? undefined } as const;
+  const common = { role: 'img', 'aria-label': label, 'data-lob': live ?? (done ? 'done' : undefined) } as const;
 
   if (face.kind === 'image' && broken !== face.src) {
     return (

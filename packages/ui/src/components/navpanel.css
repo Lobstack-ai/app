@@ -259,11 +259,6 @@
   line-height: 1.45;
 }
 
-/* A face's state dot where the row already says it (NavPanel.tsx): the count of asks, the working mark. */
-.np-row .sigil--told .sigil__pip {
-  display: none;
-}
-
 /* Find an agent: one quiet field above a long list. */
 .np-search {
   display: flex;

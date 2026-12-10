@@ -20,6 +20,7 @@ import { checkNotes, useCheckNotes } from '../components/canvas/checkNotes.js';
 import type { ViewerTarget } from '../components/ArtifactViewer.js';
 import { openInCanvas } from '../components/Canvas.js';
 import { BotSigil } from '../components/Sigil.js';
+import { liveForRun } from '../lib/liveRuns.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { entryTarget } from './Library.js';
 import { Check, ChevronRight, Page } from '../components/Icon.js';
@@ -678,7 +679,8 @@ function RunRow({
   return (
     <li className={`hrow${inGroup ? ' hrow--in-group' : ''}`}>
       {/* In a group the agent is named once, on the group's line. */}
-      {inGroup ? null : <BotSigil id={run.botId} name={bot?.name} size={22} />}
+      {/* Live work: the face moves with it (sigil.css); the row says the rest. */}
+      {inGroup ? null : <BotSigil id={run.botId} name={bot?.name} size={22} state={live ? liveForRun(run) : null} className="sigil--told" />}
       <span className="hrow__main">
         <span className="hrow__title" title={run.prompt}>
           {threadTitle || run.prompt || 'Untitled conversation'}

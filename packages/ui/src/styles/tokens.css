@@ -343,7 +343,9 @@
      (motion.test.ts holds that).
 
      Loops run only while something is genuinely happening, and are slow and
-     low-amplitude: opacity, never scale.
+     low-amplitude: opacity, never scale. The one exception is Lob's face
+     (sigil.css, "Lob's face moves"): a head that breathes is how an agent
+     looks alive, so it may scale, by 4% at most.
 
        --loop-pulse    2s    working: a dot, a pip, a step in progress
        --loop-breathe  2.8s  waiting for you: an outline breathing
@@ -366,6 +368,12 @@
   /* Something that has just finished, calming and then leaving: the team's
      activity chip. LiveLob.tsx's SETTLE_MS matches it. */
   --dur-settle: 1400ms;
+  /* Lob's face, moving with its agent (sigil.css "Lob's face moves"):
+     working, a slow breath; waiting on you, a small nudge every few seconds,
+     still in between; just finished, one settle and then still. */
+  --loop-lob-breathe: 2.4s;
+  --loop-lob-nudge: 5s;
+  --dur-lob-done: 720ms;
   /* A press gives a little; a whole card gives less. */
   --press: scale(0.97);
   --press-card: scale(0.99);
