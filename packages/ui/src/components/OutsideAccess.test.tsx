@@ -21,9 +21,28 @@ const render = (view: OutsideAccessView, key: string | null = null, app: 'claude
   renderToStaticMarkup(
     <OutsideAccessPanel botId="bot_ops" name="Ops" view={view} shownKey={key} app={app} onApp={() => {}} busy={false} copied={false} onMake={() => {}} onTurnOff={() => {}} onCopy={() => {}} />,
   );
-// One pass: a tag is dropped and an entity decoded in the same scan, so decoding can never form a new tag.
+// The visible text of static markup, read one character at a time (no regex sanitising): a tag is skipped and an
+// entity decoded in the same scan, so a decoded '<' is only ever text and never starts a tag.
 const ENTITIES: Record<string, string> = { '&#x27;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&amp;': '&' };
-const text = (html: string) => html.replace(/<[^>]*>|&(?:#x27|quot|lt|gt|amp);/g, (m) => ENTITIES[m] ?? '');
+const text = (html: string) => {
+  let out = '';
+  for (let i = 0; i < html.length; i++) {
+    const c = html[i];
+    if (c === '<') {
+      const end = html.indexOf('>', i);
+      if (end === -1) break;
+      i = end;
+    } else if (c === '&') {
+      const end = html.indexOf(';', i);
+      const entity = end === -1 ? '' : html.slice(i, end + 1);
+      if (entity in ENTITIES) {
+        out += ENTITIES[entity];
+        i = end;
+      } else out += c;
+    } else out += c;
+  }
+  return out;
+};
 
 describe('Use from another app', () => {
   it('off: says what it does in plain words, with one button', () => {
