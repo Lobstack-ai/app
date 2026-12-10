@@ -78,8 +78,11 @@ function tryParse(text: string): { ok: true; value: unknown } | { ok: false; err
 /** ```json … ``` around the whole text, closed or not. */
 function stripFence(text: string): string {
   if (!text.startsWith('```')) return text;
-  let body = text.replace(/^```[^\n]*\n?/, '');
-  body = body.replace(/\n?\s*```\s*$/, '');
+  // Plain string work, not regexes: `\n?\s*` before the closing fence backtracks badly on long runs of newlines.
+  const firstBreak = text.indexOf('\n');
+  let body = firstBreak === -1 ? '' : text.slice(firstBreak + 1);
+  body = body.trimEnd();
+  if (body.endsWith('```')) body = body.slice(0, -3);
   return body.trim();
 }
 
