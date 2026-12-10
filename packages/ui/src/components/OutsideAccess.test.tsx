@@ -21,7 +21,9 @@ const render = (view: OutsideAccessView, key: string | null = null, app: 'claude
   renderToStaticMarkup(
     <OutsideAccessPanel botId="bot_ops" name="Ops" view={view} shownKey={key} app={app} onApp={() => {}} busy={false} copied={false} onMake={() => {}} onTurnOff={() => {}} onCopy={() => {}} />,
   );
-const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+// One pass: a tag is dropped and an entity decoded in the same scan, so decoding can never form a new tag.
+const ENTITIES: Record<string, string> = { '&#x27;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&amp;': '&' };
+const text = (html: string) => html.replace(/<[^>]*>|&(?:#x27|quot|lt|gt|amp);/g, (m) => ENTITIES[m] ?? '');
 
 describe('Use from another app', () => {
   it('off: says what it does in plain words, with one button', () => {
