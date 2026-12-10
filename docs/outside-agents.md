@@ -82,6 +82,25 @@ Brandon, 2026-11-22: "Let the agents run. Do what's best and easiest UX so there
 - **No double asks for an ordinary edit.** Claude Code's Edit card shows a fragment, then writes the whole file through us. The write runs without a second card when it is exactly that fragment applied once (`matchesApproved`).
 - **Picker wording.** Under an outside agent the picker says whose account it runs on, "Runs on your own Anthropic account" (or "Runs on your own account" for one with no single vendor), plus "installs on first use" when Lobstack installs it. The vendor is `vendor` in `OUTSIDE_AGENTS`, carried to `ModelDescriptor.ownAccountVendor` (`ui/src/lib/modelNote.ts`). No tier or $ rate is shown for one anywhere: Settings › AI & Usage's model table, and Spend and a run's receipt say "Your own account" where an outside agent's usage has no figure of its own.
 
+## The other direction: a Lobstack agent used from another app
+
+Everything above is an outside agent running *inside* Lobstack. The reverse also works: Claude Code, Codex, OpenClaw, Cursor or any MCP client running on its own uses one Lobstack agent's tools and connectors, with that agent's approvals and receipts. The design note with the threat model is [design/outside-agents.md](design/outside-agents.md).
+
+```
+outside app ──stdio MCP──▶ <data>/outside-apps/lobstack-mcp.cjs ──127.0.0.1 + key──▶ door (server outsideMcp.ts)
+                           (run with the app's own Node)                               │
+                                                     Orchestrator.startRun({ engine: 'outside-app:mcp' })
+                                                                                       │ the agent's own session
+                                                     outside-app engine (runtime outsideMcp.ts) ── ToolGate (acpTools.ts)
+```
+
+- **Setting it up.** The agent's settings › Permissions › Use from another app › Make a key. The key (`lsa_…`, 256 bits) is shown once and stored as its SHA-256 (`outside_access`, migration 61). The section then shows the copy-paste setup for Claude Code, Codex, OpenClaw, Cursor or any MCP app, and "last used … by …". Make a new key and Turn off act at once, live connections included (`outsideAccess.create`, `outsideAccess.revoke`).
+- **The door.** A listener on 127.0.0.1 only, on a port chosen at start and written to `<data>/outside-apps/endpoint.json` (owner-only). The first line names the agent and carries the key; the key is checked against the stored hash in constant time, and a missing, wrong or turned-off key gets the same refusal. Every later request checks the key is still the agent's current one.
+- **A run of the agent.** The first request starts a run of that agent in a conversation of its own ("From Claude Code"), with the session model `outside-app:mcp`. The orchestrator builds the session exactly as for any engine: the agent's tools, connectors, memory and approval rules. The engine behind it calls no model; it serves the outside app's `tools/list` and `tools/call` through `ToolGate`, the gate the in-app outside agents use. So every call is schema-checked, anything not read-only is a card in the agent's Approvals (its heading starts with the app's name), results are labelled, and each call is a step with a receipt in Activity. The run starts as having read outside content (`TAINT_REASONS.outside`), so sends, deletes and payments ask even where a rule would allow them.
+- **Ending.** A run ends when the outside app goes, when the person presses Stop (the app is told, and its next call starts a new run), or after 15 quiet minutes. An approval nobody answers is refused after an hour.
+- **Timeouts in the outside app.** Codex gives a tool 60 seconds by default, so its setup sets `tool_timeout_sec = 3600`. Claude Code's idle limit for a stdio call is 30 minutes; the bridge sends a progress notification every minute when Claude Code asks for progress, so a call waiting on a card stays alive.
+- **Tests.** `runtime/src/outsideMcp.test.ts` (the engine with a fake connection) and `server/src/outsideMcp.test.ts` (keys, the door's refusals, and a fake MCP client running the real bridge against the real orchestrator: cards, a yes, a no, labelled results, receipts, turning a key off mid-connection, Stop).
+
 ## Adding an agent
 
 1. Find its launch command in an official source: preferably the [ACP registry](https://github.com/agentclientprotocol/registry) (`<id>/agent.json`, `distribution`), otherwise the agent's own documentation. Don't guess a command.

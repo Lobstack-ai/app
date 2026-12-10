@@ -37,7 +37,7 @@ import { isActingBrowserCall } from './prompt.js';
 import { UNTRUSTED_LOCAL_TOOLS, isOwnServer } from './review.js';
 
 /** What a run read that it did not write. */
-export type TaintSource = 'web' | 'file' | 'email' | 'connector' | 'teammate' | 'conversation' | 'table' | 'event' | 'note';
+export type TaintSource = 'web' | 'file' | 'email' | 'connector' | 'teammate' | 'conversation' | 'table' | 'event' | 'note' | 'outside';
 
 /** The one plain line an approval card shows for each. */
 export const TAINT_REASONS: Record<TaintSource, string> = {
@@ -50,6 +50,8 @@ export const TAINT_REASONS: Record<TaintSource, string> = {
   table: 'This came after reading a table.',
   event: 'This came from an event sent from outside the app.',
   note: 'This came after reading a note saved from outside content.',
+  /* An app outside Lobstack drives the run (outside-apps door); what it read before calling is not known here. */
+  outside: 'This came from an app outside Lobstack, which may have read anything first.',
 };
 
 /** Copilot's own built-in tools (runtime copilot.ts). */

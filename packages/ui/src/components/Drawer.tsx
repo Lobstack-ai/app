@@ -56,6 +56,7 @@ import { SkillPicker } from './SkillPicker.js';
 import { ConnectorFields } from './ConnectorFields.js';
 import { BotWallet } from './BotWallet.js';
 import { AgentKeys } from '../views/Credentials.js';
+import { OutsideAccess } from './OutsideAccess.js';
 import { Collapsible } from './Collapsible.js';
 import { usePresence, scrollMotion } from '../lib/presence.js';
 import { Tooltip } from './Tooltip.js';
@@ -696,6 +697,11 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
         {/* Saved keys this agent may use (Settings › Passwords & keys). Ticks act at once. */}
         <Section title="Keys" id="bot-keys">
           <AgentKeys botId={bot.id} />
+        </Section>
+
+        {/* Another app on this computer working as this agent, under its approvals (OutsideAccess.tsx). Acts at once. */}
+        <Section title="Use from another app" id="bot-outside">
+          <OutsideAccess botId={bot.id} name={bot.name} />
         </Section>
 
         {/* Labs: agent payments. Its rules save with their own button, not with

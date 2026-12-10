@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 16,
   "methods": [
     "account.get",
     "approval.decide",
@@ -109,6 +109,9 @@
     "message.send",
     "metrics.agent",
     "metrics.workspace",
+    "outsideAccess.create",
+    "outsideAccess.get",
+    "outsideAccess.revoke",
     "outsideAgents.consents.forget",
     "outsideAgents.consents.list",
     "pack.export",

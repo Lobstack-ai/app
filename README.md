@@ -111,6 +111,20 @@ If one isn't installed, Lobstack offers to set it up from the conversation, and 
 your browser or the app's own terminal. Lobstack never sees or stores those passwords.
 How it works, and the safety model, are in [docs/outside-agents.md](docs/outside-agents.md).
 
+### Or use a Lobstack agent from another app
+
+It works the other way too. Claude Code, Codex, OpenClaw, Cursor or any MCP app running in your
+terminal can work **as one of your Lobstack agents**: with that agent's apps, memory and teammates,
+asking you in Lobstack before it changes anything, and with every step in Activity.
+
+1. Open the agent's settings › **Permissions** › **Use from another app**, and press **Make a key**.
+2. Pick your app and copy the line it shows. For Claude Code, that's one `claude mcp add …` command.
+3. Use your app as usual. Calls that change something wait for your yes in the agent's Approvals.
+
+The key works only on this computer, only while Lobstack is open, and only for that agent. Turn it
+off, or make a new one, and it stops at once. How it's kept safe is in
+[docs/design/outside-agents.md](docs/design/outside-agents.md).
+
 <br>
 
 ## Meet the Lob family

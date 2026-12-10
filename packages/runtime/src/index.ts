@@ -24,7 +24,8 @@ export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from 
 export { argProblems, canValidate, strictParameters } from './toolArgs.js';
 export { MultiplexRuntime, routedSessionId, type EngineRoute } from './multiplex.js';
 export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions } from './acp.js';
-export { AcpToolHost, BRIDGE_SOURCE } from './acpTools.js';
+export { AcpToolHost, BRIDGE_SOURCE, ToolGate, sameSecret, type GateResult } from './acpTools.js';
+export { OutsideLinkHub, createOutsideAppRuntime, isOutsideAppModel, type LinkServer, type OutsideLink, type OutsideAppEngineOpts } from './outsideMcp.js';
 export { ConsentStore, networkKey, settingsKey, parseConsentKey } from './acpConsent.js';
 export { OUTSIDE_AGENTS, LEFT_OUT_AMBIGUOUS, OutsideAgentCatalog, commandFor, findOnPath, npmBeside, type OutsideAgentEntry, type DetectedAgent, type CatalogOptions } from './acpAgents.js';
 export { ADAPTERS, adapterInstalled, adapterPaths, ensureAdapter, installEnv, PUBLIC_REGISTRY, type PinnedAdapter } from './acpAdapters.js';

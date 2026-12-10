@@ -1,0 +1,30 @@
+/* "Use from another app" in an agent's Permissions (OutsideAccess.tsx). */
+.oa__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1);
+  margin: 0 0 var(--s-3);
+}
+
+.oa__block {
+  margin-top: var(--s-2);
+}
+
+/* Long paths wrap instead of scrolling sideways in a narrow drawer. */
+.oa__code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--t-xs);
+}
+
+/* A warning is amber (tokens.css --warn): look at this before it matters. */
+.oa__warn {
+  margin: var(--s-2) 0 var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-left: 2px solid var(--warn);
+  border-radius: var(--r-sm);
+  background: var(--warn-quiet);
+  font-size: var(--t-sm);
+  color: var(--text);
+}

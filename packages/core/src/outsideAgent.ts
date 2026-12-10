@@ -41,6 +41,43 @@ export function engineRouteKey(model: string | null | undefined): string {
 }
 
 /*
+ * THE OTHER DIRECTION: an agent running outside the app (Claude Code, Codex,
+ * OpenClaw, Cursor in a terminal) that uses one Lobstack agent's tools and
+ * connectors through Lobstack's MCP door (server outsideMcp.ts). Its runs are
+ * served by an engine of their own that calls no model: the outside app is
+ * the model. Never listed in a picker; a run asks for it by name.
+ */
+
+/** The prefix of the outside-app engine's model id. */
+export const OUTSIDE_APP_PREFIX = 'outside-app:';
+
+/** The model id a run started by the outside-app door is served under. */
+export const OUTSIDE_APP_MODEL = `${OUTSIDE_APP_PREFIX}mcp`;
+
+/** The environment variable the door's key is passed in (never on the command line, where `ps` shows it). */
+export const OUTSIDE_APP_KEY_ENV = 'LOBSTACK_AGENT_KEY';
+
+/** What Settings shows about an agent's door, and the key only once, when it is made. */
+export interface OutsideAccessView {
+  botId: string;
+  /** A key is set and works. */
+  on: boolean;
+  /** The key's last four characters, to tell one from another. Never the key. */
+  hint: string | null;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+  /** The outside app that last came in, by the name it gave (MCP clientInfo). */
+  lastClient: string | null;
+  /** The door is open on this computer. False when it could not start. */
+  available: boolean;
+  /** The program to run and its arguments before `--agent`: the app's own Node and the door script. */
+  command: string | null;
+  script: string | null;
+  /** Only in `outsideAccess.create`'s answer, once. */
+  key?: string;
+}
+
+/*
  * What an outside agent costs, in the words every surface uses (Brandon,
  * 2026-11-27). Lobstack doesn't bill it -- the person's own account with the
  * agent's maker does -- so no tier and no "$0.00" is ever shown for one: zero

@@ -33,13 +33,13 @@ describe('migration 59', () => {
     expect(currentVersion(db)).toBe(58);
     db.prepare("INSERT INTO sync_item (kind, local_id, sid, version, epoch, hash) VALUES ('thread', 'thr_1', 'sidA', 3, 2, 'h')").run();
     db.prepare("INSERT INTO sync_meta (key, value) VALUES ('account.cursor', '42')").run();
-    expect(migrate(db)).toEqual([59]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 59))).toEqual([59]);
     expect(db.prepare('SELECT version, epoch, writer FROM sync_item WHERE sid = ?').get('sidA')).toEqual({ version: 3, epoch: 2, writer: null });
     expect(db.prepare("SELECT value FROM sync_meta WHERE key = 'account.cursor'").get()).toEqual({ value: '42' });
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
     expect(cols('run')).toContain('synced_from');
     expect(cols('sync_parked')).toEqual(['sid', 'version', 'envelope_json', 'parked_at']);
-    expect(migrate(db)).toEqual([]);
+    expect(migrate(db, MIGRATIONS.filter((m) => m.version <= 59))).toEqual([]);
     db.close();
   });
 });
