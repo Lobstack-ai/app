@@ -80,7 +80,7 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
     role: bot?.role ?? null,
     model: bot?.modelPolicy?.primary ?? null,
   });
-  const extra = `${size < 20 ? ' is-small' : ''}${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`;
+  const extra = `${size < 20 ? ' is-small' : ''}${size <= 28 ? ' is-compact' : ''}${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`;
   const label = `${name ?? 'Agent'}${live ? `, ${LOB_STATE_WORDS[live]}` : ''}`;
   const box = { width: size, height: size };
   const pip = live ? <span className={`sigil__pip pip pip--${PIP[live]}`} aria-hidden="true" /> : null;
@@ -130,7 +130,7 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
   const image = faceImage(face.id);
   return (
     <span className={`sigil sigil--lob${extra}`} style={box} data-face={face.id} {...common}>
-      <LobImage src={image.src} srcSet={image.srcSet} size={size} />
+      <LobImage src={image.src} srcSet={image.srcSet} size={size} face={face.id} />
       {pip}
     </span>
   );

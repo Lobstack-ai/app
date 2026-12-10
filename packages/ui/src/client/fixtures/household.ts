@@ -30,8 +30,6 @@ export const HOUSEHOLD_WORKSPACE: Pick<Workspace, 'name' | 'knowledgeMd' | 'bill
   knowledgeMd: [
     '# About me',
     '',
-    'Anything every agent should know before it acts.',
-    '',
     '- I am Alex Morgan. Sign emails "Alex".',
     '- Evenings work best for anything social. Not Mondays.',
     '- Nothing is paid, cancelled, booked or sent without me saying yes.',

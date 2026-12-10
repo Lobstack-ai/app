@@ -60,7 +60,7 @@ import { Orchestrator } from '../orchestrator.js';
 import { replayServiceFor } from '../replay.js';
 import { Scheduler } from '../routines.js';
 import type { TriggerToolHost } from '../triggers/tools.js';
-import { seedIfEmpty } from '../seed.js';
+import { dropStarterKnowledge, seedIfEmpty } from '../seed.js';
 import type { SecretVault } from '../vault.js';
 import type { MaybePromise } from '../serial.js';
 import { PaymentService } from '../payments/service.js';
@@ -547,6 +547,8 @@ export class WorkspaceManager {
     dispatcher.reconcileRelaysOnBoot();
     const jobs = new JobService(store, bus, orchestrator);
     orchestrator.attachJobs(jobs);
+    // After reconcileOnBoot too: nothing is running now, so no job is still planning or working.
+    jobs.reconcileOnBoot();
     const taste = new TasteService(store, bus, { runtime: this.opts.runtime, userMemory: this.opts.userMemory ?? null });
     jobs.attachTaste(taste);
     orchestrator.attachFeedback(taste);
@@ -588,6 +590,8 @@ export class WorkspaceManager {
      * knowledge note only; see `seedStarterAgents`.
      */
     seedIfEmpty(store, bus, { agents: this.opts.seedStarterAgents !== false });
+    // The old starter guidance in the knowledge, if it is still there: every agent paid for it on every request.
+    dropStarterKnowledge(store);
 
     const handle: WorkspaceHandle = {
       id,
