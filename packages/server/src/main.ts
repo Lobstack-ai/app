@@ -60,7 +60,7 @@ import { markProcessStart, markStartup, startMemorySampler } from './perf.js';
  * `scripts/check-versions.mjs` now fails CI when it disagrees with the
  * workspace version.
  */
-const DAEMON_VERSION = '0.11.28';
+const DAEMON_VERSION = '0.11.29';
 
 /**
  * The daemon.

@@ -62,7 +62,26 @@ function run(command, args, opts = {}) {
     timeout: opts.timeout ?? 600_000,
     env: { ...process.env, ...opts.env },
   });
-  return { ok: out.status === 0, stdout: out.stdout ?? '', stderr: out.stderr ?? '' };
+  return {
+    ok: out.status === 0,
+    stdout: out.stdout ?? '',
+    stderr: out.stderr ?? '',
+    // Why it stopped when there is no exit code: a timeout, a signal, ENOBUFS.
+    why: out.error ? out.error.message : out.status === null ? `killed by ${out.signal}` : `exit ${out.status}`,
+  };
+}
+
+/**
+ * The last lines a failed `run()` printed, stdout and stderr both, for a step
+ * whose output is otherwise hidden. On a release runner the log is all there
+ * is to go on (v0.11.28 shipped without a macOS build and said only "the
+ * daemon packages").
+ */
+function printTail(out, lines = 25) {
+  const text = `${out.stdout}\n${out.stderr}`.replace(/\x1b\[[0-9;]*m/g, '');
+  const tail = text.split('\n').filter((l) => l.trim()).slice(-lines);
+  console.log(c.dim(`          ${out.why}; the last ${tail.length} line(s) of its output:`));
+  for (const l of tail) console.log(`          ${l}`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1471,7 +1490,10 @@ async function phasePackaged() {
 
   const build = run('node', ['scripts/package-daemon.mjs'], { timeout: 300_000 });
   record('the daemon packages', build.ok);
-  if (!build.ok) return;
+  if (!build.ok) {
+    printTail(build);
+    return;
+  }
 
   const res = join(ROOT, 'apps/desktop/src-tauri/resources/daemon');
   const nodeRel = process.platform === 'win32' ? 'runtime/node.exe' : 'runtime/bin/node';
