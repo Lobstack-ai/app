@@ -6,7 +6,9 @@
  *   node scripts/gen-avatars.mjs --src=<kit dir>
  *
  * The kit holds avatars-tips/NN-<tip>-<colour>.png (12), avatars-jobs/<job>-<kind>.png
- * (6) and avatars-states/<state>.png (4). Every face gets a 128px WebP; the tips
+ * (6) and avatars-states/<state>.png (4). Since 2026-12-09 the kit's heads are cut
+ * out on a transparent ground, one scale and one anchor for all of them, and
+ * the WebPs keep the alpha; the UI draws their depth (sigil.css). Every face gets a 128px WebP; the tips
  * and the states, which Lob himself wears up to 112px (the welcome), also get a
  * 256px one for 2x screens. An agent's face is at most 48px, so 128 covers it.
  *

@@ -180,11 +180,11 @@ describe('an agent at work, in the rail', () => {
   it('says waiting once: the count, not also a ring on the face', () => {
     const waiting = render([], [bot()], true, at('needs_you', 2));
     expect(waiting).toContain('badge--needs');
-    expect(waiting).toMatch(/class="sigil sigil--lob sigil--told"/);
+    expect(waiting).toMatch(/class="sigil sigil--lob is-compact sigil--told"/);
     const working = render([], [bot()], true, at('working'));
     expect(working).toContain('rail-working');
     // Only while the name shows: on the narrow rail the face says it again (rail.css).
-    expect(working).toMatch(/class="sigil sigil--lob sigil--told sigil--told-wide"/);
+    expect(working).toMatch(/class="sigil sigil--lob is-compact sigil--told sigil--told-wide"/);
     const stuck = render([], [bot()], true, at('stuck'));
     expect(stuck).not.toContain('sigil--told');
     const rail = readFileSync(new URL('./rail.css', import.meta.url), 'utf8');
