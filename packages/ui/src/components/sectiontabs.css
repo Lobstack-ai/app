@@ -52,3 +52,28 @@
   flex: 1;
   min-height: 0;
 }
+
+/*
+ * Content scrolls UNDER the tabs (Brandon, 2026-12-08: the stat cards' labels
+ * were sliced off by the tabs' rule, "Median cost" cut in half). A short fade
+ * that sticks to the top of the scroller lets a row go soft before it meets
+ * the rule instead of being guillotined by it; at the top of the page it lies
+ * over the head's own padding, so nothing is covered. scroll-padding keeps a
+ * row reached from the keyboard clear of the fade.
+ */
+.room__page > .page {
+  scroll-padding-top: var(--s-8);
+}
+
+.room__page > .page::before {
+  content: '';
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  display: block;
+  height: var(--s-6);
+  margin-bottom: calc(-1 * var(--s-6));
+  background: linear-gradient(var(--bg), transparent);
+  pointer-events: none;
+}
