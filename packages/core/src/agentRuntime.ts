@@ -110,7 +110,10 @@ export function outsideRuntimes(models: readonly ModelDescriptor[]): ModelDescri
 
 /** An outside agent's plain name: "Claude Code", without the picker's old "(your login)". */
 export function runtimeName(m: Pick<ModelDescriptor, 'name'>): string {
-  return m.name.replace(/\s*\(your login\)\s*$/i, '').trim();
+  // Plain string work, not a regex: a `\s*` before the suffix backtracks badly on long runs of spaces.
+  const name = m.name.trim();
+  const suffix = '(your login)';
+  return name.toLowerCase().endsWith(suffix) ? name.slice(0, -suffix.length).trim() : name;
 }
 
 /** The account runtimes' names, as every surface says them. */

@@ -108,3 +108,14 @@ describe('who bills it', () => {
     expect(accountRuntimeName('mock')).toBeNull();
   });
 });
+
+describe('runtimeName on hostile input', () => {
+  it('strips the old suffix and stays fast on long runs of spaces', () => {
+    expect(runtimeName({ name: '  Codex (Your Login)  ' })).toBe('Codex');
+    expect(runtimeName({ name: 'Plain name' })).toBe('Plain name');
+    const spaces = ' '.repeat(100_000);
+    const started = Date.now();
+    expect(runtimeName({ name: `a${spaces}b${spaces}` })).toBe(`a${spaces}b`);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});
