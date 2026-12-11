@@ -22,7 +22,7 @@ function record(kind: SyncItemState['kind'], localId: string, version: number, e
 
 const remoteBot = {
   id: 'bot_remote_000000000001', name: 'Remote', avatar: null, role: 'r', system_prompt: 'p', model_policy: '{}',
-  approval_policy: 'ask_on_write', budget_usd: 0, archived: 0, thinking_default: null, tools_off: '[]', created_at: AT,
+  approval_policy: 'ask_on_write', budget_usd: 0, archived: 0, thinking_default: null, tools_off: '[]', created_at: AT, runtime: null,
 };
 
 describe('migration 59', () => {

@@ -1,5 +1,5 @@
 import type { DevicesList, DeviceView } from '@harness/core';
-import { isOutsideAgentModel } from '@harness/core';
+import { botRuntime } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { Monitor, PhoneIcon, Globe } from '../../components/Icon.js';
@@ -27,7 +27,7 @@ export function DevicesView({ devices }: { devices: DevicesList | null }): JSX.E
   const actions = useActions();
   const email = state.account?.account?.email ?? null;
   const list = devices?.devices ?? [];
-  const agents = state.bots.filter((b) => !b.archived && !isOutsideAgentModel(b.modelPolicy?.primary));
+  const agents = state.bots.filter((b) => !b.archived && !botRuntime(b));
   return (
     <div className="ph-devices">
       <BarHeader from={{ name: 'home' }}>

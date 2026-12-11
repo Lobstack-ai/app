@@ -1059,7 +1059,10 @@ export function matchesApproved(edit: ApprovedEdit, current: string | null, cont
   return parts[0] + edit.newText + parts[1] === content;
 }
 
-type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions & { consent: ConsentStore };
+/** What went wrong the last time each agent started, until it next starts cleanly (ModelDescriptor.agentProblem). */
+export type AgentHealth = Map<string, { kind: 'sign_in' | 'error'; reason: string }>;
+
+type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions & { consent: ConsentStore; health: AgentHealth };
 
 /** The agent asked to be signed in (ACP `auth_required`, -32000). */
 function needsSignIn(err: unknown): boolean {
@@ -1432,6 +1435,12 @@ class AcpSession implements RuntimeSession {
     this.emit({ type: 'idle' });
   }
 
+  /** Remember (or clear) what is wrong with this agent, for Settings › AI & Usage. Never the raw detail: one plain line. */
+  private health(kind: 'sign_in' | 'error' | null, detail?: unknown): void {
+    if (kind === null) this.opts.health.delete(this.launch.id);
+    else this.opts.health.set(this.launch.id, { kind, reason: kind === 'sign_in' ? 'Needs you to sign in.' : plain(detail ?? 'It couldn’t start.') });
+  }
+
   /** Install, network, settings: each settled once, in that order. False when the turn already said why it stops. */
   private async settleSetup(): Promise<boolean> {
     const name = this.launch.name;
@@ -1456,6 +1465,7 @@ class AcpSession implements RuntimeSession {
         await inst.run();
         this.launch.installed = true;
       } catch (err) {
+        this.health('error', err);
         this.say(`Installing ${name} didn’t finish. Check your internet connection, then send your message again to try again.`, err);
         return false;
       }
@@ -1604,6 +1614,7 @@ class AcpSession implements RuntimeSession {
       if (this.startProblem) {
         const was = this.startProblem;
         this.startProblem = null;
+        this.health('error', was);
         this.say(`${this.launch.name} couldn’t start: ${plain(was)} Send your message again to try again.`, was);
         return;
       }
@@ -1621,9 +1632,11 @@ class AcpSession implements RuntimeSession {
         await this.stopAgent();
         if (this.closed) return;
         if (needsSignIn(err)) {
+          this.health('sign_in');
           this.say(`${this.launch.name} needs you to sign in. Open ${this.launch.name} once on this computer and sign in, then send your message again.`, err);
           return;
         }
+        this.health('error', err);
         this.say(`${this.launch.name} couldn’t start: ${plain(err)} Send your message again to try again.`, err);
         return;
       }
@@ -1650,7 +1663,10 @@ class AcpSession implements RuntimeSession {
       } catch (err) {
         // Signed out, or never signed in: the agent's own sign-in, then the same turn once more.
         if (!needsSignIn(err) || this.closed) throw err;
-        if (!(await this.signIn())) return;
+        if (!(await this.signIn())) {
+          this.health('sign_in');
+          return;
+        }
         res = await this.conn!.agent.request('session/prompt', { sessionId: this.acpId, prompt: blocks });
       }
       if (this.turnFailed) {
@@ -1658,6 +1674,7 @@ class AcpSession implements RuntimeSession {
         return;
       }
       this.endOpenCalls(res.stopReason === 'cancelled' ? 'Cancelled.' : null);
+      this.health(null);
       this.emitUsage();
       if (res.stopReason === 'refusal' && !this.text.trim()) this.text = `${this.launch.name} declined to answer.`;
       this.emit({ type: 'message', text: this.text });
@@ -1674,11 +1691,13 @@ class AcpSession implements RuntimeSession {
         return;
       }
       if (needsSignIn(err)) {
+        this.health('sign_in');
         this.say(`${this.launch.name}’s sign-in has expired. Send your message again to sign in.`, err);
         return;
       }
       // Stopped unexpectedly: restart on the next message, picking the conversation up where the agent can.
       this.resumeFrom = this.acpId || null;
+      this.health('error', err);
       this.say(`${this.launch.name} stopped unexpectedly. Send your message again to restart it.`, err);
       await this.stopAgent();
     }
@@ -2042,6 +2061,7 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     permissionTimeoutMs: options.permissionTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS,
     startTimeoutMs: options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS,
     consent: new ConsentStore(options.consentFile, options.consentKey),
+    health: new Map(),
   };
   const live = new Set<AcpSession>();
   const capabilities: RuntimeCapabilities = { images: false, imageMediaTypes: [], effort: false };
@@ -2111,7 +2131,10 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
         // What the picker says instead of a tier and a $0 rate: whose account pays.
         ...(a.vendor ? { ownAccountVendor: a.vendor } : {}),
         // Not here yet, and one card installs it: the picker says so.
-        ...(a.installed === false && a.install ? { installsOnFirstUse: true } : {}),
+        ...(a.installed === false && a.install ? { installsOnFirstUse: true, installSizeMb: a.install.sizeMb } : {}),
+        ...(a.installed === false ? { notInstalled: true } : {}),
+        ...(a.installed === false && !a.install && a.installHelp ? { installUrl: a.installHelp.url } : {}),
+        ...(opts.health.has(a.id) ? { agentProblem: { ...opts.health.get(a.id)! } } : {}),
       }));
     },
     async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {

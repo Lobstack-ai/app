@@ -324,3 +324,35 @@ describe('no double asks for an ordinary edit', () => {
     expect(agentLog()).toContain('fragedit ok x.txt');
   }, 30_000);
 });
+
+describe('what Settings › AI & Usage › Runtime shows about each one', () => {
+  const problemOf = async (rt: AgentRuntime): Promise<unknown> => (await rt.models()).find((m) => m.id === 'acp:f')?.agentProblem;
+
+  it('remembers that it stopped, in one line, until it next answers cleanly', async () => {
+    const rt = engine();
+    expect(await problemOf(rt)).toBeUndefined();
+    const s = await rt.startSession(spec());
+    await turn(s, 'crash');
+    expect(await problemOf(rt)).toEqual({ kind: 'error', reason: expect.any(String) });
+    expect(((await problemOf(rt)) as { reason: string }).reason).not.toMatch(/\n/);
+    await turn(s, 'hi');
+    expect(await problemOf(rt)).toBeUndefined();
+  }, 30_000);
+
+  it('says it needs signing in after a sign-in that was turned down', async () => {
+    const rt = engine(launch({}, { FAKE_ACP_AUTH: 'agent' }));
+    await turn(await rt.startSession(spec()), 'hi', (a) => (a.kind === 'setup' ? { decision: 'deny' } : { decision: 'approve_once' }));
+    expect(await problemOf(rt)).toEqual({ kind: 'sign_in', reason: 'Needs you to sign in.' });
+  }, 30_000);
+
+  it('says an agent that cannot start couldn’t, and an agent that isn’t here where to get it', async () => {
+    const broken = engine(launch({ command: join(base, 'no-such-program') }));
+    await turn(await broken.startSession(spec()), 'hi');
+    expect(await problemOf(broken)).toMatchObject({ kind: 'error' });
+    const missing = engine(launch({ installed: false, installHelp: { url: 'https://example.test/get-fake' } }));
+    expect((await missing.models())[0]).toMatchObject({ notInstalled: true, installUrl: 'https://example.test/get-fake' });
+    const pinned = engine(launch({ installed: false, install: { sizeMb: 42, what: 'fake@1', run: async () => undefined } }));
+    expect((await pinned.models())[0]).toMatchObject({ notInstalled: true, installsOnFirstUse: true, installSizeMb: 42 });
+    expect((await pinned.models())[0]).not.toHaveProperty('installUrl');
+  }, 30_000);
+});

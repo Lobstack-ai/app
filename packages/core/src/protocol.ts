@@ -157,7 +157,10 @@ import type {
  * 14 after 0.11.28: speed and memory, measured on this computer and shown in
  * Settings › Updates (`perf.snapshot`, `perf.mark`). See perf.ts.
  *
- * 15 is PR #340's (Runtime).
+ * 15 after 0.11.29: an agent's runtime is its own field (`Bot.runtime`,
+ * agentRuntime.ts). An agent that runs on another agent program no longer
+ * carries it as its model, so an older window would show it on the
+ * workspace's runtime: the two must not run together.
  *
  * 16: "Use this agent from another app" (`outsideAccess.get`,
  * `outsideAccess.create`, `outsideAccess.revoke`). See server outsideMcp.ts.
