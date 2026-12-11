@@ -206,6 +206,18 @@ export interface Bot {
    */
   routing?: BotRouting | null;
   /**
+   * What runs this agent (agentRuntime.ts). Null or absent: the workspace's
+   * runtime -- Lobstack, GitHub Copilot or your own key, whichever Settings ›
+   * Runtime has. `acp:<id>` (outsideAgent.ts): another agent program, Claude
+   * Code or Codex say, signed in with the person's own account.
+   *
+   * Before migration 60 such an agent was picked as its "model":
+   * `modelPolicy.primary` held `acp:<id>`. That spelling is still read (and
+   * moved here) wherever a bot is read, and still written on the sync and
+   * pack wires so an older Lobstack keeps understanding it.
+   */
+  runtime?: string | null;
+  /**
    * Exceptions to `approvalPolicy`, in order: the first that matches a call
    * decides it (approvalRules.ts). Allow can never pass a hard stop (money,
    * publishing, the computer, setup, memory, triggers, unattended commands and

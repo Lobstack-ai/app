@@ -591,6 +591,18 @@ export interface ModelDescriptor {
   ownAccountVendor?: string;
   /** An outside agent that isn't on this computer yet and that Lobstack installs, after a card, the first time it's used. */
   installsOnFirstUse?: boolean;
+  /** An outside agent that isn't on this computer (and may or may not be one Lobstack installs: see `installsOnFirstUse`). */
+  notInstalled?: boolean;
+  /** About how big Lobstack's install of it is, in MB, when Lobstack installs it. */
+  installSizeMb?: number;
+  /** Where a person gets an outside agent Lobstack can't install for them: its own page. */
+  installUrl?: string;
+  /**
+   * What went wrong the last time this outside agent was started here, in one
+   * plain line, until it next starts cleanly: it asked to be signed in, or it
+   * couldn't start. Absent: nothing known to be wrong.
+   */
+  agentProblem?: { kind: 'sign_in' | 'error'; reason: string };
 }
 
 export interface AuthStatus {

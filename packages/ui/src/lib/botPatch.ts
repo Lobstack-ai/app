@@ -47,6 +47,9 @@ export function botPatch(draft: Bot): MethodParams['bot.update']['patch'] {
     ...(draft.learningBudgetUsd !== undefined ? { learningBudgetUsd: draft.learningBudgetUsd } : {}),
     // Step 4: whether it may offer to stop asking for what it has earned.
     ...(draft.autonomyEnabled !== undefined ? { autonomyEnabled: draft.autonomyEnabled } : {}),
+    // What runs it (agentRuntime.ts): null for the workspace's runtime. Always
+    // sent, so moving an agent back to the workspace's runtime is written too.
+    runtime: draft.runtime ?? null,
     // How it picks its model: a preset and its own limits (modelRouting.ts).
     // Absent from an older daemon's bot, and then not sent.
     ...(draft.routing !== undefined ? { routing: draft.routing } : {}),

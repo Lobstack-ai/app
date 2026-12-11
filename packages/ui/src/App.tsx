@@ -40,6 +40,7 @@ import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
 import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
 import { LobstackMark } from './components/LobstackMark.js';
+import type { ConnectionStatus } from './client/transport.js';
 import { ReportDialog, ReportHost } from './components/ReportDialog.js';
 import type { ReportContext } from '@harness/core';
 import { displayChannelName } from './lib/channel.js';
@@ -70,22 +71,61 @@ import './App.css';
  * running the user has nothing to start; what they need is the log file, which
  * the shell can name even though nothing else came up.
  */
+/**
+ * What the boot screen says while it waits, in the order a start goes
+ * through: the window is up and dialling the background service (Starting),
+ * it has been a moment and is still dialling (Connecting), or the service
+ * answered and the workspace is loading (Opening your workspace). Exported
+ * for its test.
+ */
+export function bootStage(status: ConnectionStatus, elapsedMs: number): string {
+  if (status === 'open') return 'Opening your workspace';
+  if (status === 'reconnecting') return 'Connecting';
+  return elapsedMs < 1500 ? 'Starting' : 'Connecting';
+}
+
+/** How long a start may take before the screen stops waiting and says so. */
+export const BOOT_GIVE_UP_MS = 15_000;
+
+/** Lob, breathing while it waits (reduced motion: still). The picture is decoration; the line under it says what is happening. */
+function BootLob({ resting }: { resting: boolean }): JSX.Element {
+  const name = resting ? 'idle' : 'working';
+  return (
+    <span className={`boot__lob${resting ? ' is-resting' : ''}`} aria-hidden="true">
+      <img
+        src={`/avatars/states/${name}.webp`}
+        srcSet={`/avatars/states/${name}.webp 128w, /avatars/states/${name}@2x.webp 256w`}
+        sizes="72px"
+        width={72}
+        height={72}
+        alt=""
+        decoding="async"
+      />
+    </span>
+  );
+}
+
 function Booting({
   failed,
   bootError,
+  status,
   url,
   onRetry,
 }: {
   failed: boolean;
+  /** The connection to the background service, for the stage line. */
+  status: ConnectionStatus;
   /** The daemon answered, and said it could not do it. */
   bootError: string | null;
   url: string;
   onRetry: () => void;
 }): JSX.Element {
   const [slow, setSlow] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [showLogs, setShowLogs] = useState(false);
   /*
-   * Twelve seconds with no answer is not "still connecting": stop looking like
-   * a spinner and offer Retry and Send report. It used to say "Connecting…"
+   * Fifteen seconds with no answer is not "still connecting": stop waiting,
+   * say so plainly and offer Try again. It used to say "Connecting…"
    * forever, with a raw ws:// address under it.
    */
   const [gaveUp, setGaveUp] = useState(false);
@@ -96,11 +136,15 @@ function Booting({
 
   useEffect(() => {
     if (failed || bootError) return undefined;
+    const started = Date.now();
     const handle = globalThis.setTimeout(() => setSlow(true), 4000);
-    const late = globalThis.setTimeout(() => setGaveUp(true), 12_000);
+    const late = globalThis.setTimeout(() => setGaveUp(true), BOOT_GIVE_UP_MS);
+    // Once, to move the stage line from Starting to Connecting; nothing else ticks.
+    const stage = globalThis.setTimeout(() => setElapsed(Date.now() - started), 1600);
     return () => {
       globalThis.clearTimeout(handle);
       globalThis.clearTimeout(late);
+      globalThis.clearTimeout(stage);
     };
   }, [failed, bootError, attempt]);
   const down = failed || gaveUp;
@@ -149,25 +193,16 @@ function Booting({
 
   return (
     <div className="app app--booting">
-      <div className="boot">
-        <LobstackMark size={48} />
+      <div className={`boot${down ? '' : ' boot--wait'}`}>
+        <BootLob resting={down} />
         {down ? (
           <>
+            <p className="boot__stage boot__stage--down">Didn’t start</p>
             <p className="boot__text">
               {inShell
-                ? 'Lobstack could not start your workspace.'
-                : 'Can’t reach your workspace. Start the Lobstack background service, then retry.'}
+                ? 'Lobstack couldn’t open your workspace. Nothing was lost. Try again, and if it happens again, the logs say why.'
+                : 'Can’t reach your workspace. Start the Lobstack background service, then try again.'}
             </p>
-            {/*
-              * The error, not a path to the error.
-              *
-              * Every version of this screen before this one named a file and
-              * stopped. That is a dead end for anyone who is not going to open
-              * a terminal -- which is most people, including the person who
-              * most needs to send us this text. The shell has already read the
-              * daemon's output by the time this renders, so show it.
-              */}
-            <DaemonWhy />
             <div className="boot__actions">
               <button
                 type="button"
@@ -175,12 +210,19 @@ function Booting({
                 onClick={() => {
                   setGaveUp(false);
                   setSlow(false);
+                  setShowLogs(false);
+                  setElapsed(0);
                   setAttempt((n) => n + 1);
                   onRetry();
                 }}
               >
-                Retry
+                Try again
               </button>
+              {inShell ? (
+                <button type="button" className="btn btn--quiet" aria-expanded={showLogs} onClick={() => setShowLogs((v) => !v)}>
+                  {showLogs ? 'Hide logs' : 'Open logs'}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn--quiet"
@@ -195,19 +237,24 @@ function Booting({
                 Send report
               </button>
             </div>
+            {/*
+              * The error, not a path to the error: the shell has already read
+              * the daemon's output by the time this renders, so it is shown
+              * here, one press away, rather than as a file to go and find.
+              */}
+            {showLogs ? <DaemonWhy /> : null}
           </>
         ) : (
           /*
-           * Name the address, once it is clearly not going to answer.
-           *
-           * A spinner that says "Connecting…" and nothing else is
-           * indistinguishable from a client dialling an address that does not
-           * exist -- which is exactly the bug that put this here. Four seconds
-           * of silence is long enough to be worth explaining and short enough
-           * that a slow but healthy start still never shows it.
+           * A calm line that moves through the real stages, not a spinner.
+           * Four seconds in, the address it is dialling is one press away:
+           * a spinner that says only "Connecting…" can't be told apart from
+           * a client dialling an address that doesn't exist.
            */
           <>
-            <p className="boot__text">Opening your workspace…</p>
+            <p className="boot__stage" role="status" aria-live="polite">
+              {bootStage(status, elapsed)}
+            </p>
             {slow ? (
               <details className="boot__details">
                 <summary>Taking longer than usual</summary>
@@ -526,6 +573,7 @@ export function App(): JSX.Element {
       <Booting
         failed={state.status === 'failed'}
         bootError={state.bootError}
+        status={state.status}
         url={actions.transport.url}
         onRetry={() => {
           actions.transport.retry();

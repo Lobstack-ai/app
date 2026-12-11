@@ -163,7 +163,7 @@ describe('bootstrap', () => {
      * versions were in the room. 3 for 0.11.14: the learning methods. 4 for
      * the Performance methods. 5 for relays (relay.continue, relay.stop). 6 for saved logins. 7 for keys, cards and bank accounts. 8 for agent channels as a team. 9 for the browser window, at the person's word (browser.window). 10 for install-to-first-answer (firstAnswer.get, firstAnswer.share). 11 for undo for files (run.undoPlan, run.undo). 12 for forgetting outside agents' remembered yeses (outsideAgents.consents.list, outsideAgents.consents.forget). 13 for accounts and devices (account.get, devices.list, devices.rename, devices.revoke). 14 for speed and memory (perf.snapshot, perf.mark).
      */
-    expect(boot.protocolVersion).toBe(14);
+    expect(boot.protocolVersion).toBe(15);
     // Sent so the client can name what it reached, not just its protocol.
     expect(boot.daemonVersion).toBeTruthy();
     expect(boot.engine).toBe('mock');

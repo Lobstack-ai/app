@@ -102,3 +102,14 @@ launch checklist.
 one is copied from an openly licensed icon set, and its source and licence are
 listed in `scripts/brand-svgs/README.md`. The trademarks stay with their
 owners. We use the marks only to name the service a connector connects to.
+
+## Brand marks of runtimes
+
+`packages/ui/src/lib/runtimeMarks.ts` holds single-colour marks for the agent
+programs Settings › AI & Usage › Runtime lists (Claude, OpenAI, GitHub Copilot,
+Google Gemini, Cursor, Mistral AI, JetBrains). They are copied unmodified from
+[Simple Icons](https://simpleicons.org) 15.22.0, which is CC0-1.0; the GitHub
+Copilot mark there comes from Primer Octicons (MIT, © GitHub, Inc.). The
+trademarks stay with their owners. We use the marks only to name the product a
+runtime runs, never to suggest an endorsement. A runtime without a
+clean-licensed mark is shown with its initials.

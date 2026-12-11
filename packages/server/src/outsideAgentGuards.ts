@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isOutsideAgentModel, type Bot, type PermissionAsk, type StartSessionSpec } from '@harness/core';
+import { botRuntime, type Bot, type PermissionAsk, type StartSessionSpec } from '@harness/core';
 import { movesMoney } from './connectors/catalog.js';
 import type { Store } from '@harness/store';
 
@@ -16,7 +16,7 @@ import type { Store } from '@harness/store';
  * run"), and remembers the yes.
  */
 export function outsideAgentProject(bot: Bot, store: Store): StartSessionSpec['project'] {
-  if (!isOutsideAgentModel(bot.modelPolicy.primary)) return undefined;
+  if (!botRuntime(bot)) return undefined;
   const repo = bot.repoId ? store.repos.get(bot.repoId) : undefined;
   if (repo) {
     const allow = repo.networkAllow;

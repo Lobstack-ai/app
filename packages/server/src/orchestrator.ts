@@ -67,6 +67,7 @@ import {
   type RuntimeSession,
   type RuntimeCapabilities,
   engineRouteKey,
+  engineModel,
   type Run,
   type RunStatus,
   type TextAttachment,
@@ -1655,8 +1656,8 @@ export class Orchestrator {
     const route = limits ? callRouteFor(limits, await this.runtime.models().catch(() => []), engine) : null;
     if (!this.capabilitiesOf(bot).effort) {
       /* Copilot: one model per session, the agent's Main. Checked here, because the engine takes no limits of its own. */
-      if (limits && !isAllowed(bot.modelPolicy.primary, limits)) {
-        throw new Error(`${prettyModelName(bot.modelPolicy.primary)} is not on ${bot.name}'s allowed list. Pick another model in the agent's settings.`);
+      if (limits && !isAllowed(engineModel(bot), limits)) {
+        throw new Error(`${prettyModelName(engineModel(bot))} is not on ${bot.name}'s allowed list. Pick another model in the agent's settings.`);
       }
       return undefined;
     }
@@ -1697,7 +1698,7 @@ export class Orchestrator {
 
   /** What this agent's engine can be handed: an outside agent's, or the daemon's (runtime multiplex.ts). */
   private capabilitiesOf(bot: Bot | undefined): RuntimeCapabilities {
-    return (bot && this.runtime.capabilitiesFor?.(bot.modelPolicy.primary)) || this.runtime.capabilities;
+    return (bot && this.runtime.capabilitiesFor?.(engineModel(bot))) || this.runtime.capabilities;
   }
 
   /** End the reasoning block in progress: its first line becomes the step's summary. */
@@ -2095,8 +2096,8 @@ export class Orchestrator {
     const keys = this.opts.credentials?.keysFingerprint({ botId: bot.id, startedBy: active.startedBy }) ?? '';
     /* Skills are in the system prompt, which a session keeps: one added mid-thread (attach_skill's card) reopens it. */
     const skills = [...(current.skillIds ?? [])].sort().join(',');
-    /* Moving the agent to or from an outside agent (`acp:...`) is a different engine, so a different session. */
-    const engineKey = engineRouteKey(current.modelPolicy.primary);
+    /* Moving the agent to or from an outside agent (its runtime, `acp:...`) is a different engine, so a different session. */
+    const engineKey = engineRouteKey(engineModel(current));
     return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`, `skills:${skills}`].join(';');
   }
 
@@ -2668,7 +2669,8 @@ export class Orchestrator {
       threadId: thread.id,
       botId: bot.id,
       systemPrompt,
-      model: bot.modelPolicy.primary,
+      // What its engine is handed: an outside agent's `acp:<id>` routes it there (agentRuntime.ts).
+      model: engineModel(bot),
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,

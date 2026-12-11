@@ -48,6 +48,7 @@ import {
   type PackItemKind,
   type PackEntryAction,
   type PackImportSummary,
+  legacyModelPolicy,
   type PackItemOf,
   type PackSuggestion,
   type Routine,
@@ -249,7 +250,8 @@ function botData(bot: Bot, ix: LocalIndex): PackItemOf<'bot'>['data'] {
     avatar: bot.avatar,
     role: bot.role,
     systemPrompt: bot.systemPrompt,
-    modelPolicy: { ...bot.modelPolicy },
+    // The old spelling (an agent program in `primary`), which every Lobstack reads: the store moves it back to `runtime`.
+    modelPolicy: legacyModelPolicy(bot),
     approvalPolicy: bot.approvalPolicy,
     budgetUsd: bot.budgetUsd,
     connectorKinds,
@@ -886,7 +888,11 @@ export async function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions =
           if (p.avatar !== undefined) next.avatar = p.avatar;
           if (p.role !== undefined) next.role = p.role;
           if (p.systemPrompt !== undefined) next.systemPrompt = p.systemPrompt;
-          if (p.modelPolicy !== undefined) next.modelPolicy = p.modelPolicy;
+          if (p.modelPolicy !== undefined) {
+            // A pack's model policy says the runtime too: none in it is the workspace's (core agentRuntime.ts).
+            next.modelPolicy = p.modelPolicy;
+            next.runtime = null;
+          }
           if (p.approvalPolicy !== undefined) next.approvalPolicy = p.approvalPolicy;
           if (p.budgetUsd !== undefined) next.budgetUsd = p.budgetUsd;
           if (p.connectorKinds !== undefined || p.customConnectors !== undefined) {

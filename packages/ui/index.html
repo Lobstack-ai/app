@@ -16,6 +16,10 @@
       block the IPC channel the window uses to talk to the app.
     -->
     <title>Lobstack</title>
+    <!-- Painted before any stylesheet loads, so a cold start never flashes
+         white under a dark theme (or black under a light one): the system's
+         own canvas colour for the scheme above, until tokens.css takes over. -->
+    <style>html,body{margin:0;background:Canvas;color-scheme:dark light}</style>
     <!-- The same file the website and the Console serve, rather than a
          redrawing of it: the mark is a rendered form, and every attempt to
          re-path it by hand is a slightly different logo. -->

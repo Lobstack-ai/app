@@ -48,6 +48,7 @@ function agentSource(over: Partial<SyncSources['agent']> = {}): SyncSources['age
       thinking_default: 'deliberate',
       tools_off: JSON.stringify(['shell']),
       created_at: AT,
+      runtime: null,
     },
     connectorKinds: ['github'],
     skillSlugs: ['code-review'],
@@ -237,6 +238,18 @@ describe('encode and decode', () => {
     expect(body).not.toHaveProperty('connectorIds');
     expect(body).toMatchObject({ connectorKinds: ['github'], skillSlugs: ['code-review'], modelPolicy: { primary: 'gpt-5' } });
     expect(decodeSyncItem('agent', body)).toEqual(src);
+  });
+
+  it('carries an agent’s runtime in the old spelling, which every earlier Lobstack reads, and reads it back as the runtime', () => {
+    const src = agentSource();
+    const onClaude = { ...src, bot: { ...src.bot, model_policy: JSON.stringify({ primary: 'claude-sonnet-5', light: 'gpt-5.6-luna' }), runtime: 'acp:claude-code' } };
+    const body = encodeSyncItem('agent', onClaude);
+    expect(body.modelPolicy).toEqual({ primary: 'acp:claude-code', light: 'gpt-5.6-luna' });
+    expect(decodeSyncItem('agent', body)).toEqual(onClaude);
+    /* What an older computer sends: the agent program as the model. */
+    const fromOld = decodeSyncItem('agent', { ...encodeSyncItem('agent', src), modelPolicy: { primary: 'acp:codex', light: 'gpt-5-mini' } });
+    expect(fromOld.bot.runtime).toBe('acp:codex');
+    expect(JSON.parse(fromOld.bot.model_policy)).toEqual({ primary: 'claude-sonnet-5', light: 'gpt-5-mini' });
   });
 
   it('refuses to write a cloud-placed agent, and reads one', () => {
