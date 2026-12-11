@@ -13,7 +13,7 @@ import { createDictation, withTranscript, type DictationState } from '../lib/dic
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
 import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
-import { DEFAULT_EFFORT, joinNames, teamWording } from '@harness/core';
+import { botRuntime, DEFAULT_EFFORT, joinNames, teamWording } from '@harness/core';
 import { EffortPicker, engineHasEffort } from './EffortPicker.js';
 import './composer.css';
 import { roleLine } from '../lib/format.js';
@@ -658,7 +658,8 @@ export function Composer(): JSX.Element {
               Run in the background
             </button>
           ) : null}
-          {bot && !simple && !isChannel && engineHasEffort(state.engine) ? (
+          {/* Not for an agent on another runtime: it keeps its own model setting, so a dial would do nothing. */}
+          {bot && !simple && !isChannel && engineHasEffort(state.engine) && !botRuntime(bot) ? (
             <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} prefix="Thinking:" />
           ) : null}
           {turns && !delegating ? (

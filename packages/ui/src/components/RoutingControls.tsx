@@ -18,7 +18,6 @@ import {
 } from '@harness/core';
 import { NumberField } from './NumberField.js';
 import { Select } from './Select.js';
-import { outsideAgentNote } from '../lib/modelNote.js';
 import './routing.css';
 
 /**
@@ -47,13 +46,12 @@ export function PresetPicker({
 }): JSX.Element {
   const name = useId();
   const top = topModel(models, limits);
-  const real = models.filter((m) => !m.router);
+  /* Models only: another agent program is a runtime, picked above (agentRuntime.ts), never here. */
+  const real = models.filter((m) => !m.router && !m.outsideAgent);
   const options = real.map((m) => ({
     value: m.id,
     label: m.name,
-    note:
-      outsideAgentNote(m) ??
-      `${m.tier === 'light' ? 'fast' : m.tier === 'heavy' ? 'top tier' : 'mid tier'} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
+    note: `${m.tier === 'light' ? 'fast' : m.tier === 'heavy' ? 'top tier' : 'mid tier'} · $${m.inputUsdPerMTok.toFixed(2)} per M in`,
   }));
   const blurb = (p: RoutingPreset): string => {
     const s = support[p];

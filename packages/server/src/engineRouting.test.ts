@@ -101,6 +101,19 @@ describe('an agent on an outside agent', () => {
     expect(store.history.sessionFor(thread.id, bot.id)!.startsWith('acp:')).toBe(false);
   }, 30_000);
 
+  it('is served by its runtime field, the models it keeps unused until it moves back', async () => {
+    const bot = store.bots.findByName('Ops')!;
+    const thread = store.threads.create({ channelId: store.channels.dmFor(bot.id, bot.name).id, botId: bot.id, title: 't' });
+    // Runtime › Claude Code on its Brain tab: the model policy is left as it was.
+    store.bots.update(bot.id, { runtime: 'acp:claude-code' });
+    expect(store.bots.require(bot.id).modelPolicy).toEqual(bot.modelPolicy);
+    expect(await run(thread.id, bot.id, 'hi')).toContain('from the outside agent');
+    expect(outsideModels).toEqual(['acp:claude-code']);
+    store.bots.update(bot.id, { runtime: null });
+    expect(await run(thread.id, bot.id, 'back')).toContain('from the default engine');
+    expect(defaultModels.at(-1)).not.toMatch(/^acp:/);
+  }, 30_000);
+
   it('leaves the other agents on the default engine', async () => {
     const ops = store.bots.findByName('Ops')!;
     const other = store.bots.list().find((b) => b.id !== ops.id)!;

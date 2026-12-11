@@ -3,6 +3,7 @@ import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
 import { teamSceneParam, type TeamScene } from './fixtures/team-scene.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
+import { engineModel } from '@harness/core';
 import { fixtureOutsideConsents, OUTSIDE_AGENT_MODELS } from './fixtures/outsideAgents.js';
 import { MORE_CATALOG } from './fixtures/catalog.js';
 import {
@@ -5168,7 +5169,7 @@ export class FixtureTransport implements Transport {
       ordinal: 2,
       kind: 'message',
       summary: 'Answer the question',
-      model: bot.modelPolicy.primary,
+      model: engineModel(bot),
       tokensIn: 9_400,
       tokensOut: 380,
       tokensCached: 22_100,

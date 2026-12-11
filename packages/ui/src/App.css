@@ -113,7 +113,55 @@
   max-width: 100%;
 }
 
+/* Waiting: Lob and one calm line, nothing else (Brandon, 2026-12-09). */
+.boot--wait {
+  gap: var(--s-4);
+}
+
+.boot__lob {
+  display: block;
+  width: 72px;
+  height: 72px;
+  animation: boot-lob-breathe var(--loop-breathe) var(--ease-move) infinite;
+}
+
+.boot__lob img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.boot__lob.is-resting {
+  animation: none;
+  opacity: 0.85;
+}
+
+@keyframes boot-lob-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.03);
+  }
+}
+
+.boot__stage {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.boot__stage--down {
+  color: var(--text);
+}
+
 .boot__text {
+  max-width: 34rem;
   margin: 0;
   font-size: var(--t-body);
   color: var(--text-muted);

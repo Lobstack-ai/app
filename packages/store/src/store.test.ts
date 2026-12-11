@@ -738,6 +738,8 @@ describe('patch updates round-trip every field the type admits', () => {
       // Not empty: an empty list is what a dropped column reads back (migration 48).
       approvalRules: [{ id: 'r1', kind: 'mcp', server: 'github', tool: 'create_issue', decision: 'allow' }],
       toolsOff: ['github/delete_repository'],
+      // Not null: null is what a dropped column reads back (migration 60).
+      runtime: 'acp:claude-code',
       connectorIds: [connector.id],
       skillIds: [],
       approvalPolicy: 'ask_always',

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { botFace } from '@harness/core';
+import { botFace, botRuntime } from '@harness/core';
 import { useOptionalAppState } from '../state/app.js';
 import { LOB_STATE_WORDS, LobImage, faceImage, type LobState } from './avatars.js';
 import './sigil.css';
@@ -78,7 +78,7 @@ export function BotSigil({ id, name, size = 24, muted = false, className, avatar
     name,
     avatar: avatar !== undefined ? avatar : (bot?.avatar ?? null),
     role: bot?.role ?? null,
-    model: bot?.modelPolicy?.primary ?? null,
+    model: bot ? (botRuntime(bot) ?? bot.modelPolicy?.primary ?? null) : null,
   });
   const extra = `${size < 20 ? ' is-small' : ''}${size <= 28 ? ' is-compact' : ''}${muted ? ' is-muted' : ''}${className ? ` ${className}` : ''}`;
   const label = `${name ?? 'Agent'}${live ? `, ${LOB_STATE_WORDS[live]}` : ''}`;

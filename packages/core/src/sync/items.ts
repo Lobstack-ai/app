@@ -26,7 +26,8 @@
 
 import { z } from 'zod';
 import { MAX_WORKFLOW_STEPS, type WorkflowStep } from '../canvas.js';
-import type { TriggerCondition } from '../domain.js';
+import type { ModelPolicy, TriggerCondition } from '../domain.js';
+import { legacyModelPolicy, normalizeBotRuntime } from '../agentRuntime.js';
 import { MAX_STEP_CONDITION, MAX_STEP_INSTRUCTION, MAX_STEP_TITLE, MAX_STEP_TOOLS, MAX_TOOL_NAME_CHARS } from '../workflows.js';
 import { base64urlDecode, type RelayCard } from '../relay/protocol.js';
 
@@ -633,7 +634,7 @@ export const SYNC_SOURCE_COLUMNS = {
   agent: {
     bot: [
       'id', 'name', 'avatar', 'role', 'system_prompt', 'model_policy', 'approval_policy', 'budget_usd', 'archived',
-      'thinking_default', 'tools_off', 'created_at',
+      'thinking_default', 'tools_off', 'created_at', 'runtime',
     ],
   },
   channel: {
@@ -686,6 +687,12 @@ export interface SyncBotCols {
   id: string; name: string; avatar: string | null; role: string; system_prompt: string; model_policy: string;
   approval_policy: string; budget_usd: number; archived: number; thinking_default: string | null; tools_off: string;
   created_at: string;
+  /**
+   * What runs the agent (Bot.runtime, migration 60): null for the workspace's,
+   * or an outside agent's `acp:<id>`. Not a field of its own on the wire: it
+   * travels in `modelPolicy.primary`, the spelling every earlier Lobstack reads.
+   */
+  runtime?: string | null;
 }
 export interface SyncChannelCols {
   id: string; kind: string; name: string; member_bot_ids: string; archived: number; purpose: string;
@@ -819,7 +826,7 @@ const ENCODERS: Encoders = {
       avatar: b.avatar,
       role: b.role,
       systemPrompt: b.system_prompt,
-      modelPolicy: jsonCol(b.model_policy, 'bot.model_policy'),
+      modelPolicy: legacyModelPolicy({ modelPolicy: jsonCol(b.model_policy, 'bot.model_policy') as ModelPolicy, runtime: b.runtime ?? null }),
       approvalPolicy: b.approval_policy,
       budgetUsd: b.budget_usd,
       archived: bool(b.archived),
@@ -1022,7 +1029,10 @@ const DECODERS: Decoders = {
     workspace: { id: b.workspaceId, name: b.name, knowledge_md: b.knowledgeMd },
     fv: fvOut(b.fv),
   }),
-  agent: (b) => ({
+  agent: (b) => {
+    // The old spelling on the wire (an outside agent in `primary`), today's in the row.
+    const shaped = normalizeBotRuntime({ modelPolicy: b.modelPolicy as ModelPolicy, runtime: null });
+    return {
     workspaceId: b.workspaceId,
     bot: {
       id: b.id,
@@ -1030,7 +1040,8 @@ const DECODERS: Decoders = {
       avatar: b.avatar,
       role: b.role,
       system_prompt: b.systemPrompt,
-      model_policy: JSON.stringify(b.modelPolicy),
+      model_policy: JSON.stringify(shaped.modelPolicy),
+      runtime: shaped.runtime ?? null,
       approval_policy: b.approvalPolicy,
       budget_usd: b.budgetUsd,
       archived: bit(b.archived),
@@ -1043,7 +1054,8 @@ const DECODERS: Decoders = {
     placement: b.placement,
     runnerDeviceId: b.runnerDeviceId,
     fv: fvOut(b.fv),
-  }),
+    };
+  },
   channel: (b) => ({
     workspaceId: b.workspaceId,
     channel: {

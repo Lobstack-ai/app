@@ -1,17 +1,16 @@
 import { useEffect, useState } from 'react';
-import { formatUsd, ownAccountLine, resetDay, WELCOME_CREDIT_USD, type LobstackBalance } from '@harness/core';
+import { formatUsd, modelsForRuntime, resetDay, WELCOME_CREDIT_USD, type LobstackBalance } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
-import { ProviderPanel } from '../../components/ProviderPanel.js';
+import { RuntimeList } from '../../components/RuntimeList.js';
 import { RoutingLimits } from '../../components/RoutingControls.js';
 import { WebSearchKeys } from '../../components/WebSearchKeys.js';
 import { Collapsible } from '../../components/Collapsible.js';
 import { openPricing, openTopUp } from '../../components/TopUp.js';
 import { ArrowOut } from '../../components/Icon.js';
-import { engineLabel } from '../../lib/provider.js';
 import { Group, Pill, Row, SectionHead } from './ui.js';
 
 /*
- * Settings › AI & Usage: which AI account answers your agents, what it has
+ * Settings › AI & Usage: what runs your agents (Runtime), what they have
  * used, and the plan behind it. What was "AI Account", with the balance lines
  * from the account card drawn as Grok's meter.
  */
@@ -21,37 +20,12 @@ export function AiUsageSection(): JSX.Element {
   return (
     <>
       <SectionHead title="AI & Usage" />
-      <AccountGroup />
+      <RuntimeList />
       <UsageGroup />
       {state.simple ? null : <ModelRoutingGroup />}
       <WebSearchKeys />
       {state.simple ? null : <ModelPricesGroup />}
     </>
-  );
-}
-
-const capitalise = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
-
-function AccountGroup(): JSX.Element {
-  const state = useAppState();
-  const signedIn = state.auth?.authenticated === true;
-  /* Open when there is something to fix; a working account is one line. */
-  const [open, setOpen] = useState(!signedIn);
-  return (
-    <Group label="AI account">
-      <Row
-        name={capitalise(engineLabel(state.engine))}
-        hint={signedIn ? 'Logged in · answers every agent' : 'Not logged in · your agents can’t answer yet'}
-        lead={<span className={`sx-dot${signedIn ? ' is-on' : ''}`} aria-hidden="true" />}
-        control={
-          <button type="button" className="sx-pill" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? 'Done' : 'Change'}
-          </button>
-        }
-      >
-        {open ? <ProviderPanel title="" dense /> : null}
-      </Row>
-    </Group>
   );
 }
 
@@ -234,7 +208,7 @@ function ModelRoutingGroup(): JSX.Element {
           scope="workspace"
           value={state.workspace?.modelRouting ?? null}
           engine={state.engine}
-          models={state.models}
+          models={modelsForRuntime(state.models, null)}
           onChange={(modelRouting) => void actions.updateWorkspace({ modelRouting })}
         />
       </div>
@@ -245,9 +219,11 @@ function ModelRoutingGroup(): JSX.Element {
 /** A read-only price list of unbounded height: folded, with the count showing. */
 function ModelPricesGroup(): JSX.Element {
   const state = useAppState();
+  /* Models only: a runtime like Claude Code isn't a model and has no Lobstack price (Runtime, above). */
+  const models = modelsForRuntime(state.models, null);
   return (
     <Group label="Model prices" bare>
-      <Collapsible label="Models" count={state.models.length} summary="the prices Spend is worked out from">
+      <Collapsible label="Models" count={models.length} summary="the prices Spend is worked out from">
         <div className="table-scroll">
           <table className="table table--dense">
             <thead>
@@ -266,34 +242,25 @@ function ModelPricesGroup(): JSX.Element {
               </tr>
             </thead>
             <tbody>
-              {state.models.length === 0 ? (
+              {models.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="table__empty">
                     The AI account hasn’t said which models it offers.
                   </td>
                 </tr>
               ) : (
-                state.models.map((model) => (
+                models.map((model) => (
                   <tr key={model.id}>
                     <td>
                       <span className="cell-model">{model.name}</span>
                       <span className="cell-id mono">{model.id}</span>
                     </td>
-                    {model.outsideAgent ? (
-                      // Not billed by Lobstack, so no tier and no $0.00 rate: whose account it runs on instead.
-                      <td colSpan={4} className="table__muted">
-                        {ownAccountLine(model.ownAccountVendor)}
-                      </td>
-                    ) : (
-                      <>
-                        <td>
-                          <span className="chip">{model.tier}</span>
-                        </td>
-                        <td className="table__right num">{formatUsd(model.inputUsdPerMTok)}</td>
-                        <td className="table__right num">{formatUsd(model.outputUsdPerMTok)}</td>
-                        <td className="table__right num">{formatUsd(model.cachedInputUsdPerMTok)}</td>
-                      </>
-                    )}
+                    <td>
+                      <span className="chip">{model.tier}</span>
+                    </td>
+                    <td className="table__right num">{formatUsd(model.inputUsdPerMTok)}</td>
+                    <td className="table__right num">{formatUsd(model.outputUsdPerMTok)}</td>
+                    <td className="table__right num">{formatUsd(model.cachedInputUsdPerMTok)}</td>
                   </tr>
                 ))
               )}

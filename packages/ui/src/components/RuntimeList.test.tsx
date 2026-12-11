@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MODEL_CATALOG, type Bot, type ModelDescriptor, type ProviderView } from '@harness/core';
+import { Actions, RuntimeProvider } from '../state/app.js';
+import { Store } from '../state/store.js';
+import { FixtureTransport } from '../client/fixtures.js';
+import { OUTSIDE_AGENT_MODELS } from '../client/fixtures/outsideAgents.js';
+import { accountRows, agentRows, initials, runtimeLabel } from '../lib/runtimes.js';
+import { RuntimeList } from './RuntimeList.js';
+import { Drawer } from './Drawer.js';
+
+/*
+ * Settings › AI & Usage › Runtime and the Brain tab's Runtime
+ * (docs/design/run-any-agent.md): Lobstack first and set apart, the others
+ * one plain line each, a status only when it matters, and agent programs
+ * never offered as models.
+ */
+
+const PROVIDER = {
+  engine: 'lobstack',
+  configured: 'lobstack',
+  locked: false,
+  lobstack: { hasKey: true, keyHint: '7c1e', baseUrl: '' },
+  byok: { hasKey: false, keyHint: '', baseUrl: '', vendor: 'openai' },
+} as unknown as ProviderView;
+
+const CATALOGUE: ModelDescriptor[] = [...MODEL_CATALOG, ...OUTSIDE_AGENT_MODELS];
+
+function bot(patch: Partial<Bot> = {}): Bot {
+  return {
+    id: 'bot_a',
+    workspaceId: 'ws',
+    name: 'Ada',
+    role: '',
+    systemPrompt: '',
+    profileMd: '',
+    modelPolicy: { primary: 'claude-sonnet-5', light: 'gpt-5.6-luna' },
+    connectorIds: [],
+    skillIds: [],
+    approvalPolicy: 'ask_on_write',
+    budgetUsd: 20,
+    repoId: null,
+    billTo: null,
+    avatar: null,
+    archived: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ...patch,
+  };
+}
+
+function mount(node: JSX.Element, set: Parameters<Store['set']>[0] = {}): string {
+  const store = new Store();
+  const transport = new FixtureTransport();
+  const actions = new Actions(store, transport);
+  store.set({
+    ready: true,
+    status: 'open',
+    engine: 'lobstack',
+    auth: { authenticated: true, method: 'lobstack', detail: 'Using your Lobstack key ending 7c1e.' },
+    provider: PROVIDER,
+    models: CATALOGUE,
+    bots: [bot()],
+    ...set,
+  });
+  return renderToStaticMarkup(<RuntimeProvider runtime={{ store, actions, transport }}>{node}</RuntimeProvider>);
+}
+
+/** What a person reads: the markup without tags. */
+const words = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+describe('the runtime rows', () => {
+  it('lists Lobstack first, then GitHub Copilot and your own key, with the one in use as the default', () => {
+    const rows = accountRows({ engine: 'lobstack', auth: { authenticated: true, method: 'lobstack', detail: '' }, provider: PROVIDER });
+    expect(rows.map((r) => r.name)).toEqual(['Lobstack', 'GitHub Copilot', 'Your own API key']);
+    expect(rows.map((r) => r.isDefault)).toEqual([true, false, false]);
+    expect(rows[0]!.status).toBe('signed_in');
+    expect(rows[2]!.status).toBe('not_set_up');
+  });
+
+  it('says the runtime in use needs signing in, with what it said kept for Details', () => {
+    const rows = accountRows({ engine: 'copilot', auth: { authenticated: false, method: 'none', detail: 'Not signed in to GitHub.' }, provider: PROVIDER });
+    expect(rows[1]).toMatchObject({ isDefault: true, status: 'needs_sign_in', reason: 'Not signed in to GitHub.' });
+  });
+
+  it('gives every agent program one plain line and the status that matters: ready says nothing', () => {
+    const rows = agentRows(CATALOGUE);
+    const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+    expect(by['acp:claude-code']).toMatchObject({ name: 'Claude Code', line: 'Uses your Claude subscription', status: null, mark: { kind: 'brand', slug: 'claude' } });
+    expect(by['acp:codex']).toMatchObject({ line: 'Uses your ChatGPT plan', status: 'needs_sign_in' });
+    expect(by['acp:gemini']).toMatchObject({ name: 'Gemini', status: 'not_installed', installSizeMb: 100 });
+    expect(by['acp:hermes']).toMatchObject({ name: 'Hermes', status: 'not_installed', installUrl: 'https://hermes-agent.nousresearch.com', mark: { kind: 'initials', text: 'HE' } });
+    expect(by['acp:cursor']).toMatchObject({ status: 'error', reason: expect.stringContaining('exited') });
+    for (const r of rows) expect(r.isDefault).toBe(false);
+  });
+
+  it('makes a two-letter tile for a runtime with no clean-licensed mark', () => {
+    expect(initials('Qwen Code')).toBe('QC');
+    expect(initials('pi')).toBe('PI');
+  });
+
+  it('names an agent’s runtime, or the workspace’s', () => {
+    expect(runtimeLabel(null, CATALOGUE, 'lobstack')).toBe('Workspace default (Lobstack)');
+    expect(runtimeLabel('acp:claude-code', CATALOGUE, 'lobstack')).toBe('Claude Code');
+  });
+});
+
+describe('Settings › AI & Usage › Runtime', () => {
+  it('sets Lobstack apart as recommended and the default, with the others folded', () => {
+    const html = mount(<RuntimeList />);
+    const text = words(html);
+    expect(html).toContain('rt-row--featured');
+    expect(text).toContain('Lobstack Recommended');
+    expect(text).toContain('Your Lobstack account — free credit to start');
+    expect(text).toContain('Default');
+    expect(text).toContain('Other runtimes');
+    expect(text).toContain('Have an API key instead?');
+    expect(text).not.toContain('Claude Code');
+  });
+
+  it('opens the others when the runtime in use is not Lobstack', () => {
+    const text = words(mount(<RuntimeList />, { engine: 'copilot', provider: { ...PROVIDER, engine: 'copilot', configured: 'copilot' } as ProviderView }));
+    expect(text).toContain('Collapse');
+    expect(text).toContain('Uses your GitHub Copilot plan');
+    expect(text).toContain('Claude Code');
+    expect(text).toContain('Needs sign-in');
+    expect(text).toContain('Not installed');
+    expect(text).toContain('Error');
+  });
+
+  it('says nothing a person would read as jargon', () => {
+    const text = words(mount(<RuntimeList />, { engine: 'copilot', provider: { ...PROVIDER, engine: 'copilot', configured: 'copilot' } as ProviderView }));
+    for (const jargon of [/\bCLI\b/, /\bACP\b/, /\bengine\b/i, /outside agent/i, /\(your login\)/]) expect(text).not.toMatch(jargon);
+  });
+});
+
+describe('the Brain tab’s Runtime', () => {
+  const brain = (patch: Partial<Bot>): string =>
+    mount(<Drawer />, { bots: [bot(patch)], drawer: { kind: 'bot', botId: 'bot_a', focus: 'model' } });
+
+  it('starts on the workspace’s runtime and lists only real models', () => {
+    const html = brain({});
+    const text = words(html);
+    expect(html).toContain('id="bot-runtime"');
+    expect(text).toContain('Workspace default (Lobstack)');
+    expect(html).toContain('aria-label="How this agent picks its model"');
+    expect(text).not.toContain('own model setting');
+    expect(text).not.toContain('Runs on your own');
+    expect(text).not.toContain('(your login)');
+  });
+
+  it('on an agent program, says it uses that program’s own model setting and offers no models or limits', () => {
+    const html = brain({ runtime: 'acp:claude-code' });
+    const text = words(html);
+    expect(text).toContain('Claude Code');
+    expect(text).toContain('Uses Claude Code’s own model setting.');
+    expect(text).toContain('It asks before it changes anything, like every agent.');
+    expect(html).not.toContain('aria-label="How this agent picks its model"');
+    expect(html).not.toContain('id="bot-limits"');
+  });
+
+  it('reads an agent saved the old way, with the agent program as its model, as that runtime', () => {
+    const text = words(brain({ modelPolicy: { primary: 'acp:codex', light: 'gpt-5.6-luna' } }));
+    expect(text).toContain('Uses Codex’s own model setting.');
+    expect(text).toContain('It asks you to sign in in the conversation.');
+  });
+});

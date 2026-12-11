@@ -7,7 +7,7 @@
  * ships a bad migration fixes it with another migration, not a rollback.
  */
 
-import { DEFAULT_SHELL_NETWORK_ALLOW, UNTRUSTED_LOCAL_TOOLS } from '@harness/core';
+import { DEFAULT_SHELL_NETWORK_ALLOW, normalizeBotRuntime, UNTRUSTED_LOCAL_TOOLS, type ModelPolicy } from '@harness/core';
 import type { Database } from 'better-sqlite3';
 import { backfillMemory } from './repos/memory.js';
 import { moveTasteToImprovements } from './repos/improvements.js';
@@ -2184,6 +2184,39 @@ export const MIGRATIONS: Migration[] = [
         );
         CREATE INDEX sync_parked_at_idx ON sync_parked(parked_at);
       `);
+    },
+  },
+  {
+    version: 60,
+    name: 'bot_runtime',
+    /*
+     * What runs an agent gets a field of its own (core agentRuntime.ts,
+     * docs/design/run-any-agent.md). Until now another agent program (Claude
+     * Code, Codex, ...) was picked as the agent's model: `model_policy`'s
+     * `primary` held `acp:<id>`. That moves to `runtime`, and the policy's
+     * slots go back to the default models, which are read again only if the
+     * agent is moved back to the workspace's runtime. The agent runs on
+     * exactly what it ran on before.
+     *
+     * NULL: the workspace's runtime. The sync wire still carries the old
+     * spelling (core sync/items.ts), so nothing changes for another computer.
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE bot ADD COLUMN runtime TEXT');
+      const rows = db.prepare('SELECT id, model_policy FROM bot').all() as Array<{ id: string; model_policy: string | null }>;
+      const write = db.prepare('UPDATE bot SET runtime = ?, model_policy = ? WHERE id = ?');
+      for (const r of rows) {
+        let policy: unknown;
+        try {
+          policy = r.model_policy ? JSON.parse(r.model_policy) : null;
+        } catch {
+          continue;
+        }
+        if (!policy || typeof policy !== 'object') continue;
+        const moved = normalizeBotRuntime({ modelPolicy: policy as ModelPolicy, runtime: null });
+        if (moved.modelPolicy === policy && moved.runtime === null) continue;
+        write.run(moved.runtime ?? null, JSON.stringify(moved.modelPolicy), r.id);
+      }
     },
   },
 ];
