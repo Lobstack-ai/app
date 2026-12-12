@@ -56,6 +56,7 @@ const LOCAL_ONLY_TABLES: Record<string, string> = {
   memory_event: 'memory audit trail stays local',
   milestone: 'install milestones are per computer',
   model_call: 'spec §3.1: model calls stay local',
+  outside_access: 'an agent’s key for apps outside Lobstack works on this computer only (loopback door)',
   replay_report: 'learning replays stay local',
   repo: 'spec §3.1: repos and worktrees stay local',
   routine_miss: 'scheduler state is per computer',

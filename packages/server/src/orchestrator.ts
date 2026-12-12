@@ -362,6 +362,12 @@ interface ActiveRun {
    * session too; read through `taintOf`, which reads the session's as well.
    */
   taint: string | null;
+  /**
+   * The engine this run's session is served by instead of the agent's own
+   * model (StartRunInput.engine): an app outside Lobstack (core
+   * OUTSIDE_APP_MODEL). Null for every other run.
+   */
+  engine: string | null;
 }
 
 /**
@@ -474,6 +480,15 @@ export interface StartRunInput {
   partOf?: Id | null;
   /** Who asked for this part. Written on the run's message as `handoffFromBotId`. */
   handoffFromBotId?: Id | null;
+  /**
+   * Serve this run's session with this engine rather than the agent's own
+   * model: only the outside-app door (outsideMcp.ts) passes it, with core
+   * OUTSIDE_APP_MODEL. The agent's tools, connectors, memory and approval
+   * rules are its own as for any run; no model is called, and the run starts
+   * as having read something from outside (TAINT_REASONS.outside), because
+   * what the outside app read before it called is not known here.
+   */
+  engine?: string | null;
 }
 
 /**
@@ -878,7 +893,8 @@ export class Orchestrator {
       toolsChanged: false,
       gained: [],
       askedForScreen: !(input.unattended ?? false) && (input.initiator ?? 'person') === 'person' && asksForScreen(input.prompt),
-      taint: initialTaint(input.initiator ?? 'person'),
+      taint: input.engine ? TAINT_REASONS.outside : initialTaint(input.initiator ?? 'person'),
+      engine: input.engine ?? null,
     };
     this.runs.set(run.id, active);
     /* The clock for time-to-first-token and the run's total starts here, where the person's wait does (core perf.ts). */
@@ -1466,7 +1482,7 @@ export class Orchestrator {
     const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
     try {
       /* The thinking dial and the agent's routing limits, once for the whole run (modelRouting.ts). */
-      const turn = await this.turnOptions(bot, active.effort);
+      const turn = active.engine ? undefined : await this.turnOptions(bot, active.effort);
       await live.session.send(withAttachments, images, turn);
       let liveNow = live;
       /*
@@ -2097,7 +2113,7 @@ export class Orchestrator {
     /* Skills are in the system prompt, which a session keeps: one added mid-thread (attach_skill's card) reopens it. */
     const skills = [...(current.skillIds ?? [])].sort().join(',');
     /* Moving the agent to or from an outside agent (its runtime, `acp:...`) is a different engine, so a different session. */
-    const engineKey = engineRouteKey(engineModel(current));
+    const engineKey = active.engine ?? engineRouteKey(engineModel(current));
     return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`, `skills:${skills}`].join(';');
   }
 
@@ -2670,7 +2686,7 @@ export class Orchestrator {
       botId: bot.id,
       systemPrompt,
       // What its engine is handed: an outside agent's `acp:<id>` routes it there (agentRuntime.ts).
-      model: engineModel(bot),
+      model: active.engine ?? engineModel(bot),
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,

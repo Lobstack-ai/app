@@ -20,7 +20,7 @@ import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type { FirstAnswerView } from './firstAnswer.js';
 import type { AccountView, DeviceView, DevicesList } from './account.js';
-import type { OutsideAgentConsent } from './outsideAgent.js';
+import type { OutsideAccessView, OutsideAgentConsent } from './outsideAgent.js';
 import type { AccessView, PersonRole, PersonView } from './access.js';
 import type {
   Approval,
@@ -162,11 +162,14 @@ import type {
  * carries it as its model, so an older window would show it on the
  * workspace's runtime: the two must not run together.
  *
+ * 16: "Use this agent from another app" (`outsideAccess.get`,
+ * `outsideAccess.create`, `outsideAccess.revoke`). See server outsideMcp.ts.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1506,6 +1509,18 @@ export interface MethodParams {
   'outsideAgents.consents.forget': { id: string };
 
   /**
+   * "Use this agent from another app" (server outsideMcp.ts): an agent running
+   * outside Lobstack (Claude Code, Codex, ...) uses this agent's tools through
+   * a loopback MCP door, with this agent's approvals and receipts. `get` never
+   * returns a key; `create` returns a new one once (the old one stops working)
+   * and `revoke` turns the door off for this agent. Admins only on a shared
+   * server for create and revoke.
+   */
+  'outsideAccess.get': { botId: Id };
+  'outsideAccess.create': { botId: Id };
+  'outsideAccess.revoke': { botId: Id };
+
+  /**
    * People with access to this daemon, for Settings › Where it runs. Anyone
    * connected may list them; only an admin may add or remove. A token is
    * returned exactly once, by `people.add`, and is never stored in the clear.
@@ -1927,6 +1942,10 @@ export interface MethodResults {
   'outsideAgents.consents.list': OutsideAgentConsent[];
   /** What is still remembered after it. */
   'outsideAgents.consents.forget': OutsideAgentConsent[];
+  'outsideAccess.get': OutsideAccessView;
+  /** The only answer that carries the key. */
+  'outsideAccess.create': OutsideAccessView & { key: string };
+  'outsideAccess.revoke': OutsideAccessView;
 
   /** `owner` is the daemon's own token, which is always an admin. */
   'people.list': { owner: string; people: PersonView[] };

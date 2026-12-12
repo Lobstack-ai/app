@@ -4,7 +4,7 @@ import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixture
 import { teamSceneParam, type TeamScene } from './fixtures/team-scene.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
 import { engineModel } from '@harness/core';
-import { fixtureOutsideConsents, OUTSIDE_AGENT_MODELS } from './fixtures/outsideAgents.js';
+import { fixtureOutsideAccess, fixtureOutsideConsents, fixtureOutsideKeys, OUTSIDE_AGENT_MODELS } from './fixtures/outsideAgents.js';
 import { MORE_CATALOG } from './fixtures/catalog.js';
 import {
   LOCAL_FILE_APPROVALS,
@@ -4169,6 +4169,16 @@ export class FixtureTransport implements Transport {
           this.#emit('folders.updated', { botId: g!.botId });
           return g;
         }
+        case 'outsideAccess.get':
+          return fixtureOutsideAccess(String(p['botId']));
+        case 'outsideAccess.create': {
+          const key = `lsa_${'x'.repeat(39)}demo`;
+          fixtureOutsideKeys.set(String(p['botId']), { hint: 'demo', createdAt: new Date().toISOString() });
+          return { ...fixtureOutsideAccess(String(p['botId'])), key };
+        }
+        case 'outsideAccess.revoke':
+          fixtureOutsideKeys.delete(String(p['botId']));
+          return fixtureOutsideAccess(String(p['botId']));
         case 'outsideAgents.consents.list':
           return fixtureOutsideConsents.map((c) => ({ ...c }));
         case 'outsideAgents.consents.forget': {

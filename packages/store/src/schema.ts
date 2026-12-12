@@ -2219,6 +2219,35 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 61,
+    name: 'outside_access',
+    /*
+     * "Use this agent from another app" (server outsideMcp.ts). One row per
+     * agent. It follows 60 (`bot_runtime`).
+     *
+     * - `key_hash`: SHA-256 of the key, hex. The key itself is shown once and
+     *   never stored. NULL is off: the door refuses this agent.
+     * - `key_hint`: its last four characters, so a person can tell keys apart.
+     * - `threads_json`: the conversations each outside app's runs go in, by the
+     *   name it gives, so Claude Code's work lands in the same place each time.
+     *
+     * Never synced: account sync reads allow-listed tables only.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE outside_access (
+          bot_id       TEXT PRIMARY KEY REFERENCES bot(id) ON DELETE CASCADE,
+          key_hash     TEXT,
+          key_hint     TEXT,
+          created_at   TEXT,
+          last_used_at TEXT,
+          last_client  TEXT,
+          threads_json TEXT NOT NULL DEFAULT '{}'
+        );
+      `);
+    },
+  },
 ];
 
 /**

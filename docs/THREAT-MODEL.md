@@ -184,6 +184,17 @@ it. Wrong tokens are counted per address: five in a minute locks that address
 out for 30 seconds, doubling each time up to 15 minutes, and a locked-out
 address is refused before its token is looked at.
 
+**Apps outside Lobstack using an agent.** A second listener, on `127.0.0.1`
+only and on a port of its own, lets Claude Code, Codex or any MCP client use
+one agent's tools ("Use from another app" in the agent's settings). It speaks
+newline JSON over raw TCP, which a browser cannot open, and admits a
+connection only with that agent's key: 256 bits, shown once, stored as its
+SHA-256, compared in constant time, checked again on every request so turning
+it off cuts a live connection. Each call runs in a run of that agent, through
+its approval rules, and the run counts as having read outside content, so
+sends, deletes and payments always ask. Details and what it does not defend
+against: [design/outside-agents.md](design/outside-agents.md).
+
 ## Files a bot made
 
 "Open in its own app" hands a file to whatever program your system uses for

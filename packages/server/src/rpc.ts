@@ -147,6 +147,8 @@ import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
+import { outsideAccessHandlers } from './rpcOutsideAccess.js';
+import type { OutsideDoor } from './outsideMcp.js';
 import type { AutonomyService } from './autonomy.js';
 import { browserHandlers } from './rpcBrowser.js';
 import { loginHandlers } from './rpcLogins.js';
@@ -366,6 +368,11 @@ export interface RpcDeps {
    * harness that doesn't need it: nothing is remembered.
    */
   outsideAgentConsents?: ConsentStore;
+  /**
+   * The door apps outside Lobstack use an agent through (outsideMcp.ts).
+   * Absent in a test harness, or when it could not open: Settings says so.
+   */
+  outsideDoor?: OutsideDoor | null;
   /**
    * People with their own tokens, on a server several people use. Absent in a
    * test harness and on a daemon built before people existed.
@@ -656,6 +663,8 @@ export const handlers: HandlerMap = {
   ...folderHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,
+  /* Apps outside Lobstack using an agent: see rpcOutsideAccess.ts. */
+  ...outsideAccessHandlers,
 
   'system.auth': (_p, deps) => deps.runtime.auth(),
 

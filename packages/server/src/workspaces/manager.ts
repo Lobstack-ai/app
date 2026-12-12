@@ -240,6 +240,12 @@ export class WorkspaceManager {
     return this.handles.get(id);
   }
 
+  /** The open workspace this agent lives in, whichever is on screen (the outside-app door, outsideMcp.ts). */
+  findBot(botId: string): WorkspaceHandle | undefined {
+    for (const h of this.handles.values()) if (h.store.bots.get(botId)) return h;
+    return undefined;
+  }
+
   /** Every open workspace's store: install-wide figures (firstAnswer.ts). */
   stores(): Store[] {
     return [...this.handles.values()].map((h) => h.store);

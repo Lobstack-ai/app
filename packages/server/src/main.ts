@@ -1,5 +1,5 @@
 import { usePersonZoneFile } from './routines.js';
-import { OUTSIDE_AGENT_PREFIX, type Connector } from '@harness/core';
+import { OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type Connector } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
 import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
@@ -8,7 +8,8 @@ import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createRuntime, setConnectorResultFilter } from '@harness/runtime';
+import { OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
+import { OutsideDoor } from './outsideMcp.js';
 import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
@@ -237,6 +238,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   // Outside agents' remembered yeses are signed with this; the engine and Settings share it (outsideAgents.ts).
   const consentKey = await consentKeyOrEphemeral(vault, (message, err) => log().warn('daemon', message, { error: err instanceof Error ? err.message : String(err) }));
+  /* Where the outside-app door leaves each run's connection for the engine serving it. */
+  const outsideLinks = new OutsideLinkHub();
   const runtime = new RuntimeHost(
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
@@ -253,7 +256,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * its model picker: their sessions go to the ACP engine, everything else
      * to the engine above. See runtime acp.ts and multiplex.ts.
      */
-    [{ prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir, { protectedRoots: [config.dataDir], consentKey }) }],
+    [
+      { prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir, { protectedRoots: [config.dataDir], consentKey }) },
+      /* The other direction: an agent outside the app using one of ours (outsideMcp.ts). Its runs call no model. */
+      { prefix: OUTSIDE_APP_PREFIX, runtime: createOutsideAppRuntime({ hub: outsideLinks }) },
+    ],
   );
 
   runtime.webSearch = webSearchAccess(resolved);
@@ -695,6 +702,22 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
   });
 
+  /*
+   * "Use this agent from another app": a loopback door for agents outside the
+   * app (Claude Code, Codex, ...), keyed per agent. One that will not open is
+   * a Settings line, never a reason not to start.
+   */
+  let outsideDoor: OutsideDoor | null = null;
+  try {
+    outsideDoor = await OutsideDoor.open({
+      dir: join(config.dataDir, 'outside-apps'),
+      hub: outsideLinks,
+      find: (botId) => workspaces.findBot(botId) ?? null,
+    });
+  } catch (err) {
+    log().warn('daemon', 'the door for outside apps did not open; agents cannot be used from other apps this run', { err });
+  }
+
   const deps: RpcDeps = {
     account,
     mcpSignIn,
@@ -760,6 +783,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     userMemory,
     firstAnswer,
     outsideAgentConsents: outsideAgentConsents(config.sessionDir, consentKey),
+    outsideDoor,
   };
 
   /*
@@ -875,6 +899,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     stopMemorySampler();
     log().info('daemon', `${signal} — shutting down`);
     await server.close();
+    await outsideDoor?.close().catch(() => undefined);
     await new Promise<void>((done) => http.close(() => done()));
     // Every workspace, not the active one: they have all been running.
     mcpSignIn.stopAll();

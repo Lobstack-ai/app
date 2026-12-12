@@ -13,6 +13,11 @@ describe('parseJsonLoose', () => {
     const fenced = '```json\n{"title": "Q3 plan", "markdown": "# Plan"}\n```';
     expect(parseJsonLoose(fenced)).toEqual({ ok: true, value: { title: 'Q3 plan', markdown: '# Plan' }, repairs: ['fence'] });
     expect(parseJsonLoose('```\n{"a":1}')).toMatchObject({ ok: true, value: { a: 1 } });
+    expect(parseJsonLoose('```json\n{"a":1}\n\n  ```  ')).toMatchObject({ ok: true, value: { a: 1 } });
+    // A long run of newlines must not make the fence strip slow (CodeQL: polynomial regex).
+    const started = Date.now();
+    parseJsonLoose('```' + '\n'.repeat(200_000) + 'x');
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('drops trailing commas, but never one inside a string', () => {

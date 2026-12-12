@@ -125,53 +125,29 @@ function serverNameFor(): string {
   return `lobstack-${randomBytes(3).toString('hex')}`;
 }
 
-export class AcpToolHost {
-  readonly name = serverNameFor();
-  private readonly token = randomBytes(32).toString('hex');
-  private readonly sockets = new Set<Socket>();
+/**
+ * The gate itself, with no transport: list the tools, and run one call the way
+ * every engine runs one (check, ask when it must, run on a yes). Shared by the
+ * ACP tool host below and by the door an agent outside the app comes in
+ * through (outsideMcp.ts), so neither has a copy of the steps.
+ */
+export class ToolGate {
   private readonly args: ParsedArgsGate;
   private seq = 0;
 
   private constructor(
     private readonly session: ToolHostSession,
     private readonly pool: McpPool | null,
-    private readonly server: Server,
-    private readonly port: number,
-    private readonly dir: string,
+    /** Prefix for the ids of the calls this gate records, so two gates in one run never share one. */
+    private readonly idPrefix: string,
   ) {
     this.args = new ParsedArgsGate((name) => this.schemaOf(name));
   }
 
-  /** Start one for a session; null when it has no tools and no connectors to serve. */
-  static async open(session: ToolHostSession): Promise<AcpToolHost | null> {
-    const { spec } = session;
-    if (spec.localTools.length === 0 && spec.mcpServers.length === 0) return null;
-    const pool = spec.mcpServers.length ? await McpPool.connect(spec.mcpServers) : null;
-    const server = createServer();
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => resolve());
-    });
-    const address = server.address();
-    const port = typeof address === 'object' && address ? address.port : 0;
-    const dir = mkdtempSync(join(tmpdir(), 'lobstack-acp-tools-'));
-    writeFileSync(join(dir, 'bridge.cjs'), BRIDGE_SOURCE);
-    const host = new AcpToolHost(session, pool, server, port, dir);
-    server.on('connection', (s) => host.accept(s));
-    return host;
-  }
-
-  /** What `session/new` passes the agent. Run with this process's own Node (lesson 52). */
-  bridge(): BridgeServer {
-    return {
-      name: this.name,
-      command: process.execPath,
-      args: [join(this.dir, 'bridge.cjs')],
-      env: [
-        { name: 'ACP_TOOL_BRIDGE_PORT', value: String(this.port) },
-        { name: 'ACP_TOOL_BRIDGE_TOKEN', value: this.token },
-      ],
-    };
+  /** A gate for a session, its connectors started. */
+  static async open(session: ToolHostSession, idPrefix = 'lobstack'): Promise<ToolGate> {
+    const pool = session.spec.mcpServers.length ? await McpPool.connect(session.spec.mcpServers) : null;
+    return new ToolGate(session, pool, idPrefix);
   }
 
   /** The names the agent can call: ours by name, a connector's as `server__tool`. */
@@ -179,106 +155,17 @@ export class AcpToolHost {
     return [...this.session.spec.localTools.map((t) => t.name), ...(this.pool?.tools() ?? []).map((t) => t.wireName)];
   }
 
-  /**
-   * Whether an agent's own tool call is a call to one of our tools through this
-   * server. Exact spellings only (Claude Code's `mcp__<server>__<tool>`, and the
-   * plain separators others use), under this session's random server name, so a
-   * call this misses is merely asked about twice -- the safe direction.
-   */
-  isOurs(title: string | null | undefined, name: string | null | undefined): boolean {
-    const names = new Set(this.toolNames());
-    for (const raw of [title, name]) {
-      const v = (raw ?? '').trim();
-      if (!v) continue;
-      for (const sep of ['__', '/', '.', ':']) {
-        const prefixes = [`mcp__${this.name}${sep}`, `${this.name}${sep}`];
-        for (const p of prefixes) if (v.startsWith(p) && names.has(v.slice(p.length))) return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * `isOurs`, and the call's arguments fit that tool's schema: the title alone
-   * is the agent's (or the model's) words, so it is never enough by itself to
-   * say yes to the agent on our behalf (safety review).
-   */
-  isOursCall(title: string | null | undefined, name: string | null | undefined, rawInput: unknown): boolean {
-    if (!this.isOurs(title, name)) return false;
-    const tool = this.toolFrom(title) ?? this.toolFrom(name);
-    if (!tool) return false;
-    const schema = this.schemaOf(tool);
-    return schema !== undefined && argProblems(schema, rawInput ?? {}).length === 0;
-  }
-
-  private toolFrom(v: string | null | undefined): string | null {
-    const t = (v ?? '').trim();
-    for (const sep of ['__', '/', '.', ':']) {
-      for (const p of [`mcp__${this.name}${sep}`, `${this.name}${sep}`]) if (t.startsWith(p)) return t.slice(p.length);
-    }
-    return null;
-  }
-
   async close(): Promise<void> {
-    for (const s of this.sockets) s.destroy();
-    await new Promise<void>((resolve) => this.server.close(() => resolve()));
     await this.pool?.close().catch(() => undefined);
-    rmSync(this.dir, { recursive: true, force: true });
   }
 
-  /* ---------------- the socket ---------------- */
-
-  private accept(socket: Socket): void {
-    this.sockets.add(socket);
-    socket.setEncoding('utf8');
-    let authed = false;
-    let buf = '';
-    socket.on('close', () => this.sockets.delete(socket));
-    socket.on('error', () => socket.destroy());
-    socket.on('data', (d: string) => {
-      buf += d;
-      if (buf.length > 16 * 1024 * 1024) return socket.destroy();
-      let i: number;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i);
-        buf = buf.slice(i + 1);
-        if (!line.trim()) continue;
-        let msg: { id?: number; token?: string; op?: string; name?: string; arguments?: unknown };
-        try {
-          msg = JSON.parse(line) as typeof msg;
-        } catch {
-          return socket.destroy();
-        }
-        if (!authed) {
-          // The first line is the token, or nothing is served.
-          const given = Buffer.from(String(msg.token ?? ''));
-          const want = Buffer.from(this.token);
-          if (given.length !== want.length || !timingSafeEqual(given, want)) return socket.destroy();
-          authed = true;
-          continue;
-        }
-        void this.serve(msg).then((out) => {
-          if (!socket.destroyed) socket.write(`${JSON.stringify({ id: msg.id, ...out })}\n`);
-        });
-      }
-    });
-  }
-
-  private async serve(msg: { op?: string; name?: string; arguments?: unknown }): Promise<Record<string, unknown>> {
-    if (msg.op === 'list') return { tools: this.listTools() };
-    if (msg.op === 'call') return { result: await this.call(String(msg.name ?? ''), msg.arguments ?? {}) };
-    return { result: { content: [{ type: 'text', text: 'Unknown request.' }], isError: true } };
-  }
-
-  /* ---------------- tools ---------------- */
-
-  private schemaOf(name: string): unknown {
+  schemaOf(name: string): unknown {
     const local = this.session.spec.localTools.find((t) => t.name === name);
     if (local) return local.parameters ?? NO_PARAMETERS;
     return this.pool?.find(name)?.parameters;
   }
 
-  private listTools(): Array<Record<string, unknown>> {
+  listTools(): Array<Record<string, unknown>> {
     const local = this.session.spec.localTools.map((t) => ({
       name: t.name,
       description: t.description,
@@ -298,10 +185,10 @@ export class AcpToolHost {
    * One call, the way every engine runs one: check, ask when it must, run on a
    * yes. Never throws; whatever happens is a result the agent can read.
    */
-  async call(name: string, rawArgs: unknown): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
+  async call(name: string, rawArgs: unknown): Promise<GateResult> {
     const { spec, emit } = this.session;
-    const id = `lobstack_${++this.seq}`;
-    const text = (t: string, isError = false): { content: Array<{ type: 'text'; text: string }>; isError?: boolean } => ({
+    const id = `${this.idPrefix}_${++this.seq}`;
+    const text = (t: string, isError = false): GateResult => ({
       content: [{ type: 'text', text: t }],
       ...(isError ? { isError: true } : {}),
     });
@@ -403,4 +290,161 @@ export class AcpToolHost {
       return false;
     }
   }
+}
+
+/** What a call answers: MCP's `tools/call` result. */
+export interface GateResult {
+  content: Array<{ type: 'text'; text: string }>;
+  isError?: boolean;
+}
+
+export class AcpToolHost {
+  readonly name = serverNameFor();
+  private readonly token = randomBytes(32).toString('hex');
+  private readonly sockets = new Set<Socket>();
+
+  private constructor(
+    private readonly gate: ToolGate,
+    private readonly server: Server,
+    private readonly port: number,
+    private readonly dir: string,
+  ) {}
+
+  /** Start one for a session; null when it has no tools and no connectors to serve. */
+  static async open(session: ToolHostSession): Promise<AcpToolHost | null> {
+    const { spec } = session;
+    if (spec.localTools.length === 0 && spec.mcpServers.length === 0) return null;
+    const gate = await ToolGate.open(session);
+    const server = createServer();
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const dir = mkdtempSync(join(tmpdir(), 'lobstack-acp-tools-'));
+    writeFileSync(join(dir, 'bridge.cjs'), BRIDGE_SOURCE);
+    const host = new AcpToolHost(gate, server, port, dir);
+    server.on('connection', (s) => host.accept(s));
+    return host;
+  }
+
+  /** What `session/new` passes the agent. Run with this process's own Node (lesson 52). */
+  bridge(): BridgeServer {
+    return {
+      name: this.name,
+      command: process.execPath,
+      args: [join(this.dir, 'bridge.cjs')],
+      env: [
+        { name: 'ACP_TOOL_BRIDGE_PORT', value: String(this.port) },
+        { name: 'ACP_TOOL_BRIDGE_TOKEN', value: this.token },
+      ],
+    };
+  }
+
+  /** The names the agent can call: ours by name, a connector's as `server__tool`. */
+  toolNames(): string[] {
+    return this.gate.toolNames();
+  }
+
+  /**
+   * Whether an agent's own tool call is a call to one of our tools through this
+   * server. Exact spellings only (Claude Code's `mcp__<server>__<tool>`, and the
+   * plain separators others use), under this session's random server name, so a
+   * call this misses is merely asked about twice -- the safe direction.
+   */
+  isOurs(title: string | null | undefined, name: string | null | undefined): boolean {
+    const names = new Set(this.toolNames());
+    for (const raw of [title, name]) {
+      const v = (raw ?? '').trim();
+      if (!v) continue;
+      for (const sep of ['__', '/', '.', ':']) {
+        const prefixes = [`mcp__${this.name}${sep}`, `${this.name}${sep}`];
+        for (const p of prefixes) if (v.startsWith(p) && names.has(v.slice(p.length))) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * `isOurs`, and the call's arguments fit that tool's schema: the title alone
+   * is the agent's (or the model's) words, so it is never enough by itself to
+   * say yes to the agent on our behalf (safety review).
+   */
+  isOursCall(title: string | null | undefined, name: string | null | undefined, rawInput: unknown): boolean {
+    if (!this.isOurs(title, name)) return false;
+    const tool = this.toolFrom(title) ?? this.toolFrom(name);
+    if (!tool) return false;
+    const schema = this.gate.schemaOf(tool);
+    return schema !== undefined && argProblems(schema, rawInput ?? {}).length === 0;
+  }
+
+  private toolFrom(v: string | null | undefined): string | null {
+    const t = (v ?? '').trim();
+    for (const sep of ['__', '/', '.', ':']) {
+      for (const p of [`mcp__${this.name}${sep}`, `${this.name}${sep}`]) if (t.startsWith(p)) return t.slice(p.length);
+    }
+    return null;
+  }
+
+  async close(): Promise<void> {
+    for (const s of this.sockets) s.destroy();
+    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+    await this.gate.close();
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+
+  /** One call through the gate (see `ToolGate.call`). */
+  call(name: string, rawArgs: unknown): Promise<GateResult> {
+    return this.gate.call(name, rawArgs);
+  }
+
+  /* ---------------- the socket ---------------- */
+
+  private accept(socket: Socket): void {
+    this.sockets.add(socket);
+    socket.setEncoding('utf8');
+    let authed = false;
+    let buf = '';
+    socket.on('close', () => this.sockets.delete(socket));
+    socket.on('error', () => socket.destroy());
+    socket.on('data', (d: string) => {
+      buf += d;
+      if (buf.length > 16 * 1024 * 1024) return socket.destroy();
+      let i: number;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        if (!line.trim()) continue;
+        let msg: { id?: number; token?: string; op?: string; name?: string; arguments?: unknown };
+        try {
+          msg = JSON.parse(line) as typeof msg;
+        } catch {
+          return socket.destroy();
+        }
+        if (!authed) {
+          // The first line is the token, or nothing is served.
+          if (!sameSecret(String(msg.token ?? ''), this.token)) return socket.destroy();
+          authed = true;
+          continue;
+        }
+        void this.serve(msg).then((out) => {
+          if (!socket.destroyed) socket.write(`${JSON.stringify({ id: msg.id, ...out })}\n`);
+        });
+      }
+    });
+  }
+
+  private async serve(msg: { op?: string; name?: string; arguments?: unknown }): Promise<Record<string, unknown>> {
+    if (msg.op === 'list') return { tools: this.gate.listTools() };
+    if (msg.op === 'call') return { result: await this.gate.call(String(msg.name ?? ''), msg.arguments ?? {}) };
+    return { result: { content: [{ type: 'text', text: 'Unknown request.' }], isError: true } };
+  }
+}
+
+/** Two secrets compared in constant time; different lengths are simply different. */
+export function sameSecret(given: string, want: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
 }

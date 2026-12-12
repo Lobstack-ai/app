@@ -811,6 +811,30 @@ export interface FolderGrantRepo {
   covers(botId: Id, path: string): boolean;
 }
 
+/** One agent's door for apps outside Lobstack (migration 61, server outsideMcp.ts). */
+export interface OutsideAccessRow {
+  botId: Id;
+  /** SHA-256 of the key, hex; null when the door is off for this agent. */
+  keyHash: string | null;
+  keyHint: string | null;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+  lastClient: string | null;
+  /** Conversation ids per outside app name, oldest first. */
+  threads: Record<string, Id[]>;
+}
+
+export interface OutsideAccessRepo {
+  get(botId: Id): OutsideAccessRow | undefined;
+  /** A new key replaces the old one at once. */
+  setKey(botId: Id, keyHash: string, keyHint: string): OutsideAccessRow;
+  /** Off: the key stops working. What it did stays in Activity. */
+  revoke(botId: Id): OutsideAccessRow | undefined;
+  /** It came in: when, and as which app. */
+  touch(botId: Id, client: string): void;
+  setThreads(botId: Id, threads: Record<string, Id[]>): void;
+}
+
 export interface AutonomyGrantRepo {
   create(input: {
     botId: Id;
@@ -1353,6 +1377,8 @@ export interface Store {
   readonly trust: TrustRepo;
   readonly grants: AutonomyGrantRepo;
   readonly folderGrants: FolderGrantRepo;
+  /** Apps outside Lobstack using an agent (migration 61). See repos/outsideAccess.ts. */
+  readonly outsideAccess: OutsideAccessRepo;
   /** Install-to-first-answer's two moments (migration 54). */
   readonly milestones: MilestoneRepo;
   /** Account sync's local bookkeeping (migration 58). See repos/sync.ts. */
