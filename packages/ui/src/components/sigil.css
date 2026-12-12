@@ -128,13 +128,13 @@
    row already has a background change; this is what makes it feel connected
    to the thing you are pointing at rather than a decoration beside it. */
 @media (hover: hover) and (pointer: fine) {
-  .rail-row:hover .sigil,
+  .np-row:hover .sigil,
   .sel__opt:hover .sigil {
     transform: translateY(-1px);
   }
 
   /* Lob's head also tilts, a little, as if he looked up. */
-  .rail-row:hover .sigil--lob,
+  .np-row:hover .sigil--lob,
   .sel__opt:hover .sigil--lob,
   .avpick__choice:hover .sigil--lob,
   .identity__face:hover .sigil--lob {
@@ -143,9 +143,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rail-row:hover .sigil,
+  .np-row:hover .sigil,
   .sel__opt:hover .sigil,
-  .rail-row:hover .sigil--lob,
+  .np-row:hover .sigil--lob,
   .sel__opt:hover .sigil--lob,
   .avpick__choice:hover .sigil--lob,
   .identity__face:hover .sigil--lob {
@@ -227,6 +227,108 @@
 @media (prefers-reduced-motion: reduce) {
   .sigil__pip.pip--working,
   .sigil__pip.pip--needs_you {
+    animation: none;
+  }
+}
+
+/* Where the row or card already says the state in words or a mark of its
+   own (NavPanel, a team's cards), the face's dot stands down; the face still
+   moves (below). */
+.sigil--told .sigil__pip {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- */
+/* Lob's face moves                                                  */
+/* ---------------------------------------------------------------- */
+
+/*
+ * The head moves with its agent, driven by `data-lob` on the face
+ * (Sigil.tsx; `LobMascot` too): working, a slow breath -- a 4% swell and a
+ * slight lift; waiting on you, a small bob and tilt every few seconds and
+ * still in between; just finished (`done`, set for one beat by Sigil.tsx), a
+ * single squash-and-settle like a blink. Idle and stuck are still.
+ *
+ * Only the picture moves, never the box: the row does not shift and the
+ * presence dot stays where it is. It moves by the `scale`, `translate` and
+ * `rotate` properties, which compose with the size-dependent `transform`
+ * above rather than replace it, and are composited -- no layout, no paint --
+ * so a long list of working agents costs next to nothing. Lob's lift is in
+ * `--lob-u`, so a 20px head moves less than a 40px one.
+ */
+.sigil[data-lob='working'] .lob-img,
+.mascot[data-lob='working'] .lob-img {
+  animation: lob-breathe var(--loop-lob-breathe) var(--ease-move) infinite;
+}
+
+.sigil[data-lob='waiting'] .lob-img,
+.mascot[data-lob='waiting'] .lob-img {
+  animation: lob-nudge var(--loop-lob-nudge) var(--ease) infinite;
+}
+
+.sigil[data-lob='done'] .lob-img {
+  animation: lob-done var(--dur-lob-done) var(--ease) 1 both;
+}
+
+@keyframes lob-breathe {
+  0%,
+  100% {
+    scale: 1;
+    translate: 0 0;
+  }
+
+  50% {
+    scale: 1.04;
+    translate: 0 calc(var(--lob-u) * -0.8);
+  }
+}
+
+/* The movement is in the first sixth; the rest of the loop is still. */
+@keyframes lob-nudge {
+  0%,
+  16%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+
+  4% {
+    translate: 0 calc(var(--lob-u) * -1.6);
+    rotate: -4deg;
+  }
+
+  8% {
+    translate: 0 0;
+    rotate: 2deg;
+  }
+
+  12% {
+    translate: 0 calc(var(--lob-u) * -0.6);
+    rotate: 0deg;
+  }
+}
+
+@keyframes lob-done {
+  0%,
+  100% {
+    scale: 1;
+    translate: 0 0;
+  }
+
+  30% {
+    scale: 1.06 0.9;
+    translate: 0 calc(var(--lob-u) * 0.6);
+  }
+
+  60% {
+    scale: 0.98 1.03;
+    translate: 0 calc(var(--lob-u) * -0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sigil[data-lob] .lob-img,
+  .mascot[data-lob] .lob-img {
     animation: none;
   }
 }

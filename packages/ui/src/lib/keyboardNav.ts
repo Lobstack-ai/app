@@ -155,14 +155,16 @@ function composerEl(): HTMLTextAreaElement | null {
 }
 
 function railStop(): HTMLElement | null {
-  const rail = document.querySelector('nav.rail');
+  // The side navigation's rail first: its stop is where F6 lands (docs/design/dual-side-nav.md).
+  const rail = document.querySelector('.sidenav nav.rail');
   if (!visible(rail)) return null;
   return rail.querySelector<HTMLElement>('[data-rove][tabindex="0"]') ?? rail.querySelector<HTMLElement>('[data-rove]');
 }
 
 function regionOf(el: Element | null): Region | null {
   if (!el || el === document.body) return null;
-  if (el.closest('nav.rail')) return 'rail';
+  // The rail and the panel beside it are one region.
+  if (el.closest('.sidenav')) return 'rail';
   if (el.matches('textarea.composer__input') || el.closest('.composer')) return 'composer';
   if (el.closest(`#${CONTENT_ID}`)) return 'main';
   return null;

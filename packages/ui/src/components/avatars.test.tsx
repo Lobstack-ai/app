@@ -8,7 +8,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { LOB_STATE_IMAGES, LobMascot, faceImage } from './avatars.js';
-import { BotSigil, monogram } from './Sigil.js';
+import { BotSigil, DONE_MS, monogram, settles } from './Sigil.js';
 import { AvatarPicker } from './AvatarPicker.js';
 
 const here = (f: string): string => fileURLToPath(new URL(f, import.meta.url));
@@ -230,5 +230,65 @@ describe('the picture picker', () => {
     expect(html).not.toContain('/avatars/');
     expect(html).toContain('sigil--outside');
     expect(html).toContain('Upload');
+  });
+});
+
+describe('Lob’s face moves with its agent', () => {
+  const sigil = css('./sigil.css');
+  const tokens = css('../styles/tokens.css');
+  const rule = (sel: string): string => {
+    const i = sigil.indexOf(sel);
+    expect(i, sel).toBeGreaterThan(-1);
+    return sigil.slice(i, sigil.indexOf('}', i));
+  };
+
+  it('breathes while working, nudges while waiting, settles once when done, from data-lob', () => {
+    expect(rule(".sigil[data-lob='working'] .lob-img")).toMatch(/animation: lob-breathe var\(--loop-lob-breathe\) [^;]* infinite/);
+    expect(rule(".sigil[data-lob='waiting'] .lob-img")).toMatch(/animation: lob-nudge var\(--loop-lob-nudge\) [^;]* infinite/);
+    // Once, not a loop.
+    const done = rule(".sigil[data-lob='done'] .lob-img");
+    expect(done).toContain('animation: lob-done var(--dur-lob-done)');
+    expect(done).not.toContain('infinite');
+    // Idle and stuck are still: no rule moves them.
+    expect(sigil).not.toMatch(/data-lob='(stuck|idle)'\][^{]*\{[^}]*animation/);
+  });
+
+  it('moves only the picture, by transform alone, so nothing is laid out or painted again', () => {
+    const frames = [...sigil.matchAll(/@keyframes (lob-[\w-]+)\s*\{([\s\S]*?)\n\}/g)];
+    expect(frames.map((m) => m[1]).sort()).toEqual(['lob-breathe', 'lob-done', 'lob-nudge']);
+    for (const [, name, body] of frames) {
+      const props = new Set([...body!.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]));
+      for (const p of props) expect(['scale', 'translate', 'rotate', 'opacity'], `${name}: ${p}`).toContain(p);
+    }
+    // The breath is 4% at most.
+    expect(sigil).toMatch(/scale: 1\.04;/);
+  });
+
+  it('is still for someone who asked for less motion', () => {
+    const i = sigil.lastIndexOf('@media (prefers-reduced-motion: reduce)', sigil.indexOf('@keyframes lob-done') + 400);
+    expect(sigil.slice(i, sigil.indexOf('}', sigil.indexOf('{', i) + 1) + 1)).toMatch(/\.sigil\[data-lob\] \.lob-img,\s*\.mascot\[data-lob\] \.lob-img \{\s*animation: none;/);
+  });
+
+  it('takes its pace from tokens, and the settle matches the component', () => {
+    expect(tokens).toMatch(/--loop-lob-breathe: 2\.4s;/);
+    expect(tokens).toMatch(/--loop-lob-nudge: \d+(\.\d+)?s;/);
+    expect(tokens).toContain(`--dur-lob-done: ${DONE_MS}ms;`);
+  });
+
+  it('settles only when work it was doing ends', () => {
+    expect(settles('working', null)).toBe(true);
+    expect(settles('waiting', null)).toBe(true);
+    // A face that was at rest, or stuck, has nothing to settle from.
+    expect(settles(null, null)).toBe(false);
+    expect(settles('stuck', null)).toBe(false);
+    // Still going, or now stuck: not done.
+    expect(settles('working', 'waiting')).toBe(false);
+    expect(settles('working', 'stuck')).toBe(false);
+  });
+
+  it('a face rendered at rest carries no state to move by', () => {
+    const html = renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" size={20} />);
+    expect(html).not.toContain('data-lob');
+    expect(renderToStaticMarkup(<BotSigil id="bot_a" name="Ada" size={20} state="working" />)).toContain('data-lob="working"');
   });
 });

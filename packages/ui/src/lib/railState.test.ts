@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { RailState, bandFor, readRailCollapsed, writeRailCollapsed } from './railState.js';
+import {
+  RailState,
+  bandFor,
+  clampWidth,
+  destForView,
+  navBandFor,
+  nextDest,
+  panelShows,
+  readPrefs,
+  PANEL_DEFAULT,
+} from './railState.js';
 
 /** The test runner has no DOM, so no localStorage: a Map stands in for it. */
 function fakeStorage(): Storage {
@@ -27,68 +37,94 @@ afterEach(() => {
   g.localStorage = saved;
 });
 
-describe('the rail’s width bands', () => {
-  it('splits at 760 and 1100', () => {
-    expect(bandFor(390)).toBe('phone');
-    expect(bandFor(760)).toBe('phone');
-    expect(bandFor(761)).toBe('mid');
-    expect(bandFor(1000)).toBe('mid');
-    expect(bandFor(1100)).toBe('mid');
-    expect(bandFor(1101)).toBe('wide');
-    expect(bandFor(1440)).toBe('wide');
+describe('the side navigation’s width bands (docs/design/dual-side-nav.md)', () => {
+  it('splits at 760 and 1000', () => {
+    expect(navBandFor(390)).toBe('phone');
+    expect(navBandFor(760)).toBe('phone');
+    expect(navBandFor(761)).toBe('narrow');
+    expect(navBandFor(980)).toBe('narrow');
+    expect(navBandFor(999)).toBe('narrow');
+    expect(navBandFor(1000)).toBe('wide');
+    expect(navBandFor(1440)).toBe('wide');
   });
 
-  it('starts collapsed between 761 and 1100, expanded above, and never collapses on a phone', () => {
-    expect(new RailState(1000).getSnapshot()).toEqual({ band: 'mid', collapsed: true });
-    expect(new RailState(1280).getSnapshot()).toEqual({ band: 'wide', collapsed: false });
-    expect(new RailState(700).getSnapshot()).toEqual({ band: 'phone', collapsed: false });
+  it('leaves the canvas’s own bands where they were', () => {
+    expect(bandFor(760)).toBe('phone');
+    expect(bandFor(1100)).toBe('mid');
+    expect(bandFor(1101)).toBe('wide');
+  });
+
+  it('opens with the panel on a wide window, hidden on a narrow one, and never hidden on a phone', () => {
+    expect(new RailState(1280).getSnapshot()).toMatchObject({ band: 'wide', collapsed: false, width: PANEL_DEFAULT, labels: true });
+    expect(new RailState(980).getSnapshot()).toMatchObject({ band: 'narrow', collapsed: true });
+    expect(new RailState(700).getSnapshot()).toMatchObject({ band: 'phone', collapsed: false });
   });
 });
 
-describe('collapse, remembered per device', () => {
-  it('persists a toggle and restores it on the next launch', () => {
+describe('collapse, width and labels, remembered', () => {
+  it('persists a toggle on a wide window and restores it on the next launch', () => {
     const first = new RailState(1280);
     first.toggle();
     expect(first.getSnapshot().collapsed).toBe(true);
-    // A new window on the same device.
     expect(new RailState(1280).getSnapshot().collapsed).toBe(true);
     new RailState(1280).toggle();
     expect(new RailState(1280).getSnapshot().collapsed).toBe(false);
   });
 
-  /*
-   * Expanding at a middle width is remembered for the middle width -- and only
-   * there. It does not follow you to a wide window, and a choice made wide
-   * does not undo the middle band's collapsed default.
-   */
-  it('keeps an explicit expand at a middle width, separately from the wide choice', () => {
-    const mid = new RailState(1000);
-    mid.toggle();
-    expect(mid.getSnapshot()).toEqual({ band: 'mid', collapsed: false });
-    expect(new RailState(1000).getSnapshot().collapsed).toBe(false);
+  it('shows the panel on a narrow window for this session only', () => {
+    const narrow = new RailState(980);
+    narrow.toggle();
+    expect(narrow.getSnapshot().collapsed).toBe(false);
+    // Not remembered: the next narrow window starts hidden again, and the wide choice is untouched.
+    expect(new RailState(980).getSnapshot().collapsed).toBe(true);
     expect(new RailState(1280).getSnapshot().collapsed).toBe(false);
-
-    writeRailCollapsed('wide', true);
-    expect(readRailCollapsed('wide')).toBe(true);
-    expect(readRailCollapsed('mid')).toBe(false);
   });
 
-  it('applies the new band’s choice when the window crosses a boundary', () => {
+  it('brings each band’s own state when the window crosses a boundary', () => {
     const rail = new RailState(1280);
-    expect(rail.getSnapshot().collapsed).toBe(false);
-    rail.resize(1000);
-    expect(rail.getSnapshot()).toEqual({ band: 'mid', collapsed: true });
+    rail.resize(980);
+    expect(rail.getSnapshot()).toMatchObject({ band: 'narrow', collapsed: true });
     rail.resize(700);
-    expect(rail.getSnapshot()).toEqual({ band: 'phone', collapsed: false });
+    expect(rail.getSnapshot()).toMatchObject({ band: 'phone', collapsed: false });
     rail.resize(1400);
-    expect(rail.getSnapshot()).toEqual({ band: 'wide', collapsed: false });
+    expect(rail.getSnapshot()).toMatchObject({ band: 'wide', collapsed: false });
   });
 
-  it('does nothing on a phone, where the rail is a slide-over', () => {
+  it('does nothing on a phone, where rail and panel are one slide-over', () => {
     const rail = new RailState(390);
     rail.toggle();
     expect(rail.getSnapshot().collapsed).toBe(false);
     expect(g.localStorage!.length).toBe(0);
+  });
+
+  it('keeps the panel between 200 and 360px, and remembers it when let go', () => {
+    expect(clampWidth(100)).toBe(200);
+    expect(clampWidth(500)).toBe(360);
+    expect(clampWidth(Number.NaN)).toBe(PANEL_DEFAULT);
+    const rail = new RailState(1280);
+    rail.setWidth(300);
+    expect(rail.getSnapshot().width).toBe(300);
+    expect(new RailState(1280).getSnapshot().width).toBe(PANEL_DEFAULT);
+    rail.setWidth(312, true);
+    expect(new RailState(1280).getSnapshot().width).toBe(312);
+  });
+
+  it('remembers the rail’s labels off', () => {
+    new RailState(1280).setLabels(false);
+    expect(new RailState(1280).getSnapshot().labels).toBe(false);
+  });
+
+  it('keeps one layout per person once the account is known', () => {
+    const rail = new RailState(1280);
+    rail.setUser('u_ann');
+    rail.toggle();
+    expect(rail.getSnapshot().collapsed).toBe(true);
+    // Somebody else on this computer starts from the device's choice, not Ann's.
+    rail.setUser('u_bo');
+    expect(rail.getSnapshot().collapsed).toBe(false);
+    rail.setUser('u_ann');
+    expect(rail.getSnapshot().collapsed).toBe(true);
+    expect(readPrefs(null).collapsed).toBe(false);
   });
 
   it('survives storage that throws, as a private window’s does', () => {
@@ -101,15 +137,78 @@ describe('collapse, remembered per device', () => {
         throw new Error('denied');
       },
     };
-    const rail = new RailState(1000);
-    expect(rail.getSnapshot().collapsed).toBe(true);
-    expect(() => rail.toggle()).not.toThrow();
+    const rail = new RailState(1280);
     expect(rail.getSnapshot().collapsed).toBe(false);
+    expect(() => rail.toggle()).not.toThrow();
+    expect(rail.getSnapshot().collapsed).toBe(true);
   });
 
   it('ignores a stored value it does not recognise', () => {
-    g.localStorage!.setItem('harness.rail', 'not json');
-    expect(readRailCollapsed('mid')).toBe(true);
-    expect(readRailCollapsed('wide')).toBe(false);
+    g.localStorage!.setItem('harness.nav', 'not json');
+    expect(readPrefs()).toEqual({ collapsed: false, width: PANEL_DEFAULT, labels: true });
+  });
+});
+
+describe('moving from the old sidebar setting', () => {
+  it('turns the old icon rail into the rail alone, once', () => {
+    g.localStorage!.setItem('harness.rail', JSON.stringify({ mid: 'expanded', wide: 'collapsed' }));
+    expect(new RailState(1280).getSnapshot().collapsed).toBe(true);
+    expect(g.localStorage!.getItem('harness.rail')).toBeNull();
+    expect(JSON.parse(g.localStorage!.getItem('harness.nav')!)).toMatchObject({ collapsed: true });
+  });
+
+  it('turns the old full sidebar into rail and panel', () => {
+    g.localStorage!.setItem('harness.rail', JSON.stringify({ wide: 'expanded' }));
+    expect(new RailState(1280).getSnapshot().collapsed).toBe(false);
+  });
+
+  it('drops the old middle-width choice: narrow windows open with the panel hidden', () => {
+    g.localStorage!.setItem('harness.rail', JSON.stringify({ mid: 'expanded' }));
+    expect(new RailState(980).getSnapshot().collapsed).toBe(true);
+    expect(new RailState(1280).getSnapshot().collapsed).toBe(false);
+  });
+});
+
+describe('which panel shows', () => {
+  it('maps every page to its rail place', () => {
+    expect(destForView('home', false)).toBe('home');
+    expect(destForView('approvals', false)).toBe('approvals');
+    expect(destForView('library', false)).toBe('library');
+    expect(destForView('routines', false)).toBe('automations');
+    expect(destForView('triggers', false)).toBe('automations');
+    for (const k of ['runs', 'run', 'jobs', 'spend', 'performance', 'tables']) expect(destForView(k, false)).toBe('activity');
+    expect(destForView('apps', false)).toBe('apps');
+    expect(destForView('channel', false)).toBe('teams');
+    expect(destForView('thread', true)).toBe('teams');
+    expect(destForView('thread', false)).toBe('agents');
+    expect(destForView('first_bot', false)).toBe('agents');
+    expect(destForView('settings', false)).toBeNull();
+  });
+
+  it('follows the page, but keeps Home or Approvals when a conversation is opened from them', () => {
+    expect(nextDest('agents', 'library', false)).toBe('library');
+    expect(nextDest('home', 'thread', false)).toBe('home');
+    expect(nextDest('approvals', 'thread', true)).toBe('approvals');
+    expect(nextDest('library', 'thread', false)).toBe('agents');
+    expect(nextDest('teams', 'settings', false)).toBe('teams');
+  });
+
+  it('peeks only while collapsed, and a pick moves the panel', () => {
+    const rail = new RailState(1280);
+    rail.peekAt('agents');
+    expect(rail.getSnapshot().peek).toBeNull();
+    rail.choose('teams');
+    expect(panelShows(rail.getSnapshot(), 'teams')).toBe(true);
+    rail.toggle();
+    expect(panelShows(rail.getSnapshot(), 'teams')).toBe(false);
+    rail.peekAt('activity');
+    expect(rail.getSnapshot()).toMatchObject({ peek: 'activity', dest: 'activity' });
+    expect(panelShows(rail.getSnapshot(), 'activity')).toBe(true);
+    rail.peekAt(null);
+    expect(rail.getSnapshot().peek).toBeNull();
+    // Showing the panel again ends any peek.
+    rail.peekAt('home');
+    rail.toggle();
+    expect(rail.getSnapshot()).toMatchObject({ collapsed: false, peek: null });
   });
 });

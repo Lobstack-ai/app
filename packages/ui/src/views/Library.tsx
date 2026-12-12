@@ -14,6 +14,7 @@ import { Skeleton } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
 import { KindGlyph, exportLabels, fileKind, kindWord, plainName, type FileKind } from './libraryKinds.js';
+import { LIBRARY_KINDS, libraryFilter, useLibraryFilter, type LibraryKind } from '../lib/libraryFilter.js';
 import './views.css';
 import './library.css';
 
@@ -32,12 +33,8 @@ import './library.css';
 
 type Kind = NonNullable<MethodParams['artifact.list']['kind']>;
 
-const KINDS: Array<[Kind, string]> = [
-  ['documents', 'Documents'],
-  ['apps', 'Apps'],
-  ['files', 'Other files'],
-  ['all', 'Everything'],
-];
+// The same list the side panel's Library section shows (lib/libraryFilter.ts).
+const KINDS: ReadonlyArray<[Kind, string]> = LIBRARY_KINDS;
 
 export function entryTarget(e: LibraryEntry): ViewerTarget {
   return { ...artifactTarget(e.artifact), versions: e.versions.map(artifactTarget) };
@@ -187,10 +184,12 @@ function LibrarySkeleton(): JSX.Element {
 export function Library(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const [kind, setKind] = useState<Kind>('documents');
+  // Set here or from the side panel's Library list; one choice, lit in both.
+  const { kind, botId } = useLibraryFilter();
+  const setKind = (k: Kind): void => libraryFilter.set({ kind: k as LibraryKind });
+  const setBotId = (id: string): void => libraryFilter.set({ botId: id });
   const kindSeg = useSlidingIndicator<HTMLDivElement>(kind);
   const [query, setQuery] = useState('');
-  const [botId, setBotId] = useState('');
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
   const [threadId, setThreadId] = useState('');
   /* Conversations seen in any listing so far, for the filter: the list of

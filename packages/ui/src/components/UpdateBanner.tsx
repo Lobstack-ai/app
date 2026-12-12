@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { checkForUpdate, runUpdate, type UpdateState } from '../lib/platform.js';
 import { Cross, Spinner } from './Icon.js';
 import { UpdateReportLink } from './ReportDialog.js';
@@ -65,6 +65,29 @@ export function rememberDismissal(version: string): void {
   }
 }
 
+/*
+ * The version waiting, for the rail's Updates item (docs/design/dual-side-nav.md):
+ * set while this banner has one to offer, cleared when it is answered.
+ */
+let waiting: string | null = null;
+const waitingSubs = new Set<() => void>();
+export const updateNotice = {
+  get: (): string | null => waiting,
+  set(version: string | null): void {
+    if (version === waiting) return;
+    waiting = version;
+    for (const fn of waitingSubs) fn();
+  },
+  subscribe(fn: () => void): () => void {
+    waitingSubs.add(fn);
+    return () => waitingSubs.delete(fn);
+  },
+};
+
+export function useUpdateNotice(): string | null {
+  return useSyncExternalStore(updateNotice.subscribe, updateNotice.get, updateNotice.get);
+}
+
 export function UpdateBanner(): JSX.Element | null {
   const [found, setFound] = useState<{ version: string; notes?: string } | null>(null);
   const [state, setState] = useState<UpdateState>({ kind: 'idle' });
@@ -74,6 +97,7 @@ export function UpdateBanner(): JSX.Element | null {
     const look = async (): Promise<void> => {
       const update = await checkForUpdate();
       if (!live || !update) return;
+      updateNotice.set(update.version);
       /* Answered already, for this exact version. */
       if (dismissedVersion() === update.version) return;
       setFound(update);
@@ -89,6 +113,7 @@ export function UpdateBanner(): JSX.Element | null {
 
   const later = useCallback(() => {
     if (found) rememberDismissal(found.version);
+    // The banner goes; the rail's quiet Updates dot stays until it is installed.
     setFound(null);
   }, [found]);
 

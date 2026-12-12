@@ -1,30 +1,47 @@
 import { CHANNEL_TEAM_DEFAULTS } from '@harness/core';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Bot, BotPresence, Channel } from '@harness/core';
+import type { Approval, Bot, BotPresence, Channel } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { readFileSync } from 'node:fs';
 import { unread } from '../lib/unread.js';
 import { nearestScroll, PresencePip, Rail } from './Rail.js';
+import { NavPanel } from './NavPanel.js';
+import { railState, type NavDest } from '../lib/railState.js';
 
 /**
  * Rendered, not mounted -- the same trick ProviderPanel.test.tsx uses, and for
  * the same reason: this package has no DOM, and the properties worth asserting
  * here are all in the markup.
+ *
+ * The side navigation (docs/design/dual-side-nav.md): the agent and team
+ * lists live in the panel now, so `render` draws the whole navigation with
+ * the panel on `dest` -- Agents unless a test says otherwise; Teams for the
+ * channel tests.
  */
-function render(channels: Channel[], bots: Bot[] = [], reposLoaded = true, presence: Record<string, BotPresence> = {}): string {
+function render(
+  channels: Channel[],
+  bots: Bot[] = [],
+  reposLoaded = true,
+  presence: Record<string, BotPresence> = {},
+  dest: NavDest = channels.length > 0 || bots.length === 0 ? 'teams' : 'agents',
+): string {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
   store.set({ ready: true, status: 'open', channels, bots, repos: [], reposLoaded, presence });
+  railState.choose(dest);
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
       <Rail />
     </RuntimeProvider>,
   );
 }
+
+const agents = (bots: Bot[], presence: Record<string, BotPresence> = {}, reposLoaded = true): string =>
+  render([], bots, reposLoaded, presence, 'agents');
 
 function channel(patch: Partial<Channel> = {}): Channel {
   return {
@@ -183,12 +200,12 @@ describe('an agent at work, in the rail', () => {
     expect(waiting).toMatch(/class="sigil sigil--lob is-compact sigil--told"/);
     const working = render([], [bot()], true, at('working'));
     expect(working).toContain('rail-working');
-    // Only while the name shows: on the narrow rail the face says it again (rail.css).
-    expect(working).toMatch(/class="sigil sigil--lob is-compact sigil--told sigil--told-wide"/);
+    // The name always shows in the panel, so the working mark beside it is enough.
+    expect(working).toMatch(/class="sigil sigil--lob is-compact sigil--told"/);
     const stuck = render([], [bot()], true, at('stuck'));
     expect(stuck).not.toContain('sigil--told');
-    const rail = readFileSync(new URL('./rail.css', import.meta.url), 'utf8');
-    expect(rail).toContain('.rail:not(.is-collapsed) .rail-row .sigil--told-wide .sigil__pip');
+    const sigil = readFileSync(new URL('./sigil.css', import.meta.url), 'utf8');
+    expect(sigil).toMatch(/\.sigil--told \.sigil__pip \{\s*display: none;/);
   });
 });
 
@@ -200,7 +217,7 @@ describe('sidebar states (UX 18)', () => {
 
   it('working: a small mark beside the name, said in words', () => {
     const html = render([], [bot()], true, at('working'));
-    const label = html.slice(html.indexOf('rail-row__label'), html.indexOf('rail-row__label') + 400);
+    const label = html.slice(html.indexOf('np-row__label'), html.indexOf('np-row__label') + 400);
     expect(label).toContain('Repo Watcher');
     expect(label).toContain('class="rail-working" role="img" aria-label="Working"');
   });
@@ -218,12 +235,15 @@ describe('sidebar states (UX 18)', () => {
     const actions = new Actions(store, transport);
     store.set({ ready: true, status: 'open', bots: [bot()], repos: [], reposLoaded: true, activeWorkspaceId: 'ws_t' });
     unread.mark('ws_t', 'bot_repo');
+    railState.choose('agents');
     const html = renderToStaticMarkup(
       <RuntimeProvider runtime={{ store, actions, transport }}>
         <Rail />
       </RuntimeProvider>,
     );
-    expect(html).toContain('class="rail-row__name is-unread">Repo Watcher<');
+    expect(html).toContain('class="np-row__name is-unread">Repo Watcher<');
+    // And the rail's Agents place says something is unread, in words too.
+    expect(html).toContain('aria-label="Agents, unread replies"');
     expect(html).toContain(', unread');
     unread.reset();
   });
@@ -231,10 +251,13 @@ describe('sidebar states (UX 18)', () => {
 
 describe('the needs-you count stays neutral (UX 18)', () => {
   const css = readFileSync(new URL('./rail.css', import.meta.url), 'utf8');
-  it('is ink on paper, never the gold of a yes', () => {
+  it('is a soft neutral pill, never the gold of a yes, the red of an error or the amber of a warning', () => {
     const rule = css.slice(css.indexOf('.badge--needs {'), css.indexOf('}', css.indexOf('.badge--needs {')));
-    expect(rule).toContain('background: var(--text)');
-    expect(rule).not.toMatch(/gold|#d9b779|--yes|--success/i);
+    // A faint tint of the text, not a solid block of ink.
+    expect(rule).toMatch(/background: color-mix\(in srgb, var\(--text\) \d+%, transparent\)/);
+    expect(rule).not.toContain('background: var(--text)');
+    expect(rule).toContain('color: var(--text-muted)');
+    expect(rule).not.toMatch(/gold|#d9b779|--yes|--success|--danger|--error|--warn|amber/i);
   });
 
   it('the working mark is still under reduced motion', () => {
@@ -284,13 +307,16 @@ describe('which row is lit', () => {
       attachments: [],
     });
     store.set({ view: { kind: 'thread', threadId: 'th_1' } });
-    const html = renderToStaticMarkup(
-      <RuntimeProvider runtime={{ store, actions, transport }}>
-        <Rail />
-      </RuntimeProvider>,
-    );
-    expect(html.match(/aria-current="true"/g)).toHaveLength(1);
-    expect(html).toMatch(/aria-current="true"[^>]*>(?:(?!<\/button>).)*eng/s);
+    const panel = (dest: NavDest): string =>
+      renderToStaticMarkup(
+        <RuntimeProvider runtime={{ store, actions, transport }}>
+          <NavPanel dest={dest} />
+        </RuntimeProvider>,
+      );
+    expect(panel('agents')).not.toContain('aria-current="true"');
+    const teams = panel('teams');
+    expect(teams.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(teams).toMatch(/aria-current="true"[^>]*>(?:(?!<\/button>).)*eng/s);
   });
 });
 
@@ -317,72 +343,155 @@ describe('an agent with nothing on (UX 14)', () => {
   });
 });
 
-describe('the sidebar is one Tab stop (UX 22)', () => {
+describe('one Tab stop per column (UX 22)', () => {
   const stops = (html: string): string[] => [...html.matchAll(/data-rove="([^"]+)" tabindex="0"/g)].map((m) => m[1]!);
+  const railPart = (html: string): string => html.slice(html.indexOf('class="rail"'), html.indexOf('class="navpanel'));
+  const panelPart = (html: string): string => html.slice(html.indexOf('class="navpanel'));
 
-  it('every row is reached by the arrow keys, and only one is a Tab stop', () => {
-    const html = render([channel()], [bot(), bot({ id: 'bot_ledger', name: 'Ledger' })]);
+  it('the rail: eight places and Settings, one of them the stop', () => {
+    const html = railPart(render([channel()], [bot(), bot({ id: 'bot_ledger', name: 'Ledger' })], true, {}, 'home'));
     const rows = [...html.matchAll(/data-rove="([^"]+)"/g)].map((m) => m[1]);
-    expect(rows).toEqual([
-      'home',
-      'approvals',
-      'library',
-      'add:agents',
-      'bot:bot_repo',
-      'bot:bot_ledger',
-      'add:teams',
-      'channel:ch_eng',
-      'apps',
-      'room:automations',
-      'room:activity',
-      'settings',
-    ]);
-    expect(stops(html)).toHaveLength(1);
-    expect(html.match(/data-rove="[^"]+" tabindex="-1"/g)).toHaveLength(rows.length - 1);
+    expect(rows).toEqual(['home', 'approvals', 'agents', 'teams', 'library', 'automations', 'activity', 'apps', 'settings']);
+    expect(stops(html)).toEqual(['home']);
   });
 
-  it('the stop is the row for where you are', () => {
-    expect(stops(render([], [bot()]))).toEqual(['home']);
+  it('the panel: every row reached by the arrow keys, the open one the stop', () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    store.set({ ready: true, status: 'open', channels: [channel()], bots: [bot()], repos: [], reposLoaded: true, view: { kind: 'channel', channelId: 'ch_eng' } });
+    railState.choose('teams');
+    const html = panelPart(
+      renderToStaticMarkup(
+        <RuntimeProvider runtime={{ store, actions, transport }}>
+          <Rail />
+        </RuntimeProvider>,
+      ),
+    );
+    const rows = [...html.matchAll(/data-rove="([^"]+)"/g)].map((m) => m[1]);
+    expect(rows).toEqual(['channel:ch_eng', 'add:teams']);
+    expect(stops(html)).toEqual(['channel:ch_eng']);
+  });
+
+  it('the rail’s stop is where you are', () => {
     const store = new Store();
     const transport = new FixtureTransport();
     const actions = new Actions(store, transport);
     store.set({ ready: true, status: 'open', channels: [], bots: [bot()], repos: [], reposLoaded: true, view: { kind: 'approvals' } });
+    railState.choose('approvals');
     const html = renderToStaticMarkup(
       <RuntimeProvider runtime={{ store, actions, transport }}>
         <Rail />
       </RuntimeProvider>,
     );
-    expect(stops(html)).toEqual(['approvals']);
+    expect(stops(railPart(html))).toEqual(['approvals']);
   });
 
   it('an empty list’s way in is a row like the others', () => {
-    const html = render([], []);
-    expect(html).toContain('data-rove="empty:agents"');
-    expect(html).toContain('data-rove="empty:teams"');
-    expect(stops(html)).toEqual(['home']);
+    expect(agents([])).toContain('data-rove="empty:agents"');
+    expect(render([], [], true, {}, 'teams')).toContain('data-rove="empty:teams"');
   });
 });
 
-/* UX sweep A-30 to A-32: the narrow rail, told apart without colour. */
-describe('the narrow rail', () => {
+describe('the rail', () => {
   const at = (state: BotPresence['state'], pendingApprovals = 0, budgetPaused = false): Record<string, BotPresence> => ({
     bot_repo: { botId: 'bot_repo', state, pendingApprovals, activeRuns: 1, spendMtdUsd: 0, budgetPaused },
   });
 
-  it("gives an agent its two letters, and a team its own tile instead of the same #", () => {
-    const html = render([channel({ name: '#sales-ops' })], [bot()]);
-    expect(html).toContain('class="rail-initials" aria-hidden="true">RW<');
-    expect(html).toContain('class="rail-tile" aria-hidden="true">SO<');
+  it('names every place for a screen reader and lights the one the panel shows', () => {
+    const html = render([], [bot()], true, {}, 'library');
+    for (const name of ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Activity', 'Apps &amp; Skills', 'Settings']) {
+      expect(html, name).toContain(`aria-label="${name}"`);
+    }
+    expect(html).toMatch(/class="rail-item is-active"[^>]*aria-label="Library"/);
+    expect(html.match(/class="rail-item is-active"/g)).toHaveLength(1);
+  });
+
+  it('Agents and Teams say whether their panel is showing', () => {
+    const html = render([], [bot()], true, {}, 'agents');
+    expect(html).toMatch(/aria-label="Agents" aria-expanded="true"/);
+    expect(html).toMatch(/aria-label="Teams" aria-expanded="false"/);
+  });
+
+  it('carries the approvals count on its icon, in ink, and in words', () => {
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    const asks = ['a1', 'a2', 'a3'].map((id) => ({ id, botId: 'bot_repo', threadId: 'th_1' }) as unknown as Approval);
+    store.set({ ready: true, status: 'open', bots: [bot()], repos: [], reposLoaded: true, presence: at('needs_you', 3), pendingApprovals: asks });
+    railState.choose('home');
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <Rail />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('aria-label="Approvals, 3 pending"');
+    expect(html).toContain('class="rail-count" aria-hidden="true">3<');
+    const css = readFileSync(new URL('./rail.css', import.meta.url), 'utf8');
+    const rule = css.slice(css.indexOf('.rail-count {'), css.indexOf('}', css.indexOf('.rail-count {')));
+    // Soft but opaque (it sits over the icon), the number in the full ink.
+    expect(rule).toMatch(/background: color-mix\(in srgb, var\(--text\) \d+%, var\(--bg-rail\)\)/);
+    expect(rule).toContain('color: var(--text);');
+    expect(rule).not.toMatch(/gold|#d9b779|--yes|--success|--danger|--error|--warn|amber/i);
   });
 
   it("an agent's count is its approvals only, so the counts add up to Approvals'", () => {
     // Stuck and paused over budget: waiting on you, but not an approval.
-    const stuck = render([], [bot()], true, at('stuck', 0, true));
+    const stuck = agents([bot()], at('stuck', 0, true));
     expect(stuck).not.toContain('badge--needs');
     expect(stuck).not.toContain('rail-count');
-    const asks = render([], [bot()], true, at('needs_you', 3, true));
+    const asks = agents([bot()], at('needs_you', 3, true));
     expect(asks).toContain('title="3 waiting on you">3<');
-    expect(asks).toContain('class="rail-count" aria-hidden="true">3<');
+  });
+
+  it('collapsed: the rail alone, no panel', () => {
+    railState.toggle();
+    try {
+      const html = render([], [bot()], true, {}, 'agents');
+      expect(html).toContain('class="sidenav is-collapsed"');
+      expect(html).not.toContain('class="navpanel');
+      expect(html).toMatch(/aria-label="Agents" aria-expanded="false"/);
+    } finally {
+      railState.toggle();
+    }
+  });
+});
+
+describe('the panel', () => {
+  it('heads each list in mono caps with a quiet count', () => {
+    const html = agents([bot(), bot({ id: 'bot_ledger', name: 'Ledger' })]);
+    expect(html).toContain('<h2 class="navpanel__title">Agents</h2>');
+    // The list is the panel: its count beside the title, no second "Agents" heading.
+    expect(html).toContain('<span class="navpanel__count">2</span>');
+    expect(html).not.toContain('class="np-sect__title"');
+    expect(render([], [bot()], true, {}, 'library')).toContain('<h3 class="np-sect__title"><span>Collections</span></h3>');
+    const css = readFileSync(new URL('./navpanel.css', import.meta.url), 'utf8');
+    const rule = css.slice(css.indexOf('.np-sect__title {'), css.indexOf('}', css.indexOf('.np-sect__title {')));
+    expect(rule).toContain('font-family: var(--font-mono)');
+    expect(rule).toContain('text-transform: uppercase');
+  });
+
+  it('offers a search only once the list is long enough to need one', () => {
+    expect(agents([bot()])).not.toContain('Find an agent');
+    const many = Array.from({ length: 6 }, (_, i) => bot({ id: `b${i}`, name: `Agent ${i}` }));
+    expect(agents(many)).toContain('aria-label="Find an agent"');
+  });
+
+  it('can be resized from its edge, between 200 and 360px, from the keyboard too', () => {
+    const html = agents([bot()]);
+    expect(html).toMatch(/role="separator"[^>]*aria-label="Resize sidebar"[^>]*aria-valuemin="200"[^>]*aria-valuemax="360"[^>]*aria-valuenow="240"[^>]*tabindex="0"/);
+  });
+
+  it.each([
+    ['home', ['Needs you', 'Recent']],
+    ['approvals', ['Waiting on you', 'All approvals']],
+    ['library', ['Collections', 'Documents', 'Other files', 'By agent']],
+    ['automations', ['Schedules', 'Events', 'New schedule']],
+    ['activity', ['Runs', 'Background tasks', 'Spend', 'Performance', 'Tables']],
+    ['apps', ['All', 'Connected', 'Skills', 'Recommended', 'Categories', 'Productivity']],
+  ] as const)('%s shows its own list', (dest, words) => {
+    const html = render([], [bot()], true, {}, dest);
+    for (const w of words) expect(html, w).toContain(`>${w}<`);
   });
 });
 

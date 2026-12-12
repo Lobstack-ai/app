@@ -64,7 +64,7 @@ export function paletteGroups(
   state: AppState,
   actions: Actions,
   history: NavHistory,
-  rail: RailSnapshot,
+  rail: Pick<RailSnapshot, 'band' | 'collapsed'>,
   query: string,
 ): Group[] {
   const recent: Entry[] = history.recent(5, placeKey(state.view)).map((p) => ({
@@ -230,7 +230,7 @@ export function paletteGroups(
       act(
         'rail',
         rail.collapsed ? 'Expand sidebar' : 'Collapse sidebar',
-        rail.collapsed ? 'Names beside the icons' : 'Icons only',
+        rail.collapsed ? 'Show the panel beside the rail' : 'The rail alone',
         <SidebarIcon />,
         () => railState.toggle(),
         'rail',
