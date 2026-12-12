@@ -107,9 +107,19 @@ owners. We use the marks only to name the service a connector connects to.
 
 `packages/ui/src/lib/runtimeMarks.ts` holds single-colour marks for the agent
 programs Settings › AI & Usage › Runtime lists (Claude, OpenAI, GitHub Copilot,
-Google Gemini, Cursor, Mistral AI, JetBrains). They are copied unmodified from
-[Simple Icons](https://simpleicons.org) 15.22.0, which is CC0-1.0; the GitHub
-Copilot mark there comes from Primer Octicons (MIT, © GitHub, Inc.). The
+Google Gemini, Cursor, Mistral AI, JetBrains, OpenCode, Qwen, Cline, Kimi,
+CodeBuddy). They are copied unmodified from
+[Simple Icons](https://simpleicons.org) 15.22.0 and 16.32.0, which is CC0-1.0;
+the GitHub Copilot mark there comes from Primer Octicons (MIT, © GitHub, Inc.).
+
+The Hermes Agent mark is Hermes Agent's own icon, `assets/icon-master.svg` in
+[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent),
+under the MIT License, Copyright (c) 2025 Nous Research. Its single path is
+kept, scaled to 24×24, rounded to 0.1 and with specks smaller than 0.15
+removed; the white background tile is dropped so it draws in the text colour.
+The MIT License text is in the Hermes Agent section above.
+
+The
 trademarks stay with their owners. We use the marks only to name the product a
 runtime runs, never to suggest an endorsement. A runtime without a
 clean-licensed mark is shown with its initials.

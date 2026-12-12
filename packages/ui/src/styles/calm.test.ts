@@ -194,6 +194,7 @@ describe('the dark theme is calm', () => {
       'components/ApprovalLayout.test.tsx', // checks gold is on Approve and nowhere else on the card
       'phone/Decide.tsx', // the phone's Approve, and Approve with Face ID
       'phone/screens.test.tsx', // checks the phone paints gold on Approve and nowhere else
+      'components/RuntimeList.tsx', // the yes to installing an agent program from Settings › Runtime, as on its in-chat card
     ]);
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {

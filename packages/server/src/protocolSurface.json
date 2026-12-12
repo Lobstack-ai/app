@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "methods": [
     "account.get",
     "approval.decide",
@@ -181,6 +181,7 @@
     "run.undo",
     "run.undoPlan",
     "runs.ledger",
+    "runtimes.setup",
     "search.get",
     "search.set",
     "secret.list",

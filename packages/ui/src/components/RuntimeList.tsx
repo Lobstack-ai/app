@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { botRuntime, type Bot } from '@harness/core';
+import { botRuntime, type Bot, type RuntimeSetupAction, type RuntimeSetupOutcome } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { accountRows, agentRows, STATUS_WORDS, type RuntimeRow } from '../lib/runtimes.js';
+import { accountRows, agentRows, STATUS_WORDS, withCopilotMerged, type RuntimeRow } from '../lib/runtimes.js';
 import { RUNTIME_MARKS } from '../lib/runtimeMarks.js';
 import { lockReason, type Engine } from '../lib/provider.js';
 import { openUrl } from '../lib/openUrl.js';
@@ -76,8 +76,100 @@ function RowButton({ row, open, featured, onToggle }: { row: RuntimeRow; open: b
   );
 }
 
-/** Another agent program, opened: what happens next, in plain words, and which agents run on it. */
-function AgentDetail({ row }: { row: RuntimeRow }): JSX.Element {
+/**
+ * An agent program's setup, from its row: install it, sign in, look again.
+ *
+ * Root cause of "it doesn't let me set up any of the other runtimes" (Brandon,
+ * 0.11.30 on Windows): this panel used to say what would happen "the first
+ * time an agent uses it" and offer nothing to press, so the only way to
+ * install or sign in was to give an agent the runtime and send it a message.
+ * Now each step is here (`runtimes.setup`). Installing asks first, with the
+ * same words as the card in a conversation; the gold button is the yes.
+ */
+export function AgentSetup({ row }: { row: RuntimeRow }): JSX.Element {
+  const actions = useActions();
+  const [busy, setBusy] = useState<RuntimeSetupAction | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [said, setSaid] = useState<RuntimeSetupOutcome | null>(null);
+
+  const run = async (action: RuntimeSetupAction): Promise<void> => {
+    setBusy(action);
+    setSaid(null);
+    const outcome = await actions.setupRuntime(row.id, action);
+    setBusy(null);
+    setConfirming(false);
+    setSaid(outcome);
+  };
+
+  const installable = row.status === 'not_installed' && Boolean(row.installSizeMb);
+  const getItYourself = row.status === 'not_installed' && !row.installSizeMb;
+  const here = row.status !== 'not_installed';
+
+  return (
+    <div className="rt-setup">
+      {row.status === 'error' && row.reason && !said ? (
+        <p className="rt-detail__line rt-detail__line--err" role="status">
+          Last time it couldn’t start: {row.reason}
+        </p>
+      ) : null}
+      {installable && !confirming ? (
+        <p className="rt-detail__line">Not on this computer yet. Lobstack can install it for you (about {row.installSizeMb} MB).</p>
+      ) : null}
+      {getItYourself ? (
+        <p className="rt-detail__line">Not on this computer yet. Install it from its own site, then press Check again.</p>
+      ) : null}
+      {row.status === 'needs_sign_in' && !said ? <p className="rt-detail__line">It needs you to sign in.</p> : null}
+      {confirming ? (
+        <div className="rt-confirm" role="group" aria-label={`Install ${row.name}`}>
+          <p className="rt-detail__line">
+            Install {row.name} (about {row.installSizeMb} MB)? Lobstack downloads it from npm into its own folder and runs it from
+            there. It signs in with your own account; Lobstack never sees your password.
+          </p>
+          <div className="rt-actions">
+            <button type="button" className="btn btn--yes btn--sm" disabled={busy !== null} onClick={() => void run('install')}>
+              {busy === 'install' ? 'Installing…' : 'Install'}
+            </button>
+            <button type="button" className="btn btn--quiet btn--sm" disabled={busy !== null} onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="rt-actions">
+          {installable ? (
+            <button type="button" className="btn btn--sm" disabled={busy !== null} onClick={() => setConfirming(true)}>
+              Install…
+            </button>
+          ) : null}
+          {getItYourself && row.installUrl ? (
+            <button type="button" className="btn btn--sm" onClick={() => void openUrl(row.installUrl!).catch(() => undefined)}>
+              Get {row.name}
+              <ArrowOut size={11} />
+            </button>
+          ) : null}
+          {here ? (
+            <button type="button" className="btn btn--sm" disabled={busy !== null} onClick={() => void run('sign_in')}>
+              {busy === 'sign_in' ? 'Signing in…' : 'Sign in'}
+            </button>
+          ) : null}
+          {getItYourself || here ? (
+            <button type="button" className="btn btn--quiet btn--sm" disabled={busy !== null} onClick={() => void run('check')}>
+              {busy === 'check' ? 'Checking…' : 'Check again'}
+            </button>
+          ) : null}
+        </div>
+      )}
+      {said ? (
+        <p className={`rt-detail__line${!said.ok && said.state === 'error' ? ' rt-detail__line--err' : ''}`} role="status">
+          {said.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Which agents run on a program, and a way to give it another. */
+function UseForAgent({ row }: { row: RuntimeRow }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const bots = state.bots.filter((b) => !b.archived);
@@ -91,57 +183,38 @@ function AgentDetail({ row }: { row: RuntimeRow }): JSX.Element {
   };
 
   return (
+    <div className="rt-detail__use">
+      <span className="rt-detail__label">
+        {using.length > 0 ? `Runs ${using.map((b) => b.name).join(', ')}` : 'No agent runs on it yet'}
+      </span>
+      {others.length > 0 ? (
+        <Select<string>
+          value={pick}
+          onChange={(id) => {
+            const bot = others.find((b) => b.id === id);
+            if (bot) use(bot);
+          }}
+          options={[
+            { value: '', label: 'Use for an agent…', disabled: true },
+            ...others.map((b) => ({ value: b.id, label: b.name })),
+          ]}
+          ariaLabel={`Use ${row.name} for an agent`}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Another agent program, opened: set it up, then give it to an agent. */
+export function AgentDetail({ row }: { row: RuntimeRow }): JSX.Element {
+  return (
     <div className="rt-detail">
-      {row.status === 'error' && row.reason ? (
-        <p className="rt-detail__line rt-detail__line--err" role="status">
-          Last time it couldn’t start: {row.reason}
-        </p>
-      ) : null}
-      {row.status === 'not_installed' && row.installSizeMb ? (
-        <p className="rt-detail__line">
-          Not on this computer yet. Lobstack installs it (about {row.installSizeMb} MB) the first time an agent uses it, after
-          you say yes.
-        </p>
-      ) : null}
-      {row.status === 'not_installed' && !row.installSizeMb ? (
-        <p className="rt-detail__line">
-          Not on this computer yet. Install it from its own site, then come back.{' '}
-          {row.installUrl ? (
-            <button type="button" className="btn btn--quiet btn--inline" onClick={() => void openUrl(row.installUrl!).catch(() => undefined)}>
-              Get {row.name}
-              <ArrowOut size={11} />
-            </button>
-          ) : null}
-        </p>
-      ) : null}
-      {row.status === 'needs_sign_in' ? (
-        <p className="rt-detail__line">
-          It asks you to sign in the next time an agent uses it, right in the conversation.
-        </p>
-      ) : null}
+      <AgentSetup row={row} />
       <p className="rt-detail__line rt-detail__line--quiet">
         It signs in with your own account; Lobstack never sees your password. It asks before it changes anything, like
         every agent, and you can undo what it changed.
       </p>
-      <div className="rt-detail__use">
-        <span className="rt-detail__label">
-          {using.length > 0 ? `Runs ${using.map((b) => b.name).join(', ')}` : 'No agent runs on it yet'}
-        </span>
-        {others.length > 0 ? (
-          <Select<string>
-            value={pick}
-            onChange={(id) => {
-              const bot = others.find((b) => b.id === id);
-              if (bot) use(bot);
-            }}
-            options={[
-              { value: '', label: 'Use for an agent…', disabled: true },
-              ...others.map((b) => ({ value: b.id, label: b.name })),
-            ]}
-            ariaLabel={`Use ${row.name} for an agent`}
-          />
-        ) : null}
-      </div>
+      <UseForAgent row={row} />
     </div>
   );
 }
@@ -149,12 +222,14 @@ function AgentDetail({ row }: { row: RuntimeRow }): JSX.Element {
 export function RuntimeList(): JSX.Element {
   const state = useAppState();
   const engine = state.engine;
-  const accounts = useMemo(
+  const accountList = useMemo(
     () => accountRows({ engine, auth: state.auth, provider: state.provider }),
     [engine, state.auth, state.provider],
   );
-  const agents = useMemo(() => agentRows(state.models), [state.models]);
-  const [lobstack, ...otherAccounts] = accounts;
+  /* GitHub Copilot is one row: the account, with its own program behind it for agents (lib/runtimes.ts). */
+  const merged = useMemo(() => withCopilotMerged(accountList, agentRows(state.models)), [accountList, state.models]);
+  const agents = merged.agents;
+  const [lobstack, ...otherAccounts] = merged.accounts;
   const others = [...otherAccounts, ...agents];
   /* A row that needs something, or the runtime in use, should not be hidden behind a fold. */
   const [expanded, setExpanded] = useState(lobstack ? !lobstack.isDefault : false);
@@ -168,6 +243,13 @@ export function RuntimeList(): JSX.Element {
     return (
       <div className="rt-detail">
         <ProviderPanel title="" dense engine={row.id as Engine} />
+        {row.agent ? (
+          <>
+            <p className="rt-detail__sub">GitHub Copilot on this computer</p>
+            <AgentSetup row={row.agent} />
+            <UseForAgent row={row.agent} />
+          </>
+        ) : null}
       </div>
     );
   };

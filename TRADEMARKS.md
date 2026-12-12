@@ -74,4 +74,5 @@ Ask at hello@lobstack.ai. We're happy to talk.
 The service logos in `scripts/brand-svgs/` and the icon sets the app uses
 belong to their owners. The app uses them only to name the service a connector
 connects to, or the product a runtime runs (`packages/ui/src/lib/runtimeMarks.ts`). See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
-"GitHub" and "Copilot" are GitHub's trademarks.
+"GitHub" and "Copilot" are GitHub's trademarks. "Hermes Agent" and its icon
+are Nous Research's.

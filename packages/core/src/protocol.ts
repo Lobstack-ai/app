@@ -54,7 +54,7 @@ import type {
   ToolCall,
   Workspace,
 } from './domain.js';
-import type { AuthStatus, ModelDescriptor } from './runtime.js';
+import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { FolderGrant } from './localFiles.js';
 import type { ChannelOverview } from './channelHome.js';
@@ -165,11 +165,14 @@ import type {
  * 16: "Use this agent from another app" (`outsideAccess.get`,
  * `outsideAccess.create`, `outsideAccess.revoke`). See server outsideMcp.ts.
  *
+ * 17: setting up another agent program from Settings › AI & Usage › Runtime
+ * (`runtimes.setup`: look again, install, sign in).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1507,6 +1510,8 @@ export interface MethodParams {
    * there, it asks again. Admins only on a shared server.
    */
   'outsideAgents.consents.forget': { id: string };
+  /** Settings › Runtime: look for an agent program again, install it, or run its own sign-in. The press is the person's yes. */
+  'runtimes.setup': { runtime: string; action: RuntimeSetupAction };
 
   /**
    * "Use this agent from another app" (server outsideMcp.ts): an agent running
@@ -1942,6 +1947,8 @@ export interface MethodResults {
   'outsideAgents.consents.list': OutsideAgentConsent[];
   /** What is still remembered after it. */
   'outsideAgents.consents.forget': OutsideAgentConsent[];
+  /** How it went, and the runtimes as they stand now (installed, signed in), so the row can say so at once. */
+  'runtimes.setup': RuntimeSetupOutcome & { models: ModelDescriptor[] };
   'outsideAccess.get': OutsideAccessView;
   /** The only answer that carries the key. */
   'outsideAccess.create': OutsideAccessView & { key: string };

@@ -125,3 +125,48 @@ describe('outsideAgents.consents.forget', () => {
     expect(await list()).toEqual([]);
   });
 });
+
+describe('runtimes.setup', () => {
+  const calls: string[] = [];
+  const terminal = {
+    available: () => true,
+    open: (i: { title?: string }) => (calls.push(`open ${i.title}`), { terminalId: 't1' }),
+    input: (_id: string, text: string) => void calls.push(`type ${text}`),
+  };
+  const runtime = {
+    setupAgent: async (model: string, action: string, ctx?: { openTerminal?: (c: string, a: readonly string[], t: string) => Promise<boolean> }) => {
+      calls.push(`${model} ${action}`);
+      if (action === 'sign_in') await ctx?.openTerminal?.('claude', ['auth', 'login'], 'Sign in to Claude Code');
+      return { ok: true, state: 'ready' as const, message: 'Done.' };
+    },
+    models: async () => [{ id: 'acp:claude-code', name: 'Claude Code' }],
+  };
+  beforeEach(() => calls.splice(0));
+
+  it('runs the step on the outside-agent engine and sends the runtimes back with how it went', async () => {
+    const d = { ...deps, runtime, terminal } as unknown as RpcDeps;
+    const r = (await dispatch('runtimes.setup', { runtime: 'acp:claude-code', action: 'install' }, d)) as { ok: boolean; models: unknown[] };
+    expect(r).toMatchObject({ ok: true, state: 'ready', message: 'Done.', models: [{ id: 'acp:claude-code' }] });
+    expect(calls).toEqual(['acp:claude-code install']);
+  });
+
+  it('a terminal sign-in opens in the terminal panel, typed for the person’s own shell', async () => {
+    const d = { ...deps, runtime, terminal } as unknown as RpcDeps;
+    await dispatch('runtimes.setup', { runtime: 'acp:claude-code', action: 'sign_in' }, d);
+    expect(calls[0]).toBe('acp:claude-code sign_in');
+    expect(calls[1]).toBe('open Sign in to Claude Code');
+    expect(calls[2]).toMatch(/claude.*auth.*login/);
+  });
+
+  it('refuses anything that isn’t an agent program, or a step it doesn’t know', async () => {
+    const d = { ...deps, runtime } as unknown as RpcDeps;
+    await expect(dispatch('runtimes.setup', { runtime: 'copilot', action: 'install' }, d)).rejects.toThrow(/agent program/);
+    await expect(dispatch('runtimes.setup', { runtime: 'acp:codex', action: 'uninstall' } as never, d)).rejects.toThrow(/agent program/);
+    expect(calls).toEqual([]);
+  });
+
+  it('is the owner’s on a shared server', async () => {
+    const d = { ...deps, runtime, caller: { role: 'member' } } as unknown as RpcDeps;
+    await expect(dispatch('runtimes.setup', { runtime: 'acp:codex', action: 'install' }, d)).rejects.toThrow(/admin/);
+  });
+});
