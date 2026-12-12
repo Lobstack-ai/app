@@ -1,0 +1,218 @@
+Scope: all 10 workspace projects
+Lockfile is up to date, resolution step is skipped
+Packages: +421
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 0, reused 1, downloaded 0, added 0
+Progress: resolved 0, reused 418, downloaded 0, added 9
+Progress: resolved 0, reused 418, downloaded 0, added 10
+Progress: resolved 0, reused 418, downloaded 0, added 50
+Progress: resolved 0, reused 418, downloaded 0, added 114
+Progress: resolved 0, reused 418, downloaded 0, added 151
+Progress: resolved 0, reused 418, downloaded 0, added 152
+Progress: resolved 0, reused 418, downloaded 0, added 244
+Progress: resolved 0, reused 418, downloaded 0, added 408
+Progress: resolved 0, reused 418, downloaded 0, added 421, done
+
+Done in 10.1s using pnpm v10.28.0
+
+> agent-harness@0.11.30 verify /Users/runner/work/app/app
+> node scripts/verify.mjs --phase=pkg
+
+
+  [1mPhase verification[0m
+
+[36mPKG[0m  [1mThe installed app does not need the workspace[0m
+     [32m✓[0m  the daemon packages
+     [32m✓[0m  a Node runtime ships with it
+     [32m✓[0m  so does its database module
+     [32m✓[0m  and the terminal's pseudo-terminal, which the shipped runtime loads[2m  @lydell/node-pty-darwin-arm64[0m
+     [32m✓[0m  and the third-party notices, with Node's own licence in the runtime
+     [32m✓[0m  and npx, which every connector needs
+     [32m✓[0m  and the browser driver, with no browser to download
+     [32m✓[0m  it starts with no workspace anywhere above it
+     [32m✓[0m  the shell's origin alone does not get in; its token does[2m  any local program can send Origin: tauri://localhost[0m
+     [32m✓[0m  the vault key never reached disk[2m  a key from the shell is kept in the keychain, not beside the vault[0m
+     [32m✓[0m  the database opens and the workspace seeds its skills, with no agents[2m  6 skills, 0 agents[0m
+     [32m✓[0m  it finds its own product.config.json
+     [32m✓[0m  the packaged browser server starts, cheaply, with the web tools[2m  178 ms to list 16 tools[0m
+     [32m✓[0m  web_fetch reads a page with no browser at all
+     [32m✓[0m  and it drives a real browser found on this machine, with nothing downloaded
+     [32m✓[0m  the packaged built-in server starts, and every wallet tool is read-only[2m  list_addresses, get_balances[0m
+     [32m✓[0m  and the packaged daemon is gone once verify is done with it[2m  port 8796[0m
+
+  [1m17 passed[0m
+
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `pnpm --filter @harness/ui build`
+
+> @harness/ui@0.11.30 build /Users/runner/work/app/app/packages/ui
+> vite build
+
+[36mvite v6.4.5 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 2679 modules transformed.
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mphone.html                                       [39m[1m[2m    1.86 kB[22m[1m[22m[2m │ gzip:   0.70 kB[22m
+[2mdist/[22m[32mindex.html                                       [39m[1m[2m    3.48 kB[22m[1m[22m[2m │ gzip:   1.43 kB[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Size4-Regular-Dl5lxZxV.woff2        [39m[1m[2m    4.93 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Size2-Regular-Dy4dx90m.woff2        [39m[1m[2m    5.21 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Size1-Regular-mCD8mA8B.woff2        [39m[1m[2m    5.47 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Caligraphic-Regular-Di6jR-x-.woff2  [39m[1m[2m    6.91 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Caligraphic-Bold-Dq_IR9rO.woff2     [39m[1m[2m    6.91 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Script-Regular-D3wIWfF6.woff2       [39m[1m[2m    9.64 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_SansSerif-Regular-DDBCnlJ7.woff2    [39m[1m[2m   10.34 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Fraktur-Regular-CTYiF6lA.woff2      [39m[1m[2m   11.32 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Fraktur-Bold-CL6g_b3V.woff2         [39m[1m[2m   11.35 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_SansSerif-Italic-C3H0VqGB.woff2     [39m[1m[2m   12.03 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_SansSerif-Bold-D1sUS0GD.woff2       [39m[1m[2m   12.22 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Typewriter-Regular-CO6r4hn1.woff2   [39m[1m[2m   13.57 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Math-BoldItalic-CZnvNsCZ.woff2      [39m[1m[2m   16.40 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Math-Italic-t53AETM-.woff2          [39m[1m[2m   16.44 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Main-BoldItalic-DxDJ3AOS.woff2      [39m[1m[2m   16.78 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Main-Italic-NWA7e6Wa.woff2          [39m[1m[2m   16.99 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Main-Bold-Cx986IdX.woff2            [39m[1m[2m   25.32 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_Main-Regular-B22Nviop.woff2         [39m[1m[2m   26.27 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[32mKaTeX_AMS-Regular-BQhdFMY1.woff2          [39m[1m[2m   28.08 kB[22m[1m[22m
+[2mdist/[22m[32mTHIRD_PARTY_LICENSES.txt                         [39m[1m[2m  696.22 kB[22m[1m[22m[2m │ gzip:  77.25 kB[22m
+[2mdist/[22m[2massets/[22m[32mpdf.worker.min-BmVo14Nb.mjs               [39m[1m[2m1,317.03 kB[22m[1m[22m
+[2mdist/[22m[2massets/[22m[35mmarkdown-D5PuydD6.css                     [39m[1m[2m    1.89 kB[22m[1m[22m[2m │ gzip:   0.52 kB[22m
+[2mdist/[22m[2massets/[22m[35mphone-CzdR7pgE.css                        [39m[1m[2m   22.25 kB[22m[1m[22m[2m │ gzip:   4.23 kB[22m
+[2mdist/[22m[2massets/[22m[35mkatexChunk-DCkPhsOX.css                   [39m[1m[2m   27.61 kB[22m[1m[22m[2m │ gzip:   7.61 kB[22m
+[2mdist/[22m[2massets/[22m[35mErrorBoundary-Cc1Z0Fx9.css                [39m[1m[2m   31.48 kB[22m[1m[22m[2m │ gzip:   6.64 kB[22m
+[2mdist/[22m[2massets/[22m[35mindex-B4_D-Rkb.css                        [39m[1m[2m  388.00 kB[22m[1m[22m[2m │ gzip:  61.22 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-L9y8jj0K.js                         [39m[1m[2m    0.11 kB[22m[1m[22m[2m │ gzip:   0.13 kB[22m[2m │ map:     0.10 kB[22m
+[2mdist/[22m[2massets/[22m[36mpdf.worker.min-CIEu8tvr.js                [39m[1m[2m    0.12 kB[22m[1m[22m[2m │ gzip:   0.13 kB[22m[2m │ map:     0.28 kB[22m
+[2mdist/[22m[2massets/[22m[36mchannel-DbmIJIqs.js                       [39m[1m[2m    0.16 kB[22m[1m[22m[2m │ gzip:   0.16 kB[22m[2m │ map:     0.54 kB[22m
+[2mdist/[22m[2massets/[22m[36m_commonjsHelpers-C63LSEIc.js              [39m[1m[2m    0.17 kB[22m[1m[22m[2m │ gzip:   0.17 kB[22m[2m │ map:     0.11 kB[22m
+[2mdist/[22m[2massets/[22m[36minit-C5bYjXBk.js                          [39m[1m[2m    0.19 kB[22m[1m[22m[2m │ gzip:   0.17 kB[22m[2m │ map:     1.04 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-2Q5K7J3B-DRtwgFWp.js                [39m[1m[2m    0.25 kB[22m[1m[22m[2m │ gzip:   0.21 kB[22m[2m │ map:     0.84 kB[22m
+[2mdist/[22m[2massets/[22m[36mofficeNames-v4y3W25W.js                   [39m[1m[2m    0.27 kB[22m[1m[22m[2m │ gzip:   0.23 kB[22m[2m │ map:     1.18 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-JWPE2WC7-CI05E-YL.js                [39m[1m[2m    0.28 kB[22m[1m[22m[2m │ gzip:   0.22 kB[22m[2m │ map:     0.86 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-XXDRQBXY-BzlxrUab.js                [39m[1m[2m    0.28 kB[22m[1m[22m[2m │ gzip:   0.25 kB[22m[2m │ map:     1.08 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-5VM5RSS4-B4yKxbm9.js                [39m[1m[2m    0.42 kB[22m[1m[22m[2m │ gzip:   0.32 kB[22m[2m │ map:     0.83 kB[22m
+[2mdist/[22m[2massets/[22m[36mstateDiagram-v2-MP3YSRHH-DcIxHN4D.js      [39m[1m[2m    0.54 kB[22m[1m[22m[2m │ gzip:   0.37 kB[22m[2m │ map:     1.63 kB[22m
+[2mdist/[22m[2massets/[22m[36msvg-CjHFKRVP.js                           [39m[1m[2m    0.54 kB[22m[1m[22m[2m │ gzip:   0.39 kB[22m[2m │ map:     1.94 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-POPQ4Y6H-C5x3ZqxQ.js                [39m[1m[2m    0.56 kB[22m[1m[22m[2m │ gzip:   0.41 kB[22m[2m │ map:     2.35 kB[22m
+[2mdist/[22m[2massets/[22m[36mclassDiagram-ZZMXUADV-Aju5E6RU.js         [39m[1m[2m    0.57 kB[22m[1m[22m[2m │ gzip:   0.39 kB[22m[2m │ map:     1.64 kB[22m
+[2mdist/[22m[2massets/[22m[36mclassDiagram-v2-VYDZK3BY-Aqbpggle.js      [39m[1m[2m    0.58 kB[22m[1m[22m[2m │ gzip:   0.39 kB[22m[2m │ map:     1.65 kB[22m
+[2mdist/[22m[2massets/[22m[36mmath-BtisK4S6.js                          [39m[1m[2m    0.65 kB[22m[1m[22m[2m │ gzip:   0.44 kB[22m[2m │ map:     1.42 kB[22m
+[2mdist/[22m[2massets/[22m[36mswimlanesDiagram-VR7AAH4N-Dt2_NbpT.js     [39m[1m[2m    0.66 kB[22m[1m[22m[2m │ gzip:   0.44 kB[22m[2m │ map:     1.68 kB[22m
+[2mdist/[22m[2massets/[22m[36minfoDiagram-27XIBGKW-DpSclzBT.js          [39m[1m[2m    0.69 kB[22m[1m[22m[2m │ gzip:   0.48 kB[22m[2m │ map:     2.32 kB[22m
+[2mdist/[22m[2massets/[22m[36mescape-Bq2iOo0T.js                        [39m[1m[2m    0.90 kB[22m[1m[22m[2m │ gzip:   0.48 kB[22m[2m │ map:     3.44 kB[22m
+[2mdist/[22m[2massets/[22m[36mpdf-BBR6epZM.js                           [39m[1m[2m    0.93 kB[22m[1m[22m[2m │ gzip:   0.59 kB[22m[2m │ map:     3.99 kB[22m
+[2mdist/[22m[2massets/[22m[36mdist-js-DHTpjn_g.js                       [39m[1m[2m    1.04 kB[22m[1m[22m[2m │ gzip:   0.36 kB[22m[2m │ map:     7.04 kB[22m
+[2mdist/[22m[2massets/[22m[36msizeCapture-INFHLROL-Bf9sOkFn.js          [39m[1m[2m    1.04 kB[22m[1m[22m[2m │ gzip:   0.60 kB[22m[2m │ map:     3.33 kB[22m
+[2mdist/[22m[2massets/[22m[36mdist-js-Dy6-h7Ss.js                       [39m[1m[2m    1.09 kB[22m[1m[22m[2m │ gzip:   0.53 kB[22m[2m │ map:     4.68 kB[22m
+[2mdist/[22m[2massets/[22m[36mpreload-helper-R9TgnAFQ.js                [39m[1m[2m    1.16 kB[22m[1m[22m[2m │ gzip:   0.69 kB[22m[2m │ map:     0.11 kB[22m
+[2mdist/[22m[2massets/[22m[36mordinal-BVRvbWwf.js                       [39m[1m[2m    1.23 kB[22m[1m[22m[2m │ gzip:   0.61 kB[22m[2m │ map:     5.09 kB[22m
+[2mdist/[22m[2massets/[22m[36mSheetView-FsL19H3L.js                     [39m[1m[2m    1.54 kB[22m[1m[22m[2m │ gzip:   0.75 kB[22m[2m │ map:     4.28 kB[22m
+[2mdist/[22m[2massets/[22m[36mrailroadDiagram-O6MQD6OU-Bk-Jtv2E.js      [39m[1m[2m    1.72 kB[22m[1m[22m[2m │ gzip:   0.83 kB[22m[2m │ map:     5.14 kB[22m
+[2mdist/[22m[2massets/[22m[36mabnfDiagram-VCTEODGH-BHHRktTm.js          [39m[1m[2m    1.92 kB[22m[1m[22m[2m │ gzip:   0.96 kB[22m[2m │ map:     6.38 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-F27PBJKO-hfhnDvtI.js                [39m[1m[2m    1.94 kB[22m[1m[22m[2m │ gzip:   0.88 kB[22m[2m │ map:     6.94 kB[22m
+[2mdist/[22m[2massets/[22m[36mpegDiagram-XKGWAZYB-BC5DPSgq.js           [39m[1m[2m    2.06 kB[22m[1m[22m[2m │ gzip:   1.00 kB[22m[2m │ map:     6.69 kB[22m
+[2mdist/[22m[2massets/[22m[36menhance-DAI8PPLJ.js                       [39m[1m[2m    2.07 kB[22m[1m[22m[2m │ gzip:   0.98 kB[22m[2m │ map:     5.95 kB[22m
+[2mdist/[22m[2massets/[22m[36mmermaid-B5dXn054.js                       [39m[1m[2m    2.09 kB[22m[1m[22m[2m │ gzip:   1.01 kB[22m[2m │ map:     5.69 kB[22m
+[2mdist/[22m[2massets/[22m[36mebnfDiagram-PWID7BFC-BTfkT3Xh.js          [39m[1m[2m    2.11 kB[22m[1m[22m[2m │ gzip:   0.95 kB[22m[2m │ map:     6.82 kB[22m
+[2mdist/[22m[2massets/[22m[36mformat-D4goI3DL.js                        [39m[1m[2m    2.21 kB[22m[1m[22m[2m │ gzip:   1.11 kB[22m[2m │ map:     8.81 kB[22m
+[2mdist/[22m[2massets/[22m[36mCodeView-CGir4j7g.js                      [39m[1m[2m    2.27 kB[22m[1m[22m[2m │ gzip:   1.19 kB[22m[2m │ map:     8.20 kB[22m
+[2mdist/[22m[2massets/[22m[36mcore-6c7_7BWm.js                          [39m[1m[2m    2.30 kB[22m[1m[22m[2m │ gzip:   0.99 kB[22m[2m │ map:    24.61 kB[22m
+[2mdist/[22m[2massets/[22m[36mJsonView-BHLCUesq.js                      [39m[1m[2m    2.33 kB[22m[1m[22m[2m │ gzip:   1.10 kB[22m[2m │ map:     6.70 kB[22m
+[2mdist/[22m[2massets/[22m[36mdist-js-C0pL3LTN.js                       [39m[1m[2m    2.35 kB[22m[1m[22m[2m │ gzip:   0.89 kB[22m[2m │ map:    19.39 kB[22m
+[2mdist/[22m[2massets/[22m[36musePdf-bMqv_sGU.js                        [39m[1m[2m    2.52 kB[22m[1m[22m[2m │ gzip:   1.15 kB[22m[2m │ map:     8.94 kB[22m
+[2mdist/[22m[2massets/[22m[36mSlidesView-DRAf0y4S.js                    [39m[1m[2m    2.55 kB[22m[1m[22m[2m │ gzip:   1.13 kB[22m[2m │ map:     8.53 kB[22m
+[2mdist/[22m[2massets/[22m[36mPdfView-q_0I2yHK.js                       [39m[1m[2m    2.72 kB[22m[1m[22m[2m │ gzip:   1.33 kB[22m[2m │ map:     6.92 kB[22m
+[2mdist/[22m[2massets/[22m[36mNotebookView-B6F5IEaA.js                  [39m[1m[2m    2.93 kB[22m[1m[22m[2m │ gzip:   1.45 kB[22m[2m │ map:     9.15 kB[22m
+[2mdist/[22m[2massets/[22m[36mMiscViews-emASXWyY.js                     [39m[1m[2m    3.33 kB[22m[1m[22m[2m │ gzip:   1.56 kB[22m[2m │ map:    10.22 kB[22m
+[2mdist/[22m[2massets/[22m[36marc-wdko8QUT.js                           [39m[1m[2m    3.47 kB[22m[1m[22m[2m │ gzip:   1.50 kB[22m[2m │ map:    16.96 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-Z3DM3KII-iXNqhx0Q.js              [39m[1m[2m    4.32 kB[22m[1m[22m[2m │ gzip:   1.91 kB[22m[2m │ map:    13.66 kB[22m
+[2mdist/[22m[2massets/[22m[36mdefaultLocale-m-2Jf6wE.js                 [39m[1m[2m    4.74 kB[22m[1m[22m[2m │ gzip:   2.22 kB[22m[2m │ map:    22.11 kB[22m
+[2mdist/[22m[2massets/[22m[36mlinear-ComyOWVm.js                        [39m[1m[2m    5.71 kB[22m[1m[22m[2m │ gzip:   2.35 kB[22m[2m │ map:    27.34 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-UQ7AKVKN-lIs6JIhl.js              [39m[1m[2m    6.18 kB[22m[1m[22m[2m │ gzip:   2.69 kB[22m[2m │ map:    21.80 kB[22m
+[2mdist/[22m[2massets/[22m[36mpieDiagram-E7YTZNPT-CL_jDSZC.js           [39m[1m[2m    6.41 kB[22m[1m[22m[2m │ gzip:   2.71 kB[22m[2m │ map:    23.69 kB[22m
+[2mdist/[22m[2massets/[22m[36mjsx-runtime-Bcf5zWPd.js                   [39m[1m[2m    7.81 kB[22m[1m[22m[2m │ gzip:   2.99 kB[22m[2m │ map:    17.79 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-S7CK7UJ4-T0d9h0Kf.js              [39m[1m[2m    8.32 kB[22m[1m[22m[2m │ gzip:   3.75 kB[22m[2m │ map:    29.54 kB[22m
+[2mdist/[22m[2massets/[22m[36mcynefinDiagram-5FMLGOSQ-DfGUtNxT.js       [39m[1m[2m   10.21 kB[22m[1m[22m[2m │ gzip:   3.70 kB[22m[2m │ map:    34.70 kB[22m
+[2mdist/[22m[2massets/[22m[36mstateDiagram-D77RDMKH-D6-DpNuQ.js         [39m[1m[2m   10.47 kB[22m[1m[22m[2m │ gzip:   3.70 kB[22m[2m │ map:    36.01 kB[22m
+[2mdist/[22m[2massets/[22m[36mdagre-GXQ25YYZ-DjRYycWv.js                [39m[1m[2m   10.81 kB[22m[1m[22m[2m │ gzip:   4.11 kB[22m[2m │ map:    41.69 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-VSXAHHWV-DpxezDR9.js              [39m[1m[2m   10.84 kB[22m[1m[22m[2m │ gzip:   4.21 kB[22m[2m │ map:    38.73 kB[22m
+[2mdist/[22m[2massets/[22m[36mIcon-CBn-YFU2.js                          [39m[1m[2m   13.34 kB[22m[1m[22m[2m │ gzip:   3.88 kB[22m[2m │ map:    37.11 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-SVP7TREG-CVq2RUCM.js                [39m[1m[2m   15.79 kB[22m[1m[22m[2m │ gzip:   4.44 kB[22m[2m │ map:    52.43 kB[22m
+[2mdist/[22m[2massets/[22m[36mdiagram-VX7I27RA-DcC7tAkQ.js              [39m[1m[2m   16.06 kB[22m[1m[22m[2m │ gzip:   5.77 kB[22m[2m │ map:    61.61 kB[22m
+[2mdist/[22m[2massets/[22m[36mishikawaDiagram-5VMMS53U-CXGxi4cr.js      [39m[1m[2m   17.58 kB[22m[1m[22m[2m │ gzip:   6.73 kB[22m[2m │ map:    63.29 kB[22m
+[2mdist/[22m[2massets/[22m[36mkanban-definition-UXKFOSKX-DSrNJ9OH.js    [39m[1m[2m   20.41 kB[22m[1m[22m[2m │ gzip:   7.29 kB[22m[2m │ map:    68.39 kB[22m
+[2mdist/[22m[2massets/[22m[36mooxml-BDF-LTDZ.js                         [39m[1m[2m   20.51 kB[22m[1m[22m[2m │ gzip:   9.07 kB[22m[2m │ map:   165.24 kB[22m
+[2mdist/[22m[2massets/[22m[36mmarkdown-DMLq8flw.js                      [39m[1m[2m   21.21 kB[22m[1m[22m[2m │ gzip:   8.70 kB[22m[2m │ map:    84.70 kB[22m
+[2mdist/[22m[2massets/[22m[36mattachmentUrl-C77O5-rN.js                 [39m[1m[2m   22.21 kB[22m[1m[22m[2m │ gzip:   7.76 kB[22m[2m │ map:   102.04 kB[22m
+[2mdist/[22m[2massets/[22m[36mmindmap-definition-YA3MSWOX-DIUNtHbm.js   [39m[1m[2m   23.29 kB[22m[1m[22m[2m │ gzip:   7.89 kB[22m[2m │ map:    76.76 kB[22m
+[2mdist/[22m[2massets/[22m[36msankeyDiagram-P5KCCOFB-CQ1O0NIJ.js        [39m[1m[2m   23.32 kB[22m[1m[22m[2m │ gzip:   8.62 kB[22m[2m │ map:    88.63 kB[22m
+[2mdist/[22m[2massets/[22m[36mjourneyDiagram-3NMN7TZE-C8RYc4pz.js       [39m[1m[2m   23.68 kB[22m[1m[22m[2m │ gzip:   8.43 kB[22m[2m │ map:    80.67 kB[22m
+[2mdist/[22m[2massets/[22m[36mwardleyDiagram-VM6X3IG4-DfbozWhc.js       [39m[1m[2m   25.61 kB[22m[1m[22m[2m │ gzip:   6.87 kB[22m[2m │ map:    81.64 kB[22m
+[2mdist/[22m[2massets/[22m[36mgitGraphDiagram-WWUBYQGX-BIUZIu-O.js      [39m[1m[2m   29.53 kB[22m[1m[22m[2m │ gzip:   8.77 kB[22m[2m │ map:   119.35 kB[22m
+[2mdist/[22m[2massets/[22m[36merDiagram-RLTQ6QDP-DgHAwBYj.js            [39m[1m[2m   30.89 kB[22m[1m[22m[2m │ gzip:  10.67 kB[22m[2m │ map:   104.82 kB[22m
+[2mdist/[22m[2massets/[22m[36mtimeline-definition-24CTP7MA-Driv1zPS.js  [39m[1m[2m   30.95 kB[22m[1m[22m[2m │ gzip:  10.23 kB[22m[2m │ map:   108.05 kB[22m
+[2mdist/[22m[2massets/[22m[36mrequirementDiagram-BXWQKSXE-ChqzERVP.js   [39m[1m[2m   31.11 kB[22m[1m[22m[2m │ gzip:   9.82 kB[22m[2m │ map:    99.15 kB[22m
+[2mdist/[22m[2massets/[22m[36mpurify.es-BA1tGvxA.js                     [39m[1m[2m   31.60 kB[22m[1m[22m[2m │ gzip:  12.27 kB[22m[2m │ map:   141.66 kB[22m
+[2mdist/[22m[2massets/[22m[36mphone--BBU2iVh.js                         [39m[1m[2m   32.13 kB[22m[1m[22m[2m │ gzip:  10.20 kB[22m[2m │ map:   108.31 kB[22m
+[2mdist/[22m[2massets/[22m[36mquadrantDiagram-AXDQQJYC-CSJEp-Au.js      [39m[1m[2m   34.12 kB[22m[1m[22m[2m │ gzip:  10.05 kB[22m[2m │ map:   111.22 kB[22m
+[2mdist/[22m[2massets/[22m[36mlayout-PLtqhMp9.js                        [39m[1m[2m   35.48 kB[22m[1m[22m[2m │ gzip:  12.78 kB[22m[2m │ map:   236.02 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-IMKFNOWR-C3Po4dDm.js                [39m[1m[2m   38.14 kB[22m[1m[22m[2m │ gzip:  12.54 kB[22m[2m │ map:   126.79 kB[22m
+[2mdist/[22m[2massets/[22m[36mblockDiagram-I7D4REHJ-DzG7mziz.js         [39m[1m[2m   41.89 kB[22m[1m[22m[2m │ gzip:  13.66 kB[22m[2m │ map:   137.30 kB[22m
+[2mdist/[22m[2massets/[22m[36mvennDiagram-4TSXK5OY-C0X-QLFB.js          [39m[1m[2m   42.07 kB[22m[1m[22m[2m │ gzip:  15.78 kB[22m[2m │ map:   188.71 kB[22m
+[2mdist/[22m[2massets/[22m[36mxychartDiagram-S5SC5T6Z-42ON90-6.js       [39m[1m[2m   44.59 kB[22m[1m[22m[2m │ gzip:  12.58 kB[22m[2m │ map:   147.67 kB[22m
+[2mdist/[22m[2massets/[22m[36mchunk-TICWLB2K-DohfDVbA.js                [39m[1m[2m   49.23 kB[22m[1m[22m[2m │ gzip:  15.79 kB[22m[2m │ map:   152.96 kB[22m
+[2mdist/[22m[2massets/[22m[36mflowDiagram-HODETNUW-BZVqFeaF.js          [39m[1m[2m   61.90 kB[22m[1m[22m[2m │ gzip:  19.92 kB[22m[2m │ map:   194.88 kB[22m
+[2mdist/[22m[2massets/[22m[36mc4Diagram-7LVT6UL2-DnnIiouW.js            [39m[1m[2m   65.57 kB[22m[1m[22m[2m │ gzip:  18.86 kB[22m[2m │ map:   192.56 kB[22m
+[2mdist/[22m[2massets/[22m[36mganttDiagram-EL5Y4UJY-BuwtcHhP.js         [39m[1m[2m   69.80 kB[22m[1m[22m[2m │ gzip:  23.64 kB[22m[2m │ map:   248.99 kB[22m
+[2mdist/[22m[2massets/[22m[36mcose-bilkent-JH36ORCC-B7deZLQH.js         [39m[1m[2m   81.81 kB[22m[1m[22m[2m │ gzip:  22.55 kB[22m[2m │ map:   305.45 kB[22m
+[2mdist/[22m[2massets/[22m[36mswimlanes-42K2YHIH-CPv7Qtl-.js            [39m[1m[2m  115.90 kB[22m[1m[22m[2m │ gzip:  42.59 kB[22m[2m │ map:   546.53 kB[22m
+[2mdist/[22m[2massets/[22m[36msequenceDiagram-WJ2MYXX4-BVlDCoKc.js      [39m[1m[2m  117.08 kB[22m[1m[22m[2m │ gzip:  31.19 kB[22m[2m │ map:   351.66 kB[22m
+[2mdist/[22m[2massets/[22m[36mitems-DZJyPdnT.js                         [39m[1m[2m  146.40 kB[22m[1m[22m[2m │ gzip:  43.87 kB[22m[2m │ map:   788.34 kB[22m
+[2mdist/[22m[2massets/[22m[36marchitectureDiagram-5GKGNRK7-IhRrVKJG.js  [39m[1m[2m  151.94 kB[22m[1m[22m[2m │ gzip:  43.20 kB[22m[2m │ map:   602.00 kB[22m
+[2mdist/[22m[2massets/[22m[36mhighlightLanguages-jHAx6GLZ.js            [39m[1m[2m  172.05 kB[22m[1m[22m[2m │ gzip:  57.09 kB[22m[2m │ map:   572.85 kB[22m
+[2mdist/[22m[2massets/[22m[36mkatexChunk-DMSM4D3o.js                    [39m[1m[2m  260.78 kB[22m[1m[22m[2m │ gzip:  77.64 kB[22m[2m │ map:   975.13 kB[22m
+[2mdist/[22m[2massets/[22m[36mkatex-B41k9cp1.js                         [39m[1m[2m  261.36 kB[22m[1m[22m[2m │ gzip:  77.61 kB[22m[2m │ map:   975.34 kB[22m
+[2mdist/[22m[2massets/[22m[36mcytoscape.esm-CknnOjgd.js                 [39m[1m[2m  443.85 kB[22m[1m[22m[2m │ gzip: 142.45 kB[22m[2m │ map: 1,871.09 kB[22m
+[2mdist/[22m[2massets/[22m[36mpdf-CHnP24Xs.js                           [39m[1m[2m  494.64 kB[22m[1m[22m[2m │ gzip: 151.08 kB[22m[2m │ map: 1,807.04 kB[22m
+[2mdist/[22m[2massets/[22m[36mmermaid.core-BNtNJTuU.js                  [39m[1m[33m  684.67 kB[39m[22m[2m │ gzip: 169.69 kB[22m[2m │ map: 2,340.78 kB[22m
+[2mdist/[22m[2massets/[22m[36mcynefin-OW5HDTMX-DEZHmDo-.js              [39m[1m[33m  688.08 kB[39m[22m[2m │ gzip: 152.11 kB[22m[2m │ map: 2,176.06 kB[22m
+[2mdist/[22m[2massets/[22m[36mErrorBoundary-Be0dAaPk.js                 [39m[1m[33m  709.18 kB[39m[22m[2m │ gzip: 230.93 kB[22m[2m │ map: 2,183.86 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-BlvPfW-U.js                         [39m[1m[33m1,425.66 kB[39m[22m[2m │ gzip: 430.30 kB[22m[2m │ map: 4,322.11 kB[22m
+[33m
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32m✓ built in 25.06s[39m
+[1m[92m    Updating[0m crates.io index
+[1m[92m   Compiling[0m harness-desktop v0.11.30 (/Users/runner/work/app/app/apps/desktop/src-tauri)
+[1m[33mwarning[0m: harness-desktop@0.11.30: STATIC_VCRUNTIME is deprecated; use build.windows.staticVCRuntime in tauri.conf.json or tauri_build::WindowsAttributes::static_vc_runtime instead.
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 3m 11s
+       Built application at: /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/harness-desktop
+    Bundling Lobstack.app (/Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app)
+     Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app/Contents/MacOS/harness-desktop
+/Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app/Contents/MacOS/harness-desktop: replacing existing signature
+Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app
+/Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app: replacing existing signature
+Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing /var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/.tmpZd6tRN/Lobstack.zip
+Notarizing /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app
+Notarizing Finished with status Accepted for id b6d3c34d-4c75-46f7-8eb0-db6d70230573 (Processing complete)
+Stapling app...
+    Bundling Lobstack_0.11.30_aarch64.dmg (/Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/dmg/Lobstack_0.11.30_aarch64.dmg)
+     Running bundle_dmg.sh
+     Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing with identity "Developer ID Application: Brandon Crenshaw (BYX96CXV7S)"
+Signing /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/dmg/Lobstack_0.11.30_aarch64.dmg
+    Bundling /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app.tar.gz (/Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app.tar.gz)
+    Finished 2 bundles at:
+        /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app
+        /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/dmg/Lobstack_0.11.30_aarch64.dmg
+        /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app.tar.gz (updater)
+
+    Finished 1 updater signature at:
+        /Users/runner/work/app/app/apps/desktop/src-tauri/target/release/bundle/macos/Lobstack.app.tar.gz.sig
+
