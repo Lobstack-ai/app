@@ -22,6 +22,8 @@ import type {
   MethodResults,
   PackImportSummary,
   ProviderResult,
+  RuntimeSetupAction,
+  RuntimeSetupOutcome,
   ReportBase,
   ReportContext,
   ReportPayload,
@@ -813,6 +815,21 @@ export class Actions {
       return { ok: true, result };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Settings › Runtime: look for an agent program again, install it, or run
+   * its own sign-in (`runtimes.setup`). The models come back with it, so the
+   * row says "installed" or "signed in" the moment the daemon knows.
+   */
+  async setupRuntime(runtime: string, action: RuntimeSetupAction): Promise<RuntimeSetupOutcome> {
+    try {
+      const { models, ...outcome } = await this.transport.request('runtimes.setup', { runtime, action });
+      if (Array.isArray(models)) this.store.set({ models });
+      return outcome;
+    } catch (err) {
+      return { ok: false, state: 'error', message: err instanceof Error ? err.message : String(err) };
     }
   }
 

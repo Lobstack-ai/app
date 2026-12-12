@@ -15,13 +15,15 @@
  */
 
 import { createHash } from 'node:crypto';
-import { ErrorCodes, ProtocolError, type MethodName, type MethodParams, type MethodResults, type OutsideAgentConsent } from '@harness/core';
+import { ErrorCodes, ProtocolError, isOutsideAgentModel, type MethodName, type MethodParams, type MethodResults, type OutsideAgentConsent } from '@harness/core';
 import { OUTSIDE_AGENTS, parseConsentKey, type ConsentStore } from '@harness/runtime';
 import type { RpcDeps } from './rpc.js';
+import { terminalLine } from './outsideAgentGuards.js';
+import { homedir } from 'node:os';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
 
-type Methods = 'outsideAgents.consents.list' | 'outsideAgents.consents.forget';
+type Methods = 'outsideAgents.consents.list' | 'outsideAgents.consents.forget' | 'runtimes.setup';
 
 /** A row's id: stable while the yes is remembered, and no use for anything but naming it. */
 export function consentId(key: string): string {
@@ -75,6 +77,39 @@ export const outsideAgentHandlers: { [M in Methods]: Handler<M> } = {
   'outsideAgents.consents.list': (_p, deps) => {
     const store = storeOf(deps);
     return store ? listConsents(store, deps).map(shown) : [];
+  },
+
+  /*
+   * Settings › AI & Usage › Runtime: the row's own Install, Sign in and
+   * Check again (runtime acp.ts `setupAgent`). Installing writes into the
+   * app's data and signing in starts a program, so on a shared server it's
+   * the owner's. A terminal sign-in opens in the terminal panel, as it does
+   * from a conversation.
+   */
+  'runtimes.setup': async (p, deps) => {
+    if (deps.caller && deps.caller.role !== 'admin') {
+      throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Only an admin can set up agent programs on this computer.');
+    }
+    const runtime = typeof p?.runtime === 'string' ? p.runtime : '';
+    const action = p?.action;
+    if (!isOutsideAgentModel(runtime) || (action !== 'check' && action !== 'install' && action !== 'sign_in')) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That isn’t an agent program Lobstack can set up.');
+    }
+    const hub = deps.terminal;
+    const outcome = await deps.runtime.setupAgent(runtime, action, {
+      ...(hub
+        ? {
+            openTerminal: async (command: string, args: readonly string[], title: string) => {
+              if (!hub.available()) return false;
+              const t = hub.open({ cwd: homedir(), title });
+              hub.input(t.terminalId, `${terminalLine(command, args)}\r`);
+              return true;
+            },
+          }
+        : {}),
+    });
+    const models = await deps.runtime.models().catch(() => []);
+    return { ...outcome, models };
   },
 
   'outsideAgents.consents.forget': (p, deps) => {

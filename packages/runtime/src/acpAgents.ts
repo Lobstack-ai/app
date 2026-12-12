@@ -38,7 +38,7 @@
 
 import { execFile } from 'node:child_process';
 import { constants, existsSync, promises as fsp, realpathSync } from 'node:fs';
-import { delimiter, dirname, extname, join, win32 } from 'node:path';
+import { dirname, join, posix, win32 } from 'node:path';
 
 import type { AcpAgentLaunch } from './acp.js';
 import { ADAPTERS, adapterInstalled, adapterPaths, ensureAdapter, type PinnedAdapter } from './acpAdapters.js';
@@ -98,6 +98,13 @@ export interface OutsideAgentEntry {
   popular?: boolean;
   /** When it is not on PATH, the pinned npm package Lobstack installs for it instead (acpAdapters.ts). */
   pinned?: keyof typeof ADAPTERS;
+  /**
+   * On Windows it runs its commands in Git Bash and finds it through `git` on
+   * PATH, which a desktop app's PATH may not have (server git.ts). Its own
+   * variable, `CLAUDE_CODE_GIT_BASH_PATH`, is set to the one Git for Windows
+   * installed when the person hasn't set it.
+   */
+  gitBash?: boolean;
 }
 
 const OWN = 'Uses your own sign-in or API key, set up in the agent itself. Lobstack never sees it.';
@@ -124,7 +131,9 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
       ['--cli'],
     ],
     auth: 'Your Claude login (run `claude` once and sign in), or ANTHROPIC_API_KEY in your environment.',
-    envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
+    // CLAUDE_CODE_GIT_BASH_PATH: where Git Bash is on Windows. Not a secret, and without it Claude Code can't run a command there.
+    envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH'],
+    gitBash: true,
   },
   {
     id: 'codex',
@@ -152,10 +161,10 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     mcp: true,
     popular: true,
   },
-  { id: 'gemini', name: 'Gemini CLI', vendor: 'Google', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], popular: true, pinned: 'gemini' },
+  { id: 'gemini', name: 'Gemini', vendor: 'Google', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], popular: true, pinned: 'gemini' },
   {
     id: 'copilot',
-    name: 'GitHub Copilot CLI',
+    name: 'GitHub Copilot',
     vendor: 'GitHub',
     homepage: 'https://github.com/features/copilot/cli/',
     source: reg('github-copilot-cli'),
@@ -178,9 +187,9 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     auth: OWN,
     envKeys: ['DASHSCOPE_API_KEY'],
   },
-  { id: 'kiro', name: 'Kiro CLI', homepage: 'https://kiro.dev/docs/cli/acp/', source: reg('kiro'), detect: ['kiro-cli'], launch: { kind: 'bin', args: ['acp', '--agent-engine=v3'] }, auth: OWN },
+  { id: 'kiro', name: 'Kiro', homepage: 'https://kiro.dev/docs/cli/acp/', source: reg('kiro'), detect: ['kiro-cli'], launch: { kind: 'bin', args: ['acp', '--agent-engine=v3'] }, auth: OWN },
   { id: 'junie', name: 'Junie', vendor: 'JetBrains', homepage: 'https://junie.jetbrains.com', source: reg('junie'), detect: ['junie'], launch: { kind: 'bin', args: ['--acp=true'] }, auth: OWN },
-  { id: 'auggie', name: 'Auggie CLI', homepage: 'https://www.augmentcode.com/', source: reg('auggie'), detect: ['auggie'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['AUGMENT_SESSION_AUTH'] },
+  { id: 'auggie', name: 'Auggie', homepage: 'https://www.augmentcode.com/', source: reg('auggie'), detect: ['auggie'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['AUGMENT_SESSION_AUTH'] },
   {
     id: 'amp',
     name: 'Amp',
@@ -193,7 +202,7 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
   },
   { id: 'mistral-vibe', name: 'Mistral Vibe', vendor: 'Mistral', homepage: 'https://mistral.ai/products/vibe', source: reg('mistral-vibe'), detect: ['vibe-acp'], launch: { kind: 'bin', args: [] }, auth: OWN, envKeys: ['MISTRAL_API_KEY'] },
   { id: 'cline', name: 'Cline', homepage: 'https://cline.bot/cli', source: reg('cline'), detect: ['cline'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
-  { id: 'qoder', name: 'Qoder CLI', homepage: 'https://qoder.com', source: reg('qoder'), detect: ['qodercli'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
+  { id: 'qoder', name: 'Qoder', homepage: 'https://qoder.com', source: reg('qoder'), detect: ['qodercli'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN },
   // Kimi Code and the older Kimi CLI both start as `kimi acp`, so they are one entry.
   { id: 'kimi', name: 'Kimi Code', homepage: 'https://moonshotai.github.io/kimi-code/', source: reg('kimi-code'), detect: ['kimi'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN, envKeys: ['MOONSHOT_API_KEY'] },
   { id: 'devin', name: 'Devin', homepage: 'https://docs.devin.ai/cli', source: reg('devin'), detect: ['devin'], launch: { kind: 'bin', args: ['acp'] }, auth: OWN },
@@ -220,24 +229,176 @@ export const LEFT_OUT_AMBIGUOUS: readonly string[] = ['goose', 'droid (Factory)'
 /* Finding programs                                                    */
 /* ------------------------------------------------------------------ */
 
+/** The path module for `platform`, so the Windows rules can be tested on any computer. */
+function pathFor(platform: NodeJS.Platform): typeof win32 {
+  return platform === 'win32' ? win32 : posix;
+}
+
+/** The PATH in `env`, whatever its spelling (Windows keeps it as `Path`). */
+export function pathValue(env: NodeJS.ProcessEnv): string {
+  if (env.PATH !== undefined) return env.PATH;
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+  return key ? (env[key] ?? '') : '';
+}
+
+/**
+ * `env` with PATH set to `value` under one key only. A copy of the Windows
+ * environment spells it `Path`; adding a `PATH` beside it leaves two, and
+ * which one a child sees depends on the order Node sorts them in.
+ */
+export function withPath(env: NodeJS.ProcessEnv, value: string): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) if (k.toUpperCase() !== 'PATH') out[k] = v;
+  out.PATH = value;
+  return out;
+}
+
+/**
+ * Where agent programs install themselves, for a daemon whose PATH doesn't
+ * have them (root cause of "Not installed" for a program that is installed).
+ *
+ * The app is started from the desktop, not from a terminal, so its PATH is
+ * the one the desktop had when it started: on Windows a winget, npm, scoop or
+ * native install afterwards adds its folder to the registry and the running
+ * app never sees it (the same thing Git did, server git.ts); on a Mac an app
+ * gets only /usr/bin:/bin:/usr/sbin:/sbin, without Homebrew or npm's folder at
+ * all. These are each installer's own folders. Only folders, never a program
+ * is run to find them.
+ */
+export function knownBinDirs(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string[] {
+  const out: string[] = [];
+  const add = (...parts: (string | undefined)[]): void => {
+    if (parts.every((p) => typeof p === 'string' && p !== '')) out.push(pathFor(platform).join(...(parts as string[])));
+  };
+  if (platform === 'win32') {
+    const home = env.USERPROFILE;
+    // npm's global folder (Gemini, Codex, OpenCode, Qwen, Copilot from npm), and a custom prefix.
+    add(env.APPDATA, 'npm');
+    if (env.npm_config_prefix) add(env.npm_config_prefix);
+    // winget's links (GitHub Copilot, OpenCode, ...).
+    add(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links');
+    // Claude Code's native installer, Hermes (uv/pipx), and other `~/.local/bin` installers.
+    add(home, '.local', 'bin');
+    // Cursor's installer.
+    add(env.LOCALAPPDATA, 'cursor-agent');
+    // Hermes Agent's native Windows installer (scripts/install.ps1: `hermes`, `hermes-acp` under %LOCALAPPDATA%\hermes\bin).
+    add(env.HERMES_HOME, 'bin');
+    add(env.LOCALAPPDATA, 'hermes', 'bin');
+    // scoop, bun, cargo, OpenCode's own installer.
+    add(env.SCOOP);
+    add(env.SCOOP, 'shims');
+    add(home, 'scoop', 'shims');
+    add(home, '.bun', 'bin');
+    add(home, '.cargo', 'bin');
+    add(home, '.opencode', 'bin');
+    // pnpm's global folder.
+    add(env.PNPM_HOME);
+    add(env.LOCALAPPDATA, 'pnpm');
+  } else {
+    const home = env.HOME;
+    if (platform === 'darwin') {
+      add('/opt/homebrew/bin');
+    }
+    add('/usr/local/bin');
+    add(home, '.local', 'bin');
+    add(home, '.npm-global', 'bin');
+    if (env.npm_config_prefix) add(env.npm_config_prefix, 'bin');
+    add(home, '.bun', 'bin');
+    add(home, '.cargo', 'bin');
+    add(home, '.opencode', 'bin');
+    add(env.PNPM_HOME);
+    add(home, '.volta', 'bin');
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * The PATH outside agents are found on and started with: the one given, then
+ * each installer's own folder that isn't on it already (`knownBinDirs`). The
+ * folders a person put first stay first.
+ */
+export function agentSearchPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const sep = platform === 'win32' ? ';' : ':';
+  const have = pathValue(env).split(sep).filter(Boolean);
+  const norm = (d: string): string => (platform === 'win32' ? d.replace(/[\\/]+$/, '').toLowerCase() : d.replace(/\/+$/, ''));
+  const seen = new Set(have.map(norm));
+  const extra = knownBinDirs(env, platform).filter((d) => !seen.has(norm(d)));
+  return withPath(env, [...have, ...extra].join(sep));
+}
+
+export interface FindDeps {
+  /** Resolves when `path` is a file that can be run (on Windows: that exists). */
+  isProgram?: (path: string, platform: NodeJS.Platform) => Promise<boolean>;
+}
+
+async function isProgramOnDisk(full: string, platform: NodeJS.Platform): Promise<boolean> {
+  try {
+    await fsp.access(full, platform === 'win32' ? constants.F_OK : constants.X_OK);
+    return (await fsp.stat(full)).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** The full path of `bin` on PATH, or null. No process is started. */
-export async function findOnPath(bin: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Promise<string | null> {
-  const path = env.PATH ?? env.Path ?? '';
-  const exts = platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean) : [''];
-  for (const dir of path.split(delimiter)) {
+export async function findOnPath(
+  bin: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  deps: FindDeps = {},
+): Promise<string | null> {
+  const p = pathFor(platform);
+  const isProgram = deps.isProgram ?? isProgramOnDisk;
+  const sep = platform === 'win32' ? ';' : ':';
+  /*
+   * Windows runs a name with one of PATHEXT's endings. `.ps1` is never in it:
+   * npm puts a `.cmd` beside every `.ps1` it writes, and a `.ps1` can't be
+   * started without PowerShell. Scripts Windows would hand to another program
+   * (`.js`, `.vbs`, ...) aren't agents either.
+   */
+  const pathext = (env.PATHEXT ?? env.Pathext ?? '.COM;.EXE;.BAT;.CMD')
+    .split(';')
+    .map((e) => e.trim())
+    .filter((e) => /^\.(com|exe|bat|cmd)$/i.test(e));
+  const exts = platform === 'win32' ? (pathext.length ? pathext : ['.EXE', '.CMD']) : [''];
+  for (const raw of pathValue(env).split(sep)) {
+    // A PATH entry may be quoted on Windows ("C:\Program Files\x").
+    const dir = platform === 'win32' ? raw.trim().replace(/^"(.*)"$/, '$1') : raw;
     if (!dir) continue;
     for (const ext of exts) {
-      const full = join(dir, platform === 'win32' && extname(bin) ? bin : `${bin}${ext}`);
-      try {
-        await fsp.access(full, platform === 'win32' ? constants.F_OK : constants.X_OK);
-        const st = await fsp.stat(full);
-        if (st.isFile()) return full;
-      } catch {
-        /* not here */
-      }
+      const full = p.join(dir, platform === 'win32' && p.extname(bin) ? bin : `${bin}${ext}`);
+      if (await isProgram(full, platform)) return full;
     }
   }
   return null;
+}
+
+/**
+ * Git for Windows' bash.exe, in the folders its installer uses, or null. For
+ * Claude Code, which runs every command in Git Bash on Windows.
+ */
+export function windowsGitBash(env: NodeJS.ProcessEnv, exists: (p: string) => boolean = existsSync): string | null {
+  const roots = [env.ProgramFiles ?? env.PROGRAMFILES ?? 'C:\\Program Files', env.ProgramW6432, env['ProgramFiles(x86)'], env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, 'Programs')];
+  for (const root of roots) {
+    if (!root) continue;
+    const bash = win32.join(root, 'Git', 'bin', 'bash.exe');
+    if (exists(bash)) return bash;
+  }
+  // Beside a git.exe on PATH (Git\cmd\git.exe -> Git\bin\bash.exe), for an install somewhere else.
+  for (const raw of pathValue(env).split(';')) {
+    const dir = raw.trim().replace(/^"(.*)"$/, '$1');
+    if (!dir || !exists(win32.join(dir, 'git.exe'))) continue;
+    const bash = win32.join(dir, '..', 'bin', 'bash.exe');
+    if (exists(bash)) return win32.normalize(bash);
+  }
+  return null;
+}
+
+/** What an agent's own environment gets from us, on this platform: Git Bash for one that needs it. */
+export function launchEnvFor(entry: OutsideAgentEntry, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, exists?: (p: string) => boolean): Record<string, string> | undefined {
+  if (!entry.gitBash || platform !== 'win32' || env.CLAUDE_CODE_GIT_BASH_PATH) return undefined;
+  const bash = windowsGitBash(env, exists);
+  return bash ? { CLAUDE_CODE_GIT_BASH_PATH: bash } : undefined;
 }
 
 /** One argument on a Windows command line, quoted the way cmd.exe and the C runtime read it back. */
@@ -380,6 +541,7 @@ export class OutsideAgentCatalog {
       if (!dir || !npmPath) return null;
       const npm = npmInvocation(npmPath, node);
       const entryFile = adapterPaths(adapter, dir).entry;
+      const own = launchEnvFor(entry, env);
       return {
         id: entry.id,
         name: `${entry.name} (your login)`,
@@ -389,6 +551,7 @@ export class OutsideAgentCatalog {
         programArgs: [entryFile],
         installed: adapterInstalled(adapter, dir),
         install: { sizeMb: adapter.sizeMb, what: `${adapter.package}@${adapter.version}`, run: () => ensureAdapter(adapter, dir, npm, env) },
+        ...(own ? { env: own } : {}),
         ...(entry.envKeys ? { envKeys: entry.envKeys } : {}),
         ...(entry.terminalSignIn ? { terminalSignIn: entry.terminalSignIn } : {}),
       };

@@ -4,7 +4,7 @@ import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixture
 import { teamSceneParam, type TeamScene } from './fixtures/team-scene.js';
 import { fixtureGrants } from './fixtures/autonomy.js';
 import { engineModel } from '@harness/core';
-import { fixtureOutsideAccess, fixtureOutsideConsents, fixtureOutsideKeys, OUTSIDE_AGENT_MODELS } from './fixtures/outsideAgents.js';
+import { fixtureOutsideAccess, fixtureOutsideConsents, fixtureOutsideKeys, fixtureRuntimeSetup, OUTSIDE_AGENT_MODELS } from './fixtures/outsideAgents.js';
 import { MORE_CATALOG } from './fixtures/catalog.js';
 import {
   LOCAL_FILE_APPROVALS,
@@ -4179,6 +4179,13 @@ export class FixtureTransport implements Transport {
         case 'outsideAccess.revoke':
           fixtureOutsideKeys.delete(String(p['botId']));
           return fixtureOutsideAccess(String(p['botId']));
+        case 'runtimes.setup': {
+          const outcome = fixtureRuntimeSetup(String(p['runtime']), p['action'] as 'check' | 'install' | 'sign_in');
+          const i = models.findIndex((m) => m.id === p['runtime']);
+          const now = OUTSIDE_AGENT_MODELS.find((m) => m.id === p['runtime']);
+          if (i >= 0 && now) models[i] = now;
+          return { ...outcome, models: models.map((m) => ({ ...m })) };
+        }
         case 'outsideAgents.consents.list':
           return fixtureOutsideConsents.map((c) => ({ ...c }));
         case 'outsideAgents.consents.forget': {
