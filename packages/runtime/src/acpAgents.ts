@@ -320,7 +320,13 @@ export function knownBinDirs(env: NodeJS.ProcessEnv, platform: NodeJS.Platform =
 export function agentSearchPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const sep = platform === 'win32' ? ';' : ':';
   const have = pathValue(env).split(sep).filter(Boolean);
-  const norm = (d: string): string => (platform === 'win32' ? d.replace(/[\\/]+$/, '').toLowerCase() : d.replace(/\/+$/, ''));
+  const norm = (d: string): string => {
+    // Trailing separators dropped with a loop, not a `+$` regex, which backtracks on long runs of slashes.
+    let end = d.length;
+    while (end > 0 && (d[end - 1] === '/' || (platform === 'win32' && d[end - 1] === '\\'))) end--;
+    const trimmed = d.slice(0, end);
+    return platform === 'win32' ? trimmed.toLowerCase() : trimmed;
+  };
   const seen = new Set(have.map(norm));
   const extra = knownBinDirs(env, platform).filter((d) => !seen.has(norm(d)));
   return withPath(env, [...have, ...extra].join(sep));
