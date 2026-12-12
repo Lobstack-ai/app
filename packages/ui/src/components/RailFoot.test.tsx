@@ -4,13 +4,15 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { Rail } from './Rail.js';
+import { railState } from '../lib/railState.js';
 
 /**
- * The rail's order, top to bottom, after the 2026-10-01 rework.
+ * The rail's order, top to bottom (docs/design/dual-side-nav.md).
  *
  * "More" folded eight rows and, open, pushed the channel list out of a
- * normal-height window. It is three rooms and Settings now, always visible,
- * and Approvals moved up under Home. These are the properties to keep.
+ * normal-height window (2026-10-01). Since the dual side nav the rail is
+ * eight places that never move -- the agent and team lists are in the panel
+ * beside it -- and Settings at the foot. These are the properties to keep.
  */
 
 function render(): string {
@@ -18,6 +20,7 @@ function render(): string {
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
   store.set({ ready: true, status: 'open', channels: [], bots: [] });
+  railState.choose('home');
   return renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
       <Rail />
@@ -25,25 +28,22 @@ function render(): string {
   );
 }
 
-const pos = (html: string, label: string): number => html.indexOf(`>${label}<`);
+const pos = (html: string, label: string): number => html.indexOf(`aria-label="${label}"`);
 
 describe('the rail', () => {
-  it('reads Home, Approvals, Library at the top', () => {
-    const html = render();
-    expect(pos(html, 'Home')).toBeGreaterThan(-1);
-    expect(pos(html, 'Approvals')).toBeGreaterThan(pos(html, 'Home'));
-    expect(pos(html, 'Library')).toBeGreaterThan(pos(html, 'Approvals'));
-    // Above the lists, not at the foot of the rail.
-    expect(pos(html, 'Approvals')).toBeLessThan(html.indexOf('Agents'));
+  it('reads Home, Approvals, Agents, Teams, Library, Automations, Activity, Apps & Skills, in that order', () => {
+    const rail = render().split('class="navpanel')[0]!;
+    const order = ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Activity', 'Apps &amp; Skills'];
+    for (let i = 1; i < order.length; i += 1) {
+      expect(pos(rail, order[i]!), order[i]).toBeGreaterThan(pos(rail, order[i - 1]!));
+    }
   });
 
-  it('ends in Apps & Skills, two rooms and Settings, with nothing folded', () => {
+  it('ends in Settings, with nothing folded', () => {
     const html = render();
-    const foot = html.slice(html.indexOf('<footer'));
+    const foot = html.slice(html.indexOf('class="rail-foot"'), html.indexOf('class="navpanel'));
+    expect(pos(foot, 'Settings')).toBeGreaterThan(-1);
     expect(foot).not.toContain('>Tools<');
-    for (const label of ['Apps &amp; Skills', 'Automations', 'Activity', 'Settings']) {
-      expect(pos(foot, label)).toBeGreaterThan(-1);
-    }
     expect(foot).not.toContain('>More<');
     expect(foot).not.toContain('aria-expanded');
   });

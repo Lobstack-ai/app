@@ -784,7 +784,10 @@ async function phaseShell() {
    */
   const app = readFileSync(join(ROOT, 'packages/ui/src/App.tsx'), 'utf8');
   const why = readFileSync(join(ROOT, 'packages/ui/src/components/DaemonWhy.tsx'), 'utf8');
-  const rail = readFileSync(join(ROOT, 'packages/ui/src/components/Rail.tsx'), 'utf8');
+  // The side navigation: the rail, and the panel beside it that says things in words (dual-side-nav.md).
+  const rail =
+    readFileSync(join(ROOT, 'packages/ui/src/components/Rail.tsx'), 'utf8') +
+    readFileSync(join(ROOT, 'packages/ui/src/components/NavPanel.tsx'), 'utf8');
   record(
     'the shell reads back what the daemon printed',
     /fn last_daemon_output/.test(rust) && /last_output/.test(rust),
