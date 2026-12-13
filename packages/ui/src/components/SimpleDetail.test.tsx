@@ -131,14 +131,15 @@ describe('approval cards in Simple lead with one plain sentence', () => {
 
 describe('Settings › Account in Simple', () => {
   it('says who you are signed in with, not the state of a key', async () => {
-    expect(accountLineSimple('signed-in')).toBe('Signed in · Lobstack');
-    expect(accountLineSimple('stored')).toBe('Signed in · not in use');
+    expect(accountLineSimple('signed-in')).toBe('Logged in · your agents use Lobstack');
+    expect(accountLineSimple('stored', 'GitHub Copilot')).toBe('Logged in · your agents use GitHub Copilot right now');
     const simple = await render(<LobstackSignIn variant="row" />, true);
-    expect(simple).toMatch(/Signed in · (Lobstack|not in use)/);
+    expect(simple).toMatch(/Logged in/);
     expect(simple).not.toContain('lsi-row__key');
     expect(simple).not.toContain('Key saved');
+    expect(simple).not.toMatch(/Gateway|Console|not in use/);
     const adv = await render(<LobstackSignIn variant="row" />, false);
-    expect(adv).not.toContain('Signed in ·');
+    expect(adv).not.toMatch(/Gateway|Console|not in use/);
   });
 });
 
