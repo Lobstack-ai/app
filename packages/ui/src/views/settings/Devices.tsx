@@ -3,13 +3,15 @@ import { cleanDeviceName, platformLabel, type DeviceView, type DevicesList } fro
 import { useActions, useAppState } from '../../state/app.js';
 import { Globe, Monitor, PhoneIcon, Spinner } from '../../components/Icon.js';
 import { Confirm } from '../../components/Menu.js';
-import { LobstackSignIn } from '../../components/LobstackSignIn.js';
+import { PhoneTab } from '../PhoneApprovals.js';
 import { formatRelative } from '../../lib/format.js';
 import { Group, Pill, Row, SectionHead } from './ui.js';
 
 /*
  * Settings › Devices (Phase 0, accounts and devices): the computers and phones
- * logged in to this person's Lobstack account, from lobstack.ai. Rename one,
+ * logged in to this person's Lobstack account, from lobstack.ai, and under
+ * them phone approvals -- pairing a phone, how long a card waits -- which
+ * were under Computer until the app sweep (2026-12-13). Rename one,
  * or log it out -- which revokes its key on the site, so it has to log in
  * again. Logging out this computer is the same as Log Out.
  *
@@ -46,6 +48,7 @@ export function DevicesSection({ initial }: { initial?: DevicesList } = {}): JSX
     <>
       <SectionHead title="Devices" />
       <DevicesGroup list={list} loading={loading} onRetry={load} onChanged={setList} />
+      <PhoneTab />
     </>
   );
 }
@@ -86,8 +89,12 @@ export function DevicesGroup({
 
   if (list.status === 'signed-out') {
     return (
-      <Group label="Your devices" note="Log In to see the computers and phones on your Lobstack account.">
-        <LobstackSignIn variant="row" />
+      <Group label="Your devices">
+        <Row
+          name="Not logged in"
+          hint="Log In with Lobstack, in General, to see the computers and phones on your account"
+          control={<Pill onClick={() => actions.store.openSettings('general')}>Go to General</Pill>}
+        />
       </Group>
     );
   }

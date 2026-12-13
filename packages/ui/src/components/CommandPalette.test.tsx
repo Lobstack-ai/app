@@ -205,7 +205,11 @@ describe('the command bar (UX 23)', () => {
     const msg = paletteGroups(store.getSnapshot(), actions, history, wide, 'message ledger');
     expect(first(msg)).toBe('Message Ledger');
     store.set({ simple: true });
-    expect(first(paletteGroups(store.getSnapshot(), actions, history, wide, 'advanced'))).toBe('Show advanced');
+    expect(first(paletteGroups(store.getSnapshot(), actions, history, wide, 'show advanced'))).toBe('Show advanced');
+    // Settings has a part called Advanced too, and both are offered.
+    expect(labels(paletteGroups(store.getSnapshot(), actions, history, wide, 'advanced'))).toEqual(
+      expect.arrayContaining(['Show advanced', 'Settings › Advanced']),
+    );
     await actions.refreshCatalog();
     const s = store.getSnapshot();
     const free = s.catalog.find((e) => !e.legacy && !e.builtIn && e.status !== 'requested' && !s.connectors.some((c) => c.kind === e.kind));

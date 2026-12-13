@@ -27,6 +27,6 @@ describe('taste in the app', () => {
         <TastePanel botId="bot_ledger" who="Ledger" />
       </RuntimeProvider>,
     );
-    expect(html).toContain('Look for Patterns Now');
+    expect(html).toContain('Look for patterns now');
   });
 });

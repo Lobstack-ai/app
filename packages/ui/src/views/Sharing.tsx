@@ -4,11 +4,13 @@ import { useActions, useAppState } from '../state/app.js';
 import { Alert, Check, Spinner } from '../components/Icon.js';
 import { formatDay, roleLine } from '../lib/format.js';
 import { SharedSection } from './SharedSection.js';
+import { PeopleSection } from './settings/Computer.js';
 import { Group, Pill, Row, SectionHead } from './settings/ui.js';
 import './sharing.css';
 
 /**
- * Settings › Sharing: bots to and from a file.
+ * Settings › Sharing: your team, the people on a shared server, and agents
+ * to and from a file (the workspace menu's Export and Import open here).
  *
  * The file is the escape hatch in the shared-workspaces spec: it moves the
  * same things lobstack.ai will keep in step (bots, skills, routines, the
@@ -23,6 +25,8 @@ export function SharingTab(): JSX.Element {
     <>
       <SectionHead title="Sharing" />
       <SharedSection />
+      {/* Who else can reach a shared server: shown only on one (was under Computer). */}
+      <PeopleSection />
       <ExportSection />
       <ImportSection />
     </>

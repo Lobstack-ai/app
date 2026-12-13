@@ -3,7 +3,7 @@ import { Check, Spinner } from '../../components/Icon.js';
 import { Select, type SelectOption } from '../../components/Select.js';
 
 /*
- * The parts Settings is built from (Brandon, 2026-10-27: "like Grok's").
+ * The parts Settings is built from.
  *
  *   Group   a small muted label, then a rounded card of rows
  *   Row     a name, at most one short line under it, the control on the right

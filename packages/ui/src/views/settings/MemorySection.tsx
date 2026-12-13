@@ -1,14 +1,17 @@
-import { estimateTokens, MAX_MEMORY_BUDGET_CHARS, MIN_MEMORY_BUDGET_CHARS } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { MemoryList } from '../MemoryList.js';
 import { TastePanel } from '../../components/TastePanel.js';
 import { Group, Row, Saved, SectionHead, useSaveOnBlur } from './ui.js';
 
 /*
- * Settings › Memory, in the order a beginner needs it
- * (docs/design/memory-for-everyone.md): what is known about you, what every
- * agent knows about your business, then what each agent knows and has done.
- * Your taste and the memory budget come last; the budget is advanced.
+ * Settings › What agents know (what was Memory), in the order a beginner needs
+ * it (docs/design/memory-for-everyone.md): what is known about you, what
+ * every agent knows about your business, then what each agent knows and has
+ * done, then the preferences noticed from your edits (what was "Your taste").
+ *
+ * The memory budget field is gone (app sweep, 2026-12-13): nobody could
+ * reason about a number of characters. The stored value, or the default,
+ * still decides how much is sent; nothing about it changed.
  */
 
 /** A real placeholder: shown in the empty box, never saved, never sent, never exported. */
@@ -24,15 +27,12 @@ function words(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
-/**
- * What the knowledge costs, in plain words. "About" because tokens are
- * counted at four characters each here, the same rough count the router uses.
- */
+/** What the knowledge costs, in plain words: how long it is, and that every request carries it. */
 export function knowledgeCostHint(text: string): string {
   const t = text.trim();
   if (!t) return 'Every agent reads this before every request. Write the facts you would otherwise repeat in each conversation.';
   const w = words(t);
-  return `Added to every request every agent makes, so it adds to the cost of each one: ${w} ${w === 1 ? 'word' : 'words'}, about ${estimateTokens(t)} tokens each time. Keep it to what matters.`;
+  return `Every agent reads these ${w} ${w === 1 ? 'word' : 'words'} before every request, so each one costs a little more. Keep it to what matters.`;
 }
 
 export function KnowledgeEditor(): JSX.Element {
@@ -65,59 +65,20 @@ export function KnowledgeEditor(): JSX.Element {
 }
 
 export function MemorySection(): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const workspace = state.workspace;
-  const budget = useSaveOnBlur(String(workspace?.memoryBudgetChars ?? ''), (next) =>
-    actions.updateWorkspace({ memoryBudgetChars: Number(next) }),
-  );
-
   return (
     <>
-      <SectionHead title="Memory" />
+      <SectionHead title="What agents know" />
       <MemoryList knowledge={<KnowledgeEditor />} />
 
-      <Group label="Your taste" note="Noticed from your edits and thumbs. Each agent’s own taste is on its profile.">
+      <Group
+        id="preferences"
+        label="Preferences"
+        note="Noticed from your edits and corrections, for every agent. Nothing is kept until you keep it. Each agent’s own are under What it knows."
+      >
         <div className="sx-card__body">
           <TastePanel botId={null} who="your agents" />
         </div>
       </Group>
-
-      {state.simple ? null : (
-        <Group label="Advanced">
-          <Row
-            name="Memory budget"
-            hint={
-              budget.state === 'idle' ? (
-                'Characters of notes and knowledge per request; pinned lines always stay'
-              ) : (
-                <Saved state={budget.state} />
-              )
-            }
-            control={
-              <input
-                className="field sx-field sx-field--num"
-                type="number"
-                inputMode="numeric"
-                aria-label="Memory budget, in characters"
-                min={MIN_MEMORY_BUDGET_CHARS}
-                max={MAX_MEMORY_BUDGET_CHARS}
-                step={1000}
-                value={budget.draft}
-                onChange={(e) => budget.setDraft(e.target.value)}
-                onBlur={() => {
-                  const n = Number(budget.draft);
-                  if (!Number.isFinite(n) || n < MIN_MEMORY_BUDGET_CHARS || n > MAX_MEMORY_BUDGET_CHARS) {
-                    budget.setDraft(String(workspace?.memoryBudgetChars ?? ''));
-                    return;
-                  }
-                  budget.commit();
-                }}
-              />
-            }
-          />
-        </Group>
-      )}
     </>
   );
 }

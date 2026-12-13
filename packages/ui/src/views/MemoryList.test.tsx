@@ -75,7 +75,8 @@ describe('the knowledge editor', () => {
     expect(knowledgeCostHint('')).toMatch(/Every agent reads this before every request/);
     const hint = knowledgeCostHint('We are a design studio in Lisbon.');
     expect(hint).toMatch(/every request/);
-    expect(hint).toMatch(/7 words, about 9 tokens each time/);
+    expect(hint).toMatch(/these 7 words/);
+    expect(hint).not.toMatch(/token/);
   });
 });
 

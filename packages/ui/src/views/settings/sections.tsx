@@ -1,11 +1,16 @@
 import type { SettingsSection, SettingsTab } from '../../lib/settingsSections.js';
-import { Gauge, Gear, Lock, Monitor, Notebook, People, PhoneIcon, Shield, UpdateIcon } from '../../components/Icon.js';
+import { Coins, Gear, Lock, Notebook, People, PhoneIcon, Shield, UpdateIcon, Wrench } from '../../components/Icon.js';
 
 /*
- * Settings' list, in order. The names are Title Case, as a navigation list's
- * are, and the heading over each part is the same name. `hint` is what the
- * command palette shows beside it, and the words a search matches on --
- * which is why it names what moved in (Labs, Passwords, Phone Approvals).
+ * Settings' list, in order. Sentence case, like every other label in the app,
+ * and the heading over each part is the same words.
+ *
+ * Organised around what a person has to trust (app sweep, 2026-12-13): what
+ * agents can do, what they know and what they cost come straight after
+ * General; the keys they use without seeing them, your devices and your team
+ * next; Advanced and About last. `hint` is what the command palette shows
+ * beside a part, and the words a search matches on -- which is why it names
+ * what moved in (Memory, Permissions, Phone approvals, Updates).
  */
 export interface SettingsEntry {
   id: SettingsSection;
@@ -15,15 +20,25 @@ export interface SettingsEntry {
 }
 
 export const SETTINGS_SECTIONS: readonly SettingsEntry[] = [
-  { id: 'general', label: 'General', hint: 'Account, workspace, appearance and early features', icon: Gear },
-  { id: 'ai', label: 'AI & Usage', hint: 'Which AI account answers, and what it has used', icon: Gauge },
-  { id: 'memory', label: 'Memory', hint: 'What your agents remember', icon: Notebook },
-  { id: 'permissions', label: 'Permissions', hint: 'What agents ask about first, and what they may spend', icon: Shield },
-  { id: 'vault', label: 'Vault', hint: 'Passwords, keys, cards and bank accounts', icon: Lock },
-  { id: 'computer', label: 'Computer', hint: 'Where it runs, phone approvals and who can reach it', icon: Monitor },
-  { id: 'devices', label: 'Devices', hint: 'The computers and phones logged in to your Lobstack account', icon: PhoneIcon },
+  { id: 'general', label: 'General', hint: 'Your account, this workspace, theme and notifications', icon: Gear },
+  {
+    id: 'permissions',
+    label: 'What agents can do',
+    hint: 'Permissions: what always asks first, folders, desktop control',
+    icon: Shield,
+  },
+  { id: 'memory', label: 'What agents know', hint: 'Memory: about you, your business and each agent', icon: Notebook },
+  { id: 'ai', label: 'What agents cost', hint: 'Which AI runs your agents, usage and your plan', icon: Coins },
+  { id: 'vault', label: 'Vault', hint: 'Passwords, keys, cards and bank accounts agents use without seeing', icon: Lock },
+  { id: 'devices', label: 'Devices', hint: 'Your computers and phones, and phone approvals', icon: PhoneIcon },
   { id: 'sharing', label: 'Sharing', hint: 'Your team, and agents to and from a file', icon: People },
-  { id: 'updates', label: 'Updates', hint: 'Version, updates and reporting a problem', icon: UpdateIcon },
+  {
+    id: 'advanced',
+    label: 'Advanced',
+    hint: 'Model routing, early features, where it runs and where your data lives',
+    icon: Wrench,
+  },
+  { id: 'about', label: 'About', hint: 'Version, updates and reporting a problem', icon: UpdateIcon },
 ];
 
 export function sectionEntry(id: SettingsSection): SettingsEntry {
@@ -37,5 +52,7 @@ export function sectionEntry(id: SettingsSection): SettingsEntry {
 export const SETTINGS_PLACES: ReadonlyArray<{ key: string; tab: SettingsTab; label: string; hint: string }> = [
   ...SETTINGS_SECTIONS.map((s) => ({ key: s.id, tab: s.id as SettingsTab, label: s.label, hint: s.hint })),
   { key: 'early', tab: 'labs', label: 'Early features', hint: 'Labs: features that are off until you turn them on' },
-  { key: 'phone', tab: 'phone', label: 'Phone Approvals', hint: 'Answer your agents from your phone' },
+  { key: 'phone', tab: 'phone', label: 'Phone approvals', hint: 'Answer your agents from your phone' },
+  { key: 'data', tab: 'data', label: 'Data', hint: 'Where your data and logs live, and the key that locks saved secrets' },
+  { key: 'routing', tab: 'routing', label: 'Model routing', hint: 'Which model companies and models agents may use' },
 ];

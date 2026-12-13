@@ -9,10 +9,10 @@ import { useComputerStatus } from './settings/computerStatus.js';
 import './labs.css';
 
 /*
- * Settings › Computer › Desktop control (E8.2): the apps an agent may use on
- * this computer, the kill switch, and the daemon's record of what was done.
- * The switch itself is in General › Early features, with the other early
- * features (what was Labs).
+ * Settings › What agents can do › Desktop control (E8.2): the apps an agent
+ * may use on this computer, the kill switch, and the daemon's record of what
+ * was done. The switch itself is in Advanced › Early features, with the other
+ * early features (what was Labs).
  *
  * What it says is what the daemon enforces: only the apps listed here; every
  * action asks; "for this session" is one app for ten minutes; never with
@@ -59,7 +59,7 @@ export function DesktopControlGroup(): JSX.Element {
         hint={
           on
             ? 'Only these, only after you say yes for that run, and every action asks'
-            : 'Desktop control is off. Turn it on in General › Early features.'
+            : 'Desktop control is off. Turn it on in Settings › Advanced › Early features.'
         }
       >
         {apps.length > 0 ? (
@@ -105,7 +105,7 @@ export function DesktopControlGroup(): JSX.Element {
         control={
           audit === null ? (
             <Pill onClick={() => void actions.ask('computer.audit', { limit: 100 }).then((a) => setAudit(a ?? []))}>
-              Show the Record
+              Show the record
             </Pill>
           ) : (
             <Pill onClick={() => setAudit(null)}>Hide</Pill>

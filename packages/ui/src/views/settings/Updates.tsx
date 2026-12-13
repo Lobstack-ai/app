@@ -6,8 +6,8 @@ import { codeSigning, isDesktopShell, runUpdate, updateChannel, waitForBridge, t
 import { Group, Pill, Row, SectionHead, SwitchRow } from './ui.js';
 
 /*
- * Settings › Updates: which version this is, getting the next one, and
- * reporting a problem. What was "About & Updates".
+ * Settings › About: which version this is, getting the next one, and
+ * reporting a problem. What was "Updates" (and before that "About & Updates").
  *
  * Nothing installs without a press: an app that replaces itself while
  * somebody is halfway through approving a write is not being helpful. And a
@@ -15,12 +15,11 @@ import { Group, Pill, Row, SectionHead, SwitchRow } from './ui.js';
  * so in words rather than offering a button that quietly does nothing.
  */
 
-export function UpdatesSection(): JSX.Element {
+export function AboutSection(): JSX.Element {
   return (
     <>
-      <SectionHead title="Updates" />
+      <SectionHead title="About" />
       <VersionGroup />
-      <FirstAnswerGroup />
       <SpeedGroup />
       <ReportGroup />
     </>
@@ -225,7 +224,14 @@ export function FirstAnswerRows({
   );
 }
 
-function FirstAnswerGroup(): JSX.Element | null {
+/**
+ * The one choice left from "Your first answer" (app sweep, 2026-12-13): the
+ * permanent "Your first answer came…" card is gone -- the question under the
+ * first reply already showed it once -- but someone who answered that
+ * question can still change their mind here. Only while there is something to
+ * choose: a build with nowhere to send it, or a number already sent, has no row.
+ */
+function FirstAnswerShare(): JSX.Element | null {
   const actions = useActions();
   /* The same answer the question under the first reply records: one source, so each shows the other's. */
   const view = useAppState().firstAnswer;
@@ -233,18 +239,19 @@ function FirstAnswerGroup(): JSX.Element | null {
   useEffect(() => {
     void actions.refreshFirstAnswer();
   }, [actions]);
-  if (!view) return null;
+  if (!view || !view.share.available || view.share.sentAt !== null || !view.firstAnswerAt) return null;
   return (
-    <Group label="Your first answer">
-      <FirstAnswerRows
-        view={view}
-        busy={busy}
-        onShare={(on) => {
-          setBusy(true);
-          void actions.answerFirstAnswer(on).finally(() => setBusy(false));
-        }}
-      />
-    </Group>
+    <SwitchRow
+      name="Share how long your first answer took"
+      hint={shareHint(view)}
+      checked={view.share.on}
+      busy={busy}
+      disabled={busy}
+      onChange={(on) => {
+        setBusy(true);
+        void actions.answerFirstAnswer(on).finally(() => setBusy(false));
+      }}
+    />
   );
 }
 
@@ -318,6 +325,7 @@ function ReportGroup(): JSX.Element {
           </Pill>
         }
       />
+      <FirstAnswerShare />
     </Group>
   );
 }

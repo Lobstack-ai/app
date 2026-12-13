@@ -37,7 +37,7 @@ function evidenceLine(p: TasteProposal, events: Map<Id, FeedbackEvent>): string 
     kinds.set(w, (kinds.get(w) ?? 0) + 1);
   }
   const parts = [...kinds].map(([w, n]) => `${n} ${w}${n === 1 ? '' : w.endsWith('s') ? '' : 's'}`);
-  return `Noticed from ${parts.join(' and ')}${p.source === 'model' ? ', by Nex' : ''}`;
+  return `Noticed from ${parts.join(' and ')}`;
 }
 
 export function useTaste(botId: Id | null): {
@@ -182,7 +182,7 @@ export function TastePanel({ botId, who }: { botId: Id | null; who: string }): J
           }}
         >
           {looking ? <Spinner /> : null}
-          Look for Patterns Now
+          Look for patterns now
         </button>
         {looked !== null ? <span className="hint">{looked === 0 ? 'Nothing new.' : `${looked} new suggestion${looked === 1 ? '' : 's'}.`}</span> : null}
       </div>
