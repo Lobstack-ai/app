@@ -1,8 +1,9 @@
 /*
- * Settings › AI & Usage › Runtime (RuntimeList.tsx), and the runtime marks the
- * Brain tab reuses. Monochrome: Lobstack is set apart by a tint and a
- * "Recommended" tag in the text colour, never blue and never gold (gold is
- * for approve). Amber only for a sign-in that is needed, red only for an error.
+ * Settings › What agents cost › Runtime (RuntimeList.tsx), and the runtime
+ * marks an agent's About tab reuses. Monochrome: Lobstack is set apart by a
+ * tint, never blue and never gold (gold is for approve). Amber only for a
+ * sign-in that is needed, red only for an error. Each row's guarantees are a
+ * quiet sentence-case line, never a badge.
  */
 
 .rt-sub {
@@ -99,16 +100,13 @@
   color: var(--text-faint);
 }
 
-.rt-tag {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--text);
-  color: var(--bg);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.rt-row__promise {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.rt-row__promise-item svg {
+  vertical-align: -1px;
 }
 
 .rt-mark {

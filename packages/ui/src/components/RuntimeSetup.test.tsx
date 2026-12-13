@@ -175,8 +175,9 @@ describe('one GitHub Copilot', () => {
     const { store, render } = setup();
     store.set({ models, engine: 'copilot', provider: { ...PROVIDER, engine: 'copilot', configured: 'copilot' } as ProviderView });
     const text = render(<RuntimeList />);
-    // The name and its line, once: the account row; no second row for the program.
-    expect(text.match(/GitHub Copilot/g)).toHaveLength(2);
+    // The default sentence, then the name and its line once: the account row; no second row for the program.
+    expect(text).toContain('Your agents run on GitHub Copilot.');
+    expect(text.match(/GitHub Copilot/g)).toHaveLength(3);
     expect(text).toContain('GitHub Copilot Uses your GitHub Copilot plan');
     expect(text).not.toContain('Copilot agent');
   });
