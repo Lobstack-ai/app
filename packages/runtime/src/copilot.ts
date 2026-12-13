@@ -23,7 +23,9 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { delimiter, join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
+import { ADAPTERS, adapterPaths } from './acpAdapters.js';
+import { agentSearchPath, pathValue } from './acpAgents.js';
 
 import { CopilotClient, RuntimeConnection, defineTool } from '@github/copilot-sdk';
 import { ParsedArgsGate } from './toolArgs.js';
@@ -85,6 +87,12 @@ export interface CopilotRuntimeOptions {
    * that is not enough and why this exists.
    */
   cliPath?: string;
+  /**
+   * Where the daemon keeps the agent programs it installs (acpAdapters.ts):
+   * the GitHub Copilot that Settings › Runtime installs lives there too, and
+   * is the same program this engine runs.
+   */
+  persistDir?: string;
 }
 
 const DEFAULT_CLIENT_NAME = 'agent-harness';
@@ -118,9 +126,15 @@ const DEFAULT_CLIENT_NAME = 'agent-harness';
  * SDK gets its own chance, and if it also fails, `auth()` reports that to the
  * sign-in screen rather than the process dying.
  */
-export function resolveCopilotCli(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const exe = process.platform === 'win32' ? 'copilot.exe' : 'copilot';
-  const pkg = `@github/copilot-${process.platform}-${process.arch}`;
+export function resolveCopilotCli(
+  env: NodeJS.ProcessEnv = process.env,
+  persistDir?: string,
+  platform: NodeJS.Platform = process.platform,
+  exists: (p: string) => boolean = existsSync,
+): string | undefined {
+  const exe = platform === 'win32' ? 'copilot.exe' : 'copilot';
+  const pkg = `@github/copilot-${platform}-${process.arch}`;
+  const p = platform === 'win32' ? win32 : posix;
 
   const candidates: (string | undefined)[] = [
     // 1. Told explicitly. Always wins; the escape hatch when a machine is odd.
@@ -146,18 +160,26 @@ export function resolveCopilotCli(env: NodeJS.ProcessEnv = process.env): string 
     //    beside the bundled daemon. The package's main export IS the binary,
     //    which is exactly how the `copilot` loader finds it.
     resolvePlatformPackage(pkg),
+
+    // 5. The copy Lobstack installed itself (Settings › Runtime › GitHub
+    //    Copilot, or an agent's first turn on it): one Copilot, whichever way
+    //    it got here. Same pinned version as acpAdapters.ts.
+    persistDir ? p.join(adapterPaths(ADAPTERS.copilot!, p.join(persistDir, 'acp-adapters')).root, 'node_modules', ...pkg.split('/'), exe) : undefined,
   ];
 
   for (const c of candidates) {
-    if (c && existsSync(c)) return c;
+    if (c && exists(c)) return c;
   }
 
-  // 5. On PATH. `copilot` there is usually npm's shim rather than the binary,
-  //    which the SDK can still launch.
-  for (const dir of (env.PATH ?? '').split(delimiter)) {
+  // 6. On PATH, and in the folders installers use that a desktop app's PATH
+  //    may not have yet (acpAgents.ts agentSearchPath): winget's links on
+  //    Windows, Homebrew on a Mac. Only the binary itself: npm's `.cmd` shim
+  //    is something Node won't start without a shell.
+  const sep = platform === 'win32' ? ';' : ':';
+  for (const dir of pathValue(agentSearchPath(env, platform)).split(sep)) {
     if (!dir) continue;
-    const p = join(dir, exe);
-    if (existsSync(p)) return p;
+    const full = p.join(dir, exe);
+    if (exists(full)) return full;
   }
 
   return undefined;
@@ -1013,7 +1035,7 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
       // Let the SDK resolve its own CLI when it can; supply a path only when we
       // found one it would have missed. Passing undefined would override its
       // search with nothing.
-      const cliPath = opts.cliPath ?? resolveCopilotCli();
+      const cliPath = opts.cliPath ?? resolveCopilotCli(process.env, opts.persistDir);
       const created = new CopilotClient(copilotClientOptions(opts, cliPath));
       await created.start();
       client = created;

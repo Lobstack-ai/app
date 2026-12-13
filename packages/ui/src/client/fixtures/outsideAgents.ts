@@ -3,7 +3,7 @@
  * model picker, as the ACP engine lists them, and the yeses Settings ›
  * Permissions › Outside agents shows. `?consents=none` shows its empty state.
  */
-import type { ModelDescriptor, OutsideAccessView, OutsideAgentConsent } from '@harness/core';
+import type { ModelDescriptor, OutsideAccessView, OutsideAgentConsent, RuntimeSetupOutcome } from '@harness/core';
 
 const outside = (id: string, name: string, extra: Partial<ModelDescriptor> = {}): ModelDescriptor => ({
   id: `acp:${id}`,
@@ -25,12 +25,39 @@ const outside = (id: string, name: string, extra: Partial<ModelDescriptor> = {})
 export const OUTSIDE_AGENT_MODELS: ModelDescriptor[] = [
   outside('claude-code', 'Claude Code', { ownAccountVendor: 'Anthropic' }),
   outside('codex', 'Codex', { ownAccountVendor: 'OpenAI', agentProblem: { kind: 'sign_in', reason: 'Needs you to sign in.' } }),
-  outside('gemini', 'Gemini CLI', { ownAccountVendor: 'Google', installsOnFirstUse: true, notInstalled: true, installSizeMb: 100 }),
-  outside('copilot', 'GitHub Copilot CLI', { ownAccountVendor: 'GitHub', installsOnFirstUse: true, notInstalled: true, installSizeMb: 210 }),
+  outside('gemini', 'Gemini', { ownAccountVendor: 'Google', installsOnFirstUse: true, notInstalled: true, installSizeMb: 100 }),
+  outside('copilot', 'GitHub Copilot', { ownAccountVendor: 'GitHub', installsOnFirstUse: true, notInstalled: true, installSizeMb: 210 }),
   outside('hermes', 'Hermes Agent', { notInstalled: true, installUrl: 'https://hermes-agent.nousresearch.com' }),
   outside('opencode', 'OpenCode'),
   outside('cursor', 'Cursor', { ownAccountVendor: 'Cursor', agentProblem: { kind: 'error', reason: 'cursor-agent exited before it answered (code 1).' } }),
 ];
+
+/**
+ * `runtimes.setup` as the daemon answers it: an install makes the agent
+ * installed, a sign-in clears what it last said, and a look again for one
+ * Lobstack can't install still finds nothing.
+ */
+export function fixtureRuntimeSetup(runtime: string, action: 'check' | 'install' | 'sign_in'): RuntimeSetupOutcome {
+  const i = OUTSIDE_AGENT_MODELS.findIndex((m) => m.id === runtime);
+  const m = OUTSIDE_AGENT_MODELS[i];
+  if (!m) return { ok: false, state: 'not_installed', message: 'Lobstack can’t find that agent program on this computer.' };
+  const name = m.name.replace(/ \(your login\)$/, '');
+  if (m.notInstalled && action !== 'install') {
+    return { ok: false, state: 'not_installed', message: m.installSizeMb ? `${name} isn’t installed yet. Lobstack can install it (about ${m.installSizeMb} MB).` : `${name} still isn’t on this computer. Install it from its own site, then press Check again.` };
+  }
+  if (action === 'install') {
+    if (!m.installSizeMb) return { ok: false, state: 'not_installed', message: `${name} still isn’t on this computer. Install it from its own site, then press Check again.` };
+    const { notInstalled: _n, installsOnFirstUse: _f, installSizeMb: _s, ...rest } = m;
+    OUTSIDE_AGENT_MODELS[i] = rest;
+    return { ok: true, state: 'ready', message: `${name} is installed. Sign in next, or just use it: it asks you to sign in the first time.` };
+  }
+  if (action === 'sign_in') {
+    const { agentProblem: _p, ...rest } = m;
+    OUTSIDE_AGENT_MODELS[i] = rest;
+    return { ok: true, state: 'ready', message: `Signed in to ${name}.` };
+  }
+  return { ok: true, state: 'ready', message: `${name} is on this computer.` };
+}
 
 const DAY = 86_400_000;
 const at = (agoMs: number) => new Date(Date.now() - agoMs).toISOString();

@@ -52,6 +52,9 @@ import type {
   RuntimeEngine,
   RunFinishStatus,
   RuntimeSession,
+  RuntimeSetupAction,
+  RuntimeSetupContext,
+  RuntimeSetupOutcome,
   StartSessionSpec,
 } from '@harness/core';
 
@@ -131,6 +134,11 @@ export class RuntimeHost implements AgentRuntime {
   /** The default engine's models, then the outside agents that can run here. */
   models(): Promise<ModelDescriptor[]> {
     return this.router.models();
+  }
+
+  /** Settings › Runtime: install, sign in or look again for an agent program (runtime acp.ts `setupAgent`). */
+  setupAgent(model: string, action: RuntimeSetupAction, ctx?: RuntimeSetupContext): Promise<RuntimeSetupOutcome> {
+    return this.router.setupAgent(model, action, ctx);
   }
 
   startSession(spec: StartSessionSpec): Promise<RuntimeSession> {

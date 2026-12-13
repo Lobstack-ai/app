@@ -192,7 +192,7 @@ describe('what is installed', () => {
     const kiro = install('kiro-cli');
     const catalog = new OutsideAgentCatalog({ env: env(), adapterDir: join(dir, 'adapters'), node: '/our/node', npm: null });
     const all = byId(await catalog.launches());
-    expect(all['kiro']).toMatchObject({ name: 'Kiro CLI (your login)', command: kiro, args: ['acp', '--agent-engine=v3'] });
+    expect(all['kiro']).toMatchObject({ name: 'Kiro (your login)', command: kiro, args: ['acp', '--agent-engine=v3'] });
     expect(all['junie']).toBeUndefined();
     expect(ran()).toEqual([]);
   });
@@ -208,7 +208,7 @@ describe('what is installed', () => {
       args: [adapterPaths(ADAPTERS['claude-code']!, join(dir, 'adapters')).entry],
       installed: false,
       install: { sizeMb: 440, what: '@agentclientprotocol/claude-agent-acp@0.109.1' },
-      envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
+      envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH'],
     });
     // Gemini and Copilot are npm packages we pin too; Hermes, OpenCode and Cursor say where to get them.
     expect(all['gemini']).toMatchObject({ installed: false, install: { what: '@google/gemini-cli@0.70.0' }, args: [adapterPaths(ADAPTERS['gemini']!, join(dir, 'adapters')).entry, '--acp'] });

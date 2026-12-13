@@ -215,6 +215,34 @@
   color: var(--text-muted);
 }
 
+/* An agent program's own setup: install, sign in, look again. */
+.rt-setup {
+  margin-bottom: var(--s-3);
+}
+
+.rt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-2);
+}
+
+.rt-confirm {
+  margin: 0 0 var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+/* GitHub Copilot's row: its program, under the account's own setup. */
+.rt-detail__sub {
+  margin: var(--s-4) 0 var(--s-2);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+
 /* The Brain tab's Runtime line under its picker. */
 .rt-brain__note {
   display: flex;

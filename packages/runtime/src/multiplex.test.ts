@@ -237,3 +237,15 @@ describe('starting and stopping', () => {
     expect(acp.log).toEqual(['stop']);
   });
 });
+
+describe('setting up an agent program from Settings', () => {
+  it('goes to the route that serves it, and says no for anything else', async () => {
+    const acp = fake('mock');
+    const asked: string[] = [];
+    acp.setupAgent = async (model, action) => (asked.push(`${model} ${action}`), { ok: true, state: 'ready', message: 'done' });
+    const mux = new MultiplexRuntime(() => fake('lobstack'), [{ prefix: 'acp:', runtime: acp }]);
+    expect(await mux.setupAgent('acp:codex', 'install')).toMatchObject({ ok: true });
+    expect(asked).toEqual(['acp:codex install']);
+    expect(await mux.setupAgent('gpt-5', 'check')).toMatchObject({ ok: false });
+  });
+});

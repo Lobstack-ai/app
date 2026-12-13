@@ -750,11 +750,11 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
           {runtime ? (
             <p className="hint">
               {runtimeRow?.status === 'not_installed' && runtimeRow.installSizeMb
-                ? `Not on this computer yet: it installs the first time ${draft.name} answers, after you say yes. `
+                ? `Not on this computer yet: install it in Settings › AI & Usage › Runtime, or it installs the first time ${draft.name} answers, after you say yes. `
                 : runtimeRow?.status === 'not_installed'
                   ? 'Not on this computer yet: install it from Settings › AI & Usage › Runtime. '
                   : runtimeRow?.status === 'needs_sign_in'
-                    ? 'It asks you to sign in in the conversation. '
+                    ? 'Sign in from Settings › AI & Usage › Runtime, or it asks you in the conversation. '
                     : ''}
               It asks before it changes anything, like every agent.
             </p>

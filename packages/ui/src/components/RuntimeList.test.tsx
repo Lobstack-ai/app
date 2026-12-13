@@ -89,7 +89,8 @@ describe('the runtime rows', () => {
     expect(by['acp:claude-code']).toMatchObject({ name: 'Claude Code', line: 'Uses your Claude subscription', status: null, mark: { kind: 'brand', slug: 'claude' } });
     expect(by['acp:codex']).toMatchObject({ line: 'Uses your ChatGPT plan', status: 'needs_sign_in' });
     expect(by['acp:gemini']).toMatchObject({ name: 'Gemini', status: 'not_installed', installSizeMb: 100 });
-    expect(by['acp:hermes']).toMatchObject({ name: 'Hermes', status: 'not_installed', installUrl: 'https://hermes-agent.nousresearch.com', mark: { kind: 'initials', text: 'HE' } });
+    expect(by['acp:hermes']).toMatchObject({ name: 'Hermes', status: 'not_installed', installUrl: 'https://hermes-agent.nousresearch.com', mark: { kind: 'brand', slug: 'hermes' } });
+    expect(by['acp:opencode']).toMatchObject({ mark: { kind: 'brand', slug: 'opencode' } });
     expect(by['acp:cursor']).toMatchObject({ status: 'error', reason: expect.stringContaining('exited') });
     for (const r of rows) expect(r.isDefault).toBe(false);
   });
@@ -162,6 +163,6 @@ describe('the Brain tab’s Runtime', () => {
   it('reads an agent saved the old way, with the agent program as its model, as that runtime', () => {
     const text = words(brain({ modelPolicy: { primary: 'acp:codex', light: 'gpt-5.6-luna' } }));
     expect(text).toContain('Uses Codex’s own model setting.');
-    expect(text).toContain('It asks you to sign in in the conversation.');
+    expect(text).toContain('Sign in from Settings › AI &amp; Usage › Runtime, or it asks you in the conversation.');
   });
 });
