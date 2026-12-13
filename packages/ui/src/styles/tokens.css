@@ -264,6 +264,22 @@
   --t-xl: 22px;
   --t-display: 30px;
 
+  /* Off-scale sizes that particular parts need, named so a skin can move
+     them with everything else (they were px literals in the component
+     sheets until the skins work). Not for new work: reach for the scale. */
+  --t-micro: 10px; /* the rail's words, a tag, a count on a mark */
+  --t-caps: 10.5px; /* a small label over a figure or a column */
+  --t-tiny: 11px; /* a chart's value, a rail count */
+  --t-meta: 12px; /* a chart's percentage and legend */
+  --t-table: 14px; /* a table inside a document */
+  --t-doc: 15.5px; /* a document's body text */
+  --t-h3: 16px; /* headings inside a reply: h3, h2, h1 */
+  --t-h2: 18px;
+  --t-h1: 21px;
+  --t-stat: 20px; /* a chart's total */
+  /* A field on a phone: iOS zooms the page into anything smaller. */
+  --t-input: 16px;
+
   --lh-tight: 1.25;
   --lh-ui: 1.45;
   --lh-body: 1.65;
@@ -296,6 +312,9 @@
 
      Nested radii step down by the padding between them, so a row inside a
      popover sits concentric with the popover rather than fighting it.  */
+  --r-hair: 1px; /* all but square: the canvas's artboard */
+  --r-2xs: 2px; /* a mark a few pixels big: a tab's underline, a handle */
+  --r-xs: 4px; /* a checkbox in a reply, a tag */
   --r-sm: 6px;
   --r-md: 8px;
   /* Every control a person types into or presses: buttons, fields,
@@ -303,6 +322,7 @@
   --r-control: 10px;
   --r-lg: 14px;
   --r-xl: 18px;
+  --r-2xl: 22px; /* the phone's sheets */
   --r-full: 999px;
 
   /* --- control height -----------------------------------------------
@@ -325,6 +345,12 @@
   --shadow-md: 0 4px 16px -4px rgba(0, 0, 0, 0.5);
   --shadow-pop: 0 16px 48px -12px rgba(0, 0, 0, 0.65),
     0 0 0 1px rgba(255, 255, 255, 0.06);
+  /* A pending approval: lifted and edged (the hairline is what makes it an
+     object on the light ground, where card and page are both white), and when
+     it is the selected one, haloed in a whisper of ink (approval.css). */
+  --shadow-card: var(--shadow-md), 0 0 0 1px var(--border);
+  --shadow-card-on: var(--shadow-md), 0 0 0 1px var(--edge-on),
+    0 0 0 4px color-mix(in srgb, var(--text) 6%, transparent);
 
   /* --- motion -------------------------------------------------------
      Motion says what changed and where it went; it never decorates. One
@@ -443,110 +469,18 @@
   }
 }
 
-/* Light: separately tuned, not inverted. A neutral near-white -- warm-grey
-   surfaces on a slightly cooler page, which is what stops a light UI looking
-   like a spreadsheet. */
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-
-    --bg: #ffffff;
-    --bg-rail: #fafafa;
-    --surface: #ffffff;
-    --surface-raised: #f4f4f5;
-    --surface-sunken: #fafafa;
-    --surface-quiet: #fafafa;
-    --surface-hover: color-mix(in srgb, var(--text) 5%, transparent);
-    --surface-active: #e4e4e7;
-
-    --border: #e8e8e8;
-    --border-strong: #c8c8cc;
-    --border-quiet: #f0f0f0;
-
-    --scroll-thumb: rgba(15, 15, 16, 0.2);
-    --scroll-thumb-hover: rgba(15, 15, 16, 0.38);
-    --scroll-thumb-active: rgba(15, 15, 16, 0.52);
-
-    --text: #0f0f10;
-    --text-muted: #5c5c60;
-    --text-faint: #71717a;
-
-    --accent: var(--accent-light, #0f0f10);
-    --accent-key: var(--accent);
-    --accent-ink: var(--accent-fg-light, #ffffff);
-    /* Toward white in both themes. Ink lifts to #2a2a30 and paper lifts to
-       white, which is what the Console does on hover.                     */
-    --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #ffffff);
-    --accent-quiet: color-mix(in srgb, var(--accent-key) 10%, transparent);
-    --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
-    --accent-line: color-mix(in srgb, var(--accent-key) 26%, transparent);
-  --edge-on: var(--accent-line);
-  --edge-focus: var(--accent-key);
-
-    /* The cool hues, re-tuned: the dark set is far too pale to read as text
-       or as a bar on a near-white ground. Same order, same meaning, and no
-       red, green or amber here either.                                   */
-    --bot-1: #2a6a8a;
-    --bot-2: #4a55b8;
-    --bot-3: #5c5c60;
-    --bot-4: #8a4fa3;
-    --bot-5: #764fb0;
-    --bot-6: #1f6f8a;
-    --bot-7: #a3449e;
-    --bot-8: #4a5fb0;
-    --bot-9: #4f5d7a;
-    --bot-10: #2c6bb0;
-    --metric-bar: #52525b;
-
-    /* The same rules as dark: gold only for yes (a deeper gold for the
-       Approved stamp, so it clears AA on white), ink for waiting, grey for
-       failed, and a diff without red or green. */
-    --yes: #d9b779;
-    --yes-ink: #0b0c0e;
-    --yes-text: #7a5a1c;
-    --wait: #0f0f10;
-    --wait-quiet: color-mix(in srgb, var(--wait) 7%, transparent);
-    --wait-line: color-mix(in srgb, var(--wait) 30%, transparent);
-    --warn: #9a4a00;
-    --warn-quiet: color-mix(in srgb, var(--warn) 9%, transparent);
-    --warn-line: color-mix(in srgb, var(--warn) 40%, transparent);
-    --danger: #b42e27;
-    --danger-quiet: color-mix(in srgb, var(--danger) 9%, transparent);
-    --danger-line: color-mix(in srgb, var(--danger) 50%, transparent);
-    --on-danger: #ffffff;
-
-    --diff-add: rgba(15, 15, 16, 0.06);
-    --diff-add-ink: #0f0f10;
-    --diff-del: rgba(15, 15, 16, 0.025);
-    --diff-del-ink: #71717a;
-
-    --agent-tile: #f4f4f5;
-    --agent-rim: #e4e4e7;
-    --agent-mark: #5c5c60;
-    --agent-mark-2: #8b8b92;
-    --agent-ring: #0f0f10;
-
-    --image-rim: 1;
-    --lob-glow: 0%;
-    --lob-near: rgb(16 16 24 / 0.24);
-    --lob-far: rgb(16 16 24 / 0.11);
-
-    --overlay: rgba(24, 24, 32, 0.42);
-
-  --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.06);
-    --shadow-md: 0 4px 16px -4px rgba(16, 16, 24, 0.1);
-    --shadow-pop: 0 16px 48px -12px rgba(16, 16, 24, 0.18),
-      0 0 0 1px rgba(0, 0, 0, 0.06);
-
-    /* The mark's dark cut, from lobstack-mark.png. */
-    --mark-back-a: #606168;
-    --mark-back-b: #2b2b2f;
-    --mark-front-a: #141416;
-    --mark-front-b: #6c6c73;
-  }
-}
-
-/* An explicit light choice wins over a dark OS. */
+/*
+ * Light: separately tuned, not inverted. A neutral near-white -- warm-grey
+ * surfaces on a slightly cooler page, which is what stops a light UI looking
+ * like a spreadsheet.
+ *
+ * One block per theme. `data-theme` on <html> is always the theme actually
+ * painted: skins/appearance.ts resolves "Match system" to light or dark and
+ * follows the system as it changes. Before that script has run, the build
+ * copies this block under `@media (prefers-color-scheme: light)` for an
+ * <html> with no data-theme yet (vite.config.ts, systemThemeFallback), so a
+ * light system never flashes dark. Nothing here is written twice.
+ */
 :root[data-theme="light"] {
   color-scheme: light;
 
@@ -643,115 +577,6 @@
   --mark-back-b: #2b2b2f;
   --mark-front-a: #141416;
   --mark-front-b: #6c6c73;
-}
-
-/* An explicit dark choice wins over a light OS. Values match the :root block. */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-
-  --bg: #0a0a0b;
-  --bg-rail: #0a0a0b;
-  --surface: #131316;
-  --surface-raised: #1b1b1f;
-  --surface-sunken: #060607;
-  --surface-quiet: #101013;
-  /* A wash of the text colour, not a fixed grey: the grey it was equalled
-       --surface-raised, so a hover on a menu, popover or raised card changed
-       nothing (2026-11-20 polish). On --bg it reads as the old grey. */
-  --surface-hover: color-mix(in srgb, var(--text) 7%, transparent);
-  --surface-active: #232328;
-
-  --border: #26262b;
-  --border-strong: #3a3a41;
-  --border-quiet: #1e1e23;
-
-  --scroll-thumb: rgba(244, 244, 245, 0.18);
-  --scroll-thumb-hover: rgba(244, 244, 245, 0.34);
-  --scroll-thumb-active: rgba(244, 244, 245, 0.48);
-
-  --text: #f4f4f5;
-  --text-muted: #a1a1aa;
-  --text-faint: #8b8b92;
-
-  --accent: var(--accent-dark, #f2f2f3);
-  --accent-key: var(--accent);
-  --accent-ink: var(--accent-fg-dark, #0a0a0b);
-  --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #ffffff);
-  --accent-quiet: color-mix(in srgb, var(--accent-key) 13%, transparent);
-  --accent-wash: color-mix(in srgb, var(--accent-key) 7%, transparent);
-  --accent-line: color-mix(in srgb, var(--accent-key) 30%, transparent);
-  /* Edges for a selected or focused thing. NOT the accent: on the dark ground
-     the accent is near-white, and a 30%-white hairline read as a white outline
-     round cards, fields and buttons. Selection uses --border-strong, the
-     same hairline as everything else. Keyboard focus is white: it only shows
-     for the keyboard, and white is the one ring that can never be mistaken
-     for gold (a yes) or for a state. */
-  --edge-on: var(--border-strong);
-  --edge-focus: #f2f2f3;
-
-  /* --- the cool hues -------------------------------------------------
-     Ten hues, named --bot-N for history: they used to give each agent a
-     colour of its own. Agents are monochrome now (a figure on a neutral
-     tile, see sigil.css), so these only feed a document's chart series
-     and code colouring. The dark set holds no red, green or amber -- the
-     slots that were coral, teal, green, orange and amber are cool or
-     neutral now -- so nothing drawn from it can reintroduce them.        */
-  --bot-1: #6aa8c4;
-  --bot-2: #8390e6;
-  --bot-3: #a3a6ad;
-  --bot-4: #c592d9;
-  --bot-5: #b183e0;
-  --bot-6: #59aecb;
-  --bot-7: #d38bd0;
-  --bot-8: #8ea3e6;
-  --bot-9: #9aa7c4;
-  --bot-10: #71a7e6;
-
-  /* Gold for yes, white for waiting, ink-2 for failed: as in :root. */
-  --yes: #d9b779;
-  --yes-ink: #0b0c0e;
-  --yes-text: var(--yes);
-  --wait: #f2f2f3;
-  --wait-quiet: color-mix(in srgb, var(--wait) 9%, transparent);
-  --wait-line: color-mix(in srgb, var(--wait) 34%, transparent);
-  --warn: #f0943c;
-  --warn-quiet: color-mix(in srgb, var(--warn) 12%, transparent);
-  --warn-line: color-mix(in srgb, var(--warn) 45%, transparent);
-  --danger: #e5675e;
-  --danger-quiet: color-mix(in srgb, var(--danger) 10%, transparent);
-  --danger-line: color-mix(in srgb, var(--danger) 55%, transparent);
-  --on-danger: #0b0c0e;
-
-  --diff-add: rgba(242, 242, 243, 0.07);
-  --diff-add-ink: #f2f2f3;
-  --diff-del: rgba(0, 0, 0, 0.3);
-  --diff-del-ink: #82868e;
-
-  --agent-tile: #1a1d21;
-  --agent-rim: #25282d;
-  --agent-mark: #a3a6ad;
-  --agent-mark-2: #82868e;
-  --agent-ring: #f2f2f3;
-
-  --image-rim: 0;
-  --lob-glow: 30%;
-  --lob-near: rgb(0 0 0 / 0.55);
-  --lob-far: rgb(0 0 0 / 0);
-
-  /* The ground behind a transient overlay -- the palette, the drawer, the
-     phone rail. Dark enough to push the page back, never opaque.            */
-  --overlay: rgba(0, 0, 0, 0.62);
-
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 4px 16px -4px rgba(0, 0, 0, 0.5);
-  --shadow-pop: 0 16px 48px -12px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(255, 255, 255, 0.06);
-
-  /* The mark's light cut, as in :root. */
-  --mark-back-a: #b9b9b4;
-  --mark-back-b: #e0e0dd;
-  --mark-front-a: #efefed;
-  --mark-front-b: #b0b0ab;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -35,7 +35,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const files = walk(SRC).map((path) => ({ name: path.slice(SRC.length), css: strip(readFileSync(path, 'utf8')) }));
-const tokens = files.find((f) => f.name.endsWith('tokens.css'))!.css;
+const tokens = files.find((f) => f.name.replace(/\\/g, '/') === 'styles/tokens.css')!.css;
 
 /** Innermost `selector { body }` rules: what a nested @media holds, keyframe stops included. */
 function rules(css: string): { selector: string; body: string }[] {

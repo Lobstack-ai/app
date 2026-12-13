@@ -108,31 +108,8 @@ const EVENTS: EventName[] = [
   'share.updated',
 ];
 
-const THEME_KEY = 'harness.theme';
-export type ThemeChoice = 'system' | 'light' | 'dark';
-
-export function readTheme(): ThemeChoice {
-  try {
-    const v = globalThis.localStorage?.getItem(THEME_KEY);
-    if (v === 'light' || v === 'dark' || v === 'system') return v;
-  } catch {
-    /* private mode; system it is */
-  }
-  return 'system';
-}
-
-export function applyTheme(choice: ThemeChoice): void {
-  const root = globalThis.document?.documentElement;
-  if (!root) return;
-  if (choice === 'system') root.removeAttribute('data-theme');
-  else root.setAttribute('data-theme', choice);
-  try {
-    globalThis.localStorage?.setItem(THEME_KEY, choice);
-  } catch {
-    /* nothing to do */
-  }
-}
-
+/* The theme choice and the skin: kept on this device (skins/appearance.ts). */
+export { applySkin, applyTheme, readSkin, readTheme, useAppearance, type ThemeChoice } from '../skins/appearance.js';
 
 /**
  * The one place the product's identity reaches the stylesheet.

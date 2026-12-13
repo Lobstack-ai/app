@@ -477,7 +477,7 @@ html[data-frame='iphone'] .ph {
   border-radius: var(--r-full);
   background: var(--accent-key);
   color: var(--accent-ink);
-  font-size: 10px;
+  font-size: var(--t-micro);
   font-weight: var(--w-semi);
   font-variant-numeric: tabular-nums;
 }
@@ -1003,7 +1003,7 @@ html[data-frame='iphone'] .ph {
   min-height: var(--ph-touch);
   border: 0;
   background: none;
-  font-size: max(16px, var(--pt-body));
+  font-size: max(var(--t-input), var(--pt-body));
   outline: none;
 }
 
@@ -1226,7 +1226,7 @@ html[data-frame='iphone'] .ph {
   flex-direction: column;
   gap: var(--s-3);
   padding: var(--s-3) var(--s-4);
-  border-radius: 22px;
+  border-radius: var(--r-2xl);
   background: color-mix(in srgb, var(--surface-raised) 86%, transparent);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
@@ -1386,7 +1386,7 @@ html[data-frame='iphone'] .ph {
   border: 0;
   background: none;
   color: var(--text);
-  font-size: max(16px, var(--pt-body));
+  font-size: max(var(--t-input), var(--pt-body));
   outline: none;
 }
 
@@ -1507,7 +1507,7 @@ html[data-frame='iphone'] .ph {
 
 .ph-file-tile__lines span {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--r-2xs);
   background: color-mix(in srgb, currentColor 16%, transparent);
 }
 

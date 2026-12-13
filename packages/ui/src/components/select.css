@@ -365,7 +365,7 @@
 @media (max-width: 760px) {
   .sel {
     height: 44px;
-    font-size: 16px; /* iOS zooms anything smaller on focus. */
+    font-size: var(--t-input); /* iOS zooms anything smaller on focus. */
   }
 
   .sel__opt {
@@ -373,7 +373,7 @@
   }
 
   .num-field__input {
-    font-size: 16px;
+    font-size: var(--t-input);
   }
 
   /* A thumb needs more than 26px, and there is room for it on a phone. */
@@ -457,6 +457,6 @@
 
 @media (max-width: 760px) {
   .time-field__input {
-    font-size: 16px;
+    font-size: var(--t-input);
   }
 }

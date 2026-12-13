@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { HISTORY_RETENTION_CHOICES } from '@harness/core';
-import { applyTheme, readTheme, useActions, useAppState, type ThemeChoice } from '../../state/app.js';
+import { applySkin, applyTheme, useActions, useAppState, useAppearance, type ThemeChoice } from '../../state/app.js';
+import { SkinPicker } from '../../skins/SkinPicker.js';
+import { skinById } from '../../skins/registry.js';
 import { LobstackSignIn } from '../../components/LobstackSignIn.js';
 import { BillToSuggestions } from '../../components/BillTo.js';
 import type { SelectOption } from '../../components/Select.js';
@@ -184,24 +186,26 @@ export function AdvancedRow(): JSX.Element {
 }
 
 function AppearanceGroup(): JSX.Element {
-  const [theme, setTheme] = useState<ThemeChoice>(readTheme());
+  const { theme, skin } = useAppearance();
+  // A dark-only skin paints dark whatever the choice says, so the choice is
+  // kept but shown as set aside until a two-theme skin is picked again.
+  const darkOnly = skinById(skin).modes === 'dark';
   return (
     <Group label="Appearance">
       <Row
         name="Theme"
-        hint="Kept on this device"
+        hint={darkOnly ? `${skinById(skin).name} is dark only` : 'Kept on this device'}
         control={
           <PillSelect<ThemeChoice>
-            value={theme}
+            value={darkOnly ? 'dark' : theme}
             options={THEMES}
             ariaLabel="Theme"
-            onChange={(t) => {
-              setTheme(t);
-              applyTheme(t);
-            }}
+            disabled={darkOnly}
+            onChange={(t) => applyTheme(t)}
           />
         }
       />
+      <Row name="Skin" hint={skinById(skin).description} control={<SkinPicker value={skin} onChange={applySkin} />} />
     </Group>
   );
 }

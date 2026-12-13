@@ -417,7 +417,7 @@
  * page, a fill would show as a sliver along an edge the two round differently.
  */
 .zstage__board {
-  border-radius: 1px;
+  border-radius: var(--r-hair);
   box-shadow:
     0 0 0 1px var(--border),
     var(--shadow-md);

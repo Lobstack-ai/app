@@ -1,0 +1,139 @@
+/*
+ * Cyber Deck: the token values. (Its signature parts are in parts.css.)
+ *
+ * A graphite deck: gunmetal plates on a darker chassis, machined edges, and
+ * one colour of its own -- a phosphor-green status light, spent only on
+ * "working" (styles/calm.test.ts holds that, and that gold is still a
+ * person's yes and red still an error). Dark only: registry.ts says so, and
+ * choosing it paints dark whatever the theme choice says.
+ *
+ * Every colour this skin paints is a name in this block, as in tokens.css.
+ * The selector outranks tokens.css's `:root` and `:root[data-theme]`, so
+ * nothing here needs `!important`.
+ */
+
+:root[data-skin="cyber-deck"] {
+  color-scheme: dark;
+
+  /* --- ground: chassis, plates, wells --------------------------------- */
+  --bg: #0f1113;
+  --bg-rail: #15171a;
+  --surface: #1a1d20;
+  --surface-raised: #212529;
+  --surface-sunken: #0b0c0e;
+  --surface-quiet: #16191c;
+  --surface-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --surface-active: #2a2e33;
+
+  --border: #2b3036;
+  --border-strong: #434a52;
+  --border-quiet: #212529;
+
+  --scroll-thumb: rgba(232, 234, 237, 0.16);
+  --scroll-thumb-hover: rgba(232, 234, 237, 0.3);
+  --scroll-thumb-active: rgba(232, 234, 237, 0.44);
+
+  /* --- ink -------------------------------------------------------------- */
+  --text: #e8eaed;
+  --text-muted: #a5abb3;
+  --text-faint: #8e959e;
+
+  --accent: var(--accent-dark, #e8eaed);
+  --accent-key: var(--accent);
+  --accent-ink: var(--accent-fg-dark, #0f1113);
+  --edge-on: var(--border-strong);
+  --edge-focus: #e8eaed;
+
+  /* The same meanings as every skin: gold is yes, amber a warning, red an
+     error, and waiting is ink. */
+  --yes: #d9b779;
+  --yes-ink: #0b0c0e;
+  --yes-text: var(--yes);
+  --wait: #e8eaed;
+  --warn: #f0943c;
+  --danger: #e5675e;
+  --on-danger: #0b0c0e;
+
+  --agent-tile: #1e2125;
+  --agent-rim: #2b3036;
+  --agent-mark: #a5abb3;
+  --agent-mark-2: #858c95;
+  --agent-ring: #e8eaed;
+
+  --diff-add: rgba(232, 234, 237, 0.07);
+  --diff-add-ink: #e8eaed;
+  --diff-del: rgba(0, 0, 0, 0.32);
+  --diff-del-ink: #858c95;
+
+  --metric-bar: #a5abb3;
+  --overlay: rgba(4, 5, 6, 0.7);
+
+  /* --- shape: machined, not soft --------------------------------------- */
+  --r-sm: 4px;
+  --r-md: 5px;
+  --r-control: 6px;
+  --r-lg: 8px;
+  --r-xl: 10px;
+  --r-2xl: 14px;
+
+  /* --- depth: a lit top edge and a dark lower one, then the drop -------- */
+  --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.6);
+  --shadow-md: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 20px -8px rgba(0, 0, 0, 0.75);
+  --shadow-pop: 0 18px 48px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 0 0 1px var(--border-strong), 0 10px 26px -12px rgba(0, 0, 0, 0.85);
+  --shadow-card-on: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 0 0 1px var(--text-faint), 0 10px 26px -12px rgba(0, 0, 0, 0.85);
+
+  /* --- the deck's own parts (parts.css) -------------------------------- */
+  /* A plate's machined edge: lit along the top, shadowed along the bottom. */
+  --deck-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.055), inset 0 -1px 0 rgba(0, 0, 0, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+  /* The face of a plate: a whisper lighter at the top, like brushed metal under a lamp. */
+  --deck-plate: linear-gradient(180deg, #1c1f23 0%, #181b1e 100%);
+  --deck-plate-raised: linear-gradient(180deg, #262a2f 0%, #1f2327 100%);
+  /* The chassis's hairline grid, and the step between its lines. */
+  --deck-grid: rgba(255, 255, 255, 0.028);
+  --deck-grid-step: 24px;
+  /* A corner screw: a domed head, a dark rim and a slot. */
+  --deck-screw: radial-gradient(circle at 40% 35%, #59616a 0, #363c43 1.6px, #1f2327 2.6px, #08090a 3.2px, transparent 3.6px);
+  --deck-screw-slot: linear-gradient(135deg, transparent 44%, #0c0d0f 44%, #0c0d0f 58%, transparent 58%);
+  --deck-screw-size: 8px;
+  --deck-screw-inset: 7px;
+
+  /* Status lights. Green is the deck's one colour and it means "working"
+     -- nothing else may be lit with it (calm.test.ts). Waiting is ink, idle
+     is an unlit lamp. The glow is a still halo, never a pulse. */
+  --led-live: #5fe08a;
+  --led-live-glow: rgba(95, 224, 138, 0.55);
+  --led-wait: #e8eaed;
+  --led-wait-glow: rgba(232, 234, 237, 0.35);
+  --led-idle: #4a5058;
+  --led-off-rim: rgba(0, 0, 0, 0.6);
+  --led-live-halo: 0 0 6px 1px var(--led-live-glow);
+  --led-wait-halo: 0 0 5px 1px var(--led-wait-glow);
+  --led-off: inset 0 1px 1px var(--led-off-rim);
+
+  /* Keycaps: Approve is gold (its face is --yes; the edges are mixed from
+     it in parts.css), Deny a grey key. */
+  --key-face: #b9bdc2;
+  --key-top: #d3d6da;
+  --key-skirt: #6f757c;
+  --key-ink: #121417;
+  --key-shadow: rgba(0, 0, 0, 0.65);
+  --key-drop: 0 6px 12px -3px var(--key-shadow);
+  --key-shine: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  --key-shine-down: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  /* A pressed-in key (the rail's open place) and a sunken well (the composer). */
+  --key-sunk: inset 0 1px 3px var(--key-shadow);
+  --deck-well: inset 0 2px 4px var(--key-shadow), 0 1px 0 var(--deck-grid);
+
+  /* Receipt tape: off-white paper, ink, and the torn zigzag edge (a mask). */
+  --tape: #ebe9e3;
+  --tape-shade: #dfdcd4;
+  --tape-ink: #1b1c1e;
+  --tape-ink-2: #4f5256;
+  --tape-rule: #b3afa4;
+  --tape-tooth: 6px;
+  --tape-zigzag: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--tape-tooth)) 100%;
+}

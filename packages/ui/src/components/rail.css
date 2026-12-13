@@ -99,7 +99,7 @@
 .rail-item__label {
   max-width: 100%;
   overflow: hidden;
-  font-size: 10px;
+  font-size: var(--t-micro);
   font-weight: var(--w-medium);
   line-height: 1.2;
   letter-spacing: 0.01em;
@@ -158,7 +158,7 @@
   border-radius: var(--r-full);
   background: color-mix(in srgb, var(--text) 14%, var(--bg-rail));
   color: var(--text);
-  font-size: 10px;
+  font-size: var(--t-micro);
   font-weight: var(--w-medium);
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -212,7 +212,7 @@
   border-radius: var(--r-full);
   background: var(--surface-active);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--t-tiny);
   font-weight: var(--w-semi);
   letter-spacing: 0.02em;
   transition: box-shadow var(--dur-fast) var(--ease);

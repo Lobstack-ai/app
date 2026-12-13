@@ -276,7 +276,7 @@
 
 .ax-viewall {
   padding: 2px var(--s-1);
-  border-radius: var(--r-sm, 6px);
+  border-radius: var(--r-sm);
   color: var(--text-muted);
   font-size: var(--t-sm);
   font-weight: var(--w-medium);

@@ -736,7 +736,7 @@
   }
   .btab__addr-input,
   .btab__addr-show {
-    font-size: 16px;
+    font-size: var(--t-input);
   }
   .btab__addr-show {
     line-height: 38px;

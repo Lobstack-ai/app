@@ -377,7 +377,7 @@ export function RunCard({ run, quiet = false }: {
         {receipt ? (
           <button
             type="button"
-            className="run__details run__receipt"
+            className="run__details run__receipt receipt"
             onClick={() => void actions.toggleRun(run.id)}
             aria-expanded={open}
             title={open ? 'Hide the steps' : 'See the steps'}
@@ -389,7 +389,7 @@ export function RunCard({ run, quiet = false }: {
           </button>
         ) : null}
         {receipt && open ? (
-          <div className="run__body">
+          <div className="run__body receipt receipt--more">
             {receiptSteps(steps).length === 0 ? (
               <p className="run__loading">It answered straight away, without any steps.</p>
             ) : (

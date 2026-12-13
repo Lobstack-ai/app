@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { SKINS, type SkinId } from '../skins/registry.js';
 
 /**
  * The dark theme is calm: no green, gold only where a person said yes, and
@@ -23,14 +24,30 @@ import { describe, expect, it } from 'vitest';
  *     neutral, so nothing to see);
  *   - the light theme: it follows the same rules where that was cheap, and is
  *     checked by the last case only for red and green.
+ *
+ * Per skin (2026-12-13, the skins work): every skin's token block is held to
+ * the same rules -- gold only as --yes, amber only as --warn, red only as
+ * --danger -- with one allowance a skin may declare: a status light of its
+ * own colour (Cyber Deck's green), only in its --led-live tokens, and only
+ * ever painted on a "working" light (the last describe block below).
  */
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
-const css = readFileSync(fileURLToPath(new URL('./tokens.css', import.meta.url)), 'utf8');
+const tokensCss = readFileSync(fileURLToPath(new URL('./tokens.css', import.meta.url)), 'utf8');
 const strip = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '');
 
-/** Every `:root...` block with its body, brace-counted (see tokens.test.ts). */
-function blocks(): { name: string; body: string }[] {
+/**
+ * Each skin's calm profile: where its tokens are, and the one colour of its
+ * own it may light a status with (`lamp`: the props allowed to hold it).
+ * A skin missing here fails the first case of the last block.
+ */
+const PROFILES: Record<SkinId, { file: string; lamp: RegExp | null }> = {
+  lobstack: { file: 'styles/tokens.css', lamp: null },
+  'cyber-deck': { file: 'skins/cyber-deck/tokens.css', lamp: /^--led-live/ },
+};
+
+/** Every `:root...` block in a stylesheet with its body, brace-counted (see tokens.test.ts). */
+function blocks(css: string = tokensCss): { name: string; body: string }[] {
   const found: { name: string; body: string }[] = [];
   const re = /^[ \t]*(:root[^{;]*)\{/gm;
   let m: RegExpExecArray | null;
@@ -127,8 +144,9 @@ const GOLD_PROPS = new Set(['--yes', '--yes-text']);
 describe('the dark theme is calm', () => {
   const dark = blocks().filter((b) => b.body.includes('color-scheme: dark'));
 
-  it('finds both dark blocks', () => {
-    expect(dark.length).toBeGreaterThanOrEqual(2);
+  it('finds the dark block', () => {
+    // One block per theme since the skins work: the bare :root is dark.
+    expect(dark.length).toBeGreaterThanOrEqual(1);
   });
 
   it('paints no green, amber only as --warn, gold only as --yes and red only as --danger', () => {
@@ -194,6 +212,8 @@ describe('the dark theme is calm', () => {
       'components/ApprovalLayout.test.tsx', // checks gold is on Approve and nowhere else on the card
       'phone/Decide.tsx', // the phone's Approve, and Approve with Face ID
       'phone/screens.test.tsx', // checks the phone paints gold on Approve and nowhere else
+      'skins/cyber-deck/tokens.css', // defines it for the skin (the same gold)
+      'skins/cyber-deck/parts.css', // the Approve keycap (its selectors are checked below)
     ]);
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {
@@ -237,7 +257,7 @@ describe('the dark theme is calm', () => {
 
   it('the light theme has no green, and red only as --danger', () => {
     const light = blocks().filter((b) => b.body.includes('color-scheme: light'));
-    expect(light.length).toBeGreaterThanOrEqual(2);
+    expect(light.length).toBeGreaterThanOrEqual(1);
     const found: string[] = [];
     for (const b of light) {
       for (const { prop, lit } of literals(b.body)) {
@@ -271,5 +291,102 @@ describe('the dark theme is calm', () => {
     expect(isRed('#f0943c')).toBe(false); // nor is the amber a red
     expect(isWarmOrGreen('#71a7e6')).toBe(false); // a blue
     expect(isWarmOrGreen('#b183e0')).toBe(false); // a violet
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Every skin                                                          */
+/* ------------------------------------------------------------------ */
+
+/** A saturated green, the hue a status lamp may have: 90..170. */
+function isGreen(lit: string): boolean {
+  const rgb = rgbOf(lit);
+  if (!rgb) return false;
+  const { h, s, l } = hueSat(rgb);
+  return s >= 0.18 && l >= 0.06 && l <= 0.97 && h >= 90 && h < 170;
+}
+
+/** Each rule of a stylesheet: its selector list and its declarations, comments gone, @media unwrapped. */
+function rules(css: string): Array<{ selector: string; body: string }> {
+  const out: Array<{ selector: string; body: string }> = [];
+  for (const m of strip(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)) out.push({ selector: m[1]!.trim(), body: m[2]! });
+  return out;
+}
+
+describe('every skin keeps the meanings', () => {
+  const read = (rel: string): string => readFileSync(join(SRC, rel), 'utf8');
+
+  it('every skin in the registry has a calm profile', () => {
+    for (const skin of SKINS) expect(PROFILES[skin.id], skin.id).toBeDefined();
+  });
+
+  for (const skin of SKINS) {
+    const profile = PROFILES[skin.id];
+    describe(skin.name, () => {
+      const own = blocks(read(profile.file)).filter((b) =>
+        skin.id === 'lobstack' ? !b.name.includes('data-skin') : b.name.includes(`data-skin="${skin.id}"`),
+      );
+
+      it('has a token block', () => {
+        expect(own.length).toBeGreaterThanOrEqual(1);
+      });
+
+      it('gold only as --yes, amber only as --warn, red only as --danger, and its lamp only in its lamp tokens', () => {
+        const found: string[] = [];
+        for (const b of own) {
+          const dark = !b.body.includes('color-scheme: light');
+          for (const { prop, lit } of literals(b.body)) {
+            if (GOLD_PROPS.has(prop)) continue;
+            if (WARN_PROPS.has(prop) && isAmber(lit)) continue;
+            if (DANGER_PROPS.has(prop) && isRed(lit)) continue;
+            if (profile.lamp?.test(prop) && isGreen(lit)) continue;
+            if (profile.lamp?.test(prop)) found.push(`${b.name} ${prop}: ${lit} (a lamp is green)`);
+            else if (dark ? isWarmOrGreen(lit) : isRed(lit) || isGreen(lit)) found.push(`${b.name} ${prop}: ${lit}`);
+          }
+        }
+        expect(found).toEqual([]);
+      });
+
+      it('gold is the brand gold, so a yes looks like a yes in every skin', () => {
+        for (const b of own.filter((x) => /--yes:/.test(x.body))) {
+          expect(/--yes:\s*#d9b779;/i.test(b.body), `${b.name} --yes`).toBe(true);
+        }
+      });
+    });
+  }
+
+  /*
+   * A skin's signature parts may only spend the meanings where they belong:
+   * the lamp on a working light, gold on Approve, red and amber on what is
+   * broken or risky. Checked by selector, so a rule that lights "Waiting"
+   * green, or paints a primary button gold, fails here.
+   */
+  it("a skin's parts light green only for working, gold only on Approve, and never red or amber", () => {
+    const offenders: string[] = [];
+    for (const skin of SKINS) {
+      if (skin.id === 'lobstack') continue;
+      const parts = join(SRC, `skins/${skin.id}/parts.css`);
+      let css = '';
+      try {
+        css = readFileSync(parts, 'utf8');
+      } catch {
+        continue; // a skin may be tokens only
+      }
+      for (const { selector, body } of rules(css)) {
+        const each = selector.split(',').map((x) => x.trim());
+        if (/var\(--led-live/.test(body) && !each.every((x) => /working|running|queued/.test(x))) offenders.push(`${skin.id}: green on ${selector}`);
+        if (/var\(--yes/.test(body) && !each.every((x) => /btn--yes/.test(x))) offenders.push(`${skin.id}: gold on ${selector}`);
+        if (/var\(--(danger|warn)/.test(body)) offenders.push(`${skin.id}: red or amber restyled on ${selector}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the check can fail', () => {
+    const bad = rules(':root .pip--needs_you { background: var(--led-live); } :root .btn--primary { background: var(--yes); }');
+    expect(bad.filter((r) => /var\(--led-live/.test(r.body) && !/working/.test(r.selector))).toHaveLength(1);
+    expect(bad.filter((r) => /var\(--yes/.test(r.body) && !/btn--yes/.test(r.selector))).toHaveLength(1);
+    expect(isGreen('#5fe08a')).toBe(true);
+    expect(isGreen('#d9b779')).toBe(false);
   });
 });

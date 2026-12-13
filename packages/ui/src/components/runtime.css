@@ -101,11 +101,11 @@
 
 .rt-tag {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--text);
   color: var(--bg);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--t-micro);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;

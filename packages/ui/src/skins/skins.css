@@ -1,0 +1,8 @@
+/*
+ * Every skin's stylesheets, in one place (base.css imports this right after
+ * tokens.css). A skin is a token block, `<id>/tokens.css`, and optionally its
+ * signature parts, `<id>/parts.css`: docs/design/skins.md. The default skin,
+ * Lobstack, is tokens.css itself and has no files here.
+ */
+@import './cyber-deck/tokens.css';
+@import './cyber-deck/parts.css';

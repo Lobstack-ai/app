@@ -41,7 +41,7 @@
 .chart__cat,
 .chart__legend,
 .chart__pct {
-  font-size: 12px;
+  font-size: var(--t-meta);
   fill: var(--text-muted);
 }
 
@@ -50,19 +50,19 @@
 }
 
 .chart__value {
-  font-size: 11px;
+  font-size: var(--t-tiny);
   font-weight: var(--w-medium);
   fill: var(--text-muted);
 }
 
 .chart__total {
-  font-size: 20px;
+  font-size: var(--t-stat);
   font-weight: var(--w-semi);
   fill: var(--text);
 }
 
 .chart__end {
-  font-size: 12px;
+  font-size: var(--t-meta);
   font-weight: var(--w-medium);
 }
 

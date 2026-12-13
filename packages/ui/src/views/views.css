@@ -1015,7 +1015,7 @@
 
 .usage-table thead th {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--t-caps);
   font-weight: var(--w-medium);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2716,7 +2716,7 @@
   gap: 6px;
   height: 28px;
   padding: 0 var(--s-3);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-muted);
   font-size: var(--t-sm);
 }

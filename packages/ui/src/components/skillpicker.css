@@ -132,7 +132,7 @@
 .skp__shelfbtn {
   height: 26px;
   padding: 0 var(--s-3);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-muted);
   font-size: var(--t-sm);
 }
