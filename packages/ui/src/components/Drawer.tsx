@@ -541,10 +541,6 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             value={draft.systemPrompt}
             onChange={(e) => patch({ systemPrompt: e.target.value })}
           />
-          <p className="hint">
-            The brief. What this agent does, what it does not do, and when it should come back to you
-            rather than decide alone.
-          </p>
 
           <h4 className="sub-title">Skills</h4>
           <SkillPicker selected={draft.skillIds} onChange={(skillIds) => patch({ skillIds })} />
@@ -704,8 +700,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
 
       {tab === 'can' ? (
         <>
-        <Section title="Approvals" id="bot-approvals">
-          <h4 className="sub-title">Preset</h4>
+        <Section title="When it asks you" id="bot-approvals">
           <div className="radios" role="radiogroup" aria-label="Approval policy">
             {APPROVAL_POLICIES.map((p) => (
               <label key={p.value} className={`radio${draft.approvalPolicy === p.value ? ' is-on' : ''}`}>
@@ -825,7 +820,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             <h3 className="drawer__adv">Advanced</h3>
         <Section title="Rules" id="bot-rules">
           <p className="drawer__prose">
-            Checked from the top before the preset. The first rule that fits a call decides it. Payments, posting in public,
+            Checked from the top, before the choice under When it asks you. The first rule that fits a call decides it. Payments, posting in public,
             your computer, setup, events and your memory always ask first, whatever a rule says.
           </p>
           <ApprovalRulesEditor

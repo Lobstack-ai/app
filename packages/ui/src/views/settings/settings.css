@@ -827,12 +827,14 @@ body:has(.sx) .toasts {
     border-radius: 0;
   }
 
+  /* The list stops short of the close button, so a long part name scrolls
+     under nothing instead of running behind the X. */
   .sx__nav {
     flex-direction: row;
     gap: var(--s-1);
-    padding: var(--s-3) var(--s-12) var(--s-3) var(--s-4);
+    margin-right: var(--s-12);
+    padding: var(--s-3) var(--s-2) var(--s-3) var(--s-4);
     border-right: 0;
-    border-bottom: 1px solid var(--border-quiet);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -845,6 +847,7 @@ body:has(.sx) .toasts {
 
   .sx__body {
     padding: var(--s-5) var(--s-4) var(--s-10);
+    border-top: 1px solid var(--border-quiet);
   }
 
   .sx-head {

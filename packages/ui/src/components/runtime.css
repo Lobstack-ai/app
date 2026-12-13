@@ -105,6 +105,10 @@
   color: var(--text-faint);
 }
 
+.rt-row__promise-item {
+  white-space: nowrap;
+}
+
 .rt-row__promise-item svg {
   vertical-align: -1px;
 }

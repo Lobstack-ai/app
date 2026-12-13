@@ -286,7 +286,7 @@ export function RuntimeList(): JSX.Element {
     <section className="sx-group rt" aria-labelledby="rt-title">
       <div className="sx-group__head">
         <h3 className="sx-group__label" id="rt-title">
-          Runtime
+          What runs your agents
         </h3>
         <button
           type="button"
