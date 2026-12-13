@@ -23,14 +23,11 @@ import { ApprovalInbox } from './views/ApprovalInbox.js';
 import { Home } from './views/Home.js';
 import { Library } from './views/Library.js';
 import { AppsHost, AppsPage } from './views/apps/AppsWindow.js';
-import { Routines } from './views/Routines.js';
-import { Triggers } from './views/Triggers.js';
-import { Jobs } from './views/Jobs.js';
+import { Automations } from './views/Triggers.js';
 import { Spend } from './views/Spend.js';
-import { Performance } from './views/Performance.js';
-import { Runs } from './views/Runs.js';
 import { RunView } from './views/RunView.js';
-import { Tables } from './views/Tables.js';
+import { AgentsPage } from './views/Agents.js';
+import { TeamsPage } from './views/Teams.js';
 import { SettingsWindow } from './views/Settings.js';
 import { FirstBot, startJobAgent } from './views/FirstBot.js';
 import { starterJob } from './lib/starterJobs.js';
@@ -48,11 +45,9 @@ import { VIEW_LABEL, pageLabel } from './lib/breadcrumb.js';
 import { isMacPlatform, isTypingTarget, matchShortcut } from './lib/shortcuts.js';
 import { TitleBar } from './components/TitleBar.js';
 import { ShortcutsSheet } from './components/ShortcutsSheet.js';
-import { SectionTabs } from './components/SectionTabs.js';
 import { shortcutsSheet } from './lib/shortcutsSheet.js';
 import { isDesktopShell } from './lib/platform.js';
 import { restoreZoom, zoomIn, zoomOut, zoomReset } from './lib/zoom.js';
-import { sectionOf } from './lib/sections.js';
 import { railState } from './lib/railState.js';
 import { isTerminalToggle, terminalState } from './lib/terminalState.js';
 import { toggleCanvas } from './lib/codeContext.js';
@@ -284,11 +279,9 @@ function Centre(): JSX.Element {
    */
   if (needsSignIn(state.auth)) return <NotSignedIn />;
 
-  // Routines, Triggers, Runs, Spend and Tables each live in one of the
-  // rail's two rooms; the room's tabs sit over the page. Connectors and
-  // Skills are the Apps & Skills window now (views/apps), over any view.
-  const section = sectionOf(state.view.kind);
-  if (section) return <SectionTabs section={section}>{page(state)}</SectionTabs>;
+  // Connectors and Skills are the Apps & Skills page now (views/apps). The
+  // old Runs, Performance, Background tasks, Events and Tables kinds land on
+  // their merged pages in the store (landingFor), so they never get here.
   return page(state);
 }
 
@@ -301,21 +294,22 @@ function page(state: AppState): JSX.Element {
     case 'approvals':
       return <ApprovalInbox />;
     case 'routines':
-      return <Routines />;
+    /* Fallbacks only: the store lands these on Automations, Spend and Library (landingFor). */
     case 'triggers':
-      return <Triggers />;
+      return <Automations />;
     case 'spend':
-      return <Spend />;
     case 'performance':
-      return <Performance />;
     case 'jobs':
-      return <Jobs />;
     case 'runs':
-      return <Runs />;
+      return <Spend />;
     case 'run':
       return <RunView runId={state.view.runId} />;
     case 'tables':
-      return <Tables />;
+      return <Library />;
+    case 'agents':
+      return <AgentsPage />;
+    case 'teams':
+      return <TeamsPage />;
     /* Settings is a dialog over the view (SettingsWindow below); the store
        never makes it the view, so this is only a fallback. */
     case 'settings':

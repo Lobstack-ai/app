@@ -60,8 +60,15 @@ export type BotFocus = 'budget' | 'repo' | 'model' | 'learning' | 'performance' 
 export type View =
   /** Where the app opens: what is happening, what needs you, what was made. */
   | { kind: 'home' }
-  /** Every document and file bots have made. */
-  | { kind: 'library' }
+  /**
+   * Every document, file and table agents have made. `tableId` opens one table
+   * (Tables lives here now; the old `tables` view kind lands on it).
+   */
+  | { kind: 'library'; tableId?: Id }
+  /** Every agent as a card: its face, its job, what it is doing now. The rail's Agents. */
+  | { kind: 'agents' }
+  /** Every team as a crew: who is on it, who is working, who waits on you. The rail's Teams. */
+  | { kind: 'teams' }
   | { kind: 'thread'; threadId: Id }
   /** A channel's own page: who is in it, and every thread in it. */
   | { kind: 'channel'; channelId: Id }
@@ -70,7 +77,9 @@ export type View =
   | { kind: 'new_workspace' }
   /** `focus`: the card to open with the keyboard on it (the palette's "Review next"). */
   | { kind: 'approvals'; focus?: Id }
+  /** Automations: schedules and events in one list, with a When column. */
   | { kind: 'routines' }
+  /** The old Events page: lands on Automations (setView). */
   | { kind: 'triggers' }
   /**
    * Apps & Skills, a page of its own (UX 10): its own breadcrumb, its row in
@@ -83,15 +92,23 @@ export type View =
    */
   | { kind: 'connectors' }
   | { kind: 'skills'; tab?: SkillsTab }
-  | { kind: 'spend' }
-  /** What runs cost, how asks were answered, what stopped them: every agent, week by week. */
+  /**
+   * Spend: the month's total, each agent against its budget, every run with
+   * its cost (filterable, with the invoice CSV), and the detail tables folded.
+   * Runs, Performance and Background tasks were pages of their own; their
+   * view kinds land here (setView). `client` and `botId` filter the run list
+   * (an agent's "this month" line links here with its `botId`).
+   */
+  | { kind: 'spend'; client?: string | null; botId?: Id }
+  /** The old Performance page: lands on Spend. */
   | { kind: 'performance' }
+  /** The old Background tasks page: lands on Spend (the tasks themselves wait in Approvals). */
   | { kind: 'jobs' }
-  /** Every run with its cost and client, filterable, and the invoice CSV. */
+  /** The old Runs page: lands on Spend, keeping its client filter. */
   | { kind: 'runs'; client?: string | null }
   /** One run as a timeline. Opened from a reply's step trace or from Runs. */
   | { kind: 'run'; runId: Id }
-  /** The workspace's tables. `tableId` opens one. */
+  /** The old Tables page: lands on Library › Tables, keeping `tableId`. */
   | { kind: 'tables'; tableId?: Id }
   /**
    * Opens the Settings dialog over whatever is on screen, at one part -- a
@@ -470,6 +487,29 @@ function upsert<T extends { id: Id }>(list: T[], item: T): T[] {
  * so a delta wakes exactly one component and the rest of the thread does not
  * even know it happened.
  */
+/**
+ * Where an old page's link lands now. The rooms were merged (2026-12 sweep):
+ * Runs, Performance and Background tasks are one Spend page; Events is part
+ * of Automations; Tables is a collection in Library. Their view kinds stay in
+ * `View` so every link, palette entry, menu item and agent-opened page that
+ * still names them arrives somewhere sensible rather than nowhere.
+ */
+export function landingFor(view: View): View {
+  switch (view.kind) {
+    case 'runs':
+      return view.client ? { kind: 'spend', client: view.client } : { kind: 'spend' };
+    case 'performance':
+    case 'jobs':
+      return { kind: 'spend' };
+    case 'triggers':
+      return { kind: 'routines' };
+    case 'tables':
+      return view.tableId ? { kind: 'library', tableId: view.tableId } : { kind: 'library', tableId: '' };
+    default:
+      return view;
+  }
+}
+
 export class Store {
   #state: AppState = EMPTY;
   readonly #listeners = new Set<() => void>();
@@ -798,7 +838,7 @@ export class Store {
     }
     /* Going somewhere from inside Settings -- Open Spend, a memory's run --
        means leaving it: the place is under the dialog. */
-    this.set({ view, paletteOpen: false, settings: null, apps: null });
+    this.set({ view: landingFor(view), paletteOpen: false, settings: null, apps: null });
   }
 
   /** Open Settings at a part, by its id or an older tab id. */

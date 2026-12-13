@@ -9,7 +9,7 @@ import { PresencePip } from './Rail.js';
 import { BotSigil } from './Sigil.js';
 import { goToPlace } from './TopBar.js';
 import { Kbd } from './Kbd.js';
-import { Bolt, CanvasIcon, Clock, CodeGlyph, Coins, Grid, Timeline, Gear, Hash, Home as HomeIcon, Inbox, Library as LibraryIcon, Page, Plug, Plus, Search, SidebarIcon, ChevronRight, TerminalIcon } from './Icon.js';
+import { Bolt, Bot as BotIcon, CanvasIcon, Clock, CodeGlyph, Coins, Grid, Timeline, Gear, Home as HomeIcon, People, Inbox, Library as LibraryIcon, Page, Plug, Plus, Search, SidebarIcon, ChevronRight, TerminalIcon } from './Icon.js';
 import type { HistoryHit } from '@harness/core';
 import { previewText, searchPreview, type PreviewPart } from '../lib/searchPreview.js';
 import { usePresence } from '../lib/presence.js';
@@ -100,7 +100,7 @@ export function paletteGroups(
       id: channel.id,
       label: displayChannelName(channel.name),
       hint: `${channel.memberBotIds.length} agents`,
-      glyph: glyph(<Hash />),
+      glyph: glyph(<People />),
       run: () => actions.openChannelHome(channel.id),
     }));
 
@@ -117,17 +117,23 @@ export function paletteGroups(
     view('home', 'Home', 'What is running and what needs you', <HomeIcon />, () => actions.setView({ kind: 'home' }), 'home'),
     view('library', 'Library', 'Every document your agents have written', <LibraryIcon />, () => actions.setView({ kind: 'library' }), 'library'),
     { ...view('approvals', 'Approvals', 'Everything waiting on you', <Inbox />, () => actions.setView({ kind: 'approvals' }), 'approvals'), keywords: ['approve', 'decisions', 'deny'] },
-    view('routines', 'Schedules', 'Work on a clock', <Clock />, () => actions.setView({ kind: 'routines' })),
-    /* Triggers was reachable only through the rail's fold. This list is the
-       keyboard route to anything behind that fold, so a destination missing
-       from it is a destination with no keyboard route at all. */
-    view('triggers', 'Events', 'Work started by something happening elsewhere', <Bolt />, () => actions.setView({ kind: 'triggers' })),
+    view('agents', 'Agents', 'Who works for you, and what each is doing', <BotIcon />, () => actions.setView({ kind: 'agents' })),
+    view('teams', 'Teams', 'Agents that work together', <People />, () => actions.setView({ kind: 'teams' })),
+    /* Schedules and events are one list now; the old words still find it. */
+    {
+      ...view('routines', 'Automations', 'Work on a schedule, or when something happens', <Bolt />, () => actions.setView({ kind: 'routines' })),
+      keywords: ['schedules', 'events', 'triggers', 'routines'],
+    },
     view('connectors', 'Apps & Skills', 'The apps your agents can reach, and what they have been taught', <Plug />, () => actions.setView({ kind: 'connectors' })),
-    view('tables', 'Tables', 'Lists your agents read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
-    view('runs', state.simple ? 'What got done' : 'Runs', 'Everything your agents did, what it cost and who it was for', <Timeline />, () => actions.setView({ kind: 'runs' })),
-    view('spend', 'Spend', 'Month to date', <Coins />, () => actions.setView({ kind: 'spend' })),
-    view('performance', 'Performance', 'What each agent’s work costs and how you answered it', <Timeline />, () => actions.setView({ kind: 'performance' })),
-    view('jobs', 'Background tasks', 'Work handed off to plan, do and bring back', <Timeline />, () => actions.setView({ kind: 'jobs' })),
+    {
+      ...view('tables', 'Tables', 'In Library: lists your agents read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
+      keywords: ['spreadsheet', 'rows'],
+    },
+    /* Runs, Performance and Budgets are one Spend page now; their names still find it. */
+    {
+      ...view('spend', 'Spend', 'What your agents did and what it cost', <Coins />, () => actions.setView({ kind: 'spend' })),
+      keywords: ['runs', 'performance', 'budgets', 'cost', 'what got done'],
+    },
     { ...view('settings', 'Settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })), keywords: ['preferences', 'options'] },
   ];
   /* Each settings tab by name, once you type: "Labs" or "Memory" found
@@ -206,7 +212,7 @@ export function paletteGroups(
           act('terminal', 'Toggle terminal', 'Shells in an agent’s working copy, and agents’ commands live (Ctrl+`)', <TerminalIcon />, () => terminalState.toggle()),
           act('new-terminal', 'New terminal', 'A shell where the agent on screen works', <TerminalIcon />, () => terminalState.requestNew()),
         ]),
-    act('canvas', 'Toggle canvas', 'Files, an agent’s browser, automations and code, beside the conversation', <CanvasIcon />, () => toggleCanvas(state), 'canvas'),
+    act('canvas', 'Show or hide the workbench', 'Files, an agent’s browser, automations and code, beside the conversation', <CanvasIcon />, () => toggleCanvas(state), 'canvas'),
   ];
   /*
    * The code of a repository, in the canvas: this conversation's, when it has
@@ -222,7 +228,7 @@ export function paletteGroups(
     );
   } else {
     for (const r of state.repos.filter((x) => x.state === 'ready')) {
-      doable.push(act(`code-${r.id}`, `Open code: ${r.name}`, 'Branches, files and search, in the canvas', <CodeGlyph />, () => canvasState.openCode(r.id, { threadId: null })));
+      doable.push(act(`code-${r.id}`, `Open code: ${r.name}`, 'Branches, files and search, in the workbench', <CodeGlyph />, () => canvasState.openCode(r.id, { threadId: null })));
     }
   }
   if (rail.band !== 'phone') {

@@ -17,7 +17,7 @@ import { railState } from './railState.js';
 import { openUrl } from './openUrl.js';
 import { CONSOLE_URL, DOCS_URL } from './menu.js';
 import { checkForUpdate, isDesktopShell, quitApp, windowAction } from './platform.js';
-import { sectionEntry, type SectionId } from './sections.js';
+import { sectionEntry } from './sections.js';
 import { zoomIn, zoomOut, zoomReset } from './zoom.js';
 import { shortcutsSheet } from './shortcutsSheet.js';
 import { terminalState } from './terminalState.js';
@@ -64,7 +64,7 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
     return;
   }
   if (id.startsWith('go.section.')) {
-    actions.setView(sectionEntry(id.slice('go.section.'.length) as SectionId));
+    actions.setView(sectionEntry(id.slice('go.section.'.length)));
     return;
   }
   if (id.startsWith('view.theme.')) {
@@ -185,6 +185,12 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
       return;
     case 'go.library':
       actions.setView({ kind: 'library' });
+      return;
+    case 'go.agents':
+      actions.setView({ kind: 'agents' });
+      return;
+    case 'go.teams':
+      actions.setView({ kind: 'teams' });
       return;
     case 'go.back': {
       const place = navHistory.back();

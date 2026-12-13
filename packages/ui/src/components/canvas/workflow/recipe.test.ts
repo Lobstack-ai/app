@@ -116,9 +116,9 @@ describe('the recipe says what it asks before', () => {
 });
 
 describe('the recipe says where it posts and what it does about a miss', () => {
-  it('a channel, or the bot’s direct messages', () => {
-    expect(postsTo('#sales', 'Ledger').headline).toBe('#sales');
-    expect(postsTo('sales', 'Ledger').headline).toBe('#sales');
+  it('a team by its plain name, or the bot’s direct messages', () => {
+    expect(postsTo('#sales', 'Ledger').headline).toBe('Sales');
+    expect(postsTo('sales', 'Ledger').headline).toBe('Sales');
     expect(postsTo(null, 'Ledger')).toEqual({ headline: 'Ledger’s direct messages', detail: 'A new thread for each run' });
   });
 

@@ -1,6 +1,6 @@
-import { CATALOG_GROUPS, botReadiness, readinessLevel, type Bot, type PresenceState, type RunSummary } from '@harness/core';
+import { botReadiness, readinessLevel, type Bot, type Channel, type PresenceState, type RunSummary } from '@harness/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useActions, useAppState, useSimple } from '../state/app.js';
+import { useActions, useAppState } from '../state/app.js';
 import {
   activeBotId,
   channelById,
@@ -11,7 +11,8 @@ import {
   waitingCount,
   type AppState,
 } from '../state/store.js';
-import { bareChannelName } from '../lib/channel.js';
+import { displayChannelName } from '../lib/channel.js';
+import { crewNow } from '../lib/crew.js';
 import {
   Bookmark,
   Bolt,
@@ -39,9 +40,6 @@ import { DaemonWhy } from './DaemonWhy.js';
 import { Tooltip } from './Tooltip.js';
 import { TipWithKey } from './Kbd.js';
 import { railState, useRail, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN, type NavDest } from '../lib/railState.js';
-import { roomLabel, sectionById, type SectionPageKind } from '../lib/sections.js';
-import { LIBRARY_KINDS, libraryFilter, useLibraryFilter } from '../lib/libraryFilter.js';
-import { cronToEnglish } from '../lib/cron.js';
 import { focusRail, useRoving, type Rove } from './navRove.js';
 import './navpanel.css';
 
@@ -94,7 +92,7 @@ export const DEST_LABEL: Record<NavDest, string> = {
   teams: 'Teams',
   library: 'Library',
   automations: 'Automations',
-  activity: 'Activity',
+  spend: 'Spend',
   apps: 'Apps & Skills',
 };
 
@@ -207,6 +205,16 @@ function WorkingDots(): JSX.Element {
       <i />
     </span>
   );
+}
+
+/** A team's row mark: its lead's face, in the state of whoever on the team needs you or is working. */
+function CrewGlyph({ channel }: { channel: Channel }): JSX.Element {
+  const state = useAppState();
+  const now = crewNow(state, channel);
+  const face = now.waiting[0] ?? now.working[0] ?? now.members.find((b) => b.id === channel.leadBotId) ?? now.members[0];
+  if (!face) return <LobMascot size={20} expression="idle" label="" />;
+  const live = now.waiting.length > 0 ? 'waiting' : now.working.length > 0 ? 'working' : null;
+  return <BotSigil id={face.id} name={face.name} size={20} state={live} className="sigil--told" />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -337,121 +345,35 @@ function useRecentThreads(): RunSummary[] | null {
   return list;
 }
 
+/**
+ * Home's panel: the conversations from the last day, nothing else. It used to
+ * list who needs you and who is working too -- the same agents as Home's own
+ * "Needs you", with a count (agents) beside Home's count (decisions) that
+ * looked like it disagreed. Home and Approvals say who needs you now.
+ */
 function HomeBody({ rove, go }: BodyProps): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const recent = useRecentThreads();
-  const bots = state.bots.filter((b) => !b.archived);
-  const needs = bots.filter((b) => waitingCount(state, b.id) > 0);
-  const working = bots.filter((b) => presenceFor(state, b.id).state === 'working' && waitingCount(state, b.id) === 0);
   const openThread = state.view.kind === 'thread' ? state.view.threadId : null;
   return (
-    <>
-      <Section title="Needs you" count={needs.length}>
-        {needs.length === 0 ? (
-          <Empty>Nothing is waiting on you.</Empty>
-        ) : (
-          needs.map((bot) => {
-            const p = presenceFor(state, bot.id);
-            return (
-              <Row
-                key={bot.id}
-                active={false}
-                rove={rove(`needs:${bot.id}`)}
-                onClick={go(() => void actions.openBot(bot.id))}
-                glyph={<BotSigil id={bot.id} name={bot.name} size={20} state="waiting" className="sigil--told" />}
-                trail={
-                  p.pendingApprovals > 0 ? (
-                    <Count n={p.pendingApprovals} title={`${p.pendingApprovals} waiting on you`} />
-                  ) : (
-                    <span className="np-row__note">{p.budgetPaused ? 'Over budget' : 'Stuck'}</span>
-                  )
-                }
-              >
-                <span className="np-row__name">{bot.name}</span>
-              </Row>
-            );
-          })
-        )}
-      </Section>
-      {working.length > 0 ? (
-        <Section title="Working" count={working.length}>
-          {working.map((bot) => (
-            <Row
-              key={bot.id}
-              active={false}
-              rove={rove(`working:${bot.id}`)}
-              onClick={go(() => void actions.openBot(bot.id))}
-              glyph={<BotSigil id={bot.id} name={bot.name} size={20} state="working" className="sigil--told" />}
-              trail={<WorkingDots />}
-            >
-              <span className="np-row__name">{bot.name}</span>
-            </Row>
-          ))}
-        </Section>
-      ) : null}
-      <Section title="Recent">
-        {recent === null ? null : recent.length === 0 ? (
-          <Empty>Conversations from the last day show here.</Empty>
-        ) : (
-          recent.map(({ run, threadTitle }) => (
-            <Row
-              key={run.threadId}
-              active={openThread === run.threadId}
-              rove={rove(`thread:${run.threadId}`)}
-              onClick={go(() => void actions.openThread(run.threadId))}
-              glyph={<BotSigil id={run.botId} name={state.bots.find((b) => b.id === run.botId)?.name} size={20} />}
-            >
-              <span className="np-row__name">{threadTitle.trim() || 'Untitled conversation'}</span>
-            </Row>
-          ))
-        )}
-      </Section>
-    </>
-  );
-}
-
-function ApprovalsBody({ rove, go }: BodyProps): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const pending = totalPending(state);
-  const bots = state.bots.filter((b) => !b.archived && presenceFor(state, b.id).pendingApprovals > 0);
-  return (
-    <>
-      <Section title="Waiting on you" count={bots.length}>
-        {bots.length === 0 ? (
-          <Empty>Nothing is waiting on you.</Empty>
-        ) : (
-          bots.map((bot) => {
-            const n = presenceFor(state, bot.id).pendingApprovals;
-            const first = state.pendingApprovals.find((a) => a.botId === bot.id);
-            return (
-              <Row
-                key={bot.id}
-                active={false}
-                rove={rove(`asks:${bot.id}`)}
-                onClick={go(() => actions.setView(first ? { kind: 'approvals', focus: first.id } : { kind: 'approvals' }))}
-                glyph={<BotSigil id={bot.id} name={bot.name} size={20} state="waiting" className="sigil--told" />}
-                trail={<Count n={n} title={`${n} waiting on you`} />}
-              >
-                <span className="np-row__name">{bot.name}</span>
-              </Row>
-            );
-          })
-        )}
-      </Section>
-      <Section title="Everything">
-        <Row
-          active={state.view.kind === 'approvals'}
-          rove={rove('approvals:all')}
-          onClick={go(() => actions.setView({ kind: 'approvals' }))}
-          glyph={<Inbox />}
-          trail={pending > 0 ? <span className="np-row__count">{pending}</span> : null}
-        >
-          <span className="np-row__name">All approvals</span>
-        </Row>
-      </Section>
-    </>
+    <Section title="Recent">
+      {recent === null ? null : recent.length === 0 ? (
+        <Empty>Conversations from the last day show here.</Empty>
+      ) : (
+        recent.map(({ run, threadTitle }) => (
+          <Row
+            key={run.threadId}
+            active={openThread === run.threadId}
+            rove={rove(`thread:${run.threadId}`)}
+            onClick={go(() => void actions.openThread(run.threadId))}
+            glyph={<BotSigil id={run.botId} name={state.bots.find((b) => b.id === run.botId)?.name} size={20} />}
+          >
+            <span className="np-row__name">{threadTitle.trim() || 'Untitled conversation'}</span>
+          </Row>
+        ))
+      )}
+    </Section>
   );
 }
 
@@ -548,9 +470,9 @@ function TeamsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
             }
             onClick={go(() => actions.openChannelHome(channel.id))}
             onContextMenu={(e) => openMenu(e, { kind: 'channel', id: channel.id, name: channel.name })}
-            glyph={<Hash />}
+            glyph={<CrewGlyph channel={channel} />}
           >
-            <span className="np-row__name">{bareChannelName(channel.name)}</span>
+            <span className="np-row__name">{displayChannelName(channel.name)}</span>
           </Row>
         ))
       )}
@@ -560,187 +482,6 @@ function TeamsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
         </Row>
       ) : null}
     </Section>
-  );
-}
-
-function LibraryBody({ rove, go }: BodyProps): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const filter = useLibraryFilter();
-  const here = state.view.kind === 'library';
-  const bots = state.bots.filter((b) => !b.archived);
-  return (
-    <>
-      <Section title="Collections">
-        {LIBRARY_KINDS.map(([kind, label]) => (
-          <Row
-            key={kind}
-            active={here && filter.kind === kind}
-            rove={rove(`kind:${kind}`)}
-            onClick={go(() => {
-              libraryFilter.set({ kind });
-              actions.setView({ kind: 'library' });
-            })}
-          >
-            <span className="np-row__name">{label}</span>
-          </Row>
-        ))}
-      </Section>
-      {bots.length > 0 ? (
-        <Section title="By agent">
-          <Row
-            active={here && filter.botId === ''}
-            rove={rove('by:all')}
-            onClick={go(() => {
-              libraryFilter.set({ botId: '' });
-              actions.setView({ kind: 'library' });
-            })}
-          >
-            <span className="np-row__name">Every agent</span>
-          </Row>
-          {bots.map((bot) => (
-            <Row
-              key={bot.id}
-              active={here && filter.botId === bot.id}
-              rove={rove(`by:${bot.id}`)}
-              onClick={go(() => {
-                libraryFilter.set({ botId: bot.id });
-                actions.setView({ kind: 'library' });
-              })}
-              glyph={<BotSigil id={bot.id} name={bot.name} size={20} />}
-            >
-              <span className="np-row__name">{bot.name}</span>
-            </Row>
-          ))}
-        </Section>
-      ) : null}
-    </>
-  );
-}
-
-const PAGE_GLYPH: Record<SectionPageKind, JSX.Element> = {
-  routines: <Clock />,
-  triggers: <Bolt />,
-  runs: <Timeline />,
-  jobs: <Steps />,
-  spend: <Coins />,
-  performance: <Gauge />,
-  tables: <Grid />,
-};
-
-function RoomPages({ id, rove, go }: BodyProps & { id: 'automations' | 'activity' }): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const simple = useSimple();
-  const section = sectionById(id);
-  const here = state.view.kind === 'run' ? 'runs' : state.view.kind;
-  return (
-    <>
-      {section.pages.map((p) => (
-        <Row
-          key={p.kind}
-          active={here === p.kind}
-          rove={rove(`page:${p.kind}`)}
-          onClick={go(() => actions.setView({ kind: p.kind } as Parameters<typeof actions.setView>[0]))}
-          glyph={PAGE_GLYPH[p.kind]}
-        >
-          <span className="np-row__name">{roomLabel(p.kind, p.label, simple)}</span>
-        </Row>
-      ))}
-    </>
-  );
-}
-
-function AutomationsBody(props: BodyProps): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const { rove, go } = props;
-  useEffect(() => {
-    void actions.refreshRoutines();
-  }, [actions]);
-  const scheduled = state.routines.filter((r) => r.scheduleCron);
-  const openRoutine = state.drawer?.kind === 'routine' ? state.drawer.routineId : null;
-  return (
-    <>
-      <Section title="Automations" bare>
-        <RoomPages id="automations" {...props} />
-      </Section>
-      <Section title="Schedules" count={scheduled.length}>
-        {scheduled.length === 0 ? (
-          <Empty>Nothing runs on a clock yet.</Empty>
-        ) : (
-          scheduled.map((r) => (
-            <Row
-              key={r.id}
-              active={openRoutine === r.id}
-              rove={rove(`routine:${r.id}`)}
-              onClick={go(() => actions.setDrawer({ kind: 'routine', routineId: r.id }))}
-              glyph={<BotSigil id={r.botId} name={state.bots.find((b) => b.id === r.botId)?.name} size={20} />}
-            >
-              <span className="np-row__stack">
-                <span className={`np-row__name${r.enabled ? '' : ' is-off'}`}>{r.name}</span>
-                <span className="np-row__sub">{r.enabled ? cronToEnglish(r.scheduleCron) : 'Paused'}</span>
-              </span>
-            </Row>
-          ))
-        )}
-        <Row quiet active={state.drawer?.kind === 'routine_new'} rove={rove('add:routine')} onClick={go(() => actions.setDrawer({ kind: 'routine_new' }))} glyph={<Plus />}>
-          <span className="np-row__name">New schedule</span>
-        </Row>
-      </Section>
-    </>
-  );
-}
-
-function ActivityBody(props: BodyProps): JSX.Element {
-  return (
-    <Section title="Activity" bare>
-      <RoomPages id="activity" {...props} />
-    </Section>
-  );
-}
-
-function AppsBody({ rove, go }: BodyProps): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const here = state.view.kind === 'apps' && state.apps ? state.apps : null;
-  const onGrid = (filter: string): boolean => !!here && !here.page && here.filter === filter;
-  const connected = new Set(state.connectors.map((c) => c.kind)).size;
-  return (
-    <>
-      <Section title="Browse">
-        <Row active={onGrid('all')} rove={rove('apps:all')} onClick={go(() => actions.store.openApps({ filter: 'all' }))} glyph={<Grid />}>
-          <span className="np-row__name">All</span>
-        </Row>
-        <Row
-          active={!!here && here.page?.kind === 'connected'}
-          rove={rove('apps:connected')}
-          onClick={go(() => actions.store.openApps({ filter: 'all', page: { kind: 'connected' } }))}
-          glyph={<Plug />}
-          trail={connected > 0 ? <span className="np-row__count">{connected}</span> : null}
-        >
-          <span className="np-row__name">Connected</span>
-        </Row>
-        <Row active={onGrid('skills')} rove={rove('apps:skills')} onClick={go(() => actions.store.openApps({ filter: 'skills' }))} glyph={<Spark />}>
-          <span className="np-row__name">Skills</span>
-        </Row>
-        <Row active={onGrid('recommended')} rove={rove('apps:recommended')} onClick={go(() => actions.store.openApps({ filter: 'recommended' }))} glyph={<Bookmark />}>
-          <span className="np-row__name">Recommended</span>
-        </Row>
-      </Section>
-      <Section title="Categories">
-        {CATALOG_GROUPS.map((g) => (
-          <Row
-            key={g.id}
-            active={onGrid(`group:${g.id}`)}
-            rove={rove(`apps:group:${g.id}`)}
-            onClick={go(() => actions.store.openApps({ filter: `group:${g.id}` }))}
-          >
-            <span className="np-row__name">{g.label}</span>
-          </Row>
-        ))}
-      </Section>
-    </>
   );
 }
 
@@ -758,11 +499,6 @@ function activeKeyFor(dest: NavDest, state: AppState): string | null {
       return v.kind === 'channel' ? `channel:${v.channelId}` : state.thread ? `channel:${state.thread.channelId}` : null;
     case 'home':
       return v.kind === 'thread' ? `thread:${v.threadId}` : null;
-    case 'automations':
-    case 'activity':
-      return `page:${v.kind === 'run' ? 'runs' : v.kind}`;
-    case 'approvals':
-      return 'approvals:all';
     default:
       return null;
   }
@@ -897,7 +633,6 @@ export function NavPanel({
   const addFor: Partial<Record<NavDest, { label: string; run: () => void }>> = {
     agents: { label: 'New agent', run: () => actions.setView({ kind: 'first_bot' }) },
     teams: { label: 'Start a team', run: () => actions.setView({ kind: 'new_channel' }) },
-    automations: { label: 'New schedule', run: () => actions.setDrawer({ kind: 'routine_new' }) },
   };
   const add = addFor[dest];
   // How many, beside the title, for the two lists that are only that list.
@@ -955,13 +690,8 @@ export function NavPanel({
 
       <div className="navpanel__scroll nav-scroll" ref={scroller}>
         {dest === 'home' ? <HomeBody {...body} /> : null}
-        {dest === 'approvals' ? <ApprovalsBody {...body} /> : null}
         {dest === 'agents' ? <AgentsBody {...body} /> : null}
         {dest === 'teams' ? <TeamsBody {...body} /> : null}
-        {dest === 'library' ? <LibraryBody {...body} /> : null}
-        {dest === 'automations' ? <AutomationsBody {...body} /> : null}
-        {dest === 'activity' ? <ActivityBody {...body} /> : null}
-        {dest === 'apps' ? <AppsBody {...body} /> : null}
       </div>
 
       {phone || peek ? null : (
@@ -1037,7 +767,7 @@ export function NavPanel({
               </>
             ) : (
               <>
-                Delete <strong>#{bareChannelName(confirm.target.name)}</strong>? Its past conversations stay, but nobody can ask it
+                Delete <strong>{displayChannelName(confirm.target.name)}</strong>? Its past conversations stay, but nobody can ask it
                 anything again.
               </>
             )

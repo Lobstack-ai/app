@@ -104,12 +104,19 @@ describe('the welcome shows once', () => {
 });
 
 describe('the window applies it at boot', () => {
-  it('an existing workspace boots advanced, and the store says so', async () => {
+  it('the fixtures boot simple with no welcome, as a new person sees it (2026-12 sweep), and the store says so', async () => {
     const store = new Store();
     const actions = new Actions(store, new FixtureTransport());
     await actions.boot();
-    expect(store.getSnapshot().simple).toBe(false);
+    expect(store.getSnapshot().simple).toBe(true);
     expect(store.getSnapshot().welcomeDue).toBe(false);
+  });
+
+  it('an existing workspace on a real daemon boots advanced; the demo flag alone makes it simple', () => {
+    expect(resolveUiMode('ws_real', false).mode).toBe('advanced');
+    expect(resolveUiMode('ws_demo', false, null, true)).toEqual({ mode: 'simple', welcome: 'done' });
+    // An empty demo workspace is still a new one: simple, like any new workspace.
+    expect(resolveUiMode('ws_demo_new', true, null, true).mode).toBe('simple');
   });
 
   it('an empty workspace boots simple with the welcome due; finishing it clears it', async () => {

@@ -4,8 +4,9 @@
  * `channel.create` trims the name, drops a leading `#`, and refuses only the
  * empty string. Everything else is accepted: "Design", "design", "Design " and
  * "#design" are four different channels as far as the database is concerned,
- * and a rail with all four in it is a rail nobody can read. So the client picks
- * the rule, Slack's: lower case, no spaces, letters and digits and hyphens.
+ * and a rail with all four in it is a rail nobody can read. So the client keeps
+ * one stored form -- lower case, letters and digits, hyphens between words --
+ * and shows it as a plain name: "sales-leads" is "Sales leads", never "#sales-leads".
  *
  * The rule is deliberately NARROWER than the daemon's. That direction is the
  * safe one -- everything `normalizeChannelName` produces is non-empty and has
@@ -50,9 +51,15 @@ export function bareChannelName(name: string): string {
   return name.replace(/^#+/, '');
 }
 
-/** `#design`, for the places that draw the hash as part of the word. */
+/**
+ * A team's name as a person reads it: no `#`, hyphens as spaces, a capital
+ * first letter. "#eng" is "Eng", "sales-leads" is "Sales leads", and a name
+ * somebody typed with its own capitals keeps them.
+ */
 export function displayChannelName(name: string): string {
-  return `#${bareChannelName(name)}`;
+  const words = bareChannelName(name).replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words) return 'Team';
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export type NameCheck = { ok: true; name: string } | { ok: false; message: string };

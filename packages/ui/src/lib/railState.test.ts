@@ -174,9 +174,13 @@ describe('which panel shows', () => {
     expect(destForView('home', false)).toBe('home');
     expect(destForView('approvals', false)).toBe('approvals');
     expect(destForView('library', false)).toBe('library');
+    // Tables is a collection in Library now.
+    expect(destForView('tables', false)).toBe('library');
     expect(destForView('routines', false)).toBe('automations');
     expect(destForView('triggers', false)).toBe('automations');
-    for (const k of ['runs', 'run', 'jobs', 'spend', 'performance', 'tables']) expect(destForView(k, false)).toBe('activity');
+    for (const k of ['runs', 'run', 'jobs', 'spend', 'performance']) expect(destForView(k, false)).toBe('spend');
+    expect(destForView('agents', false)).toBe('agents');
+    expect(destForView('teams', false)).toBe('teams');
     expect(destForView('apps', false)).toBe('apps');
     expect(destForView('channel', false)).toBe('teams');
     expect(destForView('thread', true)).toBe('teams');
@@ -185,10 +189,11 @@ describe('which panel shows', () => {
     expect(destForView('settings', false)).toBeNull();
   });
 
-  it('follows the page, but keeps Home or Approvals when a conversation is opened from them', () => {
+  it('follows the page, but keeps Home’s recent list when a conversation is opened from it', () => {
     expect(nextDest('agents', 'library', false)).toBe('library');
     expect(nextDest('home', 'thread', false)).toBe('home');
-    expect(nextDest('approvals', 'thread', true)).toBe('approvals');
+    // Approvals has no panel now: a conversation opened from it shows its team or the agents.
+    expect(nextDest('approvals', 'thread', true)).toBe('teams');
     expect(nextDest('library', 'thread', false)).toBe('agents');
     expect(nextDest('teams', 'settings', false)).toBe('teams');
   });
@@ -201,10 +206,15 @@ describe('which panel shows', () => {
     expect(panelShows(rail.getSnapshot(), 'teams')).toBe(true);
     rail.toggle();
     expect(panelShows(rail.getSnapshot(), 'teams')).toBe(false);
-    rail.peekAt('activity');
-    expect(rail.getSnapshot()).toMatchObject({ peek: 'activity', dest: 'activity' });
-    expect(panelShows(rail.getSnapshot(), 'activity')).toBe(true);
+    rail.peekAt('agents');
+    expect(rail.getSnapshot()).toMatchObject({ peek: 'agents', dest: 'agents' });
+    expect(panelShows(rail.getSnapshot(), 'agents')).toBe(true);
     rail.peekAt(null);
+    // A place with no panel has nothing to peek, and never shows one.
+    rail.peekAt('spend');
+    expect(rail.getSnapshot().peek).toBeNull();
+    rail.choose('library');
+    expect(panelShows(rail.getSnapshot(), 'library')).toBe(false);
     expect(rail.getSnapshot().peek).toBeNull();
     // Showing the panel again ends any peek.
     rail.peekAt('home');

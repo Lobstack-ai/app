@@ -61,7 +61,8 @@ function render(memberBotIds: string[]): string {
 describe('the channel drawer', () => {
   it('offers every bot, ticked according to membership', () => {
     const html = render(['bot_a', 'bot_b']);
-    expect(html).toContain('#incidents');
+    expect(html).toContain('Incidents');
+    expect(html).not.toContain('#incidents');
     expect(html).toContain('2 agents on it');
     expect(html).toContain('Ada');
     expect(html).toContain('Iris');

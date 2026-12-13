@@ -10,6 +10,7 @@ import {
   type WorkflowStep,
 } from '@harness/core';
 import { cronToEnglish, describeWhen } from '../../../lib/cron.js';
+import { displayChannelName } from '../../../lib/channel.js';
 
 /*
  * The recipe in words (A1).
@@ -140,7 +141,7 @@ export function triggerAsks(t: Pick<Trigger, 'maxPerMinute' | 'maxPerDay'>): Wor
 
 export function postsTo(channelName: string | null, botName: string): Words {
   if (channelName) {
-    return { headline: `#${channelName.replace(/^#/, '')}`, detail: 'A new thread there for each run' };
+    return { headline: displayChannelName(channelName), detail: 'A new thread there for each run' };
   }
   return { headline: `${botName}’s direct messages`, detail: 'A new thread for each run' };
 }

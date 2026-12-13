@@ -92,9 +92,15 @@ function save(workspaceId: string, record: UiModeRecord): void {
  * workspace this window was on before, if any, for the second-workspace rule
  * above.
  */
-export function resolveUiMode(workspaceId: string, isNew: boolean, recentId?: string | null): UiModeRecord {
+export function resolveUiMode(workspaceId: string, isNew: boolean, recentId?: string | null, demo = false): UiModeRecord {
   const known = storedUiMode(workspaceId);
   if (known) return known;
+  /* The fixture workspace has agents but is nobody's existing work: simple, no welcome. */
+  if (demo && !isNew) {
+    const record: UiModeRecord = { mode: 'simple', welcome: 'done' };
+    save(workspaceId, record);
+    return record;
+  }
   const all = readAll();
   const returning =
     (recentId != null && valid(all[recentId])) || Object.keys(all).some((id) => id !== workspaceId && valid(all[id]));

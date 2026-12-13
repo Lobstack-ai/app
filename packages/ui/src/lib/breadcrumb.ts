@@ -1,7 +1,6 @@
 import type { Id } from '@harness/core';
 import { botById, channelById, type AppState, type Drawer, type View } from '../state/store.js';
 import { displayChannelName } from './channel.js';
-import { roomLabel, sectionOf } from './sections.js';
 
 /**
  * Where you are, as a trail.
@@ -42,17 +41,19 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   thread: 'Thread',
   channel: 'Team',
   approvals: 'Approvals',
-  routines: 'Schedules',
-  triggers: 'Events',
+  routines: 'Automations',
+  triggers: 'Automations',
   apps: 'Apps & Skills',
   connectors: 'Connectors',
   skills: 'Skills',
   spend: 'Spend',
-  performance: 'Performance',
-  jobs: 'Background tasks',
-  runs: 'Runs',
+  performance: 'Spend',
+  jobs: 'Spend',
+  runs: 'Spend',
   run: 'Run',
-  tables: 'Tables',
+  tables: 'Library',
+  agents: 'Agents',
+  teams: 'Teams',
   settings: 'Settings',
   first_bot: 'New agent',
   new_channel: 'Start a team',
@@ -74,7 +75,11 @@ export function crumbsFor(state: AppState): Crumb[] {
 
   if (view.kind === 'channel') {
     const channel = channelById(state, view.channelId);
-    return [ws, { id: 'channel', label: channel ? displayChannelName(channel.name) : 'Team' }];
+    return [
+      ws,
+      { id: 'teams', label: 'Teams', to: { view: { kind: 'teams' } }, keepOnPhone: true },
+      { id: 'channel', label: channel ? displayChannelName(channel.name) : 'Team' },
+    ];
   }
 
   if (view.kind === 'thread') {
@@ -99,7 +104,7 @@ export function crumbsFor(state: AppState): Crumb[] {
     if (!bot) return [ws, leaf];
     return [
       ws,
-      { id: 'bots', label: 'Agents' },
+      { id: 'bots', label: 'Agents', to: { view: { kind: 'agents' } } },
       {
         id: 'bot',
         label: bot.name,
@@ -111,22 +116,9 @@ export function crumbsFor(state: AppState): Crumb[] {
     ];
   }
 
-  /*
-   * The rail's rooms (lib/sections.ts): the room is a crumb of its own, so the
-   * trail says where the page lives -- "Activity › Spend" -- and the room's
-   * name is the same word the rail and the Go menu use for it.
-   */
-  const section = sectionOf(view.kind);
-  const room: Crumb[] = section ? [{ id: section.id, label: section.label, keepOnPhone: true }] : [];
-
-  // A run sits under the list it came from, so the way back is one click.
+  // A run sits under Spend, where its list is, so the way back is one click.
   if (view.kind === 'run') {
-    return [
-      ws,
-      ...room,
-      { id: 'runs', label: roomLabel('runs', VIEW_LABEL.runs, state.simple), to: { view: { kind: 'runs' } } },
-      { id: 'run', label: VIEW_LABEL.run },
-    ];
+    return [ws, { id: 'spend', label: VIEW_LABEL.spend, to: { view: { kind: 'spend' } }, keepOnPhone: true }, { id: 'run', label: VIEW_LABEL.run }];
   }
 
   /* Apps & Skills is a page (UX 10); Simple mode calls it Apps, as its rail row does. */
@@ -135,7 +127,7 @@ export function crumbsFor(state: AppState): Crumb[] {
   /* Simple mode's New channel is only the team cards (NewChannel.tsx), and its heading says so. */
   if (view.kind === 'new_channel' && state.simple) return [ws, { id: view.kind, label: 'Start a team' }];
 
-  return [ws, ...room, { id: view.kind, label: view.kind === 'runs' ? roomLabel('runs', VIEW_LABEL.runs, state.simple) : VIEW_LABEL[view.kind] }];
+  return [ws, { id: view.kind, label: VIEW_LABEL[view.kind] }];
 }
 
 /** The last crumb: what the phone bar calls the page. */
