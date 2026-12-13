@@ -1,6 +1,5 @@
 /*
- * Settings, as a dialog over the app (SettingsDialog.tsx), in Grok's shape:
- * a dimmed app, a rounded panel, a list with icons on the left, and on the
+ * Settings, as a dialog over the app (SettingsDialog.tsx): a dimmed app, a rounded panel, a list with icons on the left, and on the
  * right one part as a few labelled cards of one-line rows.
  *
  * Tokens only (tokens.css rule 1). Depth is background steps: the panel is
@@ -532,6 +531,12 @@ body:has(.sx) .toasts {
   text-overflow: ellipsis;
 }
 
+/* A vault item's last-use receipt: a quieter third line. */
+.sx-item__receipt {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
 .sx-item__aside {
   flex: none;
   font-size: var(--t-sm);
@@ -751,7 +756,6 @@ body:has(.sx) .toasts {
 }
 
 .lsi-row__key {
-  font-family: var(--font-mono);
   font-size: var(--t-xs);
   color: var(--text-faint);
 }

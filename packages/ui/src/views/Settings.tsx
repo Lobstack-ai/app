@@ -3,9 +3,9 @@ import { SettingsHost } from './settings/SettingsDialog.js';
 import { GeneralSection } from './settings/General.js';
 import { AiUsageSection } from './settings/AiUsage.js';
 import { MemorySection } from './settings/MemorySection.js';
-import { ComputerSection } from './settings/Computer.js';
 import { DevicesSection } from './settings/Devices.js';
-import { UpdatesSection } from './settings/Updates.js';
+import { AboutSection } from './settings/Updates.js';
+import { AdvancedSection as AdvancedPart } from './settings/Advanced.js';
 import { PermissionsTab } from './Permissions.js';
 import { VaultTab } from './Credentials.js';
 import { SharingTab } from './Sharing.js';
@@ -14,18 +14,20 @@ import './views.css';
 /*
  * SETTINGS.
  *
- * A dialog over the app since 2026-10-27 (views/settings/SettingsDialog.tsx),
- * in Grok's shape: nine parts, each a few labelled cards of one-line rows.
+ * A dialog over the app (views/settings/SettingsDialog.tsx): a short list of
+ * parts on the left, each part a few labelled cards of one-line rows. The
+ * parts follow what a person has to trust (app sweep, 2026-12-13):
  *
- *   General       account, workspace, appearance, conversations, early features
- *   AI & Usage    which AI account answers, the usage meter, the plan
- *   Memory        what agents remember, taste, shared knowledge
- *   Permissions   what always asks, what goes ahead, each agent's cap
- *   Vault         logins, keys, cards and bank accounts, one list
- *   Computer      where it runs, desktop control, phone approvals, data
- *   Devices       the computers and phones on your Lobstack account
- *   Sharing       your team, and agents to and from a file
- *   Updates       version, updates, reporting a problem
+ *   General              account, workspace name, theme, notifications, conversations
+ *   What agents can do   what always asks, folders, desktop control, each agent's cap
+ *   What agents know     about you, your business, each agent, preferences
+ *   What agents cost     which AI runs them and who bills it, usage, the plan
+ *   Vault                logins, keys, cards and bank accounts, one list
+ *   Devices              computers and phones on your account, phone approvals
+ *   Sharing              your team, people on a shared server, agents to and from a file
+ *   Advanced             early features, documents, model routing, search keys,
+ *                        where it runs, where the data lives, prices
+ *   About                version, updates, reporting a problem
  *
  * Every older tab id still opens the right part (lib/settingsSections.ts).
  */
@@ -45,14 +47,14 @@ export function SettingsSectionView({ section }: { section: SettingsSection }): 
       return <PermissionsTab />;
     case 'vault':
       return <VaultTab />;
-    case 'computer':
-      return <ComputerSection />;
     case 'devices':
       return <DevicesSection />;
     case 'sharing':
       return <SharingTab />;
-    case 'updates':
-      return <UpdatesSection />;
+    case 'advanced':
+      return <AdvancedPart />;
+    case 'about':
+      return <AboutSection />;
     case 'general':
     default:
       return <GeneralSection />;

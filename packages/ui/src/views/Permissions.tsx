@@ -21,10 +21,11 @@ import { OverflowMenu } from '../components/Menu.js';
 import { ChevronDown, ChevronRight, Plus } from '../components/Icon.js';
 import { Group, Pill, SectionHead } from './settings/ui.js';
 import { PermissionGroups } from './PermissionGroups.js';
+import { DesktopControlGroup } from './Labs.js';
 import '../components/approvalRules.css';
 
 /**
- * Settings › Permissions. Every agent's rules gathered into the lists people
+ * Settings › What agents can do (what was Permissions). Every agent's rules gathered into the lists people
  * look for -- what always asks, what goes ahead without asking -- then each
  * agent with its preset and monthly cap, then every agent against every
  * connector, folded.
@@ -387,7 +388,7 @@ export function PermissionsTab(): JSX.Element {
 
   return (
     <>
-      <SectionHead title="Permissions" />
+      <SectionHead title="What agents can do" />
       {/*
         Every rule, grouped by app (or agent) and folded, with a search and a
         filter (Brandon, 2026-12-08). It replaced three flat lists -- Always
@@ -446,6 +447,10 @@ export function PermissionsTab(): JSX.Element {
       <FoldersGroup bots={state.bots} />
 
       <OutsideAgentsGroup />
+
+      {/* Desktop control: which apps agents may use on this computer, its stop
+          button and its record (was under Settings › Computer). */}
+      <DesktopControlGroup />
 
       {state.connectors.length > 0 && bots.length > 0 ? (
         <Group label="By app" bare>

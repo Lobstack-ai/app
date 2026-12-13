@@ -13,30 +13,14 @@ import {
   shellSetRemoteDaemon,
   type RemoteDaemon,
 } from '../../lib/platform.js';
-import { DesktopControlGroup } from '../Labs.js';
-import { PhoneTab } from '../PhoneApprovals.js';
-import { Group, Pill, Row, SectionHead } from './ui.js';
+import { Group, Pill, Row } from './ui.js';
 
 /*
- * Settings › Computer: this computer and the devices that answer for it --
- * where the daemon runs (what was "Where It Runs"), what agents may do on the
- * desktop, the phones and chats that approve from elsewhere (what was "Phone
- * Approvals"), who else can reach a shared server, and where the data is.
+ * What was Settings › Computer, now spread to where a person looks for each
+ * part (app sweep, 2026-12-13): where it runs and where the data lives are in
+ * Advanced, who else can reach a shared server is in Sharing, desktop control
+ * is under What agents can do, and phone approvals are in Devices.
  */
-
-export function ComputerSection(): JSX.Element {
-  const state = useAppState();
-  return (
-    <>
-      <SectionHead title="Computer" />
-      <RunsOnGroup />
-      <DesktopControlGroup />
-      <PhoneTab />
-      <PeopleSection />
-      {state.simple ? null : <DataGroup />}
-    </>
-  );
-}
 
 /**
  * Where the daemon runs.
@@ -48,7 +32,7 @@ export function ComputerSection(): JSX.Element {
  * token -- an address that fails at the next launch would fail detached from
  * the change that caused it.
  */
-function RunsOnGroup(): JSX.Element {
+export function RunsOnGroup(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const desktop = isDesktopShell();
@@ -115,7 +99,8 @@ function RunsOnGroup(): JSX.Element {
 
   return (
     <Group
-      label="Your computer"
+      id="runs-on"
+      label="Where it runs"
       note={
         saved ? (
           <strong>Saved. Close and reopen the app to connect{attached ? '' : ' to this machine'}.</strong>
@@ -133,7 +118,7 @@ function RunsOnGroup(): JSX.Element {
         }
         lead={<span className="sx-dot is-on" aria-hidden="true" />}
         control={
-          !canChoose || state.simple ? null : attached ? (
+          !canChoose ? null : attached ? (
             <Pill busy={busy} onClick={disconnect}>
               Use this machine instead
             </Pill>
@@ -169,7 +154,7 @@ function RunsOnGroup(): JSX.Element {
               />
             </label>
             <p className="hint">
-              A daemon started with <code>--host</code> prints both. Checked before anything is saved; the token goes in this
+              Lobstack’s background service prints both when it is started on the server with <code>--host</code>. Checked before anything is saved; the token goes in this
               machine’s credential store.
             </p>
             <div className="sx-form__actions">
@@ -338,7 +323,7 @@ export function PeopleSection({
           </div>
           <p className="hint">
             This is the only time it is shown. Send it to {made.name} privately. They paste it, with this server&rsquo;s
-            address, into Settings › Computer.
+            address, into Settings › Advanced › Where it runs.
           </p>
           <div className="sx-form__actions">
             <Pill onClick={() => setMade(null)}>Done</Pill>
@@ -398,13 +383,17 @@ export function vaultKeyCopy(source: 'keychain' | 'file' | 'environment'): strin
 }
 
 /** Where the daemon keeps things, in words rather than keys. Paths are the real ones, and selectable. */
-function DataGroup(): JSX.Element {
+export function DataGroup(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const storage = state.storage;
   const connected = actions.transport.status() === 'open';
   return (
-    <Group label="Where your data lives" note="Something wrong? Send the log file. It records what happened, never what was said.">
+    <Group
+      id="data"
+      label="Data"
+      note="Something wrong? Send the log file. It records what happened, never what was said."
+    >
       <Row name="Database file" hint={<span className="mono sx-path">{storage?.dbFile ?? 'unknown'}</span>} />
       <Row name="Data folder" hint={<span className="mono sx-path">{storage?.dataDir ?? 'unknown'}</span>} />
       <Row
