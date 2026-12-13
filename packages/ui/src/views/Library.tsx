@@ -15,6 +15,7 @@ import { EmptyState } from '../components/EmptyState.js';
 import { useSlidingIndicator } from '../lib/indicator.js';
 import { KindGlyph, exportLabels, fileKind, kindWord, plainName, type FileKind } from './libraryKinds.js';
 import { LIBRARY_KINDS, libraryFilter, useLibraryFilter, type LibraryKind } from '../lib/libraryFilter.js';
+import { Tables } from './Tables.js';
 import './views.css';
 import './library.css';
 
@@ -33,8 +34,8 @@ import './library.css';
 
 type Kind = NonNullable<MethodParams['artifact.list']['kind']>;
 
-// The same list the side panel's Library section shows (lib/libraryFilter.ts).
-const KINDS: ReadonlyArray<[Kind, string]> = LIBRARY_KINDS;
+/* Documents, Apps, Other files, Tables, Everything (lib/libraryFilter.ts). Tables is drawn here, not listed by the daemon. */
+const KINDS: ReadonlyArray<[LibraryKind, string]> = LIBRARY_KINDS;
 
 export function entryTarget(e: LibraryEntry): ViewerTarget {
   return { ...artifactTarget(e.artifact), versions: e.versions.map(artifactTarget) };
@@ -184,11 +185,18 @@ function LibrarySkeleton(): JSX.Element {
 export function Library(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  // Set here or from the side panel's Library list; one choice, lit in both.
-  const { kind, botId } = useLibraryFilter();
-  const setKind = (k: Kind): void => libraryFilter.set({ kind: k as LibraryKind });
+  const { kind: shown, botId } = useLibraryFilter();
+  const tables = shown === 'tables';
+  // The files listing never sees 'tables'; while Tables is open it keeps the last file kind.
+  const kind: Kind = tables ? 'all' : shown;
+  const setKind = (k: LibraryKind): void => libraryFilter.set({ kind: k });
+  /* An old Tables link, or an agent's "open the Leads table": the Tables collection, at that table. */
+  const askedTable = state.view.kind === 'library' ? state.view.tableId : undefined;
+  useEffect(() => {
+    if (askedTable !== undefined) libraryFilter.set({ kind: 'tables' });
+  }, [askedTable]);
   const setBotId = (id: string): void => libraryFilter.set({ botId: id });
-  const kindSeg = useSlidingIndicator<HTMLDivElement>(kind);
+  const kindSeg = useSlidingIndicator<HTMLDivElement>(shown);
   const [query, setQuery] = useState('');
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
   const [threadId, setThreadId] = useState('');
@@ -198,6 +206,7 @@ export function Library(): JSX.Element {
   const seq = useRef(0);
 
   useEffect(() => {
+    if (tables) return undefined;
     const mine = ++seq.current;
     // Typing is debounced; a filter click is not worth waiting for.
     const t = setTimeout(
@@ -220,7 +229,7 @@ export function Library(): JSX.Element {
     );
     return () => clearTimeout(t);
     // Presence moves when a run ends, which is when a new file can exist.
-  }, [actions, kind, query, botId, threadId, state.presence, state.workspace?.id]);
+  }, [actions, tables, kind, query, botId, threadId, state.presence, state.workspace?.id]);
 
   const bots = useMemo(() => state.bots.filter((b) => !b.archived), [state.bots]);
   const filtered = query.trim() !== '' || botId !== '' || threadId !== '';
@@ -231,8 +240,8 @@ export function Library(): JSX.Element {
       <header className="page__head">
         <h1 className="page__title">Library</h1>
         <p className="page__sub">
-          Every document and file your agents have made, newest first. A report an agent rewrites keeps its earlier
-          versions behind it.
+          Every document, file and table your agents have made, newest first. A report an agent rewrites keeps its
+          earlier versions behind it.
         </p>
       </header>
 
@@ -244,14 +253,16 @@ export function Library(): JSX.Element {
                 key={k}
                 type="button"
                 role="radio"
-                aria-checked={kind === k}
-                className={`segmented__btn${kind === k ? ' is-on' : ''}`}
+                aria-checked={shown === k}
+                className={`segmented__btn${shown === k ? ' is-on' : ''}`}
                 onClick={() => setKind(k)}
               >
                 {label}
               </button>
             ))}
           </div>
+          {tables ? null : (
+          <>
           <label className="lib-search">
             <Search size={14} />
             <input
@@ -284,9 +295,13 @@ export function Library(): JSX.Element {
               />
             ) : null}
           </div>
+          </>
+          )}
         </div>
 
-        {entries === null ? (
+        {tables ? (
+          <Tables asked={askedTable || undefined} />
+        ) : entries === null ? (
           <LibrarySkeleton />
         ) : entries.length === 0 ? (
           filtered ? (

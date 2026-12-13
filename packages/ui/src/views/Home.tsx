@@ -365,6 +365,9 @@ function CheckNoteRow({ note, bot }: { note: HumanCheckNote; bot: Bot | undefine
   );
 }
 
+/** How many decisions Home lists before "See all": the top three, newest first. */
+export const HOME_NEEDS_SHOWN = 3;
+
 /** Everything Needs you lists, worked out once for the section and for Home's layout memory. */
 function useNeedsYou(): {
   approvals: AppState['pendingApprovals'];
@@ -401,7 +404,8 @@ function useNeedsYou(): {
   );
   const paused = liveBots(state).filter((b) => presenceFor(state, b.id).budgetPaused);
   const missed = state.missedRoutines;
-  const shown = approvals.slice(0, 4);
+  /* The top three; Approvals owns the full list (2026-12 sweep). */
+  const shown = approvals.slice(0, HOME_NEEDS_SHOWN);
   /* Bots that learn, step 2: suggestions waiting on a Keep, per bot. */
   const counts = useImprovementCountsLoaded();
   const improvements = liveBots(state)
@@ -522,7 +526,7 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
           {approvals.length > shown.length ? (
             <li className="hrow hrow--more">
               <button type="button" className="hlink" onClick={() => actions.setView({ kind: 'approvals' })}>
-                {approvals.length - shown.length} more waiting in Approvals
+                See all {approvals.length} in Approvals
                 {/* It stays in the app: a chevron, not the leaving-arrow (A-18). */}
                 <ChevronRight size={11} />
               </button>
@@ -867,36 +871,6 @@ function Documents({
   );
 }
 
-function ComingUp(): JSX.Element | null {
-  const state = useAppState();
-  const next = state.routines
-    .filter((r) => r.enabled && r.nextRunAt)
-    .sort((a, b) => Date.parse(a.nextRunAt!) - Date.parse(b.nextRunAt!))
-    .slice(0, 4);
-  if (next.length === 0) return null;
-  return (
-    <section className="hsect" aria-label="Coming up">
-      <h2 className="sect__title">Coming up</h2>
-      <ul className="hnext">
-        {next.map((r) => {
-          const bot = botById(state, r.botId);
-          return (
-            <li key={r.id} className="hnext__row">
-              <span className="hnext__when">{formatRelative(r.nextRunAt)}</span>
-              <span className="hnext__what">
-                {r.name}
-                <span className="hnext__bot" style={botHueStyle(r.botId)}>
-                  {bot?.name ?? ''}
-                </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* The page                                                            */
 /* ------------------------------------------------------------------ */
@@ -950,7 +924,8 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
     runs: (data?.working ?? []).map((r) => r.run),
     waiting: needs.total,
     cantWork: needs.cantWork,
-    spendTodayUsd: data ? data.spendTodayUsd : null,
+    /* Spend lives in Spend; the line says who is working and what waits on you. */
+    spendTodayUsd: null,
   });
 
   return (
@@ -997,7 +972,6 @@ export function HomePage({ data }: { data: HomeOverview | null }): JSX.Element {
             </div>
             <aside className="home__aside">
               <Documents docs={data?.documents} onOpen={openInCanvas} loadingRows={layout.docs} />
-              <ComingUp />
               {hidden && data && !(data.firstRun.realTasks > 0 && data.firstRun.documents > 0) ? (
                 <button
                   type="button"

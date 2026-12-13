@@ -29,8 +29,9 @@
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  flex: 1 1 12rem;
-  min-width: 9rem;
+  flex: 1 1 14rem;
+  /* "Search by name" whole, never "Search by nar" (the 1280px audit). */
+  min-width: 13rem;
   height: var(--h-md);
   padding: 0 var(--s-3);
   border: 1px solid var(--border);
@@ -68,7 +69,7 @@
 }
 
 /* Less room: search takes its own line under the tabs and filters. */
-@container libpage (max-width: 860px) {
+@container libpage (max-width: 980px) {
   .lib-tools {
     flex-wrap: wrap;
   }
@@ -364,4 +365,11 @@
   .lib__bot-name {
     display: none;
   }
+}
+
+/* Tables, the collection (views/Tables.tsx): its own list and grid under the tabs. */
+.lib-tables__note {
+  margin: 0 0 var(--s-4);
+  color: var(--text-muted);
+  font-size: var(--t-sm);
 }

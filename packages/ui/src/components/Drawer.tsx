@@ -26,7 +26,7 @@ import {
   cronToEnglish,
   describeWhen,
   draftFromCron,
-  EMPTY_SCHEDULE,
+  NEW_SCHEDULE,
   isValidCron,
   type ScheduleDraft,
   localTimeZone,
@@ -1597,7 +1597,7 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
           </tbody>
         </table>
         <p className="hint">
-          Every run, what each cost and what it said, its steps and its catch-up policy are in the canvas.{' '}
+          Every run, what each cost and what it said, its steps and its catch-up policy are in the workbench.{' '}
           <button
             type="button"
             className="linkish"
@@ -1606,7 +1606,7 @@ function RoutineEditor({ routine }: { routine: Routine }): JSX.Element {
               canvasState.openRoutine(routine.id);
             }}
           >
-            Open in Canvas
+            Open in the workbench
           </button>
         </p>
       </Section>
@@ -1688,7 +1688,7 @@ function RoutineCreate(): JSX.Element {
     name: '',
     botId: state.bots[0]?.id ?? '',
     instructionMd: '',
-    schedule: { ...EMPTY_SCHEDULE },
+    schedule: { ...NEW_SCHEDULE },
     enabled: true,
   });
   const [saving, setSaving] = useState(false);

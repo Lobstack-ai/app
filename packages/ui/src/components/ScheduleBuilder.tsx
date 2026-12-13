@@ -14,11 +14,11 @@ import { TimeField } from './TimeField.js';
 import './schedule.css';
 
 const PRESETS: Array<{ value: SchedulePreset; label: string }> = [
-  { value: 'manual', label: 'Only when I run it' },
-  { value: 'hourly', label: 'Every hour' },
-  { value: 'daily', label: 'Every day at…' },
   { value: 'weekdays', label: 'Every weekday at…' },
+  { value: 'daily', label: 'Every day at…' },
   { value: 'weekly', label: 'Weekly on…' },
+  { value: 'hourly', label: 'Every hour' },
+  { value: 'manual', label: 'Only when I press Run' },
   { value: 'custom', label: 'Custom cron' },
 ];
 

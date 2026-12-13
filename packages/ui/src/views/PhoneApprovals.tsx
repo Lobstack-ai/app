@@ -67,7 +67,7 @@ export function PhoneTab(): JSX.Element {
         <WindowRow value={phone.window} disabled={!phone.available && !phone.telegram?.chat} />
       </Group>
 
-      {phone.telegram ? <TelegramSection telegram={phone.telegram} /> : null}
+      {phone.telegram ? <TelegramApprovals telegram={phone.telegram} /> : null}
     </>
   );
 }
@@ -308,7 +308,7 @@ function WindowRow({ value, disabled }: { value: PhoneWindow; disabled: boolean 
  * daemon does the work (server/src/relay/telegram.ts); the token goes in once
  * and is never shown again, only the bot's @name.
  */
-function TelegramSection({ telegram }: { telegram: TelegramApprovalsView }): JSX.Element {
+export function TelegramApprovals({ telegram }: { telegram: TelegramApprovalsView }): JSX.Element {
   const actions = useActions();
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);

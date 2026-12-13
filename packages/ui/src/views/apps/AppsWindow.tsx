@@ -8,6 +8,7 @@ import {
   chipsFor,
   filterLabel,
   isAdded,
+  askedFor,
   recommendedFor,
   sectionsFor,
   skillItems,
@@ -24,21 +25,23 @@ import { ConnectFlow } from '../../components/ConnectFlow.js';
 import { ConnectorEditor } from '../../components/Drawer.js';
 import { OverflowMenu } from '../../components/Menu.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { ArrowOut, Check, ChevronDown, ChevronLeft, ChevronRight, Cross, Page, Refresh, Search, Spinner } from '../../components/Icon.js';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Cross, Page, Refresh, Search, Spinner } from '../../components/Icon.js';
 import { focusables, trapRoot } from '../settings/SettingsDialog.js';
 import { AddSkill, SkillDetail } from '../Skills.js';
+import { TelegramApprovals } from '../PhoneApprovals.js';
 import '../settings/settings.css';
 import '../views.css';
 import './apps.css';
 
 /*
- * APPS & SKILLS, A WINDOW OVER THE APP (Brandon, 2026-10-27: Grok Bot's
- * "Apps & skills" is the model; 2026-10-29: its few plain tabs too).
+ * APPS & SKILLS: a page, and a window over the app when a conversation asks
+ * to connect something (2026-10-29: a few plain tabs).
  *
  * It replaces the Tools room's two pages, Connectors and Skills. One search
- * across both, a row of group tabs (a few, the rest under More), "Recommended
- * for you", then a short section per group: two columns of rows that are a
- * logo, a name and one pill, and "View all".
+ * across both, a row of group tabs (a few, the rest under More), then the apps
+ * by need: what your agents need and do not have (each naming the agent),
+ * what is connected, a few skills, everything else (lib/appsCatalog.ts). Rows
+ * are two columns of a logo, a name and one pill.
  * Nothing on a row explains itself; the blurb, the examples and the sample
  * tools are what the search reads.
  *
@@ -285,9 +288,10 @@ function Browse({
     () => recommendedFor({ apps, skills, bots: state.bots, catalog: state.catalog }),
     [apps, skills, state.bots, state.catalog],
   );
+  const asked = useMemo(() => askedFor({ apps, bots: state.bots, catalog: state.catalog }), [apps, state.bots, state.catalog]);
   const sections = useMemo(
-    () => sectionsFor({ filter, query: deferred, apps, skills, recommended }),
-    [filter, deferred, apps, skills, recommended],
+    () => sectionsFor({ filter, query: deferred, apps, skills, recommended, asked }),
+    [filter, deferred, apps, skills, recommended, asked],
   );
 
   /* A new chip starts at the top. */
@@ -344,10 +348,6 @@ function Browse({
             </button>
           ) : null}
         </label>
-        <button type="button" className="sx-pill ax-templates" onClick={() => actions.setView({ kind: 'first_bot' })}>
-          Agent templates
-          <ArrowOut size={12} />
-        </button>
       </div>
 
       {/* A filter, so a segmented control like every other filter (UX sweep
@@ -390,21 +390,24 @@ function Browse({
             ) : null}
           </div>
         ) : (
-          sections.map((section) => (
+          <>
+          {sections.map((section) => (
             <Section
               key={section.id}
               section={section}
               action={
                 filter === 'skills' && !searching && section === sections[0] ? (
                   <button type="button" className="ax-viewall" onClick={() => store.setAppsPage({ kind: 'paste' })}>
-                    Paste a SKILL.md
+                    Add your own skill
                   </button>
                 ) : null
               }
               onViewAll={section.viewAll ? () => pick(section.viewAll!) : undefined}
               onSkillAdded={onSkillAdded}
             />
-          ))
+          ))}
+          {filter === 'all' && !searching ? <AnswerElsewhere /> : null}
+          </>
         )}
       </div>
     </>
@@ -466,7 +469,7 @@ function Section({
       </div>
       <ul className="ax-grid">
         {section.items.map((item) => (
-          <Row key={`${item.type}:${item.key}`} item={item} onSkillAdded={onSkillAdded} />
+          <Row key={`${item.type}:${item.key}`} item={item} askedBy={section.askedBy?.[item.key]} onSkillAdded={onSkillAdded} />
         ))}
       </ul>
     </section>
@@ -501,7 +504,17 @@ function GridSkeleton(): JSX.Element {
  * app that is listed and cannot be added yet. The row itself opens what it
  * is: an added app's or skill's page, or the sheet that adds it.
  */
-function Row({ item, onSkillAdded }: { item: AppsItem; onSkillAdded: (s: { skillId: Id; name: string }) => void }): JSX.Element {
+function Row({
+  item,
+  askedBy,
+  onSkillAdded,
+}: {
+  item: AppsItem;
+  /** The agents whose jobs need this app: named under it, each opening its conversation. */
+  askedBy?: Id[];
+  onSkillAdded: (s: { skillId: Id; name: string }) => void;
+}): JSX.Element {
+  const state = useAppState();
   const actions = useActions();
   const store = actions.store;
   const [adding, setAdding] = useState(false);
@@ -538,6 +551,27 @@ function Row({ item, onSkillAdded }: { item: AppsItem; onSkillAdded: (s: { skill
         <ItemTile item={item} />
         <span className="ax-row__name">{item.name}</span>
       </button>
+      {askedBy && askedBy.length > 0 ? (
+        <span className="ax-row__asked">
+          {askedBy.map((botId, i) => {
+            const bot = state.bots.find((b) => b.id === botId);
+            if (!bot) return null;
+            return (
+              <span key={botId}>
+                {i > 0 ? ', ' : 'For '}
+                <button
+                  type="button"
+                  className="linkish"
+                  title={`Open ${bot.name}’s conversation`}
+                  onClick={() => void actions.openBot(bot.id)}
+                >
+                  {bot.name}
+                </button>
+              </span>
+            );
+          })}
+        </span>
+      ) : null}
       {added ? (
         <button type="button" className="ax-pill is-added" aria-label={`${item.name}: added, open it`} onClick={openIt}>
           <Check size={12} />
@@ -779,7 +813,8 @@ export function AddApp({ kind, initialAdded = null }: { kind: string; initialAdd
       <SheetHead tile={tile} title={entry.label} sub={entry.blurb} />
       {risky ? (
         <p className="ax-sheet__note" title="Every change asks you first, even on an agent set to never ask, and a scheduled run cannot do it.">
-          {CONNECTOR_RISK_LABELS[entry.risk]}
+          {/* Mercury said "cannot send money" right above "Moves money": a read-only sign-in says what it is. */}
+          {entry.risk === 'money' && readOnlyScopes(entry.scopes) ? 'Read-only · money stays locked, and asks you first' : CONNECTOR_RISK_LABELS[entry.risk]}
         </p>
       ) : null}
       {phase === 'soon' ? (
@@ -895,7 +930,81 @@ function PageView({ page }: { page: AppsPage }): JSX.Element {
   if (page.kind === 'connected') return <ConnectedPage />;
   if (page.kind === 'app') return <AppPage connectorId={page.connectorId} />;
   if (page.kind === 'skill') return <SkillPage skillId={page.skillId} />;
+  if (page.kind === 'telegram') return <TelegramPage />;
   return <PastePage />;
+}
+
+/**
+ * Telegram, as a way to answer your agents: your own Telegram bot, paired
+ * with one chat, gets Approve and Deny under each request. It lived in
+ * Settings › Computer; Telegram is an app, so it is here. Payments still
+ * need this computer.
+ */
+function TelegramPage(): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  useEffect(() => {
+    void actions.phone('phone.status', {});
+  }, [actions]);
+  const telegram = state.phone?.telegram ?? null;
+  return (
+    <>
+      <PageHead
+        title="Telegram"
+        sub="Answer your agents from a Telegram chat: Approve and Deny under each request."
+        lead={<ConnectorTile kind="telegram" size={32} />}
+        action={
+          state.catalog.some((e) => e.kind === 'telegram') ? (
+            <button type="button" className="sx-pill" onClick={() => actions.store.setAppsSheet({ kind: 'add', connectorKind: 'telegram' })}>
+              Add Telegram as an app
+            </button>
+          ) : null
+        }
+      />
+      <div className="ax-body ax-body--page">
+        {!state.phone ? (
+          <p className="ax-empty__line">
+            <Spinner size={12} /> Loading…
+          </p>
+        ) : telegram ? (
+          <TelegramApprovals telegram={telegram} />
+        ) : (
+          <p className="ax-empty__line">Telegram answers need your Lobstack account. Log in with Lobstack in Settings first.</p>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** A sign-in that asks only to read (Mercury's `read` and `offline_access`): nothing it grants can move money. Exported for its test. */
+export function readOnlyScopes(scopes: readonly string[] | undefined): boolean {
+  if (!scopes || scopes.length === 0) return false;
+  return scopes.every((s) => s === 'read' || s === 'offline_access' || /(^|[:._-])read(only)?$/i.test(s));
+}
+
+/** The quiet way to the Telegram page, under the grid on All. */
+function AnswerElsewhere(): JSX.Element {
+  const actions = useActions();
+  return (
+    <section className="ax-sect" aria-labelledby="ax-answer">
+      <div className="ax-sect__head">
+        <h3 className="ax-sect__title" id="ax-answer">
+          Answer from elsewhere
+        </h3>
+      </div>
+      <ul className="ax-grid">
+        <li className="ax-row">
+          <button type="button" className="ax-row__hit" onClick={() => actions.store.setAppsPage({ kind: 'telegram' })}>
+            <ConnectorTile kind="telegram" size={32} />
+            <span className="ax-row__name">Telegram approvals</span>
+          </button>
+          <button type="button" className="ax-pill" onClick={() => actions.store.setAppsPage({ kind: 'telegram' })}>
+            Set up
+          </button>
+        </li>
+      </ul>
+    </section>
+  );
 }
 
 /** Everything connected: whether it works, who has it, a Test, and its page. */

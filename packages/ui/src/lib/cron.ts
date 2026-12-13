@@ -306,6 +306,13 @@ export const EMPTY_SCHEDULE: ScheduleDraft = {
   custom: '',
 };
 
+/**
+ * Where a new schedule starts: every weekday at 09:00. It used to start on
+ * "Only when I run it", which is not a schedule, so the first thing anyone
+ * making one did was change it.
+ */
+export const NEW_SCHEDULE: ScheduleDraft = { ...EMPTY_SCHEDULE, preset: 'weekdays' };
+
 function splitTime(time: string): [number, number] {
   const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
   if (!m) return [9, 0];
