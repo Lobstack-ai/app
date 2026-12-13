@@ -156,7 +156,7 @@
 .imp__status {
   padding: 1px var(--s-2);
   border: 1px solid var(--border-quiet);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   font-size: var(--t-xs);
   white-space: nowrap;
   color: var(--text-muted);

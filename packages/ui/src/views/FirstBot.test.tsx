@@ -358,7 +358,7 @@ describe('a job that needs a Labs feature', () => {
   it('the x402 Payments Agent says how to give it a wallet, and to turn Agent Payments on when it is off', () => {
     expect(botTemplate('x402-payments')?.labs).toBe('payments');
     const off = renderToStaticMarkup(<LabsNeed need="payments" on={false} />);
-    expect(off).toContain('Settings › General › Early features');
+    expect(off).toContain('Settings › Advanced › Early features');
     expect(off).toContain('Wallet');
     const on = renderToStaticMarkup(<LabsNeed need="payments" on />);
     expect(on).not.toContain('Early features');

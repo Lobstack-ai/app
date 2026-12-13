@@ -15,7 +15,7 @@
   background: var(--surface-raised);
   /* The shadow alone is not enough in the light theme, where a raised surface
      and the page are both white. The hairline ring is what makes it an object. */
-  box-shadow: var(--shadow-md), 0 0 0 1px var(--border);
+  box-shadow: var(--shadow-card);
   max-width: var(--measure);
   /* A card in a flex or grid column must be allowed to be narrower than its
      longest word, or one long line pushes it past the right edge. */
@@ -45,10 +45,7 @@
   /* One crisp line where the border was, and a soft halo outside it -- not a
      second, thicker ring on top of the border, which read as a heavy double
      frame (2026-11-20). */
-  box-shadow:
-    var(--shadow-md),
-    0 0 0 1px var(--edge-on),
-    0 0 0 4px color-mix(in srgb, var(--text) 6%, transparent);
+  box-shadow: var(--shadow-card-on);
 }
 
 .apr__head {

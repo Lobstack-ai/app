@@ -664,7 +664,7 @@
   flex: none;
   background: var(--page);
   box-shadow: var(--shadow-md);
-  border-radius: 2px;
+  border-radius: var(--r-2xs);
 }
 
 .pdf-view__page canvas {
@@ -1334,7 +1334,7 @@ p > .md-img {
 }
 
 .doc.prose .doc-subtitle {
-  font-size: 17px;
+  font-size: var(--t-lg);
   color: var(--text-muted);
 }
 

@@ -221,19 +221,19 @@
   border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: var(--shadow-md);
-  font-size: 15.5px;
+  font-size: var(--t-doc);
   line-height: 1.7;
 }
 
 .doc.prose h1 {
   margin: 0 0 var(--s-5);
-  font-size: 30px;
+  font-size: var(--t-display);
   letter-spacing: -0.025em;
   line-height: 1.15;
 }
 
 .doc.prose h1 + p {
-  font-size: 17px;
+  font-size: var(--t-lg);
   color: var(--text-muted);
 }
 
@@ -241,18 +241,18 @@
   margin: var(--s-10) 0 var(--s-3);
   padding-bottom: var(--s-2);
   border-bottom: 1px solid var(--border-quiet);
-  font-size: 22px;
+  font-size: var(--t-xl);
   letter-spacing: -0.018em;
 }
 
 .doc.prose h3 {
   margin: var(--s-8) 0 var(--s-2);
-  font-size: 18px;
+  font-size: var(--t-h2);
 }
 
 .doc.prose h4 {
   margin: var(--s-6) 0 var(--s-2);
-  font-size: 15.5px;
+  font-size: var(--t-doc);
 }
 
 .doc.prose p,
@@ -269,7 +269,7 @@
   display: table;
   width: 100%;
   margin: var(--s-2) 0 var(--s-6);
-  font-size: 14px;
+  font-size: var(--t-table);
 }
 
 .doc.prose th,
@@ -282,7 +282,7 @@
 .doc.prose thead th {
   border-bottom: 1.5px solid var(--border-strong);
   background: none;
-  font-size: 12.5px;
+  font-size: var(--t-sm);
   letter-spacing: 0.02em;
   color: var(--text-muted);
 }

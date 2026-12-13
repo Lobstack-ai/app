@@ -113,7 +113,7 @@ export function ConnectorFields({
       {entry.fields.some((f) => f.secret) ? (
         <p className="hint">
           Tokens and keys are encrypted on this computer, never put in the workspace database.
-          Settings &rsaquo; Data says where the key that unlocks them is kept.
+          Settings &rsaquo; Advanced &rsaquo; Data says where the key that unlocks them is kept.
         </p>
       ) : null}
     </>

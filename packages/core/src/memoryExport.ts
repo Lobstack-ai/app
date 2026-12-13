@@ -108,7 +108,7 @@ export const MEMORY_KIND_LABEL: Record<MemoryKind, string> = {
   preference: 'Preference',
   decision: 'Decision',
   lesson: 'Lesson',
-  taste: 'Taste',
+  taste: 'Preference',
   episode: 'Past job',
 };
 

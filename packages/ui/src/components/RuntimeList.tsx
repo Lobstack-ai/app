@@ -12,14 +12,44 @@ import { Select } from './Select.js';
 import './runtime.css';
 
 /*
- * Settings › AI & Usage › Runtime: what runs your agents
- * (docs/design/run-any-agent.md). Laid out like Hermes's "Connect an
- * account" (Brandon, 2026-12-09): Lobstack first and set apart, then "Other
- * runtimes" folded, opening to a plain list. A row is a mark, a name and one
- * short line; opening it shows that runtime's own setup, reusing the flows
- * that already exist (ProviderPanel for an account; for another agent
- * program, the setup that happens in the conversation, behind its cards).
+ * Settings › What agents cost › Runtime: what runs your agents and who bills
+ * it (docs/design/run-any-agent.md). Lobstack first and set apart, then
+ * "Other runtimes" folded, opening to a plain list. A row is a mark, a name,
+ * who bills it, and what Lobstack still guarantees on it -- it asks before
+ * acting, and every run leaves a receipt -- because that is the comparison
+ * only Lobstack can make (app sweep, 2026-12-13). One sentence above the
+ * list says which runtime is the default and how to change it; there is no
+ * "Recommended" badge to contradict it. Opening a row shows its own setup,
+ * reusing the flows that already exist (ProviderPanel for an account; for
+ * another agent program, install and sign-in behind a yes).
  */
+
+/**
+ * What Lobstack guarantees on every runtime. The same on all of them, so it is
+ * said once over the list rather than repeated on every row: agent programs ask on the same
+ * approval cards (the settings gate in acp.ts is untouched), and every run,
+ * on any runtime, is in Spend with its steps and approvals.
+ */
+export const RUNTIME_GUARANTEES: readonly string[] = ['Asks before acting', 'Receipts'];
+
+function Guarantees(): JSX.Element {
+  return (
+    <span className="rt-row__promise" aria-label={RUNTIME_GUARANTEES.map((g) => `${g}: yes`).join(', ')}>
+      {RUNTIME_GUARANTEES.map((g, i) => (
+        <span key={g} className="rt-row__promise-item" aria-hidden="true">
+          {i > 0 ? ' · ' : ''}
+          {g} <Check size={10} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The one sentence over the list: which runtime the agents run on, and how to change it. */
+export function defaultLine(name: string | null): string {
+  if (!name) return 'Pick what runs your agents: open one below and press Use as default.';
+  return `Your agents run on ${name}. To change that, open another one below and press Use as default. One agent can run on something else from its own About tab.`;
+}
 
 export function RuntimeMark({ mark, size = 28 }: { mark: RuntimeRow['mark']; size?: number }): JSX.Element {
   const inner = Math.round(size * 0.58);
@@ -56,10 +86,7 @@ function RowButton({ row, open, featured, onToggle }: { row: RuntimeRow; open: b
     >
       <RuntimeMark mark={row.mark} />
       <span className="rt-row__text">
-        <span className="rt-row__name">
-          {row.name}
-          {featured ? <span className="rt-tag">Recommended</span> : null}
-        </span>
+        <span className="rt-row__name">{row.name}</span>
         <span className="rt-row__line">{row.line}</span>
       </span>
       <span className="rt-row__end">
@@ -258,7 +285,7 @@ export function RuntimeList(): JSX.Element {
     <section className="sx-group rt" aria-labelledby="rt-title">
       <div className="sx-group__head">
         <h3 className="sx-group__label" id="rt-title">
-          Runtime
+          What runs your agents
         </h3>
         <button
           type="button"
@@ -271,7 +298,10 @@ export function RuntimeList(): JSX.Element {
           Have an API key instead?
         </button>
       </div>
-      <p className="rt-sub">What runs your agents. Any agent can use a different one in its Brain tab.</p>
+      <p className="rt-sub">{defaultLine(merged.accounts.find((r) => r.isDefault)?.name ?? null)}</p>
+      <p className="rt-sub rt-sub--promise">
+        On every runtime: <Guarantees />
+      </p>
       {locked ? <p className="hint err">{locked}</p> : null}
       {lobstack ? (
         <div className="rt-item">

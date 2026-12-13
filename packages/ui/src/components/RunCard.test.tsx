@@ -93,14 +93,16 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
     route: { engine: 'byok', model: 'gpt-6-luna' },
   };
 
-  it('a finished reply shows no status, step count, model or cost: one receipt in plain words (UX 21)', () => {
+  it('a finished reply shows one receipt -- steps · approvals · cost · time -- and no status or model', () => {
     const calls = [
       { id: 't1', stepId: 's1', runId: 'run_1', server: 'filesystem', tool: 'read_file', argsJson: '{}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
       { id: 't2', stepId: 's2', runId: 'run_1', server: 'web', tool: 'search', argsJson: '{}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
     ] as ToolCall[];
     const html = render(done, { simple: true, steps: [step('s1', 'filesystem/read_file'), step('s2', 'web/search')], toolCalls: calls });
-    expect(html).toContain('Read 1 file · looked up 1 thing · changed nothing · 1.0s');
-    expect(html).not.toMatch(/Done|2 steps|gpt-6-luna|\$0\.02|Answered by/);
+    expect(html).toContain('2 steps · no approvals · $0.020 · 1.0s');
+    expect(html).not.toMatch(/Done|gpt-6-luna|Answered by/);
+    // Skins style it by a stable class (docs/design/skins.md).
+    expect(html).toMatch(/class="[^"]*\breceipt\b[^"]*"/);
     // It is the Details: one toggle, closed, and no second "Details" line.
     expect(html.match(/aria-expanded="false"/g)?.length).toBe(1);
     expect(html).not.toContain('>Details<');
@@ -175,9 +177,10 @@ describe('a run in a team conversation, in Advanced (quiet)', () => {
     step('s2', 'tool', 'harness/read_file'),
   ];
 
-  it('is one "Details" when done: no status line, no model line', () => {
+  it('is one receipt when done, in place of "Details": no status line, no model line', () => {
     const html = render(done, { quiet: true, steps });
-    expect(html).toContain('>Details<');
+    expect(html).not.toContain('>Details<');
+    expect(html).toMatch(/1 step · no approvals · \$0\.\d+ · 1\.0s/);
     expect(html).not.toContain('Done · ');
     expect(html).not.toContain('Answered by');
   });

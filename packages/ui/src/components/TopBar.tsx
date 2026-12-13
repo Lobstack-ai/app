@@ -190,7 +190,8 @@ export function TopBar(): JSX.Element {
    */
   const simple = useSimple();
   const showTerminal = !simple || terminal.open;
-  const showCanvas = !simple || canvas.items.length > 0;
+  // The workbench only once something is on it: on Home or Library an empty one was a dead end ("Nothing open yet").
+  const showCanvas = canvas.items.length > 0;
   const { setEl, count } = useContext(SlotSetter);
   const crumbs = crumbsFor(state);
   // A phone already has a bar with the page's name in it; this one only shows
@@ -301,16 +302,16 @@ export function TopBar(): JSX.Element {
       ) : null}
 
       {showCanvas ? (
-      <Tooltip tip={<TipWithKey label={canvasOn ? 'Hide the canvas' : 'Canvas'} shortcut="canvas" />} side="bottom">
+      <Tooltip tip={<TipWithKey label={canvasOn ? 'Hide the workbench' : 'Workbench'} shortcut="canvas" />} side="bottom">
         <button
           type="button"
           className={`thread-head__chip thread-head__chip--canvas${canvasOn ? ' is-on' : ''}`}
-          aria-label={canvasOn ? 'Hide the canvas' : 'Show the canvas'}
+          aria-label={canvasOn ? 'Hide the workbench' : 'Show the workbench'}
           aria-pressed={canvasOn}
           onClick={() => toggleCanvas(actions.store.getSnapshot())}
         >
           <CanvasIcon />
-          <span className="thread-head__chip-name">Canvas</span>
+          <span className="thread-head__chip-name">Workbench</span>
         </button>
       </Tooltip>
       ) : null}

@@ -6,7 +6,7 @@ import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatRelative } from '../lib/format.js';
 import { ApprovalCard, toastApproved } from '../components/ApprovalCard.js';
-import { APPROVAL_KEYS, approvalKeyAction, approvalKeyTarget, reselect } from '../lib/approvalKeys.js';
+import { approvalKeyAction, approvalKeyTarget, reselect } from '../lib/approvalKeys.js';
 import { BotSigil } from '../components/Sigil.js';
 import { ArrowOut } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
@@ -585,23 +585,7 @@ export function ApprovalInbox(): JSX.Element {
               ? 'A background task is waiting for you.'
               : `${pending.length} decision${pending.length === 1 ? '' : 's'} waiting, newest first.`}
         </p>
-        {/*
-          The page's keys, where they can be seen (UX 23): they were a footer
-          under the last card, out of sight on any list longer than the
-          window. The same keys are on the shortcuts sheet.
-        */}
-        {empty ? null : (
-          <p className="keys" aria-label="Keyboard shortcuts">
-            {APPROVAL_KEYS.map((k) => (
-              <span key={k.short}>
-                {k.keys.map((key) => (
-                  <kbd key={key}>{key}</kbd>
-                ))}{' '}
-                {k.short}
-              </span>
-            ))}
-          </p>
-        )}
+        {/* The keys (j/k, a, d, Enter) are on the shortcuts sheet (? or ⌘/), not in a row above the cards. */}
       </header>
 
       <div className="page__body page__body--inbox">

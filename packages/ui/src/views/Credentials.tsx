@@ -30,10 +30,11 @@ import '../components/credentials.css';
  *   Cards          payment cards, filled at a checkout after a yes each time
  *   Bank accounts  filled into payroll or direct deposit forms, the same way
  *
- * Grok's vault is the shape (Brandon, 2026-10-27): "New item" at the top,
- * filter tabs with counts and a search on one row, then one list. A row says
- * the name and a masked line -- the last 4 digits at most -- and opens the
- * item's own form, where Reveal is: behind a confirm, asked of the daemon
+ * "New item" at the top, filter tabs with counts and a search on one row,
+ * then one list. A row says the name, a masked line -- the last 4 digits at
+ * most -- and its receipt: who used it last and when, and how each use was
+ * allowed (app sweep, 2026-12-13). It opens the item's own form, where
+ * Reveal is: behind a confirm, asked of the daemon
  * only while this window has focus, answered to the workspace owner only,
  * forgotten after thirty seconds or when the window loses focus. Every link
  * to Settings › Logins or Passwords & keys lands here (settingsSections.ts).
@@ -70,6 +71,12 @@ export interface VaultItem {
   haystack: string;
   /** "the login for github.com": what Delete and Edit say they act on. */
   what: string;
+  /**
+   * The last-use receipt: "Last used 6 hrs ago · typed in only on github.com",
+   * "Not used yet". Only what the vault records: when, and for a key which
+   * agents have used it; never a value.
+   */
+  receipt: string;
 }
 
 export interface VaultLists {
@@ -83,8 +90,10 @@ const expiryText = (c: Pick<SavedCard, 'expMonth' | 'expYear'>): string => `${St
 const expired = (c: Pick<SavedCard, 'expMonth' | 'expYear'>): boolean => new Date(Date.UTC(c.expYear, c.expMonth, 1)).getTime() <= Date.now();
 
 const bare = (site: string): string => site.replace(/^https?:\/\//, '').replace(/^www\./, '');
-const used = (at: string | null | undefined): string | null => (at ? `used ${formatRelative(at)}` : null);
 const line = (...parts: Array<string | null | false | undefined>): string => parts.filter(Boolean).join(' · ');
+
+/** "Last used 6 hrs ago", or "Not used yet". */
+const lastUse = (at: string | null | undefined): string => (at ? `Last used ${formatRelative(at)}` : 'Not used yet');
 
 /** Every saved thing as one list, in the order the filters list the kinds. */
 export function vaultItems(lists: VaultLists, agentName: (id: string) => string | null = () => null): VaultItem[] {
@@ -94,9 +103,10 @@ export function vaultItems(lists: VaultLists, agentName: (id: string) => string 
       kind: 'login',
       id: l.id,
       title: bare(l.site),
-      sub: line(l.username, l.includeSubdomains && 'and its subdomains', used(l.lastUsedAt)),
+      sub: line(l.username, l.includeSubdomains && 'and its subdomains'),
       haystack: `${l.site} ${l.username}`.toLowerCase(),
       what: `the login for ${l.site}`,
+      receipt: line(lastUse(l.lastUsedAt), `typed in only on ${bare(l.site)}`, !l.allowUnattended && 'never with nobody watching'),
     });
   }
   for (const k of lists.keys ?? []) {
@@ -114,6 +124,12 @@ export function vaultItems(lists: VaultLists, agentName: (id: string) => string 
       sub: line(k.description || null, who),
       haystack: `${k.name} ${k.description}`.toLowerCase(),
       what: `the key ${k.name}`,
+      receipt: line(
+        lastUse(k.lastUsedAt),
+        (k.usedBy ?? []).length > 0 &&
+          `by ${(k.usedBy ?? []).map((id) => agentName(id) ?? 'an agent').join(', ')}`,
+        'agents use it by name, never see it',
+      ),
     });
   }
   for (const c of lists.cards ?? []) {
@@ -124,6 +140,7 @@ export function vaultItems(lists: VaultLists, agentName: (id: string) => string 
       sub: line(`${BRAND_LABELS[c.brand]} ${maskedLast4(c.last4)}`, `Expires ${expiryText(c)}`, expired(c) && 'expired'),
       haystack: `${c.nickname} ${c.last4}`.toLowerCase(),
       what: `the card ${c.nickname}`,
+      receipt: line(lastUse(c.lastUsedAt), 'every use asks you first'),
     });
   }
   for (const b of lists.banks ?? []) {
@@ -134,6 +151,7 @@ export function vaultItems(lists: VaultLists, agentName: (id: string) => string 
       sub: line(`Account ${maskedLast4(b.last4)}`, b.hasIban && 'IBAN saved'),
       haystack: `${b.nickname} ${b.last4}`.toLowerCase(),
       what: `the bank account ${b.nickname}`,
+      receipt: line(lastUse(b.lastUsedAt), 'every use asks you first'),
     });
   }
   return items;
@@ -342,6 +360,7 @@ export function VaultTab({ initial = 'all' }: { initial?: VaultFilter }): JSX.El
                           <span className="sx-item__text">
                             <span className={`sx-item__title${item.mono ? ' crf__mono' : ''}`}>{item.title}</span>
                             <span className="sx-item__sub">{item.sub}</span>
+                            <span className="sx-item__sub sx-item__receipt">{item.receipt}</span>
                           </span>
                           <ChevronRight size={14} className="sx-item__chev" />
                         </button>

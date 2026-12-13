@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { fieldNames, sampleEvent, TRIGGER_CAPS, type Id, type Trigger } from '@harness/core';
 import { useAppState } from '../../../state/app.js';
 import { botById, channelById } from '../../../state/store.js';
+import { displayChannelName } from '../../../lib/channel.js';
 import { FilterEditor, SourceSettings, type Draft as TriggerDraft } from '../../../views/Triggers.js';
 import { Select } from '../../Select.js';
 import { BotSigil } from '../../Sigil.js';
@@ -146,7 +147,7 @@ export function TriggerRecipe({
               onChange={(v) => set({ postChannelId: v || null })}
               options={[
                 { value: '', label: `${bot?.name ?? 'The agent'}’s direct messages, a new conversation each time` },
-                ...postChannels(state.channels, d.botId, d.postChannelId).map((ch) => ({ value: ch.id, label: `#${ch.name.replace(/^#/, '')}` })),
+                ...postChannels(state.channels, d.botId, d.postChannelId).map((ch) => ({ value: ch.id, label: displayChannelName(ch.name) })),
               ]}
             />
           ) : (

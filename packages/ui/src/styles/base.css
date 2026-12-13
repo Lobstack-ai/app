@@ -1,4 +1,6 @@
 @import './tokens.css';
+/* The skins: token overrides and signature parts under [data-skin] (skins/registry.ts). */
+@import '../skins/skins.css';
 
 /*
  * The primitives every screen builds from.
@@ -864,7 +866,7 @@ kbd {
 
   .field {
     padding: var(--s-3) var(--s-4);
-    font-size: 16px; /* iOS zooms anything smaller on focus. */
+    font-size: var(--t-input); /* iOS zooms anything smaller on focus. */
   }
 
   select.field {

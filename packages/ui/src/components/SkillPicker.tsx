@@ -109,7 +109,7 @@ export function SkillPicker({ selected, onChange }: { selected: Id[]; onChange: 
 
       {!adding ? (
         <button type="button" className="btn btn--sm skp__add" onClick={() => setAdding(true)}>
-          <Plus size={12} /> Add Skills
+          <Plus size={12} /> Add skills
         </button>
       ) : (
         <div className="skp__panel" role="group" aria-label="Add skills">

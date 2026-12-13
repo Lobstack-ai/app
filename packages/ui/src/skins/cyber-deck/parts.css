@@ -1,0 +1,412 @@
+/*
+ * Cyber Deck: the signature parts. (The values are in tokens.css beside this.)
+ *
+ * Everything here is scoped to `:root[data-skin="cyber-deck"]`, reads only
+ * tokens (hygiene.test.ts holds that), and restyles parts through the class
+ * names the components already have -- docs/design/skins.md lists them. Five
+ * parts make it a deck rather than a recolour:
+ *
+ *   1. Plates: the rail, the side panel and the page are machined plates on a
+ *      darker chassis, with a bevelled edge and a screw in each corner, and a
+ *      hairline grid behind the page. Desktop only: a phone has no room for
+ *      the chassis, so it keeps the flat layout and the rest of the parts.
+ *   2. Micro-labels: section headings in small mono capitals. Only those --
+ *      the conversation, names and titles stay in the sans.
+ *   3. Status lights: working is a green lamp with a still halo, waiting an
+ *      ink lamp, idle an unlit one. Green is "working" and nothing else.
+ *   4. Keycaps: Approve is a gold key, Deny a grey one, with a skirt that
+ *      sinks when pressed.
+ *   5. Receipt tape: a reply's receipt prints on off-white paper with a torn
+ *      edge (`.receipt`, the stable hook any receipt carries).
+ *
+ * Motion: nothing here animates. The lamps keep the app's own gentle pulse,
+ * which prefers-reduced-motion already stops; the halo itself never pulses.
+ */
+
+/* ------------------------------------------------------------------ */
+/* 1. Plates                                                           */
+/* ------------------------------------------------------------------ */
+
+@media (min-width: 761px) {
+  :root[data-skin="cyber-deck"] .app {
+    gap: var(--s-1);
+    padding: var(--s-1) var(--s-1) var(--s-1) 0;
+    background-color: var(--bg);
+  }
+
+  :root[data-skin="cyber-deck"] .sidenav {
+    gap: var(--s-1);
+    padding-left: var(--s-1);
+    background: transparent;
+  }
+
+  :root[data-skin="cyber-deck"] .rail,
+  :root[data-skin="cyber-deck"] .navpanel:not(.is-peek),
+  :root[data-skin="cyber-deck"] .centre {
+    border-radius: var(--r-lg);
+    box-shadow: var(--deck-bevel), 0 0 0 1px var(--border);
+  }
+
+  :root[data-skin="cyber-deck"] .rail {
+    --bg-rail: var(--surface-quiet);
+    background: var(--deck-plate);
+  }
+
+  :root[data-skin="cyber-deck"] .navpanel {
+    --bg-rail: var(--surface);
+    --sigil-ground: var(--surface);
+    background: var(--surface);
+  }
+
+  /* The page plate. Its children paint `--bg` (the top bar, the composer, a
+     page's sticky header), so inside it `--bg` is the plate. Behind them, a
+     hairline grid. */
+  :root[data-skin="cyber-deck"] .centre {
+    --bg: var(--surface);
+    --sigil-ground: var(--surface);
+    background-color: var(--surface);
+    background-image: linear-gradient(var(--deck-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--deck-grid) 1px, transparent 1px);
+    background-size: var(--deck-grid-step) var(--deck-grid-step);
+    background-position: -1px -1px;
+  }
+
+  /* A screw in each corner, over whatever the plate holds, under every
+     overlay. Two layers each: the slot over the head. */
+  :root[data-skin="cyber-deck"] .rail::after,
+  :root[data-skin="cyber-deck"] .navpanel:not(.is-peek)::after,
+  :root[data-skin="cyber-deck"] .centre::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    border-radius: inherit;
+    background:
+      var(--deck-screw-slot) left var(--deck-screw-inset) top var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw) left var(--deck-screw-inset) top var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw-slot) right var(--deck-screw-inset) top var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw) right var(--deck-screw-inset) top var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw-slot) left var(--deck-screw-inset) bottom var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw) left var(--deck-screw-inset) bottom var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw-slot) right var(--deck-screw-inset) bottom var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw) right var(--deck-screw-inset) bottom var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat;
+  }
+
+  /* The rail is narrow: its screws sit at the foot only, under the account. */
+  :root[data-skin="cyber-deck"] .rail::after {
+    background:
+      var(--deck-screw-slot) left var(--deck-screw-inset) bottom var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw) left var(--deck-screw-inset) bottom var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw-slot) right var(--deck-screw-inset) bottom var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat,
+      var(--deck-screw) right var(--deck-screw-inset) bottom var(--deck-screw-inset) / var(--deck-screw-size) var(--deck-screw-size) no-repeat;
+  }
+
+  :root[data-skin="cyber-deck"] .rail-foot {
+    padding-bottom: var(--s-4);
+  }
+
+  /* The top bar is the plate's header strip: a machined groove under it. */
+  :root[data-skin="cyber-deck"] .topbar {
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    box-shadow: inset 0 -1px 0 var(--border), 0 1px 0 var(--deck-grid);
+  }
+}
+
+/* The menu bar above it all, and the phone's bar: the chassis. */
+:root[data-skin="cyber-deck"] .tbar {
+  background: var(--bg);
+}
+
+/* ------------------------------------------------------------------ */
+/* Rail keys                                                           */
+/* ------------------------------------------------------------------ */
+
+:root[data-skin="cyber-deck"] .rail-item {
+  border-radius: var(--r-md);
+  background: var(--deck-plate-raised);
+  box-shadow: var(--deck-bevel), 0 0 0 1px var(--border-quiet);
+  color: var(--text-muted);
+}
+
+:root[data-skin="cyber-deck"] .rail-item:hover {
+  box-shadow: var(--deck-bevel), 0 0 0 1px var(--border-strong);
+  color: var(--text);
+}
+
+:root[data-skin="cyber-deck"] .rail-item.is-active {
+  background: var(--surface-active);
+  box-shadow: var(--key-sunk), 0 0 0 1px var(--text-faint);
+  color: var(--text);
+}
+
+:root[data-skin="cyber-deck"] .rail-item .rail-item__glyph,
+:root[data-skin="cyber-deck"] .rail-item:hover .rail-item__glyph,
+:root[data-skin="cyber-deck"] .rail-item.is-active .rail-item__glyph {
+  background: transparent;
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Micro-labels                                                     */
+/* ------------------------------------------------------------------ */
+
+:root[data-skin="cyber-deck"] .np-sect__title,
+:root[data-skin="cyber-deck"] .sect__title,
+:root[data-skin="cyber-deck"] .hsect__sub,
+:root[data-skin="cyber-deck"] .sx-group__label {
+  font-family: var(--font-mono);
+  font-weight: var(--w-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+
+:root[data-skin="cyber-deck"] .sect__title,
+:root[data-skin="cyber-deck"] .hsect__sub,
+:root[data-skin="cyber-deck"] .sx-group__label {
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+
+/* The side panel's title is the plate's engraved name: AGENTS 10. */
+:root[data-skin="cyber-deck"] .navpanel__title {
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+:root[data-skin="cyber-deck"] .navpanel__count {
+  font-family: var(--font-mono);
+}
+
+/* A label's count reads as a register: [20], not a bubble. */
+:root[data-skin="cyber-deck"] .hsect__count {
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+}
+
+/* ------------------------------------------------------------------ */
+/* Controls: machined, not soft                                        */
+/* ------------------------------------------------------------------ */
+
+:root[data-skin="cyber-deck"] .btn:not(.btn--yes):not(.btn--deny):not(.btn--quiet):not(.btn--primary):not(.btn--danger) {
+  background: var(--deck-plate-raised);
+  box-shadow: var(--deck-bevel);
+}
+
+:root[data-skin="cyber-deck"] .composer__box {
+  background: var(--surface-sunken);
+  box-shadow: var(--deck-well);
+}
+
+/* The open row in the side panel is pressed in, like a latched key. */
+:root[data-skin="cyber-deck"] .np-row.is-active {
+  background: var(--surface-sunken);
+  box-shadow: var(--key-sunk), 0 0 0 1px var(--border);
+}
+
+/* The primary button is a paper key: the same bevel, lit from above. */
+:root[data-skin="cyber-deck"] .btn--primary {
+  box-shadow: var(--key-shine), 0 2px 0 var(--key-skirt), var(--shadow-sm);
+}
+
+/* Cards that ask for something are raised plates. */
+:root[data-skin="cyber-deck"] .apr {
+  background: var(--deck-plate-raised);
+}
+
+/* Home's sections are modules bolted into the page plate: a raised face, a
+   machined edge, the heading on a strip of its own. */
+:root[data-skin="cyber-deck"] .hsect {
+  padding: var(--s-3) var(--s-4) var(--s-2);
+  border-radius: var(--r-lg);
+  background: var(--deck-plate-raised);
+  box-shadow: var(--deck-bevel), 0 0 0 1px var(--border);
+}
+
+:root[data-skin="cyber-deck"] .hsect > .sect__title {
+  margin: 0 calc(var(--s-4) * -1) var(--s-2);
+  padding: 0 var(--s-4) var(--s-3);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+:root[data-skin="cyber-deck"] .hsect .hrow:last-child {
+  border-bottom: none;
+}
+
+/* The receipt slip and its steps are one narrow column, like a till roll. */
+:root[data-skin="cyber-deck"] .receipt {
+  width: min(100%, 32rem);
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. Status lights                                                    */
+/* ------------------------------------------------------------------ */
+
+/* Working: the deck's green, lit, with a still halo. */
+:root[data-skin="cyber-deck"] .pip--working,
+:root[data-skin="cyber-deck"] .team-pip--working,
+:root[data-skin="cyber-deck"] .hstatus--running .hstatus__pulse,
+:root[data-skin="cyber-deck"] .hstatus--queued .hstatus__pulse {
+  background: var(--led-live);
+  box-shadow: var(--led-live-halo);
+}
+
+:root[data-skin="cyber-deck"] .sigil__pip.pip--working {
+  box-shadow: 0 0 0 2px var(--pip-ground), var(--led-live-halo);
+}
+
+:root[data-skin="cyber-deck"] .team-pip--working:not(.team-pip--inline) {
+  box-shadow: 0 0 0 2px var(--bg), var(--led-live-halo);
+}
+
+/* Waiting on you: an ink lamp, lit, with a softer halo. */
+:root[data-skin="cyber-deck"] .pip--needs_you,
+:root[data-skin="cyber-deck"] .team-pip--inline.team-pip--waiting {
+  background: var(--led-wait);
+  box-shadow: var(--led-wait-halo);
+}
+
+:root[data-skin="cyber-deck"] .sigil__pip.pip--needs_you {
+  background: var(--led-wait);
+  box-shadow: 0 0 0 2px var(--pip-ground), var(--led-wait-halo);
+}
+
+/* Idle: an unlit lamp in its socket. */
+:root[data-skin="cyber-deck"] .pip--idle,
+:root[data-skin="cyber-deck"] .team-pip--ready {
+  background: var(--led-idle);
+  box-shadow: var(--led-off);
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. Keycaps                                                          */
+/* ------------------------------------------------------------------ */
+
+:root[data-skin="cyber-deck"] .btn--yes,
+:root[data-skin="cyber-deck"] .btn--deny {
+  position: relative;
+  border-radius: var(--r-control);
+  font-family: var(--font-mono);
+  font-weight: var(--w-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: translateY(0);
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+/* Approve: a gold key. Every shade of it is mixed from --yes. */
+:root[data-skin="cyber-deck"] .btn--yes {
+  border: 1px solid color-mix(in oklab, var(--yes) 55%, black);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--yes) 72%, white) 0%, var(--yes) 46%, color-mix(in oklab, var(--yes) 86%, black) 100%);
+  box-shadow: var(--key-shine), 0 3px 0 color-mix(in oklab, var(--yes) 42%, black), var(--key-drop);
+  color: var(--yes-ink);
+}
+
+:root[data-skin="cyber-deck"] .btn--yes:hover:not(:disabled) {
+  border-color: color-mix(in oklab, var(--yes) 55%, black);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--yes) 62%, white) 0%, var(--yes-hover) 46%, var(--yes) 100%);
+}
+
+/* Deny: a grey key, the same shape. */
+:root[data-skin="cyber-deck"] .btn--deny {
+  border: 1px solid var(--key-skirt);
+  background: linear-gradient(180deg, var(--key-top) 0%, var(--key-face) 60%);
+  box-shadow: var(--key-shine), 0 3px 0 var(--key-skirt), var(--key-drop);
+  color: var(--key-ink);
+}
+
+:root[data-skin="cyber-deck"] .btn--deny:hover:not(:disabled) {
+  border-color: var(--key-skirt);
+  background: linear-gradient(180deg, var(--key-top) 0%, var(--key-top) 60%);
+  color: var(--key-ink);
+}
+
+/* Pressed: the key sinks onto its skirt. */
+:root[data-skin="cyber-deck"] .btn--yes:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--key-shine-down), 0 1px 0 color-mix(in oklab, var(--yes) 42%, black);
+}
+
+:root[data-skin="cyber-deck"] .btn--deny:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--key-shine-down), 0 1px 0 var(--key-skirt);
+}
+
+/* A key sits proud of the card: leave room for its skirt. */
+:root[data-skin="cyber-deck"] .apr__actions {
+  padding-bottom: var(--s-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin="cyber-deck"] .btn--yes,
+  :root[data-skin="cyber-deck"] .btn--deny {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. Receipt tape                                                     */
+/* ------------------------------------------------------------------ */
+
+/*
+ * `.receipt` is a receipt, wherever one is drawn: the line under a finished
+ * reply (and `.receipt--more`, the steps it opens). Paper, ink and a torn
+ * zigzag foot; the foot moves to the last piece when it opens.
+ */
+:root[data-skin="cyber-deck"] .receipt {
+  --text: var(--tape-ink);
+  --text-muted: var(--tape-ink-2);
+  --text-faint: var(--tape-ink-2);
+  --border: var(--tape-rule);
+  --border-quiet: var(--tape-rule);
+  --surface-hover: var(--tape-shade);
+  position: relative;
+  padding: var(--s-2) var(--s-3) calc(var(--s-2) + var(--tape-tooth));
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: linear-gradient(180deg, var(--tape-shade) 0, var(--tape) var(--s-2));
+  color: var(--tape-ink);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  letter-spacing: 0.02em;
+  -webkit-mask: var(--tape-zigzag);
+  mask: var(--tape-zigzag);
+}
+
+/* The one-line receipt is a slip: as tall as its words and its torn foot. */
+:root[data-skin="cyber-deck"] button.receipt {
+  justify-content: flex-start;
+  height: auto;
+  margin-left: 0;
+  text-transform: uppercase;
+}
+
+:root[data-skin="cyber-deck"] button.receipt:hover,
+:root[data-skin="cyber-deck"] button.receipt[aria-expanded="true"] {
+  background: var(--tape);
+  color: var(--tape-ink);
+}
+
+/* Open: the slip and the steps are one length of tape, torn at the end. */
+:root[data-skin="cyber-deck"] .receipt[aria-expanded="true"] {
+  padding-bottom: var(--s-2);
+  -webkit-mask: none;
+  mask: none;
+  box-shadow: inset 0 -1px 0 var(--tape-rule);
+}
+
+:root[data-skin="cyber-deck"] .receipt--more {
+  display: block;
+  margin: 0;
+  border-left: none;
+  border-radius: 0;
+  background: var(--tape);
+  text-transform: none;
+}
+
+:root[data-skin="cyber-deck"] .receipt--more .steps {
+  font-family: var(--font-mono);
+}

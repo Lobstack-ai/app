@@ -107,16 +107,29 @@ describe('the runtime rows', () => {
 });
 
 describe('Settings › AI & Usage › Runtime', () => {
-  it('sets Lobstack apart as recommended and the default, with the others folded', () => {
+  it('sets Lobstack apart, says in a sentence which runtime is the default and how to switch, with the others folded', () => {
     const html = mount(<RuntimeList />);
     const text = words(html);
     expect(html).toContain('rt-row--featured');
-    expect(text).toContain('Lobstack Recommended');
+    // No badge to contradict the default: one plain sentence.
+    expect(text).not.toMatch(/Recommended/i);
+    expect(text).toContain('Your agents run on Lobstack. To change that, open another one below and press Use as default.');
+    // Lobstack's own guarantees, said once over the list rather than on every row.
+    expect(html.split('aria-label="Asks before acting: yes, Receipts: yes"').length - 1).toBe(1);
+    expect(text).toContain('On every runtime:');
     expect(text).toContain('Your Lobstack account — free credit to start');
     expect(text).toContain('Default');
     expect(text).toContain('Other runtimes');
     expect(text).toContain('Have an API key instead?');
     expect(text).not.toContain('Claude Code');
+  });
+
+  it('says the guarantees once for every runtime, not on each row', () => {
+    const html = mount(<RuntimeList />, { engine: 'copilot', provider: { ...PROVIDER, engine: 'copilot', configured: 'copilot' } as ProviderView });
+    const rows = (html.match(/class="rt-row[ "]/g) ?? []).length;
+    expect(rows).toBeGreaterThan(3);
+    expect(html.split('rt-row__promise"').length - 1).toBe(1);
+    expect(words(html)).toContain('On every runtime:');
   });
 
   it('opens the others when the runtime in use is not Lobstack', () => {
@@ -163,6 +176,6 @@ describe('the Brain tab’s Runtime', () => {
   it('reads an agent saved the old way, with the agent program as its model, as that runtime', () => {
     const text = words(brain({ modelPolicy: { primary: 'acp:codex', light: 'gpt-5.6-luna' } }));
     expect(text).toContain('Uses Codex’s own model setting.');
-    expect(text).toContain('Sign in from Settings › AI &amp; Usage › Runtime, or it asks you in the conversation.');
+    expect(text).toContain('Sign in from Settings › What agents cost, or it asks you in the conversation.');
   });
 });

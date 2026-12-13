@@ -1,35 +1,29 @@
 import { useEffect, useState } from 'react';
-import { formatUsd, modelsForRuntime, resetDay, WELCOME_CREDIT_USD, type LobstackBalance } from '@harness/core';
+import { formatUsd, resetDay, WELCOME_CREDIT_USD, type LobstackBalance } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { RuntimeList } from '../../components/RuntimeList.js';
-import { RoutingLimits } from '../../components/RoutingControls.js';
-import { WebSearchKeys } from '../../components/WebSearchKeys.js';
-import { Collapsible } from '../../components/Collapsible.js';
 import { openPricing, openTopUp } from '../../components/TopUp.js';
 import { ArrowOut } from '../../components/Icon.js';
 import { Group, Pill, Row, SectionHead } from './ui.js';
 
 /*
- * Settings › AI & Usage: what runs your agents (Runtime), what they have
- * used, and the plan behind it. What was "AI Account", with the balance lines
- * from the account card drawn as Grok's meter.
+ * Settings › What agents cost (what was "AI & Usage", and before that "AI
+ * Account"): which AI runs your agents and who bills it, what they have used
+ * this month, and the plan behind it. Model routing, web search keys and the
+ * price list are in Advanced (app sweep, 2026-12-13).
  */
 
 export function AiUsageSection(): JSX.Element {
-  const state = useAppState();
   return (
     <>
-      <SectionHead title="AI & Usage" />
+      <SectionHead title="What agents cost" />
       <RuntimeList />
       <UsageGroup />
-      {state.simple ? null : <ModelRoutingGroup />}
-      <WebSearchKeys />
-      {state.simple ? null : <ModelPricesGroup />}
     </>
   );
 }
 
-/** The Gateway's balance, asked for once while a Lobstack key is saved. */
+/** The Lobstack account's balance, asked for once while a Lobstack key is saved. */
 function useBalance(): LobstackBalance | null {
   const state = useAppState();
   const actions = useActions();
@@ -66,7 +60,7 @@ export interface MeterReading {
 /**
  * What the meter shows, from the balance: included usage on a paid plan,
  * else the free credit, else a weekly credit granted before pricing v2.
- * Null when the Gateway sent none of them.
+ * Null when Lobstack sent none of them.
  */
 export function meterReading(b: LobstackBalance | null): MeterReading | null {
   if (!b) return null;
@@ -151,7 +145,7 @@ function UsageGroup(): JSX.Element {
           /* Two numbers that measure different things sit next to each other here:
              say which is which, so "$3.20 of $10" beside "$19.23" is not a contradiction. */
           <p className="sx-row__hint">
-            Counted at provider prices. Past it, Gateway usage is billed at provider price + 50%.
+            Counted at the AI companies’ own prices. Past it, usage through Lobstack is billed at their price + 50%.
           </p>
         ) : null}
         <Row
@@ -194,81 +188,3 @@ function UsageGroup(): JSX.Element {
   );
 }
 
-/**
- * Model routing for the whole workspace: the limits every agent starts from.
- * An agent's own settings can narrow these and never widen them.
- */
-function ModelRoutingGroup(): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  return (
-    <Group id="model-routing" label="Model routing" note="Each agent can narrow these in its own settings, never widen them.">
-      <div className="sx-card__body">
-        <RoutingLimits
-          scope="workspace"
-          value={state.workspace?.modelRouting ?? null}
-          engine={state.engine}
-          models={modelsForRuntime(state.models, null)}
-          onChange={(modelRouting) => void actions.updateWorkspace({ modelRouting })}
-        />
-      </div>
-    </Group>
-  );
-}
-
-/** A read-only price list of unbounded height: folded, with the count showing. */
-function ModelPricesGroup(): JSX.Element {
-  const state = useAppState();
-  /* Models only: a runtime like Claude Code isn't a model and has no Lobstack price (Runtime, above). */
-  const models = modelsForRuntime(state.models, null);
-  return (
-    <Group label="Model prices" bare>
-      <Collapsible label="Models" count={models.length} summary="the prices Spend is worked out from">
-        <div className="table-scroll">
-          <table className="table table--dense">
-            <thead>
-              <tr>
-                <th scope="col">Model</th>
-                <th scope="col">Tier</th>
-                <th scope="col" className="table__right">
-                  In / Mtok
-                </th>
-                <th scope="col" className="table__right">
-                  Out / Mtok
-                </th>
-                <th scope="col" className="table__right">
-                  Cached in
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {models.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="table__empty">
-                    The AI account hasn’t said which models it offers.
-                  </td>
-                </tr>
-              ) : (
-                models.map((model) => (
-                  <tr key={model.id}>
-                    <td>
-                      <span className="cell-model">{model.name}</span>
-                      <span className="cell-id mono">{model.id}</span>
-                    </td>
-                    <td>
-                      <span className="chip">{model.tier}</span>
-                    </td>
-                    <td className="table__right num">{formatUsd(model.inputUsdPerMTok)}</td>
-                    <td className="table__right num">{formatUsd(model.outputUsdPerMTok)}</td>
-                    <td className="table__right num">{formatUsd(model.cachedInputUsdPerMTok)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        <p className="hint">Published prices per million tokens. Cached input costs about a tenth of fresh input.</p>
-      </Collapsible>
-    </Group>
-  );
-}

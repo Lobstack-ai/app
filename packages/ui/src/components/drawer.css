@@ -142,7 +142,7 @@
   right: 0;
   bottom: -1px;
   height: 2px;
-  border-radius: 2px;
+  border-radius: var(--r-2xs);
   background: var(--accent);
 }
 
@@ -156,6 +156,32 @@
 
 .drawer__section > .sect-title {
   margin-bottom: var(--s-4);
+}
+
+/* What was the Activity tab: one line at the top of About, and the way to Spend. */
+.drawer__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin: var(--s-4) 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+/* A tab's Advanced heading (Show advanced on): a quiet divider, sentence case. */
+.drawer__adv {
+  margin: var(--s-5) 0 0;
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+  color: var(--text-faint);
+}
+
+.drawer__adv + .drawer__section {
+  border-top: 0;
 }
 
 /* Sticks to the bottom of the drawer so Save is always one click away. Solid,

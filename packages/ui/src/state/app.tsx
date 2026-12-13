@@ -110,31 +110,8 @@ const EVENTS: EventName[] = [
   'share.updated',
 ];
 
-const THEME_KEY = 'harness.theme';
-export type ThemeChoice = 'system' | 'light' | 'dark';
-
-export function readTheme(): ThemeChoice {
-  try {
-    const v = globalThis.localStorage?.getItem(THEME_KEY);
-    if (v === 'light' || v === 'dark' || v === 'system') return v;
-  } catch {
-    /* private mode; system it is */
-  }
-  return 'system';
-}
-
-export function applyTheme(choice: ThemeChoice): void {
-  const root = globalThis.document?.documentElement;
-  if (!root) return;
-  if (choice === 'system') root.removeAttribute('data-theme');
-  else root.setAttribute('data-theme', choice);
-  try {
-    globalThis.localStorage?.setItem(THEME_KEY, choice);
-  } catch {
-    /* nothing to do */
-  }
-}
-
+/* The theme choice and the skin: kept on this device (skins/appearance.ts). */
+export { applySkin, applyTheme, readSkin, readTheme, useAppearance, type ThemeChoice } from '../skins/appearance.js';
 
 /**
  * The one place the product's identity reaches the stylesheet.
@@ -2653,7 +2630,12 @@ export class Actions {
     const id = s.activeWorkspaceId;
     if (!id) return;
     const isNew = s.bots.length === 0;
-    const r = resolveUiMode(id, isNew, previousWorkspaceId);
+    /*
+     * The fixtures are a demo and a review surface: they start the way a new
+     * person's workspace does, with Show advanced off, so a screenshot shows
+     * what customers see (2026-12 sweep). Turning it on is remembered as usual.
+     */
+    const r = resolveUiMode(id, isNew, previousWorkspaceId, this.transport instanceof FixtureTransport);
     this.store.set({ simple: r.mode === 'simple', welcomeDue: r.welcome === 'due' && isNew });
   }
 

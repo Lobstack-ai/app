@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { existsSync, readFileSync } from 'node:fs';
 // @ts-expect-error -- a plain .mjs script with no type declarations; its exports are used as below.
 import { buildThirdPartyLicenses, LICENSES_FILE } from '../../scripts/third-party-licenses.mjs';
+import { systemThemeFallback } from './src/skins/systemThemeFallback.js';
 
 const shim = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
 
@@ -82,6 +83,9 @@ export default defineConfig(({ mode }) => ({
       { find: /^node:crypto$/, replacement: shim('./src/lib/node-crypto-shim.ts') },
     ],
   },
+  /* tokens.css writes the light theme once; this copies it for a light system
+     before the first script runs (src/skins/systemThemeFallback.ts). */
+  css: { postcss: { plugins: [systemThemeFallback()] } },
   server: { port: 5173 },
   preview: { port: 4173, strictPort: true },
   build: {

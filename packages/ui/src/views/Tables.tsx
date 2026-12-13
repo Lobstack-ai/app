@@ -51,14 +51,20 @@ interface Detail {
   access: TableAccess[];
 }
 
-export function Tables(): JSX.Element {
-  const state = useAppState();
+/**
+ * Tables, as a collection in Library (it was a page under Activity; tables are
+ * things agents keep, like documents). `asked` opens one table.
+ */
+export function Tables({ asked }: { asked?: Id }): JSX.Element {
   const actions = useActions();
-  const asked = state.view.kind === 'tables' ? state.view.tableId : undefined;
   const [list, setList] = useState<TableSummary[] | null>(null);
   const [selected, setSelected] = useState<Id | null>(asked ?? null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [creating, setCreating] = useState(false);
+  // A link to one table (an agent's "open the Leads table") while the collection is already open.
+  useEffect(() => {
+    if (asked) setSelected(asked);
+  }, [asked]);
 
   const loadList = useCallback(async () => {
     const got = await actions.ask('table.list', {});
@@ -105,16 +111,11 @@ export function Tables(): JSX.Element {
   }, [loadList, loadDetail, selected]);
 
   return (
-    <div className="page">
-      <header className="page__head">
-        <h1 className="page__title">Tables</h1>
-        <p className="page__sub">
+      <div className="lib-tables">
+        <p className="lib-tables__note">
           Small lists your agents can read and keep up to date between runs: leads, tickets, a client&rsquo;s
           deliverables.
         </p>
-      </header>
-
-      <div className="page__body">
         {list === null ? (
           <p className="empty__note">Reading your tables…</p>
         ) : list.length === 0 && !creating ? (
@@ -188,7 +189,6 @@ export function Tables(): JSX.Element {
           </div>
         )}
       </div>
-    </div>
   );
 }
 

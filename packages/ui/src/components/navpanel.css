@@ -134,11 +134,9 @@
   margin: 0;
   padding: var(--s-2) var(--s-2) var(--s-1);
   color: var(--text-faint);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  /* Sentence case in the UI face, as tokens.css says: mono is for code only. */
+  font-size: var(--t-xs);
   font-weight: var(--w-medium);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .np-sect__count {

@@ -2,15 +2,19 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * What the Library page is showing: a collection and, optionally, one agent's
- * files. Outside the page so the side panel's Library list can set it
- * (docs/design/dual-side-nav.md) and the page can light the same choice.
+ * files. Outside the page so a link (an old Tables link, say) can pick the
+ * collection before the page is drawn.
+ *
+ * `tables` is the agents' tables (it was a page under Activity). It is not a
+ * kind of file: the page draws it itself and never asks `library.list` for it.
  */
-export type LibraryKind = 'documents' | 'apps' | 'files' | 'all';
+export type LibraryKind = 'documents' | 'apps' | 'files' | 'all' | 'tables';
 
 export const LIBRARY_KINDS: ReadonlyArray<[LibraryKind, string]> = [
   ['documents', 'Documents'],
   ['apps', 'Apps'],
   ['files', 'Other files'],
+  ['tables', 'Tables'],
   ['all', 'Everything'],
 ];
 

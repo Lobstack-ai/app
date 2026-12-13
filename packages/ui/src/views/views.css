@@ -1015,7 +1015,7 @@
 
 .usage-table thead th {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--t-caps);
   font-weight: var(--w-medium);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1126,7 +1126,8 @@
 
 .budget__hit {
   display: grid;
-  grid-template-columns: minmax(100px, 170px) auto minmax(140px, 1fr) minmax(80px, auto) 68px;
+  /* Fixed middle columns: each row is its own grid, and an `auto` one made every track start somewhere else. */
+  grid-template-columns: minmax(100px, 170px) 64px minmax(140px, 1fr) minmax(96px, 128px) 68px;
   align-items: center;
   gap: var(--s-3) var(--s-4);
   width: 100%;
@@ -1154,6 +1155,22 @@
 
 .budget .chip {
   justify-self: start;
+}
+
+.budgets__more {
+  display: inline-block;
+  margin-top: var(--s-3);
+}
+
+.budget__runs {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spend__details {
+  margin-top: var(--s-8);
 }
 
 .budget__figures {
@@ -2716,7 +2733,7 @@
   gap: 6px;
   height: 28px;
   padding: 0 var(--s-3);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   color: var(--text-muted);
   font-size: var(--t-sm);
 }

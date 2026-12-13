@@ -35,8 +35,8 @@ describe('routing limits', () => {
     expect(html).not.toContain('DeepSeek');
   });
 
-  it('says the Gateway is checked after the call, and your own key before it', () => {
-    expect(render()).toContain('The Gateway can’t be told this yet');
+  it('says Lobstack is checked after the call, and your own key before it', () => {
+    expect(render()).toContain('Lobstack can’t be told this yet');
     expect(render({ engine: 'byok' })).toContain('Checked before each call');
   });
 

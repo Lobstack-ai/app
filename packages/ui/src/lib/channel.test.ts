@@ -116,16 +116,18 @@ describe('checkChannelName', () => {
     for (const attempt of ['eng', '#eng', 'ENG', ' Eng ']) {
       const check = checkChannelName(attempt, existing);
       expect(check.ok, attempt).toBe(false);
-      if (!check.ok) expect(check.message).toContain('#eng');
+      if (!check.ok) expect(check.message).toContain('Eng');
     }
     expect(checkChannelName('design', existing).ok).toBe(true);
   });
 });
 
 describe('display', () => {
-  it('draws one hash whether or not the stored name has one', () => {
-    expect(displayChannelName('eng')).toBe('#eng');
-    expect(displayChannelName('#eng')).toBe('#eng');
+  it('shows a plain name: no hash, hyphens as spaces, a capital first letter', () => {
+    expect(displayChannelName('eng')).toBe('Eng');
+    expect(displayChannelName('#eng')).toBe('Eng');
+    expect(displayChannelName('sales-leads')).toBe('Sales leads');
+    expect(displayChannelName('#')).toBe('Team');
     expect(bareChannelName('#eng')).toBe('eng');
   });
 });

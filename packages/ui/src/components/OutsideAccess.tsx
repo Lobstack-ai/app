@@ -103,7 +103,7 @@ export function OutsideAccessPanel({
   const intro = (
     <p className="drawer__prose">
       Let an agent on this computer, like Claude Code or Codex, work as {name}: with {name}’s apps and memory. It asks you
-      here before it changes anything, and every step shows up in Activity.
+      here before it changes anything, and every step shows up in Spend.
     </p>
   );
 

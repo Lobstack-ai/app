@@ -110,13 +110,14 @@ describe('the rail, channels', () => {
     ]);
     expect(withMany).toContain('aria-label="Start a team"');
     // And it sits inside the heading row rather than after the rows.
-    expect(withMany.indexOf('aria-label="Start a team"')).toBeLessThan(withMany.indexOf('>one<'));
+    expect(withMany.indexOf('aria-label="Start a team"')).toBeLessThan(withMany.indexOf('>One<'));
   });
 
-  it('lists a channel without repeating the hash the glyph already draws', () => {
+  it('lists a team by its plain name: no hash, a crew face for a glyph', () => {
     const html = render([channel()]);
-    expect(html).toContain('>eng<');
+    expect(html).toContain('>Eng<');
     expect(html).not.toContain('#eng');
+    expect(html).not.toContain('#Eng');
     expect(html).not.toContain('No teams yet');
   });
 
@@ -316,7 +317,7 @@ describe('which row is lit', () => {
     expect(panel('agents')).not.toContain('aria-current="true"');
     const teams = panel('teams');
     expect(teams.match(/aria-current="true"/g)).toHaveLength(1);
-    expect(teams).toMatch(/aria-current="true"[^>]*>(?:(?!<\/button>).)*eng/s);
+    expect(teams).toMatch(/aria-current="true"[^>]*>(?:(?!<\/button>).)*Eng/s);
   });
 });
 
@@ -351,7 +352,7 @@ describe('one Tab stop per column (UX 22)', () => {
   it('the rail: eight places and Settings, one of them the stop', () => {
     const html = railPart(render([channel()], [bot(), bot({ id: 'bot_ledger', name: 'Ledger' })], true, {}, 'home'));
     const rows = [...html.matchAll(/data-rove="([^"]+)"/g)].map((m) => m[1]);
-    expect(rows).toEqual(['home', 'approvals', 'agents', 'teams', 'library', 'automations', 'activity', 'apps', 'settings']);
+    expect(rows).toEqual(['home', 'approvals', 'agents', 'teams', 'library', 'automations', 'spend', 'apps', 'settings']);
     expect(stops(html)).toEqual(['home']);
   });
 
@@ -400,17 +401,25 @@ describe('the rail', () => {
 
   it('names every place for a screen reader and lights the one the panel shows', () => {
     const html = render([], [bot()], true, {}, 'library');
-    for (const name of ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Activity', 'Apps &amp; Skills', 'Settings']) {
+    for (const name of ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Spend', 'Apps &amp; Skills', 'Settings']) {
       expect(html, name).toContain(`aria-label="${name}"`);
     }
     expect(html).toMatch(/class="rail-item is-active"[^>]*aria-label="Library"/);
     expect(html.match(/class="rail-item is-active"/g)).toHaveLength(1);
   });
 
-  it('Agents and Teams say whether their panel is showing', () => {
+  it('every place opens a page: no item is a panel-only toggle any more (P0-2)', () => {
     const html = render([], [bot()], true, {}, 'agents');
-    expect(html).toMatch(/aria-label="Agents" aria-expanded="true"/);
-    expect(html).toMatch(/aria-label="Teams" aria-expanded="false"/);
+    expect(html).not.toMatch(/class="rail-item[^"]*"[^>]*aria-expanded/);
+  });
+
+  it('shows the panel only beside Home, Agents and Teams; elsewhere the page alone', () => {
+    for (const dest of ['approvals', 'library', 'automations', 'spend', 'apps'] as const) {
+      expect(render([], [bot()], true, {}, dest), dest).not.toContain('class="navpanel');
+    }
+    for (const dest of ['home', 'agents', 'teams'] as const) {
+      expect(render([], [bot()], true, {}, dest), dest).toContain('class="navpanel');
+    }
   });
 
   it('carries the approvals count on its icon, in ink, and in words', () => {
@@ -450,7 +459,6 @@ describe('the rail', () => {
       const html = render([], [bot()], true, {}, 'agents');
       expect(html).toContain('class="sidenav is-collapsed"');
       expect(html).not.toContain('class="navpanel');
-      expect(html).toMatch(/aria-label="Agents" aria-expanded="false"/);
     } finally {
       railState.toggle();
     }
@@ -458,17 +466,17 @@ describe('the rail', () => {
 });
 
 describe('the panel', () => {
-  it('heads each list in mono caps with a quiet count', () => {
+  it('heads each list in sentence case, in the UI face (mono is for code only)', () => {
     const html = agents([bot(), bot({ id: 'bot_ledger', name: 'Ledger' })]);
     expect(html).toContain('<h2 class="navpanel__title">Agents</h2>');
     // The list is the panel: its count beside the title, no second "Agents" heading.
     expect(html).toContain('<span class="navpanel__count">2</span>');
     expect(html).not.toContain('class="np-sect__title"');
-    expect(render([], [bot()], true, {}, 'library')).toContain('<h3 class="np-sect__title"><span>Collections</span></h3>');
+    expect(render([], [bot()], true, {}, 'home')).toContain('<h3 class="np-sect__title"><span>Recent</span></h3>');
     const css = readFileSync(new URL('./navpanel.css', import.meta.url), 'utf8');
     const rule = css.slice(css.indexOf('.np-sect__title {'), css.indexOf('}', css.indexOf('.np-sect__title {')));
-    expect(rule).toContain('font-family: var(--font-mono)');
-    expect(rule).toContain('text-transform: uppercase');
+    expect(rule).not.toContain('font-family: var(--font-mono)');
+    expect(rule).not.toContain('text-transform: uppercase');
   });
 
   it('offers a search only once the list is long enough to need one', () => {
@@ -482,16 +490,11 @@ describe('the panel', () => {
     expect(html).toMatch(/role="separator"[^>]*aria-label="Resize sidebar"[^>]*aria-valuemin="200"[^>]*aria-valuemax="360"[^>]*aria-valuenow="240"[^>]*tabindex="0"/);
   });
 
-  it.each([
-    ['home', ['Needs you', 'Recent']],
-    ['approvals', ['Waiting on you', 'All approvals']],
-    ['library', ['Collections', 'Documents', 'Other files', 'By agent']],
-    ['automations', ['Schedules', 'Events', 'New schedule']],
-    ['activity', ['Runs', 'Background tasks', 'Spend', 'Performance', 'Tables']],
-    ['apps', ['All', 'Connected', 'Skills', 'Recommended', 'Categories', 'Productivity']],
-  ] as const)('%s shows its own list', (dest, words) => {
-    const html = render([], [bot()], true, {}, dest);
-    for (const w of words) expect(html, w).toContain(`>${w}<`);
+  it('Home’s panel is the recent conversations only: who needs you is Home’s and Approvals’ own list', () => {
+    const html = render([], [bot()], true, {}, 'home');
+    expect(html).toContain('>Recent<');
+    expect(html).not.toContain('>Needs you<');
+    expect(html).not.toContain('>Working<');
   });
 });
 

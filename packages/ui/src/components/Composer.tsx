@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { imeComposing } from '../lib/ime.js';
 import {
   type Effort, MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
@@ -7,16 +7,15 @@ import { runToStop } from '../lib/working.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
 import { filesFrom, human, readFiles, type PendingAttachment } from '../lib/attach.js';
 import { displayChannelName } from '../lib/channel.js';
-import { BotSigil } from './Sigil.js';
-import { ArrowUp, Cross, Mic, Paperclip } from './Icon.js';
+import { ArrowUp, Cross, Mic, Paperclip, Shield } from './Icon.js';
 import { createDictation, withTranscript, type DictationState } from '../lib/dictation.js';
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
 import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
-import { botRuntime, DEFAULT_EFFORT, joinNames, teamWording } from '@harness/core';
-import { EffortPicker, engineHasEffort } from './EffortPicker.js';
+import { DEFAULT_EFFORT, joinNames, teamWording } from '@harness/core';
+import { leashWords } from '../lib/policy.js';
+import { engineHasEffort } from './EffortPicker.js';
 import './composer.css';
-import { roleLine } from '../lib/format.js';
 
 const LINE_HEIGHT = 25;
 /*
@@ -92,8 +91,6 @@ export function Composer(): JSX.Element {
   const simple = useSimple();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
-  const [mention, setMention] = useState<{ query: string; index: number } | null>(null);
-  const mentionsId = useId();
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [refusals, setRefusals] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -170,7 +167,6 @@ export function Composer(): JSX.Element {
     // A starter queued from another screen wins over an old draft.
     const queued = threadId ? takeQueuedFill() : null;
     setText(queued ?? (threadId ? drafts.get(threadId) ?? '' : ''));
-    setMention(null);
     setRefusals([]);
     setAttachments((prev) => {
       for (const a of prev) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
@@ -203,12 +199,8 @@ export function Composer(): JSX.Element {
 
   const channel: Channel | undefined = channelById(state, thread?.channelId);
   const bot = botById(state, thread?.botId);
-  /*
-   * The dial is per conversation: chosen once, it stays for the next message
-   * here, and a new conversation starts from the bot's own default.
-   */
-  const [effort, setEffort] = useState<Effort>(bot?.thinkingDefault ?? DEFAULT_EFFORT);
-  useEffect(() => setEffort(bot?.thinkingDefault ?? DEFAULT_EFFORT), [threadId, bot?.thinkingDefault]);
+  /* How hard it thinks is the agent's own setting (its profile); every message here uses it. */
+  const effort: Effort = bot?.thinkingDefault ?? DEFAULT_EFFORT;
   /*
    * Delegate instead of chat (E4): the text becomes a job the bot plans, you
    * approve, and it does in the background while this conversation goes on.
@@ -220,15 +212,6 @@ export function Composer(): JSX.Element {
   const blocked = blockedReason(state.status, bot, paused);
   const isChannel = channel?.kind === 'channel';
 
-  const candidates = useMemo<Bot[]>(() => {
-    if (!isChannel || !channel) return [];
-    const q = (mention?.query ?? '').toLowerCase();
-    return channel.memberBotIds
-      .map((id) => state.bots.find((b) => b.id === id))
-      .filter((b): b is Bot => Boolean(b))
-      .filter((b) => b.name.toLowerCase().includes(q));
-  }, [isChannel, channel, mention?.query, state.bots]);
-
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -236,29 +219,13 @@ export function Composer(): JSX.Element {
     el.style.height = `${Math.min(el.scrollHeight, LINE_HEIGHT * MAX_LINES + 18)}px`;
   }, [text]);
 
-  const onChange = (value: string, caret: number): void => {
-    setText(value);
-    if (!isChannel) {
-      setMention(null);
-      return;
-    }
-    const before = value.slice(0, caret);
-    const m = /(^|\s)@([\w-]*)$/.exec(before);
-    setMention(m ? { query: m[2] ?? '', index: 0 } : null);
-  };
-
-  const pick = (chosen: Bot): void => {
-    const el = ref.current;
-    const caret = el?.selectionStart ?? text.length;
-    const before = text.slice(0, caret).replace(/@[\w-]*$/, `@${chosen.name} `);
-    const next = before + text.slice(caret);
-    setText(next);
-    setMention(null);
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(before.length, before.length);
-    });
-  };
+  /*
+   * No @-mention list (2026-11-08: no @-mentions; removed 2026-12): in a team
+   * the team decides who answers. A name typed with an @ out of habit still
+   * reaches that agent -- the daemon reads it (rpc.ts message.send) -- it is
+   * just not offered as you type.
+   */
+  const onChange = (value: string): void => setText(value);
 
   const take = async (files: readonly File[]): Promise<void> => {
     if (files.length === 0) return;
@@ -342,45 +309,12 @@ export function Composer(): JSX.Element {
     setText('');
     setAttachments([]);
     setRefusals([]);
-    setMention(null);
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     // While an input method is composing, Enter picks a candidate and Esc
     // cancels it: none of the keys below (send, stop, the mention list) are ours.
     if (imeComposing(e)) return;
-    if (mention && candidates.length > 0) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        const delta = e.key === 'ArrowDown' ? 1 : -1;
-        setMention({
-          query: mention.query,
-          index: (mention.index + delta + candidates.length) % candidates.length,
-        });
-        return;
-      }
-      // Home and End as in every other list; with the modifier they stay the
-      // textarea's, so a person editing a long line keeps their keys.
-      if ((e.key === 'Home' || e.key === 'End') && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        setMention({ query: mention.query, index: e.key === 'Home' ? 0 : candidates.length - 1 });
-        return;
-      }
-      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-        const chosen = candidates[mention.index];
-        if (chosen) {
-          e.preventDefault();
-          pick(chosen);
-          return;
-        }
-      }
-      if (e.key === 'Escape') {
-        // The list, not the drawer or the palette behind it.
-        e.stopPropagation();
-        setMention(null);
-        return;
-      }
-    }
     /*
      * UX 5: Esc in an empty message box stops the agent that is working
      * here, as the Stop button does. Not while anything else is open that
@@ -403,8 +337,6 @@ export function Composer(): JSX.Element {
       submit();
     }
   };
-
-  const mentionOpen = mention !== null && candidates.length > 0;
 
   /*
    * Several agents named: they will take turns (server relay.ts), and the
@@ -448,37 +380,12 @@ export function Composer(): JSX.Element {
     : delegating
     ? `Describe the task. ${bot?.name ?? 'The agent'} plans it first; you approve.`
     : isChannel
-      ? /* The channel picks who answers now (agent channels, step 1); @ still names someone. */
-        'Message the team'
+      ? /* The team picks who answers (agent channels, step 1): the promise, in the box. */
+        'Give the team a job: the right agent takes it'
       : `Message ${bot?.name ?? 'this agent'}`;
 
   return (
     <div className="composer">
-      {mention && candidates.length > 0 ? (
-        <ul className="mentions" id={mentionsId} role="listbox" aria-label="Agents in this channel">
-          {candidates.map((candidate, i) => (
-            <li key={candidate.id} role="presentation">
-              <button
-                type="button"
-                role="option"
-                id={`${mentionsId}-${i}`}
-                tabIndex={-1}
-                aria-selected={i === mention.index}
-                className={`mentions__row${i === mention.index ? ' is-active' : ''}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(candidate);
-                }}
-              >
-                <BotSigil id={candidate.id} name={candidate.name} size={24} />
-                <span className="mentions__name">{candidate.name}</span>
-                <span className="mentions__role">{roleLine(candidate.role)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
       {attachments.length > 0 ? (
         <ul className="attach-row">
           {attachments.map((a) => (
@@ -565,17 +472,8 @@ export function Composer(): JSX.Element {
           value={text}
           disabled={Boolean(blocked)}
           placeholder={blocked ? 'Sending is paused' : placeholder}
-          onChange={(e) => onChange(e.target.value, e.target.selectionStart ?? 0)}
+          onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
-          /*
-           * The textarea owns the mention list the way an autocomplete field
-           * owns its popup: focus never leaves the text, and the highlighted bot is
-           * announced through aria-activedescendant -- so a screen reader hears
-           * the arrows move, not just a sighted person.
-           */
-          aria-autocomplete={isChannel ? 'list' : undefined}
-          aria-controls={mentionOpen ? mentionsId : undefined}
-          aria-activedescendant={mentionOpen ? `${mentionsId}-${mention.index}` : undefined}
           /*
            * A pasted file is taken; pasted text is left to the browser.
            *
@@ -658,9 +556,23 @@ export function Composer(): JSX.Element {
               Run in the background
             </button>
           ) : null}
-          {/* Not for an agent on another runtime: it keeps its own model setting, so a dial would do nothing. */}
-          {bot && !simple && !isChannel && engineHasEffort(state.engine) && !botRuntime(bot) ? (
-            <EffortPicker bot={bot} models={state.models} value={effort} onChange={setEffort} prefix="Thinking:" />
+          {/*
+            The agent's leash, not its brain: what it may do without asking,
+            in a word, opening its "What it can do". It replaced a
+            "Thinking: Deliberate" dial (how hard it thinks is the agent's own
+            setting now, in the same place). Not in a team's conversation,
+            where `bot` is only whoever it was opened with.
+          */}
+          {bot && !isChannel ? (
+            <button
+              type="button"
+              className="composer__mode composer__leash"
+              title={`What ${bot.name} may do without asking you. Change it in its profile.`}
+              onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'approvals' })}
+            >
+              <Shield size={12} />
+              {leashWords(bot.approvalPolicy)}
+            </button>
           ) : null}
           {turns && !delegating ? (
             <p className="composer__hint composer__hint--turns" role="status">

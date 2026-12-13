@@ -16,7 +16,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2);
-  margin-bottom: var(--s-8);
+  margin: var(--s-3) 0 var(--s-5);
 }
 
 /* `.sel` is full width by default, which in a bar stacks every filter. */
@@ -57,8 +57,13 @@
 
 .runs__clients {
   list-style: none;
-  margin: 0;
+  margin: 0 0 var(--s-6);
   padding: 0;
+}
+
+.runs__more {
+  display: inline-block;
+  margin-top: var(--s-3);
 }
 
 .runs__none {
@@ -73,7 +78,8 @@
 
 .runs__row {
   display: grid;
-  grid-template-columns: 124px 140px 120px minmax(160px, 1fr) 118px 72px 128px;
+  /* Set by the table for the columns it shows (runColumns in Runs.tsx). */
+  grid-template-columns: var(--runs-cols, minmax(84px, 112px) minmax(96px, 150px) minmax(120px, 1fr) 108px minmax(72px, 112px));
   align-items: center;
   gap: var(--s-3);
   min-height: 40px;
@@ -142,11 +148,14 @@ button.runs__row:hover {
   gap: var(--s-2);
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 760px) {
   .runs__row {
-    grid-template-columns: 110px 120px 100px minmax(120px, 1fr) 110px 110px;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
-  .runs__row > :nth-child(6) {
+  .runs__row > :not(.runs__prompt):not(.runs__cost) {
+    display: none;
+  }
+  .runs__row--head {
     display: none;
   }
 }

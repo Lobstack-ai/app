@@ -167,21 +167,21 @@ describe('replaying a finished run', () => {
     ]);
   });
 
-  it('offers Replay the Browser on a finished run that kept pictures, and Watch on a live one', async () => {
+  it('offers Replay the browser on a finished run that kept pictures, and Watch on a live one', async () => {
     const { store, transport, wrap } = await setup();
     const done = await transport.request('run.get', { runId: REPLAY_RUN });
     const live = await transport.request('run.get', { runId: LIVE_RUN });
     store.putRunDetail(done);
     store.putRunDetail(live);
     const finished = wrap(<RunCard run={done.run} />);
-    expect(finished).toContain('Replay the Browser');
-    expect(finished).not.toContain('Watch the Browser');
+    expect(finished).toContain('Replay the browser');
+    expect(finished).not.toContain('Watch the browser');
     const going = wrap(<RunCard run={live.run} />);
-    expect(going).toContain('Watch the Browser');
-    expect(going).not.toContain('Replay the Browser');
+    expect(going).toContain('Watch the browser');
+    expect(going).not.toContain('Replay the browser');
     // A finished run that never browsed offers neither.
     store.putRunDetail({ ...done, steps: done.steps.map((s) => ({ ...s, screenshotSha: null })) });
-    expect(wrap(<RunCard run={done.run} />)).not.toContain('Replay the Browser');
+    expect(wrap(<RunCard run={done.run} />)).not.toContain('Replay the browser');
   });
 
   it('says it is loading before the run arrives', async () => {
@@ -202,7 +202,7 @@ describe('the canvas opens on an agent that starts browsing', () => {
   it('once per run, for a live run on screen, and only where the canvas is a pane or already open', () => {
     expect(shouldOpenBrowser({ seen: false, onScreen: true, open: false, wide: true })).toBe(true);
     expect(shouldOpenBrowser({ seen: false, onScreen: true, open: true, wide: false })).toBe(true);
-    // A sheet over the conversation on a phone: the run's Watch the Browser is the way in.
+    // A sheet over the conversation on a phone: the run's Watch the browser is the way in.
     expect(shouldOpenBrowser({ seen: false, onScreen: true, open: false, wide: false })).toBe(false);
     // Already had its turn, or the person closed the tab: never again for this run.
     expect(shouldOpenBrowser({ seen: true, onScreen: true, open: true, wide: true })).toBe(false);

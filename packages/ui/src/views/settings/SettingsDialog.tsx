@@ -10,10 +10,10 @@ import './settings.css';
  * SETTINGS, AS A WINDOW OVER THE APP.
  *
  * It was a page, which meant opening it threw away where you were, and it had
- * ten tabs with a paragraph under each. Grok's settings are the model
- * (Brandon, 2026-10-27): a dialog over a dimmed app, a short list with icons
- * on the left, and on the right one part as a few labelled cards of one-line
- * rows. Closing it puts you back exactly where you were.
+ * ten tabs with a paragraph under each. Now it is a dialog over a dimmed
+ * app, a short list with icons on the left, and on the right one part as a
+ * few labelled cards of one-line rows. Closing it puts you back exactly where
+ * you were.
  *
  * What it owes as a dialog: `role="dialog"` and `aria-modal`, a name, Escape
  * and the X and a click on the dimmed app to close, focus kept inside while

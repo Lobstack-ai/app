@@ -24,10 +24,10 @@ import {
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
-import { cronToEnglish, describeWhen } from '../lib/cron.js';
+import { cronToEnglish, describeWhen, localTimeZone } from '../lib/cron.js';
 import { formatRelative, roleLine } from '../lib/format.js';
 import { canvasState } from '../lib/canvasState.js';
-import { ArrowOut, Bolt, Check, Clock, Plus, Spinner, Trash } from '../components/Icon.js';
+import { ArrowOut, Bolt, Check, Pencil, Play, Plus, Spinner, Trash } from '../components/Icon.js';
 import { Confirm, OverflowMenu } from '../components/Menu.js';
 import { BotSigil } from '../components/Sigil.js';
 import { Collapsible } from '../components/Collapsible.js';
@@ -35,17 +35,16 @@ import { Select } from '../components/Select.js';
 import { SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { TopBarActions } from '../components/TopBar.js';
+import { displayChannelName } from '../lib/channel.js';
 import './views.css';
 import './triggers.css';
 
 /**
- * Triggers: something happens, a bot gets to work.
+ * Automations: something happens or a clock strikes, an agent gets to work.
  *
- * One page for every way a bot is woken by something other than a person
+ * One page for every way an agent is woken by something other than a person
  * typing: the event sources (webhook, GitHub, a folder, a table, the app
- * itself, a connector, a web page) and, below them, the schedules -- which
- * are routines, kept on their own screen too, because a routine is a thing
- * people already know how to find.
+ * itself, a connector, a web page) and the schedules, in one list.
  *
  * Two sentences on this page do more work than any control, and they are why
  * it reads as working rather than broken:
@@ -247,6 +246,7 @@ function TriggerRow({
 }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const simple = useSimple();
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -264,7 +264,8 @@ function TriggerRow({
   const status = [
     trigger.lastRunAt ? `last fired ${formatRelative(trigger.lastRunAt)}` : 'has not fired yet',
     trigger.enabled && trigger.nextCheckAt ? `next check ${describeWhen(new Date(trigger.nextCheckAt))}` : '',
-    (trigger.filter?.conditions?.length ?? 0) > 0 ? describeFilter(trigger.filter).toLowerCase() : '',
+    /* The filter in its own words (field names, header paths) is Advanced's; its editor says it in Simple. */
+    !simple && (trigger.filter?.conditions?.length ?? 0) > 0 ? describeFilter(trigger.filter).toLowerCase() : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -296,7 +297,7 @@ function TriggerRow({
   }
 
   const menu = [
-    { label: 'Open in Canvas', onSelect: () => canvasState.openTrigger(trigger.id) },
+    { label: 'Open in the workbench', onSelect: () => canvasState.openTrigger(trigger.id) },
     { label: 'Edit', onSelect: () => onEdit(trigger) },
     ...(trigger.inboxId
       ? [
@@ -332,7 +333,7 @@ function TriggerRow({
           <button
             type="button"
             className="trg__name trg__name--link"
-            title="Open in the canvas"
+            title="Open in the workbench"
             onClick={() => {
               actions.setDrawer(null);
               canvasState.openTrigger(trigger.id);
@@ -340,10 +341,11 @@ function TriggerRow({
           >
             {trigger.name}
           </button>
-          <span className="trg__tags">
-            <span className="chip">{SOURCE_TITLES[trigger.source]}</span>
-            {trigger.createdBy === 'bot' ? <span className="chip chip--wait">set up by an agent</span> : null}
-          </span>
+          {trigger.createdBy === 'bot' ? (
+            <span className="trg__tags">
+              <span className="chip chip--wait">set up by an agent</span>
+            </span>
+          ) : null}
         </div>
         <span className="rtn__bot" style={botHueStyle(trigger.botId)}>
           <BotSigil id={trigger.botId} name={bot?.name} size={20} />
@@ -389,7 +391,8 @@ function TriggerRow({
       </div>
 
       {trigger.lastRefusal && trigger.lastRefusalAt && trigger.lastRefusal !== 'baseline' ? (
-        <p className="trg__note is-bad">
+        /* A warning, not a failure: something arrived that this one does not act on. */
+        <p className="trg__note is-warn">
           {OUTCOME[trigger.lastRefusal] ?? trigger.lastRefusal} · {formatRelative(trigger.lastRefusalAt)}
         </p>
       ) : null}
@@ -404,9 +407,11 @@ function TriggerRow({
         <Issued url={issued.url} secret={issued.secret ?? null} source={trigger.source} onDone={() => setIssued(null)} />
       ) : null}
 
-      <Collapsible label="Event log" summary="the last 50, and what each one started" level="h3">
-        <EventLog triggerId={trigger.id} refresh={refresh} />
-      </Collapsible>
+      {simple ? null : (
+        <Collapsible label="Event log" summary="the last 50, and what each one started" level="h3">
+          <EventLog triggerId={trigger.id} refresh={refresh} />
+        </Collapsible>
+      )}
     </li>
   );
 }
@@ -435,7 +440,7 @@ export interface Draft {
   viaInbox: boolean;
 }
 
-const STEPS = ['What wakes it', 'Only when…', 'Which agent', 'What it does', 'Where it posts', 'Limits and name'] as const;
+const STEPS = ['When it runs', 'Only when…', 'Which agent', 'What it does', 'Where it posts', 'Limits and name'] as const;
 
 export function fromTrigger(t: Trigger): Draft {
   return {
@@ -1000,7 +1005,7 @@ function NewTrigger({
   return (
     <div className="block trg-new">
       <div className="trg-new__head">
-        <h2 className="sect-title block__title">{editing ? `Edit “${editing.name}”` : 'New event'}</h2>
+        <h2 className="sect-title block__title">{editing ? `Edit “${editing.name}”` : 'New automation'}</h2>
         <ol className="trg-steps" aria-label="Steps">
           {STEPS.map((label, i) => (
             <li key={label} className={i === step ? 'is-current' : i < step ? 'is-done' : ''} aria-current={i === step ? 'step' : undefined}>
@@ -1015,7 +1020,12 @@ function NewTrigger({
 
       {step === 0 ? (
         <>
-          <div className="trg-sources" role="radiogroup" aria-label="What wakes it">
+          <div className="trg-sources" role="radiogroup" aria-label="When should it run?">
+            {/* A schedule first: the most common answer, and the one with nothing to connect. */}
+            <button type="button" role="radio" aria-checked={false} className="trg-source" onClick={() => chooseSource('schedule')}>
+              <span className="trg-source__title">On a schedule</span>
+              <span className="trg-source__blurb">Every morning, every Friday, every hour, or only when you press Run.</span>
+            </button>
             {order.map((source) => (
               <button
                 key={source}
@@ -1029,10 +1039,6 @@ function NewTrigger({
                 <span className="trg-source__blurb">{SOURCE_BLURBS[source]}</span>
               </button>
             ))}
-            <button type="button" role="radio" aria-checked={false} className="trg-source" onClick={() => chooseSource('schedule')}>
-              <span className="trg-source__title">A schedule</span>
-              <span className="trg-source__blurb">Every morning, every Friday, every hour. Made as a schedule.</span>
-            </button>
           </div>
           <SourceSettings draft={draft} set={set} tables={tables} signedIn={signedIn} />
         </>
@@ -1109,7 +1115,7 @@ function NewTrigger({
             <Select<string>
               value={draft.postChannelId}
               onChange={(postChannelId) => set({ postChannelId })}
-              options={channels.map((c) => ({ value: c.id, label: `#${c.name.replace(/^#/, '')}` }))}
+              options={channels.map((c) => ({ value: c.id, label: displayChannelName(c.name) }))}
             />
           ) : null}
         </div>
@@ -1176,37 +1182,109 @@ function NewTrigger({
 function ScheduleRow({ routine }: { routine: Routine }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const [running, setRunning] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const bot = botById(state, routine.botId);
+  const openRecipe = (): void => {
+    actions.setDrawer(null);
+    canvasState.openRoutine(routine.id);
+  };
+  const run = (): void => {
+    setRunning(true);
+    void actions.runRoutine(routine.id).then((ok) => {
+      setRunning(false);
+      if (ok) {
+        actions.store.toast(
+          'info',
+          `“${routine.name}” started. It runs in a conversation of its own; ${bot?.name ?? 'the agent'} will ask if it needs you.`,
+        );
+      }
+    });
+  };
+
+  if (confirming) {
+    return (
+      <li className="trg trg--confirming">
+        <Confirm
+          text={
+            <>
+              Delete <strong>{routine.name}</strong>? The schedule stops and the instruction is gone. Conversations it
+              already ran stay where they are. There is no undo.
+            </>
+          }
+          confirmLabel="Delete schedule"
+          working={deleting}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setDeleting(true);
+            void actions.removeRoutine(routine.id).then((ok) => {
+              setDeleting(false);
+              setConfirming(false);
+              if (ok) actions.store.toast('info', `Deleted “${routine.name}”.`);
+            });
+          }}
+        />
+      </li>
+    );
+  }
+
+  const when = routine.scheduleCron
+    ? `${cronToEnglish(routine.scheduleCron)}${
+        routine.timezone && routine.timezone !== localTimeZone() ? ` (${routine.timezone.replace(/_/g, ' ')})` : ''
+      }`
+    : 'When you press Run';
+  const status = [
+    routine.enabled && routine.nextRunAt ? `next ${describeWhen(new Date(routine.nextRunAt))}` : routine.enabled ? '' : 'off',
+    routine.lastRunAt ? `last ran ${formatRelative(routine.lastRunAt)}` : 'has not run yet',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
-    <li className="trg trg--schedule">
+    <li className="trg" data-kind="schedule">
       <div className="trg__head">
         <div className="trg__title">
-          <button
-            type="button"
-            className="trg__name trg__name--link"
-            title="Open in the canvas"
-            onClick={() => {
-              actions.setDrawer(null);
-              canvasState.openRoutine(routine.id);
-            }}
-          >
+          <button type="button" className="trg__name trg__name--link" title="Open in the workbench" onClick={openRecipe}>
             {routine.name}
           </button>
-          <span className="trg__tags">
-            <span className="chip">Schedule</span>
-          </span>
         </div>
         <span className="rtn__bot" style={botHueStyle(routine.botId)}>
           <BotSigil id={routine.botId} name={bot?.name} size={20} />
           {bot && !bot.archived ? bot.name : 'Agent deleted'}
         </span>
         <span className="trg__when">
-          <span className="trg__what">{cronToEnglish(routine.scheduleCron)}</span>
-          <span className="trg__status">
-            {routine.enabled && routine.nextRunAt ? `next ${describeWhen(new Date(routine.nextRunAt))}` : routine.enabled ? 'runs when you run it' : 'off'}
-            {routine.lastRunAt ? ` · last ran ${formatRelative(routine.lastRunAt)}` : ''}
-          </span>
+          <span className="trg__what">{when}</span>
+          <span className="trg__status">{status}</span>
         </span>
+        <button
+          type="button"
+          className={`toggle${routine.enabled ? ' is-on' : ''}${toggling ? ' is-busy' : ''}`}
+          role="switch"
+          aria-checked={routine.enabled}
+          aria-busy={toggling}
+          aria-label={`${routine.name} on`}
+          disabled={toggling}
+          onClick={() => {
+            setToggling(true);
+            void actions.updateRoutine(routine.id, { enabled: !routine.enabled }).finally(() => setToggling(false));
+          }}
+        >
+          <span className="toggle__knob" />
+        </button>
+        <button type="button" className="btn btn--sm" disabled={running} onClick={run}>
+          {running ? <Spinner /> : <Play />}
+          {running ? 'Starting…' : 'Run now'}
+        </button>
+        <OverflowMenu
+          label={`More actions for ${routine.name}`}
+          items={[
+            { label: 'Open in the workbench', glyph: <ArrowOut />, onSelect: openRecipe },
+            { label: 'Edit', glyph: <Pencil />, onSelect: () => actions.setDrawer({ kind: 'routine', routineId: routine.id }) },
+            { label: 'Delete', glyph: <Trash />, danger: true, onSelect: () => setConfirming(true) },
+          ]}
+        />
       </div>
     </li>
   );
@@ -1216,16 +1294,37 @@ function ScheduleRow({ routine }: { routine: Routine }): JSX.Element {
 /* The page                                                            */
 /* ------------------------------------------------------------------ */
 
-export function Triggers(): JSX.Element {
+type Automation = { kind: 'schedule'; routine: Routine; name: string } | { kind: 'event'; trigger: Trigger; name: string };
+
+/**
+ * Automations: everything that starts an agent without you typing, in one
+ * list. Schedules (a routine on a clock, or one you run by hand) and events
+ * (something happens elsewhere) were two pages, and the schedules were also
+ * listed on the Events page, in the side panel and on Home: four copies.
+ * Here each row is one thing -- its name, its agent, When, on or off, and
+ * what you can do to it -- and they stay two things in the data.
+ *
+ * One way to add one: New automation asks "When should it run?" first, with
+ * a schedule as the first answer, and every event source after it.
+ */
+export function Automations(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const simple = useSimple();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Trigger | null>(null);
   const [tables, setTables] = useState<Array<{ id: Id; name: string }>>([]);
   const [inbox, setInbox] = useState<{ signedIn: boolean; polling: boolean; problem: string | null; webhookTriggers: number } | null>(null);
-  const triggers = [...state.triggers].sort((a, b) => a.name.localeCompare(b.name));
-  const schedules = [...state.routines].filter((r) => r.scheduleCron).sort((a, b) => a.name.localeCompare(b.name));
+  const all: Automation[] = [
+    ...state.routines.map((routine): Automation => ({ kind: 'schedule', routine, name: routine.name })),
+    ...state.triggers.map((trigger): Automation => ({ kind: 'event', trigger, name: trigger.name })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
 
+  useEffect(() => {
+    void actions.refreshRoutines();
+    void actions.refreshTriggers();
+    void actions.refreshTriggerCatalog();
+  }, [actions]);
   useEffect(() => {
     void actions.ask('table.list', {}).then((t) => setTables((t ?? []).map((x) => ({ id: x.id, name: x.name }))));
     void actions.triggerInboxStatus().then((s) => s && setInbox(s));
@@ -1236,22 +1335,27 @@ export function Triggers(): JSX.Element {
     setAdding(false);
     setEditing(null);
   };
+  const start = (): void => {
+    setEditing(null);
+    setAdding(true);
+  };
 
   return (
     <div className="page">
-      {!open ? (
+      {!open && all.length > 0 ? (
         <TopBarActions>
-          <button type="button" className="btn btn--sm btn--primary" onClick={() => setAdding(true)}>
+          <button type="button" className="btn btn--sm btn--primary" onClick={start}>
             <Plus />
-            New event
+            New automation
           </button>
         </TopBarActions>
       ) : null}
       <header className="page__head">
-        <h1 className="page__title">Events</h1>
+        <h1 className="page__title">Automations</h1>
         <p className="page__sub">
-          Something happens, an agent gets to work. Each one gets a conversation of its own and runs with nobody watching: no commands,
-          no clicks on websites, no payments.
+          Work that starts without you typing: on a schedule, or when something happens. Each run gets a conversation of
+          its own. A schedule asks before it changes anything, as it does when you talk to it; an event runs with nobody
+          watching, so it can read and report but makes no commands, no clicks on websites and no payments.
         </p>
       </header>
 
@@ -1259,82 +1363,66 @@ export function Triggers(): JSX.Element {
         <IssuedByBots />
 
         {open ? (
-          <NewTrigger
-            key={editing?.id ?? 'new'}
-            editing={editing}
-            onDone={close}
-            tables={tables}
-            signedIn={inbox?.signedIn ?? false}
-          />
+          <NewTrigger key={editing?.id ?? 'new'} editing={editing} onDone={close} tables={tables} signedIn={inbox?.signedIn ?? false} />
         ) : null}
 
-        {inbox && inbox.webhookTriggers > 0 ? (
-          <p className={`trg-inbox${inbox.problem ? ' is-bad' : ''}`}>
+        {inbox && inbox.webhookTriggers > 0 && (!simple || inbox.problem || !inbox.signedIn) ? (
+          <p className={`trg-inbox${inbox.problem || !inbox.signedIn ? ' is-bad' : ''}`}>
             {!inbox.signedIn
-              ? 'Webhooks are waiting on lobstack.ai, but this app is not logged in. Log In with Lobstack in Settings to collect them.'
+              ? 'Some events wait on lobstack.ai, but this app is not logged in. Log in with Lobstack in Settings to collect them.'
               : inbox.problem
                 ? inbox.problem
-                : `Collecting webhooks from lobstack.ai for ${inbox.webhookTriggers === 1 ? 'one event' : `${inbox.webhookTriggers} events`}.`}
+                : `Collecting events from lobstack.ai for ${inbox.webhookTriggers === 1 ? 'one automation' : `${inbox.webhookTriggers} automations`}.`}
           </p>
         ) : null}
 
-        <section className="block">
-          <div className="block__bar">
-            <h2 className="sect-title block__title">When something happens</h2>
-            <span className="block__count">{triggers.length}</span>
-          </div>
-          {triggers.length === 0 && !open ? (
-            <EmptyState
-              glyph={<Bolt />}
-              title="No events yet."
-              note="Another app sends word, a file lands in a folder, a row is added, a page changes, a task fails — and an agent starts on it, in a conversation of its own."
-              extra={
-                <p className="empty__note">
-                  You can also ask an agent to set one up (“tell me when a new order comes in”). It shows you exactly what it
-                  will make, and nothing is saved until you approve.
-                </p>
-              }
-              action={
-                <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
-                  <Plus />
-                  New event
-                </button>
-              }
-            />
-          ) : (
-            <ul className="trg-list">
-              {triggers.map((t) => (
-                <TriggerRow key={t.id} trigger={t} tables={tables} onEdit={(x) => { setAdding(false); setEditing(x); }} />
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="block">
-          <div className="block__bar">
-            <h2 className="sect-title block__title">On a schedule</h2>
-            <span className="block__count">{schedules.length}</span>
-            <span className="trg-sched__links">
-              <button type="button" className="btn btn--inline" onClick={() => actions.setDrawer({ kind: 'routine_new' })}>
-                <Clock />
-                New schedule
+        {all.length === 0 && !open ? (
+          <EmptyState
+            glyph={<Bolt />}
+            title="No automations yet."
+            note="An agent doing one job on its own: a morning inbox sweep, a Friday report, or getting to work when a new order comes in or a file lands in a folder."
+            extra={
+              <p className="empty__note">
+                You can also ask an agent (“every Monday, send me last week’s numbers”). It shows you exactly what it will
+                set up, and nothing is saved until you approve.
+              </p>
+            }
+            action={
+              <button type="button" className="btn btn--primary" onClick={start}>
+                <Plus />
+                New automation
               </button>
-              <button type="button" className="btn btn--inline" onClick={() => actions.setView({ kind: 'routines' })}>
-                All schedules
-                <ArrowOut size={11} />
-              </button>
-            </span>
-          </div>
-          {schedules.length === 0 ? (
-            <p className="hint">No schedules yet. A schedule is one instruction, carried out on a clock.</p>
-          ) : (
+            }
+          />
+        ) : all.length > 0 ? (
+          <div className="trg-table" role="table" aria-label="Automations">
+            <div className="trg__head trg__head--labels" role="row" aria-hidden="true">
+              <span>Name</span>
+              <span>Agent</span>
+              <span>When</span>
+              <span />
+              <span />
+              <span />
+            </div>
             <ul className="trg-list">
-              {schedules.map((r) => (
-                <ScheduleRow key={r.id} routine={r} />
-              ))}
+              {all.map((a) =>
+                a.kind === 'schedule' ? (
+                  <ScheduleRow key={`r:${a.routine.id}`} routine={a.routine} />
+                ) : (
+                  <TriggerRow
+                    key={`t:${a.trigger.id}`}
+                    trigger={a.trigger}
+                    tables={tables}
+                    onEdit={(x) => {
+                      setAdding(false);
+                      setEditing(x);
+                    }}
+                  />
+                ),
+              )}
             </ul>
-          )}
-        </section>
+          </div>
+        ) : null}
       </div>
     </div>
   );

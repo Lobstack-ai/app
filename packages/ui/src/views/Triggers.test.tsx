@@ -4,7 +4,7 @@ import { TRIGGER_CATALOG_INFO, type Routine, type Trigger } from '@harness/core'
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store, type AppState } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { SourceSettings, Triggers, fromTrigger } from './Triggers.js';
+import { SourceSettings, Automations as Triggers, fromTrigger } from './Triggers.js';
 
 /**
  * What this screen SAYS, which is the part that decides whether it reads as
@@ -76,7 +76,7 @@ describe('the page', () => {
     expect(html).toContain('no payments');
   });
 
-  it('says what a schedule is, and lists schedules beside events', () => {
+  it('lists schedules and events in one list, with a When column', () => {
     const routine = {
       id: 'rtn_1',
       botId: 'bot_1',
@@ -90,10 +90,15 @@ describe('the page', () => {
       nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
       createdAt: new Date().toISOString(),
     } satisfies Routine;
-    expect(render()).toContain('A schedule is one instruction');
-    const html = render([], { routines: [routine] });
+    const html = render([trigger()], { routines: [routine] });
     expect(html).toContain('Morning sweep');
-    expect(html).toContain('On a schedule');
+    expect(html).toContain('>When<');
+    expect(html).toContain('Weekdays at 06:30');
+    // One list: both rows in it, and no separate "On a schedule" section repeating the schedules.
+    expect(html.match(/class="trg-list"/g)).toHaveLength(1);
+    expect(html).not.toContain('On a schedule');
+    // One way to add one.
+    expect(html.match(/New automation/g)?.length ?? 0).toBeLessThanOrEqual(1);
   });
 
   it('tells the person a bot can set one up, and that nothing is saved without approval', () => {
@@ -113,7 +118,6 @@ describe('a trigger row', () => {
       }),
     ]);
     expect(html).toContain('A file matching **/*.pdf is added in /Users/sam/Invoices');
-    expect(html).toContain('A folder');
     expect(html).toContain('Test');
   });
 

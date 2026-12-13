@@ -24,9 +24,9 @@ function blocks(): { name: string; body: string }[] {
   const re = /^[ \t]*(:root[^{;]*)\{/gm;
   let m: RegExpExecArray | null;
   while ((m = re.exec(css))) {
-    // Brace-count to the rule's own close: the light block nested inside the
-    // prefers-color-scheme media query is indented, so scanning for "\n}" runs
-    // past it and swallows the next rule.
+    // Brace-count to the rule's own close: a block nested inside a media
+    // query is indented, so scanning for "\n}" runs past it and swallows the
+    // next rule.
     let depth = 1;
     let i = m.index + m[0].length;
     const start = i;
@@ -45,7 +45,10 @@ function bodiesFor(theme: 'dark' | 'light'): string[] {
   const dark = all.filter((b) => b.body.includes('color-scheme: dark'));
   const light = all.filter((b) => b.body.includes('color-scheme: light'));
   const picked = theme === 'dark' ? dark : light;
-  expect(picked.length, `${theme} blocks found`).toBeGreaterThanOrEqual(2);
+  // One block per theme (the skins work, 2026-12-13): the bare :root is dark
+  // and :root[data-theme="light"] is light. The system-preference copy is
+  // made by the build (skins/systemThemeFallback.ts), not written here.
+  expect(picked.length, `${theme} blocks found`).toBe(1);
   return picked.map((b) => b.body);
 }
 

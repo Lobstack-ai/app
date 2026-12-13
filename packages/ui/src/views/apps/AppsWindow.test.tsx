@@ -13,6 +13,7 @@ import {
   appsOpenFor,
   chipsFor,
   matchesSearch,
+  askedFor,
   recommendedFor,
   searchItems,
   sectionsFor,
@@ -27,6 +28,8 @@ async function booted() {
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
   await actions.boot();
+  // The fixtures start in Simple now; these assertions are about Advanced unless a test says so.
+  store.set({ simple: false });
   await actions.refreshCatalog();
   const library = (await actions.skillLibrary())!;
   return { store, transport, actions, library };
@@ -222,7 +225,9 @@ describe('tabs', () => {
     expect(titles).toContain('Writing');
     expect(titles).not.toContain('Engineering');
     expect(titles).not.toContain('Operations');
-    expect(render(b, { filter: 'skills' })).toContain('Paste a SKILL.md');
+    // In words a person uses; the file paste is behind it.
+    expect(render(b, { filter: 'skills' })).toContain('Add your own skill');
+    expect(render(b, { filter: 'skills' })).not.toContain('SKILL.md');
   });
 
   it('a tab from More shows beside the others while it is on', async () => {
@@ -266,24 +271,34 @@ describe('recommended for you', () => {
     expect(templateFor({ name: 'Nobody', role: 'nothing' }, templates)).toBeUndefined();
   });
 
-  it('All leads with it, then Skills, then a short preview of each group with View all', async () => {
+  it('All is sorted by need: what your agents need, then what is connected, then skills, then every other app -- no group headings repeating the tabs', async () => {
     const b = await booted();
     const got = sections(render(b, { filter: 'all' }));
-    expect(got[0]!.title).toBe('Recommended for you');
-    expect(got[1]!.title).toBe('Skills');
-    expect(got.slice(2).map((s) => s.title)).toEqual(['Productivity', 'Communication', 'Marketing', 'Sales & Support', 'Research', 'Design', 'Code', 'Data', 'Finance']);
-    for (const s of got) expect(s.rows.length).toBeLessThanOrEqual(6);
-    for (const s of got.slice(2)) expect(s.rows.length, s.title).toBeLessThanOrEqual(4);
+    expect(got.map((s) => s.title)).toEqual(['Your agents need these', 'Connected', 'Skills', 'More apps', 'Answer from elsewhere']);
+    for (const g of ['Productivity', 'Communication', 'Finance']) expect(got.map((s) => s.title)).not.toContain(g);
+    // Each needed app names the agent whose job needs it, and opens its conversation.
     const html = render(b, { filter: 'all' });
-    expect(html).toContain('aria-label="View all: Recommended for you"');
-    expect(html).toContain('aria-label="View all: Productivity"');
+    expect(html).toMatch(/class="ax-row__asked"><span>For <button[^>]*title="Open [^"]+’s conversation"/);
+    // Nothing connected is offered again, and nothing is listed twice.
+    const all = got.flatMap((s) => s.rows);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('asks the agents’ own jobs, never a guess: a job’s apps not yet connected, with who needs each', async () => {
+    const { store } = await booted();
+    const s = store.getSnapshot();
+    const apps = appItems(s.catalog, s.connectors);
+    const templates = [TEMPLATE({ role: 'files the bugs', connectorKinds: ['linear', 'github'], moreConnectorKinds: ['vercel'] })];
+    const out = askedFor({ apps, bots: [{ id: 'b1', name: 'Triage', role: 'Files the bugs', archived: false }], catalog: s.catalog, templates });
+    expect(out.items.map((i) => i.key)).toEqual(['linear']); // GitHub is connected; "more" apps are not needs
+    expect(out.by.linear).toEqual(['b1']);
   });
 });
 
 /* ------------------------------------------------------------------ */
 
 describe('the window', () => {
-  it('is a labelled modal with the count of what is connected, one search, the templates pill and a close', async () => {
+  it('is a labelled modal with the count of what is connected, one search and a close; no link out to templates', async () => {
     const b = await booted();
     const html = render(b, { filter: 'all' });
     expect(html).toContain('role="dialog"');
@@ -292,7 +307,7 @@ describe('the window', () => {
     expect(html).toContain('id="ax-title">Apps &amp; Skills</h2>');
     expect(text(html)).toContain(`${b.store.getSnapshot().connectors.length} connected`);
     expect(html).toContain('placeholder="Search across apps and skills"');
-    expect(text(html)).toContain('Agent templates');
+    expect(text(html)).not.toContain('Agent templates');
     expect(html).toContain('aria-label="Close Apps &amp; Skills"');
   });
 

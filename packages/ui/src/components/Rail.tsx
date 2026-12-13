@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { channelById, totalPending, type View } from '../state/store.js';
-import { Bot as BotIcon, Gear, Home as HomeIcon, Inbox, Library as LibraryIcon, People, Plug, Bolt, Timeline, UpdateIcon } from './Icon.js';
+import { Bot as BotIcon, Coins, Gear, Home as HomeIcon, Inbox, Library as LibraryIcon, People, Plug, Bolt, UpdateIcon } from './Icon.js';
 import { LobMascot } from './avatars.js';
 import { useUnread } from '../lib/unread.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 import { Tooltip } from './Tooltip.js';
 import { TipWithKey } from './Kbd.js';
 import { ContextMenu } from './Menu.js';
-import { railState, useRail, nextDest, type NavDest } from '../lib/railState.js';
-import { sectionById, sectionEntry } from '../lib/sections.js';
+import { hasPanel, railState, useRail, nextDest, type NavDest } from '../lib/railState.js';
 import { useUpdateNotice } from './UpdateBanner.js';
 import { DEST_LABEL, NavPanel, connTone } from './NavPanel.js';
 import { focusPanel, useRoving } from './navRove.js';
@@ -46,22 +45,22 @@ interface Place {
   key?: ShortcutId;
   /** Tooltip under the name. */
   note?: string;
-  /** The page it opens. None: the panel only (Agents, Teams). */
-  view?: () => View;
+  /** The page it opens. Every place has one: the rail item and the main area always agree. */
+  view: () => View;
 }
 
 const PLACES: Place[] = [
   { dest: 'home', glyph: <HomeIcon />, key: 'home', view: () => ({ kind: 'home' }) },
   { dest: 'approvals', glyph: <Inbox />, key: 'approvals', view: () => ({ kind: 'approvals' }) },
-  { dest: 'agents', glyph: <BotIcon /> },
-  { dest: 'teams', glyph: <People /> },
+  { dest: 'agents', glyph: <BotIcon />, view: () => ({ kind: 'agents' }) },
+  { dest: 'teams', glyph: <People />, view: () => ({ kind: 'teams' }) },
   { dest: 'library', glyph: <LibraryIcon />, key: 'library', view: () => ({ kind: 'library' }) },
-  { dest: 'automations', glyph: <Bolt />, note: sectionById('automations').holds, view: () => sectionEntry('automations') },
-  { dest: 'activity', glyph: <Timeline />, note: 'Runs, spend and performance', view: () => sectionEntry('activity') },
+  { dest: 'automations', glyph: <Bolt />, note: 'Schedules and events', view: () => ({ kind: 'routines' }) },
+  { dest: 'spend', glyph: <Coins />, note: 'What your agents did and what it cost', view: () => ({ kind: 'spend' }) },
   { dest: 'apps', glyph: <Plug />, view: () => ({ kind: 'apps' }) },
 ];
 
-/** The rail's word under an icon: shorter than the panel's title where it has to be. */
+/** The rail's word under an icon: shorter than the page's title where it has to be. */
 const SHORT: Partial<Record<NavDest, string>> = { automations: 'Automate', apps: 'Apps' };
 
 function RailItem({
@@ -75,7 +74,6 @@ function RailItem({
   onPointerLeave,
   glyph,
   badge,
-  expanded,
 }: {
   label: string;
   short: string;
@@ -87,8 +85,6 @@ function RailItem({
   onPointerLeave?: () => void;
   glyph: ReactNode;
   badge?: ReactNode;
-  /** Agents and Teams open a panel, not a page: say whether it is showing. */
-  expanded?: boolean;
 }): JSX.Element {
   return (
     <Tooltip tip={tip} side="right">
@@ -100,7 +96,6 @@ function RailItem({
         onPointerLeave={onPointerLeave}
         aria-current={active ? 'true' : undefined}
         aria-label={label}
-        aria-expanded={expanded}
         {...rove}
       >
         <span className="rail-item__glyph">{glyph}</span>
@@ -207,16 +202,8 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const pick = (place: Place): void => {
     clearTimers();
     railState.choose(place.dest);
-    if (place.view) {
-      actions.setView(place.view());
-      afterNav();
-      return;
-    }
-    // Agents and Teams have no page of their own: their panel is the place.
-    if (canPeek) {
-      sticky.current = true;
-      railState.peekAt(rail.peek === place.dest ? null : place.dest);
-    }
+    actions.setView(place.view());
+    afterNav();
   };
 
   /* ---- keyboard: one Tab stop, ↑/↓ in the rail, → into the panel ---- */
@@ -227,7 +214,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
     if (!key) return;
     if (e.key === 'ArrowRight' && !e.altKey && !e.metaKey && !e.ctrlKey) {
       const place = PLACES.find((p) => p.dest === key);
-      if (!place) return;
+      if (!place || !hasPanel(place.dest)) return;
       e.preventDefault();
       if (canPeek) {
         sticky.current = true;
@@ -273,7 +260,8 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
 
   const tone = connTone(state);
   const showPanel = phone || !rail.collapsed;
-  const shown = showPanel || peeking;
+  // Agents, Teams and Home's recent conversations have a panel; every other place is the page alone.
+  const shown = (showPanel || peeking) && hasPanel(rail.dest);
 
   return (
     <div
@@ -318,7 +306,6 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               onClick={() => pick(place)}
               onPointerEnter={() => hoverIn(place.dest)}
               onPointerLeave={hoverOut}
-              expanded={place.view ? undefined : shown && rail.dest === place.dest}
               glyph={
                 /* While something waits for a yes, the inbox becomes the app's own small Lob, looking up. */
                 place.dest === 'approvals' && pending > 0 ? <LobMascot size={18} state="waiting" label="" /> : place.glyph

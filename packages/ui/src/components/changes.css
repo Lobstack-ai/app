@@ -208,9 +208,9 @@
   flex: none;
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--t-micro);
   font-weight: var(--w-semi);
   background: var(--surface-sunken);
 }
