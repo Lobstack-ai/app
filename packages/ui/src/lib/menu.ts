@@ -171,7 +171,7 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
       // Ctrl+` on every platform, as in VS Code and Cursor (on a Mac ⌘` is the system's).
       item('view.terminal', 'Terminal', { accel: 'Ctrl+`' }),
       item('view.newTerminal', 'New Terminal'),
-      item('view.canvas', 'Canvas', { accel: 'Mod+\\' }),
+      item('view.canvas', 'Workbench', { accel: 'Mod+\\' }),
       sep,
       {
         kind: 'sub',
@@ -196,6 +196,8 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
       item('go.home', 'Home', { accel: 'Mod+1' }),
       item('go.approvals', 'Approvals', { accel: 'Mod+2' }),
       item('go.library', 'Library', { accel: 'Mod+3' }),
+      item('go.agents', 'Agents'),
+      item('go.teams', 'Teams'),
       sep,
       item('go.apps', 'Apps & Skills', { note: 'Connect apps and add skills' }),
       ...sections,

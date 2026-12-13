@@ -7,7 +7,7 @@ import { combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditU
 import type { ModelDescriptor, Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { openUrl } from '../lib/openUrl.js';
 import { useActions, useAppState, useSimple } from '../state/app.js';
-import { receiptLine, receiptSteps } from '../lib/receipt.js';
+import { replyReceipt, receiptSteps } from '../lib/receipt.js';
 import { stepLabel } from '../lib/toolNames.js';
 import { workingLine } from '../lib/working.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
@@ -300,6 +300,11 @@ function StepRow({
   );
 }
 
+/** How many approvals this run asked for, answered or not: the receipt's second figure. */
+function approvalsOf(state: ReturnType<typeof useAppState>, runId: string): number {
+  return state.threadApprovals.filter((a) => a.runId === runId).length;
+}
+
 /**
  * A run, under the message it produced.
  *
@@ -365,12 +370,12 @@ export function RunCard({ run, quiet = false }: {
     const replay = !live && steps.some((s) => s.screenshotSha);
     const browsing = live && steps.some((s) => s.summary.startsWith('browser/browser_'));
     /*
-     * UX 21: a finished reply has one muted receipt -- what it read, what it
-     * changed, how long -- counted from its own steps. It is the reply's
-     * Details too: clicking it opens the steps in plain words. One line, not
-     * a receipt and a Details.
+     * A finished reply has one muted receipt -- steps · approvals · cost ·
+     * time -- the same in Simple and Advanced. It is the reply's Details too:
+     * clicking it opens the steps in plain words. One line, not a receipt and
+     * a Details.
      */
-    const receipt = run.status === 'done' && detail ? receiptLine(run, detail.toolCalls) : null;
+    const receipt = run.status === 'done' && detail ? replyReceipt(run, steps, approvalsOf(state, run.id)) : null;
     if (!working && !now && !replay && flagged === 0 && !run.error && !receipt) return null;
     return (
       <section className={`run run--${run.status} run--simple${open ? ' is-open' : ''}`}>
@@ -381,6 +386,7 @@ export function RunCard({ run, quiet = false }: {
             onClick={() => void actions.toggleRun(run.id)}
             aria-expanded={open}
             title={open ? 'Hide the steps' : 'See the steps'}
+            aria-label={`Receipt: ${receipt}. ${open ? 'Hide' : 'See'} the steps`}
           >
             <span className="run__caret" aria-hidden="true">
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -389,7 +395,7 @@ export function RunCard({ run, quiet = false }: {
           </button>
         ) : null}
         {receipt && open ? (
-          <div className="run__body receipt receipt--more">
+          <div className="run__body receipt--more">
             {receiptSteps(steps).length === 0 ? (
               <p className="run__loading">It answered straight away, without any steps.</p>
             ) : (
@@ -418,12 +424,12 @@ export function RunCard({ run, quiet = false }: {
             ) : null}
             {browsing ? (
               <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
-                Watch the Browser
+                Watch the browser
               </button>
             ) : null}
             {replay ? (
               <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
-                Replay the Browser
+                Replay the browser
               </button>
             ) : null}
             {live ? <StopButton runId={run.id} /> : null}
@@ -466,13 +472,13 @@ export function RunCard({ run, quiet = false }: {
         {live && steps.some((s) => s.summary.startsWith('browser/browser_')) ? (
           /* The bot is browsing: watch it, and take the page over if need be (E8.1). */
           <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
-            Watch the Browser
+            Watch the browser
           </button>
         ) : null}
         {!live && steps.some((s) => s.screenshotSha) ? (
           /* It browsed, and kept a picture after each thing it did: play them back (B4). */
           <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
-            Replay the Browser
+            Replay the browser
           </button>
         ) : null}
         {live ? (
@@ -638,6 +644,8 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
    */
   const working = run.status === 'running' || run.status === 'queued';
   const now = working || run.status === 'done' ? null : status.label;
+  /* Finished: the receipt, which opens the steps. While it works: the steps so far. */
+  const receipt = live ? null : replyReceipt(run, steps, approvalsOf(state, run.id));
 
   return (
     <section className={`run run--${run.status} run--quiet${open ? ' is-open' : ''}`}>
@@ -650,23 +658,25 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
         ) : null}
         <button
           type="button"
-          className="run__details"
+          className={`run__details${receipt ? ' run__receipt receipt' : ''}`}
           onClick={() => void actions.toggleRun(run.id)}
           aria-expanded={open}
+          title={open ? 'Hide the steps' : 'See the steps'}
+          {...(receipt ? { 'aria-label': `Receipt: ${receipt}. ${open ? 'Hide' : 'See'} the steps` } : {})}
         >
           <span className="run__caret" aria-hidden="true">
             {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </span>
-          Details
+          {receipt ?? 'Steps so far'}
         </button>
         {live && steps.some((s) => s.summary.startsWith('browser/browser_')) ? (
           <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
-            Watch the Browser
+            Watch the browser
           </button>
         ) : null}
         {!live && steps.some((s) => s.screenshotSha) ? (
           <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
-            Replay the Browser
+            Replay the browser
           </button>
         ) : null}
         {live ? <StopButton runId={run.id} /> : null}
@@ -683,7 +693,7 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
       <UndoChanges run={run} toolCalls={detail?.toolCalls} />
 
       {open ? (
-        <div className="run__body">
+        <div className={`run__body${receipt ? ' receipt--more' : ''}`}>
           {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run.effort ?? null} live={false} /> : null}
           {(run.status === 'done' || run.status === 'cancelled') && run.route ? <RouteLine run={run} models={state.models} /> : null}
           <p className="run__facts">{parts.join(' · ')}</p>

@@ -61,7 +61,8 @@ function render(memberBotIds: string[]): string {
 describe('the channel drawer', () => {
   it('offers every bot, ticked according to membership', () => {
     const html = render(['bot_a', 'bot_b']);
-    expect(html).toContain('#incidents');
+    expect(html).toContain('Incidents');
+    expect(html).not.toContain('#incidents');
     expect(html).toContain('2 agents on it');
     expect(html).toContain('Ada');
     expect(html).toContain('Iris');
@@ -141,8 +142,8 @@ function renderBot(patch: Partial<Bot> = {}, skills: Skill[] = [], focus?: BotFo
  * nowhere on screen to do the thing a user calls teaching the bot their job.
  */
 describe('training a bot from its profile', () => {
-  /* A-25: what you tell it is on About, under Instructions; what it has
-     learned is on Brain, beside the rest of what it knows. */
+  /* What you tell it is on About, under Instructions; what it has learned
+     is on What it knows. */
   it('puts the brief and the skills under Instructions, on About', () => {
     const html = renderBot({}, [skill('sk_1', 'Closing the books')]);
     const instructions = html.indexOf('>Instructions<');
@@ -157,7 +158,8 @@ describe('training a bot from its profile', () => {
   /* The order on screen is the order in the prompt, and it says so. */
   it('says when the text is read, and that what it learned comes after', () => {
     const html = renderBot();
-    expect(html).toContain('Read at the start of every conversation, before what it has learned (Brain)');
+    expect(html).toContain('What this agent does and when it should ask you.');
+    expect(html).toContain('Read at the start of every conversation, before what it');
     expect(renderBot({}, [], 'learning')).toContain('>What it has learned<');
   });
 
@@ -186,7 +188,7 @@ describe('training a bot from its profile', () => {
 
   /*
    * The skills a bot has come first, each with its "when to use this" line in
-   * view (it was a tooltip), and the rest are one press away under Add Skills
+   * view (it was a tooltip), and the rest are one press away under Add skills
    * rather than a column of every skill in the workspace.
    */
   it('shows the skills the bot has, with when to use each, inside training', () => {
@@ -194,15 +196,15 @@ describe('training a bot from its profile', () => {
     expect(html).toContain('Closing the books');
     expect(html).toContain('Use at month end.');
     expect(html).toContain('aria-label="Remove Closing the books"');
-    // Not attached, so not listed until Add Skills is pressed.
+    // Not attached, so not listed until Add skills is pressed.
     expect(html).not.toContain('Payroll');
-    expect(html).toContain('Add Skills');
+    expect(html).toContain('Add skills');
   });
 
   it('says when a bot has no skills, and still offers to add one', () => {
     const html = renderBot({ skillIds: [] }, [skill('sk_1', 'Closing the books')]);
     expect(html).toContain('No skills on this agent yet');
-    expect(html).toContain('Add Skills');
+    expect(html).toContain('Add skills');
   });
 });
 
@@ -251,11 +253,11 @@ describe('the bot drawer, models', () => {
     expect(html).toContain('Thinking by default');
   });
 
-  it('says Best is a ceiling on the Gateway, and names the model', () => {
+  it('says Best is a ceiling on Lobstack, and names the model', () => {
     const html = renderBot('lobstack', { routing: { preset: 'best' }, modelPolicy: { primary: 'claude-opus-5', light: 'gpt-5.6-luna', heavy: 'claude-opus-5' } });
     expect(radio(html, 'Best quality')).toContain('checked');
     expect(html).toContain('Claude Opus 5, the best model on offer.');
-    expect(html).toContain('The Gateway treats a named model as the most it may use');
+    expect(html).toContain('Lobstack treats a named model as the most it may use');
   });
 
   it('switches Cheapest off on Copilot and on your own key, and says why', () => {
@@ -279,9 +281,9 @@ describe('the Learning section reads as one thing', () => {
     expect(at('Lobstack notices what you approve')).toBeGreaterThan(at('id="bot-learning"'));
     expect(at('Suggest what to remember after work')).toBeGreaterThan(at('Lobstack notices what you approve'));
     expect(html).toContain('with no Save needed');
-    // How it is doing is a record, so it is on Activity (A-25), not here.
-    expect(html).not.toContain('How it’s doing');
-    expect(renderBot({}, [], 'performance')).toContain('How it’s doing');
+    // No learning budget field: the stored amount, or the default, still applies.
+    expect(html).not.toMatch(/learning budget/i);
+    expect(html).not.toMatch(/\bNex\b/);
   });
 
   it('shows no Save bar until something in the profile changed', () => {
@@ -299,28 +301,87 @@ describe('the agent’s details: Notifications (UX 19)', () => {
   });
 });
 
-describe('four tabs, not sixteen sections (UX sweep A-25)', () => {
-  it('opens on About, with the four tabs named', () => {
+describe('three tabs: About, What it can do, What it knows (app sweep)', () => {
+  it('opens on About, with the three tabs named and no Activity tab', () => {
     const html = renderBot();
-    for (const t of ['About', 'Permissions', 'Brain', 'Activity']) expect(html).toContain(`>${t}</button>`);
+    for (const t of ['About', 'What it can do', 'What it knows']) expect(html).toContain(`>${t}</button>`);
+    expect(html).not.toContain('>Activity</button>');
+    expect(html).not.toContain('>Brain</button>');
     expect(html).toMatch(/class="drawer__tab is-on" aria-current="page">About</);
     expect(html).toContain('>Identity<');
     expect(html).not.toContain('id="bot-approvals"');
+  });
+
+  it('puts one summary line where the Activity tab was, with a way to Spend', () => {
+    const html = renderBot();
+    expect(html).toContain('class="drawer__summary"');
+    expect(html).toContain('See Spend');
+    expect(html).not.toContain('Median cost');
   });
 
   it('a fix opens the tab that holds it', () => {
     expect(renderBot({}, [], 'approvals')).toContain('id="bot-approvals"');
     expect(renderBot({}, [], 'repo')).toContain('id="bot-repo"');
     expect(renderBot({}, [], 'model')).toContain('id="bot-model"');
-    expect(renderBot({}, [], 'budget')).toContain('>Budget<');
+    expect(renderBot({}, [], 'budget')).toContain('>What it may spend<');
     expect(renderBot({}, [], 'performance')).toContain('id="bot-performance"');
+    expect(renderBot({}, [], 'learning')).toContain('id="bot-learning"');
   });
 
   it('every section is on exactly one tab', () => {
-    const ids = ['about', 'approvals', 'model', 'budget'].map((f) =>
+    const ids = ['about', 'approvals', 'learning'].map((f) =>
       [...renderBot({}, [], f === 'about' ? undefined : (f as BotFocus)).matchAll(/class="sect-title">([^<]+)</g)].map((m) => m[1]),
     );
     const all = ids.flat();
     expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('keeps the agent’s own model choice to Auto, Best or Pick one: limits are in Settings › Advanced', () => {
+    const html = renderBot({}, [], 'model');
+    expect(html).not.toContain('id="bot-limits"');
+    expect(html).toContain('Settings › Advanced');
+  });
+});
+
+describe('Show advanced off: each tab shows only what a beginner needs', () => {
+  function simpleBot(focus?: BotFocus): string {
+    const subject: Bot = bot('bot_a', 'Ada');
+    const store = new Store();
+    const transport = new FixtureTransport();
+    const actions = new Actions(store, transport);
+    store.set({
+      ready: true,
+      status: 'open',
+      simple: true,
+      bots: [subject],
+      models: MODEL_CATALOG,
+      drawer: { kind: 'bot', botId: subject.id, ...(focus ? { focus } : {}) },
+    });
+    return renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <Drawer />
+      </RuntimeProvider>,
+    );
+  }
+
+  it('What it can do: the approval choice, apps, web and the cap; rules, keys and the rest folded away', () => {
+    const html = simpleBot('approvals');
+    for (const id of ['bot-approvals', 'bot-connectors', 'bot-web', 'bot-budget']) expect(html, id).toContain(`id="${id}"`);
+    for (const id of ['bot-rules', 'bot-repo', 'bot-tables', 'bot-keys', 'bot-outside', 'bot-billto']) expect(html, id).not.toContain(`id="${id}"`);
+  });
+
+  it('a fix that points at something folded away still shows it', () => {
+    expect(simpleBot('repo')).toContain('id="bot-repo"');
+  });
+
+  it('About: no thinking level or Main/Fast/Thorough', () => {
+    const html = simpleBot('model');
+    expect(html).toContain('id="bot-model"');
+    expect(html).not.toContain('Thinking by default');
+    expect(html).not.toContain('Main, Fast and Thorough models');
+  });
+
+  it('What it knows: no "Show what would be sent"', () => {
+    expect(simpleBot('learning')).not.toContain('Show what would be sent');
   });
 });

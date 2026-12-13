@@ -47,8 +47,9 @@ import './signin.css';
  */
 
 /**
- * `row`: Settings › General › Account, Grok's shape -- an avatar, who, and
- * pill buttons on the right. The balance lives in AI & Usage's meter there.
+ * `row`: Settings › General › Account -- an avatar, who, in one plain
+ * sentence, and pill buttons on the right. The balance lives in the meter
+ * under What agents cost.
  */
 type Variant = 'hero' | 'inline' | 'compact' | 'row';
 
@@ -296,12 +297,21 @@ export function LobstackSignInView({
 }
 
 /**
- * Simple mode's account line (UX 15): who you are signed in with, in words,
- * not the state of a key. A key another AI account is answering for is still
- * a sign-in, so it says so, and that it is not the one answering.
+ * The account row's line (UX 15, app sweep 2026-12-13): who you are logged in
+ * as, in words, never the state of a key. A Lobstack login that another AI
+ * account is answering for is still a login, so it says so, and which one
+ * answers.
  */
-export function accountLineSimple(kind: 'signed-in' | 'stored'): string {
-  return kind === 'signed-in' ? 'Signed in · Lobstack' : 'Signed in · not in use';
+export function accountLineSimple(kind: 'signed-in' | 'stored', engineName = ''): string {
+  return kind === 'signed-in'
+    ? 'Logged in · your agents use Lobstack'
+    : `Logged in · your agents use ${engineName || 'another AI account'} right now`;
+}
+
+/** "key ending a1b2": the last characters of a key, in words, for matching it on lobstack.ai. */
+export function keyEnding(keyHint: string): string {
+  const tail = keyHint.replace(/[^A-Za-z0-9]/g, '');
+  return tail ? `key ending ${tail}` : '';
 }
 
 /** "dan@example.com · Team plan": who, from lobstack.ai, once the site has said. */
@@ -353,15 +363,13 @@ function AccountRow({
     ? phase.kind === 'failed'
       ? phase.message
       : 'Not logged in. Opens lobstack.ai in your browser.'
-    : simple && account.kind !== 'unverified'
-      ? accountLineSimple(account.kind)
-      : account.kind === 'signed-in'
-        ? identity?.email
-          ? accountLineIdentity(identity)
-          : 'Logged in'
-        : account.kind === 'stored'
-          ? `Key saved · not in use`
-          : account.detail || 'Logged in, but Lobstack didn’t answer';
+    : account.kind === 'signed-in'
+      ? identity?.email
+        ? `Logged in as ${accountLineIdentity(identity)}`
+        : accountLineSimple('signed-in')
+      : account.kind === 'stored'
+        ? accountLineSimple('stored', engineName)
+        : account.detail || 'Logged in, but Lobstack didn’t answer';
 
   return (
     <div className={`lsi-row${signedOut ? ' lsi-row--out' : ''}`}>
@@ -373,8 +381,10 @@ function AccountRow({
           <span className="lsi-row__name">{name}</span>
           <span className="lsi-row__sub">
             {status}
-            {/* The key's last characters are for someone matching it in the Console: Advanced's. */}
-            {!signedOut && !simple && account.keyHint ? <span className="lsi-row__key">{account.keyHint}</span> : null}
+            {/* The key's last characters, in words, for someone matching it on lobstack.ai: Advanced's. */}
+            {!signedOut && !simple && keyEnding(account.keyHint) ? (
+              <span className="lsi-row__key">{keyEnding(account.keyHint)}</span>
+            ) : null}
           </span>
         </span>
         {confirmingSignOut ? null : (
@@ -396,10 +406,10 @@ function AccountRow({
                   <button
                     type="button"
                     className="sx-pill"
-                    title={`Not in use while ${engineName || 'another AI account'} answers your agents`}
+                    title={`Your agents use ${engineName || 'another AI account'} now; this switches them to Lobstack`}
                     onClick={onUseGateway}
                   >
-                    Use the Gateway
+                    Use Lobstack for AI
                   </button>
                 ) : null}
                 <button type="button" className="sx-pill" disabled={starting} onClick={onStart}>
@@ -416,7 +426,7 @@ function AccountRow({
       </div>
       {confirmingSignOut ? (
         <Confirm
-          text="Log Out on this computer? The key is forgotten here and stays listed in the Console until you revoke it."
+          text="Log Out on this computer? Lobstack forgets its key here. It stays on your account at lobstack.ai until you remove it there."
           confirmLabel="Log Out"
           working={signingOut}
           onCancel={onSignOutCancel}

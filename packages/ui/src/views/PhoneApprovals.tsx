@@ -9,7 +9,7 @@ import { Group, Pill, PillSelect, Row } from './settings/ui.js';
 import './phone.css';
 
 /**
- * Settings › Phone approvals.
+ * Settings › Devices › Phone approvals.
  *
  * Pair a phone once; after that, a card a bot is waiting on is sealed for it
  * and it can answer from anywhere. The daemon does the work (server/src/relay);
@@ -36,7 +36,7 @@ export function PhoneTab(): JSX.Element {
 
   if (!phone) {
     return (
-      <Group id="devices" label="Phone approvals">
+      <Group id="phone" label="Phone approvals">
         <p className="sx-empty">
           <Spinner size={12} /> Loading…
         </p>
@@ -47,28 +47,58 @@ export function PhoneTab(): JSX.Element {
   return (
     <>
       <Group
-        id="devices"
+        id="phone"
         label="Phone approvals"
         note="Payments show on the phone, but you approve them here. Scheduled runs never ask your phone."
       >
-        <Row name="This computer" hint="Online now" lead={<span className="sx-dot is-on" aria-hidden="true" />} />
         {phone.phones.length > 0 ? <Phones phone={phone} /> : null}
         {!phone.available ? (
           <Row
             name="Phone approvals"
             hint={phone.reason}
             lead={<PhoneIcon size={15} />}
-            control={<Pill onClick={() => actions.setView({ kind: 'settings', tab: 'ai' })}>Go to AI &amp; Usage</Pill>}
+            control={<Pill onClick={() => actions.store.openSettings('general')}>Go to General</Pill>}
           />
         ) : (
           <Pairing phone={phone} />
         )}
         {phone.available && phone.notifications === 'unavailable' ? <NoPush /> : null}
         <WindowRow value={phone.window} disabled={!phone.available && !phone.telegram?.chat} />
+        {phone.telegram ? <TelegramRow telegram={phone.telegram} /> : null}
       </Group>
-
-      {phone.telegram ? <TelegramSection telegram={phone.telegram} /> : null}
     </>
+  );
+}
+
+/**
+ * Telegram approvals are set up in Apps & Skills, beside the Telegram app
+ * (app sweep, 2026-12-13); Settings only says whether a chat answers and
+ * where to change it. The setup itself is `TelegramApprovals` below.
+ */
+function TelegramRow({ telegram }: { telegram: TelegramApprovalsView }): JSX.Element {
+  const actions = useActions();
+  return (
+    <Row
+      name="Telegram"
+      hint={
+        telegram.problem
+          ? telegram.problem
+          : telegram.chat
+            ? `Answers in ${telegram.chat.name}, by ${telegram.chat.person}`
+            : 'Approve and Deny buttons in a Telegram chat'
+      }
+      lead={telegram.chat ? <span className="sx-dot is-on" aria-hidden="true" /> : undefined}
+      control={
+        <Pill
+          onClick={() => {
+            actions.store.closeSettings();
+            actions.setDrawer({ kind: 'connector_add', connectorKind: 'telegram' });
+          }}
+        >
+          Set up in Apps &amp; Skills
+        </Pill>
+      }
+    />
   );
 }
 
@@ -308,7 +338,7 @@ function WindowRow({ value, disabled }: { value: PhoneWindow; disabled: boolean 
  * daemon does the work (server/src/relay/telegram.ts); the token goes in once
  * and is never shown again, only the bot's @name.
  */
-function TelegramSection({ telegram }: { telegram: TelegramApprovalsView }): JSX.Element {
+export function TelegramApprovals({ telegram }: { telegram: TelegramApprovalsView }): JSX.Element {
   const actions = useActions();
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);

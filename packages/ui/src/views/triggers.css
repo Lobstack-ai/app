@@ -24,15 +24,13 @@
 /* Name and tags, who, what and when, then the three controls. */
 .trg__head {
   display: grid;
-  grid-template-columns: minmax(150px, 1.2fr) minmax(96px, 0.7fr) minmax(180px, 1.8fr) auto auto auto;
+  /* Fixed trailing columns so every row lines up under the column names, whether it says Run now or Test. */
+  grid-template-columns: minmax(150px, 1.2fr) minmax(110px, 0.7fr) minmax(180px, 1.8fr) 40px 108px 32px;
   align-items: center;
   gap: var(--s-4);
   min-height: 44px;
 }
 
-.trg--schedule .trg__head {
-  grid-template-columns: minmax(150px, 1.2fr) minmax(96px, 0.7fr) minmax(180px, 1.8fr);
-}
 
 .trg__title {
   display: flex;
@@ -92,6 +90,19 @@
 
 .trg__note.is-bad {
   color: var(--danger);
+}
+
+.trg__note.is-warn {
+  color: var(--warn);
+}
+
+/* The column names over the one list: quiet, sentence case, aligned to the rows' grid. */
+.trg__head--labels {
+  min-height: 0;
+  padding-bottom: var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
 }
 
 /* The event log's disclosure: a quiet line under the row, not a section heading. */
@@ -429,6 +440,10 @@
 @media (max-width: 860px) {
   .trg__head {
     grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+
+  .trg__head--labels {
+    display: none;
   }
 
   .trg__head .rtn__bot,

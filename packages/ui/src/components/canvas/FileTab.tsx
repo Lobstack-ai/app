@@ -27,12 +27,9 @@ import {
   Pencil,
   Play,
   Restore,
-  Spark,
   Speech,
   Spinner,
   Swatches,
-  ThumbDown,
-  ThumbUp,
 } from '../Icon.js';
 import { plain } from '../TastePanel.js';
 import { PaneBar, PaneTitle } from './Pane.js';
@@ -55,7 +52,7 @@ import './file.css';
  * WHAT IT DOES WITH A BOT'S FILE.
  *  - Edit: the text, saved as the next version with the person as its
  *    author. Nothing is overwritten; every version stays.
- *  - Ask for a Change: what is selected -- a passage, or an element pointed
+ *  - Ask for a change: what is selected -- a passage, or an element pointed
  *    at in a page, a design or an app -- goes to the bot with the request, in
  *    the conversation the file came from. Its revision is the next version,
  *    and it replaces this tab when it lands.
@@ -116,7 +113,6 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
   const [revising, setRevising] = useState<string | null>(null);
   const [compareWith, setCompareWith] = useState<Id | null>(null);
   const [diff, setDiff] = useState<{ text: string; identical: boolean } | { error: string } | null>(null);
-  const [thumb, setThumb] = useState<'up' | 'down' | null>(null);
   const [why, setWhy] = useState<MemoryItem[] | null>(null);
   const [point, setPoint] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -161,7 +157,6 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
     setPage(0);
     setNatural(null);
     setDiff(null);
-    setThumb(null);
     setWhy(null);
   }, [target.sha256, target.kind]);
 
@@ -385,7 +380,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
       },
     );
 
-  /* What is selected in a document, for Ask for a Change. A frame's own text
+  /* What is selected in a document, for Ask for a change. A frame's own text
      selection stays in the frame (the sandbox working); pointing is how to
      scope a request to part of a page. */
   const noteSelection = (): void => {
@@ -502,33 +497,27 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
         ) : null}
         <span className="canvas__tools">
           {id && versions.length > 1 && editable && mode === 'view' ? iconButton('Compare versions', <Compare size={15} />, startCompare) : null}
-          {id && detail ? (
-            <>
-              {iconButton(thumb === 'up' ? 'Marked good' : 'Good', <ThumbUp size={15} />, () => {
-                setThumb('up');
-                void actions.ask('feedback.thumb', { artifactId: id, up: true });
-              }, { pressed: thumb === 'up' })}
-              {iconButton(thumb === 'down' ? 'Marked not right' : 'Not what I wanted', <ThumbDown size={15} />, () => {
-                setThumb('down');
-                void actions.ask('feedback.thumb', { artifactId: id, up: false });
-              }, { pressed: thumb === 'down' })}
-              {iconButton('Why this style?', <Spark size={15} />, () =>
-                why ? setWhy(null) : void actions.ask('artifact.taste', { artifactId: id }).then((items) => setWhy(items ?? [])),
-              { pressed: why !== null })}
-              <span className="canvas__sep" aria-hidden="true" />
-            </>
-          ) : null}
           <OverflowMenu
             label="More for this file"
             items={[
               ...(older ? [{ label: 'Restore this version', glyph: <Restore size={14} />, onSelect: restore }] : []),
+              /* What taste shaped it: a question for the menu, not a sparkle in the bar (2026-12 sweep). */
+              ...(id && detail
+                ? [
+                    {
+                      label: why ? 'Hide why it looks like this' : 'Why it looks like this',
+                      onSelect: () =>
+                        why ? setWhy(null) : void actions.ask('artifact.taste', { artifactId: id }).then((items) => setWhy(items ?? [])),
+                    },
+                  ]
+                : []),
               ...(view.text !== null ? [{ label: 'Copy', glyph: <CopyIcon size={14} />, onSelect: () => void copyText(view.text ?? '') }] : []),
-              { label: 'Save a Copy…', glyph: <Download size={14} />, onSelect: saveCopy },
+              { label: 'Save a copy…', glyph: <Download size={14} />, onSelect: saveCopy },
               /* Media a connector made, or a link previewed: where it came from, kept usable. */
               ...(target.sourceUrl
                 ? [
                     {
-                      label: 'Open in Your Browser',
+                      label: 'Open in your browser',
                       glyph: <ArrowOut size={14} />,
                       onSelect: () =>
                         void openUrl(target.sourceUrl!).catch((err: unknown) =>
@@ -539,7 +528,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
                   ]
                 : []),
               {
-                label: 'Open in Its Own App',
+                label: 'Open in its own app',
                 glyph: <ArrowOut size={14} />,
                 onSelect: () =>
                   void openArtifactExternally(target.sha256, target.name).catch((err: unknown) =>
@@ -568,7 +557,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
         <div className="canvas__why" role="note" aria-label="Why this style">
           {why.length === 0 ? (
             <p>
-              No kept taste shaped this. Suggestions from your edits and thumbs appear on {bot?.name ?? 'the agent'}’s profile under
+              No kept taste shaped this. Suggestions from your edits appear on {bot?.name ?? 'the agent'}’s profile under
               Taste; one you keep applies to everything made after it.
             </p>
           ) : (
@@ -810,7 +799,7 @@ export function FileTab({ target, focus }: { target: ViewerTarget; focus: boolea
             {/* Not on media a connector made: a "revision" there is a new generation, asked for in the conversation, never a redraw. */}
             {id && detail && !target.sourceUrl ? (
               <button type="button" className="btn btn--primary btn--sm" onClick={() => setAsking(true)}>
-                <Speech size={13} /> Ask for a Change
+                <Speech size={13} /> Ask for a change
               </button>
             ) : null}
           </>

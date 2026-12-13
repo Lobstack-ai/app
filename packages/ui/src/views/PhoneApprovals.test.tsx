@@ -6,7 +6,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { ApprovalCard } from '../components/ApprovalCard.js';
-import { PhoneTab } from './PhoneApprovals.js';
+import { PhoneTab, TelegramApprovals } from './PhoneApprovals.js';
 
 /*
  * Settings › Phone approvals, and what a card says about a phone. The daemon
@@ -50,7 +50,8 @@ describe('Settings › Phone approvals', () => {
     expect(html).toContain('lobstack.ai carries it and can’t read it');
     expect(html).not.toMatch(/sealed|window/i);
     expect(html).toContain('Phone approvals');
-    expect(html).toContain('This computer');
+    // This computer is in the device list above it now (Settings › Devices).
+    expect(html).toContain('id="sx-phone"');
     expect(html).not.toContain('won’t buzz yet');
     expect(html).toContain('Payments show on the phone, but you approve them here.');
     expect(html).toContain('Scheduled runs never ask your phone.');
@@ -129,11 +130,28 @@ describe('Settings › Phone approvals', () => {
   });
 });
 
-describe('Settings › Phone approvals › Telegram', () => {
+describe('Settings › Devices › Telegram: one row that points at Apps & Skills', () => {
   const tg = { bot: null, chat: null, pairing: null, problem: null };
 
-  it('sits next to the phone app and asks for a bot token, even before Log In with Lobstack', () => {
-    const html = render(<PhoneTab />, { ...base, available: false, reason: 'Log In with Lobstack first, in Settings › AI Account.', telegram: tg });
+  it('says whether a chat answers, never asks for a token, and links to Apps & Skills', () => {
+    const html = render(<PhoneTab />, { ...base, telegram: tg });
+    expect(html).toContain('Set up in Apps &amp; Skills');
+    expect(html).not.toContain('type="password"');
+    expect(html).not.toContain('BotFather');
+    const paired = render(<PhoneTab />, { ...base, telegram: { ...tg, bot: '@lob_bot', chat: { name: 'Ops', person: '@dan', pairedAt: '2026-10-13T09:00:00.000Z' } } });
+    expect(paired).toContain('Answers in Ops, by @dan');
+    const wrong = render(<PhoneTab />, { ...base, telegram: { ...tg, problem: 'Telegram refused the bot token.' } });
+    expect(wrong).toContain('Telegram refused the bot token.');
+    // A daemon without Telegram approvals: no row at all.
+    expect(render(<PhoneTab />, base)).not.toContain('Set up in Apps');
+  });
+});
+
+describe('Telegram approvals setup (shown in Apps & Skills)', () => {
+  const tg = { bot: null, chat: null, pairing: null, problem: null };
+
+  it('asks for a bot token, even before Log In with Lobstack', () => {
+    const html = render(<TelegramApprovals telegram={tg} />, { ...base, available: false, reason: 'Log In with Lobstack first.', telegram: tg });
     expect(html).toContain('Telegram</h3>');
     expect(html).toContain('type="password"');
     expect(html).toContain('From @BotFather: send /newbot');
@@ -141,12 +159,10 @@ describe('Settings › Phone approvals › Telegram', () => {
     expect(html).toContain('Only the person who pairs the chat can answer.');
     expect(html).toContain('Payments show in Telegram, but you approve them here.');
     expect(html).not.toMatch(/sealed|window/i);
-    // A daemon without Telegram approvals: no section at all.
-    expect(render(<PhoneTab />, base)).not.toContain('Telegram</h3>');
   });
 
   it('shows the code to send the bot, with the link that carries it', () => {
-    const html = render(<PhoneTab />, {
+    const html = render(<TelegramApprovals telegram={{ ...tg, bot: '@lob_bot', pairing: { code: 'K7F2QD9M', link: 'https://t.me/lob_bot?start=K7F2QD9M', expiresAt: new Date(Date.now() + 9 * 60_000 + 30_000).toISOString() } }} />, {
       ...base,
       telegram: { ...tg, bot: '@lob_bot', pairing: { code: 'K7F2QD9M', link: 'https://t.me/lob_bot?start=K7F2QD9M', expiresAt: new Date(Date.now() + 9 * 60_000 + 30_000).toISOString() } },
     });
@@ -159,7 +175,7 @@ describe('Settings › Phone approvals › Telegram', () => {
   });
 
   it('shows the paired chat and who answers, never the token', () => {
-    const html = render(<PhoneTab />, {
+    const html = render(<TelegramApprovals telegram={{ ...tg, bot: '@lob_bot', chat: { name: 'Ops', person: '@dan', pairedAt: '2026-10-13T09:00:00.000Z' } }} />, {
       ...base,
       telegram: { ...tg, bot: '@lob_bot', chat: { name: 'Ops', person: '@dan', pairedAt: '2026-10-13T09:00:00.000Z' } },
     });
@@ -170,7 +186,7 @@ describe('Settings › Phone approvals › Telegram', () => {
   });
 
   it('says what went wrong in plain words', () => {
-    const html = render(<PhoneTab />, { ...base, telegram: { ...tg, problem: 'Telegram refused the bot token. Check it with @BotFather.' } });
+    const html = render(<TelegramApprovals telegram={{ ...tg, problem: 'Telegram refused the bot token. Check it with @BotFather.' }} />, base);
     expect(html).toContain('Telegram refused the bot token.');
   });
 });

@@ -4,7 +4,6 @@ import { isSharedAdmin } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { ROLE_MEANS, ROLE_WORD, sharingStatus } from '../lib/sharing.js';
 import { Alert, Check, Refresh, Spinner } from '../components/Icon.js';
-import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { Select } from '../components/Select.js';
 import { Group, Pill, Row } from './settings/ui.js';
 import '../components/sharedui.css';
@@ -24,12 +23,12 @@ export function SharedSection(): JSX.Element {
 
   if (!view.signedIn && !view.shared) {
     return (
-      <Group label="Your team" note="Sharing needs Log In with Lobstack.">
+      <Group label="Your team" note="Sharing needs Log In with Lobstack. Your account is in General.">
         <Row
           name="Share with your team"
           hint="The same agents, skills and schedules, kept in step; conversations stay on each computer"
+          control={<Pill onClick={() => actions.store.openSettings('general')}>Go to General</Pill>}
         />
-        <LobstackSignIn variant="row" />
       </Group>
     );
   }

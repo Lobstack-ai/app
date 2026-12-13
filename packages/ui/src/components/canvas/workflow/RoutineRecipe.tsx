@@ -1,6 +1,7 @@
 import type { Bot, Channel, Routine, WorkflowStep } from '@harness/core';
 import { useAppState } from '../../../state/app.js';
 import { botById, channelById } from '../../../state/store.js';
+import { displayChannelName } from '../../../lib/channel.js';
 import { cronFromDraft, localTimeZone, type ScheduleDraft } from '../../../lib/cron.js';
 import { useSlidingIndicator } from '../../../lib/indicator.js';
 import { ScheduleBuilder } from '../../ScheduleBuilder.js';
@@ -172,7 +173,7 @@ export function RoutineRecipe({
               onChange={(v) => setDraft({ postChannelId: v || null })}
               options={[
                 { value: '', label: `${bot?.name ?? 'The agent'}’s direct messages` },
-                ...postChannels(state.channels, d.botId, d.postChannelId).map((c) => ({ value: c.id, label: `#${c.name.replace(/^#/, '')}` })),
+                ...postChannels(state.channels, d.botId, d.postChannelId).map((c) => ({ value: c.id, label: displayChannelName(c.name) })),
               ]}
             />
           ) : (

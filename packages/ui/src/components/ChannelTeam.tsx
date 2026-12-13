@@ -5,6 +5,7 @@ import { botById } from '../state/store.js';
 import { channelLead, memberStatus, quotedTitle, stripMembers, type MemberStatus } from '../lib/channelTeam.js';
 import { formatRelative, roleLine } from '../lib/format.js';
 import { displayChannelName } from '../lib/channel.js';
+import { crewCount, crewLine } from '../lib/crew.js';
 import { ApprovalCard } from './ApprovalCard.js';
 import { BotSigil } from './Sigil.js';
 import { ArrowOut, ArrowUp, Inbox } from './Icon.js';
@@ -218,9 +219,10 @@ const TONE_WORDS: Record<MemberStatus['tone'], string> = { working: 'working', w
 
 /**
  * Who is on the team, live, where the one agent the conversation was opened
- * with used to be (step 7): an avatar per member with a pip -- working,
- * needs you, ready -- for this channel, and a small card on click saying what
- * it is doing and where. Then "Waiting on you (N)" when anything is (step 8).
+ * with used to be (step 7): the crew's Lob faces, each in its state for this
+ * team (the face moves; no online dots), and one sentence saying who is
+ * working and who is waiting on you. A face opens a small card saying what it
+ * is doing and where. Then "Waiting on you (N)" when anything is (step 8).
  */
 export function ChannelTeamBar({ channelId }: { channelId: Id }): JSX.Element | null {
   const overview = useChannelOverview(channelId);
@@ -253,6 +255,12 @@ export function ChannelTeamBarView({
   }, [thread]);
   const n = overview.waiting.length;
   if (overview.members.length === 0) return null;
+  const statuses = overview.members.map((m) => ({ m, s: memberStatus(m, waitingThreadOf(overview.waiting, m.botId)) }));
+  const working = statuses.filter((x) => x.s.tone === 'working').map((x) => botById(state, x.m.botId)?.name ?? 'An agent');
+  const waiting = statuses.filter((x) => x.s.tone === 'waiting').map((x) => botById(state, x.m.botId)?.name ?? 'An agent');
+  /* Short in the bar ("2 working · 1 waiting on you"); the names on hover and to a screen reader. */
+  const now = crewCount(working.length, waiting.length);
+  const said = crewLine(working, waiting);
 
   const memberCard = (botId: Id): JSX.Element | null => {
     const member = overview.members.find((m) => m.botId === botId);
@@ -276,8 +284,13 @@ export function ChannelTeamBarView({
                 title={`${bot?.name ?? 'An agent'} · ${s.headline}`}
                 onClick={() => setOpen((o) => (o === m.botId ? null : m.botId))}
               >
-                <BotSigil id={m.botId} name={bot?.name} size={22} />
-                <span className={`team-pip team-pip--${s.tone}`} aria-hidden="true" />
+                <BotSigil
+                  id={m.botId}
+                  name={bot?.name}
+                  size={22}
+                  state={s.tone === 'working' ? 'working' : s.tone === 'waiting' ? 'waiting' : null}
+                  className="sigil--told"
+                />
               </button>
             </li>
           );
@@ -296,6 +309,9 @@ export function ChannelTeamBarView({
           </li>
         ) : null}
       </ul>
+      <span className={`team-bar__now${n > 0 ? ' is-waiting' : ''}`} role="status" title={said} aria-label={said}>
+        {now}
+      </span>
       {n > 0 ? (
         <button
           type="button"

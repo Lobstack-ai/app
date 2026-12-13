@@ -48,10 +48,24 @@ export function navBandFor(width: number): NavBand {
   return 'wide';
 }
 
-/** A place in the rail: what the panel beside it shows. */
-export type NavDest = 'home' | 'approvals' | 'agents' | 'teams' | 'library' | 'automations' | 'activity' | 'apps';
+/** A place in the rail. */
+export type NavDest = 'home' | 'approvals' | 'agents' | 'teams' | 'library' | 'automations' | 'spend' | 'apps';
 
-export const NAV_DESTS: readonly NavDest[] = ['home', 'approvals', 'agents', 'teams', 'library', 'automations', 'activity', 'apps'];
+export const NAV_DESTS: readonly NavDest[] = ['home', 'approvals', 'agents', 'teams', 'library', 'automations', 'spend', 'apps'];
+
+/**
+ * The places with a panel beside the rail. Only where it adds something the
+ * page does not already show: the agents, the teams, and Home's recent
+ * conversations. Everywhere else the panel repeated the page -- the Library's
+ * collections were its tabs, Apps' categories its chips, Automations' schedules
+ * its own list, Approvals' agents the same nine as Home's -- so those rooms are
+ * the rail and the page alone (2026-12 sweep, P0-1).
+ */
+export const PANEL_DESTS: readonly NavDest[] = ['home', 'agents', 'teams'];
+
+export function hasPanel(dest: NavDest): boolean {
+  return PANEL_DESTS.includes(dest);
+}
 
 export const PANEL_MIN = 200;
 export const PANEL_MAX = 360;
@@ -254,9 +268,9 @@ export class RailState {
     this.#set({ dest });
   }
 
-  /** The panel over the page while collapsed. Null closes it. */
+  /** The panel over the page while collapsed. Null closes it. A place with no panel has nothing to peek. */
   peekAt(dest: NavDest | null): void {
-    if (dest && !this.#snap.collapsed) return;
+    if (dest && (!this.#snap.collapsed || !hasPanel(dest))) return;
     this.#set(dest ? { peek: dest, dest } : { peek: null });
   }
 }
@@ -277,7 +291,7 @@ export function useRail(): RailSnapshot {
 
 /** The panel is on screen, pushed or peeking, showing `dest`. */
 export function panelShows(snap: RailSnapshot, dest: NavDest): boolean {
-  if (snap.band === 'phone') return false;
+  if (snap.band === 'phone' || !hasPanel(dest)) return false;
   return snap.dest === dest && (!snap.collapsed || snap.peek === dest);
 }
 
@@ -291,6 +305,7 @@ export function destForView(kind: string, inTeam: boolean): NavDest | null {
     case 'approvals':
       return 'approvals';
     case 'library':
+    case 'tables':
       return 'library';
     case 'routines':
     case 'triggers':
@@ -300,8 +315,11 @@ export function destForView(kind: string, inTeam: boolean): NavDest | null {
     case 'jobs':
     case 'spend':
     case 'performance':
-    case 'tables':
-      return 'activity';
+      return 'spend';
+    case 'agents':
+      return 'agents';
+    case 'teams':
+      return 'teams';
     case 'apps':
     case 'connectors':
     case 'skills':
@@ -320,12 +338,12 @@ export function destForView(kind: string, inTeam: boolean): NavDest | null {
 
 /**
  * The panel after going somewhere. It follows the page -- except that a
- * conversation opened from Home or Approvals keeps that panel, so the list
- * you came from stays where it was.
+ * conversation opened from Home keeps Home's recent list, so the list you
+ * came from stays where it was.
  */
 export function nextDest(current: NavDest, kind: string, inTeam: boolean): NavDest {
   const to = destForView(kind, inTeam);
   if (!to) return current;
-  if (kind === 'thread' && (current === 'home' || current === 'approvals')) return current;
+  if (kind === 'thread' && current === 'home') return current;
   return to;
 }

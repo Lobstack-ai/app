@@ -10,7 +10,6 @@ import { Rail } from './Rail.js';
 import { railState } from '../lib/railState.js';
 import { TopBar, TopBarProvider } from './TopBar.js';
 import { AdvancedSection } from '../views/Settings.js';
-import { roomLabel } from '../lib/sections.js';
 
 /**
  * What simple mode hides, and that advanced mode hides none of it: the same
@@ -50,8 +49,8 @@ describe('the rail', () => {
     expect(html).not.toContain('Connect Apps');
     expect(html).not.toContain('rail-apps');
     expect(html).not.toContain('>Tools<');
-    // Automations, Activity and Settings stay.
-    for (const label of ['Automations', 'Activity', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
+    // Automations, Spend and Settings stay.
+    for (const label of ['Automations', 'Spend', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
   });
 
   /* A channel is a team with a home (agent channels, step 6): the ones you have are one click away, and the "+" starts another. */
@@ -59,7 +58,7 @@ describe('the rail', () => {
     railState.choose('teams');
     const html = render(<Rail />, true);
     expect(html).toContain('>Teams<');
-    expect(html).toContain('>eng<');
+    expect(html).toContain('>Eng<');
     expect(html).toContain('aria-label="Start a team"');
     expect(html).not.toContain('No teams yet');
   });
@@ -74,16 +73,18 @@ describe('the rail', () => {
 });
 
 describe('the top bar', () => {
-  it('has no Terminal or Canvas button in simple mode, and both in advanced', () => {
+  it('has the Terminal only in advanced, and the Workbench only once something is on it', () => {
     const bar = (
       <TopBarProvider>
         <TopBar />
       </TopBarProvider>
     );
     expect(render(bar, true)).not.toContain('Terminal');
-    expect(render(bar, true)).not.toContain('Canvas');
     expect(render(bar, false)).toContain('Terminal');
-    expect(render(bar, false)).toContain('Canvas');
+    // Nothing open: no Workbench button in either mode (it opened "Nothing open yet").
+    expect(render(bar, true)).not.toContain('Workbench');
+    expect(render(bar, false)).not.toContain('Workbench');
+    expect(render(bar, false)).not.toContain('Canvas');
   });
 });
 
@@ -92,13 +93,5 @@ describe('Settings → Show advanced', () => {
     expect(render(<AdvancedSection />, true)).toContain('aria-checked="false"');
     expect(render(<AdvancedSection />, false)).toContain('aria-checked="true"');
     expect(render(<AdvancedSection />, true)).toContain('Show advanced');
-  });
-});
-
-describe('rooms keep their names in simple mode', () => {
-  it('relabels only Runs, which in Simple is the timeline of what got done (UX 15)', () => {
-    expect(roomLabel('automations', 'Automations', true)).toBe('Automations');
-    expect(roomLabel('runs', 'Runs', true)).toBe('What got done');
-    expect(roomLabel('runs', 'Runs', false)).toBe('Runs');
   });
 });

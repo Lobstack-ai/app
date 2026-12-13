@@ -1156,7 +1156,7 @@ function GenericApprovalCard({
                 className="btn btn--yes btn--tall"
                 disabled={deciding || refusal !== null}
                 onClick={() => decide('approve_once')}
-                title="Save it switched off. Turn it on from the Events page when you are ready."
+                title="Save it switched off. Turn it on from Automations when you are ready."
               >
                 {deciding ? <Spinner /> : <Check />}
                 {deciding ? 'Deciding…' : 'Approve, leave it off'}

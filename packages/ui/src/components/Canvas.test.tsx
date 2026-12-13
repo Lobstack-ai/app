@@ -87,7 +87,7 @@ describe('the canvas', () => {
     expect(html).toMatch(/aria-selected="true"[^>]*>.*Ledger’s browser/);
     expect(html.match(/<aside/g)).toHaveLength(1);
     expect(html).not.toContain('class="canvas lbr');
-    expect(html).toContain('aria-label="Close the canvas"');
+    expect(html).toContain('aria-label="Close the workbench"');
   });
 
   it('decides what a bot’s new file does: a revision replaces its tab; a post on screen is gathered', () => {

@@ -26,7 +26,7 @@ describe('a routine’s recipe', () => {
   it('reads as when, who, does, asks before, posts to, if missed', async () => {
     const { wrap } = await setup();
     const out = text(wrap(<AutomationTab kind="routine" id="rtn_standup" />));
-    const order = ['WHEN', 'Every day at 08:45', 'WHO', 'Repo Watcher', 'DOES', 'Read what merged', 'ASKS BEFORE', 'Asks before it changes anything', 'POSTS TO', '#eng', 'IF MISSED', 'Skips what it missed'];
+    const order = ['WHEN', 'Every day at 08:45', 'WHO', 'Repo Watcher', 'DOES', 'Read what merged', 'ASKS BEFORE', 'Asks before it changes anything', 'POSTS TO', 'Eng', 'IF MISSED', 'Skips what it missed'];
     let at = -1;
     for (const want of order) {
       const i = out.toUpperCase().indexOf(want.toUpperCase(), at + 1);
@@ -66,7 +66,7 @@ describe('a trigger’s recipe', () => {
     expect(out).toContain('Only when headers.x-lobstack-event');
     expect(out).toContain('Nobody is watching, so it only reads and reports');
     expect(out).toContain('At most 6 a minute and 100 a day.');
-    expect(out).toContain('#ops');
+    expect(out).toContain('Ops');
     expect(out).toContain('Test');
     expect(out).not.toContain('IF MISSED');
     expect(out).not.toContain('Run now');

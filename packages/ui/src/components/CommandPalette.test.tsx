@@ -12,14 +12,16 @@ async function setup(): Promise<{ store: Store; actions: Actions; history: NavHi
   const store = new Store();
   const actions = new Actions(store, new FixtureTransport());
   await actions.boot();
+  // The fixtures start in Simple now; these lists are Advanced's.
+  store.set({ simple: false });
   return { store, actions, history: new NavHistory() };
 }
 
 const wide = { band: 'wide' as const, collapsed: false };
 
 describe('the palette', () => {
-  /* Triggers was reachable only through the rail's fold. */
-  it('lists Events, with the rest of the views', async () => {
+  /* The merged rooms are one entry each; their old names still find them (keywords). */
+  it('lists every place the rail has, once', async () => {
     const { store, actions, history } = await setup();
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, '');
     const goTo = groups.find((g) => g.heading === 'Go to')!.entries.map((e) => e.label);
@@ -27,14 +29,12 @@ describe('the palette', () => {
       'Home',
       'Library',
       'Approvals',
-      'Schedules',
-      'Events',
+      'Agents',
+      'Teams',
+      'Automations',
       'Apps & Skills',
       'Tables',
-      'Runs',
       'Spend',
-      'Performance',
-      'Background tasks',
       'Settings',
     ]);
   });
@@ -56,13 +56,13 @@ describe('the palette', () => {
       'Show simple',
       'Toggle terminal',
       'New terminal',
-      'Toggle canvas',
+      'Show or hide the workbench',
       // Not in a conversation, so every repository that can be read.
       'Open code: api-gateway',
       'Collapse sidebar',
     ]);
     expect(doable.find((e) => e.label === 'Collapse sidebar')!.kbd).toBe('rail');
-    expect(doable.find((e) => e.label === 'Toggle canvas')!.kbd).toBe('canvas');
+    expect(doable.find((e) => e.label === 'Show or hide the workbench')!.kbd).toBe('canvas');
     const views = groups.find((g) => g.heading === 'Go to')!.entries;
     expect(views.find((e) => e.label === 'Home')!.kbd).toBe('home');
     expect(views.find((e) => e.label === 'Approvals')!.kbd).toBe('approvals');
@@ -104,7 +104,8 @@ describe('the palette', () => {
     store.setView({ kind: 'home' });
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'even');
     expect(groups.map((g) => g.heading)).toEqual(['Go to']);
-    expect(groups[0]!.entries.map((e) => e.label)).toEqual(['Events']);
+    // "Events" is a word that still finds Automations.
+    expect(groups[0]!.entries.map((e) => e.label)).toEqual(['Automations']);
   });
 });
 
@@ -204,7 +205,11 @@ describe('the command bar (UX 23)', () => {
     const msg = paletteGroups(store.getSnapshot(), actions, history, wide, 'message ledger');
     expect(first(msg)).toBe('Message Ledger');
     store.set({ simple: true });
-    expect(first(paletteGroups(store.getSnapshot(), actions, history, wide, 'advanced'))).toBe('Show advanced');
+    expect(first(paletteGroups(store.getSnapshot(), actions, history, wide, 'show advanced'))).toBe('Show advanced');
+    // Settings has a part called Advanced too, and both are offered.
+    expect(labels(paletteGroups(store.getSnapshot(), actions, history, wide, 'advanced'))).toEqual(
+      expect.arrayContaining(['Show advanced', 'Settings › Advanced']),
+    );
     await actions.refreshCatalog();
     const s = store.getSnapshot();
     const free = s.catalog.find((e) => !e.legacy && !e.builtIn && e.status !== 'requested' && !s.connectors.some((c) => c.kind === e.kind));

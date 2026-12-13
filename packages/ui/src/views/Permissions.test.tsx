@@ -13,8 +13,8 @@ async function fixture() {
 }
 
 describe('Settings → Permissions', () => {
-  it('is a part of Settings, named in Title Case', () => {
-    expect(SETTINGS_SECTIONS.find((t) => t.id === 'permissions')?.label).toBe('Permissions');
+  it('is a part of Settings, named for what it answers', () => {
+    expect(SETTINGS_SECTIONS.find((t) => t.id === 'permissions')?.label).toBe('What agents can do');
   });
 
   it('agents by connectors, with each agent’s preset, rules and cap', async () => {

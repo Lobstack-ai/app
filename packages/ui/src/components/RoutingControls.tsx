@@ -209,7 +209,7 @@ export function RoutingLimits({
           US model companies only.{' '}
           {exactEngine
             ? 'Checked before each call: a model from a company that is off is never asked.'
-            : 'The Gateway can’t be told this yet and may answer a simple message with another company’s model. The app checks each reply and says so under it.'}
+            : 'Lobstack can’t be told this yet and may answer a simple message with another company’s model. The app checks each reply and says so under it.'}
         </p>
       </fieldset>
 
@@ -326,7 +326,7 @@ export function RoutingLimits({
             ) : null}
             <p className="hint">
               {c.maxCallUsd
-                ? `Worked out before each call from ${engine === 'lobstack' ? 'the Gateway’s' : 'the'} published prices: what is being sent, plus the longest reply allowed.${engine === 'lobstack' ? ' The Gateway can’t be told a limit yet, so the app enforces it.' : ''}`
+                ? `Worked out before each call from ${engine === 'lobstack' ? 'Lobstack’s' : 'the'} published prices: what is being sent, plus the longest reply allowed.${engine === 'lobstack' ? ' Lobstack can’t be told a limit yet, so the app enforces it.' : ''}`
                 : inherited?.maxCallUsd
                   ? '0 keeps the workspace’s limit.'
                   : '0 is no limit.'}

@@ -1,13 +1,33 @@
-import type { CSSProperties } from 'react';
-import { describeSaving, isOutsideAgentModel, OWN_ACCOUNT_COST } from '@harness/core';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { describeSaving, isOutsideAgentModel, OWN_ACCOUNT_COST, type Id, type WorkspacePerformance } from '@harness/core';
 import type { SavingDescription, SpendSummary } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
 import { presenceFor } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { formatCents, formatTokens, modelName } from '../lib/format.js';
 import { Coins } from '../components/Icon.js';
 import { EmptyState } from '../components/EmptyState.js';
+import { Collapsible } from '../components/Collapsible.js';
+import { PerformanceView } from '../components/Performance.js';
+import { AgentsTable } from './AgentsTable.js';
+import { RunList } from './Runs.js';
+import '../components/performance.css';
 import './views.css';
+
+/*
+ * SPEND: what your agents did, and what it cost.
+ *
+ * One page where there were four (2026-12 sweep, P0-3). Runs repeated Spend's
+ * split by client; Spend had By agent and, further down, Budgets -- the same
+ * agents twice; Performance had the same costs again as medians; Background
+ * tasks repeated Approvals. So, top to bottom:
+ *
+ *   1. the month's total, and what that figure is (metered or estimated);
+ *   2. each agent: what it spent against its cap, one row, opening the cap;
+ *   3. every run, filterable, with Export CSV (the invoicing list);
+ *   4. Details, folded and only with Show advanced: by model, tokens, savings,
+ *      performance (medians, denials). Nothing was deleted; it is one fold away.
+ */
 
 /* ------------------------------------------------------------------ */
 /* Bars                                                                */
@@ -205,64 +225,166 @@ function caveatOf(spend: SpendSummary): { short: string; long: string } {
 }
 
 /* ------------------------------------------------------------------ */
-/* Budgets                                                             */
+/* Each agent: what it spent, against its cap                           */
 /* ------------------------------------------------------------------ */
 
 /**
- * The actionable half of this screen.
- *
- * Spend that has already happened is history; a cap is the only thing on this
- * page that changes what happens next. A bot over its cap is paused -- it has
- * stopped, and it says so here rather than being quietly absent from your
- * threads.
+ * The actionable half of this screen, and By agent with it (they listed the
+ * same agents twice). Spend that has already happened is history; a cap is
+ * the only thing here that changes what happens next. An agent over its cap is
+ * paused -- it has stopped, and it says so here.
  */
-function Budgets(): JSX.Element {
+function EachAgent({ spend }: { spend: SpendSummary | null }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const [all, setAll] = useState(false);
   const bots = state.bots.filter((b) => !b.archived);
+  const runsOf = new Map((spend?.byBot ?? []).map((b) => [b.botId, b.runs]));
 
   if (bots.length === 0) return <p className="empty__note">No agents yet.</p>;
 
+  // The busiest first: the one a person came here to check is usually at the top.
+  const sorted = [...bots].sort((a, b) => presenceFor(state, b.id).spendMtdUsd - presenceFor(state, a.id).spendMtdUsd);
+  /* The ones that spent something, or are paused, first; the idle rest one press away. */
+  const busy = sorted.filter((b) => presenceFor(state, b.id).spendMtdUsd > 0 || presenceFor(state, b.id).budgetPaused);
+  const quiet = sorted.length - busy.length;
+  const shown = all || busy.length === 0 ? sorted : busy;
   return (
+    <>
     <ul className="budgets">
-      {bots.map((bot) => {
+      {shown.map((bot) => {
         const p = presenceFor(state, bot.id);
         const capped = bot.budgetUsd > 0;
         const pct = capped ? Math.min(100, (p.spendMtdUsd / bot.budgetUsd) * 100) : 0;
         const near = capped && pct >= 80;
+        const runs = runsOf.get(bot.id) ?? 0;
         return (
           <li key={bot.id} className="budget" style={botHueStyle(bot.id)}>
             <button
               type="button"
               className="budget__hit"
               onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}
-              aria-label={`Set ${bot.name}'s monthly cap`}
+              aria-label={`${bot.name}: ${formatCents(p.spendMtdUsd)} this month. Change its monthly cap`}
             >
               <span className="budget__name">{bot.name}</span>
-              {p.budgetPaused ? <span className="chip chip--bad">paused</span> : null}
-              <span className="budget__figures">
-                {capped
-                  ? `${formatCents(p.spendMtdUsd)} of ${formatCents(bot.budgetUsd)}`
-                  : `${formatCents(p.spendMtdUsd)} — no cap`}
-              </span>
+              {p.budgetPaused ? <span className="chip chip--bad">paused</span> : <span className="budget__runs">{runs === 1 ? '1 run' : `${runs} runs`}</span>}
               {capped ? (
                 <span className="budget__track">
                   <span
-                    className={`budget__fill${
-                      p.budgetPaused ? ' is-over' : near ? ' is-near' : ''
-                    }`}
+                    className={`budget__fill${p.budgetPaused ? ' is-over' : near ? ' is-near' : ''}`}
                     style={{ width: `${Math.max(1.5, pct)}%` }}
                   />
                 </span>
               ) : (
                 <span className="budget__track budget__track--none" />
               )}
+              <span className="budget__figures">
+                {capped ? `${formatCents(p.spendMtdUsd)} of ${formatCents(bot.budgetUsd)}` : formatCents(p.spendMtdUsd)}
+              </span>
               <span className="budget__pct">{capped ? `${Math.round(pct)}%` : 'Set a cap'}</span>
             </button>
           </li>
         );
       })}
     </ul>
+    {quiet > 0 && busy.length > 0 ? (
+      <button type="button" className="linkish budgets__more" onClick={() => setAll((v) => !v)} aria-expanded={all}>
+        {all ? 'Show only the agents that spent something' : `${quiet} more with nothing spent this month`}
+      </button>
+    ) : null}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Details (Show advanced): by model, tokens, savings, performance      */
+/* ------------------------------------------------------------------ */
+
+function usePerformance(): WorkspacePerformance | null {
+  const actions = useActions();
+  const [perf, setPerf] = useState<WorkspacePerformance | null>(null);
+  const reload = useCallback(() => {
+    void actions.ask('metrics.workspace', {}).then((p) => p && setPerf(p));
+  }, [actions]);
+  useEffect(() => {
+    reload();
+    const offRun = actions.listen('run.updated', (p) => {
+      if (p.run.endedAt) reload();
+    });
+    const offApproval = actions.listen('approval.resolved', () => reload());
+    return () => {
+      offRun();
+      offApproval();
+    };
+  }, [actions, reload]);
+  return perf;
+}
+
+function Details({ spend }: { spend: SpendSummary }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const perf = usePerformance();
+  const side = spend.bySource.filter((s) => s.source !== 'turn' && s.requests > 0);
+  const nameOf = (botId: Id): string => state.bots.find((b) => b.id === botId)?.name ?? 'A deleted agent';
+  return (
+    <Collapsible label="Details" summary="by model, tokens, savings and how each agent performs" className="spend__details">
+      {spend.byModel.length > 0 ? (
+        <section className="block">
+          <h2 className="sect-title block__title">By model</h2>
+          <Bars
+            total={spend.totalUsd}
+            rows={spend.byModel.map((m) => ({
+              key: m.model,
+              label: modelName(state.models, m.model),
+              usd: m.usd,
+              note: `${m.requests} request${m.requests === 1 ? '' : 's'}`,
+              ...(ownAccountRow(m.model, m.usd) ? { usdText: OWN_ACCOUNT_COST } : {}),
+            }))}
+          />
+          {side.length > 0 ? (
+            <p className="hint spend__side">
+              Includes the app's own model calls for these agents:{' '}
+              {side
+                .map((s) => `${SOURCE_LABEL[s.source]}, ${s.requests} request${s.requests === 1 ? '' : 's'} (${formatCents(s.usd)})`)
+                .join('; ')}
+              .
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {spend.byModel.length > 0 ? (
+        <section className="block">
+          <h2 className="sect-title block__title">Tokens</h2>
+          <Tokens spend={spend} />
+          {spend.incompleteRequests > 0 ? (
+            <p className="hint spend__side">
+              {spend.incompleteRequests} request{spend.incompleteRequests === 1 ? '' : 's'} stopped part-way (an error,
+              or stopped by you) and {spend.incompleteRequests === 1 ? 'is' : 'are'} counted anyway: the vendor bills what
+              it had already read.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      <Savings rows={spend.savings} />
+
+      {perf ? (
+        <>
+          {perf.agents.length > 0 ? (
+            <section className="block">
+              <h2 className="sect-title block__title">How each agent performs</h2>
+              <p className="hint">The last eight weeks.</p>
+              <AgentsTable perf={perf} nameOf={nameOf} onOpen={(botId) => actions.setDrawer({ kind: 'bot', botId, focus: 'performance' })} />
+            </section>
+          ) : null}
+          <section className="block">
+            <h2 className="sect-title block__title">All agents, week by week</h2>
+            <PerformanceView perf={perf} who="your agents" botName={nameOf} onOpenRun={(runId) => actions.setView({ kind: 'run', runId })} />
+          </section>
+        </>
+      ) : null}
+    </Collapsible>
   );
 }
 
@@ -272,134 +394,62 @@ function Budgets(): JSX.Element {
 
 export function Spend(): JSX.Element {
   const state = useAppState();
-  const actions = useActions();
+  const simple = useSimple();
   const spend = state.spend;
+  const view = state.view;
+  const client = view.kind === 'spend' ? view.client : undefined;
+  const botId = view.kind === 'spend' ? view.botId : undefined;
 
-  if (!spend) {
-    return (
-      <div className="page">
-        <header className="page__head">
-          <h1 className="page__title">Spend</h1>
-        </header>
-        <div className="page__body">
-          <p className="empty__note">Adding it up…</p>
-        </div>
-      </div>
-    );
-  }
-
-  const month = new Date(spend.monthStart).toLocaleDateString(undefined, {
-    month: 'long',
-    year: 'numeric',
-  });
-  const nothing = spend.totalUsd <= 0 && spend.byBot.length === 0 && spend.requests === 0;
-  const caveat = caveatOf(spend);
-  const side = spend.bySource.filter((s) => s.source !== 'turn' && s.requests > 0);
+  const month = spend
+    ? new Date(spend.monthStart).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+    : null;
+  const nothing = spend ? spend.totalUsd <= 0 && spend.byBot.length === 0 && spend.requests === 0 : false;
+  const caveat = spend ? caveatOf(spend) : null;
 
   return (
     <div className="page">
       <header className="page__head">
         <h1 className="page__title">Spend</h1>
-        <p className="page__sub">{month}, month to date.</p>
+        <p className="page__sub">
+          {month ? `What your agents did in ${month}, and what it cost.` : 'What your agents did, and what it cost.'}
+        </p>
       </header>
 
       <div className="page__body">
-        {nothing ? (
-          <>
-            <EmptyState
-              tight
-              glyph={<Coins />}
-              title="Nothing spent yet."
-              note="Every run is priced from the published per-token rates as it happens, and totals appear here broken down by agent and by model. Until an agent has actually done something, there is nothing to add up."
-            />
-            <Savings rows={spend.savings} />
-
-            <section className="block">
-              <h2 className="sect-title block__title">Budgets</h2>
-              <p className="empty__note budgets__lead">
-                A cap is worth setting before the first run rather than after a surprise. An agent that
-                reaches its cap pauses instead of spending more.
-              </p>
-              <Budgets />
-            </section>
-          </>
+        {!spend ? (
+          <p className="empty__note">Adding it up…</p>
+        ) : nothing ? (
+          <EmptyState
+            tight
+            glyph={<Coins />}
+            title="Nothing spent yet."
+            note="Every run is priced as it happens, and lands here with its agent and what it cost. A cap is worth setting before the first run: an agent that reaches its cap pauses instead of spending more."
+          />
         ) : (
-          <>
-            <section className="total">
-              <span className="total__usd">{formatCents(spend.totalUsd)}</span>
-              <span className="total__caveat">
-                {spend.requests} request{spend.requests === 1 ? '' : 's'}
-              </span>
-              <span className="total__caveat">{caveat.short}</span>
-            </section>
-
-            <section className="block">
-              <h2 className="sect-title block__title">By agent</h2>
-              <Bars
-                total={spend.totalUsd}
-                rows={spend.byBot.map((b) => ({
-                  key: b.botId,
-                  label: b.botName,
-                  usd: b.usd,
-                  note: `${b.runs} run${b.runs === 1 ? '' : 's'} · ${b.requests} request${b.requests === 1 ? '' : 's'}`,
-                  hue: botHueStyle(b.botId),
-                  openLabel: `Open ${b.botName}'s budget`,
-                  onOpen: () =>
-                    actions.setDrawer({ kind: 'bot', botId: b.botId, focus: 'budget' }),
-                }))}
-              />
-              {side.length > 0 ? (
-                <p className="hint spend__side">
-                  Includes the app's own model calls for these agents:{' '}
-                  {side
-                    .map((s) => `${SOURCE_LABEL[s.source]}, ${s.requests} request${s.requests === 1 ? '' : 's'} (${formatCents(s.usd)})`)
-                    .join('; ')}
-                  .
-                </p>
-              ) : null}
-            </section>
-
-            <section className="block">
-              <h2 className="sect-title block__title">By model</h2>
-              <Bars
-                total={spend.totalUsd}
-                rows={spend.byModel.map((m) => ({
-                  key: m.model,
-                  label: modelName(state.models, m.model),
-                  usd: m.usd,
-                  note: `${m.requests} request${m.requests === 1 ? '' : 's'}`,
-                  ...(ownAccountRow(m.model, m.usd) ? { usdText: OWN_ACCOUNT_COST } : {}),
-                }))}
-              />
-            </section>
-
-            <section className="block">
-              <h2 className="sect-title block__title">Tokens</h2>
-              <Tokens spend={spend} />
-              {spend.incompleteRequests > 0 ? (
-                <p className="hint spend__side">
-                  {spend.incompleteRequests} request{spend.incompleteRequests === 1 ? '' : 's'} stopped part-way (an
-                  error, or stopped by you) and {spend.incompleteRequests === 1 ? 'is' : 'are'} counted anyway: the
-                  vendor bills what it had already read.
-                </p>
-              ) : null}
-            </section>
-
-            <section className="block">
-              <h2 className="sect-title block__title">Budgets</h2>
-              <p className="empty__note budgets__lead">
-                An agent that reaches its cap pauses instead of spending more. Open one to change it.
-              </p>
-              <Budgets />
-            </section>
-          </>
+          <section className="total">
+            <span className="total__usd">{formatCents(spend.totalUsd)}</span>
+            <span className="total__caveat">this month</span>
+            {caveat ? <span className="total__caveat">{caveat.short}</span> : null}
+          </section>
         )}
 
-        {/* Who counted decides what this line may claim. On the Gateway the
-            count is ours and it is the one the Console bills from; on Copilot or
-            a vendor key it is our arithmetic on published rates, and saying
-            more than that would be claiming someone else's invoice. */}
-        <p className="hint hint--strong">{caveat.long}</p>
+        <section className="block">
+          <h2 className="sect-title block__title">Each agent</h2>
+          <p className="empty__note budgets__lead">
+            An agent that reaches its monthly cap pauses instead of spending more. Open one to change its cap.
+          </p>
+          <EachAgent spend={spend} />
+        </section>
+
+        <RunList initialClient={client} initialBotId={botId} />
+
+        {spend && !nothing && !simple ? <Details spend={spend} /> : null}
+
+        {/* Who counted decides what this line may claim: on a Lobstack account
+            the count is the one lobstack.ai bills from; on another account it is
+            arithmetic on published rates, and saying more would be claiming
+            someone else's invoice. */}
+        {caveat ? <p className="hint hint--strong">{caveat.long}</p> : null}
       </div>
     </div>
   );

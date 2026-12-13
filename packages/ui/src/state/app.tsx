@@ -2630,7 +2630,12 @@ export class Actions {
     const id = s.activeWorkspaceId;
     if (!id) return;
     const isNew = s.bots.length === 0;
-    const r = resolveUiMode(id, isNew, previousWorkspaceId);
+    /*
+     * The fixtures are a demo and a review surface: they start the way a new
+     * person's workspace does, with Show advanced off, so a screenshot shows
+     * what customers see (2026-12 sweep). Turning it on is remembered as usual.
+     */
+    const r = resolveUiMode(id, isNew, previousWorkspaceId, this.transport instanceof FixtureTransport);
     this.store.set({ simple: r.mode === 'simple', welcomeDue: r.welcome === 'due' && isNew });
   }
 

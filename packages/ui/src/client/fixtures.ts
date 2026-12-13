@@ -789,7 +789,7 @@ const messages: Message[] = [
     threadId: 'th_ops_relay',
     authorKind: 'human',
     authorId: 'user',
-    bodyMd: "@Inbox Triage pull every supplier invoice that came in this week, and @Ledger reconcile them against this week's payouts.",
+    bodyMd: "Pull every supplier invoice that came in this week, then reconcile them against this week's payouts.",
     handoffFromBotId: null,
     askedBotId: null,
     refusal: null,
@@ -850,7 +850,7 @@ const messages: Message[] = [
     threadId: 'th_ops_relay',
     authorKind: 'human',
     authorId: 'user',
-    bodyMd: "@Repo Watcher check the payout export script still runs on main, then @Ledger re-run Friday's close with it.",
+    bodyMd: "Check the payout export script still runs on main, then re-run Friday's close with it.",
     handoffFromBotId: null,
     askedBotId: null,
     refusal: null,
@@ -977,7 +977,7 @@ const messages: Message[] = [
     authorKind: 'human',
     authorId: 'user',
     bodyMd:
-      '@Repo Watcher the auth suite has failed three times today on CI and passed on retry every time. Can you work out what is racing?',
+      'The auth suite has failed three times today on CI and passed on retry every time. Can you work out what is racing?',
     handoffFromBotId: null,
     askedBotId: null,
     refusal: null,
@@ -1036,7 +1036,7 @@ const messages: Message[] = [
     authorKind: 'bot',
     authorId: 'bot_repo',
     bodyMd:
-      '**@Inbox Triage** has anyone written in about sessions expiring early this week? ' +
+      'Inbox Triage, has anyone written in about sessions expiring early this week? ' +
       'If the clock skew is real it would show up as people being signed out, not just as a red build.',
     handoffFromBotId: null,
     askedBotId: 'bot_triage',
@@ -1251,7 +1251,7 @@ const messages: Message[] = [
     threadId: 'th_ops_team',
     authorKind: 'human',
     authorId: 'user',
-    bodyMd: '@Ledger @Inbox Triage @Repo Watcher month-end check: what is still owed, what are customers asking about, and did the payout export run each night?',
+    bodyMd: 'Month-end check: what is still owed, what are customers asking about, and did the payout export run each night?',
     handoffFromBotId: null,
     askedBotId: null,
     refusal: null,
@@ -1323,7 +1323,7 @@ const messages: Message[] = [
     threadId: 'th_ops_team_live',
     authorKind: 'human',
     authorId: 'user',
-    bodyMd: '@Ledger @Inbox Triage @Repo Watcher is everything ready for payday on Friday? Check the payouts and the export both.',
+    bodyMd: 'Is everything ready for payday on Friday? Check the payouts and the export both.',
     handoffFromBotId: null,
     askedBotId: null,
     refusal: null,

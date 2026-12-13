@@ -13,7 +13,7 @@ import {
   type ImprovementKind,
   type MethodResults,
 } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
+import { useActions, useAppState, useSimple } from '../state/app.js';
 import { formatRelative } from '../lib/format.js';
 import { Check, Spinner } from './Icon.js';
 import { ReplayReportView } from './ReplayReport.js';
@@ -359,6 +359,7 @@ export function ImprovementsView({
   now?: number;
 }): JSX.Element {
   const actions = useActions();
+  const simple = useSimple();
   const groups = useMemo(() => {
     const by = new Map<ImprovementKind, Improvement[]>();
     for (const i of list.proposed) by.set(i.kind, [...(by.get(i.kind) ?? []), i]);
@@ -387,7 +388,7 @@ export function ImprovementsView({
         <p className="hint">
           {suggestOn
             ? `No suggestions right now. After work, ${who} looks back and suggests what to remember, with the messages it learned from. Nothing changes until you keep it.`
-            : 'Agents that learn is off in Settings › General › Early features.'}
+            : 'Agents that learn is off in Settings › Advanced › Early features.'}
         </p>
       ) : (
         groups.map((g) => (
@@ -420,10 +421,13 @@ export function ImprovementsView({
             {busy === 'review' ? <Spinner /> : null} Check for suggestions now
           </button>
         ) : null}
-        <span className="hint">
-          Learning cost today: ${list.spentTodayUsd.toFixed(2)}
-          {budgetUsd !== undefined ? ` of $${budgetUsd.toFixed(2)}` : ''}
-        </span>
+        {/* What learning cost today: with Show advanced on (app sweep). */}
+        {simple ? null : (
+          <span className="hint">
+            Learning cost today: ${list.spentTodayUsd.toFixed(2)}
+            {budgetUsd !== undefined ? ` of $${budgetUsd.toFixed(2)}` : ''}
+          </span>
+        )}
         {note ? (
           <span className="hint" role="status">
             {note}

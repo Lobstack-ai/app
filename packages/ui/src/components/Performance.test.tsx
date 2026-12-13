@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { buildPerformance, type AgentPerformance, type MetricApproval, type MetricsInput } from '@harness/core';
 import { FixtureTransport } from '../client/fixtures.js';
 import { costBars, deniedBars, PerformanceView, WeeklyBars } from './Performance.js';
-import { AgentsTable } from '../views/Performance.js';
+import { AgentsTable } from '../views/AgentsTable.js';
 
 const TODAY = '2026-10-21';
 const at = (day: string): string => {

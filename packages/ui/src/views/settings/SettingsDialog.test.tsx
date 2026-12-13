@@ -33,17 +33,20 @@ describe('Settings, as a dialog', () => {
     const tabs = [...html.matchAll(/class="sx__tab[^"]*"[^>]*>(.*?)<\/button>/g)];
     expect(tabs).toHaveLength(9);
     for (const t of tabs) expect(t[1]).toContain('<svg');
+    // Organised around trust: what agents can do, what they know, what they cost.
     expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual([
       'General',
-      'AI & Usage',
-      'Memory',
-      'Permissions',
+      'What agents can do',
+      'What agents know',
+      'What agents cost',
       'Vault',
-      'Computer',
       'Devices',
       'Sharing',
-      'Updates',
+      'Advanced',
+      'About',
     ]);
+    // Sentence case: no label capitalises a word after the first.
+    for (const s of SETTINGS_SECTIONS) expect(s.label.split(' ').slice(1).join(' '), s.label).toBe(s.label.split(' ').slice(1).join(' ').toLowerCase());
     // The open part is the one marked current.
     expect(html).toMatch(/class="sx__tab is-on" aria-current="page"><svg[^]*?<span>Vault<\/span>/);
   });
@@ -85,11 +88,16 @@ describe('Settings, as a dialog', () => {
       memory: { section: 'memory' },
       permissions: { section: 'permissions' },
       logins: { section: 'vault' },
-      runs: { section: 'computer' },
-      phone: { section: 'computer', anchor: 'devices' },
+      runs: { section: 'advanced', anchor: 'runs-on' },
+      phone: { section: 'devices', anchor: 'phone' },
       sharing: { section: 'sharing' },
-      labs: { section: 'general', anchor: 'early' },
-      about: { section: 'updates' },
+      labs: { section: 'advanced', anchor: 'early' },
+      about: { section: 'about' },
+      computer: { section: 'devices' },
+      updates: { section: 'about' },
+      data: { section: 'advanced', anchor: 'data' },
+      routing: { section: 'advanced', anchor: 'model-routing' },
+      desktop: { section: 'permissions', anchor: 'desktop' },
     };
     for (const [tab, to] of Object.entries(old)) expect(settingsOpenFor(tab as SettingsTab), tab).toEqual(to);
     for (const id of SETTINGS_SECTION_IDS) expect(settingsOpenFor(id)).toEqual({ section: id });
@@ -99,7 +107,7 @@ describe('Settings, as a dialog', () => {
 
   it('every anchor an old id names exists in the part it opens', async () => {
     const { store, actions, transport } = await booted();
-    for (const tab of ['labs', 'phone'] as const) {
+    for (const tab of ['labs', 'phone', 'runs', 'data', 'routing', 'desktop'] as const) {
       const open = settingsOpenFor(tab);
       const html = renderToStaticMarkup(
         <RuntimeProvider runtime={{ store, actions, transport }}>
@@ -120,6 +128,45 @@ describe('Settings, as a dialog', () => {
       );
       expect(html, s.id).toContain(`id="sx-title">${s.label.replace('&', '&amp;')}</h2>`);
       expect(html, s.id).not.toContain('settings__blurb');
+    }
+  });
+
+  it('shows the account row in General only', async () => {
+    const { store, actions, transport } = await booted();
+    for (const s of SETTINGS_SECTIONS) {
+      const html = renderToStaticMarkup(
+        <RuntimeProvider runtime={{ store, actions, transport }}>
+          <SettingsSectionView section={s.id} />
+        </RuntimeProvider>,
+      );
+      expect(html.includes('lsi-row'), s.id).toBe(s.id === 'general');
+    }
+  });
+
+  it('says no codename or plumbing word where a person reads it, with Show advanced off', async () => {
+    const { store, actions, transport } = await booted();
+    store.set({ simple: true });
+    for (const s of SETTINGS_SECTIONS) {
+      if (s.id === 'advanced') continue;
+      const html = renderToStaticMarkup(
+        <RuntimeProvider runtime={{ store, actions, transport }}>
+          <SettingsSectionView section={s.id} />
+        </RuntimeProvider>,
+      );
+      const text = html.replace(/<[^>]+>/g, ' ');
+      expect(text, s.id).not.toMatch(/\bNex\b|\bGateway\b|\bConsole\b|90th percentile|[Cc]ache (read|write)|RECOMMENDED|Recommended|BotFather/);
+    }
+  });
+
+  it('has no memory budget, no learning budget and no "Let Nex route messages"', async () => {
+    const { store, actions, transport } = await booted();
+    for (const s of SETTINGS_SECTIONS) {
+      const html = renderToStaticMarkup(
+        <RuntimeProvider runtime={{ store, actions, transport }}>
+          <SettingsSectionView section={s.id} />
+        </RuntimeProvider>,
+      );
+      expect(html, s.id).not.toMatch(/Memory budget|learning budget|route messages/i);
     }
   });
 
@@ -156,7 +203,7 @@ describe('AI & Usage meter', () => {
   });
 });
 
-describe('Updates', () => {
+describe('About', () => {
   it('says what the updater is doing in one line', () => {
     expect(updateLine({ kind: 'idle' }, false)).toMatch(/no update channel/);
     expect(updateLine({ kind: 'current' }, true)).toBe('You are on the latest version.');
@@ -168,7 +215,7 @@ describe('Updates', () => {
     const { store, actions, transport } = await booted();
     const html = renderToStaticMarkup(
       <RuntimeProvider runtime={{ store, actions, transport }}>
-        <SettingsSectionView section="updates" />
+        <SettingsSectionView section="about" />
       </RuntimeProvider>,
     );
     const links = [...html.matchAll(/<a [^>]*href="\/THIRD_PARTY_LICENSES\.txt"[^>]*>([^<]*)<\/a>/g)];

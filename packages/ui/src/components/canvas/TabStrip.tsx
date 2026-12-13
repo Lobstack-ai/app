@@ -171,7 +171,7 @@ export function TabStrip({
         ref={row}
         className={`ctabs__row${edges.left ? ' fade-left' : ''}${edges.right ? ' fade-right' : ''}`}
         role="tablist"
-        aria-label="Open in the canvas"
+        aria-label="Open in the workbench"
         aria-orientation="horizontal"
         onScroll={measure}
       >
@@ -232,7 +232,7 @@ export function TabStrip({
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.key)} onClose={() => setMenu(null)} /> : null}
       <span className="ctabs__end">
         <Tooltip tip="Close the canvas" side="bottom">
-          <button type="button" className="canvas__icon" aria-label="Close the canvas" onClick={onCloseAll}>
+          <button type="button" className="canvas__icon" aria-label="Close the workbench" onClick={onCloseAll}>
             <Cross size={15} />
           </button>
         </Tooltip>

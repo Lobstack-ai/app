@@ -142,18 +142,18 @@ export function presetSupport(
   const cheapest: PresetSupport =
     engine === 'lobstack' || engine === 'mock'
       ? hasRouter
-        ? { ok: true, note: 'Nex, the Gateway’s router, picks the cheapest model that can handle each message.' }
-        : { ok: false, why: 'The Gateway did not list its router. Check your Lobstack Log In in Settings › AI Account.' }
+        ? { ok: true, note: 'Lobstack picks the cheapest model that can handle each message.' }
+        : { ok: false, why: 'Lobstack did not offer this choice. Check your Lobstack Log In in Settings › General.' }
       : engine === 'byok'
-        ? { ok: false, why: 'Your own key talks to one company directly, so there is nothing to route between. Use the Lobstack Gateway for this.' }
+        ? { ok: false, why: 'Your own key talks to one company directly, so there is nothing to route between. Run your agents on Lobstack for this.' }
         : engine === 'copilot'
-          ? { ok: false, why: 'Copilot answers with the model it is given and does not route by price. Use the Lobstack Gateway for this.' }
+          ? { ok: false, why: 'Copilot answers with the model it is given and does not route by price. Run your agents on Lobstack for this.' }
           : { ok: false, why: 'Sign in to an engine first.' };
   const best: PresetSupport =
     real.length === 0
       ? { ok: false, why: noModels }
       : engine === 'lobstack'
-        ? { ok: true, note: 'The Gateway treats a named model as the most it may use, so a simple message can still get a smaller one. The reason shows under each reply.' }
+        ? { ok: true, note: 'Lobstack treats a named model as the most it may use, so a simple message can still get a smaller one. The reason shows under each reply.' }
         : { ok: true };
   const specific: PresetSupport = real.length === 0 ? { ok: false, why: noModels } : { ok: true };
   return { cheapest, best, specific };

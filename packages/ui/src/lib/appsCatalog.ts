@@ -20,18 +20,23 @@ import {
 import { offeredEntry, sameService } from './connector.js';
 
 /*
- * APPS & SKILLS, AS ONE WINDOW (Brandon, 2026-10-27: "like Grok's").
+ * APPS & SKILLS, AS ONE PAGE.
  *
  * Connectors and Skills were two pages in the Tools room, each with its own
- * shelves and paragraphs. They are one window over the app now: a search
- * across both, a row of group tabs, "Recommended for you", and a section
- * per group of two-column rows -- a logo, a name, one pill.
+ * shelves and paragraphs. They are one page now: a search across both, a row
+ * of group tabs, and two-column rows -- a logo, a name, one pill.
+ *
+ * Sorted by need, not by a shop's idea of "recommended" (2026-12 sweep):
+ * first the apps your own agents' jobs need and do not have yet, each saying
+ * which agent and opening its conversation; then what is connected; then
+ * everything else. The groups are the tabs only -- All used to repeat every
+ * group as a heading of its own under the same tabs.
  *
  * Groups, not categories (Brandon, 2026-10-29: "too clustered with
  * categories"). The catalogue files every app on one of twenty-two shelves and
- * every skill on one of nineteen; the window shows the ten plain groups in
- * core's `CATALOG_GROUPS` instead -- three as tabs, the rest under More, as
- * Grok Bot's Connect Apps does. A group's tab holds its apps and its skills.
+ * every skill on one of nineteen; the page shows the ten plain groups in
+ * core's `CATALOG_GROUPS` instead -- three as tabs, the rest under More. A
+ * group's tab holds its apps and its skills.
  *
  * This file is the window's arithmetic, without React: which rows there are,
  * which a search or a chip keeps, what is recommended and in what order, and
@@ -45,7 +50,7 @@ import { offeredEntry, sameService } from './connector.js';
 
 /**
  * The tab that is on. `group:` is one of core's plain groups, apps and skills
- * both; `skills` every skill; `recommended` the whole of "Recommended for you"
+ * both; `skills` every skill; `recommended` the whole of "Worth adding"
  * (its View all).
  */
 export type AppsFilter = 'all' | 'skills' | 'recommended' | `group:${CatalogGroup}`;
@@ -55,6 +60,8 @@ export type AppsPage =
   | { kind: 'connected' }
   | { kind: 'app'; connectorId: Id }
   | { kind: 'skill'; skillId: Id }
+  /** Approve and deny from a Telegram chat (it was under Settings › Computer). */
+  | { kind: 'telegram' }
   | { kind: 'paste' };
 
 /** The small sheet over the grid: adding an app, or a skill from the library. */
@@ -76,6 +83,9 @@ export function appsOpenFor(
   link: { kind: 'connectors' } | { kind: 'skills'; tab?: LegacySkillsTab } | { kind: 'connector_add'; connectorKind: string },
 ): AppsOpen {
   if (link.kind === 'skills') return { filter: 'skills' };
+  /* Telegram is where approvals are answered from a chat (Settings › Devices sends people here); its page offers the app too. */
+  if (link.kind === 'connector_add' && (link.connectorKind === 'telegram' || link.connectorKind === 'telegram-approvals'))
+    return { filter: 'all', page: { kind: 'telegram' } };
   if (link.kind === 'connector_add') return { filter: 'all', sheet: { kind: 'add', connectorKind: link.connectorKind } };
   return { filter: 'all' };
 }
@@ -238,8 +248,8 @@ export interface Chip {
 
 /**
  * The groups that earn a tab of their own, in this order; the rest are under
- * More. Grok shows four or five tabs and folds the rest -- All and Skills
- * come first here, so three groups.
+ * More. All and Skills come first, so three groups: more tabs than that is a
+ * row nobody reads to the end.
  */
 export const HEAD_GROUPS: readonly CatalogGroup[] = ['productivity', 'communication', 'code'];
 
@@ -264,7 +274,7 @@ export function chipsFor(apps: readonly AppItem[], skills: readonly SkillItem[] 
 export function filterLabel(filter: AppsFilter): string {
   if (filter === 'all') return 'All';
   if (filter === 'skills') return 'Skills';
-  if (filter === 'recommended') return 'Recommended for you';
+  if (filter === 'recommended') return 'Worth adding';
   return CATALOG_GROUP_LABELS[filter.slice(6) as CatalogGroup] ?? 'Apps';
 }
 
@@ -288,7 +298,7 @@ export function templateFor(bot: Pick<Bot, 'role' | 'name'>, templates: readonly
 }
 
 /**
- * "Recommended for you", honestly: what the workspace's own agents' jobs name
+ * "Worth adding", honestly: what the workspace's own agents' jobs name
  * (their templates' connectors, then the ones that make the job better), then
  * the common ones -- never one already added, one that cannot be added yet,
  * or a custom server. Then the skills those jobs start with, not yet added.
@@ -329,6 +339,46 @@ export function recommendedFor({
   return [...out.slice(0, appRoom), ...skillPicks];
 }
 
+/**
+ * The apps your agents need: each live agent's job (its template) names the
+ * apps it works with; the ones not connected yet are listed first, with the
+ * agents that need them. A pressed agent opens its conversation, where it
+ * says what it would do with the app.
+ *
+ * From the agents' own jobs, never a guess about what a person might like.
+ * Not one already added, one that cannot be added yet, or a custom server.
+ */
+export function askedFor({
+  apps,
+  bots,
+  catalog,
+  templates = BOT_TEMPLATES,
+}: {
+  apps: readonly AppItem[];
+  bots: readonly Pick<Bot, 'id' | 'role' | 'name' | 'archived'>[];
+  catalog: readonly ConnectorCatalogEntry[];
+  templates?: readonly BotTemplate[];
+}): { items: AppItem[]; by: Record<string, Id[]> } {
+  const by: Record<string, Id[]> = {};
+  const items: AppItem[] = [];
+  for (const bot of bots) {
+    if (bot.archived) continue;
+    const t = templateFor(bot, templates);
+    if (!t) continue;
+    for (const kind of t.connectorKinds) {
+      const offered = offeredEntry(catalog, kind)?.kind ?? kind;
+      const item = apps.find((a) => a.key === offered);
+      if (!item || item.soon || item.entry.custom || item.connectorId) continue;
+      if (!by[item.key]) {
+        by[item.key] = [];
+        items.push(item);
+      }
+      if (!by[item.key]!.includes(bot.id)) by[item.key]!.push(bot.id);
+    }
+  }
+  return { items, by };
+}
+
 /* ------------------------------------------------------------------ */
 /* Sections                                                            */
 /* ------------------------------------------------------------------ */
@@ -339,13 +389,12 @@ export interface AppsSection {
   items: AppsItem[];
   /** More than shown: "View all" turns this chip on. */
   viewAll?: AppsFilter;
+  /** For "Your agents need these": which agents need each app, by its key. */
+  askedBy?: Record<string, Id[]>;
 }
 
 /** How many rows a section shows before "View all" (three rows of two) -- Recommended and Skills. */
 export const SECTION_PREVIEW = 6;
-
-/** A group's preview on All: two rows of two, then "View all". Calm beats complete. */
-export const GROUP_PREVIEW = 4;
 
 const TIER_RANK = { core: 0, standard: 1, specialist: 2 } as const;
 
@@ -377,9 +426,10 @@ function skillShelves(skills: readonly SkillItem[]): AppsSection[] {
  * What the grid shows for a chip and a search.
  *
  * Searching looks across everything, whatever chip is on, and returns two
- * sections at most: Apps and Skills. With no search, All is Recommended, then
- * Skills, then a short preview of each group; a group's tab is its apps, then
- * its skills, in full.
+ * sections at most: Apps and Skills. With no search, All is: what your agents
+ * need, what is connected, a few skills, then every other app in one list
+ * (the tabs narrow it by group; All no longer repeats each group as a
+ * heading). A group's tab is its apps, then its skills, in full.
  */
 export function sectionsFor({
   filter,
@@ -387,12 +437,14 @@ export function sectionsFor({
   apps,
   skills,
   recommended,
+  asked = { items: [], by: {} },
 }: {
   filter: AppsFilter;
   query: string;
   apps: readonly AppItem[];
   skills: readonly SkillItem[];
   recommended: readonly AppsItem[];
+  asked?: { items: readonly AppItem[]; by: Record<string, Id[]> };
 }): AppsSection[] {
   if (query.trim()) {
     const a = searchItems(apps, query);
@@ -403,7 +455,7 @@ export function sectionsFor({
     ];
   }
   if (filter === 'skills') return skillShelves(skills);
-  if (filter === 'recommended') return recommended.length > 0 ? [{ id: 'recommended', title: 'Recommended for you', items: [...recommended] }] : [];
+  if (filter === 'recommended') return recommended.length > 0 ? [{ id: 'recommended', title: 'Worth adding', items: [...recommended] }] : [];
   if (filter.startsWith('group:')) {
     const id = filter.slice(6) as CatalogGroup;
     const a = sortApps(apps.filter((x) => appGroup(x) === id));
@@ -414,13 +466,15 @@ export function sectionsFor({
     ];
   }
   const out: AppsSection[] = [];
-  if (recommended.length > 0) {
-    out.push({
-      id: 'recommended',
-      title: 'Recommended for you',
-      items: recommended.slice(0, SECTION_PREVIEW),
-      ...(recommended.length > SECTION_PREVIEW ? { viewAll: 'recommended' as const } : {}),
-    });
+  const placed = new Set<string>();
+  if (asked.items.length > 0) {
+    out.push({ id: 'asked', title: 'Your agents need these', items: [...asked.items], askedBy: asked.by });
+    for (const a of asked.items) placed.add(a.key);
+  }
+  const connected = sortApps(apps.filter((a) => a.connectorId && !placed.has(a.key)));
+  if (connected.length > 0) {
+    out.push({ id: 'connected', title: 'Connected', items: connected });
+    for (const a of connected) placed.add(a.key);
   }
   const skillPreview = [...skills.filter((s) => !s.skillId && s.inLibrary), ...skills.filter((s) => s.skillId)];
   if (skillPreview.length > 0) {
@@ -431,17 +485,7 @@ export function sectionsFor({
       ...(skillPreview.length > SECTION_PREVIEW ? { viewAll: 'skills' as const } : {}),
     });
   }
-  for (const g of CATALOG_GROUPS) {
-    const items = sortApps(apps.filter((a) => appGroup(a) === g.id));
-    if (items.length === 0) continue;
-    const id = `group:${g.id}` as const;
-    const hasSkills = skills.some((s) => skillGroup(s) === g.id);
-    out.push({
-      id,
-      title: g.label,
-      items: items.slice(0, GROUP_PREVIEW),
-      ...(items.length > GROUP_PREVIEW || hasSkills ? { viewAll: id } : {}),
-    });
-  }
+  const rest = sortApps(apps.filter((a) => !placed.has(a.key)));
+  if (rest.length > 0) out.push({ id: 'more', title: out.length > 0 ? 'More apps' : 'Apps', items: rest });
   return out;
 }

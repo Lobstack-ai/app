@@ -4,7 +4,7 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { DesktopControlGroup } from './Labs.js';
-import { EarlyFeaturesGroup } from './settings/General.js';
+import { EarlyFeaturesGroup } from './settings/Advanced.js';
 import { ComputerBar } from '../components/ComputerBar.js';
 import { BrowserTab } from '../components/canvas/BrowserTab.js';
 
@@ -34,12 +34,12 @@ describe('Early features and computer use in the app', () => {
     expect(html).not.toContain('Suggest improvements');
   });
 
-  it('desktop control lives under Computer: the apps, the kill switch and the record', async () => {
+  it('desktop control lives under What agents can do: the apps, the kill switch and the record', async () => {
     const html = await wrap(<DesktopControlGroup />);
     expect(html).toContain('Apps agents may use');
     expect(html).toContain('Stop now');
-    expect(html).toContain('Show the Record');
-    expect(html).toContain('General › Early features');
+    expect(html).toContain('Show the record');
+    expect(html).toContain('Advanced › Early features');
   });
 
   it('no bar while no bot has the computer', async () => {
