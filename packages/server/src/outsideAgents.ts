@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { delimiter, join } from 'node:path';
 import type { AgentRuntime } from '@harness/core';
-import { ConsentStore, OutsideAgentCatalog, createAcpRuntime, npmBeside } from '@harness/runtime';
+import { ConsentStore, OutsideAgentCatalog, agentSearchPath, createAcpRuntime, npmBeside, pathValue, withPath } from '@harness/runtime';
 
 import { bundledNodeDir, npxCommand } from './connectors/manager.js';
 import type { SecretVault } from './vault.js';
@@ -24,7 +24,15 @@ export function outsideAgentRuntime(
   guard: { protectedRoots?: readonly string[]; consentKey?: Buffer } = {},
 ): AgentRuntime {
   const node = bundledNodeDir();
-  const env: NodeJS.ProcessEnv = node ? { ...process.env, PATH: `${node}${delimiter}${process.env.PATH ?? ''}` } : process.env;
+  /*
+   * Found on, and started with: the app's own Node first, then the person's
+   * PATH, then each agent installer's own folder (agentSearchPath), because
+   * the desktop app's PATH is the one the desktop started with -- without
+   * what was installed since on Windows, and without Homebrew or npm's folder
+   * on a Mac. One PATH key, never `Path` and `PATH` side by side.
+   */
+  const inherited = pathValue(process.env);
+  const env = agentSearchPath(node ? withPath(process.env, inherited ? `${node}${delimiter}${inherited}` : node) : process.env);
   const npx = npxCommand();
   const catalog = new OutsideAgentCatalog({
     env,
@@ -37,6 +45,8 @@ export function outsideAgentRuntime(
     clientName,
     clientVersion,
     agents: () => catalog.launches(),
+    // "Check again" in Settings, and after an install: look on disk again rather than trust the last minute's look.
+    refresh: () => catalog.refresh(),
     workDir: join(dataDir, 'acp'),
     pidFile: join(dataDir, 'acp-agents.json'),
     // A yes given once (a network-limited project, a folder's own agent settings) is not asked again.

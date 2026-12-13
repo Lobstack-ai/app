@@ -91,6 +91,16 @@ goose stays left out too, for the existing reason: its program name is common en
 - **No flash on a cold start:** `index.html` paints the system canvas colour before any stylesheet loads.
 - **Cost:** one 4 to 9 KB picture and one timer. On the dev server, first paint was 1.00–1.07 s both before and after (median of 5, three runs), which is within noise.
 
+## Setting a runtime up from its row (after 0.11.30)
+
+Brandon, on 0.11.30 for Windows: "none of the runtimes actually work", and "doesn't actually let me set up any of the other agents/runtimes". What was wrong, and what each row does now:
+
+- **A row had nothing to press.** Install and sign-in only happened inside a conversation, after a message to an agent already set to that runtime. Now each agent program's row has its own steps (`runtimes.setup`): **Install…** (Lobstack's pinned copy, after a confirm with the same words as the in-chat card; the gold Install is the yes), **Sign in** (its own browser sign-in, or its terminal sign-in in the terminal panel), **Check again**, and for one Lobstack can't install, **Get <name>** with Check again. **Use for an agent…** stays.
+- **Programs installed after the app started weren't found.** A desktop app's PATH is the one the desktop started with: on Windows, a winget, npm, scoop, Hermes or Claude Code install afterwards isn't on it; on a Mac, Homebrew and npm's folders never are. Programs are now also looked for in each installer's own folder (runtime `knownBinDirs`), and started with that PATH.
+- **Codex never signed in.** codex-acp lists `api-key` first; Lobstack took the first non-terminal method, so its sign-in asked for an OPENAI_API_KEY. It now picks the sign-in the agent runs itself (ChatGPT) and never one that needs a key or a gateway from us.
+- **Claude Code on Windows** runs commands in Git Bash and finds it through `git` on PATH. Its own `CLAUDE_CODE_GIT_BASH_PATH` now reaches it, and is set to Git for Windows' bash.exe when the person hasn't set it.
+- **One GitHub Copilot.** "GitHub Copilot" (the account, with models) and "Copilot agent" (GitHub's program, for one agent) are one row: the account's own setup ("Use as default"), then "GitHub Copilot on this computer" with Install, Sign in and Use for an agent. Nothing stored changed: an agent on either keeps running as before (`runtime: acp:copilot`, or the workspace's Copilot), so there is no migration. The account runtime also finds the Copilot that Settings installed.
+
 ## Hermes settings content Lobstack lacks
 
 This compares content only: Lobstack's Settings menu stays as it is (Brandon, 2026-12-09). It's judged from Hermes's desktop docs (hermes-agent.nousresearch.com/docs/user-guide/desktop). Each row says where the content would live in Lobstack's menu.

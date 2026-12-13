@@ -32,6 +32,9 @@
  */
 
 import type {
+  RuntimeSetupAction,
+  RuntimeSetupContext,
+  RuntimeSetupOutcome,
   AgentRuntime,
   AuthStatus,
   ModelDescriptor,
@@ -238,6 +241,14 @@ export class MultiplexRuntime implements AgentRuntime {
       return new RoutedSession(await owner.runtime.resumeSession(inner, spec), owner.prefix);
     }
     return new DefaultSession(await this.base().resumeSession(sessionId, spec), (m) => this.routeForModel(m) !== null);
+  }
+
+  /** Settings' setup for an agent program: the route that serves it, or a plain no. */
+  async setupAgent(model: string, action: RuntimeSetupAction, ctx?: RuntimeSetupContext): Promise<RuntimeSetupOutcome> {
+    const route = this.routeForModel(model);
+    const setup = route?.runtime.setupAgent;
+    if (!route || !setup) return { ok: false, state: 'error', message: 'That runtime has nothing to set up here.' };
+    return setup.call(route.runtime, model, action, ctx);
   }
 
   /** Only the default engine has anything to tell about a run ending (the Gateway). */
