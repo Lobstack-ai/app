@@ -58,7 +58,7 @@ function nameOf(item: CanvasItem, state: ReturnType<typeof useAppState>): string
     case 'link':
       return linkName(item.url);
     case 'blank':
-      return 'Canvas';
+      return 'Workbench';
   }
 }
 
@@ -162,13 +162,13 @@ export function CanvasShell({ canvas }: { canvas: CanvasSnapshot }): JSX.Element
   if (!front) return null;
   return (
     <>
-      {sheet ? <button type="button" className="canvas__scrim" aria-label="Close the canvas" onClick={close} /> : null}
+      {sheet ? <button type="button" className="canvas__scrim" aria-label="Close the workbench" onClick={close} /> : null}
       <aside
         ref={pane}
         className={`canvas cshell${sheet ? ' canvas--sheet' : ''}`}
         data-band={canvas.band}
         style={sheet ? undefined : { width }}
-        aria-label="Canvas, beside the conversation"
+        aria-label="Workbench, beside the conversation"
         tabIndex={-1}
         onKeyDown={onKeyDown}
       >
@@ -177,7 +177,7 @@ export function CanvasShell({ canvas }: { canvas: CanvasSnapshot }): JSX.Element
             className="canvas__grip"
             role="separator"
             aria-orientation="vertical"
-            aria-label="Resize the canvas"
+            aria-label="Resize the workbench"
             aria-valuenow={width}
             aria-valuemin={CANVAS_MIN}
             aria-valuemax={canvasMax(globalThis.innerWidth)}

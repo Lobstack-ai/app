@@ -229,11 +229,12 @@ describe('offering to save a thread as a skill', () => {
  * job" and no thinking dial: there they would target an arbitrary agent.
  */
 describe('under a finished reply', () => {
-  it('is one quiet "Details" in a DM, as in a team', () => {
+  it('is one quiet receipt in a DM, as in a team (it replaced "Details")', () => {
     for (const kind of ['dm', 'channel'] as const) {
       const html = render({ kind });
       expect(html, kind).toContain('run--quiet');
-      expect(html, kind).toMatch(/>Details</);
+      expect(html, kind).not.toMatch(/>Details</);
+      expect(html, kind).toMatch(/class="run__details run__receipt receipt"/);
       expect(html, kind).not.toMatch(/Done · \d+ steps/);
     }
   });

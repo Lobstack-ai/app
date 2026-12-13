@@ -34,3 +34,14 @@ export const APPROVAL_POLICIES: Array<{
     blurb: 'Nothing waits. Only for a narrow agent you already trust on a schedule.',
   },
 ];
+
+/**
+ * An agent's approval setting in a few words, for the message box (desktop and
+ * phone): what it may do without asking you. The leash, shown where you talk
+ * to it, in place of a "Thinking" dial.
+ */
+export function leashWords(policy: ApprovalPolicy): string {
+  if (policy === 'ask_always') return 'Asks before every step';
+  if (policy === 'auto') return 'Doesn’t ask first';
+  return 'Asks before it changes anything';
+}

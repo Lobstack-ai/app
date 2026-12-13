@@ -555,7 +555,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
               <ArrowOut size={14} />
               <p>Also open in its own window on your computer, because you asked. Closing that window brings it back here.</p>
               <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={() => void moveTo(false)}>
-                Keep It in the Canvas
+                Keep it in the workbench
               </button>
             </div>
           ) : null}

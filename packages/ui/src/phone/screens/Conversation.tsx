@@ -6,6 +6,8 @@ import { BotSigil } from '../../components/Sigil.js';
 import { ArrowUp } from '../../components/Icon.js';
 import { renderMarkdown } from '../../lib/markdown.js';
 import { formatCents } from '../../lib/format.js';
+import { replyReceipt } from '../../lib/receipt.js';
+import { leashWords } from '../../lib/policy.js';
 import { fileKind, KindGlyph, kindWord } from '../../views/libraryKinds.js';
 import { Decide } from '../Decide.js';
 import { BarHeader } from '../parts.js';
@@ -91,7 +93,9 @@ export function ConversationView({ threadId }: { threadId: Id }): JSX.Element {
             <ArrowUp size={18} />
           </button>
         </label>
-        <p className="ph-composer__note">Agents run on your computer. This phone shows them and answers for them.</p>
+        <p className="ph-composer__note">
+          {bot ? `${leashWords(bot.approvalPolicy)} · ` : ''}Agents run on your computer. This phone shows them and answers for them.
+        </p>
       </form>
     </div>
   );
@@ -153,7 +157,13 @@ export function runLine(run: Pick<Run, 'status' | 'costUsd'>, steps: number | nu
 
 function RunLine({ run }: { run: Run }): JSX.Element {
   const state = useAppState();
-  const steps = state.runDetails[run.id]?.steps.length ?? null;
+  const detail = state.runDetails[run.id];
+  const steps = detail?.steps.length ?? null;
+  /* A finished reply shows its receipt, as on the computer: steps · approvals · cost · time. */
+  if (run.status === 'done' && detail) {
+    const approvals = state.threadApprovals.filter((a) => a.runId === run.id).length;
+    return <span className="ph-runline receipt">{replyReceipt(run, detail.steps, approvals)}</span>;
+  }
   const line = runLine(run, steps);
   return <span className={`ph-runline${line.tone === 'error' ? ' is-error' : ''}`}>{line.text}</span>;
 }

@@ -94,7 +94,9 @@ describe('Agent conversation', () => {
     expect(t).toContain('Dependabot has been nagging');
     expect(t).toContain('Every call site, before and after');
     expect(t).toContain('in Library');
-    expect(t).toMatch(/Done · 6 steps · \$0\.13/);
+    // A finished reply's receipt, as on the computer: steps · approvals · cost · time.
+    expect(t).toMatch(/\d+ steps · (no|\d+) approvals? · \$0\.13\d* · 4m 00s/);
+    expect(html).toMatch(/class="ph-runline receipt"/);
     expect(t).toContain('Wants to change files');
     expect(html).toContain('is-add');
     expect(goldButtons(html)).toEqual(['Approve']);

@@ -166,7 +166,7 @@ describe('a channel home', () => {
         <ChannelHome channel={channel} overview={{ channel, threads: [], waiting: [], members: [] }} />
       </RuntimeProvider>,
     );
-    expect(html).toContain('#incidents');
+    expect(html).toContain('>Incidents<');
     expect(html).toContain('Nobody is on this team yet');
     expect(html).toContain('Add an agent to this team first.');
     expect(html).toContain('disabled=""');
@@ -210,7 +210,10 @@ describe('the team strip in a channel conversation', () => {
 
   it('the tray holds the same items as the home', async () => {
     const html = (await ops(true)).html((o) => <ChannelTeamBarView overview={o} initialOpen="tray" />);
-    expect(html).toContain('Waiting on you in #ops');
+    expect(html).toContain('Waiting on you in Ops');
+    // Who is working and who waits on you, in words; the faces carry no presence dots of their own.
+    expect(html).toContain('2 working · 1 waiting on you');
+    expect(html).not.toContain('team-pip');
     expect(html).toContain('Re-run Tuesday’s payout export');
     expect(html).toContain('Want me to re-run Tuesday’s export and draft the two replies?');
   });

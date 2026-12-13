@@ -1,4 +1,4 @@
-import type { Run, Step, ToolCall } from '@harness/core';
+import { formatUsd, type Run, type Step, type ToolCall } from '@harness/core';
 import { formatDuration } from './format.js';
 
 /**
@@ -56,4 +56,30 @@ export function receiptLine(run: Pick<Run, 'startedAt' | 'endedAt'>, toolCalls: 
 /** The steps worth opening onto: the tool calls and the answer, not bookkeeping. */
 export function receiptSteps(steps: readonly Step[]): Step[] {
   return steps.filter((s) => s.kind !== 'think');
+}
+
+/**
+ * The receipt under every finished reply: steps · approvals · cost · time,
+ * "4 steps · 1 approval · $0.02 · 12s". It replaced the word "Details" (2026-12
+ * sweep): every run leaves a receipt, so every reply shows one, in the same
+ * words Spend uses, and pressing it opens the steps.
+ *
+ * Steps are the run's own (its reasoning is not a step). Approvals are the
+ * ones this run asked for, however they were answered. Cost only when there
+ * was one: a run on someone's own account has no figure here, and "$0.00"
+ * would call it free.
+ */
+export function replyReceipt(
+  run: Pick<Run, 'startedAt' | 'endedAt' | 'costUsd'>,
+  steps: readonly Step[],
+  approvals: number,
+): string {
+  const parts: string[] = [];
+  const count = receiptSteps(steps).length;
+  parts.push(count === 0 ? 'No steps' : n(count, 'step'));
+  parts.push(approvals === 0 ? 'no approvals' : n(approvals, 'approval'));
+  if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
+  const ms = run.endedAt ? Math.max(0, Date.parse(run.endedAt) - Date.parse(run.startedAt)) : 0;
+  if (ms > 0) parts.push(formatDuration(ms));
+  return parts.join(' · ');
 }

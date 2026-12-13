@@ -69,6 +69,20 @@
   flex: none;
 }
 
+/* Who is working and who waits on you, counted, beside the faces (the names are its title). */
+.team-bar__now {
+  flex: none;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-bar__now.is-waiting {
+  color: var(--text-muted);
+}
+
 .team-strip {
   display: flex;
   align-items: center;
