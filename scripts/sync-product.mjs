@@ -47,12 +47,15 @@ const html = readFileSync(htmlPath, 'utf8').replace(
 writeFileSync(htmlPath, html);
 
 /* The favicon is the accent colour and the first initial. A placeholder,
-   like the desktop icons. */
+   like the desktop icons. With no accentColor -- the shipping configuration --
+   it is Lobstack's ink (tokens.css's light-theme accent), never the mint green
+   the app shipped with once and the brand no longer has. */
+const accent = product.accentColor ?? '#0f0f10';
 const initial = String(product.shortName ?? product.displayName).slice(0, 1).toUpperCase();
 writeFileSync(
   join(ROOT, 'packages/ui/public/icon.svg'),
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
-    `<rect width="32" height="32" rx="7" fill="${product.accentColor}"/>` +
+    `<rect width="32" height="32" rx="7" fill="${accent}"/>` +
     `<text x="16" y="22" font-family="system-ui,sans-serif" font-size="17" ` +
     `font-weight="700" fill="white" text-anchor="middle">${initial}</text></svg>\n`,
 );
@@ -63,7 +66,7 @@ writeFileSync(
    passing --skip-icons. */
 
 if (!process.argv.includes('--skip-icons')) {
-  const hex = String(product.accentColor ?? '#1D6B52').replace('#', '');
+  const hex = String(accent).replace('#', '');
   const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0);
 
   const crcTable = Array.from({ length: 256 }, (_, n) => {
