@@ -214,6 +214,7 @@ describe('the dark theme is calm', () => {
       'phone/screens.test.tsx', // checks the phone paints gold on Approve and nowhere else
       'skins/cyber-deck/tokens.css', // defines it for the skin (the same gold)
       'skins/cyber-deck/parts.css', // the Approve keycap (its selectors are checked below)
+      'components/RuntimeList.tsx', // the yes to installing an agent program from Settings › Runtime, as on its in-chat card
     ]);
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {

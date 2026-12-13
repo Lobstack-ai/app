@@ -51,6 +51,13 @@ export interface RuntimeRow {
   installSizeMb?: number;
   /** Where to get one Lobstack can't install. */
   installUrl?: string;
+  /**
+   * GitHub Copilot is one row (Brandon, 2026-12-11: "there's only need for
+   * one type of Copilot"): the account runtime, with GitHub's own Copilot
+   * program behind it for agents that run on it (`acp:copilot`). Set on the
+   * account row only.
+   */
+  agent?: RuntimeRow;
 }
 
 /** The account runtimes' lines and marks. */
@@ -68,9 +75,14 @@ const AGENTS: Record<string, { name?: string; line: string; brand?: RuntimeMarkS
   'claude-code': { line: 'Uses your Claude subscription', brand: 'claude' },
   codex: { line: 'Uses your ChatGPT plan', brand: 'openai' },
   gemini: { name: 'Gemini', line: 'Uses your Google account', brand: 'googlegemini' },
-  copilot: { name: 'Copilot agent', line: 'GitHub’s coding agent, on your Copilot plan', brand: 'githubcopilot' },
-  hermes: { name: 'Hermes', line: 'Uses the model you set up in Hermes' },
-  opencode: { line: 'Uses the provider you set up in OpenCode' },
+  // The same name as the account runtime: it is the same Copilot, and Settings shows it as one row (`withCopilotMerged`).
+  copilot: { name: 'GitHub Copilot', line: 'Uses your GitHub Copilot plan', brand: 'githubcopilot' },
+  hermes: { name: 'Hermes', line: 'Uses the model you set up in Hermes', brand: 'hermes' },
+  opencode: { line: 'Uses the provider you set up in OpenCode', brand: 'opencode' },
+  'qwen-code': { line: 'Uses your Qwen account', brand: 'qwen' },
+  cline: { line: 'Uses the provider you set up in Cline', brand: 'cline' },
+  kimi: { line: 'Uses your Kimi account', brand: 'kimi' },
+  'codebuddy-code': { line: 'Uses your CodeBuddy account', brand: 'codebuddy' },
   cursor: { line: 'Uses your Cursor plan', brand: 'cursor' },
   'mistral-vibe': { line: 'Uses your Mistral account', brand: 'mistralai' },
   junie: { line: 'Uses your JetBrains account', brand: 'jetbrains' },
@@ -144,6 +156,29 @@ export function agentRows(models: readonly ModelDescriptor[]): RuntimeRow[] {
       ...(m.installUrl ? { installUrl: m.installUrl } : {}),
     };
   });
+}
+
+/** The Copilot program's runtime id: GitHub's own Copilot, run for one agent. */
+export const COPILOT_AGENT_RUNTIME = 'acp:copilot';
+
+/**
+ * Settings' list: the account rows, then the other programs, with GitHub
+ * Copilot's program folded into the GitHub Copilot account row. Nothing
+ * stored changes: an agent set to either keeps running exactly as before.
+ * The row's status is the account's when it has one to say, else the
+ * program's (not installed, needs sign-in).
+ */
+export function withCopilotMerged(accounts: readonly RuntimeRow[], agents: readonly RuntimeRow[]): { accounts: RuntimeRow[]; agents: RuntimeRow[] } {
+  const program = agents.find((a) => a.id === COPILOT_AGENT_RUNTIME);
+  if (!program) return { accounts: [...accounts], agents: [...agents] };
+  return {
+    accounts: accounts.map((r) => {
+      if (r.id !== 'copilot') return r;
+      const fromProgram = r.status === null ? { status: program.status, ...(program.reason ? { reason: program.reason } : {}) } : {};
+      return { ...r, ...fromProgram, agent: program };
+    }),
+    agents: agents.filter((a) => a.id !== COPILOT_AGENT_RUNTIME),
+  };
 }
 
 /** The runtime's name for an agent, as the Brain tab and the readiness list say it. */

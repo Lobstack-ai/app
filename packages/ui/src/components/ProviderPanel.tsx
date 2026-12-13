@@ -279,7 +279,7 @@ export function ProviderPanel({
       ) : null}
 
       {choice === 'copilot' && fixed ? (
-        <p className="hint">Nothing to enter: it uses the GitHub Copilot sign-in on this computer. Not signed in? Run copilot once in a terminal.</p>
+        <p className="hint">Nothing to enter: it uses the GitHub Copilot sign-in on this computer. Not set up yet? Install it or sign in below.</p>
       ) : choice === 'copilot' && dense ? (
         <p className="hint">Nothing to enter: the Copilot CLI holds the login. Not logged in? Run copilot in a terminal once.</p>
       ) : choice === 'copilot' ? (

@@ -722,6 +722,30 @@ export interface AgentRuntime {
    * Gateway model are served by different engines with different abilities.
    */
   capabilitiesFor?(model: string): RuntimeCapabilities;
+  /**
+   * Set up another agent program from Settings › AI & Usage › Runtime: look
+   * for it again, install it (Lobstack's pinned copy), or run its own
+   * sign-in. Optional: only the outside-agent engine has it, and the router
+   * passes it on for an `acp:<id>`. The person's press of the button is the
+   * yes; it never runs on its own.
+   */
+  setupAgent?(model: string, action: RuntimeSetupAction, ctx?: RuntimeSetupContext): Promise<RuntimeSetupOutcome>;
+}
+
+/** What Settings can ask an agent program's setup to do. */
+export type RuntimeSetupAction = 'check' | 'install' | 'sign_in';
+
+export interface RuntimeSetupContext {
+  /** Run a terminal sign-in in the app's terminal panel; false when there is none. */
+  openTerminal?: (command: string, args: readonly string[], title: string) => Promise<boolean>;
+}
+
+/** How a setup step went, in one plain sentence for the row. */
+export interface RuntimeSetupOutcome {
+  ok: boolean;
+  /** Where it stands now. */
+  state: 'ready' | 'not_installed' | 'signing_in' | 'error';
+  message: string;
 }
 
 /** How a run ended, as `AgentRuntime.finishRun` reports it. */

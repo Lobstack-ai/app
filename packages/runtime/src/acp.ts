@@ -84,6 +84,9 @@ import {
   type RuntimeEventHandler,
   type RuntimeImage,
   type RuntimeSession,
+  type RuntimeSetupAction,
+  type RuntimeSetupContext,
+  type RuntimeSetupOutcome,
   type StartSessionSpec,
   type TurnOptions,
 } from '@harness/core';
@@ -195,6 +198,8 @@ export interface AcpRuntimeOptions {
    * them, outside its working copy, is refused with no card (`refusalFor`).
    */
   protectedRoots?: readonly string[];
+  /** Look for the agents again next time (`OutsideAgentCatalog.refresh`): after an install, or "Check again". */
+  refresh?: () => void;
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 60 * 60_000;
@@ -1075,6 +1080,57 @@ function plain(err: unknown): string {
   return first.length > 160 ? `${first.slice(0, 159)}…` : first;
 }
 
+/** An agent's plain name: "Claude Code", not the picker's old "Claude Code (your login)". */
+function runtimeLabelOf(launch: AcpAgentLaunch): string {
+  return launch.name.replace(/\s*\(your login\)\s*$/i, '').trim() || launch.id;
+}
+
+/** A terminal sign-in method (ACP `type: "terminal"`): run in a terminal, not by the agent. */
+function isTerminalMethod(m: acp.AuthMethod): boolean {
+  return (m as { type?: string }).type === 'terminal';
+}
+
+/**
+ * A method that needs something from us the agent can't get itself: an API
+ * key (`_meta["api-key"]`, Codex's `api-key`) or a gateway's address
+ * (`_meta.gateway`). We never hold the person's keys, so these are never ours
+ * to pick: with no key in its environment, the agent's own login fails.
+ */
+function needsOurInput(m: acp.AuthMethod): boolean {
+  const meta = ((m as { _meta?: Record<string, unknown> | null })._meta ?? {}) as Record<string, unknown>;
+  if ('api-key' in meta || 'gateway' in meta) return true;
+  return /(^|[-_])(api[-_]?key|gateway)$/i.test(m.id);
+}
+
+/**
+ * The sign-in the agent runs itself (a browser or a device code), or null.
+ *
+ * Root cause of "Codex never signs in": the first method that wasn't a
+ * terminal one was taken, and codex-acp lists `api-key` first (CodexAuthMethod
+ * in @agentclientprotocol/codex-acp 2.9.0: api-key, chat-gpt,
+ * chat-gpt-device-code), so its sign-in asked for an OPENAI_API_KEY the
+ * person never set instead of opening the ChatGPT login.
+ */
+export function agentSignInMethod(methods: readonly acp.AuthMethod[]): acp.AuthMethod | null {
+  return methods.find((m) => !isTerminalMethod(m) && !needsOurInput(m)) ?? null;
+}
+
+/**
+ * The terminal sign-in to run for this agent: only one the catalogue knows,
+ * with the agent's own program. Null when there is none, or when the agent's
+ * command is a cmd.exe line that can't be typed (safety review, round 4, F5).
+ */
+export function terminalSignInFor(launch: AcpAgentLaunch, methods: readonly acp.AuthMethod[]): { command: string; args: string[] } | null {
+  const known = launch.terminalSignIn ?? [];
+  const pick = methods
+    .filter(isTerminalMethod)
+    .map((m) => (m as { args?: unknown }).args)
+    .find((a): a is string[] => Array.isArray(a) && known.some((k) => k.length === a.length && k.every((x, i) => x === a[i])));
+  const typeable = Boolean(launch.program) || !launch.windowsVerbatimArguments;
+  if (!pick || !typeable) return null;
+  return { command: launch.program ?? launch.command, args: [...(launch.programArgs ?? []), ...pick] };
+}
+
 class AcpSession implements RuntimeSession {
   readonly sessionId: string;
   private readonly handlers = new Set<RuntimeEventHandler>();
@@ -1508,8 +1564,7 @@ class AcpSession implements RuntimeSession {
    */
   private async signIn(): Promise<boolean> {
     const name = this.launch.name;
-    const isTerminal = (m: acp.AuthMethod): boolean => (m as { type?: string }).type === 'terminal';
-    const agentWay = this.authMethods.find((m) => !isTerminal(m));
+    const agentWay = agentSignInMethod(this.authMethods);
     if (agentWay) {
       // The card names the agent from our catalogue, never the agent's own words for its method.
       const yes = await this.setupCard(`Sign in to ${name}`, `signin:${this.launch.id}`, `${name} opens its own sign-in. You sign in there with your own account; Lobstack never sees your password.`, false);
@@ -1531,16 +1586,9 @@ class AcpSession implements RuntimeSession {
      * `_meta['terminal-auth']` is ignored, and the card shows exactly what
      * will be typed.
      */
-    const known = this.launch.terminalSignIn ?? [];
-    const pick = this.authMethods
-      .filter(isTerminal)
-      .map((m) => (m as { args?: unknown }).args)
-      .find((a): a is string[] => Array.isArray(a) && known.some((k) => k.length === a.length && k.every((x, i) => x === a[i])));
-    // A cmd.exe line built for starting the agent isn't one to type into the terminal: only the program itself is.
-    const typeable = Boolean(this.launch.program) || !this.launch.windowsVerbatimArguments;
-    if (pick && this.spec.openTerminal && typeable) {
-      const command = this.launch.program ?? this.launch.command;
-      const args = [...(this.launch.programArgs ?? []), ...pick];
+    const term = terminalSignInFor(this.launch, this.authMethods);
+    if (term && this.spec.openTerminal) {
+      const { command, args } = term;
       const shown = [command, ...args].map((a) => (/^[A-Za-z0-9_\/.:=@+-]+$/.test(a) ? a : JSON.stringify(a))).join(' ');
       const yes = await this.setupCard(
         `Sign in to ${name}`,
@@ -2105,9 +2153,123 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     }
   }
 
+  /**
+   * Settings' setup for one agent program (AgentRuntime.setupAgent). Root
+   * cause of "it doesn't let me set up any of the other runtimes": install
+   * and sign-in only ever happened inside a conversation, after a message, so
+   * a row in Settings had nothing to press. The press here is the person's
+   * yes. A sign-in starts the agent in an empty folder of ours, asks it only
+   * `initialize` and `authenticate`, and stops it; it never opens a session,
+   * so no folder's agent settings are read.
+   */
+  async function setupAgent(model: string, action: RuntimeSetupAction, ctx: RuntimeSetupContext = {}): Promise<RuntimeSetupOutcome> {
+    const id = outsideAgentId(model);
+    if (action !== 'install') opts.refresh?.();
+    const find = async (): Promise<AcpAgentLaunch | undefined> => (await agents()).find((a) => a.id === id);
+    let launch = id ? await find() : undefined;
+    if (!launch) return { ok: false, state: 'not_installed', message: 'Lobstack can’t find that agent program on this computer.' };
+    const name = runtimeLabelOf(launch);
+    const notHere = (l: AcpAgentLaunch): RuntimeSetupOutcome =>
+      l.install
+        ? { ok: false, state: 'not_installed', message: `${name} isn’t installed yet. Lobstack can install it (about ${l.install.sizeMb} MB).` }
+        : {
+            ok: false,
+            state: 'not_installed',
+            message: `${name} still isn’t on this computer. Install it from its own site${l.installHelp ? ` (${l.installHelp.url})` : ''}, then press Check again.`,
+          };
+
+    if (action === 'install') {
+      if (launch.installed !== false) return { ok: true, state: 'ready', message: `${name} is installed.` };
+      if (!launch.install) return notHere(launch);
+      try {
+        await launch.install.run();
+      } catch (err) {
+        opts.health.set(launch.id, { kind: 'error', reason: plain(err) });
+        return { ok: false, state: 'error', message: `Installing ${name} didn’t finish: ${plain(err)} Check your internet connection, then try again.` };
+      }
+      opts.refresh?.();
+      launch = (await find()) ?? launch;
+      if (launch.installed === false) return { ok: false, state: 'error', message: `${name} was downloaded but isn’t where Lobstack expected it. Try installing it again.` };
+      opts.health.delete(launch.id);
+      return { ok: true, state: 'ready', message: `${name} is installed. Sign in next, or just use it: it asks you to sign in the first time.` };
+    }
+
+    if (launch.installed === false) return notHere(launch);
+    if (launch.verify) {
+      const wrong = await launch.verify();
+      if (wrong) {
+        opts.health.set(launch.id, { kind: 'error', reason: plain(wrong) });
+        return { ok: false, state: 'error', message: wrong };
+      }
+    }
+    if (action === 'check') {
+      if (opts.health.get(launch.id)?.kind === 'error') opts.health.delete(launch.id);
+      return { ok: true, state: 'ready', message: `${name} is on this computer.` };
+    }
+
+    // Sign in.
+    const base = opts.workDir ?? tmpdir();
+    mkdirSync(base, { recursive: true });
+    const dir = mkdtempSync(join(base, 'lobstack-acp-signin-'));
+    let proc: AgentProcess | null = null;
+    let conn: acp.ClientConnection | null = null;
+    try {
+      if (launch.prepare) await launch.prepare();
+      const env = agentEnv(opts.env ?? process.env, launch.env, launch.envKeys ?? []);
+      proc = new AgentProcess(launch, dir, env, opts.pidFile);
+      const started = proc;
+      const app = acp.client({ name: opts.clientName ?? 'lobstack' });
+      conn = app.connect(started.stream());
+      const c = conn;
+      const init = await Promise.race([
+        withTimeout(
+          c.agent.request('initialize', {
+            protocolVersion: acp.PROTOCOL_VERSION,
+            clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, auth: { terminal: Boolean(ctx.openTerminal) } },
+            clientInfo: { name: opts.clientName ?? 'lobstack', version: opts.clientVersion ?? '0' },
+          }),
+          opts.startTimeoutMs,
+          `${name} starting`,
+        ),
+        started.exit.then(() => {
+          throw new Error(`${name} stopped as it started.${started.stderr ? ` ${started.stderr.split('\n').slice(-1)[0]}` : ''}`);
+        }),
+      ]);
+      const methods = init.authMethods ?? [];
+      const agentWay = agentSignInMethod(methods);
+      if (agentWay) {
+        await withTimeout(c.agent.request('authenticate', { methodId: agentWay.id }), 10 * 60_000, `Signing in to ${name}`);
+        opts.health.delete(launch.id);
+        return { ok: true, state: 'ready', message: `Signed in to ${name}.` };
+      }
+      const term = terminalSignInFor(launch, methods);
+      if (term && ctx.openTerminal) {
+        const opened = await ctx.openTerminal(term.command, term.args, `Sign in to ${name}`).catch(() => false);
+        if (opened) {
+          opts.health.delete(launch.id);
+          return { ok: true, state: 'signing_in', message: `Finish signing in to ${name} in the terminal panel.` };
+        }
+      }
+      if (methods.length === 0) return { ok: true, state: 'ready', message: `${name} started. If it needs you to sign in, it asks the first time an agent uses it.` };
+      return { ok: false, state: 'error', message: `${name} needs you to sign in. Open ${name} once on this computer and sign in, then press Check again.` };
+    } catch (err) {
+      opts.health.set(launch.id, { kind: 'error', reason: plain(err) });
+      return { ok: false, state: 'error', message: `${name} couldn’t start: ${plain(err)}` };
+    } finally {
+      try {
+        conn?.close();
+      } catch {
+        /* already closed */
+      }
+      await proc?.kill();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
   return {
     engine: 'acp',
     capabilities,
+    setupAgent,
     async start() {
       // Each session starts its own agent process; what a dead daemon left behind goes first.
       reap();
