@@ -114,8 +114,9 @@ describe('Settings › AI & Usage › Runtime', () => {
     // No badge to contradict the default: one plain sentence.
     expect(text).not.toMatch(/Recommended/i);
     expect(text).toContain('Your agents run on Lobstack. To change that, open another one below and press Use as default.');
-    // Lobstack's own guarantees on the row, not a borrowed badge.
-    expect(html).toContain('aria-label="Asks before acting: yes, Receipts: yes"');
+    // Lobstack's own guarantees, said once over the list rather than on every row.
+    expect(html.split('aria-label="Asks before acting: yes, Receipts: yes"').length - 1).toBe(1);
+    expect(text).toContain('On every runtime:');
     expect(text).toContain('Your Lobstack account — free credit to start');
     expect(text).toContain('Default');
     expect(text).toContain('Other runtimes');
@@ -123,11 +124,12 @@ describe('Settings › AI & Usage › Runtime', () => {
     expect(text).not.toContain('Claude Code');
   });
 
-  it('says the same guarantees on every row, agent programs too', () => {
+  it('says the guarantees once for every runtime, not on each row', () => {
     const html = mount(<RuntimeList />, { engine: 'copilot', provider: { ...PROVIDER, engine: 'copilot', configured: 'copilot' } as ProviderView });
     const rows = (html.match(/class="rt-row[ "]/g) ?? []).length;
     expect(rows).toBeGreaterThan(3);
-    expect(html.split('rt-row__promise"').length - 1).toBe(rows);
+    expect(html.split('rt-row__promise"').length - 1).toBe(1);
+    expect(words(html)).toContain('On every runtime:');
   });
 
   it('opens the others when the runtime in use is not Lobstack', () => {

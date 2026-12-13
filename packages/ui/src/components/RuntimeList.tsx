@@ -25,8 +25,8 @@ import './runtime.css';
  */
 
 /**
- * What Lobstack guarantees on every runtime. The same on all of them, and
- * said on each row so nobody has to wonder: agent programs ask on the same
+ * What Lobstack guarantees on every runtime. The same on all of them, so it is
+ * said once over the list rather than repeated on every row: agent programs ask on the same
  * approval cards (the settings gate in acp.ts is untouched), and every run,
  * on any runtime, is in Spend with its steps and approvals.
  */
@@ -88,7 +88,6 @@ function RowButton({ row, open, featured, onToggle }: { row: RuntimeRow; open: b
       <span className="rt-row__text">
         <span className="rt-row__name">{row.name}</span>
         <span className="rt-row__line">{row.line}</span>
-        <Guarantees />
       </span>
       <span className="rt-row__end">
         <StatusPill status={row.status} />
@@ -300,6 +299,9 @@ export function RuntimeList(): JSX.Element {
         </button>
       </div>
       <p className="rt-sub">{defaultLine(merged.accounts.find((r) => r.isDefault)?.name ?? null)}</p>
+      <p className="rt-sub rt-sub--promise">
+        On every runtime: <Guarantees />
+      </p>
       {locked ? <p className="hint err">{locked}</p> : null}
       {lobstack ? (
         <div className="rt-item">
