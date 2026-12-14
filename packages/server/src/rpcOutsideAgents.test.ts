@@ -128,20 +128,36 @@ describe('outsideAgents.consents.forget', () => {
 
 describe('runtimes.setup', () => {
   const calls: string[] = [];
+  let n = 0;
+  const live = new Set<string>();
   const terminal = {
     available: () => true,
-    open: (i: { title?: string }) => (calls.push(`open ${i.title}`), { terminalId: 't1' }),
+    open: (i: { title?: string; signIn?: boolean }) => {
+      const terminalId = `t${++n}`;
+      live.add(terminalId);
+      calls.push(`open ${i.title}${i.signIn ? ' (sign-in)' : ''}`);
+      return { terminalId, shell: 'pwsh.exe' };
+    },
     input: (_id: string, text: string) => void calls.push(`type ${text}`),
+    list: () => [...live].map((terminalId) => ({ terminalId })),
+    close: (id: string) => void (live.delete(id), calls.push(`close ${id}`)),
   };
   const runtime = {
     setupAgent: async (model: string, action: string, ctx?: { openTerminal?: (c: string, a: readonly string[], t: string) => Promise<boolean> }) => {
       calls.push(`${model} ${action}`);
-      if (action === 'sign_in') await ctx?.openTerminal?.('claude', ['auth', 'login'], 'Sign in to Claude Code');
+      if (action === 'sign_in') {
+        const opened = await ctx?.openTerminal?.('claude', ['auth', 'login'], 'Sign in to Claude Code');
+        return opened ? { ok: true, state: 'signing_in' as const, message: 'Finish signing in.' } : { ok: false, state: 'error' as const, message: 'No terminal.', detail: 'token ghp_0123456789abcdefghijklmnopqrstuvwxyzAB' };
+      }
       return { ok: true, state: 'ready' as const, message: 'Done.' };
     },
     models: async () => [{ id: 'acp:claude-code', name: 'Claude Code' }],
   };
-  beforeEach(() => calls.splice(0));
+  beforeEach(() => {
+    calls.splice(0);
+    live.clear();
+    n = 0;
+  });
 
   it('runs the step on the outside-agent engine and sends the runtimes back with how it went', async () => {
     const d = { ...deps, runtime, terminal } as unknown as RpcDeps;
@@ -154,8 +170,33 @@ describe('runtimes.setup', () => {
     const d = { ...deps, runtime, terminal } as unknown as RpcDeps;
     await dispatch('runtimes.setup', { runtime: 'acp:claude-code', action: 'sign_in' }, d);
     expect(calls[0]).toBe('acp:claude-code sign_in');
-    expect(calls[1]).toBe('open Sign in to Claude Code');
+    expect(calls[1]).toBe('open Sign in to Claude Code (sign-in)');
     expect(calls[2]).toMatch(/claude.*auth.*login/);
+  });
+
+  it('ROOT CAUSE (nothing to see): the answer names the terminal, and it is marked a sign-in, so the window brings the panel up on it', async () => {
+    const d = { ...deps, runtime, terminal } as unknown as RpcDeps;
+    const r = await dispatch('runtimes.setup', { runtime: 'acp:claude-code', action: 'sign_in' }, d);
+    expect(r).toMatchObject({ ok: true, state: 'signing_in', terminalId: 't1' });
+  });
+
+  it('pressing Sign in again replaces the first sign-in terminal rather than piling them up', async () => {
+    const d = { ...deps, runtime, terminal } as unknown as RpcDeps;
+    await dispatch('runtimes.setup', { runtime: 'acp:claude-code', action: 'sign_in' }, d);
+    const again = await dispatch('runtimes.setup', { runtime: 'acp:claude-code', action: 'sign_in' }, d);
+    expect(calls).toContain('close t1');
+    expect(again).toMatchObject({ terminalId: 't2' });
+    expect([...live]).toEqual(['t2']);
+  });
+
+  it('a failure keeps its Copy details, redacted', async () => {
+    const off = { ...terminal, available: () => false };
+    const d = { ...deps, runtime, terminal: off } as unknown as RpcDeps;
+    const r = (await dispatch('runtimes.setup', { runtime: 'acp:claude-code', action: 'sign_in' }, d)) as { detail?: string; terminalId?: string };
+    expect(r).toMatchObject({ ok: false, state: 'error' });
+    expect(r.terminalId).toBeUndefined();
+    expect(r.detail).toBeDefined();
+    expect(r.detail).not.toContain('ghp_0123456789abcdefghijklmnopqrstuvwxyzAB');
   });
 
   it('refuses anything that isn’t an agent program, or a step it doesn’t know', async () => {

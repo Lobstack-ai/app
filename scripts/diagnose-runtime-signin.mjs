@@ -27,7 +27,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -143,31 +143,58 @@ async function watchTerminal(terminalId, ms) {
   return screen;
 }
 
+/** Run a PowerShell script with its output in a file: a console's own output can be anything (and was ENOBUFS once). */
+function powershell(script, env = {}) {
+  const out = join(scratch, `ps-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
+  execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `& { ${script} } *>&1 | Out-File -Encoding utf8 -FilePath $env:LOBSTACK_DIAG_OUT`], {
+    timeout: 180_000,
+    stdio: 'ignore',
+    env: { ...process.env, ...env, LOBSTACK_DIAG_OUT: out },
+  });
+  return existsSync(out) ? readFileSync(out, 'utf8').replace(/^\uFEFF/, '').trim() : '';
+}
+
 function resolveInPowerShell(command) {
   if (process.platform !== 'win32') return '(not Windows)';
   try {
-    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-Command -LiteralPath '${command.replace(/'/g, "''")}' | Format-List CommandType,Source,Version`], { encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return powershell('$c = Get-Command -LiteralPath $env:LOBSTACK_CMD -ErrorAction Stop; "$($c.CommandType) $($c.Source) $($c.Version)"', { LOBSTACK_CMD: command });
   } catch (err) {
-    return `NOT RESOLVED: ${String(err.stderr || err.message).trim()}`;
+    return `NOT RESOLVED: ${String(err.message).split('\n')[0]}`;
   }
 }
 
-/** Processes whose command line matches, as `name pid: hosts it was handed` (an address's host only, never its query). */
+/** Browsers whose command line holds a sign-in page, as `name pid -> hosts` (an address's host only, never its query). */
+function browsersNow() {
+  if (process.platform !== 'win32') return [];
+  try {
+    const text = powershell("Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe' or Name='firefox.exe'\" | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }");
+    const rows = text.split(/\r?\n/).map((l) => l.split('\t')).filter(([pid]) => /^\d+$/.test(pid ?? ''));
+    line(`(browser processes running: ${rows.length})`);
+    return rows
+      .map(([pid, name, cmd = '']) => ({ pid: Number(pid), name, hosts: [...new Set([...cmd.matchAll(/https?:\/\/([^/\s"'?]+)/g)].map((m) => m[1]))] }))
+      .filter((p) => p.hosts.some((h) => SIGN_IN_HOSTS.test(h)));
+  } catch (err) {
+    line(`(could not list browsers: ${String(err.message).split('\n')[0]})`);
+    return [];
+  }
+}
+
+/** Processes whose command line matches. */
 function processesMatching(pattern) {
   if (process.platform !== 'win32') return [];
   try {
-    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)" }'], { encoding: 'utf8', timeout: 120_000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-    return out
+    const text = powershell("Get-CimInstance Win32_Process -Filter \"Name='node.exe' or Name='claude.exe'\" | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }");
+    return text
       .split(/\r?\n/)
       .map((l) => l.split('\t'))
-      .filter(([, , cmd]) => cmd && pattern.test(cmd))
-      .map(([pid, name, cmd]) => ({ pid: Number(pid), name, hosts: [...new Set([...cmd.matchAll(/https?:\/\/([^/\s"'?]+)/g)].map((m) => m[1]))], cmd }));
+      .filter(([pid, , cmd]) => /^\d+$/.test(pid ?? '') && cmd && pattern.test(cmd))
+      .map(([pid, name]) => ({ pid: Number(pid), name }));
   } catch (err) {
-    return [{ pid: 0, name: `(could not list processes: ${String(err.message).split('\n')[0]})`, hosts: [], cmd: '' }];
+    line(`(could not list processes: ${String(err.message).split('\n')[0]})`);
+    return [];
   }
 }
-const SIGN_IN_HOSTS = /claude\.ai|anthropic\.com|auth\.openai\.com|chatgpt\.com|accounts\.google\.com/i;
-const browsersNow = () => processesMatching(/msedge|chrome|firefox/i).filter((p) => p.hosts.some((h) => SIGN_IN_HOSTS.test(h)));
+const SIGN_IN_HOSTS = /claude\.ai|anthropic\.com|auth\.openai\.com|chatgpt\.com|openai\.com|accounts\.google\.com|google\.com/i;
 
 for (const agent of ONLY) {
   head(`${agent}`);
@@ -201,7 +228,7 @@ for (const agent of ONLY) {
   if (o.detail) line(`Copy details would copy:\n${o.detail}`);
   if (o.window) {
     await sleep(8000);
-    const own = processesMatching(/auth\s+login|--cli/).filter((p) => /node|claude/i.test(p.name));
+    const own = processesMatching(/auth\s+login|--cli/);
     for (const p of own) line(`window's sign-in process: ${p.name} pid ${p.pid}`);
     verdicts.push({ agent, ok: own.length > 0, why: own.length > 0 ? 'the sign-in is running in a window of its own' : 'the outcome said a window opened, but no sign-in process is running' });
     for (const p of own) {
