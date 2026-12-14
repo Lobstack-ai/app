@@ -16,6 +16,7 @@ on:
       - 'packages/server/src/outsideAgents.ts'
       - 'packages/server/src/outsideAgentGuards.ts'
       - 'packages/server/src/terminal.ts'
+      - 'packages/server/src/signInWindow.ts'
       - 'scripts/diagnose-runtime-signin.mjs'
       - '.github/workflows/runtime-signin-windows.yml'
 
