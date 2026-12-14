@@ -172,7 +172,7 @@ const newSince = (before, now) => [...now].filter((p) => !before.has(p));
 async function resolveInPanelShell(command) {
   const t = hub.open({ title: 'resolve' });
   const quoted = command.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&');
-  hub.input(t.terminalId, `Get-Command -LiteralPath '${quoted}' | Format-List CommandType,Source\r`);
+  hub.input(t.terminalId, `Get-Command -Name '${quoted}' -CommandType Application | Format-List CommandType,Source\r`);
   let screen = '';
   for (let i = 0; i < 60; i++) {
     await sleep(1000);
@@ -181,7 +181,13 @@ async function resolveInPanelShell(command) {
   }
   at('closing the Get-Command terminal');
   hub.close(t.terminalId);
-  return screen.split('\n').filter((l) => /CommandType|Source|not recognized|Cannot find/i.test(l)).join('\n') || '(no answer from the shell)';
+  return (
+    screen
+      .split('\n')
+      .filter((l) => /^\s*(CommandType|Source)\s*:|not recognized|Cannot find/i.test(l))
+      .slice(0, 4)
+      .join('\n') || '(no answer from the shell)'
+  );
 }
 
 for (const agent of ONLY) {
