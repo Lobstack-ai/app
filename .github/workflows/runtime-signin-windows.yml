@@ -44,10 +44,18 @@ jobs:
         run: node scripts/diagnose-runtime-signin.mjs --packaged
 
       # Git for Windows is what Claude Code runs its commands in; a computer without it must still get a working sign-in.
+      # With Program Files hidden, a process the sign-in started can outlive the script and keep the step open
+      # after it has finished. So the step may time out; the result is the file the script writes when it passes,
+      # checked in the next step.
       - name: Claude Code on a computer without Git
         if: always()
-        timeout-minutes: 8
-        run: node scripts/diagnose-runtime-signin.mjs --packaged --no-git --only=claude-code
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/diagnose-runtime-signin.mjs --packaged --no-git --only=claude-code && New-Item -ItemType File no-git-passed.txt
+
+      - name: Claude Code on a computer without Git passed
+        if: always()
+        run: if (-not (Test-Path no-git-passed.txt)) { Write-Error 'The sign-in check without Git did not pass.'; exit 1 }
 
       # A build whose terminal panel has no pseudo-terminal: the sign-in opens in a console window of its own.
       - name: Claude Code with no terminal panel
