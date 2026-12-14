@@ -27,7 +27,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -291,17 +291,25 @@ line('(all terminals closed)');
  * Gemini's) outlives its closed terminal on the runner and holds the step
  * open. Stop what this script started -- and only that.
  */
+const passed = verdicts.every((v) => v.ok);
+// The verdict is written before the clean-up below, which can stall on a runner (it did with Program Files hidden).
+if (process.env.SIGNIN_RESULT_FILE) writeFileSync(process.env.SIGNIN_RESULT_FILE, passed ? 'passed\n' : 'failed\n');
 if (process.platform === 'win32') {
-  for (const [image, before] of STARTED_WITH) {
-    for (const pid of newSince(before, pidsOf(image))) {
-      if (pid === process.pid) continue;
-      try {
-        execFileSync('taskkill.exe', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore', timeout: 15_000 });
-        line(`(stopped ${image} ${pid}, started by this run)`);
-      } catch {
-        /* already gone */
-      }
+  const cleanupEnds = Date.now() + 60_000;
+  stopping: for (const [image, before] of STARTED_WITH) {
+    const pids = [...newSince(before, pidsOf(image))].filter((pid) => pid !== process.pid);
+    if (pids.length === 0) continue;
+    if (Date.now() > cleanupEnds) {
+      line('(clean-up ran out of time; leaving the rest to the runner)');
+      break stopping;
     }
+    try {
+      // One taskkill per program, for every process of it this run started.
+      execFileSync('taskkill.exe', [...pids.flatMap((pid) => ['/pid', String(pid)]), '/t', '/f'], { stdio: 'ignore', timeout: 15_000 });
+    } catch {
+      /* some were already gone */
+    }
+    line(`(stopped ${image} ${pids.join(', ')}, started by this run)`);
   }
 }
-process.exit(verdicts.every((v) => v.ok) ? 0 : 1);
+process.exit(passed ? 0 : 1);
