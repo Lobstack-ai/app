@@ -40,14 +40,17 @@ jobs:
 
       # As the installed app: the runner's Node laid out as the app's bundled runtime, and taken off PATH.
       - name: Install and sign in, as the installed app
+        timeout-minutes: 15
         run: node scripts/diagnose-runtime-signin.mjs --packaged
 
       # Git for Windows is what Claude Code runs its commands in; a computer without it must still get a working sign-in.
       - name: Claude Code on a computer without Git
         if: always()
+        timeout-minutes: 8
         run: node scripts/diagnose-runtime-signin.mjs --packaged --no-git --only=claude-code
 
       # A build whose terminal panel has no pseudo-terminal: the sign-in opens in a console window of its own.
       - name: Claude Code with no terminal panel
         if: always()
+        timeout-minutes: 8
         run: node scripts/diagnose-runtime-signin.mjs --packaged --no-pty --only=claude-code

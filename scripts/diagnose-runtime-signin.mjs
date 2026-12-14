@@ -85,6 +85,13 @@ const { TerminalHub, loadPty } = await load('packages/server/src/terminal.ts');
 const { outsideAgentHandlers } = await load('packages/server/src/rpcOutsideAgents.ts');
 
 const line = (s = '') => console.log(s);
+/* Where the run is, said every minute: a step that hangs on the runner says where, instead of nothing. */
+let phase = 'starting';
+const t00 = Date.now();
+const at = (p) => {
+  phase = p;
+};
+setInterval(() => console.log(`(still running at ${Math.round((Date.now() - t00) / 1000)}s: ${phase})`), 60_000).unref();
 const head = (s) => line(`\n===== ${s} =====`);
 
 /** ANSI codes out, and every URL cut at its `?`: a sign-in address's state and code are nobody's business. */
@@ -172,6 +179,7 @@ async function resolveInPanelShell(command) {
     screen = clean(hub.list().find((x) => x.terminalId === t.terminalId)?.scrollback ?? '');
     if (/Source\s*:/.test(screen) || /not recognized|CommandNotFoundException|Cannot find/i.test(screen)) break;
   }
+  at('closing the Get-Command terminal');
   hub.close(t.terminalId);
   return screen.split('\n').filter((l) => /CommandType|Source|not recognized|Cannot find/i.test(l)).join('\n') || '(no answer from the shell)';
 }
@@ -181,10 +189,12 @@ for (const agent of ONLY) {
   const models = await runtime.models();
   const row = models.find((m) => m.id === `acp:${agent}`);
   line(`row: ${JSON.stringify(row ? { name: row.name, notInstalled: row.notInstalled ?? false, installsOnFirstUse: row.installsOnFirstUse ?? false, agentProblem: row.agentProblem ?? null } : null)}`);
+  at(`${agent}: Check again`);
   let outcome = await press(agent, 'check');
   line(`Check again -> ${JSON.stringify({ ok: outcome.ok, state: outcome.state, message: outcome.message })}`);
   if (outcome.state === 'not_installed') {
     const t0 = Date.now();
+    at(`${agent}: Install`);
     outcome = await press(agent, 'install');
     line(`Install -> ${JSON.stringify({ ok: outcome.ok, state: outcome.state, message: outcome.message })} in ${Math.round((Date.now() - t0) / 1000)}s`);
     if (!outcome.ok) {
@@ -196,6 +206,7 @@ for (const agent of ONLY) {
   const browsersBefore = browserPids();
   const claudeBefore = pidsOf('claude.exe');
   const t0 = Date.now();
+  at(`${agent}: Sign in`);
   const signIn = press(agent, 'sign_in').then((o) => ({ done: true, o }));
   const waited = await Promise.race([signIn, sleep(120_000).then(() => ({ done: false }))]);
   if (!waited.done) {
@@ -235,21 +246,27 @@ for (const agent of ONLY) {
     line(`terminal ${t.terminalId} "${t.title}" shell ${t.shell}; announced as a sign-in (the window brings the panel up): ${signInTerminals().includes(t.terminalId)}`);
     if (!signInTerminals().includes(t.terminalId)) verdicts.push({ agent, ok: false, why: 'the terminal was not announced as a sign-in, so the panel stays shut' });
     line(`typed: ${clean(typed.get(t.terminalId) ?? '(nothing)')}`);
+    at(`${agent}: reading the sign-in terminal`);
     const screen = await watchTerminal(t.terminalId, 60_000);
     line('--- what the terminal shows ---');
     line(screen.split('\n').filter((l) => l.trim()).slice(-25).join('\n'));
     line('--- end ---');
     const cmd = /^&\s+'((?:[^']|'')+)'/.exec(clean(typed.get(t.terminalId) ?? ''))?.[1]?.replace(/''/g, "'");
+    at(`${agent}: Get-Command in the panel's shell`);
     if (cmd) line(`The panel's PowerShell resolves the command as:\n${await resolveInPanelShell(cmd)}`);
     const loginShown = /https:\/\/\S+/.test(screen) || /Opening browser to sign in/i.test(screen);
     const opened = newSince(browsersBefore, browserPids());
     line(`browser processes started since the press: ${opened.length ? opened.join(', ') : 'none'}`);
     verdicts.push({ agent, ok: loginShown, why: loginShown ? `the login is running in the terminal${opened.length ? ' and opened the browser' : ''}` : 'the terminal shows no login' });
+    at(`${agent}: closing the sign-in terminal`);
     hub.close(t.terminalId);
+    line(`(closed ${t.terminalId})`);
   }
 }
 
 head('Verdicts');
 for (const v of verdicts) line(`${v.ok ? 'OK  ' : 'FAIL'} ${v.agent}: ${v.why}`);
+at('closing every terminal');
 hub.closeAll?.();
+line('(all terminals closed)');
 process.exit(verdicts.every((v) => v.ok) ? 0 : 1);
