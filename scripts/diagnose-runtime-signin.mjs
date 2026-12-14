@@ -142,7 +142,7 @@ line(`data ${dataDir}`);
 
 const verdicts = [];
 // What was running before this script started anything, so the end stops only what it started.
-const STARTED_WITH = new Map(['claude.exe', 'node.exe', 'powershell.exe', 'pwsh.exe', 'codex.exe'].map((i) => [i, pidsOf(i)]));
+const STARTED_WITH = new Map(['claude.exe', 'node.exe', 'powershell.exe', 'pwsh.exe', 'codex.exe', 'msedge.exe', 'chrome.exe', 'OpenConsole.exe', 'conhost.exe'].map((i) => [i, pidsOf(i)]));
 
 /** What a terminal sign-in printed, read for a while: a login address, a prompt, or an error. */
 async function watchTerminal(terminalId, ms) {
