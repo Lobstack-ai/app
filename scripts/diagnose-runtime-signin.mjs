@@ -27,7 +27,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -143,58 +143,38 @@ async function watchTerminal(terminalId, ms) {
   return screen;
 }
 
-/** Run a PowerShell script with its output in a file: a console's own output can be anything (and was ENOBUFS once). */
-function powershell(script, env = {}) {
-  const out = join(scratch, `ps-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
-  execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `& { ${script} } *>&1 | Out-File -Encoding utf8 -FilePath $env:LOBSTACK_DIAG_OUT`], {
-    timeout: 180_000,
-    stdio: 'ignore',
-    env: { ...process.env, ...env, LOBSTACK_DIAG_OUT: out },
-  });
-  return existsSync(out) ? readFileSync(out, 'utf8').replace(/^\uFEFF/, '').trim() : '';
-}
-
-function resolveInPowerShell(command) {
-  if (process.platform !== 'win32') return '(not Windows)';
+/** The ids of the running processes with this image name (tasklist: quick, and no command lines, so nothing private). */
+function pidsOf(image) {
+  if (process.platform !== 'win32') return new Set();
   try {
-    return powershell('$c = Get-Command -LiteralPath $env:LOBSTACK_CMD -ErrorAction Stop; "$($c.CommandType) $($c.Source) $($c.Version)"', { LOBSTACK_CMD: command });
-  } catch (err) {
-    return `NOT RESOLVED: ${String(err.message).split('\n')[0]}`;
+    const out = execFileSync('tasklist.exe', ['/fo', 'csv', '/nh', '/fi', `imagename eq ${image}`], { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return new Set([...out.matchAll(/^"[^"]+","(\d+)"/gm)].map((m) => Number(m[1])));
+  } catch {
+    return new Set();
   }
 }
+const BROWSERS = ['msedge.exe', 'chrome.exe', 'firefox.exe'];
+const browserPids = () => new Set(BROWSERS.flatMap((b) => [...pidsOf(b)].map((pid) => `${b}:${pid}`)));
+const newSince = (before, now) => [...now].filter((p) => !before.has(p));
 
-/** Browsers whose command line holds a sign-in page, as `name pid -> hosts` (an address's host only, never its query). */
-function browsersNow() {
-  if (process.platform !== 'win32') return [];
-  try {
-    const text = powershell("Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe' or Name='firefox.exe'\" | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }");
-    const rows = text.split(/\r?\n/).map((l) => l.split('\t')).filter(([pid]) => /^\d+$/.test(pid ?? ''));
-    line(`(browser processes running: ${rows.length})`);
-    return rows
-      .map(([pid, name, cmd = '']) => ({ pid: Number(pid), name, hosts: [...new Set([...cmd.matchAll(/https?:\/\/([^/\s"'?]+)/g)].map((m) => m[1]))] }))
-      .filter((p) => p.hosts.some((h) => SIGN_IN_HOSTS.test(h)));
-  } catch (err) {
-    line(`(could not list browsers: ${String(err.message).split('\n')[0]})`);
-    return [];
+/**
+ * How the panel's own shell resolves the typed command: `Get-Command` typed
+ * into another terminal of the same hub, so it is the same PowerShell, with
+ * the same PATH and profile, that the sign-in ran in.
+ */
+async function resolveInPanelShell(command) {
+  const t = hub.open({ title: 'resolve' });
+  const quoted = command.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&');
+  hub.input(t.terminalId, `Get-Command -LiteralPath '${quoted}' | Format-List CommandType,Source\r`);
+  let screen = '';
+  for (let i = 0; i < 60; i++) {
+    await sleep(1000);
+    screen = clean(hub.list().find((x) => x.terminalId === t.terminalId)?.scrollback ?? '');
+    if (/Source\s*:/.test(screen) || /not recognized|CommandNotFoundException|Cannot find/i.test(screen)) break;
   }
+  hub.close(t.terminalId);
+  return screen.split('\n').filter((l) => /CommandType|Source|not recognized|Cannot find/i.test(l)).join('\n') || '(no answer from the shell)';
 }
-
-/** Processes whose command line matches. */
-function processesMatching(pattern) {
-  if (process.platform !== 'win32') return [];
-  try {
-    const text = powershell("Get-CimInstance Win32_Process -Filter \"Name='node.exe' or Name='claude.exe'\" | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }");
-    return text
-      .split(/\r?\n/)
-      .map((l) => l.split('\t'))
-      .filter(([pid, , cmd]) => /^\d+$/.test(pid ?? '') && cmd && pattern.test(cmd))
-      .map(([pid, name]) => ({ pid: Number(pid), name }));
-  } catch (err) {
-    line(`(could not list processes: ${String(err.message).split('\n')[0]})`);
-    return [];
-  }
-}
-const SIGN_IN_HOSTS = /claude\.ai|anthropic\.com|auth\.openai\.com|chatgpt\.com|openai\.com|accounts\.google\.com|google\.com/i;
 
 for (const agent of ONLY) {
   head(`${agent}`);
@@ -213,14 +193,16 @@ for (const agent of ONLY) {
     }
   }
   const before = new Set(hub.list().map((t) => t.terminalId));
+  const browsersBefore = browserPids();
+  const claudeBefore = pidsOf('claude.exe');
   const t0 = Date.now();
   const signIn = press(agent, 'sign_in').then((o) => ({ done: true, o }));
   const waited = await Promise.race([signIn, sleep(120_000).then(() => ({ done: false }))]);
   if (!waited.done) {
     line(`Sign in -> still waiting after 120s: the agent is running its own sign-in, which nobody here finishes.`);
-    const pages = browsersNow();
-    for (const b of pages) line(`browser opened: ${b.name} pid ${b.pid} -> ${b.hosts.join(', ')}`);
-    verdicts.push({ agent, ok: pages.length > 0, why: pages.length > 0 ? `the agent opened the browser at ${[...new Set(pages.flatMap((b) => b.hosts))].join(', ')}` : 'waiting, but no browser opened at a sign-in page' });
+    const opened = newSince(browsersBefore, browserPids());
+    line(`browser processes started since the press: ${opened.length ? opened.join(', ') : 'none'}`);
+    verdicts.push({ agent, ok: opened.length > 0, why: opened.length > 0 ? 'the agent is waiting on its own sign-in and opened the browser for it' : 'waiting, but no browser opened' });
     continue;
   }
   const o = waited.o;
@@ -228,7 +210,7 @@ for (const agent of ONLY) {
   if (o.detail) line(`Copy details would copy:\n${o.detail}`);
   if (o.window) {
     await sleep(8000);
-    const own = processesMatching(/auth\s+login|--cli/);
+    const own = newSince(claudeBefore, pidsOf('claude.exe')).map((pid) => ({ name: 'claude.exe', pid }));
     for (const p of own) line(`window's sign-in process: ${p.name} pid ${p.pid}`);
     verdicts.push({ agent, ok: own.length > 0, why: own.length > 0 ? 'the sign-in is running in a window of its own' : 'the outcome said a window opened, but no sign-in process is running' });
     for (const p of own) {
@@ -258,11 +240,11 @@ for (const agent of ONLY) {
     line(screen.split('\n').filter((l) => l.trim()).slice(-25).join('\n'));
     line('--- end ---');
     const cmd = /^&\s+'((?:[^']|'')+)'/.exec(clean(typed.get(t.terminalId) ?? ''))?.[1]?.replace(/''/g, "'");
-    if (cmd) line(`PowerShell resolves the command as:\n${resolveInPowerShell(cmd)}`);
+    if (cmd) line(`The panel's PowerShell resolves the command as:\n${await resolveInPanelShell(cmd)}`);
     const loginShown = /https:\/\/\S+/.test(screen) || /Opening browser to sign in/i.test(screen);
-    const pages = browsersNow();
-    for (const b of pages) line(`browser opened: ${b.name} pid ${b.pid} -> ${b.hosts.join(', ')}`);
-    verdicts.push({ agent, ok: loginShown, why: loginShown ? `the login is running in the terminal${pages.length ? ` and opened the browser at ${[...new Set(pages.flatMap((b) => b.hosts))].join(', ')}` : ''}` : 'the terminal shows no login' });
+    const opened = newSince(browsersBefore, browserPids());
+    line(`browser processes started since the press: ${opened.length ? opened.join(', ') : 'none'}`);
+    verdicts.push({ agent, ok: loginShown, why: loginShown ? `the login is running in the terminal${opened.length ? ' and opened the browser' : ''}` : 'the terminal shows no login' });
     hub.close(t.terminalId);
   }
 }

@@ -8,9 +8,6 @@ name: Runtime sign-in on Windows
 # (scripts/diagnose-runtime-signin.mjs says what each step proves).
 on:
   workflow_dispatch:
-  # TEMPORARY while the fix is built: dropped before the PR opens.
-  push:
-    branches: [claude/runtime-signin-works]
   pull_request:
     paths:
       - 'packages/runtime/src/acp*.ts'
