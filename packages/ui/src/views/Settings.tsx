@@ -1,7 +1,7 @@
 import type { SettingsSection } from '../lib/settingsSections.js';
 import { SettingsHost } from './settings/SettingsDialog.js';
 import { GeneralSection } from './settings/General.js';
-import { AiUsageSection } from './settings/AiUsage.js';
+import { RuntimeSection } from './settings/Runtime.js';
 import { MemorySection } from './settings/MemorySection.js';
 import { DevicesSection } from './settings/Devices.js';
 import { AboutSection } from './settings/Updates.js';
@@ -19,9 +19,9 @@ import './views.css';
  * parts follow what a person has to trust (app sweep, 2026-12-13):
  *
  *   General              account, workspace name, theme, notifications, conversations
- *   What agents can do   what always asks, folders, desktop control, each agent's cap
- *   What agents know     about you, your business, each agent, preferences
- *   What agents cost     which AI runs them and who bills it, usage, the plan
+ *   Permissions          what agents can do: what always asks, folders, desktop control, each agent's cap
+ *   Memory               what agents know: about you, your business, each agent, preferences
+ *   Runtime              what runs your agents and who bills it (usage and the plan are in Spend)
  *   Vault                logins, keys, cards and bank accounts, one list
  *   Devices              computers and phones on your account, phone approvals
  *   Sharing              your team, people on a shared server, agents to and from a file
@@ -39,8 +39,8 @@ export { AdvancedRow as AdvancedSection } from './settings/General.js';
 
 export function SettingsSectionView({ section }: { section: SettingsSection }): JSX.Element {
   switch (section) {
-    case 'ai':
-      return <AiUsageSection />;
+    case 'runtime':
+      return <RuntimeSection />;
     case 'memory':
       return <MemorySection />;
     case 'permissions':

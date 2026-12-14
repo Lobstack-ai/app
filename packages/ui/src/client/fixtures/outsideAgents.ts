@@ -17,7 +17,7 @@ const outside = (id: string, name: string, extra: Partial<ModelDescriptor> = {})
 });
 
 /**
- * Every state Settings › AI & Usage › Runtime shows: Claude Code installed
+ * Every state Settings › Runtime shows: Claude Code installed
  * and ready, Codex asking to be signed in, Gemini that Lobstack installs on
  * first use, Hermes not here (with where to get it), Cursor that couldn't
  * start, and OpenCode ready with no single vendor.

@@ -61,7 +61,7 @@ describe('Settings › Phone approvals', () => {
   });
 
   it('asks for Log In with Lobstack first', () => {
-    const html = render(<PhoneTab />, { ...base, available: false, reason: 'Log In with Lobstack first, in Settings › AI Account.' });
+    const html = render(<PhoneTab />, { ...base, available: false, reason: 'Log In with Lobstack first, in Settings › Runtime.' });
     expect(html).toContain('Log In with Lobstack first');
     expect(html).not.toContain('Pair a phone</button>');
   });

@@ -191,7 +191,7 @@ export function MemoryList({ knowledge }: { knowledge?: ReactNode }): JSX.Elemen
   return (
     <div className="mem">
       <div className="mem__bar" role="search">
-        <label className="mem__search">
+        <label className="sx-search mem__search">
           <Search size={13} />
           <input
             className="mem__search-input"

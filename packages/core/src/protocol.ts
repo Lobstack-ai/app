@@ -165,7 +165,7 @@ import type {
  * 16: "Use this agent from another app" (`outsideAccess.get`,
  * `outsideAccess.create`, `outsideAccess.revoke`). See server outsideMcp.ts.
  *
- * 17: setting up another agent program from Settings › AI & Usage › Runtime
+ * 17: setting up another agent program from Settings › Runtime
  * (`runtimes.setup`: look again, install, sign in).
  *
  * Bumping this is a breaking change on purpose. A window and a daemon that

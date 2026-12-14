@@ -297,7 +297,7 @@ command nobody approved.
 
 ## Three ways to run your agents
 
-Settings › AI & Usage › **Runtime** picks what runs your agents: Lobstack first,
+Settings › **Runtime** picks what runs your agents: Lobstack first,
 then "Other runtimes" (GitHub Copilot, your own API key, and agent programs
 such as Claude Code or Codex). The account runtimes below are for the whole
 workspace; an agent program is picked per agent, in its Brain tab › Runtime,
@@ -327,7 +327,7 @@ flat for up to 10 people with $20 of usage included; past that, and for credit
 you buy, models are at provider price + 50%. (There is a daily limit on how many credits are given
 out; past it, Log In still works, without the credit.)
 
-**Once logged in**, Settings › AI Account shows which Lobstack account the app
+**Once logged in**, Settings › Runtime shows which Lobstack account the app
 is using and the end of its key, with **Switch account** and **Log Out**.
 Logging out removes the key from this computer; it stays listed in the Console
 under API Keys until you revoke it there. While a Log In is waiting in the
@@ -386,7 +386,7 @@ token.
 ### Your own key
 
 An OpenAI or Anthropic key, called directly, with an optional base URL. Add it
-under Settings › AI Account; `--engine=byok` picks it from the command line. You
+under Settings › Runtime; `--engine=byok` picks it from the command line. You
 pay that provider, and no Lobstack account is needed.
 
 ### Installs from before 0.7 stay where they were
@@ -396,11 +396,11 @@ been running on that default without a settings file, so on its first start
 after the upgrade the daemon writes `engine: copilot` into `provider.json`
 rather than moving it — nobody is signed out of a working setup by an update.
 Switching to the Lobstack API is one press of **Log In with Lobstack** in
-Settings › AI Account.
+Settings › Runtime.
 
 ### Choosing one
 
-**Settings › AI Account.** Log In with Lobstack, or pick another option, paste its
+**Settings › Runtime.** Log In with Lobstack, or pick another option, paste its
 key and press Test. The key field is write-only: once saved you see four
 characters of it and never the rest, because a field that renders a secret back
 is a secret on a screenshot. The same panel sits under "Other ways to run your
@@ -499,7 +499,7 @@ add and nothing to download.
 
 - **`web_search`** returns titles, URLs and snippets, and says which service
   answered and what it cost. It tries, in order: your own **Brave Search** or
-  **Tavily** key, if you saved one in **Settings › AI Account › Web search** (billed
+  **Tavily** key, if you saved one in **Settings › Advanced › Web search** (billed
   by that service to you); the **Lobstack API's search** whenever you are logged
   in to Lobstack, whichever AI account the agent thinks with (charged to your
   Lobstack credit); and last, the agent's own browser on DuckDuckGo, then Bing.
@@ -687,7 +687,7 @@ mid-size model"), with a link to its receipt.
 
 Each agent has a preset: **Cheapest that can do it** (Nex, the router inside
 the Lobstack API, picks), **Best quality**, or **A specific model**. Limits are
-set for the workspace in **Settings › AI Account › Model routing**, and each
+set for the workspace in **Settings › Advanced › Model routing**, and each
 agent can only narrow them: the allowed model companies and models, the order
 of fallback models, and a price limit per call (use a cheaper model that fits,
 or don't send). On Lobstack, naming a model sets the most it may use rather

@@ -34,7 +34,7 @@ describe('Early features and computer use in the app', () => {
     expect(html).not.toContain('Suggest improvements');
   });
 
-  it('desktop control lives under What agents can do: the apps, the kill switch and the record', async () => {
+  it('desktop control lives under Permissions: the apps, the kill switch and the record', async () => {
     const html = await wrap(<DesktopControlGroup />);
     expect(html).toContain('Apps agents may use');
     expect(html).toContain('Stop now');

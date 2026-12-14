@@ -25,7 +25,7 @@ import { DesktopControlGroup } from './Labs.js';
 import '../components/approvalRules.css';
 
 /**
- * Settings › What agents can do (what was Permissions). Every agent's rules gathered into the lists people
+ * Settings › Permissions (briefly "What agents can do"). Every agent's rules gathered into the lists people
  * look for -- what always asks, what goes ahead without asking -- then each
  * agent with its preset and monthly cap, then every agent against every
  * connector, folded.
@@ -388,7 +388,7 @@ export function PermissionsTab(): JSX.Element {
 
   return (
     <>
-      <SectionHead title="What agents can do" />
+      <SectionHead title="Permissions" />
       {/*
         Every rule, grouped by app (or agent) and folded, with a search and a
         filter (Brandon, 2026-12-08). It replaced three flat lists -- Always

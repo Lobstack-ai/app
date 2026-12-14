@@ -1,17 +1,18 @@
 import type { CSSProperties } from 'react';
-import { SKINS, type SkinId } from './registry.js';
+import { OFFERED_SKINS, type SkinId } from './registry.js';
 import './picker.css';
 
 /*
- * The skin choice: one small swatch per skin, as a radio group, so arrow keys
- * move between them and a screen reader hears "Cyber Deck, 2 of 2". The swatch
+ * The skin choice: one small swatch per offered skin, as a radio group, so
+ * arrow keys move between them and a screen reader hears "<name>, 2 of 2".
+ * Hidden skins are left out (registry.ts). The swatch
  * is drawn from the registry's preview colours, not from the live tokens, so
  * every skin can be seen before it is chosen.
  */
 export function SkinPicker({ value, onChange }: { value: SkinId; onChange: (id: SkinId) => void }): JSX.Element {
   return (
     <div className="skinpick" role="radiogroup" aria-label="Skin">
-      {SKINS.map((skin) => {
+      {OFFERED_SKINS.map((skin) => {
         const swatch = {
           '--sw-ground': skin.preview.ground,
           '--sw-panel': skin.preview.panel,
