@@ -11,6 +11,8 @@ export interface TerminalInfo {
   createdAt: string;
   exited: boolean;
   exitCode: number | null;
+  /** Opened by Lobstack to run an agent program's sign-in: the window brings the panel up on it, so the person sees the login. */
+  signIn?: boolean;
 }
 
 /** One `shell` command a bot ran, as the Bots tab shows it. */

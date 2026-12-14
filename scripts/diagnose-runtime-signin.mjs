@@ -39,6 +39,8 @@ register();
 const args = process.argv.slice(2);
 const PACKAGED = args.includes('--packaged');
 const NO_GIT = args.includes('--no-git');
+// As a build whose terminal panel has no pseudo-terminal: the sign-in must open in a window of its own.
+const NO_PTY = args.includes('--no-pty');
 const ONLY = (args.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? 'claude-code,codex,gemini').split(',').filter(Boolean);
 const scratch = mkdtempSync(join(tmpdir(), 'lobstack-signin-'));
 
@@ -88,6 +90,8 @@ const head = (s) => line(`\n===== ${s} =====`);
 /** ANSI codes out, and every URL cut at its `?`: a sign-in address's state and code are nobody's business. */
 function clean(text) {
   return text
+    // A terminal hyperlink (OSC 8) keeps its address: Claude Code prints its sign-in address as one.
+    .replace(/\x1b\]8;[^;\x07\x1b]*;([^\x07\x1b]*)(?:\x07|\x1b\\)/g, ' $1 ')
     .replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '')
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
     .replace(/\x1b[()][A-Za-z0-9]/g, '')
@@ -99,7 +103,7 @@ const dataDir = join(scratch, 'data');
 mkdirSync(dataDir, { recursive: true });
 const events = [];
 const bus = { emit: (type, payload) => events.push({ type, payload }) };
-const pty = await loadPty();
+const pty = NO_PTY ? null : await loadPty();
 const hub = new TerminalHub(bus, pty);
 const typed = new Map();
 const input = hub.input.bind(hub);
@@ -109,13 +113,15 @@ hub.input = (id, data) => {
 };
 const runtime = outsideAgentRuntime('lobstack', 'diagnose', dataDir);
 const deps = { runtime, terminal: hub };
+// What the window would do with a terminal the daemon opened: it has to be marked as a sign-in, or the panel stays shut.
+const signInTerminals = () => events.filter((e) => e.type === 'terminal.opened' && e.payload.terminal.signIn).map((e) => e.payload.terminal.terminalId);
 const press = (agent, action) => outsideAgentHandlers['runtimes.setup']({ runtime: `acp:${agent}`, action }, deps);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 head('Where this runs');
 line(`platform ${process.platform} ${process.arch}, node ${process.version}, packaged ${PACKAGED}, no git ${NO_GIT}`);
 line(`HARNESS_RESOURCES ${process.env.HARNESS_RESOURCES ?? '(none)'}`);
-line(`pseudo-terminal (node-pty) loaded: ${pty !== null}`);
+line(`pseudo-terminal (node-pty) loaded: ${pty !== null}${NO_PTY ? ' (left out on purpose: --no-pty)' : ''}`);
 line(`data ${dataDir}`);
 
 const verdicts = [];
@@ -140,11 +146,28 @@ async function watchTerminal(terminalId, ms) {
 function resolveInPowerShell(command) {
   if (process.platform !== 'win32') return '(not Windows)';
   try {
-    return execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-Command -LiteralPath '${command.replace(/'/g, "''")}' | Format-List CommandType,Source,Version`], { encoding: 'utf8', timeout: 30_000 }).trim();
+    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-Command -LiteralPath '${command.replace(/'/g, "''")}' | Format-List CommandType,Source,Version`], { encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   } catch (err) {
     return `NOT RESOLVED: ${String(err.stderr || err.message).trim()}`;
   }
 }
+
+/** Processes whose command line matches, as `name pid: hosts it was handed` (an address's host only, never its query). */
+function processesMatching(pattern) {
+  if (process.platform !== 'win32') return [];
+  try {
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)" }'], { encoding: 'utf8', timeout: 120_000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    return out
+      .split(/\r?\n/)
+      .map((l) => l.split('\t'))
+      .filter(([, , cmd]) => cmd && pattern.test(cmd))
+      .map(([pid, name, cmd]) => ({ pid: Number(pid), name, hosts: [...new Set([...cmd.matchAll(/https?:\/\/([^/\s"'?]+)/g)].map((m) => m[1]))], cmd }));
+  } catch (err) {
+    return [{ pid: 0, name: `(could not list processes: ${String(err.message).split('\n')[0]})`, hosts: [], cmd: '' }];
+  }
+}
+const SIGN_IN_HOSTS = /claude\.ai|anthropic\.com|auth\.openai\.com|chatgpt\.com|accounts\.google\.com/i;
+const browsersNow = () => processesMatching(/msedge|chrome|firefox/i).filter((p) => p.hosts.some((h) => SIGN_IN_HOSTS.test(h)));
 
 for (const agent of ONLY) {
   head(`${agent}`);
@@ -167,20 +190,41 @@ for (const agent of ONLY) {
   const signIn = press(agent, 'sign_in').then((o) => ({ done: true, o }));
   const waited = await Promise.race([signIn, sleep(120_000).then(() => ({ done: false }))]);
   if (!waited.done) {
-    line(`Sign in -> still waiting after 120s: the agent is running its own sign-in (a browser page), which nobody here finishes.`);
-    verdicts.push({ agent, ok: true, why: 'agent-run sign-in started and is waiting for the person' });
+    line(`Sign in -> still waiting after 120s: the agent is running its own sign-in, which nobody here finishes.`);
+    const pages = browsersNow();
+    for (const b of pages) line(`browser opened: ${b.name} pid ${b.pid} -> ${b.hosts.join(', ')}`);
+    verdicts.push({ agent, ok: pages.length > 0, why: pages.length > 0 ? `the agent opened the browser at ${[...new Set(pages.flatMap((b) => b.hosts))].join(', ')}` : 'waiting, but no browser opened at a sign-in page' });
     continue;
   }
   const o = waited.o;
-  line(`Sign in -> ${JSON.stringify({ ok: o.ok, state: o.state, message: o.message, terminalId: o.terminalId ?? null, url: o.url ? o.url.replace(/\?.*$/, '?…') : null })} in ${Math.round((Date.now() - t0) / 1000)}s`);
+  line(`Sign in -> ${JSON.stringify({ ok: o.ok, state: o.state, message: o.message, terminalId: o.terminalId ?? null, window: o.window ?? false })} in ${Math.round((Date.now() - t0) / 1000)}s`);
+  if (o.detail) line(`Copy details would copy:\n${o.detail}`);
+  if (o.window) {
+    await sleep(8000);
+    const own = processesMatching(/auth\s+login|--cli/).filter((p) => /node|claude/i.test(p.name));
+    for (const p of own) line(`window's sign-in process: ${p.name} pid ${p.pid}`);
+    verdicts.push({ agent, ok: own.length > 0, why: own.length > 0 ? 'the sign-in is running in a window of its own' : 'the outcome said a window opened, but no sign-in process is running' });
+    for (const p of own) {
+      try {
+        process.kill(p.pid);
+      } catch {
+        /* already gone */
+      }
+    }
+    continue;
+  }
   const opened = hub.list().filter((t) => !before.has(t.terminalId));
   if (opened.length === 0) {
     line('No terminal was opened.');
     verdicts.push({ agent, ok: o.ok && o.state !== 'error', why: o.message });
     continue;
   }
+  if (o.state === 'signing_in' && o.terminalId !== opened[0].terminalId) {
+    verdicts.push({ agent, ok: false, why: 'a terminal opened, but the answer did not name it, so the window cannot bring the panel up on it' });
+  }
   for (const t of opened) {
-    line(`terminal ${t.terminalId} "${t.title}" shell ${t.shell}`);
+    line(`terminal ${t.terminalId} "${t.title}" shell ${t.shell}; announced as a sign-in (the window brings the panel up): ${signInTerminals().includes(t.terminalId)}`);
+    if (!signInTerminals().includes(t.terminalId)) verdicts.push({ agent, ok: false, why: 'the terminal was not announced as a sign-in, so the panel stays shut' });
     line(`typed: ${clean(typed.get(t.terminalId) ?? '(nothing)')}`);
     const screen = await watchTerminal(t.terminalId, 60_000);
     line('--- what the terminal shows ---');
@@ -188,8 +232,10 @@ for (const agent of ONLY) {
     line('--- end ---');
     const cmd = /^&\s+'((?:[^']|'')+)'/.exec(clean(typed.get(t.terminalId) ?? ''))?.[1]?.replace(/''/g, "'");
     if (cmd) line(`PowerShell resolves the command as:\n${resolveInPowerShell(cmd)}`);
-    const loginShown = /https:\/\/\S+/.test(screen);
-    verdicts.push({ agent, ok: loginShown, why: loginShown ? 'the login printed its sign-in address in the terminal' : 'no sign-in address in the terminal' });
+    const loginShown = /https:\/\/\S+/.test(screen) || /Opening browser to sign in/i.test(screen);
+    const pages = browsersNow();
+    for (const b of pages) line(`browser opened: ${b.name} pid ${b.pid} -> ${b.hosts.join(', ')}`);
+    verdicts.push({ agent, ok: loginShown, why: loginShown ? `the login is running in the terminal${pages.length ? ` and opened the browser at ${[...new Set(pages.flatMap((b) => b.hosts))].join(', ')}` : ''}` : 'the terminal shows no login' });
     hub.close(t.terminalId);
   }
 }

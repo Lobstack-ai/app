@@ -1137,6 +1137,11 @@ export function terminalSignInFor(launch: AcpAgentLaunch, methods: readonly acp.
   return { command: launch.program ?? launch.command, args: [...(launch.programArgs ?? []), ...pick] };
 }
 
+/** What "Copy details" copies for a setup step that didn't work: the step and the program, then what went wrong. */
+function setupDetail(launch: AcpAgentLaunch, action: RuntimeSetupAction, lines: readonly string[]): string {
+  return [`Lobstack: ${action.replace('_', ' ')} for ${launch.id} on ${process.platform} ${process.arch}`, `Program: ${launch.command}${launch.args.length ? ` ${launch.args.join(' ')}` : ''}`, ...lines].join('\n');
+}
+
 /** A sign-in method as a log line has it: what it is, never a value. */
 function methodSummary(m: acp.AuthMethod): Record<string, unknown> {
   const raw = m as { id?: unknown; type?: unknown; args?: unknown; _meta?: Record<string, unknown> | null };
@@ -2225,7 +2230,12 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
       } catch (err) {
         say('error', 'install failed', { error: plain(err) });
         opts.health.set(launch.id, { kind: 'error', reason: plain(err) });
-        return { ok: false, state: 'error', message: `Installing ${name} didn’t finish: ${plain(err)} Check your internet connection, then try again.` };
+        return {
+          ok: false,
+          state: 'error',
+          message: `Installing ${name} didn’t finish: ${plain(err)} Check your internet connection, then try again.`,
+          detail: setupDetail(launch, action, [`Installing ${launch.install.what}`, `Error: ${err instanceof Error ? err.message : String(err)}`]),
+        };
       }
       opts.refresh?.();
       launch = (await find()) ?? launch;
@@ -2294,15 +2304,31 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
         });
         if (opened) {
           opts.health.delete(launch.id);
-          return { ok: true, state: 'signing_in', message: `Finish signing in to ${name} in the terminal panel.` };
+          return { ok: true, state: 'signing_in', message: `Finish signing in to ${name} in the terminal that opened: it opens your browser, or shows an address to open.` };
         }
       }
       if (methods.length === 0) return { ok: true, state: 'ready', message: `${name} started. If it needs you to sign in, it asks the first time an agent uses it.` };
-      return { ok: false, state: 'error', message: `${name} needs you to sign in. Open ${name} once on this computer and sign in, then press Check again.` };
+      return {
+        ok: false,
+        state: 'error',
+        message: term
+          ? `Lobstack couldn’t open a terminal for ${name}’s sign-in. Copy the details, run the command in them in a terminal, then press Check again.`
+          : `${name} needs you to sign in. Open ${name} once on this computer and sign in, then press Check again.`,
+        detail: setupDetail(launch, action, [
+          `Sign-in methods ${name} offered: ${methods.map((m) => m.id).join(', ') || 'none'}`,
+          ...(term ? [`Sign in by running: ${[term.command, ...term.args].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`] : []),
+        ]),
+      };
     } catch (err) {
-      say('error', 'sign-in failed', { error: plain(err), stderr: proc?.stderr ? proc.stderr.split('\n').slice(-6).join('\n') : null });
+      const tail = proc?.stderr ? proc.stderr.split('\n').slice(-6).join('\n') : '';
+      say('error', 'sign-in failed', { error: plain(err), stderr: tail || null });
       opts.health.set(launch.id, { kind: 'error', reason: plain(err) });
-      return { ok: false, state: 'error', message: `${name} couldn’t start: ${plain(err)}` };
+      return {
+        ok: false,
+        state: 'error',
+        message: `${name} couldn’t start: ${plain(err)}`,
+        detail: setupDetail(launch, action, [`Error: ${plain(err)}`, ...(tail ? [`What ${name} said last:`, tail] : [])]),
+      };
     } finally {
       try {
         conn?.close();

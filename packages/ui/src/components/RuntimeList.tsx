@@ -5,6 +5,7 @@ import { accountRows, agentRows, STATUS_WORDS, withCopilotMerged, type RuntimeRo
 import { RUNTIME_MARKS } from '../lib/runtimeMarks.js';
 import { lockReason, type Engine } from '../lib/provider.js';
 import { openUrl } from '../lib/openUrl.js';
+import { copyText } from '../lib/clipboard.js';
 import { ArrowOut, Check, ChevronDown, ChevronRight, KeyIcon } from './Icon.js';
 import { LobstackMark } from './LobstackMark.js';
 import { ProviderPanel } from './ProviderPanel.js';
@@ -176,7 +177,7 @@ export function AgentSetup({ row }: { row: RuntimeRow }): JSX.Element {
           ) : null}
           {here ? (
             <button type="button" className="btn btn--sm" disabled={busy !== null} onClick={() => void run('sign_in')}>
-              {busy === 'sign_in' ? 'Signing in…' : 'Sign in'}
+              {busy === 'sign_in' ? 'Waiting for you…' : 'Sign in'}
             </button>
           ) : null}
           {getItYourself || here ? (
@@ -186,10 +187,38 @@ export function AgentSetup({ row }: { row: RuntimeRow }): JSX.Element {
           ) : null}
         </div>
       )}
-      {said ? (
-        <p className={`rt-detail__line${!said.ok && said.state === 'error' ? ' rt-detail__line--err' : ''}`} role="status">
-          {said.message}
+      {busy === 'sign_in' ? (
+        <p className="rt-detail__line" role="status">
+          Starting {row.name}’s sign-in. Your browser opens, or a terminal with the login; finish signing in there.
         </p>
+      ) : null}
+      {said ? <SetupSaid said={said} name={row.name} /> : null}
+    </div>
+  );
+}
+
+/**
+ * How the last press went, always in words: a sign-in running somewhere the
+ * person can see (the terminal panel, a window of its own), or what went
+ * wrong with "Copy details" to send or to follow. Never nothing.
+ */
+export function SetupSaid({ said, name }: { said: RuntimeSetupOutcome; name: string }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const failed = !said.ok && said.state === 'error';
+  const details = said.detail ?? `${name}: ${said.message}`;
+  return (
+    <div className="rt-said">
+      <p className={`rt-detail__line${failed ? ' rt-detail__line--err' : ''}`} role="status">
+        {said.message}
+      </p>
+      {failed || said.detail ? (
+        <button
+          type="button"
+          className="btn btn--quiet btn--sm"
+          onClick={() => void copyText(details).then((ok) => setCopied(ok))}
+        >
+          {copied ? 'Copied' : 'Copy details'}
+        </button>
       ) : null}
     </div>
   );
