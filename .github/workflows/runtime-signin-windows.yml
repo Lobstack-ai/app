@@ -1,0 +1,49 @@
+name: Runtime sign-in on Windows
+
+# Settings › Runtime's Install, Sign in and Check again, pressed for real on a
+# Windows machine: the real `runtimes.setup` handler, the real outside-agent
+# engine, the pinned adapters installed with the app's own npm, and the real
+# terminal hub on a real pseudo-terminal running PowerShell. Unit tests never
+# ran this on Windows, and #346 shipped a sign-in that did nothing there
+# (scripts/diagnose-runtime-signin.mjs says what each step proves).
+on:
+  workflow_dispatch:
+  # TEMPORARY while the fix is built: dropped before the PR opens.
+  push:
+    branches: [claude/runtime-signin-works]
+  pull_request:
+    paths:
+      - 'packages/runtime/src/acp*.ts'
+      - 'packages/runtime/src/adapters/**'
+      - 'packages/server/src/rpcOutsideAgents.ts'
+      - 'packages/server/src/outsideAgents.ts'
+      - 'packages/server/src/outsideAgentGuards.ts'
+      - 'packages/server/src/terminal.ts'
+      - 'scripts/diagnose-runtime-signin.mjs'
+      - '.github/workflows/runtime-signin-windows.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signin:
+    name: Windows — Sign in to Claude Code, Codex and Gemini from Settings
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # As the installed app: the runner's Node laid out as the app's bundled runtime, and taken off PATH.
+      - name: Install and sign in, as the installed app
+        run: node scripts/diagnose-runtime-signin.mjs --packaged
+
+      # Git for Windows is what Claude Code runs its commands in; a computer without it must still get a working sign-in.
+      - name: Claude Code on a computer without Git
+        run: node scripts/diagnose-runtime-signin.mjs --packaged --no-git --only=claude-code

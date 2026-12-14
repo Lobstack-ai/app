@@ -20,6 +20,7 @@ import { OUTSIDE_AGENTS, parseConsentKey, type ConsentStore } from '@harness/run
 import type { RpcDeps } from './rpc.js';
 import { terminalLine } from './outsideAgentGuards.js';
 import { homedir } from 'node:os';
+import { log } from './logger.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
 
@@ -96,18 +97,25 @@ export const outsideAgentHandlers: { [M in Methods]: Handler<M> } = {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That isn’t an agent program Lobstack can set up.');
     }
     const hub = deps.terminal;
+    log().info('runtimes.setup', 'pressed', { runtime, action, terminalHub: hub ? hub.available() : null });
     const outcome = await deps.runtime.setupAgent(runtime, action, {
       ...(hub
         ? {
             openTerminal: async (command: string, args: readonly string[], title: string) => {
-              if (!hub.available()) return false;
+              if (!hub.available()) {
+                log().warn('runtimes.setup', 'terminal panel unavailable: this build has no pseudo-terminal', { runtime });
+                return false;
+              }
               const t = hub.open({ cwd: homedir(), title });
-              hub.input(t.terminalId, `${terminalLine(command, args)}\r`);
+              const line = terminalLine(command, args);
+              hub.input(t.terminalId, `${line}\r`);
+              log().info('runtimes.setup', 'terminal opened for sign-in', { runtime, terminalId: t.terminalId, shell: t.shell, line });
               return true;
             },
           }
         : {}),
     });
+    log()[outcome.ok ? 'info' : 'warn']('runtimes.setup', 'answered', { runtime, action, state: outcome.state, message: outcome.message });
     const models = await deps.runtime.models().catch(() => []);
     return { ...outcome, models };
   },

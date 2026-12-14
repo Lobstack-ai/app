@@ -1,0 +1,200 @@
+#!/usr/bin/env node
+/**
+ * Press Settings › Runtime's buttons for real, the way the installed app does,
+ * and print what happened at every step.
+ *
+ *   node scripts/diagnose-runtime-signin.mjs --packaged                 # as the installed app: its own Node only
+ *   node scripts/diagnose-runtime-signin.mjs --packaged --only=claude-code
+ *   node scripts/diagnose-runtime-signin.mjs --packaged --no-git        # also as a computer without Git for Windows
+ *
+ * WHY. "I press Sign in on Claude Code and nothing happens" (Brandon, 0.11.32
+ * on Windows) was answered once with unit tests that never ran on Windows
+ * (#346). This runs the real path: the `runtimes.setup` handler the window
+ * calls (server rpcOutsideAgents.ts), the real outside-agent engine
+ * (server outsideAgents.ts, runtime acp.ts `setupAgent`), the pinned adapters
+ * installed with the app's own npm, and the real terminal hub on a real
+ * pseudo-terminal running PowerShell, which is what the terminal panel shows.
+ * CI runs it on windows-latest (.github/workflows/runtime-signin-windows.yml).
+ *
+ * For each agent: Check again, Install (when it isn't there), then Sign in.
+ * A terminal sign-in's terminal is read back for what the login printed, and
+ * the command it typed is resolved the way PowerShell resolves it
+ * (`Get-Command`). An agent-run sign-in is given a while to show its login
+ * page, then stopped: nobody is there to finish it.
+ *
+ * Nothing here signs in anywhere. A printed sign-in address keeps its host
+ * and path only; everything after `?` is cut, so no state or code is shown.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { register } from 'tsx/esm/api';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+register();
+
+const args = process.argv.slice(2);
+const PACKAGED = args.includes('--packaged');
+const NO_GIT = args.includes('--no-git');
+const ONLY = (args.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? 'claude-code,codex,gemini').split(',').filter(Boolean);
+const scratch = mkdtempSync(join(tmpdir(), 'lobstack-signin-'));
+
+if (PACKAGED) {
+  // As sweep-connectors.mjs: the Node running this laid out as the app's bundled runtime, and every other Node off PATH.
+  const nodeDir = dirname(process.execPath);
+  const distribution = process.platform === 'win32' ? nodeDir : dirname(nodeDir);
+  const resources = join(scratch, 'resources');
+  mkdirSync(resources, { recursive: true });
+  const runtime = join(resources, 'runtime');
+  try {
+    symlinkSync(distribution, runtime, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch {
+    cpSync(distribution, runtime, { recursive: true });
+  }
+  process.env.HARNESS_RESOURCES = resources;
+  const isNodeDir = (d) => Boolean(d) && (resolve(d) === resolve(nodeDir) || existsSync(join(d, process.platform === 'win32' ? 'node.exe' : 'node')));
+  for (const key of Object.keys(process.env)) {
+    if (key.toUpperCase() !== 'PATH') continue;
+    process.env[key] = (process.env[key] ?? '').split(delimiter).filter((d) => !isNodeDir(d)).join(delimiter);
+  }
+}
+if (NO_GIT) {
+  // A computer without Git for Windows: no git on PATH, and nothing in its usual folders.
+  for (const key of Object.keys(process.env)) {
+    if (key.toUpperCase() !== 'PATH') continue;
+    process.env[key] = (process.env[key] ?? '').split(delimiter).filter((d) => !existsSync(join(d, 'git.exe')) && !/\\Git\\/i.test(d)).join(delimiter);
+  }
+  const empty = join(scratch, 'no-programs');
+  mkdirSync(empty, { recursive: true });
+  for (const k of ['ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)']) process.env[k] = empty;
+  delete process.env.CLAUDE_CODE_GIT_BASH_PATH;
+}
+
+const load = (p) => import(pathToFileURL(join(ROOT, p)).href);
+const { setLogger } = await load('packages/server/src/logger.ts');
+// Every log line the daemon would write to daemon.log, printed whole, so the run shows what Brandon's log would.
+const logLine = (level) => (scope, message, fields) => console.log(`[log ${level}] ${scope}: ${message}${fields ? ` ${JSON.stringify(fields)}` : ''}`);
+setLogger({ debug: () => {}, info: logLine('info'), warn: logLine('warn'), error: logLine('error'), dir: null, file: null });
+const { outsideAgentRuntime } = await load('packages/server/src/outsideAgents.ts');
+const { TerminalHub, loadPty } = await load('packages/server/src/terminal.ts');
+const { outsideAgentHandlers } = await load('packages/server/src/rpcOutsideAgents.ts');
+
+const line = (s = '') => console.log(s);
+const head = (s) => line(`\n===== ${s} =====`);
+
+/** ANSI codes out, and every URL cut at its `?`: a sign-in address's state and code are nobody's business. */
+function clean(text) {
+  return text
+    .replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[()][A-Za-z0-9]/g, '')
+    .replace(/(https?:\/\/[^\s?"'<>]+)\?[^\s"'<>]*/g, '$1?…')
+    .replace(/\r/g, '');
+}
+
+const dataDir = join(scratch, 'data');
+mkdirSync(dataDir, { recursive: true });
+const events = [];
+const bus = { emit: (type, payload) => events.push({ type, payload }) };
+const pty = await loadPty();
+const hub = new TerminalHub(bus, pty);
+const typed = new Map();
+const input = hub.input.bind(hub);
+hub.input = (id, data) => {
+  typed.set(id, (typed.get(id) ?? '') + data);
+  return input(id, data);
+};
+const runtime = outsideAgentRuntime('lobstack', 'diagnose', dataDir);
+const deps = { runtime, terminal: hub };
+const press = (agent, action) => outsideAgentHandlers['runtimes.setup']({ runtime: `acp:${agent}`, action }, deps);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+head('Where this runs');
+line(`platform ${process.platform} ${process.arch}, node ${process.version}, packaged ${PACKAGED}, no git ${NO_GIT}`);
+line(`HARNESS_RESOURCES ${process.env.HARNESS_RESOURCES ?? '(none)'}`);
+line(`pseudo-terminal (node-pty) loaded: ${pty !== null}`);
+line(`data ${dataDir}`);
+
+const verdicts = [];
+
+/** What a terminal sign-in printed, read for a while: a login address, a prompt, or an error. */
+async function watchTerminal(terminalId, ms) {
+  const until = Date.now() + ms;
+  let screen = '';
+  while (Date.now() < until) {
+    await sleep(1000);
+    const t = hub.list().find((x) => x.terminalId === terminalId);
+    screen = clean(t?.scrollback ?? '');
+    if (/https:\/\/\S*(claude\.ai|anthropic\.com|console\.anthropic)\S*/i.test(screen) || /error|not recognized|cannot|requires git-bash/i.test(screen.split('\n').slice(2).join('\n'))) {
+      await sleep(3000);
+      screen = clean(hub.list().find((x) => x.terminalId === terminalId)?.scrollback ?? '');
+      break;
+    }
+  }
+  return screen;
+}
+
+function resolveInPowerShell(command) {
+  if (process.platform !== 'win32') return '(not Windows)';
+  try {
+    return execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-Command -LiteralPath '${command.replace(/'/g, "''")}' | Format-List CommandType,Source,Version`], { encoding: 'utf8', timeout: 30_000 }).trim();
+  } catch (err) {
+    return `NOT RESOLVED: ${String(err.stderr || err.message).trim()}`;
+  }
+}
+
+for (const agent of ONLY) {
+  head(`${agent}`);
+  const models = await runtime.models();
+  const row = models.find((m) => m.id === `acp:${agent}`);
+  line(`row: ${JSON.stringify(row ? { name: row.name, notInstalled: row.notInstalled ?? false, installsOnFirstUse: row.installsOnFirstUse ?? false, agentProblem: row.agentProblem ?? null } : null)}`);
+  let outcome = await press(agent, 'check');
+  line(`Check again -> ${JSON.stringify({ ok: outcome.ok, state: outcome.state, message: outcome.message })}`);
+  if (outcome.state === 'not_installed') {
+    const t0 = Date.now();
+    outcome = await press(agent, 'install');
+    line(`Install -> ${JSON.stringify({ ok: outcome.ok, state: outcome.state, message: outcome.message })} in ${Math.round((Date.now() - t0) / 1000)}s`);
+    if (!outcome.ok) {
+      verdicts.push({ agent, ok: false, why: `install failed: ${outcome.message}` });
+      continue;
+    }
+  }
+  const before = new Set(hub.list().map((t) => t.terminalId));
+  const t0 = Date.now();
+  const signIn = press(agent, 'sign_in').then((o) => ({ done: true, o }));
+  const waited = await Promise.race([signIn, sleep(120_000).then(() => ({ done: false }))]);
+  if (!waited.done) {
+    line(`Sign in -> still waiting after 120s: the agent is running its own sign-in (a browser page), which nobody here finishes.`);
+    verdicts.push({ agent, ok: true, why: 'agent-run sign-in started and is waiting for the person' });
+    continue;
+  }
+  const o = waited.o;
+  line(`Sign in -> ${JSON.stringify({ ok: o.ok, state: o.state, message: o.message, terminalId: o.terminalId ?? null, url: o.url ? o.url.replace(/\?.*$/, '?…') : null })} in ${Math.round((Date.now() - t0) / 1000)}s`);
+  const opened = hub.list().filter((t) => !before.has(t.terminalId));
+  if (opened.length === 0) {
+    line('No terminal was opened.');
+    verdicts.push({ agent, ok: o.ok && o.state !== 'error', why: o.message });
+    continue;
+  }
+  for (const t of opened) {
+    line(`terminal ${t.terminalId} "${t.title}" shell ${t.shell}`);
+    line(`typed: ${clean(typed.get(t.terminalId) ?? '(nothing)')}`);
+    const screen = await watchTerminal(t.terminalId, 60_000);
+    line('--- what the terminal shows ---');
+    line(screen.split('\n').filter((l) => l.trim()).slice(-25).join('\n'));
+    line('--- end ---');
+    const cmd = /^&\s+'((?:[^']|'')+)'/.exec(clean(typed.get(t.terminalId) ?? ''))?.[1]?.replace(/''/g, "'");
+    if (cmd) line(`PowerShell resolves the command as:\n${resolveInPowerShell(cmd)}`);
+    const loginShown = /https:\/\/\S+/.test(screen);
+    verdicts.push({ agent, ok: loginShown, why: loginShown ? 'the login printed its sign-in address in the terminal' : 'no sign-in address in the terminal' });
+    hub.close(t.terminalId);
+  }
+}
+
+head('Verdicts');
+for (const v of verdicts) line(`${v.ok ? 'OK  ' : 'FAIL'} ${v.agent}: ${v.why}`);
+hub.closeAll?.();
+process.exit(verdicts.every((v) => v.ok) ? 0 : 1);

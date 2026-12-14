@@ -200,6 +200,12 @@ export interface AcpRuntimeOptions {
   protectedRoots?: readonly string[];
   /** Look for the agents again next time (`OutsideAgentCatalog.refresh`): after an install, or "Check again". */
   refresh?: () => void;
+  /**
+   * Where Settings' setup steps are written down (the daemon's log): each
+   * step and how it ended, so a press that "does nothing" leaves a line.
+   * Never a token: only ids, method names, program paths and plain messages.
+   */
+  log?: (level: 'info' | 'warn' | 'error', message: string, fields?: Record<string, unknown>) => void;
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 60 * 60_000;
@@ -1129,6 +1135,17 @@ export function terminalSignInFor(launch: AcpAgentLaunch, methods: readonly acp.
   const typeable = Boolean(launch.program) || !launch.windowsVerbatimArguments;
   if (!pick || !typeable) return null;
   return { command: launch.program ?? launch.command, args: [...(launch.programArgs ?? []), ...pick] };
+}
+
+/** A sign-in method as a log line has it: what it is, never a value. */
+function methodSummary(m: acp.AuthMethod): Record<string, unknown> {
+  const raw = m as { id?: unknown; type?: unknown; args?: unknown; _meta?: Record<string, unknown> | null };
+  return {
+    id: raw.id,
+    type: typeof raw.type === 'string' ? raw.type : 'agent',
+    ...(Array.isArray(raw.args) ? { args: raw.args } : {}),
+    ...(raw._meta ? { meta: Object.keys(raw._meta) } : {}),
+  };
 }
 
 class AcpSession implements RuntimeSession {
@@ -2163,11 +2180,32 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
    * so no folder's agent settings are read.
    */
   async function setupAgent(model: string, action: RuntimeSetupAction, ctx: RuntimeSetupContext = {}): Promise<RuntimeSetupOutcome> {
+    const started = Date.now();
+    const say = (level: 'info' | 'warn' | 'error', message: string, fields: Record<string, unknown> = {}): void => {
+      try {
+        opts.log?.(level, message, { model, action, ...fields });
+      } catch {
+        /* a log that fails never fails the step */
+      }
+    };
+    say('info', 'setup step started');
+    const outcome = await setupAgentSteps(model, action, ctx, say);
+    say(outcome.ok ? 'info' : 'warn', 'setup step ended', { state: outcome.state, ok: outcome.ok, outcome: outcome.message, ms: Date.now() - started });
+    return outcome;
+  }
+
+  async function setupAgentSteps(
+    model: string,
+    action: RuntimeSetupAction,
+    ctx: RuntimeSetupContext,
+    say: (level: 'info' | 'warn' | 'error', message: string, fields?: Record<string, unknown>) => void,
+  ): Promise<RuntimeSetupOutcome> {
     const id = outsideAgentId(model);
     if (action !== 'install') opts.refresh?.();
     const find = async (): Promise<AcpAgentLaunch | undefined> => (await agents()).find((a) => a.id === id);
     let launch = id ? await find() : undefined;
     if (!launch) return { ok: false, state: 'not_installed', message: 'Lobstack can’t find that agent program on this computer.' };
+    say('info', 'agent program found', { agent: launch.id, installed: launch.installed !== false, command: launch.command, program: launch.program ?? null, installable: Boolean(launch.install) });
     const name = runtimeLabelOf(launch);
     const notHere = (l: AcpAgentLaunch): RuntimeSetupOutcome =>
       l.install
@@ -2181,9 +2219,11 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     if (action === 'install') {
       if (launch.installed !== false) return { ok: true, state: 'ready', message: `${name} is installed.` };
       if (!launch.install) return notHere(launch);
+      say('info', 'installing', { what: launch.install.what });
       try {
         await launch.install.run();
       } catch (err) {
+        say('error', 'install failed', { error: plain(err) });
         opts.health.set(launch.id, { kind: 'error', reason: plain(err) });
         return { ok: false, state: 'error', message: `Installing ${name} didn’t finish: ${plain(err)} Check your internet connection, then try again.` };
       }
@@ -2216,10 +2256,11 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
     try {
       if (launch.prepare) await launch.prepare();
       const env = agentEnv(opts.env ?? process.env, launch.env, launch.envKeys ?? []);
+      say('info', 'starting the agent to ask how it signs in', { terminalPanel: Boolean(ctx.openTerminal) });
       proc = new AgentProcess(launch, dir, env, opts.pidFile);
-      const started = proc;
+      const startedProc = proc;
       const app = acp.client({ name: opts.clientName ?? 'lobstack' });
-      conn = app.connect(started.stream());
+      conn = app.connect(startedProc.stream());
       const c = conn;
       const init = await Promise.race([
         withTimeout(
@@ -2231,20 +2272,26 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
           opts.startTimeoutMs,
           `${name} starting`,
         ),
-        started.exit.then(() => {
-          throw new Error(`${name} stopped as it started.${started.stderr ? ` ${started.stderr.split('\n').slice(-1)[0]}` : ''}`);
+        startedProc.exit.then(() => {
+          throw new Error(`${name} stopped as it started.${startedProc.stderr ? ` ${startedProc.stderr.split('\n').slice(-1)[0]}` : ''}`);
         }),
       ]);
       const methods = init.authMethods ?? [];
+      say('info', 'agent answered initialize', { authMethods: methods.map(methodSummary) });
       const agentWay = agentSignInMethod(methods);
       if (agentWay) {
+        say('info', 'agent runs its own sign-in', { method: agentWay.id });
         await withTimeout(c.agent.request('authenticate', { methodId: agentWay.id }), 10 * 60_000, `Signing in to ${name}`);
         opts.health.delete(launch.id);
         return { ok: true, state: 'ready', message: `Signed in to ${name}.` };
       }
       const term = terminalSignInFor(launch, methods);
+      say('info', 'terminal sign-in', { command: term?.command ?? null, args: term?.args ?? null, terminalPanel: Boolean(ctx.openTerminal) });
       if (term && ctx.openTerminal) {
-        const opened = await ctx.openTerminal(term.command, term.args, `Sign in to ${name}`).catch(() => false);
+        const opened = await ctx.openTerminal(term.command, term.args, `Sign in to ${name}`).catch((err: unknown) => {
+          say('error', 'terminal did not open', { error: plain(err) });
+          return false;
+        });
         if (opened) {
           opts.health.delete(launch.id);
           return { ok: true, state: 'signing_in', message: `Finish signing in to ${name} in the terminal panel.` };
@@ -2253,6 +2300,7 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
       if (methods.length === 0) return { ok: true, state: 'ready', message: `${name} started. If it needs you to sign in, it asks the first time an agent uses it.` };
       return { ok: false, state: 'error', message: `${name} needs you to sign in. Open ${name} once on this computer and sign in, then press Check again.` };
     } catch (err) {
+      say('error', 'sign-in failed', { error: plain(err), stderr: proc?.stderr ? proc.stderr.split('\n').slice(-6).join('\n') : null });
       opts.health.set(launch.id, { kind: 'error', reason: plain(err) });
       return { ok: false, state: 'error', message: `${name} couldn’t start: ${plain(err)}` };
     } finally {
