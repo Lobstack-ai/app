@@ -197,9 +197,10 @@ describe('cards', () => {
     expect(JSON.stringify(c.listCards(OWNER))).not.toContain(CARD_DIGITS);
     expect(Object.keys(await vault.get(`card:${card.id}`)).sort()).toEqual(['cardholder', 'number', 'postcode']);
     for (const f of filesUnder(dir)) {
-      const text = readFileSync(f, 'utf8');
+      // Encrypted fields are random base64, which can spell "cvc" by chance (it did, in CI): look past them.
+      const text = readFileSync(f, 'utf8').replace(/"(?:data|iv|tag|kid)": "[A-Za-z0-9+/=]*"/g, '"$1": ""');
       expect(text, f).not.toContain(CARD_DIGITS);
-      expect(text, f).not.toMatch(/cvc|"987"/i);
+      expect(text, f).not.toMatch(/\bcvc\b|"987"/i);
     }
   });
 
