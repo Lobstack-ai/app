@@ -2,9 +2,10 @@
  * Settings' parts, and where every older link to Settings lands.
  *
  * Settings was a page with ten tabs, then a dialog with nine parts. Since the
- * app sweep (2026-12-13) the parts follow what a person has to trust: what
- * agents can do, what they know and what they cost, with General first and
- * Advanced and About last. Every link that was ever written -- a readiness
+ * app sweep (2026-12-13) the parts follow what a person has to trust:
+ * Permissions, Memory and Runtime (what agents can do, what they know, and
+ * what runs them), with General first and Advanced and About last. Usage and
+ * the plan moved to Spend, where the cost already was. Every link that was ever written -- a readiness
  * fix that opens "engine", the menu's About, a toast that says "see Settings ›
  * Logins", "Settings › Computer" -- still has to land on the thing it meant,
  * so the old ids are kept as names that map onto a part and, where the part
@@ -18,7 +19,7 @@ export type SettingsSection =
   | 'general'
   | 'permissions'
   | 'memory'
-  | 'ai'
+  | 'runtime'
   | 'vault'
   | 'devices'
   | 'sharing'
@@ -28,6 +29,10 @@ export type SettingsSection =
 /** Ids older builds and links used. Still accepted everywhere a part is. */
 export type LegacySettingsTab =
   | 'engine'
+  | 'ai'
+  | 'what-agents-can-do'
+  | 'what-agents-know'
+  | 'what-agents-cost'
   | 'logins'
   | 'runs'
   | 'phone'
@@ -51,7 +56,7 @@ export const SETTINGS_SECTION_IDS: readonly SettingsSection[] = [
   'general',
   'permissions',
   'memory',
-  'ai',
+  'runtime',
   'vault',
   'devices',
   'sharing',
@@ -60,13 +65,18 @@ export const SETTINGS_SECTION_IDS: readonly SettingsSection[] = [
 ];
 
 const LEGACY: Record<LegacySettingsTab, SettingsOpen> = {
-  engine: { section: 'ai' },
+  engine: { section: 'runtime' },
+  /* "AI & Usage", then "What agents cost": the runtime list stayed; usage and the plan are in Spend. */
+  ai: { section: 'runtime' },
+  'what-agents-cost': { section: 'runtime' },
+  'what-agents-can-do': { section: 'permissions' },
+  'what-agents-know': { section: 'memory' },
   logins: { section: 'vault' },
   /* "Where it runs": this computer or a server. */
   runs: { section: 'advanced', anchor: 'runs-on' },
   phone: { section: 'devices', anchor: 'phone' },
   labs: { section: 'advanced', anchor: 'early' },
-  /* Computer was split up: phones to Devices, desktop control to what agents can do, the rest to Advanced. */
+  /* Computer was split up: phones to Devices, desktop control to Permissions, the rest to Advanced. */
   computer: { section: 'devices' },
   desktop: { section: 'permissions', anchor: 'desktop' },
   updates: { section: 'about' },

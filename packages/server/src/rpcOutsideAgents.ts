@@ -80,7 +80,7 @@ export const outsideAgentHandlers: { [M in Methods]: Handler<M> } = {
   },
 
   /*
-   * Settings › AI & Usage › Runtime: the row's own Install, Sign in and
+   * Settings › Runtime: the row's own Install, Sign in and
    * Check again (runtime acp.ts `setupAgent`). Installing writes into the
    * app's data and signing in starts a program, so on a shared server it's
    * the owner's. A terminal sign-in opens in the terminal panel, as it does

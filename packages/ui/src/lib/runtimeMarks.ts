@@ -1,5 +1,5 @@
 /*
- * Brand marks for the runtimes Settings › AI & Usage lists, as single-colour
+ * Brand marks for the runtimes Settings › Runtime lists, as single-colour
  * SVG paths drawn in the text colour.
  *
  * From Simple Icons 15.22.0 and 16.32.0 (https://simpleicons.org, CC0-1.0),

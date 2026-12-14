@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_SKIN, isSkinId, skinById, type SkinId } from './registry.js';
+import { DEFAULT_SKIN, isOfferedSkin, skinById, type SkinId } from './registry.js';
 
 /*
  * How the app looks on this device: the theme choice (light, dark, or match
@@ -46,10 +46,13 @@ export function readTheme(): ThemeChoice {
   return v === 'light' || v === 'dark' || v === 'system' ? v : 'system';
 }
 
-/** The stored skin, or the default for anything this build does not know. */
+/**
+ * The stored skin, or the default for anything this build does not know or
+ * no longer offers (a hidden skin). The stored value is left as it is.
+ */
 export function readSkin(): SkinId {
   const v = read(SKIN_KEY);
-  return isSkinId(v) ? v : DEFAULT_SKIN;
+  return isOfferedSkin(v) ? v : DEFAULT_SKIN;
 }
 
 function systemQuery(): MediaQueryList | null {
@@ -100,7 +103,7 @@ export function applyTheme(choice: ThemeChoice): void {
 }
 
 export function applySkin(id: SkinId): void {
-  write(SKIN_KEY, isSkinId(id) ? id : DEFAULT_SKIN);
+  write(SKIN_KEY, isOfferedSkin(id) ? id : DEFAULT_SKIN);
   follow();
   paint();
 }

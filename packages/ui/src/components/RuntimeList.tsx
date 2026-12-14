@@ -12,7 +12,7 @@ import { Select } from './Select.js';
 import './runtime.css';
 
 /*
- * Settings › What agents cost › Runtime: what runs your agents and who bills
+ * Settings › Runtime: what runs your agents and who bills
  * it (docs/design/run-any-agent.md). Lobstack first and set apart, then
  * "Other runtimes" folded, opening to a plain list. A row is a mark, a name,
  * who bills it, and what Lobstack still guarantees on it -- it asks before

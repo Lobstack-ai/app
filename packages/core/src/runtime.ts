@@ -723,7 +723,7 @@ export interface AgentRuntime {
    */
   capabilitiesFor?(model: string): RuntimeCapabilities;
   /**
-   * Set up another agent program from Settings › AI & Usage › Runtime: look
+   * Set up another agent program from Settings › Runtime: look
    * for it again, install it (Lobstack's pinned copy), or run its own
    * sign-in. Optional: only the outside-agent engine has it, and the router
    * passes it on for an `acp:<id>`. The person's press of the button is the

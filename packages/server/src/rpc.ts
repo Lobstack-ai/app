@@ -3143,7 +3143,7 @@ export const handlers: HandlerMap = {
   },
 
   /*
-   * The account's balance, for the card in Settings › AI engine. Read with the
+   * The account's balance, for the card in Settings › Runtime. Read with the
    * Lobstack key whatever engine is running -- the card shows a stored key
    * too -- and resolved the way sign-out resolves it, so a daemon pointed at
    * staging reads staging's balance.
@@ -3735,7 +3735,7 @@ async function settleEngineSignIn(
     return {
       ...done,
       switched: false,
-      message: 'Your Lobstack key is saved. You picked another AI account while logging in, so that choice was kept — choose the Lobstack Gateway in Settings › AI Account to use it.',
+      message: 'Your Lobstack key is saved. You picked another AI account while logging in, so that choice was kept — choose the Lobstack Gateway in Settings › Runtime to use it.',
     };
   }
   try {
@@ -3764,7 +3764,7 @@ async function settleEngineSignIn(
     return {
       ...done,
       switched: false,
-      message: `${why} Your Lobstack key is saved — choose the Lobstack Gateway in Settings › AI Account once you can.`,
+      message: `${why} Your Lobstack key is saved — choose the Lobstack Gateway in Settings › Runtime once you can.`,
     };
   }
 }

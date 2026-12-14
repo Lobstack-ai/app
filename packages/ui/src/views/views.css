@@ -1051,6 +1051,98 @@
 }
 
 /* ---------------------------------------------------------------- */
+/* Plan and usage (Spend's last block; it was in Settings)            */
+/* ---------------------------------------------------------------- */
+
+/* The same rules as Each agent's rows: a top hairline, 44px, a name on the
+   left and the figure or the button on the right. */
+.plan__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.plan__row {
+  display: grid;
+  grid-template-columns: minmax(100px, 170px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3) var(--s-4);
+  min-height: 44px;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.plan__name {
+  min-width: 0;
+  color: var(--text);
+  font-weight: var(--w-medium);
+}
+
+.plan__line,
+.plan__figures {
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+
+.plan__meter {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-width: 0;
+}
+
+.plan__track {
+  flex: 1;
+  min-width: 80px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.plan__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--accent-key);
+}
+
+.plan__figures {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plan__end {
+  justify-self: end;
+}
+
+.plan__pct {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.plan__note {
+  margin-top: var(--s-3);
+}
+
+@media (max-width: 760px) {
+  .plan__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .plan__line,
+  .plan__meter {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+/* ---------------------------------------------------------------- */
 /* Budgets                                                           */
 /* ---------------------------------------------------------------- */
 

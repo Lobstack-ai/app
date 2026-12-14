@@ -556,7 +556,7 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
                 {
                   value: '',
                   label: runtimeLabel(null, state.models, state.engine),
-                  note: 'Changed in Settings › What agents cost',
+                  note: 'Changed in Settings › Runtime',
                   glyph: <RuntimeMark mark={accountRows({ engine: state.engine, auth: state.auth, provider: state.provider }).find((r) => r.isDefault)?.mark ?? { kind: 'lobstack' }} size={20} />,
                 },
                 ...runtimeRows.map((r) => ({
@@ -572,11 +572,11 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
           {runtime ? (
             <p className="hint">
               {runtimeRow?.status === 'not_installed' && runtimeRow.installSizeMb
-                ? `Not on this computer yet: install it in Settings › What agents cost, or it installs the first time ${draft.name} answers, after you say yes. `
+                ? `Not on this computer yet: install it in Settings › Runtime, or it installs the first time ${draft.name} answers, after you say yes. `
                 : runtimeRow?.status === 'not_installed'
-                  ? 'Not on this computer yet: install it from Settings › What agents cost. '
+                  ? 'Not on this computer yet: install it from Settings › Runtime. '
                   : runtimeRow?.status === 'needs_sign_in'
-                    ? 'Sign in from Settings › What agents cost, or it asks you in the conversation. '
+                    ? 'Sign in from Settings › Runtime, or it asks you in the conversation. '
                     : ''}
               It asks before it changes anything, like every agent.
             </p>

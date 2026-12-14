@@ -12,7 +12,7 @@ import {
 import type { RuntimeMarkSlug } from './runtimeMarks.js';
 
 /*
- * What Settings › AI & Usage › Runtime and an agent's Brain tab list, without
+ * What Settings › Runtime and an agent's Brain tab list, without
  * React (docs/design/run-any-agent.md). One row per runtime: a mark, a name,
  * at most one short plain line, and a status only when it matters.
  *
