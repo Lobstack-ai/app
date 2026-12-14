@@ -63,6 +63,8 @@ if (PACKAGED) {
     process.env[key] = (process.env[key] ?? '').split(delimiter).filter((d) => !isNodeDir(d)).join(delimiter);
   }
 }
+// The person's shell as their computer has it, decided before --no-git hides Program Files.
+const ORIGINAL_ENV = { ...process.env };
 if (NO_GIT) {
   // A computer without Git for Windows: no git on PATH, and nothing in its usual folders.
   for (const key of Object.keys(process.env)) {
@@ -81,7 +83,7 @@ const { setLogger } = await load('packages/server/src/logger.ts');
 const logLine = (level) => (scope, message, fields) => console.log(`[log ${level}] ${scope}: ${message}${fields ? ` ${JSON.stringify(fields)}` : ''}`);
 setLogger({ debug: () => {}, info: logLine('info'), warn: logLine('warn'), error: logLine('error'), dir: null, file: null });
 const { outsideAgentRuntime } = await load('packages/server/src/outsideAgents.ts');
-const { TerminalHub, loadPty } = await load('packages/server/src/terminal.ts');
+const { TerminalHub, defaultShell, loadPty } = await load('packages/server/src/terminal.ts');
 const { outsideAgentHandlers } = await load('packages/server/src/rpcOutsideAgents.ts');
 
 const line = (s = '') => console.log(s);
@@ -111,7 +113,14 @@ mkdirSync(dataDir, { recursive: true });
 const events = [];
 const bus = { emit: (type, payload) => events.push({ type, payload }) };
 const pty = NO_PTY ? null : await loadPty();
-const hub = new TerminalHub(bus, pty);
+/*
+ * --no-git hides Program Files, which would also hide PowerShell 7 and drop
+ * the panel to Windows PowerShell 5.1. The sign-in runs fine there (an
+ * earlier run of this job showed it), but node-pty then held the runner's
+ * step open after the script ended. The shell stays the one the computer has.
+ */
+const shell = defaultShell(ORIGINAL_ENV);
+const hub = new TerminalHub(bus, pty, { shell: () => shell });
 const typed = new Map();
 const input = hub.input.bind(hub);
 hub.input = (id, data) => {
