@@ -1,3 +1,4 @@
+import { useDelegatedWaiting } from '../lib/delegatedWaiting.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { channelById, totalPending, type View } from '../state/store.js';
@@ -123,7 +124,8 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const rail = useRail();
   const update = useUpdateNotice();
   const unreadBots = useUnread(state.activeWorkspaceId);
-  const pending = totalPending(state);
+  const delegated = useDelegatedWaiting();
+  const pending = totalPending(state) + delegated.length;
   const settingsOpen = state.settings !== null;
   const phone = rail.band === 'phone';
   const account = state.account?.status === 'ready' ? state.account.account : null;

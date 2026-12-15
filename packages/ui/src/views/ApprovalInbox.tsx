@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { approveRefusal, botRuntime, jobNeedsPerson, wasWatched, type Approval, type Bot, type Id, type LedgerRun, type RunTimeline } from '@harness/core';
+import { approveRefusal, botRuntime, wasWatched, type Approval, type Bot, type Id, type LedgerRun, type RunTimeline } from '@harness/core';
 import { JobCard } from '../components/JobCard.js';
 import { useActions, useAppState } from '../state/app.js';
 import { botById, teamChannelOf } from '../state/store.js';
@@ -21,6 +21,7 @@ import './views.css';
 import { prefersReducedMotion, scrollMotion } from '../lib/presence.js';
 import { LEAVE_MS, successorOf, withLeaving } from '../lib/leaving.js';
 import { sortLeft } from '../lib/remembered.js';
+import { useDelegatedWaiting } from '../lib/delegatedWaiting.js';
 
 /** The button focus moves to on a card: its Approve. */
 const APPROVE = '.inbox-card__yes, .apr__actions button, .btn--primary';
@@ -186,17 +187,6 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
  * Delegated jobs that need the person: a plan to approve or a result to
  * review (E4). Above the tool approvals, because a plan unblocks a whole job.
  */
-function useDelegatedWaiting(): string[] {
-  const actions = useActions();
-  const [ids, setIds] = useState<string[]>([]);
-  useEffect(() => {
-    const load = (): void =>
-      void actions.ask('job.list', { open: true }).then((jobs) => setIds((jobs ?? []).filter((j) => jobNeedsPerson(j.status)).map((j) => j.id)));
-    load();
-    return actions.listen('job.updated', load);
-  }, [actions]);
-  return ids;
-}
 
 /** The nearest ancestor that scrolls. */
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
