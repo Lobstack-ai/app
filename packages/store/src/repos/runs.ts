@@ -238,6 +238,8 @@ export function makeRunRepo(db: Database): RunRepo {
             /* A run with no prompt of its own (a schedule's, an event's) is named
                by its conversation, never "A task" (UX sweep A-45). */
             prompt: ((run.prompt.split('\n')[0] ?? '').trim() || (r.thread_title ?? '').trim()).slice(0, 200),
+            threadId: run.threadId,
+            threadTitle: r.thread_title ?? null,
           };
         });
     },

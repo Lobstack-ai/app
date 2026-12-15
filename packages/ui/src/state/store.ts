@@ -846,6 +846,16 @@ export class Store {
     this.set({ settings: settingsOpenFor(tab), paletteOpen: false, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) });
   }
 
+  /**
+   * Open Settings › Runtime at one runtime's own setup: an agent program
+   * chosen from the composer's "Who does the work" that is not installed or
+   * signed in yet goes through the same setup as Settings (RuntimeList.tsx).
+   * `agentId` is the catalogue's (`claude-code`), or an account (`copilot`).
+   */
+  openRuntimeSetup(agentId: string): void {
+    this.set({ settings: { section: 'runtime', anchor: `runtime-${agentId}` }, paletteOpen: false, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) });
+  }
+
   /** Go to the Apps & Skills page (UX 10), open at a tab, a page or a sheet. */
   openApps(open: AppsOpen = { filter: 'all' }): void {
     this.set({ view: { kind: 'apps' }, apps: { ...open }, paletteOpen: false, settings: null });
@@ -1403,6 +1413,17 @@ export function totalPending(state: AppState): number {
 /** The channels proper, in creation order. DMs are the rail's bot rows. */
 export function realChannels(state: AppState): Channel[] {
   return state.channels.filter((c) => c.kind === 'channel' && !c.archived);
+}
+
+/**
+ * The team an agent works in, by its channel (raw name): the conversation's
+ * own team when it is one, else the first team it is in, else none. For
+ * "Ledger · Finance" on an approval and a receipt.
+ */
+export function teamChannelOf(state: AppState, botId: Id, channelId?: Id | null): Channel | null {
+  const here = channelId ? channelById(state, channelId) : undefined;
+  if (here?.kind === 'channel') return here;
+  return realChannels(state).find((c) => c.memberBotIds.includes(botId)) ?? null;
 }
 
 /** The bots in a channel, in the order the workspace lists them. */

@@ -926,6 +926,18 @@ export function toastApproved(actions: Actions, approval: Approval): void {
   );
 }
 
+/**
+ * A request whose answer is more than yes or no -- an app or skill to set up,
+ * a saved card at a checkout (a security code), a new trigger (on or off) --
+ * keeps its whole card on the Approvals page; every other one is the page's
+ * short card (ApprovalInbox.tsx, approved design 2026-12-15).
+ */
+export function needsFullCard(approval: Approval): boolean {
+  if (isInChatSetup(approval)) return true;
+  if (approval.kind === 'payment' && parseCheckoutTarget(approval.target)) return true;
+  return approval.kind === 'trigger' && approval.target.startsWith('trigger:new:');
+}
+
 export function ApprovalCard(props: Parameters<typeof GenericApprovalCard>[0]): JSX.Element {
   /* An app or a skill the agent asked for is its own card, the same in the thread and the inbox (SetupCard.tsx). */
   if (isInChatSetup(props.approval)) {

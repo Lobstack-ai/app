@@ -268,6 +268,12 @@ describe('the run timeline, from a real run', () => {
     expect(tl.totalUsd).toBeCloseTo(0.025, 10);
     expect(tl.failedAt).toBeNull();
     expect(w.store.tables.rows(t.id)).toHaveLength(1);
+    // The receipt page names the run by its conversation and says who said yes to what.
+    expect(tl.threadTitle).toBe(w.store.threads.require(thread).title);
+    expect(tl.approvals?.map((a) => [a.id, a.state, a.decidedByName])).toEqual([[approvalId, 'granted', 'Dan']]);
+    // And the Approvals page's receipts list carries the same title, and the way to the conversation.
+    const ledger = await w.call<LedgerSummary>('runs.ledger', { botId: bot.id });
+    expect(ledger.runs[0]).toMatchObject({ runId, threadId: thread, threadTitle: w.store.threads.require(thread).title });
   });
 
   it('marks where a run failed: a write that could not be applied is refused without asking anyone', async () => {
