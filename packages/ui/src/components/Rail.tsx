@@ -2,7 +2,7 @@ import { useDelegatedWaiting } from '../lib/delegatedWaiting.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { channelById, totalPending, type View } from '../state/store.js';
-import { Bot as BotIcon, Coins, Gear, Home as HomeIcon, Inbox, Library as LibraryIcon, People, Plug, Bolt, UpdateIcon } from './Icon.js';
+import { Bot as BotIcon, Coins, FilledIcons, Gear, Home as HomeIcon, Inbox, Library as LibraryIcon, People, Plug, Bolt, UpdateIcon } from './Icon.js';
 import { LobMascot } from './avatars.js';
 import { useUnread } from '../lib/unread.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
@@ -99,7 +99,9 @@ function RailItem({
         aria-label={label}
         {...rove}
       >
-        <span className="rail-item__glyph">{glyph}</span>
+        <span className="rail-item__glyph">
+          <FilledIcons on={active}>{glyph}</FilledIcons>
+        </span>
         <span className="rail-item__label" aria-hidden="true">
           {short}
         </span>

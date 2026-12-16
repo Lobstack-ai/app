@@ -1,6 +1,6 @@
 import type { Artifact } from '@harness/core';
 import { previewKindFor } from '../lib/preview/formats.js';
-import { AppGlyph, CodeGlyph, Film, Folder, Grid, ImageGlyph, Mic, Notebook, Page, SlidesGlyph, WebGlyph, Clock } from '../components/Icon.js';
+import { AppGlyph, CodeGlyph, DiagramIcon, Film, Folder, Grid, ImageGlyph, Mic, Notebook, Page, PdfIcon, SlidesGlyph, WebGlyph, Clock } from '../components/Icon.js';
 
 /**
  * What a file is, in a word a person would use.
@@ -121,33 +121,10 @@ export function plainName(name: string): string {
   return base ? base.charAt(0).toLocaleUpperCase() + base.slice(1) : name;
 }
 
-/** A diagram: three nodes and the lines between them. Icon.tsx has none. */
-function DiagramGlyph({ size = 16 }: { size?: number }): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true" focusable="false">
-      <rect x="5.5" y="1.75" width="5" height="3.5" rx="1" />
-      <rect x="1.75" y="10.75" width="5" height="3.5" rx="1" />
-      <rect x="9.25" y="10.75" width="5" height="3.5" rx="1" />
-      <path d="M8 5.25V8M4.25 10.75V8h7.5v2.75" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/** A PDF: a page with its corner turned and a solid band. */
-function PdfGlyph({ size = 16 }: { size?: number }): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true" focusable="false">
-      <path d="M3.25 1.75h6l3.5 3.5v9h-9.5z" strokeLinejoin="round" />
-      <path d="M9.25 1.75v3.5h3.5" strokeLinejoin="round" />
-      <rect x="1.75" y="8" width="8.5" height="4" rx="1" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 export function KindGlyph({ kind, size = 18 }: { kind: FileKind; size?: number }): JSX.Element {
   switch (kind) {
     case 'pdf':
-      return <PdfGlyph size={size} />;
+      return <PdfIcon size={size} />;
     case 'image':
       return <ImageGlyph size={size} />;
     case 'spreadsheet':
@@ -159,7 +136,7 @@ export function KindGlyph({ kind, size = 18 }: { kind: FileKind; size?: number }
     case 'app':
       return <AppGlyph size={size} />;
     case 'diagram':
-      return <DiagramGlyph size={size} />;
+      return <DiagramIcon size={size} />;
     case 'notebook':
       return <Notebook size={size} />;
     case 'video':
