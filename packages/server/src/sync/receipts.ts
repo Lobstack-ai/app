@@ -212,20 +212,42 @@ export class ReceiptShares {
   }
 
   /**
-   * The live link for a run, or null. A link past its 30 days, made for
-   * another workspace, or whose key is gone, is forgotten here.
+   * The live link for a run, or null. A link past its 30 days is forgotten
+   * here (lobstack.ai no longer serves it). One made for another workspace, or
+   * whose key is gone, is still live there: it is deleted on lobstack.ai
+   * first, and forgotten here only once that has worked (or it was already
+   * gone), so no link is left open that this computer can no longer stop.
    */
   async get(target: ReceiptTarget, runId: string): Promise<ReceiptShareView | null> {
     const store = receiptLinkStore(target.dir);
     const links = store.load();
     const rec = links[runId];
     if (!rec) return null;
-    const key = rec.sharedId === target.sharedId && Date.parse(rec.expiresAt) > this.now() ? await this.keyOf(rec) : null;
+    if (Date.parse(rec.expiresAt) <= this.now()) {
+      await this.drop(store, links, runId);
+      return null;
+    }
+    const key = rec.sharedId === target.sharedId ? await this.keyOf(rec) : null;
     if (!key) {
+      try {
+        await this.removeThere(rec.id);
+      } catch {
+        // Offline or refused: keep the record, so the next look tries again.
+        return null;
+      }
       await this.drop(store, links, runId);
       return null;
     }
     return { runId, link: receiptLink(rec.base, rec.id, key), expiresAt: rec.expiresAt };
+  }
+
+  /** DELETE on lobstack.ai; a 404 (already gone) counts as done. */
+  private async removeThere(id: string): Promise<void> {
+    try {
+      await (await this.client()).remove(id);
+    } catch (err) {
+      if (!(err instanceof SharedHttpError && err.status === 404)) throw inWords(err);
+    }
   }
 
   /** The run's link: the one already made, or a new one. */
@@ -275,12 +297,7 @@ export class ReceiptShares {
     const links = store.load();
     const rec = links[runId];
     if (!rec) return;
-    try {
-      await (await this.client()).remove(rec.id);
-    } catch (err) {
-      // Already gone there (expired, or stopped from another computer): forgetting it here is still right.
-      if (!(err instanceof SharedHttpError && err.status === 404)) throw inWords(err);
-    }
+    await this.removeThere(rec.id);
     await this.drop(store, links, runId);
   }
 }

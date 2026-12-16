@@ -172,10 +172,33 @@ describe('sharing a receipt', () => {
     expect(receiptLinkStore(target.dir).load()).toEqual({});
   });
 
-  it('forgets a link made for another shared workspace', async () => {
-    const { shares, target } = setup();
+  it('a link made for another shared workspace is deleted on lobstack.ai before it is forgotten', async () => {
+    const { site, shares, target } = setup();
     await shares.share(target, 'run1', snapshot());
-    expect(await shares.get({ ...target, sharedId: '0b6f3d2e-9a1c-4f5e-8d7b-665544332211' }, 'run1')).toBeNull();
+    const other = { ...target, sharedId: '0b6f3d2e-9a1c-4f5e-8d7b-665544332211' };
+    // Offline: nothing is forgotten, so the next look can still stop it.
+    site.failWith(502);
+    expect(await shares.get(other, 'run1')).toBeNull();
+    expect(Object.keys(receiptLinkStore(target.dir).load())).toEqual(['run1']);
+    expect(site.rows.size).toBe(1);
+    site.failWith(null);
+    expect(await shares.get(other, 'run1')).toBeNull();
+    expect(site.seen.at(-1)!.method).toBe('DELETE');
+    expect(site.rows.size).toBe(0);
+    expect(receiptLinkStore(target.dir).load()).toEqual({});
+  });
+
+  it('a link whose key is gone from the vault is deleted on lobstack.ai before it is forgotten', async () => {
+    const { site, target } = setup();
+    const vault = memoryVault();
+    const shares = new ReceiptShares({ site: () => ({ baseUrl: 'https://lobstack.test', apiKey: KEY }), fetch: site.fetch, vault, now: () => Date.parse('2026-12-15T21:00:00.000Z') });
+    const view = await shares.share(target, 'run1', snapshot());
+    const id = new URL(view.link).pathname.slice(3);
+    await vault.remove(`receipt-link:${id}`);
+    expect(await shares.get(target, 'run1')).toBeNull();
+    expect(site.seen.at(-1)).toMatchObject({ method: 'DELETE', url: `https://lobstack.test/api/receipts/${id}` });
+    expect(site.rows.size).toBe(0);
+    expect(receiptLinkStore(target.dir).load()).toEqual({});
   });
 
   it('stop sharing deletes lobstack.ai\'s copy and forgets the link', async () => {
