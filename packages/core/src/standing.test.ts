@@ -4,6 +4,7 @@ import { checkoutPolicy, checkoutTarget } from './credentials.js';
 import type { ApprovalRule } from './approvalRules.js';
 import type { PermissionAsk } from './runtime.js';
 import { ALWAYS_ASKS, ALWAYS_ASKS_LINE, parseStandingId, standingId } from './standing.js';
+import { asHardAsk, hardAskLine } from './hardAsks.js';
 
 const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
   requestId: 'r1',
@@ -114,6 +115,20 @@ describe('Always asks, whatever you allow', () => {
 
   it('a checkout target is what the payment gate reads', () => {
     expect(checkoutTarget('card', 'c1').startsWith('checkout:')).toBe(true);
+  });
+});
+
+describe('the line on a card the always-ask rule raised', () => {
+  it('names which of the three, in plain words', () => {
+    expect(hardAskLine('send')).toBe('Always asks: sending email or messages as you');
+    expect(hardAskLine('delete')).toBe('Always asks: deleting anything');
+    expect(hardAskLine('irreversible')).toBe('Always asks: anything that can’t be undone');
+    expect(asHardAsk('send')).toBe('send');
+    expect(asHardAsk('payment')).toBeNull();
+    expect(asHardAsk(undefined)).toBeNull();
+  });
+  it('the policy hands the reason on with the ask', () => {
+    expect(mostPermissive(ask({ server: 'gmail', target: 'gmail.send_message' }))).toEqual({ action: 'ask', hard: 'send' });
   });
 });
 

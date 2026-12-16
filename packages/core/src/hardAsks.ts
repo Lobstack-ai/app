@@ -47,6 +47,16 @@ const IN_APP_SERVERS: ReadonlySet<string> = new Set(['harness', 'local', 'lobsta
  */
 const IN_APP_POST = /^post_(to_channel|document|file|design|slides|spreadsheet|diagram|app)$/;
 
+/** A stored value read back as one of the three, or null (an older row, or anything else). */
+export function asHardAsk(v: unknown): HardAsk | null {
+  return v === 'delete' || v === 'send' || v === 'irreversible' ? v : null;
+}
+
+/** The line on a card that asks because of this rule: "Always asks: sending email or messages as you". */
+export function hardAskLine(h: HardAsk): string {
+  return `Always asks: ${HARD_ASK_WORDS[h]}`;
+}
+
 export function hardAskOf(
   ask: Pick<PermissionAsk, 'kind' | 'server' | 'target' | 'readOnly' | 'irreversible' | 'args'>,
   facts: { publishes?: boolean } = {},

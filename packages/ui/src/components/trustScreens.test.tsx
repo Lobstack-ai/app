@@ -7,6 +7,8 @@ import { FixtureTransport } from '../client/fixtures.js';
 import { BootFailure, BOOT_FAILURE_COPY } from './BootFailure.js';
 import { SpendLimit } from './SpendLimit.js';
 import { bootDetails } from '../lib/bootDetails.js';
+import { alwaysAsksLine } from '../lib/approvalLines.js';
+import { ApprovalCard } from './ApprovalCard.js';
 import { WithoutAskingList, askAgainToast, standingSub, standingWhat } from '../views/Permissions.js';
 
 /*
@@ -159,5 +161,47 @@ describe('a start that failed', () => {
     expect(text).not.toContain('sk-abcdefghijklmnop');
     expect(text).not.toContain('ana@example.com');
     expect(text).toContain('EADDRINUSE');
+  });
+});
+
+describe('a card the always-ask rule raised', () => {
+  it('reads the reason from the row, and says nothing on any other card', () => {
+    expect(alwaysAsksLine(JSON.stringify({ kind: 'mcp', hard: 'send' }))).toBe('Always asks: sending email or messages as you');
+    expect(alwaysAsksLine(JSON.stringify({ kind: 'mcp', hard: 'delete' }))).toBe('Always asks: deleting anything');
+    expect(alwaysAsksLine(JSON.stringify({ kind: 'mcp' }))).toBeNull();
+    expect(alwaysAsksLine(JSON.stringify({ hard: 'anything' }))).toBeNull();
+    expect(alwaysAsksLine('not json')).toBeNull();
+    expect(alwaysAsksLine(null)).toBeNull();
+  });
+
+  it('the card shows it as one muted line, not gold or red, and not as a detail row', () => {
+    const { store, actions, transport } = runtime();
+    store.set({ bots: [bot({})] } as never);
+    const approval = {
+      id: 'apr_s',
+      runId: 'run_s',
+      threadId: 'th_s',
+      botId: 'bot_ledger',
+      requestId: 'rq_s',
+      kind: 'mcp',
+      intention: 'Send the follow-up to Dana',
+      target: 'gmail/send_email',
+      detail: '{"to":"dana@example.com"}',
+      detailJson: JSON.stringify({ kind: 'mcp', server: 'gmail', target: 'gmail/send_email', readOnly: false, canRememberForSession: false, hard: 'send' }),
+      state: 'pending',
+      initiator: 'person',
+      decidedBy: null,
+      rememberRule: null,
+      decidedAt: null,
+      createdAt: new Date().toISOString(),
+    } as Approval;
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <ApprovalCard approval={approval} />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('<p class="apr__why apr__always">Always asks: sending email or messages as you</p>');
+    expect(html).not.toMatch(/<th[^>]*>hard</);
+    transport.close();
   });
 });

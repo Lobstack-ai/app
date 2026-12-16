@@ -8,7 +8,7 @@ import { ArrowOut, Check, Spinner } from './Icon.js';
 import { LobMascot } from './avatars.js';
 import { BotSigil } from './Sigil.js';
 import { botHueStyle } from '../lib/botColor.js';
-import { CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
+import { CANT_UNDO, alwaysAsksLine, cantUndo, whyLine } from '../lib/approvalLines.js';
 import { savedRule, type SavedRule } from '../lib/remembered.js';
 import { SpendLimit } from './SpendLimit.js';
 import { DiffView } from './DiffView.js';
@@ -52,6 +52,8 @@ interface ApprovalDetail {
   secrets?: Array<{ name: string; first: boolean }>;
   /** Where the request came from, when the run had read outside content first (core taint.ts): one plain line. */
   cameAfter?: string;
+  /** Asked because of the always-ask rule (core hardAsks.ts): `delete`, `send` or `irreversible`. */
+  hard?: string;
   [key: string]: unknown;
 }
 
@@ -105,6 +107,7 @@ const HEADER_KEYS = new Set([
   'publishes',
   // Said once, under the heading, as a sentence.
   'cameAfter',
+  'hard',
 ]);
 
 /**
@@ -993,6 +996,7 @@ function GenericApprovalCard({
   const bot = botById(state, approval.botId);
   const why = whyLine(state.liveRuns[approval.runId]?.prompt);
   const structured = structuredDetail(approval);
+  const alwaysAsks = approval.state === 'pending' ? alwaysAsksLine(approval.detailJson) : null;
   const towardLess = structured?.towardAskingLess && typeof structured.towardAskingLess.have === 'number' ? structured.towardAskingLess : null;
   /* A saved login's standing yes is "Always for this agent", kept on the login, whatever the engine offers. */
   const signIn = approval.kind === 'login';
@@ -1088,6 +1092,8 @@ function GenericApprovalCard({
       {why ? <p className="apr__why">{why}</p> : null}
       {/* Where it came from, when the agent had read a page, a file or a teammate's message first: plain, never red. */}
       {typeof structured?.cameAfter === 'string' && structured.cameAfter ? <p className="apr__why apr__from">{structured.cameAfter}</p> : null}
+      {/* Why it asked when a setting would have let it through (core hardAsks.ts): one muted line, never gold or red. */}
+      {alwaysAsks ? <p className="apr__why apr__always">{alwaysAsks}</p> : null}
       {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}

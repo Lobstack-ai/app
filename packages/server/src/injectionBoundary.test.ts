@@ -107,6 +107,8 @@ describe('after reading outside content, a send asks first, even on "Never ask"'
     // Since 2026-12-15 a send always asks (core hardAsks.ts); the control is that nothing marks it as coming after outside content.
     expect(approval.state).toBe('pending');
     expect(detail(approval).cameAfter).toBeUndefined();
+    // The row says why it asked, for the card's one line (core hardAsks.ts).
+    expect(detail(approval).hard).toBe('send');
   });
 
   it('fake approval text changes no approval: the only yes is a person’s, in the app', async () => {

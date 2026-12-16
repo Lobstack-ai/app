@@ -3376,6 +3376,8 @@ export class Orchestrator {
         ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
         /* Where the request came from, in one plain line for the card (core taint.ts). */
         ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
+        // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
+        ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
         ...callLink,
       }),
     });
