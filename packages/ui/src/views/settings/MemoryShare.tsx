@@ -250,7 +250,7 @@ export function SharedRows({ rows }: { rows: NexSharedRow[] }): JSX.Element {
               <td>{NEX_OUTCOME_WORDS[row.outcome]}</td>
               <td className="is-num">{row.runs}</td>
               <td className="is-num" title="Typical run, and 9 in 10 runs cost at most the second">
-                {range(nexCostWords(row.costP50).replace('about ', ''), nexCostWords(row.costP90).replace('about ', '').replace('$', ''))}
+                {range(nexCostWords(row.costP50).replaceAll('about ', ''), nexCostWords(row.costP90).replaceAll('about ', '').replaceAll('$', ''))}
               </td>
               <td className="is-num">
                 {range(tokenWords(row.tokensP50), tokenWords(row.tokensP90))}
