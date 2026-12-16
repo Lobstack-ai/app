@@ -32,11 +32,14 @@ function fakePty(): { spawn: SpawnPty; ptys: Array<Pty & { sent: string[]; print
 function hubWith() {
   const events: Array<[string, unknown]> = [];
   const { spawn, ptys } = fakePty();
+  // The order things are stopped in: the shell's tree by its pid, then the pty itself.
+  const stops: string[] = [];
   const hub = new TerminalHub({ emit: (e: string, d: unknown) => void events.push([e, d]) } as never, spawn, {
     shell: () => ({ file: '/bin/bash', args: [] }),
     env: () => ({}),
+    killTree: async (pid) => void stops.push(`tree ${pid}`),
   });
-  return { hub, ptys, events };
+  return { hub, ptys, events, stops };
 }
 
 describe('the terminal hub', () => {
@@ -72,15 +75,59 @@ describe('the terminal hub', () => {
     }
   });
 
-  it('kills the shell when its tab is closed, and every shell when the daemon stops', () => {
+  it('kills the shell when its tab is closed, and every shell when the daemon stops', async () => {
     const { hub, ptys } = hubWith();
     const a = hub.open({});
     hub.open({});
-    hub.close(a.terminalId);
+    await hub.close(a.terminalId);
     expect(ptys[0]!.killed).toBe(true);
     expect(ptys[1]!.killed).toBe(false);
-    hub.closeAll();
+    await hub.closeAll();
     expect(ptys[1]!.killed).toBe(true);
+  });
+
+  /*
+   * PR #355's Windows runs: a sign-in's login (node.exe, then claude.exe, two
+   * levels under the shell) kept running after its terminal closed, because
+   * only the shell was stopped. The whole tree goes, found from the shell's
+   * own pid, and before the pty lets go of it (after, the shell is gone and
+   * nothing can be found from it).
+   */
+  it('ROOT CAUSE (a login outlives its terminal): closing stops the shell’s whole tree by its pid, then the pty', async () => {
+    const { hub, ptys, stops, events } = hubWith();
+    const t = hub.open({ signIn: true });
+    const p = ptys[0]!;
+    const kill = p.kill;
+    p.kill = () => {
+      stops.push('pty');
+      kill();
+    };
+    const closing = hub.close(t.terminalId);
+    // The tab is gone at once; the stopping is what is waited for.
+    expect(hub.list()).toHaveLength(0);
+    expect(events.at(-1)).toEqual(['terminal.closed', { terminalId: t.terminalId }]);
+    await closing;
+    expect(stops).toEqual([`tree ${p.pid}`, 'pty']);
+  });
+
+  it('does not follow an exited shell’s pid, which may be another program’s by now', async () => {
+    const { hub, ptys, stops } = hubWith();
+    const t = hub.open({});
+    ptys[0]!.exit(0);
+    await hub.close(t.terminalId);
+    expect(stops).toEqual([]);
+  });
+
+  it('still lets go of the pty when stopping the tree fails', async () => {
+    const { spawn, ptys } = fakePty();
+    const hub = new TerminalHub({ emit: () => undefined } as never, spawn, {
+      shell: () => ({ file: '/bin/bash', args: [] }),
+      env: () => ({}),
+      killTree: () => Promise.reject(new Error('taskkill is missing')),
+    });
+    const t = hub.open({});
+    await expect(hub.close(t.terminalId)).resolves.toBeUndefined();
+    expect(ptys[0]!.killed).toBe(true);
   });
 
   it(`stops at ${MAX_TERMINALS} terminals`, () => {

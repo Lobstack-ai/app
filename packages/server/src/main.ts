@@ -908,8 +908,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     sync.stop();
     account.stop();
     await triggerHub.stop();
-    // No shell outlives the app that opened it.
-    terminal.closeAll();
+    // No shell, nor a login or server started in one, outlives the app that opened it.
+    await terminal.closeAll();
     await humanChecks.stop().catch(() => undefined);
     await workspaces.shutdown();
     userMemory?.close();

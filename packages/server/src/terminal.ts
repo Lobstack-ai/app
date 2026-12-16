@@ -32,6 +32,7 @@ import { randomBytes } from 'node:crypto';
 import type { BotShellEntry, Id, TerminalInfo } from '@harness/core';
 import type { EventBus } from './bus.js';
 import { redact } from './vault.js';
+import { killProcessTree } from './processTree.js';
 
 export type { BotShellEntry, TerminalInfo };
 
@@ -142,7 +143,12 @@ export class TerminalHub {
   constructor(
     private readonly bus: Pick<EventBus, 'emit'>,
     private readonly spawn: SpawnPty | null,
-    private readonly opts: { shell?: () => { file: string; args: string[] }; env?: () => NodeJS.ProcessEnv } = {},
+    private readonly opts: {
+      shell?: () => { file: string; args: string[] };
+      env?: () => NodeJS.ProcessEnv;
+      /** Stops a shell's whole process tree by its pid (processTree.ts); injected in tests. */
+      killTree?: (pid: number) => Promise<void>;
+    } = {},
   ) {}
 
   /** False when this build has no PTY (the native module did not load). */
@@ -220,24 +226,35 @@ export class TerminalHub {
     if (!s.info.exited) s.pty.resize(clampDim(cols, 10, 500, 100), clampDim(rows, 4, 200, 24));
   }
 
-  close(terminalId: string): void {
+  /**
+   * Close a terminal and stop everything that runs in it: the shell, and
+   * whatever was started in it however deep (a sign-in's login, a dev server).
+   * The tab is gone at once; the promise resolves once the tree is stopped, so
+   * a caller replacing a sign-in can wait for the old login to let go of its
+   * port first. Never rejects.
+   */
+  close(terminalId: string): Promise<void> {
     const s = this.sessions.get(terminalId);
-    if (!s) return;
+    if (!s) return Promise.resolve();
     this.sessions.delete(terminalId);
     if (s.timer) clearTimeout(s.timer);
-    if (!s.info.exited) {
+    this.bus.emit('terminal.closed', { terminalId });
+    // An exited shell's pid may already be someone else's: only a live one is followed down.
+    if (s.info.exited) return Promise.resolve();
+    const releasePty = (): void => {
       try {
         s.pty.kill();
       } catch {
         /* already gone */
       }
-    }
-    this.bus.emit('terminal.closed', { terminalId });
+    };
+    // The tree first, by the shell's pid: once node-pty lets go of the console the shell is gone and its children can't be found from it.
+    return (this.opts.killTree ?? killProcessTree)(s.pty.pid).then(releasePty, releasePty);
   }
 
-  /** On daemon stop: no shell outlives the app that opened it. */
-  closeAll(): void {
-    for (const id of [...this.sessions.keys()]) this.close(id);
+  /** On daemon stop: no shell, nor anything started in one, outlives the app that opened it. */
+  closeAll(): Promise<void> {
+    return Promise.all([...this.sessions.keys()].map((id) => this.close(id))).then(() => undefined);
   }
 
   /* ---------------- the bot feed ---------------- */
