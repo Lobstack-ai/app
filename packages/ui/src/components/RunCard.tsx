@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { botRuntime, combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit, receiptUrl } from '@harness/core';
 import type { ModelDescriptor, Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { openUrl } from '../lib/openUrl.js';
-import { useActions, useAppState, useSimple } from '../state/app.js';
+import { useActions, useAppState, useArtifacts, useSimple } from '../state/app.js';
 import { replyReceipt } from '../lib/receipt.js';
 import { runRuntime, workPlan, workspaceRuntime } from '../lib/runtimes.js';
 import { stepLabel } from '../lib/toolNames.js';
@@ -582,6 +582,8 @@ function ReplyFoot({ run, flagged }: { run: Run; flagged: number }): JSX.Element
  */
 export function ReplySteps({ run }: { run: Run }): JSX.Element | null {
   const state = useAppState();
+  /* What it made names what it did: a spreadsheet, a document. */
+  const artifacts = useArtifacts(run.messageId);
   const actions = useActions();
   const simple = useSimple();
   const detail = state.runDetails[run.id];
@@ -616,7 +618,7 @@ export function ReplySteps({ run }: { run: Run }): JSX.Element | null {
   }
 
   /* Advanced keeps a way into how a plain answer was made; Simple has nothing to fold. */
-  const line = foldLine(steps, toolCalls) ?? (simple || steps.length === 0 ? null : 'Details');
+  const line = foldLine(steps, toolCalls, artifacts) ?? (simple || steps.length === 0 ? null : 'Details');
   if (!line) return null;
   return (
     <div className={`reply-fold${open ? ' is-open' : ''}`}>

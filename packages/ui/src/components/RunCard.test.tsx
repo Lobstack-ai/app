@@ -141,7 +141,7 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
     expect(html).toContain('class="reply-steps"');
     expect(html).toMatch(/reply-steps__step is-done"[^>]*>.*Read a file</);
     expect(html).toMatch(/is-now" aria-current="step"/);
-    expect(html).toContain('Searched Web…');
+    expect(html).toContain('Searched the web…');
     expect(html).not.toContain('filesystem');
   });
 

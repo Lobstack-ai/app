@@ -114,7 +114,8 @@ export function ReadinessList({
 
 /**
  * A new conversation (the conversation design, approved 2026-12-15): the
- * agent's Lob, one question -- "What should your team do today?" -- and,
+ * agent's Lob, one question -- "What should Ledger do?", or in a team's
+ * conversation "What should your team do today?" -- and,
  * when something stands in the way, what it is. The box to answer in comes
  * next (Thread.tsx puts the composer under this), and things to ask under
  * that (BotStarters). In a team's conversation, before anyone has been asked,
@@ -128,7 +129,8 @@ export function BotIntro({ bot }: { bot?: Bot }): JSX.Element {
       ) : (
         <LobMascot size={64} expression="idle" label="" />
       )}
-      <h1 className="intro__greeting">What should your team do today?</h1>
+      {/* One agent is asked by name; a team, as a team. */}
+      <h1 className="intro__greeting">{bot ? `What should ${bot.name} do?` : 'What should your team do today?'}</h1>
       {bot ? <ReadinessList bot={bot} compact /> : null}
     </section>
   );

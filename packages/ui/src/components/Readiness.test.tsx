@@ -57,9 +57,11 @@ describe('the readiness list', () => {
 });
 
 describe('a new conversation', () => {
-  it('opens on the agent’s Lob and one question (the conversation design, 2026-12-15)', () => {
+  it('opens on the agent’s Lob and one question, by its name (the conversation design, 2026-12-15)', () => {
     const html = render(<BotIntro bot={bot} />, true);
-    expect(html).toContain('What should your team do today?');
+    expect(html).toContain('What should Ada do?');
+    // A team's new conversation asks the team.
+    expect(render(<BotIntro />, true)).toContain('What should your team do today?');
     expect(html).toContain('<h1 class="intro__greeting">');
     // Ready, so nothing stands in the way.
     expect(html).not.toContain('class="ready');

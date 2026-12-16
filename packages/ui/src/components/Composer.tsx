@@ -427,7 +427,7 @@ export function Composer({
   const placeholder = working && !delegating
     ? `Add something while ${workingBot?.name ?? 'the agent'} works…`
     : fresh && !delegating
-    ? 'Give your team a job…'
+    ? `Give ${bot && !isChannel ? bot.name : 'your team'} a job…`
     : answering
     ? 'Type your answer, or talk about something else'
     : delegating
