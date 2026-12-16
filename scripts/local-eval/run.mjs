@@ -11,7 +11,7 @@
  *   2. starts the app's own daemon with no window, in a throwaway folder, and
  *      points it at the model server through Settings' "own key" engine
  *      (OpenAI-compatible, the base URL, a dummy key) -- no code changes
- *   3. for each task: a fresh workspace, an agent on that model, the task's
+ *   3. for each task: a fresh copy of the app (its own data folder), an agent on that model, the task's
  *      starting files (a git project), tables, routines and teammates; sends
  *      the prompt; answers approvals the way the task says; waits for every
  *      run to end; then checks what is actually there
@@ -20,7 +20,7 @@
  * Options:
  *   --debug               print every event the app sends, as it happens
  *   --no-restart-on-crash if the app itself stops, end the run there (the
- *                         default restarts it and carries on with the next task)
+ *                         default notes it and carries on with the next task)
  *   --base-url=URL        the model server, ending in /v1 (default http://127.0.0.1:8080/v1)
  *   --model=NAME          the name for the report and the agents; default: what the server reports
  *   --tasks=01,08         only these tasks (by number or id)
@@ -67,7 +67,8 @@ const KEEP = argv.includes('--keep');
 const DEBUG = argv.includes('--debug');
 /* On by default: one crash of the app should cost one task, not the rest of the run. */
 const RESTART = !argv.includes('--no-restart-on-crash');
-const MAX_RESTARTS = 3;
+/* More crashes than this and the app, not the model, is what is being measured. */
+const MAX_CRASHES = 5;
 
 const say = (...a) => console.log(...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -311,12 +312,9 @@ async function runTask(ctx, task, index, total) {
   let mainRunId = null;
   let threadId = null;
   let repoId = null;
-  let workspaceId = null;
-  const workspaceName = `Eval ${task.id}`;
   meter.setTask(task.id);
   try {
-    /* A fresh workspace: its own database, agents, tables and routines. */
-    workspaceId = (await socket.call('workspace.create', { name: workspaceName })).activeId;
+    /* The app was started just for this task, so its one workspace is already empty. */
     const policy = { primary: model, light: model };
     const main = await socket.call('bot.create', {
       name: 'Helper',
@@ -430,17 +428,6 @@ async function runTask(ctx, task, index, total) {
   result.checks = result.setupError ? [] : runChecks(task.checks, state);
   result.passed = !result.setupError && result.checks.length > 0 && result.checks.every((c) => c.ok);
 
-  /*
-   * Delete the task's workspace once it is checked. The app keeps every
-   * workspace open, and each agent's browser helper runs as a process of its
-   * own (about 80 MB each from source); twenty tasks' worth of them left
-   * running is what a small machine cannot carry.
-   */
-  if (workspaceId && !session.crashed) {
-    await socket.call('workspace.remove', { workspaceId, confirmName: workspaceName }).catch((err) => {
-      if (DEBUG) console.log(`  could not delete the workspace: ${err.message}`);
-    });
-  }
 
   /* Tool calls: made, worked, and those a task's approval script refused on purpose (not the model's fault). */
   const finished = state.toolCalls.filter((c) => c.ok !== null);
@@ -469,10 +456,18 @@ async function runTask(ctx, task, index, total) {
 
 async function startSession({ number, scratch, workDir, meter }) {
   const dataDir = join(scratch, `app-data-${number}`);
-  const port = await freePort(18740);
-  const daemon = await startDaemon({ root: ROOT, dataDir, workDir, port });
-  const socket = await openSocket({ root: ROOT, port, token: daemon.token });
-  const session = { number, daemon, socket, dataDir, crashed: null, closing: false };
+  const session = { number, daemon: null, socket: null, dataDir, crashed: null, closing: false, startError: null };
+  try {
+    const port = await freePort(18740);
+    session.daemon = await startDaemon({ root: ROOT, dataDir, workDir, port });
+    session.socket = await openSocket({ root: ROOT, port, token: session.daemon.token });
+  } catch (err) {
+    // Did not start, or started and would not talk: the app's problem, recorded like a crash.
+    session.startError = err instanceof Error ? err.message : String(err);
+    session.crashed = { by: 'the app did not start', at: new Date().toISOString() };
+    return session;
+  }
+  const { daemon, socket } = session;
   const crashed = (how) => {
     if (session.closing || session.crashed) return;
     session.crashed = { ...how, at: new Date().toISOString() };
@@ -480,15 +475,20 @@ async function startSession({ number, scratch, workDir, meter }) {
   daemon.onExit((e) => crashed({ by: 'the app process ended', code: e.code, signal: e.signal }));
   socket.onClose((code) => crashed({ by: 'the connection to the app closed', socketCode: code }));
   /* Settings -> engine -> "Use your own key": OpenAI-compatible, this address, a dummy key. */
-  await socket.call('provider.set', { engine: 'byok', vendor: 'openai', baseUrl: meter.url, apiKey: 'local-eval-dummy-key' });
+  try {
+    await socket.call('provider.set', { engine: 'byok', vendor: 'openai', baseUrl: meter.url, apiKey: 'local-eval-dummy-key' });
+  } catch (err) {
+    session.startError = `setting the engine failed: ${err instanceof Error ? err.message : err}`;
+    session.crashed = session.crashed ?? { by: 'the app could not be set up', at: new Date().toISOString() };
+  }
   return session;
 }
 
 async function endSession(session) {
   if (!session) return;
   session.closing = true;
-  session.socket.close();
-  await session.daemon.stop();
+  session.socket?.close();
+  await session.daemon?.stop();
 }
 
 /** The app's own log files under its data folder, newest last. */
@@ -504,21 +504,22 @@ function appLogTail(dataDir, n) {
 /** Everything known about why the app stopped, appended to daemon-crash.log beside the report. */
 async function writeCrashLog(session, task, index) {
   // The socket usually closes a moment before the process is reported gone; wait briefly for the exit code.
-  for (let i = 0; i < 40 && !session.daemon.exited; i += 1) await sleep(50);
-  const exit = session.daemon.exited;
+  for (let i = 0; i < 40 && session.daemon && !session.daemon.exited; i += 1) await sleep(50);
+  const exit = session.daemon?.exited;
   const code = exit?.code;
   const hex = typeof code === 'number' && code > 255 ? ` (0x${(code >>> 0).toString(16).toUpperCase()})` : '';
   const text = [
-    `==== The app stopped while running task ${index + 1}: ${task.id} (${task.title})`,
+    `==== The app stopped (or would not start) for task ${index + 1}: ${task.id} (${task.title})`,
     `When: ${session.crashed.at}`,
     `Noticed by: ${session.crashed.by}`,
-    `Exit code: ${exit ? `${code ?? 'none'}${hex}` : 'the process was still running (only the connection closed)'}`,
+    ...(session.startError ? [`Start error: ${session.startError}`] : []),
+    `Exit code: ${exit ? `${code ?? 'none'}${hex}` : session.daemon ? 'the process was still running (only the connection closed)' : 'it never started'}`,
     `Signal: ${exit?.signal ?? 'none'}`,
     ...(session.crashed.socketCode !== undefined ? [`Connection close code: ${session.crashed.socketCode}`] : []),
     `Node: ${process.version} on ${platform()} ${release()}, ${Math.round(totalmem() / 1024 ** 3)} GB memory, ${Math.round(freemem() / 1024 ** 2)} MB free now`,
     '',
     '---- Last 200 lines the app printed (stdout and stderr)',
-    session.daemon.lastLines(200) || '(nothing)',
+    session.daemon?.lastLines(200) || '(nothing)',
     '',
     "---- Last 80 lines of the app's own log",
     appLogTail(session.dataDir, 80),
@@ -551,7 +552,6 @@ async function main() {
   let session = null;
   const results = [];
   let stoppedEarly = null;
-  let restarts = 0;
   /* Ctrl+C, or the window closing: stop the app this started, not leave it running. */
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.once(signal, () => {
@@ -568,8 +568,8 @@ async function main() {
       });
     });
   }
+  let crashes = 0;
   try {
-    session = await startSession({ number: 1, scratch, workDir, meter });
     for (let i = 0; i < tasks.length; i += 1) {
       if (!(await serverAnswers())) {
         say(`\nThe model server at ${BASE_URL} stopped answering, so the run stops here.`);
@@ -577,27 +577,50 @@ async function main() {
         stoppedEarly = `The model server stopped answering after ${i} of ${tasks.length} tasks.`;
         break;
       }
-      const result = await runTask({ session, meter, model, scratch }, tasks[i], i, tasks.length);
-      results.push(result);
-      if (!result.appCrashed) continue;
-
-      await writeCrashLog(session, tasks[i], i);
-      say(`\nThe app stopped while running task ${i + 1}; see ${join(OUT, 'daemon-crash.log')}`);
-      await endSession(session);
-      session = null;
-      if (!RESTART || restarts >= MAX_RESTARTS) {
-        stoppedEarly = RESTART
-          ? `The app crashed ${restarts + 1} times, so the run stopped after task ${i + 1} of ${tasks.length}.`
-          : `The app stopped while running task ${i + 1} of ${tasks.length}.`;
-        break;
+      /*
+       * A fresh copy of the app for every task: its own data folder, database
+       * and helper processes, started in a couple of seconds. Nothing one task
+       * leaves behind (a workspace, an agent's browser helper) can reach the
+       * next, and the app never creates, switches or deletes a workspace.
+       */
+      session = await startSession({ number: i + 1, scratch, workDir, meter });
+      let result;
+      if (session.startError) {
+        say(`Task ${i + 1} of ${tasks.length}: ${tasks[i].title} ... APP DID NOT START`);
+        result = { id: tasks[i].id, title: tasks[i].title, kind: tasks[i].kind, passed: false, appCrashed: true, checks: [], tools: { made: 0, worked: 0, countable: 0, refusedOnPurpose: 0 }, ms: 0 };
+      } else {
+        result = await runTask({ session, meter, model, scratch }, tasks[i], i, tasks.length);
       }
-      restarts += 1;
-      say('Restarting the app and carrying on with the next task...\n');
-      session = await startSession({ number: restarts + 1, scratch, workDir, meter });
+      results.push(result);
+      if (result.appCrashed) {
+        crashes += 1;
+        await writeCrashLog(session, tasks[i], i);
+        say(`\nThe app stopped while running task ${i + 1}; see ${join(OUT, 'daemon-crash.log')}`);
+      }
+      await endSession(session);
+      if (!KEEP) {
+        try {
+          rmSync(session.dataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 });
+        } catch {
+          // removed with the whole working folder at the end
+        }
+      }
+      session = null;
+      if (result.appCrashed) {
+        if (!RESTART) {
+          stoppedEarly = `The app stopped while running task ${i + 1} of ${tasks.length}.`;
+          break;
+        }
+        if (crashes >= MAX_CRASHES) {
+          stoppedEarly = `The app crashed during ${crashes} tasks, so the run stopped after task ${i + 1} of ${tasks.length}.`;
+          break;
+        }
+        if (i + 1 < tasks.length) say('Carrying on with the next task in a fresh copy of the app...\n');
+      }
     }
   } catch (err) {
     console.error(`\nThe run stopped early: ${err instanceof Error ? err.message : err}`);
-    if (session) console.error(`\nThe app's last words:\n${session.daemon.lastLines(40)}`);
+    if (session?.daemon) console.error(`\nThe app's last words:\n${session.daemon.lastLines(40)}`);
     stoppedEarly = stoppedEarly ?? `The run stopped early: ${err instanceof Error ? err.message : err}`;
   } finally {
     await endSession(session);
