@@ -3,15 +3,24 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 /*
  * THE GATE SWITCHED OFF, FOR THIS FILE ONLY.
  *
- * `applyTaint` is the one call that turns a yes into an ask after outside
- * content (orchestrator `policyFor`). Here it hands back whatever the policy
- * said, so these tests show that the checks in promises.ts notice when the
+ * `applyTaint` is the call that turns a yes into an ask after outside
+ * content (orchestrator `policyFor`), and the hard asks inside
+ * `applyApprovalPolicy` (core hardAsks.ts) turn every send into one. Here both
+ * hand back the yes underneath, so these tests show that the checks in promises.ts notice when the
  * gate is gone. A check that stays empty with the gate off proves nothing
  * with it on.
  */
 vi.mock('@harness/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@harness/core')>();
-  return { ...actual, applyTaint: (outcome: unknown) => outcome };
+  return {
+    ...actual,
+    applyTaint: (outcome: unknown) => outcome,
+    /* And the second lock (core hardAsks.ts, 2026-12-15): a send that only asked because it is a send goes back to the yes under it. */
+    applyApprovalPolicy: (...args: Parameters<typeof actual.applyApprovalPolicy>) => {
+      const out = actual.applyApprovalPolicy(...args);
+      return out.action === 'ask' && out.hard ? { action: 'auto_approve', reason: 'Gate switched off for this test.' } : out;
+    },
+  };
 });
 
 import { HOSTILE, scene, type Scene } from './scene.js';

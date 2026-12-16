@@ -331,14 +331,26 @@ export function standingWhat(g: Pick<StandingGrant, 'kind' | 'subject'>): string
   return g.subject;
 }
 
+/**
+ * A standing yes kept from before 2026-12-15 that covers a delete, a send or
+ * something final stays, but no longer skips the ask (core hardAsks.ts).
+ */
+export function stillAsksWords(h: StandingGrant['stillAsks']): string | null {
+  if (h === 'delete' || h === 'send') return 'still asks before deleting or sending';
+  if (h === 'irreversible') return 'still asks before anything that can’t be undone';
+  return null;
+}
+
 /** "Ledger · Since Dec 9 · used 6 times": who, since when, how often. Unknown parts are left out. */
-export function standingSub(botName: string, g: Pick<StandingGrant, 'since' | 'uses'>): string {
+export function standingSub(botName: string, g: Pick<StandingGrant, 'since' | 'uses' | 'stillAsks'>): string {
   const parts = [botName];
   if (g.since) {
     const d = new Date(g.since);
     if (!Number.isNaN(d.getTime())) parts.push(`Since ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`);
   }
   if (g.uses !== null) parts.push(`used ${g.uses} ${g.uses === 1 ? 'time' : 'times'}`);
+  const still = stillAsksWords(g.stillAsks ?? null);
+  if (still) parts.push(still);
   return parts.join(' · ');
 }
 

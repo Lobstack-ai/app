@@ -36,6 +36,12 @@ export interface StandingGrant {
   since: string | null;
   /** How many times it let something go ahead without asking. Null when not counted yet. */
   uses: number | null;
+  /**
+   * What it covers that asks anyway (hardAsks.ts): an earned permission or a
+   * remembered yes kept from before 2026-12-15 for a delete, a send or
+   * something that can't be undone. It stays, and no longer skips the ask.
+   */
+  stillAsks?: 'delete' | 'send' | 'irreversible' | null;
 }
 
 /** The parts of a standing grant's id. Null for anything else. */
@@ -66,20 +72,21 @@ export const ASK_AGAIN_UNDO_MS = 30_000;
  * Written from the approval gate, not from what would be nice to say. Each
  * line is a kind of call that never goes ahead without a person saying yes --
  * not on "Never ask", not by an Allow rule, not by "Approve and remember",
- * not by an earned permission -- and is refused outright when nobody is
- * watching. `standing.test.ts` holds each line to that against
- * `applyApprovalPolicy` and `checkoutPolicy`, so the box cannot promise more
- * than the code does.
+ * not by an earned permission, not by a folder or login grant.
+ * `standing.test.ts` holds each line to that against `applyApprovalPolicy`
+ * and `checkoutPolicy`, so the box cannot promise more than the code does.
+ * Deleting, sending as the person and anything that can't be undone are the
+ * gate's last word since 2026-12-15 (hardAsks.ts).
  *
- * Deliberately NOT here, because the code does not make them always ask:
- * deleting, sending email or messages, and anything marked "can't be undone"
- * (an Allow rule or "Never ask" can let those through; they are only never
- * earned), and a payment from an agent's own wallet (its spending rules can
- * let a small one through).
+ * Deliberately NOT here: a payment from an agent's own wallet (its spending
+ * rules can let a small one through).
  */
 export const ALWAYS_ASKS: readonly string[] = [
   'Paying with a saved card or bank account',
   'changes in apps that move money, like Stripe or your bank',
+  'deleting anything',
+  'sending email or messages as you',
+  'anything that can’t be undone',
   'posting in public',
   'setting up or changing automations',
   'changing how tables, routines or skills are set up',

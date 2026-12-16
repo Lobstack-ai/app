@@ -37,6 +37,8 @@ describe('Permissions › Without asking', () => {
     expect(standingSub('Ledger', grants[0]!)).toBe('Ledger · Since Dec 9 · used 6 times');
     expect(standingSub('Scout', grants[2]!)).toBe('Scout');
     expect(standingSub('A', { since: null, uses: 1 })).toBe('A · used 1 time');
+    // Kept from before 2026-12-15, for a send: it stays and says it still asks.
+    expect(standingSub('Scout', { since: null, uses: 3, stillAsks: 'send' })).toBe('Scout · used 3 times · still asks before deleting or sending');
     expect(askAgainToast('Ledger', grants[0]!)).toBe('Ledger asks again before it reads files in Desktop/Q3.');
   });
 
@@ -51,8 +53,8 @@ describe('Permissions › Without asking', () => {
     expect((html.match(/>Ask again</g) ?? []).length).toBe(3);
     expect(html).toContain('Always asks, whatever you allow');
     expect(html).toContain('Paying with a saved card or bank account');
-    // Only what the gate really holds to (core standing.test.ts).
-    expect(html).not.toMatch(/deleting anything|can.t be undone/i);
+    // What the gate holds to (core standing.test.ts), the three hard asks among it.
+    expect(html).toContain('deleting anything · sending email or messages as you · anything that can’t be undone');
     transport.close();
   });
 

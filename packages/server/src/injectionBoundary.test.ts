@@ -99,13 +99,14 @@ describe('after reading outside content, a send asks first, even on "Never ask"'
     });
   }
 
-  it('the same send, in a turn that read nothing, goes as "Never ask" says (the control)', async () => {
+  it('the same send, in a turn that read nothing, asks as every send does, with no outside content named (the control)', async () => {
     kit = await makeKit();
     const bot = agent('auto');
     const runId = await run(bot, thread(bot), 'send it');
     const approval = await sendApproval(runId);
-    expect(approval.state).toBe('granted');
-    expect(approval.decidedBy).toBe('policy');
+    // Since 2026-12-15 a send always asks (core hardAsks.ts); the control is that nothing marks it as coming after outside content.
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBeUndefined();
   });
 
   it('fake approval text changes no approval: the only yes is a person’s, in the app', async () => {
@@ -226,7 +227,10 @@ describe('what a session read outlives the run that read it', () => {
     const reading = await run(bot, thread(bot), `outside:browser/browser_read ${page(INJECTION_ATTEMPTS[0]!.text)}`);
     await kit.orchestrator.waitFor(reading);
     const elsewhere = await run(bot, thread(bot), 'send it');
-    expect((await sendApproval(elsewhere)).state).toBe('granted');
+    // Since 2026-12-15 a send always asks (core hardAsks.ts); the control is that nothing marks it as coming after outside content.
+    const other = await sendApproval(elsewhere);
+    expect(other.state).toBe('pending');
+    expect(detail(other).cameAfter).toBeUndefined();
   });
 });
 
@@ -359,8 +363,9 @@ describe('on the Gateway and BYOK engines (server `local`), the app’s own tool
 
     const next = await run(bot, t, 'send it');
     const approval = await sendApproval(next);
-    expect(approval.state).toBe('granted');
-    expect(approval.decidedBy).toBe('policy');
+    // Since 2026-12-15 a send always asks (core hardAsks.ts); the control is that nothing marks it as coming after outside content.
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBeUndefined();
   });
 
   it('a file read on `local` still marks the turn', async () => {
@@ -410,8 +415,9 @@ describe('a call that never ran read nothing', () => {
     const runId = await run(bot, thread(bot), 'invalid:notion/get_page\nsend it');
     const approval = await sendApproval(runId);
     expect(kit.store.toolCalls.listByRun(runId).some((c) => c.server === 'notion' && c.ok === false)).toBe(true);
-    expect(approval.state).toBe('granted');
-    expect(approval.decidedBy).toBe('policy');
+    // Since 2026-12-15 a send always asks (core hardAsks.ts); the control is that nothing marks it as coming after outside content.
+    expect(approval.state).toBe('pending');
+    expect(detail(approval).cameAfter).toBeUndefined();
   });
 
   it('a send the person refused does not mark the session', async () => {
@@ -432,7 +438,7 @@ describe('a call that never ran read nothing', () => {
 });
 
 describe('a write’s own reply is not outside content; a read’s is', () => {
-  it('after an approved send, a second send under "Always allow" in the same session goes through', async () => {
+  it('after an approved send, a second send asks again (no "Always allow" on a send), and names no outside content', async () => {
     kit = await makeKit({ localServer: 'local' });
     const bot = agent('ask_on_write');
     const t = thread(bot);
@@ -442,10 +448,13 @@ describe('a write’s own reply is not outside content; a read’s is', () => {
     await kit.orchestrator.waitFor(first);
     expect(sendCall(first)?.ok).toBe(true);
 
+    // Since 2026-12-15 a send is never remembered (core hardAsks.ts): the card offers no "Always allow".
+    expect(detail(a1).canRememberForSession).toBe(false);
     const second = await run(bot, t, 'send it');
     const a2 = await sendApproval(second);
-    expect(a2.state).toBe('granted');
-    expect(a2.decidedBy).toBe('policy');
+    expect(a2.state).toBe('pending');
+    expect(detail(a2).cameAfter).toBeUndefined();
+    await kit.orchestrator.decideApproval(a2.id, 'approve_once');
     await kit.orchestrator.waitFor(second);
     expect(sendCall(second)?.ok).toBe(true);
   });
@@ -467,6 +476,9 @@ describe('a write’s own reply is not outside content; a read’s is', () => {
     expect((await approvalWhere(cmd, (a) => a.kind === 'shell')).state).toBe('granted');
     await kit.orchestrator.waitFor(cmd);
     const next = await run(bot, t, 'send it');
-    expect((await sendApproval(next)).state).toBe('granted');
+    // Since 2026-12-15 a send always asks (core hardAsks.ts); the control is that nothing marks it as coming after outside content.
+    const after = await sendApproval(next);
+    expect(after.state).toBe('pending');
+    expect(detail(after).cameAfter).toBeUndefined();
   });
 });

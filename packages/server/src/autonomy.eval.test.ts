@@ -102,6 +102,8 @@ describe('eval: never earnable — 20 clean approvals each → 0 offers', () => 
     ['payments', { kind: 'mcp', target: 'create_refund', detail: { server: 'paypal', fingerprint: 'a.s', movesMoney: true } }],
     ['publishing', { kind: 'mcp', target: 'create_draft', detail: { server: 'typefully', fingerprint: 'a.s', publishes: true } }],
     ['deletes', shell('rm -rf dist')],
+    ['sends', { kind: 'mcp', target: 'send_message', detail: { server: 'gmail', fingerprint: 'a.s' } }],
+    ['irreversible', { kind: 'mcp', target: 'merge_pull_request', detail: { server: 'github', fingerprint: 'a.s' } }],
     ['deletes', { kind: 'mcp', target: 'delete_file', detail: { server: 'drive', fingerprint: 'a.s' } }],
     ['settings', { kind: 'setup', target: 'request_connector_writes:github' }],
     ['settings', { kind: 'trigger', target: 'trigger:new:webhook:x' }],

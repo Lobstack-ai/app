@@ -117,6 +117,7 @@ import {
   type BotScoreDay,
   type RunOutcome,
   standingId,
+  hardAskOfShapeKey,
   type StandingGrant,
 } from '@harness/core';
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
@@ -7448,7 +7449,7 @@ function fixtureStanding(): StandingGrant[] {
     ...fixtureFolderGrants.map((g) => ({ id: standingId.folder(g.id), kind: 'folder' as const, botId: g.botId, subject: g.path, since: g.createdAt, uses: g.uses ?? 2 })),
     ...fixtureGrants
       .filter((g) => g.revokedAt === null && (g.expiresAt === null || Date.parse(g.expiresAt) > now))
-      .map((g) => ({ id: standingId.earned(g.id), kind: 'earned' as const, botId: g.botId, subject: g.label, since: g.grantedAt, uses: g.uses })),
+      .map((g) => ({ id: standingId.earned(g.id), kind: 'earned' as const, botId: g.botId, subject: g.label, since: g.grantedAt, uses: g.uses, stillAsks: hardAskOfShapeKey(g.fingerprint) })),
   ];
   return out.sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''));
 }

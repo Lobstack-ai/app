@@ -13,6 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   ASK_AGAIN_UNDO_MS,
+  hardAskOfShapeKey,
   ErrorCodes,
   isLiveGrant,
   parseStandingId,
@@ -83,7 +84,7 @@ export function listStanding(deps: Pick<RpcDeps, 'store' | 'logins' | 'caller'>,
   for (const bot of bots) {
     for (const g of deps.store.grants.listByBot(bot.id)) {
       if (!isLiveGrant(g, now)) continue;
-      out.push({ id: standingId.earned(g.id), kind: 'earned', botId: g.botId, subject: g.label, since: g.grantedAt, uses: g.uses });
+      out.push({ id: standingId.earned(g.id), kind: 'earned', botId: g.botId, subject: g.label, since: g.grantedAt, uses: g.uses, stillAsks: hardAskOfShapeKey(g.fingerprint) });
     }
   }
   for (const l of deps.logins?.standing(deps.caller ?? null) ?? []) if (here.has(l.botId)) out.push(fromLogin(l));

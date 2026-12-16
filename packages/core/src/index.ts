@@ -73,6 +73,7 @@ export * from './review.js';
 export * from './replay.js';
 export * from './autonomy.js';
 export * from './standing.js';
+export * from './hardAsks.js';
 export * from './spendLimit.js';
 export * from './approvalRules.js';
 export * from './logins.js';
