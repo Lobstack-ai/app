@@ -127,6 +127,7 @@ import {
   isFallbackWorthy,
   nextFallback,
   planCall,
+  trimTrailing,
   type RouteInfo,
 } from '@harness/core';
 
@@ -1748,13 +1749,6 @@ function toDescriptors(models: VendorModel[]): ModelDescriptor[] {
 /* The runtime                                                         */
 /* ------------------------------------------------------------------ */
 
-/** Without trailing slashes. A loop, not /\/+$/, which is polynomial on a run of '/' (CodeQL). */
-function trimSlashes(url: string): string {
-  let end = url.length;
-  while (end > 0 && url.charCodeAt(end - 1) === 47) end -= 1;
-  return url.slice(0, end);
-}
-
 function resolveVendor(opts: ByokRuntimeOptions): ByokVendor {
   if (opts.vendor) return opts.vendor;
   const fromEnv = process.env.BYOK_VENDOR;
@@ -1770,7 +1764,7 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}, local?: LocalWi
   const vendor = local ? 'openai' : resolveVendor(opts);
   // `||`, not `??`: an empty string in a config file means "the default", not
   // "http:///v1/messages".
-  const baseUrl = trimSlashes(opts.baseUrl || process.env.BYOK_BASE_URL || VENDORS[vendor].baseUrl);
+  const baseUrl = trimTrailing(opts.baseUrl || process.env.BYOK_BASE_URL || VENDORS[vendor].baseUrl, '/');
   const endpoint: Endpoint = {
     vendor,
     baseUrl,
