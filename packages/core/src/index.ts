@@ -30,6 +30,7 @@ export * from './report.js';
 export * from './firstAnswer.js';
 export * from './relay/index.js';
 export * from './sync/index.js';
+export * from './sync/receipt.js';
 export * from './access.js';
 export * from './packs.js';
 export * from './qr.js';

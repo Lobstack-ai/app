@@ -13,6 +13,8 @@ import { STATUS, chipClass } from '../components/StatusChip.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { RuntimeMark } from '../components/RuntimeList.js';
 import { UndoChanges } from '../components/UndoChanges.js';
+import { ShareReceipt } from '../components/ShareReceipt.js';
+import { receiptSnapshot } from '../lib/receiptShare.js';
 import { Check, Cross } from '../components/Icon.js';
 import './views.css';
 import './runs.css';
@@ -172,9 +174,11 @@ function receiptHtml(r: {
  * model call and what it cost.
  *
  * Its buttons are only what the app can do: Download PDF prints the receipt
- * alone (the same print path documents use), and Undo this run is the run's
- * own Undo changes, there only when it changed files it can put back. There
- * is no link to a run that opens on another computer, so no Copy link.
+ * alone (the same print path documents use), Undo this run is the run's own
+ * Undo changes, there only when it changed files it can put back, and Copy
+ * link is there only in a workspace shared with a team: the link opens a
+ * read-only copy on lobstack.ai for people in it, sealed with a key that
+ * stays in the link (components/ShareReceipt.tsx).
  */
 export function RunView({ runId }: { runId: Id }): JSX.Element {
   const actions = useActions();
@@ -328,6 +332,28 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
           >
             Download PDF
           </button>
+          {state.sharing.shared ? (
+            <ShareReceipt
+              runId={t.runId}
+              workspace={state.sharing.shared.name}
+              snapshot={() =>
+                receiptSnapshot({
+                  title,
+                  botName: t.botName,
+                  steps: shown,
+                  approvals,
+                  agent: facts[0]![1],
+                  runtime: ranOn,
+                  changed: facts[2]![1],
+                  cost,
+                  took: longDuration(t.wallMs),
+                  ranAt: t.endedAt ?? t.startedAt,
+                  me: state.access?.you?.name ?? null,
+                  workspace: state.sharing.shared?.name ?? '',
+                })
+              }
+            />
+          ) : null}
           {detail ? <UndoChanges run={detail.run} toolCalls={toolCalls} label="Undo this run" /> : null}
         </div>
 

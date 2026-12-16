@@ -79,6 +79,7 @@ import type { MaybePromise } from '../serial.js';
 import type { SecretVault } from '../vault.js';
 import { SharedClient, SharedHttpError, SharedOffline, type Conflict409, type SharedSite } from './client.js';
 import type { SharedSyncState } from './state.js';
+import { ReceiptShares, type ReceiptTarget } from './receipts.js';
 
 /* ------------------------------------------------------------------ */
 /* What the engine needs from the daemon                               */
@@ -167,8 +168,23 @@ export class SharedSync {
   /** The key that last got a 401. Nothing is tried with it again. */
   private refusedKey: string | null = null;
   private running = false;
+  /** "Copy link" on a receipt: links only people in a shared workspace can open (receipts.ts). */
+  readonly receipts: ReceiptShares;
 
-  constructor(private readonly opts: SharedSyncOptions) {}
+  constructor(private readonly opts: SharedSyncOptions) {
+    this.receipts = new ReceiptShares({
+      site: () => this.opts.site(),
+      fetch: (...a) => (this.opts.fetch ?? fetch)(...a),
+      now: () => this.now(),
+    });
+  }
+
+  /** Where a receipt from this workspace may be shared: its shared workspace, or null when it is not shared. */
+  receiptTarget(id: string): ReceiptTarget | null {
+    const st = this.state(id);
+    const ws = this.opts.host.get(id);
+    return st && ws ? { sharedId: st.sharedId, name: st.name, dir: ws.dir } : null;
+  }
 
   /* ---------------- lifecycle ---------------- */
 
