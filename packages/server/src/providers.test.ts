@@ -1250,3 +1250,18 @@ describe('local models over the protocol (A3 calls these)', () => {
     await expect(h.call('local.status')).rejects.toThrow(/does not run local models/);
   });
 });
+
+describe('settings strings are trimmed in linear time (CodeQL: polynomial regex)', () => {
+  it('a run of 50,000 dashes or slashes takes no time', () => {
+    const t = performance.now();
+    expect(gatewayClientId({ displayName: `${'-'.repeat(50_000)}Acme${'-'.repeat(50_000)}` }, '1.0.0')).toBe('acme/1.0.0');
+    expect(gatewayClientId({ displayName: '-'.repeat(50_000) }, '1.0.0')).toBe('lobstack-app/1.0.0');
+    expect(webSearchAccess({ engine: 'lobstack', apiKey: 'k', baseUrl: `https://gw.example.com${'/'.repeat(50_000)}` })?.url).toBe(
+      'https://gw.example.com/api/gateway/v1/search',
+    );
+    expect(webSearchAccess({ engine: 'lobstack', apiKey: 'k', baseUrl: `https://gw.example.com/${'/'.repeat(50_000)}x` })?.url).toBe(
+      `https://gw.example.com/${'/'.repeat(50_000)}x/api/gateway/v1/search`,
+    );
+    expect(performance.now() - t).toBeLessThan(100);
+  });
+});

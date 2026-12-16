@@ -1515,3 +1515,12 @@ describe('a conversation that outgrows the model, on the Gateway', () => {
     }
   });
 });
+
+describe('the Gateway base URL is trimmed in linear time (CodeQL: polynomial regex)', () => {
+  it('takes no time on 50,000 slashes', () => {
+    const t = performance.now();
+    createLobstackRuntime({ apiKey: 'k', baseUrl: `https://www.lobstack.ai${'/'.repeat(50_000)}` });
+    expect(() => createLobstackRuntime({ apiKey: 'k', baseUrl: `https://www.lobstack.ai/${'/'.repeat(50_000)}x` })).not.toThrow();
+    expect(performance.now() - t).toBeLessThan(100);
+  });
+});
