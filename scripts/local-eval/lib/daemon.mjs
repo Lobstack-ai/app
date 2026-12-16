@@ -52,15 +52,33 @@ export async function startDaemon({ root, dataDir, workDir, port }) {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
-  let output = '';
-  const keep = (chunk) => {
-    output = (output + String(chunk)).slice(-8000);
+  /* The last lines it printed, kept for a crash report: nothing else would show why it stopped. */
+  const lines = [];
+  let partial = '';
+  const keep = (stream) => (chunk) => {
+    const text = partial + String(chunk);
+    const parts = text.split(/\r?\n/);
+    partial = parts.pop() ?? '';
+    for (const line of parts) lines.push(`${stream}: ${line}`);
+    if (lines.length > 400) lines.splice(0, lines.length - 400);
   };
-  child.stdout.on('data', keep);
-  child.stderr.on('data', keep);
+  child.stdout.on('data', keep('out'));
+  child.stderr.on('data', keep('err'));
+  const output = () => [...lines, ...(partial ? [partial] : [])].join('\n');
   let exited = null;
-  child.once('exit', (code, signal) => {
-    exited = { code, signal };
+  let stopping = false;
+  const exitListeners = new Set();
+  const onGone = (code, signal) => {
+    if (exited) return;
+    exited = { code, signal, at: new Date().toISOString() };
+    if (!stopping) for (const l of exitListeners) l(exited);
+  };
+  // `exit` is the process; `close` is its pipes. Either may come first, so both are watched.
+  child.once('exit', onGone);
+  child.once('close', onGone);
+  child.once('error', (err) => {
+    lines.push(`err: could not run the app: ${err.message}`);
+    onGone(null, null);
   });
 
   const deadline = Date.now() + 120_000;
@@ -77,14 +95,24 @@ export async function startDaemon({ root, dataDir, workDir, port }) {
   }
   if (exited || Date.now() > deadline) {
     if (!exited) child.kill();
-    throw new Error(`The app did not start${exited ? ` (it stopped with code ${exited.code ?? exited.signal})` : ' within two minutes'}.\n${output}`);
+    throw new Error(`The app did not start${exited ? ` (it stopped with code ${exited.code ?? exited.signal})` : ' within two minutes'}.\n${output().split('\n').slice(-40).join('\n')}`);
   }
 
   return {
     pid: child.pid,
     token: readFileSync(join(dataDir, 'token'), 'utf8').trim(),
-    output: () => output,
+    output,
+    /** The last `n` lines it printed, stdout and stderr together, in order. */
+    lastLines: (n) => output().split('\n').slice(-n).join('\n'),
+    /** Called once if it stops on its own (not through `stop`). */
+    onExit(listener) {
+      exitListeners.add(listener);
+    },
+    get exited() {
+      return exited;
+    },
     async stop() {
+      stopping = true;
       if (exited) return;
       child.kill('SIGTERM');
       const until = Date.now() + 10_000;
@@ -125,11 +153,26 @@ export function openSocket({ root, port, token, timeoutMs = 60_000 }) {
         }
       }
     });
+    const closeListeners = new Set();
+    let closed = false;
     ws.once('error', reject);
+    // A closed socket answers nothing: fail every waiting call now, not after its timeout.
+    ws.on('close', (code) => {
+      closed = true;
+      for (const [id, waiter] of pending) {
+        pending.delete(id);
+        waiter.reject(new Error(`${waiter.method}: the connection to the app closed`));
+      }
+      for (const l of closeListeners) l(code);
+    });
     ws.once('open', () =>
       resolveOpen({
         call(method, params = {}) {
           return new Promise((res, rej) => {
+            if (closed) {
+              rej(new Error(`${method}: the connection to the app closed`));
+              return;
+            }
             const id = String((next += 1));
             const timer = setTimeout(() => {
               pending.delete(id);
@@ -153,7 +196,14 @@ export function openSocket({ root, port, token, timeoutMs = 60_000 }) {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
+        onClose(listener) {
+          closeListeners.add(listener);
+        },
+        get closed() {
+          return closed;
+        },
         close() {
+          closeListeners.clear();
           ws.close();
         },
       }),

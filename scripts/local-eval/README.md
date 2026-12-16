@@ -77,11 +77,13 @@ The same steps work with smaller models; they are a trial, not the gate. On an 8
 - **A task "ran out of time"**: each task gets 15 minutes. On a slow machine add `--task-timeout 30`.
 - **Only some tasks**: `--tasks 01,08,15` runs just those.
 - **Want to look inside**: `--keep` keeps the working folder and prints where it is.
+- **"The app stopped while running task N"**: the app itself crashed, not the model. The kit writes `daemon-crash.log` beside the report (exit code, the app's last 200 lines of output, its own log), restarts the app and carries on; that task shows "App crashed: Yes" and is not counted. Send `daemon-crash.log` with the report. `--no-restart-on-crash` stops the run there instead.
 
 ## What it does, for the curious
 
 - It starts the app's own background service (no window) in a throwaway folder, and sets its engine to "use your own key": OpenAI-compatible, the address above, a dummy key. No app code is changed for this.
 - Each task gets a fresh workspace, an agent on the model, and its starting files as a small git project. Approvals are answered the way each task says (most are approved; two tasks refuse on purpose to check the agent asks first and respects a no).
+- Once a task is checked, its workspace is deleted, so twenty tasks do not leave twenty workspaces (and their helper processes) running.
 - Pass or fail is decided from what is there afterwards: the files, the table rows, the routines, the documents, the approvals asked for. Never from what the agent said it did.
 - It also writes down how many tool calls worked, how fast the model wrote (tokens a second, from llama-server), and how long each task took.
 - The tasks are the JSON files in `tasks/`. `node scripts/local-eval/selftest.mjs` checks the kit itself against a scripted fake model (no GPU needed).

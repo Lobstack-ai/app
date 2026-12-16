@@ -41,6 +41,7 @@ function cell(text) {
 /** What went wrong, in one plain sentence, or "" when it passed. */
 export function whereItFailed(t) {
   if (t.passed) return '';
+  if (t.appCrashed) return 'The app itself stopped during this task, so it is not counted for or against the model (see daemon-crash.log).';
   if (t.setupError) return `The kit could not set this task up: ${t.setupError}`;
   const parts = [];
   if (t.timedOut) parts.push(`It ran out of time (${t.timeoutMinutes} min) and was stopped.`);
@@ -53,7 +54,9 @@ export function whereItFailed(t) {
   return parts.join(' ');
 }
 
-export function summarise(tasks) {
+export function summarise(all) {
+  // A task the app crashed on says nothing about the model: it is left out of every number.
+  const tasks = all.filter((t) => !t.appCrashed);
   const made = tasks.reduce((n, t) => n + t.tools.made, 0);
   const worked = tasks.reduce((n, t) => n + t.tools.worked, 0);
   const countable = tasks.reduce((n, t) => n + t.tools.countable, 0);
@@ -68,6 +71,7 @@ export function summarise(tasks) {
   return {
     passed: tasks.filter((t) => t.passed).length,
     total: tasks.length,
+    appCrashed: all.length - tasks.length,
     toolCallsMade: made,
     toolCallsWorked: worked,
     toolCallsCountable: countable,
@@ -81,11 +85,17 @@ export function summarise(tasks) {
 
 export function buildReport(run) {
   const s = summarise(run.tasks);
-  const line = verdict(s.passed, s.total, run.gatePercent);
-  const json = { verdict: line, meetsGate: s.passed >= Math.ceil((run.gatePercent / 100) * s.total), gatePercent: run.gatePercent, summary: s, ...run };
+  const complete = !run.stoppedEarly && !s.appCrashed;
+  /* An incomplete run cannot meet or miss the gate: it says what it saw and why it is short. */
+  const line = complete
+    ? verdict(s.passed, s.total, run.gatePercent)
+    : `${s.passed} of ${s.total} passed (${pct(s.passed, s.total)}%) on the tasks that ran to the end; incomplete, so this does not decide the gate` +
+      (s.appCrashed ? ` (${s.appCrashed} more not counted because the app crashed)` : '');
+  const meetsGate = complete ? s.passed >= Math.ceil((run.gatePercent / 100) * s.total) : null;
+  const json = { verdict: line, meetsGate, complete, gatePercent: run.gatePercent, summary: s, ...run };
 
   const byKind = new Map();
-  for (const t of run.tasks) {
+  for (const t of run.tasks.filter((x) => !x.appCrashed)) {
     const k = byKind.get(t.kind) ?? { passed: 0, total: 0 };
     k.total += 1;
     if (t.passed) k.passed += 1;
@@ -99,17 +109,18 @@ export function buildReport(run) {
   md.push('');
   md.push(`Tested ${run.date} on ${run.machine.summary}. The gate is ${run.gatePercent}% of the tasks done correctly.`);
   md.push('');
-  if (run.stoppedEarly) {
-    md.push(`**Incomplete:** ${run.stoppedEarly} The verdict counts only the tasks that ran.`);
+  if (!complete) {
+    const why = [run.stoppedEarly, s.appCrashed ? `The app crashed during ${s.appCrashed} task${s.appCrashed === 1 ? '' : 's'} (see daemon-crash.log beside this report); those are marked below and not counted.` : null].filter(Boolean).join(' ');
+    md.push(`**Incomplete:** ${why} The verdict counts only the tasks that ran to the end.`);
     md.push('');
   }
   md.push('## Each task');
   md.push('');
-  md.push('| # | Task | Result | What went wrong | Tool calls that worked | Speed | Time |');
-  md.push('|---|---|---|---|---|---|---|');
+  md.push('| # | Task | Result | App crashed | What went wrong | Tool calls that worked | Speed | Time |');
+  md.push('|---|---|---|---|---|---|---|---|');
   run.tasks.forEach((t, i) => {
     md.push(
-      `| ${i + 1} | ${cell(t.title)} | ${t.passed ? 'Passed' : 'Failed'} | ${cell(whereItFailed(t)) || ' '} | ${t.tools.countable ? `${t.tools.worked} of ${t.tools.countable}` : t.tools.made ? 'all refused on purpose' : 'none made'} | ${t.tokensPerSec ? `${t.tokensPerSec} tokens/s` : 'n/a'} | ${seconds(t.ms)} |`,
+      `| ${i + 1} | ${cell(t.title)} | ${t.appCrashed ? 'Not counted' : t.passed ? 'Passed' : 'Failed'} | ${t.appCrashed ? 'Yes' : ' '} | ${cell(whereItFailed(t)) || ' '} | ${t.tools.countable ? `${t.tools.worked} of ${t.tools.countable}` : t.tools.made ? 'all refused on purpose' : 'none made'} | ${t.tokensPerSec ? `${t.tokensPerSec} tokens/s` : 'n/a'} | ${seconds(t.ms)} |`,
     );
   });
   md.push('');

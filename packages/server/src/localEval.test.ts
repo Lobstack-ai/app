@@ -138,7 +138,20 @@ describe('the report', () => {
     expect(json.verdict).toBe('1 of 2 passed (50%): does not meet the gate (it needs 2 of 2, which is 70%)');
     expect(json.meetsGate).toBe(false);
     expect(md).toContain('**1 of 2 passed (50%)');
-    expect(md).toContain('| 2 | Other | Failed | Not done: X. |');
+    expect(md).toContain('| 2 | Other | Failed |   | Not done: X. |');
+  });
+
+  it('leaves a task the app crashed on out of the verdict, and says so', () => {
+    const { md, json } = buildReport({
+      model: 'm', baseUrl: 'u', server: {}, date: 'd', machine: { summary: 'Windows' }, appVersion: '0', gatePercent: 70,
+      tasks: [task({}), task({ id: 'c', title: 'Crashed', passed: false, appCrashed: true, tools: { made: 0, worked: 0, countable: 0 } })],
+    });
+    expect(json.verdict).toBe('1 of 1 passed (100%) on the tasks that ran to the end; incomplete, so this does not decide the gate (1 more not counted because the app crashed)');
+    expect(json.meetsGate).toBeNull();
+    expect(json.complete).toBe(false);
+    expect(json.summary.appCrashed).toBe(1);
+    expect(md).toContain('**Incomplete:**');
+    expect(md).toContain('| 2 | Crashed | Not counted | Yes | The app itself stopped during this task');
   });
 
   it('weights speed by tokens and counts broken tool calls', () => {
