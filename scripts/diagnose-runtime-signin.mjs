@@ -231,6 +231,60 @@ async function resolveInPanelShell(command) {
 }
 
 /*
+ * Hermes on Windows stopped in its first Git Bash start (its `_bash_starts`
+ * probe, run with Python's subprocess, never returned: the stack dumps
+ * showed it). That probe, made the way Hermes makes it -- from a Python
+ * that Node started -- four ways: with the environment an agent gets
+ * (acp.ts `agentEnv`) or the whole one, and with Python's stdin a pipe from
+ * Node (as the agent's is) or nothing. Each is given 40 s; which ones hang
+ * says why.
+ */
+async function gitBashProbes() {
+  const { agentEnv } = await load('packages/runtime/src/acp.ts');
+  const { spawn } = await import('node:child_process');
+  const python = join(dataDir, 'acp-adapters', 'hermes-0.19.0', 'Scripts', 'python.exe');
+  const bash = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe');
+  if (!existsSync(python) || !existsSync(bash)) {
+    line(`Git Bash probes skipped: python ${existsSync(python)}, bash ${existsSync(bash)}`);
+    return;
+  }
+  const code = [
+    'import subprocess, sys, time',
+    't = time.time()',
+    'try:',
+    `    r = subprocess.run([r"${bash}", "--noprofile", "--norc", "-c", "/usr/bin/true; /usr/bin/cat --version >/dev/null"], capture_output=True, text=True, timeout=15, creationflags=0x08000000)`,
+    '    print("exit", r.returncode, round(time.time() - t, 1), (r.stderr or "")[:300].replace("\\n", " | "))',
+    'except Exception as e:',
+    '    print("error", type(e).__name__, round(time.time() - t, 1), str(e)[:300])',
+  ].join('\n');
+  for (const [envName, env] of [['agent environment', agentEnv(process.env)], ['whole environment', { ...process.env }]]) {
+    for (const stdin of ['pipe', 'ignore']) {
+      const said = await new Promise((resolve) => {
+        const child = spawn(python, ['-c', code], { env, stdio: [stdin, 'pipe', 'pipe'], windowsHide: true });
+        let out = '';
+        child.stdout.on('data', (d) => (out += d));
+        child.stderr.on('data', (d) => (out += d));
+        const timer = setTimeout(() => {
+          try {
+            execFileSync('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', timeout: 15_000 });
+          } catch {
+            /* gone */
+          }
+          resolve(`HUNG (no answer in 40 s) ${out.trim()}`);
+        }, 40_000);
+        child.on('exit', () => {
+          clearTimeout(timer);
+          resolve(out.trim() || '(nothing)');
+        });
+      });
+      line(`Git Bash probe, ${envName}, stdin ${stdin}: ${said}`);
+    }
+  }
+  const kept = Object.keys(agentEnv(process.env)).sort();
+  line(`the agent environment keeps: ${kept.join(', ')}`);
+}
+
+/*
  * --receipts: Settings' Install and Check again (and Hermes's Set up), then
  * one real turn to its receipt. See the header.
  */
@@ -284,6 +338,7 @@ if (RECEIPTS) {
       const again = await press(agent, 'check');
       line(`Check again, set up -> ${JSON.stringify({ ok: again.ok, state: again.state, message: again.message })}`);
     }
+    if (agent === 'hermes' && process.platform === 'win32') await gitBashProbes();
     if (agent === 'hermes') {
       const hooked = hermesStackDumps(join(dataDir, 'acp-adapters'));
       line(`Hermes stack dumps every 45s: ${hooked ? 'on' : 'could not be set up'}`);

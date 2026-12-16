@@ -280,6 +280,14 @@ const ENV_ALLOW: ReadonlySet<string> = new Set(
     'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
     // Windows
     'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'PATHEXT', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
+    /*
+     * The rest of what Windows itself sets for every program: Git Bash, which
+     * Hermes and Claude Code run commands in, is a Cygwin-style program that
+     * reads several of these as it starts. Not secrets.
+     */
+    'PROGRAMW6432', 'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'ALLUSERSPROFILE', 'PUBLIC',
+    'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION', 'OS',
+    'COMPUTERNAME', 'USERDOMAIN',
     // The network: certificates the person's network needs (lesson 53), and which hosts skip the proxy.
     'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
   ].map((k) => k.toUpperCase()),

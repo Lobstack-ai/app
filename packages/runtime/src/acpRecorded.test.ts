@@ -188,3 +188,12 @@ describe('where Codex and Hermes keep their own settings', () => {
     }
   });
 });
+
+describe('the Windows basics an agent starts with', () => {
+  it('keeps what Windows sets for every program (Git Bash reads them), and still no secret', () => {
+    const base = { Path: 'C:\\Windows', SystemRoot: 'C:\\Windows', NUMBER_OF_PROCESSORS: '4', PROCESSOR_ARCHITECTURE: 'AMD64', ProgramW6432: 'C:\\Program Files', CommonProgramFiles: 'C:\\Program Files\\Common Files', ALLUSERSPROFILE: 'C:\\ProgramData', OS: 'Windows_NT', GITHUB_TOKEN: 'secret' };
+    const env = agentEnv(base);
+    expect(env).toMatchObject({ NUMBER_OF_PROCESSORS: '4', PROCESSOR_ARCHITECTURE: 'AMD64', ProgramW6432: 'C:\\Program Files', CommonProgramFiles: 'C:\\Program Files\\Common Files', ALLUSERSPROFILE: 'C:\\ProgramData', OS: 'Windows_NT' });
+    expect(env.GITHUB_TOKEN).toBeUndefined();
+  });
+});
