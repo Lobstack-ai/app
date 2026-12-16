@@ -88,6 +88,7 @@ import {
   unknownToolText,
 } from './wire.js';
 import { ToolArgsGate } from './toolArgs.js';
+import { LOCAL_MAX_TOKENS, compactWireTool, isLoopbackUrl, pickTools, recoverTextToolCalls, samplingFor } from './localTuning.js';
 import {
   DEFAULT_WINDOW_TOKENS,
   REFUSED_SHARE,
@@ -127,6 +128,7 @@ import {
   isFallbackWorthy,
   nextFallback,
   planCall,
+  TOOL_FAMILIES,
   trimTrailing,
   type RouteInfo,
 } from '@harness/core';
@@ -544,6 +546,13 @@ interface Endpoint {
   clientName: string;
   /** Set only by the local engine (local.ts): this wire, a server on this computer. */
   local?: LocalWire;
+  /**
+   * A model server on this computer: the local engine, or BYOK at a loopback
+   * base URL. Gets the small-model handling in localTuning.ts (a tool subset,
+   * a reply limit and sampling, tool calls read back from text). Pricing is
+   * still `local` only for the local engine.
+   */
+  lean?: boolean;
 }
 
 /**
@@ -1292,6 +1301,8 @@ class ByokSession implements RuntimeSession {
     let res: Response;
     /* Refitted and asked again once when the vendor says the request is too long, before any fallback. */
     let refitted = false;
+    /* What was sent on the call that answered, to estimate its size when no usage comes back. */
+    let payload = '';
     for (;;) {
       this.planned = null;
       const ceiling = anthropic ? (this.thinkingOn() ? ANTHROPIC_THINKING_MAX_TOKENS : ANTHROPIC_MAX_TOKENS) : ANTHROPIC_MAX_TOKENS;
@@ -1314,7 +1325,7 @@ class ByokSession implements RuntimeSession {
           limitUsd: route?.maxCallUsd ?? null,
         },
       };
-      const payload = JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts));
+      payload = JSON.stringify(anthropic ? this.anthropicBody(opts) : this.openAiBody(opts));
       let failure: string;
       let worthy: boolean;
       try {
@@ -1363,13 +1374,24 @@ class ByokSession implements RuntimeSession {
     try {
       result = anthropic
         ? await this.readAnthropicStream(res.body!, meter)
-        : await this.readOpenAiStream(res.body!, meter);
+        : await this.readOpenAiStream(res.body!, meter, opts.tools !== false);
     } catch (err) {
       if (meter.seen) this.emitUsage(meter, started, true);
       this.planned = null;
       throw err;
     }
-    this.emitUsage(meter, started, false);
+    /*
+     * A local server that sends no usage frame (older llama.cpp, some Ollama
+     * builds) would record the call as zero tokens. Counted from what was
+     * sent and what came back instead, and marked as an estimate.
+     */
+    let estimated = false;
+    if (this.endpoint.lean && !meter.seen) {
+      meter.tokensIn = estimateTokens(payload);
+      meter.tokensOut = estimateTokens(result.text) + result.toolCalls.reduce((n, c) => n + estimateTokens(c.function.name + c.function.arguments), 0);
+      estimated = true;
+    }
+    this.emitUsage(meter, started, false, estimated);
     this.planned = null;
 
     return {
@@ -1382,7 +1404,7 @@ class ByokSession implements RuntimeSession {
     };
   }
 
-  private emitUsage(meter: Meter, started: number, incomplete: boolean): void {
+  private emitUsage(meter: Meter, started: number, incomplete: boolean, estimated = false): void {
     const priced = priceTurn(meter, Boolean(this.endpoint.local));
     this.emit({
       type: 'usage',
@@ -1394,6 +1416,7 @@ class ByokSession implements RuntimeSession {
         tokensCacheWrite: meter.tokensCacheWrite,
         tokensCacheWrite1h: meter.tokensCacheWrite1h,
         ...(incomplete ? { incomplete: true } : {}),
+        ...(estimated ? { tokensEstimated: true } : {}),
         costUsd: priced.costUsd,
         costBasis: priced.basis,
         // No savingsUsd, no baseline. See priceTurn: there is no receipt and no
@@ -1435,6 +1458,7 @@ class ByokSession implements RuntimeSession {
     };
     /* Only under a price limit. OpenAI's own API takes `max_completion_tokens`; the compatible hosts take `max_tokens`. */
     const cap = this.planned?.maxTokens;
+    if (this.endpoint.lean) return this.leanBody(body, opts, cap ?? null);
     if (cap) body[this.endpoint.vendor === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = cap;
     const tools = toWireTools(this.spec.localTools, this.mcp.tools(), { strict: this.strictTools() });
     if (tools.length > 0) {
@@ -1443,6 +1467,46 @@ class ByokSession implements RuntimeSession {
       if (opts.tools === false) body.tool_choice = 'none';
     }
     return body;
+  }
+
+  /**
+   * The request for a model server on this computer (localTuning.ts): a
+   * reply limit, the model family's sampling, and only the tools this turn
+   * needs, described briefly. The wrap-up call sends no tools at all rather
+   * than `tool_choice: 'none'`, which local chat templates handle unevenly.
+   */
+  private leanBody(body: Record<string, unknown>, opts: { tools?: boolean }, cap: number | null): Record<string, unknown> {
+    body.max_tokens = Math.min(cap ?? LOCAL_MAX_TOKENS, LOCAL_MAX_TOKENS);
+    Object.assign(body, samplingFor(String(body.model ?? '')));
+    if (opts.tools === false) return body;
+    const all = toWireTools(this.spec.localTools, this.mcp.tools()).map(compactWireTool) as { function: { name: string; description: string } }[];
+    const offered = this.offeredTools(all);
+    const tools = all.filter((t) => offered.has(t.function.name));
+    if (tools.length > 0) body.tools = tools;
+    return body;
+  }
+
+  /**
+   * The tools offered to a local model on this call (localTuning.ts
+   * `pickTools`): judged on the last few things the person (or routine)
+   * asked, keeping every tool the conversation has already called. The rest
+   * stay the agent's -- a call to one still runs -- they are just not
+   * described to a model with a small context.
+   */
+  private offeredTools(all: { function: { name: string; description: string } }[]): Set<string> {
+    const asked: string[] = [];
+    const used = new Set<string>();
+    for (const m of this.state.messages) {
+      if (m.role === 'user' && !m.images?.length) asked.push(m.content);
+      if (m.role === 'assistant') for (const c of m.toolCalls ?? []) used.add(c.function.name);
+    }
+    /* The full descriptions judge relevance; the size is what the shortened one costs. */
+    const full = new Map<string, string>([
+      ...this.spec.localTools.map((t): [string, string] => [t.name, t.description]),
+      ...this.mcp.tools().map((t): [string, string] => [t.wireName, `${t.server} ${t.tool}. ${t.description}`]),
+    ]);
+    const cards = all.map((t) => ({ name: t.function.name, description: full.get(t.function.name) ?? t.function.description, size: JSON.stringify(t).length }));
+    return pickTools(cards, asked.slice(-3), used, TOOL_FAMILIES);
   }
 
   private anthropicBody(opts: { tools?: boolean } = {}): Record<string, unknown> {
@@ -1466,7 +1530,7 @@ class ByokSession implements RuntimeSession {
   }
 
   /** Chat Completions: text deltas, plus tool calls assembled from indexed fragments. */
-  private async readOpenAiStream(body: ReadableStream<Uint8Array>, meter: Meter): Promise<TurnResult> {
+  private async readOpenAiStream(body: ReadableStream<Uint8Array>, meter: Meter, toolsOn = true): Promise<TurnResult> {
     let text = '';
     const calls = new Map<number, WireToolCall>();
     let hitLength = false;
@@ -1523,6 +1587,20 @@ class ByokSession implements RuntimeSession {
 
     /* Thrown here, so callModel still reports what the vendor read and will bill (see `meter`). */
     if (endedEarly({ sawEnd, finished, hitLength, toolCalls: calls.size })) throw new Error(STREAM_CUT_OFF);
+    /*
+     * A local model that wrote its call as text (localTuning.ts): read back
+     * as a call when it names a tool this session has. Not on the wrap-up
+     * call, where no tool may run.
+     */
+    if (this.endpoint.lean && toolsOn && calls.size === 0) {
+      const localNames = this.spec.localTools.map((t) => t.name);
+      const remote = this.mcp.tools();
+      const found = recoverTextToolCalls(text, (name) => resolveToolName(name, localNames, remote) !== null);
+      if (found) {
+        found.calls.forEach((c, i) => calls.set(i, { id: newId('tc'), type: 'function', function: { name: c.name, arguments: c.arguments } }));
+        text = found.rest;
+      }
+    }
     return {
       text,
       hitLength,
@@ -1769,6 +1847,7 @@ export function createByokRuntime(opts: ByokRuntimeOptions = {}, local?: LocalWi
     vendor,
     baseUrl,
     apiRoot: apiRootFor(baseUrl, vendor),
+    lean: Boolean(local) || (vendor === 'openai' && isLoopbackUrl(baseUrl)),
     // No key for the local engine, and no fallback to the environment's either:
     // a BYOK_API_KEY must not be sent to a local server.
     apiKey: local ? '' : resolveKey(opts, vendor),

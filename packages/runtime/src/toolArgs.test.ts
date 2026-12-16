@@ -417,7 +417,9 @@ describe('bring your own key', () => {
       fetchImpl: scripted(bodies, [[sse([say('hi'), USAGE])]]),
     });
     const s = await rt.startSession(SPEC([addRows([], true)]));
-    await s.send('hi');
+    // About the tool, so a local server's per-turn subset (localTuning.ts) offers it.
+    await s.send('Add a row to the Leads table.');
+    expect(JSON.stringify(bodies[0]!.tools)).toMatch(/add_rows/);
     expect(JSON.stringify(bodies[0]!.tools)).not.toMatch(/"strict"/);
   });
 
