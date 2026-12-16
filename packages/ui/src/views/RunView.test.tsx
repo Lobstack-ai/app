@@ -122,6 +122,12 @@ describe('the receipt’s words', () => {
     ]);
   });
 
+  it('a change an outside agent made without asking says so on the receipt', () => {
+    const steps = [step('a', 'tool', 1)];
+    const calls = [{ ...call('a', 'execute', false), server: 'acp:hermes', argsJson: JSON.stringify({ title: 'rm old.txt', command: 'rm old.txt' }), resultJson: JSON.stringify('Ran without asking first: the agent’s own settings allowed it.\n') }];
+    expect(receiptPageSteps(steps, calls, [])[0]).toMatchObject({ title: 'Ran a command', detail: 'Ran without asking first: rm old.txt' });
+  });
+
   it("leaves out an outside agent's echo of a call to Lobstack's own tools", () => {
     const steps = [step('a', 'tool', 1), step('b', 'tool', 2)];
     const calls = [

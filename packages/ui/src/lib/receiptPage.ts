@@ -169,10 +169,12 @@ export function receiptPageSteps(steps: readonly Step[], toolCalls: readonly Too
     const failed = s.kind === 'error' || call?.ok === false;
     const outside = call ? outsideAgentOfServer(call.server) !== null : false;
     const said = call && outside ? outsideStepDetail(call) : approval ? approval.intention : null;
+    /* A change an outside agent made without asking Lobstack first (engine acp.ts says so on the step): the receipt says it too. */
+    const unasked = Boolean(call && outside && !approval && (call.resultJson ?? '').includes('Ran without asking first'));
     return {
       id: s.id,
       title: plainStepTitle(s, call),
-      detail: failed ? 'It didn’t work.' : said,
+      detail: failed ? 'It didn’t work.' : unasked ? `Ran without asking first${said ? `: ${said}` : ''}` : said,
       failed,
       approval,
       who,

@@ -97,7 +97,10 @@ function RowButton({ row, open, onToggle }: { row: RuntimeRow; open: boolean; on
     >
       <RuntimeMark mark={row.mark} />
       <span className="rt-row__text">
-        <span className="rt-row__name">{row.name}</span>
+        <span className="rt-row__name">
+          {row.name}
+          {row.preview ? <span className="rt-row__preview">Preview</span> : null}
+        </span>
         <span className="rt-row__line">{row.line}</span>
       </span>
       <span className="rt-row__end">
@@ -351,6 +354,7 @@ export function RuntimeList(): JSX.Element {
       <p className="rt-sub">{defaultLine(defaultRow?.name ?? null, picked)}</p>
       <p className="rt-sub rt-sub--promise">
         On every runtime: <Guarantees />
+        {agents.some((r) => r.preview) ? <span className="rt-row__promise-note"> · Preview agents ask before edits only</span> : null}
       </p>
       {locked ? <p className="hint err">{locked}</p> : null}
       {lobstack ? (

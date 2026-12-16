@@ -235,7 +235,7 @@ async function resolveInPanelShell(command) {
  * one real turn to its receipt. See the header.
  */
 if (RECEIPTS) {
-  const { receiptCheck, pointAgentAtStub, haveGit, FILE, TEXT } = await import(pathToFileURL(join(ROOT, 'scripts', 'receipt-check.mjs')).href);
+  const { receiptCheck, pointAgentAtStub, haveGit, hermesStackDumps, FILE, TEXT } = await import(pathToFileURL(join(ROOT, 'scripts', 'receipt-check.mjs')).href);
   const { startStubModel } = await import(pathToFileURL(join(ROOT, 'scripts', 'stub-model.mjs')).href);
   if (!haveGit()) {
     verdicts.push({ agent: 'receipts', ok: false, why: 'Git is needed for the test repository and is not on this computer' });
@@ -284,6 +284,10 @@ if (RECEIPTS) {
       const again = await press(agent, 'check');
       line(`Check again, set up -> ${JSON.stringify({ ok: again.ok, state: again.state, message: again.message })}`);
     }
+    if (agent === 'hermes') {
+      const hooked = hermesStackDumps(join(dataDir, 'acp-adapters'));
+      line(`Hermes stack dumps every 45s: ${hooked ? 'on' : 'could not be set up'}`);
+    }
     at(`${agent}: one change, to its receipt`);
     const t0 = Date.now();
     const r = await receiptCheck({ agent, dataDir: scratch, log: line }).catch((err) => ({ ok: false, why: `the run could not be made: ${err?.stack ?? err}` }));
@@ -303,13 +307,17 @@ if (RECEIPTS) {
       }
     }
     verdicts.push({ agent, ok: r.ok, why: r.why });
-    // Hermes keeps its own log: what it said last, when its turn didn't end.
-    if (!r.ok && agent === 'hermes' && extra.HERMES_HOME) {
-      for (const name of ['errors.log', 'agent.log']) {
-        const f = join(extra.HERMES_HOME, 'logs', name);
-        if (!existsSync(f)) continue;
-        line(`--- Hermes's ${name}, last lines ---`);
-        line(clean(readFileSync(f, 'utf8')).split('\n').filter((l) => l.trim()).slice(-25).join('\n'));
+    // Hermes keeps its own log (DEBUG here) and the stack dumps: printed when its turn didn't end, and kept with the receipts.
+    if (agent === 'hermes' && extra.HERMES_HOME) {
+      const logs = join(extra.HERMES_HOME, 'logs');
+      if (process.env.RECEIPTS_OUT && existsSync(logs)) cpSync(logs, join(process.env.RECEIPTS_OUT, 'hermes-logs'), { recursive: true });
+      if (!r.ok) {
+        for (const [name, n] of [['errors.log', 40], ['agent.log', 80], ['stacks.txt', 120]]) {
+          const f = join(logs, name);
+          if (!existsSync(f)) continue;
+          line(`--- Hermes's ${name}, last lines ---`);
+          line(clean(readFileSync(f, 'utf8')).split('\n').filter((l) => l.trim() && !/hermes_cli\.plugins/.test(l)).slice(-n).join('\n'));
+        }
       }
     }
   }

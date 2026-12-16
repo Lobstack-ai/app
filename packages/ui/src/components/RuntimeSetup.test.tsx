@@ -164,8 +164,10 @@ describe('setting up a runtime from its row', () => {
     expect(text).toContain('It needs you to choose the model account it runs on.');
     expect(text).toContain('Set up');
     expect(text).not.toContain('Sign in');
-    // Said as Hermes asks: before an edit or a risky command, not before every command.
-    expect(text).toContain('It runs on your own model account; Lobstack never sees its key. It asks before it edits a file or runs a risky command');
+    // In preview, said as Hermes asks: never that it asks before everything.
+    expect(text).toContain('In preview: it asks before it edits a file, but runs some commands without asking.');
+    expect(row('acp:hermes').preview).toBe(true);
+    expect(text).not.toContain('It asks before it changes anything');
   });
 
   it('a failed setup says why, in red, with nothing else claimed', async () => {

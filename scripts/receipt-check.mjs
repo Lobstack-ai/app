@@ -14,7 +14,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -71,7 +71,8 @@ export function pointAgentAtStub(agent, home, url) {
     mkdirSync(hermesHome, { recursive: true });
     writeFileSync(
       join(hermesHome, 'config.yaml'),
-      ['model:', '  provider: custom', `  base_url: ${url}/v1`, '  default: stub-model', '  api_key: stub-not-a-key', ''].join('\n'),
+      // DEBUG: its log says where a turn stopped, if one does.
+      ['model:', '  provider: custom', `  base_url: ${url}/v1`, '  default: stub-model', '  api_key: stub-not-a-key', 'logging:', '  level: DEBUG', ''].join('\n'),
     );
     writeFileSync(join(hermesHome, '.env'), `OPENAI_API_KEY=stub-not-a-key\nOPENAI_BASE_URL=${url}/v1\n`);
     return { HERMES_HOME: hermesHome };
@@ -189,6 +190,40 @@ export async function receiptCheck({ agent, dataDir, log = console.log, timeoutM
   } finally {
     await stop();
   }
+}
+
+/**
+ * For a run of Hermes that may stop: every thread's stack, written to its log
+ * folder every `seconds`, from the test's own Hermes install (Python's
+ * faulthandler, loaded by a .pth file in that install's site-packages).
+ * Only the install this check made; never the person's.
+ */
+export function hermesStackDumps(adapterDir, seconds = 45) {
+  const roots = existsSync(adapterDir) ? readdirSync(adapterDir).filter((d) => d.startsWith('hermes-')) : [];
+  for (const r of roots) {
+    const base = join(adapterDir, r);
+    const candidates = [join(base, 'Lib', 'site-packages')];
+    const lib = join(base, 'lib');
+    if (existsSync(lib)) for (const py of readdirSync(lib)) candidates.push(join(lib, py, 'site-packages'));
+    for (const sp of candidates.filter((c) => existsSync(c))) {
+      // A .pth line that imports runs at every start; a sitecustomize can be shadowed by the system Python's own.
+      writeFileSync(join(sp, 'lobstack_stacks.pth'), 'import lobstack_stacks\n');
+      writeFileSync(
+        join(sp, 'lobstack_stacks.py'),
+        [
+          'import faulthandler, os',
+          "_home = os.environ.get('HERMES_HOME')",
+          'if _home:',
+          "    os.makedirs(os.path.join(_home, 'logs'), exist_ok=True)",
+          "    _f = open(os.path.join(_home, 'logs', 'stacks.txt'), 'a', buffering=1)",
+          `    faulthandler.dump_traceback_later(${Number(seconds)}, repeat=True, file=_f)`,
+          '',
+        ].join('\n'),
+      );
+      return sp;
+    }
+  }
+  return null;
 }
 
 /** Git is needed for the test repository; say so plainly when it is not there. */
