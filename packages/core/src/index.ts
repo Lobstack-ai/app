@@ -72,6 +72,8 @@ export * from './improvements.js';
 export * from './review.js';
 export * from './replay.js';
 export * from './autonomy.js';
+export * from './standing.js';
+export * from './spendLimit.js';
 export * from './approvalRules.js';
 export * from './logins.js';
 export * from './credentials.js';

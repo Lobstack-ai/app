@@ -27,6 +27,7 @@ import { Check, ChevronRight, Page } from '../components/Icon.js';
 import { Skeleton, SkeletonRows } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { STARTER_JOBS } from '../lib/starterJobs.js';
+import { monthSoFar } from '../components/SpendLimit.js';
 import { readHomeCounts, writeHomeCounts, type HomeCounts } from '../lib/homeLayout.js';
 import { groupWorking, homeHeadline, inProgress } from '../lib/homeNumbers.js';
 import './views.css';
@@ -549,7 +550,7 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
                 <span className="hrow__main">
                   <span className="hrow__title">{bot.name} is paused at its budget</span>
                   <span className="hrow__meta">
-                    {formatUsd(presenceFor(state, bot.id).spendMtdUsd)} spent this month. Raise the budget to let it work.
+                    {formatUsd(monthSoFar(state, bot.id))} spent this month. Raise the budget to let it work.
                   </span>
                 </span>
                 <button

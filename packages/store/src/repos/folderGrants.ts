@@ -16,14 +16,19 @@ export function makeFolderGrantRepo(db: Database): FolderGrantRepo {
   const one = db.prepare('SELECT * FROM folder_grant WHERE id = ?');
   const remove = db.prepare('DELETE FROM folder_grant WHERE id = ?');
   const find = db.prepare('SELECT * FROM folder_grant WHERE bot_id = ? AND path = ?');
+  const bump = db.prepare('UPDATE folder_grant SET uses = uses + 1 WHERE id = ? RETURNING *');
+  const putBack = db.prepare(
+    'INSERT INTO folder_grant (id, bot_id, path, created_at, uses) VALUES (?, ?, ?, ?, ?) ON CONFLICT (bot_id, path) DO NOTHING',
+  );
 
   interface Row {
     id: string;
     bot_id: string;
     path: string;
     created_at: string;
+    uses?: number | null;
   }
-  const toGrant = (r: Row): FolderGrant => ({ id: r.id, botId: r.bot_id, path: r.path, createdAt: r.created_at });
+  const toGrant = (r: Row): FolderGrant => ({ id: r.id, botId: r.bot_id, path: r.path, createdAt: r.created_at, uses: Number(r.uses ?? 0) });
 
   return {
     list(botId) {
@@ -41,6 +46,16 @@ export function makeFolderGrantRepo(db: Database): FolderGrantRepo {
     },
     covers(botId, path) {
       return (byBot.all(botId) as Row[]).some((r) => isInsideFolder(path, r.path));
+    },
+    use(botId, path) {
+      // The closest folder: the longest path that covers it is the yes that let it through.
+      const covering = (byBot.all(botId) as Row[]).filter((r) => isInsideFolder(path, r.path)).sort((a, b) => b.path.length - a.path.length)[0];
+      if (!covering) return undefined;
+      return toGrant(bump.get(covering.id) as Row);
+    },
+    restore(grant) {
+      putBack.run(grant.id, grant.botId, grant.path, grant.createdAt, grant.uses ?? 0);
+      return toGrant(find.get(grant.botId, grant.path) as Row);
     },
   };
 }

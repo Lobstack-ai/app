@@ -10,6 +10,7 @@ import { BotSigil } from './Sigil.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
 import { savedRule, type SavedRule } from '../lib/remembered.js';
+import { SpendLimit } from './SpendLimit.js';
 import { DiffView } from './DiffView.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { isInChatSetup, SetupCard } from './SetupCard.js';
@@ -1124,6 +1125,8 @@ function GenericApprovalCard({
       {checkout && checkoutOf ? <CheckoutBody detail={checkout} kind={checkoutOf.kind} cvc={cvc} setCvc={setCvc} /> : <Detail approval={approval} />}
       {approval.kind === 'shell' && structured?.secrets?.length ? <CommandKeys keys={structured.secrets} /> : null}
       {cvcNote ? <p className="apr__notice">{cvcNote}</p> : null}
+      {/* A card that spends: the agent's limit this month, when it has one (approved design, 2026-12-15). */}
+      {approval.state === 'pending' ? <SpendLimit approval={approval} /> : null}
 
       {alsoOn.length > 0 ? <p className="apr__phone">Also on {alsoOn.join(' and ')}</p> : null}
 

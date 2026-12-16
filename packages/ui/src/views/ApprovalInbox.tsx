@@ -12,6 +12,7 @@ import { Collapsible } from '../components/Collapsible.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { AgentOnRuntime, useOwnRuntime } from '../components/WhoDoesTheWork.js';
 import { RuntimeMark } from '../components/RuntimeList.js';
+import { SpendLimit } from '../components/SpendLimit.js';
 import { CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
 import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { displayChannelName } from '../lib/channel.js';
@@ -664,6 +665,8 @@ function InboxCard({
       </header>
       <h3 className="inbox-card__what">{approval.intention}</h3>
       {detail ? <p className="inbox-card__detail">{detail}</p> : null}
+      {/* A card that spends: the agent's limit this month, when it has one. */}
+      <SpendLimit approval={approval} />
       {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
       {shared && approval.startedBy ? <p className="inbox-card__detail">Started by {approval.startedBy}</p> : null}
       {refusal ? <p className="apr__notice">{refusal}</p> : null}

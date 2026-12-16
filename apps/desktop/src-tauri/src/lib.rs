@@ -1694,6 +1694,40 @@ fn stop_daemon_for_update(app: tauri::AppHandle) {
     stop_daemon_now(&app);
 }
 
+/// "Restart Lobstack" on the screen a failed start shows (approved design,
+/// 2026-12-15): stop the background service this app started, if it is still
+/// there, and start it again, exactly as a launch does.
+///
+/// Blocking work -- the stop waits up to three seconds and the start up to
+/// twenty for the port -- so it runs off the main thread, and the window stays
+/// responsive while it waits. `true` when something is listening afterwards:
+/// the service this started, or one somebody else started (`pnpm dev`), which
+/// `spawn_daemon` attaches to rather than fighting. The start makes a fresh
+/// socket token, so the window reloads after this to read it again.
+///
+/// A configured remote is not ours to restart, and says so.
+#[tauri::command]
+async fn restart_daemon(app: tauri::AppHandle) -> Result<bool, String> {
+    if remote_url(&app).is_some() {
+        return Err("This app uses a workspace on another computer, so there is nothing on this one to restart.".into());
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        eprintln!("[shell] restarting the daemon at the person's request");
+        stop_daemon_now(&handle);
+        let child = spawn_daemon(&handle);
+        let started = child.is_some();
+        if let Some(state) = handle.try_state::<DaemonProcess>() {
+            if let Ok(mut guard) = state.0.lock() {
+                *guard = child;
+            }
+        }
+        started || port_is_open()
+    })
+    .await
+    .map_err(|err| format!("The restart did not finish ({err})."))
+}
+
 /// Take the daemon out of state and stop it, wherever the quit came from.
 ///
 /// Two callers, and the second is the reason this is a function rather than a
@@ -1941,6 +1975,7 @@ pub fn run() {
             clear_remote_daemon,
             update_channel,
             stop_daemon_for_update,
+            restart_daemon,
             open_artifact,
             save_artifact,
             open_url,
