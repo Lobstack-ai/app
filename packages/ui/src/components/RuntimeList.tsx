@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { botRuntime, outsideAgentId, type Bot, type RuntimeSetupAction, type RuntimeSetupOutcome } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { accountRows, agentRows, SIGN_IN_WORDS, STATUS_WORDS, withCopilotMerged, type RuntimeRow } from '../lib/runtimes.js';
+import { accountRows, agentRows, settleDefault, SIGN_IN_WORDS, STATUS_WORDS, withCopilotMerged, type RuntimeRow } from '../lib/runtimes.js';
 import { RUNTIME_MARKS } from '../lib/runtimeMarks.js';
 import { lockReason, type Engine } from '../lib/provider.js';
 import { openUrl } from '../lib/openUrl.js';
@@ -46,8 +46,17 @@ function Guarantees(): JSX.Element {
   );
 }
 
-/** The one sentence over the list: which runtime the agents run on, and how to change it. */
-export function defaultLine(name: string | null): string {
+/**
+ * The one sentence over the list: which runtime the agents run on, and how to
+ * change it. A runtime picked but not on this computer yet is said as that,
+ * with its setup, never as the one they run on.
+ */
+export function defaultLine(name: string | null, picked?: RuntimeRow | null): string {
+  if (!name && picked) {
+    const missing = picked.status === 'not_set_up' ? 'isn’t set up yet' : 'isn’t installed on this computer yet';
+    const fix = picked.status === 'not_set_up' ? 'Set it up below' : 'Install it below';
+    return `${picked.name} is picked to run your agents, but it ${missing}. ${fix}, or open another one and press Use as default.`;
+  }
   if (!name) return 'Pick what runs your agents: open one below and press Use as default.';
   return `Your agents run on ${name}. To change that, open another one below and press Use as default. One agent can run on something else from its own About tab.`;
 }
@@ -77,11 +86,12 @@ export function StatusPill({ status }: { status: RuntimeRow['status'] }): JSX.El
   return <span className={`rt-pill${tone}`}>{STATUS_WORDS[status]}</span>;
 }
 
-function RowButton({ row, open, featured, onToggle }: { row: RuntimeRow; open: boolean; featured?: boolean; onToggle: () => void }): JSX.Element {
+/** A runtime's row. The highlight is the default's, wherever it is in the list, never a fixed card's. */
+function RowButton({ row, open, onToggle }: { row: RuntimeRow; open: boolean; onToggle: () => void }): JSX.Element {
   return (
     <button
       type="button"
-      className={`rt-row${featured ? ' rt-row--featured' : ''}${open ? ' is-open' : ''}`}
+      className={`rt-row${row.isDefault ? ' rt-row--featured' : ''}${open ? ' is-open' : ''}`}
       aria-expanded={open}
       onClick={onToggle}
     >
@@ -283,16 +293,24 @@ export function RuntimeList(): JSX.Element {
     [engine, state.auth, state.provider],
   );
   /* GitHub Copilot is one row: the account, with its own program behind it for agents (lib/runtimes.ts). */
-  const merged = useMemo(() => withCopilotMerged(accountList, agentRows(state.models)), [accountList, state.models]);
+  const merged = useMemo(() => {
+    const m = withCopilotMerged(accountList, agentRows(state.models));
+    return { ...m, accounts: settleDefault(m.accounts) };
+  }, [accountList, state.models]);
   const agents = merged.agents;
   const [lobstack, ...otherAccounts] = merged.accounts;
+  const defaultRow = merged.accounts.find((r) => r.isDefault) ?? null;
+  /* Picked, but not on this computer yet: its row opens on its setup. */
+  const picked = merged.accounts.find((r) => r.pickedNotReady) ?? null;
   const others = [...otherAccounts, ...agents];
   /* A row that needs something, or the runtime in use, should not be hidden behind a fold. */
   /* Opened at one runtime's setup (the composer's "Who does the work", store.openRuntimeSetup): that row, open. */
   const asked = state.settings?.anchor?.startsWith('runtime-') ? state.settings.anchor.slice('runtime-'.length) : null;
   const askedRow = asked ? [...merged.accounts, ...agents].find((r) => (outsideAgentId(r.id) ?? r.id) === asked) ?? null : null;
   const [expanded, setExpanded] = useState(askedRow ? askedRow.id !== lobstack?.id : lobstack ? !lobstack.isDefault : false);
-  const [open, setOpen] = useState<string | null>(askedRow?.id ?? (state.auth?.authenticated === false ? (engine || 'lobstack') : null));
+  const [open, setOpen] = useState<string | null>(
+    askedRow?.id ?? (state.auth?.authenticated === false ? (engine || 'lobstack') : (picked?.id ?? null)),
+  );
   const locked = lockReason(state.provider);
   const toggle = (id: string): void => setOpen((o) => (o === id ? null : id));
 
@@ -330,14 +348,14 @@ export function RuntimeList(): JSX.Element {
           Have an API key instead?
         </button>
       </div>
-      <p className="rt-sub">{defaultLine(merged.accounts.find((r) => r.isDefault)?.name ?? null)}</p>
+      <p className="rt-sub">{defaultLine(defaultRow?.name ?? null, picked)}</p>
       <p className="rt-sub rt-sub--promise">
         On every runtime: <Guarantees />
       </p>
       {locked ? <p className="hint err">{locked}</p> : null}
       {lobstack ? (
         <div className="rt-item">
-          <RowButton row={lobstack} open={open === lobstack.id} featured onToggle={() => toggle(lobstack.id)} />
+          <RowButton row={lobstack} open={open === lobstack.id} onToggle={() => toggle(lobstack.id)} />
           {detail(lobstack)}
         </div>
       ) : null}

@@ -91,6 +91,24 @@
   transform-origin: 50% 70%;
 }
 
+/*
+ * Small on a light ground (2026-12-15): at 20-28px on white the lit top of
+ * the silver shell melted into the page, leaving the dark visor and a
+ * shadow clinging to the chin -- a dark blob. Two things the art already
+ * has room for, from the theme: a hairline edge round the silhouette
+ * (`--lob-rim`), so the helmet keeps its outline, and the contact shadow
+ * lifted clear of the chin (`--lob-lift`) instead of thickening it. On the
+ * dark ground the rim is transparent and the lift the usual one: the glow
+ * already sets the silver off the black.
+ */
+.is-compact .lob-img {
+  filter:
+    drop-shadow(0 0 0.5px var(--lob-rim, transparent))
+    drop-shadow(0 0 calc(var(--lob-u) * 3) color-mix(in srgb, var(--lob-tint) var(--lob-glow, 0%), transparent))
+    drop-shadow(0 calc(var(--lob-u) * var(--lob-lift, 1)) calc(var(--lob-u) * 1.5) var(--lob-near, transparent))
+    drop-shadow(0 calc(var(--lob-u) * 3) calc(var(--lob-u) * 5) var(--lob-far, transparent));
+}
+
 .is-small .lob-img {
   transform: scale(1.36);
   transform-origin: 50% 72%;

@@ -58,7 +58,16 @@ describe('the receipt page', () => {
   it('sums it up: the agent, what it ran on, what changed, the approvals, the cost and the time', async () => {
     const html = await receipt({ engine: 'lobstack' });
     const sum = text(html.slice(html.indexOf('<section class="rcpt__sum"'), html.indexOf('</section>', html.indexOf('<section class="rcpt__sum"'))));
-    expect(sum).toMatch(/^Agent Ledger( · \S+)? Ran on Lobstack Changed Created a table · Posted in a channel · nothing else Approvals 1 asked · 1 approved by you Cost \$0\.021 · billed through Lobstack Time 14 seconds · /);
+    expect(sum).toMatch(/^Agent Ledger( · \S+)? Ran on Lobstack Changed Created a table · Posted in a channel · nothing else Approvals 1 asked · 1 approved by you Cost \$0\.02 · billed through Lobstack Time 14 seconds · /);
+  });
+
+  it('says the cost in cents in its summary; the exact figure is only in Advanced mode’s steps', async () => {
+    const simple = text(await receipt({ engine: 'lobstack' }));
+    expect(simple).not.toContain('$0.021');
+    const advanced = await receipt({ engine: 'lobstack', simple: false });
+    const sum = advanced.slice(advanced.indexOf('<section class="rcpt__sum"'), advanced.indexOf('</section>', advanced.indexOf('<section class="rcpt__sum"')));
+    expect(text(sum)).toContain('Cost $0.02 · billed through Lobstack');
+    expect(text(advanced.slice(advanced.indexOf('<section class="rcpt__full"')))).toContain('$0.021');
   });
 
   it('offers only what the app can do: Download PDF, and no Copy link', async () => {

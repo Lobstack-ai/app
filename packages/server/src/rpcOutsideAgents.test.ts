@@ -140,7 +140,16 @@ describe('runtimes.setup', () => {
     },
     input: (_id: string, text: string) => void calls.push(`type ${text}`),
     list: () => [...live].map((terminalId) => ({ terminalId })),
-    close: (id: string) => void (live.delete(id), calls.push(`close ${id}`)),
+    // Resolves once the closed terminal's tree is stopped, a moment later, as the real hub's does.
+    close: (id: string) =>
+      new Promise<void>((done) => {
+        live.delete(id);
+        calls.push(`close ${id}`);
+        setTimeout(() => {
+          calls.push(`stopped ${id}`);
+          done();
+        }, 5);
+      }),
   };
   const runtime = {
     setupAgent: async (model: string, action: string, ctx?: { openTerminal?: (c: string, a: readonly string[], t: string) => Promise<boolean> }) => {
@@ -187,6 +196,9 @@ describe('runtimes.setup', () => {
     expect(calls).toContain('close t1');
     expect(again).toMatchObject({ terminalId: 't2' });
     expect([...live]).toEqual(['t2']);
+    // The first login is stopped before the second terminal opens: two logins never wait on one sign-in port.
+    expect(calls.indexOf('stopped t1')).toBeGreaterThan(-1);
+    expect(calls.indexOf('stopped t1')).toBeLessThan(calls.lastIndexOf('open Sign in to Claude Code (sign-in)'));
   });
 
   it('a failure keeps its Copy details, redacted', async () => {

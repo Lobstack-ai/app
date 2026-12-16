@@ -100,13 +100,13 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
     ] as ToolCall[];
     const html = render(done, { simple: true, steps: [step('s1', 'filesystem/read_file'), step('s2', 'web/search')], toolCalls: calls });
     // The approved design (2026-12-15): "Receipt · 3 steps · 1 approval · $0.02 · 14s →".
-    expect(html).toContain('Receipt · 2 steps · no approvals · $0.020 · 1.0s <span aria-hidden="true">→</span>');
+    expect(html).toContain('Receipt · 2 steps · no approvals · $0.02 · 1.0s <span aria-hidden="true">→</span>');
     expect(html).not.toMatch(/Done|gpt-6-luna|Answered by/);
     // Skins style it by a stable class (docs/design/skins.md).
     expect(html).toMatch(/class="[^"]*\breceipt\b[^"]*"/);
     // It opens the receipt page, not the steps in place: no toggle, no steps here.
     expect(html).not.toContain('aria-expanded');
-    expect(html).toContain('aria-label="Receipt: 2 steps · no approvals · $0.020 · 1.0s. Open the receipt"');
+    expect(html).toContain('aria-label="Receipt: 2 steps · no approvals · $0.02 · 1.0s. Open the receipt"');
     expect(html).not.toContain('>Details<');
     expect(html).not.toContain('class="steps"');
   });

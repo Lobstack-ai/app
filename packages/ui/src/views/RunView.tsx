@@ -3,7 +3,7 @@ import { botRuntime, formatUsd, isOutsideAgentModel, OWN_ACCOUNT_COST } from '@h
 import type { Id, RunDetail, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById, teamChannelOf } from '../state/store.js';
-import { formatDuration, formatTokens } from '../lib/format.js';
+import { formatCents, formatDuration, formatTokens } from '../lib/format.js';
 import { displayChannelName } from '../lib/channel.js';
 import { escapeHtml } from '../lib/markdown.js';
 import { printDocument } from '../lib/attachmentUrl.js';
@@ -296,7 +296,8 @@ export function Receipt({ t, detail, parts = [] }: { t: RunTimeline; detail: Run
         ...crew.map((c) => ({ who: c.who, steps: c.p.detail.steps.filter((s) => s.kind !== 'message'), toolCalls: c.p.detail.toolCalls, approvals: c.p.timeline.approvals ?? [] })),
       ])
     : receiptPageSteps(steps, toolCalls, approvals);
-  const billedHere = (usd: number): string => `${formatUsd(usd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
+  // In cents, as the receipt under the answer says it; the exact figure is in Advanced mode's steps below.
+  const billedHere = (usd: number): string => `${formatCents(usd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
   const onPlan = (p: string): string => `On your ${p === OWN_ACCOUNT_COST ? 'own account' : p}`;
   const cost = !isTeam
     ? plan
