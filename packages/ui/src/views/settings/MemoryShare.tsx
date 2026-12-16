@@ -20,7 +20,7 @@ import './memoryShare.css';
 export const SHARE_TITLE = 'Help make Lobstack cheaper';
 export const SHARE_LINE =
   'Share what kind of job each run was, which model did it, what it cost and whether you approved it. Lobstack uses this to run more jobs on cheaper models.';
-export const SHARED_ITEMS = ['Kind of job (for example "spreadsheet")', 'Model and cost', 'Approved, turned down or undone'];
+export const SHARED_ITEMS = ['Kind of job (for example "spreadsheet")', 'Model, and rounded cost and size', 'Approved, turned down or undone'];
 export const NEVER_SHARED_ITEMS = ['Your messages', 'Your files and documents', 'Names, emails and keys'];
 export const SHARE_FOOT = 'Off unless you turn it on. Only runs on Lobstack count, never Claude, Codex or Copilot.';
 
@@ -242,7 +242,8 @@ export function SharedRows({ rows }: { rows: NexSharedRow[] }): JSX.Element {
         </tbody>
       </table>
       <p className="mshare__note">
-        Each row also carried a random id for this computer, replaced every month, and a random id of its own. Nothing else was sent.
+        Tokens, cost and time are rounded before they go, so a row cannot be matched to your account. Each row also carried a random id for
+        this computer, replaced every month, and a random id of its own. Nothing else was sent.
       </p>
     </div>
   );

@@ -125,7 +125,13 @@ export type NexFieldRule =
   | { kind: 'day' }
   | { kind: 'enum'; values: readonly string[] }
   | { kind: 'models' }
-  | { kind: 'count' };
+  | { kind: 'count' }
+  /** A whole number, rounded to 2 significant figures. */
+  | { kind: 'amount' }
+  /** Milliseconds, rounded to whole seconds and then to 2 significant figures. */
+  | { kind: 'duration' }
+  /** A whole number, capped at `NEX_MAX_STEPS`. */
+  | { kind: 'steps' };
 
 /** The allow-list. Typed against the row, so every field of it has a rule here. */
 export const NEX_ROW_SCHEMA: { readonly [K in keyof NexRunRow]-?: NexFieldRule } = {
@@ -135,14 +141,39 @@ export const NEX_ROW_SCHEMA: { readonly [K in keyof NexRunRow]-?: NexFieldRule }
   day: { kind: 'day' },
   jobType: { kind: 'enum', values: NEX_JOB_TYPES },
   models: { kind: 'models' },
-  tokensIn: { kind: 'count' },
-  tokensOut: { kind: 'count' },
-  tokensCached: { kind: 'count' },
-  costMicroUsd: { kind: 'count' },
+  tokensIn: { kind: 'amount' },
+  tokensOut: { kind: 'amount' },
+  tokensCached: { kind: 'amount' },
+  costMicroUsd: { kind: 'amount' },
   outcome: { kind: 'enum', values: NEX_OUTCOMES },
-  durationMs: { kind: 'count' },
-  steps: { kind: 'count' },
+  durationMs: { kind: 'duration' },
+  steps: { kind: 'steps' },
 };
+
+/*
+ * ROUNDED, SO A ROW CANNOT BE MATCHED BACK
+ *
+ * The Gateway keeps each account's calls with their exact tokens and cost.
+ * An exact figure here could be looked up there and tie a row to a person,
+ * which is the one thing the switch promises cannot happen. So amounts go to
+ * 2 significant figures (1,050 tokens -> 1,100; $0.004321 -> $0.0043), a run's
+ * time to whole seconds and then 2 significant figures, and steps stop at 50.
+ * A fixed rule, not noise, so the site can refuse a value that is not already
+ * rounded (lobstack.ai src/lib/gateway/runsFeedback.ts does).
+ */
+export const NEX_MAX_STEPS = 50;
+
+/** `n` to 2 significant figures: 7 -> 7, 1_050 -> 1_100, 98_765 -> 99_000. */
+export function nexRound2(n: number): number {
+  if (n < 100) return n;
+  const f = 10 ** (Math.floor(Math.log10(n)) - 1);
+  return Math.round(n / f) * f;
+}
+
+/** Milliseconds to whole seconds, then 2 significant figures, back in milliseconds. */
+export function nexRoundDuration(ms: number): number {
+  return nexRound2(Math.round(ms / 1000)) * 1000;
+}
 
 /** The fields, in the order they are written. */
 export const NEX_ROW_FIELDS = Object.keys(NEX_ROW_SCHEMA) as Array<keyof NexRunRow>;
@@ -177,7 +208,15 @@ function checkField(field: string, rule: NexFieldRule, value: unknown): unknown 
     case 'enum':
       return typeof value === 'string' && rule.values.includes(value) ? value : bad('is not on the list');
     case 'count':
-      return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_INT ? value : bad('is not a whole number');
+    case 'amount':
+    case 'duration':
+    case 'steps': {
+      if (!(typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_INT)) return bad('is not a whole number');
+      if (rule.kind === 'amount') return nexRound2(value);
+      if (rule.kind === 'duration') return nexRoundDuration(value);
+      if (rule.kind === 'steps') return Math.min(value, NEX_MAX_STEPS);
+      return value;
+    }
     case 'models': {
       if (!Array.isArray(value) || value.length > NEX_MAX_MODELS) return bad(`must be a list of at most ${NEX_MAX_MODELS} models`);
       const out: string[] = [];

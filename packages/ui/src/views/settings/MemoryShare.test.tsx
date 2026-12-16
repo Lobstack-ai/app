@@ -97,7 +97,8 @@ describe('see what was shared', () => {
     for (const h of ['Day', 'Kind of job', 'Models', 'Tokens', 'Cost', 'Outcome', 'Time', 'Steps']) expect(html).toContain(`>${h}</th>`);
     expect(html).toContain('Spreadsheet');
     expect(html).toContain('claude-sonnet-5');
-    expect(html).toContain('$0.0418');
+    expect(html).toContain('$0.0420');
+    expect(html).toContain('are rounded before they go');
     expect(html).toContain('Approved');
     expect(html).toContain('Undone');
     expect(html).toContain('>1m</td>');

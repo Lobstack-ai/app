@@ -173,7 +173,8 @@ describe('what goes', () => {
       v: 1,
       jobType: 'spreadsheet',
       models: ['claude-sonnet-5', 'gpt-5.1-mini'],
-      tokensIn: 1050,
+      // Rounded to 2 significant figures (run: 1050 in, 220 out, 500 cached, $0.0043).
+      tokensIn: 1100,
       tokensOut: 220,
       tokensCached: 500,
       costMicroUsd: 4300,

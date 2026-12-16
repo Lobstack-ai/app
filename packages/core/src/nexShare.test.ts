@@ -14,6 +14,8 @@ import {
   encodeNexRow,
   isNexModelId,
   nexCostWords,
+  nexRound2,
+  nexRoundDuration,
   type NexRunRow,
 } from './nexShare.js';
 
@@ -85,7 +87,7 @@ describe('the schema is the row', () => {
 
   it('has no rule that takes free text', () => {
     for (const f of NEX_ROW_FIELDS) {
-      expect(['const', 'id', 'day', 'enum', 'models', 'count'], f).toContain(NEX_ROW_SCHEMA[f].kind);
+      expect(['const', 'id', 'day', 'enum', 'models', 'count', 'amount', 'duration', 'steps'], f).toContain(NEX_ROW_SCHEMA[f].kind);
     }
   });
 
@@ -170,6 +172,22 @@ describe('what must never leave is refused', () => {
   it('a batch is at most 500 rows, each checked', () => {
     expect(() => encodeNexBatch(Array.from({ length: NEX_MAX_BATCH + 1 }, () => good))).toThrow(/at most 500/);
     expect(() => encodeNexBatch([good, { ...good, prompt: 'hi' }])).toThrow(/prompt is not a field/);
+  });
+});
+
+describe('amounts are rounded, so a row cannot be matched to a person', () => {
+  it('to 2 significant figures, by a fixed rule', () => {
+    expect([0, 7, 99, 100, 1_050, 1_049, 4_321, 98_765, 995, 1_234_567].map(nexRound2)).toEqual([0, 7, 99, 100, 1_100, 1_000, 4_300, 99_000, 1_000, 1_200_000]);
+    expect([0, 400, 500, 14_321, 187_600, 3_912_345].map(nexRoundDuration)).toEqual([0, 0, 1_000, 14_000, 190_000, 3_900_000]);
+  });
+
+  it('the encoder rounds tokens, cost and time, caps steps at 50, and is idempotent', () => {
+    const exact = { ...good, tokensIn: 1_053, tokensOut: 347, tokensCached: 812, costMicroUsd: 4_321, durationMs: 14_321, steps: 73 };
+    const row = encodeNexRow(exact);
+    expect(row).toMatchObject({ tokensIn: 1_100, tokensOut: 350, tokensCached: 810, costMicroUsd: 4_300, durationMs: 14_000, steps: 50 });
+    expect(encodeNexRow(row)).toEqual(row);
+    // No exact figure from the run survives.
+    for (const f of ['tokensIn', 'tokensOut', 'tokensCached', 'costMicroUsd', 'durationMs', 'steps'] as const) expect(row[f]).not.toBe(exact[f]);
   });
 });
 
