@@ -282,29 +282,33 @@ async function gitBashProbes() {
   }
   /*
    * As Hermes really is: a thread blocked reading stdin (acp/stdio.py) while
-   * the main thread starts Git Bash. With stdin a plain pipe the start waits
-   * on that read; with an overlapped one (the fix) it must not, and the
-   * reading thread must still get the line Node sends afterwards.
+   * the main thread starts Git Bash, which is handed that same stdin. Without
+   * the guard Lobstack puts in its Hermes (hermesInstall.ts) the start waits
+   * on the read; with it, it must not, and the reading thread must still get
+   * the line Node sends afterwards.
    */
-  const hermesLike = [
-    'import subprocess, sys, threading, time',
-    'got = []',
-    'threading.Thread(target=lambda: got.append(sys.stdin.buffer.readline()), daemon=True).start()',
-    'time.sleep(1)',
-    't = time.time()',
-    'try:',
-    `    r = subprocess.run([r"${bash}", "--noprofile", "--norc", "-c", "/usr/bin/true; /usr/bin/cat --version >/dev/null"], capture_output=True, text=True, timeout=15, creationflags=0x08000000)`,
-    '    print("bash exit", r.returncode, round(time.time() - t, 1), flush=True)',
-    'except Exception as e:',
-    '    print("bash error", type(e).__name__, round(time.time() - t, 1), flush=True)',
-    'for _ in range(100):',
-    '    if got: break',
-    '    time.sleep(0.1)',
-    'print("stdin line", got[0] if got else None, flush=True)',
-  ].join('\n');
-  for (const stdin of ['pipe', 'overlapped']) {
+  const { ACP_STDIN_GUARD } = await load('packages/runtime/src/hermesInstall.ts');
+  const hermesLike = (guard) =>
+    [
+      'import subprocess, sys, threading, time',
+      ...(guard ? ["sys.argv = ['hermes', 'acp']", `exec(${JSON.stringify(ACP_STDIN_GUARD)})`] : []),
+      'got = []',
+      'threading.Thread(target=lambda: got.append(sys.stdin.buffer.readline()), daemon=True).start()',
+      'time.sleep(1)',
+      't = time.time()',
+      'try:',
+      `    r = subprocess.run([r"${bash}", "--noprofile", "--norc", "-c", "/usr/bin/true; /usr/bin/cat --version >/dev/null"], capture_output=True, text=True, timeout=15, creationflags=0x08000000)`,
+      '    print("bash exit", r.returncode, round(time.time() - t, 1), flush=True)',
+      'except Exception as e:',
+      '    print("bash error", type(e).__name__, round(time.time() - t, 1), flush=True)',
+      'for _ in range(100):',
+      '    if got: break',
+      '    time.sleep(0.1)',
+      'print("stdin line", got[0] if got else None, flush=True)',
+    ].join('\n');
+  for (const guard of [false, true]) {
     const said = await new Promise((resolve) => {
-      const child = spawn(python, ['-c', hermesLike], { env: agentEnv(process.env), stdio: [stdin, 'pipe', 'pipe'], windowsHide: true });
+      const child = spawn(python, ['-c', hermesLike(guard)], { env: agentEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       let out = '';
       child.stdout.on('data', (d) => {
         out += d;
@@ -325,7 +329,7 @@ async function gitBashProbes() {
         resolve(out.trim().replace(/\s+/g, ' ') || '(nothing)');
       });
     });
-    line(`Git Bash start while another thread reads stdin, stdin ${stdin}: ${said}`);
+    line(`Git Bash start while another thread reads stdin, ${guard ? 'with' : 'without'} Lobstack's guard: ${said}`);
   }
   const kept = Object.keys(agentEnv(process.env)).sort();
   line(`the agent environment keeps: ${kept.join(', ')}`);

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { OUTSIDE_AGENTS, OutsideAgentCatalog } from './acpAgents.js';
-import { HERMES_PIN, hermesPaths, pythonFits, pythonVersion } from './hermesInstall.js';
+import { spawnSync } from 'node:child_process';
+import { ACP_STDIN_GUARD, HERMES_PIN, hermesPaths, pythonFits, pythonVersion, writeAcpStdinGuard } from './hermesInstall.js';
 import hermesLock from './adapters/hermes/lock.json';
 
 /**
@@ -60,7 +61,7 @@ describe.skipIf(process.platform === 'win32')('the Hermes row in the catalogue',
 
   it('with a Python it can use: offered for install, pinned, with its setup and its mode that asks', async () => {
     const [l] = await catalog(fakePython('3.12.4')).launches();
-    expect(l).toMatchObject({ id: 'hermes', installed: false, args: ['acp'], programArgs: ['acp'], terminalSignIn: [['--setup']], askingModes: ['default'], workDirEnv: 'TERMINAL_CWD', overlappedStdin: true });
+    expect(l).toMatchObject({ id: 'hermes', installed: false, args: ['acp'], programArgs: ['acp'], terminalSignIn: [['--setup']], askingModes: ['default'], workDirEnv: 'TERMINAL_CWD' });
     expect(l!.install).toMatchObject({ sizeMb: HERMES_PIN.sizeMb, what: `hermes-agent[acp]==${HERMES_PIN.version}` });
     expect(l!.command).toBe(hermesPaths(join(dir, 'adapters')).hermes);
   });
@@ -80,5 +81,41 @@ describe.skipIf(process.platform === 'win32')('the Hermes row in the catalogue',
     const [l] = await catalog(fakePython('3.12.4')).launches();
     expect(l).toMatchObject({ id: 'hermes', installed: true, command: p.hermes, args: ['acp'] });
     expect(await l!.verify!()).toBeNull();
+  });
+});
+
+const python = ['python3', 'python'].find((p) => spawnSync(p, ['--version']).status === 0);
+
+describe.skipIf(!python)('the ACP stdin guard in Lobstack’s Hermes', () => {
+  /** A child started without a stdin, from a Python whose own stdin has a line waiting: what does the child read? */
+  function childReads(argv: string[], guard: boolean): string {
+    const dirG = join(dir, guard ? 'g' : 'n');
+    mkdirSync(dirG, { recursive: true });
+    writeFileSync(join(dirG, 'lobstack_acp_stdin.py'), ACP_STDIN_GUARD);
+    const code = [
+      'import sys',
+      `sys.argv = ${JSON.stringify(argv)}`,
+      ...(guard ? [`sys.path.insert(0, ${JSON.stringify(dirG)})`, 'import lobstack_acp_stdin'] : []),
+      'import subprocess',
+      'r = subprocess.run([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], capture_output=True, text=True, timeout=20)',
+      'print(r.stdout.strip())',
+    ].join('\n');
+    return spawnSync(python!, ['-c', code], { input: '{"jsonrpc":"2.0"}\n', encoding: 'utf8' }).stdout.trim();
+  }
+
+  it('in `hermes acp`, a child started without a stdin reads nothing of the protocol’s channel', () => {
+    expect(childReads(['hermes', 'acp'], false)).toBe(`'{"jsonrpc":"2.0"}\\n'`);
+    expect(childReads(['hermes', 'acp'], true)).toBe("''");
+  });
+
+  it('leaves `hermes acp --setup` (a person at a terminal) and other commands alone', () => {
+    expect(childReads(['hermes', 'acp', '--setup'], true)).toBe(`'{"jsonrpc":"2.0"}\\n'`);
+    expect(childReads(['hermes', 'chat'], true)).toBe(`'{"jsonrpc":"2.0"}\\n'`);
+  });
+
+  it('is written into the install’s site-packages, with the .pth line that loads it', () => {
+    const root = join(dir, 'hermes-x');
+    mkdirSync(join(root, 'Lib', 'site-packages'), { recursive: true });
+    expect(writeAcpStdinGuard(root)).toBe(join(root, 'Lib', 'site-packages'));
   });
 });

@@ -24,7 +24,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import hermesLock from './adapters/hermes/lock.json';
@@ -111,6 +111,58 @@ function pythonEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
+ * In ACP mode Hermes's stdin is the protocol's channel, read by a blocking
+ * read on a thread of its own (acp/stdio.py). On Windows every program
+ * Hermes starts without saying what its stdin is gets that same pipe -- and
+ * any operation on it waits for the pending read, which waits for
+ * Lobstack, which waits for Hermes. Git Bash queries its stdin as it
+ * starts, so Hermes's first file write never ended (found on the Windows
+ * runner; reproduced there with a Hermes-shaped Python). Nothing Hermes
+ * starts should read the protocol's channel anyway, so in `hermes acp`
+ * (not its interactive `--setup`) a child started without a stdin gets
+ * none. Python runs every `.pth` line that imports at start-up; this one
+ * is in Lobstack's own install of Hermes only, never one the person has.
+ * Hermes 0.19.0's `_bash_starts` is the call that needs it.
+ */
+export const ACP_STDIN_GUARD = [
+  '# Lobstack: in `hermes acp`, a child Hermes starts without a stdin gets none, not the ACP channel (see hermesInstall.ts).',
+  'import subprocess, sys',
+  '',
+  "def _lobstack_guard():",
+  "    args = [a.lower() for a in sys.argv[1:]]",
+  "    if 'acp' not in args or '--setup' in args:",
+  '        return',
+  '    _init = subprocess.Popen.__init__',
+  '    def __init__(self, args, *rest, **kw):',
+  '        # stdin is the third positional after args (bufsize, executable, stdin): left alone when given that way.',
+  "        if len(rest) < 3 and kw.get('stdin') is None:",
+  "            kw['stdin'] = subprocess.DEVNULL",
+  '        _init(self, args, *rest, **kw)',
+  '    subprocess.Popen.__init__ = __init__',
+  '',
+  '_lobstack_guard()',
+  '',
+].join('\n');
+
+/** The guard is in a `lib/pythonX.Y/site-packages` of this install (not Windows' `Lib`). */
+export function hasGuardElsewhere(root: string): boolean {
+  const lib = join(root, 'lib');
+  return existsSync(lib) && readdirSync(lib).some((py) => existsSync(join(lib, py, 'site-packages', 'lobstack_acp_stdin.pth')));
+}
+
+/** Write the guard into the install's site-packages (Windows `Lib`, elsewhere `lib/pythonX.Y`). */
+export function writeAcpStdinGuard(root: string): string | null {
+  const candidates = [join(root, 'Lib', 'site-packages')];
+  const lib = join(root, 'lib');
+  if (existsSync(lib)) for (const py of readdirSync(lib)) candidates.push(join(lib, py, 'site-packages'));
+  const sp = candidates.find((c) => existsSync(c));
+  if (!sp) return null;
+  writeFileSync(join(sp, 'lobstack_acp_stdin.py'), ACP_STDIN_GUARD);
+  writeFileSync(join(sp, 'lobstack_acp_stdin.pth'), 'import lobstack_acp_stdin\n');
+  return sp;
+}
+
+/**
  * Install Hermes into our folder. Throws with the reason it could not, in a
  * line a person can read; a half-made folder is taken away first.
  */
@@ -142,6 +194,7 @@ export async function installHermes(dir: string, python: { command: string; args
     rmSync(p.root, { recursive: true, force: true });
     throw new Error(`Hermes didn’t install: ${pip.out.split('\n').filter((l) => l.trim()).slice(-2).join(' ')}`);
   }
+  writeAcpStdinGuard(p.root);
   const check = await run(p.hermes, ['acp', '--version'], penv, 60_000);
   if (!check.ok || !/\d+\.\d+/.test(check.out)) {
     rmSync(p.root, { recursive: true, force: true });

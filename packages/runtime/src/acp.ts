@@ -170,15 +170,6 @@ export interface AcpAgentLaunch {
    */
   workDirEnv?: string;
   /**
-   * Windows: its stdin is an overlapped pipe. An agent that reads stdin with
-   * a blocking read on one thread while it starts programs on another
-   * (Hermes, in Python) hands those programs a stdin whose every query waits
-   * for that read to finish -- and Git Bash queries its stdin as it starts,
-   * so it never did (found on the Windows runner). I/O on an overlapped pipe
-   * is not queued behind a pending read. The same pipe elsewhere.
-   */
-  overlappedStdin?: boolean;
-  /**
    * Its terminal setup is choosing the model account it runs on (Hermes),
    * not a sign-in to the agent maker's account: said so when it opens.
    */
@@ -585,7 +576,7 @@ class AgentProcess {
       // A neutral directory of ours, never the repository (see the header).
       cwd,
       env,
-      stdio: [launch.overlappedStdin ? 'overlapped' : 'pipe', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       // Its own process group, so closing it takes whatever it started too.
       detached: process.platform !== 'win32',
       windowsHide: true,

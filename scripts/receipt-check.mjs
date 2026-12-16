@@ -177,14 +177,17 @@ export async function receiptCheck({ agent, dataDir, log = console.log, timeoutM
     const written = existsSync(join(wt.path, FILE)) ? readFileSync(join(wt.path, FILE), 'utf8') : null;
     const fileOk = written !== null && written.replace(/\r\n/g, '\n').trim() === TEXT.trim();
     const changeAsked = asked.some((a) => a.kind === 'write');
-    const stepShown = receipt.steps.some((s) => /^(Created|Edited|Wrote|Changed)\b/.test(s.title) && s.approval?.startsWith('Approved'));
+    const stepShown = receipt.steps.some((s) => /^(Created|Edited|Wrote|Changed)\b/.test(s.title) && !s.failed && s.approval?.startsWith('Approved'));
     const noRawIds = receipt.steps.every((s) => !/acp:|\bAcp\b|\/|_/.test(s.title));
+    // Every step worked: a change made but then the agent stopping is not a pass.
+    const allWorked = receipt.steps.every((s) => !s.failed);
     const why = [
       run.status === 'done' ? null : `the run ended ${run.status}${run.error ? `: ${run.error}` : ''}`,
       fileOk ? null : `the file is ${written === null ? 'not there' : `wrong: ${JSON.stringify(written)}`}`,
       changeAsked ? null : 'no approval was asked for the change',
       stepShown ? null : 'the receipt has no approved step for the change',
       noRawIds ? null : 'a step on the receipt shows a raw tool id',
+      allWorked ? null : `a step didn’t work (${receipt.steps.filter((s) => s.failed).map((s) => s.title).join(', ')})${receipt.reply ? `; it said: ${String(receipt.reply).slice(0, 160)}` : ''}`,
     ].filter(Boolean);
     return { ok: why.length === 0, why: why.join('; ') || 'asked before the change, made it, and the receipt has the step', asked, receipt, file: written, runId };
   } finally {

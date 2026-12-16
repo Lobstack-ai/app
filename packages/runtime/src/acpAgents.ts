@@ -42,7 +42,7 @@ import { dirname, join, posix, win32 } from 'node:path';
 
 import type { AcpAgentLaunch } from './acp.js';
 import { ADAPTERS, adapterInstalled, adapterPaths, ensureAdapter, type PinnedAdapter } from './acpAdapters.js';
-import { HERMES_PIN, findPython, hermesInstalled, hermesPaths, installHermes } from './hermesInstall.js';
+import { HERMES_PIN, findPython, hasGuardElsewhere, hermesInstalled, hermesPaths, installHermes, writeAcpStdinGuard } from './hermesInstall.js';
 
 const REGISTRY = 'https://github.com/agentclientprotocol/registry/blob/761c5a48b9862f6ff7e537a28154818c78033a36';
 const reg = (id: string): string => `${REGISTRY}/${id}/agent.json`;
@@ -120,10 +120,8 @@ export interface OutsideAgentEntry {
 const OWN = 'Uses your own sign-in or API key, set up in the agent itself. Lobstack never sees it.';
 
 /** What a launch carries so the agent asks before every change, and works in the working copy. */
-function askingOf(entry: OutsideAgentEntry): Pick<AcpAgentLaunch, 'askingModes' | 'workDirEnv' | 'setupChoosesAccount' | 'overlappedStdin'> {
+function askingOf(entry: OutsideAgentEntry): Pick<AcpAgentLaunch, 'askingModes' | 'workDirEnv' | 'setupChoosesAccount'> {
   return {
-    // Hermes reads its stdin on a thread of its own while it starts Git Bash (AcpAgentLaunch.overlappedStdin).
-    ...(entry.python ? { overlappedStdin: true } : {}),
     ...(entry.askingModes ? { askingModes: entry.askingModes } : {}),
     ...(entry.workDirEnv ? { workDirEnv: entry.workDirEnv } : {}),
     // A Python agent that takes any provider (Hermes): its setup is choosing the person's own model account.
@@ -690,6 +688,8 @@ export class OutsideAgentCatalog {
       ...askingOf(entry),
     };
     if (hermesInstalled(dir)) {
+      // An install from before the guard: given it now (hermesInstall.ts `ACP_STDIN_GUARD`).
+      if (!existsSync(join(p.root, 'Lib', 'site-packages', 'lobstack_acp_stdin.pth')) && !hasGuardElsewhere(p.root)) writeAcpStdinGuard(p.root);
       const verify = (): Promise<string | null> => {
         let v = this.checked.get(p.hermes);
         if (!v) {
