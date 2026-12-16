@@ -2694,6 +2694,8 @@ export class Orchestrator {
       clientTag: () => clientTagFor(current().client),
       // The run each model call belongs to; only the Gateway engine sends it (runFinish.ts).
       runId: () => current().runId,
+      // The team for the Gateway's per-team usage: the channel's id in a channel, none in a DM (agentIds.ts).
+      teamId: () => (channel?.kind === 'channel' ? channel.id : null),
       // Read per call, like everything about "the run doing this".
       onConnectorResult: (r: ConnectorResult) => this.captureConnectorMedia(current(), r),
       /* Undo for an outside agent, which changes files with its own tools (StartSessionSpec.beforeChange). */
