@@ -72,6 +72,8 @@ export const NEX_FEEDBACK_PATH = '/api/gateway/v1/runs-feedback';
 export const SEND_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
 /** How often the clock is looked at. */
 const CHECK_EVERY_MS = 60 * 60 * 1000;
+/** Between two weeks of a backlog: one tick, so no two weeks are sent back to back. */
+export const CATCH_UP_GAP_MS = CHECK_EVERY_MS;
 /** Runs waiting, at most; the oldest goes first past it. */
 const MAX_WAITING = 5000;
 /** What "See what was shared" keeps, at most. */
@@ -234,7 +236,17 @@ export class NexShareService {
   #nextSendAt(): number {
     const at = (v: string | null): number => (v ? Date.parse(v) : Number.NaN);
     const last = Math.max(...[at(this.#s.lastSentAt), at(this.#s.lastTriedAt)].filter(Number.isFinite));
-    const byClock = Number.isFinite(last) ? last + SEND_EVERY_MS : 0;
+    /*
+     * Catching up: a week waiting had already ended when the last batch got
+     * through, so it was held back only to keep weeks apart. It goes a tick
+     * later, never in the same breath as the one before (round-3 review, L-b).
+     * Otherwise the next send is a week after the last.
+     */
+    const sentAt = at(this.#s.lastSentAt);
+    const refusedSince = at(this.#s.lastTriedAt) > sentAt;
+    const behind = !refusedSince && this.#s.waiting.some((s) => this.#weekEnds(s.week) <= sentAt);
+    const caughtUp = !behind;
+    const byClock = Number.isFinite(last) ? last + (caughtUp ? SEND_EVERY_MS : CATCH_UP_GAP_MS) : 0;
     return Math.max(byClock, this.#weekEnds(this.#s.waiting[0]?.week ?? isoWeek(this.#now())));
   }
 
@@ -413,8 +425,9 @@ export class NexShareService {
     const catalogue = await this.#catalogue(g).catch(() => null);
     if (!catalogue) return; // without the catalogue every model would read as other: wait for it
 
-    // One batch per ISO week, each with its own install id (review N1). Never two weeks in one.
-    for (const week of weeks) {
+    // One batch per ISO week, each with its own install id (review N1), and only
+    // the oldest week per send: the next waits for the next tick (round-3 review, L-b).
+    for (const week of weeks.slice(0, 1)) {
       if (!this.#s.on) break;
       const samples = this.#s.waiting.filter((s) => s.week === week);
       const rows = aggregateNexWeek(samples, catalogue, randomId).slice(0, NEX_MAX_BATCH);

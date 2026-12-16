@@ -321,19 +321,31 @@ describe('when it goes: at most once a week, ended weeks only', () => {
 });
 
 describe('round 2 of the review', () => {
-  it('N1: one batch per ISO week, each with its own install id; weeks are never merged', async () => {
+  it('N1 and L-b: one batch per ISO week, its own install id, and never two weeks in one tick, quitting included', async () => {
     const w = world();
     const f = spyFetch();
-    const s = service({ fetch: f.fn, now: () => new Date('2026-12-29T10:00:00Z') });
+    let now = new Date('2026-12-29T10:00:00Z');
+    const s = service({ fetch: f.fn, now: () => now });
     s.attach(w.bus, w.store);
     await s.setOn(true);
     w.runs(5, { at: IN_W51 });
     w.runs(5, { at: IN_W52 });
-    await s.send();
+    await s.maybeSend();
+    expect(posts(f)).toHaveLength(1); // the oldest week only
+    await s.stop(); // quitting in the same breath: still nothing more
+    now = new Date(now.getTime() + 30 * 60_000);
+    await s.maybeSend();
+    expect(posts(f)).toHaveLength(1);
+    now = new Date(now.getTime() + 30 * 60_000); // the next tick
+    await s.maybeSend();
     const batches = posts(f).map(body);
-    expect(batches).toHaveLength(2);
     expect(batches.map((b) => [...new Set(b.rows.map((r) => r.week))])).toEqual([['2026-W51'], ['2026-W52']]);
     expect(new Set(batches.map((b) => b.installId)).size).toBe(2);
+    // Caught up: the weekly gate is back.
+    w.runs(5, { at: new Date('2026-12-30T10:00:00Z') });
+    now = new Date('2027-01-05T10:00:00Z'); // W53 has ended, but not a week since the last send
+    await s.maybeSend();
+    expect(posts(f)).toHaveLength(2);
   });
 
   it('small groups: fewer than 5 runs of a kind go into the week’s other group, and fewer than 5 in all are not sent', async () => {
