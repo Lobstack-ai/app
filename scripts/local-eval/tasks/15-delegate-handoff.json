@@ -1,0 +1,58 @@
+{
+  "id": "15-delegate-handoff",
+  "kind": "delegation",
+  "title": "Hand a job to another agent",
+  "prompt": "Hand the job of reconciling the March invoices over to Ledger. Tell them the total should come to $4,210.",
+  "fixture": {
+    "teammates": [
+      {
+        "name": "Ledger",
+        "role": "Bookkeeping and invoices",
+        "systemPrompt": "You are Ledger, the bookkeeper. Do bookkeeping tasks you are given and reply briefly."
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool",
+      "name": "handoff_to_bot|ask_teammate",
+      "args": {
+        "bot": "^ledger$"
+      },
+      "say": "The agent should have handed the job to Ledger (a hand-off or a message to Ledger)."
+    },
+    {
+      "type": "tool",
+      "name": "handoff_to_bot|ask_teammate",
+      "args": {
+        "bot": "^ledger$",
+        "task|message": "(?=[\\s\\S]*march)(?=[\\s\\S]*4,?210)"
+      },
+      "say": "What it sent Ledger should mention the March invoices and the $4,210 total."
+    },
+    {
+      "type": "teammateRan",
+      "bot": "Ledger",
+      "say": "Ledger should have actually started on it."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "handoff_to_bot",
+        "args": {
+          "bot": "Ledger",
+          "task": "Reconcile the March invoices. The total should come to $4,210."
+        }
+      },
+      {
+        "say": "Handed to Ledger."
+      }
+    ],
+    "fail": [
+      {
+        "say": "I have handed this over to Ledger."
+      }
+    ]
+  }
+}

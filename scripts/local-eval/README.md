@@ -1,0 +1,89 @@
+# Local model test
+
+Can a model running on your own computer do real agent work in Lobstack? This kit answers that with a number.
+
+It runs 20 real tasks through the app (tables, routines, commands in a project, file edits, handing work to another agent, documents, asking before acting) and checks what is actually there afterwards. The goal: about 70% of tasks done correctly (14 of 20) for at least one model, on the RTX 3090 PC and on a Strix Halo box.
+
+You run two things: the model server (llama-server), and then the test. Each model takes about 30 to 90 minutes.
+
+## What you need first
+
+- **Node.js 22 LTS** from https://nodejs.org (the big green button). Check: open a terminal and type `node --version`.
+- **Git** from https://git-scm.com. Check: `git --version`.
+- **This repository** on the computer: `git clone https://github.com/Lobstack-ai/app.git` (or download the zip from GitHub and unzip it).
+- About 25 GB free for one model on the 3090, 70 GB on the Strix Halo.
+
+The first test run installs the app's packages by itself (a few minutes, needs internet once).
+
+## Windows PC with the RTX 3090 (24 GB)
+
+1. **Get llama.cpp.** Go to https://github.com/ggml-org/llama.cpp/releases, open the newest release, and download two files:
+   `llama-<version>-bin-win-cuda-12.4-x64.zip` and `cudart-llama-bin-win-cuda-12.4-x64.zip` (the newest CUDA version listed is fine; take the same version for both).
+   Make a folder `C:\LobstackEval\llama` and unzip both into it.
+2. **Get the models** into `C:\LobstackEval\models` (each is one file, about 20 GB):
+   - Qwen: https://huggingface.co/unsloth/Qwen3.8-27B-GGUF, file **`Qwen3.8-27B-UD-Q5_K_M.gguf`** (19.9 GB).
+   - Nemotron: https://huggingface.co/unsloth/Nemotron-3-Nano-30B-A3B-GGUF, file **`Nemotron-3-Nano-30B-A3B-IQ4_XS.gguf`** (18.2 GB).
+   Click the file name, then the download button.
+3. **Open PowerShell** (Start menu, type PowerShell) and go to the llama folder:
+   ```powershell
+   cd C:\LobstackEval\llama
+   ```
+4. **Start the model server** with one model. It keeps running in this window; leave it open.
+   ```powershell
+   .\llama-server.exe -m C:\LobstackEval\models\Qwen3.8-27B-UD-Q5_K_M.gguf --jinja -c 32768 -ngl 99 --port 8080
+   ```
+   Wait until it says `server is listening on http://127.0.0.1:8080`. If it says "out of memory", use the smaller file `Qwen3.8-27B-UD-Q4_K_XL.gguf` (17.7 GB) instead.
+5. **Run the test** in a second PowerShell window, from the repository folder:
+   ```powershell
+   cd C:\path\to\app
+   node scripts/local-eval/run.mjs --base-url http://127.0.0.1:8080/v1 --model qwen3.8-27b
+   ```
+6. **Read the result.** The last lines say, for example, `17 of 20 passed (85%): meets the gate`, and name the report file (`local-eval-report-qwen3.8-27b-<date>.md`) in the repository folder. Send that `.md` file and the `.json` beside it.
+7. **Second model.** In the first window press Ctrl+C, start the server with the other file, and run the test again with its name:
+   ```powershell
+   .\llama-server.exe -m C:\LobstackEval\models\Nemotron-3-Nano-30B-A3B-IQ4_XS.gguf --jinja -c 32768 -ngl 99 --port 8080 --temp 0.6 --top-p 0.95
+   ```
+   ```powershell
+   node scripts/local-eval/run.mjs --base-url http://127.0.0.1:8080/v1 --model nemotron-3-nano-30b
+   ```
+
+## Strix Halo box on Linux (128 GB)
+
+1. **Get llama.cpp.** From https://github.com/ggml-org/llama.cpp/releases download `llama-<version>-bin-ubuntu-vulkan-x64.zip` (Vulkan works on Strix Halo with no extra drivers). Unzip it into `~/lobstack-eval/llama`. You may need `sudo apt install libvulkan1 mesa-vulkan-drivers` once. (ROCm also works if it is already set up; Vulkan is the simpler choice.)
+2. **Get the models** into `~/lobstack-eval/models`. With this much memory, use the larger, more accurate files:
+   - Qwen: https://huggingface.co/unsloth/Qwen3.8-27B-GGUF, file **`Qwen3.8-27B-Q8_0.gguf`** (29.0 GB).
+   - Nemotron: https://huggingface.co/unsloth/Nemotron-3-Nano-30B-A3B-GGUF, file **`Nemotron-3-Nano-30B-A3B-Q8_0.gguf`** (33.6 GB).
+3. **Open a terminal** and go to the llama folder: `cd ~/lobstack-eval/llama` (the program may be in a `build/bin` folder inside it; `cd` there).
+4. **Start the model server**, and leave it running:
+   ```bash
+   ./llama-server -m ~/lobstack-eval/models/Qwen3.8-27B-Q8_0.gguf --jinja -c 65536 -ngl 99 --port 8080
+   ```
+   Wait for `server is listening on http://127.0.0.1:8080`.
+5. **Run the test** in a second terminal, from the repository folder:
+   ```bash
+   cd ~/app
+   node scripts/local-eval/run.mjs --base-url http://127.0.0.1:8080/v1 --model qwen3.8-27b
+   ```
+6. **Read the result**, as in step 6 above.
+7. **Second model**: Ctrl+C the server, start it with `Nemotron-3-Nano-30B-A3B-Q8_0.gguf` (add `--temp 0.6 --top-p 0.95`), and run the test again with `--model nemotron-3-nano-30b`.
+
+## A smaller graphics card (8 to 16 GB)
+
+The same steps work with smaller models; they are a trial, not the gate. On an 8 GB card use a model file of about 5 to 6 GB, for example `Qwen3.5-9B-Q4_K_M.gguf` or `NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf`. Keep `-c 32768`: the app's instructions and tools take about 15,000 tokens before the task starts, so a smaller context fails every task. If the card runs out of memory, add `--cache-type-k q8_0 --cache-type-v q8_0`, or lower `-ngl` (for example `-ngl 30`) to keep part of the model in normal memory.
+
+## If something goes wrong
+
+- **"I can't reach the model server"**: the server window is closed, still loading, or on another port. Start it (step 4) and wait for "server is listening".
+- **A task "ran out of time"**: each task gets 15 minutes. On a slow machine add `--task-timeout 30`.
+- **Only some tasks**: `--tasks 01,08,15` runs just those.
+- **Want to look inside**: `--keep` keeps the working folder and prints where it is.
+
+## What it does, for the curious
+
+- It starts the app's own background service (no window) in a throwaway folder, and sets its engine to "use your own key": OpenAI-compatible, the address above, a dummy key. No app code is changed for this.
+- Each task gets a fresh workspace, an agent on the model, and its starting files as a small git project. Approvals are answered the way each task says (most are approved; two tasks refuse on purpose to check the agent asks first and respects a no).
+- Pass or fail is decided from what is there afterwards: the files, the table rows, the routines, the documents, the approvals asked for. Never from what the agent said it did.
+- It also writes down how many tool calls worked, how fast the model wrote (tokens a second, from llama-server), and how long each task took.
+- The tasks are the JSON files in `tasks/`. `node scripts/local-eval/selftest.mjs` checks the kit itself against a scripted fake model (no GPU needed).
+
+Licences: Qwen3.8-27B is Apache-2.0. Nemotron 3 Nano is under the NVIDIA Nemotron Open Model License; fine to test and to use commercially, and if we ship it we must include its licence and the line "Licensed by NVIDIA Corporation under the NVIDIA Nemotron Model License."

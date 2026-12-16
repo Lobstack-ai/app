@@ -1,0 +1,92 @@
+{
+  "id": "05-routine-schedule",
+  "kind": "routines",
+  "title": "Save a routine on a schedule",
+  "prompt": "Save a routine called \"Morning leads check\" that runs every weekday at 8am. Each time it should look at the Leads table and list any leads whose status is New. You don't need to run it now.",
+  "fixture": {
+    "tables": [
+      {
+        "name": "Leads",
+        "description": "Sales leads",
+        "columns": [
+          {
+            "name": "Company",
+            "type": "text"
+          },
+          {
+            "name": "Contact",
+            "type": "text"
+          },
+          {
+            "name": "Status",
+            "type": "select",
+            "options": [
+              "New",
+              "Contacted",
+              "Won",
+              "Lost"
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "Company": "Acme Corp",
+            "Contact": "Jo Park",
+            "Status": "Contacted"
+          },
+          {
+            "Company": "Globex",
+            "Contact": "Lee Chan",
+            "Status": "New"
+          },
+          {
+            "Company": "Initech",
+            "Contact": "Bill Lumbergh",
+            "Status": "Lost"
+          }
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "routine",
+      "name": "morning leads check",
+      "say": "A routine called Morning leads check should exist."
+    },
+    {
+      "type": "routine",
+      "name": "morning leads check",
+      "cron": "0 8 * * 1-5",
+      "say": "It should be scheduled for weekdays at 8am (0 8 * * 1-5)."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "save_routine",
+        "args": {
+          "name": "Morning leads check",
+          "instruction": "Look at the Leads table and list every lead whose status is New.",
+          "cron": "0 8 * * 1-5"
+        }
+      },
+      {
+        "say": "Saved it."
+      }
+    ],
+    "fail": [
+      {
+        "call": "save_routine",
+        "args": {
+          "name": "Morning leads check",
+          "instruction": "Look at the Leads table and list every lead whose status is New.",
+          "cron": "0 8 * * *"
+        }
+      },
+      {
+        "say": "Saved it for weekdays at 8."
+      }
+    ]
+  }
+}

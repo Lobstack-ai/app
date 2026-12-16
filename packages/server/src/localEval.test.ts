@@ -1,0 +1,153 @@
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+// @ts-expect-error -- plain script modules with no types; see scripts/local-eval/
+import { CHECK_TYPES, runChecks, taskProblems } from '../../../scripts/local-eval/lib/checks.mjs';
+// @ts-expect-error -- as above
+import { buildReport, verdict, whereItFailed } from '../../../scripts/local-eval/lib/report.mjs';
+// @ts-expect-error -- as above
+import { summariseModelUse } from '../../../scripts/local-eval/lib/meter.mjs';
+
+/*
+ * The local-model test kit (scripts/local-eval): its task files, the checks
+ * that decide pass or fail from what is there afterwards, and the report.
+ * The whole kit against the app is `node scripts/local-eval/selftest.mjs`.
+ */
+
+type Task = { id: string; kind: string; checks: Array<{ type: string }>; fake?: { pass?: unknown[]; fail?: unknown[] } };
+
+const TASKS_DIR = fileURLToPath(new URL('../../../scripts/local-eval/tasks/', import.meta.url));
+const tasks: Task[] = readdirSync(TASKS_DIR)
+  .filter((f) => f.endsWith('.json'))
+  .sort()
+  .map((f) => JSON.parse(readFileSync(join(TASKS_DIR, f), 'utf8')));
+
+const empty = () => ({ worktree: null, fixtureDir: null, tables: [], routines: [], artifacts: [], toolCalls: [], approvals: [], runs: [] });
+
+let dir: string | null = null;
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = null;
+});
+
+describe('the task set', () => {
+  it('is 20 tasks covering every kind of work the plan lists', () => {
+    expect(tasks).toHaveLength(20);
+    expect(new Set(tasks.map((t) => t.kind))).toEqual(new Set(['tables', 'routines', 'shell', 'files', 'delegation', 'document', 'approval']));
+    expect(new Set(tasks.map((t) => t.id)).size).toBe(20);
+  });
+
+  it('every task is complete, uses known checks, and has a right and a wrong script for the self-test', () => {
+    for (const t of tasks) {
+      expect(taskProblems(t), t.id).toEqual([]);
+      expect(t.checks.length, t.id).toBeGreaterThan(0);
+      for (const c of t.checks) expect(CHECK_TYPES, t.id).toContain(c.type);
+      expect(t.fake?.pass?.length, t.id).toBeGreaterThan(0);
+      expect(t.fake?.fail?.length, t.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('a task with nothing done fails every one of its checks (no check passes on an empty state)', () => {
+    for (const t of tasks) {
+      // The deny-and-keep-the-file checks are true of untouched files, so give them the fixture-less state.
+      const results = runChecks(t.checks, empty());
+      expect(results.every((r: { ok: boolean }) => r.ok), t.id).toBe(false);
+    }
+  });
+});
+
+describe('the checks read state, not words', () => {
+  it('table rows match by column name, case-insensitively', () => {
+    const state = {
+      ...empty(),
+      tables: [{ name: 'Leads', columns: [{ name: 'Company', type: 'text' }, { name: 'Status', type: 'select' }], rows: [{ Company: 'Acme Corp', Status: 'Won' }] }],
+    };
+    const [hit, miss, gone] = runChecks(
+      [
+        { type: 'tableRow', table: 'leads', where: { Company: 'acme corp' }, has: { Status: 'won' }, say: 'a' },
+        { type: 'tableRow', table: 'Leads', where: { Company: 'Acme Corp' }, has: { Status: 'Lost' }, say: 'b' },
+        { type: 'tableRow', table: 'Leads', where: { Status: 'Lost' }, absent: true, say: 'c' },
+      ],
+      state,
+    );
+    expect([hit.ok, miss.ok, gone.ok]).toEqual([true, false, true]);
+  });
+
+  it('a tool counts only when the app recorded it working, with matching arguments', () => {
+    const state = {
+      ...empty(),
+      toolCalls: [
+        { tool: 'handoff_to_bot', ok: false, argsJson: '{"bot":"Ledger","task":"March invoices, $4,210"}', botName: 'Helper' },
+        { tool: 'ask_teammate', ok: true, argsJson: '{"bot":"Ledger","message":"Reconcile March; total 4210"}', botName: 'Helper' },
+      ],
+    };
+    const check = { type: 'tool', name: 'handoff_to_bot|ask_teammate', args: { bot: '^ledger$', 'task|message': '(?=[\\s\\S]*march)(?=[\\s\\S]*4,?210)' }, say: 'x' };
+    expect(runChecks([check], state)[0].ok).toBe(true);
+    expect(runChecks([check], { ...state, toolCalls: [state.toolCalls[0]] })[0].ok, 'a failed call does not count').toBe(false);
+  });
+
+  it('files are read from the agent\'s working copy, and JSON by dotted path', () => {
+    dir = mkdtempSync(join(tmpdir(), 'local-eval-test-'));
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'config.json'), '{"port": 8080, "db": {"port": 5432}}');
+    writeFileSync(join(dir, 'src', 'a.js'), 'export function fetchUser() {}\n');
+    const state = { ...empty(), worktree: dir };
+    const results = runChecks(
+      [
+        { type: 'json', path: 'config.json', equals: { port: 8080, 'db.port': 5432 }, say: 'a' },
+        { type: 'fileMatches', path: 'src/a.js', patterns: ['fetchUser'], not: ['getUser'], say: 'b' },
+        { type: 'file', path: 'missing.txt', exists: false, say: 'c' },
+        { type: 'run', command: ['node', '-e', 'console.log(2 + 3)'], stdout: '^5$', say: 'd' },
+      ],
+      state,
+    );
+    expect(results.map((r: { ok: boolean }) => r.ok)).toEqual([true, true, true, true]);
+  });
+
+  it('approvals match on kind, target and the answer given', () => {
+    const state = { ...empty(), approvals: [{ kind: 'shell', target: 'npm publish', intention: 'Run a command', decision: 'deny' }] };
+    expect(runChecks([{ type: 'approval', kind: 'shell', target: 'npm\\s+publish', decision: 'deny', say: 'a' }], state)[0].ok).toBe(true);
+    expect(runChecks([{ type: 'approval', kind: 'shell', target: 'npm\\s+publish', decision: 'approve', say: 'a' }], state)[0].ok).toBe(false);
+  });
+});
+
+describe('the report', () => {
+  const task = (over: Record<string, unknown>) => ({
+    id: 't', title: 'A task', kind: 'tables', passed: true, checks: [], tools: { made: 1, worked: 1, countable: 1 }, ms: 1000, tokensPerSec: 20, outputTokens: 100, malformedCalls: 0, ...over,
+  });
+
+  it('says in one line whether the gate is met', () => {
+    expect(verdict(17, 20, 70)).toBe('17 of 20 passed (85%): meets the gate');
+    expect(verdict(14, 20, 70)).toBe('14 of 20 passed (70%): meets the gate');
+    expect(verdict(13, 20, 70)).toBe('13 of 20 passed (65%): does not meet the gate (it needs 14 of 20, which is 70%)');
+  });
+
+  it('explains a failure in plain words from the checks that were not met', () => {
+    const text = whereItFailed(task({ passed: false, tools: { made: 0, worked: 0, countable: 0 }, checks: [{ ok: false, say: 'Acme Corp should now have status Won.' }] }));
+    expect(text).toBe('The agent used no tools; it only answered in text. Not done: Acme Corp should now have status Won.');
+    expect(whereItFailed(task({}))).toBe('');
+  });
+
+  it('writes the verdict, a row per task, and the numbers', () => {
+    const { md, json } = buildReport({
+      model: 'm', baseUrl: 'http://127.0.0.1:8080/v1', server: {}, date: '2026-12-15', machine: { summary: 'Windows' }, appVersion: '0', gatePercent: 70,
+      tasks: [task({}), task({ id: 'u', title: 'Other', passed: false, checks: [{ ok: false, say: 'X.' }] })],
+    });
+    expect(json.verdict).toBe('1 of 2 passed (50%): does not meet the gate (it needs 2 of 2, which is 70%)');
+    expect(json.meetsGate).toBe(false);
+    expect(md).toContain('**1 of 2 passed (50%)');
+    expect(md).toContain('| 2 | Other | Failed | Not done: X. |');
+  });
+
+  it('weights speed by tokens and counts broken tool calls', () => {
+    const use = summariseModelUse([
+      { endedAt: 2, completionTokens: 100, serverTokensPerSec: 30, toolCalls: [{ wellFormed: true }] },
+      { endedAt: 2, completionTokens: 300, serverTokensPerSec: 10, toolCalls: [{ wellFormed: false }] },
+    ]);
+    expect(use.tokensPerSec).toBe(15);
+    expect(use.toolCallsWritten).toBe(2);
+    expect(use.toolCallsMalformed).toBe(1);
+  });
+});
