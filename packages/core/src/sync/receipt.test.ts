@@ -138,6 +138,15 @@ describe('the link', () => {
     expect(receiptKeyFromFragment(url.hash)).toBe(sealed.key);
   });
 
+  it('trims any number of trailing slashes from the base, in linear time', async () => {
+    const sealed = await sealReceipt(sampleSnapshot(), WS);
+    const base = 'https://lobstack.ai' + '/'.repeat(50_000);
+    const started = Date.now();
+    const link = receiptLink(base, 'AbCdEfGhIjKlMnOpQrStUv', sealed.key);
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(link).toBe(`https://lobstack.ai/r/AbCdEfGhIjKlMnOpQrStUv#k=${sealed.key}`);
+  });
+
   it('reads no key from a fragment without one', () => {
     expect(receiptKeyFromFragment('')).toBeNull();
     expect(receiptKeyFromFragment('#k=')).toBeNull();

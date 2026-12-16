@@ -312,7 +312,9 @@ export interface ReceiptShareView {
 export function receiptLink(base: string, id: string, key: string): string {
   if (!RECEIPT_ID_RE.test(id)) throw new ReceiptError('bad_input', 'Not a receipt id.');
   if (!isSyncSecret(key)) throw new ReceiptError('bad_key', 'Not a receipt key.');
-  return `${base.replace(/\/+$/, '')}/r/${id}#k=${key}`;
+  let end = base.length;
+  while (end > 0 && base.charCodeAt(end - 1) === 47 /* '/' */) end--;
+  return `${base.slice(0, end)}/r/${id}#k=${key}`;
 }
 
 /** The key in a link's fragment (`#k=<key>`, with or without the `#`), or null. */
