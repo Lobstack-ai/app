@@ -432,7 +432,12 @@ function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove 
   }
 }
 
-const NO_NEX_SHARE = new NexShareService({ file: null, gateway: async () => null, checkEveryMs: null });
+const NO_NEX_SHARE = new NexShareService({ file: null, gateway: async () => null, catalogue: async () => [], checkEveryMs: null });
+
+/** Help make Lobstack cheaper is the owner's to change: on a shared server a teammate (an admin too) cannot opt everyone in. */
+function requireOwner(deps: RpcDeps, message: string): void {
+  if (deps.caller && deps.caller.kind !== 'owner') throw new ProtocolError(ErrorCodes.FORBIDDEN, message);
+}
 
 /** The daemon's, or one that is off with nowhere to send (tests). */
 function nexShareFor(deps: RpcDeps): NexShareService {
@@ -3289,12 +3294,12 @@ export const handlers: HandlerMap = {
   'nexShare.get': (_p, deps) => nexShareFor(deps).view(),
 
   'nexShare.set': (p, deps) => {
-    requireAdmin(deps, 'Only the owner can change what this computer shares.');
+    requireOwner(deps, 'Only the owner of this computer can change what it shares.');
     return nexShareFor(deps).setOn(p?.on === true);
   },
 
   'nexShare.delete': (_p, deps) => {
-    requireAdmin(deps, 'Only the owner can change what this computer shares.');
+    requireOwner(deps, 'Only the owner of this computer can change what it shares.');
     return nexShareFor(deps).deleteShared();
   },
 

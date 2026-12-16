@@ -584,6 +584,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       );
       return apiKey ? { apiKey, baseUrl: base || DEFAULT_LOBSTACK_BASE_URL } : null;
     },
+    // The Gateway's own catalogue, as the Lobstack engine lists it: a model outside it is sent as "other".
+    catalogue: async () => (await runtime.models()).filter((m) => !m.outsideAgent).map((m) => m.id),
+    // On a server several people use, only the owner's own runs count.
+    owner: () => ({ name: people.ownerName, shared: people.list().length > 0 }),
   });
   nexShare.start();
 

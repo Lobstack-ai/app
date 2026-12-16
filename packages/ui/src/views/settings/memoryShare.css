@@ -150,9 +150,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.mshare__table td.mshare__models {
+.mshare__table td:nth-child(4) {
   white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .mshare__actions {

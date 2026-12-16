@@ -7,7 +7,7 @@ import { Store } from '../../state/store.js';
 import { FixtureTransport } from '../../client/fixtures.js';
 import { nexShareFixture, nexShareView } from '../../client/fixtures/nexShare.js';
 import { MemorySection } from './MemorySection.js';
-import { MemoryShareCard, shortDuration, NEVER_SHARED_ITEMS, SHARED_ITEMS, SHARE_FOOT, SHARE_LINE, SHARE_TITLE, waitingLine } from './MemoryShare.js';
+import { MemoryShareCard, shortDuration, SHARE_HOW, NEVER_SHARED_ITEMS, SHARED_ITEMS, SHARE_FOOT, SHARE_LINE, SHARE_TITLE, waitingLine } from './MemoryShare.js';
 
 /*
  * Settings › Memory › Help make Lobstack cheaper (approved design,
@@ -49,6 +49,9 @@ describe('the card', () => {
     expect(html).toContain(SHARE_FOOT);
     expect(html).toContain('Only runs on Lobstack count, never Claude, Codex or Copilot.');
     expect(html).toContain('See what was shared');
+    expect(html).toContain('Not stored with your account; sent as weekly totals');
+    expect(html).toContain(SHARE_HOW);
+    expect(html).not.toMatch(/can.t be (tied|matched)|cannot be (tied|matched)/);
     expect(html).toMatch(/role="switch" aria-checked="false"/);
   });
 
@@ -75,9 +78,9 @@ describe('the card', () => {
     const now = Date.parse('2026-12-15T10:00:00Z');
     expect(waitingLine(OFF)).toBeNull();
     expect(waitingLine({ on: true, signedIn: false, waiting: 2, nextSendAt: null })).toMatch(/^Log in to Lobstack/);
-    expect(waitingLine({ on: true, signedIn: true, waiting: 0, nextSendAt: null })).toMatch(/^Nothing waiting/);
-    expect(waitingLine({ on: true, signedIn: true, waiting: 2, nextSendAt: '2026-12-15T19:00:00Z' }, now)).toBe('2 runs waiting, sent in about 9 hours, or when you quit.');
-    expect(waitingLine({ on: true, signedIn: true, waiting: 1, nextSendAt: '2026-12-15T09:00:00Z' }, now)).toBe('1 run waiting, sent next.');
+    expect(waitingLine({ on: true, signedIn: true, waiting: 0, nextSendAt: null })).toMatch(/^Nothing counted yet/);
+    expect(waitingLine({ on: true, signedIn: true, waiting: 5, nextSendAt: '2026-12-19T10:00:00Z' }, now)).toBe('5 runs counted, sent as weekly totals in about 4 days.');
+    expect(waitingLine({ on: true, signedIn: true, waiting: 1, nextSendAt: '2026-12-15T09:00:00Z' }, now)).toBe('1 run counted, sent as weekly totals next.');
   });
 });
 
@@ -90,22 +93,23 @@ describe('see what was shared', () => {
     expect(html).not.toContain('Stop and delete what was shared');
   });
 
-  it('lists every row that went, every field in words, and offers Stop and delete', async () => {
+  it('lists every weekly total that went, every field in words, and offers Stop and delete', async () => {
     const full = { ...ON, shared: [...demoRows()].reverse() };
     const html = unescape(await render(<MemoryShareCard view={full} open onToggle={noop} onDelete={noDelete} />));
     expect(html).toContain('Hide what was shared');
-    for (const h of ['Day', 'Kind of job', 'Models', 'Tokens', 'Cost', 'Outcome', 'Time', 'Steps']) expect(html).toContain(`>${h}</th>`);
+    for (const h of ['Week of', 'Kind of job', 'Model', 'Outcome', 'Runs', 'Cost', 'Tokens', 'Time']) expect(html).toContain(`>${h}</th>`);
+    expect(html).toMatch(/<td>[A-Z][a-z]{2} \d+<\/td>/);
     expect(html).toContain('Spreadsheet');
     expect(html).toContain('claude-sonnet-5');
-    expect(html).toContain('$0.0420');
-    expect(html).toContain('are rounded before they go');
-    expect(html).toContain('Approved');
+    expect(html).toContain('Other model');
+    expect(html).toContain('$0.05–0.1');
+    expect(html).toContain('>$0.05</td>');
+    expect(html).toContain('5k–20k');
+    expect(html).toContain('50s–3m');
     expect(html).toContain('Undone');
-    expect(html).toContain('>1m</td>');
-    expect(html).toContain('>18s</td>');
     expect((html.match(/<tr>/g) ?? []).length).toBe(full.shared.length + 1);
     expect(html).toContain('Stop and delete what was shared');
-    expect(html).toContain('a random id for this computer, replaced every month');
+    expect(html).toContain('Each weekly batch went under a new random id. They are not stored with your account.');
   });
 
   it('asks before it deletes', async () => {

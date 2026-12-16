@@ -20,20 +20,22 @@ import './memoryShare.css';
 export const SHARE_TITLE = 'Help make Lobstack cheaper';
 export const SHARE_LINE =
   'Share what kind of job each run was, which model did it, what it cost and whether you approved it. Lobstack uses this to run more jobs on cheaper models.';
-export const SHARED_ITEMS = ['Kind of job (for example "spreadsheet")', 'Model, and rounded cost and size', 'Approved, turned down or undone'];
+export const SHARED_ITEMS = ['Kind of job (for example "spreadsheet")', 'Model, and typical cost, size and time', 'Approved, turned down or undone'];
 export const NEVER_SHARED_ITEMS = ['Your messages', 'Your files and documents', 'Names, emails and keys'];
 export const SHARE_FOOT = 'Off unless you turn it on. Only runs on Lobstack count, never Claude, Codex or Copilot.';
+/** Said plainly (security review, H1): what protects the rows is that they are totals and are not kept with the account. */
+export const SHARE_HOW = 'Not stored with your account; sent as weekly totals, with every number rounded.';
 
 /** The line under the list: what is waiting, and when it goes. */
 export function waitingLine(v: Pick<NexShareView, 'on' | 'signedIn' | 'waiting' | 'nextSendAt'>, now = Date.now()): string | null {
   if (!v.on) return null;
   if (!v.signedIn) return 'Log in to Lobstack to share. Nothing is sent until you do.';
-  if (!v.waiting) return 'Nothing waiting. Runs on Lobstack are added as they finish.';
-  const n = `${v.waiting} ${v.waiting === 1 ? 'run' : 'runs'}`;
+  if (!v.waiting) return 'Nothing counted yet. Runs on Lobstack are counted as they finish.';
+  const n = `${v.waiting} ${v.waiting === 1 ? 'run' : 'runs'} counted`;
   const at = v.nextSendAt ? Date.parse(v.nextSendAt) : Number.NaN;
-  if (!Number.isFinite(at) || at <= now) return `${n} waiting, sent next.`;
-  const hours = Math.max(1, Math.round((at - now) / 3_600_000));
-  return `${n} waiting, sent in about ${hours} ${hours === 1 ? 'hour' : 'hours'}, or when you quit.`;
+  if (!Number.isFinite(at) || at <= now) return `${n}, sent as weekly totals next.`;
+  const days = Math.max(1, Math.round((at - now) / 86_400_000));
+  return `${n}, sent as weekly totals in about ${days} ${days === 1 ? 'day' : 'days'}.`;
 }
 
 /** "18s", "3m", "1h 5m": short, so the whole row fits. */
@@ -144,6 +146,7 @@ export function MemoryShareCard({
             {open ? 'Hide what was shared' : 'See what was shared'}
           </button>
         </p>
+        <p className="mshare__foot mshare__foot--status">{SHARE_HOW}</p>
         {waiting ? <p className="mshare__foot mshare__foot--status">{waiting}</p> : null}
 
         {open ? (
@@ -197,7 +200,21 @@ function ShareList({ title, items }: { title: string; items: string[] }): JSX.El
   );
 }
 
-/** Exactly what went, newest first: one line per run, every field it carried. */
+/** "Dec 14": the Monday a week starts on. */
+function weekWords(week: string): string {
+  const [y, w] = week.split('-W').map(Number) as [number, number];
+  const jan4 = Date.UTC(y, 0, 4);
+  const monday = jan4 - ((new Date(jan4).getUTCDay() || 7) - 1) * 86_400_000 + (w - 1) * 7 * 86_400_000;
+  const d = new Date(monday);
+  return Number.isNaN(d.getTime()) ? week : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+/** "5k–20k": a typical run and a long one (9 in 10 are at most it). One value when they are the same. */
+const range = (a: string, b: string): string => (a === b || `$${b}` === a ? a : `${a}–${b}`);
+
+const tokenWords = (n: number): string => (n >= 1000 ? `${n / 1000}k` : String(n));
+
+/** Exactly what went, newest first: one line per weekly total, every field it carried. */
 export function SharedRows({ rows }: { rows: NexSharedRow[] }): JSX.Element {
   if (!rows.length) return <p className="mshare__empty">Nothing has been shared from this computer.</p>;
   return (
@@ -206,44 +223,49 @@ export function SharedRows({ rows }: { rows: NexSharedRow[] }): JSX.Element {
         <caption className="sr-only">What was shared, newest first</caption>
         <thead>
           <tr>
-            <th scope="col">Day</th>
+            <th scope="col">Week of</th>
             <th scope="col">Kind of job</th>
-            <th scope="col">Models</th>
+            <th scope="col">Model</th>
+            <th scope="col">Outcome</th>
             <th scope="col" className="is-num">
-              Tokens
+              Runs
             </th>
             <th scope="col" className="is-num">
               Cost
             </th>
-            <th scope="col">Outcome</th>
             <th scope="col" className="is-num">
-              Time
+              Tokens
             </th>
             <th scope="col" className="is-num">
-              Steps
+              Time
             </th>
           </tr>
         </thead>
         <tbody>
           {rows.map(({ row }) => (
             <tr key={row.rowId}>
-              <td>{dayWords(row.day)}</td>
+              <td>{weekWords(row.week)}</td>
               <td>{NEX_JOB_WORDS[row.jobType]}</td>
-              <td className="mshare__models">{row.models.join(', ')}</td>
-              <td className="is-num" title={`${row.tokensIn} in, ${row.tokensOut} out, ${row.tokensCached} cached`}>
-                {(row.tokensIn + row.tokensOut).toLocaleString()}
-              </td>
-              <td className="is-num">{nexCostWords(row.costMicroUsd)}</td>
+              <td className="mshare__model">{row.model === 'other' ? 'Other model' : row.model}</td>
               <td>{NEX_OUTCOME_WORDS[row.outcome]}</td>
-              <td className="is-num">{shortDuration(row.durationMs)}</td>
-              <td className="is-num">{row.steps}</td>
+              <td className="is-num">{row.runs}</td>
+              <td className="is-num" title="Typical run, and 9 in 10 runs cost at most the second">
+                {range(nexCostWords(row.costP50).replace('about ', ''), nexCostWords(row.costP90).replace('about ', '').replace('$', ''))}
+              </td>
+              <td className="is-num">
+                {range(tokenWords(row.tokensP50), tokenWords(row.tokensP90))}
+              </td>
+              <td className="is-num">
+                {range(shortDuration(row.secondsP50 * 1000), shortDuration(row.secondsP90 * 1000))}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="mshare__note">
-        Tokens, cost and time are rounded before they go, so a row cannot be matched to your account. Each row also carried a random id for
-        this computer, replaced every month, and a random id of its own. Nothing else was sent.
+        Each row is one week’s runs of one kind, on one model, with one outcome: how many (rounded), and a typical run and a long one,
+        rounded to 1, 2 or 5 of something. Each weekly batch went under a new random id. They are not stored with your account. Nothing
+        else was sent.
       </p>
     </div>
   );

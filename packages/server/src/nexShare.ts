@@ -1,37 +1,40 @@
 /**
- * "Help make Lobstack cheaper" (core nexShare.ts has the row and its rules):
- * when the person turns it on in Settings › Memory, each finished run on the
- * Lobstack runtime becomes one row, kept on this computer, and sent once a
- * day, or when the app quits, to `POST /api/gateway/v1/runs-feedback`.
+ * "Help make Lobstack cheaper" (core nexShare.ts has the row, the buckets and
+ * the weekly totals): when the computer's OWNER turns it on in Settings ›
+ * Memory, each finished run on the Lobstack runtime is counted here, and once
+ * a week the totals of every week that has ended go to
+ * `POST /api/gateway/v1/runs-feedback`, under a new random install id.
  *
  * WHAT COUNTS
  *
  * A run that ended here (not one synced from another computer), that is not a
- * Dry Run, whose agent runs on the workspace's runtime (not Claude Code,
- * Codex, Copilot or another agent program: `botRuntime` is null), and whose
- * reply came from the Lobstack Gateway (`run.route.engine === 'lobstack'`).
- * GitHub Copilot and your own key have engines of their own, so they never
- * count either. Only while the switch is on: a run that ended while it was
- * off is never kept, even if it is turned on later.
+ * Dry Run, whose agent runs on the workspace's runtime (never Claude Code,
+ * Codex or another agent program: `botRuntime` is null), and whose reply came
+ * from the Lobstack Gateway (`route.engine === 'lobstack'`, so never Copilot or
+ * your own key). On a server several people use, only the owner's own runs:
+ * the owner chose to share, and nobody else did. Only while the switch is on.
  *
  * WHAT IS KEPT, AND WHAT GOES
  *
- * The row is built from the store, by `encodeNexRow`, which refuses anything
- * not on its allow-list. The run's words, its tool names and its title are
- * read here to pick the kind of job (`classifyJob`) and go no further. The
- * run's id is kept on this computer only, beside the row's random id, so an
- * Undo afterwards can send the same row again as "undone"; it is never sent.
+ * Per run, on this computer only: the week, the kind of job (`classifyJob`,
+ * worked out here from the run's own words, which go no further), the model
+ * the Gateway said served it, the outcome, its cost, tokens and time, and the
+ * run's id for an Undo. None of that is sent. When a week has ended and a week
+ * has passed since the last send, its runs become rows (`aggregateNexWeek`):
+ * models outside the Gateway's catalogue become `other`, and every number is
+ * a 1-2-5 bucket. Each batch has a new random install id, written down here
+ * BEFORE it is sent, so "Stop and delete" can always name it.
  *
  * Sent with the Lobstack key the app already holds, and nothing else: no
- * device headers, no cookie, no account or device id. The site keeps the rows
- * under the random install id alone, which changes every month.
+ * device headers, no account or device id. The site checks the key and keeps
+ * nothing about it (lobstack.ai src/lib/gateway/runsFeedback.ts).
  *
  * TURNING IT OFF
  *
- * Stops it at once: a send on its way is aborted, the rows still waiting are
- * thrown away, and nothing more is kept. What already went stays listed
- * under "See what was shared" until the person deletes it there ("Stop and
- * delete what was shared"), which asks the site to delete every row of every
+ * Stops it at once: a send on its way is aborted and the runs still waiting
+ * are thrown away. There is no standing install id to reset: each batch makes
+ * its own. What went stays listed under "See what was shared" until the
+ * person deletes it there, which asks the site to delete the rows of every
  * install id this computer has sent under, then forgets the local copy.
  *
  * `<dataDir>/nex-share.json` holds all of it. A preference of this computer,
@@ -41,20 +44,24 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import {
+  NEX_JOB_TYPES,
   NEX_MAX_BATCH,
-  NEX_MAX_MODELS,
-  NEX_ROW_VERSION,
+  NEX_OUTCOMES,
   NexRowError,
+  aggregateNexWeek,
   botRuntime,
   classifyJob,
   encodeNexBatch,
   encodeNexRow,
-  isNexModelId,
+  isoWeek,
+  nexGroupKey,
+  nexModel,
   type Approval,
   type NexOutcome,
-  type NexRunRow,
+  type NexRunSample,
   type NexShareView,
   type NexSharedRow,
+  type NexWeekRow,
   type Run,
 } from '@harness/core';
 import type { Store as WorkspaceStore } from '@harness/store';
@@ -63,35 +70,32 @@ import { isFromSync } from './bus.js';
 import { log } from './logger.js';
 
 export const NEX_FEEDBACK_PATH = '/api/gateway/v1/runs-feedback';
-/** Sent once a day. */
-export const SEND_EVERY_MS = 24 * 60 * 60 * 1000;
+/** Sent at most once a week. */
+export const SEND_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
 /** How often the clock is looked at. */
-const CHECK_EVERY_MS = 15 * 60 * 1000;
-/** What waits, at most; the oldest goes first past it. */
-const MAX_WAITING = 2000;
+const CHECK_EVERY_MS = 60 * 60 * 1000;
+/** Runs waiting, at most; the oldest goes first past it. */
+const MAX_WAITING = 5000;
 /** What "See what was shared" keeps, at most. */
 const MAX_SHARED = 2000;
-/** Runs remembered for an Undo. */
-const MAX_BY_RUN = 1000;
+/** Install ids asked for in one delete. */
+const DELETE_CHUNK = 100;
 
 interface State {
   on: boolean;
-  /** This month's id, and the month it is for (`YYYY-MM`, UTC). */
-  install: { id: string; month: string } | null;
-  /** Every install id a row has gone under, so a delete reaches them all. */
+  /** Every install id a batch has gone (or set out) under, so a delete reaches them all. */
   sentIds: string[];
-  waiting: NexRunRow[];
+  /** Runs counted and not yet sent. On this computer only. */
+  waiting: NexRunSample[];
   shared: NexSharedRow[];
-  /** run id -> row id. On this computer only: the run id is never sent. */
-  byRun: Array<[string, string]>;
   lastSentAt: string | null;
-  /** The last time the site refused a send: the next try is a day after. */
+  /** The last time the site refused a send: the next try is a week after. */
   lastTriedAt: string | null;
-  /** When it was turned on: the first day counts from here. */
+  /** When it was turned on. */
   onSince: string | null;
 }
 
-const EMPTY: State = { on: false, install: null, sentIds: [], waiting: [], shared: [], byRun: [], lastSentAt: null, lastTriedAt: null, onSince: null };
+const EMPTY: State = { on: false, sentIds: [], waiting: [], shared: [], lastSentAt: null, lastTriedAt: null, onSince: null };
 
 export interface NexGateway {
   baseUrl: string;
@@ -103,6 +107,13 @@ export interface NexShareOptions {
   file: string | null;
   /** The Lobstack sign-in, read at each send; null when signed out. */
   gateway: () => Promise<NexGateway | null>;
+  /** The Gateway's model catalogue, read at each send. A model not in it is sent as `other`. */
+  catalogue: () => Promise<readonly string[]>;
+  /**
+   * Who owns this computer, and whether others use it. On a shared server
+   * only the owner's own runs count. Absent: one person, every run theirs.
+   */
+  owner?: () => { name: string; shared: boolean };
   fetch?: typeof fetch;
   now?: () => Date;
   /** For the tests: no timer. */
@@ -110,43 +121,38 @@ export interface NexShareOptions {
   timeoutMs?: number;
 }
 
-function randomId(): string {
-  return randomBytes(16).toString('hex');
-}
+const randomId = (): string => randomBytes(16).toString('hex');
 
-function monthOf(d: Date): string {
-  return d.toISOString().slice(0, 7);
+function isSample(v: unknown): v is NexRunSample {
+  const s = v as NexRunSample;
+  return (
+    !!s &&
+    typeof s.runId === 'string' &&
+    typeof s.week === 'string' &&
+    (NEX_JOB_TYPES as readonly string[]).includes(s.jobType) &&
+    typeof s.model === 'string' &&
+    (NEX_OUTCOMES as readonly string[]).includes(s.outcome) &&
+    [s.costMicroUsd, s.tokens, s.durationMs].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)
+  );
 }
 
 function readState(file: string | null): State {
   if (!file) return structuredClone(EMPTY);
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<State>;
-    const rows = (v: unknown): NexRunRow[] =>
-      Array.isArray(v)
-        ? v.flatMap((r) => {
-            try {
-              return [encodeNexRow(r)];
-            } catch {
-              return [];
-            }
-          })
-        : [];
     return {
       on: raw.on === true,
-      install: raw.install && typeof raw.install.id === 'string' && typeof raw.install.month === 'string' ? raw.install : null,
       sentIds: Array.isArray(raw.sentIds) ? raw.sentIds.filter((s): s is string => typeof s === 'string') : [],
-      waiting: rows(raw.waiting),
+      waiting: Array.isArray(raw.waiting) ? raw.waiting.filter(isSample) : [],
       shared: Array.isArray(raw.shared)
         ? raw.shared.flatMap((s) => {
             try {
               return [{ row: encodeNexRow((s as NexSharedRow).row), sentAt: String((s as NexSharedRow).sentAt) }];
             } catch {
-              return [];
+              return []; // a row from before weekly totals, or not a row
             }
           })
         : [],
-      byRun: Array.isArray(raw.byRun) ? raw.byRun.filter((p): p is [string, string] => Array.isArray(p) && p.length === 2) : [],
       lastSentAt: typeof raw.lastSentAt === 'string' ? raw.lastSentAt : null,
       lastTriedAt: typeof raw.lastTriedAt === 'string' ? raw.lastTriedAt : null,
       onSince: typeof raw.onSince === 'string' ? raw.onSince : null,
@@ -169,11 +175,12 @@ export function nexOutcome(approvals: readonly Pick<Approval, 'state' | 'decided
 }
 
 /** Whether this run is one that counts (see WHAT COUNTS above). */
-export function countsForNex(run: Run, store: Pick<WorkspaceStore, 'bots'>): boolean {
+export function countsForNex(run: Run, store: Pick<WorkspaceStore, 'bots'>, owner?: { name: string; shared: boolean }): boolean {
   if (!run.endedAt || run.dryRun) return false;
   if (run.route?.engine !== 'lobstack') return false;
   const bot = store.bots.get(run.botId);
   if (!bot || botRuntime(bot) !== null) return false;
+  if (owner?.shared && (run.startedBy ?? null) !== owner.name) return false;
   return true;
 }
 
@@ -194,11 +201,11 @@ export class NexShareService {
     this.#timer.unref?.();
   }
 
-  /** On quit: whatever is waiting goes now, if it is on. */
+  /** On quit: the weekly send, if it is due. Never more than once a week. */
   async stop(): Promise<void> {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
-    if (this.#s.on && this.#s.waiting.length) await this.send().catch(() => undefined);
+    await this.maybeSend().catch(() => undefined);
   }
 
   #now(): Date {
@@ -207,15 +214,11 @@ export class NexShareService {
 
   async view(): Promise<NexShareView> {
     const g = await this.opts.gateway().catch(() => null);
-    return this.#view(Boolean(g?.apiKey));
-  }
-
-  #view(signedIn: boolean): NexShareView {
     const s = this.#s;
     const next = s.on && s.waiting.length ? this.#nextSendAt() : null;
     return {
       on: s.on,
-      signedIn,
+      signedIn: Boolean(g?.apiKey),
       waiting: s.on ? s.waiting.length : 0,
       shared: [...s.shared].reverse(),
       lastSentAt: s.lastSentAt,
@@ -223,10 +226,20 @@ export class NexShareService {
     };
   }
 
+  /** A week after the last send or refusal, and never before the oldest waiting week has ended. */
   #nextSendAt(): number {
     const at = (v: string | null): number => (v ? Date.parse(v) : Number.NaN);
-    const from = Math.max(...[at(this.#s.lastSentAt), at(this.#s.lastTriedAt), at(this.#s.onSince)].filter(Number.isFinite));
-    return (Number.isFinite(from) ? from : this.#now().getTime()) + SEND_EVERY_MS;
+    const last = Math.max(...[at(this.#s.lastSentAt), at(this.#s.lastTriedAt)].filter(Number.isFinite));
+    const byClock = Number.isFinite(last) ? last + SEND_EVERY_MS : 0;
+    return Math.max(byClock, this.#weekEnds(this.#s.waiting[0]?.week ?? isoWeek(this.#now())));
+  }
+
+  /** When an ISO week ends (the next Monday, 00:00 UTC). */
+  #weekEnds(week: string): number {
+    const [y, w] = week.split('-W').map(Number) as [number, number];
+    const jan4 = Date.UTC(y, 0, 4);
+    const mondayW1 = jan4 - (((new Date(jan4).getUTCDay() || 7) - 1) * 86_400_000);
+    return mondayW1 + w * 7 * 86_400_000;
   }
 
   async setOn(on: boolean): Promise<NexShareView> {
@@ -245,7 +258,6 @@ export class NexShareService {
     this.#s.on = false;
     this.#s.onSince = null;
     this.#s.waiting = [];
-    this.#s.byRun = [];
     this.#abort?.abort();
   }
 
@@ -254,14 +266,14 @@ export class NexShareService {
     this.#turnOff();
     this.#save();
     await this.#sending?.catch(() => undefined);
-    const ids = [...new Set([...this.#s.sentIds, ...this.#s.shared.map((r) => r.row.installId)])];
+    const ids = [...new Set(this.#s.sentIds)];
     let deleted = true;
     if (ids.length) {
       const g = await this.opts.gateway().catch(() => null);
       if (!g?.apiKey) deleted = false;
       else {
-        for (const id of ids) {
-          if (!(await this.#deleteOne(g, id))) deleted = false;
+        for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
+          if (!(await this.#deleteSome(g, ids.slice(i, i + DELETE_CHUNK)))) deleted = false;
         }
       }
     }
@@ -270,18 +282,18 @@ export class NexShareService {
       this.#s.sentIds = [];
       this.#s.lastSentAt = null;
       this.#s.lastTriedAt = null;
-      // A fresh id from here: nothing new can be tied to what was deleted.
-      this.#s.install = null;
       this.#save();
     }
     return { ...(await this.view()), deleted };
   }
 
-  async #deleteOne(g: NexGateway, installId: string): Promise<boolean> {
+  async #deleteSome(g: NexGateway, installIds: string[]): Promise<boolean> {
     try {
-      const res = await (this.opts.fetch ?? fetch)(`${base(g)}${NEX_FEEDBACK_PATH}?installId=${installId}`, {
+      // In the body, not the address: an address ends up in logs.
+      const res = await (this.opts.fetch ?? fetch)(`${base(g)}${NEX_FEEDBACK_PATH}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${g.apiKey}` },
+        headers: { Authorization: `Bearer ${g.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ installIds }),
         redirect: 'error',
         signal: AbortSignal.timeout(this.opts.timeoutMs ?? 10_000),
       });
@@ -304,88 +316,55 @@ export class NexShareService {
     });
   }
 
-  /** Keep one row for this run, if it counts and is not kept already. */
-  record(run: Run, store: WorkspaceStore): NexRunRow | null {
-    if (!this.#s.on || this.#s.byRun.some(([r]) => r === run.id)) return null;
+  /** Count this run, if it counts and is not counted already. Returns what was kept, for the tests. */
+  record(run: Run, store: WorkspaceStore): NexRunSample | null {
+    if (!this.#s.on || this.#s.waiting.some((s) => s.runId === run.id)) return null;
     try {
-      if (!countsForNex(run, store)) return null;
-      const row = this.#rowFor(run, store);
-      if (!row) return null;
-      this.#s.waiting.push(row);
+      if (!countsForNex(run, store, this.opts.owner?.())) return null;
+      const steps = store.steps.listByRun(run.id);
+      const model = run.route?.model ?? [...steps].reverse().find((s) => s.model)?.model ?? '';
+      if (!model) return null;
+      const sample: NexRunSample = {
+        runId: run.id,
+        week: isoWeek(run.endedAt!),
+        jobType: classifyJob({
+          title: store.threads.get(run.threadId)?.title ?? null,
+          prompt: run.prompt,
+          tools: store.toolCalls.listByRun(run.id).map((c) => `${c.server}/${c.tool}`),
+          stepKinds: steps.map((s) => s.kind),
+        }),
+        model,
+        outcome: nexOutcome(store.approvals.listByRun(run.id)),
+        costMicroUsd: whole(run.costUsd * 1_000_000),
+        tokens: whole(run.tokensIn + run.tokensOut),
+        durationMs: whole(Date.parse(run.endedAt!) - Date.parse(run.startedAt)),
+      };
+      this.#s.waiting.push(sample);
       if (this.#s.waiting.length > MAX_WAITING) this.#s.waiting.splice(0, this.#s.waiting.length - MAX_WAITING);
-      this.#s.byRun.push([run.id, row.rowId]);
-      if (this.#s.byRun.length > MAX_BY_RUN) this.#s.byRun.splice(0, this.#s.byRun.length - MAX_BY_RUN);
       this.#save();
-      return row;
+      return sample;
     } catch (err) {
-      // A row that does not pass the allow-list is not sent, and is not the person's problem.
-      log().warn('nex-share', 'a run was not kept', { field: err instanceof NexRowError ? err.field : 'unknown' });
+      log().warn('nex-share', 'a run was not counted', { field: err instanceof NexRowError ? err.field : 'unknown' });
       return null;
     }
   }
 
-  #installId(): string {
-    const month = monthOf(this.#now());
-    if (!this.#s.install || this.#s.install.month !== month) this.#s.install = { id: randomId(), month };
-    return this.#s.install.id;
-  }
-
-  #rowFor(run: Run, store: WorkspaceStore): NexRunRow | null {
-    const steps = store.steps.listByRun(run.id);
-    const models: string[] = [];
-    for (const s of steps) {
-      const m = s.model?.trim();
-      if (m && isNexModelId(m) && !models.includes(m) && models.length < NEX_MAX_MODELS) models.push(m);
-    }
-    if (!models.length) return null;
-    const calls = store.toolCalls.listByRun(run.id);
-    const jobType = classifyJob({
-      title: store.threads.get(run.threadId)?.title ?? null,
-      prompt: run.prompt,
-      tools: calls.map((c) => `${c.server}/${c.tool}`),
-      stepKinds: steps.map((s) => s.kind),
-    });
-    const ended = run.endedAt!;
-    return encodeNexRow({
-      v: NEX_ROW_VERSION,
-      rowId: randomId(),
-      installId: this.#installId(),
-      day: new Date(ended).toISOString().slice(0, 10),
-      jobType,
-      models,
-      tokensIn: whole(run.tokensIn),
-      tokensOut: whole(run.tokensOut),
-      tokensCached: whole(run.tokensCached),
-      costMicroUsd: whole(run.costUsd * 1_000_000),
-      outcome: nexOutcome(store.approvals.listByRun(run.id)),
-      durationMs: whole(Date.parse(ended) - Date.parse(run.startedAt)),
-      steps: steps.length,
-    } satisfies NexRunRow);
-  }
-
-  /** The run's changes were undone: its row says so, and goes again if it went already. */
+  /** The run's changes were undone before its week went: it counts as undone. After, its week's totals stand. */
   undone(runId: string): void {
-    if (!this.#s.on) return;
-    const rowId = this.#s.byRun.find(([r]) => r === runId)?.[1];
-    if (!rowId) return;
-    const waiting = this.#s.waiting.find((r) => r.rowId === rowId);
-    if (waiting) waiting.outcome = 'undone';
-    else {
-      const sent = this.#s.shared.find((r) => r.row.rowId === rowId);
-      if (!sent || sent.row.outcome === 'undone') return;
-      this.#s.waiting.push({ ...sent.row, outcome: 'undone' });
-    }
+    const s = this.#s.waiting.find((w) => w.runId === runId);
+    if (!s || !this.#s.on) return;
+    s.outcome = 'undone';
     this.#save();
   }
 
-  /** Send it if a day has gone by. Never throws. */
+  /** Send the ended weeks, if a week has passed. Never throws. */
   maybeSend(): Promise<void> {
     if (!this.#s.on || !this.#s.waiting.length) return Promise.resolve();
     if (this.#now().getTime() < this.#nextSendAt()) return Promise.resolve();
     return this.send();
   }
 
-  /** Send what is waiting, now. One at a time; never throws. */
+  /** Send the ended weeks now, whatever the clock says (tests, and `maybeSend`). One at a time; never throws. */
   send(): Promise<void> {
     if (this.#sending) return this.#sending;
     this.#sending = this.#send().finally(() => {
@@ -395,11 +374,26 @@ export class NexShareService {
   }
 
   async #send(): Promise<void> {
-    while (this.#s.on && this.#s.waiting.length) {
-      const g = await this.opts.gateway().catch(() => null);
-      if (!g?.apiKey || !this.#s.on) return;
-      const rows = this.#s.waiting.slice(0, NEX_MAX_BATCH);
-      const body = encodeNexBatch(rows);
+    if (!this.#s.on) return;
+    const thisWeek = isoWeek(this.#now());
+    const due = this.#s.waiting.filter((s) => s.week < thisWeek);
+    if (!due.length) return;
+    const g = await this.opts.gateway().catch(() => null);
+    if (!g?.apiKey || !this.#s.on) return;
+    let catalogue: Set<string>;
+    try {
+      catalogue = new Set(await this.opts.catalogue());
+    } catch {
+      return; // without the catalogue every model would read as other: wait for it
+    }
+    const rows = aggregateNexWeek(due, catalogue, randomId);
+    const sent: NexWeekRow[] = [];
+    for (let i = 0; i < rows.length; i += NEX_MAX_BATCH) {
+      // A new install id for each batch, written down before it leaves (review M1).
+      const installId = randomId();
+      const body = encodeNexBatch({ installId, rows: rows.slice(i, i + NEX_MAX_BATCH) });
+      this.#s.sentIds.push(installId);
+      this.#save();
       const abort = new AbortController();
       this.#abort = abort;
       try {
@@ -411,32 +405,30 @@ export class NexShareService {
           signal: AbortSignal.any([abort.signal, AbortSignal.timeout(this.opts.timeoutMs ?? 10_000)]),
         });
         if (!res.ok) {
-          // 404: a site without the route yet. Kept, and tried again tomorrow.
           log().info('nex-share', 'not taken', { status: res.status });
           this.#s.lastTriedAt = this.#now().toISOString();
-          this.#save();
-          return;
+          break;
         }
+        sent.push(...body.rows);
       } catch (err) {
         log().info('nex-share', 'could not be sent', { err: err instanceof Error ? err.name : 'unknown' });
-        return;
+        break;
       } finally {
         if (this.#abort === abort) this.#abort = null;
       }
+    }
+    if (sent.length) {
       // Turned off while it was on its way and it still arrived: it went, and the list says so.
       const at = this.#now().toISOString();
-      const sent = new Set(rows.map((r) => r.rowId));
-      this.#s.waiting = this.#s.waiting.filter((r) => !sent.has(r.rowId));
-      for (const row of body.rows) {
-        const i = this.#s.shared.findIndex((s) => s.row.rowId === row.rowId);
-        if (i >= 0) this.#s.shared.splice(i, 1);
-        this.#s.shared.push({ row, sentAt: at });
-        if (!this.#s.sentIds.includes(row.installId)) this.#s.sentIds.push(row.installId);
-      }
+      const groups = new Set(sent.map(nexGroupKey));
+      this.#s.waiting = this.#s.waiting.filter(
+        (s) => !(s.week < thisWeek && groups.has(nexGroupKey({ ...s, model: nexModel(s.model, catalogue) }))),
+      );
+      for (const row of sent) this.#s.shared.push({ row, sentAt: at });
       if (this.#s.shared.length > MAX_SHARED) this.#s.shared.splice(0, this.#s.shared.length - MAX_SHARED);
       this.#s.lastSentAt = at;
-      this.#save();
     }
+    this.#save();
   }
 
   #save(): void {
