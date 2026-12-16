@@ -20,6 +20,7 @@ import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_
 import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
+import { flyInvoiceRequested, seedFlyInvoice } from './fixtures/flyInvoice.js';
 import { budgetArtifacts, seedConversationDesign, seedPaidReceipt, seedReceipts } from './fixtures/receipts.js';
 import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
@@ -3274,9 +3275,10 @@ const presence: BotPresence[] = [
     state: 'idle',
     pendingApprovals: 0,
     activeRuns: 0,
-    spendMtdUsd: 0.94,
+    /* `?pay=flyio` empties Ledger's month, so the Fly.io card reads "$240 of $500 after this" (fixtures/flyInvoice.ts). */
+    spendMtdUsd: flyInvoiceRequested() ? 0 : 0.94,
     /* The AWS invoice it paid this month (fixtures/receipts.ts `seedPaidReceipt`). */
-    paidMtdUsd: 412,
+    paidMtdUsd: flyInvoiceRequested() ? 0 : 412,
     budgetPaused: false,
   },
 ];
@@ -7050,6 +7052,7 @@ seedReceipts({ workspaceId: workspace.id, iso, bots, channels, threads, messages
 seedConversationDesign({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 DEMO_ARTIFACTS.push(...budgetArtifacts(iso));
 seedPaidReceipt({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+if (flyInvoiceRequested()) seedFlyInvoice({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 approvals.forEach(asTheDaemonDecides);
 
 /*
@@ -7487,9 +7490,11 @@ function fixtureStanding(): StandingGrant[] {
 /**
  * `?spend=room` or `?spend=near`: Ledger's monthly limit set so its card for
  * a $52.40 checkout, on top of the $412 it paid this month, sits well under
- * it, or past 90% (core spendLimit.ts).
+ * it, or past 90% (core spendLimit.ts). `?pay=flyio` sets it to $500 for the
+ * Fly.io invoice (fixtures/flyInvoice.ts).
  */
 function fixtureLedgerBudget(): number {
+  if (flyInvoiceRequested()) return 500;
   const v = new URLSearchParams(globalThis.location?.search ?? '').get('spend');
   return v === 'room' ? 1000 : v === 'near' ? 480 : 15;
 }
