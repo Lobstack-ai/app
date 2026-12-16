@@ -96,7 +96,9 @@ export function canonicalModelId(id: string): string {
   let m = id.trim().toLowerCase();
   const slash = m.lastIndexOf('/');
   if (slash >= 0) m = m.slice(slash + 1);
-  m = m.replace(/@.*$/, '');
+  // Everything from the first '@' (a Vertex version). indexOf, not /@.*$/, which is polynomial on '@@@…'.
+  const at = m.indexOf('@');
+  if (at >= 0) m = m.slice(0, at);
   m = m.replace(/-latest$/, '');
   m = m.replace(/-\d{8}$/, '').replace(/-\d{4}-\d{2}-\d{2}$/, '');
   return m;

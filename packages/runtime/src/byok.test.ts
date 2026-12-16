@@ -1432,3 +1432,19 @@ describe('routing limits on your own key', () => {
     expect(bodies[0]!.max_tokens).toBeGreaterThan(1024);
   });
 });
+
+describe('the base URL is trimmed in linear time (CodeQL: polynomial regex)', () => {
+  it('drops trailing slashes, and 50,000 slashes take no time', async () => {
+    let url = '';
+    const f = (async (u: string | URL | Request) => {
+      url = String(u);
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+    const t = performance.now();
+    createByokRuntime({ apiKey: 'k', vendor: 'openai', baseUrl: `http://${'/'.repeat(50_000)}x`, fetchImpl: f });
+    const rt = createByokRuntime({ apiKey: 'k', vendor: 'openai', baseUrl: `https://proxy.example.com${'/'.repeat(50_000)}`, fetchImpl: f });
+    expect(performance.now() - t).toBeLessThan(50);
+    await rt.models();
+    expect(url).toBe('https://proxy.example.com/v1/models');
+  });
+});
