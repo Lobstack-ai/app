@@ -269,10 +269,7 @@ export function AgentDetail({ row }: { row: RuntimeRow }): JSX.Element {
   return (
     <div className="rt-detail">
       <AgentSetup row={row} />
-      <p className="rt-detail__line rt-detail__line--quiet">
-        It signs in with your own account; Lobstack never sees your password. It asks before it changes anything, like
-        every agent, and you can undo what it changed.
-      </p>
+      <p className="rt-detail__line rt-detail__line--quiet">{(row.setup ?? SIGN_IN_WORDS).about}</p>
       <UseForAgent row={row} />
     </div>
   );

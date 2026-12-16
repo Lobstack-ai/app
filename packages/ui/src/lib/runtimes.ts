@@ -80,6 +80,8 @@ export interface AgentSetupWords {
   account: string;
   /** What it needs when it isn't set up yet. */
   needs: string;
+  /** The quiet line under its setup: whose account, and what it asks about. */
+  about: string;
 }
 
 /** The usual words: a vendor's account, an npm package. */
@@ -88,6 +90,7 @@ export const SIGN_IN_WORDS: AgentSetupWords = {
   from: 'npm',
   account: 'It signs in with your own account; Lobstack never sees your password.',
   needs: 'It needs you to sign in.',
+  about: 'It signs in with your own account; Lobstack never sees your password. It asks before it changes anything, like every agent, and you can undo what it changed.',
 };
 
 /**
@@ -110,6 +113,8 @@ const AGENTS: Record<string, { name?: string; line: string; brand?: RuntimeMarkS
       from: 'Python’s package index, with the Python on this computer,',
       account: 'It runs on your own model account, which you choose when you set it up; Lobstack never sees its key.',
       needs: 'It needs you to choose the model account it runs on.',
+      // Hermes asks before an edit and a command it rates as risky, not before every command (its own rule).
+      about: 'It runs on your own model account; Lobstack never sees its key. It asks before it edits a file or runs a risky command, and you can undo what it changed.',
     },
   },
   opencode: { line: 'Uses the provider you set up in OpenCode', brand: 'opencode' },
