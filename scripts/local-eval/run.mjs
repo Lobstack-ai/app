@@ -18,6 +18,8 @@
  *   4. writes local-eval-report-<model>-<date>.md and .json
  *
  * Options:
+ *   --node=PATH           the Node to run the app on (default: Node 22.23.4, see lib/node.mjs)
+ *   --no-download         never download Node; stop and say so if it is needed
  *   --debug               print every event the app sends, as it happens
  *   --no-restart-on-crash if the app itself stops, end the run there (the
  *                         default notes it and carries on with the next task)
@@ -42,6 +44,7 @@ import { freePort, openSocket, startDaemon } from './lib/daemon.mjs';
 import { startMeter, summariseModelUse } from './lib/meter.mjs';
 import { runChecks, taskProblems } from './lib/checks.mjs';
 import { buildReport, slug } from './lib/report.mjs';
+import { nativeModulesLoad, rebuildNative, resolveNode, runPnpm } from './lib/node.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -69,6 +72,8 @@ const DEBUG = argv.includes('--debug');
 const RESTART = !argv.includes('--no-restart-on-crash');
 /* More crashes than this and the app, not the model, is what is being measured. */
 const MAX_CRASHES = 5;
+const NODE_FLAG = flag('node', '');
+const ALLOW_DOWNLOAD = !argv.includes('--no-download');
 
 const say = (...a) => console.log(...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -94,7 +99,7 @@ function installed() {
   }
 }
 
-function preflight() {
+function preflight(node) {
   const [major, minor] = process.versions.node.split('.').map(Number);
   if (major < 20 || (major === 20 && minor < 11)) stop(`This needs Node.js 20.11 or newer; this is ${process.version}. Install the LTS version from nodejs.org.`);
   const git = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true });
@@ -102,14 +107,19 @@ function preflight() {
 
   if (!installed()) {
     say('First run: installing the app\'s packages. This takes a few minutes and only happens once...');
-    const res = spawnSync('npx', ['-y', 'pnpm@10.28.0', 'install', '--frozen-lockfile'], {
-      cwd: ROOT,
-      stdio: 'inherit',
-      shell: process.platform === 'win32',
-      windowsHide: true,
-    });
+    // Under the app's Node, so the database module is built for the Node that will load it.
+    const res = runPnpm(node.path, ROOT, ['install', '--frozen-lockfile']);
     if (res.status !== 0 || !installed()) {
       stop('Installing the packages did not work. Scroll up for the error; a common cause is no internet on this first run.');
+    }
+  }
+  /* Installed earlier with a different Node (the system's, say): rebuild the database module once for this one. */
+  if (!nativeModulesLoad(node.path, ROOT).ok) {
+    say(`Preparing the app's database module for Node ${node.version} (once, a minute or two)...`);
+    rebuildNative(node.path, ROOT);
+    const again = nativeModulesLoad(node.path, ROOT);
+    if (!again.ok) {
+      stop(`The app's database module would not load in Node ${node.version}${again.error ? ` (${again.error})` : ''}. Scroll up for the error.`);
     }
   }
 }
@@ -454,12 +464,12 @@ async function runTask(ctx, task, index, total) {
 /* The app, restartable                                                */
 /* ------------------------------------------------------------------ */
 
-async function startSession({ number, scratch, workDir, meter }) {
+async function startSession({ number, scratch, workDir, meter, node }) {
   const dataDir = join(scratch, `app-data-${number}`);
-  const session = { number, daemon: null, socket: null, dataDir, crashed: null, closing: false, startError: null };
+  const session = { number, daemon: null, socket: null, dataDir, crashed: null, closing: false, startError: null, node };
   try {
     const port = await freePort(18740);
-    session.daemon = await startDaemon({ root: ROOT, dataDir, workDir, port });
+    session.daemon = await startDaemon({ root: ROOT, dataDir, workDir, port, node: node.path });
     session.socket = await openSocket({ root: ROOT, port, token: session.daemon.token });
   } catch (err) {
     // Did not start, or started and would not talk: the app's problem, recorded like a crash.
@@ -516,7 +526,8 @@ async function writeCrashLog(session, task, index) {
     `Exit code: ${exit ? `${code ?? 'none'}${hex}` : session.daemon ? 'the process was still running (only the connection closed)' : 'it never started'}`,
     `Signal: ${exit?.signal ?? 'none'}`,
     ...(session.crashed.socketCode !== undefined ? [`Connection close code: ${session.crashed.socketCode}`] : []),
-    `Node: ${process.version} on ${platform()} ${release()}, ${Math.round(totalmem() / 1024 ** 3)} GB memory, ${Math.round(freemem() / 1024 ** 2)} MB free now`,
+    `The app's Node: ${session.node?.version ?? '?'} at ${session.node?.path ?? '?'} (the kit's: ${process.version})`,
+    `Machine: ${platform()} ${release()}, ${Math.round(totalmem() / 1024 ** 3)} GB memory, ${Math.round(freemem() / 1024 ** 2)} MB free now`,
     '',
     '---- Last 200 lines the app printed (stdout and stderr)',
     session.daemon?.lastLines(200) || '(nothing)',
@@ -535,7 +546,14 @@ async function writeCrashLog(session, task, index) {
 /* ------------------------------------------------------------------ */
 
 async function main() {
-  preflight();
+  let node;
+  try {
+    node = await resolveNode({ flagPath: NODE_FLAG, kitDir: HERE, allowDownload: ALLOW_DOWNLOAD, say });
+  } catch (err) {
+    stop(err instanceof Error ? err.message : String(err));
+  }
+  say(`The app will run on Node ${node.version} (${node.source}): ${node.path}`);
+  preflight(node);
   const tasks = loadTasks();
   if (!tasks.length) stop(`No task matches --tasks=${ONLY.join(',')}.`);
   const server = await modelServer();
@@ -583,7 +601,7 @@ async function main() {
        * leaves behind (a workspace, an agent's browser helper) can reach the
        * next, and the app never creates, switches or deletes a workspace.
        */
-      session = await startSession({ number: i + 1, scratch, workDir, meter });
+      session = await startSession({ number: i + 1, scratch, workDir, meter, node });
       let result;
       if (session.startError) {
         say(`Task ${i + 1} of ${tasks.length}: ${tasks[i].title} ... APP DID NOT START`);
@@ -643,6 +661,7 @@ async function main() {
     server,
     date,
     machine: machine(),
+    node: { version: node.version, source: node.source, path: node.path, kitRanOn: process.version },
     appVersion,
     gatePercent: GATE,
     taskTimeoutMinutes: TIMEOUT_MIN,

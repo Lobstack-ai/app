@@ -8,6 +8,8 @@ import { CHECK_TYPES, runChecks, taskProblems } from '../../../scripts/local-eva
 // @ts-expect-error -- as above
 import { buildReport, verdict, whereItFailed } from '../../../scripts/local-eval/lib/report.mjs';
 // @ts-expect-error -- as above
+import { brokenNode, NODE_DOWNLOADS, PINNED_NODE } from '../../../scripts/local-eval/lib/node.mjs';
+// @ts-expect-error -- as above
 import { summariseModelUse } from '../../../scripts/local-eval/lib/meter.mjs';
 
 /*
@@ -162,5 +164,26 @@ describe('the report', () => {
     expect(use.tokensPerSec).toBe(15);
     expect(use.toolCallsWritten).toBe(2);
     expect(use.toolCallsMalformed).toBe(1);
+  });
+});
+
+describe('the Node the app runs on', () => {
+  it('refuses exactly the Node versions that crash the app (24.19 to 24.21)', () => {
+    expect(['v24.19.0', 'v24.20.1', 'v24.21.0'].map(brokenNode)).toEqual([true, true, true]);
+    expect(['v24.18.0', 'v24.22.0', 'v22.23.4', 'v20.11.0', '', undefined].map(brokenNode)).toEqual([false, false, false, false, false, false]);
+  });
+
+  it('pins Node 22.23.4 downloads, each with a SHA-256, and the README states the same files and sums', () => {
+    expect(PINNED_NODE).toBe('22.23.4');
+    const readme = readFileSync(fileURLToPath(new URL('../../../scripts/local-eval/README.md', import.meta.url)), 'utf8');
+    for (const asset of Object.values(NODE_DOWNLOADS) as Array<{ file: string; sha256: string; bytes: number }>) {
+      expect(asset.file).toContain(`v${PINNED_NODE}`);
+      expect(asset.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(asset.bytes).toBeGreaterThan(30_000_000);
+      if (!asset.file.includes('darwin-x64')) {
+        expect(readme).toContain(asset.file);
+        expect(readme).toContain(asset.sha256);
+      }
+    }
   });
 });

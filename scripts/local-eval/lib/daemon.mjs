@@ -37,7 +37,7 @@ export async function freePort(start) {
   throw new Error(`No free port between ${start} and ${start + 200}.`);
 }
 
-export async function startDaemon({ root, dataDir, workDir, port }) {
+export async function startDaemon({ root, dataDir, workDir, port, node = process.execPath }) {
   const tsx = createRequire(join(root, 'packages/server/package.json')).resolve('tsx/cli');
   const env = { ...process.env, HARNESS_DATA_DIR: dataDir, HARNESS_PRODUCT_CONFIG: join(root, 'product.config.json') };
   for (const key of Object.keys(env)) {
@@ -46,7 +46,7 @@ export async function startDaemon({ root, dataDir, workDir, port }) {
     }
   }
   const args = [tsx, 'src/main.ts', `--data-dir=${dataDir}`, `--port=${port}`, `--work-dir=${workDir}`, '--log-level=info'];
-  const child = spawn(process.execPath, args, {
+  const child = spawn(node, args, {
     cwd: join(root, 'packages/server'),
     env,
     stdio: ['ignore', 'pipe', 'pipe'],

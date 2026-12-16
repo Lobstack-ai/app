@@ -145,6 +145,7 @@ export function buildReport(run) {
   md.push(`- Model server: ${run.baseUrl}`);
   md.push(`- Computer: ${run.machine.summary}`);
   md.push(`- App version: ${run.appVersion}`);
+  if (run.node) md.push(`- The app ran on Node ${run.node.version} (${run.node.source}); the kit itself on Node ${run.node.kitRanOn}`);
   md.push('');
   md.push('Each task ran in its own fresh workspace with its own copy of the starting files. Pass or fail is decided from what was actually there afterwards (files, table rows, routines, documents, the approvals asked for), never from what the agent said it did.');
   md.push('');

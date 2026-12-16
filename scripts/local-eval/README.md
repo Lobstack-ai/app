@@ -8,12 +8,29 @@ You run two things: the model server (llama-server), and then the test. Each mod
 
 ## What you need first
 
-- **Node.js 22 LTS** from https://nodejs.org (the big green button). Check: open a terminal and type `node --version`.
+- **Node.js** 20.11 or newer from https://nodejs.org, to run the kit. Any version is fine, including the 24 you may already have: the app itself runs on its own Node 22.23.4 (see below). Check: `node --version`.
 - **Git** from https://git-scm.com. Check: `git --version`.
 - **This repository** on the computer: `git clone https://github.com/Lobstack-ai/app.git` (or download the zip from GitHub and unzip it).
 - About 25 GB free for one model on the 3090, 70 GB on the Strix Halo.
 
 The first test run installs the app's packages by itself (a few minutes, needs internet once).
+
+### The Node the app runs on (one download, asked about here)
+
+The app ships with Node 22.23.4 and is tested on it; Node 24.19 to 24.21 crash it (a Node bug, nodejs/node#63642). So the kit does not run the app on whatever `node` is installed. It uses, in this order:
+
+1. `--node <path>` if you give one (refused if it is 24.19 to 24.21);
+2. a Node 22.23.4 the kit downloaded before, in `scripts/local-eval/.node/`;
+3. the Node inside an installed Lobstack app, if it is 22.23.4;
+4. otherwise it **downloads the official Node 22.23.4 once** into `scripts/local-eval/.node/` (nothing is installed system-wide, nothing else changes):
+
+| Computer | File | From | Size | SHA-256 |
+|---|---|---|---|---|
+| Windows (x64) | `node-v22.23.4-win-x64.zip` | https://nodejs.org/dist/v22.23.4/ | 35.6 MB | `cbc74b5e0982c9dbb41525fd8fb5dcd32fbee237863f7829072f4639a1ce5f20` |
+| Linux (x64) | `node-v22.23.4-linux-x64.tar.gz` | same | 56.8 MB | `b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406` |
+| Mac (Apple chip) | `node-v22.23.4-darwin-arm64.tar.gz` | same | 50.0 MB | `c9e1dbc748b33ed2d14f42445191ecaf14c56259c7a9a26d0042c49ec2b66428` |
+
+The checksum is fixed in the kit (`lib/node.mjs`, copied from nodejs.org's `SHASUMS256.txt`); a file that does not match is deleted and not used. If the app's packages were installed with another Node, the kit rebuilds its database module for Node 22 once (a minute or two). To never download, add `--no-download`: the kit then stops and says what it needs. The report names the Node the app ran on.
 
 ## Windows PC with the RTX 3090 (24 GB)
 
