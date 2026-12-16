@@ -168,11 +168,14 @@ import type {
  * 17: setting up another agent program from Settings › AI & Usage › Runtime
  * (`runtimes.setup`: look again, install, sign in).
  *
+ * 18: local models (`local.status`, `local.detect`, `local.install`,
+ * `local.start`, `local.stop`): the llama-server the local engine runs on.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -463,6 +466,53 @@ export interface EngineSignInStarted {
 }
 
 /** The outcome of switching engines, or of testing a credential in place. */
+/** Which llama.cpp build runs the local model: the GPU API it uses. */
+export type LocalBackend = 'cuda' | 'rocm' | 'vulkan' | 'metal' | 'cpu';
+
+/** The llama-server the daemon runs for the local engine. */
+export interface LocalServerView {
+  state: 'stopped' | 'starting' | 'loading' | 'ready' | 'crashed' | 'failed';
+  url: string | null;
+  pid: number | null;
+  model: string | null;
+  alias: string | null;
+  restarts: number;
+  /** Why it is not running, in the server's own last words. */
+  error: string | null;
+  logFile: string;
+}
+
+/** Local models as Settings › Local shows them (A3). Paths are this computer's own. */
+export interface LocalModelsView {
+  /** A person turned local models on. Nothing is downloaded before that. */
+  enabled: boolean;
+  /** The pinned llama.cpp release. */
+  tag: string;
+  backend: LocalBackend | null;
+  runtime: { tag: string; backend: LocalBackend; server: string; dir: string; libDirs: string[]; assets: string[] } | null;
+  server: LocalServerView | null;
+  downloading: { file: string; received: number; total: number } | null;
+  model: string | null;
+}
+
+/** What this computer can run a model on, and an Ollama already running here. Nothing is downloaded to find out. */
+export interface LocalDetectView {
+  hardware: {
+    platform: string;
+    arch: string;
+    ramMb: number;
+    gpus: { vendor: 'nvidia' | 'amd' | 'apple' | 'intel' | 'other'; name: string; memoryMb: number | null; driver?: string; target?: string }[];
+    vulkan: boolean;
+    rocm: boolean;
+    /** The build this computer should use, and the others that would run here. */
+    backend: LocalBackend;
+    alternatives: LocalBackend[];
+    reason: string;
+  };
+  /** Offered instead of our own server: use it with provider.set({ engine: 'local', baseUrl: url, model }). */
+  ollama: { running: boolean; url: string; version: string | null; models: string[] };
+}
+
 export interface ProviderResult {
   provider: ProviderView;
   /** The new engine's own account of itself. Rendered verbatim on failure. */
@@ -1435,6 +1485,20 @@ export interface MethodParams {
   };
   /** Re-ask the current engine whether its credential works. Changes nothing. */
   'provider.test': Record<string, never>;
+  /** Local models: what is installed and running. */
+  'local.status': Record<string, never>;
+  /** This computer's GPUs and the build that fits, and any running Ollama. Downloads nothing. */
+  'local.detect': Record<string, never>;
+  /** Download the pinned llama.cpp build (this computer's, or `backend`). Turns local models on. */
+  'local.install': { backend?: LocalBackend };
+  /**
+   * Turn local models on with this .gguf file: installs the server if needed,
+   * starts it, and resolves once the model answers. The local engine then
+   * serves from it (provider.set { engine: 'local' }).
+   */
+  'local.start': { model: string; backend?: LocalBackend; alias?: string };
+  /** Turn local models off: the server stops, and is not started with the app again. */
+  'local.stop': Record<string, never>;
   /**
    * "Sign in with Lobstack": start a device sign-in against the Gateway's
    * site. The result arrives later as `provider.signInResult`; on success the
@@ -1890,6 +1954,11 @@ export interface MethodResults {
   'provider.get': ProviderView;
   'provider.set': ProviderResult;
   'provider.test': ProviderResult;
+  'local.status': LocalModelsView;
+  'local.detect': LocalDetectView;
+  'local.install': LocalModelsView;
+  'local.start': LocalModelsView;
+  'local.stop': LocalModelsView;
   /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };
@@ -2538,6 +2607,9 @@ export interface EventPayloads {
    * whose user clicked.
    */
   'provider.changed': { engine: string; auth: AuthStatus };
+
+  /** Local models changed: a download moved on, the server started, loaded, crashed or stopped. */
+  'local.changed': LocalModelsView;
 
   /**
    * How a "Sign in with Lobstack" ended. Emitted once per claim.

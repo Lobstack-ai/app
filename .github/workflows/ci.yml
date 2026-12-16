@@ -148,6 +148,13 @@ jobs:
           pnpm --filter @harness/runtime exec vitest run src/mcp.test.ts src/startFailure.test.ts
           pnpm --filter @harness/server exec vitest run src/connectors/startup.test.ts
 
+      # The local model server (llama/), with a fake server binary: it starts,
+      # is stopped and waited for, restarts after a crash, and a server a
+      # killed daemon left running is found and stopped. Process handling is
+      # where Windows differs; no GPU or model is needed for any of it.
+      - name: The local model server starts and stops on Windows
+        run: pnpm --filter @harness/server exec vitest run src/llama/llama.test.ts
+
       # Every catalogue connector that runs locally, started through npx the
       # way the installed app starts it: the runner's Node laid out as the
       # app's bundled runtime and taken off PATH. Fails if any connector is

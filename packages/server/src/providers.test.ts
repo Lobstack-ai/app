@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMockRuntime } from '@harness/runtime';
@@ -1224,5 +1224,29 @@ describe('a model on this computer (the local engine)', () => {
     expect(r.baseUrl).toBe('http://127.0.0.1:11434');
     expect(r.localModel).toBe('qwen3:8b');
     expect(r.apiKey).toBe('');
+  });
+});
+
+describe('local models over the protocol (A3 calls these)', () => {
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+
+  it('reads for anyone, changes for admins only, and turns a non-.gguf away', async () => {
+    const { LocalModels } = await import('./llama/index.js');
+    h.deps.localModels = new LocalModels({ dataDir: join(h.dir, 'data'), logDir: join(h.dir, 'logs') });
+    const member = { name: 'Maaz', role: 'member' as const, kind: 'person' as const };
+    const status = await dispatch('local.status', {}, h.deps, member);
+    expect(status).toMatchObject({ enabled: false, server: null, downloading: null });
+    await expect(dispatch('local.start', { model: '/x.gguf' }, h.deps, member)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(dispatch('local.install', {}, h.deps, member)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(dispatch('local.stop', {}, h.deps, member)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(h.call('local.start', { model: join(h.dir, 'notes.txt') })).rejects.toThrow(/\.gguf/);
+    // Nothing was downloaded by any of that.
+    expect(existsSync(join(h.dir, 'data', 'llama', 'cpu'))).toBe(false);
+  });
+
+  it('says so on a daemon without local models', async () => {
+    await expect(h.call('local.status')).rejects.toThrow(/does not run local models/);
   });
 });

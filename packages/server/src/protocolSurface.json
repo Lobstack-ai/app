@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "methods": [
     "account.get",
     "approval.decide",
@@ -87,6 +87,11 @@
     "job.get",
     "job.list",
     "job.review",
+    "local.detect",
+    "local.install",
+    "local.start",
+    "local.status",
+    "local.stop",
     "login.list",
     "login.remove",
     "login.requests",
