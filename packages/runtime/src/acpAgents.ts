@@ -120,8 +120,10 @@ export interface OutsideAgentEntry {
 const OWN = 'Uses your own sign-in or API key, set up in the agent itself. Lobstack never sees it.';
 
 /** What a launch carries so the agent asks before every change, and works in the working copy. */
-function askingOf(entry: OutsideAgentEntry): Pick<AcpAgentLaunch, 'askingModes' | 'workDirEnv' | 'setupChoosesAccount'> {
+function askingOf(entry: OutsideAgentEntry): Pick<AcpAgentLaunch, 'askingModes' | 'workDirEnv' | 'setupChoosesAccount' | 'overlappedStdin'> {
   return {
+    // Hermes reads its stdin on a thread of its own while it starts Git Bash (AcpAgentLaunch.overlappedStdin).
+    ...(entry.python ? { overlappedStdin: true } : {}),
     ...(entry.askingModes ? { askingModes: entry.askingModes } : {}),
     ...(entry.workDirEnv ? { workDirEnv: entry.workDirEnv } : {}),
     // A Python agent that takes any provider (Hermes): its setup is choosing the person's own model account.

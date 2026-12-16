@@ -60,7 +60,7 @@ describe.skipIf(process.platform === 'win32')('the Hermes row in the catalogue',
 
   it('with a Python it can use: offered for install, pinned, with its setup and its mode that asks', async () => {
     const [l] = await catalog(fakePython('3.12.4')).launches();
-    expect(l).toMatchObject({ id: 'hermes', installed: false, args: ['acp'], programArgs: ['acp'], terminalSignIn: [['--setup']], askingModes: ['default'], workDirEnv: 'TERMINAL_CWD' });
+    expect(l).toMatchObject({ id: 'hermes', installed: false, args: ['acp'], programArgs: ['acp'], terminalSignIn: [['--setup']], askingModes: ['default'], workDirEnv: 'TERMINAL_CWD', overlappedStdin: true });
     expect(l!.install).toMatchObject({ sizeMb: HERMES_PIN.sizeMb, what: `hermes-agent[acp]==${HERMES_PIN.version}` });
     expect(l!.command).toBe(hermesPaths(join(dir, 'adapters')).hermes);
   });

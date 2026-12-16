@@ -280,6 +280,53 @@ async function gitBashProbes() {
       line(`Git Bash probe, ${envName}, stdin ${stdin}: ${said}`);
     }
   }
+  /*
+   * As Hermes really is: a thread blocked reading stdin (acp/stdio.py) while
+   * the main thread starts Git Bash. With stdin a plain pipe the start waits
+   * on that read; with an overlapped one (the fix) it must not, and the
+   * reading thread must still get the line Node sends afterwards.
+   */
+  const hermesLike = [
+    'import subprocess, sys, threading, time',
+    'got = []',
+    'threading.Thread(target=lambda: got.append(sys.stdin.buffer.readline()), daemon=True).start()',
+    'time.sleep(1)',
+    't = time.time()',
+    'try:',
+    `    r = subprocess.run([r"${bash}", "--noprofile", "--norc", "-c", "/usr/bin/true; /usr/bin/cat --version >/dev/null"], capture_output=True, text=True, timeout=15, creationflags=0x08000000)`,
+    '    print("bash exit", r.returncode, round(time.time() - t, 1), flush=True)',
+    'except Exception as e:',
+    '    print("bash error", type(e).__name__, round(time.time() - t, 1), flush=True)',
+    'for _ in range(100):',
+    '    if got: break',
+    '    time.sleep(0.1)',
+    'print("stdin line", got[0] if got else None, flush=True)',
+  ].join('\n');
+  for (const stdin of ['pipe', 'overlapped']) {
+    const said = await new Promise((resolve) => {
+      const child = spawn(python, ['-c', hermesLike], { env: agentEnv(process.env), stdio: [stdin, 'pipe', 'pipe'], windowsHide: true });
+      let out = '';
+      child.stdout.on('data', (d) => {
+        out += d;
+        // The line the reading thread waits for, once Git Bash has had its go.
+        if (/bash (exit|error)/.test(out) && !child.stdin.writableEnded) child.stdin.end('{"hello":1}\n');
+      });
+      child.stderr.on('data', (d) => (out += d));
+      const timer = setTimeout(() => {
+        try {
+          execFileSync('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', timeout: 15_000 });
+        } catch {
+          /* gone */
+        }
+        resolve(`HUNG (no answer in 40 s) ${out.trim().replace(/\s+/g, ' ')}`);
+      }, 40_000);
+      child.on('exit', () => {
+        clearTimeout(timer);
+        resolve(out.trim().replace(/\s+/g, ' ') || '(nothing)');
+      });
+    });
+    line(`Git Bash start while another thread reads stdin, stdin ${stdin}: ${said}`);
+  }
   const kept = Object.keys(agentEnv(process.env)).sort();
   line(`the agent environment keeps: ${kept.join(', ')}`);
 }
