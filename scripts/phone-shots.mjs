@@ -179,6 +179,18 @@ async function main() {
       for (const [name, hash, scheme] of STILL_SHOTS) {
         const { context, page } = await open(scheme);
         await load(page, STILL_QUERY, hash);
+        if (name === '03-agent-conversation') {
+          // The thread opens at its newest message; for the picture, start at the person's own message so
+          // nothing sits half under the header.
+          await page.evaluate(() => {
+            window.scrollTo(0, 0);
+            document.scrollingElement?.scrollTo(0, 0);
+            for (const el of document.querySelectorAll('.ph *')) {
+              if (el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).overflowY !== 'visible') el.scrollTop = 0;
+            }
+          });
+          await page.waitForTimeout(200);
+        }
         const file = join(OUT, `${name}-${scheme}.png`);
         await page.screenshot({ path: file });
         written.push(file);
