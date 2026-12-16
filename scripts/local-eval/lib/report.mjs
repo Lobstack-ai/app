@@ -46,7 +46,7 @@ export function whereItFailed(t) {
   if (t.timedOut) parts.push(`It ran out of time (${t.timeoutMinutes} min) and was stopped.`);
   else if (t.runStatus === 'failed') parts.push(`The run ended with an error${t.runError ? `: ${t.runError}` : '.'}`);
   if (t.modelErrors?.length) parts.push(`The model server returned an error (${t.modelErrors[0]}).`);
-  if (!t.timedOut && t.tools.made === 0) parts.push('The agent used no tools; it only answered in text.');
+  if (!t.timedOut && !t.modelErrors?.length && t.runStatus !== 'failed' && t.tools.made === 0) parts.push('The agent used no tools; it only answered in text.');
   if (t.malformedCalls > 0) parts.push(`${t.malformedCalls} tool call${t.malformedCalls === 1 ? ' was' : 's were'} not valid JSON.`);
   const missed = t.checks.filter((c) => !c.ok);
   if (missed.length) parts.push(`Not done: ${missed.map((c) => c.say.replace(/\.$/, '')).join('; ')}.`);
@@ -99,6 +99,10 @@ export function buildReport(run) {
   md.push('');
   md.push(`Tested ${run.date} on ${run.machine.summary}. The gate is ${run.gatePercent}% of the tasks done correctly.`);
   md.push('');
+  if (run.stoppedEarly) {
+    md.push(`**Incomplete:** ${run.stoppedEarly} The verdict counts only the tasks that ran.`);
+    md.push('');
+  }
   md.push('## Each task');
   md.push('');
   md.push('| # | Task | Result | What went wrong | Tool calls that worked | Speed | Time |');

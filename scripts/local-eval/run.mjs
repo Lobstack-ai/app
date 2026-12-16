@@ -108,6 +108,19 @@ function preflight() {
   }
 }
 
+/** The model server still answers (a few tries, so a busy server is not taken for a dead one). */
+async function serverAnswers() {
+  for (let i = 0; i < 6; i += 1) {
+    try {
+      if ((await fetch(`${BASE_URL}/models`, { signal: AbortSignal.timeout(10_000) })).ok) return true;
+    } catch {
+      // try again
+    }
+    await sleep(5000);
+  }
+  return false;
+}
+
 async function modelServer() {
   let models;
   try {
@@ -118,10 +131,12 @@ async function modelServer() {
     stop(
       `I can't reach the model server at ${BASE_URL} (${err instanceof Error ? err.message : err}).\n` +
         'Is llama-server running in another window? Start it first (see the guide, step 4), wait until it says\n' +
-        '"server is listening", then run this again.',
+        '"listening on", then run this again.',
     );
   }
-  const reported = models?.data?.[0]?.id ?? null;
+  // llama-server names the model by its file path; the file name alone reads better in a report.
+  const id = models?.data?.[0]?.id ?? null;
+  const reported = id ? id.split(/[\\/]/).pop().replace(/\.gguf$/i, '') : null;
   // llama-server's own page about itself: the model file and context size. Optional.
   let props = null;
   try {
@@ -437,14 +452,37 @@ async function main() {
   let daemon = null;
   let socket = null;
   const results = [];
+  let stoppedEarly = null;
   try {
     const port = await freePort(18740);
     daemon = await startDaemon({ root: ROOT, dataDir, workDir, port });
+    /* Ctrl+C, or the window closing: stop the app this started, not leave it running. */
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      process.once(signal, () => {
+        say('\nStopping...');
+        void daemon.stop().finally(() => {
+          if (!KEEP) {
+            try {
+              rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 });
+            } catch {
+              // left for the operating system's temp cleanup
+            }
+          }
+          process.exit(130);
+        });
+      });
+    }
     socket = await openSocket({ root: ROOT, port, token: daemon.token });
     /* Settings -> engine -> "Use your own key": OpenAI-compatible, this address, a dummy key. */
     await socket.call('provider.set', { engine: 'byok', vendor: 'openai', baseUrl: meter.url, apiKey: 'local-eval-dummy-key' });
 
     for (let i = 0; i < tasks.length; i += 1) {
+      if (!(await serverAnswers())) {
+        say(`\nThe model server at ${BASE_URL} stopped answering, so the run stops here.`);
+        say('Check its window for an error (often "out of memory"). The report covers the tasks done so far.');
+        stoppedEarly = `The model server stopped answering after ${i} of ${tasks.length} tasks.`;
+        break;
+      }
       results.push(await runTask({ socket, meter, model, dataDir, scratch }, tasks[i], i, tasks.length));
     }
   } catch (err) {
@@ -476,6 +514,8 @@ async function main() {
     appVersion,
     gatePercent: GATE,
     taskTimeoutMinutes: TIMEOUT_MIN,
+    tasksPlanned: tasks.length,
+    stoppedEarly,
     tasks: results,
   });
   mkdirSync(OUT, { recursive: true });

@@ -32,7 +32,7 @@ The first test run installs the app's packages by itself (a few minutes, needs i
    ```powershell
    .\llama-server.exe -m C:\LobstackEval\models\Qwen3.8-27B-UD-Q5_K_M.gguf --jinja -c 32768 -ngl 99 --port 8080
    ```
-   Wait until it says `server is listening on http://127.0.0.1:8080`. If it says "out of memory", use the smaller file `Qwen3.8-27B-UD-Q4_K_XL.gguf` (17.7 GB) instead.
+   Wait until it says `listening on http://127.0.0.1:8080`. If it says "out of memory", use the smaller file `Qwen3.8-27B-UD-Q4_K_XL.gguf` (17.7 GB) instead.
 5. **Run the test** in a second PowerShell window, from the repository folder:
    ```powershell
    cd C:\path\to\app
@@ -58,7 +58,7 @@ The first test run installs the app's packages by itself (a few minutes, needs i
    ```bash
    ./llama-server -m ~/lobstack-eval/models/Qwen3.8-27B-Q8_0.gguf --jinja -c 65536 -ngl 99 --port 8080
    ```
-   Wait for `server is listening on http://127.0.0.1:8080`.
+   Wait for `listening on http://127.0.0.1:8080`.
 5. **Run the test** in a second terminal, from the repository folder:
    ```bash
    cd ~/app
@@ -69,11 +69,11 @@ The first test run installs the app's packages by itself (a few minutes, needs i
 
 ## A smaller graphics card (8 to 16 GB)
 
-The same steps work with smaller models; they are a trial, not the gate. On an 8 GB card use a model file of about 5 to 6 GB, for example `Qwen3.5-9B-Q4_K_M.gguf` or `NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf`. Keep `-c 32768`: the app's instructions and tools take about 15,000 tokens before the task starts, so a smaller context fails every task. If the card runs out of memory, add `--cache-type-k q8_0 --cache-type-v q8_0`, or lower `-ngl` (for example `-ngl 30`) to keep part of the model in normal memory.
+The same steps work with smaller models; they are a trial, not the gate. On an 8 GB card use a model file of about 5 to 6 GB, for example `Qwen3.5-9B-Q4_K_M.gguf` or `NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf`. Keep `-c 32768`: the app's instructions and tools take about 20,000 tokens before the task even starts, so a smaller context fails every task. If the card runs out of memory, add `--cache-type-k q8_0 --cache-type-v q8_0`, or lower `-ngl` (for example `-ngl 30`) to keep part of the model in normal memory.
 
 ## If something goes wrong
 
-- **"I can't reach the model server"**: the server window is closed, still loading, or on another port. Start it (step 4) and wait for "server is listening".
+- **"I can't reach the model server"**: the server window is closed, still loading, or on another port. Start it (step 4) and wait for "listening on".
 - **A task "ran out of time"**: each task gets 15 minutes. On a slow machine add `--task-timeout 30`.
 - **Only some tasks**: `--tasks 01,08,15` runs just those.
 - **Want to look inside**: `--keep` keeps the working folder and prints where it is.
