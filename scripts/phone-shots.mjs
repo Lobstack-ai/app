@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Screenshots of the nine phone screens (packages/ui/phone.html) in fixture
- * mode, light and dark, at an iPhone's size.
+ * Screenshots of the phone screens (packages/ui/phone.html) in fixture mode,
+ * light and dark, at an iPhone 15's size.
  *
  * Review artefacts, like record-flows.mjs: attach them to the pull request
  * rather than committing them (docs/phone/ is ignored).
  *
- *   node scripts/phone-shots.mjs                    # 390x844 at 3x, into docs/phone/
+ *   node scripts/phone-shots.mjs                    # 393x852 at 3x, into docs/phone/
  *   node scripts/phone-shots.mjs --out=/some/dir
  *   node scripts/phone-shots.mjs --width=430 --height=932
  *
@@ -31,8 +31,8 @@ const flag = (n, d) => {
 };
 
 const OUT = resolve(flag('out', join(ROOT, 'docs/phone')));
-const WIDTH = Number(flag('width', '390'));
-const HEIGHT = Number(flag('height', '844'));
+const WIDTH = Number(flag('width', '393'));
+const HEIGHT = Number(flag('height', '852'));
 const PORT = Number(flag('port', '5199'));
 /* Wednesday 2 December 2026, 10:12, as on the design canvas. */
 const CLOCK = new Date(flag('clock', '2026-12-02T10:12:00'));
@@ -40,14 +40,25 @@ const CLOCK = new Date(flag('clock', '2026-12-02T10:12:00'));
 export const SCREENS = [
   ['01-log-in', '#/login'],
   ['02-home', '#/home'],
-  ['03-agent-conversation', '#/thread/th_fastify'],
+  // A plain-language conversation (Ledger's monthly budget, waiting on a yes): these double as the site's pictures.
+  ['03-agent-conversation', '#/thread/th_budget_asking'],
   ['04-approvals', '#/approvals'],
   ['05-approval-payment', '#/approval/apr_cr_card'],
   ['06-lock-screen', '#/lock'],
   ['07-agents', '#/agents'],
   ['08-library', '#/library'],
   ['09-settings-devices', '#/devices'],
+  ['10-receipt', '#/receipt/run_receipt_budget'],
+  ['11-who-does-the-work', '#/thread/th_budget_asking/who'],
 ];
+
+/*
+ * Fixture switches for every shot: the workspace on Lobstack's own runtime
+ * (as the design draws it), Ledger's monthly limit with room under it
+ * (so the payment shows its limit bar, not the near-limit warning), and three
+ * agents on outside agent programs (the Agents screen's "Outside agents").
+ */
+const FIXTURE_QUERY = 'fixtures=1&frame=iphone&engine=lobstack&spend=room&agents=outside';
 
 function loadPlaywright() {
   for (const id of ['playwright', '/opt/node-tools/node_modules/playwright/index.js', '/home/claude/.npm-global/lib/node_modules/playwright/index.js']) {
@@ -137,7 +148,7 @@ async function main() {
       for (const [name, hash] of SCREENS) {
         // A fresh load for each screen, so one screen's state never leaks into the next.
         await page.goto('about:blank');
-        await page.goto(`http://127.0.0.1:${PORT}/phone.html?fixtures=1&frame=iphone${hash}`, { waitUntil: 'load' });
+        await page.goto(`http://127.0.0.1:${PORT}/phone.html?${FIXTURE_QUERY}${hash}`, { waitUntil: 'load' });
         await page.waitForSelector('.ph');
         await page.evaluate(() => document.fonts.ready);
         // The fixtures answer after a beat; the screens settle a little after that.

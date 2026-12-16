@@ -1,11 +1,12 @@
 import { useAppState, useActions } from '../state/app.js';
-import { Check, FilledIcons, Home, Library, People } from '../components/Icon.js';
+import { Bot, FilledIcons, Home, Library, Shield } from '../components/Icon.js';
 import { href, tabOf, useRoute, type Route, type TabName } from './router.js';
 import { LogInScreen } from './screens/LogIn.js';
 import { HomeScreen } from './screens/Home.js';
 import { ConversationScreen } from './screens/Conversation.js';
 import { ApprovalsScreen } from './screens/Approvals.js';
 import { ApprovalScreen } from './screens/Approval.js';
+import { ReceiptScreen } from './screens/Receipt.js';
 import { LockScreen } from './screens/LockScreen.js';
 import { AgentsScreen } from './screens/Agents.js';
 import { LibraryScreen } from './screens/Library.js';
@@ -38,11 +39,13 @@ export function Screen({ route }: { route: Route }): JSX.Element {
     case 'home':
       return <HomeScreen />;
     case 'thread':
-      return <ConversationScreen threadId={route.id} />;
+      return <ConversationScreen threadId={route.id} sheet={route.sheet ?? null} />;
     case 'approvals':
       return <ApprovalsScreen />;
     case 'approval':
       return <ApprovalScreen approvalId={route.id} />;
+    case 'receipt':
+      return <ReceiptScreen runId={route.id} />;
     case 'lock':
       return <LockScreen />;
     case 'agents':
@@ -56,8 +59,8 @@ export function Screen({ route }: { route: Route }): JSX.Element {
 
 const TAB_ITEMS: Array<{ name: TabName; label: string; Icon: (p: { size?: number }) => JSX.Element }> = [
   { name: 'home', label: 'Home', Icon: Home },
-  { name: 'approvals', label: 'Approvals', Icon: Check },
-  { name: 'agents', label: 'Agents', Icon: People },
+  { name: 'approvals', label: 'Approvals', Icon: Shield },
+  { name: 'agents', label: 'Agents', Icon: Bot },
   { name: 'library', label: 'Library', Icon: Library },
 ];
 

@@ -17,7 +17,14 @@ export function monthSoFar(state: AppState, botId: string): number {
   return p.spendMtdUsd + (p.paidMtdUsd ?? 0);
 }
 
-export function SpendLimit({ approval }: { approval: Pick<Approval, 'botId' | 'kind' | 'target' | 'detail'> }): JSX.Element | null {
+export function SpendLimit({
+  approval,
+  canChange = true,
+}: {
+  approval: Pick<Approval, 'botId' | 'kind' | 'target' | 'detail'>;
+  /** False on the phone, which has no agent drawer to change the limit in. */
+  canChange?: boolean;
+}): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const bot = botById(state, approval.botId);
@@ -44,10 +51,15 @@ export function SpendLimit({ approval }: { approval: Pick<Approval, 'botId' | 'k
       </div>
       {line.note ? (
         <p className="spend-limit__note">
-          {line.note}{' '}
-          <button type="button" className="linkish spend-limit__change" onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}>
-            Change the limit
-          </button>
+          {line.note}
+          {canChange ? (
+            <>
+              {' '}
+              <button type="button" className="linkish spend-limit__change" onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}>
+                Change the limit
+              </button>
+            </>
+          ) : null}
         </p>
       ) : null}
     </div>

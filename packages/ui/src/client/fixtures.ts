@@ -338,6 +338,35 @@ const bots: Bot[] = [
   },
 ];
 
+/*
+ * `?agents=outside`: three agents that run on outside agent programs -- Claude
+ * Code, Codex and Hermes, on the person's own plans -- for the phone's
+ * Agents screen (its "Outside agents" list) and its screenshots.
+ */
+if (new URLSearchParams(globalThis.location?.search ?? '').get('agents') === 'outside') {
+  const base = bots[0]!;
+  const outside = (id: string, name: string, runtime: string, role: string): Bot => ({
+    ...base,
+    id,
+    name,
+    role,
+    systemPrompt: '',
+    profileMd: '',
+    runtime,
+    connectorIds: [],
+    skillIds: [],
+    budgetUsd: 0,
+    repoId: null,
+    createdAt: iso(5 * DAY),
+    updatedAt: iso(5 * DAY),
+  });
+  bots.push(
+    outside('bot_out_claude', 'Claude Code', 'acp:claude-code', 'Anthropic’s coding agent'),
+    outside('bot_out_codex', 'Codex', 'acp:codex', 'OpenAI’s coding agent'),
+    outside('bot_out_hermes', 'Hermes', 'acp:hermes', 'Nous Research’s open agent'),
+  );
+}
+
 /**
  * #ops's shared brief (agent channels, step 3): what the person pinned, what
  * the agents noted -- two of them in the month-end check (run_tm_lead's

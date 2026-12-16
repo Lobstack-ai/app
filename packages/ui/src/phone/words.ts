@@ -7,7 +7,7 @@
  * payee and card come out of the card's own detail text (core
  * `parseCheckoutDetail`), the same text the desktop card shows.
  */
-import { parseCheckoutDetail, type Approval, type DeviceView } from '@harness/core';
+import { limitUsd, parseCheckoutDetail, type Approval, type DeviceView } from '@harness/core';
 import { formatClock, formatRelative } from '../lib/format.js';
 import { splitToolId } from '../lib/toolNames.js';
 
@@ -118,14 +118,15 @@ export function waitingOrder(list: readonly Approval[]): Approval[] {
   });
 }
 
-export type Outcome = 'Approved' | 'Denied' | 'Expired' | 'Waiting';
+/** "Turned down", never "Denied" (the updated phone design, 2026-12-15), as the receipts say it. */
+export type Outcome = 'Approved' | 'Turned down' | 'Expired' | 'Waiting';
 
 export function outcome(a: Pick<Approval, 'state'>): Outcome {
   switch (a.state) {
     case 'granted':
       return 'Approved';
     case 'denied':
-      return 'Denied';
+      return 'Turned down';
     case 'expired':
       return 'Expired';
     default:
@@ -133,7 +134,7 @@ export function outcome(a: Pick<Approval, 'state'>): Outcome {
   }
 }
 
-/** "Approved on your phone · 9:41", "Approved by a rule · 9:12". */
+/** "Approved on this phone · 9:41", "Approved by a rule · 9:12". */
 export function decidedLine(a: Pick<Approval, 'state' | 'decidedBy' | 'decidedVia' | 'decidedAt'>): string {
   const word = outcome(a);
   const where =
@@ -142,7 +143,7 @@ export function decidedLine(a: Pick<Approval, 'state' | 'decidedBy' | 'decidedVi
       : a.decidedBy === 'policy'
         ? 'by a rule'
         : a.decidedVia === 'phone'
-          ? 'on your phone'
+          ? 'on this phone'
           : a.decidedVia === 'telegram'
             ? 'in Telegram'
             : 'on your computer';
@@ -199,4 +200,38 @@ export function deviceLine(d: DeviceView, now = Date.now()): string {
 /** "1 min ago" without the "ago" for a row that already says when. */
 export function shortAgo(iso: string, now = Date.now()): string {
   return formatRelative(iso, now).replace(/ ago$/, '');
+}
+
+/**
+ * A request as the question the card asks (the conversation design,
+ * 2026-12-15): "Post “Monthly budget” to the Finance team?". The intention
+ * is the agent's own words for what it wants to do; the phone only adds the
+ * question mark.
+ */
+export function askQuestion(a: Pick<Approval, 'intention'>): string {
+  const what = a.intention.trim().replace(/[.?!。]+$/, '');
+  return what ? `${what}?` : 'Go ahead?';
+}
+
+/** Tools that post where a whole team reads it. */
+const POSTS_TO_TEAM = /(?:^|[/_.-])(?:post_to_channel|post_message|send_to_channel|channel_post)$/;
+
+/**
+ * The one line under the question, only when it is true of every request of
+ * that kind: a post to a team is seen by everyone on it. Null otherwise --
+ * nothing is guessed about what an approval will do.
+ */
+export function askConsequence(a: Pick<Approval, 'target'>): string | null {
+  return POSTS_TO_TEAM.test(a.target) ? 'Everyone on the team will see it.' : null;
+}
+
+/**
+ * A payment's place in its agent's month, for the card on Home: "$461 of
+ * Ledger’s $1,000 this month" -- where the month will be if you say yes, the
+ * same sum as the Approval screen's limit bar (core spendLimit.ts). Null when
+ * the agent has no limit.
+ */
+export function limitWords(botName: string, budgetUsd: number, monthUsd: number, amountUsd: number): string | null {
+  if (!(budgetUsd > 0) || !(amountUsd >= 0)) return null;
+  return `${limitUsd(Math.max(0, monthUsd) + amountUsd)} of ${botName}’s ${limitUsd(budgetUsd)} this month`;
 }
