@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentRuntime, PermissionAsk, PermissionDecision, RuntimeEvent, RuntimeSession, StartSessionSpec } from '@harness/core';
 
-import { askingModeOf, createAcpRuntime, type AcpAgentLaunch } from './acp.js';
+import { agentEnv, askTitle, askingModeOf, createAcpRuntime, withoutTrailingSeparators, type AcpAgentLaunch } from './acp.js';
 import { OUTSIDE_AGENTS } from './acpAgents.js';
 
 /**
@@ -152,5 +152,39 @@ describe('the mode that asks', () => {
     expect(byId.get('claude-code')!.askingModes).toEqual(['default']);
     expect(byId.get('codex')!.askingModes).toEqual(['read-only']);
     expect(byId.get('hermes')!.askingModes).toEqual(['default']);
+  });
+});
+
+describe('a card’s title from the agent’s', () => {
+  it('names files by their place in the working copy and drops an "Approve" of its own', () => {
+    expect(askTitle('Approve edit: /work/app/notes/plan.md', '/work/app/')).toBe('Edit: notes/plan.md');
+    expect(askTitle('Write hello.txt', '/work/app')).toBe('Write hello.txt');
+  });
+
+  it('trims trailing separators in linear time, whatever the path (CodeQL: no regex that backtracks)', () => {
+    expect(withoutTrailingSeparators('/work/app///')).toBe('/work/app');
+    expect(withoutTrailingSeparators('C:\\work\\app\\')).toBe('C:\\work\\app');
+    const hostile = `/a${'/'.repeat(200_000)}x`;
+    const t0 = Date.now();
+    expect(withoutTrailingSeparators(hostile)).toBe(hostile);
+    expect(withoutTrailingSeparators('/'.repeat(200_000))).toBe('');
+    expect(askTitle(`Approve ${'/'.repeat(100_000)}x`, '/'.repeat(100_000))).toBeTypeOf('string');
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+});
+
+describe('where Codex and Hermes keep their own settings', () => {
+  it('reaches them: CODEX_HOME and HERMES_HOME are let in, and secrets still are not', () => {
+    const codex = OUTSIDE_AGENTS.find((e) => e.id === 'codex')!;
+    const hermes = OUTSIDE_AGENTS.find((e) => e.id === 'hermes')!;
+    const base = { PATH: '/bin', CODEX_HOME: 'C:\\me\\.codex', HERMES_HOME: '/me/.hermes', GITHUB_TOKEN: 'secret', AWS_SECRET_ACCESS_KEY: 'secret' };
+    // On Windows Codex otherwise finds its home through the profile folder Windows names (the Windows runner showed it).
+    expect(agentEnv(base, undefined, codex.envKeys)).toMatchObject({ CODEX_HOME: 'C:\\me\\.codex' });
+    expect(agentEnv(base, undefined, hermes.envKeys)).toMatchObject({ HERMES_HOME: '/me/.hermes' });
+    for (const keys of [codex.envKeys, hermes.envKeys]) {
+      const env = agentEnv(base, undefined, keys);
+      expect(env.GITHUB_TOKEN).toBeUndefined();
+      expect(env.AWS_SECRET_ACCESS_KEY).toBeUndefined();
+    }
   });
 });

@@ -69,6 +69,12 @@ describe("an outside agent's own step, in plain words", () => {
     expect(isEchoOfOurTool(call('local', 'remember', {}))).toBe(false);
   });
 
+  it("a step that didn't work is said in words too: never `acp:hermes/edit — failed` (found on the Windows runner)", () => {
+    expect(stepLabel('acp:hermes/edit — failed', call('acp:hermes', 'edit', { paths: ['hello.txt'] }))).toBe('Edited hello.txt');
+    expect(stepLabel('local/agent_status — failed', call('local', 'agent_status', {}))).toBe('Used agent status');
+    expect(stepLabel('builtin/shell — not done (dry run)', call('builtin', 'shell', {}))).toBe('Ran a command');
+  });
+
   it('leaves every other server to the usual words', () => {
     expect(outsideStepLabel(call('lobstack', 'write_file', {}))).toBeNull();
     expect(stepLabel('builtin/shell', call('builtin', 'shell', {}))).toBe('Ran a command');

@@ -381,7 +381,8 @@ export function stepLabel(
   summary: string,
   call?: { server: string; tool: string; argsJson?: string; resultJson?: string | null } | null,
 ): string {
-  const raw = summary.trim();
+  /* The daemon marks how a step ended on its summary ("… — failed"); the receipt says that in its own words. */
+  const raw = summary.trim().replace(/ — (?:failed|not done \(dry run\))$/, '');
   if (call && (raw === `${call.server}/${call.tool}` || raw === call.tool || raw === '')) {
     // An outside agent's own call (`acp:claude-code/Write`): said as every other step is.
     if (outsideAgentOfServer(call.server)) {

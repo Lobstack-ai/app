@@ -922,6 +922,13 @@ export function refusalFor(
   return outside.size > 1 ? 'Read one place outside the working folder at a time, so each can be approved on its own.' : null;
 }
 
+/** A path without separators at its end, trimmed with a loop: a `+$` regex backtracks on long runs of slashes. */
+export function withoutTrailingSeparators(p: string): string {
+  let end = p.length;
+  while (end > 0 && (p[end - 1] === '/' || p[end - 1] === '\\')) end--;
+  return p.slice(0, end);
+}
+
 /**
  * The agent's title for an ask, as a card says it: files in the working copy
  * by their place in it rather than the whole path ("Edit: notes/plan.md"),
@@ -930,7 +937,7 @@ export function refusalFor(
  */
 export function askTitle(title: string, root: string): string {
   let out = title;
-  for (const r of new Set([root, realLocation(root)].map((x) => x.replace(/[\\/]+$/, '')))) {
+  for (const r of new Set([root, realLocation(root)].map(withoutTrailingSeparators))) {
     if (!r) continue;
     for (const s of ['/', '\\']) out = out.split(`${r}${s}`).join('');
   }

@@ -171,7 +171,12 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     launch: { kind: 'adapter', adapter: 'codex', args: [] },
     popular: true,
     auth: 'Your ChatGPT login (run `codex` once and sign in), or OPENAI_API_KEY in your environment.',
-    envKeys: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
+    /*
+     * CODEX_HOME: where the person keeps Codex's own settings and sign-in. Not a
+     * secret, and without it Codex on Windows reads the profile folder Windows
+     * names, not the one the environment does (found on the Windows runner).
+     */
+    envKeys: ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME'],
     /*
      * codex-acp 2.9.0 starts in "agent" (auto review: edits and commands in
      * the workspace without asking). "read-only" is its mode that asks before
@@ -190,6 +195,8 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     // `hermes` is also the name of another program (a JavaScript engine): the documented check tells them apart.
     variants: { 'hermes-acp': { args: [], check: ['--version'] }, hermes: { args: ['acp'], check: ['acp', '--version'] } },
     auth: 'The provider you set up with `hermes model`. Needs the ACP extra installed (see its docs).',
+    // HERMES_HOME: where the person keeps Hermes's own settings and model account (hermes_constants.py). Not a secret.
+    envKeys: ['HERMES_HOME'],
     mcp: true,
     popular: true,
     /* hermes-agent 0.19.0 (acp_adapter/server.py): "default" asks before edits; "accept_edits" and "dont_ask" don't. */

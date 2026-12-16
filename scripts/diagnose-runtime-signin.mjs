@@ -40,7 +40,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -64,7 +64,6 @@ const scratch = mkdtempSync(join(tmpdir(), 'lobstack-signin-'));
  * was made with.
  */
 const RECEIPT_HOME = join(scratch, 'home');
-const REAL_LOCALAPPDATA = process.env.LOCALAPPDATA ?? null;
 if (RECEIPTS) {
   mkdirSync(RECEIPT_HOME, { recursive: true });
   process.env.HOME = RECEIPT_HOME;
@@ -275,7 +274,7 @@ if (RECEIPTS) {
       for (const t of opened) hub.close(t.terminalId);
     }
     const stub = await startStubModel({ file: FILE, text: TEXT });
-    const extra = pointAgentAtStub(agent, RECEIPT_HOME, stub.url, { localAppData: REAL_LOCALAPPDATA });
+    const extra = pointAgentAtStub(agent, RECEIPT_HOME, stub.url);
     for (const [k, v] of Object.entries(extra)) process.env[k] = v;
     if (agent === 'hermes') {
       at('hermes: Check again, set up');
@@ -301,6 +300,15 @@ if (RECEIPTS) {
       }
     }
     verdicts.push({ agent, ok: r.ok, why: r.why });
+    // Hermes keeps its own log: what it said last, when its turn didn't end.
+    if (!r.ok && agent === 'hermes' && extra.HERMES_HOME) {
+      for (const name of ['errors.log', 'agent.log']) {
+        const f = join(extra.HERMES_HOME, 'logs', name);
+        if (!existsSync(f)) continue;
+        line(`--- Hermes's ${name}, last lines ---`);
+        line(clean(readFileSync(f, 'utf8')).split('\n').filter((l) => l.trim()).slice(-25).join('\n'));
+      }
+    }
   }
 }
 

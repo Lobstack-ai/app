@@ -21,7 +21,9 @@
  * checks) gets a one-word answer. Nothing leaves the computer.
  */
 
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { resolve as resolvePath, sep as pathSep } from 'node:path';
 
 /** The working folder an agent tells its model about, from the request's text. */
 function cwdIn(raw) {
@@ -36,6 +38,21 @@ function cwdIn(raw) {
 }
 
 const joinPath = (dir, file) => (dir ? `${dir.replace(/[\\/]+$/, '')}${dir.includes('\\') && !dir.includes('/') ? '\\' : '/'}${file}` : file);
+
+/** The file name a dumped request gets: a fixed name per API, never anything the request said. */
+export function dumpName(n, path) {
+  const api = /\/messages$/.test(path) ? 'messages' : /\/responses$/.test(path) ? 'responses' : /\/chat\/completions$/.test(path) ? 'chat' : 'other';
+  return `${Number.isInteger(n) && n > 0 ? n : 0}-${api}.json`;
+}
+
+/** Write one request whole into `dir`, refusing any name that would land outside it. */
+function dump(dir, n, path, body) {
+  const root = resolvePath(dir);
+  const file = resolvePath(root, dumpName(n, path));
+  if (!file.startsWith(root + pathSep)) return;
+  mkdirSync(root, { recursive: true });
+  writeFileSync(file, JSON.stringify(body, null, 2));
+}
 
 export async function startStubModel({ file = 'hello.txt', text = 'hello from the agent\n' } = {}) {
   const calls = [];
@@ -178,11 +195,7 @@ export async function startStubModel({ file = 'hello.txt', text = 'hello from th
     }
     const b = await body(req);
     // STUB_MODEL_DUMP=<folder>: every request written there whole, to see what an agent sends.
-    if (process.env.STUB_MODEL_DUMP) {
-      const { mkdirSync, writeFileSync } = await import('node:fs');
-      mkdirSync(process.env.STUB_MODEL_DUMP, { recursive: true });
-      writeFileSync(`${process.env.STUB_MODEL_DUMP}/${calls.length + 1}${path.replace(/\W+/g, '-')}.json`, JSON.stringify(b, null, 2));
-    }
+    if (process.env.STUB_MODEL_DUMP) dump(process.env.STUB_MODEL_DUMP, calls.length + 1, path, b);
     if (/\/messages$/.test(path)) return anthropic(req, res, b);
     if (/\/responses$/.test(path)) return responses(req, res, b);
     if (/\/chat\/completions$/.test(path)) return chat(req, res, b);

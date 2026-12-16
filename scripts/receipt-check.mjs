@@ -31,7 +31,7 @@ export const TEXT = 'hello from the agent\n';
  * Point the agent's own settings at the stand-in model, in a home folder of
  * its own: only files the agent itself reads, never the person's.
  */
-export function pointAgentAtStub(agent, home, url, { localAppData = null } = {}) {
+export function pointAgentAtStub(agent, home, url) {
   mkdirSync(home, { recursive: true });
   if (agent === 'claude-code') {
     // Claude Code reads `env` from its user settings; the key is a placeholder the stand-in ignores.
@@ -45,9 +45,11 @@ export function pointAgentAtStub(agent, home, url, { localAppData = null } = {})
     return { ANTHROPIC_API_KEY: 'stub-not-a-key' };
   }
   if (agent === 'codex') {
-    mkdirSync(join(home, '.codex'), { recursive: true });
+    // Named with CODEX_HOME: on Windows Codex finds its home through the shell's profile folder, not USERPROFILE.
+    const codexHome = join(home, '.codex');
+    mkdirSync(codexHome, { recursive: true });
     writeFileSync(
-      join(home, '.codex', 'config.toml'),
+      join(codexHome, 'config.toml'),
       [
         'model = "gpt-5.5"',
         'model_provider = "stub"',
@@ -60,19 +62,19 @@ export function pointAgentAtStub(agent, home, url, { localAppData = null } = {})
         '',
       ].join('\n'),
     );
-    return { OPENAI_API_KEY: 'stub-not-a-key' };
+    return { OPENAI_API_KEY: 'stub-not-a-key', CODEX_HOME: codexHome };
   }
   if (agent === 'hermes') {
-    // Hermes: a custom OpenAI-compatible endpoint, its documented `model` block, in its own home
-    // (~/.hermes; %LOCALAPPDATA%\hermes on Windows, hermes_constants.py).
-    const hermesHome = process.platform === 'win32' && localAppData ? join(localAppData, 'hermes') : join(home, '.hermes');
+    // Hermes: a custom OpenAI-compatible endpoint, its documented `model` block, in its own home.
+    // Named with HERMES_HOME, so nothing of the computer's own Hermes home is touched.
+    const hermesHome = join(home, '.hermes');
     mkdirSync(hermesHome, { recursive: true });
     writeFileSync(
       join(hermesHome, 'config.yaml'),
       ['model:', '  provider: custom', `  base_url: ${url}/v1`, '  default: stub-model', '  api_key: stub-not-a-key', ''].join('\n'),
     );
     writeFileSync(join(hermesHome, '.env'), `OPENAI_API_KEY=stub-not-a-key\nOPENAI_BASE_URL=${url}/v1\n`);
-    return {};
+    return { HERMES_HOME: hermesHome };
   }
   return {};
 }
@@ -144,8 +146,11 @@ export async function receiptCheck({ agent, dataDir, log = console.log, timeoutM
         await orchestrator.decideApproval(a.id, 'approve_once');
       }
       if (Date.now() > until) {
+        // Where it got to, so a run that hangs says where.
+        const calls = store.toolCalls.listByRun(runId).map((c) => `${c.server}/${c.tool} ${c.ok === null ? '(still open)' : c.ok ? '(done)' : '(failed)'}`);
+        const made = existsSync(join(wt.path, FILE));
         await orchestrator.interrupt(runId).catch(() => undefined);
-        return { ok: false, why: `no answer within ${Math.round(timeoutMs / 1000)}s`, asked };
+        return { ok: false, why: `no answer within ${Math.round(timeoutMs / 1000)}s (calls: ${calls.join(', ') || 'none'}; ${FILE} ${made ? 'was made' : 'was not made'})`, asked };
       }
       await new Promise((r) => setTimeout(r, 50));
     }
