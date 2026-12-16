@@ -218,6 +218,8 @@ describe('the dark theme is calm', () => {
       'views/ApprovalInbox.tsx', // Approve on the Approvals page's cards (approved design, 2026-12-15)
       'views/runs.css', // a receipt's "Approved by you" under the step that asked
       'views/ApprovalInbox.test.tsx', // checks gold is on Approve and nowhere else on the page's cards
+      'components/ApprovalTrail.tsx', // Approve on a request in the conversation (the conversation design, 2026-12-15)
+      'components/ApprovalTrail.test.tsx', // checks that Approve is the gold on that request
     ]);
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {

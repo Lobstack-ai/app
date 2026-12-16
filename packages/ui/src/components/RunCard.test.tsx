@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { RunCard, plainStep } from './RunCard.js';
+import { ReplySteps, RunCard, plainStep } from './RunCard.js';
 
 function failed(error: string): Run {
   return {
@@ -26,7 +26,7 @@ function failed(error: string): Run {
   };
 }
 
-function render(run: Run, opts: { simple?: boolean; steps?: Step[]; quiet?: boolean; open?: boolean; toolCalls?: ToolCall[] } = {}): string {
+function render(run: Run, opts: { simple?: boolean; steps?: Step[]; quiet?: boolean; open?: boolean; toolCalls?: ToolCall[]; above?: boolean } = {}): string {
   const store = new Store();
   if (opts.simple) store.set({ simple: true });
   if (opts.steps) store.set({ runDetails: { [run.id]: { run, steps: opts.steps, toolCalls: opts.toolCalls ?? [] } } });
@@ -35,7 +35,7 @@ function render(run: Run, opts: { simple?: boolean; steps?: Step[]; quiet?: bool
   const actions = new Actions(store, transport);
   const html = renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
-      <RunCard run={run} quiet={opts.quiet} />
+      {opts.above ? <ReplySteps run={run} /> : <RunCard run={run} quiet={opts.quiet} />}
     </RuntimeProvider>,
   );
   transport.close();
@@ -100,7 +100,7 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
     ] as ToolCall[];
     const html = render(done, { simple: true, steps: [step('s1', 'filesystem/read_file'), step('s2', 'web/search')], toolCalls: calls });
     // The approved design (2026-12-15): "Receipt · 3 steps · 1 approval · $0.02 · 14s →".
-    expect(html).toContain('Receipt · 2 steps · no approvals · $0.020 · 1.0s <span aria-hidden="true">→</span>');
+    expect(html).toContain('<span class="run__receipt-word">Receipt · </span>2 steps · no approvals · $0.020 · 1.0s <span class="run__receipt-arrow" aria-hidden="true">→</span>');
     expect(html).not.toMatch(/Done|gpt-6-luna|Answered by/);
     // Skins style it by a stable class (docs/design/skins.md).
     expect(html).toMatch(/class="[^"]*\breceipt\b[^"]*"/);
@@ -114,7 +114,7 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
   it('a run on someone’s own plan says the plan where the price goes', () => {
     const outside = (id: string, summary: string): Step => ({ ...step(id, summary), model: 'acp:claude-code', costUsd: 0 }) as Step;
     const html = render({ ...done, costUsd: 0, route: null }, { simple: true, steps: [outside('s1', 'filesystem/read_file')] });
-    expect(html).toContain('Receipt · 1 step · no approvals · Claude plan · 1.0s');
+    expect(html).toContain('Receipt · </span>1 step · no approvals · Claude plan · 1.0s');
     expect(html).not.toContain('$');
   });
 
@@ -125,29 +125,45 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
     expect(html).toContain('Answered by');
   });
 
-  it('while working, says what it is doing in plain words, with Stop', () => {
+  /* The conversation design (2026-12-15): while it works, the steps so far are above the reply and Stop is the composer's. */
+  it('while working, says nothing under the reply: no status, no Stop', () => {
     const html = render({ ...done, status: 'running', endedAt: null }, { simple: true, steps: [step('s1', 'filesystem/read_file')] });
-    expect(html).toContain('Read a file…');
-    expect(html).toContain('Stop');
-    expect(html).not.toContain('step');
+    expect(html).not.toContain('Stop');
+    expect(html).not.toContain('run__working');
+  });
+
+  it('while working, the steps above the reply: each one done, ticked, and the one it is on now', () => {
+    const calls = [
+      { id: 't1', stepId: 's1', runId: 'run_1', server: 'filesystem', tool: 'read_file', argsJson: '{}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
+      { id: 't2', stepId: 's2', runId: 'run_1', server: 'web', tool: 'search', argsJson: '{}', resultJson: null, isReadOnly: true, ok: null, injection: null, createdAt: '' },
+    ] as ToolCall[];
+    const html = render({ ...done, status: 'running', endedAt: null }, { simple: true, above: true, steps: [step('s1', 'filesystem/read_file'), step('s2', 'web/search')], toolCalls: calls });
+    expect(html).toContain('class="reply-steps"');
+    expect(html).toMatch(/reply-steps__step is-done"[^>]*>.*Read a file</);
+    expect(html).toMatch(/is-now" aria-current="step"/);
+    expect(html).toContain('Searched the web…');
     expect(html).not.toContain('filesystem');
   });
 
-  /* UX 5: the working row says "Working" before the first step, with a real Stop. */
-  it('while working with no step yet, says Working with a real Stop button', () => {
-    const html = render({ ...done, status: 'running', endedAt: null, startedAt: new Date().toISOString() }, { simple: true });
-    expect(html).toContain('Working');
-    expect(html).toMatch(/class="btn btn--sm run__stopbtn"[^>]*>Stop</);
-    expect(html).toContain('aria-keyshortcuts="Escape"');
-    // Under three seconds there is no clock.
-    expect(html).not.toContain('role="timer"');
+  it('while working with no step yet, the list says Working', () => {
+    const html = render({ ...done, status: 'running', endedAt: null, startedAt: new Date().toISOString() }, { simple: true, above: true });
+    expect(html).toContain('Working…');
+    expect(html).toContain('aria-live="polite"');
   });
 
-  it('shows how long it has been working after three seconds', () => {
-    const startedAt = new Date(Date.now() - 12_500).toISOString();
-    const html = render({ ...done, status: 'running', endedAt: null, startedAt }, { simple: true, steps: [step('s1', 'filesystem/read_file')] });
-    expect(html).toContain('Read a file…');
-    expect(html).toMatch(/role="timer"[^>]*>[^<]*·[^<]*0:1[23]/);
+  it('done, the steps fold into one line above the reply that opens onto them', () => {
+    const calls = [
+      { id: 't1', stepId: 's1', runId: 'run_1', server: 'filesystem', tool: 'read_file', argsJson: '{}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
+    ] as ToolCall[];
+    const folded = render(done, { simple: true, above: true, steps: [step('s1', 'filesystem/read_file')], toolCalls: calls });
+    expect(folded).toMatch(/class="reply-fold__line" aria-expanded="false"/);
+    expect(folded).toContain('Read a file · 1 step');
+    expect(folded).not.toContain('class="steps"');
+    const open = render(done, { simple: true, above: true, open: true, steps: [step('s1', 'filesystem/read_file')], toolCalls: calls });
+    expect(open).toMatch(/aria-expanded="true" aria-controls="reply-steps-run_1"/);
+    expect(open).toContain('class="steps"');
+    // Simple's opened steps say what was done, not what each cost.
+    expect(open).toContain('<span class="step__model"></span>');
   });
 
   it('a failure still says what broke and what to do', () => {
@@ -173,19 +189,17 @@ describe('a run in a team conversation, in Advanced (quiet)', () => {
     step('s2', 'tool', 'harness/read_file'),
   ];
 
-  it('is one receipt when done, in place of "Details": no status line, no model line', () => {
+  it('is one receipt when done, under the reply: no status line, no model line', () => {
     const html = render(done, { quiet: true, steps });
-    // The receipt opens the receipt page; the caret beside it still opens the steps here.
-    expect(html).toMatch(/class="run__caret-btn" aria-expanded="false" aria-label="See the steps"/);
-    expect(html).toMatch(/class="run__details run__receipt receipt"[^>]*>Receipt · 1 step/);
+    expect(html).toMatch(/class="run__details run__receipt receipt"[^>]*><span class="run__receipt-word">Receipt · <\/span>1 step/);
     expect(html).not.toContain('>Details<');
     expect(html).toMatch(/1 step · no approvals · \$0\.\d+ · 1\.0s/);
     expect(html).not.toContain('Done · ');
     expect(html).not.toContain('Answered by');
   });
 
-  it('opened, has the model, the status line and each step by a plain name', () => {
-    const html = render(done, { quiet: true, open: true, steps, toolCalls: [call('s2', false)] });
+  it('opened above the reply, has the model, the status line and each step by a plain name', () => {
+    const html = render(done, { quiet: true, above: true, open: true, steps, toolCalls: [call('s2', false)] });
     expect(html).toContain('Answered by Claude Sonnet 5');
     expect(html).toContain('Done · 2 steps');
     expect(html).toContain('Thought it through');
@@ -199,14 +213,17 @@ describe('a run in a team conversation, in Advanced (quiet)', () => {
 
   it('opened, keeps what the Gateway saved; folded, does not say it', () => {
     const saved = [step('s1', 'think', 'Model call', { model: 'claude-haiku-4-5', costUsd: 0.002, savingsUsd: 0.011, baselineReason: 'named' })];
-    expect(render(done, { quiet: true, open: true, steps: saved })).toContain('run__saving');
-    expect(render(done, { quiet: true, steps: saved })).not.toContain('run__saving');
+    expect(render(done, { quiet: true, above: true, open: true, steps: saved })).toContain('run__saving');
+    expect(render(done, { quiet: true, above: true, steps: saved })).not.toContain('run__saving');
+    // A plain answer still has a way in, in Advanced.
+    expect(render(done, { quiet: true, above: true, steps: saved })).toContain('>Details</button>');
   });
 
-  it('says what it is doing while it works, with Stop', () => {
-    const html = render({ ...done, status: 'running', endedAt: null, route: null }, { quiet: true, steps: [steps[1]!], toolCalls: [call('s2', true)] });
-    expect(html).toContain('Read a file…');
-    expect(html).toContain('>Stop<');
+  it('says what it is doing while it works, above the reply, with no Stop of its own', () => {
+    const html = render({ ...done, status: 'running', endedAt: null, route: null }, { quiet: true, above: true, steps: [steps[1]!], toolCalls: [call('s2', true)] });
+    expect(html).toContain('Read a file');
+    expect(html).toContain('Working…');
+    expect(html).not.toContain('>Stop<');
   });
 
   it('is unchanged outside a team (no quiet)', () => {
