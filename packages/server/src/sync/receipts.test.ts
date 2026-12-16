@@ -164,6 +164,31 @@ describe('sharing a receipt', () => {
     expect(await vault.has(`receipt-link:${id}`)).toBe(false);
   });
 
+  it('a vault that cannot be read just now keeps the link, here and on lobstack.ai, and says so', async () => {
+    const { site, target } = setup();
+    const vault = memoryVault();
+    const shares = new ReceiptShares({ site: () => ({ baseUrl: 'https://lobstack.test', apiKey: KEY }), fetch: site.fetch, vault, now: () => Date.parse('2026-12-15T21:00:00.000Z') });
+    const view = await shares.share(target, 'run1', snapshot());
+    const id = new URL(view.link).pathname.slice(3);
+    const posts = site.seen.length;
+    // 1. The read throws (a locked keychain, a damaged file).
+    const failing = { ...vault, get: async () => { throw new Error('keychain locked'); } };
+    const s1 = new ReceiptShares({ site: () => ({ baseUrl: 'https://lobstack.test', apiKey: KEY }), fetch: site.fetch, vault: failing, now: () => Date.parse('2026-12-15T21:00:00.000Z') });
+    await expect(s1.get(target, 'run1')).rejects.toThrow(/can't read the key for this receipt's link right now/);
+    // 2. The entry is there but this vault's key cannot open it (get answers {}, has answers true).
+    const unopenable = { ...vault, get: async () => ({}), has: async () => true };
+    const s2 = new ReceiptShares({ site: () => ({ baseUrl: 'https://lobstack.test', apiKey: KEY }), fetch: site.fetch, vault: unopenable, now: () => Date.parse('2026-12-15T21:00:00.000Z') });
+    await expect(s2.get(target, 'run1')).rejects.toBeInstanceOf(ReceiptSharingError);
+    await expect(s2.share(target, 'run1', snapshot())).rejects.toBeInstanceOf(ReceiptSharingError);
+    // Nothing was deleted anywhere, and nothing new was made.
+    expect(site.seen.length).toBe(posts);
+    expect(site.rows.has(id)).toBe(true);
+    expect(Object.keys(receiptLinkStore(target.dir).load())).toEqual(['run1']);
+    expect(await vault.get(`receipt-link:${id}`)).toHaveProperty('key');
+    // Once the vault reads again, the same link comes back.
+    expect(await shares.get(target, 'run1')).toEqual(view);
+  });
+
   it('forgets a link past its 30 days', async () => {
     const { clock, shares, target } = setup();
     await shares.share(target, 'run1', snapshot());
@@ -262,6 +287,14 @@ describe('the receipt methods', () => {
         receiptHandlers['receipt.share']({ runId: 'run1', snapshot: snapshot() }, deps({ caller: { kind: 'person', name: 'Maya', role: 'member' } as never })),
       ),
     ).rejects.toThrow(/Only the person who runs this server/);
+  });
+
+  it('receipt.link says a vault read failure in words', async () => {
+    const receipts = { get: async () => { throw new ReceiptSharingError("This computer can't read the key"); } };
+    const sync = { receiptTarget: () => ({ sharedId: SHARED, name: 'Northwind', dir: tmpdir() }), receipts };
+    await expect(
+      Promise.resolve().then(() => receiptHandlers['receipt.link']({ runId: 'run1' }, deps({ sync: sync as never, workspaces: { activeId: 'ws1' } as never }))),
+    ).rejects.toMatchObject({ message: "This computer can't read the key" });
   });
 
   it('refuses a snapshot carrying a raw tool input', async () => {

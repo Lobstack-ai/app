@@ -185,6 +185,9 @@ function inWords(err: unknown): unknown {
 
 const vaultRef = (id: string): string => `receipt-link:${id}`;
 
+const UNREADABLE =
+  "This computer can't read the key for this receipt's link right now. The link still works for your team. Try again in a moment, or use Stop sharing.";
+
 /** Make, read and stop links. One instance per daemon; the target is the workspace on screen. */
 export class ReceiptShares {
   constructor(private readonly opts: ReceiptSharesOptions) {}
@@ -199,9 +202,28 @@ export class ReceiptShares {
     return new ReceiptClient(site, this.opts.fetch ?? fetch);
   }
 
-  private async keyOf(rec: ReceiptLinkRecord): Promise<string | null> {
-    if (!this.opts.vault) return rec.key ?? null;
-    return (await this.opts.vault.get(vaultRef(rec.id))).key ?? null;
+  /**
+   * The link's key: `{ key }`, `'unknown'` only when the vault positively says
+   * it has no entry for this link, or a ReceiptSharingError when it cannot be
+   * read just now (a read error, or an entry this vault's key cannot open).
+   * Only `'unknown'` may lead to deleting the link on lobstack.ai: a vault that
+   * is locked or failing today must not take away a link teammates are using.
+   */
+  private async keyOf(rec: ReceiptLinkRecord): Promise<{ key: string } | 'unknown'> {
+    if (!this.opts.vault) return rec.key ? { key: rec.key } : 'unknown';
+    const ref = vaultRef(rec.id);
+    let key: string | undefined;
+    let known: boolean;
+    try {
+      key = (await this.opts.vault.get(ref)).key;
+      known = key ? true : await this.opts.vault.has(ref);
+    } catch {
+      throw new ReceiptSharingError(UNREADABLE);
+    }
+    if (key) return { key };
+    // Present but unopenable (the vault's key is not this one): keep everything.
+    if (known) throw new ReceiptSharingError(UNREADABLE);
+    return 'unknown';
   }
 
   private async drop(store: ReturnType<typeof receiptLinkStore>, links: Record<string, ReceiptLinkRecord>, runId: string): Promise<void> {
@@ -227,8 +249,10 @@ export class ReceiptShares {
       await this.drop(store, links, runId);
       return null;
     }
-    const key = rec.sharedId === target.sharedId ? await this.keyOf(rec) : null;
-    if (!key) {
+    // Another shared workspace, or a key the vault positively does not have: the link can never be
+    // copied again from here, so it is deleted on lobstack.ai, then forgotten. A vault read error throws in keyOf.
+    const found = rec.sharedId === target.sharedId ? await this.keyOf(rec) : 'unknown';
+    if (found === 'unknown') {
       try {
         await this.removeThere(rec.id);
       } catch {
@@ -238,6 +262,7 @@ export class ReceiptShares {
       await this.drop(store, links, runId);
       return null;
     }
+    const key = found.key;
     return { runId, link: receiptLink(rec.base, rec.id, key), expiresAt: rec.expiresAt };
   }
 

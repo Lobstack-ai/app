@@ -72,7 +72,9 @@ export const receiptHandlers: { [M in Methods]: Handler<M> } = {
     // The link carries the key: on a server several people use, only its owner reads it.
     ownerOnly(deps);
     const t = target(deps);
-    return { share: t ? await t.sync.receipts.get(t.target, p.runId) : null };
+    if (!t) return { share: null };
+    // A vault that cannot be read just now is said in words, never taken as "no link".
+    return inWords(async () => ({ share: await t.sync.receipts.get(t.target, p.runId) }));
   },
   'receipt.share': (p, deps) => {
     ownerOnly(deps);
