@@ -85,7 +85,9 @@ export function ProviderPanel({
   const actions = useActions();
   const view = state.provider;
 
-  const [choice, setChoice] = useState<Engine>(engine ?? view?.configured ?? 'lobstack');
+  /* A model on this computer is not one of this panel's choices yet (Settings › Local); it starts on Lobstack. */
+  const configured = view?.configured === 'local' ? undefined : view?.configured;
+  const [choice, setChoice] = useState<Engine>(engine ?? configured ?? 'lobstack');
   const fixed = engine !== undefined;
   /* The runtime in use: the engine running now, or (the demo engine) the one chosen. Same rule as lib/runtimes.ts. */
   const current = state.engine === 'lobstack' || state.engine === 'copilot' || state.engine === 'byok' ? state.engine : view?.configured;
@@ -116,7 +118,7 @@ export function ProviderPanel({
    */
   useEffect(() => {
     if (!view) return;
-    setChoice(engine ?? view.configured);
+    setChoice(engine ?? (view.configured === 'local' ? 'lobstack' : view.configured));
     setDraft(draftFrom(view));
   }, [view, engine]);
 

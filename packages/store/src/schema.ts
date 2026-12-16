@@ -757,7 +757,8 @@ ALTER TABLE approval ADD COLUMN decided_via_label TEXT;
  * `run.client` is the one in force when the run started, fixed there so a
  * later change to the setting does not rewrite last month's invoice.
  * `step.cost_basis` is what the engine said about each model call's price --
- * `metered` from the Gateway, `estimated`, or `unpriced` -- and is NULL for
+ * `metered` from the Gateway, `estimated`, or `unpriced` (and, since the local
+ * engine, `local`: a model on this computer, a true $0) -- and is NULL for
  * every step before this, which the timeline reads as estimated.
  *
  * Tables: a table's columns live on the table as JSON (a few dozen at most,

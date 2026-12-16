@@ -260,7 +260,7 @@ describe('thread lifecycle', () => {
       },
     ]);
     expect(summary.requests).toBe(usages.length);
-    expect(summary.basis).toEqual({ metered: 0, estimated: usages.length, unpriced: 0 });
+    expect(summary.basis).toEqual({ metered: 0, estimated: usages.length, unpriced: 0, local: 0 });
     expect(summary.byModel).toHaveLength(1);
     expect(summary.byModel[0]?.model).toBe('claude-sonnet-5');
     expect(summary.byModel[0]?.tokensIn).toBe(stepTotal.tokensIn);

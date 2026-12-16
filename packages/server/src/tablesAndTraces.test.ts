@@ -300,7 +300,7 @@ describe('the run ledger', () => {
     const spend = await w.call<SpendSummary>('spend.summary');
     expect(spend.requests).toBeGreaterThan(0);
     expect(spend.requests).toBe(w.gw.requests.length);
-    expect(spend.basis).toEqual({ metered: spend.requests, estimated: 0, unpriced: 0 });
+    expect(spend.basis).toEqual({ metered: spend.requests, estimated: 0, unpriced: 0, local: 0 });
     expect(spend.byBot.find((r) => r.botId === a.id)?.requests).toBe(spend.requests);
     expect(spend.byModel[0]).toMatchObject({ model: 'claude-sonnet-5', requests: spend.requests, tokensIn: 1000 * spend.requests });
   });

@@ -3,7 +3,7 @@ import { STATUS } from './StatusChip.js';
 import { loadAttachmentUrl } from '../lib/attachmentUrl.js';
 import { openInCanvas } from './Canvas.js';
 import { useEffect, useState } from 'react';
-import { combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit, receiptUrl } from '@harness/core';
+import { combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit, LOCAL_COST_LABEL, ranLocally, receiptUrl } from '@harness/core';
 import type { ModelDescriptor, Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { openUrl } from '../lib/openUrl.js';
 import { useActions, useAppState, useSimple } from '../state/app.js';
@@ -336,6 +336,8 @@ export function RunCard({ run, quiet = false }: {
   // Metered only when every priced model call was the Gateway's own figure.
   const priced = steps.filter((s) => s.model && s.costUsd > 0);
   const metered = priced.length > 0 && priced.every((s) => s.costBasis === 'metered');
+  // Every model call ran on this computer: a true $0, said in words.
+  const local = ranLocally(steps);
 
   // One line, assembled from whatever is actually known. A run with no steps
   // and no cost says "Working · 2s" rather than padding itself out with zeros.
@@ -343,6 +345,7 @@ export function RunCard({ run, quiet = false }: {
   if (stepCount > 0) parts.push(`${stepCount} step${stepCount === 1 ? '' : 's'}`);
   if (elapsed > 0) parts.push(formatDuration(elapsed));
   if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
+  else if (local) parts.push(LOCAL_COST_LABEL);
   if (run.routineId) parts.push('on a schedule');
   // Who it was for, when somebody said: this line is what an invoice is built from.
   if (run.client) parts.push(`for ${run.client}`);
@@ -533,7 +536,7 @@ export function RunCard({ run, quiet = false }: {
               <>
                 {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out ·{' '}
                 {formatTokens(run.tokensCached)} cached ·{' '}
-                {metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
+                {local ? LOCAL_COST_LABEL : metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
                 {' · '}
               </>
             )}
@@ -635,6 +638,8 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
   const thinking = reasoningSteps(steps);
   const priced = steps.filter((s) => s.model && s.costUsd > 0);
   const metered = priced.length > 0 && priced.every((s) => s.costBasis === 'metered');
+  // Every model call ran on this computer: a true $0, said in words.
+  const local = ranLocally(steps);
   const latest = [...steps].reverse().find((s) => s.kind === 'tool');
   const doing = latest ? stepLabel(latest.summary, detail?.toolCalls.find((t) => t.stepId === latest.id)) : null;
   /*
@@ -715,7 +720,7 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
           )}
           <p className="run__foot">
             {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out · {formatTokens(run.tokensCached)} cached ·{' '}
-            {metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
+            {local ? LOCAL_COST_LABEL : metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
             {' · '}
             <button type="button" className="linkish run__open" onClick={() => actions.setView({ kind: 'run', runId: run.id })}>
               Open the full record

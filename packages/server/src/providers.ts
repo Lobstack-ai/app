@@ -70,7 +70,7 @@ import { dirname, join } from 'node:path';
 
 import type { ByokVendorId, RuntimeEngine } from '@harness/core';
 
-import { BYOK_VENDOR_BASE_URL } from '@harness/runtime';
+import { BYOK_VENDOR_BASE_URL, DEFAULT_LOCAL_BASE_URL, loopbackOrigin } from '@harness/runtime';
 
 import { log } from './logger.js';
 import { rememberSecretForRedaction, type SecretVault } from './vault.js';
@@ -79,8 +79,11 @@ import { rememberSecretForRedaction, type SecretVault } from './vault.js';
 /* Shape                                                               */
 /* ------------------------------------------------------------------ */
 
-/** The engines a user may choose. `mock` is not one of them; see the header. */
-export const SELECTABLE_ENGINES = ['copilot', 'lobstack', 'byok'] as const;
+/**
+ * The engines a user may choose. `mock` is not one of them; see the header.
+ * `local` is an open model on this computer (runtime local.ts): no key, no bill.
+ */
+export const SELECTABLE_ENGINES = ['copilot', 'lobstack', 'byok', 'local'] as const;
 export type SelectableEngine = (typeof SELECTABLE_ENGINES)[number];
 
 export function isSelectableEngine(v: unknown): v is SelectableEngine {
@@ -147,6 +150,17 @@ export interface ProviderSettings {
      * api.openai.com must not follow the field to a proxy typed for Anthropic.
      */
     keyOrigins: Partial<Record<ByokVendor, string>>;
+  };
+  local: {
+    /**
+     * The model server's origin, on this computer only. Empty means the
+     * server Lobstack runs itself (the llama-server sidecar); set it to use
+     * another, such as an Ollama at http://127.0.0.1:11434. No key is stored
+     * or sent for it, so there is no binding to keep.
+     */
+    baseUrl: string;
+    /** The installed model's id, as the server lists it. Empty: whatever it lists first. */
+    model: string;
   };
 }
 
@@ -306,6 +320,7 @@ export function defaultProviderSettings(): ProviderSettings {
     engine: DEFAULT_ENGINE,
     lobstack: { baseUrl: DEFAULT_LOBSTACK_BASE_URL, orgName: '', keyOrigin: '' },
     byok: { vendor: 'anthropic', baseUrl: '', keyOrigins: {} },
+    local: { baseUrl: '', model: '' },
   };
 }
 
@@ -538,7 +553,23 @@ export function sanitise(raw: unknown): ProviderSettings {
     }
   }
 
+  const local = r.local as Record<string, unknown> | undefined;
+  if (local) {
+    // Loopback or nothing: a hand-edited address elsewhere would send every
+    // conversation off this computer, which is the one thing this engine promises not to do.
+    if (typeof local.baseUrl === 'string') base.local.baseUrl = loopbackOrigin(local.baseUrl) ?? '';
+    if (typeof local.model === 'string') {
+      base.local.model = local.model.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200);
+    }
+  }
+
   return base;
+}
+
+/** Why a local model address is refused, or null when it is fine (this computer only; empty is the built-in server). */
+export function localBaseUrlRefusal(raw: string): string | null {
+  if (!raw.trim()) return null;
+  return loopbackOrigin(raw) ? null : 'A local model has to run on this computer: use an address on localhost, 127.0.0.1 or [::1].';
 }
 
 export function readProviderSettings(file: string): ProviderSettings {
@@ -653,6 +684,8 @@ export interface ResolvedProvider {
   apiKey: string;
   baseUrl: string;
   vendor: ByokVendor;
+  /** The local engine's model, '' for whatever the server lists first. */
+  localModel: string;
   /** True when a flag or env var overrode the stored choice. */
   overridden: boolean;
 }
@@ -674,6 +707,11 @@ export async function resolveProvider(
   keyOverride = '',
   /** Legacy `--lobstack-url` / `LOBSTACK_BASE_URL`. */
   urlOverride = '',
+  /**
+   * The address of the model server Lobstack runs itself, when it is running
+   * (llama sidecar). Used by the local engine only when no other address is stored.
+   */
+  localServer = '',
 ): Promise<ResolvedProvider> {
   const engine: RuntimeEngine = override ?? settings.engine;
   const overridden = override != null && override !== settings.engine;
@@ -714,9 +752,11 @@ export async function resolveProvider(
   const baseUrl =
     engine === 'byok'
       ? settings.byok.baseUrl
-      : gatewayBase;
+      : engine === 'local'
+        ? settings.local.baseUrl || localServer.trim() || DEFAULT_LOCAL_BASE_URL
+        : gatewayBase;
 
-  return { engine, apiKey, baseUrl, vendor: settings.byok.vendor, overridden };
+  return { engine, apiKey, baseUrl, vendor: settings.byok.vendor, localModel: settings.local.model, overridden };
 }
 
 /**
@@ -763,6 +803,7 @@ export interface ProviderStatus {
     keyHint: string;
     stored: Record<ByokVendor, boolean>;
   };
+  local: { baseUrl: string; model: string };
 }
 
 export async function describeProviders(
@@ -793,6 +834,7 @@ export async function describeProviders(
       keyHint: describeCredential(byokKey),
       stored: await storedByokVendors(vault),
     },
+    local: { baseUrl: settings.local.baseUrl, model: settings.local.model },
   };
 }
 

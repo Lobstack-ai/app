@@ -62,6 +62,8 @@ describe('when the gate comes down', () => {
     expect(needsSignIn(null)).toBe(false);
     expect(needsSignIn(SIGNED_OUT)).toBe(true);
     expect(needsSignIn({ authenticated: true, method: 'lobstack', detail: 'ok' })).toBe(false);
+    // A model on this computer has nothing to sign in to, even while it is not running.
+    expect(needsSignIn({ authenticated: false, method: 'local', detail: 'The local model isn’t running.' })).toBe(false);
   });
 
   it('comes down when the daemon says the engine changed and is signed in', () => {

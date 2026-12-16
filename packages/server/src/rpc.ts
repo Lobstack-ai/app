@@ -184,6 +184,7 @@ import { BYOK_VENDOR_BASE_URL, createRuntime, type ConsentStore } from '@harness
 import {
   DEFAULT_LOBSTACK_BASE_URL,
   baseUrlRefusal,
+  localBaseUrlRefusal,
   bindKey,
   boundOrigin,
   keyDestination,
@@ -2925,7 +2926,15 @@ export const handlers: HandlerMap = {
     if (!isSelectableEngine(p.engine)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, `Unknown provider "${String(p.engine)}".`);
     }
-    if (typeof p.baseUrl === 'string' && p.engine !== 'copilot') {
+    if (p.engine === 'local') {
+      // No key goes anywhere on this engine, so the question is not "may a key
+      // go there" but "is it this computer": nothing else is a local model.
+      if (typeof p.apiKey === 'string' && p.apiKey.trim()) {
+        throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A model on this computer needs no key.');
+      }
+      const refusal = typeof p.baseUrl === 'string' ? localBaseUrlRefusal(p.baseUrl) : null;
+      if (refusal) throw new ProtocolError(ErrorCodes.BAD_REQUEST, refusal);
+    } else if (typeof p.baseUrl === 'string' && p.engine !== 'copilot') {
       const refusal = baseUrlRefusal(p.baseUrl);
       // A Gateway address that is not a URL at all still falls back to the
       // shipped default below, as it always has; anything that IS a URL must
@@ -2975,6 +2984,14 @@ export const handlers: HandlerMap = {
       if (p.engine === 'byok' && p.vendor && isByokVendor(p.vendor)) {
         settings.byok.vendor = p.vendor;
       }
+      if (p.engine === 'local') {
+        // Undefined keeps what is stored, as for the other engines' fields.
+        if (typeof p.baseUrl === 'string') settings.local.baseUrl = p.baseUrl;
+        if (typeof p.model === 'string') settings.local.model = p.model;
+        // No key, so nothing below applies: written as it is.
+        return writeProviderSettings(deps.config.providerFile, settings);
+      }
+      const engine = p.engine;
 
       /*
        * A stored key goes only where it was saved to go.
@@ -2992,16 +3009,16 @@ export const handlers: HandlerMap = {
        * `LOBSTACK_BASE_URL` outranks the stored Gateway address (resolveProvider),
        * so with one in force the stored address does not decide anything.
        */
-      const urlPinned = p.engine === 'lobstack' && Boolean(normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl));
+      const urlPinned = engine === 'lobstack' && Boolean(normaliseGatewayBaseUrl(deps.config.lobstackBaseUrl));
       const destination =
-        p.engine === 'copilot' ? '' : keyDestination(sanitiseProviderSettings(settings), p.engine, vendor, BYOK_VENDOR_BASE_URL);
-      if (p.engine !== 'copilot' && typeof p.apiKey !== 'string' && !urlPinned) {
-        const stored = p.engine === 'lobstack' ? await readCredential(deps.vault, 'lobstack') : await readByokCredential(deps.vault, vendor);
+        engine === 'copilot' ? '' : keyDestination(sanitiseProviderSettings(settings), engine, vendor, BYOK_VENDOR_BASE_URL);
+      if (engine !== 'copilot' && typeof p.apiKey !== 'string' && !urlPinned) {
+        const stored = engine === 'lobstack' ? await readCredential(deps.vault, 'lobstack') : await readByokCredential(deps.vault, vendor);
         // Saved since keys were bound: its own record. Saved before: where the
         // settings sent it until this call.
         const boundTo =
-          boundOrigin(before, p.engine, vendor) ||
-          keyDestination(sanitiseProviderSettings(before), p.engine, vendor, BYOK_VENDOR_BASE_URL);
+          boundOrigin(before, engine, vendor) ||
+          keyDestination(sanitiseProviderSettings(before), engine, vendor, BYOK_VENDOR_BASE_URL);
         if (stored && boundTo !== destination) {
           throw new ProtocolError(
             ErrorCodes.CONFLICT,
@@ -3012,7 +3029,7 @@ export const handlers: HandlerMap = {
 
       // Undefined keeps what is stored; '' is an explicit forget. The difference
       // is what lets someone switch back to a provider they set up last week.
-      if (typeof p.apiKey === 'string' && p.engine === 'lobstack') {
+      if (typeof p.apiKey === 'string' && engine === 'lobstack') {
         const kept = await writeCredential(
           deps.vault, 'lobstack', p.apiKey, deps.config.lobstackBaseUrl || settings.lobstack.baseUrl,
         );
@@ -3024,7 +3041,7 @@ export const handlers: HandlerMap = {
       // A BYOK key belongs to the vendor it was typed for (the one just chosen,
       // set above). Every other vendor's key stays where it is, so switching
       // vendor and back never needs a re-paste.
-      if (typeof p.apiKey === 'string' && p.engine === 'byok') {
+      if (typeof p.apiKey === 'string' && engine === 'byok') {
         const kept = await writeByokCredential(deps.vault, settings.byok.vendor, p.apiKey);
         bindKey(settings, 'byok', vendor, kept ? destination : '');
       }
@@ -3577,6 +3594,9 @@ async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<Pr
       apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,
       vendor: resolved.vendor,
+      // The local engine's: its server on this computer, and the model to serve.
+      localBaseUrl: resolved.baseUrl,
+      localModel: resolved.localModel,
     }),
     async () => {
       /*

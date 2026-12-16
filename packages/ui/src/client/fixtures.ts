@@ -3263,7 +3263,7 @@ const spend: MethodResults['spend.summary'] = {
     { model: 'gemini-3.7-flash', usd: 0.86, requests: 34, tokensIn: 780_000, tokensOut: 41_000, tokensCached: 0, tokensCacheWrite: 0 },
   ],
   requests: 595,
-  basis: { metered: 0, estimated: 595, unpriced: 0 },
+  basis: { metered: 0, estimated: 595, unpriced: 0, local: 0 },
   incompleteRequests: 3,
   bySource: [{ source: 'router', usd: 0.04, requests: 22 }],
   // Both baselines, and the ceiling one is the larger -- which is the usual
@@ -3456,7 +3456,14 @@ function fixtureLedgerRuns(): LedgerRun[] {
         tokensOut: r.tokensOut,
         tokensCached: r.tokensCached,
         costUsd: r.costUsd,
-        costLabel: priced.length === 0 ? 'none' : priced.every((st) => st.costBasis === 'metered') ? 'metered' : 'estimated',
+        costLabel:
+          priced.length === 0
+            ? 'none'
+            : priced.every((st) => st.costBasis === 'metered')
+              ? 'metered'
+              : priced.every((st) => st.costBasis === 'local')
+                ? 'local'
+                : 'estimated',
         steps: steps.filter((st) => st.runId === r.id).length,
         prompt: r.prompt.split('\n')[0] ?? '',
       };
@@ -5894,6 +5901,8 @@ export class FixtureTransport implements Transport {
    * here, silently, exactly as it would in the vault.
    */
   #setProvider(p: MethodParams['provider.set']): ProviderResult {
+    // The demo has no model on this computer to switch to.
+    if (p.engine === 'local') return { provider: providerView(), auth, models };
     providerState.configured = p.engine;
     providerState.engine = p.engine;
     if (p.engine === 'byok' && p.vendor) providerState.byok.vendor = p.vendor;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { formatUsd, ledgerCsv } from '@harness/core';
+import { formatUsd, ledgerCsv, LOCAL_COST_LABEL } from '@harness/core';
 import type { LedgerFilter, LedgerRun, LedgerSummary, RunStatus } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botHueStyle } from '../lib/botColor.js';
@@ -211,7 +211,7 @@ export function RunList({ initialClient, initialBotId }: { initialClient?: strin
                     </span>
                     <span className="bar__note">
                       {c.runs} run{c.runs === 1 ? '' : 's'}
-                      {c.costLabel === 'estimated' ? ' · estimated' : ''}
+                      {c.costLabel === 'estimated' ? ' · estimated' : c.costLabel === 'local' ? ` · ${LOCAL_COST_LABEL}` : ''}
                     </span>
                     <span className="bar__pct">
                       {ledger.totalUsd > 0 ? `${Math.round((c.costUsd / ledger.totalUsd) * 100)}%` : '—'}
@@ -300,7 +300,7 @@ function RunRow({ run, cols, onOpen }: { run: LedgerRun; cols: RunCols; onOpen: 
       </span>
       {cols.tokens ? <span role="cell" className="runs__num">{formatTokens(run.tokensIn + run.tokensOut)}</span> : null}
       <span role="cell" className="runs__num runs__cost">
-        {formatUsd(run.costUsd)}
+        {run.costLabel === 'local' ? <span className="tl__basis tl__basis--local">{LOCAL_COST_LABEL}</span> : formatUsd(run.costUsd)}
         {run.costLabel === 'estimated' ? <span className="tl__basis tl__basis--estimated">estimated</span> : null}
       </span>
     </button>

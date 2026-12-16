@@ -125,8 +125,12 @@ export const ACCOUNT_RUNTIME_NAME: Record<AccountRuntime, string> = {
 
 /** An engine's runtime name, or null for one that is not an account runtime (the mock, say). */
 export function accountRuntimeName(engine: RuntimeEngine | string | null | undefined): string | null {
+  if (engine === 'local') return LOCAL_RUNTIME_NAME;
   return engine === 'lobstack' || engine === 'copilot' || engine === 'byok' ? ACCOUNT_RUNTIME_NAME[engine] : null;
 }
+
+/** The local engine's name on screen: an open model on this computer. */
+export const LOCAL_RUNTIME_NAME = 'On this computer';
 
 /**
  * Who bills a runtime's use, in the words the Runtime list and the Brain tab

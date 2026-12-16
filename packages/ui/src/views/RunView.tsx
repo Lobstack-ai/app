@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatUsd, isOutsideAgentModel, OWN_ACCOUNT_COST } from '@harness/core';
+import { formatUsd, isOutsideAgentModel, LOCAL_COST_LABEL, OWN_ACCOUNT_COST } from '@harness/core';
 import type { Id, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useSimple } from '../state/app.js';
 import { botHueStyle } from '../lib/botColor.js';
@@ -45,6 +45,7 @@ function ownAccount(e: Pick<TimelineEntry, 'model' | 'costUsd'>): boolean {
 function costWord(label: RunTimeline['costLabel'] | TimelineEntry['costLabel']): string {
   if (label === 'metered') return 'metered';
   if (label === 'unpriced') return 'price unknown';
+  if (label === 'local') return LOCAL_COST_LABEL;
   if (label === 'none' || label === null) return '';
   return 'estimated';
 }
@@ -115,6 +116,9 @@ function Step({
       <span className="tl__cost">
         {entry.kind === 'model' && ownAccount(entry) ? (
           <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
+        ) : entry.kind === 'model' && entry.costLabel === 'local' ? (
+          // A true $0: the words, not "$0.00", which reads as a missing figure.
+          <span className="tl__basis tl__basis--local">{LOCAL_COST_LABEL}</span>
         ) : entry.kind === 'model' ? (
           <>
             {formatUsd(entry.costUsd)}
@@ -217,6 +221,8 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
           <div className="tl__sum-total">
             {allOwnAccount ? (
               <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
+            ) : t.costLabel === 'local' ? (
+              <span className="total__usd">{LOCAL_COST_LABEL}</span>
             ) : (
               <>
                 <span className="total__usd">{formatUsd(t.totalUsd)}</span>
@@ -289,7 +295,9 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
         <p className="hint hint--strong">
           {t.costLabel === 'metered'
             ? 'Every price here is your Lobstack account’s own metered figure, the same one on lobstack.ai. '
-            : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
+            : t.costLabel === 'local'
+              ? 'Every model call here ran on this computer, so nothing was billed. '
+              : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
           The total is the same figure Spend adds up.
         </p>
       </div>

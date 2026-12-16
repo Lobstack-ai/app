@@ -117,7 +117,7 @@ function nullableNum(v: unknown): number | null {
 /** Anything else in the column -- an older build, a hand edit -- reads as unnamed. */
 /** Null for a step that is not a model call, and for any step from before v27. */
 function toCostBasis(v: unknown): CostBasis | null {
-  return v === 'metered' || v === 'estimated' || v === 'unpriced' ? v : null;
+  return v === 'metered' || v === 'estimated' || v === 'unpriced' || v === 'local' ? v : null;
 }
 
 function baselineReason(v: unknown): BaselineReason | null {

@@ -250,6 +250,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,
       vendor: resolved.vendor,
+      // The local engine's: its server on this computer, and the model to serve.
+      localBaseUrl: resolved.baseUrl,
+      localModel: resolved.localModel,
     }),
     /*
      * Outside agents (Claude Code, Codex, Hermes, ...), picked per agent in

@@ -2,6 +2,7 @@ export * from './domain.js';
 export * from './runtime.js';
 export * from './protocol.js';
 export * from './pricing.js';
+export * from './localModels.js';
 export * from './prompt.js';
 export * from './skills.js';
 export * from './skill-hint.js';
