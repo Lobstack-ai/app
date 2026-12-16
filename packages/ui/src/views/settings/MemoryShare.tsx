@@ -20,11 +20,15 @@ import './memoryShare.css';
 export const SHARE_TITLE = 'Help make Lobstack cheaper';
 export const SHARE_LINE =
   'Share what kind of job each run was, which model did it, what it cost and whether you approved it. Lobstack uses this to run more jobs on cheaper models.';
-export const SHARED_ITEMS = ['Kind of job (for example "spreadsheet")', 'Model, and typical cost, size and time', 'Approved, turned down or undone'];
+export const SHARED_ITEMS = ['Kind of job (for example "spreadsheet")', 'Approved, turned down or undone', 'Model, cost and time, rounded, which Lobstack already bills'];
 export const NEVER_SHARED_ITEMS = ['Your messages', 'Your files and documents', 'Names, emails and keys'];
 export const SHARE_FOOT = 'Off unless you turn it on. Only runs on Lobstack count, never Claude, Codex or Copilot.';
-/** Said plainly (security review, H1): what protects the rows is that they are totals and are not kept with the account. */
-export const SHARE_HOW = 'Not stored with your account; sent as weekly totals, with every number rounded.';
+/**
+ * Said plainly (second security review, 2026-12-15): Lobstack bills these runs,
+ * so it could match even weekly totals to the person. No claim that it cannot.
+ */
+export const SHARE_HOW =
+  'Lobstack already sees which models your Lobstack runs use and what they cost, because it bills them. Turning this on adds two things: what kind of job each run was, and whether you approved it. Sent as rounded weekly totals, never your messages, files, names or keys. Not stored with your account, but because Lobstack bills these runs, it could match them to you.';
 
 /** The line under the list: what is waiting, and when it goes. */
 export function waitingLine(v: Pick<NexShareView, 'on' | 'signedIn' | 'waiting' | 'nextSendAt'>, now = Date.now()): string | null {
@@ -264,8 +268,8 @@ export function SharedRows({ rows }: { rows: NexSharedRow[] }): JSX.Element {
       </table>
       <p className="mshare__note">
         Each row is one week’s runs of one kind, on one model, with one outcome: how many (rounded), and a typical run and a long one,
-        rounded to 1, 2 or 5 of something. Each weekly batch went under a new random id. They are not stored with your account. Nothing
-        else was sent.
+        rounded to 1, 2 or 5 of something. A kind with fewer than 5 runs that week went in as Other. Each week went under a new random
+        id. Nothing else was sent.
       </p>
     </div>
   );

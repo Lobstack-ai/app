@@ -6,16 +6,17 @@
  * one row per (week, kind of job, model, outcome) with how many runs, and the
  * median and 90th percentile of cost, tokens and time. Never a row per run.
  *
- * WHY TOTALS, AND WHY COARSE
+ * WHAT THIS DOES AND DOES NOT PROMISE (second review, 2026-12-15)
  *
- * The Gateway keeps each account's own calls. A row per run with near-exact
- * figures could be matched against them and tied to a person (security
- * review of #359, H1). So nothing per run leaves: a week's runs of one kind
- * on one model with one outcome become one row, and every number in it is
- * put in a 1-2-5 bucket (0, 1, 2, 5, 10, 20, 50, ...), the run count too.
- * A fixed rule, not noise, so the site refuses a value that is not a bucket.
- * The rows are not stored with the account, and each weekly batch goes under
- * a new random install id, so two weeks cannot be joined to each other either.
+ * Lobstack bills every run on the Lobstack runtime, per account, so it
+ * already knows which models those runs used and what they cost. Any summary
+ * of them could be matched against that billing, so nothing here claims the
+ * rows cannot be tied to a person. What this adds is two things Lobstack did
+ * not have: the kind of job, and whether it was approved. It is kept to the
+ * minimum: weekly totals, never a row per run; every number a 1-2-5 bucket;
+ * a group of fewer than 5 runs folded into the week's `other` group; one
+ * batch per ISO week, each with its own random install id; not stored with
+ * the account. The words on screen say exactly this (MemoryShare.tsx).
  *
  * THE ROW IS AN ALLOW-LIST
  *
@@ -243,7 +244,7 @@ export function nexGroupKey(r: Pick<NexWeekRow, 'week' | 'jobType' | 'model' | '
   return `${r.week}|${r.jobType}|${r.model}|${r.outcome}`;
 }
 
-/** A batch for the wire: a fresh install id, at most `NEX_MAX_BATCH` rows, no row id or group twice. */
+/** A batch for the wire: one week, a fresh install id, at most `NEX_MAX_BATCH` rows, no row id or group twice. */
 export function encodeNexBatch(batch: { installId: unknown; rows: readonly unknown[] }): NexFeedbackBatch {
   const keys = Object.keys(batch);
   if (keys.some((k) => k !== 'installId' && k !== 'rows')) throw new NexRowError('batch', 'a batch has only installId and rows');
@@ -252,6 +253,8 @@ export function encodeNexBatch(batch: { installId: unknown; rows: readonly unkno
   const rows = batch.rows.map(encodeNexRow);
   if (new Set(rows.map((r) => r.rowId)).size !== rows.length) throw new NexRowError('rowId', 'a row id is in the batch twice');
   if (new Set(rows.map(nexGroupKey)).size !== rows.length) throw new NexRowError('rows', 'a group is in the batch twice');
+  // One batch is one ISO week (review N1): weeks are never merged into one install id.
+  if (new Set(rows.map((r) => r.week)).size > 1) throw new NexRowError('week', 'a batch is one week');
   return { installId: batch.installId, rows };
 }
 
@@ -282,6 +285,9 @@ function pct(sorted: number[], p: number): number {
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] ?? 0;
 }
 
+/** A group of fewer runs than this is folded into its week's `other` group, or not sent. */
+export const NEX_MIN_GROUP_RUNS = 5;
+
 /** A week's samples as rows: one per (week, kind, model, outcome), every number bucketed. */
 export function aggregateNexWeek(samples: readonly NexRunSample[], catalogue: ReadonlySet<string>, newId: () => string): NexWeekRow[] {
   const groups = new Map<string, NexRunSample[]>();
@@ -292,8 +298,21 @@ export function aggregateNexWeek(samples: readonly NexRunSample[], catalogue: Re
     g.push({ ...s, model });
     groups.set(key, g);
   }
-  const rows: NexWeekRow[] = [];
+  /*
+   * Small groups (review, 2026-12-15): a group of fewer than NEX_MIN_GROUP_RUNS
+   * runs goes into its week's `other` group (job type other, model other) for
+   * its outcome. An `other` group that is still that small is not sent.
+   */
+  const merged = new Map<string, NexRunSample[]>();
   for (const g of groups.values()) {
+    const big = g.length >= NEX_MIN_GROUP_RUNS;
+    const into = big ? g : g.map((s) => ({ ...s, jobType: 'other' as const, model: NEX_OTHER_MODEL }));
+    const key = nexGroupKey(into[0]!);
+    merged.set(key, [...(merged.get(key) ?? []), ...into]);
+  }
+  const rows: NexWeekRow[] = [];
+  for (const g of merged.values()) {
+    if (g.length < NEX_MIN_GROUP_RUNS) continue;
     const first = g[0]!;
     const sorted = (f: (s: NexRunSample) => number): number[] => g.map(f).sort((a, b) => a - b);
     const cost = sorted((s) => s.costMicroUsd);

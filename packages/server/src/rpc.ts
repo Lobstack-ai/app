@@ -432,7 +432,7 @@ function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove 
   }
 }
 
-const NO_NEX_SHARE = new NexShareService({ file: null, gateway: async () => null, catalogue: async () => [], checkEveryMs: null });
+const NO_NEX_SHARE = new NexShareService({ file: null, gateway: async () => null, checkEveryMs: null });
 
 /** Help make Lobstack cheaper is the owner's to change: on a shared server a teammate (an admin too) cannot opt everyone in. */
 function requireOwner(deps: RpcDeps, message: string): void {

@@ -85,14 +85,16 @@ function world() {
       vi.useRealTimers();
     }
   };
-  return { store, bus, bot, threadId: thread.id, run };
+  /** Enough runs of one kind for a group to be sent (5 or more). */
+  const runs = (n = 5, o: RunOpts = {}): Run[] => Array.from({ length: n }, () => run(o));
+  return { store, bus, bot, threadId: thread.id, run, runs };
 }
 
-function service(opts: { fetch?: typeof fetch; now?: () => Date; signedIn?: boolean; file?: string | null; owner?: { name: string; shared: boolean } } = {}) {
+function service(opts: { fetch?: typeof fetch; now?: () => Date; signedIn?: boolean; file?: string | null; owner?: { name: string; shared: boolean }; gatewayCatalogue?: boolean } = {}) {
   return new NexShareService({
     file: opts.file ?? null,
     gateway: async () => (opts.signedIn === false ? null : { baseUrl: 'https://gw.example/', apiKey: 'lob_test_key' }),
-    catalogue: async () => CATALOGUE,
+    ...(opts.gatewayCatalogue ? {} : { catalogue: async () => CATALOGUE }),
     ...(opts.owner ? { owner: () => opts.owner! } : {}),
     fetch: opts.fetch,
     now: opts.now ?? (() => IN_W52),
@@ -168,7 +170,7 @@ describe('what goes: weekly totals, nothing per run', () => {
     const s = service({ fetch: f.fn });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    const runs = [w.run(), w.run(), w.run()];
+    const runs = w.runs(6);
     await s.send();
 
     expect(posts(f)).toHaveLength(1);
@@ -177,10 +179,10 @@ describe('what goes: weekly totals, nothing per run', () => {
     expect(call!.init.headers).toEqual({ Authorization: 'Bearer lob_test_key', 'content-type': 'application/json' });
     const sent = body(call!);
     expect(Object.keys(sent)).toEqual(['installId', 'rows']);
-    expect(sent.rows).toHaveLength(1); // three runs, one row
+    expect(sent.rows).toHaveLength(1); // six runs, one row
     const row = sent.rows[0]!;
     expect(Object.keys(row)).toEqual(NEX_ROW_FIELDS);
-    expect(row).toMatchObject({ v: 2, week: '2026-W51', jobType: 'spreadsheet', model: 'claude-sonnet-5', outcome: 'approved', runs: 2 });
+    expect(row).toMatchObject({ v: 2, week: '2026-W51', jobType: 'spreadsheet', model: 'claude-sonnet-5', outcome: 'approved', runs: 5 });
     for (const k of ['runs', 'costP50', 'costP90', 'tokensP50', 'tokensP90', 'secondsP50', 'secondsP90'] as const) expect(isNexBucket(row[k]), k).toBe(true);
     // 0.004321 -> 5000 micro-dollars; 1265 tokens -> 1000; 14.321 s -> 10.
     expect([row.costP50, row.tokensP50, row.secondsP50]).toEqual([5_000, 1_000, 10]);
@@ -199,10 +201,10 @@ describe('what goes: weekly totals, nothing per run', () => {
     const s = service({ fetch: f.fn });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run({ model: 'ft:gpt-5.1-mini:acme:custom:abc123' });
-    w.run({ model: 'my-private-model' });
+    w.runs(3, { model: 'ft:gpt-5.1-mini:acme:custom:abc123' });
+    w.runs(3, { model: 'my-private-model' });
     await s.send();
-    expect(body(posts(f)[0]!).rows.map((r) => [r.model, r.runs])).toEqual([['other', 2]]);
+    expect(body(posts(f)[0]!).rows.map((r) => [r.model, r.runs])).toEqual([['other', 5]]);
     expect(String(posts(f)[0]!.init.body)).not.toContain('acme');
   });
 
@@ -212,9 +214,9 @@ describe('what goes: weekly totals, nothing per run', () => {
     const s = service({ fetch: f.fn });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run({ approval: 'denied' });
-    w.run({ approval: null });
-    s.undone(w.run().id);
+    w.runs(5, { approval: 'denied' });
+    w.runs(5, { approval: null });
+    for (const r of w.runs(5)) s.undone(r.id);
     await s.send();
     expect(body(posts(f)[0]!).rows.map((r) => r.outcome).sort()).toEqual(['no_approval_needed', 'turned_down', 'undone']);
   });
@@ -235,14 +237,14 @@ describe('when it goes: at most once a week, ended weeks only', () => {
     const s = service({ fetch: f.fn, now: () => now });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run({ at: IN_W51 });
+    w.runs(5, { at: IN_W51 });
     await s.maybeSend();
     await s.stop(); // quitting does not send early
     expect(posts(f)).toHaveLength(0);
     now = IN_W52; // W51 has ended
     await s.maybeSend();
     expect(posts(f)).toHaveLength(1);
-    w.run({ at: IN_W52 });
+    w.runs(5, { at: IN_W52 });
     now = new Date('2026-12-29T09:00:00Z'); // W52 has ended, but not a week since the last send
     await s.maybeSend();
     await s.stop();
@@ -265,7 +267,7 @@ describe('when it goes: at most once a week, ended weeks only', () => {
     const s = service({ fetch: fn, now: () => now, file });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run();
+    w.runs();
     await s.send();
     expect(fn).toHaveBeenCalledTimes(1);
     expect(seenOnDisk).toHaveLength(1);
@@ -283,11 +285,11 @@ describe('when it goes: at most once a week, ended weeks only', () => {
     const s = service({ fetch: f.fn, now: () => now });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run();
+    w.runs();
     await s.send();
     await s.setOn(false);
     await s.setOn(true);
-    w.run({ at: IN_W52 });
+    w.runs(5, { at: IN_W52 });
     now = new Date(IN_W52.getTime() + SEND_EVERY_MS);
     await s.send();
     const ids = posts(f).map((c) => body(c).installId);
@@ -301,20 +303,83 @@ describe('when it goes: at most once a week, ended weeks only', () => {
     const s = service({ fetch: refused.fn });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run();
+    w.runs();
     await s.send();
     expect(posts(refused)).toHaveLength(1);
     const v = await s.view();
-    expect([v.waiting, v.shared.length, v.lastSentAt]).toEqual([1, 0, null]);
+    expect([v.waiting, v.shared.length, v.lastSentAt]).toEqual([5, 0, null]);
 
     const out = spyFetch();
     const signedOut = service({ fetch: out.fn, signedIn: false });
     signedOut.attach(w.bus, w.store);
     await signedOut.setOn(true);
-    w.run();
+    w.runs();
     await signedOut.send();
     expect(out.calls).toHaveLength(0);
     expect((await signedOut.view()).signedIn).toBe(false);
+  });
+});
+
+describe('round 2 of the review', () => {
+  it('N1: one batch per ISO week, each with its own install id; weeks are never merged', async () => {
+    const w = world();
+    const f = spyFetch();
+    const s = service({ fetch: f.fn, now: () => new Date('2026-12-29T10:00:00Z') });
+    s.attach(w.bus, w.store);
+    await s.setOn(true);
+    w.runs(5, { at: IN_W51 });
+    w.runs(5, { at: IN_W52 });
+    await s.send();
+    const batches = posts(f).map(body);
+    expect(batches).toHaveLength(2);
+    expect(batches.map((b) => [...new Set(b.rows.map((r) => r.week))])).toEqual([['2026-W51'], ['2026-W52']]);
+    expect(new Set(batches.map((b) => b.installId)).size).toBe(2);
+  });
+
+  it('small groups: fewer than 5 runs of a kind go into the week’s other group, and fewer than 5 in all are not sent', async () => {
+    const w = world();
+    const f = spyFetch();
+    const s = service({ fetch: f.fn });
+    s.attach(w.bus, w.store);
+    await s.setOn(true);
+    w.runs(4); // 4 approved spreadsheet runs: too few on their own and in other
+    await s.send();
+    expect(posts(f)).toHaveLength(0);
+    expect((await s.view()).waiting).toBe(0); // the week is done, not carried over
+    s.stop();
+    const later = service({ fetch: f.fn, now: () => new Date('2026-12-29T10:00:00Z') });
+    later.attach(w.bus, w.store);
+    await later.setOn(true);
+    w.runs(3, { at: IN_W52 });
+    w.runs(2, { at: IN_W52, model: 'gpt-5.1-mini' });
+    await later.send();
+    expect(body(posts(f)[0]!).rows.map((r) => [r.jobType, r.model, r.runs])).toEqual([['other', 'other', 5]]);
+  });
+
+  it('N3: the catalogue is the Lobstack Gateway’s own /v1/models, asked without a key, kept for a day', async () => {
+    const w = world();
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      if (String(url).endsWith('/api/gateway/v1/models')) return Response.json({ data: [{ id: 'claude-sonnet-5' }] });
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    let now = IN_W52;
+    const s = service({ fetch: fn, now: () => now, gatewayCatalogue: true });
+    s.attach(w.bus, w.store);
+    await s.setOn(true);
+    w.runs(5);
+    w.runs(5, { model: 'gpt-5.1-mini' }); // not in this catalogue
+    await s.send();
+    const list = calls.filter((c) => c.url.endsWith('/api/gateway/v1/models'));
+    expect(list).toHaveLength(1);
+    expect(list[0]!.url).toBe('https://gw.example/api/gateway/v1/models');
+    expect(list[0]!.init.headers).toBeUndefined();
+    expect(body(calls.find((c) => c.init.method === 'POST')!).rows.map((r) => r.model).sort()).toEqual(['claude-sonnet-5', 'other']);
+    w.runs(5, { at: IN_W52 });
+    now = new Date(IN_W52.getTime() + SEND_EVERY_MS);
+    await s.send();
+    expect(calls.filter((c) => c.url.endsWith('/api/gateway/v1/models'))).toHaveLength(2); // a week later: asked again
   });
 });
 
@@ -334,14 +399,14 @@ describe('turning it off stops it at once', () => {
     const s = service({ fetch: hanging });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run();
+    w.runs();
     const sending = s.send();
     await vi.waitFor(() => expect(hanging).toHaveBeenCalled());
     const v = await s.setOn(false);
     await sending;
     expect(aborted).toBe(true);
     expect([v.on, v.waiting, v.shared.length]).toEqual([false, 0, 0]);
-    w.run();
+    w.runs();
     expect((await s.view()).waiting).toBe(0);
   });
 });
@@ -355,9 +420,9 @@ describe('see what was shared, and delete it', () => {
     const s = service({ fetch: f.fn, now: () => now, file });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run();
+    w.runs();
     await s.send();
-    w.run({ at: IN_W52 });
+    w.runs(5, { at: IN_W52 });
     now = new Date(IN_W52.getTime() + SEND_EVERY_MS);
     await s.send();
     const sent = posts(f).map(body);
@@ -382,7 +447,7 @@ describe('see what was shared, and delete it', () => {
     const s = service({ fetch: f });
     s.attach(w.bus, w.store);
     await s.setOn(true);
-    w.run();
+    w.runs();
     await s.send();
     status = 500;
     const d = await s.deleteShared();

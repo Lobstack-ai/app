@@ -49,9 +49,10 @@ describe('the card', () => {
     expect(html).toContain(SHARE_FOOT);
     expect(html).toContain('Only runs on Lobstack count, never Claude, Codex or Copilot.');
     expect(html).toContain('See what was shared');
-    expect(html).toContain('Not stored with your account; sent as weekly totals');
     expect(html).toContain(SHARE_HOW);
-    expect(html).not.toMatch(/can.t be (tied|matched)|cannot be (tied|matched)/);
+    expect(SHARE_HOW).toContain('because Lobstack bills these runs, it could match them to you');
+    expect(SHARE_HOW).toContain('adds two things: what kind of job each run was, and whether you approved it');
+    expect(html).not.toMatch(/can.t be (tied|matched|linked)|cannot be (tied|matched|linked)/);
     expect(html).toMatch(/role="switch" aria-checked="false"/);
   });
 
@@ -109,7 +110,7 @@ describe('see what was shared', () => {
     expect(html).toContain('Undone');
     expect((html.match(/<tr>/g) ?? []).length).toBe(full.shared.length + 1);
     expect(html).toContain('Stop and delete what was shared');
-    expect(html).toContain('Each weekly batch went under a new random id. They are not stored with your account.');
+    expect(html).toContain('A kind with fewer than 5 runs that week went in as Other. Each week went under a new random');
   });
 
   it('asks before it deletes', async () => {

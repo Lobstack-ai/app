@@ -54,8 +54,6 @@ import {
   encodeNexBatch,
   encodeNexRow,
   isoWeek,
-  nexGroupKey,
-  nexModel,
   type Approval,
   type NexOutcome,
   type NexRunSample,
@@ -80,6 +78,8 @@ const MAX_WAITING = 5000;
 const MAX_SHARED = 2000;
 /** Install ids asked for in one delete. */
 const DELETE_CHUNK = 100;
+/** How long the Gateway's model list is kept. */
+const CATALOGUE_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface State {
   on: boolean;
@@ -107,8 +107,11 @@ export interface NexShareOptions {
   file: string | null;
   /** The Lobstack sign-in, read at each send; null when signed out. */
   gateway: () => Promise<NexGateway | null>;
-  /** The Gateway's model catalogue, read at each send. A model not in it is sent as `other`. */
-  catalogue: () => Promise<readonly string[]>;
+  /**
+   * For the tests: the model catalogue. Otherwise it is the Lobstack Gateway's
+   * own `/api/gateway/v1/models`, kept for a day. A model not in it is sent as `other`.
+   */
+  catalogue?: () => Promise<readonly string[]>;
   /**
    * Who owns this computer, and whether others use it. On a shared server
    * only the owner's own runs count. Absent: one person, every run theirs.
@@ -189,6 +192,7 @@ export class NexShareService {
   #timer: ReturnType<typeof setInterval> | null = null;
   #sending: Promise<void> | null = null;
   #abort: AbortController | null = null;
+  #models: { ids: Set<string>; at: number } | null = null;
 
   constructor(private readonly opts: NexShareOptions) {
     this.#s = readState(opts.file);
@@ -373,60 +377,82 @@ export class NexShareService {
     return this.#sending;
   }
 
+  /**
+   * The Lobstack Gateway's own model list (`GET /api/gateway/v1/models`, a
+   * public catalogue: asked with no key), whichever engine is active, kept for
+   * a day (review N3). Null when it cannot be had and nothing is kept.
+   */
+  async #catalogue(g: NexGateway): Promise<Set<string> | null> {
+    if (this.opts.catalogue) return new Set(await this.opts.catalogue());
+    const now = this.#now().getTime();
+    if (this.#models && now - this.#models.at < CATALOGUE_TTL_MS) return this.#models.ids;
+    try {
+      const res = await (this.opts.fetch ?? fetch)(`${base(g)}/api/gateway/v1/models`, {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 10_000),
+      });
+      if (!res.ok) return this.#models?.ids ?? null;
+      const body = (await res.json()) as { data?: Array<{ id?: unknown }> };
+      const ids = new Set((body.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string'));
+      if (!ids.size) return this.#models?.ids ?? null;
+      this.#models = { ids, at: now };
+      return ids;
+    } catch {
+      return this.#models?.ids ?? null;
+    }
+  }
+
   async #send(): Promise<void> {
     if (!this.#s.on) return;
     const thisWeek = isoWeek(this.#now());
-    const due = this.#s.waiting.filter((s) => s.week < thisWeek);
-    if (!due.length) return;
+    const weeks = [...new Set(this.#s.waiting.filter((s) => s.week < thisWeek).map((s) => s.week))].sort();
+    if (!weeks.length) return;
     const g = await this.opts.gateway().catch(() => null);
     if (!g?.apiKey || !this.#s.on) return;
-    let catalogue: Set<string>;
-    try {
-      catalogue = new Set(await this.opts.catalogue());
-    } catch {
-      return; // without the catalogue every model would read as other: wait for it
-    }
-    const rows = aggregateNexWeek(due, catalogue, randomId);
-    const sent: NexWeekRow[] = [];
-    for (let i = 0; i < rows.length; i += NEX_MAX_BATCH) {
-      // A new install id for each batch, written down before it leaves (review M1).
-      const installId = randomId();
-      const body = encodeNexBatch({ installId, rows: rows.slice(i, i + NEX_MAX_BATCH) });
-      this.#s.sentIds.push(installId);
-      this.#save();
-      const abort = new AbortController();
-      this.#abort = abort;
-      try {
-        const res = await (this.opts.fetch ?? fetch)(`${base(g)}${NEX_FEEDBACK_PATH}`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${g.apiKey}`, 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-          redirect: 'error',
-          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(this.opts.timeoutMs ?? 10_000)]),
-        });
-        if (!res.ok) {
-          log().info('nex-share', 'not taken', { status: res.status });
-          this.#s.lastTriedAt = this.#now().toISOString();
+    const catalogue = await this.#catalogue(g).catch(() => null);
+    if (!catalogue) return; // without the catalogue every model would read as other: wait for it
+
+    // One batch per ISO week, each with its own install id (review N1). Never two weeks in one.
+    for (const week of weeks) {
+      if (!this.#s.on) break;
+      const samples = this.#s.waiting.filter((s) => s.week === week);
+      const rows = aggregateNexWeek(samples, catalogue, randomId).slice(0, NEX_MAX_BATCH);
+      if (rows.length) {
+        const installId = randomId();
+        const body = encodeNexBatch({ installId, rows });
+        // Written down before it leaves (review M1), so Stop and delete always names it.
+        this.#s.sentIds.push(installId);
+        this.#save();
+        const abort = new AbortController();
+        this.#abort = abort;
+        try {
+          const res = await (this.opts.fetch ?? fetch)(`${base(g)}${NEX_FEEDBACK_PATH}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${g.apiKey}`, 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+            redirect: 'error',
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(this.opts.timeoutMs ?? 10_000)]),
+          });
+          if (!res.ok) {
+            log().info('nex-share', 'not taken', { status: res.status });
+            this.#s.lastTriedAt = this.#now().toISOString();
+            break;
+          }
+        } catch (err) {
+          log().info('nex-share', 'could not be sent', { err: err instanceof Error ? err.name : 'unknown' });
           break;
+        } finally {
+          if (this.#abort === abort) this.#abort = null;
         }
-        sent.push(...body.rows);
-      } catch (err) {
-        log().info('nex-share', 'could not be sent', { err: err instanceof Error ? err.name : 'unknown' });
-        break;
-      } finally {
-        if (this.#abort === abort) this.#abort = null;
+        // Turned off while it was on its way and it still arrived: it went, and the list says so.
+        const at = this.#now().toISOString();
+        for (const row of body.rows) this.#s.shared.push({ row, sentAt: at });
+        if (this.#s.shared.length > MAX_SHARED) this.#s.shared.splice(0, this.#s.shared.length - MAX_SHARED);
+        this.#s.lastSentAt = at;
       }
-    }
-    if (sent.length) {
-      // Turned off while it was on its way and it still arrived: it went, and the list says so.
-      const at = this.#now().toISOString();
-      const groups = new Set(sent.map(nexGroupKey));
-      this.#s.waiting = this.#s.waiting.filter(
-        (s) => !(s.week < thisWeek && groups.has(nexGroupKey({ ...s, model: nexModel(s.model, catalogue) }))),
-      );
-      for (const row of sent) this.#s.shared.push({ row, sentAt: at });
-      if (this.#s.shared.length > MAX_SHARED) this.#s.shared.splice(0, this.#s.shared.length - MAX_SHARED);
-      this.#s.lastSentAt = at;
+      // The week is done: what went, went; groups too small to send are dropped, never carried over.
+      this.#s.waiting = this.#s.waiting.filter((s) => s.week !== week);
     }
     this.#save();
   }

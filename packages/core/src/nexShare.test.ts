@@ -138,10 +138,14 @@ describe('a batch', () => {
     expect(() => encodeNexBatch({ installId: 'a'.repeat(32), rows: [good], account: 'x' } as never)).toThrow(/only installId and rows/);
   });
 
+  it('is one ISO week: weeks are never merged into one batch (N1)', () => {
+    expect(() => encodeNexBatch({ installId: 'a'.repeat(32), rows: [good, { ...good, rowId: 'b'.repeat(32), week: '2026-W50' }] })).toThrow(/a batch is one week/);
+  });
+
   it('refuses a row id or a group twice, and more than 500 rows', () => {
     expect(() => encodeNexBatch({ installId: 'a'.repeat(32), rows: [good, { ...good, outcome: 'undone' }] })).toThrow(/row id is in the batch twice/);
     expect(() => encodeNexBatch({ installId: 'a'.repeat(32), rows: [good, { ...good, rowId: 'b'.repeat(32) }] })).toThrow(/group is in the batch twice/);
-    const many = Array.from({ length: NEX_MAX_BATCH + 1 }, (_, i) => ({ ...good, rowId: i.toString(16).padStart(32, '0') }));
+    const many = Array.from({ length: NEX_MAX_BATCH + 1 }, (_, i) => ({ ...good, rowId: i.toString(16).padStart(32, '0'), model: `m${i}` }));
     expect(() => encodeNexBatch({ installId: 'a'.repeat(32), rows: many })).toThrow(/at most 500/);
   });
 });
@@ -185,21 +189,9 @@ describe('weekly totals', () => {
   const id = () => (++n).toString(16).padStart(32, '0');
 
   it('one row per (week, kind, model, outcome), with a bucketed count, median and 90th percentile', () => {
-    const samples = [
-      ...Array.from({ length: 7 }, (_, i) => sample(i)),
-      sample(10, { outcome: 'turned_down' }),
-      sample(11, { model: 'ft:my-fine-tune' }),
-      sample(12, { model: 'another-unknown' }),
-      sample(13, { week: '2026-W50' }),
-    ];
-    const rows = aggregateNexWeek(samples, catalogue, id);
-    expect(rows.map((r) => [r.week, r.model, r.outcome, r.runs])).toEqual([
-      ['2026-W50', 'claude-sonnet-5', 'approved', 1],
-      ['2026-W51', 'claude-sonnet-5', 'approved', 5], // 7 runs -> bucket 5
-      ['2026-W51', 'claude-sonnet-5', 'turned_down', 1],
-      ['2026-W51', 'other', 'approved', 2], // two models outside the catalogue, one row
-    ]);
-    const main = rows[1]!;
+    const rows = aggregateNexWeek(Array.from({ length: 7 }, (_, i) => sample(i)), catalogue, id);
+    expect(rows.map((r) => [r.week, r.jobType, r.model, r.outcome, r.runs])).toEqual([['2026-W51', 'spreadsheet', 'claude-sonnet-5', 'approved', 5]]); // 7 -> 5
+    const main = rows[0]!;
     // costs 1000..7000: median 4000 -> 5000, p90 7000 -> 5000
     expect([main.costP50, main.costP90]).toEqual([5_000, 5_000]);
     // tokens 1000..1822: median 1411 -> 1000, p90 1822 -> 2000
@@ -208,13 +200,26 @@ describe('weekly totals', () => {
     expect([main.secondsP50, main.secondsP90]).toEqual([10, 20]);
   });
 
+  it('a group of fewer than 5 runs goes into the week’s other group; an other group still under 5 is not sent', () => {
+    const samples = [
+      ...Array.from({ length: 5 }, (_, i) => sample(i)), // big enough on its own
+      ...Array.from({ length: 3 }, (_, i) => sample(20 + i, { jobType: 'research' })), // 3: folded
+      ...Array.from({ length: 2 }, (_, i) => sample(30 + i, { model: 'ft:my-fine-tune' })), // 2, model other: folded
+      ...Array.from({ length: 4 }, (_, i) => sample(40 + i, { outcome: 'turned_down' })), // 4 turned down: other group of 4, not sent
+      sample(50, { week: '2026-W50' }), // alone in its week: not sent
+    ];
+    const rows = aggregateNexWeek(samples, catalogue, id);
+    expect(rows.map((r) => [r.week, r.jobType, r.model, r.outcome, r.runs])).toEqual([
+      ['2026-W51', 'other', 'other', 'approved', 5], // 3 + 2 = 5
+      ['2026-W51', 'spreadsheet', 'claude-sonnet-5', 'approved', 5],
+    ]);
+    for (const r of rows) expect(r.runs).toBeGreaterThanOrEqual(5);
+  });
+
   it('no run id, exact figure or model outside the catalogue survives', () => {
-    const samples = Array.from({ length: 3 }, (_, i) => sample(i, { costMicroUsd: 4_321 + i, tokens: 1_053 + i, durationMs: 14_321 + i }));
+    const samples = Array.from({ length: 6 }, (_, i) => sample(i, { costMicroUsd: 4_321 + i, tokens: 1_053 + i, durationMs: 14_321 + i }));
     const wire = JSON.stringify(encodeNexBatch({ installId: 'a'.repeat(32), rows: aggregateNexWeek(samples, catalogue, id) }));
-    for (const needle of ['run_', '4321', '4322', '1053', '1054', '14321', '14']) {
-      if (needle === '14') continue;
-      expect(wire, needle).not.toContain(needle);
-    }
+    for (const needle of ['run_', '4321', '4322', '1053', '1054', '14321']) expect(wire, needle).not.toContain(needle);
     for (const r of JSON.parse(wire).rows as NexWeekRow[]) {
       for (const f of ['runs', 'costP50', 'costP90', 'tokensP50', 'tokensP90', 'secondsP50', 'secondsP90'] as const) expect(isNexBucket(r[f]), f).toBe(true);
     }
@@ -249,5 +254,32 @@ describe('cost words', () => {
     expect(nexCostWords(0)).toBe('$0');
     expect(nexCostWords(5_000)).toBe('about $0.005');
     expect(nexCostWords(2_000_000)).toBe('about $2');
+  });
+});
+
+describe('the vectors shared with lobstack.ai (byte-identical in both repos)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const v = JSON.parse(readFileSync(new URL('./__fixtures__/nex-vectors.json', import.meta.url), 'utf8')) as {
+    fields: string[];
+    minGroupRuns: number;
+    buckets: Array<[number, number, boolean]>;
+    catalogue: string[];
+    models: Array<[string, string]>;
+    goodRow: NexWeekRow;
+    badRows: Array<{ field: string; value: unknown }>;
+  };
+  it('fields, buckets, models and rows agree with this code', async () => {
+    const { NEX_MIN_GROUP_RUNS } = await import('./nexShare.js');
+    expect(v.fields).toEqual(NEX_ROW_FIELDS);
+    expect(v.minGroupRuns).toBe(NEX_MIN_GROUP_RUNS);
+    for (const [n, b, is] of v.buckets) expect([nexBucket(n), isNexBucket(n)], String(n)).toEqual([b, is]);
+    for (const [m, out] of v.models) expect(nexModel(m, new Set(v.catalogue)), m).toBe(out);
+    expect(encodeNexRow(v.goodRow)).toEqual(v.goodRow);
+    for (const { field, value } of v.badRows) {
+      const row = { ...v.goodRow, [field]: value };
+      // The app rounds a number it is given; the site refuses one that is not rounded. Either way it never leaves exact.
+      if (typeof value === 'number' && NEX_ROW_SCHEMA[field as keyof NexWeekRow]?.kind === 'bucket') expect(isNexBucket(encodeNexRow(row)[field as keyof NexWeekRow] as number)).toBe(true);
+      else expect(() => encodeNexRow(row), field).toThrow(NexRowError);
+    }
   });
 });
