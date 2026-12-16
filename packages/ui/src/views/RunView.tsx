@@ -252,7 +252,9 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
   const ranOn = workName(runtime, state.models, own);
   const team = teamOf(state, t.botId, t.threadId);
   const title = t.threadTitle?.trim() || (detail?.run.prompt.split('\n')[0] ?? '').trim() || `${t.botName}’s run`;
-  const intro = `What ${t.botName} did, what it changed, and who said yes. Anyone on your team can open this.`;
+  const lead = `What ${t.botName} did, what it changed, and who said yes.`;
+  // True on screen; a printed or shared copy says only the first sentence.
+  const intro = `${lead} Only you can see this until you share a link.`;
   const shown = receiptPageSteps(steps, toolCalls, approvals);
   const cost = plan
     ? `On your ${plan === OWN_ACCOUNT_COST ? 'own account' : plan}`
@@ -328,7 +330,7 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
           <button
             type="button"
             className="btn"
-            onClick={() => void printDocument(receiptHtml({ title, intro, steps: shown, facts, you }), `Receipt — ${title}`, state.workspace?.logo)}
+            onClick={() => void printDocument(receiptHtml({ title, intro: lead, steps: shown, facts, you }), `Receipt — ${title}`, state.workspace?.logo)}
           >
             Download PDF
           </button>

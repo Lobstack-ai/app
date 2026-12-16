@@ -174,6 +174,7 @@ export class SharedSync {
   constructor(private readonly opts: SharedSyncOptions) {
     this.receipts = new ReceiptShares({
       site: () => this.opts.site(),
+      ...(opts.vault ? { vault: opts.vault } : {}),
       fetch: (...a) => (this.opts.fetch ?? fetch)(...a),
       now: () => this.now(),
     });

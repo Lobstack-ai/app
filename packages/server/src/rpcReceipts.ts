@@ -68,9 +68,11 @@ async function inWords<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export const receiptHandlers: { [M in Methods]: Handler<M> } = {
-  'receipt.link': (p, deps) => {
+  'receipt.link': async (p, deps) => {
+    // The link carries the key: on a server several people use, only its owner reads it.
+    ownerOnly(deps);
     const t = target(deps);
-    return { share: t ? t.sync.receipts.get(t.target, p.runId) : null };
+    return { share: t ? await t.sync.receipts.get(t.target, p.runId) : null };
   },
   'receipt.share': (p, deps) => {
     ownerOnly(deps);
@@ -86,8 +88,9 @@ export const receiptHandlers: { [M in Methods]: Handler<M> } = {
   },
   'receipt.unshare': async (p, deps) => {
     ownerOnly(deps);
-    const t = target(deps);
-    if (t) await inWords(() => t.sync.receipts.stop(t.target, p.runId));
+    // Not shared here (any more): nothing could be stopped, and saying "done" would be untrue.
+    const { sync, target: t } = needTarget(deps);
+    await inWords(() => sync.receipts.stop(t, p.runId));
     return { ok: true };
   },
 };

@@ -11,6 +11,7 @@ import { openReceipt, receiptKeyFromFragment, type ReceiptSnapshot } from '@harn
 import { afterEach, describe, expect, it } from 'vitest';
 import { receiptHandlers } from '../rpcReceipts.js';
 import type { RpcDeps } from '../rpc.js';
+import { memoryVault } from '../vault.js';
 import { ReceiptShares, ReceiptSharingError, receiptLinkStore, type ReceiptTarget } from './receipts.js';
 
 const SHARED = '0b6f3d2e-9a1c-4f5e-8d7b-112233445566';
@@ -139,24 +140,42 @@ describe('sharing a receipt', () => {
     const again = await shares.share(target, 'run1', snapshot());
     expect(again).toEqual(first);
     expect(site.seen.filter((s) => s.method === 'POST')).toHaveLength(1);
-    expect(shares.get(target, 'run1')).toEqual(first);
+    expect(await shares.get(target, 'run1')).toEqual(first);
     const file = join(dir, 'receipt-links.json');
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(readFileSync(file, 'utf8')).toContain(first.link);
+    // No vault here (a test harness): the key is in the file.
+    expect(readFileSync(file, 'utf8')).toContain(receiptKeyFromFragment(new URL(first.link).hash)!);
+  });
+
+  it('with a vault, the key is in the vault and never in receipt-links.json', async () => {
+    const { dir, site, target } = setup();
+    const vault = memoryVault();
+    const shares = new ReceiptShares({ site: () => ({ baseUrl: 'https://lobstack.test', apiKey: KEY }), fetch: site.fetch, vault, now: () => Date.parse('2026-12-15T21:00:00.000Z') });
+    const view = await shares.share(target, 'run1', snapshot());
+    const key = receiptKeyFromFragment(new URL(view.link).hash)!;
+    const id = new URL(view.link).pathname.slice(3);
+    expect(readFileSync(join(dir, 'receipt-links.json'), 'utf8')).not.toContain(key);
+    expect(await vault.get(`receipt-link:${id}`)).toEqual({ key });
+    // A restart reads the link back whole, key and all.
+    const again = new ReceiptShares({ site: () => ({ baseUrl: 'https://lobstack.test', apiKey: KEY }), fetch: site.fetch, vault, now: () => Date.parse('2026-12-15T21:00:00.000Z') });
+    expect(await again.get(target, 'run1')).toEqual(view);
+    // Stop sharing takes the key out of the vault too.
+    await again.stop(target, 'run1');
+    expect(await vault.has(`receipt-link:${id}`)).toBe(false);
   });
 
   it('forgets a link past its 30 days', async () => {
     const { clock, shares, target } = setup();
     await shares.share(target, 'run1', snapshot());
     clock.now = Date.parse('2027-01-14T20:41:15.000Z');
-    expect(shares.get(target, 'run1')).toBeNull();
+    expect(await shares.get(target, 'run1')).toBeNull();
     expect(receiptLinkStore(target.dir).load()).toEqual({});
   });
 
   it('forgets a link made for another shared workspace', async () => {
     const { shares, target } = setup();
     await shares.share(target, 'run1', snapshot());
-    expect(shares.get({ ...target, sharedId: '0b6f3d2e-9a1c-4f5e-8d7b-665544332211' }, 'run1')).toBeNull();
+    expect(await shares.get({ ...target, sharedId: '0b6f3d2e-9a1c-4f5e-8d7b-665544332211' }, 'run1')).toBeNull();
   });
 
   it('stop sharing deletes lobstack.ai\'s copy and forgets the link', async () => {
@@ -165,12 +184,12 @@ describe('sharing a receipt', () => {
     expect(site.rows.size).toBe(1);
     await shares.stop(target, 'run1');
     expect(site.rows.size).toBe(0);
-    expect(shares.get(target, 'run1')).toBeNull();
+    expect(await shares.get(target, 'run1')).toBeNull();
     // Already gone there: still forgotten here, without an error.
     await shares.share(target, 'run2', snapshot());
     site.rows.clear();
     await shares.stop(target, 'run2');
-    expect(shares.get(target, 'run2')).toBeNull();
+    expect(await shares.get(target, 'run2')).toBeNull();
   });
 
   it('says what lobstack.ai said, in words', async () => {
@@ -181,7 +200,7 @@ describe('sharing a receipt', () => {
     await expect(shares.share(target, 'run1', snapshot())).rejects.toBeInstanceOf(ReceiptSharingError);
     site.failWith(404);
     await expect(shares.share(target, 'run1', snapshot())).rejects.toThrow(/no longer shared/);
-    expect(shares.get(target, 'run1')).toBeNull();
+    expect(await shares.get(target, 'run1')).toBeNull();
   });
 
   it('needs Log In with Lobstack', async () => {
@@ -200,6 +219,18 @@ describe('the receipt methods', () => {
     await expect(Promise.resolve().then(() => receiptHandlers['receipt.share']({ runId: 'run1', snapshot: snapshot() }, deps({})))).rejects.toThrow(
       /Share this workspace with a team first/,
     );
+  });
+
+  it('Stop sharing in a workspace that is not shared is an error, not "done"', async () => {
+    await expect(Promise.resolve().then(() => receiptHandlers['receipt.unshare']({ runId: 'run1' }, deps({})))).rejects.toThrow(
+      /Share this workspace with a team first/,
+    );
+  });
+
+  it('only the person who runs the server may read a link, since it carries the key', async () => {
+    await expect(
+      Promise.resolve().then(() => receiptHandlers['receipt.link']({ runId: 'run1' }, deps({ caller: { kind: 'person', name: 'Maya', role: 'member' } as never }))),
+    ).rejects.toThrow(/Only the person who runs this server/);
   });
 
   it('only the person who runs the server may share', async () => {

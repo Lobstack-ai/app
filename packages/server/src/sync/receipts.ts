@@ -9,10 +9,14 @@
  * workspace who opens the link gets the ciphertext; the page opens it in the
  * browser with the key from the fragment.
  *
- * The link itself, key and all, is kept here so the person can copy it again
- * or stop sharing: one small file per workspace, `receipt-links.json` beside
- * `shared-items.json`, written whole with mode 0600. It never leaves this
- * computer (account sync carries store rows, not workspace files).
+ * The link is kept here so the person can copy it again or stop sharing:
+ * which receipt, for which run and workspace, and until when, in one small
+ * file per workspace, `receipt-links.json` beside `shared-items.json`. The KEY
+ * is not in that file: it is in the daemon's encrypted vault (the same one
+ * that holds connector tokens), under `receipt-link:<id>`, because a file's
+ * 0600 mode means nothing on Windows. Only a daemon run without a vault (a
+ * test harness) keeps the key in the file. None of it leaves this computer
+ * (account sync carries store rows, not workspace files or the vault).
  */
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -26,14 +30,17 @@ import {
   type ReceiptSnapshot,
 } from '@harness/core';
 import { lobstackDeviceHeaders } from '../device.js';
+import type { SecretVault } from '../vault.js';
 import { SharedHttpError, SharedOffline, type SharedSite } from './client.js';
 
 /** One link this computer made, by run id. */
 export interface ReceiptLinkRecord {
   /** lobstack.ai's receipt id. */
   id: string;
-  /** The whole link, `#k=<key>` included. */
-  link: string;
+  /** The site the link opens on: `https://www.lobstack.ai`. */
+  base: string;
+  /** Only without a vault (tests): the key. With one, it is in the vault. */
+  key?: string;
   /** The shared workspace it was made for. */
   sharedId: string;
   createdAt: string;
@@ -51,7 +58,8 @@ function isRecord(x: unknown): x is ReceiptLinkRecord {
   return (
     typeof r.id === 'string' &&
     RECEIPT_ID_RE.test(r.id) &&
-    typeof r.link === 'string' &&
+    typeof r.base === 'string' &&
+    (r.key === undefined || typeof r.key === 'string') &&
     typeof r.sharedId === 'string' &&
     typeof r.createdAt === 'string' &&
     typeof r.expiresAt === 'string'
@@ -143,6 +151,8 @@ export interface ReceiptTarget {
 
 export interface ReceiptSharesOptions {
   site: () => Promise<SharedSite | null> | SharedSite | null;
+  /** Where the keys live. Without one (tests), they stay in receipt-links.json. */
+  vault?: SecretVault;
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -173,9 +183,7 @@ function inWords(err: unknown): unknown {
   }
 }
 
-function view(runId: string, r: ReceiptLinkRecord): ReceiptShareView {
-  return { runId, link: r.link, expiresAt: r.expiresAt };
-}
+const vaultRef = (id: string): string => `receipt-link:${id}`;
 
 /** Make, read and stop links. One instance per daemon; the target is the workspace on screen. */
 export class ReceiptShares {
@@ -191,23 +199,38 @@ export class ReceiptShares {
     return new ReceiptClient(site, this.opts.fetch ?? fetch);
   }
 
-  /** The live link for a run, or null. A link past its 30 days, or made for another workspace, is forgotten here. */
-  get(target: ReceiptTarget, runId: string): ReceiptShareView | null {
+  private async keyOf(rec: ReceiptLinkRecord): Promise<string | null> {
+    if (!this.opts.vault) return rec.key ?? null;
+    return (await this.opts.vault.get(vaultRef(rec.id))).key ?? null;
+  }
+
+  private async drop(store: ReturnType<typeof receiptLinkStore>, links: Record<string, ReceiptLinkRecord>, runId: string): Promise<void> {
+    const rec = links[runId];
+    delete links[runId];
+    store.save(links);
+    if (rec && this.opts.vault) await this.opts.vault.remove(vaultRef(rec.id));
+  }
+
+  /**
+   * The live link for a run, or null. A link past its 30 days, made for
+   * another workspace, or whose key is gone, is forgotten here.
+   */
+  async get(target: ReceiptTarget, runId: string): Promise<ReceiptShareView | null> {
     const store = receiptLinkStore(target.dir);
     const links = store.load();
     const rec = links[runId];
     if (!rec) return null;
-    if (rec.sharedId !== target.sharedId || Date.parse(rec.expiresAt) <= this.now()) {
-      delete links[runId];
-      store.save(links);
+    const key = rec.sharedId === target.sharedId && Date.parse(rec.expiresAt) > this.now() ? await this.keyOf(rec) : null;
+    if (!key) {
+      await this.drop(store, links, runId);
       return null;
     }
-    return view(runId, rec);
+    return { runId, link: receiptLink(rec.base, rec.id, key), expiresAt: rec.expiresAt };
   }
 
   /** The run's link: the one already made, or a new one. */
   async share(target: ReceiptTarget, runId: string, snapshot: ReceiptSnapshot): Promise<ReceiptShareView> {
-    const have = this.get(target, runId);
+    const have = await this.get(target, runId);
     if (have) return have;
     const site = await this.opts.site();
     if (!site) throw new ReceiptSharingError('Sharing a receipt needs Log In with Lobstack. Log In, then try again.');
@@ -232,16 +255,18 @@ export class ReceiptShares {
         : new Date(this.now() + RECEIPT_SHARE_TTL_MS).toISOString();
     const rec: ReceiptLinkRecord = {
       id: made.id,
-      link: receiptLink(site.baseUrl, made.id, sealed.key),
+      base: site.baseUrl,
       sharedId: target.sharedId,
       createdAt: new Date(this.now()).toISOString(),
       expiresAt,
+      ...(this.opts.vault ? {} : { key: sealed.key }),
     };
+    if (this.opts.vault) await this.opts.vault.put(vaultRef(made.id), { key: sealed.key });
     const store = receiptLinkStore(target.dir);
     const links = store.load();
     links[runId] = rec;
     store.save(links);
-    return view(runId, rec);
+    return { runId, link: receiptLink(rec.base, rec.id, sealed.key), expiresAt: rec.expiresAt };
   }
 
   /** Stop sharing: lobstack.ai deletes its copy, and this computer forgets the link. */
@@ -256,7 +281,6 @@ export class ReceiptShares {
       // Already gone there (expired, or stopped from another computer): forgetting it here is still right.
       if (!(err instanceof SharedHttpError && err.status === 404)) throw inWords(err);
     }
-    delete links[runId];
-    store.save(links);
+    await this.drop(store, links, runId);
   }
 }

@@ -50,7 +50,7 @@ describe('the receipt page', () => {
     const t = text(await receipt());
     expect(t).toContain('Back to the conversation');
     expect(t).toContain('Receipt Monthly budget');
-    expect(t).toContain('What Ledger did, what it changed, and who said yes. Anyone on your team can open this.');
+    expect(t).toContain('What Ledger did, what it changed, and who said yes. Only you can see this until you share a link.');
   });
 
   it('lists the steps in plain words, with who said yes under the one that asked -- in gold', async () => {
