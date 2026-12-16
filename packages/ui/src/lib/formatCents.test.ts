@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatCents, modelName } from './format.js';
 
-describe('money on a summary (UX sweep A-40)', () => {
+describe('money as a person reads it (UX sweep A-40; receipts, 2026-12-15)', () => {
   it('reads like a bill: dollars and cents, with thousands', () => {
     expect(formatCents(19.234)).toBe('$19.23');
     expect(formatCents(1234.5)).toBe('$1,234.50');
@@ -9,8 +9,10 @@ describe('money on a summary (UX sweep A-40)', () => {
   });
 
   it('never rounds a real cost down to "$0.00", which would read as free', () => {
-    expect(formatCents(0.004)).toBe('<$0.01');
+    expect(formatCents(0.004)).toBe('under $0.01');
+    expect(formatCents(0.0001)).toBe('under $0.01');
     expect(formatCents(0.006)).toBe('$0.01');
+    expect(formatCents(0.021)).toBe('$0.02');
   });
 
   it('says it does not know rather than inventing zero', () => {
