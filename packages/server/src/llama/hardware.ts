@@ -18,13 +18,15 @@
  * special case of another. Every probe is a short command or a file check
  * with a timeout: nothing here downloads, installs or needs a network.
  *
- * Pure apart from `probe`, which tests replace.
+ * Pure apart from `probe`, which tests replace. Paths are joined the way the
+ * probed platform spells them (posix for Linux, win32 for Windows), not the
+ * way the computer running the code does, so a test of one runs on the other.
  */
 
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { arch as osArch, platform as osPlatform, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 import { backendsFor, findBuild, ROCM_GPU_TARGETS, type LlamaBackend } from './manifest.js';
 
@@ -168,7 +170,7 @@ function hasVulkan(p: Probe): boolean {
   if (p.platform === 'win32') return p.exists('C:\\Windows\\System32\\vulkan-1.dll');
   if (p.platform === 'linux') {
     return ['/usr/lib/x86_64-linux-gnu', '/usr/lib/aarch64-linux-gnu', '/usr/lib64', '/usr/lib'].some((d) =>
-      p.exists(join(d, 'libvulkan.so.1')),
+      p.exists(posix.join(d, 'libvulkan.so.1')),
     );
   }
   return false;
@@ -187,7 +189,7 @@ async function rocmTarget(p: Probe): Promise<{ installed: boolean; target: strin
     const roots = ['C:\\Program Files\\AMD\\ROCm'];
     for (const root of roots) {
       for (const version of p.list(root)) {
-        const tool = join(root, version, 'bin', 'hipInfo.exe');
+        const tool = win32.join(root, version, 'bin', 'hipInfo.exe');
         if (!p.exists(tool)) continue;
         const out = (await p.run(tool, [])) ?? '';
         return { installed: true, target: out.match(/\b(gfx[0-9a-f]{3,4})\b/)?.[1] ?? null };
