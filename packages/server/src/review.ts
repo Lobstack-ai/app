@@ -57,6 +57,7 @@ import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { isFromSync } from './bus.js';
 import { askLightModel } from './lightModel.js';
+import type { WorkspaceLifetime } from './workspaces/lifetime.js';
 import { log } from './logger.js';
 import type { TasteService } from './taste.js';
 import { redact } from './vault.js';
@@ -106,13 +107,26 @@ export class ReviewService {
        * put on the card. Absent: cards are tested only when a person asks.
        */
       replay?: (input: { botId: Id; change: ReplayChange }) => Promise<ReplayReport>;
+      /**
+       * Its workspace's side work (workspaces/lifetime.ts). Every look-back
+       * this service starts on its own runs under it, so deleting the
+       * workspace waits for it before the database is closed, and a
+       * light-model call in flight is told to stop.
+       */
+      life?: WorkspaceLifetime | null;
     } = {},
   ) {}
+
+  /** Work this service starts on its own, that nobody awaits. */
+  private soon(fn: () => Promise<unknown>): void {
+    if (this.opts.life) this.opts.life.run('review', fn);
+    else void fn();
+  }
 
   start(): void {
     if (this.#detach) return;
     this.#detach = this.bus.onAny((event, data) => this.on(event, data));
-    this.#nightly = setInterval(() => void this.nightly(), NIGHTLY_CHECK_MS);
+    this.#nightly = setInterval(() => this.soon(() => this.nightly()), NIGHTLY_CHECK_MS);
     this.#nightly.unref?.();
   }
 
@@ -140,7 +154,9 @@ export class ReviewService {
       if (!run.endedAt) return;
       // After the scorecard listener has settled the run's outcome.
       const later = (): void => {
-        void this.episode(run.id);
+        // Stopped between the run ending and now (its workspace is closing): nothing to look back on.
+        if (!this.#detach) return;
+        this.soon(() => this.episode(run.id));
         this.armQuiet(run.threadId);
       };
       if (this.opts.sync) later();
@@ -162,7 +178,7 @@ export class ReviewService {
     if (prior) clearTimeout(prior);
     const t = setTimeout(() => {
       this.#quiet.delete(threadId);
-      void this.afterQuiet(threadId);
+      this.soon(() => this.afterQuiet(threadId));
     }, this.opts.quietMs ?? QUIET_MS);
     t.unref?.();
     this.#quiet.set(threadId, t);
@@ -287,6 +303,7 @@ export class ReviewService {
       { threadId: runs[0]!.threadId, bot, system: 'You review an AI teammate’s recent work. Reply with JSON only.', prompt: input.prompt },
       MODEL_TIMEOUT_MS,
       { store: this.store, source: 'review' },
+      this.opts.life?.signal,
     );
     const raw = answer === null ? null : parseReviewAnswer(answer);
     if (raw === null) {
@@ -329,7 +346,7 @@ export class ReviewService {
         confidence: p.confidence,
         source: 'review',
       });
-      if (stored.kind === 'skill_edit') void this.testSkillEdit(bot, stored);
+      if (stored.kind === 'skill_edit') this.soon(() => this.testSkillEdit(bot, stored));
     }
     return result.kept.length;
   }
@@ -463,6 +480,7 @@ export class ReviewService {
           { threadId: run.threadId, bot, system: 'You write a short record of a finished job. Reply with the summary only.', prompt: episodePrompt(r, redact) },
           MODEL_TIMEOUT_MS,
           { store: this.store, source: 'review' },
+          this.opts.life?.signal,
         ),
       );
       if (!text) return null;

@@ -620,6 +620,14 @@ export class Orchestrator {
    */
   private liveSessions = new Map<string, LiveSession>();
   private runs = new Map<Id, ActiveRun>();
+  /**
+   * Every `execute` still running, finished or not. A run can be settled
+   * (`finishRun`) while its `execute` is still unwinding, writing its last
+   * step; `shutdown` waits for these, not for `runs`, before saying the
+   * workspace's database may close.
+   */
+  private executing = new Set<Promise<void>>();
+  private shuttingDown: Promise<void> | null = null;
   /** runtime requestId -> our approval id, for the currently suspended asks. */
   private pendingAsks = new Map<string, { approvalId: Id; runId: Id; threadId: Id }>();
   private stopping = false;
@@ -812,6 +820,8 @@ export class Orchestrator {
   }
 
   async startRun(input: StartRunInput): Promise<{ runId: Id; messageId: Id }> {
+    // Its workspace is being closed or deleted (shutdown): nothing new starts in it.
+    if (this.stopping) throw new ProtocolError(ErrorCodes.CONFLICT, 'This workspace is closing.');
     const thread = this.store.threads.require(input.threadId);
     const bot = this.store.bots.require(input.botId);
     this.checkCanStart(thread, bot);
@@ -901,10 +911,14 @@ export class Orchestrator {
     sampleMemory();
     perf.runStarted(run.id);
 
-    // Fire and forget. Every failure path inside ends in finishRun.
-    void this.execute(active, thread, bot, input).catch((err: unknown) => {
-      this.finishRun(active, 'failed', errorMessage(err));
-    });
+    // Fire and forget. Every failure path inside ends in finishRun. Kept in
+    // `executing` until it has unwound, so shutdown can wait for it.
+    const executing: Promise<void> = this.execute(active, thread, bot, input)
+      .catch((err: unknown) => {
+        this.finishRun(active, 'failed', errorMessage(err));
+      })
+      .finally(() => this.executing.delete(executing));
+    this.executing.add(executing);
 
     return { runId: run.id, messageId: botMessage.id };
   }
@@ -1231,14 +1245,72 @@ export class Orchestrator {
     }
   }
 
-  async shutdown(): Promise<void> {
+  /**
+   * Stop everything this orchestrator has going, in an order the database
+   * survives. The workspace's store is closed by the caller AFTER this
+   * resolves, and nothing started here may reach it afterwards.
+   *
+   *   1. `stopping`: no run starts (`startRun`) and no engine session opens
+   *      (`ensureSession`) from here on.
+   *   2. Every run in flight is stopped and settled while the store is still
+   *      open -- its engine told to stop, its cards released, its row failed
+   *      -- so a restart does not show a bot "working" since yesterday.
+   *   3. Close every engine session, which stops the processes they hold: an
+   *      outside agent, and each agent's browser helper and connectors.
+   *   4. Wait for each run's `execute` to unwind (bounded by `graceMs`).
+   *      Settling a run does not end the code that was running it; closing
+   *      its session ends its turn, and this waits for the rest.
+   *
+   * It used to do only 3 and then mark rows failed. Runs kept executing after
+   * it returned, so their next write hit a closed database; and nothing
+   * stopped a run or a session from starting after the sweep, which nothing
+   * would then ever close, browser helper and all.
+   *
+   * Idempotent: a delete and a daemon stop that land together share one.
+   */
+  shutdown(opts: { graceMs?: number } = {}): Promise<void> {
+    this.shuttingDown ??= this.shutdownNow(opts.graceMs ?? 10_000);
+    return this.shuttingDown;
+  }
+
+  private async shutdownNow(graceMs: number): Promise<void> {
     this.stopping = true;
-    await this.closeAllSessions();
-    // Any run still open at shutdown is failed rather than left mid-flight, so
-    // a restart does not show a bot that has been "working" since yesterday.
-    for (const run of this.store.runs.active()) {
-      this.store.runs.finish(run.id, 'failed', 'The workspace was shut down mid-run.');
+    const reason = 'The workspace was shut down mid-run.';
+    await Promise.all([...this.runs.values()].map((active) => this.stopForShutdown(active, reason)));
+    // Closing the sessions is also what ends a turn stuck inside a tool call
+    // that never answers: its connector goes, the call fails, the turn ends.
+    await this.closeEverySession();
+    await settleWithin([...this.executing], graceMs);
+    if (this.executing.size > 0) {
+      log().warn('orchestrator', 'runs were still unwinding when their workspace closed', { runs: this.executing.size });
     }
+    await this.closeEverySession();
+    // Rows left active by a run this process never had (one that outlived a
+    // restart while waiting on a card) are failed too.
+    for (const run of this.store.runs.active()) {
+      this.store.runs.finish(run.id, 'failed', reason);
+    }
+  }
+
+  /**
+   * Until none is left: a session that was still being created when this
+   * began is in the map (ensureSession registers it before its first await)
+   * and is closed once it exists. Nothing adds one once `stopping` is set.
+   */
+  private async closeEverySession(): Promise<void> {
+    while (this.sessions.size > 0 || this.liveSessions.size > 0) {
+      for (const key of new Set([...this.sessions.keys(), ...this.liveSessions.keys()])) {
+        await this.closeSessionByKey(key);
+      }
+    }
+  }
+
+  /** Stop one run because its workspace is closing: as Stop does, but recorded as a failure with the reason. */
+  private async stopForShutdown(active: ActiveRun, reason: string): Promise<void> {
+    active.cancelled = true;
+    const live = this.liveSessions.get(sessionKey(active.threadId, active.botId));
+    await live?.session.interrupt().catch(() => undefined);
+    this.finishRun(active, 'failed', reason);
   }
 
   /**
@@ -1453,6 +1525,15 @@ export class Orchestrator {
     this.emitPresence();
 
     const live = await this.ensureSession(thread, bot, active, input.toolAllowlist);
+    /*
+     * Stopped while its session was opening -- by Stop, or by its workspace
+     * closing (shutdown). It is already settled; sending its prompt now would
+     * start a turn nobody can see, on a session shutdown may be about to close.
+     */
+    if (active.cancelled) {
+      if (live.currentRunId === active.runId) live.currentRunId = null;
+      return;
+    }
     perf.runOffered(active.runId, live.offered);
 
     // An invariant now, not a rule: the map is keyed by the pair, so a session
@@ -1837,6 +1918,9 @@ export class Orchestrator {
     active: ActiveRun,
     toolAllowlist?: string[],
   ): Promise<LiveSession> {
+    // Closing: a session opened now would outlive the sweep in shutdown, and
+    // with it the agent's browser helper and connector processes.
+    if (this.stopping) throw new Error('This workspace is closing.');
     const key = sessionKey(thread.id, bot.id);
     const existing = this.sessions.get(key);
     if (existing) {
@@ -1863,6 +1947,7 @@ export class Orchestrator {
 
     // Register the in-flight promise before the first await, so a concurrent
     // caller waits on this one instead of starting a second session.
+    if (this.stopping) throw new Error('This workspace is closing.');
     const creating = this.createSession(thread, bot, active, toolAllowlist);
     this.sessions.set(key, creating);
     try {
@@ -3995,6 +4080,19 @@ function simulationIn(
   const said = `${event.error ?? ''}\n${textOf(event.result)}`;
   for (const answer of answers) if (said.includes(answer)) return answer;
   return null;
+}
+
+/** Wait for every promise to settle, or for `ms` to pass, whichever is first. */
+async function settleWithin(promises: readonly Promise<unknown>[], ms: number): Promise<void> {
+  if (promises.length === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.allSettled(promises),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 function errorMessage(err: unknown): string {

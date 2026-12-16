@@ -26,7 +26,7 @@ import { startWsServer } from './wsServer.js';
 import { openFileVault, redact } from './vault.js';
 import { readLaunchSecrets, watchForShellExit } from './launchSecrets.js';
 import { MCP_CALLBACK_PATH, McpSignIn, callbackHtml } from './connectors/mcpAuth.js';
-import { relayOrigin } from './connectors/signIn.js';
+import { closeBrowserSignIns, relayOrigin } from './connectors/signIn.js';
 import {
   gatewayClientId,
   isExistingInstall,
@@ -50,6 +50,7 @@ import { ThisDevice, setThisDevice, thisDevice } from './device.js';
 import { catalogEntry } from './connectors/catalog.js';
 import { createRenderer } from '@harness/browser/render';
 import { markProcessStart, markStartup, startMemorySampler } from './perf.js';
+import { brokenNodeReason } from './nodeRuntime.js';
 
 /**
  * Reported on the daemon's HTTP surface.
@@ -135,6 +136,18 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     packaged: process.env.HARNESS_PACKAGED === '1',
     dataDir: config.dataDir,
   });
+
+  /*
+   * Refused before anything is opened, rather than aborting at random later:
+   * on these versions the process dies the first time a closed database is
+   * garbage collected (nodeRuntime.ts), and that abort leaves no report.
+   */
+  const brokenNode = brokenNodeReason();
+  if (brokenNode) {
+    log().error('daemon', brokenNode, { node: process.version });
+    process.stderr.write(`${brokenNode}\n`);
+    process.exit(1);
+  }
 
   /*
    * This computer, as every Lobstack call names it (device.ts). The better
@@ -908,8 +921,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     sync.stop();
     account.stop();
     await triggerHub.stop();
-    // No shell outlives the app that opened it.
+    // No shell outlives the app that opened it, and no agent's sign-in window either.
     terminal.closeAll();
+    closeBrowserSignIns();
     await humanChecks.stop().catch(() => undefined);
     await workspaces.shutdown();
     userMemory?.close();
