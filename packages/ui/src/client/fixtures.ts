@@ -21,6 +21,7 @@ import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIG
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
 import { seedReceipts } from './fixtures/receipts.js';
+import { seedAgentReceipts } from './fixtures/agentReceipts.js';
 import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
@@ -79,6 +80,7 @@ import {
   PROTOCOL_VERSION,
   TableError,
   buildRunTimeline,
+  teamPartsOf,
   coerceCells,
   csvToRows,
   inLedger,
@@ -4571,6 +4573,7 @@ export class FixtureTransport implements Transport {
             }),
             threadTitle: threads.find((t) => t.id === run.threadId)?.title ?? null,
             approvals: asked,
+            parts: teamPartsOf(run, runs.filter((r) => r.threadId === run.threadId), messages.filter((m) => m.threadId === run.threadId), (id) => bots.find((b) => b.id === id)?.name ?? 'A deleted agent'),
           };
         }
         case 'runs.ledger': {
@@ -6977,6 +6980,7 @@ DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
 /* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
 seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 seedReceipts({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+seedAgentReceipts({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 approvals.forEach(asTheDaemonDecides);
 
 /*

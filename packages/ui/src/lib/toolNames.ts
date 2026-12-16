@@ -15,6 +15,7 @@
  */
 
 import { baseName, localReadLabel } from '@harness/core';
+import { outsideAgentOfServer, outsideMcpTool, outsideStepLabel } from './outsideSteps.js';
 
 export type Tense = 'past' | 'ask';
 
@@ -382,6 +383,11 @@ export function stepLabel(
 ): string {
   const raw = summary.trim();
   if (call && (raw === `${call.server}/${call.tool}` || raw === call.tool || raw === '')) {
+    // An outside agent's own call (`acp:claude-code/Write`): said as every other step is.
+    if (outsideAgentOfServer(call.server)) {
+      const own = outsideMcpTool(call);
+      return own ? humanTool(own.server, own.tool, 'past') : (outsideStepLabel(call) ?? humanTool('', call.tool, 'past'));
+    }
     if (call.tool === 'update_brief' && OWN.has(call.server.toLowerCase())) return briefStep(call.argsJson);
     if (call.tool === 'read_library_file' && OWN.has(call.server.toLowerCase())) return libraryReadStep(call.argsJson, call.resultJson);
     if ((call.tool === 'read_local_file' || call.tool === 'list_local_folder') && OWN.has(call.server.toLowerCase())) return localStep(call.tool, call.argsJson, call.resultJson);

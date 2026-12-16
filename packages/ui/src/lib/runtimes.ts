@@ -52,6 +52,8 @@ export interface RuntimeRow {
   installSizeMb?: number;
   /** Where to get one Lobstack can't install. */
   installUrl?: string;
+  /** How its setup is said, when it isn't a sign-in (Hermes: "Set up", your own model account). */
+  setup?: AgentSetupWords;
   /**
    * GitHub Copilot is one row (Brandon, 2026-12-11: "there's only need for
    * one type of Copilot"): the account runtime, with GitHub's own Copilot
@@ -68,17 +70,48 @@ const ACCOUNTS: Record<AccountRuntime, Pick<RuntimeRow, 'line' | 'mark'>> = {
   byok: { line: 'OpenAI, Anthropic, xAI, Gemini or any compatible host', mark: { kind: 'key' } },
 };
 
+/** How an agent's setup is said in Settings, where it isn't a sign-in to a vendor's account. */
+export interface AgentSetupWords {
+  /** The button: "Sign in", "Set up". */
+  button: string;
+  /** Where Lobstack installs it from, after "Lobstack downloads it from". */
+  from: string;
+  /** What it runs on, after the install's question. */
+  account: string;
+  /** What it needs when it isn't set up yet. */
+  needs: string;
+}
+
+/** The usual words: a vendor's account, an npm package. */
+export const SIGN_IN_WORDS: AgentSetupWords = {
+  button: 'Sign in',
+  from: 'npm',
+  account: 'It signs in with your own account; Lobstack never sees your password.',
+  needs: 'It needs you to sign in.',
+};
+
 /**
  * Another agent program's name and line, where its own name or the catalogue's
  * would be jargon. Not listed: its catalogue name and "Uses your own account".
  */
-const AGENTS: Record<string, { name?: string; line: string; brand?: RuntimeMarkSlug }> = {
+const AGENTS: Record<string, { name?: string; line: string; brand?: RuntimeMarkSlug; setup?: AgentSetupWords }> = {
   'claude-code': { line: 'Uses your Claude subscription', brand: 'claude' },
   codex: { line: 'Uses your ChatGPT plan', brand: 'openai' },
   gemini: { name: 'Gemini', line: 'Uses your Google account', brand: 'googlegemini' },
   // The same name as the account runtime: it is the same Copilot, and Settings shows it as one row (`withCopilotMerged`).
   copilot: { name: 'GitHub Copilot', line: 'Uses your GitHub Copilot plan', brand: 'githubcopilot' },
-  hermes: { name: 'Hermes', line: 'Uses the model you set up in Hermes', brand: 'hermes' },
+  hermes: {
+    name: 'Hermes',
+    // Brandon's call: Hermes runs on the person's own model account, never one billed through Lobstack.
+    line: 'Runs on your own model account',
+    brand: 'hermes',
+    setup: {
+      button: 'Set up',
+      from: 'Python’s package index, with the Python on this computer,',
+      account: 'It runs on your own model account, which you choose when you set it up; Lobstack never sees its key.',
+      needs: 'It needs you to choose the model account it runs on.',
+    },
+  },
   opencode: { line: 'Uses the provider you set up in OpenCode', brand: 'opencode' },
   'qwen-code': { line: 'Uses your Qwen account', brand: 'qwen' },
   cline: { line: 'Uses the provider you set up in Cline', brand: 'cline' },
@@ -155,6 +188,7 @@ export function agentRows(models: readonly ModelDescriptor[]): RuntimeRow[] {
       isDefault: false,
       ...(m.installSizeMb ? { installSizeMb: m.installSizeMb } : {}),
       ...(m.installUrl ? { installUrl: m.installUrl } : {}),
+      ...(known?.setup ? { setup: known.setup } : {}),
     };
   });
 }

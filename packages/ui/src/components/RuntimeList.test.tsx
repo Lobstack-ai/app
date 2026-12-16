@@ -89,7 +89,7 @@ describe('the runtime rows', () => {
     expect(by['acp:claude-code']).toMatchObject({ name: 'Claude Code', line: 'Uses your Claude subscription', status: null, mark: { kind: 'brand', slug: 'claude' } });
     expect(by['acp:codex']).toMatchObject({ line: 'Uses your ChatGPT plan', status: 'needs_sign_in' });
     expect(by['acp:gemini']).toMatchObject({ name: 'Gemini', status: 'not_installed', installSizeMb: 100 });
-    expect(by['acp:hermes']).toMatchObject({ name: 'Hermes', status: 'not_installed', installUrl: 'https://hermes-agent.nousresearch.com', mark: { kind: 'brand', slug: 'hermes' } });
+    expect(by['acp:hermes']).toMatchObject({ name: 'Hermes', line: 'Runs on your own model account', status: 'not_installed', installSizeMb: 165, mark: { kind: 'brand', slug: 'hermes' } });
     expect(by['acp:opencode']).toMatchObject({ mark: { kind: 'brand', slug: 'opencode' } });
     expect(by['acp:cursor']).toMatchObject({ status: 'error', reason: expect.stringContaining('exited') });
     for (const r of rows) expect(r.isDefault).toBe(false);

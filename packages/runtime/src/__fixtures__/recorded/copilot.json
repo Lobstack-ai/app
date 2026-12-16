@@ -1,0 +1,83 @@
+{
+ "agent": "copilot",
+ "recorded": "HAND-WRITTEN, not recorded: no GitHub Copilot account was available to record a real turn. The shapes follow the ACP spec (tool_call, request_permission, tool_call_update) as GitHub Copilot CLI 1.0.114 documents its --acp mode; replace with a real recording when one can be made.",
+ "modes": null,
+ "turn": [
+  {
+   "update": {
+    "toolCallId": "copilot-call-1",
+    "title": "Create hello.txt",
+    "kind": "edit",
+    "status": "pending",
+    "locations": [{ "path": "{{cwd}}/hello.txt" }],
+    "content": [{ "type": "diff", "path": "{{cwd}}/hello.txt", "oldText": null, "newText": "hello from the agent\n" }],
+    "rawInput": { "path": "{{cwd}}/hello.txt", "file_text": "hello from the agent\n" },
+    "sessionUpdate": "tool_call"
+   }
+  },
+  {
+   "permission": {
+    "toolCall": {
+     "toolCallId": "copilot-call-1",
+     "title": "Create hello.txt",
+     "kind": "edit",
+     "status": "pending",
+     "locations": [{ "path": "{{cwd}}/hello.txt" }],
+     "content": [{ "type": "diff", "path": "{{cwd}}/hello.txt", "oldText": null, "newText": "hello from the agent\n" }],
+     "rawInput": { "path": "{{cwd}}/hello.txt", "file_text": "hello from the agent\n" }
+    },
+    "options": [
+     { "optionId": "allow_once", "name": "Allow", "kind": "allow_once" },
+     { "optionId": "allow_always", "name": "Always allow", "kind": "allow_always" },
+     { "optionId": "reject_once", "name": "Deny", "kind": "reject_once" }
+    ]
+   }
+  },
+  {
+   "update": {
+    "toolCallId": "copilot-call-1",
+    "status": "completed",
+    "sessionUpdate": "tool_call_update"
+   }
+  },
+  {
+   "update": {
+    "toolCallId": "copilot-call-2",
+    "title": "Run npm test",
+    "kind": "execute",
+    "status": "pending",
+    "rawInput": { "command": "npm test" },
+    "sessionUpdate": "tool_call"
+   }
+  },
+  {
+   "permission": {
+    "toolCall": {
+     "toolCallId": "copilot-call-2",
+     "title": "Run npm test",
+     "kind": "execute",
+     "status": "pending",
+     "rawInput": { "command": "npm test" }
+    },
+    "options": [
+     { "optionId": "allow_once", "name": "Allow", "kind": "allow_once" },
+     { "optionId": "reject_once", "name": "Deny", "kind": "reject_once" }
+    ]
+   }
+  },
+  {
+   "update": {
+    "toolCallId": "copilot-call-2",
+    "status": "completed",
+    "content": [{ "type": "content", "content": { "type": "text", "text": "1 passing" } }],
+    "sessionUpdate": "tool_call_update"
+   }
+  },
+  {
+   "update": {
+    "content": { "type": "text", "text": "Done." },
+    "sessionUpdate": "agent_message_chunk"
+   }
+  }
+ ]
+}

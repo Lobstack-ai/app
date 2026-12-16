@@ -42,6 +42,7 @@ import { dirname, join, posix, win32 } from 'node:path';
 
 import type { AcpAgentLaunch } from './acp.js';
 import { ADAPTERS, adapterInstalled, adapterPaths, ensureAdapter, type PinnedAdapter } from './acpAdapters.js';
+import { HERMES_PIN, findPython, hermesInstalled, hermesPaths, installHermes } from './hermesInstall.js';
 
 const REGISTRY = 'https://github.com/agentclientprotocol/registry/blob/761c5a48b9862f6ff7e537a28154818c78033a36';
 const reg = (id: string): string => `${REGISTRY}/${id}/agent.json`;
@@ -105,9 +106,28 @@ export interface OutsideAgentEntry {
    * installed when the person hasn't set it.
    */
   gitBash?: boolean;
+  /**
+   * Its own modes that ask before every change, best first (AcpAgentLaunch.askingModes).
+   * Read from each adapter's own source at the pinned version.
+   */
+  askingModes?: readonly string[];
+  /** The variable it reads its working folder from (AcpAgentLaunch.workDirEnv). */
+  workDirEnv?: string;
+  /** A Python program Lobstack installs itself when it is not on this computer (hermesInstall.ts). */
+  python?: boolean;
 }
 
 const OWN = 'Uses your own sign-in or API key, set up in the agent itself. Lobstack never sees it.';
+
+/** What a launch carries so the agent asks before every change, and works in the working copy. */
+function askingOf(entry: OutsideAgentEntry): Pick<AcpAgentLaunch, 'askingModes' | 'workDirEnv' | 'setupChoosesAccount'> {
+  return {
+    ...(entry.askingModes ? { askingModes: entry.askingModes } : {}),
+    ...(entry.workDirEnv ? { workDirEnv: entry.workDirEnv } : {}),
+    // A Python agent that takes any provider (Hermes): its setup is choosing the person's own model account.
+    ...(entry.python ? { setupChoosesAccount: true } : {}),
+  };
+}
 
 /** Every outside agent, in the order the picker lists the installed ones. */
 export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
@@ -134,6 +154,12 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     // CLAUDE_CODE_GIT_BASH_PATH: where Git Bash is on Windows. Not a secret, and without it Claude Code can't run a command there.
     envKeys: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_GIT_BASH_PATH'],
     gitBash: true,
+    /*
+     * claude-agent-acp 0.109.1 starts a session in "auto" (Claude decides
+     * what to ask) unless the person's settings name another; "default" is
+     * its "Always ask before making changes" (dist/session-mode.js).
+     */
+    askingModes: ['default'],
   },
   {
     id: 'codex',
@@ -146,6 +172,12 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     popular: true,
     auth: 'Your ChatGPT login (run `codex` once and sign in), or OPENAI_API_KEY in your environment.',
     envKeys: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
+    /*
+     * codex-acp 2.9.0 starts in "agent" (auto review: edits and commands in
+     * the workspace without asking). "read-only" is its mode that asks before
+     * every edit and every command that writes (src/AgentMode.ts).
+     */
+    askingModes: ['read-only'],
   },
   {
     id: 'hermes',
@@ -160,6 +192,18 @@ export const OUTSIDE_AGENTS: readonly OutsideAgentEntry[] = [
     auth: 'The provider you set up with `hermes model`. Needs the ACP extra installed (see its docs).',
     mcp: true,
     popular: true,
+    /* hermes-agent 0.19.0 (acp_adapter/server.py): "default" asks before edits; "accept_edits" and "dont_ask" don't. */
+    askingModes: ['default'],
+    /*
+     * Hermes tells its model, and resolves relative paths against, the folder
+     * it was started in unless TERMINAL_CWD names another (agent/runtime_cwd.py);
+     * started in our neutral folder, it would write there instead of the working copy.
+     */
+    workDirEnv: 'TERMINAL_CWD',
+    // Installed into our folder with the person's Python when it isn't here (hermesInstall.ts).
+    python: true,
+    /* Its own terminal setup, `hermes acp --setup`: the model account it runs on (acp_adapter/auth.py). */
+    terminalSignIn: [['--setup']],
   },
   { id: 'gemini', name: 'Gemini', vendor: 'Google', homepage: 'https://geminicli.com', source: reg('gemini'), detect: ['gemini'], launch: { kind: 'bin', args: ['--acp'] }, auth: OWN, envKeys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], popular: true, pinned: 'gemini' },
   {
@@ -515,6 +559,8 @@ export class OutsideAgentCatalog {
   private cache: { at: number; list: Promise<DetectedAgent[]> } | null = null;
   /** The documented check's verdict per program, once it has been run. */
   private readonly checked = new Map<string, Promise<string | null>>();
+  /** The person's Python that Hermes can be installed with, looked for once per refresh. */
+  private python: Promise<{ command: string; args: string[] } | null> | null = null;
 
   constructor(private readonly opts: CatalogOptions = {}) {}
 
@@ -560,6 +606,7 @@ export class OutsideAgentCatalog {
         ...(own ? { env: own } : {}),
         ...(entry.envKeys ? { envKeys: entry.envKeys } : {}),
         ...(entry.terminalSignIn ? { terminalSignIn: entry.terminalSignIn } : {}),
+        ...askingOf(entry),
       };
     };
 
@@ -593,8 +640,15 @@ export class OutsideAgentCatalog {
           ...commandFor(d.path, variant?.args ?? l.args),
           // What a terminal sign-in types: the program itself (a `.cmd`, not cmd.exe around it), with the catalogue's own sign-ins.
           program: d.path,
-          ...(entry.terminalSignIn ? { terminalSignIn: entry.terminalSignIn } : {}),
+          // Its sign-in is one of its ACP mode's own options (Hermes: `hermes acp --setup`).
+          ...(entry.terminalSignIn ? { terminalSignIn: entry.terminalSignIn, programArgs: [...(variant?.args ?? l.args)] } : {}),
+          ...askingOf(entry),
         });
+        continue;
+      }
+      // Hermes: Lobstack's own install of it, or one Lobstack can make with the person's Python (hermesInstall.ts).
+      if (entry.python && dir) {
+        out.push(await this.ownHermes(entry, dir));
         continue;
       }
       // Not here. A popular agent is still offered: installed by us when we can pin it, else one message saying where to get it.
@@ -603,6 +657,48 @@ export class OutsideAgentCatalog {
       out.push(p ?? this.missing(entry));
     }
     return out;
+  }
+
+  /**
+   * Hermes from Lobstack's own folder: installed there already (run from it,
+   * after its documented check), installable there with the person's Python
+   * (a card "Install Hermes (about N MB)" on first use, or Settings' Install),
+   * or, with no Python it can use, where to get it.
+   */
+  private async ownHermes(entry: OutsideAgentEntry, dir: string): Promise<AcpAgentLaunch> {
+    const env = this.env;
+    const p = hermesPaths(dir);
+    const args = ['acp'];
+    const base: AcpAgentLaunch = {
+      id: entry.id,
+      name: `${entry.name} (your login)`,
+      command: p.hermes,
+      args,
+      program: p.hermes,
+      programArgs: args,
+      ...(entry.envKeys ? { envKeys: entry.envKeys } : {}),
+      ...(entry.terminalSignIn ? { terminalSignIn: entry.terminalSignIn } : {}),
+      ...askingOf(entry),
+    };
+    if (hermesInstalled(dir)) {
+      const verify = (): Promise<string | null> => {
+        let v = this.checked.get(p.hermes);
+        if (!v) {
+          v = runCheck(p.hermes, ['acp', '--version'], env, VERSION_NUMBER);
+          this.checked.set(p.hermes, v);
+        }
+        return v;
+      };
+      return { ...base, verify, installed: true };
+    }
+    this.python ??= findPython(env);
+    const python = await this.python;
+    if (!python) return this.missing(entry);
+    return {
+      ...base,
+      installed: false,
+      install: { sizeMb: HERMES_PIN.sizeMb, what: `${HERMES_PIN.package}==${HERMES_PIN.version}`, run: () => installHermes(dir, python, env) },
+    };
   }
 
   /** A popular agent that is not here and that Lobstack cannot install: it says where to get it on first use. */
@@ -621,6 +717,7 @@ export class OutsideAgentCatalog {
   /** Forget what was found, so the next call looks again (after an install, say). */
   refresh(): void {
     this.cache = null;
+    this.python = null;
   }
 
   private async scan(): Promise<DetectedAgent[]> {

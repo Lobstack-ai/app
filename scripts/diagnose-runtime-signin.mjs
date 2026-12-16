@@ -6,6 +6,7 @@
  *   node scripts/diagnose-runtime-signin.mjs --packaged                 # as the installed app: its own Node only
  *   node scripts/diagnose-runtime-signin.mjs --packaged --only=claude-code
  *   node scripts/diagnose-runtime-signin.mjs --packaged --no-git        # also as a computer without Git for Windows
+ *   node scripts/diagnose-runtime-signin.mjs --packaged --receipts      # every agent: install, set up, one change, its receipt
  *
  * WHY. "I press Sign in on Claude Code and nothing happens" (Brandon, 0.11.32
  * on Windows) was answered once with unit tests that never ran on Windows
@@ -24,6 +25,18 @@
  *
  * Nothing here signs in anywhere. A printed sign-in address keeps its host
  * and path only; everything after `?` is cut, so no state or code is shown.
+ *
+ * --receipts (Track C: every agent, the same trust layer). For Claude Code,
+ * Codex, GitHub Copilot and Hermes: Check again and Install from Settings,
+ * Hermes's own setup ("Set up" opens `hermes acp --setup`), then one real
+ * turn of the agent's own program inside Lobstack -- the real orchestrator,
+ * a real repository -- asked to make one small file. A stand-in model on
+ * this computer answers it (stub-model.mjs), so no account is needed: the
+ * agent's own settings in a scratch home point it there. Passes when the
+ * change was put on an approval card first, the file was made, and the
+ * receipt has the step in plain words with the yes under it
+ * (receipt-check.mjs). Copilot has no way to use a stand-in model and the
+ * runner has no Copilot account, so its real turn is skipped and said so.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -41,8 +54,22 @@ const PACKAGED = args.includes('--packaged');
 const NO_GIT = args.includes('--no-git');
 // As a build whose terminal panel has no pseudo-terminal: the sign-in must open in a window of its own.
 const NO_PTY = args.includes('--no-pty');
-const ONLY = (args.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? 'claude-code,codex,gemini').split(',').filter(Boolean);
+const RECEIPTS = args.includes('--receipts');
+const ONLY = (args.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? (RECEIPTS ? 'claude-code,codex,copilot,hermes' : 'claude-code,codex,gemini')).split(',').filter(Boolean);
 const scratch = mkdtempSync(join(tmpdir(), 'lobstack-signin-'));
+/*
+ * --receipts: the agents' own settings live in a home of the run's own, so
+ * pointing them at the stand-in model touches nothing of the computer's.
+ * Set before the engine is made: it starts agents with the environment it
+ * was made with.
+ */
+const RECEIPT_HOME = join(scratch, 'home');
+const REAL_LOCALAPPDATA = process.env.LOCALAPPDATA ?? null;
+if (RECEIPTS) {
+  mkdirSync(RECEIPT_HOME, { recursive: true });
+  process.env.HOME = RECEIPT_HOME;
+  process.env.USERPROFILE = RECEIPT_HOME;
+}
 
 if (PACKAGED) {
   // As sweep-connectors.mjs: the Node running this laid out as the app's bundled runtime, and every other Node off PATH.
@@ -201,7 +228,83 @@ async function resolveInPanelShell(command) {
   );
 }
 
-for (const agent of ONLY) {
+/*
+ * --receipts: Settings' Install and Check again (and Hermes's Set up), then
+ * one real turn to its receipt. See the header.
+ */
+if (RECEIPTS) {
+  const { receiptCheck, pointAgentAtStub, haveGit, FILE, TEXT } = await import(pathToFileURL(join(ROOT, 'scripts', 'receipt-check.mjs')).href);
+  const { startStubModel } = await import(pathToFileURL(join(ROOT, 'scripts', 'stub-model.mjs')).href);
+  if (!haveGit()) {
+    verdicts.push({ agent: 'receipts', ok: false, why: 'Git is needed for the test repository and is not on this computer' });
+  }
+  for (const agent of ONLY) {
+    if (!haveGit()) break;
+    head(`${agent}: install, set up, one change, its receipt`);
+    at(`${agent}: Check again`);
+    let outcome = await press(agent, 'check');
+    line(`Check again -> ${JSON.stringify({ ok: outcome.ok, state: outcome.state, message: outcome.message })}`);
+    if (outcome.state === 'not_installed') {
+      const t0 = Date.now();
+      at(`${agent}: Install`);
+      outcome = await press(agent, 'install');
+      line(`Install -> ${JSON.stringify({ ok: outcome.ok, state: outcome.state, message: outcome.message })} in ${Math.round((Date.now() - t0) / 1000)}s`);
+      if (!outcome.ok) {
+        verdicts.push({ agent, ok: false, why: `install failed: ${outcome.message}` });
+        continue;
+      }
+    }
+    if (agent === 'copilot') {
+      // No stand-in model for Copilot, and no Copilot account here.
+      line('A real Copilot turn needs a GitHub Copilot sign-in, which this runner does not have, and Copilot cannot use a stand-in model.');
+      line('Proved here: it installs from Settings. Proved by the tests: its turn, with recorded shapes (runtime acpRecorded.test.ts, server outsideAgentReceipts.test.ts).');
+      verdicts.push({ agent, ok: true, why: 'installed from Settings; its real turn was not run (no Copilot account on this runner)' });
+      continue;
+    }
+    if (agent === 'hermes') {
+      // Hermes not set up yet: Set up opens its own setup, `hermes acp --setup`, where the person picks their model account.
+      const before = new Set(hub.list().map((t) => t.terminalId));
+      at('hermes: Set up');
+      const o = await Promise.race([press(agent, 'sign_in'), sleep(120_000).then(() => null)]);
+      line(`Set up -> ${JSON.stringify(o ? { ok: o.ok, state: o.state, message: o.message } : 'no answer in 120s')}`);
+      const opened = hub.list().filter((t) => !before.has(t.terminalId));
+      const typedLine = opened.map((t) => clean(typed.get(t.terminalId) ?? '')).join(' | ');
+      line(`typed: ${typedLine || '(nothing)'}`);
+      const setupOk = Boolean(o && o.ok && o.state === 'signing_in' && /--setup/.test(typedLine) && /model account/.test(o.message));
+      verdicts.push({ agent: 'hermes setup', ok: setupOk, why: setupOk ? 'Set up opened Hermes’s own setup in the terminal, and said it is the person’s own model account' : 'Set up did not open `hermes acp --setup`' });
+      for (const t of opened) hub.close(t.terminalId);
+    }
+    const stub = await startStubModel({ file: FILE, text: TEXT });
+    const extra = pointAgentAtStub(agent, RECEIPT_HOME, stub.url, { localAppData: REAL_LOCALAPPDATA });
+    for (const [k, v] of Object.entries(extra)) process.env[k] = v;
+    if (agent === 'hermes') {
+      at('hermes: Check again, set up');
+      const again = await press(agent, 'check');
+      line(`Check again, set up -> ${JSON.stringify({ ok: again.ok, state: again.state, message: again.message })}`);
+    }
+    at(`${agent}: one change, to its receipt`);
+    const t0 = Date.now();
+    const r = await receiptCheck({ agent, dataDir: scratch, log: line }).catch((err) => ({ ok: false, why: `the run could not be made: ${err?.stack ?? err}` }));
+    line(`model calls the stand-in answered: ${stub.calls.length} (${[...new Set(stub.calls.map((c) => c.api))].join(', ')})`);
+    await stub.close();
+    if (r.receipt) {
+      line(`--- the receipt (${Math.round((Date.now() - t0) / 1000)}s) ---`);
+      line(`ran on: ${r.receipt.ranOn}; cost: ${r.receipt.plan ?? 'billed through Lobstack'}; time: ${r.receipt.time}`);
+      for (const [i, st] of r.receipt.steps.entries()) line(`  ${i + 1}. ${st.title}${st.failed ? ' (did not work)' : ''}${st.approval ? ` -- ${st.approval}` : ''}`);
+      line(`changed: ${r.receipt.changed}; approvals: ${r.receipt.approvals}`);
+      line(`reply: ${String(r.receipt.reply).slice(0, 200)}`);
+      if (r.receipt.error) line(`run error: ${r.receipt.error}`);
+      line(`calls: ${r.receipt.raw.join(', ')}`);
+      if (process.env.RECEIPTS_OUT) {
+        mkdirSync(process.env.RECEIPTS_OUT, { recursive: true });
+        writeFileSync(join(process.env.RECEIPTS_OUT, `${agent}.json`), JSON.stringify({ agent, ...r }, null, 2));
+      }
+    }
+    verdicts.push({ agent, ok: r.ok, why: r.why });
+  }
+}
+
+for (const agent of RECEIPTS ? [] : ONLY) {
   head(`${agent}`);
   const models = await runtime.models();
   const row = models.find((m) => m.id === `acp:${agent}`);
