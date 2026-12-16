@@ -10,9 +10,9 @@ import { useActions, useAppState, useSimple } from '../state/app.js';
 import { replyReceipt } from '../lib/receipt.js';
 import { runRuntime, workPlan, workspaceRuntime } from '../lib/runtimes.js';
 import { stepLabel } from '../lib/toolNames.js';
-import { workingLine } from '../lib/working.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
-import { ChevronDown, ChevronRight, Refresh } from './Icon.js';
+import { Check, ChevronDown, ChevronRight, Cross, Refresh } from './Icon.js';
+import { foldLine, liveSteps } from '../lib/stepsFold.js';
 import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
 import './runcard.css';
 import { CommandOutput, shellResultOf } from './CommandOutput.js';
@@ -26,7 +26,7 @@ export { STATUS };
 const LIVE: RunStatus[] = ['queued', 'running', 'awaiting_approval'];
 
 /** Ticks once a second, but only while a run is actually live. */
-function useElapsed(run: Run): number {
+export function useElapsed(run: Run): number {
   const live = LIVE.includes(run.status);
   const [, force] = useState(0);
   useEffect(() => {
@@ -325,7 +325,8 @@ function ReceiptLink({ runId, receipt }: { runId: string; receipt: string }): JS
       onClick={() => actions.setView({ kind: 'run', runId })}
       aria-label={`Receipt: ${receipt}. Open the receipt`}
     >
-      Receipt · {receipt} <span aria-hidden="true">→</span>
+      <span className="run__receipt-word">Receipt · </span>
+      {receipt} <span className="run__receipt-arrow" aria-hidden="true">→</span>
     </button>
   );
 }
@@ -383,67 +384,15 @@ export function RunCard({ run, quiet = false }: {
   // somebody notices before approving what the bot asks for next.
   const flagged = (detail?.toolCalls ?? []).filter((t) => t.injection).length;
 
-  // Simple mode shows the reply and nothing about how it was made: no step
-  // count, no clock, no model, no trace to open (Brandon, 2026-10-29: "a chat
-  // reply is just clean prose"). While it works, one quiet line says what it
-  // is doing in plain words; when it needs you or stopped, it says so; when
-  // it broke, it says what to do. Advanced keeps everything below.
-  if (simple) {
-    const latest = [...steps].reverse().find((s) => s.kind === 'tool');
-    // Before the first tool call the reply's own "Working" placeholder is the
-    // status; a second line saying the same would be noise. A tool with no
-    // plain name ("Used request login") reads as machinery, so it is just
-    // "Working on it…".
-    const plain = latest ? stepLabel(latest.summary, detail?.toolCalls.find((t) => t.stepId === latest.id)) : null;
-    const working = run.status === 'running' || run.status === 'queued';
-    const now = working ? null : run.status === 'done' || run.status === 'failed' ? null : status.label;
-    const replay = !live && steps.some((s) => s.screenshotSha);
-    const browsing = live && steps.some((s) => s.summary.startsWith('browser/browser_'));
-    /*
-     * A finished reply has one muted receipt -- steps · approvals · cost ·
-     * time -- the same in Simple and Advanced. It is the reply's Details too:
-     * clicking it opens the steps in plain words. One line, not a receipt and
-     * a Details.
-     */
-    const receipt = run.status === 'done' && detail ? replyReceipt(run, steps, approvalsOf(state, run.id), planOf(state, run, steps)) : null;
-    if (!working && !now && !replay && flagged === 0 && !run.error && !receipt) return null;
-    return (
-      <section className={`run run--${run.status} run--simple`}>
-        {receipt ? <ReceiptLink runId={run.id} receipt={receipt} /> : null}
-        {working || now || replay || live ? (
-          <div className="run__head">
-            {working ? <WorkingNow run={run} step={plain} /> : null}
-            {now ? (
-              <p className={`run__line run__line--${status.tone} run__line--plain`} aria-live="polite">
-                <span className={live ? 'shimmer run__status' : 'run__status'}>{now}</span>
-              </p>
-            ) : null}
-            {browsing ? (
-              <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
-                Watch the browser
-              </button>
-            ) : null}
-            {replay ? (
-              <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
-                Replay the browser
-              </button>
-            ) : null}
-            {live ? <StopButton runId={run.id} /> : null}
-          </div>
-        ) : null}
-        {flagged > 0 ? (
-          <p className="run__flag">
-            Something the agent read contained text that looks like an instruction to it. Read its next
-            request carefully before you approve it.
-          </p>
-        ) : null}
-        <RunError run={run} />
-      <UndoChanges run={run} toolCalls={detail?.toolCalls} />
-      </section>
-    );
-  }
-
-  if (quiet) return <QuietRun run={run} parts={parts} flagged={flagged} />;
+  /*
+   * Under a reply in a conversation (Simple, and Advanced's `quiet`): the
+   * conversation design (approved 2026-12-15, "make it feel like Claude").
+   * What it did is folded into one line above the reply (ReplySteps, drawn by
+   * MessageRow) and Stop is the composer's; under the reply and its cards is
+   * only what a person may need to act on -- the receipt, a stop, a failure,
+   * a warning, an undo.
+   */
+  if (simple || quiet) return <ReplyFoot run={run} flagged={flagged} />;
 
   return (
     <section className={`run run--${run.status}${open ? ' is-open' : ''}`}>
@@ -569,173 +518,186 @@ function SavingLine({ steps }: { steps: readonly Step[] }): JSX.Element | null {
 }
 
 /**
- * A run under a reply in a conversation, in Advanced (Brandon, 2026-10-30:
- * "it still seems technical to use"; teams first, every conversation from
- * 2026-11-01). Three lines used to sit
- * under every answer -- "› Thinking", "Done · 6 steps · 6.0s · $0.023",
- * "Answered by Claude Sonnet 5" -- which in a group chat is the machinery
- * talking louder than the teammate. Now: while it works, what it is doing in
- * plain words, and Stop; when it needs you or broke, it says so; when it is
- * done, one quiet "Details". Opened, Details is everything that was there
- * before -- the reasoning, which model answered and why, the status line,
- * each step by a plain name (its id and model on hover), the tokens and the
- * way into the whole run.
+ * What sits under a reply and its cards: the receipt once it is done, a word
+ * when it stopped or waits on something not shown here, the browser to watch
+ * or replay, a warning, what broke, and the way to undo what it changed.
  */
-/**
- * The working row (UX 5): the step in plain words, or "Working", and from
- * three seconds a stopwatch. Only the words are a live region; a clock read
- * out every second would drown everything else a screen reader says.
- */
-function WorkingNow({ run, step }: { run: Run; step: string | null }): JSX.Element {
-  const elapsed = useElapsed(run);
-  const { what, clock } = workingLine(step, elapsed);
-  return (
-    <p className="run__line run__line--quiet run__line--plain run__working">
-      <span className="shimmer run__status" aria-live="polite">
-        {what}
-      </span>
-      {clock ? (
-        <span className="run__clock" role="timer" aria-label={`${clock} so far`}>
-          {' · '}
-          {clock}
-        </span>
-      ) : null}
-    </p>
-  );
-}
-
-/** Stop, as a real button. Esc in an empty composer presses it too (Composer.tsx). */
-function StopButton({ runId }: { runId: string }): JSX.Element {
-  const actions = useActions();
-  return (
-    <button
-      type="button"
-      className="btn btn--sm run__stopbtn"
-      aria-keyshortcuts="Escape"
-      title="Stop (Esc in the message box)"
-      onClick={() => void actions.interrupt(runId)}
-    >
-      Stop
-    </button>
-  );
-}
-
-function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged: number }): JSX.Element {
+function ReplyFoot({ run, flagged }: { run: Run; flagged: number }): JSX.Element | null {
   const state = useAppState();
-  const actions = useActions();
   const detail = state.runDetails[run.id];
-  const open = state.expandedRuns[run.id] === true;
   const steps = detail?.steps ?? [];
   const live = LIVE.includes(run.status);
   const status = STATUS[run.status];
-  const thinking = reasoningSteps(steps);
-  const priced = steps.filter((s) => s.model && s.costUsd > 0);
-  const metered = priced.length > 0 && priced.every((s) => s.costBasis === 'metered');
-  const latest = [...steps].reverse().find((s) => s.kind === 'tool');
-  const doing = latest ? stepLabel(latest.summary, detail?.toolCalls.find((t) => t.stepId === latest.id)) : null;
-  /*
-   * What the line says before "Details": only what the person would want to
-   * know at a glance. While it works with no step to name, nothing: the
-   * reply's own "Working" already says so, as in Simple.
-   */
-  const working = run.status === 'running' || run.status === 'queued';
-  const now = working || run.status === 'done' ? null : status.label;
-  /* Finished: the receipt, which opens the receipt page; the caret opens the steps here. While it works: the steps so far. */
-  const receipt = live ? null : replyReceipt(run, steps, approvalsOf(state, run.id), planOf(state, run, steps));
-
+  /* A run waiting on a card in this conversation is said by the card. */
+  const asking = run.status === 'awaiting_approval' && state.threadApprovals.some((a) => a.runId === run.id && a.state === 'pending');
+  const now = run.status === 'cancelled' || (run.status === 'awaiting_approval' && !asking) ? status.label : null;
+  const receipt = run.status === 'done' && detail ? replyReceipt(run, steps, approvalsOf(state, run.id), planOf(state, run, steps)) : null;
+  const browsing = live && steps.some((s) => s.summary.startsWith('browser/browser_'));
+  const replay = !live && steps.some((s) => s.screenshotSha);
+  if (!receipt && !now && !browsing && !replay && flagged === 0 && !run.error && !detail?.toolCalls.length) return null;
   return (
-    <section className={`run run--${run.status} run--quiet${open ? ' is-open' : ''}`}>
-      <div className="run__head">
-        {working ? <WorkingNow run={run} step={doing} /> : null}
-        {now ? (
-          <span className={`run__line run__line--${status.tone} run__line--plain`} aria-live="polite">
-            <span className={live ? 'shimmer run__status' : 'run__status'}>{now}</span>
-          </span>
-        ) : null}
-        {receipt ? (
-          <>
-            <button
-              type="button"
-              className="run__caret-btn"
-              onClick={() => void actions.toggleRun(run.id)}
-              aria-expanded={open}
-              aria-label={open ? 'Hide the steps' : 'See the steps'}
-              title={open ? 'Hide the steps' : 'See the steps'}
-            >
-              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+    <section className={`run run--${run.status} run--quiet`}>
+      {receipt || now || browsing || replay ? (
+        <div className="run__head">
+          {receipt ? <ReceiptLink runId={run.id} receipt={receipt} /> : null}
+          {now ? (
+            <p className={`run__line run__line--${status.tone} run__line--plain`} aria-live="polite">
+              <span className="run__status">{now}</span>
+            </p>
+          ) : null}
+          {browsing ? (
+            <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
+              Watch the browser
             </button>
-            <ReceiptLink runId={run.id} receipt={receipt} />
-          </>
-        ) : (
-          <button
-            type="button"
-            className="run__details"
-            onClick={() => void actions.toggleRun(run.id)}
-            aria-expanded={open}
-            title={open ? 'Hide the steps' : 'See the steps'}
-          >
-            <span className="run__caret" aria-hidden="true">
-              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            </span>
-            Steps so far
-          </button>
-        )}
-        {live && steps.some((s) => s.summary.startsWith('browser/browser_')) ? (
-          <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
-            Watch the browser
-          </button>
-        ) : null}
-        {!live && steps.some((s) => s.screenshotSha) ? (
-          <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
-            Replay the browser
-          </button>
-        ) : null}
-        {live ? <StopButton runId={run.id} /> : null}
-      </div>
-
+          ) : null}
+          {replay ? (
+            <button type="button" className="run__stop" onClick={() => canvasState.openRun(run.id)}>
+              Replay the browser
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {flagged > 0 ? (
         <p className="run__flag">
           Something the agent read contained text that looks like an instruction to it. Read its next
           request carefully before you approve it.
         </p>
       ) : null}
-
       <RunError run={run} />
       <UndoChanges run={run} toolCalls={detail?.toolCalls} />
+    </section>
+  );
+}
 
+/**
+ * The steps above a reply (the conversation design, approved 2026-12-15).
+ *
+ * While the agent works: what it has done, each with a tick, and the one it
+ * is on now -- the reply's "Working" until there are words. Once it is done:
+ * one muted line, "Made a table and checked a table · 3 steps", that opens
+ * onto the steps in plain words. In Advanced the opened steps keep
+ * everything the old "Details" had: the reasoning, which model answered and
+ * why, the status line, each step with its call, the tokens, what the
+ * Gateway saved, and the way into the whole record.
+ */
+export function ReplySteps({ run }: { run: Run }): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  const simple = useSimple();
+  const detail = state.runDetails[run.id];
+  const open = state.expandedRuns[run.id] === true;
+  const steps = detail?.steps ?? [];
+  const toolCalls = detail?.toolCalls ?? [];
+  const bodyId = `reply-steps-${run.id}`;
+
+  if (run.status === 'running' || run.status === 'queued') {
+    const list = liveSteps(steps, toolCalls);
+    return (
+      <ol className="reply-steps" aria-label="What it is doing">
+        {list.map((s) => (
+          <li key={s.id} className={`reply-steps__step is-${s.state}`} aria-current={s.state === 'now' ? 'step' : undefined}>
+            <span className="reply-steps__mark" aria-hidden="true">
+              {s.state === 'now' ? <span className="reply-steps__dot" /> : s.state === 'failed' ? <Cross size={14} /> : <Check size={14} />}
+            </span>
+            {s.state === 'now' ? (
+              <span className="reply-steps__text shimmer" aria-live="polite">
+                {s.title}
+              </span>
+            ) : (
+              <span className="reply-steps__text">
+                {s.title}
+                {s.state === 'failed' ? <span className="sr-only"> (didn’t work)</span> : null}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
+  /* Advanced keeps a way into how a plain answer was made; Simple has nothing to fold. */
+  const line = foldLine(steps, toolCalls) ?? (simple || steps.length === 0 ? null : 'Details');
+  if (!line) return null;
+  return (
+    <div className={`reply-fold${open ? ' is-open' : ''}`}>
+      <button
+        type="button"
+        className="reply-fold__line"
+        aria-expanded={open}
+        aria-controls={open ? bodyId : undefined}
+        title={open ? 'Hide the steps' : 'See the steps'}
+        onClick={() => void actions.toggleRun(run.id)}
+      >
+        <span className="reply-fold__caret" aria-hidden="true">
+          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </span>
+        {line}
+      </button>
       {open ? (
-        <div className={`run__body${receipt ? ' receipt--more' : ''}`}>
-          {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run.effort ?? null} live={false} /> : null}
-          {(run.status === 'done' || run.status === 'cancelled') && run.route ? <RouteLine run={run} models={state.models} /> : null}
-          <p className="run__facts">{parts.join(' · ')}</p>
-          {steps.length === 0 ? (
-            <p className="run__loading">{live ? 'Getting started…' : 'Nothing was recorded for this one.'}</p>
-          ) : (
-            <ol className="steps">
-              {steps.map((step, i) => (
-                <StepRow
-                  key={step.id}
-                  step={step}
-                  index={i + 1}
-                  toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
-                  runId={run.id}
-                  plain
-                />
-              ))}
-            </ol>
-          )}
-          <p className="run__foot">
-            {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out · {formatTokens(run.tokensCached)} cached ·{' '}
-            {metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
-            {' · '}
-            <button type="button" className="linkish run__open" onClick={() => actions.setView({ kind: 'run', runId: run.id })}>
-              Open the full record
-            </button>
-          </p>
-          <SavingLine steps={steps} />
+        <div className="reply-fold__body run__body receipt--more" id={bodyId}>
+          {simple ? <PlainSteps run={run} /> : <AdvancedSteps run={run} />}
         </div>
       ) : null}
-    </section>
+    </div>
+  );
+}
+
+/** The steps opened, in Simple: each in plain words, one more click onto what it did. */
+function PlainSteps({ run }: { run: Run }): JSX.Element {
+  const state = useAppState();
+  const detail = state.runDetails[run.id];
+  const steps = (detail?.steps ?? []).filter((s) => s.kind !== 'think');
+  return (
+    <ol className="steps">
+      {steps.map((step, i) => (
+        <StepRow key={step.id} step={step} index={i + 1} toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)} runId={run.id} plain />
+      ))}
+    </ol>
+  );
+}
+
+/** The steps opened, in Advanced: everything "Details" used to hold. */
+function AdvancedSteps({ run }: { run: Run }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const detail = state.runDetails[run.id];
+  const steps = detail?.steps ?? [];
+  const live = LIVE.includes(run.status);
+  const thinking = reasoningSteps(steps);
+  const priced = steps.filter((s) => s.model && s.costUsd > 0);
+  const metered = priced.length > 0 && priced.every((s) => s.costBasis === 'metered');
+  const elapsed = (run.endedAt ? Date.parse(run.endedAt) : Date.now()) - Date.parse(run.startedAt);
+  const parts: string[] = [STATUS[run.status].label];
+  if (steps.length > 0) parts.push(`${steps.length} step${steps.length === 1 ? '' : 's'}`);
+  if (elapsed > 0) parts.push(formatDuration(elapsed));
+  if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
+  if (run.routineId) parts.push('on a schedule');
+  if (run.client) parts.push(`for ${run.client}`);
+  if (state.access?.shared && run.startedBy) parts.push(`Started by ${run.startedBy}`);
+  return (
+    <>
+      {thinking.length > 0 ? <ThinkingBlock steps={thinking} effort={run.effort ?? null} live={false} /> : null}
+      {(run.status === 'done' || run.status === 'cancelled') && run.route ? <RouteLine run={run} models={state.models} /> : null}
+      <p className="run__facts">{parts.join(' · ')}</p>
+      {steps.length === 0 ? (
+        <p className="run__loading">{live ? 'Getting started…' : 'Nothing was recorded for this one.'}</p>
+      ) : (
+        <ol className="steps">
+          {steps.map((step, i) => (
+            <StepRow key={step.id} step={step} index={i + 1} toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)} runId={run.id} plain />
+          ))}
+        </ol>
+      )}
+      <p className="run__foot">
+        {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out · {formatTokens(run.tokensCached)} cached ·{' '}
+        {metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
+        {' · '}
+        <button type="button" className="linkish run__open" onClick={() => actions.setView({ kind: 'run', runId: run.id })}>
+          Open the full record
+        </button>
+      </p>
+      <SavingLine steps={steps} />
+    </>
   );
 }
 

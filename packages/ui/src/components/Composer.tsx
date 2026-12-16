@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { imeComposing } from '../lib/ime.js';
 import {
-  type Effort, MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel } from '@harness/core';
+  type Effort, MAX_ATTACHMENTS_PER_MESSAGE, type Bot, type Channel, type Run } from '@harness/core';
 import { useActions, useAppState, useMessage, useSimple } from '../state/app.js';
-import { runToStop } from '../lib/working.js';
+import { formatStopwatch, runToStop } from '../lib/working.js';
 import { botById, channelById, presenceFor } from '../state/store.js';
 import { filesFrom, human, readFiles, type PendingAttachment } from '../lib/attach.js';
 import { displayChannelName } from '../lib/channel.js';
-import { ArrowUp, Cross, Mic, Paperclip, Shield } from './Icon.js';
+import { ArrowUp, ChevronDown, Cross, Mic, Paperclip, Plus, Shield } from './Icon.js';
+import { useElapsed } from './RunCard.js';
 import { createDictation, withTranscript, type DictationState } from '../lib/dictation.js';
 import { startRecording } from '../lib/record.js';
 import { transcribe } from '../lib/transcribe.js';
@@ -86,7 +87,25 @@ function blockedReason(
   return null;
 }
 
-export function Composer(): JSX.Element {
+/** "Working · 0:05" in the composer while an agent works, ticking. */
+function WorkingClock({ run }: { run: Run }): JSX.Element {
+  const elapsed = useElapsed(run);
+  return (
+    <span className="composer__working" role="timer" aria-label={`Working, ${formatStopwatch(elapsed)} so far`}>
+      Working · {formatStopwatch(elapsed)}
+    </span>
+  );
+}
+
+export function Composer({
+  fresh = false,
+  below = null,
+}: {
+  /** A new conversation: the box sits under the greeting (Thread.tsx), and says so. */
+  fresh?: boolean;
+  /** What goes under the box: a new conversation's things to ask. */
+  below?: React.ReactNode;
+} = {}): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const simple = useSimple();
@@ -213,11 +232,34 @@ export function Composer(): JSX.Element {
   const blocked = blockedReason(state.status, bot, paused);
   const isChannel = channel?.kind === 'channel';
 
+  const refit = useRef<(() => void) | null>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, LINE_HEIGHT * MAX_LINES + 18)}px`;
+    if (!el) return undefined;
+    const fit = (): void => {
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(el.scrollHeight, LINE_HEIGHT * MAX_LINES + 18)}px`;
+    };
+    fit();
+    refit.current = fit;
+    /* The box changes width with the layout (a new conversation's centred box, a phone's pill): fit again when it does. */
+    let width = -1;
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? el.clientWidth;
+      if (w === width) return;
+      width = w;
+      fit();
+    });
+    ro?.observe(el);
+    /* And once the type has loaded: measured in a fallback face, a one-line placeholder can read as two. */
+    let live = true;
+    void document.fonts?.ready.then(() => {
+      if (live) fit();
+    });
+    return () => {
+      live = false;
+      ro?.disconnect();
+    };
   }, [text]);
 
   /*
@@ -376,17 +418,30 @@ export function Composer(): JSX.Element {
   /* The agent just asked something: the box is where your answer goes. */
   const last = useMessage(state.messageIds[state.messageIds.length - 1] ?? '');
   const answering = !isChannel && last?.authorKind === 'bot' && Boolean(last.ask);
-  const placeholder = answering
+  /* An agent at work here: the box takes more for it, and Send is Stop while the box is empty (Esc does the same). */
+  const stoppable = runToStop(state.runs);
+  /* Waiting on your yes is not working: the card says so, and the box is the usual one. */
+  const working = stoppable && (stoppable.status === 'running' || stoppable.status === 'queued') ? stoppable : null;
+  const workingBot = working ? botById(state, working.botId) : undefined;
+  const empty = text.trim() === '' && attachments.length === 0;
+  const placeholder = working && !delegating
+    ? `Add something while ${workingBot?.name ?? 'the agent'} works…`
+    : fresh && !delegating
+    ? 'Give your team a job…'
+    : answering
     ? 'Type your answer, or talk about something else'
     : delegating
     ? `Describe the task. ${bot?.name ?? 'The agent'} plans it first; you approve.`
     : isChannel
       ? /* The team picks who answers (agent channels, step 1): the promise, in the box. */
         'Give the team a job: the right agent takes it'
-      : `Message ${bot?.name ?? 'this agent'}`;
+      : `Reply to ${bot?.name ?? 'this agent'}…`;
+
+  /* A placeholder that changed (another thread, an agent at work) can need a different height. */
+  useEffect(() => refit.current?.(), [placeholder]);
 
   return (
-    <div className="composer">
+    <div className={`composer${fresh ? ' composer--new' : ''}${working ? ' is-working' : ''}`}>
       {attachments.length > 0 ? (
         <ul className="attach-row">
           {attachments.map((a) => (
@@ -457,15 +512,6 @@ export function Composer(): JSX.Element {
             e.target.value = '';
           }}
         />
-        <button
-          type="button"
-          className="composer__attach"
-          aria-label="Attach a file"
-          disabled={Boolean(blocked) || attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
-          onClick={() => fileInput.current?.click()}
-        >
-          <Paperclip size={16} />
-        </button>
         <textarea
           ref={ref}
           className="composer__input"
@@ -489,50 +535,116 @@ export function Composer(): JSX.Element {
             e.preventDefault();
             void take(files);
           }}
-          aria-label="Message"
+          aria-label={working ? 'Add to the job' : bot && !isChannel ? `Reply to ${bot.name}` : 'Message'}
+          aria-describedby={speech.kind === 'idle' && !(turns && !delegating) ? 'composer-keys' : undefined}
         />
-        {/*
-          Push to talk: held, not toggled.
+        <div className="composer__bar">
+          {working ? (
+            <WorkingClock run={working} />
+          ) : (
+            <>
+              <button
+                type="button"
+                className="composer__attach"
+                aria-label="Attach a file"
+                disabled={Boolean(blocked) || attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Plus size={16} />
+              </button>
+              {/*
+                The agent's leash, not its brain: what it may do without
+                asking, in a few words, opening its "What it can do". Not in
+                a team's conversation, where `bot` is only whoever it was
+                opened with and the team picks who answers.
+              */}
+              {bot && !isChannel ? (
+                <button
+                  type="button"
+                  className="composer__chip composer__leash"
+                  title={`What ${bot.name} may do without asking you. Change it in its profile.`}
+                  onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'approvals' })}
+                >
+                  <Shield size={14} />
+                  {leashWords(bot.approvalPolicy)}
+                  <ChevronDown size={12} />
+                </button>
+              ) : null}
+              {/* Delegate is advanced: simple mode sends a plain message. Not in a team's conversation either. */}
+              {bot && !simple && !isChannel ? (
+                <button
+                  type="button"
+                  className={`composer__chip composer__mode${delegating ? ' is-on' : ''}`}
+                  aria-pressed={delegating}
+                  title="Hand this off as a background task: a plan to approve, then work in the background, then a result to review"
+                  onClick={() => setDelegating((v) => !v)}
+                >
+                  Run in the background
+                </button>
+              ) : null}
+            </>
+          )}
+          <span className="composer__gap" />
+          {working ? null : (
+            <>
+              {/*
+                Push to talk: held, not toggled.
           
-          A toggle has an off state somebody can forget they are in, and the
-          thing they would forget is an open microphone. Held, the microphone
-          cannot outlive the finger. `onPointerDown` rather than `onClick`
-          because a click is only delivered on release.
-        */}
-        <button
-          type="button"
-          className={`composer__mic is-${speech.kind}`}
-          aria-label={speech.kind === 'listening' ? 'Listening — let go to stop' : 'Hold to speak'}
-          aria-pressed={speech.kind === 'listening'}
-          disabled={Boolean(blocked) || speech.kind === 'thinking' || speech.kind === 'preparing'}
-          onPointerDown={(e) => {
-            // Left button only; and the text box must not lose focus, so the
-            // caret stays where the transcript is about to land.
-            if (e.button !== 0) return;
-            e.preventDefault();
-            void dictation.press();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') dictation.abandon();
-          }}
-        >
-          <Mic size={16} />
-        </button>
-        {/* Who does the work (approved design, 2026-12-15): what this agent
-            runs on, left of Send. Not in a team's conversation, where `bot`
-            is only whoever it was opened with and the team picks who answers. */}
-        {bot && !isChannel ? <WorkChip bot={bot} /> : null}
-        {/* Quiet until there is something to send, and never in the way of
-            the text: it sits inside the box, at the bottom right. */}
-        <button
-          type="button"
-          className="composer__send"
-          aria-label="Send message"
-          disabled={Boolean(blocked) || (text.trim() === '' && attachments.length === 0)}
-          onClick={submit}
-        >
-          <ArrowUp size={16} />
-        </button>
+                A toggle has an off state somebody can forget they are in, and the
+                thing they would forget is an open microphone. Held, the microphone
+                cannot outlive the finger. `onPointerDown` rather than `onClick`
+                because a click is only delivered on release.
+              */}
+              <button
+                type="button"
+                className={`composer__mic is-${speech.kind}`}
+                aria-label={speech.kind === 'listening' ? 'Listening — let go to stop' : 'Hold to speak'}
+                aria-pressed={speech.kind === 'listening'}
+                disabled={Boolean(blocked) || speech.kind === 'thinking' || speech.kind === 'preparing'}
+                onPointerDown={(e) => {
+                  // Left button only; and the text box must not lose focus, so the
+                  // caret stays where the transcript is about to land.
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  void dictation.press();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') dictation.abandon();
+                }}
+              >
+                <Mic size={16} />
+              </button>
+              {/* Who does the work (approved design, 2026-12-15): what this agent
+                  runs on, left of Send. Not in a team's conversation, where `bot`
+                  is only whoever it was opened with and the team picks who answers. */}
+              {bot && !isChannel ? <WorkChip bot={bot} /> : null}
+            </>
+          )}
+          {working && empty ? (
+            /* Stop, where Send was (the conversation design): Esc in the empty box presses it too. */
+            <button
+              type="button"
+              className="composer__stop"
+              aria-label="Stop"
+              aria-keyshortcuts="Escape"
+              title="Stop (Esc)"
+              onClick={() => void actions.interrupt(working.id)}
+            >
+              <span className="composer__stop-square" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="composer__send"
+              aria-label="Send message"
+              aria-keyshortcuts="Enter"
+              disabled={Boolean(blocked) || empty}
+              onClick={submit}
+            >
+              <ArrowUp size={16} />
+            </button>
+          )}
+        </div>
       </div>
 
       {/*
@@ -544,47 +656,12 @@ export function Composer(): JSX.Element {
       */}
       {speech.kind === 'idle' ? (
         <div className="composer__foot">
-          {/* Delegate and the thinking dial are advanced: simple mode sends a
-              plain message at the agent's own default effort. Neither is in a
-              team's conversation either: there `bot` is just whichever agent
-              the conversation was opened with, and the team decides who
-              answers, so a job or a dial would target an arbitrary agent. */}
-          {bot && !simple && !isChannel ? (
-            <button
-              type="button"
-              className={`composer__mode${delegating ? ' is-on' : ''}`}
-              aria-pressed={delegating}
-              title="Hand this off as a background task: a plan to approve, then work in the background, then a result to review"
-              onClick={() => setDelegating((v) => !v)}
-            >
-              {/* Says what it does: "Delegate" read as a setting nobody had explained. */}
-              Run in the background
-            </button>
-          ) : null}
-          {/*
-            The agent's leash, not its brain: what it may do without asking,
-            in a word, opening its "What it can do". It replaced a
-            "Thinking: Deliberate" dial (how hard it thinks is the agent's own
-            setting now, in the same place). Not in a team's conversation,
-            where `bot` is only whoever it was opened with.
-          */}
-          {bot && !isChannel ? (
-            <button
-              type="button"
-              className="composer__mode composer__leash"
-              title={`What ${bot.name} may do without asking you. Change it in its profile.`}
-              onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'approvals' })}
-            >
-              <Shield size={12} />
-              {leashWords(bot.approvalPolicy)}
-            </button>
-          ) : null}
           {turns && !delegating ? (
             <p className="composer__hint composer__hint--turns" role="status">
               {turns}
             </p>
           ) : (
-            <p className="composer__hint">
+            <p className="composer__hint" id="composer-keys">
               <kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
             </p>
           )}
@@ -596,6 +673,7 @@ export function Composer(): JSX.Element {
       )}
 
       {blocked ? <p className="composer__blocked">{blocked}</p> : null}
+      {below}
     </div>
   );
 }

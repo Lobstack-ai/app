@@ -239,10 +239,21 @@ describe('under a finished reply', () => {
     }
   });
 
-  it('is nothing in Simple', () => {
+  it('is the same receipt in Simple, and no Details', () => {
     const html = render({ simple: true });
-    expect(html).not.toContain('run--quiet');
+    expect(html).toMatch(/class="run__details run__receipt receipt"/);
     expect(html).not.toMatch(/>Details</);
+  });
+
+  /* The conversation design (2026-12-15): what it did folds into one line above the reply, and the receipt comes last. */
+  it('folds the steps above the reply, and puts the receipt after it', () => {
+    const html = render({});
+    const fold = html.indexOf('class="reply-fold__line"');
+    const body = html.indexOf('class="msg__body"', fold);
+    const receipt = html.indexOf('run__receipt');
+    expect(fold).toBeGreaterThan(-1);
+    expect(body).toBeGreaterThan(fold);
+    expect(receipt).toBeGreaterThan(body);
   });
 });
 

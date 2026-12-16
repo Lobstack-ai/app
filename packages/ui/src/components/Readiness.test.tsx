@@ -4,7 +4,7 @@ import type { Bot, MethodName, MethodParams, MethodResults } from '@harness/core
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { BotIntro, ReadinessList } from './Readiness.js';
+import { BotIntro, BotStarters, ReadinessList } from './Readiness.js';
 import { repoChipLabel } from './RepoPanel.js';
 
 const bot: Bot = {
@@ -57,12 +57,21 @@ describe('the readiness list', () => {
 });
 
 describe('a new conversation', () => {
-  it('opens on who the bot is, what it can do, and things to ask', () => {
+  it('opens on the agent’s Lob and one question (the conversation design, 2026-12-15)', () => {
     const html = render(<BotIntro bot={bot} />, true);
-    expect(html).toContain('Reviews pull requests'); // the stored role is lower-case; its own line starts with a capital (roleLine)
-    expect(html).toContain('What it can do');
-    expect(html).toContain('Try asking');
+    expect(html).toContain('What should your team do today?');
+    expect(html).toContain('<h1 class="intro__greeting">');
+    // Ready, so nothing stands in the way.
+    expect(html).not.toContain('class="ready');
+  });
+
+  it('has things to ask under the box, the promise, and in Advanced what it can do', () => {
+    const html = render(<BotStarters bot={bot} />, true);
     expect(html).toContain('class="starter"');
+    expect(html.match(/class="starter"/g)!.length).toBeLessThanOrEqual(3);
+    expect(html).toContain('Your agents ask before they change anything, and every reply ends with a receipt.');
+    expect(html).toContain('Reviews pull requests'); // the stored role is lower-case; its own line starts with a capital (roleLine)
+    expect(html).toContain('What Ada can do');
     // Nothing bound, so it says so and offers the way to change that.
     expect(html).toContain('can search and read the web, but can&#x27;t touch your tools yet');
   });
