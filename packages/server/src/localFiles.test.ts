@@ -163,6 +163,8 @@ describe('reading files on the computer, end to end', () => {
     const second = await result(await run('read_local_file', { path: '~/Documents/notes.txt' }));
     expect(second.out).toMatchObject({ text: expect.stringContaining('second file') });
     expect(store.approvals.listPending()).toEqual([]);
+    // Counted for Settings › Permissions' "used N times".
+    expect(store.folderGrants.list(botId)[0]!.uses).toBe(1);
 
     // Taken back in Settings › Permissions: it asks again.
     folderHandlers['folders.revoke']({ id: grant!.id }, { store, bus } as unknown as RpcDeps);

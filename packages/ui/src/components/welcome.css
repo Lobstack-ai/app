@@ -51,36 +51,9 @@
   }
 }
 
-/* The picture: Lob, large, with two teammates a step behind it. */
-.welcome__pic {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 128px;
-  margin-bottom: var(--s-6);
-}
-
-.welcome__pic--meet {
-  align-items: flex-end;
-}
-
+/* Lob, working: the one picture above the question (approved design, 2026-12-15). */
 .welcome__lob {
-  position: relative;
-  z-index: 1;
   animation: welcome-lob-in var(--dur-slow) var(--ease) both;
-}
-
-.welcome__mate {
-  margin-bottom: var(--s-2);
-  animation: welcome-lob-in var(--dur-slow) var(--ease) var(--dur-fast) both;
-}
-
-.welcome__mate--left {
-  margin-right: calc(var(--s-5) * -1);
-}
-
-.welcome__mate--right {
-  margin-left: calc(var(--s-5) * -1);
 }
 
 @keyframes welcome-lob-in {
@@ -95,138 +68,104 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .welcome__lob,
-  .welcome__mate {
+  .welcome__lob {
     animation: none;
   }
 }
 
 /*
- * The choice (UX 7): four teams, then six jobs that each make one agent, and
- * "See all". One screen; wider than the words above it.
+ * The choice (approved design, 2026-12-15): one question, six jobs in three
+ * columns, and the way to a whole team under them.
  */
 .welcome__body--start {
-  max-width: 62rem;
-}
-
-.welcome__body--start .welcome__lead {
-  max-width: 38rem;
+  width: min(640px, 100%);
+  max-width: none;
+  gap: var(--s-6);
 }
 
 .welcome__start {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--s-6);
   width: 100%;
-  margin-top: var(--s-8);
-  text-align: left;
-}
-
-.welcome__group {
-  margin: 0 0 var(--s-3);
-  font-size: var(--t-ui);
-  font-weight: var(--w-medium);
-  color: var(--text-muted);
-}
-
-.welcome__grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s-3);
 }
 
 .welcome__jobs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s-3);
+  gap: 10px;
+  width: 100%;
 }
 
-.welcome__team,
 .welcome__job {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--s-1);
-  padding: var(--s-4) var(--s-5);
+  padding: var(--s-4);
   border-radius: var(--r-lg);
   background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--border);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
   text-align: left;
   transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 
-.welcome__job {
-  padding: var(--s-3) var(--s-4);
-}
-
-.welcome__team:active:not(:disabled),
 .welcome__job:active:not(:disabled) {
   transform: var(--press-card);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .welcome__team:hover:not(:disabled),
   .welcome__job:hover:not(:disabled) {
     background: var(--surface-hover);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
 }
 
-.welcome__team:focus-visible,
 .welcome__job:focus-visible {
   box-shadow: inset 0 0 0 1px var(--edge-focus);
 }
 
-.welcome__team:disabled:not(.is-making),
 .welcome__job:disabled:not(.is-making) {
   opacity: 0.6;
 }
 
-.welcome__team.is-making,
 .welcome__job.is-making {
   background: var(--surface-hover);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .welcome__team,
   .welcome__job {
     transition: none;
   }
 
-  .welcome__team:active:not(:disabled),
   .welcome__job:active:not(:disabled) {
     transform: none;
   }
 }
 
-.welcome__one {
-  display: flex;
-  flex-direction: column;
-}
-
-.welcome__all {
-  align-self: flex-start;
-  margin-top: var(--s-2);
-}
-
-.welcome__team-name {
+.welcome__job-name {
   font-size: var(--t-body);
-  font-weight: var(--w-semi);
-  letter-spacing: -0.008em;
+  font-weight: var(--w-medium);
   color: var(--text);
 }
 
-.welcome__team-blurb {
+.welcome__job-blurb {
   font-size: var(--t-ui);
   line-height: var(--lh-ui);
-  color: var(--text-muted);
+  color: var(--text-faint);
 }
 
-.welcome__team-agents {
-  margin-top: var(--s-2);
-  font-size: var(--t-sm);
-  color: var(--text-faint);
+/* "Or set up a whole team →": a quiet link to the team setup, not a card. */
+.welcome__teams {
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+}
+
+.welcome__teams:hover:not(:disabled) {
+  color: var(--text);
 }
 
 .welcome__error {
@@ -244,14 +183,13 @@
 }
 
 .welcome__lead {
-  margin: var(--s-4) 0 0;
+  margin: 10px 0 0;
   font-size: var(--t-body);
   line-height: var(--lh-body);
   color: var(--text-muted);
 }
 
-@media (max-width: 900px) {
-  .welcome__grid,
+@media (max-width: 760px) {
   .welcome__jobs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -265,7 +203,6 @@
 }
 
 @media (max-width: 520px) {
-  .welcome__grid,
   .welcome__jobs {
     grid-template-columns: 1fr;
   }

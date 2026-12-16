@@ -289,6 +289,9 @@ export function makeAutonomyGrantRepo(db: Database): AutonomyGrantRepo {
     'UPDATE autonomy_grant SET revoked_at = ?, revoked_reason = ? WHERE id = ? AND revoked_at IS NULL RETURNING *',
   );
   const useStmt = db.prepare('UPDATE autonomy_grant SET uses = uses + 1 WHERE id = ? RETURNING *');
+  const unrevokeStmt = db.prepare(
+    "UPDATE autonomy_grant SET revoked_at = NULL, revoked_reason = NULL WHERE id = ? AND revoked_reason = 'revoked' RETURNING *",
+  );
   const dueStmt = db.prepare(
     'SELECT * FROM autonomy_grant WHERE revoked_at IS NULL AND expires_at IS NOT NULL AND expires_at <= ?',
   );
@@ -328,6 +331,10 @@ export function makeAutonomyGrantRepo(db: Database): AutonomyGrantRepo {
     },
     use(id) {
       const r = useStmt.get(id) as GrantRow | undefined;
+      return r ? toGrant(r) : undefined;
+    },
+    unrevoke(id) {
+      const r = unrevokeStmt.get(id) as GrantRow | undefined;
       return r ? toGrant(r) : undefined;
     },
     due(now = nowIso()) {

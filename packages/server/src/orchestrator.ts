@@ -88,6 +88,8 @@ import {
   earnable,
   towardAskingLess,
   folderToAllow,
+  isInsideFolder,
+  parseLocalFileTarget,
   countsAsFirstAnswer,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
@@ -3253,6 +3255,8 @@ export class Orchestrator {
 
     if (outcome.action === 'auto_approve') {
       record('granted', outcome.reason, outcome.grantId);
+      /* A standing yes that let it through, counted for Settings › Permissions' "used N times" (core standing.ts). */
+      this.countStandingUse(bot.id, active, ask);
       if (outcome.grantId) {
         this.store.grants.use(outcome.grantId);
         this.bus.emit('autonomy.updated', { botId: bot.id });
@@ -3497,6 +3501,28 @@ export class Orchestrator {
       attached: this.attachedFolders.get(`${botId}\u0000${threadId}`) ?? [],
       allowedFor: (path) => this.store.folderGrants.covers(botId, path),
     });
+  }
+
+  /**
+   * One use of a standing yes: a read inside a folder the person allowed (not
+   * one attached to the agent), or a sign-in on "Always for this agent" (the
+   * only way a login goes ahead with somebody watching). A count, never a
+   * decision: a failure here changes nothing about the call.
+   */
+  private countStandingUse(botId: Id, active: ActiveRun, ask: PermissionAsk): void {
+    try {
+      if (ask.kind === 'files') {
+        const t = parseLocalFileTarget(ask.target);
+        const attached = this.attachedFolders.get(`${botId}\u0000${active.threadId}`) ?? [];
+        if (t && !attached.some((d) => isInsideFolder(t.path, d)) && this.store.folderGrants.use(botId, t.path)) {
+          this.bus.emit('folders.updated', { botId });
+        }
+      } else if (ask.kind === 'login' && !active.unattended) {
+        this.opts.logins?.usedAlways(loginIdFromTarget(ask.target), botId);
+      }
+    } catch (err) {
+      log().warn('orchestrator', 'could not count a use of a standing permission', { err });
+    }
   }
 
   /** A command that gets saved keys, or an action on a page a card was just filled on. */

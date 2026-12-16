@@ -809,6 +809,10 @@ export interface FolderGrantRepo {
   revoke(id: Id): FolderGrant | undefined;
   /** Whether a path is inside a folder this agent was allowed. */
   covers(botId: Id, path: string): boolean;
+  /** Count one read that went ahead because of a grant: the closest folder covering it. Undefined when none does. */
+  use(botId: Id, path: string): FolderGrant | undefined;
+  /** Put back one that was taken back, as it was ("Ask again" › Undo). */
+  restore(grant: FolderGrant): FolderGrant;
 }
 
 /** One agent's door for apps outside Lobstack (migration 61, server outsideMcp.ts). */
@@ -855,6 +859,8 @@ export interface AutonomyGrantRepo {
   /** Undefined when it was already revoked. */
   revoke(id: Id, reason: RevokeReason, at?: string): AutonomyGrant | undefined;
   use(id: Id): AutonomyGrant | undefined;
+  /** Undo a person's own take-back ("Ask again" › Undo): only one revoked as `revoked`. */
+  unrevoke(id: Id): AutonomyGrant | undefined;
   /** Live grants whose time is up. */
   due(now?: string): AutonomyGrant[];
 }
