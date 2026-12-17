@@ -240,6 +240,9 @@ function withArticle(object: string[]): string {
 /**
  * The sentence for one call. `server` may be empty or 'builtin'.
  */
+/** Web search services whose name means nothing to the person reading. */
+const SEARCH_PROVIDERS = new Set(['tavily', 'exa', 'brave', 'brave-search', 'serper', 'serpapi', 'firecrawl']);
+
 export function humanTool(server: string | null | undefined, tool: string, tense: Tense = 'past'): string {
   let srv = (server ?? '').trim();
   let name = tool.trim();
@@ -257,6 +260,11 @@ export function humanTool(server: string | null | undefined, tool: string, tense
   }
   // A tool that repeats its server's name: `browser/browser_click`.
   const lowered = srv.toLowerCase();
+  // A web search provider is plumbing: say what it did, not whose search it
+  // was ("Searched the web", never "Searched Tavily").
+  if (SEARCH_PROVIDERS.has(lowered) && /search/.test(name.toLowerCase())) {
+    return tense === 'ask' ? 'Search the web' : 'Searched the web';
+  }
   if (lowered && name.toLowerCase().startsWith(`${lowered}_`)) name = name.slice(lowered.length + 1);
   const key = words(name).join('_');
   const own = !srv || OWN.has(lowered);

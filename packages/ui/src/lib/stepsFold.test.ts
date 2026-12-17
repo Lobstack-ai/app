@@ -18,6 +18,13 @@ function run(calls: Call[], ok: Array<boolean | null> = []): { steps: Step[]; ca
 const art = (name: string, mediaType: string) => ({ kind: 'file' as const, name, mediaType });
 
 describe('the line a finished reply folds its steps into', () => {
+  it('a look-up in apps is not a web search', () => {
+    const r = run([['notion', 'search', true], ['notion', 'fetch', true], ['zapier', 'gmail_find_email', true]]);
+    expect(foldLine(r.steps, r.calls)).not.toContain('the web');
+    const t = run([['tavily', 'tavily_search', true]]);
+    expect(foldLine(t.steps, t.calls)).toBe('Searched the web · 1 step');
+  });
+
   it('a spreadsheet: the outcome, then "checked it"; a third thing past the word cap is dropped', () => {
     const r = run([['lobstack', 'create_table', false], ['lobstack', 'query_table', true], ['lobstack', 'post_to_channel', false]]);
     // Was "Created a table and looked in a table · 3 steps".
