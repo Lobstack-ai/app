@@ -1,5 +1,5 @@
 import { useAppState, useActions } from '../state/app.js';
-import { Check, Home, Library, People } from '../components/Icon.js';
+import { Check, FilledIcons, Home, Library, People } from '../components/Icon.js';
 import { href, tabOf, useRoute, type Route, type TabName } from './router.js';
 import { LogInScreen } from './screens/LogIn.js';
 import { HomeScreen } from './screens/Home.js';
@@ -77,7 +77,9 @@ export function TabBar({ current }: { current: TabName }): JSX.Element {
             aria-label={badge ? `${label}, ${badge} waiting` : label}
           >
             <span className="ph-tab__icon">
-              <Icon size={22} />
+              <FilledIcons on={current === name}>
+                <Icon size={22} />
+              </FilledIcons>
               {badge ? (
                 <span className="ph-tab__badge" aria-hidden="true">
                   {badge > 99 ? '99+' : badge}

@@ -19,6 +19,7 @@ import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type { FirstAnswerView } from './firstAnswer.js';
+import type { NexShareView } from './nexShare.js';
 import type { AccountView, DeviceView, DevicesList } from './account.js';
 import type { OutsideAccessView, OutsideAgentConsent } from './outsideAgent.js';
 import type { AccessView, PersonRole, PersonView } from './access.js';
@@ -168,11 +169,14 @@ import type {
  * 17: setting up another agent program from Settings › Runtime
  * (`runtimes.setup`: look again, install, sign in).
  *
+ * 18: "Help make Lobstack cheaper" in Settings › Memory (`nexShare.get`,
+ * `nexShare.set`, `nexShare.delete`). See core nexShare.ts.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1501,6 +1505,16 @@ export interface MethodParams {
   'firstAnswer.share': { on: boolean };
 
   /**
+   * "Help make Lobstack cheaper" (core nexShare.ts): the switch, what is
+   * waiting, and exactly the rows that went, from this computer's own copy.
+   */
+  'nexShare.get': Record<string, never>;
+  /** On: finished Lobstack runs are kept as rows and sent once a day. Off: nothing more is kept or sent, now. */
+  'nexShare.set': { on: boolean };
+  /** Stop and delete what was shared: turns it off, asks Lobstack to delete every row, and forgets the local copy. */
+  'nexShare.delete': Record<string, never>;
+
+  /**
    * Outside agents' remembered yeses (runtime acpConsent.ts), for Settings ›
    * Permissions › Outside agents: each in plain words, never its key or hash.
    */
@@ -1944,6 +1958,9 @@ export interface MethodResults {
   'report.dismissCrash': { ok: true };
   'firstAnswer.get': FirstAnswerView;
   'firstAnswer.share': FirstAnswerView;
+  'nexShare.get': NexShareView;
+  'nexShare.set': NexShareView;
+  'nexShare.delete': NexShareView & { deleted: boolean };
   'outsideAgents.consents.list': OutsideAgentConsent[];
   /** What is still remembered after it. */
   'outsideAgents.consents.forget': OutsideAgentConsent[];
