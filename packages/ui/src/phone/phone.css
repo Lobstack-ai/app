@@ -401,6 +401,11 @@ html[data-frame='iphone'] .ph {
   color: var(--text-muted);
 }
 
+/* "Approved" on a receipt row: gold, because a person said yes (as the desktop inbox's decided list). */
+.ph-outcome.is-yes {
+  color: var(--yes-text);
+}
+
 .ph-dot {
   width: 8px;
   height: 8px;
@@ -710,6 +715,12 @@ html[data-frame='iphone'] .ph {
   margin-top: var(--s-1);
 }
 
+/* What a payment card says when nothing is wrong: quiet, as the rest of the card's small print. */
+.ph-quiet-line {
+  color: var(--text-muted);
+  font-size: var(--pt-sm);
+}
+
 /* A warning is amber, and says so in words beside it. */
 .ph-warn-line {
   color: var(--warn);
@@ -717,7 +728,7 @@ html[data-frame='iphone'] .ph {
 }
 
 /* ---------------------------------------------------------------- */
-/* Approve and Deny                                                  */
+/* Approve and Not now                                               */
 /* ---------------------------------------------------------------- */
 
 .ph-decide {
@@ -726,7 +737,7 @@ html[data-frame='iphone'] .ph {
 }
 
 .ph-decide--row {
-  grid-template-columns: 1fr minmax(6rem, auto);
+  grid-template-columns: 1fr 1fr;
 }
 
 .ph-decide--stack {
@@ -750,17 +761,20 @@ html[data-frame='iphone'] .ph {
   color: var(--text);
 }
 
-.ph-decide__note {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--pt-sm);
-  text-align: center;
+/* Under a screen's yes: Not now and Ask <agent>, side by side. */
+.ph-decide__pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-3);
 }
 
-.ph-decide--row .ph-decide__note {
-  order: 3;
-  text-align: left;
+.ph .ph-decide__ask {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  background: transparent;
+  color: var(--text);
 }
 
 /* ---------------------------------------------------------------- */
@@ -788,8 +802,8 @@ html[data-frame='iphone'] .ph {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--s-4);
-  padding: var(--s-4) var(--ph-gutter);
+  gap: var(--s-5);
+  padding: var(--s-4) var(--ph-gutter) var(--s-2);
 }
 
 .ph-msg {
@@ -801,18 +815,106 @@ html[data-frame='iphone'] .ph {
 .ph-msg--me {
   align-self: flex-end;
   max-width: 80%;
-  padding: var(--s-3) var(--s-4);
-  border-radius: var(--r-xl) var(--r-xl) var(--r-sm) var(--r-xl);
+  padding: 11px 14px;
+  border-radius: var(--r-xl);
   background: var(--surface-raised);
+  line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
+/* The agent's reply is not a bubble: plain prose under its Lob and name. */
 .ph-msg--agent {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.ph-reply__who {
+  display: flex;
+  align-items: center;
   gap: var(--s-2);
-  max-width: 94%;
+}
+
+.ph-reply__name {
+  font-size: var(--pt-ui);
+  font-weight: var(--w-medium);
+}
+
+.ph-msg--agent .ph-prose {
+  color: var(--text);
+  line-height: 1.6;
+}
+
+/* What it did, folded into one muted line above the words. */
+.ph-fold {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.ph-fold__line {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--pt-meta);
+  text-align: left;
+}
+
+.ph-fold__caret {
+  display: flex;
+  color: var(--text-faint);
+}
+
+.ph-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--pt-meta);
+}
+
+.ph-steps__step {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.ph-steps__step.is-now {
+  color: var(--text);
+}
+
+.ph-steps__mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.ph-steps__step.is-failed .ph-steps__mark {
+  color: var(--danger);
+}
+
+.ph-steps__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--text);
+  animation: pulse var(--loop-breathe) ease-in-out infinite;
 }
 
 .ph-prose > :first-child {
@@ -869,7 +971,7 @@ html[data-frame='iphone'] .ph {
   align-items: center;
   gap: var(--s-3);
   min-height: 56px;
-  padding: var(--s-2) var(--s-3);
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   background: var(--surface);
@@ -877,6 +979,13 @@ html[data-frame='iphone'] .ph {
 
 .ph-file__glyph {
   display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
   color: var(--text-muted);
 }
 
@@ -897,8 +1006,17 @@ html[data-frame='iphone'] .ph {
 }
 
 .ph-runline {
+  align-self: flex-start;
   color: var(--text-muted);
   font-size: var(--pt-sm);
+  text-decoration: none;
+}
+
+/* The receipt line is mono, as on the computer: it is a tally. */
+a.ph-runline {
+  display: inline-block;
+  padding: 6px 0;
+  font-family: var(--font-mono);
 }
 
 .ph-runline.is-error {
@@ -906,22 +1024,33 @@ html[data-frame='iphone'] .ph {
 }
 
 .ph-ask {
-  border-color: var(--border-strong);
-}
-
-.ph-ask__head {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  color: var(--text-muted);
-  font-size: var(--pt-meta);
+  gap: var(--s-3);
+  padding: 14px;
+  border-radius: var(--r-lg);
 }
 
 .ph-ask__what {
   margin: 0;
-  font-size: var(--pt-lead);
+  font-size: var(--pt-ui);
+  line-height: 1.45;
+}
+
+.ph-ask__q {
   font-weight: var(--w-semi);
-  line-height: 1.35;
+}
+
+.ph-ask__more {
+  color: var(--text-muted);
+}
+
+.ph-ask__details {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--pt-meta);
 }
 
 .ph-ask__target {
@@ -988,23 +1117,137 @@ html[data-frame='iphone'] .ph {
 
 .ph-composer__box {
   display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-height: 52px;
-  padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: 6px 8px 8px 16px;
   border: 1px solid var(--border);
-  border-radius: var(--r-full);
+  border-radius: var(--r-2xl);
   background: var(--surface);
 }
 
 .ph-composer__input {
-  flex: 1;
-  min-width: 0;
-  min-height: var(--ph-touch);
+  width: 100%;
+  min-height: 36px;
+  padding: 0;
   border: 0;
   background: none;
+  color: var(--text);
   font-size: max(var(--t-input), var(--pt-body));
   outline: none;
+}
+
+.ph-composer__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: -8px;
+}
+
+.ph-composer__gap {
+  flex: 1;
+}
+
+/* Attach and the microphone: 44pt to press, drawn smaller. */
+.ph-composer__tool {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ph-touch);
+  height: var(--ph-touch);
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: none;
+  color: var(--text-muted);
+}
+
+.ph-composer__attach::before {
+  content: '';
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+}
+
+.ph-composer__attach {
+  position: relative;
+}
+
+.ph-composer__mic.is-listening {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+/* Who does the work: what this agent runs on, which opens the sheet. */
+.ph-work {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin: 6px 0;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  color: var(--text-muted);
+  font-size: var(--pt-meta);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ph-work .rt-mark {
+  background: transparent;
+}
+
+.ph-work > svg:last-child {
+  color: var(--text-faint);
+}
+
+.ph-attach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ph-attach__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 2px 2px 10px;
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  font-size: var(--pt-sm);
+}
+
+.ph-attach__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ph-attach__x {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: none;
+  color: var(--text-muted);
+}
+
+.ph-composer__said {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--pt-sm);
+  text-align: center;
 }
 
 .ph-composer__input::placeholder {
@@ -1015,8 +1258,9 @@ html[data-frame='iphone'] .ph {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--ph-touch);
-  height: var(--ph-touch);
+  width: 36px;
+  height: 36px;
+  margin: 4px;
   flex: none;
   border-radius: var(--r-full);
   background: var(--accent-key);
@@ -1170,8 +1414,262 @@ html[data-frame='iphone'] .ph {
   padding: var(--s-4) var(--s-5) var(--s-4);
 }
 
-.ph .ph-approval__open {
+/* ---------------------------------------------------------------- */
+/* Receipt                                                           */
+/* ---------------------------------------------------------------- */
+
+.ph-receipt__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: 6px var(--s-5) var(--s-8);
+}
+
+.ph-receipt .ph-bar {
+  justify-content: space-between;
+}
+
+.ph-receipt .ph-bar__spacer {
+  flex: 1;
+}
+
+.ph .ph-receipt__share {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-full);
   background: transparent;
+  font-size: var(--pt-ui);
+}
+
+.ph-receipt__head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ph-receipt__label {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--pt-sm);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ph-receipt__title {
+  margin: 0;
+  font-size: 1.53rem;
+  font-weight: var(--w-semi);
+  letter-spacing: -0.02em;
+  line-height: var(--lh-tight);
+}
+
+.ph-receipt__intro {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--pt-ui);
+  line-height: 1.45;
+}
+
+.ph-receipt__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--pt-ui);
+}
+
+.ph-receipt__ran {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ph-receipt__ran .rt-mark {
+  background: transparent;
+}
+
+.ph-receipt__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ph-receipt__step {
+  display: flex;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.ph-receipt__check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.ph-receipt__step.is-failed .ph-receipt__check {
+  color: var(--danger);
+}
+
+.ph-receipt__what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ph-receipt__step-title {
+  font-size: var(--pt-body);
+  font-weight: var(--w-medium);
+}
+
+.ph-receipt__detail {
+  color: var(--text-muted);
+  font-size: var(--pt-meta);
+}
+
+.ph-receipt__said {
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-size: var(--pt-sm);
+}
+
+/* Who said yes: gold, because a person did (as the desktop receipt's line). */
+.ph-receipt__said.is-yes {
+  color: var(--yes-text);
+}
+
+/* ---------------------------------------------------------------- */
+/* Who does the work (a sheet from the bottom)                       */
+/* ---------------------------------------------------------------- */
+
+.ph-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.ph-sheet__scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: var(--overlay);
+  animation: ph-fade var(--dur-slow) var(--ease) both;
+}
+
+.ph-sheet__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px calc(var(--safe-bottom) + var(--s-4));
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--r-2xl) var(--r-2xl) 0 0;
+  background: var(--surface);
+  animation: ph-rise var(--dur-slow) var(--ease) both;
+}
+
+.ph-sheet__grip {
+  align-self: center;
+  width: 36px;
+  height: 5px;
+  margin-bottom: 10px;
+  border-radius: var(--r-full);
+  background: var(--border-strong);
+}
+
+.ph-sheet__title {
+  margin: 0;
+  padding: 0 10px 2px;
+  font-size: var(--pt-lg);
+  font-weight: var(--w-semi);
+}
+
+.ph-sheet__sub {
+  margin: 0;
+  padding: 0 10px 10px;
+  color: var(--text-muted);
+  font-size: var(--pt-meta);
+  line-height: 1.45;
+}
+
+.ph-sheet__more {
+  margin: 6px 0 0;
+  padding: 12px 10px 0;
+  border-top: 1px solid var(--border-quiet);
+  color: var(--text-muted);
+  font-size: var(--pt-ui);
+}
+
+.ph-who {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.ph-who.is-on {
+  background: var(--surface-raised);
+}
+
+.ph-who .rt-mark {
+  border-radius: var(--r-control);
+}
+
+.ph-who__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ph-who__name {
+  font-size: var(--pt-body);
+  font-weight: var(--w-medium);
+}
+
+.ph-who__line {
+  color: var(--text-muted);
+  font-size: var(--pt-sm);
+}
+
+.ph-who__plan {
+  color: var(--text-faint);
+  font-size: var(--pt-sm);
+}
+
+.ph-who__tick {
+  display: flex;
+  color: var(--text);
+}
+
+@keyframes ph-rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@keyframes ph-fade {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ---------------------------------------------------------------- */

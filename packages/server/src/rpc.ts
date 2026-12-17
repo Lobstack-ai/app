@@ -146,6 +146,7 @@ import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
+import { permissionHandlers } from './rpcPermissions.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import { outsideAccessHandlers } from './rpcOutsideAccess.js';
 import type { OutsideDoor } from './outsideMcp.js';
@@ -680,6 +681,7 @@ export const handlers: HandlerMap = {
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
+  ...permissionHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,
   /* Apps outside Lobstack using an agent: see rpcOutsideAccess.ts. */

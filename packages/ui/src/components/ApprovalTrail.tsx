@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import type { Approval } from '@harness/core';
 
-import { APPROVED_MS, ApprovalCard, useJustNow } from './ApprovalCard.js';
+import { approveRefusal } from '@harness/core';
+import { useActions, useAppState } from '../state/app.js';
+import { botById } from '../state/store.js';
+import { CANT_UNDO, cantUndo } from '../lib/approvalLines.js';
+import { askSentence } from '../lib/stepsFold.js';
+import { APPROVED_MS, ApprovalCard, needsFullCard, structuredDetail, useJustNow } from './ApprovalCard.js';
 import { LobMascot } from './avatars.js';
 import { ChevronDown, ChevronRight } from './Icon.js';
 import { isInChatSetup, SetupCards } from './SetupCard.js';
@@ -60,9 +65,7 @@ export function ApprovalTrail({ approvals: all }: { approvals: Approval[] }): JS
   return (
     <>
       <SetupCards approvals={setup} />
-      {pending.map((a) => (
-        <ApprovalCard key={a.id} approval={a} />
-      ))}
+      {pending.map((a) => (needsFullCard(a) ? <ApprovalCard key={a.id} approval={a} /> : <ApprovalAsk key={a.id} approval={a} />))}
 
       {decided.length === 1 ? (
         <ApprovalCard key={decided[0]!.id} approval={decided[0]!} />
@@ -117,4 +120,61 @@ function summarise(decided: Approval[]): string {
   if (expired > 0) parts.push(`${expired} expired`);
   if (remembered > 0) parts.push(`${remembered} remembered`);
   return parts.join(' · ');
+}
+
+/**
+ * A request in the conversation (the conversation design, approved
+ * 2026-12-15): one sentence -- "Ledger wants to post “Monthly budget” to the
+ * Finance team." -- one line more when there is something true to add, and
+ * two answers. Approve is the only gold; Not now is a no without a reason.
+ * Details opens the whole card in place: what exactly it will send, the
+ * standing yes, and Deny with a reason the agent reads.
+ */
+function ApprovalAsk({ approval }: { approval: Approval }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const [full, setFull] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const bot = botById(state, approval.botId);
+  const structured = structuredDetail(approval);
+  const more = typeof structured?.cameAfter === 'string' && structured.cameAfter ? structured.cameAfter : null;
+  const shared = state.access?.shared === true;
+  const refusal = shared && state.access ? approveRefusal(approval.startedBy ?? null, state.access.you) : null;
+  const decide = (d: 'approve_once' | 'deny'): void => {
+    if (busy) return;
+    setBusy(true);
+    void actions.decide(approval.id, d).finally(() => setBusy(false));
+  };
+  if (full) {
+    return (
+      <div className="apr-ask__full">
+        <ApprovalCard approval={approval} />
+        <button type="button" className="linkish apr-ask__less" aria-expanded="true" onClick={() => setFull(false)}>
+          Fewer details
+        </button>
+      </div>
+    );
+  }
+  return (
+    <section className="apr-ask" id={`approval-${approval.id}`} aria-label="Approval request">
+      <p className="apr-ask__what">
+        <span className="apr-ask__lede">{askSentence(bot?.name ?? 'The agent', approval.intention)}</span>
+        {more ? <span className="apr-ask__more"> {more}</span> : null}
+      </p>
+      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
+      {shared && approval.startedBy ? <p className="apr-ask__more">Started by {approval.startedBy}</p> : null}
+      {refusal ? <p className="apr__notice">{refusal}</p> : null}
+      <div className="apr-ask__actions">
+        <button type="button" className="btn btn--yes apr-ask__yes" disabled={busy || refusal !== null} onClick={() => decide('approve_once')}>
+          {busy ? 'Deciding…' : 'Approve'}
+        </button>
+        <button type="button" className="btn apr-ask__no" disabled={busy} onClick={() => decide('deny')}>
+          Not now
+        </button>
+        <button type="button" className="btn btn--quiet apr-ask__details" aria-expanded="false" onClick={() => setFull(true)}>
+          Details
+        </button>
+      </div>
+    </section>
+  );
 }

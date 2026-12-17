@@ -12,6 +12,7 @@ import { PerformanceView } from '../components/Performance.js';
 import { AgentsTable } from './AgentsTable.js';
 import { RunList } from './Runs.js';
 import { PlanUsage } from './PlanUsage.js';
+import { monthSoFar } from '../components/SpendLimit.js';
 import '../components/performance.css';
 import './views.css';
 
@@ -267,7 +268,9 @@ function EachAgent({ spend }: { spend: SpendSummary | null }): JSX.Element {
       {shown.map((bot) => {
         const p = presenceFor(state, bot.id);
         const capped = bot.budgetUsd > 0;
-        const pct = capped ? Math.min(100, (p.spendMtdUsd / bot.budgetUsd) * 100) : 0;
+        /* Against the cap: its work and the money it paid, as the cap is held (core spendLimit.ts). */
+        const month = monthSoFar(state, bot.id);
+        const pct = capped ? Math.min(100, (month / bot.budgetUsd) * 100) : 0;
         const near = capped && pct >= 80;
         const runs = runsOf.get(bot.id) ?? 0;
         return (
@@ -276,7 +279,7 @@ function EachAgent({ spend }: { spend: SpendSummary | null }): JSX.Element {
               type="button"
               className="budget__hit"
               onClick={() => actions.setDrawer({ kind: 'bot', botId: bot.id, focus: 'budget' })}
-              aria-label={`${bot.name}: ${formatCents(p.spendMtdUsd)} this month. Change its monthly cap`}
+              aria-label={`${bot.name}: ${formatCents(month)} this month. Change its monthly cap`}
             >
               <span className="budget__name">{bot.name}</span>
               {p.budgetPaused ? <span className="chip chip--bad">paused</span> : <span className="budget__runs">{runs === 1 ? '1 run' : `${runs} runs`}</span>}
@@ -291,7 +294,7 @@ function EachAgent({ spend }: { spend: SpendSummary | null }): JSX.Element {
                 <span className="budget__track budget__track--none" />
               )}
               <span className="budget__figures">
-                {capped ? `${formatCents(p.spendMtdUsd)} of ${formatCents(bot.budgetUsd)}` : formatCents(p.spendMtdUsd)}
+                {capped ? `${formatCents(month)} of ${formatCents(bot.budgetUsd)}` : formatCents(month)}
               </span>
               <span className="budget__pct">{capped ? `${Math.round(pct)}%` : 'Set a cap'}</span>
             </button>

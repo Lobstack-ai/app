@@ -24,6 +24,8 @@
  * Every turn streams a thought and "Hello from the fake agent." first.
  * FAKE_ACP_PIDFILE: write "<own pid> <child pid>" after starting a long-lived
  * child, so a test can check neither outlives close.
+ * FAKE_ACP_PIDDIR: the same, one file per agent process (<own pid>.pids), for
+ * a test that starts many.
  * FAKE_ACP_STATE: a directory where sessions are remembered, so session/resume
  * works across a restart.
  * FAKE_ACP_LOG: append every request's method to this file.
@@ -38,9 +40,10 @@ const log = (line) => {
   if (process.env.FAKE_ACP_LOG) appendFileSync(process.env.FAKE_ACP_LOG, `${line}\n`);
 };
 
-if (process.env.FAKE_ACP_PIDFILE) {
+if (process.env.FAKE_ACP_PIDFILE || process.env.FAKE_ACP_PIDDIR) {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  writeFileSync(process.env.FAKE_ACP_PIDFILE, `${process.pid} ${child.pid}`);
+  const file = process.env.FAKE_ACP_PIDFILE || join(process.env.FAKE_ACP_PIDDIR, `${process.pid}.pids`);
+  writeFileSync(file, `${process.pid} ${child.pid}`);
 }
 
 const state = process.env.FAKE_ACP_STATE;

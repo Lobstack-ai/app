@@ -311,6 +311,11 @@ describe('what counts as irreversible or outbound', () => {
 
 describe('a turn that read outside content asks before it sends, whatever would have let it through', () => {
   const allowRule = [{ id: 'r1', kind: null, server: 'gmail', tool: 'send_message', decision: 'allow' as const }];
+  /*
+   * Since 2026-12-15 a send asks whatever would have let it through, taint or
+   * not (hardAsks.ts): none of these is a yes any more, and the taint still
+   * names where the request came from.
+   */
   const yeses: Array<[string, ReturnType<typeof applyApprovalPolicy>]> = [
     ['"Never ask"', applyApprovalPolicy('auto', SEND, new Set(), { unattended: false })],
     ['an Allow rule', applyApprovalPolicy('ask_on_write', SEND, new Set(), { unattended: false, rules: allowRule })],
@@ -319,17 +324,16 @@ describe('a turn that read outside content asks before it sends, whatever would 
   ];
 
   for (const [label, outcome] of yeses) {
-    it(`${label}: a yes without the taint, an ask with it`, () => {
-      expect(outcome.action).toBe('auto_approve');
-      const after = applyTaint(outcome, SEND, { taint: WEB });
-      expect(after).toEqual({ action: 'ask', taint: WEB });
+    it(`${label}: a send asks anyway, and the taint is added to it`, () => {
+      expect(outcome).toEqual({ action: 'ask', hard: 'send' });
+      expect(applyTaint(outcome, SEND, { taint: WEB })).toEqual({ action: 'ask', hard: 'send', taint: WEB });
     });
   }
 
   it('with nobody watching it is held for the person, not refused, and says why', () => {
     const outcome = applyApprovalPolicy('auto', SEND, new Set(), { unattended: true });
-    expect(outcome.action).toBe('auto_approve');
-    expect(applyTaint(outcome, SEND, { taint: WEB })).toEqual({ action: 'ask', taint: WEB });
+    expect(outcome).toEqual({ action: 'ask', hard: 'send' });
+    expect(applyTaint(outcome, SEND, { taint: WEB })).toEqual({ action: 'ask', hard: 'send', taint: WEB });
     // A hard stop with nobody watching stays one: taint never loosens a refusal.
     const shell = ask({ kind: 'shell', server: null, target: 'rm -rf ~' });
     const stopped = applyApprovalPolicy('auto', shell, new Set(), { unattended: true });

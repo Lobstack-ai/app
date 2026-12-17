@@ -266,12 +266,13 @@ describe('only if, for each, and a step’s own settings', () => {
 
   it('the override is per run: the same bot’s next run is back on its own setting', async () => {
     await setup();
+    // A file edit, not a send: a send always asks, whatever the setting (core hardAsks.ts).
     const bot = kit.store.bots.update(ops().id, { approvalPolicy: 'auto' });
     const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(bot.id, bot.name).id, botId: bot.id, title: 't' });
-    const asked = await kit.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'Please send it.', approvalPolicy: 'ask_on_write' });
+    const asked = await kit.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'Please write it.', approvalPolicy: 'ask_on_write' });
     await until(() => kit.store.runs.require(asked.runId).status === 'awaiting_approval');
     await kit.orchestrator.interrupt(asked.runId);
-    const free = await kit.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'Please send it.' });
+    const free = await kit.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'Please write it.' });
     const done = await kit.orchestrator.waitFor(free.runId);
     expect(done.status).toBe('done');
     expect(kit.store.approvals.listByRun(free.runId).map((a) => [a.state, a.decidedBy])).toEqual([['granted', 'policy']]);

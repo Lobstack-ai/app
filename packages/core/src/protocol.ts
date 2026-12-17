@@ -58,6 +58,7 @@ import type {
 import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { FolderGrant } from './localFiles.js';
+import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
 import type { ReplayChange, ReplayReport, ScoreMark } from './replay.js';
@@ -172,11 +173,14 @@ import type {
  * 18: "Help make Lobstack cheaper" in Settings › Memory (`nexShare.get`,
  * `nexShare.set`, `nexShare.delete`). See core nexShare.ts.
  *
+ * 19: Settings › Permissions › Without asking (`permissions.standing`,
+ * `permissions.askAgain`, `permissions.undoAskAgain`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -865,6 +869,11 @@ export interface MethodParams {
   'folders.list': { botId?: Id };
   /** Take one back: the agent asks again from its next read there. */
   'folders.revoke': { id: Id };
+  /** Every standing yes, across agents (Settings › Permissions › Without asking; standing.ts). */
+  'permissions.standing': Record<string, never>;
+  /** "Ask again": take one standing yes back. `undo` puts it back, for a short while (ASK_AGAIN_UNDO_MS). */
+  'permissions.askAgain': { id: string };
+  'permissions.undoAskAgain': { undo: string };
   'improvements.reject': { id: Id };
   /** "Keep all from this bot": new notes and lessons only, never a skill edit. */
   'improvements.keepAll': { botId: Id };
@@ -1714,6 +1723,9 @@ export interface MethodResults {
   'autonomy.revoke': AutonomyGrant;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
+  'permissions.standing': StandingGrant[];
+  'permissions.askAgain': { removed: StandingGrant; undo: string };
+  'permissions.undoAskAgain': StandingGrant;
   'improvements.reject': Improvement;
   'improvements.keepAll': { kept: Improvement[] };
   'improvements.undo': Improvement;

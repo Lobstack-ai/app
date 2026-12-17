@@ -3,13 +3,28 @@
  * what they want, why, and -- only when it is true -- that it can't be undone.
  * A tool call, a code change and a delegated plan all read the same way.
  */
-import { nameSaysFinal, toolWords, type Approval } from '@harness/core';
+import { asHardAsk, hardAskLine, nameSaysFinal, toolWords, type Approval } from '@harness/core';
 import { splitToolId } from './toolNames.js';
 
 /** The first line of what was asked, for the card's "why". Null when there is nothing to say. */
 export function whyLine(prompt: string | null | undefined): string | null {
   const first = (prompt ?? '').split('\n').map((l) => l.trim()).find(Boolean);
   return first ? `Part of “${first}”` : null;
+}
+
+/**
+ * Why a card asked when a setting would otherwise have let it through: the
+ * always-ask rule (core hardAsks.ts), read from the row's `hard`. Null on any
+ * other card, and on rows from before the rule.
+ */
+export function alwaysAsksLine(detailJson: string | null | undefined): string | null {
+  try {
+    const d = JSON.parse(detailJson ?? '{}') as { hard?: unknown };
+    const h = asHardAsk(d?.hard);
+    return h ? hardAskLine(h) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The words of a tool name: `chat.postMessage` -> chat, post, message. Kept here for callers. */

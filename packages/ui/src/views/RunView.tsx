@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { botRuntime, formatUsd, isOutsideAgentModel, LOCAL_COST_LABEL, OWN_ACCOUNT_COST } from '@harness/core';
+import { botRuntime, formatUsd, isOutsideAgentModel, LOCAL_COST_LABEL, monthAgainstLimit, OWN_ACCOUNT_COST, paidLine } from '@harness/core';
 import type { Id, RunDetail, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById, teamChannelOf } from '../state/store.js';
@@ -14,6 +14,7 @@ import { EmptyState } from '../components/EmptyState.js';
 import { RuntimeMark } from '../components/RuntimeList.js';
 import { UndoChanges } from '../components/UndoChanges.js';
 import { Check, Cross } from '../components/Icon.js';
+import { monthSoFar } from '../components/SpendLimit.js';
 import './views.css';
 import './runs.css';
 
@@ -261,12 +262,21 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
       ? `${LOCAL_COST_LABEL} · ran on this computer`
       : `${formatCents(t.totalUsd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
   const time = `${longDuration(t.wallMs)} · ${whenOf(t.endedAt ?? t.startedAt)}`;
+  /*
+   * Money that moved, apart from what the work cost (approved design,
+   * 2026-12-15): "Paid" names the amount and the card, "Agent cost" is the
+   * run's own price, and the agent's month against its limit when it has one.
+   */
+  const paid = paidLine(approvals);
+  const month = paid && bot ? monthAgainstLimit(monthSoFar(state, bot.id), bot.budgetUsd) : null;
   const facts: Array<[string, string]> = [
     ['Agent', team ? `${t.botName} · ${team}` : t.botName],
     ['Ran on', ranOn],
     ['Changed', changedLine(steps, toolCalls)],
     ['Approvals', approvalsLine(approvals, you)],
-    ['Cost', cost],
+    ...(paid ? ([['Paid', paid]] as Array<[string, string]>) : []),
+    [paid ? 'Agent cost' : 'Cost', cost],
+    ...(month ? ([[`${t.botName} this month`, month]] as Array<[string, string]>) : []),
     ['Time', time],
   ];
 

@@ -1,16 +1,19 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { ReportContext } from '@harness/core';
 import { ReportDialog } from './ReportDialog.js';
-import { LobstackMark } from './LobstackMark.js';
+import { LobMascot } from './avatars.js';
+import { bootDetails, windowSystem } from '../lib/bootDetails.js';
+import { copyText } from '../lib/clipboard.js';
+import uiPackage from '../../package.json';
 
 /**
  * The window's last line of defence.
  *
  * Before this, a render that threw left React with nothing to draw and the
  * window went blank: no message, no button, nothing a person could send. Now
- * it says what happened in plain words, offers to reload, and offers "Send
- * report" -- which opens the same review dialog as everywhere else, so nothing
- * is sent unless they read it and press Send.
+ * it says what happened in plain words, offers to reload, Copy details, and
+ * "Send a report" -- which opens the same review dialog as everywhere else, so
+ * nothing is sent unless they read it and press Send.
  *
  * Deliberately plain: it renders when the app's own components have just
  * failed, so it leans on as few of them as it can.
@@ -33,46 +36,60 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   }
 }
 
-/** The screen instead of the app. Exported for its test. */
+/**
+ * The screen instead of the app. Exported for its test.
+ *
+ * The same shape as a start that failed (BootFailure.tsx, approved design
+ * 2026-12-15): what happened, that nothing is lost, the way out (Reload),
+ * Copy details -- the error and where it happened, cleaned like a report --
+ * and "Still stuck? Send a report".
+ */
 export function Broken({ error, componentStack }: { error: Error; componentStack: string }): JSX.Element {
   const [report, setReport] = useState<ReportContext | null>(null);
+  const [copied, setCopied] = useState(false);
   const stack = [error.stack ?? '', componentStack.trim() ? `Component stack:${componentStack}` : '']
     .filter(Boolean)
     .join('\n\n');
+  const message = `${error.name}: ${error.message}`;
 
   return (
     <div className="app app--booting">
-      <div className="boot">
-        <LobstackMark size={48} />
-        <p className="boot__text">Something on this screen stopped working.</p>
-        <p className="boot__detail">
-          Reloading the window usually fixes it. Your agents and threads are kept by the workspace, not by this
-          window, so they are not affected.
-        </p>
-        {/* The plain sentence first; the error is for the report, folded away. */}
-        <details className="boot__details">
-          <summary>Details</summary>
-          <pre className="boot__output">{error.message || error.name}</pre>
-        </details>
+      <div className="boot boot--failed">
+        <LobMascot size={64} expression="idle" label="" className="boot__resting" />
+        <div className="boot__words">
+          <h1 className="boot__title">Something on this screen stopped working</h1>
+          <p className="boot__lead">Your agents and conversations are safe. Reloading the window usually fixes this.</p>
+        </div>
         <div className="boot__actions">
-          <button type="button" className="btn btn--primary" onClick={() => globalThis.location?.reload()}>
+          <button type="button" className="btn btn--primary btn--tall" onClick={() => globalThis.location?.reload()}>
             Reload
           </button>
           <button
             type="button"
-            className="btn"
+            className="btn btn--tall"
             onClick={() =>
-              setReport({
-                kind: 'screen',
-                what: 'The window stopped working',
-                message: `${error.name}: ${error.message}`,
-                stack: stack || null,
-              })
+              void copyText(
+                bootDetails({
+                  title: 'Something on this screen stopped working',
+                  what: message,
+                  version: uiPackage.version,
+                  system: windowSystem(),
+                  output: stack,
+                  outputLabel: 'Where it happened',
+                }),
+              ).then(setCopied)
             }
           >
-            Send report
+            {copied ? 'Copied' : 'Copy details'}
           </button>
         </div>
+        <button
+          type="button"
+          className="linkish boot__report"
+          onClick={() => setReport({ kind: 'screen', what: 'The window stopped working', message, stack: stack || null })}
+        >
+          Still stuck? Send a report
+        </button>
       </div>
       {report ? <ReportDialog context={report} onClose={() => setReport(null)} /> : null}
     </div>
