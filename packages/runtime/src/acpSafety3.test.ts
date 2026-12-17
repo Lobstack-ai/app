@@ -230,9 +230,9 @@ describe('S4: Lobstack’s own data is not the agent’s to change', () => {
     expect(refusalFor(editOf(consentFile), root, [dataDir])).toBe('Lobstack’s own data can’t be used by an outside agent.');
     expect(refusalFor(editOf(join(dataDir, 'workspaces/w1/harness.db')), root, [dataDir])).not.toBeNull();
     expect(refusalFor({ ...editOf(join(dataDir, 'x')), kind: 'delete' }, root, [dataDir])).not.toBeNull();
-    // Without the refusal it would have been an ordinary write, auto-approved on "Never ask" with nobody watching (the proof).
+    // Without the refusal it would not have been refused: on "Never ask" with nobody watching it would reach a card (the proof).
     const ask = toPermissionAsk('x', editOf(consentFile), { root, server: 'acp:claude-code', canUndo: true });
-    expect(applyApprovalPolicy('auto', ask, new Set(), { unattended: true }).action).toBe('auto_approve');
+    expect(applyApprovalPolicy('auto', ask, new Set(), { unattended: true }).action).not.toBe('auto_deny');
   });
 
   it('a working copy inside the data folder is still the agent’s to edit', () => {

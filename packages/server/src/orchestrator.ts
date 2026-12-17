@@ -89,6 +89,7 @@ import {
   towardAskingLess,
   folderToAllow,
   isInsideFolder,
+  hardAskOf,
   parseLocalFileTarget,
   countsAsFirstAnswer,
 } from '@harness/core';
@@ -3351,8 +3352,9 @@ export class Orchestrator {
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
+        // Nor a delete, a send as the person or anything that can't be undone: those always ask (core hardAsks.ts).
         canRememberForSession:
-          (outcome.action === 'ask' && outcome.taint) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -3374,6 +3376,8 @@ export class Orchestrator {
         ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
         /* Where the request came from, in one plain line for the card (core taint.ts). */
         ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
+        // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
+        ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
         ...callLink,
       }),
     });
@@ -4038,8 +4042,10 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
   let fingerprint: string | null = null;
   if (detailJson) {
     try {
-      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown; movesMoney?: unknown };
+      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown; movesMoney?: unknown; canRememberForSession?: unknown };
       if (parsed.movesMoney === true) return null;
+      /* Nothing the card would not offer: a delete, a send as the person, anything final (core hardAsks.ts). */
+      if (parsed.canRememberForSession === false) return null;
       if (typeof parsed.server === 'string') server = parsed.server;
       if (typeof parsed.fingerprint === 'string') fingerprint = parsed.fingerprint;
     } catch {

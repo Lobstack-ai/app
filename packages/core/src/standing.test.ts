@@ -4,6 +4,7 @@ import { checkoutPolicy, checkoutTarget } from './credentials.js';
 import type { ApprovalRule } from './approvalRules.js';
 import type { PermissionAsk } from './runtime.js';
 import { ALWAYS_ASKS, ALWAYS_ASKS_LINE, parseStandingId, standingId } from './standing.js';
+import { asHardAsk, hardAskLine } from './hardAsks.js';
 
 const ask = (over: Partial<PermissionAsk> = {}): PermissionAsk => ({
   requestId: 'r1',
@@ -47,6 +48,18 @@ const PROBES: ReadonlyArray<{ line: string; decide: (unattended: boolean) => Ret
     decide: (u) => mostPermissive(ask({ server: 'stripe', target: 'stripe.create_refund' }), { movesMoney: true }, u),
   },
   {
+    line: 'deleting anything',
+    decide: (u) => mostPermissive(ask({ server: 'gmail', target: 'gmail.delete_message' }), {}, u),
+  },
+  {
+    line: 'sending email or messages as you',
+    decide: (u) => mostPermissive(ask({ server: 'gmail', target: 'gmail.send_message' }), {}, u),
+  },
+  {
+    line: 'anything that can’t be undone',
+    decide: (u) => mostPermissive(ask({ server: 'github', target: 'github.update_ref', irreversible: true }), {}, u),
+  },
+  {
     line: 'posting in public',
     decide: (u) => mostPermissive(ask({ server: 'typefully', target: 'typefully.publish' }), { publishes: true }, u),
   },
@@ -70,33 +83,52 @@ describe('Always asks, whatever you allow', () => {
   });
 
   for (const probe of PROBES) {
-    it(`asks for "${probe.line}" with everything allowed, and refuses it with nobody watching`, () => {
+    it(`asks for "${probe.line}" with everything allowed, and never says yes with nobody watching`, () => {
       expect(probe.decide(false).action).toBe('ask');
-      expect(probe.decide(true).action).toBe('auto_deny');
+      // Refused, or held in Approvals for a person (hardAsks.ts): never a yes.
+      expect(probe.decide(true).action).not.toBe('auto_approve');
     });
   }
+
+  it('the three hard asks are held for a person with nobody watching, not let through', () => {
+    for (const p of PROBES.slice(2, 5)) expect(p.decide(true).action, p.line).toBe('ask');
+  });
+
+  it('a shell rm and an outside agent’s file delete ask too', () => {
+    expect(mostPermissive(ask({ kind: 'shell', server: null, target: 'rm -rf build' })).action).toBe('ask');
+    expect(mostPermissive(ask({ kind: 'shell', server: null, target: 'del /q build' })).action).toBe('ask');
+    expect(mostPermissive(ask({ kind: 'write', server: 'acp:claude-code', target: 'notes.md', args: { delete: true } })).action).toBe('ask');
+    // An ordinary command and an edit are still allowed when the person allowed them.
+    expect(mostPermissive(ask({ kind: 'shell', server: null, target: 'pnpm test' })).action).toBe('auto_approve');
+    expect(mostPermissive(ask({ kind: 'write', server: 'acp:claude-code', target: 'notes.md', args: null })).action).toBe('auto_approve');
+  });
+
+  it('posting into the person’s own Lobstack conversation is not a send as them', () => {
+    expect(mostPermissive(ask({ kind: 'custom_tool', server: 'harness', target: 'post_to_channel', irreversible: false })).action).toBe('auto_approve');
+  });
 
   it('reads as one line, the way the design shows it', () => {
     expect(ALWAYS_ASKS_LINE).toBe(ALWAYS_ASKS.join(' · '));
     expect(ALWAYS_ASKS_LINE.startsWith('Paying with a saved card')).toBe(true);
-  });
-
-  /*
-   * The design's first draft also listed deleting, sending as you and
-   * "can't be undone". The gate lets an Allow rule or "Never ask" through on
-   * those, so the box must not say them. If that ever changes, this fails and
-   * the box can say more.
-   */
-  it('leaves out what an Allow rule or "Never ask" can still let through', () => {
-    const del = mostPermissive(ask({ server: 'gmail', target: 'gmail.delete_message' }));
-    expect(del.action).toBe('auto_approve');
-    const send = mostPermissive(ask({ server: 'gmail', target: 'gmail.send_email' }));
-    expect(send.action).toBe('auto_approve');
-    expect(ALWAYS_ASKS_LINE).not.toMatch(/delet|send|undone/i);
+    expect(ALWAYS_ASKS_LINE).toContain('deleting anything · sending email or messages as you · anything that can’t be undone');
   });
 
   it('a checkout target is what the payment gate reads', () => {
     expect(checkoutTarget('card', 'c1').startsWith('checkout:')).toBe(true);
+  });
+});
+
+describe('the line on a card the always-ask rule raised', () => {
+  it('names which of the three, in plain words', () => {
+    expect(hardAskLine('send')).toBe('Always asks: sending email or messages as you');
+    expect(hardAskLine('delete')).toBe('Always asks: deleting anything');
+    expect(hardAskLine('irreversible')).toBe('Always asks: anything that can’t be undone');
+    expect(asHardAsk('send')).toBe('send');
+    expect(asHardAsk('payment')).toBeNull();
+    expect(asHardAsk(undefined)).toBeNull();
+  });
+  it('the policy hands the reason on with the ask', () => {
+    expect(mostPermissive(ask({ server: 'gmail', target: 'gmail.send_message' }))).toEqual({ action: 'ask', hard: 'send' });
   });
 });
 

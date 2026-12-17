@@ -22,6 +22,7 @@ import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures
 import { seedDepartments } from './fixtures/departments.js';
 import { flyInvoiceRequested, seedFlyInvoice } from './fixtures/flyInvoice.js';
 import { budgetArtifacts, seedConversationDesign, seedPaidReceipt, seedReceipts } from './fixtures/receipts.js';
+import { nexShareFixture, nexShareView } from './fixtures/nexShare.js';
 import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
@@ -118,6 +119,7 @@ import {
   type BotScoreDay,
   type RunOutcome,
   standingId,
+  hardAskOfShapeKey,
   type StandingGrant,
 } from '@harness/core';
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
@@ -4511,6 +4513,18 @@ export class FixtureTransport implements Transport {
           }
           return fixtureFirstAnswer();
         }
+        /* Help make Lobstack cheaper (Settings › Memory). `?nexShare=on` starts it on, with rows shared. */
+        case 'nexShare.get':
+          return nexShareView(fixtureNexShare, Boolean(providerState.lobstack.key));
+        case 'nexShare.set':
+          fixtureNexShare.on = (params as MethodParams['nexShare.set']).on;
+          if (!fixtureNexShare.on) fixtureNexShare.waiting = 0;
+          return nexShareView(fixtureNexShare, Boolean(providerState.lobstack.key));
+        case 'nexShare.delete':
+          fixtureNexShare.on = false;
+          fixtureNexShare.waiting = 0;
+          fixtureNexShare.shared = [];
+          return { ...nexShareView(fixtureNexShare, Boolean(providerState.lobstack.key)), deleted: true };
         case 'provider.signOut':
           providerState.lobstack.key = '';
           providerState.lobstack.orgName = '';
@@ -7137,6 +7151,8 @@ if (new URLSearchParams(globalThis.location?.search ?? '').get('perms') === 'man
  * `&shared=1` starts with the switch on and the number sent.
  */
 const FIRST_INSTALLED = new Date(Date.now() - 60 * 60_000).toISOString();
+const fixtureNexShare = nexShareFixture();
+
 const firstAnswerShare = {
   on: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
   asked: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
@@ -7482,7 +7498,7 @@ function fixtureStanding(): StandingGrant[] {
     ...fixtureFolderGrants.map((g) => ({ id: standingId.folder(g.id), kind: 'folder' as const, botId: g.botId, subject: g.path, since: g.createdAt, uses: g.uses ?? 2 })),
     ...fixtureGrants
       .filter((g) => g.revokedAt === null && (g.expiresAt === null || Date.parse(g.expiresAt) > now))
-      .map((g) => ({ id: standingId.earned(g.id), kind: 'earned' as const, botId: g.botId, subject: g.label, since: g.grantedAt, uses: g.uses })),
+      .map((g) => ({ id: standingId.earned(g.id), kind: 'earned' as const, botId: g.botId, subject: g.label, since: g.grantedAt, uses: g.uses, stillAsks: hardAskOfShapeKey(g.fingerprint) })),
   ];
   return out.sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''));
 }

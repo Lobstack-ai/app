@@ -96,6 +96,9 @@ describe('never earnable', () => {
     ['payments', shapeOf({ kind: 'payment', target: 'plan_123', detailJson: '{}' })],
     ['publishing', mcp('typefully', 'create_draft', { text: 'hi' }, 'a.s', { publishes: true })],
     ['deletes', shell('rm -rf build')],
+    ['sends', mcp('gmail', 'send_message', { to: 'dana@acme.com' })],
+    ['sends', mcp('slack', 'chat_postMessage', { channel: 'C1' })],
+    ['irreversible', mcp('github', 'merge_pull_request', { number: 1 })],
     ['deletes', shell('git branch -D old')],
     ['deletes', mcp('github', 'delete_branch', { name: 'x' })],
     ['deletes', shapeOf({ kind: 'write', target: 'notes/draft.md', detailJson: JSON.stringify({ args: { command: 'delete' } }) })],
@@ -124,11 +127,12 @@ describe('never earnable', () => {
     const covered = new Set(cases.map(([r]) => r));
     for (const r of NEVER_EARNABLE) expect(covered.has(r.id), r.id).toBe(true);
   });
-  it('a new recipient: not until 5 approved sends to them', () => {
+  /* Brandon, 2026-12-15: sending as you always asks, however many times it was approved. */
+  it('a send is never earned, not even after many approved sends to the same person', () => {
     const send = mcp('gmail', 'send_message', { to: 'dana@acme.com' });
     expect(actionClass(send)).toBe('message_send');
-    expect(earnable(send, 4)).toMatchObject({ ok: false, rule: 'new-recipient' });
-    expect(earnable(send, 5).ok).toBe(true);
+    expect(earnable(send, 4)).toMatchObject({ ok: false, rule: 'sends' });
+    expect(earnable(send, 500)).toMatchObject({ ok: false, rule: 'sends' });
   });
   it('earnable: a test command, a file edit, a push to a work branch, a browser click, a pinned connector write', () => {
     expect(earnable(shell('pnpm test --filter core')).ok).toBe(true);

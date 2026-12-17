@@ -17,16 +17,16 @@ const SCHEMA = {
   required: ['to'],
 };
 
-function ask(args: unknown, schema: unknown = SCHEMA): PermissionAsk {
+function ask(args: unknown, schema: unknown = SCHEMA, tool: { server: string; target: string } = { server: 'gmail', target: 'send_email' }): PermissionAsk {
   return {
     requestId: 'rq_1',
     kind: 'mcp',
     intention: 'Send an email',
-    target: 'send_email',
+    target: tool.target,
     detail: '',
     readOnly: false,
     canRememberForSession: true,
-    server: 'gmail',
+    server: tool.server,
     args,
     fingerprint: callFingerprint(args, schema),
   };
@@ -34,8 +34,11 @@ function ask(args: unknown, schema: unknown = SCHEMA): PermissionAsk {
 
 describe('a remembered connector approval', () => {
   it('does not carry to a different call of the same tool', () => {
-    const approved = ask({ to: 'alex@acme.com', body: 'hi' });
-    const other = ask({ to: 'everyone@acme.com', body: 'hi' });
+    // A tool that writes but doesn't send: sending as the person always asks
+    // (core hardAsks.ts), so a remembered yes can never be shown on send_email.
+    const issue = { server: 'linear', target: 'create_issue' };
+    const approved = ask({ to: 'alex@acme.com', body: 'hi' }, SCHEMA, issue);
+    const other = ask({ to: 'everyone@acme.com', body: 'hi' }, SCHEMA, issue);
     const remembered = new Set([ruleFor(approved)]);
 
     expect(applyApprovalPolicy('ask_on_write', approved, remembered, { unattended: false }).action).toBe(
@@ -43,6 +46,9 @@ describe('a remembered connector approval', () => {
     );
     // The whole point. Same tool, same server, one field different.
     expect(applyApprovalPolicy('ask_on_write', other, remembered, { unattended: false }).action).toBe('ask');
+    // And on send_email the very same remembered yes asks anyway.
+    const sent = ask({ to: 'alex@acme.com', body: 'hi' });
+    expect(applyApprovalPolicy('ask_on_write', sent, new Set([ruleFor(sent)]), { unattended: false })).toMatchObject({ action: 'ask', hard: 'send' });
   });
 
   it('stops matching when the server redefines the tool', () => {

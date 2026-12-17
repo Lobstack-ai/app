@@ -128,4 +128,18 @@ describe('Without asking', () => {
     await expect(async () => call('permissions.askAgain', { id: 'session:anything' })).rejects.toThrow(/Which permission/);
     await expect(async () => call('permissions.askAgain', { id: 'folder:fgr_nothere' })).rejects.toThrow(/not here/);
   });
+
+  it('an earned permission for a send stays, and says it still asks (2026-12-15)', async () => {
+    const b = bot('Scout');
+    store.grants.create({ botId: b.id, fingerprint: 'mcp:gmail:gmail.send_message#fp1', actionClass: 'message_send', label: 'Send to dana@acme.com', attendedOnly: false });
+    store.grants.create({ botId: b.id, fingerprint: 'shell:builtin:pnpm test', actionClass: 'shell', label: 'Run `pnpm test`', attendedOnly: true });
+    store.grants.create({ botId: b.id, fingerprint: 'shell:builtin:rm -rf dist', actionClass: 'delete', label: 'Run `rm -rf dist`', attendedOnly: true });
+    const list = await call('permissions.standing', {});
+    expect(Object.fromEntries(list.map((s) => [s.subject, s.stillAsks]))).toEqual({
+      'Send to dana@acme.com': 'send',
+      'Run `pnpm test`': null,
+      'Run `rm -rf dist`': 'delete',
+    });
+  });
 });
+
