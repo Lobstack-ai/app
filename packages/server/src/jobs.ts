@@ -315,7 +315,7 @@ export class JobService {
   private reviewed(job: Job, kind: 'accept' | 'reject' | 'correction', text: string): void {
     if (!this.taste) return;
     this.taste.record({ kind, botId: job.ownerBotId, jobId: job.id, text });
-    void this.taste.learn(job.ownerBotId);
+    this.taste.learnSoon(job.ownerBotId);
   }
 
   async review(jobId: Id, action: 'accept' | 'changes' | 'discard', note?: string): Promise<Job> {
