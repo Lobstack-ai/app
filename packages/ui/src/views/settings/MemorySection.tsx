@@ -1,6 +1,7 @@
 import { useActions, useAppState } from '../../state/app.js';
 import { MemoryList } from '../MemoryList.js';
 import { TastePanel } from '../../components/TastePanel.js';
+import { MemoryShareGroup } from './MemoryShare.js';
 import { Group, Row, Saved, SectionHead, useSaveOnBlur } from './ui.js';
 
 /*
@@ -12,6 +13,9 @@ import { Group, Row, Saved, SectionHead, useSaveOnBlur } from './ui.js';
  * The memory budget field is gone (app sweep, 2026-12-13): nobody could
  * reason about a number of characters. The stored value, or the default,
  * still decides how much is sent; nothing about it changed.
+ *
+ * Last, what Lobstack may learn from: "Help make Lobstack cheaper"
+ * (MemoryShare.tsx), off unless the person turns it on.
  */
 
 /** A real placeholder: shown in the empty box, never saved, never sent, never exported. */
@@ -79,6 +83,8 @@ export function MemorySection(): JSX.Element {
           <TastePanel botId={null} who="your agents" />
         </div>
       </Group>
+
+      <MemoryShareGroup />
     </>
   );
 }
