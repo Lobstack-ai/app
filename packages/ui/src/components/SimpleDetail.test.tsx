@@ -52,6 +52,15 @@ describe('Spend: one page where Runs, Spend, Performance and Budgets were four (
     expect(advanced).not.toContain('>Cache write<'); // folded shut
   });
 
+  it('ends with Plan and usage, moved in from Settings, both ways', async () => {
+    for (const simple of [true, false]) {
+      const html = await render(<Spend />, simple);
+      expect(html.match(/>Plan and usage</g)).toHaveLength(1);
+      expect(html).toContain('Manage plan');
+      expect(html.lastIndexOf('>Plan and usage<')).toBeGreaterThan(html.lastIndexOf('>Runs<'));
+    }
+  });
+
   it('old pages land on it: Runs (with its client), Performance and Background tasks', () => {
     const store = new Store();
     store.setView({ kind: 'runs', client: 'Acme' });

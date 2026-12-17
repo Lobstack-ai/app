@@ -10,7 +10,7 @@ import { RuntimeList } from './RuntimeList.js';
 import { Drawer } from './Drawer.js';
 
 /*
- * Settings › AI & Usage › Runtime and the Brain tab's Runtime
+ * Settings › Runtime and the Brain tab's Runtime
  * (docs/design/run-any-agent.md): Lobstack first and set apart, the others
  * one plain line each, a status only when it matters, and agent programs
  * never offered as models.
@@ -106,7 +106,7 @@ describe('the runtime rows', () => {
   });
 });
 
-describe('Settings › AI & Usage › Runtime', () => {
+describe('Settings › Runtime', () => {
   it('sets Lobstack apart, says in a sentence which runtime is the default and how to switch, with the others folded', () => {
     const html = mount(<RuntimeList />);
     const text = words(html);
@@ -176,6 +176,6 @@ describe('the Brain tab’s Runtime', () => {
   it('reads an agent saved the old way, with the agent program as its model, as that runtime', () => {
     const text = words(brain({ modelPolicy: { primary: 'acp:codex', light: 'gpt-5.6-luna' } }));
     expect(text).toContain('Uses Codex’s own model setting.');
-    expect(text).toContain('Sign in from Settings › What agents cost, or it asks you in the conversation.');
+    expect(text).toContain('Sign in from Settings › Runtime, or it asks you in the conversation.');
   });
 });

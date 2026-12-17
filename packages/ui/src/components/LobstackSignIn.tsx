@@ -49,7 +49,7 @@ import './signin.css';
 /**
  * `row`: Settings › General › Account -- an avatar, who, in one plain
  * sentence, and pill buttons on the right. The balance lives in the meter
- * under What agents cost.
+ * in Spend › Plan and usage.
  */
 type Variant = 'hero' | 'inline' | 'compact' | 'row';
 

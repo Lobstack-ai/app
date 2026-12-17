@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import postcss, { type ChildNode } from 'postcss';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SKIN, SKINS, isSkinId, skinById } from './registry.js';
+import { DEFAULT_SKIN, OFFERED_SKINS, SKINS, isOfferedSkin, isSkinId, skinById } from './registry.js';
 import { FALLBACK_QUERY, FALLBACK_SELECTOR, LIGHT_SELECTOR, systemThemeFallback } from './systemThemeFallback.js';
 
 /*
@@ -80,6 +80,16 @@ describe('the registry', () => {
     expect(isSkinId('Cyber Deck')).toBe(false);
   });
 
+  it('offers the default always, and leaves a hidden skin out (Cyber Deck, 2026-12-13)', () => {
+    expect(OFFERED_SKINS[0]!.id).toBe(DEFAULT_SKIN);
+    expect(skinById(DEFAULT_SKIN).hidden).toBeUndefined();
+    expect(OFFERED_SKINS.map((s) => s.id)).not.toContain('cyber-deck');
+    expect(isOfferedSkin('cyber-deck')).toBe(false);
+    expect(isOfferedSkin(DEFAULT_SKIN)).toBe(true);
+    // Hidden, not deleted: still in the registry, so the rules below still hold it.
+    expect(SKINS.map((s) => s.id)).toContain('cyber-deck');
+  });
+
   it('every skin but the default has its token block, and nothing else', () => {
     for (const skin of SKINS) {
       if (skin.id === DEFAULT_SKIN) continue;
@@ -144,22 +154,32 @@ describe('where the choice is kept', () => {
 
   it('keeps the skin on this device and paints it', async () => {
     const a = await load();
-    a.applySkin('cyber-deck');
-    expect(g.localStorage!.getItem('harness.skin')).toBe('cyber-deck');
-    expect(attrs.get('data-skin')).toBe('cyber-deck');
+    a.applySkin('lobstack');
+    expect(g.localStorage!.getItem('harness.skin')).toBe('lobstack');
+    expect(attrs.get('data-skin')).toBe('lobstack');
     const again = await (vi.resetModules(), load());
-    expect(again.readSkin()).toBe('cyber-deck');
+    expect(again.readSkin()).toBe('lobstack');
+  });
+
+  it('a device that had picked a hidden skin paints the default, and the stored choice is left alone', async () => {
+    g.localStorage!.setItem('harness.skin', 'cyber-deck');
+    const a = await load();
+    expect(a.readSkin()).toBe(DEFAULT_SKIN);
+    a.applyAppearance();
+    expect(attrs.get('data-skin')).toBe(DEFAULT_SKIN);
+    expect(g.localStorage!.getItem('harness.skin')).toBe('cyber-deck');
+    // And it cannot be picked again from code that still names it.
+    a.applySkin('cyber-deck');
+    expect(attrs.get('data-skin')).toBe(DEFAULT_SKIN);
   });
 
   it('a dark-only skin paints dark over a light choice, and keeps the choice', async () => {
     const a = await load();
     a.applyTheme('light');
     expect(attrs.get('data-theme')).toBe('light');
-    a.applySkin('cyber-deck');
-    expect(attrs.get('data-theme')).toBe('dark');
+    expect(a.effectiveTheme('light', 'cyber-deck', true)).toBe('dark');
     expect(a.readTheme()).toBe('light');
-    a.applySkin('lobstack');
-    expect(attrs.get('data-theme')).toBe('light');
+    expect(a.effectiveTheme(a.readTheme(), 'lobstack', true)).toBe('light');
   });
 
   it('an unknown or damaged stored skin falls back to the default', async () => {
