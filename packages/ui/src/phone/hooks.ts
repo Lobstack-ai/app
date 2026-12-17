@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { botReadiness, type DevicesList, type HomeOverview } from '@harness/core';
+import { botReadiness, botRuntime, type DevicesList, type HomeOverview } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { knownRepos, presenceFor, type AppState } from '../state/store.js';
+import { botById, knownRepos, presenceFor, type AppState } from '../state/store.js';
+import { workMark, workName, workspaceRuntime, type RuntimeRow } from '../lib/runtimes.js';
 
 /**
  * Data the phone screens read on arrival, through the same actions the
@@ -72,4 +73,16 @@ export function useCantWork(): number {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state.bots, state.auth, state.models, state.repos, state.reposLoaded, state.connectors, state.presence],
   );
+}
+
+/**
+ * What an agent runs on, as the phone says it beside its name: "on Lobstack",
+ * "on Claude" (lib/runtimes.ts, the same words as the desktop's Who does the
+ * work, its approvals and its receipts).
+ */
+export function runtimeOf(state: AppState, botId: string | null): { runtime: string | null; name: string; mark: RuntimeRow['mark'] } {
+  const bot = botById(state, botId);
+  const runtime = bot ? botRuntime(bot) : null;
+  const own = workspaceRuntime(state.engine, state.provider);
+  return { runtime, name: workName(runtime, state.models, own), mark: workMark(runtime, state.models, own) };
 }

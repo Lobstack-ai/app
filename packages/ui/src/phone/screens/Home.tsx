@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import type { Approval, DevicesList, HomeOverview } from '@harness/core';
+import { paymentOnCard, type Approval, type DevicesList, type HomeOverview } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
+import { AgentOnRuntime } from '../../components/WhoDoesTheWork.js';
+import { monthSoFar } from '../../components/SpendLimit.js';
 import { LobMascot } from '../../components/avatars.js';
 import { ChevronDown } from '../../components/Icon.js';
 import { groupWorking, homeHeadline } from '../../lib/homeNumbers.js';
 import { useCantWork, useDevices, useOverview } from '../hooks.js';
 import { Group, Row, SectionHeading } from '../parts.js';
 import { href, type Route } from '../router.js';
-import { asksTo, isPayment, paymentFacts, shortAgo, syncLine, waitingOrder } from '../words.js';
+import { asksTo, isPayment, limitWords, paymentFacts, shortAgo, syncLine, waitingOrder } from '../words.js';
 
 /** How many cards Needs you shows before "See all". */
 export const NEEDS_SHOWN = 3;
@@ -116,11 +118,13 @@ function NeedsCard({ approval }: { approval: Approval }): JSX.Element {
   const state = useAppState();
   const bot = botById(state, approval.botId);
   const money = paymentFacts(approval);
+  const pays = paymentOnCard(approval);
+  const limit = bot && pays ? limitWords(bot.name, bot.budgetUsd, monthSoFar(state, bot.id), pays.amountUsd) : null;
   const to: Route = isPayment(approval) ? { name: 'approval', id: approval.id } : { name: 'thread', id: approval.threadId };
   return (
     <a className="ph-card ph-card--link ph-needs" href={href(to)}>
       <span className="ph-needs__who">
-        <BotSigil id={approval.botId} name={bot?.name} size={32} />
+        <AgentOnRuntime bot={bot} botId={approval.botId} size={32} />
         <span className="ph-needs__name">{bot?.name ?? 'An agent'}</span>
         <span className="ph-needs__ask">
           {asksTo(approval)} · {shortAgo(approval.createdAt)}
@@ -128,7 +132,11 @@ function NeedsCard({ approval }: { approval: Approval }): JSX.Element {
       </span>
       <span className="ph-needs__what">{approval.intention}</span>
       {money ? (
-        <span className="ph-warn-line">Payments always ask{money.pageDiffers ? ` · the page shows ${money.pageDiffers}` : ''}</span>
+        money.pageDiffers ? (
+          <span className="ph-warn-line">Money always asks · the page shows {money.pageDiffers}</span>
+        ) : (
+          <span className="ph-quiet-line">{['Money always asks', limit].filter(Boolean).join(' · ')}</span>
+        )
       ) : (
         <span className="btn ph-needs__review">Review</span>
       )}
