@@ -265,6 +265,7 @@ export function Receipt({ t, detail, parts = [] }: { t: RunTimeline; detail: Run
   const steps = detail?.steps ?? [];
   const toolCalls = detail?.toolCalls ?? [];
   const you = state.access?.shared ? (state.access.you?.name ?? null) : null;
+  const bot = botById(state, t.botId);
   const runtimeOf = (botId: Id, s: RunDetail['steps'], route: RunDetail['run']['route'] | undefined): string | null => {
     const b = botById(state, botId);
     return runRuntime(s, b ? botRuntime(b) : null, route);
