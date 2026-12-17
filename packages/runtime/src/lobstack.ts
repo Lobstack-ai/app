@@ -131,6 +131,7 @@ import {
   planCall,
   servedOutsideLimits,
   type RouteInfo,
+  trimTrailing,
 } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
@@ -1560,7 +1561,7 @@ function forPersistence(state: SessionState): SessionState {
 
 export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentRuntime {
   const apiKey = opts.apiKey ?? process.env.LOBSTACK_API_KEY ?? '';
-  const baseUrl = (opts.baseUrl ?? process.env.LOBSTACK_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const baseUrl = trimTrailing(opts.baseUrl ?? process.env.LOBSTACK_BASE_URL ?? DEFAULT_BASE_URL, '/');
   let base: URL;
   try {
     base = new URL(baseUrl);

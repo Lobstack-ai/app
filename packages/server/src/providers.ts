@@ -68,7 +68,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { ByokVendorId, RuntimeEngine } from '@harness/core';
+import { trimEdges, trimTrailing, type ByokVendorId, type RuntimeEngine } from '@harness/core';
 
 import { BYOK_VENDOR_BASE_URL, DEFAULT_LOCAL_BASE_URL, loopbackOrigin } from '@harness/runtime';
 
@@ -205,7 +205,7 @@ export const DEFAULT_LOBSTACK_BASE_URL = 'https://www.lobstack.ai';
 const GATEWAY_PATH_SUFFIXES = ['/api/gateway/v1', '/api/gateway', '/api/v1', '/v1'];
 
 export function normaliseGatewayBaseUrl(raw: string): string {
-  const trimmed = raw.trim().replace(/\/+$/, '');
+  const trimmed = trimTrailing(raw.trim(), '/');
   if (!trimmed) return '';
 
   let url: URL;
@@ -221,7 +221,7 @@ export function normaliseGatewayBaseUrl(raw: string): string {
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return '';
   if (url.username || url.password || url.search || url.hash) return '';
 
-  let path = url.pathname.replace(/\/+$/, '');
+  let path = trimTrailing(url.pathname, '/');
   for (const suffix of GATEWAY_PATH_SUFFIXES) {
     if (path.toLowerCase().endsWith(suffix)) {
       path = path.slice(0, -suffix.length);
@@ -229,7 +229,7 @@ export function normaliseGatewayBaseUrl(raw: string): string {
     }
   }
 
-  return `${url.origin}${path}`.replace(/\/+$/, '');
+  return trimTrailing(`${url.origin}${path}`, '/');
 }
 
 /**
@@ -545,7 +545,7 @@ export function sanitise(raw: unknown): ProviderSettings {
   const byok = r.byok as Record<string, unknown> | undefined;
   if (byok) {
     if (isByokVendor(byok.vendor)) base.byok.vendor = byok.vendor;
-    if (typeof byok.baseUrl === 'string') base.byok.baseUrl = byok.baseUrl.trim().replace(/\/+$/, '');
+    if (typeof byok.baseUrl === 'string') base.byok.baseUrl = trimTrailing(byok.baseUrl.trim(), '/');
     const origins = (byok.keyOrigins ?? {}) as Record<string, unknown>;
     for (const vendor of BYOK_VENDORS) {
       const origin = originOrEmpty(origins[vendor]);
@@ -666,11 +666,8 @@ export function gatewayClientId(
   product: { displayName: string; gatewayClient?: string },
   version: string,
 ): string {
-  const slug = (product.gatewayClient?.trim() || product.displayName)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
+  // trimEdges, not /^-+|-+$/g, which is polynomial on a run of '-' (CodeQL).
+  const slug = trimEdges((product.gatewayClient?.trim() || product.displayName).toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 40);
   const v = version.trim().replace(/[^0-9A-Za-z.+-]/g, '') || '0.0.0';
   return `${slug || 'lobstack-app'}/${v}`;
 }
@@ -771,7 +768,7 @@ export function webSearchAccess(resolved: Pick<ResolvedProvider, 'engine' | 'api
   apiKey: string;
 } | null {
   if (resolved.engine !== 'lobstack' || !resolved.apiKey) return null;
-  const base = (resolved.baseUrl || DEFAULT_LOBSTACK_BASE_URL).replace(/\/+$/, '');
+  const base = trimTrailing(resolved.baseUrl || DEFAULT_LOBSTACK_BASE_URL, '/');
   return { url: `${base}/api/gateway/v1/search`, apiKey: resolved.apiKey };
 }
 

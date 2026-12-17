@@ -22,7 +22,8 @@ import { attachNotifier, buildNotifier } from './notify.js';
 import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
 import { readRuntimeFile } from './voice/runtime.js';
-import { signOutLobstack, type RpcDeps } from './rpc.js';
+import { followLocalServer, signOutLobstack, type RpcDeps } from './rpc.js';
+import { LocalModels } from './llama/index.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault, redact } from './vault.js';
 import { readLaunchSecrets, watchForShellExit } from './launchSecrets.js';
@@ -243,12 +244,21 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     // An unwritable vault must not stop the daemon; the old slot is untouched.
     log().warn('daemon', 'could not move the BYOK key to its vendor slot', { err });
   }
+  /*
+   * Local models (llama/): nothing is downloaded or started here. The port the
+   * llama-server will use is chosen now, so the local engine is built pointing
+   * at it before the server exists; `resume` starts the server below, and only
+   * when a person turned local models on.
+   */
+  const localModels = new LocalModels({ dataDir: config.dataDir, logDir: config.logDir });
+  const localUrl = await localModels.reserveUrl().catch(() => '');
   const resolved = await resolveProvider(
     providerSettings,
     vault,
     config.engineOverride,
     config.lobstackApiKey,
     config.lobstackBaseUrl,
+    localUrl,
   );
 
   // Outside agents' remembered yeses are signed with this; the engine and Settings share it (outsideAgents.ts).
@@ -822,6 +832,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     nexShare,
     outsideAgentConsents: outsideAgentConsents(config.sessionDir, consentKey),
     outsideDoor,
+    localModels,
+    ...(resolved.engine === 'local' ? { localEngineUrl: resolved.baseUrl } : {}),
+  };
+  localModels.onChange = (status) => deps.bus.emit('local.changed', status);
+  localModels.onUrlChange = () => {
+    void followLocalServer(deps).catch((err: unknown) => log().warn('local', 'could not move the local engine to the new address', { err }));
   };
 
   /*
@@ -902,6 +918,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const stopMemorySampler = startMemorySampler();
   /* A first answer whose report did not get through last time: one more try, if it is switched on. */
   void firstAnswer.maybeSend();
+  /* The local model a person turned on last time, and any server a killed daemon left running. */
+  void localModels.resume();
   account.start();
   const auth = await runtime.auth().catch(() => null);
   printBanner(
@@ -936,6 +954,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     ready = false;
     stopMemorySampler();
     log().info('daemon', `${signal} — shutting down`);
+    /*
+     * The local model server first, and waited for: before an update the
+     * installer may replace files it holds open (lesson #1, locked DLLs on
+     * Windows), and the shell gives this whole shutdown three seconds.
+     */
+    await localModels.stop().catch(() => undefined);
     await server.close();
     await outsideDoor?.close().catch(() => undefined);
     await new Promise<void>((done) => http.close(() => done()));

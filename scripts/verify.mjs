@@ -1110,6 +1110,49 @@ async function phaseShell() {
     'the command has to be registered, not just written',
   );
   /*
+   * AND THE LOCAL MODEL SERVER STOPS WITH IT (LobstackOS A2).
+   *
+   * llama-server is a third process, the daemon's child, holding its own DLLs
+   * open -- lesson #1 of the local models plan. On Windows the daemon used to
+   * be TerminateProcess'd before an update, so its shutdown never ran and its
+   * children were left to the job object. Now the shell closes the daemon's
+   * stdin first on every platform, the daemon's shutdown runs, and the first
+   * thing it does is stop llama-server and wait for it to exit. The daemon
+   * also stops the server before it replaces the server's own files, and the
+   * build it downloads is pinned and checksummed.
+   */
+  {
+    const daemonMain = readFileSync(join(ROOT, 'packages/server/src/main.ts'), 'utf8');
+    const local = readFileSync(join(ROOT, 'packages/server/src/llama/index.ts'), 'utf8');
+    const manifest = readFileSync(join(ROOT, 'packages/server/src/llama/manifest.ts'), 'utf8');
+    const shutdownAt = daemonMain.indexOf('const shutdown = async');
+    const stopAt = daemonMain.indexOf('await localModels.stop()', shutdownAt);
+    record(
+      'the update path stops llama-server: the shell closes the daemon’s stdin before stopping it',
+      /fn stop_daemon\(mut child: Child\) \{\s*drop\(child\.stdin\.take\(\)\);/.test(shell),
+      'without it a Windows update kills the daemon before its shutdown can stop llama-server',
+    );
+    record(
+      'and the daemon’s shutdown stops llama-server first, and waits for it',
+      shutdownAt > 0 && stopAt > shutdownAt && stopAt < daemonMain.indexOf('await server.close()', shutdownAt),
+      'a llama-server still running holds its DLLs open while files are replaced (lesson #1)',
+    );
+    record(
+      'and the daemon stops llama-server before it replaces its files',
+      /installRuntime\([\s\S]{0,600}await this\.stopServer\(\);[\s\S]{0,200}\(this\.opts\.install \?\? installRuntime\)/.test(local),
+      'Windows will not replace a DLL that a running server holds open',
+    );
+    const shas = [...manifest.matchAll(/sha256: '([^']*)'/g)].map((m) => m[1]);
+    record(
+      'the llama.cpp build is pinned to one release, with a checksum for every file',
+      /export const LLAMA_RELEASE_TAG = 'b\d+';/.test(manifest) &&
+        !/latest/i.test(manifest.replace(/never "latest"/g, '')) &&
+        shas.length > 0 &&
+        shas.every((h) => /^[0-9a-f]{64}$/.test(h)),
+      'an unpinned or unchecked download runs whatever the URL serves that day',
+    );
+  }
+  /*
    * AND THE LOG HAS TO SAY WHICH BUILD IT IS.
    *
    * The daemon's startup line read `version: "dev"` in every shipped build,

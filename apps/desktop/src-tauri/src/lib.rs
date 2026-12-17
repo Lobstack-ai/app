@@ -1767,14 +1767,17 @@ fn stop_daemon_now(app: &tauri::AppHandle) {
 /// shutdown path takes and shorter than a person will wait staring at a window
 /// that has already gone.
 ///
-/// On Windows there is no SIGTERM and no honest way to fake one here: the
-/// daemon is spawned without a console, so `GenerateConsoleCtrlEvent` has
-/// nothing to signal, and Node has no other out-of-band stop. The daemon is
-/// terminated abruptly there and its shutdown handler does not run. SQLite's
-/// journal makes the database recoverable; engine sessions are not closed
-/// cleanly. Fixing that properly means a shutdown message over the WebSocket
-/// the two already share, which is a protocol change, not a shell change.
+/// On Windows there is no SIGTERM, but there is the pipe: the daemon reads its
+/// stdin until end-of-file and shuts itself down when it gets there
+/// (`watchForShellExit`, main.ts). So every platform closes stdin first, and
+/// Windows then waits the same three seconds before TerminateProcess. That is
+/// what lets the daemon stop its own children before an update -- above all
+/// the local model server (llama-server), which holds its DLLs open and is not
+/// the installer's to find (lesson #1 of the local models plan). Unix gets
+/// SIGTERM as well; the daemon's shutdown runs once whichever arrives first.
 fn stop_daemon(mut child: Child) {
+    drop(child.stdin.take());
+
     #[cfg(unix)]
     {
         // SAFETY: `kill(2)` with a pid this process owns and a valid signal
@@ -1785,25 +1788,25 @@ fn stop_daemon(mut child: Child) {
         unsafe {
             libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
         }
+    }
 
-        let deadline = Instant::now() + Duration::from_secs(3);
-        loop {
-            match child.try_wait() {
-                // Exited on its own: the shutdown handler ran. Done, and
-                // already reaped by `try_wait`.
-                Ok(Some(_)) => return,
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                Ok(None) => {
-                    eprintln!("[shell] the daemon did not stop within 3s; killing it");
-                    break;
-                }
-                // We cannot tell whether it is still there. Make sure.
-                Err(err) => {
-                    eprintln!("[shell] could not wait on the daemon ({err}); killing it");
-                    break;
-                }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match child.try_wait() {
+            // Exited on its own: the shutdown handler ran. Done, and
+            // already reaped by `try_wait`.
+            Ok(Some(_)) => return,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(None) => {
+                eprintln!("[shell] the daemon did not stop within 3s; killing it");
+                break;
+            }
+            // We cannot tell whether it is still there. Make sure.
+            Err(err) => {
+                eprintln!("[shell] could not wait on the daemon ({err}); killing it");
+                break;
             }
         }
     }

@@ -223,6 +223,7 @@ import { PeopleError, type PeopleStore } from './people.js';
 import type { PhoneRelay, TelegramApprovals } from './relay/index.js';
 import { SharedHttpError, SharedOffline } from './sync/client.js';
 import { SharingError, type SharedSync } from './sync/engine.js';
+import type { LocalModels } from './llama/index.js';
 
 /**
  * Method dispatch.
@@ -273,6 +274,10 @@ export interface RpcDeps {
   logins?: LoginVault;
   /** Saved keys, cards and bank accounts (credentials.ts). Absent on a daemon without them. */
   credentials?: CredentialVault;
+  /** Local models: the llama-server the local engine runs on (llama/). Absent on a daemon without it. */
+  localModels?: LocalModels;
+  /** The address the running local engine was built with, so it is rebuilt only when that moves. */
+  localEngineUrl?: string;
   /** Human checks the bots' browsers met (humanCheck.ts): the notes unattended runs left. */
   humanChecks?: HumanCheckDesk;
   /** The integrated terminal. Absent on a daemon without it. See terminal.ts. */
@@ -2946,6 +2951,34 @@ export const handlers: HandlerMap = {
 
   'provider.get': (_p, deps) => providerView(deps),
 
+  /*
+   * Local models (llama/). The settings screen is A3; these are what it calls.
+   * Changing what runs on this computer, or downloading hundreds of megabytes
+   * to it, is the install's business: admins only. Reading is anyone's.
+   */
+  'local.status': async (_p, deps) => localModelsOf(deps).status(),
+  'local.detect': async (_p, deps) => localModelsOf(deps).detect(),
+  'local.install': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can install the local model server.');
+    const local = localModelsOf(deps);
+    await local.installRuntime(isLocalBackend(p.backend) ? p.backend : null).catch(badRequest);
+    return local.status();
+  },
+  'local.start': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can start a local model.');
+    if (typeof p.model !== 'string' || !p.model.trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Which .gguf file?');
+    const local = localModelsOf(deps);
+    const status = await local
+      .start({ model: p.model, backend: isLocalBackend(p.backend) ? p.backend : null, ...(typeof p.alias === 'string' ? { alias: p.alias } : {}) })
+      .catch(badRequest);
+    await followLocalServer(deps);
+    return status;
+  },
+  'local.stop': async (_p, deps) => {
+    requireAdmin(deps, 'Only an admin can stop the local model.');
+    return localModelsOf(deps).turnOff();
+  },
+
   'provider.set': async (p, deps) => {
     // The engine and its key belong to the install, and every person's runs
     // spend through them. On a shared server, a member is not the one to
@@ -3080,7 +3113,9 @@ export const handlers: HandlerMap = {
     // at staging stays on staging when the engine is switched here.
     const result = await swapEngine(
       deps,
-      await resolveProvider(saved, deps.vault, null, deps.config.lobstackApiKey, deps.config.lobstackBaseUrl),
+      await resolveProvider(
+        saved, deps.vault, null, deps.config.lobstackApiKey, deps.config.lobstackBaseUrl, deps.localModels?.url() ?? '',
+      ),
     );
     // A pasted or forgotten Lobstack key is a different account, or none.
     await deps.account?.keyChanged();
@@ -3613,6 +3648,34 @@ function refuseWhileBusy(deps: RpcDeps): void {
   }
 }
 
+function localModelsOf(deps: RpcDeps): LocalModels {
+  if (!deps.localModels) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This daemon does not run local models.');
+  return deps.localModels;
+}
+
+function isLocalBackend(v: unknown): v is 'cuda' | 'rocm' | 'vulkan' | 'metal' | 'cpu' {
+  return v === 'cuda' || v === 'rocm' || v === 'vulkan' || v === 'metal' || v === 'cpu';
+}
+
+function badRequest(err: unknown): never {
+  throw new ProtocolError(ErrorCodes.BAD_REQUEST, err instanceof Error ? err.message : String(err));
+}
+
+/**
+ * Point the local engine at the server Lobstack runs, when that is where it
+ * should be (no other address stored) and it is not already there. The port
+ * is reserved before the engine is built, so this rebuilds only when that
+ * port was taken and the server had to move.
+ */
+export async function followLocalServer(deps: RpcDeps): Promise<void> {
+  const url = deps.localModels?.url();
+  if (!url || deps.runtime.engine !== 'local') return;
+  const settings = readProviderSettings(deps.config.providerFile);
+  if (settings.local.baseUrl) return;
+  if (deps.localEngineUrl === url) return;
+  await swapEngine(deps, await resolveProvider(settings, deps.vault, deps.config.engineOverride, '', '', url));
+}
+
 /** Runs in flight in every workspace (see `refuseWhileBusy`). */
 function busyRuns(deps: RpcDeps): number {
   return deps.workspaces
@@ -3627,6 +3690,7 @@ function busyRuns(deps: RpcDeps): number {
  * does not change, but the key it was built with did.
  */
 async function swapEngine(deps: RpcDeps, resolved: ResolvedProvider): Promise<ProviderResult> {
+  if (resolved.engine === 'local') deps.localEngineUrl = resolved.baseUrl;
   const auth = await deps.runtime.swap(
     createRuntime(resolved.engine, {
       persistDir: deps.config.sessionDir,
