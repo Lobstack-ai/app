@@ -35,8 +35,7 @@ import { NewChannel } from './views/NewChannel.js';
 import { NewWorkspace } from './views/NewWorkspace.js';
 import { ChannelPage } from './views/ChannelPage.js';
 import { NotSignedIn, needsSignIn } from './views/NotSignedIn.js';
-import { DaemonWhy, useInShell } from './components/DaemonWhy.js';
-import { LobstackMark } from './components/LobstackMark.js';
+import { BootFailure } from './components/BootFailure.js';
 import type { ConnectionStatus } from './client/transport.js';
 import { ReportDialog, ReportHost } from './components/ReportDialog.js';
 import type { ReportContext } from '@harness/core';
@@ -117,7 +116,6 @@ function Booting({
 }): JSX.Element {
   const [slow, setSlow] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [showLogs, setShowLogs] = useState(false);
   /*
    * Fifteen seconds with no answer is not "still connecting": stop waiting,
    * say so plainly and offer Try again. It used to say "Connecting…"
@@ -126,7 +124,6 @@ function Booting({
   const [gaveUp, setGaveUp] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [report, setReport] = useState<ReportContext | null>(null);
-  const inShell = useInShell();
   const reportDialog = report ? <ReportDialog context={report} onClose={() => setReport(null)} /> : null;
 
   useEffect(() => {
@@ -156,30 +153,28 @@ function Booting({
   if (bootError && !failed) {
     return (
       <div className="app app--booting">
-        <div className="boot">
-          <LobstackMark size={48} />
-          <p className="boot__text">Lobstack is running, but it could not open your workspace.</p>
-          <pre className="boot__output">{bootError}</pre>
-          <p className="boot__detail">
-            Nothing has been deleted. Settings &rarr; Data in an earlier version, or the log file
-            below, names the files involved.
-          </p>
-          <DaemonWhy />
-          <div className="boot__actions">
-            <button type="button" className="btn" onClick={onRetry}>
-              Retry
-            </button>
-            <button
-              type="button"
-              className="btn btn--quiet"
-              onClick={() =>
-                setReport({ kind: 'daemon', what: 'The workspace would not open', message: bootError })
-              }
-            >
-              Send report
-            </button>
-          </div>
-        </div>
+        <BootFailure kind="workspace" message={bootError} url={url} onRetry={onRetry} onReport={setReport} />
+        <Toasts />
+        {reportDialog}
+      </div>
+    );
+  }
+
+  if (down) {
+    return (
+      <div className="app app--booting">
+        <BootFailure
+          kind="unreachable"
+          url={url}
+          onReport={setReport}
+          onRetry={() => {
+            setGaveUp(false);
+            setSlow(false);
+            setElapsed(0);
+            setAttempt((n) => n + 1);
+            onRetry();
+          }}
+        />
         <Toasts />
         {reportDialog}
       </div>
@@ -188,76 +183,23 @@ function Booting({
 
   return (
     <div className="app app--booting">
-      <div className={`boot${down ? '' : ' boot--wait'}`}>
-        <BootLob resting={down} />
-        {down ? (
-          <>
-            <p className="boot__stage boot__stage--down">Didn’t start</p>
-            <p className="boot__text">
-              {inShell
-                ? 'Lobstack couldn’t open your workspace. Nothing was lost. Try again, and if it happens again, the logs say why.'
-                : 'Can’t reach your workspace. Start the Lobstack background service, then try again.'}
-            </p>
-            <div className="boot__actions">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setGaveUp(false);
-                  setSlow(false);
-                  setShowLogs(false);
-                  setElapsed(0);
-                  setAttempt((n) => n + 1);
-                  onRetry();
-                }}
-              >
-                Try again
-              </button>
-              {inShell ? (
-                <button type="button" className="btn btn--quiet" aria-expanded={showLogs} onClick={() => setShowLogs((v) => !v)}>
-                  {showLogs ? 'Hide logs' : 'Open logs'}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="btn btn--quiet"
-                onClick={() =>
-                  setReport({
-                    kind: 'daemon',
-                    what: 'The workspace did not start',
-                    message: 'The window could not reach the background service.',
-                  })
-                }
-              >
-                Send report
-              </button>
-            </div>
-            {/*
-              * The error, not a path to the error: the shell has already read
-              * the daemon's output by the time this renders, so it is shown
-              * here, one press away, rather than as a file to go and find.
-              */}
-            {showLogs ? <DaemonWhy /> : null}
-          </>
-        ) : (
-          /*
-           * A calm line that moves through the real stages, not a spinner.
-           * Four seconds in, the address it is dialling is one press away:
-           * a spinner that says only "Connecting…" can't be told apart from
-           * a client dialling an address that doesn't exist.
-           */
-          <>
-            <p className="boot__stage" role="status" aria-live="polite">
-              {bootStage(status, elapsed)}
-            </p>
-            {slow ? (
-              <details className="boot__details">
-                <summary>Taking longer than usual</summary>
-                <code className="boot__path">{url}</code>
-              </details>
-            ) : null}
-          </>
-        )}
+      <div className="boot boot--wait">
+        <BootLob resting={false} />
+        {/*
+          * A calm line that moves through the real stages, not a spinner.
+          * Four seconds in, the address it is dialling is one press away:
+          * a spinner that says only "Connecting…" can't be told apart from
+          * a client dialling an address that doesn't exist.
+          */}
+        <p className="boot__stage" role="status" aria-live="polite">
+          {bootStage(status, elapsed)}
+        </p>
+        {slow ? (
+          <details className="boot__details">
+            <summary>Taking longer than usual</summary>
+            <code className="boot__path">{url}</code>
+          </details>
+        ) : null}
       </div>
       <Toasts />
       {reportDialog}
@@ -593,8 +535,8 @@ export function App(): JSX.Element {
 
   /*
    * The welcome, once, on a workspace that has never had an agent
-   * (lib/uiMode.ts). The whole window, under the title bar: Lob says hello,
-   * then a team from a template or one agent (the job picker). Before the Log In gate too -- it is about
+   * (lib/uiMode.ts). The whole window, under the title bar: one question,
+   * six jobs, and the way to a whole team. Before the Log In gate too -- it is about
    * what the app is, and asks for nothing.
    */
   if (state.welcomeDue && state.bots.length === 0) {
@@ -606,12 +548,6 @@ export function App(): JSX.Element {
             actions.finishWelcome();
             actions.setView({ kind: 'home' });
           }}
-          onStartTeam={async (templateId) => {
-            // The team's home opens with "Ask your team anything" focused (createTeam).
-            const made = await actions.createTeam(templateId);
-            if (made.ok) actions.finishWelcome();
-            return made;
-          }}
           onStartJob={async (jobId) => {
             // Its conversation opens with the first task typed in the box (startJobAgent).
             const job = starterJob(jobId);
@@ -620,9 +556,10 @@ export function App(): JSX.Element {
             if (made.ok) actions.finishWelcome();
             return made;
           }}
-          onBrowse={() => {
+          onTeams={() => {
+            // "Or set up a whole team": the team setup that already exists (views/NewChannel.tsx).
             actions.finishWelcome();
-            actions.setView({ kind: 'first_bot', browse: true });
+            actions.setView({ kind: 'new_channel' });
           }}
           onLostError={(message) => actions.store.toast('error', message)}
         />

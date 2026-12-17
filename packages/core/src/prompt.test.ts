@@ -386,8 +386,10 @@ describe('applyApprovalPolicy — connectors that move money', () => {
 
   it('asks a person on a bot set to Never ask', () => {
     expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: false, ...money }).action).toBe('ask');
-    // The same call on a connector that cannot move money is auto, as before.
-    expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: false }).action).toBe('auto_approve');
+    // A call on a connector that cannot move money, and is not final, is auto, as before.
+    expect(applyApprovalPolicy('auto', ask({ target: 'paypal.create_draft_invoice' }), new Set(), { unattended: false }).action).toBe('auto_approve');
+    // A refund can't be undone, so it asks wherever it is (hardAsks.ts).
+    expect(applyApprovalPolicy('auto', ask(), new Set(), { unattended: false })).toEqual({ action: 'ask', hard: 'irreversible' });
   });
 
   it('refuses it in a scheduled run, on every policy', () => {
@@ -401,8 +403,9 @@ describe('applyApprovalPolicy — connectors that move money', () => {
   it('asks every time: an "always allow" for this exact call is not read', () => {
     const remembered = new Set([ruleFor(ask())]);
     expect(applyApprovalPolicy('ask_on_write', ask(), remembered, { unattended: false, ...money }).action).toBe('ask');
-    // Without the flag the remembered rule still works, so nothing else changed.
-    expect(applyApprovalPolicy('ask_on_write', ask(), remembered, { unattended: false }).action).toBe('auto_approve');
+    // Without the flag a remembered rule still works for a call that is not final.
+    const draft = ask({ target: 'paypal.create_draft_invoice' });
+    expect(applyApprovalPolicy('ask_on_write', draft, new Set([ruleFor(draft)]), { unattended: false }).action).toBe('auto_approve');
   });
 
   it('leaves reads free, attended or not', () => {

@@ -88,6 +88,9 @@ import {
   earnable,
   towardAskingLess,
   folderToAllow,
+  isInsideFolder,
+  hardAskOf,
+  parseLocalFileTarget,
   countsAsFirstAnswer,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
@@ -3253,6 +3256,8 @@ export class Orchestrator {
 
     if (outcome.action === 'auto_approve') {
       record('granted', outcome.reason, outcome.grantId);
+      /* A standing yes that let it through, counted for Settings › Permissions' "used N times" (core standing.ts). */
+      this.countStandingUse(bot.id, active, ask);
       if (outcome.grantId) {
         this.store.grants.use(outcome.grantId);
         this.bus.emit('autonomy.updated', { botId: bot.id });
@@ -3347,8 +3352,9 @@ export class Orchestrator {
         // No "Always allow" on a payment: the policy would not read the rule anyway.
         // No "Always allow" on a payment or a trigger: the policy would not read the rule anyway.
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
+        // Nor a delete, a send as the person or anything that can't be undone: those always ask (core hardAsks.ts).
         canRememberForSession:
-          (outcome.action === 'ask' && outcome.taint) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -3370,6 +3376,8 @@ export class Orchestrator {
         ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
         /* Where the request came from, in one plain line for the card (core taint.ts). */
         ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
+        // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
+        ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
         ...callLink,
       }),
     });
@@ -3497,6 +3505,28 @@ export class Orchestrator {
       attached: this.attachedFolders.get(`${botId}\u0000${threadId}`) ?? [],
       allowedFor: (path) => this.store.folderGrants.covers(botId, path),
     });
+  }
+
+  /**
+   * One use of a standing yes: a read inside a folder the person allowed (not
+   * one attached to the agent), or a sign-in on "Always for this agent" (the
+   * only way a login goes ahead with somebody watching). A count, never a
+   * decision: a failure here changes nothing about the call.
+   */
+  private countStandingUse(botId: Id, active: ActiveRun, ask: PermissionAsk): void {
+    try {
+      if (ask.kind === 'files') {
+        const t = parseLocalFileTarget(ask.target);
+        const attached = this.attachedFolders.get(`${botId}\u0000${active.threadId}`) ?? [];
+        if (t && !attached.some((d) => isInsideFolder(t.path, d)) && this.store.folderGrants.use(botId, t.path)) {
+          this.bus.emit('folders.updated', { botId });
+        }
+      } else if (ask.kind === 'login' && !active.unattended) {
+        this.opts.logins?.usedAlways(loginIdFromTarget(ask.target), botId);
+      }
+    } catch (err) {
+      log().warn('orchestrator', 'could not count a use of a standing permission', { err });
+    }
   }
 
   /** A command that gets saved keys, or an action on a page a card was just filled on. */
@@ -4012,8 +4042,10 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
   let fingerprint: string | null = null;
   if (detailJson) {
     try {
-      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown; movesMoney?: unknown };
+      const parsed = JSON.parse(detailJson) as { server?: unknown; fingerprint?: unknown; movesMoney?: unknown; canRememberForSession?: unknown };
       if (parsed.movesMoney === true) return null;
+      /* Nothing the card would not offer: a delete, a send as the person, anything final (core hardAsks.ts). */
+      if (parsed.canRememberForSession === false) return null;
       if (typeof parsed.server === 'string') server = parsed.server;
       if (typeof parsed.fingerprint === 'string') fingerprint = parsed.fingerprint;
     } catch {

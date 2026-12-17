@@ -163,14 +163,32 @@ describe('applyApprovalPolicy with rules', () => {
     }
   });
 
+  /* Not a send: sending as the person always asks, whatever a rule says (hardAsks.ts). */
+  const pin = ask({ target: 'pin_item', intention: 'Pin an item' });
+
   it('allow lets a call through that the preset would have asked about', () => {
-    const out = applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: false, rules: [rule({ server: 'slack', tool: 'post_message' })] });
+    const out = applyApprovalPolicy('ask_on_write', pin, new Set(), { unattended: false, rules: [rule({ server: 'slack', tool: 'pin_item' })] });
     expect(out).toMatchObject({ action: 'auto_approve', ruleId: 'r' });
   });
 
   it('allow holds with nobody watching, like Never ask does', () => {
-    const out = applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: true, rules: [rule({ server: 'slack' })] });
+    const out = applyApprovalPolicy('ask_on_write', pin, new Set(), { unattended: true, rules: [rule({ server: 'slack' })] });
     expect(out.action).toBe('auto_approve');
+  });
+
+  /* Brandon, 2026-12-15: deleting, sending as you and anything that can't be undone always ask. */
+  it.each([
+    ['a send', ask(), 'send'],
+    ['a delete', ask({ target: 'delete_message' }), 'delete'],
+    ['an irreversible call', ask({ target: 'pin_item', irreversible: true }), 'irreversible'],
+    ['a shell rm', ask({ kind: 'shell', server: null, target: 'rm -rf build' }), 'delete'],
+    ['an outside agent’s file delete', ask({ kind: 'write', server: 'acp:codex', target: 'notes.md', args: { delete: true } }), 'delete'],
+  ] as const)('an Allow rule cannot let %s through', (_l, a, hard) => {
+    expect(applyApprovalPolicy('ask_on_write', a, new Set(), { unattended: false, rules: [ALLOW_ALL] })).toEqual({ action: 'ask', hard });
+    // Nor "Never ask", "Approve and remember" or an earned permission.
+    expect(applyApprovalPolicy('auto', a, new Set([ruleFor(a)]), { unattended: false, earned: { id: 'g', attendedOnly: false } })).toEqual({ action: 'ask', hard });
+    // With nobody watching: held for a person, or refused where it always was (a command). Never a yes.
+    expect(applyApprovalPolicy('auto', a, new Set(), { unattended: true, rules: [ALLOW_ALL] }).action).not.toBe('auto_approve');
   });
 
   it('a rule that does not match leaves the preset to decide', () => {
@@ -225,7 +243,7 @@ describe('applyApprovalPolicy with rules', () => {
     it('a deny earlier in the list beats an allow later; an allow earlier beats a later deny', () => {
       const out1 = applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: false, rules: [...deny, ALLOW_ALL] });
       expect(out1.action).toBe('auto_deny');
-      const out2 = applyApprovalPolicy('ask_on_write', ask(), new Set(), { unattended: false, rules: [ALLOW_ALL, ...deny] });
+      const out2 = applyApprovalPolicy('ask_on_write', ask({ target: 'pin_item' }), new Set(), { unattended: false, rules: [ALLOW_ALL, ...deny] });
       expect(out2.action).toBe('auto_approve');
     });
   });

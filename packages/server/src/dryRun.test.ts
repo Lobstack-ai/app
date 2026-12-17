@@ -538,15 +538,16 @@ describe('every acting path stops at the gate', () => {
 
   it('BREAK-TEST: outside a dry run the same script runs everything it is approved for', async () => {
     const s = scriptedRuntime([
-      { server: 'gmail', tool: 'send_message', ask: { kind: 'mcp', server: 'gmail', target: 'gmail.send_message' } },
+      // Not a send: a send always asks, "Never ask" or not (core hardAsks.ts).
+      { server: 'linear', tool: 'create_issue', ask: { kind: 'mcp', server: 'linear', target: 'linear.create_issue' } },
     ]);
     w = await world(s.runtime);
     const { botId, threadId } = threadFor(w, 'Ops');
     w.store.bots.update(botId, { approvalPolicy: 'auto' });
     const { runId } = await w.orchestrator.startRun({ threadId, botId, prompt: 'go' });
     await w.orchestrator.waitFor(runId);
-    expect(s.ran).toEqual(['send_message']);
-    expect(call(w, runId, 'send_message')!.simulated).toBe(false);
+    expect(s.ran).toEqual(['create_issue']);
+    expect(call(w, runId, 'create_issue')!.simulated).toBe(false);
   });
 });
 

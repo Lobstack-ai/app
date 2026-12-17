@@ -20,6 +20,8 @@ export interface FolderGrant {
   /** The folder, symlinks resolved. */
   path: string;
   createdAt: string;
+  /** Reads that went ahead because of it (migration 62). */
+  uses?: number;
 }
 
 export type LocalFileTargetKind = 'file' | 'folder';

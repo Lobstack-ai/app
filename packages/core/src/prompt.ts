@@ -16,6 +16,7 @@
 import type { ApprovalPolicy, AuthorKind, Bot, RunStatus, Skill, Workspace } from './domain.js';
 import type { PermissionAsk } from './runtime.js';
 import { TOOL_OUTPUT_GUIDANCE } from './injection.js';
+import { hardAskOf, type HardAsk } from './hardAsks.js';
 import { deliveryKinds, deliverySection } from './delivery.js';
 import { restrictionSection, toolsSection, type Restriction } from './toolFamilies.js';
 import { capabilitySummary, type CapabilityState } from './capabilities.js';
@@ -738,7 +739,8 @@ export type PolicyOutcome =
   | { action: 'auto_approve'; reason: string; grantId?: string; ruleId?: string }
   /** `ruleId`: an approval rule said to ask, so "allow for this session" would not be read and is not offered. */
   /** `taint`: the run read outside content first (taint.ts); the card says so in this one line. */
-  | { action: 'ask'; ruleId?: string; taint?: string }
+  /** `hard`: one of the three things that always ask (hardAsks.ts); nothing could have let it through. */
+  | { action: 'ask'; ruleId?: string; taint?: string; hard?: HardAsk }
   | { action: 'auto_deny'; reason: string; ruleId?: string };
 
 /** The MCP server name of every bot's built-in web tools (server/connectors/manager.ts). */
@@ -779,7 +781,25 @@ export function applyApprovalPolicy(
   policy: ApprovalPolicy,
   ask: PermissionAsk,
   remembered: ReadonlySet<string>,
-  opts: {
+  opts: PolicyOptions,
+): PolicyOutcome {
+  /*
+   * LAST, OVER EVERY YES BELOW: DELETING, SENDING AS THE PERSON AND ANYTHING
+   * THAT CAN'T BE UNDONE ALWAYS ASK (hardAsks.ts; Brandon, 2026-12-15).
+   * "Never ask", an Allow rule, "Approve and remember", an earned permission
+   * and a folder or login grant all approve inside `basePolicy`; none of them
+   * survives this. A refusal stays a refusal. With nobody watching it is
+   * held for the person, as taint.ts holds a tainted send: an ordinary card
+   * in Approvals with the run waiting on it, never a silent yes and never a
+   * refusal that breaks every routine that drafts and then sends.
+   */
+  const out = basePolicy(policy, ask, remembered, opts);
+  if (out.action !== 'auto_approve') return out;
+  const hard = hardAskOf(ask, { publishes: opts.publishes === true });
+  return hard ? { action: 'ask', hard } : out;
+}
+
+export interface PolicyOptions {
     unattended: boolean;
     /**
      * The call is on a connector that can move money (catalog `money: true`:
@@ -824,8 +844,9 @@ export function applyApprovalPolicy(
      * place never read. Absent or null: refused.
      */
     files?: { allowed: boolean; refused?: string | null } | null;
-  },
-): PolicyOutcome {
+}
+
+function basePolicy(policy: ApprovalPolicy, ask: PermissionAsk, remembered: ReadonlySet<string>, opts: PolicyOptions): PolicyOutcome {
   /*
    * A TOOL THAT IS TURNED OFF IS NOT THERE. The daemon leaves it out of the
    * run's toolset; this is the second lock, for an engine that was handed the

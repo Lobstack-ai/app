@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DEFAULT_MEMORY_BUDGET_CHARS, DEFAULT_MODEL_POLICY, nowIso } from '@harness/core';
+import { checkoutDetailText, checkoutTarget, DEFAULT_MEMORY_BUDGET_CHARS, DEFAULT_MODEL_POLICY, nowIso } from '@harness/core';
 import { applyPragmas, currentVersion, migrate, MIGRATIONS } from './schema.js';
 import { makeBotRepo } from './repos/bots.js';
 import { toBot, toChannel, toRoutine } from './rows.js';
@@ -483,6 +483,85 @@ describe('presence', () => {
     // Archived bots drop out of the rail entirely.
     store.bots.archive(bot.id);
     expect(store.presence()).toHaveLength(0);
+    store.close();
+  });
+});
+
+describe('presence: money paid counts against the limit', () => {
+  it('adds a checkout fill a person said yes to, and pauses at the limit', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id, bot.name);
+    const card = store.approvals.create({
+      initiator: 'person',
+      runId: run.id,
+      threadId: thread.id,
+      botId: bot.id,
+      requestId: 'req-pay',
+      kind: 'payment',
+      intention: 'Pay the AWS invoice',
+      target: checkoutTarget('card', 'crd_1'),
+      detail: checkoutDetailText({ merchant: 'aws.amazon.com', page: 'https://aws.amazon.com/pay', platform: null, statedAmount: '$412.00', pageAmount: '$412.00', method: 'Visa ending 4242', needsCvc: false }),
+      detailJson: null,
+    });
+    expect(store.presence()[0]?.paidMtdUsd).toBe(0);
+    store.approvals.decide(card.id, 'granted', 'person', null, 'Ana', null);
+    expect(store.presence()[0]?.paidMtdUsd).toBeCloseTo(412, 6);
+    expect(store.presence()[0]?.spendMtdUsd).toBe(0);
+    store.bots.update(bot.id, { budgetUsd: 400 });
+    expect(store.presence()[0]?.budgetPaused).toBe(true);
+    store.close();
+  });
+
+  it('a card turned down pays nothing', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const { thread, run } = startRun(store, bot.id, bot.name);
+    const card = store.approvals.create({
+      initiator: 'person',
+      runId: run.id,
+      threadId: thread.id,
+      botId: bot.id,
+      requestId: 'req-pay-no',
+      kind: 'payment',
+      intention: 'Pay',
+      target: checkoutTarget('card', 'crd_1'),
+      detail: checkoutDetailText({ merchant: 'x.example', page: 'https://x.example/pay', platform: null, statedAmount: '$9.00', pageAmount: null, method: 'Visa ending 4242', needsCvc: false }),
+      detailJson: null,
+    });
+    store.approvals.decide(card.id, 'denied', 'person', null, 'Ana', null);
+    expect(store.presence()[0]?.paidMtdUsd).toBe(0);
+    store.close();
+  });
+});
+
+describe('standing yeses: folder uses and putting one back', () => {
+  it('counts a read against the closest folder, and restores one as it was', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const wide = store.folderGrants.allow(bot.id, '/Users/ana/Desktop');
+    const narrow = store.folderGrants.allow(bot.id, '/Users/ana/Desktop/Q3');
+    expect(store.folderGrants.use(bot.id, '/Users/ana/Desktop/Q3/plan.docx')?.id).toBe(narrow.id);
+    expect(store.folderGrants.use(bot.id, '/Users/ana/Desktop/notes.txt')?.id).toBe(wide.id);
+    expect(store.folderGrants.use(bot.id, '/Users/ana/Documents/x')).toBeUndefined();
+    const before = store.folderGrants.list(bot.id).find((g) => g.id === narrow.id)!;
+    expect(before.uses).toBe(1);
+    store.folderGrants.revoke(narrow.id);
+    const back = store.folderGrants.restore(before);
+    expect(back).toEqual(before);
+    store.close();
+  });
+
+  it('puts back an earned permission only after a person took it back', () => {
+    const store = freshStore();
+    const bot = makeBot(store);
+    const g = store.grants.create({ botId: bot.id, fingerprint: 'shell:builtin:pnpm test', actionClass: 'other', label: 'Run `pnpm test`', attendedOnly: true });
+    store.grants.revoke(g.id, 'failed');
+    expect(store.grants.unrevoke(g.id)).toBeUndefined();
+    const h = store.grants.create({ botId: bot.id, fingerprint: 'shell:builtin:pnpm lint', actionClass: 'other', label: 'Run `pnpm lint`', attendedOnly: true });
+    store.grants.use(h.id);
+    store.grants.revoke(h.id, 'revoked');
+    expect(store.grants.unrevoke(h.id)).toMatchObject({ id: h.id, revokedAt: null, uses: 1 });
     store.close();
   });
 });
