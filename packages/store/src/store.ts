@@ -9,6 +9,8 @@
 import Database from 'better-sqlite3';
 import {
   toMicros,
+  COUNTED_STATUSES,
+  paymentOnCard,
   newId,
   nowIso,
   perf,
@@ -226,6 +228,24 @@ export function openStore(opts: OpenStoreOptions): Store {
   const latestRunStatus = db.prepare(
     'SELECT status FROM run WHERE bot_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1',
   );
+  /* Money paid this month (core spendLimit.ts): wallet payments that went out, and checkout fills a person said yes to. */
+  const walletPaidSince = db.prepare(
+    `SELECT bot_id AS botId, SUM(amount_usd) AS usd FROM chain_payment
+      WHERE created_at >= ? AND status IN (${COUNTED_STATUSES.map(() => '?').join(', ')}) GROUP BY bot_id`,
+  );
+  const checkoutsSince = db.prepare(
+    "SELECT bot_id AS botId, kind, target, detail FROM approval WHERE kind = 'payment' AND state = 'granted' AND target LIKE 'checkout:%' AND decided_at >= ?",
+  );
+  function paidByBot(since: string): Map<Id, number> {
+    const paid = new Map<Id, number>();
+    const add = (botId: Id, usd: number): void => void paid.set(botId, (toMicros(paid.get(botId) ?? 0) + toMicros(usd)) / 1_000_000);
+    for (const r of walletPaidSince.all(since, ...COUNTED_STATUSES) as Array<{ botId: Id; usd: number | null }>) add(r.botId, Number(r.usd ?? 0));
+    for (const r of checkoutsSince.all(since) as Array<{ botId: Id; kind: 'payment'; target: string; detail: string }>) {
+      const p = paymentOnCard(r);
+      if (p) add(r.botId, p.amountUsd);
+    }
+    return paid;
+  }
 
   function presence(): BotPresence[] {
     const since = monthStartIso();
@@ -235,6 +255,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     const side = usage.since(since).sideByBot;
     const spend = new Map(runs.spendByBot(since).map((r) => [r.botId, r.usd] as const));
     for (const [botId, usd] of side) spend.set(botId, (toMicros(spend.get(botId) ?? 0) + toMicros(usd)) / 1_000_000);
+    const paid = paidByBot(since);
 
     const running = new Map<Id, number>();
     const active = new Map<Id, number>();
@@ -246,6 +267,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     return bots.list().map((bot) => {
       const pendingApprovals = pending.get(bot.id) ?? 0;
       const spendMtdUsd = spend.get(bot.id) ?? 0;
+      const paidMtdUsd = paid.get(bot.id) ?? 0;
       const last = latestRunStatus.get(bot.id) as { status: string } | undefined;
 
       // Ordered by what the human needs to see first: a question beats work in
@@ -266,7 +288,9 @@ export function openStore(opts: OpenStoreOptions): Store {
         pendingApprovals,
         activeRuns: active.get(bot.id) ?? 0,
         spendMtdUsd,
-        budgetPaused: bot.budgetUsd > 0 && spendMtdUsd >= bot.budgetUsd,
+        paidMtdUsd,
+        /* One limit for both: what its work cost and what it paid (core spendLimit.ts). */
+        budgetPaused: bot.budgetUsd > 0 && spendMtdUsd + paidMtdUsd >= bot.budgetUsd,
       };
     });
   }

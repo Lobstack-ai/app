@@ -20,7 +20,9 @@ import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_
 import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
-import { seedReceipts } from './fixtures/receipts.js';
+import { flyInvoiceRequested, seedFlyInvoice } from './fixtures/flyInvoice.js';
+import { budgetArtifacts, seedConversationDesign, seedPaidReceipt, seedReceipts } from './fixtures/receipts.js';
+import { nexShareFixture, nexShareView } from './fixtures/nexShare.js';
 import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
@@ -118,6 +120,9 @@ import {
   localDay,
   type BotScoreDay,
   type RunOutcome,
+  standingId,
+  hardAskOfShapeKey,
+  type StandingGrant,
 } from '@harness/core';
 import { attachmentBytes, primeAttachmentBytes } from '../lib/attachmentUrl.js';
 import { VENDORS } from '../lib/provider.js';
@@ -327,7 +332,7 @@ const bots: Bot[] = [
       { id: 'rule_fx_files', kind: 'write', server: null, tool: null, when: { path: { prefix: 'reports', outside: true } }, decision: 'deny' },
     ],
     toolsOff: ['stripe-hosted/create_payment_link'],
-    budgetUsd: 15,
+    budgetUsd: fixtureLedgerBudget(),
     repoId: null,
     billTo: null,
     // Made from the Ledger template, so it wears the eyeshade (core LOB_JOBS).
@@ -337,6 +342,35 @@ const bots: Bot[] = [
     updatedAt: iso(9 * DAY),
   },
 ];
+
+/*
+ * `?agents=outside`: three agents that run on outside agent programs -- Claude
+ * Code, Codex and Hermes, on the person's own plans -- for the phone's
+ * Agents screen (its "Outside agents" list) and its screenshots.
+ */
+if (new URLSearchParams(globalThis.location?.search ?? '').get('agents') === 'outside') {
+  const base = bots[0]!;
+  const outside = (id: string, name: string, runtime: string, role: string): Bot => ({
+    ...base,
+    id,
+    name,
+    role,
+    systemPrompt: '',
+    profileMd: '',
+    runtime,
+    connectorIds: [],
+    skillIds: [],
+    budgetUsd: 0,
+    repoId: null,
+    createdAt: iso(5 * DAY),
+    updatedAt: iso(5 * DAY),
+  });
+  bots.push(
+    outside('bot_out_claude', 'Claude Code', 'acp:claude-code', 'Anthropic’s coding agent'),
+    outside('bot_out_codex', 'Codex', 'acp:codex', 'OpenAI’s coding agent'),
+    outside('bot_out_hermes', 'Hermes', 'acp:hermes', 'Nous Research’s open agent'),
+  );
+}
 
 /**
  * #ops's shared brief (agent channels, step 3): what the person pinned, what
@@ -3245,7 +3279,10 @@ const presence: BotPresence[] = [
     state: 'idle',
     pendingApprovals: 0,
     activeRuns: 0,
-    spendMtdUsd: 0.94,
+    /* `?pay=flyio` empties Ledger's month, so the Fly.io card reads "$240 of $500 after this" (fixtures/flyInvoice.ts). */
+    spendMtdUsd: flyInvoiceRequested() ? 0 : 0.94,
+    /* The AWS invoice it paid this month (fixtures/receipts.ts `seedPaidReceipt`). */
+    paidMtdUsd: flyInvoiceRequested() ? 0 : 412,
     budgetPaused: false,
   },
 ];
@@ -3493,6 +3530,14 @@ export class FixtureTransport implements Transport {
       const { channel } = this.#createTeam({ templateId: scene.templateId } as MethodParams['team.create']);
       this.#scene = { scene, channelId: channel.id, played: false };
     }
+    /* `?boot=down`: the background service never answers (the boot screen's failure, for screenshots). */
+    if (bootParam() === 'down') {
+      setTimeout(() => {
+        this.#status = 'failed';
+        for (const h of this.#statusHandlers) h('failed');
+      }, 0);
+      return;
+    }
     setTimeout(() => {
       this.#status = 'open';
       for (const h of this.#statusHandlers) h('open');
@@ -3635,6 +3680,7 @@ export class FixtureTransport implements Transport {
     const out = ((): unknown => {
       switch (method) {
         case 'system.bootstrap':
+          if (bootParam() === 'workspace') throw new RequestError('INTERNAL', 'The workspace database could not be opened: it is in use by another copy of Lobstack.');
           return this.#bootstrap();
         case 'system.auth':
           return auth;
@@ -4174,6 +4220,34 @@ export class FixtureTransport implements Transport {
           this.#emit('folders.updated', { botId: g!.botId });
           return g;
         }
+        case 'permissions.standing':
+          return fixtureStanding();
+        case 'permissions.askAgain': {
+          const id = String(p['id']);
+          const removed = fixtureStanding().find((g) => g.id === id);
+          if (!removed) throw new RequestError('NOT_FOUND', 'That permission is not here any more.');
+          const undo = `undo_${id}`;
+          if (removed.kind === 'folder') {
+            const i = fixtureFolderGrants.findIndex((g) => standingId.folder(g.id) === id);
+            const [g] = fixtureFolderGrants.splice(i, 1);
+            fixtureUndos.set(undo, () => fixtureFolderGrants.splice(i, 0, g!));
+            this.#emit('folders.updated', { botId: removed.botId });
+          } else {
+            const g = fixtureGrants.find((x) => standingId.earned(x.id) === id)!;
+            Object.assign(g, { revokedAt: new Date().toISOString(), revokedReason: 'revoked' });
+            fixtureUndos.set(undo, () => Object.assign(g, { revokedAt: null, revokedReason: null }));
+            this.#emit('autonomy.updated', { botId: g.botId });
+          }
+          return { removed, undo };
+        }
+        case 'permissions.undoAskAgain': {
+          const undo = String(p['undo']);
+          const put = fixtureUndos.get(undo);
+          if (!put) throw new RequestError('NOT_FOUND', 'It is too late to undo that.');
+          fixtureUndos.delete(undo);
+          put();
+          return fixtureStanding().find((g) => `undo_${g.id}` === undo)!;
+        }
         case 'outsideAccess.get':
           return fixtureOutsideAccess(String(p['botId']));
         case 'outsideAccess.create': {
@@ -4441,6 +4515,18 @@ export class FixtureTransport implements Transport {
           }
           return fixtureFirstAnswer();
         }
+        /* Help make Lobstack cheaper (Settings › Memory). `?nexShare=on` starts it on, with rows shared. */
+        case 'nexShare.get':
+          return nexShareView(fixtureNexShare, Boolean(providerState.lobstack.key));
+        case 'nexShare.set':
+          fixtureNexShare.on = (params as MethodParams['nexShare.set']).on;
+          if (!fixtureNexShare.on) fixtureNexShare.waiting = 0;
+          return nexShareView(fixtureNexShare, Boolean(providerState.lobstack.key));
+        case 'nexShare.delete':
+          fixtureNexShare.on = false;
+          fixtureNexShare.waiting = 0;
+          fixtureNexShare.shared = [];
+          return { ...nexShareView(fixtureNexShare, Boolean(providerState.lobstack.key)), deleted: true };
         case 'provider.signOut':
           providerState.lobstack.key = '';
           providerState.lobstack.orgName = '';
@@ -7014,6 +7100,10 @@ DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
 /* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
 seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 seedReceipts({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+seedConversationDesign({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+DEMO_ARTIFACTS.push(...budgetArtifacts(iso));
+seedPaidReceipt({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+if (flyInvoiceRequested()) seedFlyInvoice({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 approvals.forEach(asTheDaemonDecides);
 
 /*
@@ -7098,6 +7188,8 @@ if (new URLSearchParams(globalThis.location?.search ?? '').get('perms') === 'man
  * `&shared=1` starts with the switch on and the number sent.
  */
 const FIRST_INSTALLED = new Date(Date.now() - 60 * 60_000).toISOString();
+const fixtureNexShare = nexShareFixture();
+
 const firstAnswerShare = {
   on: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
   asked: new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1',
@@ -7432,6 +7524,38 @@ let fixtureChanges: NonNullable<MethodResults['repo.changes']> = {
   diff: FASTIFY_DIFF,
   truncated: false,
 };
+
+/** What "Ask again" took, by its Undo token, in the fixtures. */
+const fixtureUndos = new Map<string, () => void>();
+
+/** Every standing yes in the fixtures, as the daemon lists them (server rpcPermissions.ts). */
+function fixtureStanding(): StandingGrant[] {
+  const now = Date.now();
+  const out: StandingGrant[] = [
+    ...fixtureFolderGrants.map((g) => ({ id: standingId.folder(g.id), kind: 'folder' as const, botId: g.botId, subject: g.path, since: g.createdAt, uses: g.uses ?? 2 })),
+    ...fixtureGrants
+      .filter((g) => g.revokedAt === null && (g.expiresAt === null || Date.parse(g.expiresAt) > now))
+      .map((g) => ({ id: standingId.earned(g.id), kind: 'earned' as const, botId: g.botId, subject: g.label, since: g.grantedAt, uses: g.uses, stillAsks: hardAskOfShapeKey(g.fingerprint) })),
+  ];
+  return out.sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''));
+}
+
+/**
+ * `?spend=room` or `?spend=near`: Ledger's monthly limit set so its card for
+ * a $52.40 checkout, on top of the $412 it paid this month, sits well under
+ * it, or past 90% (core spendLimit.ts). `?pay=flyio` sets it to $500 for the
+ * Fly.io invoice (fixtures/flyInvoice.ts).
+ */
+function fixtureLedgerBudget(): number {
+  if (flyInvoiceRequested()) return 500;
+  const v = new URLSearchParams(globalThis.location?.search ?? '').get('spend');
+  return v === 'room' ? 1000 : v === 'near' ? 480 : 15;
+}
+
+/** `?boot=down` or `?boot=workspace`: a start that fails, for the boot screen's fixtures. */
+function bootParam(): string | null {
+  return new URLSearchParams(globalThis.location?.search ?? '').get('boot');
+}
 
 /** True when the URL asks for the in-memory daemon. */
 export function fixturesRequested(search = globalThis.location?.search ?? ''): boolean {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   applyApprovalPolicy,
+  hardAskOf,
   ledgerCsv,
   parseCsv,
   toMicros,
@@ -418,7 +419,8 @@ describe('table tools and their approvals', () => {
       // unless the bot was set to run without approvals. The existing rules.
       expect(applyApprovalPolicy('ask_on_write', ask, new Set(), { unattended: false }).action).toBe('ask');
       expect(applyApprovalPolicy('ask_on_write', ask, new Set(), { unattended: true }).action).toBe('auto_deny');
-      expect(applyApprovalPolicy('auto', ask, new Set(), { unattended: true }).action).toBe('auto_approve');
+      // Deleting rows always asks, "Never ask" or not, and is held for a person with nobody watching (core hardAsks.ts).
+      expect(applyApprovalPolicy('auto', ask, new Set(), { unattended: true }).action).toBe(hardAskOf(ask) ? 'ask' : 'auto_approve');
     }
     // Changing what a table IS asks every time: on "Never ask", past an
     // earlier "always allow", and never with nobody watching.

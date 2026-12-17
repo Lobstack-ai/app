@@ -10,6 +10,8 @@ import { useReveal } from '../lib/useReveal.js';
 import { composeRevealed, splitRevealed } from '../lib/streamReveal.js';
 import { attachmentHref, downloadArtifact, loadAttachmentUrl, printDocument, saveBytesAs } from '../lib/attachmentUrl.js';
 import { Page, Paperclip, ThumbDown, ThumbUp } from './Icon.js';
+import { ReplySteps } from './RunCard.js';
+import { fileKind, KindGlyph, kindWord } from '../views/libraryKinds.js';
 import { BotSigil } from './Sigil.js';
 import { lobForRun } from '../lib/liveRuns.js';
 import { ThinkingBlock, reasoningSteps } from './ThinkingBlock.js';
@@ -186,7 +188,7 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           or failed. Done, there is no dot, so a thread read later is a row
           of quiet faces.
         */}
-        {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={24} state={lobForRun(run)} />}
+        {human ? null : <BotSigil id={bot?.id} name={bot?.name} size={28} state={lobForRun(run)} />}
         <span className="msg__author">{human ? 'You' : (bot?.name ?? 'Agent')}</span>
         {handoff ? <span className="chip">via {handoff.name}</span> : null}
         {/*
@@ -231,6 +233,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
           </button>
         ) : null}
       </header>
+      {/* What it did, folded into one line above what it says; the live list while it works (RunCard.tsx). */}
+      {run ? <ReplySteps run={run} /> : null}
       {hasAttachments ? <AttachmentStrip attachments={attachments} onView={setViewing} /> : null}
       {message.jobId && !human ? (
         <JobCard jobId={message.jobId} />
@@ -246,7 +250,8 @@ export function MessageRow({ id }: { id: Id }): JSX.Element | null {
             dangerouslySetInnerHTML={{ __html: html }}
           />
           ) : null
-        ) : hasAttachments ? null : (
+        ) : hasAttachments || writing ? null : (
+          /* Before there is a run; once there is one, its steps say it is working (ReplySteps). */
           <p className="msg__thinking">
             <span className="dots">
               <i />
@@ -547,17 +552,30 @@ function ArtifactStrip({
   );
 }
 
+/**
+ * A file the agent made, as a card (the conversation design, approved
+ * 2026-12-15): what kind of file it is, its name, and Open. The whole card is
+ * the one button, named for what it opens.
+ */
 function ArtifactChip({ artifact: a, onClick }: { artifact: Artifact; onClick: () => void }): JSX.Element {
+  const kind = fileKind(a);
+  const name = a.title || a.name;
   return (
-    <button type="button" className="msg-art" title={a.title || `Open ${a.name}`} onClick={onClick}>
+    <button type="button" className="msg-art" title={a.name} aria-label={`Open ${name}`} onClick={onClick}>
       <span className="msg-art__glyph" aria-hidden="true">
-        <Page size={15} />
+        <KindGlyph kind={kind} size={20} />
       </span>
       <span className="msg-art__text">
-        <span className="msg-art__name">{a.name}</span>
-        {a.title ? <span className="msg-art__title">{a.title}</span> : null}
+        <span className="msg-art__name">{name}</span>
+        {/* The file's own name, for search and for the viewer's tests; the label above already says it aloud. */}
+        {a.title && a.title !== a.name ? <span className="sr-only">{a.name}</span> : null}
+        <span className="msg-art__title">
+          {kindWord(kind)} · {formatBytes(a.bytes)}
+        </span>
       </span>
-      <span className="msg-art__size">{formatBytes(a.bytes)}</span>
+      <span className="msg-art__open" aria-hidden="true">
+        Open
+      </span>
     </button>
   );
 }

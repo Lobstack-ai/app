@@ -1,14 +1,19 @@
 import { useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
-import { BotSigil } from '../../components/Sigil.js';
+import { AgentOnRuntime } from '../../components/WhoDoesTheWork.js';
 import { ChevronRight } from '../../components/Icon.js';
+import { runtimeOf } from '../hooks.js';
 import { Group, Row, TitleHeader } from '../parts.js';
 import { decidedLine, decidedToday, kindWord, outcome, paymentFacts, shortAgo, waitingOrder } from '../words.js';
 
 /**
- * Approvals: what is waiting, and what was decided today. The same two lists
- * the desktop's inbox reads (`approval.list`, `approval.history`), through
- * the same `refreshApprovals`.
+ * Approvals: what is waiting, and the receipts of what was decided today.
+ * The same two lists the desktop's inbox reads (`approval.list`,
+ * `approval.history`), through the same `refreshApprovals`.
+ *
+ * Each agent wears the mark of what it runs on (Lobstack, Claude, Codex...),
+ * and its row says so: "Ledger · on Lobstack · money · 3 hrs". A decided row
+ * opens that run's receipt.
  */
 export function ApprovalsScreen(): JSX.Element {
   const state = useAppState();
@@ -32,9 +37,9 @@ export function ApprovalsScreen(): JSX.Element {
               return (
                 <Row
                   key={a.id}
-                  lead={<BotSigil id={a.botId} name={bot?.name} size={40} />}
+                  lead={<AgentOnRuntime bot={bot} botId={a.botId} size={40} />}
                   title={money ? `Pay ${money.amount} to ${money.to}` : a.intention}
-                  sub={`${bot?.name ?? 'An agent'} · ${kindWord(a)} · ${shortAgo(a.createdAt)}`}
+                  sub={`${bot?.name ?? 'An agent'} · on ${runtimeOf(state, a.botId).name} · ${kindWord(a)} · ${shortAgo(a.createdAt)}`}
                   trail={<ChevronRight size={16} />}
                   to={{ name: 'approval', id: a.id }}
                 />
@@ -46,21 +51,23 @@ export function ApprovalsScreen(): JSX.Element {
 
       <section className="ph-stack" aria-labelledby="decided">
         <h2 className="ph-section ph-section--quiet" id="decided">
-          Decided today
+          Receipts · today
         </h2>
         {decided.length === 0 ? (
           <p className="ph-empty">Nothing decided yet today.</p>
         ) : (
-          <Group label="Decided today">
+          <Group label="Receipts today">
             {decided.map((a) => {
               const bot = botById(state, a.botId);
+              const said = outcome(a);
               return (
                 <Row
                   key={a.id}
-                  lead={<BotSigil id={a.botId} name={bot?.name} size={32} />}
+                  lead={<AgentOnRuntime bot={bot} botId={a.botId} size={32} />}
                   title={a.intention}
-                  sub={`${bot?.name ?? 'An agent'} · ${decidedLine(a)}`}
-                  trail={<span className="ph-outcome">{outcome(a)}</span>}
+                  sub={decidedLine(a)}
+                  trail={<span className={`ph-outcome${said === 'Approved' ? ' is-yes' : ''}`}>{said}</span>}
+                  to={{ name: 'receipt', id: a.runId }}
                 />
               );
             })}

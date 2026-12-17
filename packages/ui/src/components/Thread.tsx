@@ -10,7 +10,7 @@ import { MessageRow } from './MessageRow.js';
 import { RunCard } from './RunCard.js';
 import { ChannelTeamBar } from './ChannelTeam.js';
 import { BotSigil } from './Sigil.js';
-import { BotIntro } from './Readiness.js';
+import { BotIntro, BotStarters } from './Readiness.js';
 import { ChatIntro } from './ChatIntro.js';
 import { useIntro } from '../lib/chatIntro.js';
 import { Bookmark, Bot, Branch, Folder, Spark } from './Icon.js';
@@ -374,6 +374,8 @@ export function ThreadView(): JSX.Element {
    * carries the header on its own.
    */
   const started = state.messageIds.length > 0;
+  /* Nothing said yet, and not the first agent's introduction: the new-conversation greeting. */
+  const fresh = !started && !state.threadLoading && !intro;
   const bot = channel && channel.kind !== 'dm' && !started
     ? undefined
     : botById(state, thread.botId);
@@ -519,15 +521,12 @@ export function ThreadView(): JSX.Element {
         />
       ) : null}
 
+      <div className={`thread-pane${fresh ? ' thread-pane--new' : ''}`}>
       <div className="thread-scroll" ref={scroller}>
         <div className="thread-list" ref={list}>
           {/* The intro is drawn here and stored nowhere the model reads: it is
               not one of `state.messageIds`, and never a message row. */}
-          {intro && bot ? (
-            <ChatIntro record={intro} bot={bot} />
-          ) : !started && !state.threadLoading && bot ? (
-            <BotIntro bot={bot} />
-          ) : null}
+          {intro && bot ? <ChatIntro record={intro} bot={bot} /> : fresh ? <BotIntro bot={bot} /> : null}
           {state.messageIds.map((id) => {
             /* A teammate's part of an answer is shown folded under that answer (TeamParts), not in the flow. */
             if (actions.store.getMessage(id)?.partOf) return null;
@@ -535,10 +534,11 @@ export function ThreadView(): JSX.Element {
             return (
               <div className="thread-block" key={id}>
                 <MessageRow id={id} />
-                {run ? <RunCard run={run} quiet /> : null}
+                {/* The reply, then what it asks of you, then its receipt (the conversation design, 2026-12-15). */}
                 {run ? <SecureFormCards runId={run.id} toolCalls={state.runDetails[run.id]?.toolCalls ?? []} /> : null}
                 {run ? <SecureRequestCards runId={run.id} toolCalls={state.runDetails[run.id]?.toolCalls ?? []} /> : null}
                 {run ? <ApprovalTrail approvals={approvalsForRun(run.id)} /> : null}
+                {run ? <RunCard run={run} quiet /> : null}
               </div>
             );
           })}
@@ -560,7 +560,9 @@ export function ThreadView(): JSX.Element {
         ) : null}
       </div>
 
-      <Composer />
+      {/* A new conversation: the box sits under the greeting, with things to ask under it (Readiness.tsx). */}
+      <Composer fresh={fresh} below={fresh && bot ? <BotStarters bot={bot} /> : null} />
+      </div>
     </>
   );
 }

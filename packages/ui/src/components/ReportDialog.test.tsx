@@ -230,16 +230,18 @@ describe('when the daemon is the thing that failed', () => {
 });
 
 describe('the error boundary screen', () => {
-  it('says what broke in plain words and offers Reload and Send report', () => {
+  it('says what broke in plain words and offers Reload, Copy details and a report', () => {
     const { store, actions, transport } = runtime();
     const html = renderToStaticMarkup(
       <RuntimeProvider runtime={{ store, actions, transport }}>
         <Broken error={new TypeError("Cannot read properties of undefined (reading 'name')")} componentStack="" />
       </RuntimeProvider>,
     );
-    expect(html).toContain('Something on this screen stopped working.');
+    expect(html).toContain('Something on this screen stopped working');
+    expect(html).toContain('Your agents and conversations are safe.');
     expect(html).toContain('>Reload<');
-    expect(html).toContain('>Send report<');
+    expect(html).toContain('>Copy details<');
+    expect(html).toContain('>Still stuck? Send a report<');
     expect(transport.reportSendCalls).toBe(0);
   });
 });

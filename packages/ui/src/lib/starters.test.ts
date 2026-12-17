@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bot, Connector, Repo } from '@harness/core';
-import { starterPrompts } from './starters.js';
+import { jobStarters, starterPrompts } from './starters.js';
 
 const NOW = '2026-09-27T00:00:00.000Z';
 const bot = (over: Partial<Bot> = {}): Bot => ({
@@ -53,5 +53,25 @@ describe('starterPrompts', () => {
     expect(
       starterPrompts({ bot: bot({ connectorIds: ['c1'] }), repo: undefined, connectors: [gh], skills: [] }).join(' '),
     ).toMatch(/pull request/i);
+  });
+
+  /* The conversation design (2026-12-15): chips are a few words, and fit the agent's job. */
+  it('is short: under seven words each, whatever is bound', () => {
+    const repo = { id: 'r', name: 'app', state: 'ready' } as Repo;
+    const kinds = ['github', 'sentry', 'slack', 'linear', 'notion', 'postgres', 'stripe'].map((kind, i) => ({ id: `c${i}`, kind }) as Connector);
+    const all = starterPrompts({ bot: bot({ repoId: 'r', connectorIds: kinds.map((c) => c.id) }), repo, connectors: kinds, skills: [] });
+    for (const s of [...all, ...starterPrompts({ bot: bot(), repo: undefined, connectors: [], skills: [] })]) {
+      expect(s.split(' ').length, s).toBeLessThan(7);
+    }
+  });
+
+  it('leads with the job an agent was made for', () => {
+    expect(starterPrompts({ bot: bot({ name: 'Ledger' }), repo: undefined, connectors: [], skills: [] }).slice(0, 3)).toEqual([
+      'Make a monthly budget',
+      'Chase unpaid invoices',
+      'Summarise this week’s spend',
+    ]);
+    expect(jobStarters({ name: 'Help Desk' })[0]).toBe('Reply to a late-order customer');
+    expect(jobStarters({ name: 'Ada' })).toEqual([]);
   });
 });

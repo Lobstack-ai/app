@@ -147,6 +147,7 @@ import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
+import { permissionHandlers } from './rpcPermissions.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import { outsideAccessHandlers } from './rpcOutsideAccess.js';
 import type { OutsideDoor } from './outsideMcp.js';
@@ -180,6 +181,7 @@ import {
   setPreviousCrash,
 } from './report.js';
 import { FirstAnswerService } from './firstAnswer.js';
+import { NexShareService } from './nexShare.js';
 import { log } from './logger.js';
 import { BYOK_VENDOR_BASE_URL, createRuntime, type ConsentStore } from '@harness/runtime';
 import {
@@ -364,6 +366,11 @@ export interface RpcDeps {
    */
   firstAnswer?: FirstAnswerService;
   /**
+   * "Help make Lobstack cheaper" for the whole install (nexShare.ts). Absent
+   * in tests that do not need it: off, signed out, and nowhere to send.
+   */
+  nexShare?: NexShareService;
+  /**
    * Outside agents' remembered yeses (runtime acpConsent.ts), the same file
    * the engine reads, for Settings to list and forget. Absent in a test
    * harness that doesn't need it: nothing is remembered.
@@ -425,6 +432,18 @@ function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove 
   if (deps.caller && deps.caller.role !== 'admin') {
     throw new ProtocolError(ErrorCodes.FORBIDDEN, message);
   }
+}
+
+const NO_NEX_SHARE = new NexShareService({ file: null, gateway: async () => null, checkEveryMs: null });
+
+/** Help make Lobstack cheaper is the owner's to change: on a shared server a teammate (an admin too) cannot opt everyone in. */
+function requireOwner(deps: RpcDeps, message: string): void {
+  if (deps.caller && deps.caller.kind !== 'owner') throw new ProtocolError(ErrorCodes.FORBIDDEN, message);
+}
+
+/** The daemon's, or one that is off with nowhere to send (tests). */
+function nexShareFor(deps: RpcDeps): NexShareService {
+  return deps.nexShare ?? NO_NEX_SHARE;
 }
 
 /** The daemon's, or one over this workspace alone with nowhere to send (tests). */
@@ -664,6 +683,7 @@ export const handlers: HandlerMap = {
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
+  ...permissionHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,
   /* Apps outside Lobstack using an agent: see rpcOutsideAccess.ts. */
@@ -1475,7 +1495,12 @@ export const handlers: HandlerMap = {
 
   'run.undoPlan': (p, deps) => deps.orchestrator.undoPlan(p.runId),
 
-  'run.undo': (p, deps) => deps.orchestrator.undoRun(p.runId),
+  'run.undo': async (p, deps) => {
+    const result = await deps.orchestrator.undoRun(p.runId);
+    // Help make Lobstack cheaper: a run it shared, or will, now says "undone".
+    deps.nexShare?.undone(p.runId);
+    return result;
+  },
 
   'run.resumeFromStep': async (p, deps) =>
     deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction, callerName(deps)),
@@ -3267,6 +3292,20 @@ export const handlers: HandlerMap = {
   'firstAnswer.share': async (p, deps) => {
     requireAdmin(deps, 'Only the owner can change what this computer shares.');
     return firstAnswerFor(deps).setShare(p?.on === true);
+  },
+
+  /* ---------------- help make Lobstack cheaper (nexShare.ts) ---------------- */
+
+  'nexShare.get': (_p, deps) => nexShareFor(deps).view(),
+
+  'nexShare.set': (p, deps) => {
+    requireOwner(deps, 'Only the owner of this computer can change what it shares.');
+    return nexShareFor(deps).setOn(p?.on === true);
+  },
+
+  'nexShare.delete': (_p, deps) => {
+    requireOwner(deps, 'Only the owner of this computer can change what it shares.');
+    return nexShareFor(deps).deleteShared();
   },
 
   /* ---------------- people ---------------- */

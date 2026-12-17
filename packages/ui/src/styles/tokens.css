@@ -239,11 +239,16 @@
      shadow; on the light ground a soft two-step contact shadow
      (`--lob-near`, `--lob-far`). The sizes scale with the face there.
      `--image-rim`: whether an uploaded picture gets a hairline edge,
-     0 or 1.                                                          */
+     0 or 1. A small head (28px and under) adds `--lob-rim`, a hairline
+     edge round its silhouette (none on the dark ground, where the glow
+     does it), and drops its contact shadow `--lob-lift` head units
+     below it.                                                        */
   --image-rim: 0;
   --lob-glow: 30%;
   --lob-near: rgb(0 0 0 / 0.55);
   --lob-far: rgb(0 0 0 / 0);
+  --lob-rim: transparent;
+  --lob-lift: 1;
 
   /* --- type ---------------------------------------------------------
      One sans carries the interface. Mono appears ONLY where the content
@@ -564,6 +569,11 @@
   --lob-glow: 0%;
   --lob-near: rgb(16 16 24 / 0.24);
   --lob-far: rgb(16 16 24 / 0.11);
+  /* Small on white, the silver shell's lit top melted into the ground and
+     the dark visor read as a blob: a hairline edge keeps the helmet's
+     outline, and the shadow drops clear of the chin (sigil.css). */
+  --lob-rim: rgb(16 16 24 / 0.45);
+  --lob-lift: 2.2;
 
   --overlay: rgba(24, 24, 32, 0.42);
 

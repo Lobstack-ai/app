@@ -211,6 +211,7 @@ describe('the dark theme is calm', () => {
       'components/setupcard.css', // an in-chat setup card's yes: "Connected", "Added"
       'components/ApprovalLayout.test.tsx', // checks gold is on Approve and nowhere else on the card
       'phone/Decide.tsx', // the phone's Approve, and Approve with Face ID
+      'phone/phone.css', // the phone's "Approved" on a receipt row and under a receipt's step (the updated phone design, 2026-12-15)
       'phone/screens.test.tsx', // checks the phone paints gold on Approve and nowhere else
       'skins/cyber-deck/tokens.css', // defines it for the skin (the same gold)
       'skins/cyber-deck/parts.css', // the Approve keycap (its selectors are checked below)
@@ -218,6 +219,8 @@ describe('the dark theme is calm', () => {
       'views/ApprovalInbox.tsx', // Approve on the Approvals page's cards (approved design, 2026-12-15)
       'views/runs.css', // a receipt's "Approved by you" under the step that asked
       'views/ApprovalInbox.test.tsx', // checks gold is on Approve and nowhere else on the page's cards
+      'components/ApprovalTrail.tsx', // Approve on a request in the conversation (the conversation design, 2026-12-15)
+      'components/ApprovalTrail.test.tsx', // checks that Approve is the gold on that request
     ]);
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {

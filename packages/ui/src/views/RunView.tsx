@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { botRuntime, formatUsd, isOutsideAgentModel, OWN_ACCOUNT_COST } from '@harness/core';
+import { botRuntime, formatUsd, isOutsideAgentModel, monthAgainstLimit, OWN_ACCOUNT_COST, paidLine } from '@harness/core';
 import type { Id, RunDetail, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById, teamChannelOf } from '../state/store.js';
-import { formatDuration, formatTokens } from '../lib/format.js';
+import { formatCents, formatDuration, formatTokens } from '../lib/format.js';
 import { displayChannelName } from '../lib/channel.js';
 import { escapeHtml } from '../lib/markdown.js';
 import { printDocument } from '../lib/attachmentUrl.js';
@@ -16,6 +16,7 @@ import { UndoChanges } from '../components/UndoChanges.js';
 import { ShareReceipt } from '../components/ShareReceipt.js';
 import { receiptSnapshot } from '../lib/receiptShare.js';
 import { Check, Cross } from '../components/Icon.js';
+import { monthSoFar } from '../components/SpendLimit.js';
 import './views.css';
 import './runs.css';
 
@@ -256,16 +257,26 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
   // True on screen; a printed or shared copy says only the first sentence.
   const intro = `${lead} Only you can see this until you share a link.`;
   const shown = receiptPageSteps(steps, toolCalls, approvals);
+  // In cents, as the receipt under the answer says it; the exact figure is in Advanced mode's steps below.
   const cost = plan
     ? `On your ${plan === OWN_ACCOUNT_COST ? 'own account' : plan}`
-    : `${formatUsd(t.totalUsd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
+    : `${formatCents(t.totalUsd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
   const time = `${longDuration(t.wallMs)} · ${whenOf(t.endedAt ?? t.startedAt)}`;
+  /*
+   * Money that moved, apart from what the work cost (approved design,
+   * 2026-12-15): "Paid" names the amount and the card, "Agent cost" is the
+   * run's own price, and the agent's month against its limit when it has one.
+   */
+  const paid = paidLine(approvals);
+  const month = paid && bot ? monthAgainstLimit(monthSoFar(state, bot.id), bot.budgetUsd) : null;
   const facts: Array<[string, string]> = [
     ['Agent', team ? `${t.botName} · ${team}` : t.botName],
     ['Ran on', ranOn],
     ['Changed', changedLine(steps, toolCalls)],
     ['Approvals', approvalsLine(approvals, you)],
-    ['Cost', cost],
+    ...(paid ? ([['Paid', paid]] as Array<[string, string]>) : []),
+    [paid ? 'Agent cost' : 'Cost', cost],
+    ...(month ? ([[`${t.botName} this month`, month]] as Array<[string, string]>) : []),
     ['Time', time],
   ];
 

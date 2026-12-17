@@ -1759,9 +1759,16 @@ export interface BotPresence {
   pendingApprovals: number;
   /** Currently running runs. */
   activeRuns: number;
-  /** Month-to-date spend in USD. */
+  /** Month-to-date spend in USD: what the agent's work cost. */
   spendMtdUsd: number;
-  /** True when spendMtdUsd has crossed the bot's budget and it is paused. */
+  /**
+   * Month-to-date money the agent paid, in USD: payments from its wallet that
+   * went out, and saved cards or bank accounts a person said yes to filling
+   * (core spendLimit.ts). Counts against its limit with `spendMtdUsd`.
+   * Absent from an older daemon: nothing paid is known.
+   */
+  paidMtdUsd?: number;
+  /** True when spendMtdUsd plus paidMtdUsd has crossed the bot's budget and it is paused. */
   budgetPaused: boolean;
 }
 

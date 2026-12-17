@@ -1,0 +1,211 @@
+{
+  "note": "Shared by Lobstack-ai/app (packages/core/src/__fixtures__/nex-vectors.json) and Lobstack-ai/lobstack (scripts/fixtures/nex-vectors.json). Byte-identical; both test suites read it. Regenerate from the app.",
+  "fields": [
+    "v",
+    "rowId",
+    "week",
+    "jobType",
+    "model",
+    "outcome",
+    "runs",
+    "costP50",
+    "costP90",
+    "tokensP50",
+    "tokensP90",
+    "secondsP50",
+    "secondsP90"
+  ],
+  "minGroupRuns": 5,
+  "buckets": [
+    [
+      0,
+      0,
+      true
+    ],
+    [
+      1,
+      1,
+      true
+    ],
+    [
+      2,
+      2,
+      true
+    ],
+    [
+      3,
+      2,
+      false
+    ],
+    [
+      4,
+      5,
+      false
+    ],
+    [
+      5,
+      5,
+      true
+    ],
+    [
+      7,
+      5,
+      false
+    ],
+    [
+      8,
+      10,
+      false
+    ],
+    [
+      14,
+      10,
+      false
+    ],
+    [
+      15,
+      20,
+      false
+    ],
+    [
+      99,
+      100,
+      false
+    ],
+    [
+      100,
+      100,
+      true
+    ],
+    [
+      142,
+      200,
+      false
+    ],
+    [
+      1050,
+      1000,
+      false
+    ],
+    [
+      1265,
+      1000,
+      false
+    ],
+    [
+      4321,
+      5000,
+      false
+    ],
+    [
+      14321,
+      20000,
+      false
+    ],
+    [
+      98765,
+      100000,
+      false
+    ],
+    [
+      1000000,
+      1000000,
+      true
+    ]
+  ],
+  "catalogue": [
+    "claude-sonnet-5",
+    "gpt-5.1-mini"
+  ],
+  "models": [
+    [
+      "claude-sonnet-5",
+      "claude-sonnet-5"
+    ],
+    [
+      "gpt-5.1-mini",
+      "gpt-5.1-mini"
+    ],
+    [
+      "other",
+      "other"
+    ],
+    [
+      "ft:gpt-5.1-mini:acme:custom:abc123",
+      "other"
+    ],
+    [
+      "my-private-model",
+      "other"
+    ],
+    [
+      "report.xlsx",
+      "other"
+    ],
+    [
+      "maya@example.com",
+      "other"
+    ],
+    [
+      "",
+      "other"
+    ]
+  ],
+  "goodRow": {
+    "v": 2,
+    "rowId": "0123456789abcdef0123456789abcdef",
+    "week": "2026-W51",
+    "jobType": "spreadsheet",
+    "model": "claude-sonnet-5",
+    "outcome": "approved",
+    "runs": 5,
+    "costP50": 5000,
+    "costP90": 20000,
+    "tokensP50": 2000,
+    "tokensP90": 5000,
+    "secondsP50": 20,
+    "secondsP90": 100
+  },
+  "badRows": [
+    {
+      "field": "runs",
+      "value": 3
+    },
+    {
+      "field": "costP50",
+      "value": 4321
+    },
+    {
+      "field": "tokensP90",
+      "value": 1265
+    },
+    {
+      "field": "secondsP50",
+      "value": 14
+    },
+    {
+      "field": "week",
+      "value": "2026-12-15"
+    },
+    {
+      "field": "jobType",
+      "value": "invoices"
+    },
+    {
+      "field": "outcome",
+      "value": "maybe"
+    },
+    {
+      "field": "v",
+      "value": 1
+    },
+    {
+      "field": "rowId",
+      "value": "x"
+    },
+    {
+      "field": "prompt",
+      "value": "hi"
+    }
+  ]
+}
