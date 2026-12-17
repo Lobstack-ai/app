@@ -195,9 +195,11 @@ describe('a lead’s answer, with its teammates’ parts folded under it', () =>
     expect(answered).toMatch(/ask__choice is-picked/);
   });
 
-  it('the team’s box says the routing promise, and offers no @-mention list', () => {
+  it('while the lead works, the box takes more for it, with Stop for Send; and offers no @-mention list', () => {
     const html = render();
-    expect(html).toMatch(/placeholder="Give the team a job: the right agent takes it"/);
+    expect(html).toMatch(/placeholder="Add something while [^"]+ works…"/);
+    expect(html).toMatch(/class="composer__stop" aria-label="Stop" aria-keyshortcuts="Escape"/);
+    expect(html).toContain('role="timer"');
     expect(html).not.toContain('class="mentions"');
     expect(html).not.toContain('aria-autocomplete');
   });

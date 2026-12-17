@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ALWAYS_ASKS_LINE,
   APPROVAL_POLICY_LABELS,
   formatUsd,
   ruleSubject,
@@ -11,6 +12,7 @@ import {
   type FolderGrant,
   consentSentence,
   type OutsideAgentConsent,
+  type StandingGrant,
 } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor, type AppState } from '../state/store.js';
@@ -22,7 +24,12 @@ import { ChevronDown, ChevronRight, Plus } from '../components/Icon.js';
 import { Group, Pill, SectionHead } from './settings/ui.js';
 import { PermissionGroups } from './PermissionGroups.js';
 import { DesktopControlGroup } from './Labs.js';
+import { AgentOnRuntime } from '../components/WhoDoesTheWork.js';
+import { CodeText } from '../components/CodeText.js';
+import { monthSoFar } from '../components/SpendLimit.js';
+import { readableFolder } from '../lib/remembered.js';
 import '../components/approvalRules.css';
+import './settings/withoutAsking.css';
 
 /**
  * Settings › Permissions (briefly "What agents can do"). Every agent's rules gathered into the lists people
@@ -220,37 +227,6 @@ export function FolderList({
   );
 }
 
-/** Settings › Permissions › Folders, loaded when shown and again when one changes. */
-function FoldersGroup({ bots }: { bots: readonly Bot[] }): JSX.Element {
-  const actions = useActions();
-  const [grants, setGrants] = useState<FolderGrant[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    const load = (): void => void actions.listFolders().then((g) => live && setGrants(g));
-    load();
-    const off = actions.transport.on('folders.updated', load);
-    return () => {
-      live = false;
-      off();
-    };
-  }, [actions]);
-  return (
-    <FolderList
-      grants={grants}
-      bots={bots}
-      busy={busy}
-      onRemove={(id) => {
-        setBusy(id);
-        void actions.revokeFolder(id).then((ok) => {
-          setBusy(null);
-          if (ok) setGrants((g) => g.filter((x) => x.id !== id));
-        });
-      }}
-    />
-  );
-}
-
 /**
  * Outside agents' remembered yeses (Brandon, 2026-11-27): each "yes" on a
  * setup card that isn't asked again, in plain words, with Forget. Forgetting
@@ -341,6 +317,148 @@ function OutsideAgentsGroup(): JSX.Element {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Without asking (approved design, 2026-12-15)                        */
+/* ------------------------------------------------------------------ */
+
+/** What a standing yes lets the agent do, in plain words. */
+export function standingWhat(g: Pick<StandingGrant, 'kind' | 'subject'>): string {
+  if (g.kind === 'folder') return `Read files in ${readableFolder(g.subject)}`;
+  if (g.kind === 'login') {
+    const [site, user] = g.subject.split(' · ');
+    return user ? `Sign in to ${site} as ${user}` : `Sign in to ${site}`;
+  }
+  return g.subject;
+}
+
+/**
+ * A standing yes kept from before 2026-12-15 that covers a delete, a send or
+ * something final stays, but no longer skips the ask (core hardAsks.ts).
+ */
+export function stillAsksWords(h: StandingGrant['stillAsks']): string | null {
+  if (h === 'delete' || h === 'send') return 'still asks before deleting or sending';
+  if (h === 'irreversible') return 'still asks before anything that can’t be undone';
+  return null;
+}
+
+/** "Ledger · Since Dec 9 · used 6 times": who, since when, how often. Unknown parts are left out. */
+export function standingSub(botName: string, g: Pick<StandingGrant, 'since' | 'uses' | 'stillAsks'>): string {
+  const parts = [botName];
+  if (g.since) {
+    const d = new Date(g.since);
+    if (!Number.isNaN(d.getTime())) parts.push(`Since ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`);
+  }
+  if (g.uses !== null) parts.push(`used ${g.uses} ${g.uses === 1 ? 'time' : 'times'}`);
+  const still = stillAsksWords(g.stillAsks ?? null);
+  if (still) parts.push(still);
+  return parts.join(' · ');
+}
+
+/** The toast after "Ask again": what changes, in a sentence. */
+export function askAgainToast(botName: string, g: Pick<StandingGrant, 'kind' | 'subject'>): string {
+  if (g.kind === 'folder') return `${botName} asks again before it reads files in ${readableFolder(g.subject)}.`;
+  if (g.kind === 'login') return `${botName} asks again before it signs in to ${g.subject.split(' · ')[0]}.`;
+  return `${botName} asks again before it does this.`;
+}
+
+/**
+ * Every standing yes, across agents, and the box of what always asks. Pure,
+ * for the test: the list a person reads and "Ask again" on each.
+ */
+export function WithoutAskingList({
+  grants,
+  bots,
+  onAskAgain,
+  busy = null,
+}: {
+  grants: readonly StandingGrant[];
+  bots: readonly Bot[];
+  onAskAgain: (g: StandingGrant) => void;
+  busy?: string | null;
+}): JSX.Element {
+  const live = grants.filter((g) => bots.some((b) => b.id === g.botId));
+  return (
+    <>
+      <section className="wa" aria-labelledby="wa-title">
+        <h3 className="wa__title" id="wa-title">
+          Without asking · {live.length}
+        </h3>
+        {live.length === 0 ? (
+          <p className="wa__empty">Nothing yet. When you choose “Approve and remember” on a card, it shows up here.</p>
+        ) : (
+          <ul className="wa__list" aria-label="What agents do without asking">
+            {live.map((g) => {
+              const bot = bots.find((b) => b.id === g.botId);
+              const name = bot?.name ?? 'An agent';
+              const what = standingWhat(g);
+              return (
+                <li key={g.id} className="wa__row">
+                  <AgentOnRuntime bot={bot} botId={g.botId} size={32} />
+                  <span className="wa__text">
+                    <span className="wa__what">{g.kind === 'earned' ? <CodeText text={what} /> : what}</span>
+                    <span className="wa__sub">{standingSub(name, g)}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn wa__again"
+                    disabled={busy === g.id}
+                    aria-label={`Ask again: ${name}, ${what}`}
+                    onClick={() => onAskAgain(g)}
+                  >
+                    Ask again
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+      <div className="wa-always">
+        <p className="wa-always__title">Always asks, whatever you allow</p>
+        <p className="wa-always__line">{ALWAYS_ASKS_LINE}</p>
+      </div>
+    </>
+  );
+}
+
+/** Settings › Permissions › Without asking, loaded when shown and again when any of its three kinds changes. */
+function WithoutAskingGroup({ bots }: { bots: readonly Bot[] }): JSX.Element {
+  const actions = useActions();
+  const [grants, setGrants] = useState<StandingGrant[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = (): void => void actions.ask('permissions.standing', {}).then((g) => live && g && setGrants(g));
+    load();
+    const offs = [
+      actions.transport.on('folders.updated', load),
+      actions.transport.on('autonomy.updated', load),
+      actions.transport.on('logins.changed', load),
+    ];
+    return () => {
+      live = false;
+      for (const off of offs) off();
+    };
+  }, [actions]);
+  const askAgain = (g: StandingGrant): void => {
+    setBusy(g.id);
+    void actions.ask('permissions.askAgain', { id: g.id }).then((r) => {
+      setBusy(null);
+      if (!r) return;
+      setGrants((list) => list.filter((x) => x.id !== g.id));
+      const name = bots.find((b) => b.id === g.botId)?.name ?? 'The agent';
+      actions.store.toast('info', askAgainToast(name, g), {
+        label: 'Undo',
+        run: () =>
+          void actions.ask('permissions.undoAskAgain', { undo: r.undo }).then((back) => {
+            if (back) setGrants((list) => (list.some((x) => x.id === back.id) ? list : [...list, back].sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''))));
+          }),
+      });
+    });
+  };
+  return <WithoutAskingList grants={grants} bots={bots} busy={busy} onAskAgain={askAgain} />;
+}
+
 /** Rules are written on an agent, so "Add rule" asks which one. */
 function AddRule({ bots, onOpen }: { bots: readonly Bot[]; onOpen: (botId: string) => void }): JSX.Element | null {
   if (bots.length === 0) return null;
@@ -384,11 +502,16 @@ export function PermissionsTab(): JSX.Element {
     [connectors, catalog],
   );
   const open = (botId: string): void => actions.setDrawer({ kind: 'bot', botId, focus: 'approvals' });
-  const spent = (id: string): number => presenceFor(state as AppState, id).spendMtdUsd;
+  /* Against the cap: its work and the money it paid (core spendLimit.ts). */
+  const spent = (id: string): number => monthSoFar(state as AppState, id);
 
   return (
     <>
       <SectionHead title="Permissions" />
+      <p className="wa-lead">Things your agents may do without asking. You said yes to each one with “Approve and remember”. Take any back here.</p>
+      {/* Every standing yes across agents, and what always asks (approved design, 2026-12-15). Folders allowed for an agent are in it. */}
+      <WithoutAskingGroup bots={bots} />
+
       {/*
         Every rule, grouped by app (or agent) and folded, with a search and a
         filter (Brandon, 2026-12-08). It replaced three flat lists -- Always
@@ -443,8 +566,6 @@ export function PermissionsTab(): JSX.Element {
           </ul>
         )}
       </Group>
-
-      <FoldersGroup bots={state.bots} />
 
       <OutsideAgentsGroup />
 

@@ -2,6 +2,8 @@ import { botRuntime, type Bot, type PresenceState } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { presenceFor } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
+import { RuntimeMark } from '../../components/RuntimeList.js';
+import { runtimeOf } from '../hooks.js';
 import type { LobState } from '../../components/avatars.js';
 import { Group, Row, TitleHeader } from '../parts.js';
 import { go } from '../router.js';
@@ -9,7 +11,8 @@ import { go } from '../router.js';
 /**
  * Agents: everyone on the team and what each is doing, from presence -- the
  * same live state the desktop's sidebar reads. Lobstack's own agents first, as
- * Lob; agents on another runtime (Claude Code, Codex...) below, on their own accounts.
+ * Lob; outside agents (on Claude, Codex, Hermes...) below, each with its
+ * company's own mark (RuntimeMark), on the person's own plans.
  *
  * View only: agents are made and changed on the computer (the Phase 2 spec,
  * §1.1). Tapping one opens its conversation.
@@ -62,13 +65,13 @@ export function AgentsScreen(): JSX.Element {
       {outside.length > 0 ? (
         <section className="ph-stack" aria-labelledby="outside">
           <h2 className="ph-section ph-section--quiet" id="outside">
-            On other runtimes · your own accounts
+            Outside agents · on your own plans
           </h2>
-          <Group label="Other runtimes">
+          <Group label="Outside agents">
             {outside.map((bot) => (
               <Row
                 key={bot.id}
-                lead={<BotSigil id={bot.id} name={bot.name} size={36} />}
+                lead={<RuntimeMark mark={runtimeOf(state, bot.id).mark} size={36} />}
                 title={bot.name}
                 trail={WORD[presenceFor(state, bot.id).state]}
                 onPress={() => void open(bot)}

@@ -20,6 +20,7 @@
  */
 
 import { ruleFor } from './prompt.js';
+import { hardAskOf } from './hardAsks.js';
 import type { ApprovalKind } from './domain.js';
 
 /* ------------------------------------------------------------------ */
@@ -178,6 +179,9 @@ export const NEVER_EARNABLE: readonly NeverEarnable[] = [
   { id: 'payments', why: 'anything that moves money', applies: (_s, c) => c === 'payment' },
   { id: 'publishing', why: 'publishing in public', applies: (s) => s.publishes === true },
   { id: 'deletes', why: 'deleting anything', applies: (_s, c) => c === 'delete' },
+  /* Brandon, 2026-12-15: sending as the person and anything that can't be undone always ask (hardAsks.ts). */
+  { id: 'sends', why: 'sending email or messages as you', applies: (s) => hardAskOf({ ...s, readOnly: false }) === 'send' },
+  { id: 'irreversible', why: 'anything that can’t be undone', applies: (s) => hardAskOf({ ...s, readOnly: false }, { publishes: s.publishes === true }) === 'irreversible' },
   { id: 'settings', why: 'changing settings, permissions, keys or connectors', applies: (_s, c) => c === 'settings' },
   { id: 'desktop', why: 'controlling your computer', applies: (_s, c) => c === 'desktop' },
   /* "Always for this agent" on the approval card is the one standing yes for a saved login (logins.ts). */

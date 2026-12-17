@@ -122,25 +122,81 @@ export const STARTER_JOBS: readonly StarterJob[] = [
 ];
 
 /**
- * The six jobs the welcome offers beside the teams (UX 7: one agent, one
- * click). The everyday ones: code review is left to "See all", since the
- * first screen is for people who have never met an agent.
+ * The welcome's six jobs (approved design, 2026-12-15: "What should your
+ * first agent do?"). The everyday asks of somebody who has never met an
+ * agent, each in their words, each made from an existing template like the
+ * jobs above. Every first task ends in something the agent writes -- a draft,
+ * a document, a fix -- so the first thing a new person sees is an approval
+ * card, then the receipt for the run, within the first minute. Nothing in
+ * them sends, posts or pays.
  */
-export const TOP_JOB_IDS = [
-  'sales-follow-up',
-  'support-inbox',
-  'weekly-report',
-  'reconcile-payouts',
-  'research-company',
-  'meeting-actions',
-] as const;
+export const FIRST_RUN_JOBS: readonly StarterJob[] = [
+  {
+    id: 'answer-email',
+    ask: 'Answer my email',
+    blurb: 'Drafts replies; you send',
+    templateId: 'reply-drafter',
+    connector: 'gmail',
+    firstTask:
+      'Here is an email I need to answer:\n\n[paste the email]\n\n' +
+      'Draft my reply and save it as a document I can edit. Don’t send anything.',
+  },
+  {
+    id: 'keep-books',
+    ask: 'Keep my books',
+    blurb: 'Budgets, invoices, receipts',
+    templateId: 'ledger',
+    connector: 'stripe',
+    firstTask:
+      'Here are this month’s invoices and receipts:\n\n[paste them]\n\n' +
+      'Sort them into a simple budget by category, flag anything unpaid, and save it as a document I can share.',
+  },
+  {
+    id: 'research-topic',
+    ask: 'Research a topic',
+    blurb: 'Reads the web, writes it up',
+    templateId: 'research',
+    connector: null,
+    firstTask: 'Research [topic] for me. Read what is out there, then write it up as a one-page document I can share, with a link for every claim.',
+  },
+  {
+    id: 'fix-code',
+    ask: 'Fix my code',
+    blurb: 'Changes files, runs tests',
+    templateId: 'bug-fixer',
+    connector: 'github',
+    firstTask:
+      'Here is a bug I want fixed:\n\n[describe the bug, or paste the error]\n\n' +
+      'Find the cause in [the folder or repository], make the smallest fix, and run the tests to show it works.',
+  },
+  {
+    id: 'plan-week',
+    ask: 'Plan my week',
+    blurb: 'Calendar and to-dos',
+    templateId: 'chaser',
+    name: 'Planner',
+    connector: 'notion',
+    firstTask:
+      'Here are my calendar and my to-do list for this week:\n\n[paste them]\n\n' +
+      'Plan my week day by day with the most important things first, and save the plan as a document I can keep.',
+  },
+  {
+    id: 'write-post',
+    ask: 'Write a post',
+    blurb: 'Blog, LinkedIn, newsletter',
+    templateId: 'content',
+    connector: 'notion',
+    firstTask: 'Write a short post about [topic] for [my blog, LinkedIn or my newsletter], in my voice. Save it as a document I can edit. Don’t publish anything.',
+  },
+];
 
+/** The welcome's jobs, in the design's order. */
 export function topJobs(): StarterJob[] {
-  return TOP_JOB_IDS.map((id) => starterJob(id)).filter((j): j is StarterJob => j !== undefined);
+  return [...FIRST_RUN_JOBS];
 }
 
 export function starterJob(id: string): StarterJob | undefined {
-  return STARTER_JOBS.find((j) => j.id === id);
+  return STARTER_JOBS.find((j) => j.id === id) ?? FIRST_RUN_JOBS.find((j) => j.id === id);
 }
 
 /** The template a job is made from. Every id above is checked by a test. */

@@ -7,13 +7,15 @@ import { PhoneFixtureTransport, FIXTURE_PHONE_ID } from './runtime.js';
 import { Screen, TabBar } from './PhoneApp.js';
 import { HomeView } from './screens/Home.js';
 import { ConversationView, runLine } from './screens/Conversation.js';
+import { ReceiptView, saidOnPhone } from './screens/Receipt.js';
+import { WhoSheet } from './screens/WhoSheet.js';
 import { LockView } from './screens/LockScreen.js';
 import { LibraryView, matchesFilter } from './screens/Library.js';
 import { DevicesView } from './screens/Devices.js';
 import { decideFromPhone } from './Decide.js';
 
 /*
- * The nine phone screens, each rendered from the fixtures through the same
+ * The phone screens, each rendered from the fixtures through the same
  * Store and Actions the desktop uses. Screens that read on arrival (Home,
  * Library, Devices, the lock screen) are rendered from their view half with
  * the data the request returns, since a static render runs no effects.
@@ -70,7 +72,7 @@ describe('Home', () => {
     const data = await transport.request('home.overview', {});
     const html = wrap(<HomeView data={data} devices={null} cantWork={0} />);
     expect(text(html)).toMatch(/Ledger wants to pay \$48\.00/);
-    expect(text(html)).toContain('Payments always ask · the page shows $52.40');
+    expect(text(html)).toContain('Money always asks · the page shows $52.40');
     expect(html).toContain('ph-warn-line');
     expect(goldButtons(html)).toEqual([]);
   });
@@ -84,24 +86,61 @@ describe('Home', () => {
 });
 
 describe('Agent conversation', () => {
-  it('shows the messages, the file, the run and the waiting card with Approve and Deny', async () => {
+  it('reads like Claude: your bubble, the reply in prose under its name, the folded steps, the file, the question and the receipt', async () => {
+    const { wrap, actions } = await boot();
+    await actions.openThread('th_budget_asking');
+    const html = wrap(<ConversationView threadId="th_budget_asking" />);
+    const t = text(html);
+    // Your words in a bubble; the reply under the agent's Lob and name.
+    expect(html).toMatch(/class="ph-msg ph-msg--me">Make me a simple monthly budget/);
+    expect(html).toMatch(/class="ph-reply__name">Ledger</);
+    // What it did, folded into one line in a person's words (lib/stepsFold.ts).
+    expect(t).toContain('Made a spreadsheet and checked it · 3 steps');
+    expect(html).toContain('aria-expanded="false"');
+    expect(t).toContain('Here’s a budget you can fill in.');
+    expect(t).toContain('Monthly budget');
+    // The request as a question, one true line more, Approve in gold and Not now.
+    expect(t).toContain('Post “Monthly budget” to the Finance team?');
+    expect(t).toContain('Everyone on the team will see it.');
+    expect(goldButtons(html)).toEqual(['Approve']);
+    expect(t).toContain('Not now');
+    expect(t).not.toContain('Deny');
+    // The receipt line opens the receipt.
+    expect(t).toMatch(/Receipt · 3 steps · 1 approval · /);
+    expect(html).toContain('href="#/receipt/run_budget_asking"');
+    // The composer: Attach, who does the work (opening its sheet), the microphone and Send.
+    expect(html).toContain('placeholder="Reply to Ledger…"');
+    expect(html).toContain('aria-label="Attach"');
+    expect(html).toMatch(/href="#\/thread\/th_budget_asking\/who"[^>]*aria-label="Who does the work: /);
+    expect(html).toContain('aria-label="Hold to speak"');
+    expect(html).toContain('aria-label="Send"');
+    expect(t).toContain('every job leaves a receipt');
+  });
+
+  it('keeps a change behind Details, with Approve and Not now', async () => {
     const { wrap, actions } = await boot();
     await actions.openThread('th_fastify');
     const html = wrap(<ConversationView threadId="th_fastify" />);
     const t = text(html);
     expect(t).toContain('Repo Watcher');
-    expect(t).toContain('Bump Fastify to 5 in api-gateway');
-    expect(t).toContain('Dependabot has been nagging');
     expect(t).toContain('Every call site, before and after');
-    expect(t).toContain('in Library');
-    // A finished reply's receipt, as on the computer: steps · approvals · cost · time.
-    expect(t).toMatch(/\d+ steps · (no|\d+) approvals? · \$0\.13\d* · 4m 00s/);
-    expect(html).toMatch(/class="ph-runline receipt"/);
-    expect(t).toContain('Wants to change files');
-    expect(html).toContain('is-add');
+    expect(t).toContain('Details');
+    expect(html).not.toContain('is-add');
     expect(goldButtons(html)).toEqual(['Approve']);
-    expect(t).toContain('Deny');
-    expect(html).toContain('placeholder="Message Repo Watcher"');
+    expect(t).toContain('Not now');
+  });
+
+  it('opens Who does the work as a sheet, with every runtime the menu offers and the current one ticked', async () => {
+    const { wrap, store } = await boot();
+    const ledger = store.getSnapshot().bots.find((b) => b.id === 'bot_ledger')!;
+    const html = wrap(<WhoSheet bot={ledger} onClose={() => undefined} />);
+    const t = text(html);
+    expect(t).toContain('Who does the work');
+    expect(t).toContain('Every one asks before changing anything and leaves a receipt.');
+    for (const name of ['Claude', 'Codex', 'Copilot', 'Hermes']) expect(t).toContain(name);
+    expect(t).toContain('Runs on your Claude plan');
+    expect(html.match(/aria-checked="true"/g)?.length).toBe(1);
+    expect(goldButtons(html)).toEqual([]);
   });
 
   it('says a failed run in red words, and the rest quietly', () => {
@@ -118,14 +157,24 @@ describe('Approvals', () => {
     const waiting = store.getSnapshot().pendingApprovals.length;
     expect(html).toContain(`Waiting · ${waiting}`);
     expect(html.indexOf('Pay $48.00 to checkout.lumen-goods.example')).toBeLessThan(html.indexOf('Re-run Tuesday'));
-    expect(html).toContain('Decided today');
+    expect(html).toContain('Receipts · today');
+    expect(html).not.toContain('Decided today');
     expect(html).toContain('Cut a branch for the dependency bump');
     expect(html).toContain('Approved');
+    // Each agent says what it runs on.
+    expect(html).toMatch(/Ledger · on [A-Z][\w ]+ · money/);
+  });
+
+  it('wears the mark of what each agent runs on, and a receipt row opens its receipt', async () => {
+    const { wrap } = await boot();
+    const html = wrap(<Screen route={{ name: 'approvals' }} />);
+    expect(html).toContain('agent-on__badge');
+    expect(html).toMatch(/href="#\/receipt\/[^"]+"/);
   });
 });
 
 describe('Approval', () => {
-  it('leads a payment with its amount, its facts and Face ID required', async () => {
+  it('leads a payment with its amount, its facts, the agent’s limit and Approve with Face ID', async () => {
     const { wrap } = await boot();
     const html = wrap(<Screen route={{ name: 'approval', id: 'apr_cr_card' }} />);
     const t = text(html);
@@ -134,9 +183,16 @@ describe('Approval', () => {
     expect(t).toContain('checkout.lumen-goods.example');
     expect(t).toContain('Visa ending 4242');
     expect(t).toContain('The page shows $52.40, not $48.00.');
-    expect(t).toContain('Face ID required');
     expect(goldButtons(html)).toEqual(['Approve with Face ID']);
     expect(html).toContain('ph-callout--warn');
+    // The spend-limit row (components/SpendLimit.tsx), without the desktop's drawer link.
+    expect(t).toContain('Ledger’s limit this month');
+    expect(html).toContain('role="meter"');
+    expect(t).not.toContain('Change the limit');
+    expect(t).toMatch(/wants to pay \$48\.00 · on [A-Z]/);
+    expect(t).toContain('Not now');
+    expect(t).toContain('Ask Ledger');
+    expect(t).not.toContain('Deny');
   });
 
   it('shows a change as its lines, with a plain Approve', async () => {
@@ -154,7 +210,7 @@ describe('Approval', () => {
 });
 
 describe('Lock-screen notification', () => {
-  it('says who wants to pay how much, keeps the details off, and offers Review and Deny, never Approve', async () => {
+  it('says who wants to pay how much, keeps the details off, and offers Review and Not now, never Approve', async () => {
     const { wrap, store, transport } = await boot();
     const payment = store.getSnapshot().pendingApprovals.find((a) => a.id === 'apr_cr_card')!;
     const data = await transport.request('home.overview', {});
@@ -165,7 +221,8 @@ describe('Lock-screen notification', () => {
     expect(t).not.toContain('Visa');
     expect(t).not.toContain('lumen-goods');
     expect(t).toContain('Review');
-    expect(t).toContain('Deny');
+    expect(t).toContain('Not now');
+    expect(t).not.toContain('Deny');
     expect(goldButtons(html)).toEqual([]);
     expect(t).toMatch(/finished “/);
   });
@@ -180,6 +237,42 @@ describe('Agents', () => {
     expect(t).toContain('Needs you');
     expect(t).toContain('Idle');
     expect(html).toContain('sigil--lob');
+  });
+
+  it('lists an agent on an outside runtime under Outside agents, with that company’s mark', async () => {
+    const { wrap, actions } = await boot();
+    await actions.updateBot('bot_ledger', { runtime: 'acp:claude-code' });
+    const html = wrap(<Screen route={{ name: 'agents' }} />);
+    expect(text(html)).toContain('Outside agents · on your own plans');
+    const outside = html.slice(html.indexOf('Outside agents'));
+    expect(outside).toContain('Ledger');
+    expect(outside).toContain('rt-mark--brand');
+  });
+});
+
+describe('Receipt', () => {
+  it('says what the agent did, what it ran on, what it changed and who said yes', async () => {
+    const { wrap, transport } = await boot();
+    const t = await transport.request('run.timeline', { runId: 'run_receipt_budget' });
+    const d = await transport.request('run.get', { runId: 'run_receipt_budget' });
+    const html = wrap(<ReceiptView t={t!} detail={d} />);
+    const words = text(html);
+    expect(words).toContain('Receipt');
+    expect(words).toContain('Monthly budget');
+    expect(words).toContain('What Ledger did, what it changed, and who said yes.');
+    for (const k of ['Agent', 'Ran on', 'Changed', 'Cost', 'Time']) expect(words).toContain(k);
+    expect(words).toContain('14 seconds');
+    expect(words).toMatch(/Approved by you · /);
+    expect(html).toContain('ph-receipt__said is-yes');
+    expect(goldButtons(html)).toEqual([]);
+  });
+
+  it('says this phone when this phone answered', () => {
+    const at = '2026-12-02T14:41:00Z';
+    const a = { state: 'granted', decidedBy: 'person', decidedByName: null, decidedVia: 'phone', decidedAt: at } as unknown as Parameters<typeof saidOnPhone>[0];
+    expect(saidOnPhone(a).text).toMatch(/^Approved on this phone · /);
+    expect(saidOnPhone({ ...a, state: 'denied' }).text).toMatch(/^Turned down on this phone · /);
+    expect(saidOnPhone({ ...a, decidedVia: null }).text).toMatch(/^Approved by you/);
   });
 });
 
@@ -224,7 +317,7 @@ describe('the tab bar', () => {
   });
 });
 
-describe('Approve and Deny', () => {
+describe('Approve and Not now', () => {
   it('go through the existing decide action, and the fixture hears them', async () => {
     const { actions, store } = await boot();
     const before = store.getSnapshot().pendingApprovals.length;

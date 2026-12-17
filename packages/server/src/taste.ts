@@ -23,6 +23,7 @@ import {
 import { OWNER, type MemoryRepo, type Store } from '@harness/store';
 import type { EventBus } from './bus.js';
 import { askLightModel } from './lightModel.js';
+import type { WorkspaceLifetime } from './workspaces/lifetime.js';
 import { log } from './logger.js';
 import { USER_SCOPE_ID } from './memory.js';
 
@@ -41,8 +42,23 @@ export class TasteService {
   constructor(
     private readonly store: Store,
     private readonly bus: EventBus,
-    private readonly opts: { runtime?: AgentRuntime | null; userMemory?: MemoryRepo | null } = {},
+    private readonly opts: {
+      runtime?: AgentRuntime | null;
+      userMemory?: MemoryRepo | null;
+      /** Its workspace's side work (workspaces/lifetime.ts): a pass nobody awaits is waited for when it closes. */
+      life?: WorkspaceLifetime | null;
+    } = {},
   ) {}
+
+  /**
+   * Start a pass nobody waits for. Under its workspace's lifetime when it has
+   * one, so deleting the workspace waits for the pass instead of closing the
+   * database underneath it, and none starts once it is closing.
+   */
+  learnSoon(botId: Id | null): void {
+    if (this.opts.life) this.opts.life.run('taste', () => this.learn(botId));
+    else void this.learn(botId);
+  }
 
   /**
    * Record what the person did. Every tenth unread taste signal for a bot
@@ -67,7 +83,7 @@ export class TasteService {
       TASTE_SIGNALS.has(event.kind) &&
       this.store.feedback.list({ botId: event.botId, unread: true, limit: TASTE_EVERY, kinds: SIGNALS }).length >= TASTE_EVERY
     ) {
-      void this.learn(event.botId);
+      this.learnSoon(event.botId);
     }
     return event;
   }
@@ -105,6 +121,7 @@ export class TasteService {
             { threadId, bot, system: 'You find style preferences in feedback. Reply with JSON only.', prompt: tastePrompt(mine) },
             MODEL_TIMEOUT_MS,
             { store: this.store, source: 'taste' },
+            this.opts.life?.signal,
           );
           for (const p of text ? parseTasteAnswer(text, mine) : []) {
             const k = tasteKey('bot', bot.id, p.text);

@@ -156,6 +156,29 @@ jobs:
       - name: Every local connector starts on the bundled Node alone
         run: node scripts/sweep-connectors.mjs --packaged --timeout=600
 
+  # Found on a Windows PC: deleting a workspace while its agents were working
+  # wrote to its database after it was closed, left agent processes and browser
+  # helpers behind, and on Node 24.19 the daemon then aborted. Windows is where
+  # a process left behind stays behind (no process groups), so this is the
+  # machine to prove it on. On the Node the app ships (release.yml): the abort
+  # was Node's own bug in 24.19 to 24.21, which the daemon now refuses
+  # (nodeRuntime.ts), and better-sqlite3 has no Windows build for Node 24 that
+  # this runner's Visual Studio can compile.
+  windows-workspace-delete:
+    name: Windows — deleting busy workspaces leaves nothing running
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Ten workspaces deleted mid-run, each with an outside agent and a browser helper working
+        run: pnpm --filter @harness/server exec vitest run src/workspaceDelete.test.ts src/workspaces/closing.test.ts src/nodeRuntime.test.ts
+
   docker:
     name: Container image
     runs-on: ubuntu-latest

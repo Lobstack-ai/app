@@ -64,13 +64,14 @@ describe('picking a team on the welcome', () => {
     expect(d.setError).not.toHaveBeenLastCalledWith('No connection.');
   });
 
-  it('while one is being made, Skip and the other choices are off', () => {
+  it('while one is being made, Skip, the other jobs and the way to a team are off', () => {
     const html = renderToStaticMarkup(
-      <Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} initialMaking="team:sales" />,
+      <Welcome onDone={() => undefined} onStartJob={async () => ({ ok: true })} onTeams={() => undefined} initialMaking="answer-email" />,
     );
     expect(html).toMatch(/<button type="button" class="btn btn--quiet welcome__skip" disabled="">Skip<\/button>/);
-    expect(html).toContain('Setting up your team…');
-    expect(html).not.toMatch(/class="welcome__team"(?![^>]*disabled)/);
+    expect(html).toContain('Setting up your agent…');
+    expect(html).not.toMatch(/class="welcome__job"(?![^>]*disabled)/);
+    expect(html).toMatch(/class="welcome__teams" disabled=""/);
   });
 });
 

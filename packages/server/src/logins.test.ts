@@ -359,6 +359,10 @@ describe('a whole run, grepped for the password', () => {
     expect(h.filled).toHaveLength(2);
     const result = JSON.parse(h.store.toolCalls.listByRun(third.runId).find((c) => c.tool === 'fill_login')!.resultJson!) as { result: string };
     expect(result.result).toMatch(/^Filled the sign-in form on trader\.example\.com/);
+    // Settings › Permissions › Without asking: since the "Always", used once without asking.
+    expect(h.logins.standing(null)).toEqual([
+      { loginId: login.id, botId: bot.id, site: 'trader.example.com', username: 'acme-ops', since: expect.any(String), uses: 1 },
+    ]);
 
     /* 5. Everything a window, a log or an export could ever see. */
     for (const runId of [first.runId, second.runId, third.runId]) {

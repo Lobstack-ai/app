@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval, DeviceView } from '@harness/core';
 import { checkoutDetailText } from '@harness/core';
-import { asksTo, decidedLine, deviceLine, paymentFacts, syncLine, waitingOrder } from './words.js';
+import { askConsequence, askQuestion, asksTo, decidedLine, deviceLine, limitWords, outcome, paymentFacts, syncLine, waitingOrder } from './words.js';
+import { splitLine } from './screens/WhoSheet.js';
 import { href, parseRoute, tabOf } from './router.js';
 
 const base = { kind: 'write', target: 'x', detail: '', createdAt: '2026-12-02T10:00:00Z' } as unknown as Approval;
@@ -30,9 +31,31 @@ describe('phone words', () => {
 
   it('says where an answer came from', () => {
     const at = '2026-12-02T09:41:00Z';
-    expect(decidedLine({ state: 'granted', decidedBy: 'person', decidedVia: 'phone', decidedAt: at })).toMatch(/^Approved on your phone · /);
+    expect(decidedLine({ state: 'granted', decidedBy: 'person', decidedVia: 'phone', decidedAt: at })).toMatch(/^Approved on this phone · /);
     expect(decidedLine({ state: 'granted', decidedBy: 'policy', decidedVia: null, decidedAt: at })).toMatch(/^Approved by a rule/);
     expect(decidedLine({ state: 'expired', decidedBy: null, decidedVia: null, decidedAt: at })).toMatch(/^Expired nobody answered/);
+  });
+
+  it('says no as Turned down, never Denied', () => {
+    expect(outcome({ state: 'denied' })).toBe('Turned down');
+    expect(decidedLine({ state: 'denied', decidedBy: 'person', decidedVia: 'phone', decidedAt: '2026-12-02T08:30:00Z' })).toMatch(/^Turned down on this phone · /);
+  });
+
+  it('asks a request as a question, with a line more only when it is always true', () => {
+    expect(askQuestion({ intention: 'Post “Monthly budget” to the Finance team' })).toBe('Post “Monthly budget” to the Finance team?');
+    expect(askQuestion({ intention: 'Send the invoice.' })).toBe('Send the invoice?');
+    expect(askConsequence({ target: 'lobstack/post_to_channel' })).toBe('Everyone on the team will see it.');
+    expect(askConsequence({ target: 'github/create_branch' })).toBeNull();
+  });
+
+  it('puts a payment in its agent’s month, or says nothing without a limit', () => {
+    expect(limitWords('Ledger', 500, 0, 240)).toBe('$240 of Ledger’s $500 this month');
+    expect(limitWords('Ledger', 0, 0, 240)).toBeNull();
+  });
+
+  it('splits a runtime’s line into what it is and whose plan pays', () => {
+    expect(splitLine('Anthropic’s coding agent · Runs on your Claude plan')).toEqual(['Anthropic’s coding agent', 'Runs on your Claude plan']);
+    expect(splitLine('Uses your GitHub Copilot plan')).toEqual(['Uses your GitHub Copilot plan', null]);
   });
 
   it('names the computer that is online, or says none is', () => {
@@ -47,7 +70,15 @@ describe('phone words', () => {
 
 describe('phone routes', () => {
   it('round-trips every screen through the hash', () => {
-    for (const r of [{ name: 'home' }, { name: 'thread', id: 'th 1' }, { name: 'approval', id: 'apr_x' }, { name: 'lock' }, { name: 'devices' }] as const) {
+    for (const r of [
+      { name: 'home' },
+      { name: 'thread', id: 'th 1' },
+      { name: 'thread', id: 'th_1', sheet: 'who' },
+      { name: 'approval', id: 'apr_x' },
+      { name: 'receipt', id: 'run_x' },
+      { name: 'lock' },
+      { name: 'devices' },
+    ] as const) {
       expect(parseRoute(href(r))).toEqual(r);
     }
     expect(parseRoute('')).toEqual({ name: 'login' });
@@ -59,6 +90,7 @@ describe('phone routes', () => {
     expect(tabOf({ name: 'library' })).toBe('library');
     expect(tabOf({ name: 'thread', id: 'x' })).toBeNull();
     expect(tabOf({ name: 'approval', id: 'x' })).toBeNull();
+    expect(tabOf({ name: 'receipt', id: 'x' })).toBeNull();
     expect(tabOf({ name: 'login' })).toBeNull();
   });
 });
