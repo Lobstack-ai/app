@@ -42,6 +42,9 @@ export interface LedgerRun {
   steps: number;
   /** What was asked, for a person scanning the list. First line only. */
   prompt: string;
+  /** The conversation it ran in, and that conversation's title: what a receipt is called. Absent from an older daemon. */
+  threadId?: Id;
+  threadTitle?: string | null;
 }
 
 export interface LedgerClientTotal {

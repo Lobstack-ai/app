@@ -15,6 +15,7 @@ import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { recordCrash, setPreviousCrash, takeCrash } from './report.js';
 import { FirstAnswerService, funnelUrl } from './firstAnswer.js';
+import { NexShareService } from './nexShare.js';
 import { createHttpServer } from './httpServer.js';
 import { TriggerHub } from './triggers/hub.js';
 import { attachNotifier, buildNotifier } from './notify.js';
@@ -32,6 +33,7 @@ import {
   isExistingInstall,
   readProviderSettings,
   resolveProvider,
+  DEFAULT_LOBSTACK_BASE_URL,
   webSearchAccess,
   searchKeyEnv,
   LEGACY_DEFAULT_ENGINE,
@@ -583,6 +585,23 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     stores: () => workspaces.stores(),
   });
 
+  /*
+   * Help make Lobstack cheaper (nexShare.ts): off until the person turns it
+   * on in Settings › Memory. Sent with the Lobstack sign-in, read at each send.
+   */
+  const nexShare = new NexShareService({
+    file: join(config.dataDir, 'nex-share.json'),
+    gateway: async () => {
+      const { apiKey, baseUrl: base } = await resolveProvider(
+        readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
+      );
+      return apiKey ? { apiKey, baseUrl: base || DEFAULT_LOBSTACK_BASE_URL } : null;
+    },
+    // On a server several people use, only the owner's own runs count.
+    owner: () => ({ name: people.ownerName, shared: people.list().length > 0 }),
+  });
+  nexShare.start();
+
   const workspaces: WorkspaceManager = new WorkspaceManager({
     // A new workspace starts with no agents, so the job-first first run shows.
     seedStarterAgents: false,
@@ -626,6 +645,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       const synced = sync.attach(handle);
       // Every workspace's triggers fire, not only the one on screen.
       const offFirstAnswer = firstAnswer.attach(handle.bus);
+      const offNexShare = nexShare.attach(handle.bus, handle.store);
       const offTriggers = triggerHub.attach({
         id: handle.id,
         store: handle.store,
@@ -640,6 +660,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         synced();
         offTriggers();
         offFirstAnswer();
+        offNexShare();
       };
     },
   });
@@ -795,6 +816,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     daemonVersion: DAEMON_VERSION,
     userMemory,
     firstAnswer,
+    nexShare,
     outsideAgentConsents: outsideAgentConsents(config.sessionDir, consentKey),
     outsideDoor,
   };
@@ -920,9 +942,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     telegramApprovals.stop();
     sync.stop();
     account.stop();
+    // What is waiting goes on quit, if it is on (a few seconds at most).
+    await nexShare.stop().catch(() => undefined);
     await triggerHub.stop();
-    // No shell outlives the app that opened it, and no agent's sign-in window either.
-    terminal.closeAll();
+    // No shell, nor a login or server started in one, outlives the app that opened it, and no agent's sign-in window either.
+    await terminal.closeAll();
     closeBrowserSignIns();
     await humanChecks.stop().catch(() => undefined);
     await workspaces.shutdown();

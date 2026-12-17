@@ -5,34 +5,55 @@ import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { ApprovalInbox } from './ApprovalInbox.js';
 
-async function render(): Promise<string> {
+async function render(): Promise<{ html: string; store: Store }> {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
   await actions.boot();
   store.set({ view: { kind: 'approvals' } });
-  return renderToStaticMarkup(
+  const html = renderToStaticMarkup(
     <RuntimeProvider runtime={{ store, actions, transport }}>
       <ApprovalInbox />
     </RuntimeProvider>,
   );
+  return { html, store };
 }
 
 describe('the Approvals inbox', () => {
-  it('names the agent once per group: its cards have no face or name of their own', async () => {
-    const html = await render();
-    const groups = html.split('<section class="inbox-group inbox-fold').slice(1);
-    expect(groups.length).toBeGreaterThan(0);
-    for (const g of groups) {
-      expect(g).toContain('inbox-group__name');
-      // Every generic card in the group draws the grouped head, never the full one.
-      expect(g).not.toContain('<header class="apr__head">');
+  it('says what the page is for, and how many wait (the approved design, 2026-12-15)', async () => {
+    const { html, store } = await render();
+    expect(html).toContain('<h1 class="page__title">Approvals</h1>');
+    expect(html).toContain('Your agents wait here before they spend money, send anything or change your work.');
+    expect(html).toContain(`Waiting for you · ${store.getSnapshot().pendingApprovals.length}`);
+  });
+
+  it('one card per request: who asks on what, what it wants, one line more, and three answers', async () => {
+    const { html } = await render();
+    const cards = html.split('<article class="inbox-card').slice(1).map((c) => c.slice(0, c.indexOf('</article>')));
+    expect(cards.length).toBeGreaterThan(3);
+    for (const c of cards) {
+      // The agent's Lob wearing the mark of what it runs on, then its name, then "Team · on <runtime> · <time>".
+      expect(c).toContain('class="agent-on"');
+      expect(c).toContain('class="agent-on__badge"');
+      expect(c).toMatch(/class="inbox-card__meta">[^<]*on [A-Z][^<]*·/);
+      expect(c).toContain('class="inbox-card__what"');
+      // Approve is the only gold; Not now and See what it did are not.
+      expect(c.match(/btn--yes/g)).toHaveLength(1);
+      expect(c).toMatch(/class="btn btn--yes inbox-card__yes"[^>]*>Approve</);
+      expect(c).toMatch(/class="btn inbox-card__no"[^>]*>Not now</);
+      expect(c).toMatch(/class="btn btn--quiet"[^>]*>See what it did</);
     }
-    expect(html).toContain('apr__head--grouped');
+  });
+
+  it('a request that is more than yes or no keeps its whole card', async () => {
+    const { html } = await render();
+    // A new trigger asks on or off (fixtures: "Set up an event: New shop order").
+    expect(html).toContain('Approve, leave it off');
+    expect(html).toContain('Approve and turn it on');
   });
 
   it('has no row of keys above the cards: j/k, a, d and Enter are on the shortcuts sheet', async () => {
-    const html = await render();
+    const { html } = await render();
     expect(html).not.toContain('aria-label="Keyboard shortcuts"');
     expect(html).not.toContain('<kbd>a</kbd> approve');
     expect(html).not.toContain('<footer class="keys"');

@@ -218,7 +218,7 @@ way by default:
 **Fetch on first use.** This is the one piece to build, if the bundle-free
 path needs to work with no terminal:
 
-1. Trigger: the person picks GitHub Copilot in Settings › AI Account (the
+1. Trigger: the person picks GitHub Copilot in Settings › Runtime (the
    existing screen) and no CLI resolves.
 2. The existing sign-in card offers "Install GitHub Copilot CLI (about 280 MB
    on disk)". The card already exists; this only changes its wording.
@@ -232,7 +232,7 @@ path needs to work with no terminal:
    `resolveCopilotCli` looks.
 5. Updates: when the pinned version changes with an app update, reinstall on
    next use. Never update silently in the background.
-6. Removal: Settings › AI Account › "Remove Copilot CLI" deletes the vendor
+6. Removal: Settings › Runtime › "Remove Copilot CLI" deletes the vendor
    folder.
 7. Offline or behind a proxy: the npm error goes to the card in words, with the
    manual `npm i -g` command as the way out (what the card says today).

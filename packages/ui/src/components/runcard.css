@@ -385,6 +385,45 @@
   }
 }
 
+/*
+ * The receipt (approved design, 2026-12-15): one muted mono line under every
+ * finished reply, always there, that opens the run's receipt page.
+ */
+.run__receipt,
+.run--quiet.run--done:not(.is-open) .run__receipt {
+  height: auto;
+  margin-left: 0;
+  padding: 2px 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  opacity: 1;
+}
+
+.run__receipt:hover,
+.run__receipt:focus-visible {
+  background: none;
+  color: var(--text-muted);
+}
+
+/* Advanced's way into the steps here, beside the receipt. */
+.run__caret-btn {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: calc(var(--s-1) * -1);
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.run__caret-btn:hover,
+.run__caret-btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
 .run--quiet .run__body > * + * {
   margin-top: var(--s-2);
 }

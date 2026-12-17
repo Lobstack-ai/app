@@ -1,10 +1,11 @@
 import { useActions, useAppState } from '../../state/app.js';
 import { MemoryList } from '../MemoryList.js';
 import { TastePanel } from '../../components/TastePanel.js';
+import { MemoryShareGroup } from './MemoryShare.js';
 import { Group, Row, Saved, SectionHead, useSaveOnBlur } from './ui.js';
 
 /*
- * Settings › What agents know (what was Memory), in the order a beginner needs
+ * Settings › Memory (briefly "What agents know"), in the order a beginner needs
  * it (docs/design/memory-for-everyone.md): what is known about you, what
  * every agent knows about your business, then what each agent knows and has
  * done, then the preferences noticed from your edits (what was "Your taste").
@@ -12,6 +13,9 @@ import { Group, Row, Saved, SectionHead, useSaveOnBlur } from './ui.js';
  * The memory budget field is gone (app sweep, 2026-12-13): nobody could
  * reason about a number of characters. The stored value, or the default,
  * still decides how much is sent; nothing about it changed.
+ *
+ * Last, what Lobstack may learn from: "Help make Lobstack cheaper"
+ * (MemoryShare.tsx), off unless the person turns it on.
  */
 
 /** A real placeholder: shown in the empty box, never saved, never sent, never exported. */
@@ -67,7 +71,7 @@ export function KnowledgeEditor(): JSX.Element {
 export function MemorySection(): JSX.Element {
   return (
     <>
-      <SectionHead title="What agents know" />
+      <SectionHead title="Memory" />
       <MemoryList knowledge={<KnowledgeEditor />} />
 
       <Group
@@ -79,6 +83,8 @@ export function MemorySection(): JSX.Element {
           <TastePanel botId={null} who="your agents" />
         </div>
       </Group>
+
+      <MemoryShareGroup />
     </>
   );
 }

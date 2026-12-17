@@ -1746,7 +1746,7 @@ export class Orchestrator {
     const limits = effectiveConstraints(this.store.workspace.get().modelRouting ?? null, bot.routing?.constraints ?? null);
     if (allowsNothing(limits)) {
       throw new Error(
-        `${bot.name}'s allowed models and the workspace's have nothing in common, so no model may answer. Widen one of them in the agent's settings or in Settings › AI Account › Model routing.`,
+        `${bot.name}'s allowed models and the workspace's have nothing in common, so no model may answer. Widen one of them in the agent's settings or in Settings › Advanced › Model routing.`,
       );
     }
     const engine = this.runtime.engine;
@@ -1776,7 +1776,7 @@ export class Orchestrator {
         ? {
             openTerminal: async (command: string, args: readonly string[], title: string) => {
               if (!hub.available()) return false;
-              const t = hub.open({ cwd, title, botId: bot.id, threadId });
+              const t = hub.open({ cwd, title, botId: bot.id, threadId, signIn: true });
               hub.input(t.terminalId, `${terminalLine(command, args)}\r`);
               return true;
             },

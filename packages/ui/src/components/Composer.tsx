@@ -15,6 +15,7 @@ import { onComposerFill, takeQueuedFill } from '../lib/composerFill.js';
 import { DEFAULT_EFFORT, joinNames, teamWording } from '@harness/core';
 import { leashWords } from '../lib/policy.js';
 import { engineHasEffort } from './EffortPicker.js';
+import { WorkChip } from './WhoDoesTheWork.js';
 import './composer.css';
 
 const LINE_HEIGHT = 25;
@@ -517,6 +518,10 @@ export function Composer(): JSX.Element {
         >
           <Mic size={16} />
         </button>
+        {/* Who does the work (approved design, 2026-12-15): what this agent
+            runs on, left of Send. Not in a team's conversation, where `bot`
+            is only whoever it was opened with and the team picks who answers. */}
+        {bot && !isChannel ? <WorkChip bot={bot} /> : null}
         {/* Quiet until there is something to send, and never in the way of
             the text: it sits inside the box, at the bottom right. */}
         <button

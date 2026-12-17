@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import { formatUsd, isOutsideAgentModel, OWN_ACCOUNT_COST } from '@harness/core';
-import type { Id, RunTimeline, TimelineEntry } from '@harness/core';
-import { useActions, useSimple } from '../state/app.js';
-import { botHueStyle } from '../lib/botColor.js';
-import { formatDuration, formatTokens } from '../lib/format.js';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { botRuntime, formatUsd, isOutsideAgentModel, OWN_ACCOUNT_COST } from '@harness/core';
+import type { Id, RunDetail, RunTimeline, TimelineEntry } from '@harness/core';
+import { useActions, useAppState, useSimple } from '../state/app.js';
+import { botById, teamChannelOf } from '../state/store.js';
+import { formatCents, formatDuration, formatTokens } from '../lib/format.js';
+import { displayChannelName } from '../lib/channel.js';
+import { escapeHtml } from '../lib/markdown.js';
+import { printDocument } from '../lib/attachmentUrl.js';
+import { runRuntime, workMark, workName, workPlan, workspaceRuntime } from '../lib/runtimes.js';
+import { approvalsLine, changedLine, decisionLine, longDuration, receiptPageSteps, whenOf } from '../lib/receiptPage.js';
 import { STATUS, chipClass } from '../components/StatusChip.js';
 import { EmptyState } from '../components/EmptyState.js';
+import { RuntimeMark } from '../components/RuntimeList.js';
+import { UndoChanges } from '../components/UndoChanges.js';
+import { Check, Cross } from '../components/Icon.js';
 import './views.css';
 import './runs.css';
 
@@ -127,20 +135,63 @@ function Step({
   );
 }
 
+/** One row of the summary card: a muted label on the left, the fact on the right. */
+function Fact({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+  return (
+    <div className="rcpt__fact">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+/** The receipt as a printable page, for "Download PDF": the same words, escaped. */
+function receiptHtml(r: {
+  title: string;
+  intro: string;
+  steps: ReturnType<typeof receiptPageSteps>;
+  facts: Array<[string, string]>;
+  you: string | null;
+}): string {
+  const steps = r.steps
+    .map((s, i) => {
+      const said = s.approval ? decisionLine(s.approval, r.you).text : null;
+      return `<li><strong>${i + 1}. ${escapeHtml(s.title)}</strong>${s.detail ? `<br>${escapeHtml(s.detail)}` : ''}${said ? `<br><em>${escapeHtml(said)}</em>` : ''}</li>`;
+    })
+    .join('');
+  const facts = r.facts.map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join('');
+  return `<p>Receipt</p><h1>${escapeHtml(r.title)}</h1><p>${escapeHtml(r.intro)}</p><ol>${steps}</ol><table><tbody>${facts}</tbody></table>`;
+}
+
+/**
+ * One run's receipt (approved design, 2026-12-15): what the agent did, in
+ * numbered plain steps with who said yes under the ones that asked, and a
+ * summary card -- the agent, what it ran on, what it changed, the approvals,
+ * the cost and the time. Opened from the line under a reply, from Approvals
+ * and from Spend. Advanced keeps the full timeline under it, with each
+ * model call and what it cost.
+ *
+ * Its buttons are only what the app can do: Download PDF prints the receipt
+ * alone (the same print path documents use), and Undo this run is the run's
+ * own Undo changes, there only when it changed files it can put back. There
+ * is no link to a run that opens on another computer, so no Copy link.
+ */
 export function RunView({ runId }: { runId: Id }): JSX.Element {
   const actions = useActions();
-  const simple = useSimple();
   const [timeline, setTimeline] = useState<RunTimeline | null>(null);
+  const [detail, setDetail] = useState<RunDetail | null>(null);
   const [missing, setMissing] = useState(false);
 
   const load = useCallback(async () => {
-    const t = await actions.ask('run.timeline', { runId });
+    const [t, d] = await Promise.all([actions.ask('run.timeline', { runId }), actions.ask('run.get', { runId })]);
     if (t) setTimeline(t);
     else setMissing(true);
+    if (d) setDetail(d);
   }, [actions, runId]);
 
   useEffect(() => {
     setTimeline(null);
+    setDetail(null);
     setMissing(false);
     void load();
   }, [load]);
@@ -169,130 +220,207 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
   }
   if (!timeline) {
     return (
-      <div className="page">
+      <div className="page page--reading">
         <header className="page__head">
-          <h1 className="page__title">Run</h1>
+          <p className="rcpt__label">Receipt</p>
+          <h1 className="page__title">Reading the receipt…</h1>
         </header>
-        <div className="page__body">
-          <p className="empty__note">Reading the run…</p>
-        </div>
       </div>
     );
   }
 
-  const t = timeline;
+  return <Receipt t={timeline} detail={detail} />;
+}
+
+/** The receipt itself, from a run's timeline and its steps (`run.get`, null while it loads). */
+export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | null }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const simple = useSimple();
+  const own = workspaceRuntime(state.engine, state.provider);
+  const steps = detail?.steps ?? [];
+  const toolCalls = detail?.toolCalls ?? [];
+  const approvals = t.approvals ?? [];
+  const you = state.access?.shared ? (state.access.you?.name ?? null) : null;
+  const bot = botById(state, t.botId);
+  const runtime = runRuntime(steps, bot ? botRuntime(bot) : null, detail?.run.route);
+  const plan = workPlan(runtime, own);
+  const ranOn = workName(runtime, state.models, own);
+  const team = teamOf(state, t.botId, t.threadId);
+  const title = t.threadTitle?.trim() || (detail?.run.prompt.split('\n')[0] ?? '').trim() || `${t.botName}’s run`;
+  const intro = `What ${t.botName} did, what it changed, and who said yes. Anyone on your team can open this.`;
+  const shown = receiptPageSteps(steps, toolCalls, approvals);
+  // In cents, as the receipt under the answer says it; the exact figure is in Advanced mode's steps below.
+  const cost = plan
+    ? `On your ${plan === OWN_ACCOUNT_COST ? 'own account' : plan}`
+    : `${formatCents(t.totalUsd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
+  const time = `${longDuration(t.wallMs)} · ${whenOf(t.endedAt ?? t.startedAt)}`;
+  const facts: Array<[string, string]> = [
+    ['Agent', team ? `${t.botName} · ${team}` : t.botName],
+    ['Ran on', ranOn],
+    ['Changed', changedLine(steps, toolCalls)],
+    ['Approvals', approvalsLine(approvals, you)],
+    ['Cost', cost],
+    ['Time', time],
+  ];
+
+  return (
+    <div className="page page--reading rcpt">
+      <header className="page__head rcpt__head">
+        {t.threadId ? (
+          <button type="button" className="rcpt__back" onClick={() => void actions.openThread(t.threadId)}>
+            <span aria-hidden="true">←</span> Back to the conversation
+          </button>
+        ) : null}
+        <p className="rcpt__label">Receipt</p>
+        <h1 className="page__title">{title}</h1>
+        <p className="page__sub">{intro}</p>
+      </header>
+
+      <div className="page__body">
+        {t.error ? <p className="tl__run-error">{t.error}</p> : null}
+        <div className="rcpt__body">
+          {shown.length === 0 ? (
+            <p className="rcpt__none">{detail ? 'It answered straight away, without any steps.' : 'Reading the steps…'}</p>
+          ) : (
+            <ol className="rcpt__steps" aria-label="What it did">
+              {shown.map((s) => {
+                const said = s.approval ? decisionLine(s.approval, you) : null;
+                return (
+                  <li key={s.id} className={`rcpt__step${s.failed ? ' is-failed' : ''}`}>
+                    <span className="rcpt__check" aria-hidden="true">
+                      {s.failed ? <Cross size={12} /> : <Check size={12} />}
+                    </span>
+                    <div className="rcpt__what">
+                      <p className="rcpt__title">{s.title}</p>
+                      {s.detail ? <p className="rcpt__detail">{s.detail}</p> : null}
+                      {said ? <p className={`rcpt__said${said.yes ? ' is-yes' : ''}`}>{said.text}</p> : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <section className="rcpt__sum" aria-label="Summary">
+            <dl>
+              {facts.map(([k, v]) =>
+                k === 'Ran on' ? (
+                  <Fact key={k} label={k}>
+                    <span className="rcpt__ran">
+                      <RuntimeMark mark={workMark(runtime, state.models, own)} size={18} />
+                      {v}
+                    </span>
+                  </Fact>
+                ) : (
+                  <Fact key={k} label={k}>
+                    {v}
+                  </Fact>
+                ),
+              )}
+            </dl>
+          </section>
+        </div>
+
+        <div className="rcpt__actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void printDocument(receiptHtml({ title, intro, steps: shown, facts, you }), `Receipt — ${title}`, state.workspace?.logo)}
+          >
+            Download PDF
+          </button>
+          {detail ? <UndoChanges run={detail.run} toolCalls={toolCalls} label="Undo this run" /> : null}
+        </div>
+
+        {simple ? null : <FullTimeline t={t} />}
+      </div>
+    </div>
+  );
+}
+
+/** Which team an agent works in, for "Ledger · Finance": the conversation's own team, else the first it is in. */
+function teamOf(state: ReturnType<typeof useAppState>, botId: Id, threadId: Id | null): string | null {
+  const channelId = threadId && state.thread?.id === threadId ? state.thread.channelId : null;
+  const team = teamChannelOf(state, botId, channelId);
+  return team ? displayChannelName(team.name) : null;
+}
+
+/** Advanced: every step on the run's clock, with what each model call cost. */
+function FullTimeline({ t }: { t: RunTimeline }): JSX.Element {
+  const actions = useActions();
   const status = STATUS[t.status];
-  const started = new Date(t.startedAt);
-  const when = started.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const word = costWord(t.costLabel);
   const models = t.entries.filter((e) => e.kind === 'model');
   // Every model call was an outside agent's, on the person's own account: no "$0.00" for the run.
   const allOwnAccount = t.totalUsd === 0 && models.length > 0 && models.every(ownAccount);
-  const thread = t.threadId;
 
   return (
-    <div className="page">
-      <header className="page__head">
-        <h1 className="page__title" style={botHueStyle(t.botId)}>
-          <span className="tl__bot">{t.botName}</span>
-          <span className={`${chipClass(status.tone)} tl__status`}>
-            {status.label}
-          </span>
-        </h1>
-        <p className="page__sub">
-          {when} · {formatDuration(t.wallMs)} · {t.entries.length} step{t.entries.length === 1 ? '' : 's'}
-          {t.client ? (
-            <>
-              {' '}
-              · billed to <strong className="tl__client">{t.client}</strong>
-            </>
+    <section className="rcpt__full" aria-label="Every step">
+      <section className="tl__sum">
+        <div className="tl__sum-total">
+          {allOwnAccount ? (
+            <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
           ) : (
-            ' · no client'
+            <>
+              <span className="total__usd">{formatUsd(t.totalUsd)}</span>
+              {word ? <span className={`tl__basis tl__basis--${t.costLabel}`}>{word}</span> : null}
+            </>
           )}
-        </p>
-      </header>
-
-      <div className="page__body">
-        <section className="tl__sum">
-          <div className="tl__sum-total">
-            {allOwnAccount ? (
-              <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
-            ) : (
-              <>
-                <span className="total__usd">{formatUsd(t.totalUsd)}</span>
-                {word ? <span className={`tl__basis tl__basis--${t.costLabel}`}>{word}</span> : null}
-              </>
-            )}
+          <span className={`${chipClass(status.tone)} tl__status`}>{status.label}</span>
+        </div>
+        <dl className="tl__facts">
+          <div>
+            <dt>Tokens in</dt>
+            <dd>{formatTokens(t.tokensIn)}</dd>
           </div>
-          <dl className="tl__facts">
-            {/* Token counts are for Advanced; simple keeps the cost and the time. */}
-            {simple ? null : (
-              <>
-                <div>
-                  <dt>Tokens in</dt>
-                  <dd>{formatTokens(t.tokensIn)}</dd>
-                </div>
-                <div>
-                  <dt>Tokens out</dt>
-                  <dd>{formatTokens(t.tokensOut)}</dd>
-                </div>
-                <div>
-                  <dt>Cached</dt>
-                  <dd>{formatTokens(t.tokensCached)}</dd>
-                </div>
-              </>
-            )}
-            <div>
-              <dt>Took</dt>
-              <dd>{formatDuration(t.wallMs)}</dd>
-            </div>
-          </dl>
-          <div className="tl__sum-actions">
-            {thread ? (
-              <button type="button" className="btn btn--sm" onClick={() => void actions.openThread(thread)}>
-                Open the conversation
-              </button>
-            ) : null}
-            <button type="button" className="btn btn--sm btn--quiet" onClick={() => actions.setView({ kind: 'runs' })}>
-              All runs
-            </button>
+          <div>
+            <dt>Tokens out</dt>
+            <dd>{formatTokens(t.tokensOut)}</dd>
           </div>
-        </section>
+          <div>
+            <dt>Cached</dt>
+            <dd>{formatTokens(t.tokensCached)}</dd>
+          </div>
+          <div>
+            <dt>Took</dt>
+            <dd>{formatDuration(t.wallMs)}</dd>
+          </div>
+        </dl>
+        <div className="tl__sum-actions">
+          {t.client ? (
+            <span className="tl__basis">
+              billed to <strong className="tl__client">{t.client}</strong>
+            </span>
+          ) : null}
+          <button type="button" className="btn btn--sm btn--quiet" onClick={() => actions.setView({ kind: 'runs' })}>
+            All runs
+          </button>
+        </div>
+      </section>
 
-        {t.error ? <p className="tl__run-error">{t.error}</p> : null}
+      {t.entries.length === 0 ? null : (
+        <>
+          <div className="tl__head" aria-hidden="true">
+            <span />
+            <span>Step</span>
+            <span>When, on the run&rsquo;s clock</span>
+            <span>This step</span>
+            <span>So far</span>
+          </div>
+          <ol className="tl">
+            {t.entries.map((e, i) => (
+              <Step key={e.id} entry={e} index={i + 1} wallMs={t.wallMs} stoppedHere={t.status === 'failed' && t.failedAt === i} />
+            ))}
+          </ol>
+        </>
+      )}
 
-        {t.entries.length === 0 ? (
-          <p className="empty__note">Nothing was recorded for this one.</p>
-        ) : (
-          <>
-            <div className="tl__head" aria-hidden="true">
-              <span />
-              <span>Step</span>
-              <span>When, on the run&rsquo;s clock</span>
-              <span>This step</span>
-              <span>So far</span>
-            </div>
-            <ol className="tl">
-              {t.entries.map((e, i) => (
-                <Step
-                  key={e.id}
-                  entry={e}
-                  index={i + 1}
-                  wallMs={t.wallMs}
-                  stoppedHere={t.status === 'failed' && t.failedAt === i}
-                />
-              ))}
-            </ol>
-          </>
-        )}
-
-        <p className="hint hint--strong">
-          {t.costLabel === 'metered'
-            ? 'Every price here is your Lobstack account’s own metered figure, the same one on lobstack.ai. '
-            : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
-          The total is the same figure Spend adds up.
-        </p>
-      </div>
-    </div>
+      <p className="hint hint--strong">
+        {t.costLabel === 'metered'
+          ? 'Every price here is your Lobstack account’s own metered figure, the same one on lobstack.ai. '
+          : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
+        The total is the same figure Spend adds up.
+      </p>
+    </section>
   );
 }

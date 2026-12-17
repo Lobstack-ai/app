@@ -520,3 +520,174 @@ button.runs__row:hover {
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------- */
+/* A run's receipt (RunView, approved design 2026-12-15)             */
+/* ---------------------------------------------------------------- */
+
+.rcpt__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin: 0 0 var(--s-6);
+  padding: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+}
+
+.rcpt__back:hover,
+.rcpt__back:focus-visible {
+  color: var(--text);
+}
+
+.rcpt__label {
+  margin: 0 0 6px;
+  font-size: var(--t-meta);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.rcpt__body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-8);
+}
+
+.rcpt__steps {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rcpt__none {
+  flex: 1;
+  margin: 0;
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--border-quiet);
+  color: var(--text-muted);
+}
+
+.rcpt__step {
+  display: flex;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-quiet);
+}
+
+.rcpt__check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.rcpt__step.is-failed .rcpt__check {
+  color: var(--danger);
+}
+
+.rcpt__what {
+  flex: 1;
+  min-width: 0;
+}
+
+.rcpt__title {
+  margin: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.rcpt__detail {
+  margin: 2px 0 0;
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.rcpt__said {
+  margin: 6px 0 0;
+  font-size: var(--t-meta);
+  color: var(--text-faint);
+}
+
+/* Who said yes: the one place on the receipt gold is spent. */
+.rcpt__said.is-yes {
+  color: var(--yes-text);
+}
+
+.rcpt__sum {
+  flex: none;
+  width: 280px;
+  padding: 6px var(--s-4) 10px;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.rcpt__sum dl {
+  margin: 0;
+}
+
+.rcpt__fact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: 10px 0;
+  border-top: 1px solid var(--border-quiet);
+  font-size: var(--t-ui);
+}
+
+.rcpt__fact dt {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.rcpt__fact dd {
+  margin: 0;
+  color: var(--text);
+  text-align: right;
+}
+
+.rcpt__ran {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rcpt__ran .rt-mark {
+  background: transparent;
+}
+
+.rcpt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-top: var(--s-6);
+}
+
+.rcpt__actions .run__undo {
+  margin: 0;
+}
+
+.rcpt__full {
+  margin-top: var(--s-12);
+}
+
+@media (max-width: 760px) {
+  .rcpt__body {
+    flex-direction: column;
+  }
+
+  .rcpt__sum {
+    width: 100%;
+  }
+}

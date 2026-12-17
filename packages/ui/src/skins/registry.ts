@@ -35,6 +35,13 @@ export interface Skin {
    * person's yes, and a swatch is not one.
    */
   preview: { ground: string; panel: string; ink: string; lamp: string };
+  /**
+   * Built and tested, but not offered: left out of the picker, and a device
+   * that had chosen it paints the default instead. Its stored choice is
+   * ignored, not deleted, so offering it again brings it back (2026-12-13:
+   * Cyber Deck was not good enough to ship).
+   */
+  hidden?: true;
 }
 
 export const DEFAULT_SKIN: SkinId = 'lobstack';
@@ -53,8 +60,17 @@ export const SKINS: readonly Skin[] = [
     description: 'A graphite console with status lights. Dark only',
     modes: 'dark',
     preview: { ground: '#0f1113', panel: '#212529', ink: '#e8eaed', lamp: '#5fe08a' },
+    hidden: true,
   },
 ];
+
+/** The skins the picker offers. With fewer than two there is no choice, and Settings shows no Skin row. */
+export const OFFERED_SKINS: readonly Skin[] = SKINS.filter((s) => !s.hidden);
+
+/** A skin a device may paint: known to this build and offered. */
+export function isOfferedSkin(v: unknown): v is SkinId {
+  return OFFERED_SKINS.some((s) => s.id === v);
+}
 
 export function isSkinId(v: unknown): v is SkinId {
   return typeof v === 'string' && SKINS.some((s) => s.id === v);
