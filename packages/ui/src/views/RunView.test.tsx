@@ -15,12 +15,13 @@ import { Receipt, type TeamPart } from './RunView.js';
  * Ledger made a table, checked it, and asked before posting it to the team.
  */
 
-async function receipt(opts: { simple?: boolean; engine?: string; runId?: string } = {}): Promise<string> {
+async function receipt(opts: { simple?: boolean; engine?: string; shared?: boolean; runId?: string } = {}): Promise<string> {
   const store = new Store();
   const transport = new FixtureTransport();
   const actions = new Actions(store, transport);
   await actions.boot();
   store.set({ simple: opts.simple ?? true, ...(opts.engine ? { engine: opts.engine } : {}) });
+  if (opts.shared) store.set({ sharing: { ...store.getSnapshot().sharing, signedIn: true, shared: SHARED } });
   const runId = opts.runId ?? RECEIPT_RUN;
   const t = await transport.request('run.timeline', { runId });
   const detail = await transport.request('run.get', { runId });
@@ -37,6 +38,17 @@ async function receipt(opts: { simple?: boolean; engine?: string; runId?: string
   return html;
 }
 
+const SHARED = {
+  id: '0b6f3d2e-9a1c-4f5e-8d7b-112233445566',
+  name: 'Northwind',
+  team: { id: 't', name: 'Northwind', slug: 'northwind' },
+  role: 'owner' as const,
+  lastSyncAt: null,
+  syncing: false,
+  problem: null,
+  waiting: 0,
+};
+
 const text = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 describe('the receipt page', () => {
@@ -44,7 +56,7 @@ describe('the receipt page', () => {
     const t = text(await receipt());
     expect(t).toContain('Back to the conversation');
     expect(t).toContain('Receipt Monthly budget');
-    expect(t).toContain('What Ledger did, what it changed, and who said yes. Anyone on your team can open this.');
+    expect(t).toContain('What Ledger did, what it changed, and who said yes. Only you can see this until you share a link.');
   });
 
   it('lists the steps in plain words, with who said yes under the one that asked -- in gold', async () => {
@@ -70,10 +82,11 @@ describe('the receipt page', () => {
     expect(text(advanced.slice(advanced.indexOf('<section class="rcpt__full"')))).toContain('$0.021');
   });
 
-  it('offers only what the app can do: Download PDF, and no Copy link', async () => {
+  it('offers only what the app can do: Download PDF, and Copy link only in a shared workspace', async () => {
     const t = text(await receipt());
     expect(t).toContain('Download PDF');
     expect(t).not.toContain('Copy link');
+    expect(text(await receipt({ shared: true }))).toContain('Download PDF Copy link');
     // Undo this run is the run's own Undo changes: only when it changed files it can put back, which this one did not.
     expect(t).not.toContain('Undo this run');
   });

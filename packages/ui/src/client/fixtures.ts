@@ -62,6 +62,8 @@ import type {
   TriggerEvent,
   ToolCall,
   Workspace,
+  ReceiptShareView,
+  SharingView,
 } from '@harness/core';
 import {
   irreversibleFor,
@@ -4644,7 +4646,24 @@ export class FixtureTransport implements Transport {
         /* Not shared. Without this the default `{ ok: true }` became the
            sharing view, and any bot's profile crashed on `items` in the demo. */
         case 'share.status':
-          return EMPTY_SHARING;
+          return fixtureShared ? FIXTURE_SHARED_VIEW : EMPTY_SHARING;
+        /* Shared receipts (`?shared=1`): a link kept in memory, as the daemon keeps it in a file. */
+        case 'receipt.link':
+          return { share: fixtureReceiptLinks.get(String(p['runId'])) ?? null };
+        case 'receipt.share': {
+          const runId = String(p['runId']);
+          if (!fixtureShared) throw new RequestError('BAD_REQUEST', 'Share this workspace with a team first. A receipt link opens only for people in it.');
+          const share = fixtureReceiptLinks.get(runId) ?? {
+            runId,
+            link: 'https://lobstack.ai/r/7Kq2mVb9TxQe4LsN8wRz1A#k=fixture-key-not-a-real-one-xxxxxxxxxxxxxxx',
+            expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+          };
+          fixtureReceiptLinks.set(runId, share);
+          return { share };
+        }
+        case 'receipt.unshare':
+          fixtureReceiptLinks.delete(String(p['runId']));
+          return { ok: true };
         case 'run.timeline': {
           const run = runs.find((r) => r.id === String(p['runId']));
           if (!run) throw new RequestError('NOT_FOUND', 'That run no longer exists.');
@@ -6120,6 +6139,24 @@ let fixtureDevices: DeviceView[] = [
   { id: 'dev_iphone', kind: 'phone', platform: 'ios', name: 'Dan’s iPhone', appVersion: '1.0.0', lastSeenAt: new Date(Date.now() - 3 * 3600_000).toISOString(), current: false },
   { id: 'dev_pc', kind: 'desktop', platform: 'windows', name: 'Studio PC', appVersion: '0.11.27', lastSeenAt: new Date(Date.now() - 4 * 86400_000).toISOString(), current: false },
 ];
+/* `?shared=1`: the workspace on screen is shared with a team, for the receipt's Copy link. */
+const fixtureShared = new URLSearchParams(globalThis.location?.search ?? '').get('shared') === '1';
+const FIXTURE_SHARED_VIEW: SharingView = {
+  ...EMPTY_SHARING,
+  signedIn: true,
+  shared: {
+    id: '0b6f3d2e-9a1c-4f5e-8d7b-112233445566',
+    name: 'Northwind',
+    team: { id: 'team_northwind', name: 'Northwind', slug: 'northwind' },
+    role: 'owner',
+    lastSyncAt: new Date().toISOString(),
+    syncing: false,
+    problem: null,
+    waiting: 0,
+  },
+};
+const fixtureReceiptLinks = new Map<string, ReceiptShareView>();
+
 const fixtureDevicesOffline = new URLSearchParams(globalThis.location?.search ?? '').get('devices') === 'offline';
 
 function fixtureAccount(): AccountView {

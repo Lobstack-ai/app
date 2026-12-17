@@ -133,6 +133,7 @@ import {
 } from './triggers/service.js';
 import { mintTriggerSecret } from './events.js';
 import { tableHandlers } from './rpcTables.js';
+import { receiptHandlers } from './rpcReceipts.js';
 import { memoryHandlers } from './rpcMemory.js';
 import { historyHandlers } from './rpcHistory.js';
 import { jobHandlers } from './rpcJobs.js';
@@ -650,6 +651,8 @@ export const handlers: HandlerMap = {
 
   /* Run timelines, the run ledger, and tables: see rpcTables.ts. */
   ...tableHandlers,
+  /* Shared receipts: see rpcReceipts.ts. */
+  ...receiptHandlers,
   /* Memory as items: see rpcMemory.ts. */
   ...memoryHandlers,
   /* Past conversations: see rpcHistory.ts. */

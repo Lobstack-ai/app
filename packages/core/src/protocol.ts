@@ -57,6 +57,7 @@ import type {
 } from './domain.js';
 import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
+import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
 import type { FolderGrant } from './localFiles.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
@@ -176,11 +177,14 @@ import type {
  * 19: Settings › Permissions › Without asking (`permissions.standing`,
  * `permissions.askAgain`, `permissions.undoAskAgain`).
  *
+ * 20: shared receipts (`receipt.share`, `receipt.link`, `receipt.unshare`):
+ * Copy link on a receipt, sealed with a key only the link carries.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1312,6 +1316,18 @@ export interface MethodParams {
   /** Stop sharing it for everyone (owner or admin). Everyone keeps a copy. */
   'share.stop': Record<string, never>;
 
+  /*
+   * Shared receipts (approved design, 2026-12-15). A run's receipt as a
+   * lobstack.ai link only people in the shared workspace on screen can open,
+   * sealed here with a key that stays in the link (core sync/receipt.ts).
+   */
+  /** The run's live link, if this computer made one. Makes no network call. */
+  'receipt.link': { runId: Id };
+  /** The run's link: the one already made, or a new one from `snapshot`. */
+  'receipt.share': { runId: Id; snapshot: ReceiptSnapshot };
+  /** Stop sharing: lobstack.ai deletes its copy and the link stops working. */
+  'receipt.unshare': { runId: Id };
+
   'spend.summary': Record<string, never>;
 
   /** One run as a timeline: every step, its cost and duration, and the client. */
@@ -1902,6 +1918,9 @@ export interface MethodResults {
   'share.invite': { email: string; emailDelivered: boolean };
   'share.leave': SharingView;
   'share.stop': SharingView;
+  'receipt.link': { share: ReceiptShareView | null };
+  'receipt.share': { share: ReceiptShareView };
+  'receipt.unshare': { ok: true };
 
   'provider.get': ProviderView;
   'provider.set': ProviderResult;
