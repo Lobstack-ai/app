@@ -3065,9 +3065,9 @@ export class Orchestrator {
           server: event.server,
           tool: event.tool,
           args: redactValue(event.args),
-          // Provisional: the runtime's own read-only flag arrives with the
-          // permission ask. Defaulting to false is the safe direction.
-          isReadOnly: false,
+          // The engine's word when it gives one (an outside agent's read);
+          // otherwise false, the safe direction.
+          isReadOnly: event.readOnly === true,
           ...(event.argCheck ? { argCheck: event.argCheck } : {}),
         });
         active.openToolSteps.set(event.toolCallId, {

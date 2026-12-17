@@ -469,6 +469,12 @@ export type RuntimeEvent =
       args: unknown;
       /** What checking the call's arguments took, when it took anything (see ArgCheck). */
       argCheck?: ArgCheck;
+      /**
+       * The engine knows the call only reads (an outside agent's read or
+       * search, a read-only tool): recorded so a receipt doesn't count it as
+       * a change. Absent is not read-only, the safe direction.
+       */
+      readOnly?: boolean;
     }
   /** A tool call finished. */
   | {

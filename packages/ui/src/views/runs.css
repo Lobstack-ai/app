@@ -666,6 +666,34 @@ button.runs__row:hover {
   background: transparent;
 }
 
+/* A team's receipt: each agent on its own line, with its runtime's mark. */
+.rcpt__ran-list {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* Who did a step on a team's receipt, above what they did. */
+.rcpt__who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  font-size: var(--t-meta);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.rcpt__who .rt-mark {
+  background: transparent;
+}
+
+.rcpt__who-on {
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
 .rcpt__actions {
   display: flex;
   flex-wrap: wrap;

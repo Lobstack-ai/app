@@ -8,7 +8,8 @@ import { useActions } from '../state/app.js';
  * happens, and what stays: a file changed again since, and any commit.
  *
  * Asked for only when the run could have changed a file -- a `shell`,
- * `edit_file` or `write_file` call that went through -- so a conversation
+ * `edit_file` or `write_file` call, or an outside agent's own change, that
+ * went through -- so a conversation
  * full of replies does not ask the daemon about each one.
  */
 
@@ -17,7 +18,8 @@ const SHOWN = 6;
 
 export function couldHaveChangedFiles(run: Pick<Run, 'status'>, toolCalls: readonly ToolCall[] | undefined): boolean {
   if (run.status !== 'done' && run.status !== 'failed' && run.status !== 'cancelled') return false;
-  return (toolCalls ?? []).some((t) => t.ok === true && !t.isReadOnly && !t.simulated && CHANGERS.has(t.tool));
+  // An outside agent's own call that changed something (its edit or command, `acp:<agent>`) is covered by Undo too.
+  return (toolCalls ?? []).some((t) => t.ok === true && !t.isReadOnly && !t.simulated && (CHANGERS.has(t.tool) || t.server.startsWith('acp:')));
 }
 
 const files = (n: number): string => `${n} file${n === 1 ? '' : 's'}`;

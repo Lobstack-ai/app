@@ -152,6 +152,24 @@ describe('setting up a runtime from its row', () => {
     expect(text).not.toContain('Install…');
   });
 
+  it('Hermes, which Lobstack installs with the computer’s Python: plain words about its own model account', async () => {
+    const { store, render, row } = setup();
+    store.set({ models: [agent('hermes', 'Hermes Agent', { notInstalled: true, installsOnFirstUse: true, installSizeMb: 165 })] });
+    expect(row('acp:hermes')).toMatchObject({ line: 'Runs on your own model account' });
+    let text = render(<AgentDetail row={row('acp:hermes')} />);
+    expect(text).toContain('Lobstack can install it for you (about 165 MB)');
+    expect(text).toContain('Install…');
+    store.set({ models: [agent('hermes', 'Hermes Agent', { agentProblem: { kind: 'sign_in', reason: 'Needs setting up.' } })] });
+    text = render(<AgentDetail row={row('acp:hermes')} />);
+    expect(text).toContain('It needs you to choose the model account it runs on.');
+    expect(text).toContain('Set up');
+    expect(text).not.toContain('Sign in');
+    // In preview, said as Hermes asks: never that it asks before everything.
+    expect(text).toContain('In preview: it asks before it edits a file, but runs some commands without asking.');
+    expect(row('acp:hermes').preview).toBe(true);
+    expect(text).not.toContain('It asks before it changes anything');
+  });
+
   it('a failed setup says why, in red, with nothing else claimed', async () => {
     const { daemon, actions } = setup();
     daemon.request = async () => {

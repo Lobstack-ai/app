@@ -105,6 +105,22 @@
   color: var(--text-faint);
 }
 
+.rt-row__promise-note {
+  font-size: var(--t-xs);
+  color: var(--text-faint);
+}
+
+.rt-row__preview {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  font-weight: var(--w-normal);
+  color: var(--text-muted);
+  vertical-align: 1px;
+}
+
 .rt-row__promise-item {
   white-space: nowrap;
 }
