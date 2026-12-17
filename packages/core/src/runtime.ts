@@ -408,6 +408,13 @@ export interface UsageDelta {
    */
   incomplete?: boolean;
   /**
+   * The server sent no token counts, so these were counted from the request
+   * and the reply (about four characters a token). Only a model server on
+   * this computer is ever estimated this way; a vendor's own count is never
+   * replaced.
+   */
+  tokensEstimated?: boolean;
+  /**
    * Cost in USD. Read `costBasis` before displaying it: only `metered` is a
    * charge, and `unpriced` means this zero is missing information rather than
    * a free request.
