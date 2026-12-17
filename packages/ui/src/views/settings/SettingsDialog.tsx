@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { SettingsOpen, SettingsSection } from '../../lib/settingsSections.js';
 import { useActions, useAppState } from '../../state/app.js';
 import { usePresence, scrollMotion } from '../../lib/presence.js';
-import { Cross } from '../../components/Icon.js';
+import { Cross, FilledIcons } from '../../components/Icon.js';
 import { SETTINGS_SECTIONS } from './sections.js';
 import './settings.css';
 
@@ -150,7 +150,9 @@ export function SettingsDialog({
                 aria-current={on ? 'page' : undefined}
                 onClick={() => onPick(s.id)}
               >
-                <Icon size={16} />
+                <FilledIcons on={on}>
+                  <Icon size={16} />
+                </FilledIcons>
                 <span>{s.label}</span>
               </button>
             );
