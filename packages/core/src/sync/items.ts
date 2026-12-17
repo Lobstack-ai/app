@@ -189,7 +189,8 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/, 'is not a sha256');
 const toolName = z.string().min(1).max(MAX_TOOL_NAME_CHARS);
 
 function fvOf<const F extends readonly [string, ...string[]]>(fields: F) {
-  return z.record(z.enum(fields), z.tuple([count, deviceId]));
+  // zod 4: a record keyed by an enum needs every key; `fv` names only the fields this write changed.
+  return z.partialRecord(z.enum(fields), z.tuple([count, deviceId]));
 }
 
 /** Unpadded, canonical base64url of exactly `bytes` bytes (the relay's strict decoder). */
