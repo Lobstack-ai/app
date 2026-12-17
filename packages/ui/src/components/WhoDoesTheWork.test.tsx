@@ -110,7 +110,7 @@ describe('the menu’s runtimes', () => {
       ['Claude', 'Anthropic’s coding agent · Runs on your Claude plan'],
       ['Codex', 'OpenAI’s coding agent · Runs on your ChatGPT plan'],
       ['Copilot', 'GitHub’s coding agent · Runs on your GitHub plan'],
-      ['Hermes', 'Nous Research’s open agent · Runs on your own model account'],
+      ['Hermes', 'Nous Research’s open agent · Preview · Runs on your own model account'],
     ]);
     // The workspace's own is the agent's runtime left unset; the others are its own.
     expect(rows.map((r) => r.runtime)).toEqual([null, 'acp:claude-code', 'acp:codex', 'acp:copilot', 'acp:hermes']);

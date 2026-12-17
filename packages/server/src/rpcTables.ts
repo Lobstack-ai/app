@@ -13,6 +13,7 @@ import {
   ProtocolError,
   TableError,
   buildRunTimeline,
+  teamPartsOf,
   csvToRows,
   summarizeLedger,
   tableToCsv,
@@ -87,6 +88,8 @@ export const tableHandlers: { [M in Methods]: Handler<M> } = {
       /* What the receipt page names it, and who said yes to what (the approved receipt design). */
       threadTitle: deps.store.threads.get(run.threadId)?.title ?? null,
       approvals,
+      /* A team's answer: who did each part, so its receipt says who did which step. */
+      parts: teamPartsOf(run, deps.store.runs.listByThread(run.threadId), deps.store.messages.listByThread(run.threadId), (id) => deps.store.bots.get(id)?.name ?? 'A deleted agent'),
     };
   },
 

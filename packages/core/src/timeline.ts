@@ -105,6 +105,30 @@ export interface RunTimeline {
    * each and when. Set by the daemon's `run.timeline`; absent from an older one.
    */
   approvals?: Approval[];
+  /**
+   * A team's answer (split_work in a channel): each teammate's part, a run
+   * of its own whose message is `partOf` this run's, so the receipt can say
+   * who did which step. Empty for a run that is not a lead's. Set by the
+   * daemon's `run.timeline`; absent from an older one.
+   */
+  parts?: Array<{ runId: Id; botId: Id; botName: string }>;
+}
+
+/**
+ * The parts of a lead's team answer, from the thread's runs and messages:
+ * the runs whose message is `partOf` the lead run's message.
+ */
+export function teamPartsOf(
+  lead: Pick<Run, 'id' | 'messageId'>,
+  runs: ReadonlyArray<Pick<Run, 'id' | 'botId' | 'messageId' | 'startedAt'>>,
+  messages: ReadonlyArray<{ id: Id; partOf?: Id | null }>,
+  botName: (id: Id) => string,
+): Array<{ runId: Id; botId: Id; botName: string }> {
+  const parts = new Set(messages.filter((m) => m.partOf && m.partOf === lead.messageId).map((m) => m.id));
+  return runs
+    .filter((r) => r.id !== lead.id && parts.has(r.messageId))
+    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
+    .map((r) => ({ runId: r.id, botId: r.botId, botName: botName(r.botId) }));
 }
 
 /** Local tools whose job is to pass work to another bot. */

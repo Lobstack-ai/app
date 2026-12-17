@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { botRuntime, outsideAgentId, type Bot, type RuntimeSetupAction, type RuntimeSetupOutcome } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
-import { accountRows, agentRows, settleDefault, STATUS_WORDS, withCopilotMerged, type RuntimeRow } from '../lib/runtimes.js';
+import { accountRows, agentRows, settleDefault, SIGN_IN_WORDS, STATUS_WORDS, withCopilotMerged, type RuntimeRow } from '../lib/runtimes.js';
 import { RUNTIME_MARKS } from '../lib/runtimeMarks.js';
 import { lockReason, type Engine } from '../lib/provider.js';
 import { openUrl } from '../lib/openUrl.js';
@@ -97,7 +97,10 @@ function RowButton({ row, open, onToggle }: { row: RuntimeRow; open: boolean; on
     >
       <RuntimeMark mark={row.mark} />
       <span className="rt-row__text">
-        <span className="rt-row__name">{row.name}</span>
+        <span className="rt-row__name">
+          {row.name}
+          {row.preview ? <span className="rt-row__preview">Preview</span> : null}
+        </span>
         <span className="rt-row__line">{row.line}</span>
       </span>
       <span className="rt-row__end">
@@ -139,6 +142,7 @@ export function AgentSetup({ row }: { row: RuntimeRow }): JSX.Element {
     setSaid(outcome);
   };
 
+  const words = row.setup ?? SIGN_IN_WORDS;
   const installable = row.status === 'not_installed' && Boolean(row.installSizeMb);
   const getItYourself = row.status === 'not_installed' && !row.installSizeMb;
   const here = row.status !== 'not_installed';
@@ -156,12 +160,12 @@ export function AgentSetup({ row }: { row: RuntimeRow }): JSX.Element {
       {getItYourself ? (
         <p className="rt-detail__line">Not on this computer yet. Install it from its own site, then press Check again.</p>
       ) : null}
-      {row.status === 'needs_sign_in' && !said ? <p className="rt-detail__line">It needs you to sign in.</p> : null}
+      {row.status === 'needs_sign_in' && !said ? <p className="rt-detail__line">{words.needs}</p> : null}
       {confirming ? (
         <div className="rt-confirm" role="group" aria-label={`Install ${row.name}`}>
           <p className="rt-detail__line">
-            Install {row.name} (about {row.installSizeMb} MB)? Lobstack downloads it from npm into its own folder and runs it from
-            there. It signs in with your own account; Lobstack never sees your password.
+            Install {row.name} (about {row.installSizeMb} MB)? Lobstack downloads it from {words.from} into its own folder and runs it
+            from there. {words.account}
           </p>
           <div className="rt-actions">
             <button type="button" className="btn btn--yes btn--sm" disabled={busy !== null} onClick={() => void run('install')}>
@@ -187,7 +191,7 @@ export function AgentSetup({ row }: { row: RuntimeRow }): JSX.Element {
           ) : null}
           {here ? (
             <button type="button" className="btn btn--sm" disabled={busy !== null} onClick={() => void run('sign_in')}>
-              {busy === 'sign_in' ? 'Waiting for you…' : 'Sign in'}
+              {busy === 'sign_in' ? 'Waiting for you…' : words.button}
             </button>
           ) : null}
           {getItYourself || here ? (
@@ -199,7 +203,9 @@ export function AgentSetup({ row }: { row: RuntimeRow }): JSX.Element {
       )}
       {busy === 'sign_in' ? (
         <p className="rt-detail__line" role="status">
-          Starting {row.name}’s sign-in. Your browser opens, or a terminal with the login; finish signing in there.
+          {row.setup
+            ? `Starting ${row.name}’s setup. A terminal opens where you choose the model account it runs on.`
+            : `Starting ${row.name}’s sign-in. Your browser opens, or a terminal with the login; finish signing in there.`}
         </p>
       ) : null}
       {said ? <SetupSaid said={said} name={row.name} /> : null}
@@ -276,10 +282,7 @@ export function AgentDetail({ row }: { row: RuntimeRow }): JSX.Element {
   return (
     <div className="rt-detail">
       <AgentSetup row={row} />
-      <p className="rt-detail__line rt-detail__line--quiet">
-        It signs in with your own account; Lobstack never sees your password. It asks before it changes anything, like
-        every agent, and you can undo what it changed.
-      </p>
+      <p className="rt-detail__line rt-detail__line--quiet">{(row.setup ?? SIGN_IN_WORDS).about}</p>
       <UseForAgent row={row} />
     </div>
   );
@@ -351,6 +354,7 @@ export function RuntimeList(): JSX.Element {
       <p className="rt-sub">{defaultLine(defaultRow?.name ?? null, picked)}</p>
       <p className="rt-sub rt-sub--promise">
         On every runtime: <Guarantees />
+        {agents.some((r) => r.preview) ? <span className="rt-row__promise-note"> · Preview agents ask before edits only</span> : null}
       </p>
       {locked ? <p className="hint err">{locked}</p> : null}
       {lobstack ? (

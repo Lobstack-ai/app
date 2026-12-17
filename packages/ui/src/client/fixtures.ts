@@ -22,6 +22,7 @@ import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures
 import { seedDepartments } from './fixtures/departments.js';
 import { flyInvoiceRequested, seedFlyInvoice } from './fixtures/flyInvoice.js';
 import { budgetArtifacts, seedConversationDesign, seedPaidReceipt, seedReceipts } from './fixtures/receipts.js';
+import { seedAgentReceipts } from './fixtures/agentReceipts.js';
 import { nexShareFixture, nexShareView } from './fixtures/nexShare.js';
 import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
@@ -81,6 +82,7 @@ import {
   PROTOCOL_VERSION,
   TableError,
   buildRunTimeline,
+  teamPartsOf,
   coerceCells,
   csvToRows,
   inLedger,
@@ -4664,6 +4666,7 @@ export class FixtureTransport implements Transport {
             }),
             threadTitle: threads.find((t) => t.id === run.threadId)?.title ?? null,
             approvals: asked,
+            parts: teamPartsOf(run, runs.filter((r) => r.threadId === run.threadId), messages.filter((m) => m.threadId === run.threadId), (id) => bots.find((b) => b.id === id)?.name ?? 'A deleted agent'),
           };
         }
         case 'runs.ledger': {
@@ -7076,6 +7079,7 @@ seedConversationDesign({ workspaceId: workspace.id, iso, bots, channels, threads
 DEMO_ARTIFACTS.push(...budgetArtifacts(iso));
 seedPaidReceipt({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 if (flyInvoiceRequested()) seedFlyInvoice({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+seedAgentReceipts({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 approvals.forEach(asTheDaemonDecides);
 
 /*

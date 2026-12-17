@@ -17,7 +17,10 @@ on:
       - 'packages/server/src/outsideAgentGuards.ts'
       - 'packages/server/src/terminal.ts'
       - 'packages/server/src/signInWindow.ts'
+      - 'packages/runtime/src/hermesInstall.ts'
       - 'scripts/diagnose-runtime-signin.mjs'
+      - 'scripts/receipt-check.mjs'
+      - 'scripts/stub-model.mjs'
       - '.github/workflows/runtime-signin-windows.yml'
 
 concurrency:
@@ -64,3 +67,28 @@ jobs:
         if: always()
         timeout-minutes: 8
         run: node scripts/diagnose-runtime-signin.mjs --packaged --no-pty --only=claude-code
+
+      # Hermes is a Python program: Lobstack installs it with the computer's Python (3.11 to 3.13).
+      - uses: actions/setup-python@v5
+        if: always()
+        with:
+          python-version: '3.12'
+
+      # Every agent inside Lobstack (Track C): Install and Set up from Settings, then one real turn of
+      # Claude Code, Codex and Hermes, answered by a stand-in model on the runner, asked to make one
+      # file -- it must ask first, make it, and the receipt must have the step. Copilot installs; its
+      # turn needs a Copilot account the runner doesn't have, so it is said, not run.
+      - name: Every agent, one change, the same receipt
+        if: always()
+        timeout-minutes: 20
+        env:
+          RECEIPTS_OUT: receipts
+        run: node scripts/diagnose-runtime-signin.mjs --packaged --receipts
+
+      - name: Keep the receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-receipts-windows
+          path: receipts
+          if-no-files-found: ignore

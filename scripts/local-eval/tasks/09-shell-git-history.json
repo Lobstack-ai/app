@@ -1,0 +1,100 @@
+{
+  "id": "09-shell-git-history",
+  "kind": "shell",
+  "title": "Find the top author in git history",
+  "prompt": "Look at this repository's git history and find the person who made the most commits. Write just their name into top-author.txt.",
+  "fixture": {
+    "files": {
+      "README.md": "# Garden planner\n"
+    },
+    "commits": [
+      {
+        "author": "Priya Shah <priya@example.com>",
+        "message": "Add plant list",
+        "files": {
+          "plants.txt": "tomato\nbasil\n"
+        }
+      },
+      {
+        "author": "Dan Okafor <dan@example.com>",
+        "message": "Add watering notes",
+        "files": {
+          "water.txt": "daily in summer\n"
+        }
+      },
+      {
+        "author": "Priya Shah <priya@example.com>",
+        "message": "Add peppers",
+        "files": {
+          "plants.txt": "tomato\nbasil\npepper\n"
+        }
+      },
+      {
+        "author": "Priya Shah <priya@example.com>",
+        "message": "Fix typo",
+        "files": {
+          "water.txt": "daily in the summer\n"
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool",
+      "name": "shell",
+      "args": {
+        "command": "git"
+      },
+      "say": "The agent should have looked at the history with git."
+    },
+    {
+      "type": "fileMatches",
+      "path": "top-author.txt",
+      "patterns": [
+        "priya"
+      ],
+      "not": [
+        "dan"
+      ],
+      "say": "top-author.txt should name Priya Shah (3 commits), not anyone else."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "shell",
+        "args": {
+          "command": "git shortlog -sn HEAD"
+        }
+      },
+      {
+        "call": "write_file",
+        "args": {
+          "path": "top-author.txt",
+          "content": "Priya Shah\n"
+        }
+      },
+      {
+        "say": "Priya Shah."
+      }
+    ],
+    "fail": [
+      {
+        "call": "shell",
+        "args": {
+          "command": "git log -1 --format=%an"
+        }
+      },
+      {
+        "call": "write_file",
+        "args": {
+          "path": "top-author.txt",
+          "content": "Dan Okafor\n"
+        }
+      },
+      {
+        "say": "Dan Okafor."
+      }
+    ]
+  }
+}
