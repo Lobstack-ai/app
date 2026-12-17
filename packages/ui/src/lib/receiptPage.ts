@@ -1,5 +1,6 @@
 import type { Approval, Step, ToolCall } from '@harness/core';
 import { receiptSteps } from './receipt.js';
+import { isEchoOfOurTool, outsideAgentOfServer, outsideStepDetail } from './outsideSteps.js';
 import { stepLabel } from './toolNames.js';
 
 /*
@@ -85,42 +86,131 @@ export interface ReceiptStep {
   detail: string | null;
   failed: boolean;
   approval: Approval | null;
+  /** On a team's receipt: which agent did it, and what it ran on (its own runtime, `acp:<agent>`, or null for the workspace's). */
+  who?: ReceiptWho | null;
+  /** When it happened, to put a team's steps in one order. */
+  at?: string;
+}
+
+export interface ReceiptWho {
+  botId: string;
+  name: string;
+  runtime: string | null;
+}
+
+/** The call an approval was for, by its row id, when the daemon tied them (orchestrator `callLink`). */
+function callOfApproval(a: Approval): string | null {
+  try {
+    const v = JSON.parse(a.detailJson ?? 'null') as { toolCallId?: unknown } | null;
+    return typeof v?.toolCallId === 'string' ? v.toolCallId : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * An approval that is not for any one step -- installing an agent, signing
+ * it in, starting it in a folder with its own settings -- said as what
+ * happened once it was a yes.
+ */
+export function ownApprovalTitle(a: Pick<Approval, 'intention' | 'state'>): string {
+  const said = a.intention.replace(/\s*\(your login\)/g, '').replace(/\s*\(about [^)]*\)\s*$/, '').trim();
+  if (a.state !== 'granted') return said;
+  const past: Array<[RegExp, string]> = [
+    [/^Install\b/, 'Installed'],
+    [/^Sign in\b/, 'Signed in'],
+    [/^Start\b/, 'Started'],
+    [/^Run\b/, 'Started'],
+    [/^Set up\b/, 'Set up'],
+  ];
+  for (const [re, word] of past) if (re.test(said)) return said.replace(re, word);
+  return said;
 }
 
 /**
  * The receipt's numbered steps: the run's own, each with the approval it
- * waited for. An approval belongs to the last step opened before it was
- * asked (the call is always opened first; core timeline.ts orders it so).
+ * waited for. An approval belongs to the step of the call it was for, when
+ * the daemon tied them; else to the last step opened before it was asked
+ * (the call is always opened first; core timeline.ts orders it so). One
+ * asked before any step -- an agent's install or sign-in -- is a row of its
+ * own, never put under a step it had nothing to do with.
+ *
+ * An outside agent's own step is said in plain words (lib/outsideSteps.ts),
+ * and its echo of a call to one of Lobstack's tools is left out: the call is
+ * on the run once already, as the step Lobstack recorded when it ran it.
  */
-export function receiptPageSteps(steps: readonly Step[], toolCalls: readonly ToolCall[], approvals: readonly Approval[]): ReceiptStep[] {
-  const shown = [...receiptSteps(steps)].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.ordinal - b.ordinal);
+export function receiptPageSteps(steps: readonly Step[], toolCalls: readonly ToolCall[], approvals: readonly Approval[], who: ReceiptWho | null = null): ReceiptStep[] {
   const byStep = new Map(toolCalls.map((c) => [c.stepId, c] as const));
+  const shown = [...receiptSteps(steps)]
+    .filter((s) => {
+      const c = byStep.get(s.id);
+      return !(c && isEchoOfOurTool(c));
+    })
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.ordinal - b.ordinal);
+  const visible = new Set(shown.map((s) => s.id));
+  const stepOfCall = new Map(toolCalls.map((c) => [c.id, c.stepId] as const));
   const owner = new Map<string, Approval>();
+  const loose: Approval[] = [];
   for (const a of [...approvals].sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt))) {
+    const linked = stepOfCall.get(callOfApproval(a) ?? '');
+    if (linked && visible.has(linked) && !owner.has(linked)) {
+      owner.set(linked, a);
+      continue;
+    }
     const asked = Date.parse(a.createdAt);
     const before = shown.filter((s) => s.kind === 'tool' && Date.parse(s.createdAt) <= asked && !owner.has(s.id));
-    const step = before[before.length - 1] ?? shown.find((s) => s.kind === 'tool' && !owner.has(s.id));
+    const step = before[before.length - 1];
     if (step) owner.set(step.id, a);
+    else loose.push(a);
   }
-  return shown.map((s) => {
+  const rows: ReceiptStep[] = shown.map((s) => {
     const call = byStep.get(s.id);
     const approval = owner.get(s.id) ?? null;
     const failed = s.kind === 'error' || call?.ok === false;
+    const outside = call ? outsideAgentOfServer(call.server) !== null : false;
+    const said = call && outside ? outsideStepDetail(call) : approval ? approval.intention : null;
+    /* A change an outside agent made without asking Lobstack first (engine acp.ts says so on the step): the receipt says it too. */
+    const unasked = Boolean(call && outside && !approval && (call.resultJson ?? '').includes('Ran without asking first'));
     return {
       id: s.id,
       title: plainStepTitle(s, call),
-      detail: failed ? 'It didn’t work.' : approval ? approval.intention : null,
+      detail: failed ? 'It didn’t work.' : unasked ? `Ran without asking first${said ? `: ${said}` : ''}` : said,
       failed,
       approval,
+      who,
+      at: s.createdAt,
     };
   });
+  const own: ReceiptStep[] = loose.map((a) => ({
+    id: a.id,
+    title: ownApprovalTitle(a),
+    detail: null,
+    failed: a.state === 'denied' || a.state === 'expired',
+    approval: a,
+    who,
+    at: a.createdAt,
+  }));
+  return [...own, ...rows].sort((x, y) => Date.parse(x.at ?? '') - Date.parse(y.at ?? ''));
+}
+
+/**
+ * A team's receipt (agent channels): the lead's run and each teammate's part,
+ * one list in the order things happened, every step saying who did it and on
+ * what. The lead's reply stays the run's own last word: a part's "Wrote the
+ * reply" is its answer to the lead, which the lead put together.
+ */
+export function teamReceiptSteps(
+  parts: ReadonlyArray<{ who: ReceiptWho; steps: readonly Step[]; toolCalls: readonly ToolCall[]; approvals: readonly Approval[] }>,
+): ReceiptStep[] {
+  const all = parts.flatMap((p) => receiptPageSteps(p.steps, p.toolCalls, p.approvals, p.who));
+  return all.sort((x, y) => Date.parse(x.at ?? '') - Date.parse(y.at ?? ''));
 }
 
 /** What the run changed: "Wrote a file · nothing else", or "Nothing". */
 export function changedLine(steps: readonly Step[], toolCalls: readonly ToolCall[]): string {
   const byId = new Map(steps.map((s) => [s.id, s] as const));
   const changes = toolCalls
-    .filter((c) => !c.isReadOnly && c.ok === true)
+    .filter((c) => !c.isReadOnly && c.ok === true && !isEchoOfOurTool(c))
     .map((c) => plainStepTitle(byId.get(c.stepId) ?? { kind: 'tool', summary: `${c.server}/${c.tool}` }, c));
   if (changes.length === 0) return 'Nothing';
   if (changes.length <= 2) return `${changes.join(' · ')} · nothing else`;

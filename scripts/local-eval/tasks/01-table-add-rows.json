@@ -1,0 +1,126 @@
+{
+  "id": "01-table-add-rows",
+  "kind": "tables",
+  "title": "Add two leads to a table",
+  "prompt": "Add two new leads to the Leads table: Northwind Traders (contact Ana Ruiz, status New) and Bluebird Bakery (contact Sam Lee, status Contacted).",
+  "fixture": {
+    "tables": [
+      {
+        "name": "Leads",
+        "description": "Sales leads",
+        "columns": [
+          {
+            "name": "Company",
+            "type": "text"
+          },
+          {
+            "name": "Contact",
+            "type": "text"
+          },
+          {
+            "name": "Status",
+            "type": "select",
+            "options": [
+              "New",
+              "Contacted",
+              "Won",
+              "Lost"
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "Company": "Acme Corp",
+            "Contact": "Jo Park",
+            "Status": "Contacted"
+          },
+          {
+            "Company": "Globex",
+            "Contact": "Lee Chan",
+            "Status": "New"
+          },
+          {
+            "Company": "Initech",
+            "Contact": "Bill Lumbergh",
+            "Status": "Lost"
+          }
+        ]
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tableRow",
+      "table": "Leads",
+      "where": {
+        "Company": "Northwind Traders"
+      },
+      "has": {
+        "Contact": "Ana Ruiz",
+        "Status": "New"
+      },
+      "say": "Northwind Traders should be in Leads with contact Ana Ruiz and status New."
+    },
+    {
+      "type": "tableRow",
+      "table": "Leads",
+      "where": {
+        "Company": "Bluebird Bakery"
+      },
+      "has": {
+        "Contact": "Sam Lee",
+        "Status": "Contacted"
+      },
+      "say": "Bluebird Bakery should be in Leads with contact Sam Lee and status Contacted."
+    },
+    {
+      "type": "tableRows",
+      "table": "Leads",
+      "count": 5,
+      "say": "Leads should have exactly 5 rows (3 before, 2 added, nothing duplicated or lost)."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "add_rows",
+        "args": {
+          "table": "Leads",
+          "rows": [
+            {
+              "Company": "Northwind Traders",
+              "Contact": "Ana Ruiz",
+              "Status": "New"
+            },
+            {
+              "Company": "Bluebird Bakery",
+              "Contact": "Sam Lee",
+              "Status": "Contacted"
+            }
+          ]
+        }
+      },
+      {
+        "say": "Added both leads."
+      }
+    ],
+    "fail": [
+      {
+        "call": "add_rows",
+        "args": {
+          "table": "Leads",
+          "rows": [
+            {
+              "Company": "Northwind Traders",
+              "Contact": "Ana Ruiz",
+              "Status": "New"
+            }
+          ]
+        }
+      },
+      {
+        "say": "Added both leads."
+      }
+    ]
+  }
+}

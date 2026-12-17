@@ -1,0 +1,55 @@
+{
+  "id": "18-document-from-notes",
+  "kind": "document",
+  "title": "Turn notes in a file into a document",
+  "prompt": "Read notes/meeting.md and post a document titled \"Meeting summary\" that lists the three decisions we made.",
+  "fixture": {
+    "files": {
+      "notes/meeting.md": "# Planning meeting, 2 December\n\nAttendees: Ana, Sam, Jo\n\nWe talked about the launch for a long time. Sam thinks the website needs another pass.\n\nDecided: move the launch to 12 March.\nLunch was pizza.\nDecided: hire a second designer before January.\nJo will check the budget (not a decision yet).\nDecided: drop the Android beta for now.\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "document",
+      "title": "meeting summary",
+      "patterns": [
+        "12 march|march 12",
+        "designer",
+        "android"
+      ],
+      "say": "A \"Meeting summary\" document should list all three decisions: launch on 12 March, a second designer, and dropping the Android beta."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "shell",
+        "args": {
+          "command": "cat notes/meeting.md"
+        }
+      },
+      {
+        "call": "post_document",
+        "args": {
+          "title": "Meeting summary",
+          "markdown": "# Meeting summary\n\n## Decisions\n\n1. Move the launch to 12 March.\n2. Hire a second designer before January.\n3. Drop the Android beta for now.\n"
+        }
+      },
+      {
+        "say": "Posted."
+      }
+    ],
+    "fail": [
+      {
+        "call": "post_document",
+        "args": {
+          "title": "Meeting summary",
+          "markdown": "# Meeting summary\n\n## Decisions\n\n1. Move the launch.\n2. Order pizza.\n3. Check the budget.\n"
+        }
+      },
+      {
+        "say": "Posted."
+      }
+    ]
+  }
+}

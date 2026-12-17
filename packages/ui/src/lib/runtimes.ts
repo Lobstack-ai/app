@@ -54,6 +54,10 @@ export interface RuntimeRow {
   installSizeMb?: number;
   /** Where to get one Lobstack can't install. */
   installUrl?: string;
+  /** How its setup is said, when it isn't a sign-in (Hermes: "Set up", your own model account). */
+  setup?: AgentSetupWords;
+  /** In preview: it can do some things without asking first, so it never says it asks first. */
+  preview?: boolean;
   /**
    * GitHub Copilot is one row (Brandon, 2026-12-11: "there's only need for
    * one type of Copilot"): the account runtime, with GitHub's own Copilot
@@ -70,17 +74,62 @@ const ACCOUNTS: Record<AccountRuntime, Pick<RuntimeRow, 'line' | 'mark'>> = {
   byok: { line: 'OpenAI, Anthropic, xAI, Gemini or any compatible host', mark: { kind: 'key' } },
 };
 
+/** How an agent's setup is said in Settings, where it isn't a sign-in to a vendor's account. */
+export interface AgentSetupWords {
+  /** The button: "Sign in", "Set up". */
+  button: string;
+  /** Where Lobstack installs it from, after "Lobstack downloads it from". */
+  from: string;
+  /** What it runs on, after the install's question. */
+  account: string;
+  /** What it needs when it isn't set up yet. */
+  needs: string;
+  /** The quiet line under its setup: whose account, and what it asks about. */
+  about: string;
+}
+
+/** The usual words: a vendor's account, an npm package. */
+export const SIGN_IN_WORDS: AgentSetupWords = {
+  button: 'Sign in',
+  from: 'npm',
+  account: 'It signs in with your own account; Lobstack never sees your password.',
+  needs: 'It needs you to sign in.',
+  about: 'It signs in with your own account; Lobstack never sees your password. It asks before it changes anything, like every agent, and you can undo what it changed.',
+};
+
 /**
  * Another agent program's name and line, where its own name or the catalogue's
  * would be jargon. Not listed: its catalogue name and "Uses your own account".
  */
-const AGENTS: Record<string, { name?: string; line: string; brand?: RuntimeMarkSlug }> = {
+const AGENTS: Record<string, { name?: string; line: string; brand?: RuntimeMarkSlug; setup?: AgentSetupWords; preview?: boolean }> = {
   'claude-code': { line: 'Uses your Claude subscription', brand: 'claude' },
   codex: { line: 'Uses your ChatGPT plan', brand: 'openai' },
   gemini: { name: 'Gemini', line: 'Uses your Google account', brand: 'googlegemini' },
   // The same name as the account runtime: it is the same Copilot, and Settings shows it as one row (`withCopilotMerged`).
   copilot: { name: 'GitHub Copilot', line: 'Uses your GitHub Copilot plan', brand: 'githubcopilot' },
-  hermes: { name: 'Hermes', line: 'Uses the model you set up in Hermes', brand: 'hermes' },
+  hermes: {
+    name: 'Hermes',
+    // Brandon's call: Hermes runs on the person's own model account, never one billed through Lobstack.
+    line: 'Runs on your own model account',
+    brand: 'hermes',
+    /*
+     * In preview: Hermes runs its own commands, and asks Lobstack only before
+     * an edit or a command it rates as risky itself (hermes-agent 0.19.0,
+     * tools/approval.py). Its ACP mode has no setting that makes every command
+     * ask, nor one that turns its own tools off, so Lobstack can't promise it
+     * asks first (the 12-15 rule: deletes, sends and anything that can't be
+     * undone always ask).
+     */
+    preview: true,
+    setup: {
+      button: 'Set up',
+      from: 'Python’s package index, with the Python on this computer,',
+      account: 'It runs on your own model account, which you choose when you set it up; Lobstack never sees its key.',
+      needs: 'It needs you to choose the model account it runs on.',
+      // Hermes asks before an edit and a command it rates as risky, not before every command (its own rule).
+      about: 'In preview: it asks before it edits a file, but runs some commands without asking. Every one is on the receipt, and Undo puts back the files they changed. It runs on your own model account; Lobstack never sees its key.',
+    },
+  },
   opencode: { line: 'Uses the provider you set up in OpenCode', brand: 'opencode' },
   'qwen-code': { line: 'Uses your Qwen account', brand: 'qwen' },
   cline: { line: 'Uses the provider you set up in Cline', brand: 'cline' },
@@ -157,6 +206,8 @@ export function agentRows(models: readonly ModelDescriptor[]): RuntimeRow[] {
       isDefault: false,
       ...(m.installSizeMb ? { installSizeMb: m.installSizeMb } : {}),
       ...(m.installUrl ? { installUrl: m.installUrl } : {}),
+      ...(known?.setup ? { setup: known.setup } : {}),
+      ...(known?.preview ? { preview: true } : {}),
     };
   });
 }
@@ -223,7 +274,7 @@ const WORK: Record<string, { name: string; line: string; plan: string }> = {
   'claude-code': { name: 'Claude', line: 'Anthropic’s coding agent · Runs on your Claude plan', plan: 'Claude plan' },
   codex: { name: 'Codex', line: 'OpenAI’s coding agent · Runs on your ChatGPT plan', plan: 'ChatGPT plan' },
   copilot: { name: 'Copilot', line: 'GitHub’s coding agent · Runs on your GitHub plan', plan: 'GitHub plan' },
-  hermes: { name: 'Hermes', line: 'Nous Research’s open agent · Runs on your own model account', plan: OWN_ACCOUNT_COST },
+  hermes: { name: 'Hermes', line: 'Nous Research’s open agent · Preview · Runs on your own model account', plan: OWN_ACCOUNT_COST },
 };
 
 /** The workspace's own runtime, as the menu says it. */
