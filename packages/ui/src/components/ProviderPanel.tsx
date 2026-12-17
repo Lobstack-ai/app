@@ -64,14 +64,14 @@ export function ProviderPanel({
 }: {
   title?: string;
   /**
-   * Settings › AI & Usage › Runtime: one runtime's row is open, so this is
+   * Settings › Runtime: one runtime's row is open, so this is
    * that runtime's setup alone -- no choice of three above it, the account's
    * own words folded under Details, and the button says what it does.
    */
   engine?: Engine;
   collapsible?: boolean;
   /**
-   * Settings' AI & Usage: the row above already says which account and
+   * Settings › Runtime: the row above already says which account and
    * whether it is logged in, and every hint is held to one line.
    */
   dense?: boolean;

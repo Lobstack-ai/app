@@ -9,7 +9,7 @@ import { useComputerStatus } from './settings/computerStatus.js';
 import './labs.css';
 
 /*
- * Settings › What agents can do › Desktop control (E8.2): the apps an agent
+ * Settings › Permissions › Desktop control (E8.2): the apps an agent
  * may use on this computer, the kill switch, and the daemon's record of what
  * was done. The switch itself is in Advanced › Early features, with the other
  * early features (what was Labs).

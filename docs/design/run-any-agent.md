@@ -20,7 +20,7 @@ Two things are deliberately not offered:
 - **An agent program as the workspace runtime.** Titles, routing a message and memory upkeep still need a model from an account runtime, and the sign-in gate is about that account. An agent program is picked per agent.
 - **One agent on Copilot while the rest are on Lobstack.** The daemon runs one account runtime at a time (`RuntimeHost`). Running two at once is its own piece of work, so the Brain tab's list is the workspace default plus the agent programs.
 
-## Settings › AI & Usage › Runtime
+## Settings › Runtime
 
 It replaces the old "AI account" list. It's laid out like Hermes's "Connect an account": the same Settings menu, with only this content changed.
 
@@ -107,10 +107,10 @@ This compares content only: Lobstack's Settings menu stays as it is (Brandon, 20
 
 | Hermes | What it holds | Lobstack home | Have? |
 |---|---|---|---|
-| Providers › Accounts | Browser sign-in per provider, remove an account | AI & Usage › Runtime | have (this PR) |
-| Providers › API keys | A key per provider | AI & Usage › Runtime › Your own API key | have |
+| Providers › Accounts | Browser sign-in per provider, remove an account | Settings › Runtime | have (this PR) |
+| Providers › API keys | A key per provider | Settings › Runtime › Your own API key | have |
 | Providers › Custom endpoints | Base URL, API mode (Chat Completions / Responses / Anthropic Messages), Test | Your own API key | partial: base URL and Test, no API-mode choice |
-| Providers › Local models | Installs and manages a llama.cpp runtime | AI & Usage › Runtime | missing (docs/claude/2026-10-16-local-models-plan.md) |
+| Providers › Local models | Installs and manages a llama.cpp runtime | Settings › Runtime | missing (docs/claude/2026-10-16-local-models-plan.md) |
 | Model › Main model | Per-agent default model | Agent › Brain › Model | have |
 | Model › Defaults | Reasoning effort, speed | Brain › Thinking by default | have |
 | Model › Subagents | Model, turn limit, concurrency, timeout for sub-agents | Brain | missing |

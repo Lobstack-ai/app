@@ -8,7 +8,7 @@ import { SETTINGS_SECTION_IDS, settingsOpenFor, type SettingsTab } from '../../l
 import { SettingsDialog } from './SettingsDialog.js';
 import { SETTINGS_SECTIONS } from './sections.js';
 import { SettingsSectionView } from '../Settings.js';
-import { meterReading } from './AiUsage.js';
+import { meterReading } from '../PlanUsage.js';
 import { updateLine } from './Updates.js';
 
 async function booted() {
@@ -33,12 +33,12 @@ describe('Settings, as a dialog', () => {
     const tabs = [...html.matchAll(/class="sx__tab[^"]*"[^>]*>(.*?)<\/button>/g)];
     expect(tabs).toHaveLength(9);
     for (const t of tabs) expect(t[1]).toContain('<svg');
-    // Organised around trust: what agents can do, what they know, what they cost.
+    // Organised around trust: what agents can do, what they know, what runs them. One word each.
     expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual([
       'General',
-      'What agents can do',
-      'What agents know',
-      'What agents cost',
+      'Permissions',
+      'Memory',
+      'Runtime',
       'Vault',
       'Devices',
       'Sharing',
@@ -56,7 +56,7 @@ describe('Settings, as a dialog', () => {
     store.setView({ kind: 'library' });
     store.setView({ kind: 'settings', tab: 'engine' });
     expect(store.getSnapshot().view).toEqual({ kind: 'library' });
-    expect(store.getSnapshot().settings).toEqual({ section: 'ai' });
+    expect(store.getSnapshot().settings).toEqual({ section: 'runtime' });
     store.closeSettings();
     expect(store.getSnapshot().settings).toBeNull();
     expect(store.getSnapshot().view).toEqual({ kind: 'library' });
@@ -67,7 +67,7 @@ describe('Settings, as a dialog', () => {
     store.openSettings('permissions');
     store.setDrawer({ kind: 'bot', botId: 'bot_ledger', focus: 'approvals' });
     expect(store.getSnapshot().settings).toBeNull();
-    store.openSettings('ai');
+    store.openSettings('runtime');
     store.setView({ kind: 'spend' });
     expect(store.getSnapshot().settings).toBeNull();
     expect(store.getSnapshot().view).toEqual({ kind: 'spend' });
@@ -84,7 +84,11 @@ describe('Settings, as a dialog', () => {
   it('lands every old tab id on the part that holds it now', () => {
     const old: Record<string, ReturnType<typeof settingsOpenFor>> = {
       general: { section: 'general' },
-      engine: { section: 'ai' },
+      engine: { section: 'runtime' },
+      ai: { section: 'runtime' },
+      'what-agents-cost': { section: 'runtime' },
+      'what-agents-can-do': { section: 'permissions' },
+      'what-agents-know': { section: 'memory' },
       memory: { section: 'memory' },
       permissions: { section: 'permissions' },
       logins: { section: 'vault' },
@@ -177,6 +181,30 @@ describe('Settings, as a dialog', () => {
     expect(row).toContain('Log Out');
   });
 
+  it('General has no Skin row while only one skin is offered', async () => {
+    const { store, actions, transport } = await booted();
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <SettingsSectionView section="general" />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('>Theme<');
+    expect(html).not.toContain('>Skin<');
+    expect(html).not.toContain('Cyber Deck');
+    expect(html).not.toContain('skinpick');
+  });
+
+  it('Runtime is only what runs your agents: usage and the plan are in Spend', async () => {
+    const { store, actions, transport } = await booted();
+    const html = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <SettingsSectionView section="runtime" />
+      </RuntimeProvider>,
+    );
+    expect(html).toContain('id="sx-title">Runtime</h2>');
+    expect(html).not.toMatch(/Manage plan|Additional credit|All agents this month|Open Spend|role="meter"/);
+  });
+
   it('draws no red and no gold of its own', () => {
     const css = readFileSync(new URL('./settings.css', import.meta.url), 'utf8');
     expect(css).not.toMatch(/--yes\b|--danger\b/);
@@ -186,7 +214,7 @@ describe('Settings, as a dialog', () => {
   });
 });
 
-describe('AI & Usage meter', () => {
+describe('Spend › Plan and usage meter', () => {
   it('shows a paid plan’s included usage as a share used, with when it resets', () => {
     const r = meterReading({ welcome: null, weekly: null, included: { usd: 10, usedUsd: 3.2, resetsAt: '2026-11-01T00:00:00Z' }, creditUsd: 25, topUps: true });
     expect(r).toMatchObject({ label: 'Included with your plan', detail: '$3.20 of $10', resets: 'Resets Nov 1' });

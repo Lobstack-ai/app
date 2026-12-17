@@ -15,7 +15,7 @@ export interface ApprovalKey {
 export const APPROVAL_KEYS: readonly ApprovalKey[] = [
   { keys: ['j', 'k'], short: 'move', label: 'Next or previous request' },
   { keys: ['a'], short: 'approve', label: 'Approve the selected request' },
-  { keys: ['d'], short: 'deny', label: 'Deny it (you confirm first)' },
+  { keys: ['d'], short: 'not now', label: 'Not now (Enter to confirm)' },
   { keys: ['Enter'], short: 'open conversation', label: 'Open its conversation' },
 ];
 

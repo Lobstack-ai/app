@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { HISTORY_RETENTION_CHOICES } from '@harness/core';
 import { applySkin, applyTheme, useActions, useAppState, useAppearance, type ThemeChoice } from '../../state/app.js';
 import { SkinPicker } from '../../skins/SkinPicker.js';
-import { skinById } from '../../skins/registry.js';
+import { OFFERED_SKINS, skinById } from '../../skins/registry.js';
 import { LobstackSignIn } from '../../components/LobstackSignIn.js';
 import type { SelectOption } from '../../components/Select.js';
 import { saveBytesAs } from '../../lib/attachmentUrl.js';
@@ -122,7 +122,10 @@ function AppearanceGroup(): JSX.Element {
           />
         }
       />
-      <Row name="Skin" hint={skinById(skin).description} control={<SkinPicker value={skin} onChange={applySkin} />} />
+      {/* One skin offered is no choice: no row (Cyber Deck is hidden, 2026-12-13). */}
+      {OFFERED_SKINS.length > 1 ? (
+        <Row name="Skin" hint={skinById(skin).description} control={<SkinPicker value={skin} onChange={applySkin} />} />
+      ) : null}
     </Group>
   );
 }

@@ -132,3 +132,59 @@ describe('setting up from Settings', () => {
     expect(r.message).toMatch(/couldn’t start/);
   });
 });
+
+describe('a press always leaves a trace and says what happened (0.11.32 on Windows)', () => {
+  type Line = { level: string; message: string; fields?: Record<string, unknown> };
+  function logged(agents: () => AcpAgentLaunch[]): { rt: AgentRuntime; lines: Line[] } {
+    const lines: Line[] = [];
+    const rt = createAcpRuntime({ agents, workDir: join(base, 'work'), log: (level, message, fields) => lines.push({ level, message, ...(fields ? { fields } : {}) }) });
+    runtimes.push(rt);
+    return { rt, lines };
+  }
+
+  it('ROOT CAUSE (no trace): every step of a sign-in is logged, with the methods offered and the line typed, never a key', async () => {
+    const secret = 'sk-ant-api03-not-a-real-key-but-shaped-like-one';
+    const { rt, lines } = logged(() => [launch({ programArgs: [FAKE], terminalSignIn: [['login', '--fake']], envKeys: ['ANTHROPIC_API_KEY'] }, { FAKE_ACP_AUTH: 'terminal', ANTHROPIC_API_KEY: secret })]);
+    await rt.setupAgent!('acp:f', 'sign_in', { openTerminal: async () => true });
+    expect(lines.map((l) => l.message)).toEqual([
+      'setup step started',
+      'agent program found',
+      'starting the agent to ask how it signs in',
+      'agent answered initialize',
+      'terminal sign-in',
+      'setup step ended',
+    ]);
+    expect(lines.find((l) => l.message === 'agent answered initialize')?.fields?.authMethods).toEqual([{ id: 'term-login', type: 'terminal', args: ['login', '--fake'] }]);
+    expect(lines.find((l) => l.message === 'terminal sign-in')?.fields).toMatchObject({ command: process.execPath, args: [FAKE, 'login', '--fake'] });
+    expect(lines.at(-1)?.fields).toMatchObject({ model: 'acp:f', action: 'sign_in', state: 'signing_in', ok: true });
+    expect(JSON.stringify(lines)).not.toContain(secret);
+  });
+
+  it('a terminal sign-in with nowhere to open says so, with the command to run by hand in Copy details', async () => {
+    const { rt } = logged(() => [launch({ programArgs: [FAKE], terminalSignIn: [['login', '--fake']] }, { FAKE_ACP_AUTH: 'terminal' })]);
+    const r = await rt.setupAgent!('acp:f', 'sign_in', { openTerminal: async () => false });
+    expect(r).toMatchObject({ ok: false, state: 'error' });
+    expect(r.message).toMatch(/couldn’t open a terminal for Fake’s sign-in/);
+    expect(r.detail).toContain('Sign-in methods Fake offered: term-login');
+    expect(r.detail).toContain(`Sign in by running: ${process.execPath} ${FAKE} login --fake`);
+  });
+
+  it('a terminal that throws as it opens is logged and said, not swallowed', async () => {
+    const { rt, lines } = logged(() => [launch({ programArgs: [FAKE], terminalSignIn: [['login', '--fake']] }, { FAKE_ACP_AUTH: 'terminal' })]);
+    const r = await rt.setupAgent!('acp:f', 'sign_in', {
+      openTerminal: async () => {
+        throw new Error('8 terminals are open. Close one to open another.');
+      },
+    });
+    expect(r).toMatchObject({ ok: false, state: 'error' });
+    expect(lines.find((l) => l.message === 'terminal did not open')?.fields?.error).toMatch(/8 terminals are open/);
+  });
+
+  it('one that dies as it starts gives its last words in Copy details', async () => {
+    const { rt, lines } = logged(() => [launch({ command: process.execPath, args: ['-e', 'process.stderr.write("Claude Code on Windows requires git-bash\\n"); process.exit(3)'] })]);
+    const r = await rt.setupAgent!('acp:f', 'sign_in');
+    expect(r).toMatchObject({ ok: false, state: 'error' });
+    expect(r.detail).toContain('requires git-bash');
+    expect(lines.find((l) => l.message === 'sign-in failed')?.level).toBe('error');
+  });
+});

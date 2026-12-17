@@ -23,22 +23,10 @@
   background: var(--surface);
 }
 
+/* The box itself is Settings' search (.sx-search), the same as Permissions'. */
 .mem__search {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
   flex: 1 1 200px;
   max-width: 280px;
-  height: 30px;
-  padding: 0 var(--s-3);
-  border-radius: var(--r-full);
-  background: var(--surface-raised);
-  color: var(--text-faint);
-}
-
-.mem__search:focus-within {
-  outline: 2px solid var(--edge-focus);
-  outline-offset: 1px;
 }
 
 .mem__search-input {
@@ -56,33 +44,39 @@
   outline: none;
 }
 
+/* The same segmented choice as Permissions' filter (permgroups.css), so the
+   two pages' bars read as one control. */
 .mem__chips {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--s-1);
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-full);
+  background: var(--surface-sunken);
 }
 
 .mem__chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 28px;
   padding: 0 var(--s-3);
   border-radius: var(--r-full);
   color: var(--text-muted);
   font-size: var(--t-sm);
   font-weight: var(--w-medium);
+  white-space: nowrap;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .mem__chip:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 
 .mem__chip.is-on {
-  background: var(--surface-active);
+  background: var(--surface-raised);
   color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .mem__chip-n {

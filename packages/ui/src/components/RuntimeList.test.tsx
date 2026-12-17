@@ -5,12 +5,12 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
 import { OUTSIDE_AGENT_MODELS } from '../client/fixtures/outsideAgents.js';
-import { accountRows, agentRows, initials, runtimeLabel } from '../lib/runtimes.js';
+import { accountRows, agentRows, initials, runtimeLabel, settleDefault, withCopilotMerged } from '../lib/runtimes.js';
 import { RuntimeList } from './RuntimeList.js';
 import { Drawer } from './Drawer.js';
 
 /*
- * Settings › AI & Usage › Runtime and the Brain tab's Runtime
+ * Settings › Runtime and the Brain tab's Runtime
  * (docs/design/run-any-agent.md): Lobstack first and set apart, the others
  * one plain line each, a status only when it matters, and agent programs
  * never offered as models.
@@ -95,6 +95,22 @@ describe('the runtime rows', () => {
     for (const r of rows) expect(r.isDefault).toBe(false);
   });
 
+  it('never makes a runtime that isn’t installed or set up the default: it is marked as picked, for its setup', () => {
+    // The demo engine, with GitHub Copilot picked and its program not on this computer (the fixtures' own state).
+    const rows = accountRows({ engine: 'mock', auth: null, provider: { ...PROVIDER, configured: 'copilot' } as ProviderView });
+    const merged = settleDefault(withCopilotMerged(rows, agentRows(CATALOGUE)).accounts);
+    const copilot = merged.find((r) => r.id === 'copilot')!;
+    expect(copilot).toMatchObject({ status: 'not_installed', isDefault: false, pickedNotReady: true });
+    expect(merged.filter((r) => r.isDefault)).toEqual([]);
+
+    const byok = settleDefault(accountRows({ engine: 'mock', auth: null, provider: { ...PROVIDER, configured: 'byok' } as ProviderView }));
+    expect(byok.find((r) => r.id === 'byok')).toMatchObject({ status: 'not_set_up', isDefault: false, pickedNotReady: true });
+
+    // One that can run keeps it.
+    const ok = settleDefault(accountRows({ engine: 'lobstack', auth: { authenticated: true, method: 'lobstack', detail: '' }, provider: PROVIDER }));
+    expect(ok.map((r) => r.isDefault)).toEqual([true, false, false]);
+  });
+
   it('makes a two-letter tile for a runtime with no clean-licensed mark', () => {
     expect(initials('Qwen Code')).toBe('QC');
     expect(initials('pi')).toBe('PI');
@@ -106,7 +122,7 @@ describe('the runtime rows', () => {
   });
 });
 
-describe('Settings › AI & Usage › Runtime', () => {
+describe('Settings › Runtime', () => {
   it('sets Lobstack apart, says in a sentence which runtime is the default and how to switch, with the others folded', () => {
     const html = mount(<RuntimeList />);
     const text = words(html);
@@ -122,6 +138,37 @@ describe('Settings › AI & Usage › Runtime', () => {
     expect(text).toContain('Other runtimes');
     expect(text).toContain('Have an API key instead?');
     expect(text).not.toContain('Claude Code');
+  });
+
+  /** Each row's markup, by the name on it. */
+  const rowsOf = (html: string): Record<string, string> =>
+    Object.fromEntries(
+      (html.match(/<button type="button" class="rt-row[^"]*"[\s\S]*?<\/button>/g) ?? []).map((b) => [/rt-row__name">([^<]+)</.exec(b)?.[1] ?? '?', b]),
+    );
+
+  it('highlights the default, wherever it is, and not the Lobstack card when Lobstack isn’t it', () => {
+    const rows = rowsOf(mount(<RuntimeList />, { engine: 'copilot', provider: { ...PROVIDER, engine: 'copilot', configured: 'copilot' } as ProviderView }));
+    expect(rows['GitHub Copilot']).toContain('rt-row--featured');
+    expect(words(rows['GitHub Copilot']!)).toContain('Default');
+    expect(rows['Lobstack']).not.toContain('rt-row--featured');
+    expect(words(rows['Lobstack']!)).not.toContain('Default');
+    expect(Object.values(rows).filter((b) => b.includes('rt-row--featured'))).toHaveLength(1);
+  });
+
+  it('ROOT CAUSE ("Not installed" and "Default" on one row): a picked runtime that isn’t installed is not the default, and opens on its setup', () => {
+    const html = mount(<RuntimeList />, { engine: 'mock', auth: null, provider: { ...PROVIDER, engine: 'mock', configured: 'copilot' } as ProviderView });
+    const rows = rowsOf(html);
+    const copilot = words(rows['GitHub Copilot']!);
+    expect(copilot).toContain('Not installed');
+    expect(copilot).not.toContain('Default');
+    for (const b of Object.values(rows)) expect(/Not installed|Not set up/.test(words(b)) && /Default/.test(words(b))).toBe(false);
+    // No row is highlighted: none is the default.
+    expect(html).not.toContain('rt-row--featured');
+    const text = words(html);
+    expect(text).toContain('GitHub Copilot is picked to run your agents, but it isn’t installed on this computer yet. Install it below, or open another one and press Use as default.');
+    expect(text).not.toContain('Your agents run on GitHub Copilot');
+    // Its setup is open: the install, behind a yes.
+    expect(text).toContain('Install…');
   });
 
   it('says the guarantees once for every runtime, not on each row', () => {
@@ -176,6 +223,6 @@ describe('the Brain tab’s Runtime', () => {
   it('reads an agent saved the old way, with the agent program as its model, as that runtime', () => {
     const text = words(brain({ modelPolicy: { primary: 'acp:codex', light: 'gpt-5.6-luna' } }));
     expect(text).toContain('Uses Codex’s own model setting.');
-    expect(text).toContain('Sign in from Settings › What agents cost, or it asks you in the conversation.');
+    expect(text).toContain('Sign in from Settings › Runtime, or it asks you in the conversation.');
   });
 });

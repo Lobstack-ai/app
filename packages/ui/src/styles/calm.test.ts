@@ -215,6 +215,9 @@ describe('the dark theme is calm', () => {
       'skins/cyber-deck/tokens.css', // defines it for the skin (the same gold)
       'skins/cyber-deck/parts.css', // the Approve keycap (its selectors are checked below)
       'components/RuntimeList.tsx', // the yes to installing an agent program from Settings › Runtime, as on its in-chat card
+      'views/ApprovalInbox.tsx', // Approve on the Approvals page's cards (approved design, 2026-12-15)
+      'views/runs.css', // a receipt's "Approved by you" under the step that asked
+      'views/ApprovalInbox.test.tsx', // checks gold is on Approve and nowhere else on the page's cards
     ]);
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {
