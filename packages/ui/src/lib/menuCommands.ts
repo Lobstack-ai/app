@@ -101,10 +101,10 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
       actions.setView({ kind: 'settings' });
       return;
     case 'app.account':
-      actions.setView({ kind: 'settings', tab: 'ai' });
+      actions.setView({ kind: 'settings', tab: 'runtime' });
       return;
     case 'app.signIn':
-      actions.setView({ kind: 'settings', tab: 'ai' });
+      actions.setView({ kind: 'settings', tab: 'runtime' });
       void actions.engineSignIn();
       return;
     case 'app.signOut':

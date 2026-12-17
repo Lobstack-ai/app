@@ -250,7 +250,7 @@ export class PhoneRelay {
   private async phoneView(): Promise<PhoneRelayView> {
     const signedIn = (await this.opts.client()) !== null;
     const reason = !signedIn
-      ? 'Log In with Lobstack first, in Settings › AI Account.'
+      ? 'Log In with Lobstack first, in Settings › Runtime.'
       : this.scopeMissing
         ? 'Log In with Lobstack again to use phone approvals.'
         : null;
@@ -358,7 +358,7 @@ export class PhoneRelay {
 
   private async requireClient(): Promise<RelayClient> {
     const client = await this.opts.client();
-    if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first, in Settings › AI Account.');
+    if (!client) throw new ProtocolError(ErrorCodes.CONFLICT, 'Log In with Lobstack first, in Settings › Runtime.');
     return client;
   }
 

@@ -1,5 +1,5 @@
 /*
- * Settings › What agents cost › Runtime (RuntimeList.tsx), and the runtime
+ * Settings › Runtime (RuntimeList.tsx), and the runtime
  * marks an agent's About tab reuses. Monochrome: Lobstack is set apart by a
  * tint, never blue and never gold (gold is for approve). Amber only for a
  * sign-in that is needed, red only for an error. Each row's guarantees are a

@@ -5,7 +5,8 @@ import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import type { Transport } from '../client/transport.js';
 import { accountRows, agentRows, withCopilotMerged } from '../lib/runtimes.js';
-import { AgentDetail, RuntimeList } from './RuntimeList.js';
+import { AgentDetail, RuntimeList, SetupSaid } from './RuntimeList.js';
+import { terminalState } from '../lib/terminalState.js';
 
 /*
  * Brandon, 0.11.30 on Windows: "doesn't actually let me set up any of the
@@ -157,6 +158,31 @@ describe('setting up a runtime from its row', () => {
       throw new Error('Installing Claude Code didn’t finish: npm ERR! network.');
     };
     expect(await actions.setupRuntime('acp:claude-code', 'install')).toEqual({ ok: false, state: 'error', message: 'Installing Claude Code didn’t finish: npm ERR! network.' });
+  });
+});
+
+describe('a press is never nothing (Brandon, 0.11.32 on Windows: “I press Sign in and nothing works”)', () => {
+  it('ROOT CAUSE: a sign-in in the terminal panel closes Settings and brings the panel up on that terminal', async () => {
+    const { store, daemon, actions } = setup();
+    terminalState.hide();
+    store.openSettings('ai');
+    expect(store.getSnapshot().settings).not.toBeNull();
+    daemon.request = (async () => ({ ok: true, state: 'signing_in', message: 'Finish signing in to Claude Code in the terminal that opened.', terminalId: 'term_abc', models: daemon.models })) as never;
+    const r = await actions.setupRuntime('acp:claude-code', 'sign_in');
+    expect(r).toMatchObject({ state: 'signing_in', terminalId: 'term_abc' });
+    expect(store.getSnapshot().settings).toBeNull();
+    expect(terminalState.get()).toMatchObject({ open: true, active: 'term_abc' });
+    expect(store.getSnapshot().toasts.at(-1)?.message).toContain('in the terminal that opened');
+    terminalState.hide();
+  });
+
+  it('a failure says why and offers Copy details', () => {
+    const { render } = setup();
+    const text = render(<SetupSaid name="Claude Code" said={{ ok: false, state: 'error', message: 'Claude Code couldn’t start: boom', detail: 'Lobstack: sign in for claude-code on win32 x64' }} />);
+    expect(text).toContain('Claude Code couldn’t start: boom');
+    expect(text).toContain('Copy details');
+    // A plain success has nothing to copy.
+    expect(render(<SetupSaid name="Codex" said={{ ok: true, state: 'ready', message: 'Signed in to Codex.' }} />)).not.toContain('Copy details');
   });
 });
 

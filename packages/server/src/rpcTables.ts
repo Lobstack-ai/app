@@ -75,13 +75,19 @@ export const tableHandlers: { [M in Methods]: Handler<M> } = {
   'run.timeline': (p, deps) => {
     const run = deps.store.runs.get(p.runId);
     if (!run) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That run no longer exists.');
-    return buildRunTimeline({
-      run,
-      steps: deps.store.steps.listByRun(run.id),
-      toolCalls: deps.store.toolCalls.listByRun(run.id),
-      approvals: deps.store.approvals.listByRun(run.id),
-      botName: (id) => deps.store.bots.get(id)?.name ?? 'A deleted agent',
-    });
+    const approvals = deps.store.approvals.listByRun(run.id);
+    return {
+      ...buildRunTimeline({
+        run,
+        steps: deps.store.steps.listByRun(run.id),
+        toolCalls: deps.store.toolCalls.listByRun(run.id),
+        approvals,
+        botName: (id) => deps.store.bots.get(id)?.name ?? 'A deleted agent',
+      }),
+      /* What the receipt page names it, and who said yes to what (the approved receipt design). */
+      threadTitle: deps.store.threads.get(run.threadId)?.title ?? null,
+      approvals,
+    };
   },
 
   'runs.ledger': (p, deps) => {

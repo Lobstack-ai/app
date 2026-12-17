@@ -129,12 +129,12 @@ export function paletteGroups(
       ...view('tables', 'Tables', 'In Library: lists your agents read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
       keywords: ['spreadsheet', 'rows'],
     },
-    /* Runs, Performance and Budgets are one Spend page now; their names still find it. */
+    /* Runs, Performance and Budgets are one Spend page now, and usage and the plan moved in from Settings; their names still find it. */
     {
       ...view('spend', 'Spend', 'What your agents did and what it cost', <Coins />, () => actions.setView({ kind: 'spend' })),
-      keywords: ['runs', 'performance', 'budgets', 'cost', 'what got done'],
+      keywords: ['runs', 'performance', 'budgets', 'cost', 'what got done', 'usage', 'plan', 'credit', 'top up', 'billing'],
     },
-    { ...view('settings', 'Settings', 'Account, AI, permissions and the vault', <Gear />, () => actions.setView({ kind: 'settings' })), keywords: ['preferences', 'options'] },
+    { ...view('settings', 'Settings', 'Account, permissions, memory, runtime and the vault', <Gear />, () => actions.setView({ kind: 'settings' })), keywords: ['preferences', 'options'] },
   ];
   /* Each settings tab by name, once you type: "Labs" or "Memory" found
      nothing, though that is where a switch a page mentions lives. Not in the

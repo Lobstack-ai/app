@@ -1,48 +1,30 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { approveRefusal, jobNeedsPerson, wasWatched, type Approval, type Bot } from '@harness/core';
+import { approveRefusal, botRuntime, wasWatched, type Approval, type Bot, type Id, type LedgerRun, type RunTimeline } from '@harness/core';
 import { JobCard } from '../components/JobCard.js';
 import { useActions, useAppState } from '../state/app.js';
-import { botById } from '../state/store.js';
+import { botById, teamChannelOf } from '../state/store.js';
 import { botHueStyle } from '../lib/botColor.js';
-import { formatRelative } from '../lib/format.js';
-import { ApprovalCard, toastApproved } from '../components/ApprovalCard.js';
+import { formatCents, formatRelative } from '../lib/format.js';
+import { ApprovalCard, needsFullCard, structuredDetail, toastApproved } from '../components/ApprovalCard.js';
 import { approvalKeyAction, approvalKeyTarget, reselect } from '../lib/approvalKeys.js';
-import { BotSigil } from '../components/Sigil.js';
 import { ArrowOut } from '../components/Icon.js';
 import { Collapsible } from '../components/Collapsible.js';
 import { EmptyState } from '../components/EmptyState.js';
+import { AgentOnRuntime, useOwnRuntime } from '../components/WhoDoesTheWork.js';
+import { RuntimeMark } from '../components/RuntimeList.js';
+import { CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
+import { humanTool, splitToolId } from '../lib/toolNames.js';
+import { displayChannelName } from '../lib/channel.js';
+import { runRuntime, workMark, workName, workPlan } from '../lib/runtimes.js';
+import { approvedByLine, whenOf } from '../lib/receiptPage.js';
 import './views.css';
 import { prefersReducedMotion, scrollMotion } from '../lib/presence.js';
 import { LEAVE_MS, successorOf, withLeaving } from '../lib/leaving.js';
 import { sortLeft } from '../lib/remembered.js';
+import { useDelegatedWaiting } from '../lib/delegatedWaiting.js';
 
-/* ------------------------------------------------------------------ */
-/* Grouping                                                            */
-/* ------------------------------------------------------------------ */
-
-interface Group {
-  botId: string;
-  bot: Bot | undefined;
-  items: Approval[];
-}
-
-/**
- * Newest first, then grouped by bot without losing that order.
- *
- * The queue is a queue: the ordering of the whole list is by age, and the
- * grouping only puts a heading in front of a run of items from the same bot.
- * Sorting by bot first would quietly re-order what someone is triaging.
- */
-function group(pending: Approval[], bots: Bot[]): Group[] {
-  const byId = new Map(bots.map((b) => [b.id, b]));
-  const groups: Group[] = [];
-  for (const approval of pending) {
-    const last = groups[groups.length - 1];
-    if (last && last.botId === approval.botId) last.items.push(approval);
-    else groups.push({ botId: approval.botId, bot: byId.get(approval.botId), items: [approval] });
-  }
-  return groups;
-}
+/** The button focus moves to on a card: its Approve. */
+const APPROVE = '.inbox-card__yes, .apr__actions button, .btn--primary';
 
 /* ------------------------------------------------------------------ */
 /* Resolved                                                            */
@@ -205,36 +187,6 @@ function Resolved({ decided }: { decided: Approval[] }): JSX.Element | null {
  * Delegated jobs that need the person: a plan to approve or a result to
  * review (E4). Above the tool approvals, because a plan unblocks a whole job.
  */
-function useDelegatedWaiting(): string[] {
-  const actions = useActions();
-  const [ids, setIds] = useState<string[]>([]);
-  useEffect(() => {
-    const load = (): void =>
-      void actions.ask('job.list', { open: true }).then((jobs) => setIds((jobs ?? []).filter((j) => jobNeedsPerson(j.status)).map((j) => j.id)));
-    load();
-    return actions.listen('job.updated', load);
-  }, [actions]);
-  return ids;
-}
-
-/*
- * The ids are the inbox's, not this section's own: a plan waiting here is
- * something that needs you, so "Nothing needs you." cannot be said under it.
- */
-function DelegatedWaiting({ ids }: { ids: string[] }): JSX.Element | null {
-  if (ids.length === 0) return null;
-  return (
-    <section className="inbox-group" aria-label="Background tasks">
-      <header className="inbox-group__head">
-        <span className="inbox-group__name">Background tasks</span>
-        <span className="inbox-group__count">{ids.length} waiting</span>
-      </header>
-      {ids.map((id) => (
-        <JobCard key={id} jobId={id} />
-      ))}
-    </section>
-  );
-}
 
 /** The nearest ancestor that scrolls. */
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
@@ -306,7 +258,7 @@ function useLeavingApprovals(pending: Approval[], resolved: (id: string) => Appr
       const lost = !active || active === document.body || !active.isConnected;
       const nextItem = successorOf(display, id, new Set([...leaving, ...kept.current.keys()]));
       if ((lost || own.current.delete(id)) && nextItem) {
-        cardEl(nextItem.id)?.querySelector<HTMLButtonElement>('.apr__actions button, .btn--primary')?.focus({ preventScroll: true });
+        cardEl(nextItem.id)?.querySelector<HTMLButtonElement>(APPROVE)?.focus({ preventScroll: true });
       }
     }
     // Pin each newly folding element at its height, then let it run to nothing.
@@ -367,7 +319,7 @@ function useLeavingApprovals(pending: Approval[], resolved: (id: string) => Appr
           const mine = hadFocus || own.current.delete(id);
           if (!(lost || mine) || !nextItem) return;
           if (active instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(active.tagName)) return;
-          const btn = cardEl(nextItem.id)?.querySelector<HTMLButtonElement>('.apr__actions button, .btn--primary');
+          const btn = cardEl(nextItem.id)?.querySelector<HTMLButtonElement>(APPROVE);
           btn?.focus({ preventScroll: true });
         });
       };
@@ -404,7 +356,6 @@ export function ApprovalInbox(): JSX.Element {
   const decided = state.recentDecisions;
   const resolvedById = useCallback((id: string) => decided.find((a) => a.id === id), [decided]);
   const { display, leaving, settling, claim } = useLeavingApprovals(pending, resolvedById);
-  const groups = useMemo(() => group(display, state.bots), [display, state.bots]);
 
   /*
    * The selection is an approval id, not an index: a card above it leaving
@@ -418,7 +369,6 @@ export function ApprovalInbox(): JSX.Element {
   const currentId = reselect(lastIds.current, ids, selected);
   const index = currentId === null ? -1 : ids.indexOf(currentId);
   const current = index >= 0 ? pending[index] : undefined;
-  const [denyArmed, setDenyArmed] = useState<string | null>(null);
   // Which card the keyboard is deciding: only that one goes dead. A boolean
   // here made the NEXT card read "Deciding…" the moment the answered one left.
   const [busy, setBusy] = useState<string | null>(null);
@@ -539,12 +489,11 @@ export function ApprovalInbox(): JSX.Element {
         case 'next':
         case 'prev': {
           e.preventDefault();
-          setDenyArmed(null);
           const to = pending[Math.max(0, Math.min(at + (action === 'next' ? 1 : -1), pending.length - 1))]!;
           setSelected(to.id);
           // Focus on a card goes with the selection, so the two never disagree.
           if (focusedAt >= 0 && to.id !== item.id) {
-            cardEl(to.id)?.querySelector<HTMLButtonElement>('.apr__actions button, .btn--primary')?.focus({ preventScroll: true });
+            cardEl(to.id)?.querySelector<HTMLButtonElement>(APPROVE)?.focus({ preventScroll: true });
           }
           return;
         }
@@ -553,8 +502,10 @@ export function ApprovalInbox(): JSX.Element {
           void approve(item);
           return;
         case 'deny':
+          /* Onto the card's Not now, not through it: a no cannot be taken back, so Enter is the second key. */
           e.preventDefault();
-          setDenyArmed(item.id);
+          setSelected(item.id);
+          cardEl(item.id)?.querySelector<HTMLButtonElement>('.inbox-card__no, .btn--deny')?.focus({ preventScroll: true });
           return;
         case 'open':
           e.preventDefault();
@@ -573,23 +524,29 @@ export function ApprovalInbox(): JSX.Element {
   const empty = pending.length === 0;
   // Nothing at all waiting: no tool request and no delegated plan or result.
   const clear = empty && delegated.length === 0;
+  const shown = display.filter((a) => !(clear && leaving.has(a.id)));
+
+  /* "Not now": a no without a reason. The card goes as a yes does. */
+  const notNow = useCallback(
+    async (approval: Approval) => {
+      if (busy !== null) return;
+      setBusy(approval.id);
+      claim(approval.id);
+      await actions.decide(approval.id, 'deny');
+      setBusy(null);
+    },
+    [actions, busy, claim],
+  );
 
   return (
-    <div className="page page--reading">
+    <div className="page page--reading inbox">
       <header className="page__head">
         <h1 className="page__title">Approvals</h1>
-        <p className="page__sub">
-          {clear
-            ? 'Everything your agents wanted to do, they have done.'
-            : empty
-              ? 'A background task is waiting for you.'
-              : `${pending.length} decision${pending.length === 1 ? '' : 's'} waiting, newest first.`}
-        </p>
+        <p className="page__sub">Your agents wait here before they spend money, send anything or change your work.</p>
         {/* The keys (j/k, a, d, Enter) are on the shortcuts sheet (? or ⌘/), not in a row above the cards. */}
       </header>
 
       <div className="page__body page__body--inbox">
-        <DelegatedWaiting ids={delegated} />
         {clear ? (
           <EmptyState
             lob="happy"
@@ -601,59 +558,202 @@ export function ApprovalInbox(): JSX.Element {
               </button>
             }
           />
-        ) : null}
+        ) : (
+          <h2 className="inbox__label">Waiting for you · {pending.length + delegated.length}</h2>
+        )}
         {/* With nothing waiting, the cards that stayed (Expired, Saved) are still drawn under the empty state. */}
-        {(clear ? groups.map((g) => ({ ...g, items: g.items.filter((a) => !leaving.has(a.id)) })).filter((g) => g.items.length > 0) : groups).map((g, gi, drawn) => {
-            const shown = g.items.filter((a) => !leaving.has(a.id));
-            const waiting = shown.filter((a) => a.state === 'pending').length;
-            // Keyed by the agent and which of its runs this is, not by its first
-            // card: answering that card must not remount the group under the
-            // next one (and drop the focus just moved there).
-            const nth = drawn.slice(0, gi).filter((x) => x.botId === g.botId).length;
-            return (
-              <section
-                key={`${g.botId}-${nth}`}
-                className={`inbox-group inbox-fold${shown.length === 0 ? ' is-leaving' : ''}`}
-              >
-                <div className="inbox-fold__inner">
-                  <header className="inbox-group__head" style={botHueStyle(g.botId)}>
-                    <BotSigil id={g.botId} name={g.bot?.name} size={20} />
-                    <span className="inbox-group__name">{g.bot?.name ?? 'Unknown agent'}</span>
-                    {waiting > 0 || shown.length === 0 ? <span className="inbox-group__count">{Math.max(waiting, 1)} waiting</span> : null}
-                  </header>
-                  {g.items.map((approval) => {
-                    const going = leaving.has(approval.id);
-                    return (
-                      <div
-                        key={approval.id}
-                        className={`inbox-fold${going ? ' is-leaving' : ''}`}
-                        data-approval-id={approval.id}
-                        aria-hidden={going || undefined}
-                        // An answered card is still on screen for a moment; nothing in it can be pressed.
-                        {...(going ? { inert: '' } : {})}
-                      >
-                        <div className="inbox-fold__inner">
-                          <ApprovalCard
-                            approval={approval}
-                            showContext
-                            grouped
-                            selected={!going && approval.id === current?.id}
-                            busy={busy === approval.id}
-                            denyOpen={denyArmed === approval.id}
-                            onDenyOpenChange={(open) => setDenyArmed(open ? approval.id : null)}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
+        {shown.map((approval) => {
+          const going = leaving.has(approval.id);
+          return (
+            <div
+              key={approval.id}
+              className={`inbox-fold${going ? ' is-leaving' : ''}`}
+              data-approval-id={approval.id}
+              aria-hidden={going || undefined}
+              // An answered card is still on screen for a moment; nothing in it can be pressed.
+              {...(going ? { inert: '' } : {})}
+            >
+              <div className="inbox-fold__inner">
+                {approval.state !== 'pending' || needsFullCard(approval) ? (
+                  <ApprovalCard approval={approval} showContext selected={!going && approval.id === current?.id} busy={busy === approval.id} />
+                ) : (
+                  <InboxCard
+                    approval={approval}
+                    selected={!going && approval.id === current?.id}
+                    busy={busy === approval.id}
+                    onApprove={() => void approve(approval)}
+                    onNotNow={() => void notNow(approval)}
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {delegated.map((id) => (
+          <JobCard key={id} jobId={id} />
+        ))}
 
+        <RecentReceipts />
         <Resolved decided={state.recentDecisions.filter((a) => !onPage.has(a.id))} />
       </div>
-
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* A card                                                              */
+/* ------------------------------------------------------------------ */
+
+/** "Finance · on Claude · Today, 2:55 PM": the team, what it runs on, when it asked. */
+function metaLine(parts: Array<string | null>): string {
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** "Finance", for the card's line. */
+function teamFor(state: ReturnType<typeof useAppState>, botId: Id): string | null {
+  const team = teamChannelOf(state, botId);
+  return team ? displayChannelName(team.name) : null;
+}
+
+/**
+ * One request, the approved design's way (2026-12-15): who asks -- its Lob,
+ * with the mark of what it runs on -- what it wants in plain words, one line
+ * more, and three answers. Approve is the only gold on the page; Not now is a
+ * no; See what it did opens the run's receipt so far. A request that cannot
+ * be undone still says so.
+ */
+function InboxCard({
+  approval,
+  selected,
+  busy,
+  onApprove,
+  onNotNow,
+}: {
+  approval: Approval;
+  selected: boolean;
+  busy: boolean;
+  onApprove: () => void;
+  onNotNow: () => void;
+}): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const own = useOwnRuntime();
+  const bot: Bot | undefined = botById(state, approval.botId);
+  const runtime = bot ? botRuntime(bot) : null;
+  const structured = structuredDetail(approval);
+  const toolId = approval.kind === 'mcp' || approval.kind === 'custom_tool' ? splitToolId(approval.target) : null;
+  const came = typeof structured?.cameAfter === 'string' && structured.cameAfter ? structured.cameAfter : null;
+  const detail = came ?? whyLine(state.liveRuns[approval.runId]?.prompt) ?? (toolId ? humanTool(toolId.server, toolId.tool, 'ask') : null);
+  const shared = state.access?.shared === true;
+  const refusal = shared && state.access ? approveRefusal(approval.startedBy ?? null, state.access.you) : null;
+  const team = teamFor(state, approval.botId);
+
+  return (
+    <article
+      className={`inbox-card${selected ? ' is-selected' : ''}`}
+      id={`approval-${approval.id}`}
+      aria-label={`${bot?.name ?? 'An agent'} asks: ${approval.intention}`}
+      aria-current={selected ? 'true' : undefined}
+    >
+      <header className="inbox-card__who">
+        <AgentOnRuntime bot={bot} botId={approval.botId} runtime={runtime} size={36} />
+        <span className="inbox-card__name">{bot?.name ?? 'An agent'}</span>
+        <span className="inbox-card__meta">
+          {metaLine([team, `on ${workName(runtime, state.models, own)}`, whenOf(approval.createdAt)])}
+        </span>
+      </header>
+      <h3 className="inbox-card__what">{approval.intention}</h3>
+      {detail ? <p className="inbox-card__detail">{detail}</p> : null}
+      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
+      {shared && approval.startedBy ? <p className="inbox-card__detail">Started by {approval.startedBy}</p> : null}
+      {refusal ? <p className="apr__notice">{refusal}</p> : null}
+      <div className="inbox-card__actions">
+        <button type="button" className="btn btn--yes inbox-card__yes" disabled={busy || refusal !== null} onClick={onApprove}>
+          {busy ? 'Deciding…' : 'Approve'}
+        </button>
+        <button type="button" className="btn inbox-card__no" disabled={busy} onClick={onNotNow}>
+          Not now
+        </button>
+        <button type="button" className="btn btn--quiet" onClick={() => actions.setView({ kind: 'run', runId: approval.runId })}>
+          See what it did
+        </button>
+      </div>
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Receipts                                                            */
+/* ------------------------------------------------------------------ */
+
+interface ReceiptRow {
+  run: LedgerRun;
+  timeline: RunTimeline | null;
+}
+
+const RECEIPTS_SHOWN = 5;
+const RECEIPTS_SINCE_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * Recent finished runs, each one's receipt a click away: what it was, which
+ * agent on what, who said yes, and what it cost -- or the plan it ran on
+ * when Lobstack did not bill it.
+ */
+function RecentReceipts(): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  const own = useOwnRuntime();
+  const [rows, setRows] = useState<ReceiptRow[]>([]);
+  const you = state.access?.shared ? (state.access.you?.name ?? null) : null;
+
+  useEffect(() => {
+    let live = true;
+    const load = async (): Promise<void> => {
+      const ledger = await actions.ask('runs.ledger', {
+        status: 'done',
+        from: new Date(Date.now() - RECEIPTS_SINCE_MS).toISOString(),
+        limit: RECEIPTS_SHOWN,
+      });
+      const runs = (ledger?.runs ?? []).slice(0, RECEIPTS_SHOWN);
+      const timelines = await Promise.all(runs.map((r) => actions.ask('run.timeline', { runId: r.runId })));
+      if (live) setRows(runs.map((run, i) => ({ run, timeline: timelines[i] ?? null })));
+    };
+    void load();
+    const off = actions.listen('approval.resolved', () => void load());
+    return () => {
+      live = false;
+      off();
+    };
+  }, [actions]);
+
+  if (rows.length === 0) return null;
+  return (
+    <section className="inbox-receipts" aria-labelledby="inbox-receipts">
+      <h2 className="inbox__label inbox__label--gap" id="inbox-receipts">
+        Receipts
+      </h2>
+      <ul className="inbox-receipts__list">
+        {rows.map(({ run, timeline }) => {
+          const bot = botById(state, run.botId);
+          const runtime = runRuntime(timeline?.entries ?? [], bot ? botRuntime(bot) : null);
+          const plan = workPlan(runtime, own);
+          return (
+            <li key={run.runId}>
+              <button type="button" className="inbox-receipt" onClick={() => actions.setView({ kind: 'run', runId: run.runId })}>
+                <span className="inbox-receipt__title">{run.threadTitle?.trim() || run.prompt || 'A run'}</span>
+                <span className="inbox-receipt__who">
+                  <RuntimeMark mark={workMark(runtime, state.models, own)} size={20} />
+                  <span className="inbox-receipt__on">
+                    {run.botName} · {workName(runtime, state.models, own)}
+                  </span>
+                </span>
+                <span className="inbox-receipt__said">{approvedByLine(timeline?.approvals ?? [], you)}</span>
+                <span className="inbox-receipt__cost">{plan ?? formatCents(run.costUsd)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

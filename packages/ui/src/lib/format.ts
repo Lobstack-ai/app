@@ -119,15 +119,18 @@ export function roleLine(role: string | null | undefined): string {
 }
 
 /**
- * Money on a summary (Spend, Performance): dollars and cents, the way a bill
- * reads (UX sweep A-40: "$0.0061" was a figure for engineers). An amount under
- * a cent says so rather than rounding to $0.00, which would read as free. The
- * exact figure stays on each run's own receipt (core `formatUsd`).
+ * Money as a person reads it: dollars and cents, the way a bill reads (UX
+ * sweep A-40: "$0.0061" was a figure for engineers). The one helper for every
+ * amount outside Advanced mode's step-by-step figures: the receipt line under
+ * an answer, the receipt page's summary, Approvals' receipts, Spend and
+ * Performance. An amount under a cent says so -- "under $0.01" -- rather than
+ * rounding to "$0.00", which would read as free. The exact figure ("$0.021")
+ * stays in Advanced mode's steps on the receipt page (core `formatUsd`).
  */
 export function formatCents(usd: number | null | undefined): string {
   if (usd === null || usd === undefined || !Number.isFinite(usd)) return '—';
   if (usd === 0) return '$0.00';
-  if (usd > 0 && usd < 0.005) return '<$0.01';
+  if (usd > 0 && usd < 0.005) return 'under $0.01';
   return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 

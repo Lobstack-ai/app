@@ -729,7 +729,7 @@ export interface AgentRuntime {
    */
   capabilitiesFor?(model: string): RuntimeCapabilities;
   /**
-   * Set up another agent program from Settings › AI & Usage › Runtime: look
+   * Set up another agent program from Settings › Runtime: look
    * for it again, install it (Lobstack's pinned copy), or run its own
    * sign-in. Optional: only the outside-agent engine has it, and the router
    * passes it on for an `acp:<id>`. The person's press of the button is the
@@ -752,6 +752,16 @@ export interface RuntimeSetupOutcome {
   /** Where it stands now. */
   state: 'ready' | 'not_installed' | 'signing_in' | 'error';
   message: string;
+  /**
+   * The terminal panel tab the sign-in is running in. The window brings the
+   * panel up on it: Settings covers the panel, so "finish in the terminal
+   * panel" with the panel shut was a press that showed nothing (0.11.32).
+   */
+  terminalId?: string;
+  /** The sign-in opened in a window of its own, outside the app (no terminal panel in this build). */
+  window?: boolean;
+  /** What "Copy details" copies when it didn't work: the step, the reason, the agent's last words, the command to run by hand. Never a token. */
+  detail?: string;
 }
 
 /** How a run ended, as `AgentRuntime.finishRun` reports it. */

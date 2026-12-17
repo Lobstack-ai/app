@@ -1,6 +1,6 @@
 # Skins
 
-Status: built on `claude/skins-cyber-deck` (2026-12-13). Two skins ship: **Lobstack** (the default, unchanged) and **Cyber Deck** (dark only). Chosen per device in Settings › General › Appearance › Skin.
+Status: built on `claude/skins-cyber-deck` (2026-12-13). Two skins are built: **Lobstack** (the default, unchanged) and **Cyber Deck** (dark only). Cyber Deck is hidden for now (`hidden: true` in `skins/registry.ts`): it is not in the picker, and a device that had chosen it paints Lobstack, with its stored choice left alone. With one skin offered, Settings › General › Appearance shows no Skin row; offer a second and the row comes back.
 
 A skin changes how the app looks. It never changes what anything means. Gold is a person's yes in every skin, red is an error, amber is a warning, and waiting is ink. A skin may add one colour of its own for one status light ("working"), and nothing else.
 
@@ -21,7 +21,7 @@ A skin is:
 
 1. **A token block**, `skins/<id>/tokens.css`: `:root[data-skin="<id>"] { … }`, plus `:root[data-skin="<id>"][data-theme="light"] { … }` if it has a light palette. Custom properties only (and `color-scheme`). This is the only file of the skin that may hold colour literals.
 2. **Optionally, signature parts**, `skins/<id>/parts.css`: rules scoped to `:root[data-skin="<id>"]` that restyle existing parts through their class names. Token-only: no colour literals, no px font sizes or radii, no blurred shadows written as numbers (put them in the token block).
-3. **A registry entry** in `skins/registry.ts`: `id`, `name`, `description`, `modes` (`both` or `dark`), and `preview` (ground, panel, ink, lamp) for the picker's swatch.
+3. **A registry entry** in `skins/registry.ts`: `id`, `name`, `description`, `modes` (`both` or `dark`), and `preview` (ground, panel, ink, lamp) for the picker's swatch. `hidden: true` keeps a skin built and tested but out of the picker.
 4. **A calm profile** in `styles/calm.test.ts` (`PROFILES`): where its tokens are, and which props may hold its status-light colour, if it has one.
 5. Two `@import` lines in `skins/skins.css`.
 
@@ -82,6 +82,6 @@ Held by tests, so a skin that breaks one fails CI:
 - **Token-only CSS.** No colour literal outside a token file; no px font size, px radius or blurred shadow in a component or parts stylesheet (`hygiene.test.ts`).
 - **Reduced motion.** A skin adds no animation of its own. The app's own loops (the working pulse, the waiting breath) already stop under `prefers-reduced-motion`; a glow is a still halo, never pulsed.
 
-## Cyber Deck
+## Cyber Deck (hidden)
 
 A graphite deck: gunmetal plates (`--deck-plate`) on a darker chassis, machined bevels (`--deck-bevel`), a screw in each plate corner (`--deck-screw`, CSS gradients, no images), a hairline grid behind the page (`--deck-grid`), small mono capitals for section headings, phosphor-green lamps for working agents (`--led-live`, still halo), keycap Approve (gold) and Deny (grey) with a skirt that sinks when pressed, and the receipt printed on off-white tape with a torn zigzag foot (`--tape*`, a CSS mask). Dark only. On a phone the chassis and plates are dropped (no room); lamps, keys, labels and tape stay.

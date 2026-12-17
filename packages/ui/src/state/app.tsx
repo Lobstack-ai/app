@@ -62,6 +62,7 @@ import { openUrl } from '../lib/openUrl.js';
 import { saveBytesAs } from '../lib/attachmentUrl.js';
 import { localTimeZone } from '../lib/cron.js';
 import { focusMainWindow } from '../lib/platform.js';
+import { terminalState } from '../lib/terminalState.js';
 import { finishedUnseen, unread } from '../lib/unread.js';
 import { loginIdOf, savedRule } from '../lib/remembered.js';
 import { Notifier, needsYouEvent, runEvent, setAppNotifier, shellPlatform, subscribePrefs } from '../lib/notify.js';
@@ -804,6 +805,18 @@ export class Actions {
     try {
       const { models, ...outcome } = await this.transport.request('runtimes.setup', { runtime, action });
       if (Array.isArray(models)) this.store.set({ models });
+      /*
+       * A sign-in running in the terminal panel is only a sign-in if the
+       * person can see it. Root cause of "I press Sign in and nothing
+       * happens" (Brandon, 0.11.32 on Windows): the daemon opened the
+       * terminal and typed the login, but the panel stayed shut, under the
+       * Settings dialog. So Settings closes and the panel comes up on it.
+       */
+      if (outcome.state === 'signing_in' && outcome.terminalId) {
+        this.store.closeSettings();
+        terminalState.show(outcome.terminalId);
+        this.store.toast('info', outcome.message);
+      }
       return outcome;
     } catch (err) {
       return { ok: false, state: 'error', message: err instanceof Error ? err.message : String(err) };

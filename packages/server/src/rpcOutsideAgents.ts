@@ -15,11 +15,18 @@
  */
 
 import { createHash } from 'node:crypto';
-import { ErrorCodes, ProtocolError, isOutsideAgentModel, type MethodName, type MethodParams, type MethodResults, type OutsideAgentConsent } from '@harness/core';
+import { ErrorCodes, ProtocolError, isOutsideAgentModel, type MethodName, type MethodParams, type MethodResults, type OutsideAgentConsent, type RuntimeSetupOutcome } from '@harness/core';
 import { OUTSIDE_AGENTS, parseConsentKey, type ConsentStore } from '@harness/runtime';
 import type { RpcDeps } from './rpc.js';
 import { terminalLine } from './outsideAgentGuards.js';
 import { homedir } from 'node:os';
+import { log } from './logger.js';
+import { openSignInWindow } from './signInWindow.js';
+import { redact } from './vault.js';
+import type { TerminalHub } from './terminal.js';
+
+/** Each terminal hub's open sign-in terminal per agent, so a second press replaces the first. */
+const signInTerminals = new WeakMap<TerminalHub, Map<string, string>>();
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
 
@@ -80,7 +87,7 @@ export const outsideAgentHandlers: { [M in Methods]: Handler<M> } = {
   },
 
   /*
-   * Settings › AI & Usage › Runtime: the row's own Install, Sign in and
+   * Settings › Runtime: the row's own Install, Sign in and
    * Check again (runtime acp.ts `setupAgent`). Installing writes into the
    * app's data and signing in starts a program, so on a shared server it's
    * the owner's. A terminal sign-in opens in the terminal panel, as it does
@@ -96,20 +103,42 @@ export const outsideAgentHandlers: { [M in Methods]: Handler<M> } = {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That isn’t an agent program Lobstack can set up.');
     }
     const hub = deps.terminal;
+    const panel = Boolean(hub && hub.available());
+    log().info('runtimes.setup', 'pressed', { runtime, action, terminalPanel: panel, platform: process.platform });
+    let terminalId: string | undefined;
+    let window = false;
     const outcome = await deps.runtime.setupAgent(runtime, action, {
-      ...(hub
-        ? {
-            openTerminal: async (command: string, args: readonly string[], title: string) => {
-              if (!hub.available()) return false;
-              const t = hub.open({ cwd: homedir(), title });
-              hub.input(t.terminalId, `${terminalLine(command, args)}\r`);
-              return true;
-            },
-          }
-        : {}),
+      openTerminal: async (command: string, args: readonly string[], title: string) => {
+        if (hub && panel) {
+          // One sign-in terminal per agent: a second press replaces the first rather than piling up tabs.
+          // Its login is stopped before the new one starts, so the two never wait on the same sign-in port.
+          const earlier = signInTerminals.get(hub)?.get(runtime);
+          if (earlier && hub.list().some((t) => t.terminalId === earlier)) await hub.close(earlier);
+          const t = hub.open({ cwd: homedir(), title, signIn: true });
+          const line = terminalLine(command, args);
+          hub.input(t.terminalId, `${line}\r`);
+          terminalId = t.terminalId;
+          let mine = signInTerminals.get(hub);
+          if (!mine) signInTerminals.set(hub, (mine = new Map()));
+          mine.set(runtime, t.terminalId);
+          log().info('runtimes.setup', 'terminal opened for sign-in', { runtime, terminalId: t.terminalId, shell: t.shell, line });
+          return true;
+        }
+        // No terminal panel in this build: a console window of its own, where there is one (Windows).
+        window = await openSignInWindow(command, args, title);
+        log()[window ? 'info' : 'warn']('runtimes.setup', window ? 'sign-in opened in its own window' : 'no terminal panel and no window for the sign-in', { runtime, command, args });
+        return window;
+      },
     });
+    const answer: RuntimeSetupOutcome = {
+      ...outcome,
+      ...(outcome.state === 'signing_in' && terminalId ? { terminalId } : {}),
+      ...(outcome.state === 'signing_in' && window ? { window: true } : {}),
+      ...(outcome.detail ? { detail: redact(outcome.detail) } : {}),
+    };
+    log()[answer.ok ? 'info' : 'warn']('runtimes.setup', 'answered', { runtime, action, state: answer.state, message: answer.message, terminalId: answer.terminalId ?? null, window: answer.window ?? false });
     const models = await deps.runtime.models().catch(() => []);
-    return { ...outcome, models };
+    return { ...answer, models };
   },
 
   'outsideAgents.consents.forget': (p, deps) => {
