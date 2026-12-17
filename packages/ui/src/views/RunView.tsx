@@ -3,7 +3,7 @@ import { botRuntime, formatUsd, isOutsideAgentModel, monthAgainstLimit, OWN_ACCO
 import type { Id, RunDetail, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById, teamChannelOf } from '../state/store.js';
-import { formatDuration, formatTokens } from '../lib/format.js';
+import { formatCents, formatDuration, formatTokens } from '../lib/format.js';
 import { displayChannelName } from '../lib/channel.js';
 import { escapeHtml } from '../lib/markdown.js';
 import { printDocument } from '../lib/attachmentUrl.js';
@@ -251,9 +251,10 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
   const title = t.threadTitle?.trim() || (detail?.run.prompt.split('\n')[0] ?? '').trim() || `${t.botName}’s run`;
   const intro = `What ${t.botName} did, what it changed, and who said yes. Anyone on your team can open this.`;
   const shown = receiptPageSteps(steps, toolCalls, approvals);
+  // In cents, as the receipt under the answer says it; the exact figure is in Advanced mode's steps below.
   const cost = plan
     ? `On your ${plan === OWN_ACCOUNT_COST ? 'own account' : plan}`
-    : `${formatUsd(t.totalUsd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
+    : `${formatCents(t.totalUsd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
   const time = `${longDuration(t.wallMs)} · ${whenOf(t.endedAt ?? t.startedAt)}`;
   /*
    * Money that moved, apart from what the work cost (approved design,

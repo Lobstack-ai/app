@@ -46,8 +46,10 @@ export interface RuntimeRow {
   status: RuntimeStatus | null;
   /** One plain line for an error or a sign-in, from what it last said. */
   reason?: string;
-  /** The workspace's runtime: every agent without one of its own runs on it. */
+  /** The workspace's runtime: every agent without one of its own runs on it. Never one that can't run here (`settleDefault`). */
   isDefault: boolean;
+  /** Picked as the workspace's runtime, but not installed or set up here yet: its row offers the setup instead of "Default". */
+  pickedNotReady?: boolean;
   /** An agent program Lobstack installs on first use, after a yes: about how big. */
   installSizeMb?: number;
   /** Where to get one Lobstack can't install. */
@@ -180,6 +182,21 @@ export function withCopilotMerged(accounts: readonly RuntimeRow[], agents: reado
     }),
     agents: agents.filter((a) => a.id !== COPILOT_AGENT_RUNTIME),
   };
+}
+
+/** A status that means the runtime can't run on this computer yet. */
+export const cannotRunYet = (status: RuntimeStatus | null): boolean => status === 'not_installed' || status === 'not_set_up';
+
+/**
+ * "Default" only on the runtime that can actually run the workspace's agents.
+ * The one picked in Settings, when it isn't installed (GitHub Copilot without
+ * its program) or set up (your own key with no key), is not the default: its
+ * row says so and offers its setup (Settings › Runtime, 2026-12-15: a row read
+ * "Not installed" and "Default" at once). Run after `withCopilotMerged`, which
+ * is where the Copilot row learns its program isn't installed.
+ */
+export function settleDefault(accounts: readonly RuntimeRow[]): RuntimeRow[] {
+  return accounts.map((r) => (r.isDefault && cannotRunYet(r.status) ? { ...r, isDefault: false, pickedNotReady: true } : r));
 }
 
 /** The runtime's name for an agent, as the Brain tab and the readiness list say it. */

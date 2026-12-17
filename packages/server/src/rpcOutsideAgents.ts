@@ -111,8 +111,9 @@ export const outsideAgentHandlers: { [M in Methods]: Handler<M> } = {
       openTerminal: async (command: string, args: readonly string[], title: string) => {
         if (hub && panel) {
           // One sign-in terminal per agent: a second press replaces the first rather than piling up tabs.
+          // Its login is stopped before the new one starts, so the two never wait on the same sign-in port.
           const earlier = signInTerminals.get(hub)?.get(runtime);
-          if (earlier && hub.list().some((t) => t.terminalId === earlier)) hub.close(earlier);
+          if (earlier && hub.list().some((t) => t.terminalId === earlier)) await hub.close(earlier);
           const t = hub.open({ cwd: homedir(), title, signIn: true });
           const line = terminalLine(command, args);
           hub.input(t.terminalId, `${line}\r`);

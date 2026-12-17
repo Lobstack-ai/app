@@ -111,7 +111,11 @@ describe('the receipt under every reply', () => {
   const run = { startedAt: '2026-12-01T10:00:00.000Z', endedAt: '2026-12-01T10:00:12.000Z', costUsd: 0.02 } as Pick<Run, 'startedAt' | 'endedAt' | 'costUsd'>;
   const step = (kind: Step['kind']): Step => ({ kind }) as Step;
   it('steps · approvals · cost · time', () => {
-    expect(replyReceipt(run, [step('tool'), step('tool'), step('think'), step('tool'), step('message')], 1)).toBe('4 steps · 1 approval · $0.020 · 12s');
+    expect(replyReceipt(run, [step('tool'), step('tool'), step('think'), step('tool'), step('message')], 1)).toBe('4 steps · 1 approval · $0.02 · 12s');
+  });
+  it('says money in cents, and under a cent as that, never "$0.00"', () => {
+    expect(replyReceipt({ ...run, costUsd: 0.021 }, [step('tool')], 0)).toBe('1 step · no approvals · $0.02 · 12s');
+    expect(replyReceipt({ ...run, costUsd: 0.0031 }, [step('tool')], 0)).toBe('1 step · no approvals · under $0.01 · 12s');
   });
   it('says none plainly, and leaves out a cost it does not have', () => {
     expect(replyReceipt({ ...run, costUsd: 0 }, [], 0)).toBe('No steps · no approvals · 12s');

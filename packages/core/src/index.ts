@@ -28,6 +28,7 @@ export * from './logo.js';
 export * from './oauth.js';
 export * from './report.js';
 export * from './firstAnswer.js';
+export * from './nexShare.js';
 export * from './relay/index.js';
 export * from './sync/index.js';
 export * from './access.js';
