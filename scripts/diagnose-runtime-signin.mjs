@@ -19,7 +19,8 @@
  * For each agent: Check again, Install (when it isn't there), then Sign in.
  * A terminal sign-in's terminal is read back for what the login printed, and
  * the command it typed is resolved the way PowerShell resolves it
- * (`Get-Command`). An agent-run sign-in is given a while to show its login
+ * (`Get-Command`), and once the terminal is closed, nothing of the login it
+ * ran may still be running. An agent-run sign-in is given a while to show its login
  * page, then stopped: nobody is there to finish it.
  *
  * Nothing here signs in anywhere. A printed sign-in address keeps its host
@@ -172,6 +173,8 @@ function pidsOf(image) {
   }
 }
 const BROWSERS = ['msedge.exe', 'chrome.exe', 'firefox.exe'];
+/** What a terminal sign-in's login runs as: the adapter's node.exe, and the claude.exe it starts. */
+const LOGIN_IMAGES = ['node.exe', 'claude.exe'];
 const browserPids = () => new Set(BROWSERS.flatMap((b) => [...pidsOf(b)].map((pid) => `${b}:${pid}`)));
 const newSince = (before, now) => [...now].filter((p) => !before.has(p));
 
@@ -191,7 +194,7 @@ async function resolveInPanelShell(command) {
     if (/Source\s*:/.test(screen) || /not recognized|CommandNotFoundException|Cannot find/i.test(screen)) break;
   }
   at('closing the Get-Command terminal');
-  hub.close(t.terminalId);
+  await hub.close(t.terminalId);
   return (
     screen
       .split('\n')
@@ -222,6 +225,7 @@ for (const agent of ONLY) {
   const before = new Set(hub.list().map((t) => t.terminalId));
   const browsersBefore = browserPids();
   const claudeBefore = pidsOf('claude.exe');
+  const nodeBefore = pidsOf('node.exe');
   const t0 = Date.now();
   at(`${agent}: Sign in`);
   const signIn = press(agent, 'sign_in').then((o) => ({ done: true, o }));
@@ -275,16 +279,30 @@ for (const agent of ONLY) {
     const opened = newSince(browsersBefore, browserPids());
     line(`browser processes started since the press: ${opened.length ? opened.join(', ') : 'none'}`);
     verdicts.push({ agent, ok: loginShown, why: loginShown ? `the login is running in the terminal${opened.length ? ' and opened the browser' : ''}` : 'the terminal shows no login' });
+    // The login started in it: what runs now that didn't before the press (the probe the press started has already been stopped).
+    const login = LOGIN_IMAGES.flatMap((image) => newSince(image === 'claude.exe' ? claudeBefore : nodeBefore, pidsOf(image)).map((pid) => `${image}:${pid}`));
     at(`${agent}: closing the sign-in terminal`);
-    hub.close(t.terminalId);
+    await hub.close(t.terminalId);
     line(`(closed ${t.terminalId})`);
+    if (process.platform === 'win32') {
+      // Closing a sign-in terminal stops its whole tree: no login may outlive it (PR #355's runs showed one that did).
+      at(`${agent}: checking the login stopped with its terminal`);
+      let left = login;
+      for (let i = 0; i < 10 && left.length; i++) {
+        await sleep(500);
+        const now = new Set(LOGIN_IMAGES.flatMap((image) => [...pidsOf(image)].map((pid) => `${image}:${pid}`)));
+        left = left.filter((p) => now.has(p));
+      }
+      line(`login processes while the terminal was open: ${login.length ? login.join(', ') : 'none seen'}; still running after it closed: ${left.length ? left.join(', ') : 'none'}`);
+      if (left.length) verdicts.push({ agent, ok: false, why: `the login outlived its closed terminal (${left.join(', ')})` });
+    }
   }
 }
 
 head('Verdicts');
 for (const v of verdicts) line(`${v.ok ? 'OK  ' : 'FAIL'} ${v.agent}: ${v.why}`);
 at('closing every terminal');
-hub.closeAll?.();
+await hub.closeAll?.();
 line('(all terminals closed)');
 /*
  * A login still waiting for its browser (claude.exe auth login, Codex's,
