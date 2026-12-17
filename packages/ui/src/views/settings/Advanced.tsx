@@ -48,7 +48,7 @@ export function AdvancedSection(): JSX.Element {
 
 /**
  * What was Labs: each early feature is one switch. Desktop control's apps,
- * its stop button and its record are under What agents can do, with the
+ * its stop button and its record are under Permissions, with the
  * other things an agent may or may not touch.
  */
 export function EarlyFeaturesGroup(): JSX.Element {
@@ -68,7 +68,7 @@ export function EarlyFeaturesGroup(): JSX.Element {
         hint={
           unsupported
             ? `Built for macOS and Windows; not available on ${platformName(status) || 'this computer'}`
-            : 'Agents use the apps you list under What agents can do, asking at every step'
+            : 'Agents use the apps you list under Permissions, asking at every step'
         }
         checked={desktop}
         disabled={status ? !status.supported : true}

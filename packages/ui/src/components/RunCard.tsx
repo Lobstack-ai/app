@@ -3,11 +3,12 @@ import { STATUS } from './StatusChip.js';
 import { loadAttachmentUrl } from '../lib/attachmentUrl.js';
 import { openInCanvas } from './Canvas.js';
 import { useEffect, useState } from 'react';
-import { combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit, LOCAL_COST_LABEL, ranLocally, receiptUrl } from '@harness/core';
+import { botRuntime, combineSavings, describeRoute, describeSaving, formatUsd, isFreeCreditUsed, isOutOfCredit, LOCAL_COST_LABEL, ranLocally, receiptUrl } from '@harness/core';
 import type { ModelDescriptor, Run, RunStatus, Step, ToolCall } from '@harness/core';
 import { openUrl } from '../lib/openUrl.js';
 import { useActions, useAppState, useSimple } from '../state/app.js';
-import { replyReceipt, receiptSteps } from '../lib/receipt.js';
+import { replyReceipt } from '../lib/receipt.js';
+import { runRuntime, workPlan, workspaceRuntime } from '../lib/runtimes.js';
 import { stepLabel } from '../lib/toolNames.js';
 import { workingLine } from '../lib/working.js';
 import { formatDuration, formatTokens, prettyJson } from '../lib/format.js';
@@ -300,6 +301,35 @@ function StepRow({
   );
 }
 
+/**
+ * The plan a run was paid from, for the receipt line: "Claude plan" for a run
+ * on Claude, nothing for one Lobstack billed (lib/runtimes.ts).
+ */
+function planOf(state: ReturnType<typeof useAppState>, run: Run, steps: readonly Step[]): string | null {
+  const bot = state.bots.find((b) => b.id === run.botId);
+  const own = workspaceRuntime(state.engine, state.provider);
+  return workPlan(runRuntime(steps, bot ? botRuntime(bot) : null, run.route), own);
+}
+
+/**
+ * The receipt under a finished reply (approved design, 2026-12-15): one
+ * muted mono line, "Receipt · 3 steps · 1 approval · $0.02 · 14s →", that
+ * opens the run's receipt page -- what it did, what it changed, who said yes.
+ */
+function ReceiptLink({ runId, receipt }: { runId: string; receipt: string }): JSX.Element {
+  const actions = useActions();
+  return (
+    <button
+      type="button"
+      className="run__details run__receipt receipt"
+      onClick={() => actions.setView({ kind: 'run', runId })}
+      aria-label={`Receipt: ${receipt}. Open the receipt`}
+    >
+      Receipt · {receipt} <span aria-hidden="true">→</span>
+    </button>
+  );
+}
+
 /** How many approvals this run asked for, answered or not: the receipt's second figure. */
 function approvalsOf(state: ReturnType<typeof useAppState>, runId: string): number {
   return state.threadApprovals.filter((a) => a.runId === runId).length;
@@ -378,45 +408,11 @@ export function RunCard({ run, quiet = false }: {
      * clicking it opens the steps in plain words. One line, not a receipt and
      * a Details.
      */
-    const receipt = run.status === 'done' && detail ? replyReceipt(run, steps, approvalsOf(state, run.id)) : null;
+    const receipt = run.status === 'done' && detail ? replyReceipt(run, steps, approvalsOf(state, run.id), planOf(state, run, steps)) : null;
     if (!working && !now && !replay && flagged === 0 && !run.error && !receipt) return null;
     return (
-      <section className={`run run--${run.status} run--simple${open ? ' is-open' : ''}`}>
-        {receipt ? (
-          <button
-            type="button"
-            className="run__details run__receipt receipt"
-            onClick={() => void actions.toggleRun(run.id)}
-            aria-expanded={open}
-            title={open ? 'Hide the steps' : 'See the steps'}
-            aria-label={`Receipt: ${receipt}. ${open ? 'Hide' : 'See'} the steps`}
-          >
-            <span className="run__caret" aria-hidden="true">
-              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            </span>
-            {receipt}
-          </button>
-        ) : null}
-        {receipt && open ? (
-          <div className="run__body receipt--more">
-            {receiptSteps(steps).length === 0 ? (
-              <p className="run__loading">It answered straight away, without any steps.</p>
-            ) : (
-              <ol className="steps">
-                {receiptSteps(steps).map((step, i) => (
-                  <StepRow
-                    key={step.id}
-                    step={step}
-                    index={i + 1}
-                    toolCall={detail?.toolCalls.find((t) => t.stepId === step.id)}
-                    runId={run.id}
-                    plain
-                  />
-                ))}
-              </ol>
-            )}
-          </div>
-        ) : null}
+      <section className={`run run--${run.status} run--simple`}>
+        {receipt ? <ReceiptLink runId={run.id} receipt={receipt} /> : null}
         {working || now || replay || live ? (
           <div className="run__head">
             {working ? <WorkingNow run={run} step={plain} /> : null}
@@ -649,8 +645,8 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
    */
   const working = run.status === 'running' || run.status === 'queued';
   const now = working || run.status === 'done' ? null : status.label;
-  /* Finished: the receipt, which opens the steps. While it works: the steps so far. */
-  const receipt = live ? null : replyReceipt(run, steps, approvalsOf(state, run.id));
+  /* Finished: the receipt, which opens the receipt page; the caret opens the steps here. While it works: the steps so far. */
+  const receipt = live ? null : replyReceipt(run, steps, approvalsOf(state, run.id), planOf(state, run, steps));
 
   return (
     <section className={`run run--${run.status} run--quiet${open ? ' is-open' : ''}`}>
@@ -661,19 +657,34 @@ function QuietRun({ run, parts, flagged }: { run: Run; parts: string[]; flagged:
             <span className={live ? 'shimmer run__status' : 'run__status'}>{now}</span>
           </span>
         ) : null}
-        <button
-          type="button"
-          className={`run__details${receipt ? ' run__receipt receipt' : ''}`}
-          onClick={() => void actions.toggleRun(run.id)}
-          aria-expanded={open}
-          title={open ? 'Hide the steps' : 'See the steps'}
-          {...(receipt ? { 'aria-label': `Receipt: ${receipt}. ${open ? 'Hide' : 'See'} the steps` } : {})}
-        >
-          <span className="run__caret" aria-hidden="true">
-            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          </span>
-          {receipt ?? 'Steps so far'}
-        </button>
+        {receipt ? (
+          <>
+            <button
+              type="button"
+              className="run__caret-btn"
+              onClick={() => void actions.toggleRun(run.id)}
+              aria-expanded={open}
+              aria-label={open ? 'Hide the steps' : 'See the steps'}
+              title={open ? 'Hide the steps' : 'See the steps'}
+            >
+              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </button>
+            <ReceiptLink runId={run.id} receipt={receipt} />
+          </>
+        ) : (
+          <button
+            type="button"
+            className="run__details"
+            onClick={() => void actions.toggleRun(run.id)}
+            aria-expanded={open}
+            title={open ? 'Hide the steps' : 'See the steps'}
+          >
+            <span className="run__caret" aria-hidden="true">
+              {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </span>
+            Steps so far
+          </button>
+        )}
         {live && steps.some((s) => s.summary.startsWith('browser/browser_')) ? (
           <button type="button" className="run__stop" onClick={() => canvasState.openBrowser(run.botId)}>
             Watch the browser
@@ -752,13 +763,13 @@ function RunError({ run }: { run: Run }): JSX.Element | null {
                   settings. lobstack.ai Billing, in the person's own browser. */}
               {isFreeCreditUsed(run.error) ? (
                 /* Free's credit is used (pricing v2). Free cannot top up: the
-                   way on is its own key or Copilot (Settings › AI Account,
+                   way on is its own key or Copilot (Settings › Runtime,
                    neither touches the Gateway), or a plan. */
                 <>
                   <button
                     type="button"
                     className="linkish"
-                    onClick={() => actions.setView({ kind: 'settings', tab: 'ai' })}
+                    onClick={() => actions.setView({ kind: 'settings', tab: 'runtime' })}
                   >
                     Add your own key or Copilot
                   </button>

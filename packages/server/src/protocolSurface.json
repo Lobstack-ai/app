@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "methods": [
     "account.get",
     "approval.decide",
@@ -109,6 +109,9 @@
     "message.send",
     "metrics.agent",
     "metrics.workspace",
+    "nexShare.delete",
+    "nexShare.get",
+    "nexShare.set",
     "outsideAccess.create",
     "outsideAccess.get",
     "outsideAccess.revoke",

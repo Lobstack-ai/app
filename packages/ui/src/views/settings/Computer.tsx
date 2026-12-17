@@ -19,7 +19,7 @@ import { Group, Pill, Row } from './ui.js';
  * What was Settings › Computer, now spread to where a person looks for each
  * part (app sweep, 2026-12-13): where it runs and where the data lives are in
  * Advanced, who else can reach a shared server is in Sharing, desktop control
- * is under What agents can do, and phone approvals are in Devices.
+ * is under Permissions, and phone approvals are in Devices.
  */
 
 /**

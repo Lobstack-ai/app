@@ -649,47 +649,6 @@ body:has(.sx) .toasts {
   min-width: 10rem;
 }
 
-/* ---------------- the usage meter ---------------- */
-
-.sx-meter {
-  padding: var(--s-4) 0 var(--s-3);
-}
-
-.sx-meter__top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s-3);
-}
-
-.sx-meter__big {
-  margin: var(--s-2) 0 var(--s-3);
-  font-size: var(--t-display);
-  font-weight: var(--w-semi);
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  color: var(--text);
-}
-
-.sx-meter__bar {
-  height: 6px;
-  border-radius: var(--r-full);
-  background: var(--surface-active);
-  overflow: hidden;
-}
-
-.sx-meter__bar > span {
-  display: block;
-  height: 100%;
-  border-radius: var(--r-full);
-  background: var(--text);
-}
-
-.sx-meter__resets {
-  display: block;
-  margin-top: var(--s-2);
-}
-
 /* ---------------- older parts, inside a card ---------------- */
 
 .sx .btn {

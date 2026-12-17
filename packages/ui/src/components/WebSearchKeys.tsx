@@ -4,7 +4,7 @@ import { useActions } from '../state/app.js';
 import { Group, Pill, Row } from '../views/settings/ui.js';
 
 /*
- * Settings › AI & Usage › Web search: where your agents' searches go, in order,
+ * Settings › Advanced › Web search: where your agents' searches go, in order,
  * and your own keys for the two search APIs that come first.
  *
  * A key is write-only from here. The daemon answers with whether one is

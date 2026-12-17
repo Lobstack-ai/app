@@ -11,6 +11,7 @@ import { Collapsible } from '../components/Collapsible.js';
 import { PerformanceView } from '../components/Performance.js';
 import { AgentsTable } from './AgentsTable.js';
 import { RunList } from './Runs.js';
+import { PlanUsage } from './PlanUsage.js';
 import '../components/performance.css';
 import './views.css';
 
@@ -26,7 +27,9 @@ import './views.css';
  *   2. each agent: what it spent against its cap, one row, opening the cap;
  *   3. every run, filterable, with Export CSV (the invoicing list);
  *   4. Details, folded and only with Show advanced: by model, tokens, savings,
- *      performance (medians, denials). Nothing was deleted; it is one fold away.
+ *      performance (medians, denials). Nothing was deleted; it is one fold away;
+ *   5. Plan and usage: the Lobstack allowance, bought credit and the plan
+ *      (moved from Settings, 2026-12-13; views/PlanUsage.tsx).
  */
 
 /* ------------------------------------------------------------------ */
@@ -453,6 +456,8 @@ export function Spend(): JSX.Element {
         <RunList initialClient={client} initialBotId={botId} />
 
         {spend && !nothing && !simple ? <Details spend={spend} /> : null}
+
+        <PlanUsage />
 
         {/* Who counted decides what this line may claim: on a Lobstack account
             the count is the one lobstack.ai bills from; on another account it is

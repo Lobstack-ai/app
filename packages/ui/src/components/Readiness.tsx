@@ -42,7 +42,7 @@ export function useReadinessFix(botId: string): (fix: ReadinessFix) => void {
     switch (fix.kind) {
       case 'engine':
         actions.setDrawer(null);
-        actions.setView({ kind: 'settings', tab: 'ai' });
+        actions.setView({ kind: 'settings', tab: 'runtime' });
         return;
       case 'bot':
         actions.setDrawer({ kind: 'bot', botId, focus: fix.field });

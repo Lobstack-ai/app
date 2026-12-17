@@ -545,6 +545,20 @@ export function App(): JSX.Element {
     return () => globalThis.removeEventListener('keydown', onKey);
   }, [actions]);
 
+  /*
+   * A sign-in Lobstack started in the terminal panel (Settings › Runtime's
+   * Sign in, or the card in a conversation) brings the panel up on it. The
+   * panel listens only while it is open, so without this the login ran in a
+   * shut panel and the press looked like nothing (0.11.32 on Windows).
+   */
+  useEffect(
+    () =>
+      actions.listen('terminal.opened', ({ terminal }) => {
+        if (terminal.signIn) terminalState.show(terminal.terminalId);
+      }),
+    [actions],
+  );
+
   // The zoom the person last chose, put back once the shell is there.
   useEffect(() => {
     if (isDesktopShell()) void restoreZoom();

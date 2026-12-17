@@ -22,7 +22,16 @@ export function couldHaveChangedFiles(run: Pick<Run, 'status'>, toolCalls: reado
 
 const files = (n: number): string => `${n} file${n === 1 ? '' : 's'}`;
 
-export function UndoChanges({ run, toolCalls }: { run: Run; toolCalls: readonly ToolCall[] | undefined }): JSX.Element | null {
+export function UndoChanges({
+  run,
+  toolCalls,
+  label,
+}: {
+  run: Run;
+  toolCalls: readonly ToolCall[] | undefined;
+  /** The button's words where it is not under a reply: the receipt's "Undo this run". */
+  label?: string;
+}): JSX.Element | null {
   const actions = useActions();
   const eligible = couldHaveChangedFiles(run, toolCalls);
   const [plan, setPlan] = useState<RunUndoPlan | null>(null);
@@ -50,8 +59,13 @@ export function UndoChanges({ run, toolCalls }: { run: Run; toolCalls: readonly 
   if (!asking) {
     return (
       <div className="run__undo">
-        <button type="button" className="run__stop" onClick={() => setAsking(true)} title="Put back the files this reply changed">
-          Undo changes
+        <button
+          type="button"
+          className={label ? 'btn btn--quiet' : 'run__stop'}
+          onClick={() => setAsking(true)}
+          title="Put back the files this reply changed"
+        >
+          {label ?? 'Undo changes'}
         </button>
       </div>
     );
