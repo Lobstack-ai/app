@@ -95,6 +95,16 @@ export interface RunTimeline {
   costLabel: CostLabel | 'none';
   /** Index into `entries` of the first step that failed, or null. */
   failedAt: number | null;
+  /**
+   * The conversation's title, which names the receipt ("Monthly budget").
+   * Set by the daemon's `run.timeline`; absent from an older one.
+   */
+  threadTitle?: string | null;
+  /**
+   * The approvals the run asked for, whole: the receipt says who answered
+   * each and when. Set by the daemon's `run.timeline`; absent from an older one.
+   */
+  approvals?: Approval[];
 }
 
 /** Local tools whose job is to pass work to another bot. */

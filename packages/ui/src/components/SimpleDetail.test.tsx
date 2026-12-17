@@ -71,11 +71,11 @@ describe('Spend: one page where Runs, Spend, Performance and Budgets were four (
     expect(store.getSnapshot().view).toEqual({ kind: 'spend' });
   });
 
-  it('calls a run’s trail Spend › Run, and the way back is one click', async () => {
+  it('calls a run’s trail Spend › Receipt, and the way back is one click', async () => {
     const { store } = await booted(true);
     store.set({ view: { kind: 'run', runId: 'run_x' } });
     const crumbs = crumbsFor(store.getSnapshot());
-    expect(crumbs.map((c) => c.label).slice(1)).toEqual(['Spend', 'Run']);
+    expect(crumbs.map((c) => c.label).slice(1)).toEqual(['Spend', 'Receipt']);
     expect(crumbs[1]!.to).toEqual({ view: { kind: 'spend' } });
   });
 

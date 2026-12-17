@@ -20,6 +20,7 @@ import { CREDENTIAL_APPROVALS, CREDENTIAL_MESSAGES, CREDENTIAL_RUNS, CREDENTIAL_
 import { SETUP_APPROVALS, SETUP_CONTINUES, SETUP_MESSAGES, SETUP_RUNS, SETUP_SIGNIN_KIND, SETUP_STEPS, SETUP_THREADS, SETUP_TOOL_CALLS } from './fixtures/setup.js';
 import { fixtureAgentPerformance, fixtureWorkspacePerformance } from './fixtures/metrics.js';
 import { seedDepartments } from './fixtures/departments.js';
+import { seedReceipts } from './fixtures/receipts.js';
 import { HOUSEHOLD_WORKSPACE, householdRequested, seedHousehold } from './fixtures/household.js';
 import { DESIGN_EDITS, DESIGN_FIXTURE_ARTIFACTS } from './fixtures/canvas-design.js';
 import { AUTO_CHANNELS, AUTO_ROUTINES, bindFixtureJobs, bindFixtureRoutines } from './fixtures/canvas-auto.js';
@@ -3459,6 +3460,8 @@ function fixtureLedgerRuns(): LedgerRun[] {
         costLabel: priced.length === 0 ? 'none' : priced.every((st) => st.costBasis === 'metered') ? 'metered' : 'estimated',
         steps: steps.filter((st) => st.runId === r.id).length,
         prompt: r.prompt.split('\n')[0] ?? '',
+        threadId: r.threadId,
+        threadTitle: threads.find((t) => t.id === r.threadId)?.title ?? null,
       };
     });
 }
@@ -4557,13 +4560,18 @@ export class FixtureTransport implements Transport {
         case 'run.timeline': {
           const run = runs.find((r) => r.id === String(p['runId']));
           if (!run) throw new RequestError('NOT_FOUND', 'That run no longer exists.');
-          return buildRunTimeline({
-            run,
-            steps: steps.filter((st) => st.runId === run.id),
-            toolCalls: toolCalls.filter((tc) => tc.runId === run.id),
-            approvals: approvals.filter((a) => a.runId === run.id),
-            botName: (id) => bots.find((b) => b.id === id)?.name ?? 'A deleted agent',
-          });
+          const asked = approvals.filter((a) => a.runId === run.id);
+          return {
+            ...buildRunTimeline({
+              run,
+              steps: steps.filter((st) => st.runId === run.id),
+              toolCalls: toolCalls.filter((tc) => tc.runId === run.id),
+              approvals: asked,
+              botName: (id) => bots.find((b) => b.id === id)?.name ?? 'A deleted agent',
+            }),
+            threadTitle: threads.find((t) => t.id === run.threadId)?.title ?? null,
+            approvals: asked,
+          };
         }
         case 'runs.ledger': {
           const f = params as MethodParams['runs.ledger'];
@@ -6968,6 +6976,7 @@ DEMO_ARTIFACTS.push(...STUDIO_ARTIFACTS);
 
 /* One agent per part of the business, each waiting on one approval (fixtures/departments.ts). */
 seedDepartments({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
+seedReceipts({ workspaceId: workspace.id, iso, bots, channels, threads, messages, runs, steps, toolCalls, approvals });
 approvals.forEach(asTheDaemonDecides);
 
 /*

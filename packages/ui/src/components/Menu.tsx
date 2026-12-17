@@ -7,7 +7,7 @@ import './controls.css';
 /* Keyboard                                                            */
 /* ------------------------------------------------------------------ */
 
-const ITEM = '[role="menuitem"]:not([disabled])';
+const ITEM = '[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled])';
 
 /** Focus the first item in a menu, so it is usable without a mouse the moment it opens. */
 export function focusFirstItem(box: HTMLElement | null): void {

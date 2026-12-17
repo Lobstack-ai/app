@@ -99,27 +99,23 @@ describe('simple mode: the reply, and nothing about how it was made', () => {
       { id: 't2', stepId: 's2', runId: 'run_1', server: 'web', tool: 'search', argsJson: '{}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
     ] as ToolCall[];
     const html = render(done, { simple: true, steps: [step('s1', 'filesystem/read_file'), step('s2', 'web/search')], toolCalls: calls });
-    expect(html).toContain('2 steps · no approvals · $0.020 · 1.0s');
+    // The approved design (2026-12-15): "Receipt · 3 steps · 1 approval · $0.02 · 14s →".
+    expect(html).toContain('Receipt · 2 steps · no approvals · $0.020 · 1.0s <span aria-hidden="true">→</span>');
     expect(html).not.toMatch(/Done|gpt-6-luna|Answered by/);
     // Skins style it by a stable class (docs/design/skins.md).
     expect(html).toMatch(/class="[^"]*\breceipt\b[^"]*"/);
-    // It is the Details: one toggle, closed, and no second "Details" line.
-    expect(html.match(/aria-expanded="false"/g)?.length).toBe(1);
+    // It opens the receipt page, not the steps in place: no toggle, no steps here.
+    expect(html).not.toContain('aria-expanded');
+    expect(html).toContain('aria-label="Receipt: 2 steps · no approvals · $0.020 · 1.0s. Open the receipt"');
     expect(html).not.toContain('>Details<');
     expect(html).not.toContain('class="steps"');
   });
 
-  it('opened, the receipt shows the steps in plain words', () => {
-    const calls = [
-      { id: 't1', stepId: 's1', runId: 'run_1', server: 'filesystem', tool: 'read_file', argsJson: '{"path":"a.md"}', resultJson: '{}', isReadOnly: true, ok: true, injection: null, createdAt: '' },
-    ] as ToolCall[];
-    const html = render(done, { simple: true, open: true, steps: [step('s1', 'filesystem/read_file')], toolCalls: calls });
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('class="steps"');
-    expect(html).not.toContain('filesystem/read_file<');
-    expect(html).not.toContain('cached');
-    // What each step cost is Advanced's: Simple keeps one spend total in Activity.
-    expect(html).not.toContain('$0.01');
+  it('a run on someone’s own plan says the plan where the price goes', () => {
+    const outside = (id: string, summary: string): Step => ({ ...step(id, summary), model: 'acp:claude-code', costUsd: 0 }) as Step;
+    const html = render({ ...done, costUsd: 0, route: null }, { simple: true, steps: [outside('s1', 'filesystem/read_file')] });
+    expect(html).toContain('Receipt · 1 step · no approvals · Claude plan · 1.0s');
+    expect(html).not.toContain('$');
   });
 
   it('advanced keeps the line and the model', () => {
@@ -179,6 +175,9 @@ describe('a run in a team conversation, in Advanced (quiet)', () => {
 
   it('is one receipt when done, in place of "Details": no status line, no model line', () => {
     const html = render(done, { quiet: true, steps });
+    // The receipt opens the receipt page; the caret beside it still opens the steps here.
+    expect(html).toMatch(/class="run__caret-btn" aria-expanded="false" aria-label="See the steps"/);
+    expect(html).toMatch(/class="run__details run__receipt receipt"[^>]*>Receipt · 1 step/);
     expect(html).not.toContain('>Details<');
     expect(html).toMatch(/1 step · no approvals · \$0\.\d+ · 1\.0s/);
     expect(html).not.toContain('Done · ');

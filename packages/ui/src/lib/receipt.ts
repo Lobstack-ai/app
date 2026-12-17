@@ -73,12 +73,18 @@ export function replyReceipt(
   run: Pick<Run, 'startedAt' | 'endedAt' | 'costUsd'>,
   steps: readonly Step[],
   approvals: number,
+  /**
+   * The plan it ran on, when Lobstack did not bill it -- "Claude plan",
+   * "ChatGPT plan" (lib/runtimes.ts `workPlan`): said where the price goes.
+   */
+  plan: string | null = null,
 ): string {
   const parts: string[] = [];
   const count = receiptSteps(steps).length;
   parts.push(count === 0 ? 'No steps' : n(count, 'step'));
   parts.push(approvals === 0 ? 'no approvals' : n(approvals, 'approval'));
-  if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
+  if (plan) parts.push(plan);
+  else if (run.costUsd > 0) parts.push(formatUsd(run.costUsd));
   const ms = run.endedAt ? Math.max(0, Date.parse(run.endedAt) - Date.parse(run.startedAt)) : 0;
   if (ms > 0) parts.push(formatDuration(ms));
   return parts.join(' · ');

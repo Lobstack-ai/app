@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { botRuntime, type Bot, type RuntimeSetupAction, type RuntimeSetupOutcome } from '@harness/core';
+import { botRuntime, outsideAgentId, type Bot, type RuntimeSetupAction, type RuntimeSetupOutcome } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { accountRows, agentRows, STATUS_WORDS, withCopilotMerged, type RuntimeRow } from '../lib/runtimes.js';
 import { RUNTIME_MARKS } from '../lib/runtimeMarks.js';
@@ -288,8 +288,11 @@ export function RuntimeList(): JSX.Element {
   const [lobstack, ...otherAccounts] = merged.accounts;
   const others = [...otherAccounts, ...agents];
   /* A row that needs something, or the runtime in use, should not be hidden behind a fold. */
-  const [expanded, setExpanded] = useState(lobstack ? !lobstack.isDefault : false);
-  const [open, setOpen] = useState<string | null>(state.auth?.authenticated === false ? (engine || 'lobstack') : null);
+  /* Opened at one runtime's setup (the composer's "Who does the work", store.openRuntimeSetup): that row, open. */
+  const asked = state.settings?.anchor?.startsWith('runtime-') ? state.settings.anchor.slice('runtime-'.length) : null;
+  const askedRow = asked ? [...merged.accounts, ...agents].find((r) => (outsideAgentId(r.id) ?? r.id) === asked) ?? null : null;
+  const [expanded, setExpanded] = useState(askedRow ? askedRow.id !== lobstack?.id : lobstack ? !lobstack.isDefault : false);
+  const [open, setOpen] = useState<string | null>(askedRow?.id ?? (state.auth?.authenticated === false ? (engine || 'lobstack') : null));
   const locked = lockReason(state.provider);
   const toggle = (id: string): void => setOpen((o) => (o === id ? null : id));
 
@@ -345,7 +348,7 @@ export function RuntimeList(): JSX.Element {
       {expanded ? (
         <ul className="rt-list" aria-label="Other runtimes">
           {others.map((row) => (
-            <li key={row.id} className="rt-item">
+            <li key={row.id} className="rt-item" id={`sx-runtime-${outsideAgentId(row.id) ?? row.id}`}>
               <RowButton row={row} open={open === row.id} onToggle={() => toggle(row.id)} />
               {detail(row)}
             </li>
