@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { botRuntime, formatUsd, isOutsideAgentModel, LOCAL_COST_LABEL, OWN_ACCOUNT_COST } from '@harness/core';
+import { botRuntime, formatUsd, isOutsideAgentModel, monthAgainstLimit, OWN_ACCOUNT_COST, paidLine } from '@harness/core';
 import type { Id, RunDetail, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById, teamChannelOf } from '../state/store.js';
@@ -8,12 +8,15 @@ import { displayChannelName } from '../lib/channel.js';
 import { escapeHtml } from '../lib/markdown.js';
 import { printDocument } from '../lib/attachmentUrl.js';
 import { runRuntime, workMark, workName, workPlan, workspaceRuntime } from '../lib/runtimes.js';
-import { approvalsLine, changedLine, decisionLine, longDuration, receiptPageSteps, whenOf } from '../lib/receiptPage.js';
+import { approvalsLine, changedLine, decisionLine, longDuration, receiptPageSteps, teamReceiptSteps, whenOf, type ReceiptWho } from '../lib/receiptPage.js';
 import { STATUS, chipClass } from '../components/StatusChip.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { RuntimeMark } from '../components/RuntimeList.js';
 import { UndoChanges } from '../components/UndoChanges.js';
+import { ShareReceipt } from '../components/ShareReceipt.js';
+import { receiptSnapshot } from '../lib/receiptShare.js';
 import { Check, Cross } from '../components/Icon.js';
+import { monthSoFar } from '../components/SpendLimit.js';
 import './views.css';
 import './runs.css';
 
@@ -51,7 +54,6 @@ function ownAccount(e: Pick<TimelineEntry, 'model' | 'costUsd'>): boolean {
 }
 
 function costWord(label: RunTimeline['costLabel'] | TimelineEntry['costLabel']): string {
-  if (label === 'local') return LOCAL_COST_LABEL;
   if (label === 'metered') return 'metered';
   if (label === 'unpriced') return 'price unknown';
   if (label === 'none' || label === null) return '';
@@ -124,9 +126,6 @@ function Step({
       <span className="tl__cost">
         {entry.kind === 'model' && ownAccount(entry) ? (
           <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
-        ) : entry.kind === 'model' && entry.costLabel === 'local' ? (
-          // A true $0: the words, not "$0.00", which reads as a missing figure.
-          <span className="tl__basis tl__basis--local">{LOCAL_COST_LABEL}</span>
         ) : entry.kind === 'model' ? (
           <>
             {formatUsd(entry.costUsd)}
@@ -160,7 +159,7 @@ function receiptHtml(r: {
   const steps = r.steps
     .map((s, i) => {
       const said = s.approval ? decisionLine(s.approval, r.you).text : null;
-      return `<li><strong>${i + 1}. ${escapeHtml(s.title)}</strong>${s.detail ? `<br>${escapeHtml(s.detail)}` : ''}${said ? `<br><em>${escapeHtml(said)}</em>` : ''}</li>`;
+      return `<li><strong>${i + 1}. ${s.who ? `${escapeHtml(s.who.name)}: ` : ''}${escapeHtml(s.title)}</strong>${s.detail ? `<br>${escapeHtml(s.detail)}` : ''}${said ? `<br><em>${escapeHtml(said)}</em>` : ''}</li>`;
     })
     .join('');
   const facts = r.facts.map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join('');
@@ -176,14 +175,17 @@ function receiptHtml(r: {
  * model call and what it cost.
  *
  * Its buttons are only what the app can do: Download PDF prints the receipt
- * alone (the same print path documents use), and Undo this run is the run's
- * own Undo changes, there only when it changed files it can put back. There
- * is no link to a run that opens on another computer, so no Copy link.
+ * alone (the same print path documents use), Undo this run is the run's own
+ * Undo changes, there only when it changed files it can put back, and Copy
+ * link is there only in a workspace shared with a team: the link opens a
+ * read-only copy on lobstack.ai for people in it, sealed with a key that
+ * stays in the link (components/ShareReceipt.tsx).
  */
 export function RunView({ runId }: { runId: Id }): JSX.Element {
   const actions = useActions();
   const [timeline, setTimeline] = useState<RunTimeline | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [parts, setParts] = useState<TeamPart[]>([]);
   const [missing, setMissing] = useState(false);
 
   const load = useCallback(async () => {
@@ -191,27 +193,40 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
     if (t) setTimeline(t);
     else setMissing(true);
     if (d) setDetail(d);
+    // A team's answer: each teammate's part, read the same way, so every step can say who did it.
+    const asked = t?.parts ?? [];
+    const read = await Promise.all(
+      asked.map(async (p) => {
+        const [pt, pd] = await Promise.all([actions.ask('run.timeline', { runId: p.runId }), actions.ask('run.get', { runId: p.runId })]);
+        return pt && pd ? { ...p, timeline: pt, detail: pd } : null;
+      }),
+    );
+    setParts(read.filter((x): x is TeamPart => x !== null));
   }, [actions, runId]);
 
   useEffect(() => {
     setTimeline(null);
     setDetail(null);
+    setParts([]);
     setMissing(false);
     void load();
   }, [load]);
 
-  // A live run keeps drawing itself as its steps land.
+  // A live run keeps drawing itself as its steps land -- and a team's, as its parts' do.
+  const watched = new Set([runId, ...(timeline?.parts ?? []).map((p) => p.runId)]);
+  const watchKey = [...watched].join(',');
   useEffect(() => {
+    const ids = new Set(watchKey.split(','));
     const again = (): void => void load();
     const offs = [
-      actions.listen('step.created', (d) => d.step.runId === runId && again()),
-      actions.listen('step.updated', (d) => d.step.runId === runId && again()),
-      actions.listen('run.updated', (d) => d.run.id === runId && again()),
-      actions.listen('approval.resolved', (d) => d.approval.runId === runId && again()),
-      actions.listen('approval.requested', (d) => d.approval.runId === runId && again()),
+      actions.listen('step.created', (d) => ids.has(d.step.runId) && again()),
+      actions.listen('step.updated', (d) => ids.has(d.step.runId) && again()),
+      actions.listen('run.updated', (d) => ids.has(d.run.id) && again()),
+      actions.listen('approval.resolved', (d) => ids.has(d.approval.runId) && again()),
+      actions.listen('approval.requested', (d) => ids.has(d.approval.runId) && again()),
     ];
     return () => offs.forEach((off) => off());
-  }, [actions, runId, load]);
+  }, [actions, watchKey, load]);
 
   if (missing) {
     return (
@@ -233,42 +248,95 @@ export function RunView({ runId }: { runId: Id }): JSX.Element {
     );
   }
 
-  return <Receipt t={timeline} detail={detail} />;
+  return <Receipt t={timeline} detail={detail} parts={parts} />;
+}
+
+/** One teammate's part of a team's answer, read whole. */
+export interface TeamPart {
+  runId: Id;
+  botId: Id;
+  botName: string;
+  timeline: RunTimeline;
+  detail: RunDetail;
 }
 
 /** The receipt itself, from a run's timeline and its steps (`run.get`, null while it loads). */
-export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | null }): JSX.Element {
+export function Receipt({ t, detail, parts = [] }: { t: RunTimeline; detail: RunDetail | null; parts?: readonly TeamPart[] }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const simple = useSimple();
   const own = workspaceRuntime(state.engine, state.provider);
   const steps = detail?.steps ?? [];
   const toolCalls = detail?.toolCalls ?? [];
-  const approvals = t.approvals ?? [];
   const you = state.access?.shared ? (state.access.you?.name ?? null) : null;
   const bot = botById(state, t.botId);
-  const runtime = runRuntime(steps, bot ? botRuntime(bot) : null, detail?.run.route);
+  const runtimeOf = (botId: Id, s: RunDetail['steps'], route: RunDetail['run']['route'] | undefined): string | null => {
+    const b = botById(state, botId);
+    return runRuntime(s, b ? botRuntime(b) : null, route);
+  };
+  const runtime = runtimeOf(t.botId, steps, detail?.run.route);
   const plan = workPlan(runtime, own);
   const ranOn = workName(runtime, state.models, own);
   const team = teamOf(state, t.botId, t.threadId);
   const title = t.threadTitle?.trim() || (detail?.run.prompt.split('\n')[0] ?? '').trim() || `${t.botName}’s run`;
-  const intro = `What ${t.botName} did, what it changed, and who said yes. Anyone on your team can open this.`;
-  const shown = receiptPageSteps(steps, toolCalls, approvals);
+  /*
+   * A team's answer: the lead and each teammate, every one on its own
+   * runtime (its `runtime` setting), each step saying who did it.
+   */
+  const lead: ReceiptWho = { botId: t.botId, name: t.botName, runtime };
+  const crew = parts.map((p) => ({
+    who: { botId: p.botId, name: p.botName, runtime: runtimeOf(p.botId, p.detail.steps, p.detail.run.route) } satisfies ReceiptWho,
+    p,
+  }));
+  const isTeam = crew.length > 0;
+  const approvals = [...(t.approvals ?? []), ...crew.flatMap((c) => c.p.timeline.approvals ?? [])];
+  const allSteps = [...steps, ...crew.flatMap((c) => c.p.detail.steps)];
+  const allCalls = [...toolCalls, ...crew.flatMap((c) => c.p.detail.toolCalls)];
+  const firstLine = isTeam
+    ? `What ${t.botName} and the team did, who did each step, what changed, and who said yes.`
+    : `What ${t.botName} did, what it changed, and who said yes.`;
+  // True on screen; a printed or shared copy says only the first sentence.
+  const intro = `${firstLine} Only you can see this until you share a link.`;
+  const shown = isTeam
+    ? teamReceiptSteps([
+        { who: lead, steps, toolCalls, approvals: t.approvals ?? [] },
+        // A part's own reply is its answer to the lead, which the lead's reply puts together.
+        ...crew.map((c) => ({ who: c.who, steps: c.p.detail.steps.filter((s) => s.kind !== 'message'), toolCalls: c.p.detail.toolCalls, approvals: c.p.timeline.approvals ?? [] })),
+      ])
+    : receiptPageSteps(steps, toolCalls, approvals);
   // In cents, as the receipt under the answer says it; the exact figure is in Advanced mode's steps below.
-  const cost = plan
-    ? `On your ${plan === OWN_ACCOUNT_COST ? 'own account' : plan}`
-    : t.costLabel === 'local'
-      ? `${LOCAL_COST_LABEL} · ran on this computer`
-      : `${formatCents(t.totalUsd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
+  const billedHere = (usd: number): string => `${formatCents(usd)} · ${own === 'byok' ? 'billed by the key’s provider' : 'billed through Lobstack'}`;
+  const onPlan = (p: string): string => `On your ${p === OWN_ACCOUNT_COST ? 'own account' : p}`;
+  const cost = !isTeam
+    ? plan
+      ? onPlan(plan)
+      : billedHere(t.totalUsd)
+    : [lead, ...crew.map((c) => c.who)]
+        .map((w, i) => {
+          const p = workPlan(w.runtime, own);
+          const usd = i === 0 ? t.totalUsd : crew[i - 1]!.p.timeline.totalUsd;
+          return `${w.name}: ${p ? onPlan(p).replace(/^On your/, 'on your') : billedHere(usd)}`;
+        })
+        .join(' · ');
   const time = `${longDuration(t.wallMs)} · ${whenOf(t.endedAt ?? t.startedAt)}`;
+  /*
+   * Money that moved, apart from what the work cost (approved design,
+   * 2026-12-15): "Paid" names the amount and the card, "Agent cost" is the
+   * run's own price, and the agent's month against its limit when it has one.
+   */
+  const paid = paidLine(approvals);
+  const month = paid && bot ? monthAgainstLimit(monthSoFar(state, bot.id), bot.budgetUsd) : null;
   const facts: Array<[string, string]> = [
-    ['Agent', team ? `${t.botName} · ${team}` : t.botName],
-    ['Ran on', ranOn],
-    ['Changed', changedLine(steps, toolCalls)],
+    ['Agent', isTeam ? `${t.botName} with ${crew.map((c) => c.who.name).join(', ')}${team ? ` · ${team}` : ''}` : team ? `${t.botName} · ${team}` : t.botName],
+    ['Ran on', isTeam ? [lead, ...crew.map((c) => c.who)].map((w) => `${w.name} on ${workName(w.runtime, state.models, own)}`).join(' · ') : ranOn],
+    ['Changed', changedLine(allSteps, allCalls)],
     ['Approvals', approvalsLine(approvals, you)],
-    ['Cost', cost],
+    ...(paid ? ([['Paid', paid]] as Array<[string, string]>) : []),
+    [paid ? 'Agent cost' : 'Cost', cost],
+    ...(month ? ([[`${t.botName} this month`, month]] as Array<[string, string]>) : []),
     ['Time', time],
   ];
+  const ranOnRows = isTeam ? [lead, ...crew.map((c) => c.who)] : null;
 
   return (
     <div className="page page--reading rcpt">
@@ -298,6 +366,15 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
                       {s.failed ? <Cross size={12} /> : <Check size={12} />}
                     </span>
                     <div className="rcpt__what">
+                      {isTeam && s.who ? (
+                        <p className="rcpt__who">
+                          <RuntimeMark mark={workMark(s.who.runtime, state.models, own)} size={14} />
+                          <span>
+                            {s.who.name}
+                            <span className="rcpt__who-on"> · {workName(s.who.runtime, state.models, own)}</span>
+                          </span>
+                        </p>
+                      ) : null}
                       <p className="rcpt__title">{s.title}</p>
                       {s.detail ? <p className="rcpt__detail">{s.detail}</p> : null}
                       {said ? <p className={`rcpt__said${said.yes ? ' is-yes' : ''}`}>{said.text}</p> : null}
@@ -310,7 +387,18 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
           <section className="rcpt__sum" aria-label="Summary">
             <dl>
               {facts.map(([k, v]) =>
-                k === 'Ran on' ? (
+                k === 'Ran on' && ranOnRows ? (
+                  <Fact key={k} label={k}>
+                    <span className="rcpt__ran-list">
+                      {ranOnRows.map((w) => (
+                        <span key={w.botId} className="rcpt__ran">
+                          <RuntimeMark mark={workMark(w.runtime, state.models, own)} size={18} />
+                          {w.name} on {workName(w.runtime, state.models, own)}
+                        </span>
+                      ))}
+                    </span>
+                  </Fact>
+                ) : k === 'Ran on' ? (
                   <Fact key={k} label={k}>
                     <span className="rcpt__ran">
                       <RuntimeMark mark={workMark(runtime, state.models, own)} size={18} />
@@ -331,10 +419,32 @@ export function Receipt({ t, detail }: { t: RunTimeline; detail: RunDetail | nul
           <button
             type="button"
             className="btn"
-            onClick={() => void printDocument(receiptHtml({ title, intro, steps: shown, facts, you }), `Receipt — ${title}`, state.workspace?.logo)}
+            onClick={() => void printDocument(receiptHtml({ title, intro: firstLine, steps: shown, facts, you }), `Receipt — ${title}`, state.workspace?.logo)}
           >
             Download PDF
           </button>
+          {state.sharing.shared ? (
+            <ShareReceipt
+              runId={t.runId}
+              workspace={state.sharing.shared.name}
+              snapshot={() =>
+                receiptSnapshot({
+                  title,
+                  botName: t.botName,
+                  steps: shown,
+                  approvals,
+                  agent: facts[0]![1],
+                  runtime: ranOn,
+                  changed: facts[2]![1],
+                  cost,
+                  took: longDuration(t.wallMs),
+                  ranAt: t.endedAt ?? t.startedAt,
+                  me: state.access?.you?.name ?? null,
+                  workspace: state.sharing.shared?.name ?? '',
+                })
+              }
+            />
+          ) : null}
           {detail ? <UndoChanges run={detail.run} toolCalls={toolCalls} label="Undo this run" /> : null}
         </div>
 
@@ -366,8 +476,6 @@ function FullTimeline({ t }: { t: RunTimeline }): JSX.Element {
         <div className="tl__sum-total">
           {allOwnAccount ? (
             <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
-          ) : t.costLabel === 'local' ? (
-            <span className="total__usd">{LOCAL_COST_LABEL}</span>
           ) : (
             <>
               <span className="total__usd">{formatUsd(t.totalUsd)}</span>
@@ -426,9 +534,7 @@ function FullTimeline({ t }: { t: RunTimeline }): JSX.Element {
       <p className="hint hint--strong">
         {t.costLabel === 'metered'
           ? 'Every price here is your Lobstack account’s own metered figure, the same one on lobstack.ai. '
-          : t.costLabel === 'local'
-            ? 'Every model call here ran on this computer, so nothing was billed. '
-            : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
+          : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
         The total is the same figure Spend adds up.
       </p>
     </section>

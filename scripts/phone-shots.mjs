@@ -1,14 +1,22 @@
 #!/usr/bin/env node
 /**
- * Screenshots of the nine phone screens (packages/ui/phone.html) in fixture
- * mode, light and dark, at an iPhone's size.
+ * Screenshots of the phone screens (packages/ui/phone.html) in fixture mode,
+ * light and dark, at an iPhone 15's size.
  *
  * Review artefacts, like record-flows.mjs: attach them to the pull request
  * rather than committing them (docs/phone/ is ignored).
  *
- *   node scripts/phone-shots.mjs                    # 390x844 at 3x, into docs/phone/
+ *   node scripts/phone-shots.mjs                    # 393x852 at 3x, into docs/phone/
  *   node scripts/phone-shots.mjs --out=/some/dir
  *   node scripts/phone-shots.mjs --width=430 --height=932
+ *   node scripts/phone-shots.mjs --stills --out=/some/dir
+ *
+ * --stills takes the website's three "Coming to iPhone" pictures instead
+ * (03-agent-conversation-light, 05-approval-payment-light with the clean
+ * Fly.io payment of `?pay=flyio`, 06-lock-screen-dark) and the lock-screen
+ * notification arriving, frame by frame, into <out>/lock-frames/ as
+ * enter-00.png … enter-14.png -- the same frames and the same spring as the
+ * website's scripts/iphone-lock-frames.mjs, from the same fixture.
  *
  * WebKit when Playwright has it (the engine the iPhone runs), else Chromium
  * with an iPhone profile, and the run says which. It starts its own Vite dev
@@ -31,8 +39,8 @@ const flag = (n, d) => {
 };
 
 const OUT = resolve(flag('out', join(ROOT, 'docs/phone')));
-const WIDTH = Number(flag('width', '390'));
-const HEIGHT = Number(flag('height', '844'));
+const WIDTH = Number(flag('width', '393'));
+const HEIGHT = Number(flag('height', '852'));
 const PORT = Number(flag('port', '5199'));
 /* Wednesday 2 December 2026, 10:12, as on the design canvas. */
 const CLOCK = new Date(flag('clock', '2026-12-02T10:12:00'));
@@ -40,14 +48,36 @@ const CLOCK = new Date(flag('clock', '2026-12-02T10:12:00'));
 export const SCREENS = [
   ['01-log-in', '#/login'],
   ['02-home', '#/home'],
-  ['03-agent-conversation', '#/thread/th_fastify'],
+  // A plain-language conversation (Ledger's monthly budget, waiting on a yes): these double as the site's pictures.
+  ['03-agent-conversation', '#/thread/th_budget_asking'],
   ['04-approvals', '#/approvals'],
   ['05-approval-payment', '#/approval/apr_cr_card'],
   ['06-lock-screen', '#/lock'],
   ['07-agents', '#/agents'],
   ['08-library', '#/library'],
   ['09-settings-devices', '#/devices'],
+  ['10-receipt', '#/receipt/run_receipt_budget'],
+  ['11-who-does-the-work', '#/thread/th_budget_asking/who'],
 ];
+
+/*
+ * Fixture switches for every shot: the workspace on Lobstack's own runtime
+ * (as the design draws it), Ledger's monthly limit with room under it
+ * (so the payment shows its limit bar, not the near-limit warning), and three
+ * agents on outside agent programs (the Agents screen's "Outside agents").
+ */
+const FIXTURE_QUERY = 'fixtures=1&frame=iphone&engine=lobstack&spend=room&agents=outside';
+
+const STILLS = argv.includes('--stills');
+/* The website's pictures: a plain-language conversation, a clean payment, the lock screen. `?pay=flyio` is fixtures/flyInvoice.ts. */
+const STILL_SHOTS = [
+  ['03-agent-conversation', '#/thread/th_budget_asking', 'light'],
+  ['05-approval-payment', '#/approval/apr_fly_invoice', 'light'],
+  ['06-lock-screen', '#/lock', 'dark'],
+];
+const STILL_QUERY = `${FIXTURE_QUERY}&pay=flyio`;
+/* Frames of the notification coming in, after the first enter-00 (not yet in). */
+const LOCK_STEPS = Number(flag('steps', '14'));
 
 function loadPlaywright() {
   for (const id of ['playwright', '/opt/node-tools/node_modules/playwright/index.js', '/home/claude/.npm-global/lib/node_modules/playwright/index.js']) {
@@ -122,7 +152,7 @@ async function main() {
   try {
     await waitForHttp(`http://127.0.0.1:${PORT}/phone.html`);
     const written = [];
-    for (const scheme of ['light', 'dark']) {
+    const open = async (scheme) => {
       const context = await browser.newContext({
         ...(engine === 'webkit' ? iphone : { userAgent: iphone.userAgent }),
         viewport: { width: WIDTH, height: HEIGHT },
@@ -134,14 +164,68 @@ async function main() {
       });
       const page = await context.newPage();
       await page.clock.setFixedTime(CLOCK);
+      return { context, page };
+    };
+    const load = async (page, query, hash) => {
+      // A fresh load for each screen, so one screen's state never leaks into the next.
+      await page.goto('about:blank');
+      await page.goto(`http://127.0.0.1:${PORT}/phone.html?${query}${hash}`, { waitUntil: 'load' });
+      await page.waitForSelector('.ph');
+      await page.evaluate(() => document.fonts.ready);
+      // The fixtures answer after a beat; the screens settle a little after that.
+      await page.waitForTimeout(900);
+    };
+    if (STILLS) {
+      for (const [name, hash, scheme] of STILL_SHOTS) {
+        const { context, page } = await open(scheme);
+        await load(page, STILL_QUERY, hash);
+        if (name === '03-agent-conversation') {
+          // The thread opens at its newest message; for the picture, start at the person's own message so
+          // nothing sits half under the header.
+          await page.evaluate(() => {
+            window.scrollTo(0, 0);
+            document.scrollingElement?.scrollTo(0, 0);
+            for (const el of document.querySelectorAll('.ph *')) {
+              if (el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).overflowY !== 'visible') el.scrollTop = 0;
+            }
+          });
+          await page.waitForTimeout(200);
+        }
+        const file = join(OUT, `${name}-${scheme}.png`);
+        await page.screenshot({ path: file });
+        written.push(file);
+        await context.close();
+      }
+      const frames = join(OUT, 'lock-frames');
+      mkdirSync(frames, { recursive: true });
+      const { context, page } = await open('dark');
+      await load(page, STILL_QUERY, '#/lock');
+      await page.waitForSelector('.ph-lock .ph-note');
+      // iOS-like entrance: a damped spring, about 0.45 s (as the website's iphone-lock-frames.mjs).
+      const spring = (t) => 1 - Math.exp(-7 * t) * Math.cos(9 * t);
+      for (let i = 0; i <= LOCK_STEPS; i++) {
+        const t = i / LOCK_STEPS;
+        const p = i === 0 ? 0 : i === LOCK_STEPS ? 1 : spring(t * 1.2);
+        const o = Math.min(1, t * 2.2);
+        await page.evaluate(
+          ({ p, o }) => {
+            const el = document.querySelector('.ph-lock__stack .ph-note');
+            el.style.transformOrigin = '50% 0';
+            el.style.transform = `translateY(${(1 - p) * -36}px) scale(${0.92 + 0.08 * p})`;
+            el.style.opacity = String(o);
+          },
+          { p, o },
+        );
+        const file = join(frames, `enter-${String(i).padStart(2, '0')}.png`);
+        await page.screenshot({ path: file });
+        written.push(file);
+      }
+      await context.close();
+    }
+    for (const scheme of STILLS ? [] : ['light', 'dark']) {
+      const { context, page } = await open(scheme);
       for (const [name, hash] of SCREENS) {
-        // A fresh load for each screen, so one screen's state never leaks into the next.
-        await page.goto('about:blank');
-        await page.goto(`http://127.0.0.1:${PORT}/phone.html?fixtures=1&frame=iphone${hash}`, { waitUntil: 'load' });
-        await page.waitForSelector('.ph');
-        await page.evaluate(() => document.fonts.ready);
-        // The fixtures answer after a beat; the screens settle a little after that.
-        await page.waitForTimeout(900);
+        await load(page, FIXTURE_QUERY, hash);
         const file = join(OUT, `${name}-${scheme}.png`);
         await page.screenshot({ path: file });
         written.push(file);

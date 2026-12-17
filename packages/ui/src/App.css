@@ -276,6 +276,53 @@
   user-select: all;
 }
 
+/* A start that failed (components/BootFailure.tsx, approved design 2026-12-15):
+   Lob resting, what happened, the way out, and a quiet link for a report. */
+.boot--failed {
+  width: min(460px, 100%);
+  gap: 18px;
+  text-align: center;
+}
+
+.boot__resting {
+  opacity: 0.8;
+}
+
+.boot__title {
+  margin: 0;
+  font-size: var(--t-xl);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.boot__lead {
+  margin: 10px 0 0;
+  font-size: var(--t-body);
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.boot__said {
+  margin-top: var(--s-3);
+}
+
+.boot__problem {
+  margin: 0;
+  max-width: 34rem;
+  font-size: var(--t-sm);
+  color: var(--danger);
+}
+
+.boot__report {
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  text-decoration-color: currentColor;
+}
+
+.boot__report:hover {
+  color: var(--text);
+}
+
 /* Two buttons side by side on a failure screen: the way out, and Send report. */
 .boot__actions {
   display: flex;

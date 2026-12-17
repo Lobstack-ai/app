@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { botTemplate, starterSkill } from '@harness/core';
-import { STARTER_JOBS, freeName, jobTemplate } from './starterJobs.js';
+import { FIRST_RUN_JOBS, STARTER_JOBS, freeName, jobTemplate } from './starterJobs.js';
 import { templateKinds } from '../views/FirstBot.js';
 
 /*
@@ -36,6 +36,26 @@ describe('the starter jobs', () => {
   /* The first run is for people who have not set anything up yet. */
   it('works with nothing connected: what the agent needs is filled in by hand, in [brackets]', () => {
     for (const job of STARTER_JOBS) expect(job.firstTask, job.id).toMatch(/\[[^\]]+\]/);
+  });
+});
+
+describe('the first run’s six jobs (approved design, 2026-12-15)', () => {
+  it('are made from templates that exist, suggest only what the template wants, and ship with skills', () => {
+    expect(FIRST_RUN_JOBS.map((j) => j.ask)).toEqual(['Answer my email', 'Keep my books', 'Research a topic', 'Fix my code', 'Plan my week', 'Write a post']);
+    for (const job of FIRST_RUN_JOBS) {
+      expect(botTemplate(job.templateId), job.id).toBeDefined();
+      if (job.connector) expect(templateKinds(jobTemplate(job)), job.id).toContain(job.connector);
+      for (const slug of jobTemplate(job).skillSlugs) expect(starterSkill(slug), `${job.id}: ${slug}`).toBeDefined();
+    }
+  });
+
+  it('have their own ids, apart from the other starter jobs', () => {
+    const ids = [...STARTER_JOBS, ...FIRST_RUN_JOBS].map((j) => j.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('never ask the agent to send, post or pay', () => {
+    for (const job of FIRST_RUN_JOBS) expect(job.firstTask, job.id).not.toMatch(/\b(send it|post it|publish it|pay)\b/i);
   });
 });
 

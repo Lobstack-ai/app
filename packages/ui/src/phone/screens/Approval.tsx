@@ -1,8 +1,10 @@
 import type { Approval } from '@harness/core';
 import { useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
-import { BotSigil } from '../../components/Sigil.js';
+import { AgentOnRuntime } from '../../components/WhoDoesTheWork.js';
+import { SpendLimit } from '../../components/SpendLimit.js';
 import { Alert } from '../../components/Icon.js';
+import { runtimeOf } from '../hooks.js';
 import { Decide } from '../Decide.js';
 import { BarHeader } from '../parts.js';
 import { go, href } from '../router.js';
@@ -14,9 +16,11 @@ import { Detail } from './Conversation.js';
  * and the two answers at the foot where a thumb reaches them.
  *
  * A payment leads with its amount and says where the money goes and from
- * which card, read from the card's own detail. It always asks, it says Face
- * ID is required, and a page total that differs from what the agent said is
- * a warning (amber), never hidden.
+ * which card, read from the card's own detail. Under the facts, the agent's
+ * limit this month after this payment (components/SpendLimit.tsx, the
+ * desktop's own). It always asks, its yes is Approve with Face ID, and a page
+ * total that differs from what the agent said is a warning (amber), never
+ * hidden. Not now and Ask <agent> sit side by side under the yes.
  *
  * After an answer the next waiting card opens, or Approvals when there is none.
  */
@@ -56,10 +60,16 @@ export function ApprovalScreen({ approvalId }: { approvalId: string }): JSX.Elem
       </BarHeader>
       <ApprovalBody approval={approval} />
       <footer className="ph-approval__foot">
-        <Decide approval={approval} layout="stack" onDecided={next} />
-        <a className="btn ph-btn-lg ph-approval__open" href={href({ name: 'thread', id: approval.threadId })}>
-          Open the conversation
-        </a>
+        <Decide
+          approval={approval}
+          layout="stack"
+          onDecided={next}
+          extra={
+            <a className="btn ph-decide__ask" href={href({ name: 'thread', id: approval.threadId })}>
+              Ask {botById(state, approval.botId)?.name ?? 'the agent'}
+            </a>
+          }
+        />
       </footer>
     </div>
   );
@@ -72,11 +82,11 @@ export function ApprovalBody({ approval }: { approval: Approval }): JSX.Element 
   return (
     <main className="ph-approval__body">
       <div className="ph-approval__who">
-        <BotSigil id={approval.botId} name={bot?.name} size={48} />
+        <AgentOnRuntime bot={bot} botId={approval.botId} size={48} />
         <span className="ph-approval__names">
           <span className="ph-approval__name">{bot?.name ?? 'An agent'}</span>
           <span className="ph-approval__ask">
-            {asksTo(approval)} · {shortAgo(approval.createdAt)} ago
+            {asksTo(approval)} · on {runtimeOf(state, approval.botId).name} · {shortAgo(approval.createdAt)} ago
           </span>
         </span>
       </div>
@@ -103,6 +113,7 @@ export function ApprovalBody({ approval }: { approval: Approval }): JSX.Element 
               </div>
             ) : null}
           </dl>
+          <SpendLimit approval={approval} canChange={false} />
           <div className="ph-callout ph-callout--warn" role="note">
             <Alert size={16} />
             <p>

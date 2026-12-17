@@ -637,3 +637,109 @@
   gap: var(--s-2);
   margin-top: var(--s-1);
 }
+
+/* ---------------------------------------------------------------- */
+/* The steps above a reply (the conversation design, 2026-12-15)     */
+/* ---------------------------------------------------------------- */
+
+/* While it works: what it has done, ticked, and the one it is on now. */
+.reply-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 0 38px;
+  list-style: none;
+  font-size: var(--t-ui);
+}
+
+.reply-steps__step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-faint);
+}
+
+.reply-steps__step.is-now {
+  color: var(--text);
+}
+
+.reply-steps__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+
+.reply-steps__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: currentColor;
+  animation: dot var(--loop-dots) ease-in-out infinite;
+}
+
+.reply-steps__step.is-failed .reply-steps__mark {
+  color: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reply-steps__dot {
+    animation: none;
+  }
+}
+
+/* Done: one muted line that opens onto the steps. */
+.reply-fold {
+  margin: 0 0 14px;
+}
+
+.reply-fold__line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 0;
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--text-faint);
+  text-align: left;
+}
+
+.reply-fold__line:hover,
+.reply-fold__line[aria-expanded='true'] {
+  color: var(--text-muted);
+}
+
+.reply-fold__caret {
+  display: flex;
+  flex: none;
+}
+
+.reply-fold__body {
+  margin-top: var(--s-2);
+  padding-left: 22px;
+}
+
+/* Under the reply and its cards: the receipt, last. */
+.run--quiet {
+  margin-top: 14px;
+}
+
+.run--quiet:empty {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .reply-steps {
+    padding-left: 0;
+  }
+
+  /* The phone says the figures alone (the Phone board). */
+  .run__receipt-word,
+  .run__receipt-arrow {
+    display: none;
+  }
+}

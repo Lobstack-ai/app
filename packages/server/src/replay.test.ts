@@ -127,6 +127,15 @@ describe('replay: safety', () => {
     const bot = w.store.bots.require(w.botId);
     const thread = w.store.threads.create({ channelId: w.store.channels.dmFor(bot.id, bot.name).id, botId: bot.id });
     const { runId } = await w.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'Email the update' });
+    // A send asks, "Never ask" or not (core hardAsks.ts): a person says yes, and it goes.
+    const deadline = Date.now() + 5000;
+    let card = w.store.approvals.listPending()[0];
+    while (!card && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+      card = w.store.approvals.listPending()[0];
+    }
+    expect(card).toBeDefined();
+    await w.orchestrator.decideApproval(card!.id, 'approve_once');
     await w.orchestrator.waitFor(runId);
     expect(w.engine.outbound).toHaveLength(1);
     expect(existsSync(join(w.dir, 'update.md'))).toBe(true);

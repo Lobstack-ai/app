@@ -1,0 +1,63 @@
+/*
+ * A card that spends money: the agent's limit this month (components/
+ * SpendLimit.tsx, approved design 2026-12-15). Neutral, then amber -- the
+ * warning colour, never gold or red -- over 90%.
+ */
+.spend-limit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spend-limit__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font-size: var(--t-ui);
+}
+
+.spend-limit__label {
+  color: var(--text-muted);
+}
+
+.spend-limit__amounts {
+  color: var(--text);
+}
+
+.spend-limit__bar {
+  display: block;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-active);
+  overflow: hidden;
+}
+
+.spend-limit__fill {
+  display: block;
+  height: 100%;
+  background: var(--text-muted);
+}
+
+.spend-limit.is-near .spend-limit__label,
+.spend-limit.is-near .spend-limit__amounts {
+  color: var(--warn);
+}
+
+.spend-limit.is-near .spend-limit__fill {
+  background: var(--warn);
+}
+
+.spend-limit__note {
+  margin: 0;
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.spend-limit__change {
+  color: var(--text-muted);
+  text-decoration-color: currentColor;
+}
+
+.spend-limit__change:hover {
+  color: var(--text);
+}

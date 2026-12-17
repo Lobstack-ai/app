@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
   isOAuthProvider,
   oauthConfirmCode,
@@ -319,12 +319,16 @@ export function openBrowserSignIn(
   child.stderr?.on('data', (d: Buffer) => {
     if (stderr.length < 4000) stderr += d.toString('utf8');
   });
+  // Only its own entry: one closed by closeBrowserSignIns may already have been replaced.
+  const forget = (): void => {
+    if (windows.get(profileKey) === child) windows.delete(profileKey);
+  };
   child.on('error', (err) => {
-    windows.delete(profileKey);
+    forget();
     onExit(false, err.message);
   });
   child.on('close', (code) => {
-    windows.delete(profileKey);
+    forget();
     if (code === 0) return onExit(true, '');
     const line = stderr.split('\n').reverse().find((l) => /error|cannot|failed|lock/i.test(l)) ?? stderr.trim().split('\n').pop() ?? '';
     onExit(false, /ProcessSingleton|SingletonLock|already in use/i.test(stderr)
@@ -333,4 +337,36 @@ export function openBrowserSignIn(
         ? 'This computer has no screen to open a browser window on.'
         : line.replace(/^\[harness-browser\]\s*/, '').slice(0, 300) || 'The sign-in window closed unexpectedly.');
   });
+}
+
+/**
+ * Close the sign-in windows whose profile `matches` (a workspace's agents, as
+ * it is deleted), or every one (the daemon stopping).
+ *
+ * A sign-in window's browser helper has no pipe to this process -- its stdin
+ * is ignored -- so nothing else ever tells it to go: without this it outlived
+ * the workspace whose agent it signed in, and the daemon too. On Windows the
+ * whole tree goes (taskkill /T), since killing the helper alone would leave
+ * its Chromium running.
+ */
+export function closeBrowserSignIns(matches: (profileKey: string) => boolean = () => true): number {
+  let closed = 0;
+  for (const [key, child] of [...windows]) {
+    if (!matches(key)) continue;
+    windows.delete(key);
+    closed += 1;
+    if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) continue;
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+    } else {
+      // The helper closes its browser on SIGTERM (browser/src/server.ts).
+      child.kill('SIGTERM');
+    }
+  }
+  return closed;
+}
+
+/** How many sign-in windows are open now. */
+export function openBrowserSignIns(): number {
+  return windows.size;
 }

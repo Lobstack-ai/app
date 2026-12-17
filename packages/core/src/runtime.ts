@@ -196,6 +196,14 @@ export interface StartSessionSpec {
    */
   runId?: () => string | null;
   /**
+   * The team this agent is answering in -- the channel's id when the thread is
+   * in a channel set up as a team (`ch_...`) -- or null when it works alone.
+   * Only the Lobstack engine sends it, with the agent's own `botId`, as
+   * `x-lobstack-agent` / `x-lobstack-team` (runtime agentIds.ts), so the
+   * Console can show usage per agent and per team. Ids only, never names.
+   */
+  teamId?: () => string | null;
+  /**
    * Called after every connector (MCP) tool call returns, with the RAW result
    * -- content blocks and all -- before the model reads it. Resolves to a note
    * the engine appends to the result as app-trusted output, or null.
@@ -473,6 +481,12 @@ export type RuntimeEvent =
       args: unknown;
       /** What checking the call's arguments took, when it took anything (see ArgCheck). */
       argCheck?: ArgCheck;
+      /**
+       * The engine knows the call only reads (an outside agent's read or
+       * search, a read-only tool): recorded so a receipt doesn't count it as
+       * a change. Absent is not read-only, the safe direction.
+       */
+      readOnly?: boolean;
     }
   /** A tool call finished. */
   | {

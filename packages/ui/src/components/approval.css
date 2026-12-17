@@ -683,3 +683,99 @@
 .job--asking .job__plan {
   margin-top: var(--s-3);
 }
+
+/* ---------------------------------------------------------------- */
+/* A request in the conversation (the conversation design,           */
+/* 2026-12-15): one sentence, one line more, two answers.            */
+/* ---------------------------------------------------------------- */
+
+.apr-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.apr-ask__what {
+  margin: 0;
+  font-size: var(--t-ui);
+  line-height: 1.5;
+}
+
+.apr-ask__lede {
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.apr-ask__more {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.apr-ask .apr__warn,
+.apr-ask .apr__notice {
+  margin: 0;
+}
+
+.apr-ask__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.apr-ask__yes,
+.apr-ask__no {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--r-control);
+  font-size: var(--t-ui);
+}
+
+.apr-ask .apr-ask__details,
+.apr-ask .apr-ask__details:hover:not(:disabled) {
+  margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+}
+
+.apr-ask .apr-ask__details:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.apr-ask__full {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-top: 14px;
+}
+
+.apr-ask__less {
+  font-size: var(--t-sm);
+}
+
+@media (max-width: 560px) {
+  .apr-ask {
+    max-width: none;
+    padding: 14px;
+  }
+
+  .apr-ask__yes,
+  .apr-ask__no {
+    flex: 1;
+    height: 44px;
+    border-radius: var(--r-control);
+    font-size: var(--t-body);
+  }
+
+  .apr-ask__details {
+    display: none;
+  }
+}

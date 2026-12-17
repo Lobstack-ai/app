@@ -558,13 +558,28 @@ export class Scheduler {
    * timer fires would otherwise read the same `nextRunAt` and fire it again.
    */
   async tick(now = this.now()): Promise<Id[]> {
-    if (this.ticking) return [];
+    if (this.ticking || this.stopped) return [];
     this.ticking = true;
+    const ticking = this.tickNow(now);
+    this.current = ticking;
     try {
-      return await this.tickNow(now);
+      return await ticking;
     } finally {
       this.ticking = false;
+      this.current = null;
     }
+  }
+
+  /** The tick in progress, if any. */
+  private current: Promise<unknown> | null = null;
+
+  /**
+   * Resolves once no tick is running. Called after `stop()` when the
+   * workspace closes: a tick already under way finishes its writes before
+   * the database goes, and `stopped` keeps another from starting.
+   */
+  async settled(): Promise<void> {
+    await this.current?.catch(() => undefined);
   }
 
   /** When the history setting last cleared old conversations. See `sweepHistory`. */

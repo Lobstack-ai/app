@@ -11,7 +11,7 @@
  * Engineering and Finance add a thread to Repo Watcher and Ledger rather than
  * a second agent each.
  */
-import { CHANNEL_TEAM_DEFAULTS, templateAvatar } from '@harness/core';
+import { CHANNEL_TEAM_DEFAULTS, hardAskOf, templateAvatar } from '@harness/core';
 import type { Approval, Bot, Channel, Message, Run, Step, Thread, ToolCall } from '@harness/core';
 
 const MIN = 60_000;
@@ -430,7 +430,12 @@ export function seedScenes(
         profileMd: '',
         connectorIds: [],
         skillIds: [],
-        approvalRules: [],
+        /*
+         * Pipeline was told to send Gmail follow-ups without asking. Since
+         * 2026-12-15 a send asks anyway (core hardAsks.ts), so its card says
+         * "Always asks: sending email or messages as you".
+         */
+        approvalRules: s.key === 'sales' ? [{ id: 'rule_fx_sales_gmail', kind: null, server: 'zapier', tool: 'gmail_*', decision: 'allow' as const }] : [],
         toolsOff: [],
         approvalPolicy: 'ask_on_write',
         budgetUsd: s.agent.budgetUsd,
@@ -540,7 +545,15 @@ export function seedScenes(
       intention: a.intention,
       target: a.target,
       detail: a.detail,
-      detailJson: JSON.stringify({ kind: a.kind, server: a.server, target: a.target, readOnly: false, canRememberForSession: false }),
+      detailJson: JSON.stringify({
+        kind: a.kind,
+        server: a.server,
+        target: a.target,
+        readOnly: false,
+        canRememberForSession: false,
+        // As the daemon records it: asked only because of the always-ask rule, where an Allow rule would have let it through.
+        ...(s.key === 'sales' ? { hard: hardAskOf({ kind: a.kind, server: a.server, target: a.target, readOnly: false, args: null }) } : {}),
+      }),
       state: 'pending',
       initiator: 'person',
       decidedBy: null,

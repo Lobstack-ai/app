@@ -12,9 +12,10 @@ import { useEffect, useState } from 'react';
 export type Route =
   | { name: 'login' }
   | { name: 'home' }
-  | { name: 'thread'; id: string }
+  | { name: 'thread'; id: string; sheet?: 'who' }
   | { name: 'approvals' }
   | { name: 'approval'; id: string }
+  | { name: 'receipt'; id: string }
   | { name: 'lock' }
   | { name: 'agents' }
   | { name: 'library' }
@@ -28,14 +29,17 @@ const SIMPLE = new Set<Route['name']>(['login', 'home', 'approvals', 'lock', 'ag
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  const [name, id] = parts;
-  if ((name === 'thread' || name === 'approval') && id) return { name, id };
+  const [name, id, sheet] = parts;
+  if (name === 'thread' && id) return sheet === 'who' ? { name, id, sheet } : { name, id };
+  if ((name === 'approval' || name === 'receipt') && id) return { name, id };
   if (name && SIMPLE.has(name as Route['name'])) return { name } as Route;
   return { name: 'login' };
 }
 
 export function href(route: Route): string {
-  return 'id' in route ? `#/${route.name}/${encodeURIComponent(route.id)}` : `#/${route.name}`;
+  if (!('id' in route)) return `#/${route.name}`;
+  const sheet = route.name === 'thread' && route.sheet ? `/${route.sheet}` : '';
+  return `#/${route.name}/${encodeURIComponent(route.id)}${sheet}`;
 }
 
 export function go(route: Route): void {
@@ -67,9 +71,14 @@ export function tabOf(route: Route): TabName | null {
 export function useRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseRoute(globalThis.location?.hash ?? ''));
   useEffect(() => {
+    let last = parseRoute(globalThis.location.hash);
     const on = (): void => {
-      setRoute(parseRoute(globalThis.location.hash));
-      globalThis.scrollTo?.(0, 0);
+      const next = parseRoute(globalThis.location.hash);
+      /* A sheet opening or closing over a conversation keeps the conversation where it was. */
+      const sameScreen = next.name === last.name && 'id' in next && 'id' in last && next.id === last.id;
+      last = next;
+      setRoute(next);
+      if (!sameScreen) globalThis.scrollTo?.(0, 0);
     };
     globalThis.addEventListener('hashchange', on);
     return () => globalThis.removeEventListener('hashchange', on);

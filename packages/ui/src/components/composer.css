@@ -494,3 +494,191 @@
   border-color: var(--text);
   color: var(--text);
 }
+
+/* ---------------------------------------------------------------- */
+/* The conversation design (approved 2026-12-15): one rounded box,   */
+/* the words on top and a row of controls under them -- Attach, how  */
+/* careful the agent is, who does the work, Send.                    */
+/* ---------------------------------------------------------------- */
+
+.composer {
+  padding: 0 var(--s-6) var(--s-4);
+}
+
+.composer__box {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 14px 14px 10px 18px;
+  border-color: var(--border);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.composer__box:focus-within {
+  box-shadow: 0 0 0 3px var(--accent-quiet);
+}
+
+.composer__input {
+  min-height: 0;
+  padding: 2px 0;
+}
+
+.composer__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composer__gap {
+  flex: 1;
+}
+
+.composer__attach {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+
+/* The two chips on the left: quiet words that open a setting. */
+.composer__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.composer__chip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.composer__chip.is-on {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.composer__send,
+.composer__stop {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-control);
+}
+
+.composer__send {
+  background: var(--surface-active);
+  color: var(--text-faint);
+}
+
+.composer__send:not(:disabled) {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.composer__send:disabled {
+  opacity: 1;
+}
+
+/* Stop, in Send's place while an agent works: a square, in ink. */
+.composer__stop {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  color: var(--text);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.composer__stop:hover {
+  background: var(--surface-hover);
+}
+
+.composer__stop-square {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-2xs);
+  background: currentColor;
+}
+
+.composer__working {
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+/* The keyboard reminder takes no room under the box; it shows while you type. */
+.composer__foot {
+  min-height: 0;
+  margin-top: var(--s-1);
+}
+
+.composer__foot .composer__hint:not(.composer__hint--turns) {
+  height: 0;
+  overflow: visible;
+}
+
+/* A new conversation: the box is the page's, centred under the greeting. */
+.composer--new {
+  padding-bottom: 0;
+}
+
+.composer--new .composer__box {
+  max-width: 680px;
+  padding-top: 16px;
+  gap: 14px;
+}
+
+.composer--new .composer__input {
+  font-size: var(--t-input);
+}
+
+.composer--new .composer__foot {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .composer {
+    padding: 10px 12px max(28px, env(safe-area-inset-bottom));
+  }
+}
+
+/* The phone: one pill, the words and Send (the Phone board). */
+@media (max-width: 560px) {
+  .composer__box {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 16px;
+    border-radius: var(--r-2xl);
+  }
+
+  .composer__input {
+    flex: 1;
+  }
+
+  .composer__bar > :not(.composer__send):not(.composer__stop) {
+    display: none;
+  }
+
+  .composer__send,
+  .composer__stop {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--r-full);
+  }
+
+  .composer--new .composer__box {
+    padding-top: 6px;
+  }
+}

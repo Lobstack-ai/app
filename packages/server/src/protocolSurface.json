@@ -1,5 +1,5 @@
 {
-  "version": 18,
+  "version": 20,
   "methods": [
     "account.get",
     "approval.decide",
@@ -125,6 +125,9 @@
     "people.remove",
     "perf.mark",
     "perf.snapshot",
+    "permissions.askAgain",
+    "permissions.standing",
+    "permissions.undoAskAgain",
     "phone.pair",
     "phone.pairCancel",
     "phone.pairConfirm",
@@ -142,6 +145,9 @@
     "provider.signInCancel",
     "provider.signOut",
     "provider.test",
+    "receipt.link",
+    "receipt.share",
+    "receipt.unshare",
     "relay.continue",
     "relay.stop",
     "replay.budget",

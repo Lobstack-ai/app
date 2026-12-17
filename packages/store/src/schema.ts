@@ -2249,6 +2249,19 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 62,
+    name: 'folder_grant_uses',
+    /*
+     * Settings › Permissions › Without asking says "used N times" for each
+     * standing yes (core standing.ts). An earned permission counts its own
+     * (autonomy_grant.uses); a folder allowed for an agent did not. One
+     * counter, raised each time a read goes ahead because of the folder.
+     */
+    up: (db) => {
+      db.exec('ALTER TABLE folder_grant ADD COLUMN uses INTEGER NOT NULL DEFAULT 0');
+    },
+  },
 ];
 
 /**

@@ -1153,3 +1153,213 @@
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------- */
+/* The conversation design (approved 2026-12-15, "make it feel like  */
+/* Claude"): one centred column, the person's words in a bubble on   */
+/* the right, the agent's as plain prose under its Lob and name.     */
+/* ---------------------------------------------------------------- */
+
+.thread-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.thread-block + .thread-block {
+  margin-top: 28px;
+}
+
+/* The person: a bubble on the right, sized to what was said, no name. */
+.msg--human {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: none;
+}
+
+.msg--human .msg__author {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* What used to be the name row (the time, a decision, how it was routed): under the bubble, on hover, taking no room. */
+.msg--human .msg__head {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
+  min-height: 0;
+  margin: 2px 0 0;
+  flex-wrap: nowrap;
+}
+
+.msg--human .msg__time {
+  margin-left: 0;
+}
+
+.msg--human .msg__body {
+  max-width: min(520px, 80%);
+  padding: 12px 16px;
+  border-radius: var(--r-xl);
+  background: var(--surface-raised);
+  line-height: 1.55;
+}
+
+.msg--human .msg__body .prose {
+  line-height: 1.55;
+}
+
+.msg--human .msg__attachments,
+.msg--human .msg__pick,
+.msg--human .relay {
+  align-self: flex-end;
+}
+
+/* The agent: its Lob and its name, then what it did, folded, then what it says. */
+.msg--bot .msg__head {
+  gap: 10px;
+  min-height: 28px;
+  margin-bottom: 14px;
+}
+
+.msg--bot .msg__author {
+  font-size: var(--t-ui);
+}
+
+.msg--bot .prose {
+  line-height: 1.7;
+}
+
+.msg--bot .prose p {
+  margin-bottom: 12px;
+}
+
+/* A file the agent made: a card with what it is and Open. */
+.msg__artifacts {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-top: 14px;
+}
+
+.msg-artcard {
+  max-width: 420px;
+}
+
+.msg-art {
+  gap: 14px;
+  width: 420px;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.msg-art:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.msg-art__glyph {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-control);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.msg-art__text {
+  flex: 1;
+}
+
+.msg-art__name {
+  font-size: var(--t-ui);
+}
+
+.msg-art__title {
+  font-size: var(--t-sm);
+}
+
+.msg-art__open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+  color: var(--text);
+}
+
+.msg-art:hover .msg-art__open {
+  background: var(--surface-hover);
+}
+
+/* A new conversation: the greeting, the box, things to ask, in the middle of the pane. */
+.thread-pane--new {
+  justify-content: center;
+  padding-bottom: 80px;
+}
+
+.thread-pane--new .thread-scroll {
+  flex: none;
+  overflow: visible;
+  padding-bottom: 0;
+}
+
+@media (max-width: 560px) {
+  /* The phone keeps the time out of the conversation's way, as the Phone board does; a team's agents keep theirs. */
+  .msg--human .msg__time,
+  .msg:not(.msg--team) .msg__time {
+    display: none;
+  }
+
+  .msg--human .msg__body {
+    max-width: 80%;
+    padding: 10px 14px;
+  }
+
+  .thread-block + .thread-block {
+    margin-top: 22px;
+  }
+
+  /* On a phone the bar names the agent; the reply starts with what it did (the Phone board). */
+  .msg--bot:not(.msg--team) .msg__head .sigil,
+  .msg--bot:not(.msg--team) .msg__head .msg__author {
+    display: none;
+  }
+
+  .msg--bot:not(.msg--team) .msg__head {
+    min-height: 0;
+    margin-bottom: 0;
+  }
+
+  .msg-art {
+    width: 100%;
+    padding: 12px 14px;
+  }
+
+  .msg-artcard {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .msg-art__open {
+    display: none;
+  }
+
+  .thread-pane--new {
+    padding-bottom: var(--s-6);
+  }
+}
