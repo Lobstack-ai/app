@@ -16,7 +16,7 @@ import {
   type LobstackAccount,
   type SignInPhase,
 } from '../lib/lobstackSignIn.js';
-import { ArrowOut, Check, Refresh, Spinner } from './Icon.js';
+import { ArrowOut, Check, Person, Refresh, Spinner } from './Icon.js';
 import { Confirm } from './Menu.js';
 import { TopUpButton } from './TopUp.js';
 import { LobMascot } from './avatars.js';
@@ -445,12 +445,7 @@ function AccountRow({
 
 /** The mark in the avatar before anyone is logged in: a plain person glyph. */
 function LobstackGlyph(): JSX.Element {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true" focusable="false">
-      <circle cx="8" cy="5.8" r="2.6" />
-      <path d="M3 13.6c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" />
-    </svg>
-  );
+  return <Person size={16} />;
 }
 
 /** Waiting on the browser. Shown everywhere the sign-in is offered, in every window. */
