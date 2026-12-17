@@ -668,6 +668,8 @@ function AdvancedSteps({ run }: { run: Run }): JSX.Element {
   const thinking = reasoningSteps(steps);
   const priced = steps.filter((s) => s.model && s.costUsd > 0);
   const metered = priced.length > 0 && priced.every((s) => s.costBasis === 'metered');
+  // Every model call ran on this computer: a true $0, said in words.
+  const local = ranLocally(steps);
   const elapsed = (run.endedAt ? Date.parse(run.endedAt) : Date.now()) - Date.parse(run.startedAt);
   const parts: string[] = [STATUS[run.status].label];
   if (steps.length > 0) parts.push(`${steps.length} step${steps.length === 1 ? '' : 's'}`);
@@ -692,7 +694,7 @@ function AdvancedSteps({ run }: { run: Run }): JSX.Element {
       )}
       <p className="run__foot">
         {formatTokens(run.tokensIn)} in · {formatTokens(run.tokensOut)} out · {formatTokens(run.tokensCached)} cached ·{' '}
-        {metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
+        {local ? LOCAL_COST_LABEL : metered ? 'cost metered by your Lobstack account' : 'cost estimated from published rates'}
         {' · '}
         <button type="button" className="linkish run__open" onClick={() => actions.setView({ kind: 'run', runId: run.id })}>
           Open the full record
