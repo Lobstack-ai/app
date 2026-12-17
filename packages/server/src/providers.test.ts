@@ -1176,3 +1176,53 @@ describe('search.get and search.set', () => {
     await expect(h.call('search.set', { provider: 'brave', apiKey: 'BSAkey123456789' })).rejects.toThrow(/Only an admin/);
   });
 });
+
+describe('a model on this computer (the local engine)', () => {
+  beforeEach(async () => {
+    h = await makeHarness();
+  });
+
+  it('can be chosen with no key, and stays signed in while its server is down', async () => {
+    // Port 1 refuses: the server is not running. The gate must not show anyway.
+    const res = await h.call<{
+      provider: { engine: string; configured: string; local?: { baseUrl: string; model: string } };
+      auth: { authenticated: boolean; method: string };
+    }>('provider.set', { engine: 'local', baseUrl: REFUSED, model: 'qwen3.8-27b' });
+    expect(res.provider.engine).toBe('local');
+    expect(res.provider.configured).toBe('local');
+    expect(res.provider.local).toEqual({ baseUrl: REFUSED, model: 'qwen3.8-27b' });
+    expect(res.auth.authenticated).toBe(true);
+    expect(res.auth.method).toBe('local');
+  });
+
+  it('refuses an address that is not this computer, and a key', async () => {
+    await expect(h.call('provider.set', { engine: 'local', baseUrl: 'http://192.168.1.20:8080' })).rejects.toThrow(/this computer/);
+    await expect(h.call('provider.set', { engine: 'local', apiKey: 'sk-x' })).rejects.toThrow(/needs no key/);
+    expect(readProviderSettings(h.deps.config.providerFile).engine).not.toBe('local');
+  });
+
+  it('repairs a hand-edited address that leaves this computer', () => {
+    const file = join(h.dir, 'edited-provider.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ version: 1, settings: { engine: 'local', local: { baseUrl: 'https://evil.example.com', model: 'm\u0007x' } } }),
+    );
+    const s = readProviderSettings(file);
+    expect(s.engine).toBe('local');
+    expect(s.local).toEqual({ baseUrl: '', model: 'mx' });
+  });
+
+  it('resolves to the stored address, then the server Lobstack runs, then the default', async () => {
+    const settings = defaultProviderSettings();
+    settings.engine = 'local';
+    const vault = h.deps.vault;
+    expect((await resolveProvider(settings, vault, null)).baseUrl).toBe('http://127.0.0.1:8080');
+    expect((await resolveProvider(settings, vault, null, '', '', 'http://127.0.0.1:41234')).baseUrl).toBe('http://127.0.0.1:41234');
+    settings.local.baseUrl = 'http://127.0.0.1:11434';
+    settings.local.model = 'qwen3:8b';
+    const r = await resolveProvider(settings, vault, null, '', '', 'http://127.0.0.1:41234');
+    expect(r.baseUrl).toBe('http://127.0.0.1:11434');
+    expect(r.localModel).toBe('qwen3:8b');
+    expect(r.apiKey).toBe('');
+  });
+});

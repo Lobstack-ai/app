@@ -13,11 +13,13 @@ import { createAcpRuntime, type AcpRuntimeOptions } from './acp.js';
 import { createByokRuntime, type ByokRuntimeOptions } from './byok.js';
 import { createCopilotRuntime, type CopilotRuntimeOptions } from './copilot.js';
 import { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.js';
+import { createLocalRuntime, type LocalRuntimeOptions } from './local.js';
 import { createMockRuntime, type MockRuntimeOptions } from './mock.js';
 
 export { createByokRuntime, VENDOR_BASE_URL as BYOK_VENDOR_BASE_URL, type ByokRuntimeOptions, type ByokVendor } from './byok.js';
 export { createCopilotRuntime, resolveCopilotCli, COPILOT_BUILTIN_TOOL_NAMES, type CopilotRuntimeOptions } from './copilot.js';
 export { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.js';
+export { createLocalRuntime, DEFAULT_LOCAL_BASE_URL, loopbackOrigin, type LocalRuntimeOptions } from './local.js';
 export { McpPool, flattenToolResult, splitWireName, redactWithSpec, setConnectorResultFilter, NS, type McpTool, type McpServerStatus, type StartLog } from './mcp.js';
 export { describeStartFailure, formatStartLog, type StartFailure } from './startFailure.js';
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
@@ -35,6 +37,7 @@ export type RuntimeOptions = CopilotRuntimeOptions &
   LobstackRuntimeOptions &
   AcpRuntimeOptions &
   ByokRuntimeOptions &
+  LocalRuntimeOptions &
   MockRuntimeOptions;
 
 /**
@@ -51,6 +54,8 @@ export function createRuntime(engine: RuntimeEngine, opts: RuntimeOptions = {}):
       return createLobstackRuntime(opts);
     case 'byok':
       return createByokRuntime(opts);
+    case 'local':
+      return createLocalRuntime(opts);
     case 'mock':
       return createMockRuntime(opts);
     case 'acp':
@@ -60,7 +65,7 @@ export function createRuntime(engine: RuntimeEngine, opts: RuntimeOptions = {}):
       // `engine` is typed, but it arrives from a config file at runtime.
       const name: string = engine;
       throw new Error(
-        `Unknown agent engine "${name}". Expected "copilot", "lobstack", "byok" or "mock".`,
+        `Unknown agent engine "${name}". Expected "copilot", "lobstack", "byok", "local" or "mock".`,
       );
     }
   }
@@ -75,6 +80,8 @@ export function describeEngine(engine: RuntimeEngine): string {
       return 'Lobstack Gateway — routes through your Lobstack org; billed and metered in the Console.';
     case 'byok':
       return 'Your own key — talks to the model vendor directly; they bill you, so costs here are estimates.';
+    case 'local':
+      return 'On this computer — an open model runs here; free, no account, and nothing leaves this computer.';
     case 'mock':
       return 'Mock engine — deterministic, offline, no credentials required.';
     case 'acp':

@@ -14,10 +14,12 @@ import './views.css';
  *
  * Only on a definite "no": before the first answer (`auth` null) the app shows
  * the workspace rather than flashing the gate, and the mock engine reports
- * itself signed in, so a demo or a test never meets this screen.
+ * itself signed in, so a demo or a test never meets this screen. Never for a
+ * model on this computer: there is nothing to sign in to, and a model still
+ * loading is not a reason to hide the workspace.
  */
 export function needsSignIn(auth: AuthStatus | null | undefined): boolean {
-  return auth != null && !auth.authenticated;
+  return auth != null && auth.method !== 'local' && !auth.authenticated;
 }
 
 /**

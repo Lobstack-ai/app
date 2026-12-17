@@ -171,6 +171,7 @@ export function engineLabel(engine: string): string {
   const known = ENGINES.find((e) => e.engine === engine);
   if (known) return known.name;
   if (engine === 'mock') return 'the mock engine';
+  if (engine === 'local') return 'a model on this computer';
   return engine || 'an unknown engine';
 }
 

@@ -146,9 +146,11 @@ export function presetSupport(
         : { ok: false, why: 'Lobstack did not offer this choice. Check your Lobstack Log In in Settings › General.' }
       : engine === 'byok'
         ? { ok: false, why: 'Your own key talks to one company directly, so there is nothing to route between. Run your agents on Lobstack for this.' }
-        : engine === 'copilot'
-          ? { ok: false, why: 'Copilot answers with the model it is given and does not route by price. Run your agents on Lobstack for this.' }
-          : { ok: false, why: 'Sign in to an engine first.' };
+        : engine === 'local'
+          ? { ok: false, why: 'A model on this computer is free, so there is nothing cheaper to route to. Run your agents on Lobstack for this.' }
+          : engine === 'copilot'
+            ? { ok: false, why: 'Copilot answers with the model it is given and does not route by price. Run your agents on Lobstack for this.' }
+            : { ok: false, why: 'Sign in to an engine first.' };
   const best: PresetSupport =
     real.length === 0
       ? { ok: false, why: noModels }

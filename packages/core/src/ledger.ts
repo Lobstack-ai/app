@@ -36,9 +36,10 @@ export interface LedgerRun {
   costUsd: number;
   /**
    * `metered` when every model call in the run was priced by the Gateway,
-   * `estimated` when any was not, `none` when the run made no model call.
+   * `local` when every one ran on this computer (a true $0), `estimated`
+   * otherwise, `none` when the run made no model call.
    */
-  costLabel: 'metered' | 'estimated' | 'none';
+  costLabel: 'metered' | 'estimated' | 'local' | 'none';
   steps: number;
   /** What was asked, for a person scanning the list. First line only. */
   prompt: string;
@@ -54,8 +55,8 @@ export interface LedgerClientTotal {
   costUsd: number;
   tokensIn: number;
   tokensOut: number;
-  /** `metered` only if every run in the group was. */
-  costLabel: 'metered' | 'estimated' | 'none';
+  /** `metered` (or `local`) only if every run in the group was. */
+  costLabel: 'metered' | 'estimated' | 'local' | 'none';
 }
 
 export interface LedgerFilter {
@@ -91,7 +92,8 @@ function combineLabel(
 ): LedgerRun['costLabel'] {
   if (a === 'none') return b;
   if (b === 'none') return a;
-  return a === 'metered' && b === 'metered' ? 'metered' : 'estimated';
+  if (a === b && (a === 'metered' || a === 'local')) return a;
+  return 'estimated';
 }
 
 /**

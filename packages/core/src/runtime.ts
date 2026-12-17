@@ -27,8 +27,11 @@ import type { CallRoute, RouteInfo } from './modelRouting.js';
  * Client Protocol. It is never the daemon's engine: a person picks it for one
  * agent in that agent's model picker (outsideAgent.ts), and the daemon routes
  * that agent's sessions to it.
+ * `local` runs an open model on this computer, through an OpenAI-compatible
+ * server on loopback (the llama-server the daemon manages, or an Ollama the
+ * person already runs). No key, no bill: its cost basis is `local`, a true $0.
  */
-export type RuntimeEngine = 'copilot' | 'lobstack' | 'byok' | 'mock' | 'acp';
+export type RuntimeEngine = 'copilot' | 'lobstack' | 'byok' | 'mock' | 'acp' | 'local';
 
 export interface McpServerSpec {
   /** Stable name; becomes the `server` field on a tool call. */
@@ -365,7 +368,7 @@ export type PermissionDecision =
  * Where a dollar figure came from, which decides how the UI is allowed to
  * present it.
  *
- * These are not degrees of confidence in one number; they are three different
+ * These are not degrees of confidence in one number; they are four different
  * kinds of number that happen to share a unit, and showing them identically is
  * how the Spend view came to disagree with the bill:
  *
@@ -377,8 +380,10 @@ export type PermissionDecision =
  *                do not have a price for.
  *   `unpriced`   tokens were spent and we cannot say what they cost. Distinct
  *                from zero, which a UI renders as free.
+ *   `local`      a model on this computer answered. Nobody bills for it, so
+ *                the zero is a true zero and the UI says "Local · free".
  */
-export type CostBasis = 'metered' | 'estimated' | 'unpriced';
+export type CostBasis = 'metered' | 'estimated' | 'unpriced' | 'local';
 
 export interface UsageDelta {
   model: string;
@@ -623,9 +628,10 @@ export interface AuthStatus {
   authenticated: boolean;
   /**
    * 'copilot' when signed in with GitHub, 'lobstack' for a Gateway key,
-   * 'byok' for a direct vendor key (and the mock, which needs none).
+   * 'byok' for a direct vendor key (and the mock, which needs none),
+   * 'local' for a model on this computer, which needs no sign-in at all.
    */
-  method: 'copilot' | 'lobstack' | 'byok' | 'none';
+  method: 'copilot' | 'lobstack' | 'byok' | 'local' | 'none';
   detail: string;
 }
 

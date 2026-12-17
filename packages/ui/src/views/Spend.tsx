@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import { describeSaving, isOutsideAgentModel, OWN_ACCOUNT_COST, type Id, type WorkspacePerformance } from '@harness/core';
+import { describeSaving, isOutsideAgentModel, LOCAL_COST_LABEL, OWN_ACCOUNT_COST, type Id, type WorkspacePerformance } from '@harness/core';
 import type { SavingDescription, SpendSummary } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { presenceFor } from '../state/store.js';
@@ -209,8 +209,17 @@ const SOURCE_LABEL = { turn: 'agents working', router: 'routing messages', taste
  */
 function caveatOf(spend: SpendSummary): { short: string; long: string } {
   const { metered, estimated, unpriced } = spend.basis;
-  const all = metered + estimated + unpriced;
-  if (all > 0 && metered === all) {
+  // Absent from a daemon from before the local engine.
+  const local = spend.basis.local ?? 0;
+  const all = metered + estimated + unpriced + local;
+  if (all > 0 && local === all) {
+    return {
+      short: LOCAL_COST_LABEL,
+      long: 'Every request ran on a model on this computer, so nothing was billed.',
+    };
+  }
+  // A request on this computer adds a true $0, so it leaves a metered total metered.
+  if (metered > 0 && metered + local === all) {
     return {
       short: 'metered by your Lobstack account',
       long: 'Metered by your Lobstack account; the same figures are on lobstack.ai.',

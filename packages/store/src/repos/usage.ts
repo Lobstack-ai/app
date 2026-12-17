@@ -24,7 +24,7 @@ interface Row {
 }
 
 const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review', 'replay'];
-const basisOf = (v: string): CostBasis => (v === 'metered' || v === 'unpriced' ? v : 'estimated');
+const basisOf = (v: string): CostBasis => (v === 'metered' || v === 'unpriced' || v === 'local' ? v : 'estimated');
 
 export function makeUsageRepo(db: Database): UsageRepo {
   const insert = db.prepare(
@@ -75,7 +75,7 @@ export function makeUsageRepo(db: Database): UsageRepo {
 
     since(sinceIso) {
       const rows = sinceStmt.all(sinceIso) as Row[];
-      const basis: Record<CostBasis, number> = { metered: 0, estimated: 0, unpriced: 0 };
+      const basis: Record<CostBasis, number> = { metered: 0, estimated: 0, unpriced: 0, local: 0 };
       const models = new Map<
         string,
         { micros: number; requests: number; tokensIn: number; tokensOut: number; tokensCached: number; tokensCacheWrite: number }

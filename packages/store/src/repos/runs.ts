@@ -96,7 +96,10 @@ export function makeRunRepo(db: Database): RunRepo {
               WHERE s.run_id = r.id AND s.model IS NOT NULL AND s.model <> '') AS model_steps,
             (SELECT COUNT(*) FROM step s
               WHERE s.run_id = r.id AND s.model IS NOT NULL AND s.model <> ''
-                AND s.cost_basis = 'metered') AS metered_steps
+                AND s.cost_basis = 'metered') AS metered_steps,
+            (SELECT COUNT(*) FROM step s
+              WHERE s.run_id = r.id AND s.model IS NOT NULL AND s.model <> ''
+                AND s.cost_basis = 'local') AS local_steps
        FROM run r LEFT JOIN bot b ON b.id = r.bot_id
       WHERE (@from IS NULL OR r.started_at >= @from)
         AND (@to IS NULL OR r.started_at < @to)
@@ -214,7 +217,7 @@ export function makeRunRepo(db: Database): RunRepo {
         bot_id: f.botId ?? null,
         status: f.status ?? null,
         no_client: f.client === null ? 1 : 0,
-      }) as Array<RunRow & { bot_name: string; thread_title: string | null; step_count: number; model_steps: number; metered_steps: number }>;
+      }) as Array<RunRow & { bot_name: string; thread_title: string | null; step_count: number; model_steps: number; metered_steps: number; local_steps: number }>;
       const wantTag = typeof f.client === 'string' ? clientTagFor(f.client) : null;
       return rows
         .filter((r) => (typeof f.client === 'string' ? clientTagFor(r.client) === wantTag : true))
@@ -233,7 +236,13 @@ export function makeRunRepo(db: Database): RunRepo {
             tokensCached: run.tokensCached,
             costUsd: run.costUsd,
             costLabel:
-              r.model_steps === 0 ? 'none' : r.metered_steps === r.model_steps ? 'metered' : 'estimated',
+              r.model_steps === 0
+                ? 'none'
+                : r.metered_steps === r.model_steps
+                  ? 'metered'
+                  : r.local_steps === r.model_steps
+                    ? 'local'
+                    : 'estimated',
             steps: r.step_count,
             /* A run with no prompt of its own (a schedule's, an event's) is named
                by its conversation, never "A task" (UX sweep A-45). */

@@ -394,11 +394,12 @@ export function loadConfig(argv = process.argv.slice(2), launch: LaunchOverrides
     engineRaw !== 'copilot' &&
     engineRaw !== 'lobstack' &&
     engineRaw !== 'byok' &&
+    engineRaw !== 'local' &&
     engineRaw !== 'mock'
   ) {
     throw new Error(
       `Unknown engine "${engineRaw}". ` +
-        'Use --engine=copilot, --engine=lobstack, --engine=byok or --engine=mock.',
+        'Use --engine=copilot, --engine=lobstack, --engine=byok, --engine=local or --engine=mock.',
     );
   }
 

@@ -127,6 +127,7 @@ import {
   isFallbackWorthy,
   nextFallback,
   planCall,
+  trimTrailing,
   type RouteInfo,
 } from '@harness/core';
 
@@ -520,7 +521,9 @@ function toAnthropicTools(local: LocalToolSpec[], mcp: McpTool[]): unknown[] {
  * as an unnamed comparison — which would be a claim about a baseline nobody
  * computed. Leaving the fields off is the only correct answer.
  */
-function priceTurn(m: Meter): { costUsd: number; basis: CostBasis } {
+function priceTurn(m: Meter, local: boolean): { costUsd: number; basis: CostBasis } {
+  // A model on this computer: nobody bills for it, so the zero is true (local.ts).
+  if (local) return { costUsd: 0, basis: 'local' };
   if (!findModel(m.model)) return { costUsd: 0, basis: 'unpriced' };
   return {
     costUsd: estimateCostUsd(m.model, m.tokensIn, m.tokensOut, m.tokensCached, m.tokensCacheWrite, m.tokensCacheWrite1h),
@@ -539,6 +542,19 @@ interface Endpoint {
   apiRoot: string;
   apiKey: string;
   clientName: string;
+  /** Set only by the local engine (local.ts): this wire, a server on this computer. */
+  local?: LocalWire;
+}
+
+/**
+ * What the `local` engine changes about this wire, and nothing else: its
+ * calls are priced `local` (a true $0), its route says `local`, and the model
+ * an agent names is mapped to one the server has (core localModels.ts).
+ * Internal to this package -- never part of `ByokRuntimeOptions`, so a BYOK
+ * key can never be priced as free.
+ */
+export interface LocalWire {
+  mapModel: (requested: string) => string;
 }
 
 /**
@@ -554,7 +570,9 @@ function headersFor(e: Endpoint, body: boolean): Record<string, string> {
   const headers: Record<string, string> =
     e.vendor === 'anthropic'
       ? { 'x-api-key': e.apiKey, 'anthropic-version': ANTHROPIC_VERSION }
-      : { Authorization: `Bearer ${e.apiKey}` };
+      : // The local engine has no key, and "Bearer " with nothing after it is
+        // refused by servers that check (llama-server with --api-key).
+        e.apiKey ? { Authorization: `Bearer ${e.apiKey}` } : {};
   headers['user-agent'] = e.clientName;
   if (body) headers['content-type'] = 'application/json';
   return headers;
@@ -1267,7 +1285,9 @@ class ByokSession implements RuntimeSession {
     const route = this.turn.route ?? null;
     const asked = this.turn.model?.trim() || this.state.model;
     const tried: string[] = [];
-    let model = asked;
+    // The local engine serves what is installed: a cloud id maps to it here.
+    const serve = (id: string): string => this.endpoint.local?.mapModel(id) || id;
+    let model = serve(asked);
     let fellBackFrom: string | null = null;
     let res: Response;
     /* Refitted and asked again once when the vendor says the request is too long, before any fallback. */
@@ -1324,12 +1344,14 @@ class ByokSession implements RuntimeSession {
       }
       tried.push(plan.model);
       const next = worthy ? nextFallback(route, [asked, ...tried]) : undefined;
-      if (!next) {
+      // On the local engine several fallbacks can map to the one installed
+      // model; asking it again is not a fallback.
+      if (!next || tried.includes(serve(next))) {
         this.planned = null;
         throw new Error(failure);
       }
       fellBackFrom ??= asked;
-      model = next;
+      model = serve(next);
     }
 
     // Filled in as the stream is read, so a call that dies part-way -- an
@@ -1361,7 +1383,7 @@ class ByokSession implements RuntimeSession {
   }
 
   private emitUsage(meter: Meter, started: number, incomplete: boolean): void {
-    const priced = priceTurn(meter);
+    const priced = priceTurn(meter, Boolean(this.endpoint.local));
     this.emit({
       type: 'usage',
       usage: {
@@ -1379,7 +1401,7 @@ class ByokSession implements RuntimeSession {
         latencyMs: Date.now() - started,
         // Which model answered. Nothing routes here, so only a fallback or the
         // price limit can make it differ from the one asked for.
-        route: { engine: 'byok', model: meter.model, ...(this.planned?.route ?? {}) },
+        route: { engine: this.endpoint.local ? 'local' : 'byok', model: meter.model, ...(this.planned?.route ?? {}) },
       },
     });
   }
@@ -1738,17 +1760,20 @@ function resolveKey(opts: ByokRuntimeOptions, vendor: ByokVendor): string {
   return process.env.BYOK_API_KEY ?? process.env[VENDORS[vendor].envKey] ?? '';
 }
 
-export function createByokRuntime(opts: ByokRuntimeOptions = {}): AgentRuntime {
-  const vendor = resolveVendor(opts);
+export function createByokRuntime(opts: ByokRuntimeOptions = {}, local?: LocalWire): AgentRuntime {
+  const vendor = local ? 'openai' : resolveVendor(opts);
   // `||`, not `??`: an empty string in a config file means "the default", not
   // "http:///v1/messages".
-  const baseUrl = (opts.baseUrl || process.env.BYOK_BASE_URL || VENDORS[vendor].baseUrl).replace(/\/+$/, '');
+  const baseUrl = trimTrailing(opts.baseUrl || process.env.BYOK_BASE_URL || VENDORS[vendor].baseUrl, '/');
   const endpoint: Endpoint = {
     vendor,
     baseUrl,
     apiRoot: apiRootFor(baseUrl, vendor),
-    apiKey: resolveKey(opts, vendor),
+    // No key for the local engine, and no fallback to the environment's either:
+    // a BYOK_API_KEY must not be sent to a local server.
+    apiKey: local ? '' : resolveKey(opts, vendor),
     clientName: opts.clientName ?? DEFAULT_CLIENT_NAME,
+    ...(local ? { local } : {}),
   };
   const maxToolRounds = opts.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
   const f = opts.fetchImpl ?? fetch;

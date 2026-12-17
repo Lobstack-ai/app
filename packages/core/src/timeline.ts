@@ -28,8 +28,8 @@ import { isOwnServer } from './review.js';
 
 export type TimelineKind = 'model' | 'tool' | 'approval' | 'handoff' | 'thought' | 'error' | 'reply';
 
-/** The label a cost carries on screen, in the only three words it may use. */
-export type CostLabel = 'metered' | 'estimated' | 'unpriced';
+/** The label a cost carries on screen, in the only four words it may use. */
+export type CostLabel = 'metered' | 'estimated' | 'unpriced' | 'local';
 
 export interface TimelineEntry {
   id: Id;
@@ -183,6 +183,7 @@ export function approvalDecider(a: Approval): string | null {
 function labelFor(step: Step): CostLabel {
   if (step.costBasis === 'metered') return 'metered';
   if (step.costBasis === 'unpriced') return 'unpriced';
+  if (step.costBasis === 'local') return 'local';
   // `estimated`, or a step from before the basis was recorded. Either way it
   // is not the Gateway's figure, and only the Gateway's figure is "metered".
   return 'estimated';
@@ -360,7 +361,9 @@ export function buildRunTimeline(input: {
         ? 'metered'
         : models.every((e) => e.costLabel === 'unpriced')
           ? 'unpriced'
-          : 'estimated';
+          : models.every((e) => e.costLabel === 'local')
+            ? 'local'
+            : 'estimated';
 
   const failedIndex = entries.findIndex((e) => e.failed);
   const end = run.endedAt ? iso(run.endedAt) : now;
@@ -388,5 +391,5 @@ export function buildRunTimeline(input: {
 
 /** For a caller that only has the step's own basis to go on. */
 export function costLabelOf(basis: CostBasis | null | undefined): CostLabel {
-  return basis === 'metered' ? 'metered' : basis === 'unpriced' ? 'unpriced' : 'estimated';
+  return basis === 'metered' || basis === 'unpriced' || basis === 'local' ? basis : 'estimated';
 }

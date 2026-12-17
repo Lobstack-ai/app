@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { botRuntime, formatUsd, isOutsideAgentModel, monthAgainstLimit, OWN_ACCOUNT_COST, paidLine } from '@harness/core';
+import { botRuntime, formatUsd, isOutsideAgentModel, LOCAL_COST_LABEL, monthAgainstLimit, OWN_ACCOUNT_COST, paidLine } from '@harness/core';
 import type { Id, RunDetail, RunTimeline, TimelineEntry } from '@harness/core';
 import { useActions, useAppState, useSimple } from '../state/app.js';
 import { botById, teamChannelOf } from '../state/store.js';
@@ -54,6 +54,7 @@ function ownAccount(e: Pick<TimelineEntry, 'model' | 'costUsd'>): boolean {
 }
 
 function costWord(label: RunTimeline['costLabel'] | TimelineEntry['costLabel']): string {
+  if (label === 'local') return LOCAL_COST_LABEL;
   if (label === 'metered') return 'metered';
   if (label === 'unpriced') return 'price unknown';
   if (label === 'none' || label === null) return '';
@@ -126,6 +127,9 @@ function Step({
       <span className="tl__cost">
         {entry.kind === 'model' && ownAccount(entry) ? (
           <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
+        ) : entry.kind === 'model' && entry.costLabel === 'local' ? (
+          // A true $0: the words, not "$0.00", which reads as a missing figure.
+          <span className="tl__basis tl__basis--local">{LOCAL_COST_LABEL}</span>
         ) : entry.kind === 'model' ? (
           <>
             {formatUsd(entry.costUsd)}
@@ -310,7 +314,9 @@ export function Receipt({ t, detail, parts = [] }: { t: RunTimeline; detail: Run
   const cost = !isTeam
     ? plan
       ? onPlan(plan)
-      : billedHere(t.totalUsd)
+      : t.costLabel === 'local'
+        ? `${LOCAL_COST_LABEL} · ran on this computer`
+        : billedHere(t.totalUsd)
     : [lead, ...crew.map((c) => c.who)]
         .map((w, i) => {
           const p = workPlan(w.runtime, own);
@@ -476,6 +482,8 @@ function FullTimeline({ t }: { t: RunTimeline }): JSX.Element {
         <div className="tl__sum-total">
           {allOwnAccount ? (
             <span className="tl__basis">{OWN_ACCOUNT_COST}</span>
+          ) : t.costLabel === 'local' ? (
+            <span className="total__usd">{LOCAL_COST_LABEL}</span>
           ) : (
             <>
               <span className="total__usd">{formatUsd(t.totalUsd)}</span>
@@ -534,7 +542,9 @@ function FullTimeline({ t }: { t: RunTimeline }): JSX.Element {
       <p className="hint hint--strong">
         {t.costLabel === 'metered'
           ? 'Every price here is your Lobstack account’s own metered figure, the same one on lobstack.ai. '
-          : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
+          : t.costLabel === 'local'
+            ? 'Every model call here ran on this computer, so nothing was billed. '
+            : 'A price marked estimated is worked out from published per-token rates. Only your Lobstack account’s own figures are marked metered. '}
         The total is the same figure Spend adds up.
       </p>
     </section>

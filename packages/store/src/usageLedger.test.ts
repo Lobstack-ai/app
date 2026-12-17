@@ -80,8 +80,10 @@ describe('the request ledger', () => {
     store.usage.record({ ...base, costBasis: 'metered' });
     store.usage.record({ ...base, costBasis: 'estimated', incomplete: true });
     store.usage.record({ ...base, costBasis: 'unpriced' });
+    // A model on this computer: its own basis, read back as itself rather than as an estimate.
+    store.usage.record({ ...base, costBasis: 'local' });
     const s = store.spendSummary();
-    expect(s.basis).toEqual({ metered: 1, estimated: 1, unpriced: 1 });
+    expect(s.basis).toEqual({ metered: 1, estimated: 1, unpriced: 1, local: 1 });
     expect(s.incompleteRequests).toBe(1);
     store.close();
   });

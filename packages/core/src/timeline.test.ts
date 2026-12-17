@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval, Run, Step, ToolCall } from './domain.js';
-import { buildRunTimeline } from './timeline.js';
+import { buildRunTimeline, costLabelOf } from './timeline.js';
 
 const T0 = Date.parse('2026-09-30T10:00:00.000Z');
 const at = (ms: number): string => new Date(T0 + ms).toISOString();
@@ -128,6 +128,16 @@ describe('the run timeline', () => {
     expect(build({ steps: STEPS.map((s) => (s.model ? { ...s, costBasis: 'metered' } : s)) }).costLabel).toBe('metered');
     // A step from before the basis was recorded is never called metered.
     expect(build({ steps: STEPS.map((s) => ({ ...s, costBasis: null })) }).costLabel).toBe('estimated');
+  });
+
+  it('a run on a model on this computer is labelled local, and one local call among priced ones is not', () => {
+    const local = build({ steps: STEPS.map((s) => (s.model ? { ...s, costBasis: 'local', costUsd: 0 } : s)) });
+    expect(local.entries.filter((e) => e.kind === 'model').map((e) => e.costLabel)).toEqual(['local', 'local']);
+    expect(local.costLabel).toBe('local');
+    expect(costLabelOf('local')).toBe('local');
+    let first = true;
+    const mixed = build({ steps: STEPS.map((s) => (s.model && first ? ((first = false), { ...s, costBasis: 'local' as const }) : s)) });
+    expect(mixed.costLabel).toBe('estimated');
   });
 
   it('keeps a running total that ends at the run total Spend adds up', () => {

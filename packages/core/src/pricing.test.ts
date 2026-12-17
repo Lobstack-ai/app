@@ -35,3 +35,13 @@ describe('pricing a model call', () => {
     expect(usd).toBeCloseTo(0.1854 + 0.043 + 0.13318 + 1.0765, 4);
   });
 });
+
+describe('canonicalModelId stays linear (CodeQL: polynomial regex)', () => {
+  it('cuts at the first @, and 50,000 of them take no time', () => {
+    expect(canonicalModelId('claude-sonnet-5@20260101')).toBe('claude-sonnet-5');
+    const t = performance.now();
+    expect(canonicalModelId('@'.repeat(50_000))).toBe('');
+    expect(canonicalModelId(`model${'@'.repeat(50_000)}x`)).toBe('model');
+    expect(performance.now() - t).toBeLessThan(50);
+  });
+});

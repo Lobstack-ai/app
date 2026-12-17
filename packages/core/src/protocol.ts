@@ -417,7 +417,7 @@ export interface ProviderView {
   /** The engine in force right now. */
   engine: string;
   /** The stored choice. Differs from `engine` when a flag overrode it. */
-  configured: 'copilot' | 'lobstack' | 'byok';
+  configured: 'copilot' | 'lobstack' | 'byok' | 'local';
   /**
    * True when a launch flag or environment variable is dictating the engine.
    * The picker is then inert and the UI must say why rather than accepting a
@@ -455,6 +455,12 @@ export interface ProviderView {
     keyHint: string;
     stored?: Partial<Record<ByokVendorId, boolean>>;
   };
+  /**
+   * The model on this computer. `baseUrl` '' is the server Lobstack runs
+   * itself; `model` '' is whatever it lists first. No key, so nothing to hide.
+   * Optional on the wire: a daemon from before the local engine sends none.
+   */
+  local?: { baseUrl: string; model: string };
 }
 
 /** A vendor the BYOK engine has defaults for. Only `anthropic` changes the wire format. */
@@ -1447,10 +1453,14 @@ export interface MethodParams {
    * omitted); every other vendor's key is left alone.
    */
   'provider.set': {
-    engine: 'copilot' | 'lobstack' | 'byok';
+    engine: 'copilot' | 'lobstack' | 'byok' | 'local';
+    /** Not for `local`, which has no key. */
     apiKey?: string;
+    /** For `local`: on this computer only; '' is the model server Lobstack runs itself. */
     baseUrl?: string;
     vendor?: ByokVendorId;
+    /** `local` only: the installed model to serve, '' for the server's first. */
+    model?: string;
   };
   /** Re-ask the current engine whether its credential works. Changes nothing. */
   'provider.test': Record<string, never>;
