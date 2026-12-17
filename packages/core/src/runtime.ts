@@ -746,6 +746,16 @@ export interface RuntimeSetupOutcome {
   /** Where it stands now. */
   state: 'ready' | 'not_installed' | 'signing_in' | 'error';
   message: string;
+  /**
+   * The terminal panel tab the sign-in is running in. The window brings the
+   * panel up on it: Settings covers the panel, so "finish in the terminal
+   * panel" with the panel shut was a press that showed nothing (0.11.32).
+   */
+  terminalId?: string;
+  /** The sign-in opened in a window of its own, outside the app (no terminal panel in this build). */
+  window?: boolean;
+  /** What "Copy details" copies when it didn't work: the step, the reason, the agent's last words, the command to run by hand. Never a token. */
+  detail?: string;
 }
 
 /** How a run ended, as `AgentRuntime.finishRun` reports it. */

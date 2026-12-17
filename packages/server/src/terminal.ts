@@ -154,7 +154,7 @@ export class TerminalHub {
     return [...this.sessions.values()].map((s) => ({ ...s.info, scrollback: s.scrollback }));
   }
 
-  open(input: { cwd?: string | null; title?: string; botId?: Id | null; threadId?: Id | null; cols?: number; rows?: number }): TerminalInfo {
+  open(input: { cwd?: string | null; title?: string; botId?: Id | null; threadId?: Id | null; cols?: number; rows?: number; signIn?: boolean }): TerminalInfo {
     if (!this.spawn) throw new Error('This build has no terminal: its native module did not load.');
     if (this.sessions.size >= MAX_TERMINALS) {
       throw new Error(`${MAX_TERMINALS} terminals are open. Close one to open another.`);
@@ -175,6 +175,7 @@ export class TerminalHub {
       createdAt: new Date().toISOString(),
       exited: false,
       exitCode: null,
+      ...(input.signIn ? { signIn: true } : {}),
     };
     const session: Session = { info, pty, scrollback: '', pending: '', timer: null };
     this.sessions.set(terminalId, session);

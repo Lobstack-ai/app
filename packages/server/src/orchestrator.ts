@@ -1695,7 +1695,7 @@ export class Orchestrator {
         ? {
             openTerminal: async (command: string, args: readonly string[], title: string) => {
               if (!hub.available()) return false;
-              const t = hub.open({ cwd, title, botId: bot.id, threadId });
+              const t = hub.open({ cwd, title, botId: bot.id, threadId, signIn: true });
               hub.input(t.terminalId, `${terminalLine(command, args)}\r`);
               return true;
             },

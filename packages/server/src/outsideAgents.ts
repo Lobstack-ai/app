@@ -4,6 +4,7 @@ import type { AgentRuntime } from '@harness/core';
 import { ConsentStore, OutsideAgentCatalog, agentSearchPath, createAcpRuntime, npmBeside, pathValue, withPath } from '@harness/runtime';
 
 import { bundledNodeDir, npxCommand } from './connectors/manager.js';
+import { log } from './logger.js';
 import type { SecretVault } from './vault.js';
 
 /**
@@ -55,6 +56,8 @@ export function outsideAgentRuntime(
     ...(guard.consentKey ? { consentKey: guard.consentKey } : {}),
     // Lobstack's own data: an outside agent's change there is refused, with no card.
     protectedRoots: guard.protectedRoots ?? [dataDir],
+    // Settings' Install, Sign in and Check again, step by step, in daemon.log.
+    log: (level, message, fields) => log()[level]('runtimes.setup', message, fields),
   });
 }
 
