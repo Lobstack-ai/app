@@ -666,6 +666,34 @@ button.runs__row:hover {
   background: transparent;
 }
 
+/* A team's receipt: each agent on its own line, with its runtime's mark. */
+.rcpt__ran-list {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+/* Who did a step on a team's receipt, above what they did. */
+.rcpt__who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  font-size: var(--t-meta);
+  font-weight: var(--w-medium);
+  color: var(--text-muted);
+}
+
+.rcpt__who .rt-mark {
+  background: transparent;
+}
+
+.rcpt__who-on {
+  font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
+
 .rcpt__actions {
   display: flex;
   flex-wrap: wrap;
@@ -680,6 +708,72 @@ button.runs__row:hover {
 
 .rcpt__full {
   margin-top: var(--s-12);
+}
+
+/* "Copy link" and its "Share this receipt" popover (components/ShareReceipt.tsx). */
+.rshare {
+  position: relative;
+}
+
+.rshare__pop {
+  position: absolute;
+  top: calc(100% + var(--s-2));
+  left: 0;
+  z-index: 30;
+  width: min(420px, calc(100vw - 2 * var(--s-6)));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: var(--s-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.rshare__title {
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-semi);
+  color: var(--text);
+}
+
+.rshare__note {
+  margin: 0;
+  font-size: var(--t-ui);
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.rshare__row {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.rshare__link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: var(--h-md);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--t-ui);
+  color: var(--text-muted);
+}
+
+.rshare__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  font-size: var(--t-ui);
+  color: var(--text-muted);
 }
 
 @media (max-width: 760px) {

@@ -215,6 +215,7 @@ export class ToolGate {
       server: remote ? remote.server : 'local',
       tool: remote ? remote.tool : name,
       args: parsed,
+      ...((local ? local.readOnly : remote?.readOnly) ? { readOnly: true } : {}),
       ...(verdict?.ok && verdict.argCheck ? { argCheck: verdict.argCheck } : {}),
     });
 

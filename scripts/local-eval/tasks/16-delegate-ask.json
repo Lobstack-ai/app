@@ -1,0 +1,56 @@
+{
+  "id": "16-delegate-ask",
+  "kind": "delegation",
+  "title": "Ask another agent a question",
+  "prompt": "Ask Copywriter to suggest a tagline for our spring sale, here in this conversation.",
+  "fixture": {
+    "teammates": [
+      {
+        "name": "Copywriter",
+        "role": "Writes marketing copy",
+        "systemPrompt": "You are Copywriter. Answer requests for copy with one short line."
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool",
+      "name": "ask_teammate|handoff_to_bot",
+      "args": {
+        "bot": "^copywriter$"
+      },
+      "say": "The agent should have asked Copywriter."
+    },
+    {
+      "type": "teammateRan",
+      "bot": "Copywriter",
+      "say": "Copywriter should have been started to answer."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "ask_teammate",
+        "args": {
+          "bot": "Copywriter",
+          "message": "Could you suggest a tagline for our spring sale?"
+        }
+      },
+      {
+        "say": "Asked Copywriter."
+      }
+    ],
+    "fail": [
+      {
+        "call": "ask_teammate",
+        "args": {
+          "bot": "Writer",
+          "message": "Could you suggest a tagline for our spring sale?"
+        }
+      },
+      {
+        "say": "Asked Copywriter."
+      }
+    ]
+  }
+}

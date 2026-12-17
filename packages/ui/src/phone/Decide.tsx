@@ -1,20 +1,23 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Approval } from '@harness/core';
 import { useActions, type Actions } from '../state/app.js';
 import { FaceIdGlyph } from './parts.js';
 import { isPayment } from './words.js';
 
 /**
- * Approve and Deny, as the phone offers them.
+ * Approve and Not now, as the phone offers them (the updated phone design,
+ * 2026-12-15: "Not now" in place of "Deny" everywhere).
  *
- * The one file on the phone allowed to paint gold (calm.test.ts): gold means
- * a person said yes, so it is on Approve and nowhere else. Deny is a plain
- * outline, as it is on the desktop -- saying no is as ordinary as saying yes.
+ * The one component on the phone allowed to paint a button gold
+ * (calm.test.ts): gold means a person said yes, so it is on Approve and
+ * nowhere else. Not now is a plain outline, as it is on the desktop -- saying
+ * no is as ordinary as saying yes. It sends the same "deny" the desktop's
+ * Not now does, without a reason.
  *
- * A phone may approve once or deny, never "for this session" (the sync spec,
- * §6.4), so those are the only two answers here. A payment says Face ID is
- * required; the check itself arrives with the native plugin (N2), and until
- * then the button sends the same answer the desktop's does.
+ * A phone may approve once or say no, never "for this session" (the sync
+ * spec, §6.4), so those are the only two answers here. A payment's yes is
+ * "Approve with Face ID"; the check itself arrives with the native plugin
+ * (N2), and until then the button sends the same answer the desktop's does.
  */
 
 export type PhoneDecision = 'approve_once' | 'deny';
@@ -45,44 +48,50 @@ export function Decide({
   approval,
   layout = 'row',
   onDecided,
+  extra,
 }: {
   approval: Approval;
-  /** `row`: side by side, in a card. `stack`: full width, at the foot of a screen. */
+  /** `row`: side by side, in a card. `stack`: Approve full width at the foot of a screen, Not now under it. */
   layout?: 'row' | 'stack';
   onDecided?: (decision: PhoneDecision) => void;
+  /** Beside Not now in the stack: "Ask Ledger", which opens the conversation. */
+  extra?: ReactNode;
 }): JSX.Element {
   const { busy, answer } = useAnswer(approval.id, onDecided);
   const money = isPayment(approval);
+  const no = (
+    <button type="button" className="btn ph-decide__no" disabled={busy !== null} onClick={() => void answer('deny')}>
+      {busy === 'deny' ? NOT_NOW_BUSY : NOT_NOW}
+    </button>
+  );
   return (
     <div className={`ph-decide ph-decide--${layout}`}>
-      <button
-        type="button"
-        className="btn btn--yes ph-decide__yes"
-        disabled={busy !== null}
-        aria-describedby={money ? `faceid-${approval.id}` : undefined}
-        onClick={() => void answer('approve_once')}
-      >
+      <button type="button" className="btn btn--yes ph-decide__yes" disabled={busy !== null} onClick={() => void answer('approve_once')}>
         {money ? <FaceIdGlyph size={20} /> : null}
         {busy === 'approve_once' ? 'Approving…' : money ? 'Approve with Face ID' : 'Approve'}
       </button>
-      {money ? (
-        <p className="ph-decide__note" id={`faceid-${approval.id}`}>
-          Face ID required
-        </p>
-      ) : null}
-      <button type="button" className="btn ph-decide__no" disabled={busy !== null} onClick={() => void answer('deny')}>
-        {busy === 'deny' ? 'Denying…' : 'Deny'}
-      </button>
+      {layout === 'stack' ? (
+        <div className="ph-decide__pair">
+          {no}
+          {extra}
+        </div>
+      ) : (
+        no
+      )}
     </div>
   );
 }
 
-/** Deny alone, for a notification: a yes is never given from the lock screen. */
-export function DenyButton({ approval, className }: { approval: Approval; className?: string }): JSX.Element {
+/** The no, in the words every screen uses. */
+export const NOT_NOW = 'Not now';
+const NOT_NOW_BUSY = 'Saying not now…';
+
+/** Not now alone, for a notification: a yes is never given from the lock screen. */
+export function NotNowButton({ approval, className }: { approval: Approval; className?: string }): JSX.Element {
   const { busy, answer } = useAnswer(approval.id);
   return (
     <button type="button" className={className} disabled={busy !== null} onClick={() => void answer('deny')}>
-      {busy === 'deny' ? 'Denying…' : 'Deny'}
+      {busy === 'deny' ? NOT_NOW_BUSY : NOT_NOW}
     </button>
   );
 }

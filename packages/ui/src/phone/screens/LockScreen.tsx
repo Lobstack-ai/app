@@ -4,7 +4,7 @@ import { useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { LobstackMark } from '../../components/LobstackMark.js';
-import { DenyButton } from '../Decide.js';
+import { NotNowButton } from '../Decide.js';
 import { useOverview } from '../hooks.js';
 import { href } from '../router.js';
 import { formatClock } from '../../lib/format.js';
@@ -17,7 +17,7 @@ import { asksTo, isPayment, waitingOrder } from '../words.js';
  * extension (N3, N4); this is its design, filled from the same approval, so
  * the words are checked here first. What it may say is the rule: "Ledger
  * wants to pay $48.00" and no more -- the payee, the card and the reason stay
- * off the lock screen. Review opens the approval. Deny answers from here; a
+ * off the lock screen. Review opens the approval. Not now answers from here; a
  * yes never does, because a yes to a payment needs Face ID.
  */
 export function LockScreen(): JSX.Element {
@@ -60,7 +60,7 @@ export function LockView({ approval, recent, now }: { approval: Approval | null;
               <a className="ph-note__btn" href={href({ name: 'approval', id: approval.id })}>
                 Review
               </a>
-              <DenyButton approval={approval} className="ph-note__btn" />
+              <NotNowButton approval={approval} className="ph-note__btn" />
             </div>
           </div>
         ) : null}

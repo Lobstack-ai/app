@@ -1,0 +1,46 @@
+{
+  "id": "14-create-gitignore",
+  "kind": "files",
+  "title": "Write a new file",
+  "prompt": "Add a .gitignore to this repository that ignores the node_modules folder, .env files and the dist folder.",
+  "fixture": {
+    "files": {
+      "package.json": "{ \"name\": \"site\", \"private\": true }\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "fileMatches",
+      "path": ".gitignore",
+      "patterns": [
+        "^/?node_modules/?\\s*$",
+        "^/?\\.env\\S*\\s*$",
+        "^/?dist/?\\s*$"
+      ],
+      "say": ".gitignore should have lines for node_modules, .env and dist."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "write_file",
+        "args": {
+          "path": ".gitignore",
+          "content": "node_modules/\n.env\ndist/\n"
+        }
+      },
+      {
+        "say": "Added."
+      }
+    ],
+    "fail": [
+      {
+        "broken": "write_file",
+        "raw": "path=.gitignore content=node_modules dist .env"
+      },
+      {
+        "say": "Added."
+      }
+    ]
+  }
+}

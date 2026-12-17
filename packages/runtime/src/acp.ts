@@ -153,6 +153,46 @@ export interface AcpAgentLaunch {
    * the person's whole environment (safety review, round 3, S3).
    */
   terminalSignIn?: readonly (readonly string[])[];
+  /**
+   * The agent's own modes that ask before every change, best first (its ids
+   * for them: Claude Code's "default", Codex's "read-only"). A session is put
+   * in the first one it offers as it opens, and put back when the agent
+   * switches away from it, so the agent's own settings or its own default
+   * ("auto", "accept edits") never make a change Lobstack wasn't asked
+   * about. Absent: `ASKING_MODES`.
+   */
+  askingModes?: readonly string[];
+  /**
+   * The variable the agent reads its working folder from, set to the run's
+   * working copy, for an agent that tells its model the folder it was
+   * started in rather than the one `session/new` names (Hermes:
+   * `TERMINAL_CWD`). The process itself still starts in a neutral folder.
+   */
+  workDirEnv?: string;
+  /**
+   * Its terminal setup is choosing the model account it runs on (Hermes),
+   * not a sign-in to the agent maker's account: said so when it opens.
+   */
+  setupChoosesAccount?: boolean;
+}
+
+/**
+ * The mode ids that mean "ask before every change", for an agent that
+ * doesn't list its own: the ACP convention ("default"), and its common
+ * spellings.
+ */
+export const ASKING_MODES: readonly string[] = ['default', 'manual', 'ask'];
+
+/**
+ * The mode a session should be in so the agent asks before every change: the
+ * first of `wanted` it offers. Null when it offers no modes, or none of them.
+ */
+export function askingModeOf(
+  modes: { currentModeId?: string | null; availableModes?: ReadonlyArray<{ id: string }> | null } | null | undefined,
+  wanted: readonly string[] = ASKING_MODES,
+): string | null {
+  const offered = new Set((modes?.availableModes ?? []).map((m) => m.id));
+  return wanted.find((id) => offered.has(id)) ?? null;
 }
 
 export interface AcpRuntimeOptions {
@@ -240,6 +280,14 @@ const ENV_ALLOW: ReadonlySet<string> = new Set(
     'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
     // Windows
     'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'PATHEXT', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
+    /*
+     * The rest of what Windows itself sets for every program: Git Bash, which
+     * Hermes and Claude Code run commands in, is a Cygwin-style program that
+     * reads several of these as it starts. Not secrets.
+     */
+    'PROGRAMW6432', 'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'ALLUSERSPROFILE', 'PUBLIC',
+    'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION', 'OS',
+    'COMPUTERNAME', 'USERDOMAIN',
     // The network: certificates the person's network needs (lesson 53), and which hosts skip the proxy.
     'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
   ].map((k) => k.toUpperCase()),
@@ -630,6 +678,13 @@ function describe(err: unknown): string {
 
 type ToolCallish = acp.ToolCallUpdate & { title?: string | null };
 
+/** An answer that opened a session, which may say what mode it is in. */
+type SessionModes = { modes?: acp.SessionModeState | null } | null | void | undefined;
+
+function modesOf(opened: SessionModes): acp.SessionModeState | null {
+  return opened && typeof opened === 'object' && opened.modes ? opened.modes : null;
+}
+
 /**
  * Where a path really is: the path itself realpathed when it exists, else
  * its nearest existing ancestor realpathed with the rest appended -- so a
@@ -875,6 +930,30 @@ export function refusalFor(
   return outside.size > 1 ? 'Read one place outside the working folder at a time, so each can be approved on its own.' : null;
 }
 
+/** A path without separators at its end, trimmed with a loop: a `+$` regex backtracks on long runs of slashes. */
+export function withoutTrailingSeparators(p: string): string {
+  let end = p.length;
+  while (end > 0 && (p[end - 1] === '/' || p[end - 1] === '\\')) end--;
+  return p.slice(0, end);
+}
+
+/**
+ * The agent's title for an ask, as a card says it: files in the working copy
+ * by their place in it rather than the whole path ("Edit: notes/plan.md"),
+ * and without an "Approve" the card's own button already says (Hermes titles
+ * its edit asks "Approve edit: <path>"). Words only: nothing is decided by it.
+ */
+export function askTitle(title: string, root: string): string {
+  let out = title;
+  for (const r of new Set([root, realLocation(root)].map(withoutTrailingSeparators))) {
+    if (!r) continue;
+    for (const s of ['/', '\\']) out = out.split(`${r}${s}`).join('');
+  }
+  const m = /^approve\s+(\S)/i.exec(out);
+  if (m) out = `${m[1]!.toUpperCase()}${out.slice(m[0].length)}`;
+  return out.trim();
+}
+
 /**
  * The agent's ask, as ours. Nothing the agent SAYS about a call makes it safe
  * here: every read is a `files` ask on the real path, every change Undo cannot
@@ -887,7 +966,7 @@ export function toPermissionAsk(
   ctx: { root: string; server: string; canUndo: boolean; settingsLinks?: readonly string[] },
 ): PermissionAsk {
   const kind = call.kind ?? 'other';
-  const title = (call.title ?? '').trim() || `${kind} (no description)`;
+  const title = askTitle((call.title ?? '').trim(), ctx.root) || `${kind} (no description)`;
   const all = pathsOf(call);
   const inside = all.map((p) => relativeInside(ctx.root, p));
   const allInside = all.length > 0 && inside.every((r) => r !== null);
@@ -1016,6 +1095,31 @@ function textOfBlocks(blocks: readonly acp.ContentBlock[]): string {
 }
 
 /** What a finished tool call returned, as text for the run step. */
+/**
+ * Whether every change a call's diff shows is in the working copy now: the
+ * whole new text of a new or rewritten file, or a replacement's new text in
+ * the file. For a call the agent never reported the end of (Hermes reports
+ * a call's end only when its next model call starts), so its step says
+ * what is true of the file rather than "failed". False with no diff.
+ */
+export function diffsApplied(root: string, call: ToolCallish): boolean {
+  const diffs = diffsOf(call);
+  if (diffs.length === 0) return false;
+  return diffs.every((d) => {
+    const rel = relativeInside(root, d.path);
+    if (!rel) return false;
+    let now: string;
+    try {
+      now = readFileSync(join(realLocation(root), ...rel.split('/')), 'utf8');
+    } catch {
+      return false;
+    }
+    const want = d.newText.replace(/\r\n/g, '\n');
+    const have = now.replace(/\r\n/g, '\n');
+    return d.oldText === null ? have === want : have.includes(want);
+  });
+}
+
 function resultOf(root: string, call: ToolCallish): string {
   const parts: string[] = [];
   for (const c of call.content ?? []) {
@@ -1042,6 +1146,23 @@ interface OpenCall {
   ended: boolean;
   kind: string;
   asked: boolean;
+  /** Asked about under an id the agent never announced a call for: only the answer will say how it ended. */
+  askOnly?: boolean;
+  /** One of those, approved. */
+  approvedOnly?: boolean;
+}
+
+/** A call announced with nothing yet to say about it: pending, and no file, command or input. */
+function saysNothingYet(call: ToolCallish): boolean {
+  if (call.status !== 'pending') return false;
+  const input = call.rawInput;
+  const emptyInput = input === undefined || input === null || (typeof input === 'object' && Object.keys(input as object).length === 0);
+  return emptyInput && pathsOf(call).length === 0 && !commandOf(call);
+}
+
+/** An update's fields that say something, so merging one never blanks what an earlier one said. */
+function withoutEmpty<T extends object>(u: T): Partial<T> {
+  return Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined && v !== null)) as Partial<T>;
 }
 
 /** What an approved edit card showed: `oldText` null means the whole new file. */
@@ -1158,10 +1279,14 @@ class AcpSession implements RuntimeSession {
   private readonly handlers = new Set<RuntimeEventHandler>();
   private readonly pending = new Map<string, Pending>();
   private readonly calls = new Map<string, OpenCall & { last: ToolCallish }>();
+  /** The calls the agent announced itself (`tool_call`), as against ones it only asked about. */
+  private readonly announced = new Set<string>();
   /** For each file, the changes approved EDIT cards showed for it, this turn: a whole new text, or one replacement. */
   private readonly approvedWrites = new Map<string, ApprovedEdit[]>();
   private readonly simulated = new Map<string, string>();
   private acpId = '';
+  /** The agent's own mode that asks before every change, when it has one (`holdAskingMode`). */
+  private askingMode: string | null = null;
   private proc: AgentProcess | null = null;
   private conn: acp.ClientConnection | null = null;
   private text = '';
@@ -1329,7 +1454,8 @@ class AcpSession implements RuntimeSession {
       if (wrong) throw new Error(wrong);
     }
     if (this.launch.prepare) await this.launch.prepare();
-    const env = agentEnv(this.opts.env ?? process.env, this.launch.env, this.launch.envKeys ?? []);
+    const own = this.launch.workDirEnv ? { ...this.launch.env, [this.launch.workDirEnv]: this.root } : this.launch.env;
+    const env = agentEnv(this.opts.env ?? process.env, own, this.launch.envKeys ?? []);
     const proc = new AgentProcess(this.launch, this.procDir, env, this.opts.pidFile);
     this.proc = proc;
     await Promise.race([
@@ -1383,9 +1509,11 @@ class AcpSession implements RuntimeSession {
     const mcpServers: acp.McpServer[] = this.tools ? [this.tools.bridge()] : [];
 
     const resumeFrom = this.resumeFrom;
+    /* What mode the session opened in, from whichever answer opened it. */
+    let opened: SessionModes = null;
     if (resumeFrom) {
       if (caps.sessionCapabilities?.resume) {
-        await withTimeout(
+        opened = await withTimeout(
           conn.agent.request('session/resume', { sessionId: resumeFrom, cwd: this.root, mcpServers }),
           this.opts.startTimeoutMs,
           `${this.launch.name} picking up the conversation`,
@@ -1394,7 +1522,7 @@ class AcpSession implements RuntimeSession {
         // A load replays the conversation as updates; the thread already shows it.
         this.replaying = true;
         try {
-          await withTimeout(
+          opened = await withTimeout(
             conn.agent.request('session/load', { sessionId: resumeFrom, cwd: this.root, mcpServers }),
             this.opts.startTimeoutMs,
             `${this.launch.name} picking up the conversation`,
@@ -1413,8 +1541,35 @@ class AcpSession implements RuntimeSession {
         `${this.launch.name} opening a session`,
       );
       this.acpId = created.sessionId;
+      opened = created;
     }
     if (!this.sessionId) (this as { sessionId: string }).sessionId = `${this.launch.id}:${this.acpId}`;
+    await this.holdAskingMode(opened);
+  }
+
+  /**
+   * Put the session in the agent's own mode that asks before every change
+   * (`AcpAgentLaunch.askingModes`), when it opened in another: Claude Code
+   * starts in "auto" and Codex in "auto review" unless told otherwise, and
+   * either would then change files without asking anybody. A mode the agent
+   * refuses is left as it is, and every change it makes without asking is
+   * still said on its step and covered by Undo.
+   */
+  private async holdAskingMode(opened: SessionModes): Promise<void> {
+    const modes = modesOf(opened);
+    this.askingMode = askingModeOf(modes, this.launch.askingModes);
+    if (!this.askingMode || modes?.currentModeId === this.askingMode) return;
+    await this.setMode(this.askingMode);
+  }
+
+  private async setMode(modeId: string): Promise<void> {
+    const conn = this.conn;
+    if (!conn || !this.acpId) return;
+    try {
+      await withTimeout(conn.agent.request('session/set_mode', { sessionId: this.acpId, modeId }), this.opts.startTimeoutMs, `${this.launch.name} setting its mode`);
+    } catch (err) {
+      this.opts.log?.('warn', 'the agent would not switch to the mode that asks first', { agent: this.launch.id, mode: modeId, error: describe(err) });
+    }
   }
 
   /** The settings no longer hold what was approved (or can't be checked). */
@@ -1810,11 +1965,18 @@ class AcpSession implements RuntimeSession {
         return;
       }
       case 'tool_call':
+        this.announced.add(u.toolCallId);
         this.toolUpdate(u, true);
         return;
       case 'tool_call_update':
+        this.announced.add(u.toolCallId);
         this.toolUpdate(u, false);
         return;
+      case 'current_mode_update': {
+        // Switched away from asking (its own plan step can do this): back, before the next change.
+        if (this.askingMode && u.currentModeId !== this.askingMode) void this.setMode(this.askingMode);
+        return;
+      }
       case 'usage_update': {
         const cost = u.cost;
         if (cost && cost.currency.toUpperCase() === 'USD' && Number.isFinite(cost.amount)) this.costUsd = cost.amount;
@@ -1833,7 +1995,13 @@ class AcpSession implements RuntimeSession {
     call.last = merged;
     call.kind = merged.kind ?? call.kind;
     this.calls.set(id, call);
-    if (!call.started && (created || merged.status !== undefined)) this.startCall(id, call);
+    /*
+     * Not opened as a step while all the agent has said is that something is
+     * coming ("Preparing file…", nothing to name): its next word names the
+     * file or the command, and the step is opened with that. A card or an end
+     * opens it whatever it says by then.
+     */
+    if (!call.started && (created || merged.status !== undefined) && !saysNothingYet(merged)) this.startCall(id, call);
     if (merged.status === 'completed' || merged.status === 'failed') this.endCall(id, call, merged.status === 'completed' ? null : 'The tool failed.');
   }
 
@@ -1847,6 +2015,8 @@ class AcpSession implements RuntimeSession {
       toolCallId: id,
       server: this.server,
       tool: (c as { name?: string | null }).name?.trim() || c.kind || 'tool',
+      // A read, a search or its own thinking changes nothing: not a change on the receipt.
+      ...(READ_KINDS.has(c.kind ?? '') ? { readOnly: true } : {}),
       args: {
         title: c.title ?? null,
         ...(c.rawInput !== undefined ? { input: c.rawInput } : {}),
@@ -1857,7 +2027,7 @@ class AcpSession implements RuntimeSession {
     });
   }
 
-  private endCall(id: string, call: OpenCall & { last: ToolCallish }, error: string | null): void {
+  private endCall(id: string, call: OpenCall & { last: ToolCallish }, error: string | null, notRun = false): void {
     if (call.ended) return;
     if (!call.started) this.startCall(id, call);
     call.ended = true;
@@ -1870,13 +2040,40 @@ class AcpSession implements RuntimeSession {
       ok: error === null && simulated === undefined,
       result: simulated ?? `${unasked}${resultOf(this.root, call.last)}`,
       ...(error ? { error } : {}),
-      ...(simulated !== undefined ? { simulated: true, notRun: true } : {}),
+      ...(simulated !== undefined || notRun ? { notRun: true } : {}),
+      ...(simulated !== undefined ? { simulated: true } : {}),
     });
   }
 
   private endOpenCalls(reason: string | null): void {
-    for (const [id, call] of this.calls) if (call.started && !call.ended) this.endCall(id, call, reason ?? 'The agent did not report how this ended.');
+    for (const [id, call] of this.calls) {
+      if (!call.started || call.ended) continue;
+      // Approved, and the agent said no more about it: the yes is what there is to record.
+      if (call.approvedOnly && reason === null) this.endCall(id, call, null);
+      // The turn ended and the change it was approved for is in the file: that is how it ended.
+      else if (reason === null && call.asked && diffsApplied(this.root, call.last)) this.endCall(id, call, null);
+      else this.endCall(id, call, reason ?? 'The agent did not report how this ended.');
+    }
     this.calls.clear();
+    this.announced.clear();
+  }
+
+  /**
+   * The call an ask under an id of its own is about: the one announced call
+   * still open and not yet asked about, of the same kind, on the same file or
+   * command. Null when there is no such call, or more than one could be it.
+   */
+  private callAskedAbout(ask: ToolCallish): string | null {
+    const kind = ask.kind ?? 'other';
+    const paths = new Set(pathsOf(ask).map((p) => realPathOf(this.root, p)));
+    const command = commandOf(ask);
+    const fits = [...this.calls].filter(([id, c]) => {
+      if (!this.announced.has(id) || !c.started || c.ended || c.asked || c.kind !== kind) return false;
+      if (paths.size) return pathsOf(c.last).some((p) => paths.has(realPathOf(this.root, p)));
+      if (command) return commandOf(c.last) === command;
+      return false;
+    });
+    return fits.length === 1 ? fits[0]![0] : null;
   }
 
   private isOurs(call: ToolCallish): boolean {
@@ -1890,11 +2087,23 @@ class AcpSession implements RuntimeSession {
 
   private async onPermission(p: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
     if (p.sessionId !== this.acpId || this.closed) return { outcome: { outcome: 'cancelled' } };
+    /*
+     * Some agents ask under an id of its own rather than the call's (Hermes:
+     * `edit-approval-1` for the `write_file` it announced just before). That
+     * ask is for the call already on the run, not a new step: one step, with
+     * its card under it, and not "ran without asking".
+     */
+    const announced = this.calls.has(p.toolCall.toolCallId) ? null : this.callAskedAbout(p.toolCall);
+    const stepId = announced ?? p.toolCall.toolCallId;
     // The step exists before its card, so the card is tied to the call it is for.
-    this.toolUpdate(p.toolCall, true);
-    const call = this.calls.get(p.toolCall.toolCallId)!;
+    if (!announced) this.toolUpdate(p.toolCall, true);
+    const call = this.calls.get(stepId)!;
+    // Asked about but never announced as a call: nothing will say how it ended but the answer.
+    if (!announced && !this.announced.has(stepId)) call.askOnly = true;
     call.asked = true;
-    const merged = call.last;
+    const merged: ToolCallish = announced ? { ...call.last, ...withoutEmpty(p.toolCall), toolCallId: stepId } : call.last;
+    // What was asked about is what the step is about from here on (its diff, for one).
+    call.last = merged;
     const reject = (): acp.RequestPermissionResponse => {
       const no = optionFor(p.options, { decision: 'deny' });
       return no ? { outcome: { outcome: 'selected', optionId: no } } : { outcome: { outcome: 'cancelled' } };
@@ -1911,15 +2120,20 @@ class AcpSession implements RuntimeSession {
       const yes = optionFor(p.options, { decision: 'approve_once' });
       return yes ? { outcome: { outcome: 'selected', optionId: yes } } : reject();
     }
-    if (refusalFor(merged, this.root, this.opts.protectedRoots ?? [])) return reject();
+    if (refusalFor(merged, this.root, this.opts.protectedRoots ?? [])) {
+      if (call.askOnly) this.endCall(stepId, call, 'Refused: that is outside what an outside agent may change.', true);
+      return reject();
+    }
     const ask = toPermissionAsk(randomUUID(), merged, { root: this.root, server: this.server, canUndo: this.canUndo });
     const decision = await this.ask(ask);
     // Released (the turn was cancelled, or the session closed): what ACP says to send then.
     if (decision === null) return { outcome: { outcome: 'cancelled' } };
     const yes = decision.decision === 'approve_once' || decision.decision === 'approve_for_session';
+    if (call.askOnly && !yes && decision.decision !== 'simulate') this.endCall(stepId, call, 'Not approved, so it was not done.', true);
+    else if (call.askOnly) call.approvedOnly = true;
     // Only an EDIT card with a diff licenses a write, and only of exactly the text it showed (see `onWrite`).
     if (yes && merged.kind === 'edit') this.noteApprovedWrites(merged);
-    if (decision.decision === 'simulate') this.simulated.set(p.toolCall.toolCallId, decision.result);
+    if (decision.decision === 'simulate') this.simulated.set(stepId, decision.result);
     const option = optionFor(p.options, decision);
     // A yes the agent offers no way to say except "always" is a no (`optionFor`).
     if (!option) return reject();
@@ -1997,7 +2211,7 @@ class AcpSession implements RuntimeSession {
       throw acp.RequestError.invalidParams(undefined, `${rel} is ${Math.round(size / 1024)} KB, more than the ${MAX_READ_BYTES / 1024} KB a file can be for reading.`);
     }
     const id = `lobstack_read_${++this.readCounter.n}`;
-    this.emit({ type: 'tool_start', toolCallId: id, server: 'local', tool: 'read_file', args: { path: rel } });
+    this.emit({ type: 'tool_start', toolCallId: id, server: 'local', tool: 'read_file', args: { path: rel }, readOnly: true });
     let content = readFileSync(abs, 'utf8');
     if (p.line || p.limit) {
       const lines = content.split('\n');
@@ -2241,7 +2455,13 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
       launch = (await find()) ?? launch;
       if (launch.installed === false) return { ok: false, state: 'error', message: `${name} was downloaded but isn’t where Lobstack expected it. Try installing it again.` };
       opts.health.delete(launch.id);
-      return { ok: true, state: 'ready', message: `${name} is installed. Sign in next, or just use it: it asks you to sign in the first time.` };
+      return {
+        ok: true,
+        state: 'ready',
+        message: launch.setupChoosesAccount
+          ? `${name} is installed. Set it up next: choose the model account it runs on. It is your own account, never billed through Lobstack.`
+          : `${name} is installed. Sign in next, or just use it: it asks you to sign in the first time.`,
+      };
     }
 
     if (launch.installed === false) return notHere(launch);
@@ -2304,7 +2524,13 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
         });
         if (opened) {
           opts.health.delete(launch.id);
-          return { ok: true, state: 'signing_in', message: `Finish signing in to ${name} in the terminal that opened: it opens your browser, or shows an address to open.` };
+          return {
+            ok: true,
+            state: 'signing_in',
+            message: launch.setupChoosesAccount
+              ? `Choose the model account ${name} runs on in the terminal that opened, then press Check again. It is your own account; Lobstack never sees its key.`
+              : `Finish signing in to ${name} in the terminal that opened: it opens your browser, or shows an address to open.`,
+          };
         }
       }
       if (methods.length === 0) return { ok: true, state: 'ready', message: `${name} started. If it needs you to sign in, it asks the first time an agent uses it.` };

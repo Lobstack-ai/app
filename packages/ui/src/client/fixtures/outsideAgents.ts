@@ -19,7 +19,7 @@ const outside = (id: string, name: string, extra: Partial<ModelDescriptor> = {})
 /**
  * Every state Settings › Runtime shows: Claude Code installed
  * and ready, Codex asking to be signed in, Gemini that Lobstack installs on
- * first use, Hermes not here (with where to get it), Cursor that couldn't
+ * first use, Hermes that Lobstack installs with the computer's Python, Cursor that couldn't
  * start, and OpenCode ready with no single vendor.
  */
 export const OUTSIDE_AGENT_MODELS: ModelDescriptor[] = [
@@ -27,7 +27,7 @@ export const OUTSIDE_AGENT_MODELS: ModelDescriptor[] = [
   outside('codex', 'Codex', { ownAccountVendor: 'OpenAI', agentProblem: { kind: 'sign_in', reason: 'Needs you to sign in.' } }),
   outside('gemini', 'Gemini', { ownAccountVendor: 'Google', installsOnFirstUse: true, notInstalled: true, installSizeMb: 100 }),
   outside('copilot', 'GitHub Copilot', { ownAccountVendor: 'GitHub', installsOnFirstUse: true, notInstalled: true, installSizeMb: 210 }),
-  outside('hermes', 'Hermes Agent', { notInstalled: true, installUrl: 'https://hermes-agent.nousresearch.com' }),
+  outside('hermes', 'Hermes Agent', { installsOnFirstUse: true, notInstalled: true, installSizeMb: 165 }),
   outside('opencode', 'OpenCode'),
   outside('cursor', 'Cursor', { ownAccountVendor: 'Cursor', agentProblem: { kind: 'error', reason: 'cursor-agent exited before it answered (code 1).' } }),
 ];

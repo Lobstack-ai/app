@@ -194,3 +194,119 @@
   outline: 2px solid var(--edge-focus);
   outline-offset: 2px;
 }
+
+/* ---------------------------------------------------------------- */
+/* A new conversation (the conversation design, 2026-12-15)          */
+/* ---------------------------------------------------------------- */
+
+.intro--new {
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.intro--new > .sigil,
+.intro--new > .mascot {
+  margin-bottom: 20px;
+}
+
+.intro__greeting {
+  margin: 0 0 32px;
+  font-size: var(--t-display);
+  font-weight: var(--w-medium);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.intro--new .ready {
+  width: 100%;
+  max-width: 680px;
+  margin-bottom: var(--s-4);
+  text-align: left;
+}
+
+.intro-below {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 680px;
+  margin: 16px auto 0;
+}
+
+.intro-below .intro__starters {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.intro-below .starter {
+  width: auto;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--border-quiet);
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  text-align: center;
+}
+
+.intro-below .starter:hover {
+  border-color: var(--border);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.intro__promise {
+  margin: 28px 0 0;
+  font-size: var(--t-sm);
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.intro__advanced {
+  align-self: stretch;
+  margin-top: var(--s-8);
+  padding-top: var(--s-5);
+  border-top: 1px solid var(--border-quiet);
+  text-align: left;
+}
+
+.intro__advanced-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+
+.intro__advanced-head .sect__title {
+  margin: 0;
+  font-size: var(--t-ui);
+}
+
+.intro__advanced-head .intro__role {
+  margin: 0;
+  font-size: var(--t-sm);
+}
+
+.intro__advanced-head .intro__edit {
+  margin-left: auto;
+}
+
+@media (max-width: 560px) {
+  .intro__greeting {
+    font-size: var(--t-xl);
+    margin-bottom: var(--s-5);
+  }
+
+  .intro-below .starter {
+    white-space: normal;
+    height: auto;
+    min-height: 34px;
+    padding: 6px 14px;
+  }
+}

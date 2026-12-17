@@ -237,38 +237,38 @@ describe('the intro does not reach the model', () => {
 });
 
 describe('the welcome', () => {
-  it('is one step: Lob meeting you, above the choice, with nothing to click through first', () => {
-    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} />);
-    expect(html).toContain('Meet your agents');
+  it('is one question: Lob working, above the choice, with nothing to click through first', () => {
+    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartJob={async () => ({ ok: true })} />);
+    expect(html).toContain('What should your first agent do?');
+    expect(html).toContain('Pick one. It asks before it changes anything, and you get a receipt for every job.');
     expect(html).toContain('class="mascot welcome__lob"');
-    expect(html).toContain('/avatars/tips/sphere.webp');
+    expect(html).toContain('/avatars/states/working');
     expect(html).toContain('Skip');
     expect(html).not.toContain('>Next<');
     expect(html).not.toContain('>Back<');
-    expect(html).not.toContain('welcome__dots');
-    expect(html).not.toContain('<canvas');
   });
 
-  it('the choice is one screen: the four teams, six jobs and See all (UX 7)', () => {
-    const html = renderToStaticMarkup(
-      <Welcome onDone={() => undefined} onStartTeam={async () => ({ ok: true })} onStartJob={async () => ({ ok: true })} />,
-    );
-    expect(html).toContain('Start a team');
-    for (const team of ['Sales', 'Finance', 'Support', 'Marketing']) expect(html).toContain(`>${team}</span>`);
-    expect(html).toContain('Or one agent for one job');
+  it('the choice is six jobs and one way to a whole team (approved design, 2026-12-15)', () => {
+    const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartJob={async () => ({ ok: true })} onTeams={() => undefined} />);
     const jobs = html.match(/class="welcome__job"/g) ?? [];
     expect(jobs).toHaveLength(6);
-    for (const j of topJobs()) expect(html).toContain(j.ask);
-    expect(html).toContain(`See all ${BOT_TEMPLATES.length} jobs`);
-    // No second screen to get to: no "Make one agent" door, no duplicate team card.
-    expect(html).not.toContain('Make one agent');
-    expect(html).not.toContain('Set up a whole team');
+    for (const [ask, blurb] of [
+      ['Answer my email', 'Drafts replies; you send'],
+      ['Keep my books', 'Budgets, invoices, receipts'],
+      ['Research a topic', 'Reads the web, writes it up'],
+      ['Fix my code', 'Changes files, runs tests'],
+      ['Plan my week', 'Calendar and to-dos'],
+      ['Write a post', 'Blog, LinkedIn, newsletter'],
+    ]) {
+      expect(html).toContain(`>${ask}</span>`);
+      expect(html).toContain(`>${blurb}</span>`);
+    }
+    expect(html).toContain('Or set up a whole team →');
+    // The old welcome's four team cards and "See all" are gone.
+    expect(html).not.toContain('Start a team');
+    expect(html).not.toContain('See all');
   });
 
-  it('says the agents work on your computer and ask first', () => {
-    expect(WELCOME_SCREEN.lead).toContain('on your computer');
-    expect(WELCOME_SCREEN.lead).toContain('ask before');
-  });
 });
 
 describe('one agent, one click (UX 7)', () => {
@@ -297,5 +297,14 @@ describe('one agent, one click (UX 7)', () => {
   it('every welcome job is a starter job', () => {
     expect(topJobs()).toHaveLength(6);
     expect(new Set(topJobs().map((j) => j.id)).size).toBe(6);
+    for (const j of topJobs()) expect(starterJob(j.id)).toBe(j);
+  });
+
+  it('every welcome job makes its agent from a template and asks for something it writes, never sends', () => {
+    for (const j of topJobs()) {
+      expect(jobTemplate(j), j.id).toBeDefined();
+      expect(j.firstTask, j.id).toMatch(/\[[^\]]+\]/);
+      expect(j.firstTask, j.id).toMatch(/document|fix/i);
+    }
   });
 });

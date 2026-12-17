@@ -40,14 +40,17 @@ export function buildSpendTools(ctx: SpendToolContext): LocalToolSpec[] {
         const row = summary.byBot.find((b) => b.botId === bot.id);
         const presence = store.presence().find((p) => p.botId === bot.id);
         const spent = presence?.spendMtdUsd ?? row?.usd ?? 0;
+        /* Money it paid counts toward the same budget (core spendLimit.ts). */
+        const paid = presence?.paidMtdUsd ?? 0;
         const billedTo = bot.billTo ?? store.workspace.get().billTo ?? null;
         return {
           since: summary.monthStart,
           spentUsd: usd(spent),
+          ...(paid > 0 ? { paidUsd: usd(paid) } : {}),
           runs: row?.runs ?? 0,
           modelRequests: row?.requests ?? 0,
           budgetUsd: bot.budgetUsd > 0 ? bot.budgetUsd : null,
-          ...(bot.budgetUsd > 0 ? { leftUsd: usd(Math.max(0, bot.budgetUsd - spent)) } : {}),
+          ...(bot.budgetUsd > 0 ? { leftUsd: usd(Math.max(0, bot.budgetUsd - spent - paid)) } : {}),
           pausedForBudget: presence?.budgetPaused ?? false,
           billedTo,
           note:

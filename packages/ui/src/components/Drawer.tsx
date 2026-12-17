@@ -811,7 +811,8 @@ function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element 
             />
           </label>
           <p className="hint">
-            Spent {formatUsd(presence.spendMtdUsd)} this month. 0 means no cap. When the cap is hit
+            Spent {formatUsd(presence.spendMtdUsd)} this month
+            {presence.paidMtdUsd ? `, and paid ${formatUsd(presence.paidMtdUsd)}; both count toward the cap` : ''}. 0 means no cap. When the cap is hit
             the agent pauses instead of spending more.
           </p>
         </Section>

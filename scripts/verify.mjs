@@ -793,9 +793,16 @@ async function phaseShell() {
     /fn last_daemon_output/.test(rust) && /last_output/.test(rust),
   );
   record('that tail is bounded in lines and characters', /take\(40\)/.test(rust) && /4000/.test(rust));
+  /*
+   * Since the approved error design (2026-12-15) the screen is one sentence
+   * and a way out, and the daemon's own words travel in Copy details (the
+   * shell's `lastOutput`, cleaned like a report) and in the report: still
+   * the error, never a path to it.
+   */
+  const failure = readFileSync(join(ROOT, 'packages/ui/src/components/BootFailure.tsx'), 'utf8');
   record(
     'the "did not start" screen shows the error, not a path to it',
-    /boot__output/.test(why) && /lastOutput/.test(why) && /DaemonWhy/.test(app),
+    /boot__output/.test(why) && /lastOutput/.test(why) && /lastOutput/.test(failure) && /Copy details/.test(failure) && /BootFailure/.test(app),
   );
   record(
     'it still says something when the daemon said nothing',
@@ -821,7 +828,7 @@ async function phaseShell() {
    */
   record(
     'a daemon that is up but has no workspace is not reported as unreachable',
-    /bootError/.test(app) && /could not open your workspace/.test(app),
+    /bootError/.test(app) && /kind="workspace"/.test(app) && /couldn’t open your workspace/.test(failure),
   );
 
   /*

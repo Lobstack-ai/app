@@ -71,6 +71,20 @@ const MAX_REASON = 300;
 interface StoredLogin extends SavedLogin {
   /** The person who saved it: a name on a shared server, the owner's name otherwise. Null before anyone was named. */
   owner: string | null;
+  /** When the person said "Always" for each agent (Settings › Permissions › Without asking). Absent: before this was kept. */
+  agentSince?: Record<Id, string>;
+  /** Sign-ins each agent did on that "Always", without asking. */
+  agentUses?: Record<Id, number>;
+}
+
+/** One agent's "Always" on one login, for Settings › Permissions (core standing.ts). */
+export interface LoginStanding {
+  loginId: Id;
+  botId: Id;
+  site: string;
+  username: string;
+  since: string | null;
+  uses: number | null;
 }
 
 interface LoginsFile {
@@ -252,6 +266,8 @@ export class LoginVault {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       lastUsedAt: existing?.lastUsedAt ?? null,
+      ...(existing?.agentSince ? { agentSince: existing.agentSince } : {}),
+      ...(existing?.agentUses ? { agentUses: existing.agentUses } : {}),
     };
     /* A login moved to another site is not the login the agents were allowed: they ask again. */
     if (existing && (existing.site !== next.site || existing.includeSubdomains !== next.includeSubdomains || existing.username !== next.username)) next.agents = [];
@@ -317,7 +333,56 @@ export class LoginVault {
     if (!login || login.agents.includes(botId)) return;
     login.agents = [...login.agents, botId];
     login.updatedAt = nowIso();
+    login.agentSince = { ...(login.agentSince ?? {}), [botId]: login.updatedAt };
+    login.agentUses = { ...(login.agentUses ?? {}), [botId]: 0 };
     this.persist();
+  }
+
+  /** A sign-in that went ahead on "Always" without asking: counted for "used N times". */
+  usedAlways(id: Id, botId: Id): void {
+    const login = this.cache.logins.find((l) => l.id === id);
+    if (!login || !login.agents.includes(botId)) return;
+    login.agentUses = { ...(login.agentUses ?? {}), [botId]: (login.agentUses?.[botId] ?? 0) + 1 };
+    this.persist();
+  }
+
+  /** Every "Always" on the caller's own logins. */
+  standing(caller?: Caller | null): LoginStanding[] {
+    const name = this.ownerFor(caller);
+    return this.cache.logins
+      .filter((l) => this.belongs(l, name))
+      .flatMap((l) =>
+        l.agents.map((botId) => ({
+          loginId: l.id,
+          botId,
+          site: l.site,
+          username: l.username,
+          since: l.agentSince?.[botId] ?? null,
+          uses: l.agentSince?.[botId] ? (l.agentUses?.[botId] ?? 0) : null,
+        })),
+      );
+  }
+
+  /** "Ask again" on one: the agent asks before its next sign-in with this login. Null when it was not there. */
+  forgetAgent(caller: Caller | null, id: Id, botId: Id): LoginStanding | null {
+    const login = this.mine(caller, id);
+    const was = this.standing(caller).find((s) => s.loginId === id && s.botId === botId) ?? null;
+    if (!was) return null;
+    login.agents = login.agents.filter((a) => a !== botId);
+    login.updatedAt = nowIso();
+    this.persist();
+    return was;
+  }
+
+  /** Undo of "Ask again": the same yes back, with its date and count. */
+  restoreAgent(caller: Caller | null, was: LoginStanding): LoginStanding | null {
+    const login = this.mine(caller, was.loginId);
+    if (!login.agents.includes(was.botId)) login.agents = [...login.agents, was.botId];
+    if (was.since) login.agentSince = { ...(login.agentSince ?? {}), [was.botId]: was.since };
+    if (was.uses !== null) login.agentUses = { ...(login.agentUses ?? {}), [was.botId]: was.uses };
+    login.updatedAt = nowIso();
+    this.persist();
+    return this.standing(caller).find((s) => s.loginId === was.loginId && s.botId === was.botId) ?? null;
   }
 
   /**

@@ -66,6 +66,8 @@ import type { MaybePromise } from '../serial.js';
 import { PaymentService } from '../payments/service.js';
 import type { AgentRuntime } from '@harness/core';
 import { WorkspaceRegistry, type WorkspaceProblem } from './registry.js';
+import { WorkspaceLifetime } from './lifetime.js';
+import { closeBrowserSignIns } from '../connectors/signIn.js';
 
 /** One live workspace and everything that belongs to it. */
 export interface WorkspaceHandle {
@@ -92,6 +94,8 @@ export interface WorkspaceHandle {
   readonly review: ReviewService;
   /** Desktop control, Labs (desktop/service.ts). */
   readonly desktop: DesktopService;
+  /** Its side work, waited for before its database closes (lifetime.ts). */
+  readonly life: WorkspaceLifetime;
 }
 
 export interface WorkspaceManagerOptions {
@@ -150,6 +154,8 @@ type AnyHandler = (event: EventName, data: unknown) => void;
 export class WorkspaceManager {
   private readonly handles = new Map<string, WorkspaceHandle>();
   private readonly detachers = new Map<string, Array<() => void>>();
+  /** Workspaces being closed, so a delete and a daemon stop that overlap close each one once. */
+  private readonly closing = new Map<string, Promise<void>>();
   private readonly listeners = new Set<AnyHandler>();
   private detachActive: (() => void) | null = null;
   private activeIdValue: string;
@@ -387,7 +393,8 @@ export class WorkspaceManager {
   /**
    * Close a workspace and delete its directory.
    *
-   * The vault is swept first. Connector secrets live per install (see
+   * The vault is swept too, once nothing in the workspace is running that
+   * could still be using a credential. Connector secrets live per install (see
    * `main.ts` for why), keyed by connector id, so removing the directory alone
    * would leave this workspace's credentials behind in a file nothing points
    * at any more -- which is the one way "deleting a workspace is an rm" would
@@ -396,13 +403,18 @@ export class WorkspaceManager {
   async remove(id: string): Promise<void> {
     const handle = this.handles.get(id);
     if (!handle) throw new Error(`no such workspace: ${id}`);
-    if (this.handles.size <= 1) {
+    // Closing takes a moment now (runs are stopped and waited for), so a
+    // second delete can land while the first is still going.
+    if (this.closing.has(id)) throw new Error('that workspace is already being deleted');
+    if (this.handles.size - this.closing.size <= 1) {
       throw new Error('a workspace cannot be deleted when it is the only one');
     }
 
-    for (const connector of handle.store.connectors.list()) {
-      if (connector.credentialRef) await this.opts.vault.remove(connector.credentialRef);
-    }
+    // Read while the database is open; swept once it is closed.
+    const credentialRefs = handle.store.connectors
+      .list()
+      .map((connector) => connector.credentialRef)
+      .filter((ref): ref is string => Boolean(ref));
 
     const wasActive = id === this.activeIdValue;
     if (wasActive) {
@@ -410,6 +422,7 @@ export class WorkspaceManager {
       this.detachActive = null;
     }
     await this.closeOne(id);
+    for (const ref of credentialRefs) await this.opts.vault.remove(ref);
     this.opts.registry.remove(id);
     this.handles.delete(id);
 
@@ -472,7 +485,8 @@ export class WorkspaceManager {
   }
 
   async shutdown(): Promise<void> {
-    for (const id of [...this.handles.keys()]) await this.closeOne(id);
+    // Side by side: each waits for its own runs, and none of them for another's.
+    await Promise.all([...this.handles.keys()].map((id) => this.closeOne(id)));
     this.handles.clear();
     this.listeners.clear();
     this.detachActive?.();
@@ -505,6 +519,7 @@ export class WorkspaceManager {
   private buildOne(id: string, name: string, dbFile: string, store: Store): WorkspaceHandle {
     const registry = this.opts.registry;
     const bus = new EventBus();
+    const life = new WorkspaceLifetime();
     const connectors = new ConnectorManager(store, this.opts.vault);
     /*
      * Repositories live beside this workspace's database, not under a shared
@@ -555,7 +570,7 @@ export class WorkspaceManager {
     orchestrator.attachJobs(jobs);
     // After reconcileOnBoot too: nothing is running now, so no job is still planning or working.
     jobs.reconcileOnBoot();
-    const taste = new TasteService(store, bus, { runtime: this.opts.runtime, userMemory: this.opts.userMemory ?? null });
+    const taste = new TasteService(store, bus, { runtime: this.opts.runtime, userMemory: this.opts.userMemory ?? null, life });
     jobs.attachTaste(taste);
     orchestrator.attachFeedback(taste);
     /* Outcomes and scorecards (bots that learn): measured as things happen, on this computer. */
@@ -573,6 +588,7 @@ export class WorkspaceManager {
       runtime,
       taste,
       replay: (input) => replayServiceFor({ store, orchestrator, runtime }).run(input),
+      life,
     });
     review.start();
     const desktop = new DesktopService(store, bus, {
@@ -617,6 +633,7 @@ export class WorkspaceManager {
       autonomy,
       review,
       desktop,
+      life,
     };
     this.handles.set(id, handle);
 
@@ -631,14 +648,54 @@ export class WorkspaceManager {
     return handle;
   }
 
-  private async closeOne(id: string): Promise<void> {
+  /**
+   * Close one workspace, in the order its database survives. Once per
+   * workspace: a delete and a daemon stop that overlap share the one close.
+   */
+  private closeOne(id: string): Promise<void> {
     const handle = this.handles.get(id);
-    if (!handle) return;
+    if (!handle) return this.closing.get(id) ?? Promise.resolve();
+    let closing = this.closing.get(id);
+    if (!closing) {
+      closing = this.closeNow(handle).finally(() => this.closing.delete(id));
+      this.closing.set(id, closing);
+    }
+    return closing;
+  }
+
+  /**
+   * Everything a workspace has going, stopped before its database closes.
+   *
+   * Deleting a workspace used to close the store while its work went on: runs
+   * kept executing, a look-back after a run was half way through a
+   * light-model call, and their next write threw "The database connection is
+   * not open" from a timer. Each step below exists because something reached
+   * the store after it was closed:
+   *
+   *   1. Nothing new: side work is refused and told to stop (lifetime.ts),
+   *      listeners come off the bus, and every timer is cleared. Its agents'
+   *      sign-in windows are closed.
+   *   2. Runs: stopped and settled, every engine session closed -- which is
+   *      what stops an outside agent's process and each agent's browser
+   *      helper -- and the code running them unwound (orchestrator.ts
+   *      `shutdown`).
+   *   3. What is still finishing: a scheduler tick, a look-back.
+   *   4. The database, last and once.
+   */
+  private async closeNow(handle: WorkspaceHandle): Promise<void> {
+    const id = handle.id;
+    handle.life.close();
+    // Its agents' sign-in windows: a browser helper nothing else would ever stop (signIn.ts).
+    const botIds = handle.store.bots.list({ includeArchived: true }).map((b) => b.id);
+    closeBrowserSignIns((profile) => botIds.some((botId) => profile.includes(botId)));
     for (const detach of this.detachers.get(id) ?? []) detach();
     this.detachers.delete(id);
     handle.scheduler.stop();
     handle.jobs.stop();
     await handle.orchestrator.shutdown();
+    await handle.scheduler.settled();
+    const left = await handle.life.drain();
+    if (left > 0) log().warn('workspaces', 'side work was still running when the workspace closed', { id, left });
     handle.store.close();
     this.handles.delete(id);
   }

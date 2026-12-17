@@ -46,6 +46,7 @@ import { join } from 'node:path';
 import { McpPool, type McpResultImage, type McpTool } from './mcp.js';
 import { fetchRetrying } from './retry.js';
 import { cleanRunId, RunFinisher, runIdHeaders } from './runFinish.js';
+import { agentIdHeaders } from './agentIds.js';
 import { newMeter, readOpenAiUsage, type Meter } from './meter.js';
 import {
   reasoningOf,
@@ -1201,6 +1202,8 @@ class LobstackSession implements RuntimeSession {
     const clientTag = clientTagFor(this.spec.clientTag?.() ?? null);
     /* The run this call belongs to, read now for the same reason (runFinish.ts). */
     const runId = cleanRunId(this.spec.runId?.() ?? null);
+    /* The agent and its team, for the Console's per-agent usage (agentIds.ts). Ids only, never names. */
+    const agentHeaders = agentIdHeaders(this.spec.botId, this.spec.teamId?.() ?? null);
     const signal = this.controller.signal;
 
     /*
@@ -1244,6 +1247,7 @@ class LobstackSession implements RuntimeSession {
                 'x-lobstack-client': this.opts.gatewayClient ?? DEFAULT_CLIENT_NAME,
                 ...(clientTag ? { [CLIENT_TAG_HEADER]: clientTag } : {}),
                 ...runIdHeaders(runId),
+                ...agentHeaders,
               },
               body: payload,
               signal,

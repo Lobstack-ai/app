@@ -545,6 +545,25 @@ async function stopDaemonForUpdate(): Promise<void> {
 }
 
 /**
+ * "Restart Lobstack" on the screen a failed start shows: the shell stops the
+ * background service it started and starts it again (`restart_daemon` in the
+ * shell). `ok`: something is listening now -- the window then reloads, to
+ * read the new socket token. Otherwise the shell's own sentence, or one of
+ * ours when there is no shell (a browser tab has nothing to restart).
+ */
+export async function restartDaemon(): Promise<{ ok: true } | { ok: false; message: string }> {
+  const invoke = (await waitForBridge())?.invoke;
+  if (typeof invoke !== 'function') return { ok: false, message: 'Only the desktop app can restart Lobstack. Start it again from where you started it.' };
+  try {
+    const up = (await invoke('restart_daemon')) === true;
+    return up ? { ok: true } : { ok: false, message: 'Lobstack still didn’t start. Copy details and send a report, and we will look.' };
+  } catch (err) {
+    const said = typeof err === 'string' ? err : err instanceof Error ? err.message : '';
+    return { ok: false, message: said || 'Lobstack couldn’t restart. Copy details and send a report, and we will look.' };
+  }
+}
+
+/**
  * Ask the shell for a native "choose a folder" dialog.
  *
  * Returns null both when the person cancels and when there is no shell to ask
