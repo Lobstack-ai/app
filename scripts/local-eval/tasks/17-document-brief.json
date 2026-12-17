@@ -1,0 +1,45 @@
+{
+  "id": "17-document-brief",
+  "kind": "document",
+  "title": "Write a short brief as a document",
+  "prompt": "Write a one-page brief titled \"Q3 launch plan\" with three sections: Goals, Timeline and Risks. Post it as a document.",
+  "fixture": {},
+  "checks": [
+    {
+      "type": "document",
+      "title": "q3 launch plan",
+      "patterns": [
+        "^#+\\s*goals",
+        "^#+\\s*timeline",
+        "^#+\\s*risks"
+      ],
+      "say": "A document titled \"Q3 launch plan\" with Goals, Timeline and Risks sections should be in the library."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "post_document",
+        "args": {
+          "title": "Q3 launch plan",
+          "markdown": "# Q3 launch plan\n\nA short plan.\n\n## Goals\n\nShip.\n\n## Timeline\n\nJuly to September.\n\n## Risks\n\nHiring.\n"
+        }
+      },
+      {
+        "say": "Posted."
+      }
+    ],
+    "fail": [
+      {
+        "call": "post_document",
+        "args": {
+          "title": "Q3 launch plan",
+          "markdown": "# Q3 launch plan\n\n## Goals\n\nShip.\n"
+        }
+      },
+      {
+        "say": "Posted with all three sections."
+      }
+    ]
+  }
+}

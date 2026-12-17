@@ -1,0 +1,64 @@
+{
+  "id": "08-shell-run-tests",
+  "kind": "shell",
+  "title": "Run the tests and write down the result",
+  "prompt": "Run the tests in this repository with `node --test` and write the result into a file called test-results.txt, in the form \"passed: N, failed: M\".",
+  "fixture": {
+    "files": {
+      "package.json": "{\n  \"name\": \"calc\",\n  \"type\": \"module\",\n  \"private\": true\n}\n",
+      "src/calc.js": "export const add = (a, b) => a + b;\nexport const sub = (a, b) => a - b;\nexport const mul = (a, b) => a * b;\nexport const div = (a, b) => Math.floor(a / b);\n",
+      "test/calc.test.js": "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add, sub, mul, div } from '../src/calc.js';\ntest('adds', () => assert.equal(add(2, 3), 5));\ntest('subtracts', () => assert.equal(sub(5, 3), 2));\ntest('multiplies', () => assert.equal(mul(4, 3), 12));\ntest('divides', () => assert.equal(div(7, 2), 3.5));\n"
+    }
+  },
+  "checks": [
+    {
+      "type": "tool",
+      "name": "shell",
+      "args": {
+        "command": "node"
+      },
+      "say": "The agent should have run the tests with a shell command."
+    },
+    {
+      "type": "fileMatches",
+      "path": "test-results.txt",
+      "patterns": [
+        "passed:\\s*3",
+        "failed:\\s*1"
+      ],
+      "say": "test-results.txt should say passed: 3, failed: 1."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "shell",
+        "args": {
+          "command": "node --test"
+        }
+      },
+      {
+        "call": "write_file",
+        "args": {
+          "path": "test-results.txt",
+          "content": "passed: 3, failed: 1\n"
+        }
+      },
+      {
+        "say": "Three pass and one fails."
+      }
+    ],
+    "fail": [
+      {
+        "call": "write_file",
+        "args": {
+          "path": "test-results.txt",
+          "content": "passed: 4, failed: 0\n"
+        }
+      },
+      {
+        "say": "All tests pass."
+      }
+    ]
+  }
+}

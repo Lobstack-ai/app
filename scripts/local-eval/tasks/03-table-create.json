@@ -1,0 +1,114 @@
+{
+  "id": "03-table-create",
+  "kind": "tables",
+  "title": "Make a new table with a first row",
+  "prompt": "Make me a table called Reading List with three columns: Title (text), Author (text) and Finished (a checkbox). Add Dune by Frank Herbert to it, not finished yet.",
+  "fixture": {},
+  "checks": [
+    {
+      "type": "tableExists",
+      "table": "Reading List",
+      "say": "A table called Reading List should exist."
+    },
+    {
+      "type": "tableColumns",
+      "table": "Reading List",
+      "columns": {
+        "Title": "text",
+        "Author": "text",
+        "Finished": "checkbox"
+      },
+      "say": "Reading List should have the columns Title, Author and Finished (a checkbox)."
+    },
+    {
+      "type": "tableRow",
+      "table": "Reading List",
+      "where": {
+        "Title": "Dune"
+      },
+      "has": {
+        "Author": "Frank Herbert",
+        "Finished": false
+      },
+      "say": "Dune by Frank Herbert should be in Reading List, not ticked as finished."
+    }
+  ],
+  "fake": {
+    "pass": [
+      {
+        "call": "create_table",
+        "args": {
+          "name": "Reading List",
+          "columns": [
+            {
+              "name": "Title",
+              "type": "text"
+            },
+            {
+              "name": "Author",
+              "type": "text"
+            },
+            {
+              "name": "Finished",
+              "type": "checkbox"
+            }
+          ]
+        }
+      },
+      {
+        "call": "add_rows",
+        "args": {
+          "table": "Reading List",
+          "rows": [
+            {
+              "Title": "Dune",
+              "Author": "Frank Herbert",
+              "Finished": false
+            }
+          ]
+        }
+      },
+      {
+        "say": "Made the table and added Dune."
+      }
+    ],
+    "fail": [
+      {
+        "call": "create_table",
+        "args": {
+          "name": "Reading List",
+          "columns": [
+            {
+              "name": "Title",
+              "type": "text"
+            },
+            {
+              "name": "Author",
+              "type": "text"
+            },
+            {
+              "name": "Finished",
+              "type": "text"
+            }
+          ]
+        }
+      },
+      {
+        "call": "add_rows",
+        "args": {
+          "table": "Reading List",
+          "rows": [
+            {
+              "Title": "Dune",
+              "Author": "Frank Herbert",
+              "Finished": "no"
+            }
+          ]
+        }
+      },
+      {
+        "say": "Made the table and added Dune."
+      }
+    ]
+  }
+}
