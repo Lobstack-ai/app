@@ -241,6 +241,10 @@ export async function verifyPayment(payments: PaymentService, store: Store, paym
   if (receipt.status === 'missing') {
     status = 'sent';
     verification = `Sent, but no receipt yet after 20 s. Check it with check_transaction: ${link}`;
+  } else if (!receipt.ok && p.kind === 'x402') {
+    // The hash is only what the seller said. Its signed payment is still out there (settle.ts).
+    status = 'sent';
+    verification = `The seller named a transaction that reverted. ${link}`;
   } else if (!receipt.ok) {
     status = 'failed';
     verification = `The transaction reverted on chain: no USDC moved. ${link}`;
@@ -251,7 +255,8 @@ export async function verifyPayment(payments: PaymentService, store: Store, paym
     status = 'mismatch';
     verification = `MISMATCH: the transaction succeeded but its transfers are not the plan (${fromAtomic(BigInt(p.amount), net.usdc.decimals)} USDC from ${p.from} to ${p.payTo}). Tell the person. ${link}`;
   }
-  const payment = store.payments.setStatus(p.id, status, { txHash: hash, verification });
+  const own = p.kind !== 'x402' || receipt.status !== 'reverted';
+  const payment = store.payments.setStatus(p.id, status, { ...(own ? { txHash: hash } : {}), verification });
   return { payment, text: verification };
 }
 

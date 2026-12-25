@@ -171,6 +171,48 @@ export async function readReceipt(
   }
 }
 
+const AUTHORIZATION_STATE_ABI = [
+  {
+    type: 'function',
+    name: 'authorizationState',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'authorizer', type: 'address' },
+      { name: 'nonce', type: 'bytes32' },
+    ],
+    outputs: [{ type: 'bool' }],
+  },
+] as const;
+
+/** How far past an authorization's end the chain's own clock must be before "never used" is final. */
+const AUTHORIZATION_MARGIN_S = 60;
+
+/**
+ * What became of a signed EIP-3009 authorization, from the token itself:
+ * used (the money moved, exactly as signed), expired unused (it never can), or
+ * still open. The clock is the block's, and both answers are read at that one
+ * block, so an RPC that trails the chain cannot pair an old answer with a new
+ * time. Throws when the chain cannot be read.
+ */
+export async function authorizationFate(
+  network: PaymentNetwork,
+  from: `0x${string}`,
+  auth: { nonce: `0x${string}`; validBefore: number },
+  deps: ChainDeps = {},
+): Promise<'used' | 'expired' | 'open'> {
+  const client = publicClient(network, deps);
+  const block = await client.getBlock({ blockTag: 'latest' });
+  const used = await client.readContract({
+    address: network.usdc.address,
+    abi: AUTHORIZATION_STATE_ABI,
+    functionName: 'authorizationState',
+    args: [from, auth.nonce],
+    blockNumber: block.number,
+  });
+  if (used) return 'used';
+  return Number(block.timestamp) > auth.validBefore + AUTHORIZATION_MARGIN_S ? 'expired' : 'open';
+}
+
 /** What a node says to a transaction it already has: an answer, but not a refusal. */
 export const ALREADY_KNOWN_RE = /already known|known transaction|already imported|already exists/i;
 

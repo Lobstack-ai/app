@@ -10,12 +10,17 @@
  *         the facilitator's own signer -- to see the transfer it produces.
  * act:    re-judge, then repeat the request with PAYMENT-SIGNATURE.
  * verify: read the settlement transaction from PAYMENT-RESPONSE and check its
- *         receipt for the Transfer the plan predicted.
+ *         receipt for the Transfer the plan predicted. Without such a receipt
+ *         the payment is not called failed on the seller's word: the seller
+ *         holds the authorization and can settle it until it runs out. It
+ *         stays `sent`, and counted, until USDC says whether it was used
+ *         (settle.ts).
  *
  * The signed payload is kept in memory only, keyed by plan id, for as long as
  * the plan may be acted on. It is a bearer instrument for exactly one payment
  * of exactly the planned amount to exactly the planned payee, and it is never
- * written to disk or shown to the model.
+ * written to disk or shown to the model. The plan keeps the authorization's
+ * nonce and end time, which are worth nothing without the signature.
  */
 import { encodeFunctionData, getAddress, parseSignature, type Hex } from 'viem';
 import { x402Client } from '@x402/core/client';
@@ -26,7 +31,8 @@ import { fromAtomic, usdcToUsd, type ChainPayment, type Id, type PaymentPlanDeta
 import type { Store } from '@harness/store';
 import { simulateCalls, transfersFromLogs, type ChainDeps } from './chain.js';
 import { madeOnAnEarlierDay, PLAN_TTL_MS, type PaymentService } from './service.js';
-import { shortOfUsdc, verifyPayment } from './transfer.js';
+import { settleOne } from './settle.js';
+import { shortOfUsdc, verifyPayment, type ActResult } from './transfer.js';
 
 const EIP3009_ABI = [
   {
@@ -187,6 +193,8 @@ export async function planX402(payments: PaymentService, store: Store, req: Paid
       } else {
         payload = await http.createPaymentPayload({ ...required, accepts: [pick] });
         plan.simulated = await simulateAuthorization(payments, payload, deps);
+        const auth = (payload.payload as { authorization?: { nonce?: string; validBefore?: string } }).authorization;
+        if (auth?.nonce && auth.validBefore) plan.authorization = { nonce: auth.nonce as Hex, validBefore: Number(auth.validBefore) };
       }
     } catch (err) {
       plan.simulated = { ok: false, error: `could not sign or simulate the payment: ${(err as Error).message.split('\n')[0]}`, transfers: [] };
@@ -295,8 +303,8 @@ export async function payX402(payments: PaymentService, store: Store, botId: Id,
   try {
     out = await request(h.req.url, h.req, http.encodePaymentSignatureHeader(h.payload), deps);
   } catch (err) {
-    const failed = store.payments.setStatus(p.id, 'failed', { verification: `The paid request failed to send: ${(err as Error).message}. The authorization may still be settled; check the wallet.` });
-    return { payment: failed, status: 0, text: '', receipt: failed.verification ?? '' };
+    const left = await unproven(payments, store, p, `The seller did not answer the paid request: ${(err as Error).message}.`, deps);
+    return { payment: left.payment, status: 0, text: '', receipt: left.text };
   }
 
   let tx: string | null = null;
@@ -308,12 +316,26 @@ export async function payX402(payments: PaymentService, store: Store, botId: Id,
   } catch {
     settleError = out.res.status === 402 ? 'the seller answered 402 again: it did not accept the payment' : 'the seller sent no settlement receipt';
   }
+  let done: ActResult;
   if (!tx) {
-    const failed = store.payments.setStatus(p.id, 'failed', { verification: `Not settled: ${settleError}. (HTTP ${out.res.status})` });
-    return { payment: failed, status: out.res.status, text: out.text.slice(0, MAX_TEXT_CHARS), receipt: failed.verification ?? '' };
+    done = await unproven(payments, store, p, `Not settled: ${settleError}. (HTTP ${out.res.status})`, deps);
+  } else {
+    done = await verifyPayment(payments, store, p.id, tx as `0x${string}`, deps);
+    if (done.payment.status === 'sent') done = await unproven(payments, store, p, done.text, deps);
   }
-  const verified = await verifyPayment(payments, store, p.id, tx as `0x${string}`, deps);
-  return { payment: verified.payment, status: out.res.status, text: out.text.slice(0, MAX_TEXT_CHARS), receipt: verified.text };
+  return { payment: done.payment, status: out.res.status, text: out.text.slice(0, MAX_TEXT_CHARS), receipt: done.text };
+}
+
+/**
+ * The seller has the signed payment and no receipt proves what it did with it.
+ * Ask the chain once now; while it cannot say, the payment stays `sent`, so it
+ * counts against the day's limits. settleSent looks again before the next plan.
+ */
+async function unproven(payments: PaymentService, store: Store, p: ChainPayment, why: string, deps: HttpDeps): Promise<ActResult> {
+  const until = p.plan.authorization ? ` until ${new Date(p.plan.authorization.validBefore * 1000).toISOString()}` : '';
+  const text = `${why} The seller has the signed payment and can still take it${until}, so it stays counted against today’s limit.`;
+  const payment = store.payments.setStatus(p.id, 'sent', { verification: text });
+  return (await settleOne(payments, store, payment, deps).catch(() => null)) ?? { payment, text };
 }
 
 /** For tests: forget every held authorization. */

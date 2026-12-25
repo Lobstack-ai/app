@@ -11,10 +11,15 @@
  * only proof here: "no RPC has this transaction" can be wrong for a while
  * (RPCs trail the chain), so a payment called failed that later has a receipt
  * is put right, and counted again.
+ *
+ * An x402 payment is not asked about by hash. Its hash is only what the seller
+ * said, and a seller that was handed the signed authorization can settle it
+ * until it runs out, whatever it said. The token knows whether that
+ * authorization was used, so that is what settles it.
  */
-import { explorerTx, type ChainPayment, type Id } from '@harness/core';
+import { explorerTx, fromAtomic, type ChainPayment, type Id } from '@harness/core';
 import type { Store } from '@harness/store';
-import { publicClient, readReceipt, seenOnChain, type ChainDeps } from './chain.js';
+import { authorizationFate, publicClient, readReceipt, seenOnChain, type ChainDeps } from './chain.js';
 import type { PaymentService } from './service.js';
 import { verifyPayment, type ActResult } from './transfer.js';
 
@@ -36,6 +41,7 @@ export const SETTLE_MAX_AGE_MS = 24 * 60 * 60_000;
 
 /** Look again at one payment. Null when there is nothing new to say about it. */
 export async function settleOne(payments: PaymentService, store: Store, p: ChainPayment, deps: ChainDeps = {}): Promise<ActResult | null> {
+  if (p.kind === 'x402' && p.plan.authorization) return p.status === 'sent' ? settleAuthorization(payments, store, p, p.plan.authorization, deps) : null;
   if (!p.txHash || (p.status !== 'sent' && p.status !== 'failed')) return null;
   const net = payments.network;
   const hash = p.txHash as `0x${string}`;
@@ -72,6 +78,30 @@ export async function settleOne(payments: PaymentService, store: Store, p: Chain
   if (used <= nonce || (await seenOnChain(net, hash, deps)) !== 'nowhere') return null;
   const verification = `Not sent: another transaction took this one’s place in the wallet’s order (nonce ${nonce}), so it can never go through`;
   return { payment: store.payments.setStatus(p.id, 'failed', { verification }), text: `${verification}. No money moved.` };
+}
+
+/** An x402 payment the seller did not prove: paid when the authorization was used, not paid when it ran out unused. */
+async function settleAuthorization(
+  payments: PaymentService,
+  store: Store,
+  p: ChainPayment,
+  auth: NonNullable<ChainPayment['plan']['authorization']>,
+  deps: ChainDeps,
+): Promise<ActResult | null> {
+  const net = payments.network;
+  // The transaction the seller named may have been late, not made up. Its receipt says more than "used".
+  if (p.txHash && (await readReceipt(net, p.txHash as `0x${string}`, deps)).ok) {
+    return verifyPayment(payments, store, p.id, p.txHash as `0x${string}`, { ...deps, waitMs: 0 });
+  }
+  const fate = await authorizationFate(net, p.from as `0x${string}`, auth, deps);
+  if (fate === 'open') return null;
+  const amount = `${fromAtomic(BigInt(p.amount), net.usdc.decimals)} USDC`;
+  const verification =
+    fate === 'used'
+      ? `Paid on ${net.name}: ${amount} from ${p.from} to ${p.payTo}, as planned. The seller gave no transaction that proves it; USDC itself shows the signed payment was used`
+      : `Not paid: the signed payment of ${amount} ran out at ${new Date(auth.validBefore * 1000).toISOString()} without being used. No money moved`;
+  const payment = store.payments.setStatus(p.id, fate === 'used' ? 'verified' : 'failed', { verification: `${verification}.` });
+  return { payment, text: `${verification}.` };
 }
 
 /**
