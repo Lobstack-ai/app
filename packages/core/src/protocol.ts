@@ -14,6 +14,7 @@
  *                    | { t: 'evt', event, data }
  */
 
+import type { EditedWords } from './approvalEdit.js';
 import type { TriggerCatalogInfo } from './triggers.js';
 import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
@@ -84,7 +85,7 @@ import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, 
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FilePlace, FilePreview, FolderListing } from './files.js';
-import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
+import type { ComputerState, LockState, MachineLoad, MachineStorage, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
@@ -626,6 +627,8 @@ export interface RunUndoPlan {
   files: Array<{ path: string; change: 'added' | 'changed' | 'deleted' }>;
   changedSince: string[];
   committed: boolean;
+  /** Once undone: how many files went back. */
+  back?: number;
 }
 
 export interface RunUndoResult {
@@ -746,8 +749,10 @@ export interface MethodParams {
   'run.interrupt': { runId: Id };
   /** What Undo would put back for a finished run. */
   'run.undoPlan': { runId: Id };
-  /** Put back the files a finished run changed; files changed since are left. */
-  'run.undo': { runId: Id };
+  /** Put back the files a finished run changed; files changed since are left, unless `paths` names them. */
+  'run.undo': { runId: Id; paths?: string[] };
+  /** Take that back: the files as they were just before `run.undo`. */
+  'run.redo': { runId: Id };
   /** Fork a failed run and continue from a step rather than from the top. */
   'run.resumeFromStep': { runId: Id; stepId: Id; correction?: string };
 
@@ -764,6 +769,11 @@ export interface MethodParams {
     feedback?: string;
     /** A trigger card's "Approve and turn it on". Ignored on any other card. */
     choice?: 'turn_on';
+    /** The person changed the words before saying yes. Only on a card whose detail says which words (`edit`). */
+    edited?: EditedWords;
+    /** A payment on a computer with a PIN: the PIN, or `device` to ask the computer itself (Windows Hello). */
+    pin?: string;
+    device?: boolean;
   };
 
   'connector.list': Record<string, never>;
@@ -1292,6 +1302,12 @@ export interface MethodParams {
   'machine.set': { wifi?: boolean; bluetooth?: boolean; volume?: number; muted?: boolean; brightness?: number };
   'machine.power': { action: PowerAction };
   'machine.openSettings': { page: SystemSettingsPage };
+  /** What is running and what it uses. Rates are since the last time it was asked. */
+  'machine.load': Record<string, never>;
+  /** Close one program `machine.load` named. Never the computer's own, and never LobstackOS. */
+  'machine.end': { name: string };
+  /** Where the space went. Sizes are added up in the background: `counting` says so. */
+  'machine.storage': Record<string, never>;
   'lock.state': Record<string, never>;
   'lock.lock': Record<string, never>;
   /** With the PIN, or by the computer's own check (Windows Hello). */
@@ -1935,6 +1951,7 @@ export interface MethodResults {
   'run.interrupt': { ok: true };
   'run.undoPlan': RunUndoPlan;
   'run.undo': RunUndoResult;
+  'run.redo': { files: number };
   'run.resumeFromStep': { runId: Id };
 
   'approval.list': Approval[];
@@ -2165,6 +2182,9 @@ export interface MethodResults {
   'machine.set': { ok: true };
   'machine.power': { ok: true };
   'machine.openSettings': { ok: true };
+  'machine.load': MachineLoad;
+  'machine.end': { ok: true };
+  'machine.storage': MachineStorage;
   'lock.state': LockState;
   'lock.lock': LockState;
   'lock.unlock': LockState;

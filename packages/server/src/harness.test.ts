@@ -20,6 +20,7 @@ import { memoryVault, redact, redactValue } from './vault.js';
 import { seedIfEmpty } from './seed.js';
 import { RelaySignIn } from './connectors/signIn.js';
 import { loadConfig } from './config.js';
+import { ScreenLock } from './lock.js';
 
 /**
  * End-to-end tests for the daemon, driven through the protocol rather than
@@ -379,6 +380,44 @@ describe('a run end to end', () => {
 });
 
 describe('approvals', () => {
+  it('sends the words the person changed, and says so on the record', async () => {
+    const { threadId } = await openThread('Research');
+    const { runId } = await h.call<{ runId: Id }>('message.send', { threadId, body: 'send the update to the team' });
+    const approval = await waitForApproval();
+    expect(JSON.parse(approval.detailJson!).edit).toEqual({ subject: 'subject', body: 'body' });
+    await expect(h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once', edited: { body: '  ' } })).rejects.toThrow(/nothing in it/);
+    await expect(h.call('approval.decide', { approvalId: approval.id, decision: 'approve_for_session', edited: { body: 'Mine' } })).rejects.toThrow(/approved once/);
+    await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once', edited: { subject: 'Hello', body: 'My own words' } });
+    await h.orchestrator.waitFor(runId);
+    const sent = h.store.toolCalls.listByRun(runId).find((c) => c.tool === 'send_message')!;
+    expect(JSON.parse(sent.resultJson!).sent).toEqual({ to: 'someone@example.com', subject: 'Hello', body: 'My own words' });
+    expect(JSON.parse(sent.argsJson).body).toBe('My own words');
+    expect(JSON.parse(h.store.approvals.require(approval.id).detailJson!)).toMatchObject({ args: { body: 'My own words' }, editedFrom: { body: '...' } });
+  });
+
+  it('will not take changed words on a request that never offered it', async () => {
+    const { threadId } = await openThread('Research');
+    await h.call('message.send', { threadId, body: 'delete the stale records' });
+    const approval = await waitForApproval();
+    await expect(h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once', edited: { body: 'x' } })).rejects.toThrow(/can be changed here/);
+    expect(h.store.approvals.require(approval.id).state).toBe('pending');
+  });
+
+  it('asks for the PIN before a payment, when this computer has one', async () => {
+    const { threadId } = await openThread('Research');
+    await h.call('message.send', { threadId, body: 'send the update to the team' });
+    const approval = await waitForApproval();
+    const get = h.store.approvals.get.bind(h.store.approvals);
+    vi.spyOn(h.store.approvals, 'get').mockImplementation((id) => ({ ...get(id)!, kind: 'payment' as const }));
+    const lock = new ScreenLock(null);
+    await lock.setPin('482915');
+    h.deps.lock = lock;
+    await expect(h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once' })).rejects.toThrow(/Nothing was paid/);
+    await expect(h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once', pin: '111112' })).rejects.toThrow(/Nothing was paid/);
+    await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_once', pin: '482915' });
+    expect(h.store.approvals.require(approval.id).state).toBe('granted');
+  });
+
   it('suspends the run, waits for a human, and continues on approve', async () => {
     const { threadId } = await openThread('Research');
     const { runId } = await h.call<{ runId: Id }>('message.send', {

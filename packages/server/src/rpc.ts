@@ -78,6 +78,7 @@ import { createPrompt, personRoute, routeFor } from './router.js';
 import { MAX_SPLIT_TASKS } from './localTools.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { Trash } from './trash.js';
 import { readdir } from 'node:fs/promises';
 import type { MemoryRepo, Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
@@ -295,6 +296,8 @@ export interface RpcDeps {
   terminal?: TerminalHub;
   /** This computer's Wi-Fi, sound, screen and power (computer/). Null where there is no way to them. */
   computer?: import('./computer/index.js').ComputerDriver | null;
+  /** What this computer is running and where its space went (computer/load.ts). */
+  machineWatch?: import('./computer/load.js').MachineWatch;
   /** The person's own wallet and the freeze switch (payments/mine.ts). */
   money?: import('./payments/mine.js').MyMoney;
   /** The Privacy Report's switch (privacy.ts). */
@@ -671,6 +674,20 @@ function makeBot(deps: RpcDeps, p: MethodParams['bot.create']): Bot {
   deps.store.channels.dmFor(bot.id, bot.name);
   deps.bus.emit('bot.updated', { bot });
   return bot;
+}
+
+/** Money leaves only for the person at this computer: their PIN, or the computer's own check, when a PIN is set. Phones have their own keys. */
+async function payerIsHere(p: MethodParams['approval.decide'], deps: RpcDeps): Promise<void> {
+  if (!deps.lock?.hasPin || (deps.caller !== undefined && deps.caller.kind !== 'owner')) return;
+  if (deps.store.approvals.get(p.approvalId)?.kind !== 'payment') return;
+  if (p.device && deps.computer?.deviceCheck) {
+    if (await deps.computer.checkPerson('Approve a payment').catch(() => false)) return;
+    throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, `${deps.computer.deviceCheck} didn’t recognize you. Use your PIN`);
+  }
+  const tried = await deps.lock.tryPin(String(p.pin ?? ''));
+  if (tried.ok) return;
+  if (tried.reason === 'wait') throw new ProtocolError(ErrorCodes.CONFLICT, `Too many tries. Wait ${Math.ceil(tried.waitMs / 1000)} seconds. Nothing was paid`);
+  throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, 'That PIN isn’t right. Nothing was paid');
 }
 
 export const handlers: HandlerMap = {
@@ -1539,11 +1556,16 @@ export const handlers: HandlerMap = {
   'run.undoPlan': (p, deps) => deps.orchestrator.undoPlan(p.runId),
 
   'run.undo': async (p, deps) => {
-    const result = await deps.orchestrator.undoRun(p.runId);
+    const result = await deps.orchestrator.undoRun(p.runId, {
+      only: p.paths,
+      toss: (path) => new Trash(join(deps.config.dataDir, 'trash')).put(path),
+    });
     // Help make Lobstack cheaper: a run it shared, or will, now says "undone".
     deps.nexShare?.undone(p.runId);
     return result;
   },
+
+  'run.redo': (p, deps) => deps.orchestrator.redoRun(p.runId),
 
   'run.resumeFromStep': async (p, deps) =>
     deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction, callerName(deps)),
@@ -1555,6 +1577,7 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
+    if (p.decision !== 'deny') await payerIsHere(p, deps);
     /* The answer -- a yes, a no, a reason -- is recorded as feedback in `decideApproval` itself, so the phone's answers count too. */
     await deps.orchestrator.decideApproval(
       p.approvalId,
@@ -1563,6 +1586,7 @@ export const handlers: HandlerMap = {
       deps.caller,
       undefined,
       p.choice === 'turn_on' ? 'turn_on' : null,
+      p.edited && typeof p.edited === 'object' ? { ...(p.edited.subject !== undefined ? { subject: p.edited.subject } : {}), ...(p.edited.body !== undefined ? { body: p.edited.body } : {}) } : null,
     );
     return { ok: true };
   },

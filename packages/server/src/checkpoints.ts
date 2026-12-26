@@ -62,6 +62,8 @@ const AUTHOR = {
 interface RunMeta {
   worktree: string;
   head: string | null;
+  /** On the "undone" snapshot: how many files were put back. */
+  back?: number;
 }
 
 const refSafe = (runId: string): string => runId.replace(/[^A-Za-z0-9_-]/g, '_');
@@ -136,7 +138,8 @@ export class Checkpoints {
     const none: UndoPlan = { state: 'none', files: [], changedSince: [], committed: false };
     if (!existsSync(join(this.store, 'HEAD')) || !(await this.init())) return none;
     if (await this.exists(this.ref(runId, 'undone'))) {
-      return { ...none, state: 'undone' };
+      const back = (await this.metaOf(this.ref(runId, 'undone')))?.back;
+      return { ...none, state: 'undone', ...(back !== undefined ? { back } : {}) };
     }
     if (!(await this.exists(this.ref(runId, 'after')))) return none;
     const meta = await this.meta(runId);
@@ -148,17 +151,23 @@ export class Checkpoints {
     return { state: 'available', files, changedSince, committed: !!afterHead && afterHead !== meta.head };
   }
 
-  /** Put the run's files back. Files changed since it ended are left and returned as `skipped`. */
-  async undo(runId: string): Promise<UndoResult> {
+  /**
+   * Put the run's files back. Files changed since it ended are left and
+   * returned as `skipped`, unless the person named them in `only`. A file the
+   * run made goes to the Trash when `toss` is given.
+   */
+  async undo(runId: string, { only, toss }: { only?: readonly string[] | undefined; toss?: ((path: string) => Promise<unknown>) | undefined } = {}): Promise<UndoResult> {
     const plan = await this.plan(runId);
     if (plan.state !== 'available') throw new Error(plan.state === 'undone' ? 'These changes were already undone.' : 'There is nothing to undo for this run.');
     const meta = (await this.meta(runId))!;
     return this.withLock(meta.worktree, async () => {
-      // Undo is undoable: what it is about to overwrite is kept first.
-      const now = await this.snapshot(meta.worktree, JSON.stringify({ ...meta, undo: runId }));
-      if (!now) throw new Error('Could not save the current files before undoing, so nothing was changed.');
+      const wanted = only ? new Set(only) : null;
       const skip = new Set(plan.changedSince);
-      const todo = plan.files.filter((f) => !skip.has(f.path));
+      const todo = plan.files.filter((f) => (wanted ? wanted.has(f.path) : !skip.has(f.path)));
+      if (wanted && todo.length === 0) throw new Error('Pick something to put back.');
+      // Undo is undoable: what it is about to overwrite is kept first.
+      const now = await this.snapshot(meta.worktree, JSON.stringify({ ...meta, undo: runId, back: todo.length }));
+      if (!now) throw new Error('Could not save the current files before undoing, so nothing was changed.');
       const back = todo.filter((f) => f.change !== 'added').map((f) => f.path);
       for (let i = 0; i < back.length; i += 200) {
         const r = await this.g(['--work-tree', meta.worktree, 'checkout', this.ref(runId, 'before'), '--', ...back.slice(i, i + 200)], meta.worktree);
@@ -170,13 +179,38 @@ export class Checkpoints {
         const rel = relative(root, abs);
         if (rel === '' || rel.startsWith('..') || rel.split(sep)[0] === '.git') continue;
         try {
-          if (lstatSync(abs).isFile() || lstatSync(abs).isSymbolicLink()) rmSync(abs);
+          if (!lstatSync(abs).isFile() && !lstatSync(abs).isSymbolicLink()) continue;
         } catch {
-          /* already gone */
+          continue; // already gone
         }
+        if (toss) await toss(abs);
+        else rmSync(abs);
       }
       await this.g(['update-ref', this.ref(runId, 'undone'), now]);
-      return { restored: todo.map((f) => f.path), skipped: plan.changedSince };
+      return { restored: todo.map((f) => f.path), skipped: wanted ? [] : plan.changedSince };
+    });
+  }
+
+  /** Take an undo back: the run's own files as they were just before it. */
+  async redo(runId: string): Promise<number> {
+    await this.init();
+    const meta = await this.metaOf(this.ref(runId, 'undone'));
+    if (!meta || !existsSync(meta.worktree)) throw new Error('There is nothing to take back here.');
+    return this.withLock(meta.worktree, async () => {
+      const add = await this.g(['--work-tree', meta.worktree, 'add', '--all', '.'], meta.worktree, SNAPSHOT_TIMEOUT_MS);
+      const tree = this.ok(add) ? await this.g(['write-tree'], meta.worktree) : add;
+      if (!this.ok(tree)) throw new Error('Could not read the files, so nothing was changed.');
+      const own = new Set((await this.changes(runId)).map((f) => f.path));
+      const went = (await this.diff(tree.stdout.trim(), this.ref(runId, 'undone'))).filter((f) => own.has(f.path));
+      const back = went.filter((f) => f.change !== 'deleted').map((f) => f.path);
+      for (let i = 0; i < back.length; i += 200) {
+        const r = await this.g(['--work-tree', meta.worktree, 'checkout', this.ref(runId, 'undone'), '--', ...back.slice(i, i + 200)], meta.worktree);
+        if (!this.ok(r)) throw new Error(`Could not put the files back: ${r.stderr.trim().split('\n')[0] ?? 'git refused'}`);
+      }
+      const root = realpathSync(meta.worktree);
+      for (const f of went.filter((x) => x.change === 'deleted')) rmSync(join(root, ...f.path.split('/')), { force: true });
+      await this.g(['update-ref', '-d', this.ref(runId, 'undone')]);
+      return went.length;
     });
   }
 
@@ -280,7 +314,7 @@ export class Checkpoints {
     if (!this.ok(r)) return null;
     try {
       const v = JSON.parse(r.stdout.trim()) as Partial<RunMeta>;
-      return typeof v.worktree === 'string' ? { worktree: v.worktree, head: typeof v.head === 'string' ? v.head : null } : null;
+      return typeof v.worktree === 'string' ? { worktree: v.worktree, head: typeof v.head === 'string' ? v.head : null, ...(typeof v.back === 'number' ? { back: v.back } : {}) } : null;
     } catch {
       return null;
     }
@@ -291,8 +325,12 @@ export class Checkpoints {
   }
 
   /** What the run changed: its "before" against its "after". */
-  private async changes(runId: string): Promise<UndoPlan['files']> {
-    const r = await this.g(['diff-tree', '-r', '--no-renames', '--name-status', '-z', this.ref(runId, 'before'), this.ref(runId, 'after')]);
+  private changes(runId: string): Promise<UndoPlan['files']> {
+    return this.diff(this.ref(runId, 'before'), this.ref(runId, 'after'));
+  }
+
+  private async diff(from: string, to: string): Promise<UndoPlan['files']> {
+    const r = await this.g(['diff-tree', '-r', '--no-renames', '--name-status', '-z', from, to]);
     if (!this.ok(r)) return [];
     const parts = r.stdout.split('\0').filter(Boolean);
     const out: UndoPlan['files'] = [];

@@ -15,6 +15,7 @@ import {
   type MethodResults,
 } from '@harness/core';
 import { CantDo, type ComputerDriver } from './computer/index.js';
+import type { MachineWatch } from './computer/load.js';
 import type { ScreenLock } from './lock.js';
 import type { RpcDeps } from './rpc.js';
 
@@ -32,6 +33,11 @@ function computer(deps: RpcDeps): ComputerDriver {
   owner(deps);
   if (!deps.computer) throw no(ErrorCodes.CONFLICT, 'LobstackOS can’t control this computer.');
   return deps.computer;
+}
+function watch(deps: RpcDeps): MachineWatch {
+  owner(deps);
+  if (!deps.machineWatch) throw no(ErrorCodes.CONFLICT, 'LobstackOS can’t see what this computer is running.');
+  return deps.machineWatch;
 }
 function lockOf(deps: RpcDeps): ScreenLock {
   owner(deps);
@@ -111,6 +117,13 @@ export const computerHandlers: { [M in Methods]: Handler<M> } = {
     await plainly(computer(deps).openSettings(p.page));
     return { ok: true };
   },
+
+  'machine.load': async (_p, deps) => plainly(watch(deps).load()),
+  'machine.end': async (p, deps) => {
+    await plainly(watch(deps).end(String(p.name ?? '')));
+    return { ok: true };
+  },
+  'machine.storage': async (_p, deps) => plainly(watch(deps).storage()),
 
   'lock.state': async (_p, deps) => seen(deps, lockOf(deps)),
   'lock.lock': async (_p, deps) => {

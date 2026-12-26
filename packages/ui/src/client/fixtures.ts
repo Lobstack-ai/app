@@ -1,4 +1,5 @@
 import { demoModels } from './fixtures/models.js';
+import { undoFixture } from './fixtures/undo.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
@@ -2064,6 +2065,26 @@ const stepSeeds: StepSeed[] = [
   },
   {
     runId: 'run_1',
+    kind: 'tool',
+    summary: 'Write the notes down',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 40,
+    agoMs: 48 * MIN + 2_000,
+    tool: {
+      server: 'builtin',
+      tool: 'write_file',
+      readOnly: false,
+      ok: true,
+      args: { path: 'docs/fastify-5.md' },
+      result: { ok: true },
+    },
+  },
+  {
+    runId: 'run_1',
     kind: 'message',
     summary: 'Write up the three things that touch us',
     model: 'claude-sonnet-5',
@@ -3725,9 +3746,11 @@ export class FixtureTransport implements Transport {
         case 'run.interrupt':
           return this.#interrupt(String(p['runId']));
         case 'run.undoPlan':
-          return { state: 'none', files: [], changedSince: [], committed: false };
+          return undoFixture.plan(String(p['runId']));
         case 'run.undo':
-          throw new Error('There is nothing to undo for this run.');
+          return undoFixture.undo(String(p['runId']), p['paths'] as string[] | undefined);
+        case 'run.redo':
+          return undoFixture.redo(String(p['runId']));
         case 'run.resumeFromStep':
           return this.#resume(String(p['runId']));
         case 'approval.list':
@@ -4413,6 +4436,9 @@ export class FixtureTransport implements Transport {
         case 'machine.set':
         case 'machine.power':
         case 'machine.openSettings':
+        case 'machine.load':
+        case 'machine.end':
+        case 'machine.storage':
         case 'lock.state':
         case 'lock.lock':
         case 'lock.unlock':
