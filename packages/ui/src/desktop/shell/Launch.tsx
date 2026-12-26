@@ -42,7 +42,7 @@ function useDrop(shut: () => void): (key: ItemKey, from: 'dock' | 'start') => (t
   };
 }
 
-export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgent }: { desk: Desk; start: boolean; overview: boolean; onStart: () => void; onOverview: () => void; onApp: (app: AppId) => void; onAgent: (id: string) => void }): JSX.Element {
+export function Dock({ desk, start, overview, onStart, onOverview, onApp, onSpace, onAgent }: { onSpace: (id: string) => void; desk: Desk; start: boolean; overview: boolean; onStart: () => void; onOverview: () => void; onApp: (app: AppId) => void; onAgent: (id: string) => void }): JSX.Element {
   const state = useAppState();
   const here = useHere();
   const agents = state.bots.filter((b) => !b.archived && worksHere(here, b.id)).slice(0, DOCK_AGENTS);
@@ -132,7 +132,7 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgen
           </>
         ) : null}
       </nav>
-      <DockPreview desk={desk} look={look} onApp={onApp} />
+      <DockPreview onSpace={onSpace} desk={desk} look={look} onApp={onApp} />
       {menu.sheets}
       <Ghost />
     </>

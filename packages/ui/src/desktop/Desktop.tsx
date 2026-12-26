@@ -502,6 +502,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           onOverview={toggleOverview}
           onStart={toggleStart}
           onApp={pressApp}
+          onSpace={goSpace}
           onAgent={(id) => {
             setStart(false);
             setOverview(false);

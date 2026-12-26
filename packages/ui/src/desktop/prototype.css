@@ -2914,6 +2914,7 @@
 :where(.lobos) .p-ws-tg .p-chipsel, :where(.lobos) .p-ws-tg .p-dd { margin: 0px; flex: 0 0 auto; }
 :where(.lobos) .p-ws-cl { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 :where(.lobos) .p-ws-tag { flex: 0 1 auto; min-width: 0px; height: 20px; line-height: 20px; padding: 0px 7px; border-radius: 6px; background: var(--chip); font-size: 12px; color: var(--t2); }
+:where(.lobos) .p-ws-also { display: flex; align-items: center; gap: 8px; padding: 6px 10px 4px; font-size: 12px; }
 @media (max-width: 560px) {
 :where(.lobos) .p-ws-2 { grid-template-columns: 1fr; }
 }

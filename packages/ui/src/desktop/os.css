@@ -186,8 +186,7 @@
   opacity: 0.45;
 }
 
-.lobos .p-btn:disabled,
-.lobos .p-mitem2:disabled {
+.lobos .p-btn:disabled {
   opacity: 0.45;
   cursor: default;
 }
