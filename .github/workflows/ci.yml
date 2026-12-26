@@ -143,10 +143,13 @@ jobs:
       - name: No git says "install Git", never "Not found"
         run: pnpm --filter @harness/server exec vitest run src/gitMissing.test.ts
 
+      # Two steps, not two lines: PowerShell reports only the last line's
+      # result, which hid a failure in the first.
       - name: A connector that dies says why
-        run: |
-          pnpm --filter @harness/runtime exec vitest run src/mcp.test.ts src/startFailure.test.ts
-          pnpm --filter @harness/server exec vitest run src/connectors/startup.test.ts
+        run: pnpm --filter @harness/runtime exec vitest run src/mcp.test.ts src/startFailure.test.ts
+
+      - name: A connector that dies says why, in the daemon
+        run: pnpm --filter @harness/server exec vitest run src/connectors/startup.test.ts
 
       # The local model server (llama/), with a fake server binary: it starts,
       # is stopped and waited for, restarts after a crash, and a server a

@@ -17,7 +17,8 @@
     "./live": "./src/live.ts",
     "./human-check": "./src/humanCheck.ts",
     "./login-site": "./src/loginSite.ts",
-    "./checkout": "./src/checkout.ts"
+    "./checkout": "./src/checkout.ts",
+    "./person": { "types": "./src/person.api.ts", "default": "./src/person.ts" }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -92,6 +92,8 @@ import {
   hardAskOf,
   parseLocalFileTarget,
   countsAsFirstAnswer,
+  astacProgram,
+  botRuntime,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -103,6 +105,10 @@ import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { captureMedia, captureMemory, type CaptureMemory } from './mediaCapture.js';
 import type { DownloadOptions } from './media.js';
 import { ensureScratch } from './scratch.js';
+import { personTimeZone } from './routines.js';
+import { carryOnRuns, originOf } from './astacRuns.js';
+import { astacDir, buildAstacTools } from './astacTools.js';
+import { buildWebSendTool } from './astacWeb.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
 import { movesMoney, publishesPublicly } from './connectors/catalog.js';
@@ -304,6 +310,8 @@ interface ActiveRun {
   askChoices: string[];
   /** Whether a human is expected to be watching. Drives unattended denial. */
   unattended: boolean;
+  /** `StartRunInput.happened`. */
+  happened: string | null;
   /** This run's approval policy when it is not the bot's own: a workflow step's. See `StartRunInput.approvalPolicy`. */
   approvalPolicy: ApprovalPolicy | null;
   /** Who set this going, copied onto every approval this run asks for. */
@@ -404,6 +412,8 @@ export interface StartRunInput {
   initiator?: Initiator;
   /** No human is watching: a scheduled routine, or a handoff at 3am. */
   unattended?: boolean;
+  /** What happened, when an event started an Astac program: what its `main` takes. */
+  happened?: string | null;
   /** Restrict this run to a subset of tools (routines carry an allowlist). */
   toolAllowlist?: string[];
   /**
@@ -890,6 +900,7 @@ export class Orchestrator {
       askedHuman: null,
       askChoices: [],
       unattended: input.unattended ?? false,
+      happened: input.happened ?? null,
       approvalPolicy: input.approvalPolicy ?? null,
       initiator: input.initiator ?? 'person',
       handoffDepth: input.handoffDepth ?? 0,
@@ -1513,6 +1524,14 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Astac runs the last closing cut short, carried on (astacRuns.ts). Called
+   * once the workspace is up and its schedules are starting.
+   */
+  async carryOn(now = new Date()): Promise<Id[]> {
+    return carryOnRuns({ store: this.store, bus: this.bus, dir: astacDir(this.opts.attachmentDir ?? this.opts.workDir), start: (input) => this.startRun(input), now });
+  }
+
   /* ================================================================ */
   /* Execution                                                         */
   /* ================================================================ */
@@ -1563,7 +1582,8 @@ export class Orchestrator {
     const recalled = this.withRecall(active.dryRun ? withDryRunNote(instruction) : instruction, thread, bot, active, input, live);
     const back = toolsBackNote(this.toolsBackFor(thread, bot, live));
     const prompt = back ? `${recalled}\n\n${back}` : recalled;
-    const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
+    /* A program reads the message itself, not the notes put around it for a model. */
+    const { images, prompt: withAttachments } = !active.engine && astacProgram(botRuntime(bot)) ? { images: [], prompt: input.prompt } : this.attachmentsFor(active, input, prompt);
     try {
       /* The thinking dial and the agent's routing limits, once for the whole run (modelRouting.ts). */
       const turn = active.engine ? undefined : await this.turnOptions(bot, active.effort);
@@ -2272,6 +2292,7 @@ export class Orchestrator {
       /* Which bot is about to browse. A browser connector derives its profile
          directory from this, so two bots never share a cookie jar. */
       profileScope: { botId: bot.id },
+      ...(astacProgram(botRuntime(bot)) ? { program: true } : {}),
     });
     /*
      * Web access is not a connector any more: every bot can search, read and
@@ -2715,6 +2736,11 @@ export class Orchestrator {
       }
     }
 
+    /* Agents written in Astac: the language, the checker, and installing one (astacTools.ts). */
+    const programs = astacDir(this.opts.attachmentDir ?? this.opts.workDir);
+    localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors }));
+    if (astacProgram(botRuntime(bot))) localTools.push(buildWebSendTool());
+
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
     const allowed = toolAllowlist?.length ? localTools.filter((t) => allowedUnder(toolAllowlist, t.name)) : localTools;
     const restriction = toolAllowlist?.length
@@ -2778,6 +2804,7 @@ export class Orchestrator {
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,
+      ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light, origin: () => originOf(this.store.runs.require(current().runId), current(), toolAllowlist), happened: () => current().happened, closing: () => this.stopping } } : {}),
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
       // The run each model call belongs to; only the Gateway engine sends it (runFinish.ts).
@@ -3548,11 +3575,11 @@ export class Orchestrator {
       return this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
     }
     /* A workflow step may ask more (or less) than the bot usually does, for its own run only. */
-    const outcome = applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
+    const again = (unattended: boolean): PolicyOutcome => applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
       rules: bot.approvalRules ?? null,
       toolsOff: bot.toolsOff ?? null,
       serverLabel,
-      unattended: active.unattended,
+      unattended,
       // Money connectors (PayPal, Stripe, Coinbase), and every outside agent's MCP call: every change asks, every time.
       movesMoney: mayMoveMoney(ask),
       // Publishing connectors (Typefully, Buffer, Webflow): the same rule, for the same reason.
@@ -3565,6 +3592,7 @@ export class Orchestrator {
         ? { login: this.opts.logins?.policy(loginIdFromTarget(ask.target), { botId: bot.id, startedBy: active.startedBy, unattended: active.unattended }) ?? null }
         : {}),
     });
+    const outcome = again(active.unattended);
     /*
      * TWO CALLS NOTHING MAY WAVE THROUGH (security review, 2026-10-27).
      *
@@ -3575,7 +3603,22 @@ export class Orchestrator {
      * Either can still be refused by a rule, or by nobody watching.
      */
     if (outcome.action === 'auto_approve' && this.mustAsk(bot.id, active, ask)) return { action: 'ask' };
-    return outcome;
+    return astacProgram(botRuntime(bot)) ? this.programPolicy(outcome, active, ask, again) : outcome;
+  }
+
+  /**
+   * An Astac program asks because it was written to, and its install card said
+   * so: "Asks first, every time". So a change in a connected app is always a
+   * card, and with nobody watching the card waits in Approvals with the run
+   * behind it (a program keeps its place, even if the app closes) where any
+   * other agent would be refused. Nothing here can turn a card into a yes.
+   * A rule that says no, a tool that is off, and installing stay refused.
+   */
+  private programPolicy(outcome: PolicyOutcome, active: ActiveRun, ask: PermissionAsk, again: (unattended: boolean) => PolicyOutcome): PolicyOutcome {
+    if (outcome.action === 'auto_approve' && ask.kind === 'mcp' && !ask.readOnly) return { action: 'ask' };
+    if (outcome.action !== 'auto_deny' || !active.unattended || !['mcp', 'write'].includes(ask.kind)) return outcome;
+    const there = again(false);
+    return there.action === 'auto_deny' ? outcome : { action: 'ask' };
   }
 
   /**

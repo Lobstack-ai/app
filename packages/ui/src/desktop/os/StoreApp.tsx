@@ -1,5 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { BOT_TEMPLATES, CATALOG_GROUPS, templateAvatar, type BotTemplate, type Id } from '@harness/core';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { BOT_TEMPLATES, CATALOG_GROUPS, templateAvatar, type BotTemplate, type Id, type SkillUpdate, type StoreListing } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { appGroup, appItems, isAdded, searchItems, skillItems, type AppsFilter, type AppsItem } from '../../lib/appsCatalog.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -8,13 +8,19 @@ import { PageView, Sheet, SkillAddedBar, useAppsLists } from '../../views/apps/A
 import type { Glyph } from '../glyphs.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Cap, Link, Nav, Nothing, Older, Side } from '../parts.js';
+import { RateIt, Rated, useRatings } from './store/Ratings.js';
+import { Updates } from './store/Updates.js';
 
 /** Store: everything new comes from here. */
 
 const SPARK = 'M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6z';
 const PERSON = 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21a8 8 0 0 1 16 0';
 
-type Shelf = 'discover' | 'agents' | 'apps' | 'skills' | 'installed';
+type Shelf = 'discover' | 'agents' | 'apps' | 'skills' | 'installed' | 'updates';
+const REFRESH = 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5';
+
+/** What lobstack.ai calls it. */
+export const listingOf = (x: Pick<AppsItem, 'type' | 'key'>): StoreListing => `${x.type}:${x.key}`;
 
 const chipOf = (filter: AppsFilter): string => (filter.startsWith('group:') ? filter.slice(6) : 'all');
 
@@ -32,6 +38,13 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
   const apps = useMemo(() => appItems(state.catalog, state.connectors).sort((a, b) => Number(a.soon) - Number(b.soon)), [state.catalog, state.connectors]);
   const skills = useMemo(() => skillItems(library ?? [], state.skills), [library, state.skills]);
   const installed = useMemo<AppsItem[]>(() => [...apps.filter(isAdded), ...skills.filter(isAdded)], [apps, skills]);
+  const [updates, setUpdates] = useState<SkillUpdate[]>([]);
+  const readUpdates = useCallback(
+    () => actions.transport.request('skill.updates', {}).then((r) => setUpdates(r.updates), () => undefined),
+    [actions],
+  );
+  useEffect(() => void readUpdates(), [readUpdates, state.skills]);
+  useRatings();
   const q = query.trim();
 
   const go = (to: Shelf): void => {
@@ -72,6 +85,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
             <b className={p('clip')}>{t.name}</b>
             <small className={p('muted clip')}>{t.blurb}</small>
             <small className={p('st-meta clip')}>
+              <Rated listing={`agent:${t.id}`} />
               <span className={p('muted clip')}>Agent · Made by Lobstack</span>
             </small>
           </span>
@@ -99,12 +113,19 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
   );
   const ledger = BOT_TEMPLATES.find((t) => t.id === 'ledger')!;
 
+  /* The installed thing whose page is open: only what you have can be rated. A skill you wrote is yours, not a listing. */
+  const page = open.page;
+  const onPage = installed.find((x) => (x.type === 'app' ? page?.kind === 'app' && x.connectorId === page.connectorId : page?.kind === 'skill' && x.skillId === page.skillId && x.category !== 'yours'));
+
   const body = ((): JSX.Element => {
     if (open.page) {
       return (
-        <Older className="ax os-axpage">
-          <PageView page={open.page} />
-        </Older>
+        <>
+          <Older className="ax os-axpage">
+            <PageView page={open.page} />
+          </Older>
+          {onPage ? <RateIt listing={listingOf(onPage)} name={onPage.name} /> : null}
+        </>
       );
     }
     if (q) {
@@ -144,6 +165,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
         </>
       );
     }
+    if (shelf === 'updates') return <Updates updates={updates} onDone={readUpdates} />;
     if (shelf === 'installed') {
       return (
         <>
@@ -266,6 +288,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
           { i: 'check' },
           installed.length > 0 ? <small className={p('muted num')}>{installed.length}</small> : null,
         )}
+        {row('updates', 'Updates', { d: REFRESH }, updates.length > 0 ? <span className={p('st-badge num')}>{updates.length}</span> : null)}
         <Nav
           i="plus"
           on={open.page?.kind === 'paste'}
@@ -347,6 +370,7 @@ function Card({ item, onAdded }: { item: AppsItem; onAdded: (s: { skillId: Id; n
           {line}
         </small>
         <small className={p('st-meta clip')}>
+          <Rated listing={listingOf(item)} />
           <span className={p('muted clip')}>{kind}</span>
         </small>
       </span>

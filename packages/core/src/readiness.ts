@@ -12,6 +12,7 @@
  * that needed a round trip would be one more thing that can be stale.
  */
 import { botRuntime, runtimeName } from './agentRuntime.js';
+import { astacProgram } from './astacAgent.js';
 import type { BotPresence, Bot, Connector, Repo } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 
@@ -84,7 +85,9 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
   // which is not evidence the choice is wrong.
   const runtime = botRuntime(bot);
   const primary = (runtime ?? bot.modelPolicy.primary).trim();
-  if (runtime) {
+  if (astacProgram(runtime)) {
+    items.push(item('model', 'ok', 'Runtime', 'Astac', null, null));
+  } else if (runtime) {
     // Another agent program runs it, with its own model setting: say which, not a model.
     const m = models.find((x) => x.id === runtime);
     items.push(

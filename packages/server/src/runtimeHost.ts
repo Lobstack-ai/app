@@ -85,9 +85,9 @@ export class RuntimeHost implements AgentRuntime {
    */
   webSearch: { url: string; apiKey: string } | null = null;
 
-  constructor(initial: AgentRuntime, routes: readonly EngineRoute[] = []) {
+  constructor(initial: AgentRuntime, routes: readonly EngineRoute[] = [], hereOnly?: () => boolean) {
     this.current = initial;
-    this.router = new MultiplexRuntime(() => this.current, routes);
+    this.router = new MultiplexRuntime(() => this.current, routes, hereOnly);
   }
 
   /** The engine actually in force right now. Read per call, never cached. */

@@ -10,6 +10,7 @@
  * Written before any SDK import, deliberately.
  */
 
+import type { AstacPlace } from './astacAgent.js';
 import type { ApprovalKind, BaselineReason, Id } from './domain.js';
 import type { CallRoute, RouteInfo } from './modelRouting.js';
 
@@ -53,6 +54,12 @@ export interface McpServerSpec {
    * leaves them to the approval gate, which refuses them too.
    */
   excludeTools?: string[];
+  /**
+   * Tools reviewed by us that only read, though their server doesn't say so.
+   * Set only for a run of an Astac program, whose reads are fixed when a
+   * person installs it. For every other agent a tool that doesn't say still asks.
+   */
+  reads?: readonly string[];
   /**
    * How long to wait for this server to start, when it should differ from the
    * caller's default. The first start of an `npx` connector downloads it, which
@@ -175,6 +182,8 @@ export interface StartSessionSpec {
   localTools: LocalToolSpec[];
   /** Absolute path the agent may treat as its working directory. */
   workingDirectory?: string;
+  /** Set for an agent written in Astac: where its program and notes are (astacAgent.ts). */
+  astac?: AstacPlace;
   /**
    * The Gateway client tag for the model call about to be made, or null.
    *

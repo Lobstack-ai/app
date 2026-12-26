@@ -380,6 +380,8 @@ export interface ToolCallRepo {
     /** `simulated`: a dry run's call that was not made. See `ToolCall.simulated`. */
     input: { ok: boolean; result: unknown; injection?: ToolCall['injection']; simulated?: boolean },
   ): ToolCall;
+  /** Calls to anything but the app's own tool server, newest first (an engine's own tools are `builtin`), with the agent that made each. Dry runs are left out: nothing was called. */
+  outsideSince(sinceIso: string): { botId: Id; runId: Id; server: string; tool: string; argsJson: string; at: string }[];
   /** Distinct `server/tool` pairs a run actually used. Feeds routine allowlists. */
   toolNamesForThread(threadId: Id): string[];
 }
@@ -1085,6 +1087,8 @@ export interface UsageRepo {
     sideByBot: Map<Id, number>;
     bySource: SpendSummary['bySource'];
   };
+  /** Requests that went to a model somewhere else, a row per run and model. For the Privacy Report. */
+  elsewhereSince(sinceIso: string): { botId: Id | null; runId: Id | null; model: string; requests: number; tokensIn: number; at: string }[];
   /** What side calls of one kind cost for one bot since an instant, in USD. The daily learning budget. */
   sideCostSince(
     botId: Id,
@@ -1147,6 +1151,8 @@ export interface ComputerActionRepo {
   }): ComputerAction;
   /** Newest first. */
   list(filter?: { runId?: Id; limit?: number }): ComputerAction[];
+  /** How many looks and touches went ahead since an instant. */
+  countSince(sinceIso: string): number;
 }
 
 export interface FeedbackRepo {

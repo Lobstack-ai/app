@@ -141,6 +141,8 @@ export interface WorkspaceManagerOptions {
   /** The integrated terminal, one for the whole daemon; bots' commands stream into it. See terminal.ts. */
   terminal?: TerminalHub | null;
   /** This computer's desktop driver (E8.2), shared by every workspace. Null where there is none. */
+  /** The person's switch over every agent's payments. */
+  paymentsFrozen?: () => boolean;
   desktopDriver?: DesktopDriver | null;
   /**
    * What else the switcher should say about a workspace: whether it is shared
@@ -445,7 +447,13 @@ export class WorkspaceManager {
    */
   startSchedulers(): void {
     this.schedulersRunning = true;
-    for (const handle of this.handles.values()) handle.scheduler.start();
+    for (const handle of this.handles.values()) this.startSchedule(handle);
+  }
+
+  /** Its schedules, and the Astac runs that closing the app cut short. */
+  private startSchedule(handle: WorkspaceHandle): void {
+    handle.scheduler.start();
+    void handle.orchestrator.carryOn().catch((err: unknown) => log().warn('workspaces', 'could not carry on the runs the last closing cut short', { err }));
   }
 
   /**
@@ -597,7 +605,7 @@ export class WorkspaceManager {
       interrupt: (runId) => orchestrator.interrupt(runId),
     });
     orchestrator.attachDesktop(desktop);
-    orchestrator.attachPayments(new PaymentService(store, this.opts.vault));
+    orchestrator.attachPayments(new PaymentService(store, this.opts.vault, {}, undefined, this.opts.paymentsFrozen));
     scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }
@@ -637,7 +645,7 @@ export class WorkspaceManager {
     };
     this.handles.set(id, handle);
 
-    if (this.schedulersRunning) scheduler.start();
+    if (this.schedulersRunning) this.startSchedule(handle);
 
     const detachers: Array<() => void> = [() => learning.stop(), () => improvements.stop(), () => review.stop(), () => autonomy.stop()];
     const fromHook = this.opts.onOpen?.(handle);

@@ -1988,6 +1988,7 @@ pub fn run() {
             chrome::chrome_kind,
             chrome::window_action,
             chrome::window_is_maximized,
+            chrome::window_is_fullscreen,
             chrome::quit_app,
             chrome::set_zoom,
             chrome::set_native_menu

@@ -34,21 +34,68 @@ pub fn chrome_kind() -> &'static str {
     }
 }
 
-/// Make the window frameless where the UI draws the title bar. Called from
+/// Make the window frameless where the UI draws the title bar, and open it
+/// over the whole screen. Called from
 /// `setup`, before the first frame anyone looks at for long.
 pub fn apply(app: &AppHandle) {
     #[cfg(target_os = "windows")]
     if let Some(window) = app.get_webview_window("main") {
         if let Err(err) = window.set_decorations(false) {
             eprintln!("[shell] could not remove the title bar: {err}");
-            return;
+        } else {
+            // Frameless windows lose the system shadow (and with it the visible
+            // edge on a light desktop) unless it is asked for back.
+            let _ = window.set_shadow(true);
         }
-        // Frameless windows lose the system shadow (and with it the visible
-        // edge on a light desktop) unless it is asked for back.
-        let _ = window.set_shadow(true);
     }
-    #[cfg(not(target_os = "windows"))]
-    let _ = app;
+    open_full(app);
+}
+
+/// Where "leave full screen" is remembered, beside the workspace's own files.
+fn window_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    Some(crate::data_root()?.join(crate::data_dir_name(app)).join("window.json"))
+}
+
+/// Full screen unless the person left it that way last time. Anything that
+/// cannot be read counts as never having chosen.
+fn opens_full(saved: Option<&str>) -> bool {
+    saved
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| v.get("fullScreen")?.as_bool())
+        .unwrap_or(true)
+}
+
+/// LobstackOS opens over the whole screen, before its first frame, so the
+/// setup, the lock screen and the desktop are all there from the start.
+fn open_full(app: &AppHandle) {
+    let saved = window_file(app).and_then(|p| std::fs::read_to_string(p).ok());
+    if !opens_full(saved.as_deref()) {
+        return;
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(err) = set_full(&window, true) {
+            eprintln!("[shell] could not open full screen: {err}");
+        }
+    }
+}
+
+fn set_full(window: &WebviewWindow, on: bool) -> tauri::Result<()> {
+    /*
+     * A frameless window that can be resized has an invisible strip along its
+     * edges to drag (tauri-runtime-wry, undecorated_resizing.rs). It goes away
+     * when the window is maximised but not when it is full screen, where it
+     * would sit over the menu bar and swallow the presses at the very top.
+     */
+    #[cfg(target_os = "windows")]
+    if on {
+        window.set_resizable(false)?;
+    }
+    let done = window.set_fullscreen(on);
+    #[cfg(target_os = "windows")]
+    if !on || done.is_err() {
+        window.set_resizable(true)?;
+    }
+    done
 }
 
 /// The three window buttons the frameless window draws for itself.
@@ -60,6 +107,20 @@ pub fn window_action(window: WebviewWindow, action: String) -> Result<(), String
             let max = window.is_maximized().map_err(|e| e.to_string())?;
             if max { window.unmaximize() } else { window.maximize() }.map_err(|e| e.to_string())
         }
+        // LobstackOS over the whole screen, taskbar and all, and back.
+        "toggle_fullscreen" => {
+            let full = !window.is_fullscreen().map_err(|e| e.to_string())?;
+            set_full(&window, full).map_err(|e| e.to_string())?;
+            if let Some(path) = window_file(window.app_handle()) {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(err) = std::fs::write(&path, serde_json::json!({ "fullScreen": full }).to_string()) {
+                    eprintln!("[shell] could not remember full screen: {err}");
+                }
+            }
+            Ok(())
+        }
         // `close` raises CloseRequested, which `close_to_tray` turns into a
         // hide -- the same thing the system's own close button did.
         "close" => window.close().map_err(|e| e.to_string()),
@@ -70,6 +131,11 @@ pub fn window_action(window: WebviewWindow, action: String) -> Result<(), String
 #[tauri::command]
 pub fn window_is_maximized(window: WebviewWindow) -> bool {
     window.is_maximized().unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn window_is_fullscreen(window: WebviewWindow) -> bool {
+    window.is_fullscreen().unwrap_or(false)
 }
 
 /// Lobstack → Quit Lobstack. Closing only hides to the tray; this stops the
@@ -267,6 +333,15 @@ mod tests {
                 ("file.newBot".to_string(), "CmdOrCtrl+Shift+N".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn opens_full_screen_unless_it_was_left() {
+        assert!(opens_full(None));
+        assert!(opens_full(Some("not json")));
+        assert!(opens_full(Some("{}")));
+        assert!(opens_full(Some(r#"{"fullScreen":true}"#)));
+        assert!(!opens_full(Some(r#"{"fullScreen":false}"#)));
     }
 
     #[test]

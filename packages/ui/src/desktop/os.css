@@ -325,80 +325,6 @@ pre.os-look {
   margin-top: 8px;
 }
 
-/* Calendar: what an agent will do, at its hour. */
-.lobos .os-event {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: 26px;
-  padding: 0 6px;
-  overflow: hidden;
-  border-radius: var(--o-r-sm);
-  background: var(--win2);
-  box-shadow: inset 0 0 0 1px var(--line2);
-  font-size: var(--o-small);
-  text-align: left;
-}
-
-.lobos .os-event > .p-clip {
-  flex: 1;
-}
-
-.lobos .os-event:hover {
-  background: var(--bubble);
-}
-
-.os-now {
-  position: absolute;
-  z-index: 3;
-  height: 2px;
-  border-radius: var(--o-r-hair);
-  background: var(--blue);
-  pointer-events: none;
-}
-
-.os-month {
-  display: grid;
-  flex: 1;
-  grid-auto-rows: minmax(92px, 1fr);
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: 28px;
-  min-height: 0;
-  overflow: auto;
-}
-
-.os-month > small {
-  align-self: center;
-  padding-left: 10px;
-}
-
-.os-month > div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  padding: 6px;
-  border-top: 1px solid var(--line);
-  border-left: 1px solid var(--line);
-}
-
-.os-month > .is-today > span {
-  align-self: flex-start;
-  padding: 0 7px;
-  border-radius: var(--o-r-tile);
-  background: var(--pri);
-  color: var(--win);
-}
-
-.lobos .os-month .os-event {
-  position: static;
-  width: 100%;
-  height: 22px;
-}
-
 .os-glyph {
   display: grid;
   flex: none;
@@ -568,35 +494,601 @@ pre.os-look {
   margin-left: auto;
 }
 
-/* Lobstack Code. */
-.lobos .p-vsc .p-lmain > .codetab__main {
+/* Your own page, drawn by Chromium. It is as big as this box, so nothing here scrolls. */
+.os-webarea {
+  position: relative;
   display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
+  background: var(--win);
 }
 
-.os-tree .codetab__side {
-  width: auto;
+.os-webpage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--page-ground);
+}
+
+.os-webpage > canvas {
+  display: block;
+  visibility: hidden;
+}
+
+.os-webpage > canvas[data-drawn] {
+  visibility: visible;
+}
+
+.lobos .os-webkeys {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
   border: 0;
+  outline: 0;
+  resize: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.os-webarea:has(.os-webkeys:focus-visible) {
+  box-shadow: none;
+}
+
+/* The line along the top while a page opens. */
+.os-webload {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  transform-origin: left;
+  background: var(--blue);
+  animation: os-webload var(--page-load) cubic-bezier(0.1, 0.7, 0.1, 1) both;
+}
+
+@keyframes os-webload {
+  from {
+    transform: scaleX(0.02);
+  }
+
+  to {
+    transform: scaleX(0.92);
+  }
+}
+
+.os-webspin {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin: 1px;
+  border: 1.5px solid var(--line2);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: os-webspin var(--loop-spin) linear infinite;
+}
+
+@keyframes os-webspin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.os-webicon {
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+/* The words of a tab are its button; the design's rule for the little ones stops here. */
+.lobos .p-btab .os-webtab {
+  display: block;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  overflow: hidden;
   background: none;
+  color: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.os-tree .codetab__switch {
-  display: none;
+.lobos .p-btab .p-av,
+.lobos .p-btab > svg {
+  flex: 0 0 auto;
 }
 
-.os-branch {
-  display: inline-flex;
+.os-webbar {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 
-/* A quiet word in the bar, not a button on it. */
-.lobos .os-branch .p-dd {
+.lobos .os-webbar input {
+  min-width: 0;
+  outline: 0;
+  text-overflow: ellipsis;
+}
+
+.lobos .p-bbar:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+
+.lobos .p-bsite[data-safe='false'] {
+  color: var(--t3);
+}
+
+.lobos .os-webstar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 22px;
   height: 22px;
+  margin-right: -6px;
+  border-radius: var(--o-r-sm);
+  color: var(--t3);
+}
+
+.lobos .os-webstar:hover {
+  background: var(--sel);
+  color: var(--t1);
+}
+
+.lobos .os-webstar[aria-pressed='true'] {
+  color: var(--blue);
+}
+
+.lobos .os-webstar[aria-pressed='true'] path {
+  fill: currentColor;
+}
+
+.lobos .os-webzoom {
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--o-r-sm);
+  background: var(--btn);
+  color: var(--t2);
+  font-size: var(--t-sm);
+}
+
+.lobos .p-nt2-s {
+  min-width: 0;
+}
+
+.lobos .p-nt2-s small {
+  max-width: 100%;
+}
+
+/* What opens over a page: a list, suggestions, words to find. */
+.os-webhints,
+.os-weblist,
+.os-webfind {
+  position: absolute;
+  z-index: 6;
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--line2),
+    var(--shadow-md);
+}
+
+.os-webhints {
+  top: 38px;
+  right: 0;
+  left: 0;
+  padding: 6px;
+  border-radius: var(--o-r-group);
+}
+
+.os-webhints > button {
+  gap: 10px;
+}
+
+.os-webhints > button > span {
+  flex: 0 1 auto;
+}
+
+.os-webhints > button > small {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.os-webhints > [aria-selected='true'] {
+  background: var(--sel);
+}
+
+.os-weblist {
+  overflow: auto;
+  max-width: 100%;
+  padding: 6px;
+  border-radius: var(--o-r-group);
+}
+
+.os-weblist small {
+  display: block;
+  padding: 6px 10px 2px;
+  color: var(--t3);
+}
+
+.os-webfind {
+  top: 94px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: min(340px, calc(100% - 28px));
+  height: 40px;
+  padding: 0 6px 0 12px;
+  border-radius: var(--o-r-group);
+}
+
+.lobos .os-webfind input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--t1);
+  font: inherit;
+}
+
+.os-webfind .p-num {
+  padding-right: 4px;
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+
+.os-weblong {
+  overflow: auto;
+  max-height: min(380px, 50vh);
+}
+
+.os-webcode {
+  margin-top: 6px;
+  font-family: var(--mono);
+}
+
+.os-websays {
+  overflow: auto;
+  max-height: 240px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.os-webwarn {
+  color: var(--amber);
+}
+
+.os-webhist {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+  padding: 20px max(24px, calc(50% - 360px)) 40px;
+}
+
+.os-webhist section {
+  display: flex;
+  flex-direction: column;
+}
+
+.os-webhist section > small {
+  padding: 8px 0 4px;
+}
+
+.os-webvisit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--line);
+}
+
+.os-webvisit > small {
+  flex: 0 0 64px;
+}
+
+.lobos .os-webvisit > button:not(.p-btn) {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  color: var(--t1);
+  text-align: left;
+}
+
+.os-webvisit > button:hover > span {
+  text-decoration: underline;
+}
+
+.os-webvisit > button > small {
+  flex: 0 1 auto;
+}
+
+/* Lobstack Code. Monaco draws the file; everything round it is the design's. */
+.lobos .p-vsc {
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* Its suggestions and hints, over every window. */
+.os-monaco-over {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 9000;
+  width: 0;
+  height: 0;
+}
+
+/* Monaco stacks its own parts up to 15 high. They stay under the panels that open over it. */
+.os-monaco {
+  isolation: isolate;
+}
+
+.os-monaco,
+.os-diff {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--win);
+}
+
+.os-monaco > div {
+  flex: 1;
+}
+
+/* Monaco writes its own colors into its own rules; these are the design's shapes on its boxes. */
+.lobos .os-monaco .monaco-editor {
+  outline: 0;
+}
+
+.lobos .os-monaco .find-widget {
+  border-radius: 0 0 var(--o-r-group) var(--o-r-group);
+}
+
+.lobos .os-monaco :is(button, input, textarea) {
+  font-size: inherit;
+}
+
+.lobos .p-vsc .p-ltb button {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.lobos .p-vsc .p-vtabrow {
+  flex-wrap: nowrap;
+}
+
+.lobos .p-vsc .p-vtabrow > .p-ltbar {
+  flex: 1 1 0;
+  height: 100%;
+  border-bottom: 0;
+}
+
+.os-vsh {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+}
+
+.os-vsh > .p-vsh {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.lobos .os-vsh .p-vsa,
+.lobos .os-findrow .p-vsa {
+  opacity: 0.75;
+}
+
+.lobos .p-vsc .p-itr[data-ignored] {
+  opacity: 0.5;
+}
+
+/* As the design does for the marks on files, so they can be read on white. */
+[data-theme='light'] .lobos .p-vsc :is(.p-igit-M, .p-igit-U) {
+  filter: brightness(0.62) saturate(1.3);
+}
+
+.lobos .p-vsc [data-mark='!'] {
+  color: var(--err);
+}
+
+.lobos .os-namebox {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--o-r-sm) - 2px);
+  outline: 0;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--blue);
+  color: var(--t1);
+  font: inherit;
+}
+
+.os-find {
+  padding: 4px 0 12px;
+}
+
+.os-findrow {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 10px 0 4px;
+}
+
+.os-findrow > .p-vsa {
+  height: 30px;
+}
+
+.os-findrow > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.lobos .os-findrow .p-iq {
+  margin: 0 0 6px;
+  padding: 0 6px 0 10px;
+}
+
+.lobos .os-findrow input {
+  border: 0;
+  outline: 0;
+  background: none;
+  font-family: inherit;
+}
+
+.lobos .os-findrow .p-iq:focus-within {
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.lobos .os-qopt {
+  flex: 0 0 auto;
+  min-width: 22px;
+  height: 20px;
   padding: 0 4px;
+  border-radius: calc(var(--o-r-sm) - 2px);
+  color: var(--t3);
+  font: 500 var(--t-sm) / 20px var(--mono);
+}
+
+.lobos .os-qopt:hover:not(:disabled) {
+  background: var(--chip);
+  color: var(--t1);
+}
+
+.lobos .os-qopt[aria-pressed='true'] {
+  background: var(--sel);
+  color: var(--blue);
+}
+
+.os-hitfile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+
+.os-hitfile > .p-itr {
+  flex: 1;
+  min-width: 0;
+  padding-left: 10px;
+}
+
+.os-hitfile > .p-itr > .p-clip:not(small) {
+  flex: 0 1 auto;
+}
+
+.lobos .os-hitfile > .p-itr > small.p-clip {
+  flex: 1 1 0;
+}
+
+.lobos .os-hitfile:hover .p-gt-u {
+  opacity: 1;
+}
+
+.os-git {
+  padding-top: 4px;
+}
+
+.lobos .p-vsc .p-link {
+  font-size: var(--t-sm);
+}
+
+.os-stale {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--strip);
+}
+
+.os-stale > svg {
+  flex: 0 0 auto;
+  color: var(--amber);
+}
+
+.os-stale > .p-grow {
+  min-width: 220px;
+}
+
+.lobos .os-diff > .p-idh {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.lobos .p-iprob > svg {
+  flex: 0 0 auto;
+  color: var(--amber);
+}
+
+.lobos .p-iprob[data-bad] > svg {
+  color: var(--err);
+}
+
+.lobos .os-codeterm {
+  position: relative;
+  height: 100%;
+}
+
+.lobos .p-ibb:has(.os-codeterm:not([hidden])) {
+  overflow: hidden;
+}
+
+.lobos .p-vsc .p-vc-row .p-dd {
+  height: 24px;
+  padding: 0 6px;
   background: none;
   box-shadow: none;
-  color: inherit;
+  color: var(--t2);
   font-size: var(--t-sm);
+}
+
+.lobos .p-ia-send:disabled {
+  opacity: 0.35;
+}
+
+.os-said {
+  font-size: var(--o-btn);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.os-said > :first-child {
+  margin-top: 0;
+}
+
+.os-said > :last-child {
+  margin-bottom: 0;
+}
+
+.os-said pre {
+  overflow: auto;
+  max-height: 320px;
+  padding: 8px 10px;
+}
+
+.lobos .os-seechanges {
+  align-self: flex-start;
+}
+
+.lobos .p-vstat > .os-wide:not(button) {
+  padding: 0 8px;
 }
 
 /* ── A small window ── */
@@ -623,10 +1115,6 @@ pre.os-look {
     background: var(--dim) !important;
     box-shadow: none;
   }
-
-  .lobos .os-event > small {
-    display: none;
-  }
 }
 
 @container win (max-width: 880px) {
@@ -643,6 +1131,28 @@ pre.os-look {
   }
 }
 
+/* Chat stays reachable in a small window: it comes over the code instead of beside it. */
+@container win (max-width: 860px) {
+  .lobos .p-vsc .p-vb {
+    position: relative;
+  }
+
+  .lobos .p-vsc .p-vchat {
+    display: flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    width: min(320px, calc(100% - 48px));
+    box-shadow: var(--shadow-md);
+  }
+
+  .lobos .p-vstat .os-wide {
+    display: none;
+  }
+}
+
 @container win (max-width: 720px) {
   .os-mail-small {
     display: block;
@@ -655,4 +1165,242 @@ pre.os-look {
   width: 21px !important;
   height: 21px !important;
   border-radius: 0 !important;
+}
+
+/* The lock screen: over everything, whatever the app under it is showing. */
+.os-behind {
+  display: contents;
+}
+
+.os-locked {
+  position: fixed;
+  inset: 0;
+  /* Above every window, notice and dialog the app has. */
+  z-index: 2147483000;
+  background: var(--bg);
+}
+
+.os-locked .os-lk-av {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  font-size: 2rem;
+  background: var(--you);
+}
+
+.os-bare {
+  display: grid;
+  place-items: center;
+  color: inherit;
+}
+
+.os-slide {
+  width: min(260px, 50%);
+}
+
+.os-qr {
+  display: grid;
+  place-items: center;
+  margin: 4px 0;
+}
+
+.os-qr svg {
+  width: 168px;
+  height: 168px;
+  border-radius: var(--o-r-btn);
+}
+
+.os-facts {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0;
+}
+
+.os-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.os-facts > div > :last-child {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.os-rated {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.os-rate {
+  display: inline-flex;
+}
+
+.os-rate button {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+}
+
+button.p-prv-row {
+  width: 100%;
+  text-align: left;
+}
+
+.p-wl-addr.p-mono {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.p-prv-row .p-mono {
+  flex: none;
+  width: 68px;
+  white-space: nowrap;
+}
+
+/* Setup moves the keyboard to each new step; the step itself is not a control. */
+#oobe .p-ob-main:focus {
+  outline: none;
+}
+
+/* A box over a short window scrolls inside itself, with its buttons always in reach. */
+.lobos .p-st-sheet.p-wl-sh {
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.lobos .p-st-sheet.p-wl-sh > * {
+  flex-shrink: 0;
+}
+.lobos .p-st-sheet.p-wl-sh > .p-wl-ft {
+  position: sticky;
+  bottom: -24px;
+  margin-bottom: -24px;
+  padding: 12px 0 24px;
+  background: var(--panel);
+}
+
+/* The window's own buttons stay put while a long sidebar scrolls. */
+.lobos .p-win .p-side > .p-wcrow:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--side);
+  box-shadow: 0 -10px 0 var(--side);
+}
+
+/* Mail: an email that came as a web page keeps its own white page, like paper. */
+.os-mail-page {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  border: 0;
+  border-radius: var(--o-r-tile);
+}
+
+.os-mail-blocked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 8px;
+}
+
+.os-mail-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 14px 10px;
+}
+
+.lobos .os-mail-more {
+  display: block;
+  height: 14px;
+  margin-top: 8px;
+  padding: 0 8px;
+  border-radius: var(--o-r-hair);
+  background: var(--chip);
+  color: var(--t2);
+  line-height: 8px;
+}
+
+.lobos .p-mtext a {
+  color: var(--blue);
+  overflow-wrap: anywhere;
+}
+
+/* Mail in a small window: one page at a time, as the design does. */
+@container win (max-width: 720px) {
+  .lobos #win-mail .p-mlist[data-away] {
+    display: none !important;
+  }
+
+  .lobos #win-mail .p-mlist + .p-wfull[data-reading] {
+    display: flex !important;
+    margin-left: 6px !important;
+  }
+}
+
+/* Calendar: a calendar's row, with its menu there when it is wanted. */
+.os-cal-li {
+  display: flex;
+  align-items: center;
+}
+
+.lobos .os-cal-li > .p-cx-li {
+  flex: 1;
+  min-width: 0;
+}
+
+.lobos .os-cal-li > .p-cx-ib {
+  opacity: 0;
+}
+
+.lobos .os-cal-li:hover > .p-cx-ib,
+.lobos .os-cal-li > .p-cx-ib:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .lobos .os-cal-li > .p-cx-ib {
+    opacity: 1;
+  }
+}
+
+/* An agent's automation, where the person has an event of their own. */
+.lobos .os-cal-edge {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  height: 20px;
+  padding: 0;
+  border-radius: var(--o-r-tile);
+  background: var(--chip);
+  color: var(--t2);
+  place-items: center;
+}
+
+.lobos .os-cal-edge:hover {
+  background: var(--sel);
+}
+
+.os-swatches {
+  display: flex;
+  gap: 8px;
+}
+
+.lobos .os-swatches > button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  place-items: center;
+}
+
+.lobos .p-cxe-r3.os-two {
+  grid-template-columns: 1fr 1fr;
 }

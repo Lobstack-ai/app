@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { readdirSync, statSync, watch as fsWatch } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import {
+  astacProgram,
+  botRuntime,
   fillTemplate,
   globToRegExp,
   newId,
@@ -22,6 +24,7 @@ import {
   type WebConfig,
   type WebhookConfig,
 } from '@harness/core';
+import { astac } from '@harness/runtime';
 import type { InboxEventRow, Store } from '@harness/store';
 import type { EventBus } from '../bus.js';
 import { isFromSync } from '../bus.js';
@@ -166,6 +169,15 @@ interface FolderWatch {
   pending: Map<string, NodeJS.Timeout | null>;
 }
 
+/** Events a program's agent was too busy for, waiting for the next minute. Past this they are refused and say so. */
+const LATER_MAX = 500;
+/** New email looked at in one go. */
+const MAIL_PER_CHECK = 20;
+/** What a mail check remembers having seen. */
+const MAIL_REMEMBERED = 300;
+
+type FireOpts = { deliveryId: string; eventName: string; test?: boolean; dryRun?: boolean; receivedAt?: string };
+
 const ACTIVE: ReadonlySet<Run['status']> = new Set(['queued', 'running', 'awaiting_approval']);
 
 export class TriggerEngine {
@@ -181,6 +193,8 @@ export class TriggerEngine {
   private readonly noticed = new Map<string, number>();
   private handlingInbox: Promise<void> | null = null;
   private inboxAgain = false;
+  /** Events for Astac programs that came faster than the limit. Run in turn, a minute later. */
+  private later: Array<{ triggerId: Id; event: TriggerEventData; opts: FireOpts }> = [];
 
   constructor(private readonly deps: TriggerEngineDeps) {
     this.now = deps.now ?? (() => new Date());
@@ -215,6 +229,11 @@ export class TriggerEngine {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const id of [...this.watches.keys()]) this.unwatch(id);
+    /* Only in memory, so the log says what the closing cost. */
+    for (const x of this.later.splice(0)) {
+      const t = this.deps.store.triggers.get(x.triggerId);
+      if (t) this.record(t, 'rate', { ...x.opts, summary: x.event.summary, detail: 'The app closed before its turn came.' });
+    }
   }
 
   private onBus(event: string, data: unknown): void {
@@ -251,7 +270,7 @@ export class TriggerEngine {
     trigger: Trigger,
     event: TriggerEventData,
     /* `dryRun` only ever comes with `test`: a real event is never rehearsed. */
-    opts: { deliveryId: string; eventName: string; test?: boolean; dryRun?: boolean; receivedAt?: string },
+    opts: FireOpts,
   ): Promise<FireResult> {
     const store = this.deps.store;
     const test = opts.test ?? false;
@@ -276,8 +295,13 @@ export class TriggerEngine {
       );
     }
 
-    if (!this.limiter.takeTrigger(trigger)) return this.refuse(trigger, event, opts, 'rate');
-    if (!this.limiter.takeBot(trigger.botId)) return this.refuse(trigger, event, opts, 'rate');
+    /* A program does one job per event, so ten files dropped at once are ten jobs, not four lost ones. */
+    const program = astacProgram(botRuntime(bot));
+    if (!this.limiter.takeTrigger(trigger) || !this.limiter.takeBot(trigger.botId)) {
+      if (!program || test || this.later.length >= LATER_MAX) return this.refuse(trigger, event, opts, 'rate');
+      this.later.push({ triggerId: trigger.id, event, opts });
+      return { outcome: 'rate', detail: 'It runs when its turn comes.' };
+    }
     if (!this.limiter.takeDay(store, trigger, this.now())) return this.refuse(trigger, event, opts, 'daily');
 
     const channel = channelFor(store, bot, trigger.postChannelId);
@@ -343,6 +367,7 @@ export class TriggerEngine {
       toolAllowlist: trigger.toolAllowlist,
       startDepth: EVENT_START_DEPTH,
       dryRun,
+      ...(program ? { happened: whatHappened(trigger, event) } : {}),
     });
     this.remember(trigger.id, started.runId);
 
@@ -456,8 +481,21 @@ export class TriggerEngine {
     this.started.set(triggerId, list);
   }
 
+  /**
+   * A program can't cause its own event: the language won't let it save into
+   * the folder that starts it, it can't edit tables, and mail from its own
+   * address is passed over. So for one, "a run is still going" isn't a reason
+   * to miss the next file.
+   */
+  private isProgram(trigger: Trigger): boolean {
+    const bot = this.deps.store.bots.get(trigger.botId);
+    return Boolean(bot && astacProgram(botRuntime(bot)));
+  }
+
   /** Is a run this trigger started still going? Then a change is probably its own doing. */
   private ownRunActive(triggerId: Id): boolean {
+    const trigger = this.deps.store.triggers.get(triggerId);
+    if (trigger && this.isProgram(trigger)) return false;
     return (this.started.get(triggerId) ?? []).some((runId) => {
       const run = this.deps.store.runs.get(runId);
       return run ? ACTIVE.has(run.status) : false;
@@ -483,6 +521,10 @@ export class TriggerEngine {
   /** Waiting approvals, today's spend, and every polling source that is due. */
   async tick(now = this.now()): Promise<void> {
     const work: Array<Promise<unknown>> = [];
+    for (const x of this.later.splice(0)) {
+      const t = this.store.triggers.get(x.triggerId);
+      if (t) await this.fire(t, x.event, x.opts);
+    }
     try {
       this.checkApprovals(now);
       await this.checkSpend(now);
@@ -622,6 +664,9 @@ export class TriggerEngine {
     this.noticed.delete(`${trigger.id}:folder-missing`);
     const snapshot = new Map<string, string>();
     for (const f of this.fs.list(root, FOLDER_MAX_FILES)) snapshot.set(f.rel, `${f.mtimeMs}:${f.size}`);
+    /* A program's own folder: what was added while the app was closed is still work to do. */
+    const missed = this.isProgram(trigger) ? this.addedSince(trigger, snapshot) : [];
+    for (const rel of missed) snapshot.delete(rel);
     const w: FolderWatch = { path: root, glob: c.glob, snapshot, pending: new Map(), close: () => undefined };
     try {
       w.close = this.fs.watch(
@@ -642,6 +687,22 @@ export class TriggerEngine {
       return;
     }
     this.watches.set(trigger.id, w);
+    for (const rel of missed) this.onFolderChange(trigger.id, rel);
+  }
+
+  /** Files that weren't there when the folder was last looked at, or none on the first look. */
+  private addedSince(trigger: Trigger, now: ReadonlyMap<string, string>): string[] {
+    const state = this.store.triggers.getState(trigger.id);
+    if (!Array.isArray(state.files)) {
+      this.store.triggers.setState(trigger.id, { ...state, files: [...now.keys()] });
+      return [];
+    }
+    const had = new Set(state.files as string[]);
+    return [...now.keys()].filter((rel) => !had.has(rel));
+  }
+
+  private rememberFile(trigger: Trigger, w: FolderWatch): void {
+    if (this.isProgram(trigger)) this.store.triggers.setState(trigger.id, { ...this.store.triggers.getState(trigger.id), files: [...w.snapshot.keys()] });
   }
 
   private unwatch(id: Id): void {
@@ -700,6 +761,7 @@ export class TriggerEngine {
     const s = this.fs.stat(abs);
     if (!s) {
       w.snapshot.delete(rel);
+      this.rememberFile(trigger, w);
       return;
     }
     if (!s.isFile) return;
@@ -707,6 +769,7 @@ export class TriggerEngine {
     const before = w.snapshot.get(rel);
     if (before === sig) return;
     w.snapshot.set(rel, sig);
+    this.rememberFile(trigger, w);
     const change = before === undefined ? 'added' : 'changed';
     if (c.change !== 'both' && c.change !== change) return;
     /* Its own run writing into the folder is not news. */
@@ -869,6 +932,11 @@ export class TriggerEngine {
       const armed = store.triggers.update(trigger.id, { lastCheckAt: now.toISOString(), nextCheckAt: next });
       this.deps.bus.emit('trigger.updated', { trigger: armed });
 
+      if (trigger.source === 'connector' && (trigger.config as unknown as ConnectorCheckConfig).each === 'mail') {
+        await this.checkMail(trigger, now);
+        return;
+      }
+
       let answer: { text: string; label: string; title?: string };
       try {
         answer = trigger.source === 'connector' ? await this.askConnector(trigger) : await this.readPage(trigger);
@@ -937,6 +1005,44 @@ export class TriggerEngine {
     }
   }
 
+  /** Each new email starts one run. The first look only remembers what is already there. */
+  private async checkMail(trigger: Trigger, now: Date): Promise<void> {
+    const store = this.deps.store;
+    const c = trigger.config as unknown as ConnectorCheckConfig;
+    const context = 'An automated agent reads new mail';
+    const ask = async (tool: string, args: Record<string, unknown>): Promise<string> => {
+      if (!this.deps.callConnector) throw new Error('Connector checks are not available in this build.');
+      const r = await this.deps.callConnector(c.connectorId, tool, { ...args, context });
+      if (!r.ok) throw new Error(r.text || 'The connector refused.');
+      return r.text;
+    };
+    try {
+      const ids = astac.mailIds(await ask(c.tool, { ...c.args, limit: MAIL_PER_CHECK }));
+      if (!ids) throw new Error('The email app answered in a way Lobstack can’t read.');
+      const state = store.triggers.getState(trigger.id);
+      const seen = Array.isArray(state.mail) ? (state.mail as string[]) : null;
+      const keep = (more: string[]): void =>
+        store.triggers.setState(trigger.id, { ...store.triggers.getState(trigger.id), mail: [...new Set([...more, ...(seen ?? [])])].slice(0, MAIL_REMEMBERED) });
+      if (!seen) {
+        keep(ids);
+        this.record(trigger, 'baseline', { deliveryId: `mail-baseline:${now.toISOString()}`, eventName: 'mail', summary: 'First look: mail that is already there is left alone. It starts with the next one.' });
+        return;
+      }
+      const done: string[] = [];
+      for (const id of ids.filter((x) => !seen.includes(x)).reverse()) {
+        const mail = astac.readEmail(await ask('get-received-email', { id }));
+        /* Remembered before it runs: an email is answered once or not at all, never twice. */
+        done.unshift(id);
+        keep(done);
+        const own = c.own?.toLowerCase();
+        if (own && mail.from.toLowerCase().includes(own)) continue;
+        await this.fire(trigger, { summary: `Mail from ${mail.from || 'someone'}`.slice(0, 120), fields: { from: mail.from, subject: mail.subject }, body: mail.body, json: mail }, { deliveryId: `mail:${id}`, eventName: 'mail' });
+      }
+    } catch (err) {
+      this.record(trigger, 'error', { deliveryId: `error:${now.toISOString()}`, eventName: 'mail', summary: 'The email app could not be asked', detail: (err instanceof Error ? err.message : String(err)).slice(0, 400) });
+    }
+  }
+
   private async askConnector(trigger: Trigger): Promise<{ text: string; label: string }> {
     if (!this.deps.callConnector) throw new Error('Connector checks are not available in this build.');
     const c = trigger.config as unknown as ConnectorCheckConfig;
@@ -957,6 +1063,13 @@ export class TriggerEngine {
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
+
+/** What a program's `main` is handed: the file's place in its folder, the row, the email, or the page. */
+export function whatHappened(trigger: Pick<Trigger, 'source' | 'config'>, event: TriggerEventData): string {
+  if (trigger.source === 'folder') return `${(trigger.config as unknown as FolderConfig).as ?? ''}/${event.fields.relative ?? ''}`.replace(/^\//, '');
+  if (trigger.source !== 'web' && event.json !== undefined) return JSON.stringify(event.json);
+  return event.body ?? '';
+}
 
 /** A webhook, as a template sees it. */
 export function webhookEvent(row: Pick<InboxEventRow, 'body' | 'headers' | 'contentType' | 'receivedAt'>): TriggerEventData {

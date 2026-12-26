@@ -1,4 +1,4 @@
-import { botRuntime, type Bot, type PresenceState } from '@harness/core';
+import { astacProgram, botRuntime, type Bot, type PresenceState } from '@harness/core';
 import { useEffect, useState } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { presenceFor, waitingCount, type AppState } from '../state/store.js';
@@ -63,8 +63,8 @@ export function AgentsPage(): JSX.Element {
   const actions = useActions();
   const workingOn = useWorkingOn();
   const live = state.bots.filter((b) => !b.archived);
-  const ours = live.filter((b) => !botRuntime(b));
-  const outside = live.filter((b) => botRuntime(b));
+  const ours = live.filter((b) => !botRuntime(b) || astacProgram(botRuntime(b)));
+  const outside = live.filter((b) => botRuntime(b) && !astacProgram(botRuntime(b)));
 
   const card = (bot: Bot): JSX.Element => {
     const p = presenceFor(state, bot.id);

@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { applyTheme, readTheme, useActions, useAppState } from '../../state/app.js';
 import { totalPending } from '../../state/store.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
-import { chromeKind, isDesktopShell, windowAction, type ChromeKind } from '../../lib/platform.js';
+import { chromeKind, isDesktopShell, type ChromeKind } from '../../lib/platform.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
 import { runMenuCommand } from '../../lib/menuCommands.js';
 import { guessChrome, resolveChrome, WindowButtons } from '../../components/TitleBar.js';
 import { workName } from '../../lib/runtimes.js';
 import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { deskApp } from '../apps.js';
+import { toggleFullScreen, useFullScreen } from '../fullScreen.js';
 import { stopEveryone } from '../agentsNow.js';
+import { lockNow, useLock, useMachine } from '../machine.js';
 import { G, Mark, p } from '../p.js';
 import { Pop, type MenuRow } from '../parts.js';
 import type { AppId, Snap } from '../windows.js';
@@ -45,6 +47,8 @@ export interface BarDoes {
   panel: 'env' | 'cc' | 'nc' | null;
   onPanel: (panel: 'env' | 'cc' | 'nc' | null) => void;
   about: () => void;
+  /** Settings › Network. */
+  network: () => void;
 }
 
 export function useMinute(): Date {
@@ -114,29 +118,21 @@ export function useOnline(): boolean {
 /** The app's own place to type, so Edit acts where you were. */
 const edit = (what: 'undo' | 'redo' | 'cut' | 'copy' | 'selectAll'): void => void document.execCommand(what);
 
-export function fullScreen(): void {
-  if (document.fullscreenElement) void document.exitFullscreen();
-  else void document.documentElement.requestFullscreen?.().catch(() => undefined);
-}
-
 export function Bar(does: BarDoes): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const now = useMinute();
   const battery = useBattery();
   const online = useOnline();
+  const machine = useMachine();
+  const lock = useLock();
   const own = useOwnRuntime();
   const pending = totalPending(state) + useDelegatedWaiting().length;
   const [open, setOpen] = useState<number | null>(null);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const last = useRef<HTMLElement | null>(null);
   const kind = useChromeKind();
-  const [full, setFull] = useState(false);
-  useEffect(() => {
-    const read = (): void => setFull(document.fullscreenElement !== null);
-    document.addEventListener('fullscreenchange', read);
-    return () => document.removeEventListener('fullscreenchange', read);
-  }, []);
+  const full = useFullScreen();
 
   const run = (id: string) => (): void => void runMenuCommand(id, { actions });
   const app = does.front;
@@ -167,6 +163,7 @@ export function Bar(does: BarDoes): JSX.Element {
         null,
         { label: 'Close Window', note: 'Ctrl W', disabled: none, run: does.close },
         null,
+        ...(lock ? [{ label: 'Lock Screen', note: 'Ctrl L', run: () => void lockNow(actions) }] : []),
         loggedIn ? { label: 'Log Out', run: run('app.signOut') } : { label: 'Log In', run: run('app.signIn') },
         ...(isDesktopShell() ? [{ label: 'Quit LobstackOS', run: run('app.quit') }] : []),
       ],
@@ -196,7 +193,7 @@ export function Bar(does: BarDoes): JSX.Element {
         { label: 'Actual Size', note: 'Ctrl 0', run: run('view.zoomReset') },
         null,
         { label: 'Zoom Window', disabled: none, run: does.fill },
-        { label: full ? 'Leave Full Screen' : 'Enter Full Screen', note: 'F11', run: fullScreen },
+        { label: full ? 'Leave Full Screen' : 'Enter Full Screen', note: 'F11', run: () => void toggleFullScreen() },
         { label: 'Overview', note: 'F3', run: does.overview },
       ],
     ],
@@ -312,9 +309,9 @@ export function Bar(does: BarDoes): JSX.Element {
           <Mark size={14} />
           <span>{workName(null, state.models, own)}</span>
         </button>
-        <span className={p('tbi')} title={online ? 'Connected' : 'No internet'} style={online ? undefined : { color: 'var(--amber)' }}>
-          <G i="wifi" s={16} />
-        </span>
+        <button type="button" className={p('tbtn')} aria-label="Network" title={online ? (machine?.wifi?.on && machine.wifi.ssid ? machine.wifi.ssid : 'Connected') : 'No internet'} style={online ? undefined : { color: 'var(--amber)' }} onClick={does.network}>
+          <G i={online ? 'wifi' : 'wifioff'} s={16} />
+        </button>
         {battery ? (
           <span className={p('tbtn')} title={`Battery ${Math.round(battery.level * 100)}%${battery.charging ? ', charging' : ''}`}>
             <svg width="22" height="12" viewBox="0 0 24 13" fill="none" aria-hidden="true">
@@ -337,16 +334,3 @@ export function Bar(does: BarDoes): JSX.Element {
     </header>
   );
 }
-
-/** Leaving, from Start's power button. */
-export const powerRows = (actions: ReturnType<typeof useActions>): MenuRow[] => [
-  { label: 'Stop All Agents', run: () => void stopEveryone(actions) },
-  { label: 'Enter Full Screen', note: 'F11', run: fullScreen },
-  ...(isDesktopShell()
-    ? [
-        null,
-        { label: 'Minimize LobstackOS', run: () => void windowAction('minimize') },
-        { label: 'Quit LobstackOS', run: () => void runMenuCommand('app.quit', { actions }) },
-      ]
-    : []),
-];

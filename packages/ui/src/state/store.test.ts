@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { Approval, Message, Run, Step, Thread, ThreadView, ToolCall } from '@harness/core';
+import { EVENTS } from './app.js';
 import { Store, waitingCount } from './store.js';
 
 const iso = '2026-09-03T09:00:00.000Z';
@@ -459,5 +461,14 @@ describe('leaving the Apps page', () => {
     store.openAppsOver({ filter: 'all' });
     store.openThreadView(view());
     expect(store.getSnapshot().apps).toEqual({ filter: 'all' });
+  });
+});
+
+describe('what the window listens for', () => {
+  it('is everything the store knows what to do with', () => {
+    const source = readFileSync(new URL('./store.ts', import.meta.url), 'utf8');
+    const handled = [...source.matchAll(/^ {6}case '([a-z]+\.[a-zA-Z]+)':/gm)].map((m) => m[1]!);
+    expect(handled.length).toBeGreaterThan(20);
+    expect(handled.filter((e) => !(EVENTS as readonly string[]).includes(e))).toEqual([]);
   });
 });

@@ -25,6 +25,7 @@ import type { Bot, ModelPolicy } from './domain.js';
 import type { ModelDescriptor, RuntimeEngine } from './runtime.js';
 import { DEFAULT_MODEL_POLICY } from './pricing.js';
 import { isOutsideAgentModel } from './outsideAgent.js';
+import { astacProgram } from './astacAgent.js';
 import { modelForEffort, type Effort } from './effort.js';
 
 /** The account runtimes: the daemon's own engine, set for the whole workspace in Settings › Runtime. */
@@ -32,11 +33,13 @@ export type AccountRuntime = 'lobstack' | 'copilot' | 'byok';
 
 /**
  * A runtime value as stored on an agent: null for the workspace's, or an
- * outside agent's `acp:<id>`. Anything else is not a runtime and reads as null.
+ * outside agent's `acp:<id>`, or an Astac program's `astac:<Name>`. Anything
+ * else is not a runtime and reads as null.
  */
 export function cleanRuntime(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const s = v.trim();
+  if (astacProgram(s)) return s;
   return isOutsideAgentModel(s) && /^acp:[a-z0-9][a-z0-9-]{0,63}$/.test(s) ? s : null;
 }
 
@@ -49,13 +52,16 @@ export function botRuntime(bot: Pick<Bot, 'modelPolicy'> & { runtime?: string | 
   return cleanRuntime(bot.runtime) ?? cleanRuntime(bot.modelPolicy?.primary);
 }
 
+/** A model slot that names something that runs whole agents, not a model. */
+const runsAgents = (id: string | null | undefined): boolean => isOutsideAgentModel(id) || astacProgram(id) !== null;
+
 /** A model policy with any outside agent taken out, each slot put back to the default model. */
 function withoutOutsideAgents(policy: ModelPolicy): ModelPolicy {
   const out: ModelPolicy = {
-    primary: isOutsideAgentModel(policy.primary) ? DEFAULT_MODEL_POLICY.primary : policy.primary,
-    light: isOutsideAgentModel(policy.light) ? DEFAULT_MODEL_POLICY.light : policy.light,
+    primary: runsAgents(policy.primary) ? DEFAULT_MODEL_POLICY.primary : policy.primary,
+    light: runsAgents(policy.light) ? DEFAULT_MODEL_POLICY.light : policy.light,
   };
-  if (policy.heavy !== undefined && !isOutsideAgentModel(policy.heavy)) out.heavy = policy.heavy;
+  if (policy.heavy !== undefined && !runsAgents(policy.heavy)) out.heavy = policy.heavy;
   return out;
 }
 
@@ -69,9 +75,9 @@ function withoutOutsideAgents(policy: ModelPolicy): ModelPolicy {
 export function normalizeBotRuntime<B extends Pick<Bot, 'modelPolicy'> & { runtime?: string | null }>(bot: B): B {
   const policy = bot.modelPolicy;
   const stored = cleanRuntime(bot.runtime);
-  const legacy = policy ? isOutsideAgentModel(policy.primary) || isOutsideAgentModel(policy.light) || isOutsideAgentModel(policy.heavy) : false;
+  const legacy = policy ? runsAgents(policy.primary) || runsAgents(policy.light) || runsAgents(policy.heavy) : false;
   if (!legacy && (bot.runtime ?? null) === stored) return bot;
-  const runtime = stored ?? (policy && isOutsideAgentModel(policy.primary) ? cleanRuntime(policy.primary) : null);
+  const runtime = stored ?? (policy && runsAgents(policy.primary) ? cleanRuntime(policy.primary) : null);
   return { ...bot, runtime, ...(policy ? { modelPolicy: withoutOutsideAgents(policy) } : {}) };
 }
 

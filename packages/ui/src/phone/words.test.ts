@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval, DeviceView } from '@harness/core';
 import { checkoutDetailText } from '@harness/core';
-import { askConsequence, askQuestion, asksTo, decidedLine, deviceLine, limitWords, outcome, paymentFacts, syncLine, waitingOrder } from './words.js';
-import { splitLine } from './screens/WhoSheet.js';
-import { href, parseRoute, tabOf } from './router.js';
+import { askConsequence, askQuestion, asksTo, deviceLine, limitWords, paymentFacts, waitingOrder } from './words.js';
+import { backWord, tabOf } from '../mobile/nav.js';
+import { href, parseRoute } from './router.js';
 
 const base = { kind: 'write', target: 'x', detail: '', createdAt: '2026-12-02T10:00:00Z' } as unknown as Approval;
 const NOW = Date.parse('2026-12-02T10:12:00Z');
@@ -29,18 +29,6 @@ describe('phone words', () => {
     expect(waitingOrder([a, b, p]).map((x) => x.id)).toEqual(['p', 'b', 'a']);
   });
 
-  it('says where an answer came from', () => {
-    const at = '2026-12-02T09:41:00Z';
-    expect(decidedLine({ state: 'granted', decidedBy: 'person', decidedVia: 'phone', decidedAt: at })).toMatch(/^Approved on this phone · /);
-    expect(decidedLine({ state: 'granted', decidedBy: 'policy', decidedVia: null, decidedAt: at })).toMatch(/^Approved by a rule/);
-    expect(decidedLine({ state: 'expired', decidedBy: null, decidedVia: null, decidedAt: at })).toMatch(/^Expired nobody answered/);
-  });
-
-  it('says no as Turned down, never Denied', () => {
-    expect(outcome({ state: 'denied' })).toBe('Turned down');
-    expect(decidedLine({ state: 'denied', decidedBy: 'person', decidedVia: 'phone', decidedAt: '2026-12-02T08:30:00Z' })).toMatch(/^Turned down on this phone · /);
-  });
-
   it('asks a request as a question, with a line more only when it is always true', () => {
     expect(askQuestion({ intention: 'Post “Monthly budget” to the Finance team' })).toBe('Post “Monthly budget” to the Finance team?');
     expect(askQuestion({ intention: 'Send the invoice.' })).toBe('Send the invoice?');
@@ -53,44 +41,51 @@ describe('phone words', () => {
     expect(limitWords('Ledger', 0, 0, 240)).toBeNull();
   });
 
-  it('splits a runtime’s line into what it is and whose plan pays', () => {
-    expect(splitLine('Anthropic’s coding agent · Runs on your Claude plan')).toEqual(['Anthropic’s coding agent', 'Runs on your Claude plan']);
-    expect(splitLine('Uses your GitHub Copilot plan')).toEqual(['Uses your GitHub Copilot plan', null]);
-  });
-
-  it('names the computer that is online, or says none is', () => {
-    const mac: DeviceView = { id: 'm', kind: 'desktop', platform: 'macos', name: 'Mac', appVersion: null, lastSeenAt: new Date(NOW - 60_000).toISOString(), current: false };
-    const old: DeviceView = { ...mac, platform: 'windows', lastSeenAt: new Date(NOW - 86400_000).toISOString() };
-    expect(syncLine(true, [mac], NOW)).toEqual({ text: 'Synced · Mac online', on: true });
-    expect(syncLine(true, [old], NOW)).toEqual({ text: 'Synced · computer offline', on: false });
-    expect(syncLine(false, [mac], NOW).on).toBe(false);
-    expect(deviceLine(old, NOW)).toBe('Last seen 1 day ago');
+  it('says when a computer was last seen', () => {
+    const pc: DeviceView = { id: 'm', kind: 'desktop', platform: 'windows', name: 'PC', appVersion: null, lastSeenAt: new Date(NOW - 86400_000).toISOString(), current: false };
+    expect(deviceLine(pc, NOW)).toBe('Last seen 1 day ago');
+    expect(deviceLine({ ...pc, lastSeenAt: new Date(NOW - 60_000).toISOString() }, NOW)).toBe('Online · runs your agents');
   });
 });
 
 describe('phone routes', () => {
   it('round-trips every screen through the hash', () => {
     for (const r of [
-      { name: 'home' },
-      { name: 'thread', id: 'th 1' },
-      { name: 'thread', id: 'th_1', sheet: 'who' },
+      { name: 'today' },
+      { name: 'agents' },
+      { name: 'receipts' },
+      { name: 'computers' },
+      { name: 'store' },
+      { name: 'wallet' },
+      { name: 'new' },
+      { name: 'lock' },
+      { name: 'agent', id: 'bot_x' },
+      { name: 'chat', id: 'th 1' },
       { name: 'approval', id: 'apr_x' },
       { name: 'receipt', id: 'run_x' },
-      { name: 'lock' },
-      { name: 'devices' },
     ] as const) {
       expect(parseRoute(href(r))).toEqual(r);
     }
+    expect(href({ name: 'chat', id: 'th_1' })).toBe('#/thread/th_1');
     expect(parseRoute('')).toEqual({ name: 'login' });
     expect(parseRoute('#/nowhere')).toEqual({ name: 'login' });
   });
 
-  it('shows the tab bar only on the four tab screens', () => {
-    expect(tabOf({ name: 'home' })).toBe('home');
-    expect(tabOf({ name: 'library' })).toBe('library');
-    expect(tabOf({ name: 'thread', id: 'x' })).toBeNull();
-    expect(tabOf({ name: 'approval', id: 'x' })).toBeNull();
-    expect(tabOf({ name: 'receipt', id: 'x' })).toBeNull();
-    expect(tabOf({ name: 'login' })).toBeNull();
+  it('still opens the addresses from before the design', () => {
+    expect(parseRoute('#/home')).toEqual({ name: 'today' });
+    expect(parseRoute('#/approvals')).toEqual({ name: 'today' });
+    expect(parseRoute('#/devices')).toEqual({ name: 'computers' });
+    expect(parseRoute('#/thread/th_1/who')).toEqual({ name: 'chat', id: 'th_1' });
+  });
+
+  it('keeps the tab bar away from a conversation and an agent’s page', () => {
+    const today = { name: 'today' } as const;
+    expect(tabOf(today, today)).toBe('today');
+    expect(tabOf({ name: 'wallet' }, today)).toBe('today');
+    expect(tabOf({ name: 'store' }, { name: 'agents' })).toBe('agents');
+    expect(tabOf({ name: 'store' }, { name: 'computers' })).toBe('computers');
+    expect(tabOf({ name: 'chat', id: 'x' }, today)).toBeNull();
+    expect(tabOf({ name: 'agent', id: 'x' }, today)).toBeNull();
+    expect(backWord({ name: 'chat', id: 'x' }, 'Ledger')).toBe('Ledger');
   });
 });

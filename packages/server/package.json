@@ -30,13 +30,23 @@
     "@x402/evm": "2.28.0",
     "cron-parser": "^5.10.1",
     "fflate": "^0.8.3",
+    "imapflow": "^2.15.2",
     "mermaid": "11.17.2",
+    "node-ical": "^0.27.7",
+    "nodemailer": "^11.4.0",
+    "postal-mime": "^4.3.0",
+    "sanitize-html": "^2.19.0",
+    "temporal-polyfill": "^1.0.9",
+    "timezones-ical-library": "^3.2.0",
+    "tsdav": "^2.5.3",
     "tsx": "^4.19.2",
     "unpdf": "^1.8.1",
     "viem": "^2.57.3",
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
+    "@types/sanitize-html": "^2.16.2",
     "@types/ws": "^8.5.13"
   }
 }

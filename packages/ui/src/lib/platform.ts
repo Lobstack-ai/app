@@ -586,6 +586,18 @@ export async function pickFolder(): Promise<string | null> {
   }
 }
 
+/** The system's own "choose files" dialog: full paths, or null when it was closed or there is no shell to ask. */
+export async function pickFiles(many: boolean): Promise<string[] | null> {
+  if (!isDesktopShell()) return null;
+  try {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const picked = await open({ multiple: many });
+    return picked === null ? null : Array.isArray(picked) ? picked : [picked];
+  } catch {
+    return null;
+  }
+}
+
 /* ================================================================ *
  * Window chrome (2026-10-01): the menu bar and the window buttons.  *
  * ================================================================ */
@@ -616,7 +628,7 @@ export async function chromeKind(): Promise<ChromeKind> {
   }
 }
 
-export type WindowAction = 'minimize' | 'toggle_maximize' | 'close';
+export type WindowAction = 'minimize' | 'toggle_maximize' | 'toggle_fullscreen' | 'close';
 
 export async function windowAction(action: WindowAction): Promise<void> {
   const invoke = internals()?.invoke;
@@ -631,6 +643,17 @@ export async function windowIsMaximized(): Promise<boolean> {
     return (await invoke('window_is_maximized')) === true;
   } catch {
     return false;
+  }
+}
+
+/** Null: this shell is older than full screen, or there is none. */
+export async function windowIsFullScreen(): Promise<boolean | null> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return null;
+  try {
+    return (await invoke('window_is_fullscreen')) === true;
+  } catch {
+    return null;
   }
 }
 

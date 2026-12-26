@@ -25,6 +25,10 @@
  *                       paints in the bar's own color.
  *   32x32, 128x128, 128x128@2x, icon.png (512)   Tauri's bundle set.
  *   ui/public/icon.png  The favicon, 256.
+ *   apps/mobile/src-tauri/icons/icon.png
+ *                       The iPhone icon, 1024: square to the corners and opaque,
+ *                       because iOS cuts its own rounded shape. The same glass
+ *                       art, icons/source/app-icon-square.png.
  *
  * The in-app symbol is packages/ui/public/desktop/drift.svg, the same small cut.
  */
@@ -136,6 +140,7 @@ async function main() {
   write(icon('trayTemplate.png'), await template(32));
   write(icon('trayTemplate@2x.png'), await template(64));
   write(join(ROOT, 'packages/ui/public/icon.png'), await tile(256));
+  write(join(ROOT, 'apps/mobile/src-tauri/icons/icon.png'), await png(sharp(join(ICONS, 'source/app-icon-square.png'))));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

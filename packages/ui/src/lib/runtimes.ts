@@ -1,6 +1,7 @@
 import {
   ACCOUNT_RUNTIME_NAME,
   OWN_ACCOUNT_COST,
+  astacProgram,
   outsideAgentId,
   outsideRuntimes,
   runtimeName,
@@ -347,6 +348,7 @@ export function workChoices(models: readonly ModelDescriptor[], own: AccountRunt
 /** A runtime's short name: "Lobstack", "Claude", "Codex". */
 export function workName(runtime: string | null, models: readonly ModelDescriptor[], own: AccountRuntime): string {
   if (!runtime) return ACCOUNT_RUNTIME_NAME[own];
+  if (astacProgram(runtime)) return 'Astac';
   const known = WORK[outsideAgentId(runtime) ?? ''];
   if (known) return known.name;
   return agentRows(models).find((r) => r.id === runtime)?.name ?? runtimeName({ name: outsideAgentId(runtime) ?? runtime });
@@ -358,6 +360,7 @@ export const runtimeBrand = (agentId: string | null): RuntimeMarkSlug | undefine
 /** A runtime's mark, for a badge or a receipt. */
 export function workMark(runtime: string | null, models: readonly ModelDescriptor[], own: AccountRuntime): RuntimeRow['mark'] {
   if (!runtime) return ACCOUNTS[own].mark;
+  if (astacProgram(runtime)) return { kind: 'initials', text: 'As' };
   const row = agentRows(models).find((r) => r.id === runtime);
   if (row) return row.mark;
   const brand = AGENTS[outsideAgentId(runtime) ?? '']?.brand;
@@ -370,7 +373,8 @@ export function workMark(runtime: string | null, models: readonly ModelDescripto
  * billed it, and the receipt shows the dollars.
  */
 export function workPlan(runtime: string | null, own: AccountRuntime): string | null {
-  if (runtime) return WORK[outsideAgentId(runtime) ?? '']?.plan ?? OWN_ACCOUNT_COST;
+  /* A program costs nothing to run; what it asks a model is on the workspace's own account. */
+  if (runtime && !astacProgram(runtime)) return WORK[outsideAgentId(runtime) ?? '']?.plan ?? OWN_ACCOUNT_COST;
   return own === 'copilot' ? 'GitHub plan' : null;
 }
 

@@ -1,4 +1,9 @@
+import { demoCode } from './fixtures/codeEdit.js';
+import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
+import { demoComputer, demoPrivacy } from './fixtures/computer.js';
+import { demoMail } from './fixtures/ownMail.js';
+import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
@@ -3515,6 +3520,8 @@ function fixtureLedgerRuns(): LedgerRun[] {
     });
 }
 
+let updatedSkill = false;
+
 export class FixtureTransport implements Transport {
   readonly url = 'fixtures://';
   /** Every payload `report.send` was given, in order. Tests read this. */
@@ -4382,9 +4389,124 @@ export class FixtureTransport implements Transport {
         case 'files.newFolder':
         case 'files.rename':
         case 'files.move':
+        case 'files.trash':
+        case 'trash.list':
+        case 'trash.restore':
+        case 'trash.empty':
           return demoFiles(method, p as Record<string, string>);
+        case 'machine.state':
+        case 'machine.networks':
+        case 'machine.join':
+        case 'machine.set':
+        case 'machine.power':
+        case 'machine.openSettings':
+        case 'lock.state':
+        case 'lock.lock':
+        case 'lock.unlock':
+        case 'lock.setPin':
+        case 'money.get':
+        case 'money.create':
+        case 'money.freeze':
+        case 'money.plan':
+        case 'money.send':
+        case 'store.ratings':
+        case 'store.myRating':
+        case 'store.rate':
+          return demoComputer(method, p, {
+            emit: (event, data) => this.#emit(event, data),
+            approvals: approvals.filter((a) => a.state === 'pending').length,
+            working: runs.filter((r) => r.status === 'running').length,
+            agents: bots.map((b) => ({ id: b.id, address: fixtureWallets.get(b.id)?.address ?? null })),
+          });
+        case 'privacy.report':
+        case 'privacy.set':
+          return demoPrivacy(
+            method === 'privacy.set' ? p['modelsStayHere'] === true : null,
+            bots.filter((b) => !b.archived).map((b) => ({ id: b.id, notes: this.#memory().filter((m) => m.scope === 'bot' && m.scopeId === b.id && !m.forgottenAt).length })),
+            runs,
+          );
+        case 'skill.updates':
+          return { updates: updatedSkill ? [] : skills.slice(0, 1).map((k) => ({ skillId: k.id, slug: k.slug, title: k.title, changedHere: false, added: 6, removed: 2 })) };
+        case 'skill.updateFromLibrary':
+          updatedSkill = true;
+          return { skill: skills.find((k) => k.id === p['skillId']) };
+        case 'mail.accounts':
+        case 'mail.test':
+        case 'mail.add':
+        case 'mail.password':
+        case 'mail.remove':
+        case 'mail.folders':
+        case 'mail.list':
+        case 'mail.thread':
+        case 'mail.read':
+        case 'mail.flag':
+        case 'mail.move':
+        case 'mail.send':
+        case 'mail.draft':
+        case 'mail.saveAttachment':
+          return demoMail(method, p as Record<string, unknown>, (accountId) => this.#emit('mail.changed', { accountId }));
+        case 'calendar.list':
+        case 'calendar.events':
+        case 'calendar.save':
+        case 'calendar.delete':
+        case 'calendar.undo':
+        case 'calendar.add':
+        case 'calendar.change':
+        case 'calendar.remove':
+        case 'calendar.addAccount':
+        case 'calendar.removeAccount':
+        case 'calendar.addLink':
+        case 'calendar.refresh':
+          return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
+        case 'code.open':
+        case 'code.list':
+        case 'code.files':
+        case 'code.read':
+        case 'code.save':
+        case 'code.stale':
+        case 'code.make':
+        case 'code.move':
+        case 'code.search':
+        case 'code.replace':
+        case 'code.status':
+        case 'code.stage':
+        case 'code.discard':
+        case 'code.before':
+        case 'code.commit':
+        case 'code.uncommit':
+        case 'code.log':
+        case 'code.branches':
+        case 'code.switch':
+        case 'code.fetch':
+        case 'code.pull':
+        case 'code.stopMerge':
+        case 'code.push':
+          return demoCode(method, p, repos);
+        case 'web.agents':
+        case 'web.next':
+        case 'web.view':
+        case 'web.open':
+        case 'web.tab':
+        case 'web.reopen':
+        case 'web.go':
+        case 'web.step':
+        case 'web.zoom':
+        case 'web.input':
+        case 'web.point':
+        case 'web.copy':
+        case 'web.find':
+        case 'web.answer':
+        case 'web.save':
+        case 'web.download':
+        case 'web.mark':
+        case 'web.history':
+        case 'web.forget':
+        case 'web.set':
+        case 'web.held':
+        case 'web.retry':
+          return demoWeb(method, p, bots.filter((b) => /^ledger$/i.test(b.name)).map((b) => b.id));
         case 'browser.watch': {
           /* A demo browser: the revenue chart, as if a bot had it open. */
           const botId = String(p['botId']);
@@ -6082,7 +6204,7 @@ const FIXTURE_ENGINE = ((): string => {
 })();
 const NEX: Bootstrap['models'][number] = {
   id: 'auto',
-  name: 'Nex 1',
+  name: 'Auto',
   tier: 'balanced',
   inputUsdPerMTok: 0,
   outputUsdPerMTok: 0,
