@@ -119,7 +119,7 @@ describe('setting up a runtime from its row', () => {
     let text = render(<AgentDetail row={row('acp:claude-code')} />);
     expect(text).toContain('Not on this computer yet. Lobstack can install it for you (about 440 MB).');
     expect(text).toContain('Install…');
-    expect(text).not.toContain('Sign in');
+    expect(text).not.toContain('Log in');
 
     // 2. Install (the gold Install in the row's confirm step calls this).
     const installed = await actions.setupRuntime('acp:claude-code', 'install');
@@ -128,11 +128,11 @@ describe('setting up a runtime from its row', () => {
     // The models came back with it: the row is ready at once.
     expect(row('acp:claude-code').status).toBeNull();
     text = render(<AgentDetail row={row('acp:claude-code')} />);
-    expect(text).toContain('Sign in');
+    expect(text).toContain('Log in');
     expect(text).toContain('Check again');
     expect(text).not.toContain('Install…');
 
-    // 3. Sign in.
+    // 3. Log in.
     expect(await actions.setupRuntime('acp:claude-code', 'sign_in')).toMatchObject({ ok: true, state: 'signing_in' });
 
     // 4. Use it for an agent.
@@ -163,7 +163,7 @@ describe('setting up a runtime from its row', () => {
     text = render(<AgentDetail row={row('acp:hermes')} />);
     expect(text).toContain('It needs you to choose the model account it runs on.');
     expect(text).toContain('Set up');
-    expect(text).not.toContain('Sign in');
+    expect(text).not.toContain('Log in');
     // In preview, said as Hermes asks: never that it asks before everything.
     expect(text).toContain('In preview: it asks before it edits a file, but runs some commands without asking.');
     expect(row('acp:hermes').preview).toBe(true);
@@ -200,7 +200,7 @@ describe('a press is never nothing (Brandon, 0.11.32 on Windows: “I press Sign
     expect(text).toContain('Claude Code couldn’t start: boom');
     expect(text).toContain('Copy details');
     // A plain success has nothing to copy.
-    expect(render(<SetupSaid name="Codex" said={{ ok: true, state: 'ready', message: 'Signed in to Codex.' }} />)).not.toContain('Copy details');
+    expect(render(<SetupSaid name="Codex" said={{ ok: true, state: 'ready', message: 'Logged in to Codex.' }} />)).not.toContain('Copy details');
   });
 });
 

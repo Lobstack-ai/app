@@ -100,7 +100,7 @@ describe('the connect card', () => {
       expect(html).toContain('Linear API settings');
       expect(html).toContain('type="password"');
       expect(html).toContain('Connect Linear</button>');
-      expect(html).toContain('Not now');
+      expect(html).toContain('Not Now');
       expect(html).toContain('never sees the key');
       /* Not the generic card: no internal target, no standing yes. */
       expect(html).not.toContain('request_connector');

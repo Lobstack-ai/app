@@ -277,7 +277,7 @@ export function RoutingLimits({
             ) : null}
             <p className="hint">
               {fallback.length
-                ? 'Tried in this order when a model is down, busy or unknown before it starts to answer. Never for a sign-in or billing problem, which another model cannot fix.'
+                ? 'Tried in this order when a model is down, busy or unknown before it starts to answer. Never for a login or billing problem, which another model cannot fix.'
                 : inherited?.fallback?.length
                   ? `Uses the workspace’s order: ${inherited.fallback.map(nameOf).join(', then ')}. Add a model here to give this agent its own.`
                   : 'None: a model that fails ends the run with the reason.'}

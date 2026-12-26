@@ -7,6 +7,8 @@ import { useActions, useAppState } from '../state/app.js';
 import { BOTS_TAB, isTerminalToggle, terminalState, useTerminalState } from '../lib/terminalState.js';
 import { Bot, ChevronDown, Cross, Expand, Plus, TerminalIcon } from './Icon.js';
 import './terminal.css';
+import { AppIcon, G, p } from '../desktop/p.js';
+import { WindowKeys } from '../desktop/parts.js';
 
 /**
  * The integrated terminal: a panel under the view, the way an editor has one.
@@ -134,13 +136,53 @@ function Panel({ windowed = false }: { windowed?: boolean }): JSX.Element {
   const newTitle = thread && bot ? `New terminal in ${bot.name}’s working copy` : 'New terminal';
 
   return (
+    windowed ? (
+      <div className={p('wfull term')}>
+        <div className={p('ttabs')}>
+          <WindowKeys />
+          <button type="button" className={p('ttab', t.active === BOTS_TAB && 'on')} aria-pressed={t.active === BOTS_TAB} title="Every command an agent runs, live" onClick={() => terminalState.setActive(BOTS_TAB)}>
+            <AppIcon src="/desktop/lobstack.webp" size={14} radius={4} />
+            Agents
+          </button>
+          {sessions.map((s) => (
+            <span key={s.terminalId} className={p('ttab', t.active === s.terminalId && 'on')}>
+              <button type="button" aria-pressed={t.active === s.terminalId} title={s.cwd} onClick={() => terminalState.setActive(s.terminalId)}>
+                <G i="term" s={14} />
+                {s.title}
+                {s.exited ? ' · ended' : ''}
+              </button>
+              <button type="button" className={p('tx')} aria-label={`Close ${s.title}`} onClick={() => void closeTab(s.terminalId)}>
+                <G i="x" s={11} />
+              </button>
+            </span>
+          ))}
+          <button type="button" className={p('ttab tadd')} aria-label={newTitle} title={newTitle} disabled={Boolean(problem)} onClick={() => void openNew()}>
+            <G i="plus" s={14} />
+          </button>
+        </div>
+        <div className={p('tbody')}>
+          <div className="os-old term__body os-term">
+            {problem ? (
+              <p className="term__problem">{problem}</p>
+            ) : (
+              <>
+                <BotsFeed visible={t.active === BOTS_TAB} />
+                {sessions.map((s) => (
+                  <Shell key={s.terminalId} info={s} visible={t.active === s.terminalId} />
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    ) : (
     <section
-      className={`term${windowed ? ' term--window' : t.maximized ? ' is-max' : ''}`}
-      style={windowed || t.maximized ? undefined : { height: t.height }}
+      className={`term${t.maximized ? ' is-max' : ''}`}
+      style={t.maximized ? undefined : { height: t.height }}
       aria-label="Terminal"
     >
-      {windowed ? null : <div className="term__grip" role="separator" aria-orientation="horizontal" aria-label="Resize the terminal" onPointerDown={startResize} />}
-      <div className={`term__head${windowed ? ' win__bar' : ''}`}>
+      <div className="term__grip" role="separator" aria-orientation="horizontal" aria-label="Resize the terminal" onPointerDown={startResize} />
+      <div className="term__head">
         <div className="term__tabs" role="tablist" aria-label="Terminals">
           <button
             type="button"
@@ -176,8 +218,6 @@ function Panel({ windowed = false }: { windowed?: boolean }): JSX.Element {
           <button type="button" className="term__tool" aria-label={newTitle} title={newTitle} disabled={Boolean(problem)} onClick={() => void openNew()}>
             <Plus size={13} />
           </button>
-          {windowed ? null : (
-            <>
           <button
             type="button"
             className="term__tool"
@@ -191,8 +231,6 @@ function Panel({ windowed = false }: { windowed?: boolean }): JSX.Element {
           <button type="button" className="term__tool" aria-label="Hide the terminal" title="Hide (Ctrl+`)" onClick={() => terminalState.hide()}>
             <ChevronDown size={13} />
           </button>
-            </>
-          )}
         </div>
       </div>
       <div className="term__body">
@@ -208,6 +246,7 @@ function Panel({ windowed = false }: { windowed?: boolean }): JSX.Element {
         )}
       </div>
     </section>
+    )
   );
 }
 

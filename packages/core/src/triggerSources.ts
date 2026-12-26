@@ -70,6 +70,8 @@ export interface FolderConfig {
   glob: string;
   change: ChangeKind;
   debounceMs: number;
+  /** An Astac agent's own folder, by the name its program uses. */
+  as?: string;
 }
 export interface TableConfig {
   tableId: Id;
@@ -89,6 +91,10 @@ export interface ConnectorCheckConfig {
   /** The tool's own name on its server, e.g. `list_issues`. Read-only tools only. */
   tool: string;
   args: Record<string, unknown>;
+  /** Fire once for each new email, with its text. The tool lists received mail. */
+  each?: 'mail';
+  /** With `each`: the agent's own address, whose mail never starts it. */
+  own?: string;
   everyMinutes: number;
 }
 export interface WebConfig {
@@ -159,6 +165,7 @@ export function normaliseTriggerConfig(source: TriggerSource, raw: unknown): Sou
         glob,
         change: changeKind(c.change),
         debounceMs: intIn(c.debounceMs, FOLDER_DEBOUNCE.min, FOLDER_DEBOUNCE.max, FOLDER_DEBOUNCE.default, 'The wait'),
+        ...(str(c.as) ? { as: str(c.as).slice(0, 200) } : {}),
       };
     }
     case 'table': {
@@ -204,6 +211,7 @@ export function normaliseTriggerConfig(source: TriggerSource, raw: unknown): Sou
         connectorId,
         tool,
         args,
+        ...(c.each === 'mail' ? { each: 'mail' as const, ...(str(c.own) ? { own: str(c.own).slice(0, 320) } : {}) } : {}),
         everyMinutes: intIn(c.everyMinutes, CHECK_EVERY.connector.min, CHECK_EVERY.connector.max, CHECK_EVERY.connector.default, 'How often to check'),
       };
     }

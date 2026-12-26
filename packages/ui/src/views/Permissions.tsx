@@ -326,7 +326,7 @@ export function standingWhat(g: Pick<StandingGrant, 'kind' | 'subject'>): string
   if (g.kind === 'folder') return `Read files in ${readableFolder(g.subject)}`;
   if (g.kind === 'login') {
     const [site, user] = g.subject.split(' · ');
-    return user ? `Sign in to ${site} as ${user}` : `Sign in to ${site}`;
+    return user ? `Log in to ${site} as ${user}` : `Log in to ${site}`;
   }
   return g.subject;
 }

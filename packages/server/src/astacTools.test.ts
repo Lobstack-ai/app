@@ -1,11 +1,15 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Bot, LocalToolSpec, PermissionAsk } from '@harness/core';
 import { applyApprovalPolicy, astacProgram } from '@harness/core';
 import { astac, createMockRuntime } from '@harness/runtime';
 import { makeKit, settle, type Kit } from './__fixtures__/triggerKit.js';
+import { carryOnRuns } from './astacRuns.js';
 import { astacDir, buildAstacTools } from './astacTools.js';
+import { ConnectorManager } from './connectors/manager.js';
+import { Orchestrator } from './orchestrator.js';
+import { memoryVault } from './vault.js';
 import { Scheduler } from './routines.js';
 import { RuntimeHost } from './runtimeHost.js';
 
@@ -15,14 +19,15 @@ let kit: Kit;
 let ops: Bot;
 let dir: string;
 let tools: Map<string, LocalToolSpec>;
+let appTools: (id: string) => astac.AppTool[] = () => [];
 const clock = { now: new Date('2026-12-25T12:00:00Z') };
 
 beforeEach(async () => {
   const host: RuntimeHost = new RuntimeHost(createMockRuntime({ speed: 0 }), [{ prefix: 'astac:', runtime: astac.createAstacRuntime({ base: () => host, now: () => clock.now }) }]);
   kit = await makeKit({ runtime: host });
   ops = kit.store.bots.findByName('Ops')!;
-  dir = astacDir(kit.dir, kit.store.workspace.get().id);
-  tools = new Map(buildAstacTools({ store: kit.store, bus: kit.bus, bot: ops, dir, now: () => clock.now }).map((t) => [t.name, t]));
+  dir = astacDir(kit.dir);
+  tools = new Map(buildAstacTools({ store: kit.store, bus: kit.bus, bot: ops, dir, connectors: { appTools: async (id) => appTools(id) }, now: () => clock.now }).map((t) => [t.name, t]));
 });
 afterEach(() => kit.close());
 
@@ -38,6 +43,7 @@ const install = async (args: Record<string, unknown>): Promise<Record<string, un
   const detail = await card(args);
   return (await tools.get('install_astac_program')!.handler(args, { detail })) as Record<string, unknown>;
 };
+const connect = (kind: string, label: string) => kit.store.connectors.create({ kind, label, transport: 'stdio', configJson: '{}' } as never);
 const morning = (): Bot => kit.store.bots.findByName('Morning')!;
 
 describe('installing', () => {
@@ -109,7 +115,7 @@ describe('installing', () => {
   it('says plainly what it can’t do yet', async () => {
     const done = await install({ program: TELL('runs "when mail arrives"', 'notify, mail'), why: 'x' });
     expect(done).not.toHaveProperty('runs');
-    expect(JSON.stringify(done.tell_the_person)).toMatch(/Nothing starts it for that yet/);
+    expect(JSON.stringify(done.tell_the_person)).toMatch(/install it again to start it/);
     expect(JSON.stringify(done.tell_the_person)).toMatch(/Connect Resend/);
     expect(kit.store.routines.list().filter((x) => x.botId === morning().id)).toEqual([]);
   });
@@ -147,20 +153,252 @@ test "t" { expect Morning.run() == "Left alone" }`;
     expect(readFileSync(list(), 'utf8')).toBe('new');
   });
 
-  it('on a schedule with nobody there, the answer is no and the program carries on', async () => {
+  it('waits across a restart: the same run, the same terms, one card, and it happens once', async () => {
+    await install({ program: SWEEP, why: 'x' });
+    const bot = morning();
+    const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(bot.id, 'Morning').id, botId: bot.id, title: 't' });
+    const { runId } = await kit.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'go', startedBy: 'Dana' });
+    for (let i = 0; i < 200 && !kit.store.approvals.listPending().length; i += 1) await settle(20);
+    await kit.orchestrator.shutdown();
+    expect(kit.store.runs.require(runId).status).toBe('failed');
+
+    const host: RuntimeHost = new RuntimeHost(createMockRuntime({ speed: 0 }), [{ prefix: 'astac:', runtime: astac.createAstacRuntime({ base: () => host, now: () => clock.now }) }]);
+    const again = new Orchestrator(kit.store, host, kit.bus, new ConnectorManager(kit.store, memoryVault()), { workDir: kit.dir, attachmentDir: kit.dir });
+    again.reconcileOnBoot();
+    const [next] = await again.carryOn(clock.now);
+    expect(kit.store.runs.require(next!)).toMatchObject({ prompt: 'go', startedBy: 'Dana', threadId: thread.id });
+    expect(kit.store.messages.get(kit.store.runs.require(runId).messageId)!.bodyMd).toContain('It carries on below');
+    for (let i = 0; i < 200 && !kit.store.approvals.listPending().length; i += 1) await settle(20);
+    const pending = kit.store.approvals.listPending();
+    expect(pending.map((a) => a.intention)).toEqual(['Replace the list?']);
+    expect(existsSync(list())).toBe(false);
+    await again.decideApproval(pending[0]!.id, 'approve_once');
+    await again.waitFor(next!);
+    expect(kit.store.messages.get(kit.store.runs.require(next!).messageId)!.bodyMd).toBe('Replaced');
+    expect(await again.carryOn(clock.now)).toEqual([]);
+    await again.shutdown();
+  });
+
+  it('leaves alone a run from more than a week ago, or whose agent is gone', async () => {
+    await install({ program: SWEEP, why: 'x' });
+    const bot = morning();
+    const start = async (): Promise<void> => {
+      const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(bot.id, 'Morning').id, botId: bot.id, title: 't' });
+      await kit.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'go' });
+    };
+    await start();
+    await start();
+    for (let i = 0; i < 200 && kit.store.approvals.listPending().length < 2; i += 1) await settle(20);
+    await kit.orchestrator.shutdown();
+    const begun: unknown[] = [];
+    const carry = (now: Date) => carryOnRuns({ store: kit.store, bus: kit.bus, dir, now, start: async (i) => (begun.push(i), { runId: 'run_x' }) });
+    const [one] = astac.RunFile.unfinished(dir);
+    expect(await carry(new Date(clock.now.getTime() + 8 * 86_400_000))).toEqual([]);
+    expect(one!.run.read()).toBeNull();
+    expect(astac.RunFile.unfinished(dir)).toEqual([]);
+    expect(begun).toEqual([]);
+  });
+
+  it('on a schedule with nobody there, its question waits for the person, and nothing happens until then', async () => {
     await install({ program: SWEEP, why: 'x' });
     const r = kit.store.routines.list().find((x) => x.botId === morning().id)!;
     const s = new Scheduler(kit.store, kit.orchestrator, kit.bus, { intervalMs: 3_600_000, now: () => clock.now });
     clock.now = new Date(Date.parse(r.nextRunAt!) + 10_000);
     expect(await s.tick()).toHaveLength(1);
-    await settle(50);
-    expect(await done()).toBe('Left alone');
-    s.stop();
+    for (let i = 0; i < 200 && !kit.store.approvals.listPending().length; i += 1) await settle(20);
     expect(existsSync(list())).toBe(false);
+    const [a] = kit.store.approvals.listPending();
+    await kit.orchestrator.decideApproval(a!.id, 'approve_once');
+    expect(await done()).toBe('Replaced');
+    s.stop();
+  });
+
+  it('with nobody there, a rule that says no is still a no', async () => {
+    await install({ program: SWEEP, why: 'x' });
+    kit.store.bots.update(morning().id, { approvalRules: [{ id: 'r1', kind: 'write', decision: 'deny' }] as never });
+    const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(morning().id, 'Morning').id, botId: morning().id, title: 't' });
+    await kit.orchestrator.startRun({ threadId: thread.id, botId: morning().id, prompt: 'go', unattended: true });
+    expect(await done()).toBe('Left alone');
+    expect(kit.store.approvals.listPending()).toEqual([]);
+  });
+
+});
+
+
+describe('starting when something happens', () => {
+  const ON = (runs: string, uses: string, param: string, body: string) => `agent Morning {
+  uses ${uses}
+  runs "${runs}"
+  fn main(${param}) { ${body} }
+}
+test "t" { expect 1 == 1 }`;
+  const FILE = ON('when a file is added to in', 'files, notify', 'path: Text', 'notify.tell("{path}: {files.read(path)}")');
+  const mine = () => kit.store.triggers.list().filter((t) => t.botId === morning().id);
+  const said = async (n: number): Promise<string[]> => {
+    const bodies = (): string[] =>
+      kit.store.threads
+        .listByChannel(kit.store.channels.dmFor(morning().id, 'Morning').id)
+        .flatMap((t) => kit.store.runs.listByThread(t.id))
+        .filter((r) => r.status === 'done')
+        .map((r) => kit.store.messages.get(r.messageId)!.bodyMd)
+        .sort();
+    for (let i = 0; i < 300 && bodies().length < n; i += 1) await settle(20);
+    return bodies();
+  };
+
+  it('a file: once each, ten at once, and one added while the app was closed', async () => {
+    const r = await install({ program: FILE, why: 'x' });
+    expect(r).toMatchObject({ runs: 'when a file is added to in' });
+    expect(mine()).toMatchObject([{ source: 'folder', enabled: true, config: { as: 'in', change: 'added' } }]);
+    const folder = join(astac.filesDir(dir, 'Morning'), 'in');
+    kit.engine.syncWatchers();
+    for (let i = 0; i < 10; i += 1) {
+      writeFileSync(join(folder, `${i}.txt`), `n${i}`);
+      kit.engine.onFolderChange(mine()[0]!.id, `${i}.txt`);
+    }
+    await kit.engine.flushFolders();
+    expect((await said(6)).length).toBe(6);
+    // The rest wait for their turn rather than being lost.
+    kit.clock.advance(61_000);
+    await kit.engine.tick(kit.clock.now);
+    expect(await said(10)).toEqual(Array.from({ length: 10 }, (_, i) => `in/${i}.txt: n${i}`));
+
+    kit.engine.stop();
+    writeFileSync(join(folder, 'while-closed.txt'), 'late');
+    kit.clock.advance(61_000);
+    kit.engine.start();
+    await kit.engine.flushFolders();
+    expect(await said(11)).toContain('in/while-closed.txt: late');
+    // A folder that has been seen brings nothing back.
+    kit.engine.stop();
+    kit.engine.start();
+    await kit.engine.flushFolders();
+    await settle(100);
+    expect(await said(11)).toHaveLength(11);
+  });
+
+  it('a row: handed over as it is, and only a new one', async () => {
+    const ROW = ON('when a row is added to leads', 'notify', 'row: Data', 'notify.tell("{row.text("Name")} {row.int("Size")}")');
+    await expect(card({ program: ROW, why: 'x' })).rejects.toThrow('no table with that name');
+    const table = kit.store.tables.create({ name: 'Leads', createdBy: 'person', columns: [{ name: 'Name', type: 'text' }, { name: 'Size', type: 'number' }] });
+    kit.store.tables.addRows(table.id, [{ Name: 'Before', Size: 1 }]);
+    await settle(10);
+    await install({ program: ROW, why: 'x' });
+    await settle(10);
+    const [row] = kit.store.tables.addRows(table.id, [{ Name: 'Ana "A" {x}', Size: 40 }]);
+    await kit.engine.checkTables(table.id);
+    expect(await said(1)).toEqual(['Ana "A" {x} 40']);
+    await settle(10);
+    kit.store.tables.updateRows(table.id, [{ rowId: row!.id, cells: { Size: 41 } }]);
+    await kit.engine.checkTables(table.id);
+    await settle(50);
+    expect(await said(1)).toHaveLength(1);
+  });
+
+  it('a new version changes what starts it or takes it away, and a paused one stays paused', async () => {
+    await install({ program: FILE, why: 'x' });
+    const [first] = mine();
+    kit.store.triggers.update(first!.id, { enabled: false });
+    await install({ program: FILE.replace('added to in', 'added to out').replace('"{path}', '"New: {path}'), why: 'x' });
+    expect(mine()).toMatchObject([{ id: first!.id, enabled: false, config: { as: 'out' } }]);
+    await install({ program: TELL(), why: 'x' });
+    expect(mine()).toEqual([]);
+    expect(kit.store.routines.list().find((x) => x.botId === morning().id)!.scheduleCron).toBe('0 9 * * *');
+  });
+
+  it('email: old mail is left alone, each new one starts it once, and its own never does', async () => {
+    await kit.close();
+    const box: Array<{ id: string; from: string }> = [{ id: '00000000-0000-4000-8000-000000000001', from: 'old@a.com' }];
+    const asked: Array<Record<string, unknown>> = [];
+    const host: RuntimeHost = new RuntimeHost(createMockRuntime({ speed: 0 }), [{ prefix: 'astac:', runtime: astac.createAstacRuntime({ base: () => host, now: () => clock.now }) }]);
+    kit = await makeKit({
+      runtime: host,
+      callConnector: async (_id, tool, args) => {
+        asked.push({ tool, ...args });
+        const m = box.find((x) => x.id === args.id);
+        const text = tool === 'list-received-emails' ? box.map((x) => `- From: ${x.from} | Subject: Hi | ID: ${x.id}`).join('\n') || 'No received emails found.' : `Received email:\n- From: ${m!.from}\n- Subject: Hi\n--- Plain Text Content ---\nHello "there"\n`;
+        return { ok: true, text, label: 'Resend' };
+      },
+    });
+    dir = astacDir(kit.dir);
+    ops = kit.store.bots.findByName('Ops')!;
+    tools = new Map(buildAstacTools({ store: kit.store, bus: kit.bus, bot: ops, dir, connectors: { appTools: async () => [] }, now: () => clock.now }).map((t) => [t.name, t]));
+    connect('resend', 'Resend');
+    await install({ program: ON('when mail arrives', 'mail, notify', 'e: Email', 'notify.tell("{e.from}: {e.body}")'), why: 'x', mail_from: 'Me <me@lobstack.ai>' });
+    expect(mine()).toMatchObject([{ source: 'connector', config: { each: 'mail', own: 'me@lobstack.ai' } }]);
+    const look = async (): Promise<void> => {
+      kit.clock.advance(61_000);
+      await kit.engine.tick(kit.clock.now);
+    };
+    await look();
+    box.unshift({ id: '00000000-0000-4000-8000-000000000002', from: 'Dana <dana@b.co>' }, { id: '00000000-0000-4000-8000-000000000003', from: 'Me <me@lobstack.ai>' });
+    await look();
+    await look();
+    expect(await said(1)).toEqual(['Dana <dana@b.co>: Hello "there"']);
+    await settle(50);
+    expect(await said(1)).toHaveLength(1);
+    expect(asked.every((a) => a.context)).toBe(true);
   });
 });
 
-it('a program is kept apart from other workspaces', () => {
-  expect(astacDir('/w', 'ws_a')).toBe(join('/w', 'astac', 'ws_a'));
-  expect(astacDir('/w', 'ws_a')).not.toBe(astacDir('/w', 'ws_b'));
+describe('connected apps', () => {
+  const POST = `app slack {
+  fn list_channels(limit: Int) -> Data
+  fn post_message!(channel_id: Text, text: Text)
+}
+agent Morning {
+  uses slack
+  fn main() { ask "Post?" { slack.post_message!("C1", "Hi") } }
+}
+test "t" { expect 1 == 1 }`;
+  const slack = [
+    { server: 'slack', tool: 'slack_list_channels', description: 'List', parameters: { type: 'object', properties: { limit: { type: 'number' } } }, readOnly: true },
+    { server: 'slack', tool: 'slack_post_message', description: 'Post', parameters: { type: 'object', properties: { channel_id: { type: 'string' }, text: { type: 'string' } }, required: ['channel_id', 'text'] }, readOnly: false },
+  ];
+
+  it('needs the app connected, says which one it uses, and gives the agent that one', async () => {
+    appTools = () => slack;
+    await expect(card({ program: POST, why: 'x' })).rejects.toThrow('isn’t connected in this workspace');
+    const one = connect('slack', 'Acme');
+    expect(await tools.get('describe_app')!.handler({ app: 'Slack' })).toMatchObject({ astac: expect.stringContaining('fn post_message!(channel_id: Text, text: Text) -> Data') });
+    const text = await card({ program: POST, why: 'x' });
+    expect(text).toContain('read from Slack (list channels)');
+    expect(text).toContain('post message in Slack');
+    expect(text).toContain('slack is your connection “Acme”');
+    connect('slack', 'Home');
+    await expect(card({ program: POST, why: 'x' })).rejects.toThrow('more than one Slack connection: Acme, Home');
+    await install({ program: POST, why: 'x', accounts: { slack: 'acme' } });
+    expect(morning().connectorIds).toEqual([one.id]);
+    expect(astac.settingsOf(dir, 'Morning').apps!.slack!.post_message).toMatchObject({ server: 'slack', tool: 'slack_post_message' });
+  });
+
+  it('believes “it only reads” from an app in the catalogue, and never from a server somebody typed in', async () => {
+    const m = new ConnectorManager(kit.store, memoryVault(), {
+      connect: async (spec) => ({
+        status: () => [{ name: spec.name, connected: true }],
+        tools: () => [{ wireName: 'x', server: spec.name, tool: 'list_things', description: '', parameters: {}, readOnly: true }],
+        callReadOnly: async () => ({ ok: true, text: '' }),
+        listResources: async () => ({ ok: true, text: '' }),
+        close: async () => undefined,
+      }),
+    });
+    const add = (kind: string, config: Record<string, unknown>) => kit.store.connectors.create({ kind, label: kind, transport: 'http', config } as never).id;
+    expect((await m.appTools(add('http-mcp', { url: 'https://mine.example/mcp' })))[0]!.readOnly).toBe(false);
+    expect((await m.appTools(add('stdio-mcp', { command: 'x' })))[0]!.readOnly).toBe(false);
+    expect((await m.appTools(add('metamask', { addresses: '0x1111111111111111111111111111111111111111' })))[0]!.readOnly).toBe(true);
+  });
+
+  it('is refused when the app has no such action', async () => {
+    connect('slack', 'Acme');
+    appTools = () => slack.slice(0, 1);
+    await expect(card({ program: POST, why: 'x' })).rejects.toThrow('no action called post_message');
+  });
+
+  it('a change always gets a card, even on Never ask, and waits when nobody is there', () => {
+    kit.store.bots.update(ops.id, { runtime: 'astac:Ops', approvalPolicy: 'auto' } as never);
+    const o = kit.orchestrator as unknown as { basePolicyFor(b: string, a: object, k: PermissionAsk, r: Set<string>): { action: string } };
+    const ask = { requestId: 'r', kind: 'mcp', intention: '', target: 'create_issue', detail: '', readOnly: false, canRememberForSession: false, server: 'linear', args: {} } as PermissionAsk;
+    for (const unattended of [false, true]) expect(o.basePolicyFor(ops.id, { unattended, threadId: 't', startedBy: null }, ask, new Set()).action).toBe('ask');
+    expect(o.basePolicyFor(ops.id, { unattended: true, threadId: 't', startedBy: null }, { ...ask, kind: 'setup', server: null, target: 'X' }, new Set()).action).toBe('auto_deny');
+  });
 });

@@ -7,7 +7,9 @@ import type { AgentRuntime, LocalToolSpec, PermissionAsk, PermissionDecision, Ru
 import { createAstacRuntime, dayAndTime, given } from './engine.js';
 import { inside, keepProgram, keepSettings, loadState, programOf, saveNotes } from './folder.js';
 import { quoted } from './hands.js';
-import { install } from './language.js';
+import { install, type Entry } from './language.js';
+import { Program } from './program.js';
+import { NOT_KNOWN, RunFile } from './runFile.js';
 
 /**
  * Programs on the real engine, the real gate and the real language, with a
@@ -41,7 +43,7 @@ interface Ran {
 
 async function run(
   name: string,
-  opts: { say?: string; answer?: (a: PermissionAsk, n: number) => PermissionDecision | 'stop'; tools?: LocalToolSpec[]; connector?: boolean; base?: AgentRuntime; runId?: string; twice?: boolean } = {},
+  opts: { say?: string; answer?: (a: PermissionAsk, n: number) => PermissionDecision | 'stop'; tools?: LocalToolSpec[]; connector?: boolean; base?: AgentRuntime; runId?: string; twice?: boolean; closing?: () => boolean; onSession?: (s: RuntimeSession) => void } = {},
 ): Promise<Ran> {
   const runtime = createAstacRuntime({ base: () => opts.base!, now: () => new Date('2026-12-26T15:41:00Z') });
   open.push(runtime);
@@ -55,9 +57,10 @@ async function run(
       ? [{ name: 'apps', transport: 'stdio', command: process.execPath, args: [fileURLToPath(new URL('../__fixtures__/mail-web-mcp.mjs', import.meta.url))], env: { MAIL_LOG: log } }]
       : [],
     runId: () => opts.runId ?? null,
-    astac: { dir, timeZone: () => 'America/Chicago', model: () => 'light' },
+    astac: { dir, timeZone: () => 'America/Chicago', model: () => 'light', origin: () => ({ from: 'test' }), closing: () => opts.closing?.() ?? false },
   };
   const s: RuntimeSession = await runtime.startSession(spec);
+  opts.onSession?.(s);
   const out: Ran = { text: '', asks: [], events: [] };
   s.on((e) => {
     out.events.push(e);
@@ -318,7 +321,8 @@ describe('starting one', () => {
   it('stops a program that never finishes', async () => {
     const name = put(`agent Spin {\n uses notify\n fn main() { var n = 0\n while true { n += 1 } }\n}`);
     expect((await run(name)).text).toMatch(/stopped/i);
-  });
+    // It computes flat out until its limit of steps: about 2 s here, and longer on a busy machine.
+  }, 60_000);
 
   it('reads `name: value` lines, or takes the whole message for a single need', () => {
     expect(given('topic: The Euro\nother: x', ['topic', 'n'])).toEqual({ topic: 'The Euro' });
@@ -336,4 +340,117 @@ it('two runs at once keep both sets of notes, and neither can write a program', 
   saveNotes(dir, before, add('three\n'));
   expect(readFileSync(join(dir, '.astac/notes/A/x.txt'), 'utf8')).toBe('one\ntwo\nthree\n');
   expect(programOf(loadState(dir), 'A')).toContain('uses notify');
+});
+
+describe('a long run', () => {
+  it('costs the same at the end as at the start, and never blocks the daemon', async () => {
+    const source = `agent Many {\n uses web\n sites "a.com"\n fn main() -> Int { var n = 0\n for i in 0..5000 { n += web.read("https://a.com/{i}").len() }\n n }\n}`;
+    const p = new Program({ source, day: '2026-12-26', time: '09:00', give: {}, files: [] });
+    let longest = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 5);
+    const from = performance.now();
+    let at = await p.start();
+    while (at.state === 'do') at = await p.answer({ ...at.want, ok: true, value: 'x'.repeat(4000) });
+    clearInterval(beat);
+    expect(at).toMatchObject({ state: 'done', gave: '20000000' });
+    expect(performance.now() - from).toBeLessThan(10_000);
+    expect(longest).toBeLessThan(500);
+  }, 30_000);
+
+  it('lets go of its thread while it waits, and goes back on a yes', async () => {
+    const source = `agent Q {\n uses notify\n fn main() -> Text { var s = ""\n ask "A?" { s += "a" } else { s += "-" }\n ask "B?" { s += "b" } else { s += "-" }\n s }\n}`;
+    const p = new Program({ source, day: '2026-12-26', time: '09:00', give: {}, files: [] }, [], { restMs: 1 });
+    expect(await p.start()).toMatchObject({ state: 'ask', ask: 'A?' });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await p.answer({ ask: 'A?', yes: true })).toMatchObject({ state: 'ask', ask: 'B?' });
+    p.back(0);
+    await p.answer({ ask: 'A?', yes: false });
+    expect(await p.answer({ ask: 'B?', yes: true })).toMatchObject({ state: 'done', gave: '-b' });
+  });
+
+  it('stops a program that never comes back', async () => {
+    const source = `agent Spin {\n uses notify\n fn main() { for i in 0..9000000 { for j in 0..9000000 { let k = j } } }\n}`;
+    const p = new Program({ source, day: '2026-12-26', time: '09:00', give: {}, files: [] }, [], { maxThinkMs: 200 });
+    await expect(p.start()).rejects.toThrow('too long');
+  });
+});
+
+describe('the app closing in the middle of a run', () => {
+  const thread = (): RunFile => RunFile.for(dir, 'bot_1', 'thr_1');
+  const ready = (): string => {
+    const name = put(REPLY);
+    keepSettings(dir, name, { mailFrom: 'me@lobstack.ai' });
+    return name;
+  };
+
+  it('carries on where it was: what was sent stays sent, and the card that waited is asked again', async () => {
+    const name = ready();
+    let session!: RuntimeSession;
+    let closing = false;
+    const first = await run(name, {
+      connector: true,
+      closing: () => closing,
+      onSession: (s) => (session = s),
+      answer: (_a, n) => {
+        if (n === 1) return { decision: 'approve_once' };
+        closing = true;
+        void session.interrupt();
+        return no;
+      },
+    });
+    expect(first.text).toBe('');
+    expect(sent()).toHaveLength(1);
+    expect(thread().read()!.start.origin).toEqual({ from: 'test' });
+
+    const second = await run(name, { connector: true });
+    expect(second.asks.map((a) => a.intention)).toEqual(['Reply to news@list.com?']);
+    expect(second.text).toBe('Sent 2');
+    expect(sent()).toHaveLength(2);
+    expect(thread().read()).toBeNull();
+  });
+
+  it('never does again something that was happening at that moment, and says it isn’t known', async () => {
+    const name = ready();
+    let session!: RuntimeSession;
+    let closing = false;
+    await run(name, { connector: true, closing: () => closing, onSession: (s) => (session = s), answer: () => { closing = true; void session.interrupt(); return no; } });
+    const kept = thread().read()!;
+    /* As a power cut leaves it: the yes and "about to send" are on disk, what came of it isn't, and the last line is torn. */
+    thread().starting([{ ask: 'Reply to Dana <dana@northwind.co>?', yes: true }], { do: 'mail.send', args: ['a@b.co', 'Re: Invoice 7 | ID: 99999999-9999-4999-8999-999999999999', 'Please pay.\n--- Plain Text Content ---\nstill hers'] });
+    writeFileSync(join(dir, 'runs/bot_1.thr_1.jsonl'), '{"did":{"do":"mail', { flag: 'a' });
+    expect(kept.journal).toHaveLength(1);
+    const r = await run(name, { connector: true });
+    expect(r.asks).toEqual([]);
+    expect(sent()).toHaveLength(0);
+    expect(r.text).toContain(NOT_KNOWN);
+  });
+
+  it('a different message starts afresh, and a Stop keeps nothing', async () => {
+    const name = ready();
+    thread().begin({ v: 1, name, prompt: 'Run', source: 'gone', day: '2026-01-01', time: '00:00', give: {}, files: [], origin: null, at: '2026-01-01T00:00:00Z' });
+    const r = await run(name, { connector: true, say: 'Something else', answer: () => 'stop' });
+    expect(r.asks).toHaveLength(1);
+    expect(thread().read()).toBeNull();
+  });
+
+  it('one entry at a time, from any point, a run ends the same', async () => {
+    const source = `agent P {\n uses pay, memory\n limit spend $100 per run\n fn main() -> Text { memory.save("n", (memory.read("n") else "") + "x")\n var s = ""\n for w in ["A", "B", "C"] { ask "Pay {w}?" { pay.send!(w, $5, "x")\n s += w } }\n s + (memory.read("n") else "") }\n}`;
+    const input = { source, day: '2026-12-26', time: '09:00', give: {}, files: [] };
+    const answer = async (p: Program, at: Awaited<ReturnType<Program['start']>>): Promise<string | null> => {
+      while (at.state === 'do' || at.state === 'ask') at = await p.answer(at.state === 'ask' ? { ask: at.ask, yes: at.ask !== 'Pay B?' } : { ...at.want, ok: true, value: null });
+      return at.state === 'done' ? at.gave : `stopped: ${JSON.stringify(at)}`;
+    };
+    const whole = new Program(input);
+    expect(await answer(whole, await whole.start())).toBe('ACx');
+    const all: Entry[] = whole.journal;
+    for (let k = 0; k <= all.length; k += 1) {
+      const p = new Program(input, all.slice(0, k));
+      expect(await answer(p, await p.start()), `from ${k}`).toBe('ACx');
+      expect(p.journal).toEqual(all);
+    }
+  });
 });

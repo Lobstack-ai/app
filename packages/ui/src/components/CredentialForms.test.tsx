@@ -69,7 +69,7 @@ describe('the secure form cards in a conversation', () => {
     const html = wrap(<SecureRequestCards runId="run_1" toolCalls={[call({})]} />);
     expect(html).toContain('Add STRIPE_KEY');
     expect(html).toContain('Opens a secure form');
-    expect(html).toContain('Not now');
+    expect(html).toContain('Not Now');
     expect(html).toContain('>Open<');
     expect(html).toContain('To read payouts.');
     expect(wrap(<SecureRequestCards runId="run_2" toolCalls={[]} />)).toBe('');
@@ -110,7 +110,7 @@ describe('the checkout approval', () => {
     expect(html).toContain('$48.00');
     expect(html).toContain('Visa ending 4242');
     expect(html).toContain('wants to fill a saved card at a checkout');
-    expect(html).toContain('Fill card');
+    expect(html).toContain('Fill Card');
     expect(html).toContain('does not press Pay');
     expect(html).toContain('checkout.lumen-goods.example receives your full card details as soon as they’re filled, even if nothing is paid.');
     expect(html).not.toContain('Allow in this conversation');
@@ -139,7 +139,7 @@ describe('the checkout approval', () => {
     const detail = checkoutDetailText({ merchant: 'payroll.northwind.example', page: 'https://payroll.northwind.example/deposit', platform: null, statedAmount: 'not stated', pageAmount: null, method: 'Bank account ending 6789', needsCvc: false });
     const html = wrap(<ApprovalCard approval={approval({ target: 'checkout:bank:bnk_1', detail })} />);
     expect(html).toContain('wants to fill a saved bank account');
-    expect(html).toContain('Fill account');
+    expect(html).toContain('Fill Account');
     expect(html).toContain('Bank account ending 6789');
   });
 });

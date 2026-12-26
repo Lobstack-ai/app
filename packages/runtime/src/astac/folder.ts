@@ -12,6 +12,7 @@
 
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import type { AppPin } from './apps.js';
 import type { StateFile } from './language.js';
 
 const PROGRAMS = '.astac/agents/';
@@ -23,6 +24,8 @@ export interface AstacSettings {
   mailFrom?: string;
   /** Who it pays, by the name its program uses: a wallet address each. */
   payees?: Record<string, string>;
+  /** The connected apps it uses, by the name in its program: the real action behind each one it declares. */
+  apps?: Record<string, Record<string, AppPin>>;
 }
 
 export function loadState(dir: string): StateFile[] {

@@ -31,4 +31,13 @@ export interface AstacPlace {
   timeZone: () => string;
   /** The model its questions go to (`model.answer`), read per question. */
   model: () => string;
+  /**
+   * What started the run in hand, kept with it so the daemon can start it again
+   * after a restart (server astacRuns.ts). Opaque to the engine.
+   */
+  origin?: () => unknown;
+  /** What happened, when an event started the run in hand: what `main` takes. */
+  happened?: () => string | null;
+  /** The app is closing, so a stop now is not the person's: the run is kept to carry on from. */
+  closing?: () => boolean;
 }

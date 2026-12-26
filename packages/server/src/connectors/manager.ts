@@ -2,12 +2,12 @@ import { liveToken } from '../liveBrowser.js';
 import { existsSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Connector, ConnectorCheckOutcome, Id, McpServerSpec } from '@harness/core';
+import { PACK_CUSTOM_CONNECTOR_KINDS, type Connector, type ConnectorCheckOutcome, type Id, type McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import { vaultUpdate, type SecretVault } from '../vault.js';
-import { catalogEntry } from './catalog.js';
+import { catalogEntry, REVIEWED_READS } from './catalog.js';
 import { FIRST_START_TIMEOUT_MS, RUN_FIRST_START_TIMEOUT_MS, checkConnector, type CheckDeps, type CheckPool } from './check.js';
-import { McpPool } from '@harness/runtime';
+import { McpPool, type astac } from '@harness/runtime';
 import { loadProduct, resourceDir } from '../config.js';
 import { TOOL_READ_ONLY } from '@harness/browser/tool-table';
 import { browsersPath, driverDir, engineState, installBrowserEngine, usesDownloadedBrowser } from './browserEngine.js';
@@ -1277,6 +1277,8 @@ export class ConnectorManager {
        * approval gate refuses them as well, for an engine that cannot filter.
        */
       toolsOff?: readonly string[];
+      /** The run is an Astac program: tools we have reviewed count as reads (catalog `REVIEWED_READS`). */
+      program?: boolean;
     },
   ): Promise<{ specs: McpServerSpec[]; skipped: string[] }> {
     const specs: McpServerSpec[] = [];
@@ -1320,6 +1322,8 @@ export class ConnectorManager {
           if (built.spec.tools) built.spec.tools = built.spec.tools.filter((t) => !off.includes(t));
         }
       }
+
+      if (opts.program && REVIEWED_READS[connector.kind]) built.spec.reads = REVIEWED_READS[connector.kind]!;
 
       // Never started here: its first start may be an npx download.
       if (built.spec.transport === 'stdio' && connector.checkOutcome !== 'reachable') {
@@ -1388,7 +1392,7 @@ export class ConnectorManager {
       const label = catalogEntry(connector.kind)?.label ?? connector.label;
       this.store.connectors.recordCheck(id, {
         status: 'error',
-        message: signInProblem(result.oauth, label) ?? `Sign in to ${label} again.`,
+        message: signInProblem(result.oauth, label) ?? `Log in to ${label} again.`,
         outcome: 'auth_failed',
       });
     }
@@ -1565,6 +1569,24 @@ export class ConnectorManager {
       const result = await pool.callReadOnly(found.wireName, args);
       return { ok: result.ok, text: result.text, label };
     });
+  }
+
+  /** What a connector can do, as its server says now, for matching an Astac program with it. Calls nothing. */
+  async appTools(connectorId: Id): Promise<astac.AppTool[]> {
+    const kind = this.store.connectors.require(connectorId).kind;
+    const reviewed = REVIEWED_READS[kind] ?? [];
+    /* A server the person typed in is in the catalogue as a form to fill, not as something we know. */
+    const known = Boolean(catalogEntry(kind)) && !(PACK_CUSTOM_CONNECTOR_KINDS as readonly string[]).includes(kind);
+    return this.withPool(connectorId, async (pool) =>
+      pool.tools().map((t) => ({
+        server: t.server ?? '',
+        tool: t.tool,
+        description: t.description ?? '',
+        parameters: t.parameters,
+        // A server's own word is enough only for the ones in our catalogue.
+        readOnly: known && (t.readOnly || reviewed.includes(t.tool)),
+      })),
+    );
   }
 
   private async withPool<T>(connectorId: Id, use: (pool: CheckPool) => Promise<T>): Promise<T> {

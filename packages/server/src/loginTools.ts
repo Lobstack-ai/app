@@ -157,7 +157,7 @@ export function buildLoginTools(ctx: Ctx): LocalToolSpec[] {
     targetFor: (args) => `login:${loginIdOf(args)}`,
     intentionFor: (args) => {
       const l = ctx.logins.describe(loginIdOf(args));
-      return l ? `Sign in to ${l.site} as ${l.username}` : 'Sign in with a saved login';
+      return l ? `Log in to ${l.site} as ${l.username}` : 'Log in with a saved login';
     },
     detailFor: (args) => {
       const l = ctx.logins.describe(loginIdOf(args));

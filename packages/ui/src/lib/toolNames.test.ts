@@ -123,3 +123,11 @@ describe('apps named in two words', () => {
     expect(humanTool('zapier', 'google_calendar_find_events')).toBe('Found events in Google Calendar');
   });
 });
+
+describe('search providers', () => {
+  it('says "Searched the web", not the provider', () => {
+    expect(humanTool('tavily', 'tavily_search')).toBe('Searched the web');
+    expect(humanTool('exa', 'search', 'ask')).toBe('Search the web');
+    expect(humanTool('notion', 'search')).toBe('Searched Notion');
+  });
+});

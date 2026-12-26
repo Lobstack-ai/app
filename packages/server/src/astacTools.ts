@@ -4,6 +4,7 @@
  * the same `install_astac_program`).
  *
  *   astac_guide            the language in one page
+ *   describe_app           a connected app's actions, written as Astac
  *   check_astac_program    the checker and the program's own tests; changes nothing
  *   install_astac_program  one card with what it could do, then it is an agent
  *                          in the workspace, on its schedule if it has one
@@ -16,11 +17,14 @@
  * except the reason, which is marked as theirs.
  */
 
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { astacProgram, astacRuntime, type Bot, type Id, type LocalToolSpec } from '@harness/core';
+import { astacProgram, astacRuntime, type Bot, type Connector, type Id, type LocalToolSpec, type Trigger } from '@harness/core';
 import { astac } from '@harness/runtime';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
+import { catalogEntry } from './connectors/catalog.js';
+import type { ConnectorManager } from './connectors/manager.js';
 import { nextRunAt, personTimeZone } from './routines.js';
 
 export interface AstacToolContext {
@@ -29,12 +33,14 @@ export interface AstacToolContext {
   bot: Bot;
   /** This workspace's Astac folder (`astacDir`). */
   dir: string;
+  /** For matching a program's apps with the real ones. */
+  connectors: Pick<ConnectorManager, 'appTools'>;
   now?: () => Date;
 }
 
-/** Where a workspace keeps its Astac agents. */
-export function astacDir(workDir: string, workspaceId: Id): string {
-  return join(workDir, 'astac', workspaceId);
+/** Where a workspace keeps its Astac agents: in the workspace's own folder, so they go when it is deleted. */
+export function astacDir(workspaceFolder: string): string {
+  return join(workspaceFolder, 'astac');
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -44,6 +50,8 @@ interface Asked {
   program: string;
   why: string;
   settings: astac.AstacSettings;
+  /** Which connection to use, by app, when there is more than one. */
+  accounts: Record<string, string>;
 }
 
 function read(args: unknown): Asked {
@@ -61,28 +69,74 @@ function read(args: unknown): Asked {
     if (!/^0x[0-9a-fA-F]{40}$/.test(str(address))) throw new Error(`The address for ${name} isn’t a wallet address (0x…).`);
   }
   if (payees.length) settings.payees = Object.fromEntries(payees.map(([n, v]) => [n, str(v)]));
-  return { program, why: str(a.why).replace(/\s+/g, ' ').trim().slice(0, 300), settings };
+  const accounts = Object.fromEntries(Object.entries(obj(a.accounts)).map(([n, v]) => [n.toLowerCase(), str(v)]));
+  return { program, accounts, why: str(a.why).replace(/\s+/g, ' ').trim().slice(0, 300), settings };
 }
+
+/** "stripe-hosted" is Stripe as a program names it. */
+const appName = (kind: string): string => kind.replace(/-hosted$/, '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
+
+/** The connection a program's app means. */
+function connectionFor(ctx: AstacToolContext, app: string, account = ''): Connector {
+  const { store, bot } = ctx;
+  const all = store.connectors.list().filter((c) => appName(c.kind) === app.toLowerCase());
+  const label = all[0] ? (catalogEntry(all[0].kind)?.label ?? app) : app;
+  if (!all.length) throw new Error(`${label} isn’t connected in this workspace. Ask the person to connect it in Apps first, so its actions can be looked up.`);
+  if (account) {
+    const named = all.filter((c) => c.label.toLowerCase() === account.toLowerCase());
+    if (named.length !== 1) throw new Error(`There’s no ${label} connection called "${account}". There is: ${all.map((c) => c.label).join(', ')}.`);
+    return named[0]!;
+  }
+  if (all.length === 1) return all[0]!;
+  const given = all.filter((c) => bot.connectorIds.includes(c.id));
+  if (given.length === 1) return given[0]!;
+  throw new Error(`There is more than one ${label} connection: ${all.map((c) => c.label).join(', ')}. Ask the person which, and say so in "accounts".`);
+}
+
+interface Matched {
+  used: Array<{ name: string; connector: Connector }>;
+  pins: NonNullable<astac.AstacSettings['apps']>;
+}
+
+/** Every app the program declares, matched with the real one. */
+async function matchApps(ctx: AstacToolContext, agent: astac.AgentPowers, accounts: Record<string, string>): Promise<Matched> {
+  const out: Matched = { used: [], pins: {} };
+  const problems: string[] = [];
+  for (const app of agent.apps) {
+    const connector = connectionFor(ctx, app.name, accounts[app.name.toLowerCase()]);
+    const m = astac.match(app, connector.label, await ctx.connectors.appTools(connector.id));
+    problems.push(...m.problems);
+    out.pins[app.name] = m.pins;
+    out.used.push({ name: app.name, connector });
+  }
+  if (problems.length) throw new Error(problems.join('\n'));
+  return out;
+}
+
+type Considered = Extract<astac.Install, { ok: true }> & { bot: Bot | null } & Matched;
 
 export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
   const day = (): string => astac.dayAndTime(ctx.now?.() ?? new Date(), personTimeZone())[0];
 
-  const consider = (asked: Asked, install = false) => {
+  const consider = async (asked: Asked, install = false): Promise<Considered> => {
     const files = astac.loadState(ctx.dir);
     const r = astac.install({ source: asked.program, files, by: ctx.bot.name, why: asked.why, day: day(), install });
     if (!r.ok) throw new Error(astac.problemText(r.problems));
     /* By its program first: the person may have renamed the agent. */
     const there = ctx.store.bots.list().find((b) => !b.archived && astacProgram(b.runtime) === r.agent.name) ?? ctx.store.bots.findByName(r.agent.name);
     if (there && astacProgram(there.runtime) !== r.agent.name) throw new Error(`There’s already an agent called ${r.agent.name} here. Give the program another name.`);
-    return { ...r, bot: there ?? null };
+    const { on } = r.agent;
+    if (on?.kind === 'row' && !ctx.store.tables.find(on.of)) throw new Error(`It starts when a row is added to ${on.of}, and there’s no table with that name here. Make the table first, or use the name of one that exists.`);
+    return { ...r, bot: there ?? null, ...(await matchApps(ctx, r.agent, asked.accounts)) };
   };
 
   /** What the card says. Built again from the program when the yes comes back, and compared. */
-  const card = (asked: Asked): string => {
-    const r = consider(asked);
+  const card = async (asked: Asked): Promise<string> => {
+    const r = await consider(asked);
     const s = { ...astac.settingsOf(ctx.dir, r.agent.name), ...asked.settings };
     const lines = [r.question];
-    if (r.agent.cron && r.agent.cron !== 'mail') lines.push(`It runs by itself: ${r.agent.runs} (${personTimeZone()}).`);
+    if (r.agent.cron) lines.push(`It runs by itself: ${r.agent.runs} (${personTimeZone()}).`);
+    for (const a of r.used) lines.push(`${a.name} is your connection “${a.connector.label}”.`);
     if (r.agent.uses.includes('mail') && s.mailFrom) lines.push(`Its email goes out from ${s.mailFrom}.`);
     for (const [name, address] of Object.entries(s.payees ?? {})) lines.push(`"${name}" is the wallet ${address}.`);
     lines.push(`The program:\n\n${asked.program}`);
@@ -100,13 +154,33 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
       handler: async () => ({ guide: astac.guide() }),
     },
     {
+      name: 'describe_app',
+      readOnly: true,
+      description: 'What a connected app can do, written as Astac declarations to copy into a program: each action, what it takes, and whether it needs `!`. Use it before writing a program that uses an app.',
+      parameters: {
+        type: 'object',
+        properties: {
+          app: { type: 'string', description: 'The app, as a program names it: slack, github, stripe, notion, linear.' },
+          looking_for: { type: 'string', description: 'A word or two, for an app with many actions: "issue comment".' },
+          account: { type: 'string', description: 'Only when it is connected more than once: which connection.' },
+        },
+        required: ['app'],
+      },
+      handler: async (args) => {
+        const a = obj(args);
+        const app = appName(str(a.app).trim());
+        const c = connectionFor(ctx, app, str(a.account));
+        return { astac: astac.describe(app, c.label, await ctx.connectors.appTools(c.id), str(a.looking_for)) };
+      },
+    },
+    {
       name: 'check_astac_program',
       readOnly: true,
       description: 'Check an Astac program and run its tests. Changes nothing. Says what it could do, or what to fix.',
       parameters: { type: 'object', properties: { program: { type: 'string', description: 'The whole program, tests included.' } }, required: ['program'] },
       handler: async (args) => {
         try {
-          const { agent, more, new: isNew } = consider(read(args));
+          const { agent, more, new: isNew } = await consider(read(args));
           return { ok: true, name: agent.name, can: agent.can, asks_first: agent.asksFirst, runs: agent.runs, needs: agent.needs, tests: agent.tests, ...(isNew ? {} : { new_powers: more }) };
         } catch (err) {
           return { ok: false, problems: err instanceof Error ? err.message : String(err) };
@@ -119,7 +193,7 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
       readOnly: false,
       description:
         'Install an Astac program as an agent in this workspace, or a new version of one. It is checked and tested first, and the person approves a card with everything it could do. ' +
-        'If the program says when it runs, it starts running then.',
+        'If the program says when it runs, or what starts it, it does so from then on. A question it asks with nobody there waits in Approvals.',
       parameters: {
         type: 'object',
         properties: {
@@ -131,6 +205,11 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
             additionalProperties: { type: 'string' },
             description: 'Only if it pays: each name the program pays, and its wallet address (0x…), as the person gave it. Never guess one.',
           },
+          accounts: {
+            type: 'object',
+            additionalProperties: { type: 'string' },
+            description: 'Only when an app is connected more than once: the app’s name in the program, and which connection to use.',
+          },
         },
         required: ['program', 'why'],
       },
@@ -140,24 +219,26 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
       handler: async (args, shown) => {
         const asked = read(args);
         /* The version it replaces, or its powers against it, may have changed while the card was up. */
-        if (!shown || shown.detail !== card(asked)) throw new Error('Something changed while this was waiting, so it wasn’t installed. Ask again.');
-        return installAgent(ctx, asked, consider(asked, true));
+        if (!shown || shown.detail !== (await card(asked))) throw new Error('Something changed while this was waiting, so it wasn’t installed. Ask again.');
+        return installAgent(ctx, asked, await consider(asked, true));
       },
     },
   ];
 }
 
-function installAgent(ctx: AstacToolContext, asked: Asked, r: Extract<astac.Install, { ok: true }> & { bot: Bot | null }): Record<string, unknown> {
+function installAgent(ctx: AstacToolContext, asked: Asked, r: Considered): Record<string, unknown> {
   const { store, bus, dir } = ctx;
   const { agent } = r;
   const notes: string[] = [];
 
   astac.keepProgram(dir, r.files);
-  const settings = { ...astac.settingsOf(dir, agent.name), ...asked.settings };
-  if (Object.keys(asked.settings).length) astac.keepSettings(dir, agent.name, settings);
+  const before = astac.settingsOf(dir, agent.name);
+  const settings: astac.AstacSettings = { ...before, ...asked.settings, apps: r.pins };
+  if (Object.keys(asked.settings).length || r.used.length || before.apps) astac.keepSettings(dir, agent.name, settings);
 
   /* What it needs from the apps in the workspace, and nothing it doesn't use. */
-  const apps = store.connectors.list().filter((c) => (agent.uses.includes('mail') && c.kind === 'resend') || (agent.uses.includes('web') && c.kind === 'browser'));
+  const used = new Set(r.used.map((a) => a.connector.id));
+  const apps = store.connectors.list().filter((c) => used.has(c.id) || (agent.uses.includes('mail') && c.kind === 'resend') || (agent.uses.includes('web') && c.kind === 'browser'));
   if (agent.uses.includes('mail') && !apps.some((c) => c.kind === 'resend')) notes.push('It uses email, and no email app is connected yet. Connect Resend in Apps, then give it to this agent.');
   if (agent.uses.includes('mail') && agent.asksFirst.some((a) => /email/i.test(a)) && !settings.mailFrom) notes.push('It sends email, and has no address to send from yet.');
   if (agent.uses.includes('calendar')) notes.push('It uses a calendar, which Lobstack can’t reach yet, so that part will fail.');
@@ -180,8 +261,8 @@ function installAgent(ctx: AstacToolContext, asked: Asked, r: Extract<astac.Inst
    * its time or takes it away. One the person paused stays paused.
    */
   const mine = store.routines.list().find((x) => x.botId === bot.id && x.name === agent.name) ?? null;
-  const cron = agent.cron === 'mail' ? null : agent.cron;
-  if (agent.cron === 'mail') notes.push('It is written to start when mail arrives. Nothing starts it for that yet: message it to run it.');
+  const cron = agent.cron;
+  const starts = startOn(ctx, bot, agent, settings, apps, notes);
   const set = (id: Id, patch: Parameters<Store['routines']['update']>[1]): void => bus.emit('routine.updated', { routine: store.routines.update(id, patch) });
   if (cron && agent.needs.length) {
     notes.push(`It has a schedule, but needs ${agent.needs.join(' and ')} to start, so it can’t run by itself.`);
@@ -198,9 +279,56 @@ function installAgent(ctx: AstacToolContext, asked: Asked, r: Extract<astac.Inst
 
   return {
     installed: agent.name,
-    ...(cron && !agent.needs.length ? { runs: agent.runs } : {}),
+    ...((cron && !agent.needs.length) || starts ? { runs: agent.runs } : {}),
     ...(agent.needs.length ? { start_it_with: agent.needs.map((n) => `${n}: …`).join('\n') } : { start_it_with: `any message to ${agent.name}` }),
     ...(agent.uses.includes('files') ? { files: astac.filesDir(dir, agent.name) } : {}),
     ...(notes.length ? { tell_the_person: notes } : {}),
   };
+}
+
+/** How often new mail and a page are looked at, in minutes. */
+const MAIL_EVERY = 1;
+const PAGE_EVERY = 15;
+
+/**
+ * What starts it, when that isn't a time: one event per program, kept in step
+ * with it like its schedule is. One the person turned off stays off. It is an
+ * event like any other, so the person sees it, its log and its limits where
+ * they see the rest.
+ */
+function startOn(ctx: AstacToolContext, bot: Bot, agent: astac.AgentPowers, settings: astac.AstacSettings, apps: readonly Connector[], notes: string[]): boolean {
+  const { store, bus, dir } = ctx;
+  const on = agent.on;
+  const mine = store.triggers.list().filter((t) => t.botId === bot.id && t.secretRef.startsWith('astac:'));
+  let want: Pick<Trigger, 'source' | 'config'> | null = null;
+  if (on?.kind === 'file') {
+    const path = join(astac.filesDir(dir, agent.name), ...on.of.split('/'));
+    mkdirSync(path, { recursive: true });
+    want = { source: 'folder', config: { path, glob: '**/*', change: 'added', debounceMs: 2_000, as: on.of } };
+    notes.push(`It starts when a file is put in ${path}`);
+  } else if (on?.kind === 'row') {
+    want = { source: 'table', config: { tableId: store.tables.find(on.of)!.id, change: 'added' } };
+  } else if (on?.kind === 'page') {
+    want = { source: 'web', config: { url: on.of, everyMinutes: PAGE_EVERY } };
+  } else if (on?.kind === 'mail') {
+    const app = apps.find((c) => c.kind === 'resend');
+    const own = /[^\s<>]+@[^\s<>]+/.exec(settings.mailFrom ?? '')?.[0];
+    if (app) want = { source: 'connector', config: { connectorId: app.id, tool: 'list-received-emails', args: {}, each: 'mail', ...(own ? { own } : {}), everyMinutes: MAIL_EVERY } };
+    else notes.push('It starts when mail arrives. Connect Resend, then install it again to start it.');
+  }
+  const same = mine.find((t) => want && t.source === want.source);
+  for (const t of mine) {
+    if (t === same) continue;
+    store.triggers.remove(t.id);
+    bus.emit('trigger.removed', { triggerId: t.id });
+  }
+  if (!want) return false;
+  /* Somewhere else to look: what it remembered is about the old place. */
+  const place = (c: Record<string, unknown>): string => JSON.stringify([c.path, c.tableId, c.url, c.connectorId]);
+  if (same && place(same.config) !== place(want.config)) store.triggers.setState(same.id, {});
+  const trigger = same
+    ? store.triggers.update(same.id, { name: agent.name, config: want.config, nextCheckAt: null })
+    : store.triggers.create({ botId: bot.id, name: agent.name, kind: 'custom', source: want.source, config: want.config, instructionMd: `Run ${agent.name}.`, secretRef: `astac:${bot.id}` });
+  bus.emit('trigger.updated', { trigger });
+  return true;
 }

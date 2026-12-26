@@ -170,7 +170,7 @@ describe('offering to save a thread as a skill', () => {
   it('offers once a thread has done real work and settled', () => {
     const html = render({});
     expect(html).toMatch(/Keep how this was done\?/);
-    expect(html).toMatch(/Not now/);
+    expect(html).toMatch(/Not Now/);
   });
 
   it('says nothing while the bot is still working', () => {

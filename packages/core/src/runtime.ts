@@ -55,6 +55,12 @@ export interface McpServerSpec {
    */
   excludeTools?: string[];
   /**
+   * Tools reviewed by us that only read, though their server doesn't say so.
+   * Set only for a run of an Astac program, whose reads are fixed when a
+   * person installs it. For every other agent a tool that doesn't say still asks.
+   */
+  reads?: readonly string[];
+  /**
    * How long to wait for this server to start, when it should differ from the
    * caller's default. The first start of an `npx` connector downloads it, which
    * can take a minute on a slow line; once it has started here, the ordinary
@@ -349,7 +355,13 @@ export interface PermissionAsk {
 export type PermissionDecision =
   | { decision: 'approve_once' }
   | { decision: 'approve_for_session' }
-  | { decision: 'deny'; feedback?: string }
+  /**
+   * `by: 'person'`: a person answered the card, and `feedback` is what they
+   * typed. Absent: a rule, a setting or a timeout refused it and `feedback` is
+   * the reason. The model is told which: "send it to Ana instead" is an
+   * instruction from the person, and only text of unknown origin otherwise.
+   */
+  | { decision: 'deny'; feedback?: string; by?: 'person' }
   /** No human is available (unattended run with ask_on_write). */
   | { decision: 'no_user' }
   /**
