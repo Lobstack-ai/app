@@ -118,6 +118,26 @@ export interface ToolCard {
   description: string;
   /** Characters its definition takes on the wire, for the budget. Absent counts as nothing. */
   size?: number;
+  /** The agents this tool can reach, by name. Saying one's name in the turn offers the tool. */
+  agents?: readonly string[];
+}
+
+/** The agents a tool can reach: the names its `bot` parameter takes (server localTools.ts). */
+export function agentsOf(parameters: unknown): string[] {
+  const bot = (parameters as { properties?: { bot?: { enum?: unknown } } } | null | undefined)?.properties?.bot?.enum;
+  return Array.isArray(bot) ? bot.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : [];
+}
+
+const letterOrDigit = /[\p{L}\p{N}]/u;
+
+/** The name as whole words in the text, ignoring case: "Ana" is in "ask Ana?", not in "banana". */
+function mentions(text: string, name: string): boolean {
+  const t = text.toLowerCase();
+  const n = name.trim().toLowerCase();
+  for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1)) {
+    if (!letterOrDigit.test(t[i - 1] ?? '') && !letterOrDigit.test(t[i + n.length] ?? '')) return true;
+  }
+  return false;
 }
 
 /** A group of tools offered together: core toolFamilies.ts `ToolFamily`, as far as this needs it. */
@@ -178,7 +198,10 @@ const firstSentence = (description: string): string => description.split(/\.\s/,
  *  1. The built-ins in `ALWAYS_OFFERED` the agent has.
  *  2. Tools this conversation already called (`used`): a transcript that uses
  *     a tool keeps offering it, so the model can do the same again.
- *  3. Whole groups (`groups`: core toolFamilies.ts, the same grouping
+ *  3. The tools that reach an agent the turn names. "Hand this over to Ledger"
+ *     has no word like "agent" or "teammate" in it, so nothing else here would
+ *     offer them, and a local model answered in words instead of handing over.
+ *  4. Whole groups (`groups`: core toolFamilies.ts, the same grouping
  *     "## Your tools" uses) that the turn's words (`texts`) are about, and any
  *     tool in no group (a connector's, the browser's) that is. A group is
  *     offered whole, so the lookup comes with the change and a word the
@@ -195,7 +218,7 @@ const firstSentence = (description: string): string => description.split(/\.\s/,
  * Capped at `cap` tools and `budget` characters, filled in that priority; a
  * group goes in in its own order (lookups first), so a second group that does
  * not fit is cut short rather than pushing the request over. Nothing matching
- * leaves just 1 and 2.
+ * leaves just the first three.
  */
 export function pickTools(
   tools: readonly ToolCard[],
@@ -223,6 +246,7 @@ export function pickTools(
   };
   for (const name of ALWAYS_OFFERED) if (have.has(name)) add(name);
   for (const t of tools) if (used.has(t.name)) add(t.name);
+  for (const t of tools) if (t.agents?.some((a) => texts.some((x) => mentions(x, a)))) add(t.name);
 
   const query = new Set(texts.flatMap(terms));
   if (query.size === 0) return chosen;

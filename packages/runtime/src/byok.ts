@@ -88,7 +88,7 @@ import {
   unknownToolText,
 } from './wire.js';
 import { ToolArgsGate } from './toolArgs.js';
-import { LOCAL_MAX_TOKENS, compactWireTool, isLoopbackUrl, pickTools, recoverTextToolCalls, samplingFor } from './localTuning.js';
+import { LOCAL_MAX_TOKENS, agentsOf, compactWireTool, isLoopbackUrl, pickTools, recoverTextToolCalls, samplingFor } from './localTuning.js';
 import {
   DEFAULT_WINDOW_TOKENS,
   REFUSED_SHARE,
@@ -1505,7 +1505,13 @@ class ByokSession implements RuntimeSession {
       ...this.spec.localTools.map((t): [string, string] => [t.name, t.description]),
       ...this.mcp.tools().map((t): [string, string] => [t.wireName, `${t.server} ${t.tool}. ${t.description}`]),
     ]);
-    const cards = all.map((t) => ({ name: t.function.name, description: full.get(t.function.name) ?? t.function.description, size: JSON.stringify(t).length }));
+    const agents = new Map(this.spec.localTools.map((t) => [t.name, agentsOf(t.parameters)]));
+    const cards = all.map((t) => ({
+      name: t.function.name,
+      description: full.get(t.function.name) ?? t.function.description,
+      size: JSON.stringify(t).length,
+      agents: agents.get(t.function.name) ?? [],
+    }));
     return pickTools(cards, asked.slice(-3), used, TOOL_FAMILIES);
   }
 
