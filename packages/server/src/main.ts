@@ -1,5 +1,5 @@
 import { usePersonZoneFile } from './routines.js';
-import { OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type Connector } from '@harness/core';
+import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type AgentRuntime, type Connector } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
 import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
@@ -8,7 +8,7 @@ import { TerminalHub, loadPty } from './terminal.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
+import { astac, OutsideLinkHub, createOutsideAppRuntime, createRuntime, setConnectorResultFilter } from '@harness/runtime';
 import { OutsideDoor } from './outsideMcp.js';
 import { openUserMemory } from '@harness/store';
 import { loadConfig, loadProduct, type ServerConfig } from './config.js';
@@ -288,6 +288,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       { prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir, { protectedRoots: [config.dataDir], consentKey }) },
       /* The other direction: an agent outside the app using one of ours (outsideMcp.ts). Its runs call no model. */
       { prefix: OUTSIDE_APP_PREFIX, runtime: createOutsideAppRuntime({ hub: outsideLinks }) },
+      /* Agents written in Astac: programs, run on this computer (runtime astac/engine.ts). */
+      { prefix: ASTAC_PREFIX, runtime: astac.createAstacRuntime({ base: (): AgentRuntime => runtime }) },
     ],
   );
 

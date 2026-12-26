@@ -159,6 +159,11 @@ export class ToolGate {
     await this.pool?.close().catch(() => undefined);
   }
 
+  /** The connectors' tools, for an engine that picks one itself. */
+  connectorTools(): McpTool[] {
+    return this.pool?.tools() ?? [];
+  }
+
   schemaOf(name: string): unknown {
     const local = this.session.spec.localTools.find((t) => t.name === name);
     if (local) return local.parameters ?? NO_PARAMETERS;
@@ -186,12 +191,18 @@ export class ToolGate {
    * yes. Never throws; whatever happens is a result the agent can read.
    */
   async call(name: string, rawArgs: unknown): Promise<GateResult> {
+    const { text, ok } = await this.run(name, rawArgs);
+    return { content: [{ type: 'text', text }], ...(ok ? {} : { isError: true }) };
+  }
+
+  /**
+   * `call`, with what came back as it came: for a program (astac/engine.ts),
+   * which reads the value itself rather than the words written for a model.
+   */
+  async run(name: string, rawArgs: unknown): Promise<GateRun> {
     const { spec, emit } = this.session;
     const id = `${this.idPrefix}_${++this.seq}`;
-    const text = (t: string, isError = false): GateResult => ({
-      content: [{ type: 'text', text: t }],
-      ...(isError ? { isError: true } : {}),
-    });
+    const text = (t: string, isError = false, raw: unknown = t): GateRun => ({ text: t, ok: !isError, raw });
     const local: LocalToolSpec | undefined = spec.localTools.find((t) => t.name === name);
     const remote: McpTool | undefined = local ? undefined : this.pool?.find(name);
 
@@ -246,11 +257,12 @@ export class ToolGate {
       });
       if (decision?.decision === 'simulate') {
         emit({ type: 'tool_end', toolCallId: id, ok: true, result: decision.result, simulated: true });
-        return text(decision.result);
+        return { ...text(decision.result), simulated: true };
       }
       if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') {
         emit({ type: 'tool_end', toolCallId: id, ok: false, result: null, error: 'denied', notRun: true });
-        return text(decision?.decision === 'deny' && decision.feedback ? `Denied: ${decision.feedback}` : 'Denied by the user.', true);
+        const feedback = decision?.decision === 'deny' ? decision.feedback : undefined;
+        return { ...text(feedback ? `Denied: ${feedback}` : 'Denied by the user.', true), denied: feedback ?? '' };
       }
       shown = { detail: body.detail };
     }
@@ -259,16 +271,16 @@ export class ToolGate {
       const { ok, text: raw, raw: result } = await this.pool!.call(name, parsed);
       const note = await connectorNote(spec, { toolCallId: id, server: remote.server, tool: remote.tool, args: parsed, ok, result: result ?? raw });
       emit({ type: 'tool_end', toolCallId: id, ok, result: note ? `${raw}\n\n${note}` : raw, ...(ok ? {} : { error: raw }) });
-      return text(remoteToolOutput(remote.server, remote.tool, raw, note), !ok);
+      return text(remoteToolOutput(remote.server, remote.tool, raw, note), !ok, raw);
     }
     try {
       const { result: out } = splitToolImages(await local!.handler(parsed, shown));
       emit({ type: 'tool_end', toolCallId: id, ok: true, result: out });
-      return text(localToolOutput(local!.name, out));
+      return text(localToolOutput(local!.name, out), false, out);
     } catch (err) {
       const msg = describeError(err);
       emit({ type: 'tool_end', toolCallId: id, ok: false, result: null, error: msg });
-      return text(`Error: ${msg}`, true);
+      return text(`Error: ${msg}`, true, msg);
     }
   }
 
@@ -291,6 +303,19 @@ export class ToolGate {
       return false;
     }
   }
+}
+
+/** What `run` answers. */
+export interface GateRun {
+  /** The words a model reads. */
+  text: string;
+  ok: boolean;
+  /** What the tool gave back, unwrapped: a value from one of ours, text from a connector's. */
+  raw: unknown;
+  /** Set when a person or a rule said no; their reason, or empty. */
+  denied?: string;
+  /** Set in a dry run: nothing was really done. */
+  simulated?: boolean;
 }
 
 /** What a call answers: MCP's `tools/call` result. */

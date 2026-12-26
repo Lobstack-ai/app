@@ -99,6 +99,12 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   open_app: ['Open an app', 'Opened an app'],
   get_me: ['Look up your account', 'Looked up your account'],
   /* In-chat setup (SetupCard.tsx): the agent asks; the person connects or adds. */
+  astac_guide: ['Read the Astac guide', 'Read the Astac guide'],
+  check_astac_program: ['Check an Astac program', 'Checked an Astac program'],
+  install_astac_program: ['Install an Astac agent', 'Installed an Astac agent'],
+  replace_file: ['Write a file', 'Wrote a file'],
+  delete_file: ['Delete a file', 'Deleted a file'],
+  save_file: ['Save a new file', 'Saved a new file'],
   request_connector: ['Ask for an app', 'Asked for an app'],
   list_connectors: ['Check its apps', 'Checked its apps'],
   attach_skill: ['Add a skill', 'Added a skill'],
