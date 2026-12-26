@@ -13,6 +13,8 @@
  */
 import { botRuntime, runtimeName } from './agentRuntime.js';
 import { astacProgram } from './astacAgent.js';
+import { bareModel, needsPlans } from './modelPick.js';
+import { prettyModelName } from './modelRouting.js';
 import type { BotPresence, Bot, Connector, Repo } from './domain.js';
 import type { AuthStatus, ModelDescriptor } from './runtime.js';
 
@@ -99,6 +101,9 @@ export function botReadiness(input: ReadinessInput): ReadinessItem[] {
     items.push(
       item('model', 'block', 'Model', 'No model is chosen.', { kind: 'bot', field: 'model' }, 'Choose a model'),
     );
+  } else if (needsPlans(primary)) {
+    /* What runs it is worked out from the person's plans when it starts, not from this engine's list. */
+    items.push(item('model', 'ok', 'Model', models.find((m) => m.id === bareModel(primary))?.name ?? prettyModelName(primary), null, null));
   } else if (models.length > 0 && !models.some((m) => m.id === primary)) {
     items.push(
       item(

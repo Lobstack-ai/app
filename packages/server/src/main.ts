@@ -50,7 +50,8 @@ import {
   upgradeByokCredential,
 } from './providers.js';
 import { RuntimeHost } from './runtimeHost.js';
-import { consentKeyOrEphemeral, outsideAgentConsents, outsideAgentRuntime } from './outsideAgents.js';
+import { consentKeyOrEphemeral, outsideAgentConsents, outsideAgents } from './outsideAgents.js';
+import { createModels, VIA_PREFIX } from './models/index.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
@@ -275,7 +276,40 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const outsideLinks = new OutsideLinkHub();
   /* The person's "only use models on this computer" switch (privacy.ts), read on every turn. */
   const privacy = new PrivacySettings(join(config.dataDir, 'me', 'privacy.json'));
-  const runtime = new RuntimeHost(
+  /* The windows are told once there is a workspace to tell them through. */
+  let planBus: (() => RpcDeps['bus']) | null = null;
+  const tellPlans = (tell: (bus: RpcDeps['bus']) => void): void => {
+    try {
+      if (planBus) tell(planBus());
+    } catch {
+      /* no workspace is open to hear it */
+    }
+  };
+  const outside = outsideAgents(config.product.id, DAEMON_VERSION, config.sessionDir, {
+    protectedRoots: [config.dataDir],
+    consentKey,
+    onPlanUse: (agentId, use) => models.service.noteUse(agentId, use),
+  });
+  /*
+   * The person's plans (models/): the engines beside the default one, which
+   * model each agent uses and what pays for it. Reached by the `via:` route.
+   */
+  const models = createModels({
+    config,
+    version: DAEMON_VERSION,
+    vault,
+    base: () => runtime.inner,
+    localModels,
+    catalog: outside.catalog,
+    agentEnv: outside.env,
+    setup: (id) => runtime.setupAgent(id, 'install'),
+    hereOnly: () => privacy.modelsStayHere,
+    emit: {
+      changed: () => tellPlans((bus) => bus.emit('models.changed', {})),
+      step: (p) => tellPlans((bus) => bus.emit('plan.step', p)),
+    },
+  });
+  const runtime: RuntimeHost = new RuntimeHost(
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
       clientName: config.product.id,
@@ -295,7 +329,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * to the engine above. See runtime acp.ts and multiplex.ts.
      */
     [
-      { prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir, { protectedRoots: [config.dataDir], consentKey }) },
+      { prefix: OUTSIDE_AGENT_PREFIX, runtime: outside.runtime },
+      /* Every other engine the person's plans pay for. It checks "only on this computer" itself, per engine. */
+      { prefix: VIA_PREFIX, runtime: models.pool, here: true },
       /* The other direction: an agent outside the app using one of ours (outsideMcp.ts). Its runs call no model. */
       { prefix: OUTSIDE_APP_PREFIX, runtime: createOutsideAppRuntime({ hub: outsideLinks }) },
       /* Agents written in Astac: programs, run on this computer (runtime astac/engine.ts). */
@@ -305,6 +341,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
 
   runtime.webSearch = webSearchAccess(resolved);
+  runtime.plans = models.service;
 
   let ready = false;
 
@@ -901,6 +938,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     localModels,
     ...(resolved.engine === 'local' ? { localEngineUrl: resolved.baseUrl } : {}),
   };
+  planBus = () => deps.bus;
+  models.service.start();
   mail.start();
   calendar.start();
   localModels.onChange = (status) => deps.bus.emit('local.changed', status);
@@ -1041,6 +1080,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     account.stop();
     mail.stop();
     calendar.stop();
+    models.service.stop();
     // What is waiting goes on quit, if it is on (a few seconds at most).
     await nexShare.stop().catch(() => undefined);
     await triggerHub.stop();

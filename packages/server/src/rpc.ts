@@ -156,6 +156,8 @@ import { browserHandlers } from './rpcBrowser.js';
 import { loginHandlers } from './rpcLogins.js';
 import { credentialHandlers } from './rpcCredentials.js';
 import { designHandlers } from './rpcDesign.js';
+import { modelsHandlers } from './rpcModels.js';
+import { KEY_PLACES } from './models/keys.js';
 import { workflowHandlers } from './rpcWorkflows.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
 import type { LoginVault } from './logins.js';
@@ -687,6 +689,17 @@ export const handlers: HandlerMap = {
   ...memoryHandlers,
   /* Past conversations: see rpcHistory.ts. */
   ...historyHandlers,
+  /* What pays for the agents, and which model each uses: see rpcModels.ts and models/. */
+  ...modelsHandlers({
+    forget: async (deps, vendor) => void (await handlers['provider.forgetKey']({ vendor }, deps)),
+    replaced: async (deps, plan) => {
+      const settings = readProviderSettings(deps.config.providerFile);
+      const vendor = KEY_PLACES[plan as keyof typeof KEY_PLACES]?.vendor;
+      if (!vendor || deps.runtime.engine !== 'byok' || settings.byok.vendor !== vendor) return;
+      refuseWhileBusy(deps);
+      await swapEngine(deps, await resolveProvider(settings, deps.vault, deps.config.engineOverride));
+    },
+  }),
   /* Several agents in turn: see rpcRelay.ts and relay.ts. */
   ...relayHandlers,
   /* Delegated jobs: see rpcJobs.ts. */

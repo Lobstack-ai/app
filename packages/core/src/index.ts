@@ -69,6 +69,7 @@ export * from './thisComputer.js';
 export * from './trash.js';
 export * from './money.js';
 export * from './plans.js';
+export * from './modelPick.js';
 export * from './privacy.js';
 export * from './mail.js';
 export * from './calendar.js';

@@ -16,7 +16,7 @@ import { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.j
 import { createLocalRuntime, type LocalRuntimeOptions } from './local.js';
 import { createMockRuntime, type MockRuntimeOptions } from './mock.js';
 
-export { createByokRuntime, VENDOR_BASE_URL as BYOK_VENDOR_BASE_URL, type ByokRuntimeOptions, type ByokVendor } from './byok.js';
+export { createByokRuntime, VENDOR_BASE_URL as BYOK_VENDOR_BASE_URL, type ByokHost, type ByokRuntimeOptions, type ByokVendor } from './byok.js';
 export { createCopilotRuntime, resolveCopilotCli, COPILOT_BUILTIN_TOOL_NAMES, type CopilotRuntimeOptions } from './copilot.js';
 export { createLobstackRuntime, type LobstackRuntimeOptions } from './lobstack.js';
 export { createLocalRuntime, DEFAULT_LOCAL_BASE_URL, loopbackOrigin, type LocalRuntimeOptions } from './local.js';
@@ -24,9 +24,11 @@ export { McpPool, flattenToolResult, splitWireName, redactWithSpec, setConnector
 export { describeStartFailure, formatStartLog, type StartFailure } from './startFailure.js';
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
 export { argProblems, canValidate, strictParameters } from './toolArgs.js';
-export { MultiplexRuntime, routedSessionId, type EngineRoute } from './multiplex.js';
+export { MODELS_STAY_HERE, MultiplexRuntime, routedSessionId, type EngineRoute } from './multiplex.js';
 export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions } from './acp.js';
 export { AcpToolHost, BRIDGE_SOURCE, ToolGate, sameSecret, type GateResult } from './acpTools.js';
+export { WayError, findOffered, idOfOffered, type OfferedModel, type PlanUse } from './acpPlans.js';
+export { ClaudeProgram, CodexProgram, CopilotProgram, AcpProgram, type PlanProgram, type ProgramOptions, type ProgramFacts, type LoginStep } from './planPrograms.js';
 export * as astac from './astac/index.js';
 export { OutsideLinkHub, createOutsideAppRuntime, isOutsideAppModel, type LinkServer, type OutsideLink, type OutsideAppEngineOpts } from './outsideMcp.js';
 export { ConsentStore, networkKey, settingsKey, parseConsentKey } from './acpConsent.js';
