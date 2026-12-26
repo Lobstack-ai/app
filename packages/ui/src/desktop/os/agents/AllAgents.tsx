@@ -5,12 +5,11 @@ import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { AppTile } from '../../AppTile.js';
 import { doing } from '../../agentsNow.js';
-import { ModelButton } from '../../ModelPicker.js';
+import { AgentModel } from '../../ModelPicker.js';
 import { G, p } from '../../p.js';
 import { Body, Btn, Head } from '../../parts.js';
 import { accessOf, canUse, LEVEL, LevelMenu, PLACE, placeRows, PLACES, takeAllAway } from './access.js';
 import { openNewAgent } from './newAgentAt.js';
-import { modelOf, pickModel } from './think.js';
 
 export type AgentsView = 'list' | 'access';
 
@@ -97,7 +96,7 @@ function Row({ bot, job }: { bot: Bot; job: string | undefined }): JSX.Element {
         </span>
       </button>
       <span>
-        <ModelButton value={modelOf(bot)} ctx={`agent:${bot.id}`} onPick={(id) => void pickModel(actions, bot, id)} />
+        <AgentModel bot={bot} />
       </span>
       <span className={p('ap-use')}>
         <span className={p('muted clip')}>{canUse(bot)}</span>

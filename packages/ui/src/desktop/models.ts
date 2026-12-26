@@ -1,0 +1,123 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import type { MethodName, MethodParams, ModelChoice, ModelMaker, ModelsView, PlanId, PlanView } from '@harness/core';
+import { useActions } from '../state/app.js';
+
+/**
+ * Plans, models and who uses what: one copy for the bar, the picker, agents'
+ * pages and Settings. A plan is what you pay for, a model is what thinks.
+ */
+
+type Actions = ReturnType<typeof useActions>;
+
+let view: ModelsView | null = null;
+const heard = new Set<() => void>();
+const hear = (h: () => void): (() => void) => {
+  heard.add(h);
+  return () => heard.delete(h);
+};
+export const setModels = (v: ModelsView): void => {
+  view = v;
+  heard.forEach((h) => h());
+};
+
+const listening = new WeakSet<object>();
+let reading: Promise<void> | null = null;
+export function readModels(actions: Actions): Promise<void> {
+  return (reading ??= actions.transport
+    .request('models.view', {})
+    .then(setModels, () => undefined)
+    .finally(() => (reading = null)));
+}
+
+/** Null until it has answered, and in a window that isn't the owner's. */
+export function useModels(): ModelsView | null {
+  const actions = useActions();
+  const now = useSyncExternalStore(hear, () => view);
+  useEffect(() => {
+    if (!listening.has(actions.transport)) {
+      listening.add(actions.transport);
+      actions.transport.on('models.changed', () => void readModels(actions));
+      actions.transport.on('provider.changed', () => void readModels(actions));
+    }
+    if (!view) void readModels(actions);
+  }, [actions]);
+  return now;
+}
+
+type Changes = Extract<MethodName, 'models.set' | 'models.order' | 'models.refresh' | 'models.runOn' | 'plan.finish' | 'plan.key' | 'plan.logout'>;
+/** Change something and show what it is now. False, with the reason said, when it didn't work. */
+export async function changeModels<M extends Changes>(actions: Actions, method: M, params: MethodParams[M]): Promise<boolean> {
+  try {
+    setModels((await actions.transport.request(method, params)) as ModelsView);
+    return true;
+  } catch (err) {
+    actions.store.toast('warn', err instanceof Error ? err.message : String(err));
+    return false;
+  }
+}
+
+/** A model by its id. One that is on no list any more is still named, not hidden. */
+export function modelOf(v: ModelsView, id: string): ModelChoice {
+  const found = v.models.find((m) => m.id === id) ?? remembered.get(id);
+  if (found) return found;
+  const [kind = '', rest = id] = id.includes(':') ? [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)] : ['', id];
+  const maker = kind === 'local' ? 'local' : kind === 'or' ? 'openrouter' : kind === 'pick' ? rest.split('/')[0]! : 'lobstack';
+  return { id, name: rest.split('/').at(-1) || 'A model', maker, note: 'Not on the list any more', tag: null, inUsd: null, outUsd: null, ctx: null, pays: null };
+}
+/** What OpenRouter's search found, so a model picked there keeps its name. */
+const remembered = new Map<string, ModelChoice>();
+export const remember = (models: readonly ModelChoice[]): void => models.forEach((m) => remembered.set(m.id, m));
+
+export const modelFor = (v: ModelsView, botId: string): string => v.agents[botId] ?? v.default;
+export const makerOf = (v: ModelsView, id: string): ModelMaker => v.makers.find((m) => m.id === id) ?? { id, name: id, plan: null };
+
+/** How it would be paid for, as the design says it under a model. */
+export const paysWith = (m: ModelChoice): string => m.pays?.label ?? 'Not connected yet';
+
+/** What the design says about each plan. Whether you have it, and which one, comes from the service. */
+export interface PlanWords {
+  id: PlanId;
+  name: string;
+  by: string;
+  /** Where the company's own log-in page is. */
+  host: string;
+  brand: string;
+  sub?: string;
+  /** What agents get, in the step that asks. */
+  models: string;
+  win: string;
+  /** Where a key comes from, for a plan that also takes one. */
+  keysAt: string | null;
+  /** The company lets nobody log in to it from another app, so it is a key or nothing. */
+  keyOnly?: boolean;
+}
+export const PLANS: readonly PlanWords[] = [
+  { id: 'claude', name: 'Claude', by: 'Anthropic', host: 'claude.ai', brand: 'claude', models: 'Claude Fable, Opus, Sonnet and Haiku', win: '5-hour window', keysAt: 'console.anthropic.com' },
+  { id: 'openai', name: 'ChatGPT', by: 'OpenAI', host: 'chatgpt.com', brand: 'openai', models: 'GPT models and Codex', win: '5-hour window', keysAt: 'platform.openai.com' },
+  { id: 'googlegemini', name: 'Gemini', by: 'Google', host: 'accounts.google.com', brand: 'googlegemini', models: 'Gemini models', win: 'daily limit', keysAt: 'aistudio.google.com' },
+  { id: 'githubcopilot', name: 'GitHub Copilot', by: 'GitHub', host: 'github.com', brand: 'githubcopilot', models: 'Copilot’s models', win: 'monthly requests', keysAt: null },
+  { id: 'x', name: 'Grok', by: 'SpaceXSI', host: 'x.ai', brand: 'spacexsi', sub: 'Comes with an X Subscription', models: 'Grok models', win: 'daily limit', keysAt: 'console.x.ai', keyOnly: true },
+  { id: 'mistralai', name: 'Vibe', by: 'Mistral', host: 'chat.mistral.ai', brand: 'mistralai', sub: 'Was Le Chat', models: 'Mistral Large, Flash and Codestral', win: 'daily limit', keysAt: 'console.mistral.ai' },
+  { id: 'openrouter', name: 'OpenRouter', by: 'OpenRouter', host: 'openrouter.ai', brand: 'openrouter', models: 'models from many makers', win: 'month', keysAt: 'openrouter.ai' },
+];
+export const planWords = (id: PlanId): PlanWords => PLANS.find((x) => x.id === id)!;
+export const planOf = (v: ModelsView, id: PlanId): PlanView | undefined => v.plans.find((x) => x.id === id);
+
+/** How much of a plan has gone, 0 to 1, or null when its company doesn't say. */
+export const usedOf = (x: PlanView): number | null => (x.credits ? (x.credits.capUsd > 0 ? Math.min(1, x.credits.spentUsd / x.credits.capUsd) : null) : (x.used?.share ?? null));
+
+/** "2 h 14 min", "3 days": until then. */
+export function until(iso: string, now = Date.now()): string {
+  const min = Math.max(1, Math.round((Date.parse(iso) - now) / 60_000));
+  if (min < 60) return `${min} min`;
+  if (min < 48 * 60) return min % 60 && min < 24 * 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${Math.round(min / 60)} h`;
+  return `${Math.round(min / 1440)} days`;
+}
+
+/** The plan being connected, kept here so a model picked anywhere can start it. */
+let connecting: PlanId | null = null;
+export const startPlan = (id: PlanId | null): void => {
+  connecting = id;
+  heard.forEach((h) => h());
+};
+export const useConnecting = (): PlanId | null => useSyncExternalStore(hear, () => connecting);

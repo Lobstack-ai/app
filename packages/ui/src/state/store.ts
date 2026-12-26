@@ -165,7 +165,7 @@ export interface Toast {
    * A happy Lob (avatars.tsx) beside the words: this toast says a person just
    * said yes.
    */
-  mark?: 'approved';
+  mark?: 'approved' | /** An agent's question, which the desktop shows in its own place. */ 'asks';
 }
 
 export interface AppState {
@@ -1360,7 +1360,7 @@ export class Store {
     this.set(patch);
     if (requested && this.#state.thread?.id !== approval.threadId) {
       const bot = this.#state.bots.find((b) => b.id === approval.botId);
-      this.toast('warn', `${bot?.name ?? 'An agent'} needs a decision: ${approval.intention}`);
+      this.toast('warn', `${bot?.name ?? 'An agent'} needs a decision: ${approval.intention}`, undefined, 'asks');
     }
   }
 }

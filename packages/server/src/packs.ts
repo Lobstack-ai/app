@@ -1141,3 +1141,28 @@ export async function applyPack(deps: PackDeps, pack: Pack, opts: ApplyOptions =
     link(item, item.id, item.data);
   }
 }
+
+/**
+ * A pack made here earlier, brought back as it was (backup.ts). Unlike an
+ * import, it goes back over newer edits and brings back what was deleted
+ * since, because that is what was asked for: every answer is yes.
+ */
+export async function restorePack(deps: PackDeps, pack: Pack): Promise<PackImport> {
+  /* Gives everything here now its number, so the old one can be put after it. */
+  packFromWorkspace(deps);
+  const state = deps.links.load();
+  const version = new Map(state.links.map((l) => [l.itemId, l.version]));
+  const wanted = new Set(pack.items.map((i) => i.id));
+  deps.links.save({ ...state, links: state.links.filter((l) => l.localId !== null || !wanted.has(l.itemId)) });
+  const again: Pack = { ...pack, items: pack.items.map((i) => ({ ...i, version: Math.max(i.version, version.get(i.id) ?? 0) + 1 })) };
+  /* An agent put away since is still here, with its conversations: it comes back as itself, not as a second one. */
+  for (const l of state.links) if (l.kind === 'bot' && l.localId && wanted.has(l.itemId) && deps.store.bots.get(l.localId)?.archived) deps.store.bots.update(l.localId, { archived: false });
+  const asked = await applyPack(deps, again, { dryRun: true });
+  return applyPack(deps, again, { accept: asked.suggestions.map((s) => s.id) });
+}
+
+/** How many of a pack's agents are different here now, or gone. */
+export function packDiffers(deps: PackDeps, pack: Pack): number {
+  const now = new Map(packFromWorkspace(deps).items.map((i) => [i.id, hashData(i.data)]));
+  return pack.items.filter((i) => i.kind === 'bot' && now.get(i.id) !== hashData(i.data)).length;
+}

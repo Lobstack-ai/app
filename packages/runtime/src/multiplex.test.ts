@@ -283,3 +283,30 @@ describe('only models on this computer', () => {
     expect(here.sends).toHaveLength(1);
   });
 });
+
+describe('waiting before a turn', () => {
+  it('sends nothing until it may, on every engine, and gives up when stopped', async () => {
+    const base = fake('lobstack');
+    const acp = fake('mock');
+    let go = (): void => undefined;
+    const wait = (stopped: AbortSignal): Promise<void> =>
+      new Promise((resolve, reject) => {
+        go = resolve;
+        stopped.addEventListener('abort', () => reject(stopped.reason as Error));
+      });
+    const mux = new MultiplexRuntime(() => base, [{ prefix: 'acp:', runtime: acp }], () => false, wait);
+    for (const [model, engine] of [['gpt-5', base], ['acp:claude-code', acp]] as const) {
+      const s = await mux.startSession(spec(model));
+      const first = s.send('hi');
+      await Promise.resolve();
+      expect(engine.sends).toHaveLength(0);
+      go();
+      await first;
+      expect(engine.sends).toHaveLength(1);
+      const second = s.send('again');
+      await s.interrupt();
+      await expect(second).rejects.toThrow('Stopped');
+      expect(engine.sends).toHaveLength(1);
+    }
+  });
+});

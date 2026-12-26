@@ -148,6 +148,8 @@ export interface WorkspaceManagerOptions {
   paymentsFrozen?: () => boolean;
   /** Who the person said yes to paying (payments/mine.ts). */
   payees?: Payees;
+  /** Why an amount would pass the day's limit for every agent together. */
+  paymentsOverDay?: (amountUsd: number, exceptId?: string) => string | null;
   desktopDriver?: DesktopDriver | null;
   /**
    * What else the switcher should say about a workspace: whether it is shared
@@ -611,7 +613,7 @@ export class WorkspaceManager {
       interrupt: (runId) => orchestrator.interrupt(runId),
     });
     orchestrator.attachDesktop(desktop);
-    orchestrator.attachPayments(new PaymentService(store, this.opts.vault, {}, undefined, this.opts.paymentsFrozen, this.opts.payees ?? null));
+    orchestrator.attachPayments(new PaymentService(store, this.opts.vault, {}, undefined, this.opts.paymentsFrozen, this.opts.paymentsOverDay, this.opts.payees ?? null));
     scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }

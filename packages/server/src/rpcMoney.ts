@@ -19,7 +19,7 @@ function mine(deps: RpcDeps): MyMoney {
   if (!deps.money) throw new ProtocolError(ErrorCodes.CONFLICT, 'Your wallet can’t be opened on this computer.');
   return deps.money;
 }
-const agents = (deps: RpcDeps): PaymentService => new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true);
+const agents = (deps: RpcDeps): PaymentService => new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true, (usd, except) => deps.money?.overDay(usd, except) ?? null);
 const plainly = <T>(work: Promise<T>): Promise<T> =>
   work.catch((err: unknown) => {
     throw err instanceof ProtocolError ? err : bad(err instanceof Error ? err.message : String(err));
@@ -72,6 +72,14 @@ export const moneyHandlers: { [M in Methods]: Handler<M> } = {
   'money.unapprove': async (p, deps) => {
     mine(deps).unapprove(String(p.id));
     return { payees: mine(deps).approved };
+  },
+  'money.spending': async (_p, deps) => mine(deps).spending(),
+  'money.limit': async (p, deps) => {
+    const money = mine(deps);
+    /* Tighter is one press. Looser is what somebody at an unlocked computer might want. */
+    if (Number(p.dayUsd) > money.dayLimitUsd) await pinFor(deps, p.pin, 'The limit is the same as before');
+    await plainly(Promise.resolve().then(() => money.setDayLimit(Number(p.dayUsd))));
+    return money.spending();
   },
   'money.plan': async (p, deps) => {
     const money = mine(deps);

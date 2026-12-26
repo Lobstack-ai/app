@@ -297,6 +297,12 @@ export interface RpcDeps {
   terminal?: TerminalHub;
   /** This computer's Wi-Fi, sound, screen and power (computer/). Null where there is no way to them. */
   computer?: import('./computer/index.js').ComputerDriver | null;
+  /** What LobstackOS calls this computer. */
+  names?: { name: string | null; set(name: string): void };
+  /** Agents and the battery (energy.ts). */
+  energy?: import('./energy.js').Energy;
+  /** Copies of the person's files and agents (backup.ts). */
+  backups?: import('./backup.js').Backups;
   /** The person's own wallet and the freeze switch (payments/mine.ts). */
   money?: import('./payments/mine.js').MyMoney;
   /** The Privacy Report's switch (privacy.ts). */
@@ -3518,7 +3524,7 @@ export const handlers: HandlerMap = {
 
 /** The wallet service for the workspace this call is in. Stateless apart from the store and the vault. */
 function paymentsFor(deps: RpcDeps): PaymentService {
-  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true);
+  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true, (usd, except) => deps.money?.overDay(usd, except) ?? null);
 }
 
 /** The provider panel's data, assembled from settings + vault + live engine. */

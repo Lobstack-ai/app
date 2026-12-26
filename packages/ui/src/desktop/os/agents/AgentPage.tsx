@@ -11,7 +11,8 @@ import { engineLabel } from '../../../lib/provider.js';
 import { formatCents } from '../../../lib/format.js';
 import { doing } from '../../agentsNow.js';
 import { goApp } from '../../goApp.js';
-import { ModelButton } from '../../ModelPicker.js';
+import { modelFor, modelOf, paysWith, useModels } from '../../models.js';
+import { AgentModel } from '../../ModelPicker.js';
 import { PinAsk, type PinQuestion } from '../../PinAsk.js';
 import { G, p } from '../../p.js';
 import { Body, Btn, Link, Pick, Pop, Two } from '../../parts.js';
@@ -21,7 +22,6 @@ import { AutoForm, AutoList, useAutos } from './Autos.js';
 import { inAstac } from './code.js';
 import { CodeSheet } from './CodeSheet.js';
 import { AppActions, EditAgent, KeysSheet, LearnedSheet, OutsideSheet, RepoSheet, RulesSheet, SharesSheet, SkillsSheet, suggestion, type SheetName } from './sheets.js';
-import { modelOf, pickModel } from './think.js';
 import { Track } from './Track.js';
 import { marksOf } from './track.js';
 
@@ -107,7 +107,9 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
   const nameOf = (c: Connector): string => state.catalog.find((e) => e.kind === c.kind)?.label ?? c.label;
   const today = (iso: string | null): boolean => iso !== null && new Date(iso).toDateString() === new Date().toDateString();
   const approved = (said ?? []).filter((a) => a.botId === bot.id && a.decidedBy === 'person' && a.state === 'granted' && today(a.decidedAt)).length;
-  const local = state.engine === 'local' || state.models.find((m) => m.id === modelOf(bot))?.inputUsdPerMTok === 0;
+  const models = useModels();
+  const thinks = models ? modelOf(models, modelFor(models, bot.id)) : null;
+  const local = thinks?.pays?.way === 'local';
   const program = inAstac(bot, state.routines.find((r) => r.botId === bot.id && r.enabled));
 
   const rules = wallet?.wallet?.rules;
@@ -329,10 +331,10 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
                 <div className={p('gl')}>
                   <div className={p('gl-r')}>
                     <G i="chip" s={18} />
-                    <Two grow note={outside ? 'Its maker’s own app, on your plan there · runs the models its maker allows' : local ? 'On this computer · free' : `Through ${engineLabel(state.engine)}`}>
+                    <Two grow note={thinks ? paysWith(thinks) : 'Reading…'}>
                       Thinks with
                     </Two>
-                    <ModelButton value={modelOf(bot)} ctx={`agent:${bot.id}`} onPick={(id) => void pickModel(actions, bot, id)} />
+                    <AgentModel bot={bot} />
                   </div>
                 </div>
               </section>

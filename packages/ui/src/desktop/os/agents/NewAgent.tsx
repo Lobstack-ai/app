@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   BOT_TEMPLATES,
   BOT_TEMPLATE_GROUPS,
-  DEFAULT_MODEL_POLICY,
   DEFAULT_SPENDING_RULES,
   skillLibrary,
   templateAvatar,
@@ -20,6 +19,7 @@ import { AppTile } from '../../AppTile.js';
 import { Dialog } from '../../dialog.js';
 import { goApp } from '../../goApp.js';
 import { useLock } from '../../machine.js';
+import { changeModels, modelOf, paysWith, useModels } from '../../models.js';
 import { ModelButton } from '../../ModelPicker.js';
 import { G, p } from '../../p.js';
 import { PinAsk, type PinQuestion } from '../../PinAsk.js';
@@ -29,7 +29,6 @@ import { inAstac } from './code.js';
 import { accessFrom, briefFrom, draftFrom, EXAMPLES, jobOf, type Draft, type Item } from './draft.js';
 import { closeNewAgent, type NewAgentFrom } from './newAgentAt.js';
 import { Looks } from './sheets.js';
-import { pickModel } from './think.js';
 
 const CODE = 'M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5';
 const LIMITS = [1, 5, 20, 100] as const;
@@ -66,6 +65,7 @@ export function NewAgent({ from }: { from: NewAgentFrom }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const lock = useLock();
+  const models = useModels();
   const [desc, setDesc] = useState(from.desc ?? left);
   const [made, setMade] = useState<Made | null>(null);
   const [more, setMore] = useState(false);
@@ -133,7 +133,7 @@ export function NewAgent({ from }: { from: NewAgentFrom }): JSX.Element {
     );
     if (!bot) return;
     await actions.updateBot(bot.id, { access });
-    if (made.model) await pickModel(actions, bot, made.model);
+    if (made.model) await changeModels(actions, 'models.set', { botId: bot.id, model: made.model });
     if (access.money === 'ask') await wallet(bot, made.limit, typed);
     if (made.scheduled && t?.schedule) await createTemplateRoutine(actions, bot, t.schedule);
     if (made.jobId) startIntro(bot.id, made.jobId, bot.name);
@@ -256,7 +256,6 @@ export function NewAgent({ from }: { from: NewAgentFrom }): JSX.Element {
       )}
     </div>
   );
-  const usual = DEFAULT_MODEL_POLICY.primary;
   const own = of('own');
   const schedule = made.template?.schedule;
   const knows = made.template ? skillLibrary([]).filter((s) => made.template!.skillSlugs.includes(s.slug)).map((s) => s.title) : [];
@@ -385,8 +384,8 @@ export function NewAgent({ from }: { from: NewAgentFrom }): JSX.Element {
           ) : null}
           <Part title="Model">
             <div className={p('na-md na-mfld')}>
-              <ModelButton value={made.model || usual} onPick={(model) => set({ model })} ctx="na" />
-              {made.model ? null : <small className={p('muted')}>What every new agent starts with</small>}
+              <ModelButton value={made.model} onPick={(model) => set({ model })} kind="na-mp" />
+              {models ? <small className={p('muted')}>{paysWith(modelOf(models, made.model || models.default))}</small> : null}
             </div>
           </Part>
         </div>

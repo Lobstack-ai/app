@@ -8,6 +8,7 @@
  * (`$env:LOB_*`), never into the script's text.
  */
 import type { ComputerState, PowerAction, SystemSettingsPage, WifiNetwork } from '@harness/core';
+import { windowsMore } from './windowsMore.js';
 import { CantDo, level, quietly, run as realRun, type ComputerDriver, type Run } from './run.js';
 
 const HEAD = `$ErrorActionPreference = 'Stop'
@@ -132,6 +133,11 @@ export function windowsSays(message: string): string {
   if (message.includes('LOB_WIFI_NONE')) return 'This computer has no Wi-Fi.';
   if (message.includes('LOB_WIFI_GONE')) return 'That network is out of range now.';
   if (message.includes('LOB_RADIO_NONE')) return 'This computer doesn’t have that.';
+  if (message.includes('LOB_SCREEN_NO')) return 'Windows didn’t take that for this screen.';
+  if (message.includes('LOB_ONE_EAR')) return 'What sound plays on now has only one side.';
+  if (message.includes('LOB_PRINTER_GONE')) return 'That printer isn’t there any more.';
+  if (message.includes('LOB_SCANNER_GONE')) return 'That scanner isn’t answering. Check that it’s on.';
+  if (/LOB_(SPEED|EASE)_NO/.test(message)) return 'Windows isn’t letting LobstackOS change that.';
   if (message.includes('LOB_BRIGHTNESS_NONE')) return 'This screen’s brightness is set on the screen itself.';
   return message;
 }
@@ -150,6 +156,16 @@ const PAGES: Record<SystemSettingsPage, string> = {
   sound: 'ms-settings:sound',
   display: 'ms-settings:display',
   power: 'ms-settings:powersleep',
+  battery: 'ms-settings:batterysaver-usagedetails',
+  printers: 'ms-settings:printers',
+  vpn: 'ms-settings:network-vpn',
+  firewall: 'windowsdefender://network',
+  people: 'ms-settings:otherusers',
+  reader: 'ms-settings:easeofaccess-narrator',
+  captions: 'ms-settings:easeofaccess-closedcaptioning',
+  voice: 'ms-settings:easeofaccess-speechrecognition',
+  language: 'ms-settings:regionlanguage',
+  apps: 'ms-settings:startupapps',
 };
 
 export function windowsComputer(run: Run = realRun): ComputerDriver {
@@ -170,6 +186,7 @@ export function windowsComputer(run: Run = realRun): ComputerDriver {
     if (status !== 'Allowed') throw new CantDo('Windows isn’t letting LobstackOS change that. You can still change it in Windows Settings.');
   };
   return {
+    more: windowsMore(ps, run, HEAD, WIFI),
     deviceCheck: 'Windows Hello',
     async state() {
       const s = await ps<Partial<ComputerState>>(SCRIPTS.state, undefined, 30_000);

@@ -1,4 +1,4 @@
-import { MONAD_TESTNET, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MoneyMove, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
+import { MONAD_TESTNET, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
 
 /**
  * A pretend computer for sample mode: networks that aren't there, a volume
@@ -39,7 +39,7 @@ let payees: ApprovedPayee[] = [
   { id: 'lookup.harbor-labs.example', name: 'Company Lookup', mostUsd: 0.02, approvedAt: '2026-12-10T14:00:00Z', lastPaidAt: '2026-12-26T15:04:00Z' },
 ];
 
-const mine: { address: `0x${string}` | null; frozen: boolean; moves: MoneyMove[]; usd: number } = { address: '0x1D96F2f6BeF1202E4Ce1Ff6Dad0c2CB002861d3e', frozen: false, moves: [], usd: 250 };
+const mine: { address: `0x${string}` | null; frozen: boolean; limitUsd: number; moves: MoneyMove[]; usd: number } = { address: '0x1D96F2f6BeF1202E4Ce1Ff6Dad0c2CB002861d3e', frozen: false, limitUsd: 500, moves: [], usd: 250 };
 let plan: MoneyMove | null = null;
 let staysHere = false;
 const rated = new Map<string, number>();
@@ -48,7 +48,7 @@ export interface ComputerWorld {
   emit: (event: 'lock.changed', data: { locked: boolean }) => void;
   approvals: number;
   working: number;
-  agents: ReadonlyArray<{ id: string; address: `0x${string}` | null }>;
+  agents: ReadonlyArray<{ id: string; name: string; address: `0x${string}` | null }>;
 }
 
 const lockState = (w: ComputerWorld): LockState => ({ hasPin: pin !== null, locked, waitMs: 0, deviceCheck: 'Windows Hello', approvals: w.approvals, working: w.working });
@@ -59,6 +59,17 @@ const money = (): MyMoneyView => ({
   frozen: mine.frozen,
   moves: [...mine.moves],
 });
+
+/* The month the design draws, ending today. */
+const PAID = [120, 0, 45, 240, 0, 0, 0, 480, 85, 31, 0, 412, 0, 0, 240, 60, 0, 0, 45, 0, 0, 240, 0, 60, 0, 31, 0, 0, 45, 0];
+const spending = (w: ComputerWorld): MoneySpending => {
+  const now = new Date().toISOString();
+  const today = w.agents.slice(0, 1).map((a) => ({ id: 'pay_sample', botId: a.id, botName: a.name, to: 'api.harborlabs.example', usd: 240, at: now, unattended: false, approved: true }));
+  const todayUsd = today.reduce((n, x) => n + x.usd, 0);
+  const n = new Date().getUTCDate();
+  const days = Array.from({ length: n }, (_, i) => ({ day: `${now.slice(0, 8)}${String(i + 1).padStart(2, '0')}`, usd: i === n - 1 ? todayUsd : PAID[i % PAID.length]! }));
+  return { frozen: mine.frozen, limitUsd: mine.limitUsd, todayUsd, monthUsd: days.reduce((a, d) => a + d.usd, 0), days, today };
+};
 
 export const isLocked = (): boolean => locked;
 
@@ -128,6 +139,12 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
       const q = String(p['query'] ?? '').toLowerCase();
       return { services: SERVICES.filter((s) => !q || q === 'data' || `${s.host} ${s.description}`.toLowerCase().includes(q)) };
     }
+    case 'money.spending':
+      return spending(w);
+    case 'money.limit':
+      if (Number(p['dayUsd']) > mine.limitUsd && pin !== null && p['pin'] !== pin) return refuse('That PIN isn’t right. The limit is the same as before');
+      mine.limitUsd = Number(p['dayUsd']);
+      return spending(w);
     case 'money.plan': {
       const from = p['from'] as MoneyMove['from'];
       const to = p['to'] as MoneyMove['to'];
