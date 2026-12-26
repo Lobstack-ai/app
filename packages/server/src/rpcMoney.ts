@@ -37,6 +37,15 @@ function addressOf(deps: RpcDeps, at: MoneyFrom | MoneyTo): string {
   return wallet.address;
 }
 
+/** The person's PIN, when they made one. `else_`: what stays true when it is wrong. */
+async function pinFor(deps: RpcDeps, pin: string | undefined, else_: string): Promise<void> {
+  if (!deps.lock?.hasPin) return;
+  const tried = await deps.lock.tryPin(String(pin ?? ''));
+  if (tried.ok) return;
+  if (tried.reason === 'wait') throw new ProtocolError(ErrorCodes.CONFLICT, `Too many tries. Wait ${Math.ceil(tried.waitMs / 1000)} seconds. ${else_}`);
+  throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, `That PIN isn’t right. ${else_}`);
+}
+
 export const moneyHandlers: { [M in Methods]: Handler<M> } = {
   'money.get': (_p, deps) => mine(deps).view(),
   'money.create': async (_p, deps) => {
@@ -44,6 +53,8 @@ export const moneyHandlers: { [M in Methods]: Handler<M> } = {
     return mine(deps).view();
   },
   'money.freeze': async (p, deps) => {
+    /* Stopping is one press. Starting again is what somebody at an unlocked computer might want. */
+    if (p.on !== true) await pinFor(deps, p.pin, 'Payments are still frozen');
     mine(deps).freeze(p.on === true);
     return { frozen: mine(deps).frozen };
   },
@@ -57,15 +68,7 @@ export const moneyHandlers: { [M in Methods]: Handler<M> } = {
     const move = money.planned(p.id);
     if (!move) throw bad('That was already sent, or was too long ago. Start again.');
     /* Money leaving for somewhere else asks for the PIN, when there is one. Between the person's own wallets it doesn't. */
-    if (move.to.who === 'address' && deps.lock?.hasPin) {
-      const tried = await deps.lock.tryPin(String(p.pin ?? ''));
-      if (!tried.ok) {
-        throw new ProtocolError(
-          tried.reason === 'wait' ? ErrorCodes.CONFLICT : ErrorCodes.NOT_AUTHENTICATED,
-          tried.reason === 'wait' ? `Too many tries. Wait ${Math.ceil(tried.waitMs / 1000)} seconds` : 'That PIN isn’t right. Nothing was sent',
-        );
-      }
-    }
+    if (move.to.who === 'address') await pinFor(deps, p.pin, 'Nothing was sent');
     return plainly(money.send(p.id, move.from.who === 'me' ? await money.account() : await agents(deps).account(move.from.botId)));
   },
 };

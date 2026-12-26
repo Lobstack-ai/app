@@ -17,10 +17,14 @@ import { StoreApp } from './os/StoreApp.js';
 import { TerminalApp } from './os/TerminalApp.js';
 import { WalletApp } from './os/WalletApp.js';
 import { WorkApp } from './os/WorkApp.js';
-import { Bar, fullScreen } from './shell/Bar.js';
+import { Bar } from './shell/Bar.js';
+import { toggleFullScreen, useOpensFull } from './fullScreen.js';
 import { DeskIcons } from './shell/DeskIcons.js';
 import { Dock, Start } from './shell/Launch.js';
 import { Overview, tilesFor, type Tile } from './shell/Overview.js';
+import { PowerAsk } from './shell/Power.js';
+import { useIdleLock } from './idle.js';
+import { lockNow, readLock } from './machine.js';
 import { Notifications, QuickSettings, Workspaces } from './shell/Panels.js';
 import { SearchPanel } from './shell/SearchPanel.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
@@ -163,6 +167,10 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     }
   }, [desk]);
 
+  useEffect(() => void readLock(actions), [actions]);
+  useIdleLock(actions);
+  useOpensFull();
+
   const frontRef = useRef(front);
   frontRef.current = front;
   useEffect(() => {
@@ -176,12 +184,17 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         setOverview((v) => !v);
       } else if (e.key === 'F11') {
         e.preventDefault();
-        fullScreen();
+        void toggleFullScreen();
       } else if (e.key === 'Escape') {
         setStart(false);
         setOverview(false);
         setPanel(null);
         setAbout(false);
+      } else if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'l') {
+        // In a shell it clears the screen, and in Browser it goes to the address.
+        if (frontRef.current === 'browser' || (e.target as Element).closest?.('.xterm')) return;
+        e.preventDefault();
+        void lockNow(actions);
       } else if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
         // Ctrl W in a shell deletes a word, as it does in any terminal.
         if (frontRef.current === null || (e.target as Element).closest?.('.xterm')) return;
@@ -262,6 +275,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
             setPanel(to);
           }}
           about={() => setAbout(true)}
+          network={() => actions.store.set({ settings: { section: 'general', anchor: 'network' } })}
         />
         <ComputerBar />
         {area
@@ -307,6 +321,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
             void actions.openBot(id);
           }}
         />
+        <PowerAsk />
         <SearchPanel onApp={pickApp} />
         {about ? <About onClose={() => setAbout(false)} /> : null}
         <div className="os-layer os-old">{children}</div>

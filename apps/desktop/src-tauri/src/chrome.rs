@@ -60,6 +60,11 @@ pub fn window_action(window: WebviewWindow, action: String) -> Result<(), String
             let max = window.is_maximized().map_err(|e| e.to_string())?;
             if max { window.unmaximize() } else { window.maximize() }.map_err(|e| e.to_string())
         }
+        // LobstackOS over the whole screen, taskbar and all, and back.
+        "toggle_fullscreen" => {
+            let full = window.is_fullscreen().map_err(|e| e.to_string())?;
+            window.set_fullscreen(!full).map_err(|e| e.to_string())
+        }
         // `close` raises CloseRequested, which `close_to_tray` turns into a
         // hide -- the same thing the system's own close button did.
         "close" => window.close().map_err(|e| e.to_string()),
@@ -70,6 +75,11 @@ pub fn window_action(window: WebviewWindow, action: String) -> Result<(), String
 #[tauri::command]
 pub fn window_is_maximized(window: WebviewWindow) -> bool {
     window.is_maximized().unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn window_is_fullscreen(window: WebviewWindow) -> bool {
+    window.is_fullscreen().unwrap_or(false)
 }
 
 /// Lobstack → Quit Lobstack. Closing only hides to the tray; this stops the

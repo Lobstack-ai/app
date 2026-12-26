@@ -616,7 +616,7 @@ export async function chromeKind(): Promise<ChromeKind> {
   }
 }
 
-export type WindowAction = 'minimize' | 'toggle_maximize' | 'close';
+export type WindowAction = 'minimize' | 'toggle_maximize' | 'toggle_fullscreen' | 'close';
 
 export async function windowAction(action: WindowAction): Promise<void> {
   const invoke = internals()?.invoke;
@@ -631,6 +631,17 @@ export async function windowIsMaximized(): Promise<boolean> {
     return (await invoke('window_is_maximized')) === true;
   } catch {
     return false;
+  }
+}
+
+/** Null: this shell is older than full screen, or there is none. */
+export async function windowIsFullScreen(): Promise<boolean | null> {
+  const invoke = internals()?.invoke;
+  if (typeof invoke !== 'function') return null;
+  try {
+    return (await invoke('window_is_fullscreen')) === true;
+  } catch {
+    return null;
   }
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { RunSummary } from '@harness/core';
 import { applyTheme, useActions, useAppState } from '../../state/app.js';
 import { botById, totalPending } from '../../state/store.js';
@@ -9,6 +9,8 @@ import { workName } from '../../lib/runtimes.js';
 import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { deskApp } from '../apps.js';
 import { stopEveryone, useOverview } from '../agentsNow.js';
+import type { Glyph } from '../glyphs.js';
+import { changeMachine, openSystemSettings, readMachine, useMachine } from '../machine.js';
 import { AppIcon, G, Mark, p } from '../p.js';
 import { Toggle, Two } from '../parts.js';
 import { frameOf, type Area, type Desk, type Space } from '../windows.js';
@@ -146,6 +148,40 @@ export function Workspaces({ desk, area, onGo, onNew, onOverview, onClose }: { d
   );
 }
 
+function Quick({ i, name, note, on, onPress }: { i: Glyph; name: string; note: string; on: boolean; onPress?: () => void }): JSX.Element {
+  const inside = (
+    <>
+      <span className={p('ccq-i')}>
+        <G i={i} s={16} />
+      </span>
+      <Two note={note}>{name}</Two>
+    </>
+  );
+  return onPress ? (
+    <button type="button" className={p('cc-tile cc-q', on && 'on')} aria-pressed={on} onClick={onPress}>
+      {inside}
+    </button>
+  ) : (
+    <span className={p('cc-tile cc-q', on && 'on')}>{inside}</span>
+  );
+}
+
+/** A slider with its picture, which is a button where there is something to press. */
+export function Slide({ i, label, value, min = 0, press, onPress, onChange }: { i: Glyph; label: string; value: number; min?: number; press?: string; onPress?: () => void; onChange: (v: number) => void }): JSX.Element {
+  return (
+    <div className={p('row g8')}>
+      {onPress ? (
+        <button type="button" className="os-bare" aria-label={press} title={press} onClick={onPress}>
+          <G i={i} s={16} />
+        </button>
+      ) : (
+        <G i={i} s={16} />
+      )}
+      <input type="range" className={p('grow')} min={min} max={100} value={value} aria-label={label} style={{ '--p': `${((value - min) / (100 - min)) * 100}%` } as CSSProperties} onChange={(e) => onChange(Number(e.target.value))} />
+    </div>
+  );
+}
+
 export function QuickSettings({ onClose }: { onClose: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -155,6 +191,9 @@ export function QuickSettings({ onClose }: { onClose: () => void }): JSX.Element
   const battery = useBattery();
   const overview = useOverview();
   const working = overview?.working.length ?? 0;
+  const machine = useMachine();
+  useEffect(() => void readMachine(actions), [actions]);
+  const change = (c: Parameters<typeof changeMachine>[1]): void => void changeMachine(actions, c);
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme !== 'light');
   const theme = (to: 'light' | 'dark'): void => {
     applyTheme(to);
@@ -164,28 +203,43 @@ export function QuickSettings({ onClose }: { onClose: () => void }): JSX.Element
     <Panel id="cc" label="Quick settings" onClose={onClose}>
       <div className={p('cc-grid')}>
         <div className={p('cc-two')}>
-          <span className={p('cc-tile cc-q', online && 'on')}>
-            <span className={p('ccq-i')}>
-              <G i="wifi" s={16} />
-            </span>
-            <Two note={online ? 'Connected' : 'Not connected'}>Internet</Two>
-          </span>
-          {battery ? (
-            <span className={p('cc-tile cc-q', battery.charging && 'on')}>
-              <span className={p('ccq-i')}>
-                <G i="battery" s={16} />
-              </span>
-              <Two note={battery.charging ? 'Charging' : 'On battery'}>{`${Math.round(battery.level * 100)}%`}</Two>
-            </span>
+          {machine?.wifi ? (
+            <Quick i={machine.wifi.on ? 'wifi' : 'wifioff'} name="Wi-Fi" note={!machine.wifi.on ? 'Off' : (machine.wifi.ssid ?? (online ? 'On' : 'Not connected'))} on={machine.wifi.on} onPress={() => change({ wifi: !machine.wifi!.on })} />
           ) : (
-            <span className={p('cc-tile cc-q', state.status === 'open' && 'on')}>
-              <span className={p('ccq-i')}>
-                <G i="desk" s={16} />
-              </span>
-              <Two note={state.status === 'open' ? 'Running' : 'Not running'}>Lobstack</Two>
-            </span>
+            <Quick i={online ? 'wifi' : 'wifioff'} name="Internet" note={online ? 'Connected' : 'Not connected'} on={online} />
+          )}
+          {machine?.bluetooth ? (
+            <Quick
+              i="bt"
+              name="Bluetooth"
+              note={!machine.bluetooth.on ? 'Off' : machine.bluetooth.connected.length === 1 ? machine.bluetooth.connected[0]! : machine.bluetooth.connected.length > 1 ? `${machine.bluetooth.connected.length} connected` : 'On'}
+              on={machine.bluetooth.on}
+              onPress={() => (machine.bluetooth!.canSet ? change({ bluetooth: !machine.bluetooth!.on }) : void openSystemSettings(actions, 'bluetooth'))}
+            />
+          ) : battery ? (
+            <Quick i="battery" name={`${Math.round(battery.level * 100)}%`} note={battery.charging ? 'Charging' : 'On battery'} on={battery.charging} />
+          ) : (
+            <Quick i="desk" name="Lobstack" note={state.status === 'open' ? 'Running' : 'Not running'} on={state.status === 'open'} />
           )}
         </div>
+        {machine?.sound || machine?.brightness ? (
+          <div className={p('cc-tile')}>
+            {machine.sound ? (
+              <>
+                <div className={p('cap0')}>Sound</div>
+                <Slide i={machine.sound.muted ? 'mute' : 'vol'} label="Volume" value={machine.sound.muted ? 0 : machine.sound.level} press={machine.sound.muted ? 'Turn sound on' : 'Mute'} onPress={() => change({ muted: !machine.sound!.muted })} onChange={(volume) => change({ volume, ...(machine.sound!.muted ? { muted: false } : {}) })} />
+              </>
+            ) : null}
+            {machine.brightness ? (
+              <>
+                <div className={p('cap0')} style={machine.sound ? { marginTop: 10 } : undefined}>
+                  Display
+                </div>
+                <Slide i="sun" label="Brightness" min={5} value={machine.brightness.level} onChange={(brightness) => change({ brightness })} />
+              </>
+            ) : null}
+          </div>
+        ) : null}
         <div className={p('cc-tile')}>
           <div className={p('cap0')}>Appearance</div>
           <div className={p('seg')}>

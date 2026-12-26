@@ -1294,8 +1294,8 @@ export interface MethodParams {
   /* The person's own wallet, and money they move. Owner only; no agent has a tool for it (server/src/rpcMoney.ts). */
   'money.get': Record<string, never>;
   'money.create': Record<string, never>;
-  /** Every agent's payments refused, or not. */
-  'money.freeze': { on: boolean };
+  /** Every agent's payments refused, or not. Turning it off asks for the PIN, when there is one. */
+  'money.freeze': { on: boolean; pin?: string };
   /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
   'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
   /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */

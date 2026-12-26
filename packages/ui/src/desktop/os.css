@@ -656,3 +656,97 @@ pre.os-look {
   height: 21px !important;
   border-radius: 0 !important;
 }
+
+/* The lock screen: over everything, whatever the app under it is showing. */
+.os-behind {
+  display: contents;
+}
+
+.os-locked {
+  position: fixed;
+  inset: 0;
+  /* Above every window, notice and dialog the app has. */
+  z-index: 2147483000;
+  background: var(--bg);
+}
+
+.os-locked .os-lk-av {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  font-size: 2rem;
+  background: var(--you);
+}
+
+.os-bare {
+  display: grid;
+  place-items: center;
+  color: inherit;
+}
+
+.os-slide {
+  width: min(260px, 50%);
+}
+
+.os-qr {
+  display: grid;
+  place-items: center;
+  margin: 4px 0;
+}
+
+.os-qr svg {
+  width: 168px;
+  height: 168px;
+  border-radius: var(--o-r-btn);
+}
+
+.os-facts {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0;
+}
+
+.os-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.os-facts > div > :last-child {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.os-rated {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.os-rate {
+  display: inline-flex;
+}
+
+.os-rate button {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+}
+
+button.p-prv-row {
+  width: 100%;
+  text-align: left;
+}
+
+.p-wl-addr.p-mono {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.p-prv-row .p-mono {
+  flex: none;
+  width: 68px;
+  white-space: nowrap;
+}

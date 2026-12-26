@@ -52,6 +52,9 @@ import { isTerminalToggle, terminalState } from './lib/terminalState.js';
 import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { Desktop } from './desktop/Desktop.js';
+import { LockScreen } from './desktop/shell/LockScreen.js';
+import './desktop/prototype.css';
+import './desktop/os.css';
 import { Setup } from './desktop/Setup.js';
 import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
 import { WorkApp } from './desktop/os/WorkApp.js';
@@ -345,7 +348,39 @@ function MobileBar({ onMenu }: { onMenu: () => void }): JSX.Element {
   );
 }
 
+/**
+ * The app, and the lock screen over it. The app stays as it was behind it, so
+ * a draft is still there afterwards; it can't be reached, and the service
+ * answers it nothing until the lock is open (server lock.ts).
+ */
 export function App(): JSX.Element {
+  const { locked } = useAppState();
+  const actions = useActions();
+  useEffect(
+    () =>
+      actions.listen('lock.changed', ({ locked: now }) => {
+        // Opened in another window: catch up on what was missed.
+        if (!now && actions.store.getSnapshot().locked) void actions.boot();
+      }),
+    [actions],
+  );
+  return (
+    <>
+      <div className="os-behind" {...(locked ? { inert: '', 'aria-hidden': true } : {})}>
+        <Unlocked />
+      </div>
+      {locked ? (
+        <div className="lobos os-locked">
+          <div className="p-stage">
+            <LockScreen />
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function Unlocked(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [navOpen, setNavOpen] = useState(false);

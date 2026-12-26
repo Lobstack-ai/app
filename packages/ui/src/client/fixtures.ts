@@ -1,4 +1,5 @@
 import { demoFiles } from './fixtures/computerFiles.js';
+import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
@@ -3515,6 +3516,8 @@ function fixtureLedgerRuns(): LedgerRun[] {
     });
 }
 
+let updatedSkill = false;
+
 export class FixtureTransport implements Transport {
   readonly url = 'fixtures://';
   /** Every payload `report.send` was given, in order. Tests read this. */
@@ -4382,7 +4385,47 @@ export class FixtureTransport implements Transport {
         case 'files.newFolder':
         case 'files.rename':
         case 'files.move':
+        case 'files.trash':
+        case 'trash.list':
+        case 'trash.restore':
+        case 'trash.empty':
           return demoFiles(method, p as Record<string, string>);
+        case 'machine.state':
+        case 'machine.networks':
+        case 'machine.join':
+        case 'machine.set':
+        case 'machine.power':
+        case 'machine.openSettings':
+        case 'lock.state':
+        case 'lock.lock':
+        case 'lock.unlock':
+        case 'lock.setPin':
+        case 'money.get':
+        case 'money.create':
+        case 'money.freeze':
+        case 'money.plan':
+        case 'money.send':
+        case 'store.ratings':
+        case 'store.myRating':
+        case 'store.rate':
+          return demoComputer(method, p, {
+            emit: (event, data) => this.#emit(event, data),
+            approvals: approvals.filter((a) => a.state === 'pending').length,
+            working: runs.filter((r) => r.status === 'running').length,
+            agents: bots.map((b) => ({ id: b.id, address: fixtureWallets.get(b.id)?.address ?? null })),
+          });
+        case 'privacy.report':
+        case 'privacy.set':
+          return demoPrivacy(
+            method === 'privacy.set' ? p['modelsStayHere'] === true : null,
+            bots.filter((b) => !b.archived).map((b) => ({ id: b.id, notes: this.#memory().filter((m) => m.scope === 'bot' && m.scopeId === b.id && !m.forgottenAt).length })),
+            runs,
+          );
+        case 'skill.updates':
+          return { updates: updatedSkill ? [] : skills.slice(0, 1).map((k) => ({ skillId: k.id, slug: k.slug, title: k.title, changedHere: false, added: 6, removed: 2 })) };
+        case 'skill.updateFromLibrary':
+          updatedSkill = true;
+          return { skill: skills.find((k) => k.id === p['skillId']) };
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
         case 'browser.watch': {
