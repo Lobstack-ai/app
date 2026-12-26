@@ -84,6 +84,9 @@ import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, 
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FilePlace, FilePreview, FolderListing } from './files.js';
+import type {
+  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodePlace, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeStamp, CodeStatus, CodeText,
+} from './workspaceCode.js';
 import type { WebFrame, WebInput, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
@@ -1247,7 +1250,7 @@ export interface MethodParams {
 
   /* The integrated terminal (terminal.ts). Owner only: a caller from a shared workspace is refused. */
   /** A shell in the working copy `botId` uses in `threadId`, or at home with neither. */
-  'terminal.open': { botId?: Id; threadId?: Id; cols?: number; rows?: number };
+  'terminal.open': { botId?: Id; threadId?: Id; /** In a project's own folder instead (Lobstack Code). */ repoId?: Id; cols?: number; rows?: number };
   'terminal.input': { terminalId: string; data: string };
   'terminal.resize': { terminalId: string; cols: number; rows: number };
   'terminal.close': { terminalId: string };
@@ -1300,6 +1303,42 @@ export interface MethodParams {
   'web.retry': Record<string, never>;
   /** Which agents have a browser open right now. */
   'web.agents': Record<string, never>;
+
+  /* Lobstack Code's editing (server/src/codeService.ts). Owner only. Every path is inside the project. */
+  'code.open': CodePlace;
+  /** One folder of the project. No path is the top. */
+  'code.list': CodePlace & { path?: string };
+  /** Every file git knows or would, for Go to File. */
+  'code.files': CodePlace;
+  'code.read': CodePlace & { path: string };
+  /** `hash` is what was read, or null for a file that is new. Refused when the file on disk is not that any more, unless `over` says so. */
+  'code.save': CodePlace & { path: string; text: string; hash: string | null; bom?: boolean; over?: boolean };
+  /** Which of these are not what they were, or not there. */
+  'code.stale': CodePlace & { files: CodeStamp[] };
+  'code.make': CodePlace & { path: string; kind: 'file' | 'folder' };
+  'code.move': CodePlace & { path: string; to: string };
+  'code.search': CodePlace & { query: CodeQuery };
+  /** In these files, everywhere the words are. Files open with unsaved work are left out by the window. */
+  'code.replace': CodePlace & { query: CodeQuery; with: string; paths: string[] };
+  'code.status': CodePlace;
+  'code.stage': CodePlace & { paths: string[]; on: boolean };
+  /** Back to the last commit. A file git has never seen is left alone and named. */
+  'code.discard': CodePlace & { paths: string[] };
+  /** The file as it was in the last commit. */
+  'code.before': CodePlace & { path: string };
+  /** What is staged, or with `all` everything that changed. */
+  'code.commit': CodePlace & { message: string; all?: boolean };
+  /** Take back the last commit, keeping its changes. Only one the remote doesn't have. */
+  'code.uncommit': CodePlace;
+  'code.log': CodePlace & { limit?: number };
+  'code.branches': CodePlace;
+  'code.switch': CodePlace & { name: string; make?: boolean; from?: string };
+  'code.fetch': CodePlace;
+  /** `clash` says how to settle lines both changed: this side's, the other's, or by hand in the editor. */
+  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'hand' };
+  'code.stopMerge': CodePlace;
+  /** Never forced. */
+  'code.push': CodePlace;
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -2020,6 +2059,29 @@ export interface MethodResults {
   'web.held': { ok: true };
   'web.retry': { ok: true };
   'web.agents': { open: Id[] };
+  'code.open': CodeRoot;
+  'code.list': { entries: CodeEntry[]; truncated: boolean };
+  'code.files': { files: string[]; truncated: boolean };
+  'code.read': CodeText;
+  'code.save': CodeSaved;
+  'code.stale': { stale: Array<{ path: string; gone: boolean }> };
+  'code.make': { path: string };
+  'code.move': { path: string };
+  'code.search': CodeFound;
+  'code.replace': { files: number; places: number; skipped: string[] };
+  'code.status': CodeStatus;
+  'code.stage': CodeStatus;
+  'code.discard': { status: CodeStatus; left: string[] };
+  'code.before': { text: string | null };
+  'code.commit': CodeStatus;
+  'code.uncommit': { status: CodeStatus; message: string };
+  'code.log': { commits: CodeCommit[] };
+  'code.branches': { branches: CodeBranch[] };
+  'code.switch': CodeStatus;
+  'code.fetch': CodeStatus;
+  'code.pull': { status: CodeStatus; result: CodePulled };
+  'code.stopMerge': CodeStatus;
+  'code.push': CodeStatus;
 
   'routine.list': Routine[];
   'routine.create': Routine;

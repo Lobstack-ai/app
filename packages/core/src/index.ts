@@ -66,6 +66,7 @@ export * from './capabilities.js';
 export * from './terminal.js';
 export * from './files.js';
 export * from './web.js';
+export * from './workspaceCode.js';
 export * from './canvas.js';
 export * from './workflows.js';
 export * from './toolFamilies.js';

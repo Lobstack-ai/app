@@ -164,6 +164,7 @@ import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
+import { codeHandlers } from './rpcCode.js';
 import { webHandlers } from './rpcWeb.js';
 import type { WebBrowser } from './webBrowser.js';
 import type { DesktopService } from './desktop/service.js';
@@ -694,6 +695,7 @@ export const handlers: HandlerMap = {
   /* The person's own files, owner only. See rpcFiles.ts. */
   ...filesHandlers,
   ...webHandlers,
+  ...codeHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
@@ -4084,7 +4086,7 @@ async function applyToken(
   );
 }
 
-function changesDeps(deps: RpcDeps): ChangesDeps {
+export function changesDeps(deps: RpcDeps): ChangesDeps {
   return {
     store: deps.store,
     repos: deps.repos,
