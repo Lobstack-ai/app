@@ -586,6 +586,18 @@ export async function pickFolder(): Promise<string | null> {
   }
 }
 
+/** The system's own "choose files" dialog: full paths, or null when it was closed or there is no shell to ask. */
+export async function pickFiles(many: boolean): Promise<string[] | null> {
+  if (!isDesktopShell()) return null;
+  try {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const picked = await open({ multiple: many });
+    return picked === null ? null : Array.isArray(picked) ? picked : [picked];
+  } catch {
+    return null;
+  }
+}
+
 /* ================================================================ *
  * Window chrome (2026-10-01): the menu bar and the window buttons.  *
  * ================================================================ */

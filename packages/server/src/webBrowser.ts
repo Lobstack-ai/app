@@ -140,6 +140,7 @@ export function explain(code: string, url: string): NonNullable<WebTab['error']>
   const say = (kind: WebErrorKind, title: string, text: string): NonNullable<WebTab['error']> => ({ kind, title, text, code });
   if (/INTERNET_DISCONNECTED|NETWORK_CHANGED|PROXY_CONNECTION|ADDRESS_UNREACHABLE/.test(code)) return say('offline', 'You’re Offline', 'Check your internet connection, then try again');
   if (/NAME_NOT_RESOLVED|NAME_RESOLUTION|DNS_/.test(code)) return say('no-site', 'Can’t Find This Site', `There is no site at ${host}. Check the spelling, or your internet connection`);
+  if (/TUNNEL_/.test(code)) return say('no-site', 'Can’t Reach This Site', `Your network couldn’t reach ${host}. Check the address, or try again`);
   if (/CONNECTION_REFUSED|CONNECTION_FAILED/.test(code)) return say('refused', 'This Site Isn’t Answering', `${host} refused to connect. It may be down, or the address may be wrong`);
   if (/TIMED_OUT|CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE/.test(code)) return say('slow', 'This Site Took Too Long', `${host} didn’t finish answering. Try again in a moment`);
   if (/CERT_|SSL_|INSECURE/.test(code)) return say('unsafe', 'This Connection Isn’t Private', `${host} couldn’t prove it is the real site, so the page wasn’t opened. Don’t type a password or a card number there`);
@@ -387,6 +388,7 @@ export class WebBrowser {
       const was = `${t.canBack}${t.canForward}`;
       await this.steps(t);
       if (was !== `${t.canBack}${t.canForward}`) this.changed();
+      await this.settled(t);
       await this.name(t);
     }
   }
@@ -539,6 +541,7 @@ export class WebBrowser {
     const behind = now - parent.behind < CLICKED_MS;
     await this.wire(tab, page).catch(() => undefined);
     if (isWeb(page.url()) && !tab.title) await this.landed(tab, page.url());
+    await this.settled(tab);
     if (!behind) await this.pick(tab.id);
     this.changed(true);
   }
@@ -757,6 +760,15 @@ export class WebBrowser {
     // Chromium's own empty first page is not somewhere to go back to.
     tab.canBack = h.entries.slice(0, h.currentIndex).some((e) => isWeb(e.url));
     tab.canForward = h.currentIndex < h.entries.length - 1;
+  }
+
+  /** A small page can finish before anybody was listening for the end. */
+  private async settled(tab: Tab): Promise<void> {
+    if (!tab.loading || !tab.page || !isWeb(tab.page.url())) return;
+    if ((await this.quick(tab.page.evaluate<string>('document.readyState'))) !== 'complete' || !tab.loading) return;
+    tab.loading = false;
+    this.changed();
+    await this.dress(tab);
   }
 
   private async name(tab: Tab): Promise<void> {

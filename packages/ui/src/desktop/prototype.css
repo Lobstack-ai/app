@@ -263,8 +263,10 @@
 :where(.lobos) .p-ovmode .p-win * { pointer-events: none; }
 :where(.lobos) .p-dockbtn.p-ovb { width: 44px; height: 44px; color: var(--t1); }
 :where(.lobos) .p-dockbtn.p-ovb:hover { background: var(--sel); }
+:where(.lobos) .p-fld { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--t2); margin-bottom: 6px; }
+:where(.lobos) .p-fld input { height: 40px; border-radius: 10px; background: var(--win2); box-shadow: inset 0 0 0 1px var(--line2); padding: 0px 12px; font-size: 14px; }
 :where(.lobos) .p-btn.p-white { background: var(--t1); color: var(--win); font-weight: 500; }
-:where(.lobos) .p-chipsel { height: 34px; border-radius: 9px; background: var(--btn); color: var(--t1); border: 0px; padding: 0px 10px; font: inherit; }
+:where(.lobos) .p-fld select, :where(.lobos) .p-chipsel { height: 34px; border-radius: 9px; background: var(--btn); color: var(--t1); border: 0px; padding: 0px 10px; font: inherit; }
 :where(.lobos) .p-chipsel { height: 32px; margin: 0px 4px; vertical-align: middle; }
 :where(.lobos) .p-ahead { display: flex; align-items: center; gap: 14px; padding: 20px 24px 16px; }
 :where(.lobos) .p-pbar { height: 4px; border-radius: 2px; background: var(--btn); margin-top: 8px; overflow: hidden; }
@@ -338,6 +340,9 @@
 :where(.lobos) .p-vcard > b, :where(.lobos) .p-vcard > small, :where(.lobos) .p-vcard > em { padding: 0px 14px; }
 :where(.lobos) .p-vcard > b { font-size: 15px; }
 :where(.lobos) .p-vcard em { font-style: normal; display: flex; justify-content: space-between; margin-top: 8px; }
+:where(.lobos) .p-bpop { position: absolute; right: 12px; top: 88px; width: 380px; border-radius: 16px; background: var(--win); box-shadow: inset 0 0 0 1px var(--line2),0 20px 50px rgba(0,0,0,.45); padding: 16px; z-index: 5; }
+:where(.lobos) .p-bfile { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 2px; color: var(--t1); }
+:where(.lobos) .p-card .p-bfile { border-radius: 10px; background: var(--win); padding: 10px 12px; margin: 12px 0px; }
 :where(.lobos) .p-pbar { display: block; height: 4px; border-radius: 2px; background: var(--btn); margin-top: 6px; overflow: hidden; }
 :where(.lobos) .p-pbar i { display: block; height: 100%; background: var(--blue); transition: width 0.2s; }
 :where(.lobos) .p-mtag { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--t2); }
@@ -398,6 +403,7 @@
 :where(.lobos) button.p-dd .p-dd-v { flex: 1 1 0%; min-width: 0px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 :where(.lobos) button.p-dd svg { color: var(--t3); flex: 0 0 auto; transition: transform 0.15s; }
 :where(.lobos) button.p-dd.p-open svg { transform: rotate(180deg); }
+:where(.lobos) .p-fld button.p-dd { display: flex; width: 100%; height: 36px; margin-top: 6px; }
 :where(.lobos) .p-chipsel.p-dd { height: 32px; margin: 0px 4px; vertical-align: middle; }
 :where(.lobos) .p-wall { position: absolute; inset: 0px; }
 :where(.lobos) .p-wall img { position: absolute; inset: 0px; width: 100%; height: 100%; object-fit: cover; }
@@ -605,6 +611,9 @@
 :where(.lobos) .p-st-li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--win2); }
 :where(.lobos) .p-st-li:first-child { border-top: 0px; }
 :where(.lobos) .p-st-li:hover { background: var(--chip); }
+:where(.lobos) .p-st-scrim { position: absolute; inset: 0px; background: rgba(0, 0, 0, 0.28); z-index: 5; }
+:where(.lobos) .p-st-sheet { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); width: min(440px, 100% - 32px); z-index: 6; padding: 20px; border-radius: 16px; background: var(--panel); backdrop-filter: blur(40px); box-shadow: inset 0 0 0 1px var(--line2),0 24px 64px rgba(0,0,0,.4); animation: 0.16s ease-out 0s 1 normal none running p-stIn; }
+:where(.lobos) .p-st-sheet p { margin: 8px 0px 16px; }
 @container win (max-width: 760px) {
 :where(.lobos) .p-st-hint { display: none; }
 :where(.lobos) .p-st-hero-card { display: none; }
@@ -836,6 +845,7 @@
 :where(.lobos) .p-bm:hover { background: var(--chip); color: var(--t1); }
 :where(.lobos) .p-bsite { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: rgb(127, 184, 148); }
 :where(.lobos) .p-bsite:hover { background: var(--chip); }
+:where(.lobos) .p-bsitepop { width: 320px; }
 :where(.lobos) #win-settings .p-side { overflow-y: auto; padding-bottom: 16px; }
 :where(.lobos) #win-settings .p-setmain { max-width: none; padding: 28px 40px 40px; scroll-padding-top: 20px; }
 :where(.lobos) #win-settings .p-setmain > * { max-width: 780px; }
@@ -870,6 +880,46 @@
 :where(.lobos) .p-msubj b { font-size: 20px; line-height: 26px; font-weight: 600; }
 :where(.lobos) .p-msum { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 13px; line-height: 19px; margin-bottom: 12px; }
 :where(.lobos) .p-mtext { white-space: pre-wrap; line-height: 21px; margin-top: 6px; }
+:where(.lobos) .p-bpage:has(.p-nt2) { background: rgb(14, 15, 18); }
+:where(.lobos) .p-nt2 { position: relative; min-height: 100%; height: 100%; display: flex; flex-direction: column; padding: 22px 26px; color: rgb(244, 244, 246); background: center center / cover no-repeat rgb(18, 19, 23); overflow: hidden; }
+:where(.lobos) .p-nt2.p-wp-drift { background-image: linear-gradient(rgba(8, 9, 12, 0.3), rgba(8, 9, 12, 0.05) 40%, rgba(8, 9, 12, 0.4)), url("/desktop/drift-dark.webp"); }
+:where(.lobos) .p-nt2.p-wp-dusk { background: linear-gradient(rgba(8, 9, 12, 0.2), rgba(8, 9, 12, 0.35)), linear-gradient(rgb(43, 36, 64), rgb(122, 78, 88) 60%, rgb(201, 123, 90)); }
+:where(.lobos) .p-nt2.p-wp-graphite { background: rgb(28, 29, 33); }
+[data-theme="light"] :where(.lobos) .p-nt2.p-wp-graphite { background: rgb(236, 237, 240); color: rgb(22, 23, 27); }
+:where(.lobos) .p-nt2-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+:where(.lobos) .p-nt2-clock { display: flex; align-items: baseline; gap: 6px; text-shadow: rgba(0, 0, 0, 0.25) 0px 2px 16px; }
+:where(.lobos) .p-nt2-clock b { font-size: 56px; line-height: 60px; font-weight: 500; letter-spacing: -0.03em; }
+:where(.lobos) .p-nt2-clock small { font-size: 15px; opacity: 0.75; }
+:where(.lobos) .p-nt2-mid { flex: 1 1 0%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; min-height: 0px; }
+:where(.lobos) .p-nt2-q { width: min(560px, 100%); height: 50px; border-radius: 25px; display: flex; align-items: center; gap: 10px; padding: 0px 10px 0px 18px; background: rgba(20, 21, 25, 0.55); backdrop-filter: blur(24px) saturate(150%); box-shadow: rgba(255, 255, 255, 0.14) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0.25) 0px 12px 40px; color: rgba(244, 244, 246, 0.7); transition: box-shadow 0.15s; }
+:where(.lobos) .p-nt2-q:focus-within { box-shadow: inset 0 0 0 1.5px var(--blue),0 12px 40px rgba(0,0,0,.3); }
+:where(.lobos) .p-nt2-q input { flex: 1 1 0%; min-width: 0px; height: 100%; background: transparent; border: 0px; outline: 0px; color: rgb(244, 244, 246); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 15px; }
+:where(.lobos) .p-nt2-q input::placeholder { color: rgba(244, 244, 246, 0.6); }
+:where(.lobos) .p-nt2-sites { display: grid; grid-template-columns: repeat(4, 88px); gap: 14px 18px; justify-content: center; }
+:where(.lobos) .p-nt2-s { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0px; border-radius: 14px; color: inherit; transition: background 0.15s; }
+:where(.lobos) .p-nt2-s:hover { background: rgba(255, 255, 255, 0.08); }
+:where(.lobos) .p-nt2-si { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: rgba(20, 21, 25, 0.5); backdrop-filter: blur(20px); box-shadow: rgba(255, 255, 255, 0.14) 0px 0px 0px 1px inset; }
+:where(.lobos) .p-nt2-si b { font-size: 20px; font-weight: 600; }
+:where(.lobos) .p-nt2-s small { font-size: 12px; opacity: 0.85; text-shadow: rgba(0, 0, 0, 0.35) 0px 1px 6px; }
+:where(.lobos) .p-nt2-foot { display: flex; align-items: center; gap: 12px; }
+:where(.lobos) .p-nt2-c { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0px 12px; border-radius: 16px; background: rgba(20, 21, 25, 0.5); backdrop-filter: blur(20px); box-shadow: rgba(255, 255, 255, 0.14) 0px 0px 0px 1px inset; color: inherit; font-size: 12px; }
+:where(.lobos) .p-nt2-cust { position: absolute; right: 22px; bottom: 64px; width: 280px; padding: 14px 16px; border-radius: 16px; background: var(--panel); color: var(--t1); backdrop-filter: blur(40px); box-shadow: inset 0 0 0 1px var(--line2),0 20px 50px rgba(0,0,0,.4); display: flex; flex-direction: column; gap: 4px; animation: 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) 0s 1 normal none running p-ddUp; transform-origin: right bottom; }
+:where(.lobos) .p-nt2-cust .p-crow { min-height: 40px; }
+:where(.lobos) .p-nt2-cust > small { margin-top: 8px; }
+:where(.lobos) .p-nt2-wps { display: flex; gap: 8px; margin-top: 4px; }
+:where(.lobos) .p-nt2-wp { width: 64px; height: 40px; border-radius: 8px; background-size: cover; box-shadow: inset 0 0 0 1px var(--line2); }
+:where(.lobos) .p-nt2-wp.p-on { box-shadow: 0 0 0 2px var(--blue); }
+:where(.lobos) .p-nt2-wp.p-wp-drift { background-image: url("/desktop/drift-dark.webp"); }
+:where(.lobos) .p-nt2-wp.p-wp-dusk { background: linear-gradient(rgb(43, 36, 64), rgb(201, 123, 90)); }
+:where(.lobos) .p-nt2-wp.p-wp-graphite { background: rgb(42, 43, 47); }
+@container win (max-width: 720px) {
+:where(.lobos) .p-nt2-clock b { font-size: 40px; line-height: 44px; }
+:where(.lobos) .p-nt2-sites { grid-template-columns: repeat(4, 64px); gap: 10px; }
+:where(.lobos) .p-nt2-si { width: 44px; height: 44px; }
+}
+:where(.lobos) .p-nt2 small { color: rgba(244, 244, 246, 0.78) !important; }
+[data-theme="light"] :where(.lobos) .p-nt2.p-wp-graphite small { color: rgba(22, 23, 27, 0.6) !important; }
+:where(.lobos) .p-nt2-cust small { color: var(--t2) !important; }
 :where(.lobos) #srch { position: absolute; inset: 0px; z-index: 9500; display: flex; justify-content: center; align-items: flex-start; padding-top: 92px; background: rgba(0, 0, 0, 0.18); }
 :where(.lobos) #srch.p-hidden { display: none; }
 :where(.lobos) .p-sr-box { width: min(820px, 100% - 32px); height: min(560px, 100% - 140px); display: flex; flex-direction: column; border-radius: 18px; background: var(--panel); backdrop-filter: blur(50px) saturate(170%); box-shadow: inset 0 0 0 1px var(--line2),0 30px 80px rgba(0,0,0,.45); overflow: hidden; animation: 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) 0s 1 normal none running p-ddDown; transform-origin: center top; }
@@ -1316,6 +1366,9 @@
 :where(.lobos) .p-crow { min-height: 52px; padding: 8px 0px; gap: 14px; }
 :where(.lobos) .p-crow .p-two small, :where(.lobos) .p-two > small { line-height: 16px; }
 :where(.lobos) .p-card { padding: 18px 20px; }
+:where(.lobos) .p-st-sheet { padding: 24px; display: flex; flex-direction: column; gap: 16px; width: min(480px, 100% - 48px); }
+:where(.lobos) .p-st-sheet > .p-row:last-child { margin-top: 4px; }
+:where(.lobos) .p-st-sheet p { margin: 0px; line-height: 20px; }
 :where(.lobos) #tbmenu .p-mitem, :where(.lobos) #tbmenu button { min-height: 30px; }
 :where(.lobos) .p-h2 { margin-bottom: 18px; }
 :where(.lobos) .p-sh3 { margin: 22px 0px 10px; }
@@ -2011,6 +2064,14 @@
 :where(.lobos) .p-sh-hero .p-two { min-width: 0px; }
 :where(.lobos) .p-scard + p.p-muted, :where(.lobos) .p-gl + p.p-muted { margin-top: 10px !important; }
 :where(.lobos) #win-work table { width: 100%; }
+:where(.lobos) .p-bsitepop { right: auto; left: 76px; max-height: calc(100% - 104px); overflow: auto; }
+:where(.lobos) .p-nt2 { min-height: 340px; }
+:where(.lobos) .p-nt2-q { flex: 0 0 auto; }
+:where(.lobos) .p-nt2-mid { flex: 1 0 auto; padding: 16px 0px; }
+:where(.lobos) .p-bpage:has(.p-nt2) { overflow: auto; }
+@container win (max-width: 720px) {
+:where(.lobos) .p-nt2-top { display: none; }
+}
 :where(.lobos) .p-lol .p-lsh { padding-left: 8px; margin-top: 12px; }
 :where(.lobos) .p-fpad { container: flist / inline-size; }
 @container flist (max-width: 620px) {
@@ -2042,6 +2103,9 @@
 :where(.lobos) .p-vwel-cols { grid-template-columns: 1fr; gap: 28px; }
 :where(.lobos) .p-vwel-h b { font-size: 26px; line-height: 32px; }
 }
+:where(.lobos) .p-bpop .p-card { background: transparent !important; box-shadow: none !important; padding: 0px !important; }
+:where(.lobos) .p-bpop .p-card > div[style*="background"] { background: transparent; }
+:where(.lobos) .p-bsitepop .p-crow { min-height: 36px; padding: 0px; }
 :where(.lobos) .p-sr-box:has(.p-solo) { height: auto; }
 :where(.lobos) .p-sr-body.p-solo { padding-bottom: 8px; }
 :where(.lobos) .p-rdet > .p-row:first-child { margin-bottom: 12px; }
@@ -2404,6 +2468,21 @@
 :where(.lobos) .p-vsth .p-btn.p-icon, :where(.lobos) .p-vch .p-btn.p-icon { color: var(--t2); }
 :where(.lobos) .p-vsth .p-btn.p-icon:hover, :where(.lobos) .p-vch .p-btn.p-icon:hover { color: var(--t1); background: var(--chip); }
 :where(.lobos) .p-vwel-chk input { accent-color: var(--blue); width: 13px; height: 13px; margin: 0px; }
+:where(.lobos) .p-gt-sh { display: flex; flex-direction: column; gap: 16px; max-height: calc(100% - 48px); overflow: auto; width: min(480px, 100% - 32px) !important; }
+:where(.lobos) .p-gt-sh p { margin: 0px; line-height: 20px; }
+:where(.lobos) .p-gt-sh .p-row b, :where(.lobos) .p-gt-ti { font-size: 16px; line-height: 22px; font-weight: 600; }
+:where(.lobos) .p-gt-ft { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+:where(.lobos) .p-gt-ft:empty { display: none; }
+:where(.lobos) .p-gt-op { display: flex; flex-direction: column; gap: 8px; }
+:where(.lobos) .p-gt-op button { padding: 12px 14px; border-radius: 10px; text-align: left; box-shadow: inset 0 0 0 1px var(--line2); }
+:where(.lobos) .p-gt-op button:hover:not(:disabled) { background: var(--chip); }
+:where(.lobos) .p-gt-op button.p-on { box-shadow: inset 0 0 0 1.5px var(--blue); background: var(--sel); }
+:where(.lobos) .p-gt-op button:disabled { opacity: 0.6; }
+:where(.lobos) .p-gt-op b { font-weight: 500; }
+:where(.lobos) .p-gt-sh .p-fld { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--t2); }
+:where(.lobos) .p-gt-sh .p-fld input, :where(.lobos) .p-gt-sh .p-fld textarea { width: 100%; box-sizing: border-box; border: 0px; border-radius: 8px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line2); color: var(--t1); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 13.5px; padding: 0px 12px; height: 36px; }
+:where(.lobos) .p-gt-sh .p-fld textarea { height: auto; padding: 9px 12px; line-height: 20px; resize: vertical; }
+:where(.lobos) .p-gt-sh .p-fld input:focus, :where(.lobos) .p-gt-sh .p-fld textarea:focus { outline: 0px; box-shadow: inset 0 0 0 1.5px var(--blue); }
 :where(.lobos) .p-setmain .p-seg button.p-on { background: var(--line2); }
 [data-theme="light"] :where(.lobos) .p-setmain .p-seg button.p-on { background: rgb(255, 255, 255); }
 @container win (max-width: 760px) {
@@ -2462,7 +2541,9 @@
 @keyframes p-fade { 0% { opacity: 0; transform: translateY(-4px); } 100% { opacity: 1; transform: none; } }
 @keyframes p-slide { 0% { opacity: 0; transform: translateX(24px); } 100% { opacity: 1; transform: none; } }
 @keyframes p-ang { 100% { --ang: 360deg; } }
+@keyframes p-stIn { 0% { opacity: 0; transform: translate(-50%, 6px); } 100% { opacity: 1; transform: translate(-50%, 0px); } }
 @keyframes p-ddDown { 0% { opacity: 0; transform: translateY(-4px) scaleY(0.96); } 100% { opacity: 1; transform: none; } }
+@keyframes p-ddUp { 0% { opacity: 0; transform: translateY(4px) scaleY(0.96); } 100% { opacity: 1; transform: none; } }
 @keyframes p-obout { 100% { opacity: 0; transform: scale(1.03); } }
 @keyframes p-obin { 0% { opacity: 0; transform: translateX(24px); } }
 @keyframes p-obhi { 0% { opacity: 0; transform: translateY(10px); } 18%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-6px); } }

@@ -1,3 +1,4 @@
+import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
@@ -4385,6 +4386,29 @@ export class FixtureTransport implements Transport {
           return demoFiles(method, p as Record<string, string>);
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
+        case 'web.agents':
+        case 'web.next':
+        case 'web.view':
+        case 'web.open':
+        case 'web.tab':
+        case 'web.reopen':
+        case 'web.go':
+        case 'web.step':
+        case 'web.zoom':
+        case 'web.input':
+        case 'web.point':
+        case 'web.copy':
+        case 'web.find':
+        case 'web.answer':
+        case 'web.save':
+        case 'web.download':
+        case 'web.mark':
+        case 'web.history':
+        case 'web.forget':
+        case 'web.set':
+        case 'web.held':
+        case 'web.retry':
+          return demoWeb(method, p, bots.filter((b) => /^ledger$/i.test(b.name)).map((b) => b.id));
         case 'browser.watch': {
           /* A demo browser: the revenue chart, as if a bot had it open. */
           const botId = String(p['botId']);
