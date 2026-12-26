@@ -71,6 +71,8 @@ import {
   type Message,
   type RouteDecision,
   cleanSpendingRules,
+  looserSpending,
+  cleanAccess,
   sanitizeApprovalRules,
   sanitizeToolsOff,
 } from '@harness/core';
@@ -165,7 +167,7 @@ import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
 import { computerHandlers } from './rpcComputer.js';
-import { moneyHandlers } from './rpcMoney.js';
+import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { mailHandlers } from './rpcMail.js';
 import { calendarHandlers } from './rpcCalendar.js';
@@ -748,7 +750,7 @@ export const handlers: HandlerMap = {
     return bot;
   },
 
-  'bot.update': (p, deps) => {
+  'bot.update': async (p, deps) => {
     // Now that the column is actually written, a stale id would surface as a
     // raw foreign-key error; say what happened instead.
     if (p.patch.repoId && !deps.store.repos.get(p.patch.repoId)) {
@@ -783,7 +785,11 @@ export const handlers: HandlerMap = {
       }
       patch.learningBudgetUsd = Math.round(usd * 100) / 100;
     }
+    if (patch.access !== undefined) patch.access = cleanAccess(patch.access, cleanAccess(deps.store.bots.require(p.botId).access));
+    if (patch.paused !== undefined) patch.paused = patch.paused === true;
     const bot = deps.store.bots.update(p.botId, patch);
+    /* Paused is stopped: what it was doing ends too. */
+    if (patch.paused) for (const run of deps.store.runs.active()) if (run.botId === bot.id) await deps.orchestrator.interrupt(run.id).catch(() => undefined);
     deps.bus.emit('bot.updated', { bot });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
     return bot;
@@ -3497,7 +3503,10 @@ export const handlers: HandlerMap = {
     requireAdmin(deps, 'Only an admin can change what an agent may spend.');
     const payments = paymentsFor(deps);
     if (!payments.wallet(p.botId)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This agent has no wallet yet.');
-    payments.setRules(p.botId, cleanSpendingRules(p.rules));
+    const next = cleanSpendingRules(p.rules);
+    const was = payments.wallet(p.botId)!.rules;
+    if (looserSpending(was, next)) await pinFor(deps, p.pin, 'Nothing changed');
+    payments.setRules(p.botId, next);
     return payments.view(p.botId);
   },
 

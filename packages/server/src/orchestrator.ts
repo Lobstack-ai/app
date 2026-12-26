@@ -17,7 +17,10 @@ import {
   wantsReasoning,
   type Effort,
   type TurnOptions,
+  ACCESS_PLACES,
+  accessRefusal,
   applyApprovalPolicy,
+  cleanAccess,
   checkoutPolicy,
   isActingBrowserCall,
   TOOL_IMAGES,
@@ -122,6 +125,7 @@ import type { RepoManager } from './git.js';
 import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
 import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
+import { buildOwnAppTools, type OwnApps } from './ownAppTools.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -734,6 +738,8 @@ export class Orchestrator {
        * tools too. Granted keys go into its commands' and connectors' environment.
        */
       credentials?: CredentialVault | null;
+      /** The owner's own Mail and Calendar, for an agent they let in. `mine`: whether the owner started this run. */
+      ownApps?: (OwnApps & { mine: (startedBy: string | null) => boolean }) | null;
       /** The terminal panel's Bots tab: each `shell` command streams there as it runs. */
       terminal?: TerminalHub | null;
       /**
@@ -820,6 +826,8 @@ export class Orchestrator {
         );
       }
     }
+
+    if (bot.paused) throw new ProtocolError(ErrorCodes.CONFLICT, `${bot.name} is paused. Resume it on its page in Agents.`);
 
     // Budget check before anything is spent. Pausing is better than a surprise.
     const presence = this.store.presence().find((p) => p.botId === bot.id);
@@ -2222,7 +2230,7 @@ export class Orchestrator {
     const skills = [...(current.skillIds ?? [])].sort().join(',');
     /* Moving the agent to or from an outside agent (its runtime, `acp:...`) is a different engine, so a different session. */
     const engineKey = active.engine ?? engineRouteKey(engineModel(current));
-    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`, `skills:${skills}`].join(';');
+    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `may:${ACCESS_PLACES.map((x) => cleanAccess(current.access)[x]).join(',')}`, `keys:${keys}`, `skills:${skills}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -2630,7 +2638,12 @@ export class Orchestrator {
     // prefix. A mismatch here silently strips every local tool from every
     // routine, including `ask_human`, the only way an unattended run can
     // report that it is stuck.
-    localTools.push(...repoTools);
+    /* What the person lets it use on this computer (core agentAccess.ts): a tool it may not use is not there. */
+    const may = cleanAccess(bot.access);
+    if (may.code === 'read') repoTools = repoTools.filter((t) => t.readOnly);
+    localTools.push(...(may.code === 'none' ? [] : repoTools));
+    const ownApps = this.opts.ownApps;
+    if (ownApps?.mine(active.startedBy)) localTools.push(...buildOwnAppTools(ownApps, () => cleanAccess(this.store.bots.get(bot.id)?.access)));
     /* Files anywhere on the computer, with the person's yes outside these folders (localFiles.ts). */
     const boundRepo = bot.repoId ? this.store.repos.get(bot.repoId) : undefined;
     const own = [workspaceDir, ...(boundRepo?.kind === 'local' ? [boundRepo.remoteUrl] : [])].map((d) => {
@@ -2641,7 +2654,7 @@ export class Orchestrator {
       }
     });
     this.attachedFolders.set(`${bot.id}\u0000${thread.id}`, own);
-    localTools.push(
+    if (may.files !== 'none') localTools.push(
       ...buildLocalFileTools({ botName: bot.name, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], attached: () => own }),
     );
     /*
@@ -2684,7 +2697,7 @@ export class Orchestrator {
     }
     /* Payments (Labs): plan, act, verify on chain. The policy is PaymentService.policy, through policyFor. */
     const payments = this.payments;
-    if (payments?.enabled()) {
+    if (payments?.enabled() && may.money !== 'none') {
       localTools.push(
         ...buildPaymentTools({
           payments,
@@ -3555,6 +3568,9 @@ export class Orchestrator {
 
   private basePolicyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     const bot = this.store.bots.require(botId);
+    /* Before everything: a place the person took away is refused, whatever the engine still offered (core agentAccess.ts). */
+    const refused = accessRefusal(cleanAccess(bot.access), ask, bot.repoId !== null);
+    if (refused) return { action: 'auto_deny', reason: refused };
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
     /*

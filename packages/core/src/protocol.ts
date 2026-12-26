@@ -87,7 +87,7 @@ import type { FilePlace, FilePreview, FolderListing } from './files.js';
 import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
 import type { TrashItem } from './trash.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
-import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
+import type { ApprovedPayee, PaidService, MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
 import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
 import type {
@@ -1307,6 +1307,12 @@ export interface MethodParams {
   'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
   /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */
   'money.send': { id: Id; pin?: string };
+  /** People and services the person said yes to paying (core money.ts ApprovedPayee). */
+  'money.approved': Record<string, never>;
+  /** Say yes ahead of time. Asks for the PIN, when there is one. */
+  'money.approve': { payee: string; name?: string; mostUsd: number; pin?: string };
+  /** Agents ask again before paying them. */
+  'money.unapprove': { id: string };
 
   /** What agents saw today and what left this computer, from the receipts (server/src/privacy.ts). */
   'privacy.report': Record<string, never>;
@@ -1319,6 +1325,10 @@ export interface MethodParams {
   'store.myRating': { listing: string };
   /** `null` takes it back. */
   'store.rate': { listing: string; stars: number | null };
+  /** Things agents can pay for by the call: a search of the x402 Bazaar. Owner only. */
+  'store.services': { query?: string };
+  /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
+  'astac.check': { program: string };
   /** Library skills whose words this version changed. */
   'skill.updates': Record<string, never>;
   /** The library's words, as a new version. The words it had stay in its versions. */
@@ -1862,7 +1872,8 @@ export interface MethodParams {
   /** Give a bot its own wallet. The key is made here and stays in the vault. */
   'wallet.create': { botId: Id };
   /** Change what a bot may spend. Only from the app: no bot tool reaches this. */
-  'wallet.setRules': { botId: Id; rules: SpendingRules };
+  /** Letting an agent spend more asks for the PIN, when there is one. Less never does. */
+  'wallet.setRules': { botId: Id; rules: SpendingRules; pin?: string };
 }
 
 export interface MethodResults {
@@ -2151,12 +2162,17 @@ export interface MethodResults {
   'money.freeze': { frozen: boolean };
   'money.plan': MoneyMove;
   'money.send': MoneyMove;
+  'money.approved': { payees: ApprovedPayee[] };
+  'money.approve': { payees: ApprovedPayee[] };
+  'money.unapprove': { payees: ApprovedPayee[] };
   'privacy.report': PrivacyReport;
   'privacy.set': PrivacyReport;
   /** `on` false: lobstack.ai has no ratings to give, or can't be reached. */
   'store.ratings': { on: boolean; ratings: Record<string, StarCounts> };
   'store.myRating': { stars: number | null };
   'store.rate': { stars: number | null };
+  'astac.check': { ok: boolean; problem: string | null; can: string[]; asks: string[] };
+  'store.services': { services: PaidService[] };
   'skill.updates': { updates: SkillUpdate[] };
   'skill.updateFromLibrary': { skill: Skill };
 

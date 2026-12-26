@@ -2262,6 +2262,15 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE folder_grant ADD COLUMN uses INTEGER NOT NULL DEFAULT 0');
     },
   },
+  {
+    version: 63,
+    name: 'agent_access_and_pause',
+    /* Agents › Access and Pause (core agentAccess.ts). Null reads as what every agent already had. */
+    up: (db) => {
+      db.exec('ALTER TABLE bot ADD COLUMN access_json TEXT');
+      db.exec('ALTER TABLE bot ADD COLUMN paused INTEGER NOT NULL DEFAULT 0');
+    },
+  },
 ];
 
 /**

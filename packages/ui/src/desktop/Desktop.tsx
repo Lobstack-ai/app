@@ -5,6 +5,7 @@ import { terminalState, useTerminalState } from '../lib/terminalState.js';
 import { ComputerBar } from '../components/ComputerBar.js';
 import { LobstackMark } from '../components/LobstackMark.js';
 import { TopBarProvider } from '../components/TopBar.js';
+import { useGoApp } from './goApp.js';
 import { AgentsApp } from './os/AgentsApp.js';
 import { BrowserApp } from './os/BrowserApp.js';
 import { CalendarApp } from './os/CalendarApp.js';
@@ -40,6 +41,7 @@ import {
 import './prototype.css';
 import './os.css';
 import './inside.css';
+import './os/agents.css';
 
 /**
  * LobstackOS: the app, as a desktop.
@@ -142,6 +144,12 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   useEffect(() => {
     if (ready && day.seq > 0) open('calendar');
   }, [ready, day, open]);
+
+  /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
+  const wanted = useGoApp();
+  useEffect(() => {
+    if (ready && wanted.seq > 0 && wanted.app) open(wanted.app);
+  }, [ready, wanted, open]);
 
   /* Every way of asking for the terminal opens its window. */
   const terminal = useTerminalState();

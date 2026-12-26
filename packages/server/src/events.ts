@@ -211,6 +211,7 @@ export class EventIngress {
     const bot = this.deps.store.bots.get(trigger.botId);
     if (!bot || bot.archived) return this.#refuse(trigger, input, 'paused');
     const presence = this.deps.store.presence().find((p) => p.botId === trigger.botId);
+    if (bot.paused) return this.#refuse(trigger, input, 'paused');
     if (presence?.budgetPaused) return this.#refuse(trigger, input, 'paused');
 
     return this.#run(trigger, entry.eventName, facts, input);

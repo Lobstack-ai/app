@@ -1,4 +1,4 @@
-import { usePersonZoneFile } from './routines.js';
+import { personTimeZone, usePersonZoneFile } from './routines.js';
 import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type AgentRuntime, type Connector } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
 import { WebBrowser } from './webBrowser.js';
@@ -678,9 +678,17 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     liveBrowser,
     logins,
     credentials,
+    ownApps: {
+      mail,
+      calendar,
+      zone: () => personTimeZone(),
+      /* A person with their own token here is not the owner, and never reads the owner's mail through an agent. */
+      mine: (startedBy) => people.list().length === 0 || startedBy === people.ownerName,
+    },
     terminal,
     desktopDriver,
     paymentsFrozen: () => money?.frozen !== false,
+    payees: { knows: (id, usd) => money?.knows(id, usd) ?? false, approve: (p) => money?.approve(p) },
     userMemory,
     registry,
     runtime,

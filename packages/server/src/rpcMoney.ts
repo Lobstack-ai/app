@@ -4,7 +4,7 @@
  * The owner only, at this computer or on a page they opened: not a teammate,
  * not an admin, and not an agent, which has no tool for any of it.
  */
-import { ErrorCodes, ProtocolError, type MethodName, type MethodParams, type MethodResults, type MoneyFrom, type MoneyTo } from '@harness/core';
+import { ErrorCodes, normalisePayee, ProtocolError, SPENDING_CEILING, type MethodName, type MethodParams, type MethodResults, type MoneyFrom, type MoneyTo } from '@harness/core';
 import type { MyMoney } from './payments/mine.js';
 import { PaymentService } from './payments/service.js';
 import type { RpcDeps } from './rpc.js';
@@ -38,7 +38,7 @@ function addressOf(deps: RpcDeps, at: MoneyFrom | MoneyTo): string {
 }
 
 /** The person's PIN, when they made one. `else_`: what stays true when it is wrong. */
-async function pinFor(deps: RpcDeps, pin: string | undefined, else_: string): Promise<void> {
+export async function pinFor(deps: RpcDeps, pin: string | undefined, else_: string): Promise<void> {
   if (!deps.lock?.hasPin) return;
   const tried = await deps.lock.tryPin(String(pin ?? ''));
   if (tried.ok) return;
@@ -57,6 +57,21 @@ export const moneyHandlers: { [M in Methods]: Handler<M> } = {
     if (p.on !== true) await pinFor(deps, p.pin, 'Payments are still frozen');
     mine(deps).freeze(p.on === true);
     return { frozen: mine(deps).frozen };
+  },
+  'money.approved': async (_p, deps) => ({ payees: mine(deps).approved }),
+  'money.approve': async (p, deps) => {
+    const money = mine(deps);
+    const id = normalisePayee(String(p.payee));
+    if (!id) throw bad('That isn’t a site or a wallet address.');
+    const usd = Number(p.mostUsd);
+    if (!Number.isFinite(usd) || usd <= 0) throw bad('Say the most it may ask for.');
+    await pinFor(deps, p.pin, 'Nobody new was approved');
+    money.approve({ id, name: String(p.name ?? '').slice(0, 80), usd: Math.min(usd, SPENDING_CEILING.perPaymentUsd) });
+    return { payees: money.approved };
+  },
+  'money.unapprove': async (p, deps) => {
+    mine(deps).unapprove(String(p.id));
+    return { payees: mine(deps).approved };
   },
   'money.plan': async (p, deps) => {
     const money = mine(deps);

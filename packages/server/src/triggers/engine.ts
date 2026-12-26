@@ -281,6 +281,7 @@ export class TriggerEngine {
     const bot = store.bots.get(trigger.botId);
     if (!bot || bot.archived) return this.refuse(trigger, event, opts, 'paused', 'The agent for this event was deleted.');
     const presence = store.presence().find((p) => p.botId === bot.id);
+    if (bot.paused) return this.refuse(trigger, event, opts, 'paused', `${bot.name} is paused.`);
     if (presence?.budgetPaused) return this.refuse(trigger, event, opts, 'paused', `${bot.name} is over its monthly budget.`);
 
     if (!test && store.triggers.seenDelivery(trigger.id, opts.deliveryId)) return { outcome: 'duplicate' };
