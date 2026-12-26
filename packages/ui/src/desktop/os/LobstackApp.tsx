@@ -1,24 +1,24 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 
 import { useActions, useAppState } from '../../state/app.js';
 import { activeBotId, botById, channelById, realChannels, totalPending } from '../../state/store.js';
 import { displayChannelName } from '../../lib/channel.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { CanvasHost } from '../../components/Canvas.js';
-import { SharedBanner } from '../../components/SharedBanner.js';
-import { TopBarSlot } from '../../components/TopBar.js';
-import { needsSignIn } from '../../views/NotSignedIn.js';
 import { doing, jobsNow, useOverview } from '../agentsNow.js';
-import { G, p } from '../p.js';
-import { Body, Cap, Grow, Head, Nav, Older, Side } from '../parts.js';
+import { CONTENT_ID } from '../../lib/keyboardNav.js';
+import { p } from '../p.js';
+import { Body, Cap, Head, Nav, Side } from '../parts.js';
+import { Approvals } from '../lob/Approvals.js';
+import { Chat } from '../lob/Chat.js';
+import { PlanSheet } from '../lob/Plan.js';
+import { NewCompany, NewTeam, TeamPage } from '../lob/Team.js';
+import { VoiceView } from '../lob/Voice.js';
 import { HomePage, homeLine } from './HomePage.js';
 import { ReceiptsPage } from './ReceiptsPage.js';
 
-const SHIELD = 'M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z';
-
 /** Lobstack: talk to agents, answer them, and see what they did. */
-export function LobstackApp({ front, page }: { front: boolean; page: ReactNode }): JSX.Element {
+export function LobstackApp({ front }: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const overview = useOverview();
@@ -30,7 +30,6 @@ export function LobstackApp({ front, page }: { front: boolean; page: ReactNode }
   const channel = view.kind === 'channel' ? channelById(state, view.channelId) : view.kind === 'thread' ? channelById(state, state.thread?.channelId) : undefined;
   const team = channel?.kind === 'channel' ? channel : undefined;
   const talking = view.kind === 'thread' && !team ? botById(state, activeBotId(state) ?? undefined) : undefined;
-  const signIn = needsSignIn(state.auth);
 
   const side = (
     <Side label="Lobstack">
@@ -82,56 +81,23 @@ export function LobstackApp({ front, page }: { front: boolean; page: ReactNode }
     </Side>
   );
 
-  const now = talking ? doing(state, talking, jobs.get(talking.id)) : null;
   const inside = ((): JSX.Element => {
-    if (talking && now) {
-      return (
-        <>
-          <header className={p('mh ch-h')}>
-            <BotSigil id={talking.id} name={talking.name} size={30} state={now.dot} />
-            <span className={p('two')} style={{ minWidth: 0 }}>
-              <b>{talking.name}</b>
-              <small className={p('muted clip')}>{now.words}</small>
-            </span>
-            <Grow />
-            <TopBarSlot className="os-slot os-old" />
-            <button type="button" className={p('btn ghost sm')} onClick={() => actions.setView({ kind: 'agent', botId: talking.id })}>
-              <G d={SHIELD} s={14} />
-              <span>Manage</span>
-            </button>
-          </header>
-          <Body front={front} className="scroll">
-            <Older className="os-chat centre__view">{page}</Older>
-          </Body>
-        </>
-      );
-    }
-    if (view.kind === 'receipts') return <ReceiptsPage front={front} />;
-    const title =
-      view.kind === 'home' ? 'Home' : view.kind === 'approvals' ? 'Approvals' : view.kind === 'run' ? 'Receipt' : view.kind === 'first_bot' ? 'New Agent' : view.kind === 'new_channel' ? 'New Team' : view.kind === 'new_workspace' ? 'Add Another Company' : team ? displayChannelName(team.name) : 'Lobstack';
+    if (view.kind === 'thread') return <Chat job={talking ? jobs.get(talking.id) : undefined} {...(team ? { onManageTeam: () => actions.openChannelHome(team.id) } : {})} />;
+    if (view.kind === 'receipts' || view.kind === 'run') return <ReceiptsPage front={front} {...(view.kind === 'run' ? { runId: view.runId } : {})} />;
+    if (view.kind === 'approvals') return <Approvals front={front} focus={view.focus} />;
+    if (view.kind === 'channel' && team) return <TeamPage key={team.id} channel={team} front={front} />;
+    if (view.kind === 'new_channel') return <NewTeam front={front} />;
+    if (view.kind === 'new_workspace') return <NewCompany front={front} />;
     return (
       <>
-        <Head title={title}>
-          {view.kind === 'home' && !signIn ? (
-            <span className={p('muted')} style={{ marginLeft: 'auto' }}>
-              {homeLine(state.workspace?.name ?? '', bots.length, overview?.spendTodayUsd ?? null)}
-            </span>
-          ) : (
-            <Grow />
-          )}
-          <TopBarSlot className="os-slot os-old" />
+        <Head title="Home">
+          <span className={p('muted')} style={{ marginLeft: 'auto' }}>
+            {homeLine(state.workspace?.name ?? '', bots.length, overview?.spendTodayUsd ?? null)}
+          </span>
         </Head>
-        {view.kind === 'home' && !signIn ? (
-          <Body front={front} className="scroll home">
-            <SharedBanner />
-            <HomePage overview={overview} />
-          </Body>
-        ) : (
-          <Body front={front} className="scroll">
-            <SharedBanner />
-            <Older className={`centre__view os-${view.kind}`}>{page}</Older>
-          </Body>
-        )}
+        <Body front={front} className="scroll home">
+          <HomePage overview={overview} />
+        </Body>
       </>
     );
   })();
@@ -139,8 +105,11 @@ export function LobstackApp({ front, page }: { front: boolean; page: ReactNode }
   return (
     <div className={p('lobin')}>
       {side}
-      <div className={p('lobmain')}>{inside}</div>
-      <CanvasHost />
+      <div className={p('lobmain')} {...(front && view.kind === 'thread' ? { id: CONTENT_ID, tabIndex: -1 } : {})}>
+        {inside}
+      </div>
+      <VoiceView />
+      <PlanSheet onHome={() => actions.setView({ kind: 'home' })} />
     </div>
   );
 }

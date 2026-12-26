@@ -107,6 +107,12 @@ import {
   overSpaceBudget,
   paymentOnCard,
   spaceRefusal,
+  MAX_EDITED,
+  editableWords,
+  editedArgs,
+  withEdits,
+  type Approval,
+  type EditedWords,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -138,6 +144,7 @@ import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
 import { buildOwnAppTools, type OwnApps } from './ownAppTools.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
 import { spaceFor } from './spaces.js';
+import type { FileVersions } from './fileVersions.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
@@ -285,7 +292,7 @@ export interface JobHooks {
 
 /** Where the orchestrator records feedback (taste.ts `TasteService`), kept to an interface like `JobHooks`. */
 export interface FeedbackSink {
-  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string }): unknown;
+  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string; before?: string; after?: string }): unknown;
 }
 
 interface ActiveRun {
@@ -697,6 +704,8 @@ export class Orchestrator {
        * The agent's own working folder inside it is still its own.
        */
       protectedDirs?: string[];
+      /** What a file on the computer said before an agent saved over it. Without it, agents can't save there. */
+      fileVersions?: FileVersions;
       /** The person's home folder, for read_local_file's "Documents/…". Tests give their own; else the real one. */
       home?: string;
       /**
@@ -1003,6 +1012,8 @@ export class Orchestrator {
     via?: { kind: 'phone' | 'telegram'; label: string },
     /** A trigger card's "Approve and turn it on". Recorded on the row; ignored elsewhere. */
     choice: 'turn_on' | null = null,
+    /** The words the person changed on the card (core approvalEdit.ts). */
+    edited: EditedWords | null = null,
   ): Promise<void> {
     /*
      * Consent is an allowlist, not "anything that is not the word deny".
@@ -1059,6 +1070,10 @@ export class Orchestrator {
       if (refusal) throw new ProtocolError(ErrorCodes.FORBIDDEN, refusal);
     }
 
+    const edits = edited && decision !== 'deny' ? this.editsFor(approval, edited) : null;
+    /* A standing yes is for the request as it was asked. Words written by hand are for this one. */
+    if (edits && decision === 'approve_for_session') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A request you changed is approved once.');
+
     // The approval row records both halves of the pair, which is what lets a
     // decision reach the right session now that a thread can hold several.
     const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
@@ -1075,19 +1090,22 @@ export class Orchestrator {
       by?.name ?? null,
       via ?? null,
     );
+    if (edits) this.keepEdits(approval, edits);
     this.pendingAsks.delete(approval.requestId);
     /*
      * The answer is feedback on the bot's work (bots that learn, phase 1).
      * Here, in the one function every answer goes through -- the window and a
-     * paired phone alike -- so neither can skip it. Nothing can be edited on
-     * an approval card, so a yes is always the call sent exactly as drafted.
+     * paired phone alike -- so neither can skip it. A yes is the call sent
+     * exactly as drafted, unless the person changed its words on the card.
      */
     const reason = feedback?.trim() ?? '';
     try {
       this.feedback?.record(
         decision === 'deny'
           ? { kind: reason ? 'deny_reason' : 'deny', botId: approval.botId, runId: approval.runId, ...(reason ? { text: reason } : {}) }
-          : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
+          : edits
+            ? { kind: 'edit', botId: approval.botId, runId: approval.runId, before: Object.keys(edits.args).map((k) => String((edits.was as Record<string, unknown>)[k] ?? '')).join('\n'), after: Object.values(edits.args).join('\n') }
+            : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
       );
     } catch (err) {
       log().warn('orchestrator', 'could not record the answer to an approval as feedback', { err });
@@ -1161,9 +1179,31 @@ export class Orchestrator {
       approval.requestId,
       decision === 'deny'
         ? { decision: 'deny', ...(feedback ? { feedback } : {}) }
-        : { decision: 'approve_once' },
+        : { decision: 'approve_once', ...(edits ? { edits: edits.args } : {}) },
     );
     this.emitPresence();
+  }
+
+  /** What the person's words change in the call, or null when they changed nothing. Refuses where the card never offered it. */
+  private editsFor(approval: Approval, edited: EditedWords): { args: Record<string, string>; was: unknown } | null {
+    for (const v of [edited.subject, edited.body]) {
+      if (v === undefined) continue;
+      if (typeof v !== 'string' || v.length > MAX_EDITED) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That is too long to send.');
+      if (!v.trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing in it to send.');
+    }
+    const kept = allOfDetail(approval.detailJson);
+    const words = kept.edit ? editableWords(approval.target, kept.args) : null;
+    if (!words) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Nothing on this one can be changed here. Say not now, and tell the agent what to change.');
+    const args = editedArgs(words, kept.args, edited);
+    return args ? { args, was: kept.args } : null;
+  }
+
+  /** The record says what was really sent: on the approval, and on the call. */
+  private keepEdits(approval: Approval, edits: { args: Record<string, string>; was: unknown }): void {
+    const now = redactValue(withEdits(edits.was, edits.args));
+    const kept = allOfDetail(approval.detailJson);
+    this.store.approvals.setDetail(approval.id, JSON.stringify(now, null, 2), JSON.stringify({ ...kept, args: now, editedFrom: edits.was }));
+    if (typeof kept.toolCallId === 'string') this.store.toolCalls.setArgs(kept.toolCallId, now);
   }
 
   async interrupt(runId: Id): Promise<void> {
@@ -2814,7 +2854,7 @@ export class Orchestrator {
     });
     this.attachedFolders.set(`${bot.id}\u0000${thread.id}`, own);
     if (may.files !== 'none') localTools.push(
-      ...buildLocalFileTools({ botName: bot.name, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], attached: () => own }),
+      ...buildLocalFileTools({ botName: bot.name, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], attached: () => own, ...(this.opts.fileVersions ? { saving: { botId: bot.id, versions: this.opts.fileVersions } } : {}) }),
     );
     /*
      * One-click fixes for what this run lacks (setupTools.ts). Never with
@@ -3680,6 +3720,8 @@ export class Orchestrator {
         ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
         // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
         ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
+        /* Its words can be changed on the card before a yes (core approvalEdit.ts). */
+        ...(ask.takesEdits && !money && (ask.kind === 'mcp' || ask.kind === 'custom_tool') && editableWords(ask.target, args) ? { edit: editableWords(ask.target, args) } : {}),
         ...callLink,
       }),
     });
@@ -3834,6 +3876,7 @@ export class Orchestrator {
       protectedRoots: this.opts.protectedDirs ?? [],
       attached: this.attachedFolders.get(`${botId}\u0000${threadId}`) ?? [],
       allowedFor: (path) => this.store.folderGrants.covers(botId, path),
+      maySave: (path) => this.store.folderGrants.level(botId, path) === 'save',
     });
   }
 
@@ -4209,11 +4252,11 @@ export class Orchestrator {
    * Put back the files a finished run changed. Files changed again since are
    * left. Said in the thread, so the conversation records it.
    */
-  async undoRun(runId: Id): Promise<UndoResult> {
+  async undoRun(runId: Id, how: { only?: readonly string[] | undefined; toss?: ((path: string) => Promise<unknown>) | undefined } = {}): Promise<UndoResult> {
     const run = this.store.runs.require(runId);
     if (this.runs.has(runId)) throw new Error('This run is still working. Stop it first, then undo its changes.');
     if (!this.opts.checkpoints) throw new Error('There is nothing to undo for this run.');
-    const result = await this.opts.checkpoints.undo(runId);
+    const result = await this.opts.checkpoints.undo(runId, how);
     const bot = this.store.bots.get(run.botId);
     const n = (k: number): string => `${k} file${k === 1 ? '' : 's'}`;
     this.bus.emit('notice', {
@@ -4223,6 +4266,13 @@ export class Orchestrator {
         (result.skipped.length ? ` Left ${n(result.skipped.length)} that changed since: ${result.skipped.slice(0, 3).join(', ')}${result.skipped.length > 3 ? '…' : ''}.` : ''),
     });
     return result;
+  }
+
+  /** Take that back: the files as they were just before `undoRun`. */
+  async redoRun(runId: Id): Promise<{ files: number }> {
+    this.store.runs.require(runId);
+    if (!this.opts.checkpoints) throw new Error('There is nothing to take back here.');
+    return { files: await this.opts.checkpoints.redo(runId) };
   }
 
   private finishRun(
@@ -4442,6 +4492,15 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
 }
 
 /** The `detailJson` fields a comparison reads. Tolerant: old rows differ. */
+function allOfDetail(json: string | null): Record<string, unknown> {
+  try {
+    const d: unknown = JSON.parse(json ?? '{}');
+    return d && typeof d === 'object' ? (d as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 function parseDetail(json: string | null): { server: string | null; args: unknown } {
   try {
     const d = JSON.parse(json ?? '{}') as { server?: unknown; args?: unknown };

@@ -663,9 +663,9 @@ export class Actions {
   }
 
   /** Fire once with a sample event. The answer says what happened, in words. */
-  async testTrigger(triggerId: Id): Promise<MethodResults['trigger.test'] | null> {
+  async testTrigger(triggerId: Id, dryRun = false): Promise<MethodResults['trigger.test'] | null> {
     try {
-      return await this.transport.request('trigger.test', { triggerId });
+      return await this.transport.request('trigger.test', { triggerId, ...(dryRun ? { dryRun } : {}) });
     } catch (err) {
       this.#fail(err);
       return null;

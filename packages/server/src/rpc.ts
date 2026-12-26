@@ -80,6 +80,7 @@ import { createPrompt, personRoute, routeFor } from './router.js';
 import { MAX_SPLIT_TASKS } from './localTools.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { Trash } from './trash.js';
 import { readdir } from 'node:fs/promises';
 import type { MemoryRepo, Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
@@ -109,6 +110,7 @@ import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { offerAfter } from './channelOffer.js';
 import { channelOverview } from './channelOverview.js';
+import { planHandlers } from './rpcPlan.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -169,6 +171,7 @@ import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
+import { fileWorkHandlers } from './rpcFileWork.js';
 import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
@@ -238,6 +241,8 @@ import type { PhoneRelay, TelegramApprovals } from './relay/index.js';
 import { SharedHttpError, SharedOffline } from './sync/client.js';
 import { SharingError, type SharedSync } from './sync/engine.js';
 import type { LocalModels } from './llama/index.js';
+import type { LocalPullsView } from '@harness/core';
+import { isLibraryModel } from './llama/pulls.js';
 
 /**
  * Method dispatch.
@@ -300,6 +305,8 @@ export interface RpcDeps {
   terminal?: TerminalHub;
   /** This computer's Wi-Fi, sound, screen and power (computer/). Null where there is no way to them. */
   computer?: import('./computer/index.js').ComputerDriver | null;
+  /** What this computer is running and where its space went (computer/load.ts). */
+  machineWatch?: import('./computer/load.js').MachineWatch;
   /** What LobstackOS calls this computer. */
   names?: { name: string | null; set(name: string): void };
   /** Agents and the battery (energy.ts). */
@@ -471,6 +478,16 @@ function billToOrRefuse(raw: unknown): string | null {
 
 function callerName(deps: RpcDeps): string | null {
   return deps.caller?.name ?? null;
+}
+
+const libraryModel = (name: unknown): string => {
+  if (!isLibraryModel(name)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That isn’t a model from the library.');
+  return name;
+};
+async function pullsView(deps: RpcDeps, ask: readonly unknown[]): Promise<LocalPullsView> {
+  const pulls = localModelsOf(deps).pulls;
+  const names = ask.filter(isLibraryModel).slice(0, 40);
+  return { pulls: pulls.list(), sizes: Object.fromEntries(await Promise.all(names.map(async (n) => [n, await pulls.size(n)] as const))) };
 }
 
 function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove people.'): void {
@@ -688,6 +705,20 @@ function makeBot(deps: RpcDeps, p: MethodParams['bot.create']): Bot {
   return bot;
 }
 
+/** Money leaves only for the person at this computer: their PIN, or the computer's own check, when a PIN is set. Phones have their own keys. */
+async function payerIsHere(p: MethodParams['approval.decide'], deps: RpcDeps): Promise<void> {
+  if (!deps.lock?.hasPin || (deps.caller !== undefined && deps.caller.kind !== 'owner')) return;
+  if (deps.store.approvals.get(p.approvalId)?.kind !== 'payment') return;
+  if (p.device && deps.computer?.deviceCheck) {
+    if (await deps.computer.checkPerson('Approve a payment').catch(() => false)) return;
+    throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, `${deps.computer.deviceCheck} didn’t recognize you. Use your PIN`);
+  }
+  const tried = await deps.lock.tryPin(String(p.pin ?? ''));
+  if (tried.ok) return;
+  if (tried.reason === 'wait') throw new ProtocolError(ErrorCodes.CONFLICT, `Too many tries. Wait ${Math.ceil(tried.waitMs / 1000)} seconds. Nothing was paid`);
+  throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, 'That PIN isn’t right. Nothing was paid');
+}
+
 export const handlers: HandlerMap = {
   'system.bootstrap': (p, deps) => {
     rememberPersonZone(p?.timeZone);
@@ -715,6 +746,7 @@ export const handlers: HandlerMap = {
   }),
   /* Several agents in turn: see rpcRelay.ts and relay.ts. */
   ...relayHandlers,
+  ...planHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
@@ -738,6 +770,7 @@ export const handlers: HandlerMap = {
   ...terminalHandlers,
   /* The person's own files, owner only. See rpcFiles.ts. */
   ...filesHandlers,
+  ...fileWorkHandlers,
   /* Wi-Fi, sound, power and the lock screen, owner only. See rpcComputer.ts. */
   ...computerHandlers,
   /* The person's own wallet, owner only. See rpcMoney.ts. */
@@ -1576,11 +1609,16 @@ export const handlers: HandlerMap = {
   'run.undoPlan': (p, deps) => deps.orchestrator.undoPlan(p.runId),
 
   'run.undo': async (p, deps) => {
-    const result = await deps.orchestrator.undoRun(p.runId);
+    const result = await deps.orchestrator.undoRun(p.runId, {
+      only: p.paths,
+      toss: (path) => new Trash(join(deps.config.dataDir, 'trash')).put(path),
+    });
     // Help make Lobstack cheaper: a run it shared, or will, now says "undone".
     deps.nexShare?.undone(p.runId);
     return result;
   },
+
+  'run.redo': (p, deps) => deps.orchestrator.redoRun(p.runId),
 
   'run.resumeFromStep': async (p, deps) =>
     deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction, callerName(deps)),
@@ -1592,6 +1630,7 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
+    if (p.decision !== 'deny') await payerIsHere(p, deps);
     /* The answer -- a yes, a no, a reason -- is recorded as feedback in `decideApproval` itself, so the phone's answers count too. */
     await deps.orchestrator.decideApproval(
       p.approvalId,
@@ -1600,6 +1639,7 @@ export const handlers: HandlerMap = {
       deps.caller,
       undefined,
       p.choice === 'turn_on' ? 'turn_on' : null,
+      p.edited && typeof p.edited === 'object' ? { ...(p.edited.subject !== undefined ? { subject: p.edited.subject } : {}), ...(p.edited.body !== undefined ? { body: p.edited.body } : {}) } : null,
     );
     return { ok: true };
   },
@@ -3051,6 +3091,22 @@ export const handlers: HandlerMap = {
   'local.stop': async (_p, deps) => {
     requireAdmin(deps, 'Only an admin can stop the local model.');
     return localModelsOf(deps).turnOff();
+  },
+  'local.pulls': async (p, deps) => pullsView(deps, Array.isArray(p.sizes) ? p.sizes : []),
+  'local.pull': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can get a model for this computer.');
+    localModelsOf(deps).pulls.start(libraryModel(p.model));
+    return pullsView(deps, []);
+  },
+  'local.pullStop': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can stop getting a model.');
+    localModelsOf(deps).pulls.stop(libraryModel(p.model));
+    return pullsView(deps, []);
+  },
+  'local.remove': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can take a model off this computer.');
+    await localModelsOf(deps).pulls.remove(libraryModel(p.model)).catch(badRequest);
+    return pullsView(deps, []);
   },
 
   'provider.set': async (p, deps) => {

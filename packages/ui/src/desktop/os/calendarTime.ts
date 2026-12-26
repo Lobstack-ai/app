@@ -1,3 +1,5 @@
+import { localeNow } from '../../lib/region.js';
+import { regionPrefs } from '../prefs.js';
 import type { CalendarEvent, CalendarEventInput, CalendarRepeat } from '@harness/core';
 import { endsAt, startsAt } from '../agenda.js';
 
@@ -21,8 +23,10 @@ export function monthGrid(d: Date, first = 0): Date[] {
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(from, i));
 }
 export function firstDay(): number {
+  const { week } = regionPrefs.get();
+  if (week !== 'auto') return week === 'mon' ? 1 : 0;
   try {
-    const l = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+    const l = new Intl.Locale(localeNow() ?? navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
     const day = (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay;
     return day === undefined ? 0 : day % 7;
   } catch {

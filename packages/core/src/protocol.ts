@@ -14,6 +14,7 @@
  *                    | { t: 'evt', event, data }
  */
 
+import type { EditedWords } from './approvalEdit.js';
 import type { TriggerCatalogInfo } from './triggers.js';
 import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
@@ -58,7 +59,7 @@ import type {
 import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
-import type { FolderGrant } from './localFiles.js';
+import type { AccessLevel, FolderGrant } from './localFiles.js';
 import type { SpaceChange, SpacesState } from './space.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
@@ -84,10 +85,10 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
-import type { FilePlace, FilePreview, FilesFound, FolderListing } from './files.js';
+import type { FileDrive, FileEntry, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
 import type {
   AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
-  LockState, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
+  LockState, MachineLoad, MachineStorage, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
 } from './thisComputer.js';
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
@@ -527,6 +528,20 @@ export interface LocalModelsView {
   model: string | null;
 }
 
+/** One model on its way here, through Ollama. */
+export interface LocalPull {
+  model: string;
+  state: 'getting' | 'ready' | 'stopped' | 'failed';
+  received: number;
+  total: number;
+  problem: string | null;
+}
+export interface LocalPullsView {
+  pulls: LocalPull[];
+  /** Bytes, by model, for the ones asked about. Null: the library didn't say. */
+  sizes: Record<string, number | null>;
+}
+
 /** What this computer can run a model on, and an Ollama already running here. Nothing is downloaded to find out. */
 export interface LocalDetectView {
   hardware: {
@@ -630,6 +645,16 @@ export interface RunUndoPlan {
   files: Array<{ path: string; change: 'added' | 'changed' | 'deleted' }>;
   changedSince: string[];
   committed: boolean;
+  /** Once undone: how many files went back. */
+  back?: number;
+}
+
+/** One step of a job laid out on Home. */
+export interface LaidStep {
+  botId: Id;
+  part: string;
+  /** Asked before it starts. A step that sends or pays asks anyway, when it gets there. */
+  ask: boolean;
 }
 
 export interface RunUndoResult {
@@ -751,8 +776,10 @@ export interface MethodParams {
   'run.interrupt': { runId: Id };
   /** What Undo would put back for a finished run. */
   'run.undoPlan': { runId: Id };
-  /** Put back the files a finished run changed; files changed since are left. */
-  'run.undo': { runId: Id };
+  /** Put back the files a finished run changed; files changed since are left, unless `paths` names them. */
+  'run.undo': { runId: Id; paths?: string[] };
+  /** Take that back: the files as they were just before `run.undo`. */
+  'run.redo': { runId: Id };
   /** Fork a failed run and continue from a step rather than from the top. */
   'run.resumeFromStep': { runId: Id; stepId: Id; correction?: string };
 
@@ -769,6 +796,11 @@ export interface MethodParams {
     feedback?: string;
     /** A trigger card's "Approve and turn it on". Ignored on any other card. */
     choice?: 'turn_on';
+    /** The person changed the words before saying yes. Only on a card whose detail says which words (`edit`). */
+    edited?: EditedWords;
+    /** A payment on a computer with a PIN: the PIN, or `device` to ask the computer itself (Windows Hello). */
+    pin?: string;
+    device?: boolean;
   };
 
   'connector.list': Record<string, never>;
@@ -948,9 +980,12 @@ export interface MethodParams {
   'space.close': { id: Id };
   'space.reopen': { id: Id };
   /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
-  'folders.list': { botId?: Id };
+  /** `blocks`: with the files an agent still asks about inside a folder it may read. */
+  'folders.list': { botId?: Id; blocks?: boolean };
   /** Take one back: the agent asks again from its next read there. */
   'folders.revoke': { id: Id };
+  /** What one agent may do with a file or a folder on this computer. Owner only. A folder's covers everything in it. */
+  'folders.set': { botId: Id; path: string; level: AccessLevel };
   /** Every standing yes, across agents (Settings › Permissions › Without asking; standing.ts). */
   'permissions.standing': Record<string, never>;
   /** "Ask again": take one standing yes back. `undo` puts it back, for a short while (ASK_AGAIN_UNDO_MS). */
@@ -1291,7 +1326,30 @@ export interface MethodParams {
   /** Into a folder on the same drive. Refused when the name is taken there. */
   'files.move': { path: string; to: string };
   /** Into LobstackOS's own Trash (server/src/trash.ts), from any drive. Nothing is gone until the Trash is emptied. */
+  /** A copy in that folder, under a free name. */
+  'files.copy': { path: string; to: string };
   'files.trash': { path: string };
+  /** One piece of a file's own bytes, from `offset`: FILE_PIECE at most. */
+  'files.read': { path: string; offset?: number };
+  /** Each as `files.list` gives it, or null when it is not there. */
+  'files.stat': { paths: string[] };
+  /** By name, in a folder and every folder inside it. */
+  'files.find': { path: string; query: string };
+  /** What changed last in the person's own folders. */
+  'files.recent': Record<string, never>;
+  /** Bring a file in, a piece at a time. The first has no `id`; the answer to each has it, and the last says where the file is. */
+  'files.add': { folder: string; name: string; base64: string; id?: string; done: boolean };
+  /** Write a text file. `was`: when it had last changed as this window read it. Changed since, nothing is written and `saved` is false. */
+  'files.save': { path: string; text: string; was: string | null };
+  'files.versions': { path: string };
+  /** The file as it was. What it is now is kept too. */
+  'files.restoreVersion': { path: string; id: string };
+  /** A .zip beside it. */
+  'files.compress': { path: string };
+  /** What is in a .zip, in a new folder beside it. Runs nothing. */
+  'files.extract': { path: string };
+  /** In whatever program this computer opens it with. A program itself only with `run`, which is asked first. */
+  'files.openOutside': { path: string; run?: boolean };
   'trash.list': Record<string, never>;
   /** Back where it was, under another name if that one was taken since. */
   'trash.restore': { ids: string[] };
@@ -1306,6 +1364,12 @@ export interface MethodParams {
   'machine.set': { wifi?: boolean; bluetooth?: boolean; volume?: number; muted?: boolean; brightness?: number };
   'machine.power': { action: PowerAction };
   'machine.openSettings': { page: SystemSettingsPage };
+  /** What is running and what it uses. Rates are since the last time it was asked. */
+  'machine.load': Record<string, never>;
+  /** Close one program `machine.load` named. Never the computer's own, and never LobstackOS. */
+  'machine.end': { name: string };
+  /** Where the space went. Sizes are added up in the background: `counting` says so. */
+  'machine.storage': Record<string, never>;
   'machine.about': Record<string, never>;
   /** What LobstackOS calls this computer. The system keeps its own name for it. */
   'machine.rename': { name: string };
@@ -1740,7 +1804,15 @@ export interface MethodParams {
    * A relay that stopped on a step that did not finish: start the next agent
    * anyway, or (`retry`) run the one that failed again.
    */
-  'relay.continue': { messageId: Id; retry?: boolean };
+  'relay.continue': { messageId: Id; retry?: boolean; /** The step waiting for your yes is left out instead. */ skip?: boolean };
+  /** Hold a relay where it is; `relay.continue` goes on. */
+  'relay.pause': { messageId: Id };
+  /** A job as steps, one agent each, before anything starts (server rpcPlan.ts). */
+  'relay.make': { text: string };
+  /** Start those steps, as the person left them. */
+  'relay.start': { text: string; steps: LaidStep[] };
+  /** Jobs with steps: everything still open, and what ended in the last day. */
+  'relay.list': Record<string, never>;
   /** Stop a relay: the agent working now is stopped and the rest never start. */
   'relay.stop': { messageId: Id };
 
@@ -1813,6 +1885,13 @@ export interface MethodParams {
   'local.start': { model: string; backend?: LocalBackend; alias?: string };
   /** Turn local models off: the server stops, and is not started with the app again. */
   'local.stop': Record<string, never>;
+  /** Models Ollama is getting, and what the ones asked about weigh. Asks nothing of the internet but sizes. */
+  'local.pulls': { sizes?: string[] };
+  /** Get a model from Ollama's library onto this computer. Returns at once; `local.pulls` says how far it is. */
+  'local.pull': { model: string };
+  'local.pullStop': { model: string };
+  /** Take a model Ollama keeps off this computer. */
+  'local.remove': { model: string };
   /**
    * "Sign in with Lobstack": start a device sign-in against the Gateway's
    * site. The result arrives later as `provider.signInResult`; on success the
@@ -2014,6 +2093,7 @@ export interface MethodResults {
   'run.interrupt': { ok: true };
   'run.undoPlan': RunUndoPlan;
   'run.undo': RunUndoResult;
+  'run.redo': { files: number };
   'run.resumeFromStep': { runId: Id };
 
   'approval.list': Approval[];
@@ -2093,6 +2173,7 @@ export interface MethodResults {
   'space.reopen': SpacesState;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
+  'folders.set': FolderGrant[];
   'permissions.standing': StandingGrant[];
   'permissions.askAgain': { removed: StandingGrant; undo: string };
   'permissions.undoAskAgain': StandingGrant;
@@ -2232,14 +2313,26 @@ export interface MethodResults {
   'terminal.close': { ok: true };
   'terminal.list': { available: boolean; terminals: Array<TerminalInfo & { scrollback: string }> };
   'terminal.botHistory': BotShellEntry[];
-  'files.places': { places: FilePlace[] };
+  'files.places': { places: FilePlace[]; drives?: FileDrive[]; /** Bytes free where Home is. */ free?: number | null };
   'files.list': FolderListing;
   'files.preview': FilePreview;
   'files.search': FilesFound;
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
+  'files.copy': { path: string };
   'files.trash': { id: string };
+  'files.read': { base64: string; size: number; modifiedAt: string; next: number | null };
+  'files.stat': { entries: Array<FileEntry | null> };
+  'files.find': { entries: FileEntry[]; partial: boolean };
+  'files.recent': { entries: FileEntry[] };
+  'files.add': { id: string; path: string | null };
+  'files.save': { saved: boolean; modifiedAt: string };
+  'files.versions': { versions: FileVersion[] };
+  'files.restoreVersion': { modifiedAt: string };
+  'files.compress': { path: string };
+  'files.extract': { path: string; count: number };
+  'files.openOutside': { ok: true };
   'trash.list': { items: TrashItem[] };
   'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
   'trash.empty': { removed: number };
@@ -2249,6 +2342,9 @@ export interface MethodResults {
   'machine.set': { ok: true };
   'machine.power': { ok: true };
   'machine.openSettings': { ok: true };
+  'machine.load': MachineLoad;
+  'machine.end': { ok: true };
+  'machine.storage': MachineStorage;
   'machine.about': ComputerAbout;
   'machine.rename': { name: string };
   'machine.screens': ScreensState;
@@ -2457,6 +2553,10 @@ export interface MethodResults {
   'local.install': LocalModelsView;
   'local.start': LocalModelsView;
   'local.stop': LocalModelsView;
+  'local.pulls': LocalPullsView;
+  'local.pull': LocalPullsView;
+  'local.pullStop': LocalPullsView;
+  'local.remove': LocalPullsView;
   /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };
@@ -2506,6 +2606,10 @@ export interface MethodResults {
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
   'relay.continue': Message;
+  'relay.pause': Message;
+  'relay.make': { steps: LaidStep[] };
+  'relay.start': Message;
+  'relay.list': { jobs: Message[] };
   'relay.stop': Message;
   'job.create': Job;
   'job.list': Job[];

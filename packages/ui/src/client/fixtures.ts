@@ -1,7 +1,9 @@
+import { laidFixture, type LaidWorld } from './fixtures/laid.js';
+import { undoFixture } from './fixtures/undo.js';
 import { demoModels } from './fixtures/models.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
-import { demoFiles } from './fixtures/computerFiles.js';
+import { demoFiles, setDemoAccess } from './fixtures/computerFiles.js';
 import { demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoSettings } from './fixtures/settings.js';
@@ -76,6 +78,7 @@ import type {
 } from '@harness/core';
 import {
   irreversibleFor,
+  type AccessLevel,
   folderToAllow,
   botTemplate,
   templateAvatar,
@@ -2066,6 +2069,26 @@ const stepSeeds: StepSeed[] = [
   },
   {
     runId: 'run_1',
+    kind: 'tool',
+    summary: 'Write the notes down',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 40,
+    agoMs: 48 * MIN + 2_000,
+    tool: {
+      server: 'builtin',
+      tool: 'write_file',
+      readOnly: false,
+      ok: true,
+      args: { path: 'docs/fastify-5.md' },
+      result: { ok: true },
+    },
+  },
+  {
+    runId: 'run_1',
     kind: 'message',
     summary: 'Write up the three things that touch us',
     model: 'claude-sonnet-5',
@@ -3639,6 +3662,10 @@ export class FixtureTransport implements Transport {
     for (const h of [...set]) h(data as never);
   }
 
+  #laid(): LaidWorld {
+    return { messages, runs, threads, channels, now: () => new Date().toISOString(), later: (ms, fn) => this.#later(ms, fn), emit: (m) => this.#emit('message.updated', { message: { ...m } }) };
+  }
+
   #later(ms: number, fn: () => void): void {
     this.#timers.push(setTimeout(fn, ms));
   }
@@ -3740,9 +3767,11 @@ export class FixtureTransport implements Transport {
         case 'run.interrupt':
           return this.#interrupt(String(p['runId']));
         case 'run.undoPlan':
-          return { state: 'none', files: [], changedSince: [], committed: false };
+          return undoFixture.plan(String(p['runId']));
         case 'run.undo':
-          throw new Error('There is nothing to undo for this run.');
+          return undoFixture.undo(String(p['runId']), p['paths'] as string[] | undefined);
+        case 'run.redo':
+          return undoFixture.redo(String(p['runId']));
         case 'run.resumeFromStep':
           return this.#resume(String(p['runId']));
         case 'approval.list':
@@ -4031,10 +4060,17 @@ export class FixtureTransport implements Transport {
           return p['format'] === 'markdown'
             ? { name: 'conversations.md', mediaType: 'text/markdown', content: '# Every conversation', count: 0 }
             : { name: 'conversations.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}', count: 0 };
+        case 'relay.make':
+          return laidFixture.make(String(p['text']), bots);
+        case 'relay.start':
+        case 'relay.pause':
+        case 'relay.list':
+          return laidFixture.call(method, p, this.#laid());
         case 'relay.continue':
         case 'relay.stop': {
           const m = messages.find((x) => x.id === p['messageId']);
           if (!m?.relay) throw new Error('That message has no relay.');
+          if (laidFixture.has(m.id)) return laidFixture.call(method, p, this.#laid());
           const relay = m.relay;
           if (method === 'relay.stop') {
             m.relay = {
@@ -4247,7 +4283,12 @@ export class FixtureTransport implements Transport {
           return { live: mine.filter(live), history: mine.filter((g) => !live(g)) };
         }
         case 'folders.list':
-          return fixtureFolderGrants.filter((g) => !p['botId'] || g.botId === p['botId']);
+          return fixtureFolderGrants.filter((g) => (!p['botId'] || g.botId === p['botId']) && (p['blocks'] || g.level !== 'none'));
+        case 'folders.set': {
+          const got = setDemoAccess(String(p['botId']), String(p['path']), p['level'] as AccessLevel);
+          this.#emit('folders.updated', { botId: String(p['botId']) });
+          return got;
+        }
         case 'folders.revoke': {
           const i = fixtureFolderGrants.findIndex((g) => g.id === p['id']);
           const [g] = fixtureFolderGrants.splice(i, 1);
@@ -4407,6 +4448,18 @@ export class FixtureTransport implements Transport {
         case 'files.newFolder':
         case 'files.rename':
         case 'files.move':
+        case 'files.read':
+        case 'files.stat':
+        case 'files.find':
+        case 'files.recent':
+        case 'files.add':
+        case 'files.copy':
+        case 'files.save':
+        case 'files.versions':
+        case 'files.restoreVersion':
+        case 'files.compress':
+        case 'files.extract':
+        case 'files.openOutside':
         case 'files.trash':
         case 'trash.list':
         case 'trash.restore':
@@ -4430,6 +4483,9 @@ export class FixtureTransport implements Transport {
         case 'machine.set':
         case 'machine.power':
         case 'machine.openSettings':
+        case 'machine.load':
+        case 'machine.end':
+        case 'machine.storage':
         case 'agents.paused':
         case 'agents.pause':
         case 'money.rates':
@@ -4445,6 +4501,11 @@ export class FixtureTransport implements Transport {
         case 'money.unapprove':
         case 'store.services':
         case 'astac.check':
+        case 'local.detect':
+        case 'local.pull':
+        case 'local.pullStop':
+        case 'local.remove':
+        case 'local.pulls':
         case 'money.spending':
         case 'money.limit':
         case 'money.plan':

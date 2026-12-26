@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   closeApp, DOCK_ROOM, emptyDesk, fitRect, frameOf, frontOf, goToSpace, MIN_H, MIN_W, minimizeApp,
-  nudgeApp, openApp, placeApp, pressDock, putBack, readDesk, resizeRect, sendToSpace, snapApp, snapAt, stepSpace, toggleFill, winOf, withSpaces,
+  nudgeApp, openApp, placeApp, pressDock, putBack, readDesk, resizeRect, sendToSpace, showDesktop, snapApp, snapAt, stepSpace, toggleFill, winOf, withSpaces,
   type AppId, type Desk,
 } from './windows.js';
 
@@ -164,5 +164,18 @@ describe('remembering it', () => {
   it('knows the first workspace by its old name', () => {
     const old = { spaces: [{ id: 's1', name: 'Everyday' }, { id: 's2', name: 'Taxes' }], active: 's1', wins: open('mail').wins.map((w) => ({ ...w, space: 's1' })) };
     expect(readDesk(JSON.stringify(old))).toMatchObject({ active: 'main', spaces: [{ id: 'main' }, { id: 's2' }], wins: [{ app: 'mail', space: 'main' }] });
+  });
+});
+
+describe('Show Desktop', () => {
+  it('tucks every window away, and brings back only what it tucked', () => {
+    let d = openApp(openApp(openApp(emptyDesk(), 'files', { w: 1440, h: 868 }), 'mail', { w: 1440, h: 868 }), 'work', { w: 1440, h: 868 });
+    d = minimizeApp(d, 'mail');
+    const [away, tucked] = showDesktop(d, []);
+    expect(frontOf(away)).toBeUndefined();
+    const [back, none] = showDesktop(away, tucked);
+    expect(back.wins.filter((w) => !w.min).map((w) => w.app)).toEqual(['files', 'work']);
+    expect(frontOf(back)?.app).toBe('work');
+    expect(none).toEqual([]);
   });
 });

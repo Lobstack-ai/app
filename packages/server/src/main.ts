@@ -38,6 +38,7 @@ import { read as readAttachment } from './attachments.js';
 import { readModelFile } from './voice/model.js';
 import { readRuntimeFile } from './voice/runtime.js';
 import { followLocalServer, signOutLobstack, type RpcDeps } from './rpc.js';
+import { MachineWatch } from './computer/load.js';
 import { LocalModels } from './llama/index.js';
 import { startWsServer } from './wsServer.js';
 import { openFileVault, redact } from './vault.js';
@@ -632,6 +633,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   /* This computer's controls and the lock screen (rpcComputer.ts). */
   const computer = computerFor();
+  const machineWatch = new MachineWatch({ models: join(config.dataDir, 'llama'), agents: join(config.dataDir, 'workspaces'), trash: join(config.dataDir, 'trash') });
   const nameFile = join(config.dataDir, 'me', 'computer.json');
   const names = {
     name: readJson<{ name?: string }>(nameFile)?.name ?? null,
@@ -980,6 +982,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     humanChecks,
     terminal,
     computer,
+    machineWatch,
     names,
     get energy() {
       return energy ?? undefined;

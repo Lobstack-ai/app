@@ -7,7 +7,7 @@
  * without adding concurrency.
  */
 
-import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, Space, SpaceChange, TrustRecord } from '@harness/core';
+import type { AccessLevel, ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, Space, SpaceChange, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { ArgCheck, RouteInfo } from '@harness/core';
 import type {
@@ -228,6 +228,8 @@ export interface MessageRepo {
   setAsk(id: Id, ask: MessageAsk | null): Message;
   /** Messages whose relay is still running or held, for recovery after a restart. */
   listOpenRelays(): Message[];
+  /** Messages with a relay sent since `since`, and every one still open, newest first. */
+  listRelays(since: string): Message[];
 }
 
 export interface AttachmentRepo {
@@ -375,6 +377,8 @@ export interface ToolCallRepo {
     /** See `ToolCall.argCheck`. */
     argCheck?: ArgCheck;
   }): ToolCall;
+  /** The call ran with words the person changed on its card. */
+  setArgs(id: Id, args: unknown): void;
   complete(
     id: Id,
     /** `simulated`: a dry run's call that was not made. See `ToolCall.simulated`. */
@@ -407,6 +411,8 @@ export interface ApprovalRepo {
   listGrantedForBot(botId: Id, kind: Approval['kind'], limit?: number): Approval[];
   /** Record an extra answer given with a yes. See `Approval.choice`. */
   setChoice(id: Id, choice: 'turn_on' | null): Approval;
+  /** The person changed the words before saying yes: what the card, and the receipt after it, say was asked. */
+  setDetail(id: Id, detail: string, detailJson: string | null): Approval;
   create(
     input: Omit<
       Approval,
@@ -820,8 +826,16 @@ export interface SpaceRepo {
 
 /** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */
 export interface FolderGrantRepo {
-  /** One agent's, or everybody's, newest first. */
-  list(botId?: Id): FolderGrant[];
+  /** One agent's, or everybody's, newest first. `blocks`: with the files it still asks about inside a folder it may read. */
+  list(botId?: Id, blocks?: boolean): FolderGrant[];
+  /** What the person chose in Files, for a file or a folder and everything in it. The agent's rows as they are after. */
+  set(botId: Id, path: string, level: AccessLevel): FolderGrant[];
+  /** A file, or a folder with what is in it, has another path now: what was said about it goes with it. The agents it was about. */
+  moved(from: string, to: string): Id[];
+  /** Deleted for good: nothing is said about that path any more. */
+  forget(path: string): Id[];
+  /** What the nearest yes or no over a path says. */
+  level(botId: Id, path: string): AccessLevel;
   /** Kept once: allowing the same folder again changes nothing. */
   allow(botId: Id, path: string): FolderGrant;
   /** Take one back. Undefined when it is not there. */

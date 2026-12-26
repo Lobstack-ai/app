@@ -53,10 +53,17 @@ export function Stars({ value, size = 11 }: { value: number; size?: number }): J
   );
 }
 
-/** On a card: the average and how many people that is. */
-export function Rated({ listing }: { listing: StoreListing }): JSX.Element | null {
+/** What lobstack.ai keeps stars for. A model or a package is somebody else's to rate. */
+export const canRate = (id: string): id is StoreListing => /^(app|skill|agent):/.test(id);
+/** Everyone's stars for it, or null while nobody has given any. */
+export function useStars(id: string): ReturnType<typeof starsOf> {
   const { ratings } = useAll();
-  const r = ratings[listing] ? starsOf(ratings[listing]) : null;
+  return canRate(id) && ratings[id] ? starsOf(ratings[id]) : null;
+}
+
+/** On a card: the average and how many people that is. */
+export function Rated({ listing }: { listing: string }): JSX.Element | null {
+  const r = useStars(listing);
   if (!r) return null;
   return (
     <span className="os-rated" title={r.count === 1 ? '1 rating' : `${r.count.toLocaleString()} ratings`}>
@@ -69,7 +76,7 @@ export function Rated({ listing }: { listing: StoreListing }): JSX.Element | nul
 }
 
 /** On the page of something you have: everyone's stars, and yours. */
-export function RateIt({ listing, name }: { listing: StoreListing; name: string }): JSX.Element | null {
+export function RateIt({ listing, name, have }: { listing: StoreListing; name: string; have: boolean }): JSX.Element | null {
   const actions = useActions();
   const { on, ratings } = useAll();
   const again = useRatings();
@@ -105,7 +112,7 @@ export function RateIt({ listing, name }: { listing: StoreListing; name: string 
     }
   };
   return (
-    <section className={p('st-blk')}>
+    <section className={p('st-blk')} data-part="rate">
       <div className={p('st-bh2')}>
         <b>Ratings</b>
       </div>
@@ -136,14 +143,14 @@ export function RateIt({ listing, name }: { listing: StoreListing; name: string 
         <div className={p('st-rva')}>
           <span className="os-rate" role="group" aria-label={`Rate ${name}`} onPointerLeave={() => setOver(null)}>
             {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} type="button" aria-label={n === 1 ? '1 star' : `${n} stars`} aria-pressed={mine === n} disabled={busy} onPointerEnter={() => setOver(n)} onClick={() => void rate(n)}>
+              <button key={n} type="button" aria-label={n === 1 ? '1 star' : `${n} stars`} aria-pressed={mine === n} disabled={busy || !have} onPointerEnter={() => setOver(n)} onClick={() => void rate(n)}>
                 <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
                   <path d={STAR} fill="currentColor" opacity={n <= (over ?? mine ?? 0) ? 1 : 0.22} />
                 </svg>
               </button>
             ))}
           </span>
-          <small className={p('muted')}>{mine ? 'Your rating. Only the number of stars is shown to others' : `You have ${name}, so you can rate it`}</small>
+          <small className={p('muted')}>{!have ? 'Only people who have it can rate it' : mine ? 'Your rating. Only the number of stars is shown to others' : `You have ${name}, so you can rate it`}</small>
           {mine ? (
             <Link disabled={busy} onClick={() => void rate(null)}>
               Take It Back

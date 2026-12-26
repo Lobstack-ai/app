@@ -8,16 +8,16 @@ import type { AppId } from './windows.js';
  * Today"). The window answers with `useAsked`; one that is still opening gets
  * it when it is up.
  */
-type Answers = Record<string, () => void>;
+type Answers = Record<string, (detail?: unknown) => void>;
 const windows = new Map<AppId, Answers>();
-let waiting: { app: AppId; what: string; at: number } | null = null;
+let waiting: { app: AppId; what: string; detail?: unknown; at: number } | null = null;
 const SOON_MS = 8_000;
 
-export function askWindow(app: AppId, what: string): void {
+export function askWindow(app: AppId, what: string, detail?: unknown): void {
   goApp(app);
   const now = windows.get(app)?.[what];
-  if (now) return void setTimeout(now);
-  waiting = { app, what, at: Date.now() };
+  if (now) return void setTimeout(() => now(detail));
+  waiting = { app, what, detail, at: Date.now() };
 }
 
 export function useAsked(app: AppId, answers: Answers): void {
@@ -25,12 +25,12 @@ export function useAsked(app: AppId, answers: Answers): void {
   now.current = answers;
   const names = Object.keys(answers).join();
   useEffect(() => {
-    const mine: Answers = Object.fromEntries(names.split(',').map((k) => [k, () => now.current[k]?.()]));
+    const mine: Answers = Object.fromEntries(names.split(',').map((k) => [k, (detail?: unknown) => now.current[k]?.(detail)]));
     windows.set(app, mine);
     if (waiting?.app === app && mine[waiting.what]) {
-      const { what, at } = waiting;
+      const { what, at, detail } = waiting;
       waiting = null;
-      if (Date.now() - at < SOON_MS) setTimeout(mine[what]!);
+      if (Date.now() - at < SOON_MS) setTimeout(() => mine[what]?.(detail));
     }
     return () => {
       if (windows.get(app) === mine) windows.delete(app);

@@ -15,6 +15,7 @@ import {
   type MethodResults,
 } from '@harness/core';
 import { CantDo, type ComputerDriver } from './computer/index.js';
+import type { MachineWatch } from './computer/load.js';
 import { cpus, homedir, hostname, totalmem } from 'node:os';
 import { statfs } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -40,6 +41,11 @@ function computer(deps: RpcDeps): ComputerDriver {
   owner(deps);
   if (!deps.computer) throw no(ErrorCodes.CONFLICT, 'LobstackOS can’t control this computer.');
   return deps.computer;
+}
+function watch(deps: RpcDeps): MachineWatch {
+  owner(deps);
+  if (!deps.machineWatch) throw no(ErrorCodes.CONFLICT, 'LobstackOS can’t see what this computer is running.');
+  return deps.machineWatch;
 }
 function lockOf(deps: RpcDeps): ScreenLock {
   owner(deps);
@@ -160,6 +166,12 @@ export const computerHandlers: { [M in Methods]: Handler<M> } = {
     return { ok: true };
   },
 
+  'machine.load': async (_p, deps) => plainly(watch(deps).load()),
+  'machine.end': async (p, deps) => {
+    await plainly(watch(deps).end(String(p.name ?? '')));
+    return { ok: true };
+  },
+  'machine.storage': async (_p, deps) => plainly(watch(deps).storage()),
   'machine.about': async (_p, deps) => {
     const [a, room] = await Promise.all([plainly(more(deps).about()), statfs(homedir()).catch(() => null)]);
     const chip = cpus();

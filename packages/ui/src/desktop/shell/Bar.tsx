@@ -1,23 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { applyTheme, readTheme, useActions, useAppState } from '../../state/app.js';
+import { useActions, useAppearance, useAppState } from '../../state/app.js';
 import { totalPending } from '../../state/store.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { chromeKind, isDesktopShell, type ChromeKind } from '../../lib/platform.js';
-import { goSettings } from './goSettings.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
-import { runMenuCommand } from '../../lib/menuCommands.js';
 import { guessChrome, resolveChrome, WindowButtons } from '../../components/TitleBar.js';
-import { workName } from '../../lib/runtimes.js';
-import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { deskApp } from '../apps.js';
-import { toggleFullScreen, useFullScreen } from '../fullScreen.js';
-import { stopEveryone } from '../agentsNow.js';
-import { lockNow, useLock, useMachine } from '../machine.js';
+import { useFullScreen } from '../fullScreen.js';
+import { useLock, useMachine } from '../machine.js';
+import { barMenus, rowsOf } from '../menus.js';
 import { DefaultModel } from '../ModelPicker.js';
+import { easePrefs } from '../prefs.js';
+import { useFacts } from '../windowAsk.js';
 import { TellAsk, TellLine } from './Tell.js';
+import { TimerButton } from './TimerButton.js';
+import { command } from './command.js';
 import { G, Mark, p } from '../p.js';
-import { Pop, type MenuRow } from '../parts.js';
-import type { AppId, Snap } from '../windows.js';
+import { Pop } from '../parts.js';
+import type { AppId } from '../windows.js';
 
 /** Whose window buttons these are to draw: LobstackOS's own, or the system's. */
 export function useChromeKind(): ChromeKind {
@@ -33,25 +33,12 @@ export function useChromeKind(): ChromeKind {
 export interface BarDoes {
   front: AppId | null;
   workspace: string;
-  open: (app: AppId) => void;
-  close: () => void;
-  minimize: () => void;
-  fill: () => void;
-  snap: (to: Snap) => void;
-  overview: () => void;
-  start: () => void;
   /** Windows open in this workspace, front first. */
   windows: ReadonlyArray<{ app: AppId; front: boolean }>;
-  spaces: ReadonlyArray<{ id: string; name: string; on: boolean }>;
-  goSpace: (id: string) => void;
-  newSpace: () => void;
-  nextSpace: () => void;
-  sendTo: (id: string) => void;
+  /** The other workspaces. */
+  others: ReadonlyArray<{ id: string; name: string }>;
   panel: 'env' | 'cc' | 'nc' | null;
   onPanel: (panel: 'env' | 'cc' | 'nc' | null) => void;
-  about: () => void;
-  /** Settings › Network. */
-  network: () => void;
 }
 
 export function useMinute(): Date {
@@ -118,9 +105,6 @@ export function useOnline(): boolean {
   return on;
 }
 
-/** The app's own place to type, so Edit acts where you were. */
-const edit = (what: 'undo' | 'redo' | 'cut' | 'copy' | 'selectAll'): void => void document.execCommand(what);
-
 export function Bar(does: BarDoes): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -129,169 +113,93 @@ export function Bar(does: BarDoes): JSX.Element {
   const online = useOnline();
   const machine = useMachine();
   const lock = useLock();
-  const own = useOwnRuntime();
+  const dark = useAppearance().effective === 'dark';
+  const { text, zoom } = easePrefs.use();
+  const facts = useFacts();
   const pending = totalPending(state) + useDelegatedWaiting().length;
-  const [open, setOpen] = useState<number | null>(null);
-  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const [open, setOpen] = useState<{ i: number; quiet: boolean } | null>(null);
+  /** On a narrow screen the menus are behind one button. */
+  const [more, setMore] = useState(false);
+  const buttons = useRef<Array<HTMLSpanElement | null>>([]);
   const last = useRef<HTMLElement | null>(null);
   const kind = useChromeKind();
   const full = useFullScreen();
-
-  const run = (id: string) => (): void => void runMenuCommand(id, { actions });
   const app = does.front;
-  const none = app === null;
-  const theme = readTheme();
-  const dark = document.documentElement.dataset.theme !== 'light';
-  const making: MenuRow =
-    app === 'files'
-      ? { label: 'New Folder', run: () => globalThis.dispatchEvent(new CustomEvent('lobstack:new-folder')) }
-      : app === 'terminal'
-        ? { label: 'New Shell', run: run('view.newTerminal') }
-        : app === 'agents'
-          ? { label: 'New Agent', note: 'Ctrl Shift N', run: run('file.newBot') }
-          : { label: 'New Job', note: 'Ctrl Space', run: () => actions.store.setPalette(true) };
-  const other = does.spaces.filter((s) => !s.on);
   const companies = state.workspaces;
-  const loggedIn = state.engine === 'lobstack' && Boolean(state.provider?.lobstack.hasKey);
 
-  const menus: ReadonlyArray<readonly [string, readonly MenuRow[]]> = [
-    [
-      'File',
-      [
-        making,
-        { label: 'Open…', note: 'Ctrl Space', run: () => actions.store.setPalette(true) },
-        null,
-        { label: 'Import Agents From a File…', run: run('file.import') },
-        { label: 'Export Agents to a File…', run: run('file.export') },
-        null,
-        { label: 'Close Window', note: 'Ctrl W', disabled: none, run: does.close },
-        null,
-        ...(lock ? [{ label: 'Lock Screen', note: 'Ctrl L', run: () => void lockNow(actions) }] : []),
-        loggedIn ? { label: 'Log Out', run: run('app.signOut') } : { label: 'Log In', run: run('app.signIn') },
-        ...(isDesktopShell() ? [{ label: 'Quit LobstackOS', run: run('app.quit') }] : []),
-      ],
-    ],
-    [
-      'Edit',
-      [
-        { label: 'Undo', note: 'Ctrl Z', run: () => edit('undo') },
-        { label: 'Redo', note: 'Ctrl Shift Z', run: () => edit('redo') },
-        null,
-        { label: 'Cut', note: 'Ctrl X', run: () => edit('cut') },
-        { label: 'Copy', note: 'Ctrl C', run: () => edit('copy') },
-        { label: 'Select All', note: 'Ctrl A', run: () => edit('selectAll') },
-        null,
-        { label: 'Find…', note: 'Ctrl K', run: () => actions.store.setPalette(true) },
-      ],
-    ],
-    [
-      'View',
-      [
-        { label: 'Light', on: !dark, run: () => applyTheme('light') },
-        { label: 'Dark', on: dark, run: () => applyTheme('dark') },
-        { label: 'Match This Computer', on: theme === 'system', run: () => applyTheme('system') },
-        null,
-        { label: 'Larger Text', note: 'Ctrl +', run: run('view.zoomIn') },
-        { label: 'Smaller Text', note: 'Ctrl −', run: run('view.zoomOut') },
-        { label: 'Actual Size', note: 'Ctrl 0', run: run('view.zoomReset') },
-        null,
-        { label: 'Zoom Window', disabled: none, run: does.fill },
-        { label: full ? 'Leave Full Screen' : 'Enter Full Screen', note: 'F11', run: () => void toggleFullScreen() },
-        { label: 'Overview', note: 'F3', run: does.overview },
-      ],
-    ],
-    [
-      'Agents',
-      [
-        { label: 'Ask Lobstack…', note: 'Ctrl Space', run: () => actions.store.setPalette(true) },
-        { label: 'Approvals', note: pending > 0 ? String(pending) : undefined, run: () => actions.setView({ kind: 'approvals' }) },
-        { label: 'Receipts', run: () => actions.setView({ kind: 'receipts' }) },
-        null,
-        { label: 'Work', run: () => actions.setView({ kind: 'work' }) },
-        { label: 'Stop All Agents', run: () => void stopEveryone(actions) },
-        null,
-        { label: 'Manage Agents', run: () => actions.setView({ kind: 'agents' }) },
-        { label: 'Teams', run: () => actions.setView({ kind: 'teams' }) },
-        { label: 'What Agents Can Touch', run: () => actions.store.openSettings('permissions') },
-        { label: 'Automations', run: () => actions.setView({ kind: 'routines' }) },
-        { label: 'New Agent', run: run('file.newBot') },
-        { label: 'New Team…', run: run('file.newChannel') },
-      ],
-    ],
-    [
-      'Window',
-      [
-        { label: 'Minimize', note: 'Ctrl M', disabled: none, run: does.minimize },
-        { label: 'Zoom', disabled: none, run: does.fill },
-        null,
-        { label: 'Snap Left', note: 'Ctrl Alt ←', disabled: none, run: () => does.snap('left') },
-        { label: 'Snap Right', note: 'Ctrl Alt →', disabled: none, run: () => does.snap('right') },
-        { label: 'Overview and Workspaces', note: 'F3', run: does.overview },
-        { label: 'Next Workspace', note: 'Ctrl Alt PgDn', disabled: does.spaces.length < 2, run: does.nextSpace },
-        { label: 'New Workspace', run: does.newSpace },
-        ...(none ? [] : other.map((s) => ({ label: `Move to ${s.name}`, run: () => does.sendTo(s.id) }))),
-        ...(does.windows.length > 0 ? [null] : []),
-        ...does.windows.map((w) => ({ label: deskApp(w.app).name, on: w.front, run: () => does.open(w.app) })),
-      ],
-    ],
-    [
-      'Help',
-      [
-        { label: 'Keyboard Shortcuts', note: 'Ctrl /', run: run('help.shortcuts') },
-        { label: 'Guides', run: run('help.docs') },
-        { label: 'Report a Problem…', run: run('help.report') },
-        null,
-        ...(isDesktopShell() ? [{ label: 'Check for Updates…', run: run('app.update') }] : []),
-        { label: 'Try a Problem…', run: () => goSettings(actions, 'problem') },
-        { label: 'Run Setup Again…', run: () => goSettings(actions, 'setup') },
-        { label: 'About LobstackOS', run: does.about },
-      ],
-    ],
-  ];
-
-  const shown = open === null ? null : menus[open]!;
-  const box = open === null ? null : buttons.current[open]?.getBoundingClientRect();
+  const menus = barMenus({
+    front: app,
+    dark,
+    bigText: text > 0,
+    full,
+    magnified: zoom > 1,
+    pending,
+    paused: state.agentsPaused,
+    picked: facts.files?.picked?.kind === 'file',
+    changed: facts.code?.changed === true,
+    loggedIn: state.engine === 'lobstack' && Boolean(state.provider?.lobstack.hasKey),
+    canLock: lock !== null,
+    canQuit: isDesktopShell(),
+    others: does.others,
+    windows: does.windows,
+  });
+  const shown = open === null ? null : menus[open.i]!;
+  const box = open === null ? null : buttons.current[open.i]?.getBoundingClientRect();
+  const show = (i: number, quiet: boolean): void => {
+    if (open === null) last.current = document.activeElement as HTMLElement | null;
+    setOpen({ i, quiet });
+  };
   const close = (): void => {
     setOpen(null);
-    last.current?.focus?.();
+    setMore(false);
+    last.current?.focus?.({ preventScroll: true });
   };
+  useEffect(() => {
+    if (!more) return undefined;
+    const away = (e: PointerEvent): void => {
+      if (!(e.target as Element).closest?.('.p-topbar .p-menu, #tb-more, #tbmenu')) setMore(false);
+    };
+    globalThis.addEventListener('pointerdown', away, true);
+    return () => globalThis.removeEventListener('pointerdown', away, true);
+  }, [more]);
   const down = state.status !== 'open';
 
   return (
-    <header className={p('topbar')} data-tauri-drag-region="">
-      <button type="button" id="start-mini" className={p('tbtn')} aria-label="Start" onClick={does.start}>
+    <header className={p('topbar', more && 'mopen')} data-tauri-drag-region="" onContextMenu={(e) => e.preventDefault()}>
+      <button type="button" id="start-mini" className={p('tbtn')} aria-label="Lobstack" onClick={() => command('press:lobstack')}>
         <Mark size={15} />
       </button>
       <b id="appname">{app ? deskApp(app).name : 'Lobstack'}</b>
+      <button type="button" id="tb-more" className={p('tbtn')} aria-label="Menus" aria-expanded={more} onClick={() => setMore(!more)}>
+        <G d="M4 7h16M4 12h16M4 17h16" s={16} />
+      </button>
       {menus.map(([name], i) => (
-        <button
+        <span
           key={name}
           ref={(el) => {
             buttons.current[i] = el;
           }}
-          type="button"
-          className={p('menu', open === i && 'on')}
+          role="button"
+          tabIndex={0}
+          className={p('menu', open?.i === i && 'on')}
           aria-haspopup="menu"
-          aria-expanded={open === i}
+          aria-expanded={open?.i === i}
           onPointerDown={(e) => {
             // The caret stays where it was, so Edit acts on the field you were in.
             e.preventDefault();
-            if (open === null) last.current = document.activeElement as HTMLElement | null;
-            const again = open === i;
+            const again = open?.i === i;
             // After the open menu has taken itself away for this same press.
-            setTimeout(() => setOpen(again ? null : i));
+            setTimeout(() => (again ? setOpen(null) : show(i, true)));
           }}
-          onClick={(e) => e.detail === 0 && setOpen(i)}
-          onPointerEnter={() => open !== null && open !== i && setOpen(i)}
+          onPointerEnter={() => open !== null && open.i !== i && setOpen({ i, quiet: true })}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              setOpen(i);
-            }
+            if (e.key !== 'ArrowDown' && e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            show(i, false);
           }}
         >
           {name}
-        </button>
+        </span>
       ))}
       <span className={p('tb-right')}>
         {down ? (
@@ -300,19 +208,20 @@ export function Bar(does: BarDoes): JSX.Element {
           </button>
         ) : null}
         <TellAsk />
+        <TimerButton />
         <button type="button" id="tb-env" className={p('tbtn envchip')} title={`${does.workspace} on This computer. Change workspace or company`} aria-haspopup="menu" aria-expanded={does.panel === 'env'} data-panel onClick={() => does.onPanel(does.panel === 'env' ? null : 'env')}>
           <G d="M3.5 5.5h17v10h-17zM7 19h10M3.5 9h17" s={14} />
           <span>{companies.length > 1 ? `${state.workspace?.name ?? ''} · ${does.workspace}` : does.workspace}</span>
           <G i="chevd2" s={12} />
         </button>
         {pending > 0 ? (
-          <button type="button" id="tb-wait" className={p('tbtn')} style={{ color: 'var(--amber)' }} onClick={() => actions.setView({ kind: 'approvals' })}>
+          <button type="button" id="tb-wait" className={p('tbtn')} data-n={pending} title={pending === 1 ? '1 Approval' : `${pending} Approvals`} style={{ color: 'var(--amber)' }} onClick={() => actions.setView({ kind: 'approvals' })}>
             <span className={p('pip')} style={{ background: 'var(--amber)' }} />
             {pending === 1 ? '1 Approval' : `${pending} Approvals`}
           </button>
         ) : null}
         <DefaultModel bar />
-        <button type="button" className={p('tbtn')} aria-label="Network" title={online ? (machine?.wifi?.on && machine.wifi.ssid ? machine.wifi.ssid : 'Connected') : 'No internet'} style={online ? undefined : { color: 'var(--amber)' }} onClick={does.network}>
+        <button type="button" className={p('tbtn')} aria-label="Network" title={online ? (machine?.wifi?.on && machine.wifi.ssid ? machine.wifi.ssid : 'Connected') : 'No internet'} style={online ? undefined : { color: 'var(--amber)' }} onClick={() => command('set:network')}>
           <G i={online ? 'wifi' : 'wifioff'} s={16} />
         </button>
         {battery ? (
@@ -324,7 +233,7 @@ export function Bar(does: BarDoes): JSX.Element {
             </svg>
           </span>
         ) : null}
-        <button type="button" id="cc-btn" className={p('tbtn')} aria-label="Quick settings" aria-expanded={does.panel === 'cc'} data-panel onClick={() => does.onPanel(does.panel === 'cc' ? null : 'cc')}>
+        <button type="button" id="cc-btn" className={p('tbtn')} aria-label="Control Center" aria-expanded={does.panel === 'cc'} data-panel onClick={() => does.onPanel(does.panel === 'cc' ? null : 'cc')}>
           <G i="toggles" s={16} />
         </button>
         <button type="button" id="clock" className={p('num')} aria-label="Notifications" aria-expanded={does.panel === 'nc'} data-panel onClick={() => does.onPanel(does.panel === 'nc' ? null : 'nc')}>
@@ -333,7 +242,16 @@ export function Bar(does: BarDoes): JSX.Element {
         </button>
       </span>
       {kind === 'custom' && !full ? <WindowButtons /> : null}
-      {shown && box ? <Pop key={open} at={{ x: Math.round(box.left - 8), y: 30 }} rows={shown[1]} onClose={close} /> : null}
+      {shown && box ? (
+        <Pop
+          key={open!.i}
+          at={{ x: Math.round(more ? box.right + 4 : box.left - 8), y: more ? Math.round(box.top) : 30 }}
+          rows={rowsOf(shown[1], command)}
+          quiet={open!.quiet}
+          onSide={(by) => setOpen({ i: (open!.i + by + menus.length) % menus.length, quiet: false })}
+          onClose={close}
+        />
+      ) : null}
       <TellLine />
     </header>
   );

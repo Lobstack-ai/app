@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { View } from '../state/store.js';
 import { PlaceScope, useActions, useAppState, type Place } from '../state/app.js';
-import { useCanvas } from '../lib/canvasState.js';
 import { terminalState, useTerminalState } from '../lib/terminalState.js';
 import { ComputerBar } from '../components/ComputerBar.js';
 import { LobstackMark } from '../components/LobstackMark.js';
 import { TopBarProvider } from '../components/TopBar.js';
+import { useBench } from './bench.js';
 import { useGoApp } from './goApp.js';
 import { AgentsApp } from './os/AgentsApp.js';
 import { BrowserApp } from './os/BrowserApp.js';
@@ -29,13 +29,22 @@ import { Overview, tilesFor, type Tile } from './shell/Overview.js';
 import { openSpaceAgain, shutSpace, SpaceSheet, WorkspacesMenu, type SheetAsk } from './shell/Workspaces.js';
 import { Deploy } from './shell/Deploy.js';
 import { PowerAsk } from './shell/Power.js';
-import { lockNow, readLock } from './machine.js';
+import { readLock } from './machine.js';
 import { Notifications, QuickSettings } from './shell/Panels.js';
+import { DeskScope } from './items.js';
+import { deskMenu, rowsOf, windowMenu } from './menus.js';
+import { readPause } from './pause.js';
+import { useRunner } from './shell/command.js';
+import { Keys } from './shell/Keys.js';
+import { RightMenu, rightMenu, whereAsked } from './shell/Right.js';
+import { Switcher } from './shell/Switcher.js';
+import { useCommands } from './shell/useCommands.js';
+import { useDeskKeys } from './shell/useDeskKeys.js';
 import { SearchPanel } from './shell/SearchPanel.js';
 import { TellHost } from './shell/Tell.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
 import { p } from './p.js';
-import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
+import { Btn, WindowScope, type WindowDoes } from './parts.js';
 import { filesAt, useFilesAt } from './filesAt.js';
 import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js';
 import { spacesNow } from './spaces.js';
@@ -44,19 +53,28 @@ import { useDeskSpaces } from './useDeskSpaces.js';
 import { useWall } from './wall.js';
 import { Wallpaper } from './Wall.js';
 import { appPrefs, deskPrefs } from './prefs.js';
+import { Cursors } from './shell/Cursors.js';
 import { Ease } from './shell/Ease.js';
 import { Saver } from './shell/Saver.js';
 import { Widgets } from './shell/Widgets.js';
 import { ClipPop } from './shell/Clips.js';
 import {
   closeApp, frameOf, frontOf, goToSpace, minimizeApp, nudgeApp, openApp, placeApp, pressDock,
-  putBack, readDesk, resizeRect, sendToSpace, snapApp, snapAt, stepSpace, toggleFill, withSpaces,
-  type AppId, type Area, type Desk, type Edge, type Rect, type Side, type Snap, type Win,
+  putBack, readDesk, resizeRect, sendToSpace, snapApp, snapAt, toggleFill, winOf, withSpaces,
+  type AppId, type Area, type Desk, type Edge, type Rect, type Snap, type Win,
 } from './windows.js';
+import { AskAbout } from './lob/AskAbout.js';
+import { PinPad } from './lob/PinPad.js';
+import { RecipeHost } from './lob/Recipe.js';
+import { review } from './lob/review.js';
+import { VoicePill } from './lob/Voice.js';
+import { ReviewApp } from './os/ReviewApp.js';
 import './prototype.css';
 import './os.css';
 import './inside.css';
+import './os/lobstack.css';
 import './os/agents.css';
+import './shell/shell.css';
 
 /**
  * LobstackOS: the app, as a desktop.
@@ -84,7 +102,6 @@ function savedDesk(): Desk {
 export function Desktop({ page, children }: { page: ReactNode; /** What sits over every window: search, notices, dialogs. */ children: ReactNode }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const canvas = useCanvas();
   const wall = useWall();
   const [desk, setDesk] = useState<Desk>(savedDesk);
   /* Each workspace has its windows on their own pages. */
@@ -104,6 +121,8 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   const [lift, setLift] = useState<{ app: AppId; x: number; y: number; over: string | null } | null>(null);
   const [area, setArea] = useState<Area | null>(null);
   const [start, setStart] = useState(false);
+  /** Start shows every app, not only the pinned ones. */
+  const [allApps, setAllApps] = useState(false);
   const [overview, setOverview] = useState(false);
   const [panel, setPanel] = useState<'env' | 'cc' | 'nc' | null>(null);
   const [about, setAbout] = useState(false);
@@ -163,20 +182,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     actions.store.closeSettings();
   }, [ready, state.settings]);
 
-  /*
-   * What a conversation opens. A repository goes to Lobstack Code and an
-   * agent's page to Browser; the rest (a file it made, an automation) stays
-   * beside the conversation, so Lobstack comes forward.
-   */
-  const bench = canvas.hidden ? null : canvas.active;
-  const lastBench = useRef(bench);
-  useEffect(() => {
-    if (bench && bench !== lastBench.current) {
-      const kind = canvas.items.find((i) => i.key === bench)?.kind;
-      open(kind === 'code' ? 'code' : 'lobstack');
-    }
-    lastBench.current = bench;
-  }, [bench, canvas.items, open]);
+  useBench(ready, open);
 
   /* A folder asked for from anywhere (the desktop, an attachment saved from Mail) opens Files on it. */
   const folder = useFilesAt();
@@ -188,6 +194,14 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     if (ready && day.seq > 0) open('calendar');
   }, [ready, day, open]);
 
+  /* An agent's changes, opened from its conversation. */
+  useEffect(() => {
+    if (!ready) return undefined;
+    const look = (): void => {
+      if (review.now()) open('review');
+    };
+    return review.hear(look);
+  }, [ready, open]);
   /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
   const wanted = useGoApp();
   useEffect(() => {
@@ -251,62 +265,49 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     if (apps.length > 1 && apps.includes('lobstack')) open('lobstack');
   }, [ready, open]);
 
-  const goSpaceRef = useRef<(id: string) => void>(() => undefined);
-  const frontRef = useRef(front);
-  frontRef.current = front;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.code === 'Space' && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
-        e.preventDefault();
-        actions.store.setPalette(!actions.store.getSnapshot().paletteOpen);
-      } else if (e.key === 'F3') {
-        e.preventDefault();
-        setStart(false);
-        setOverview((v) => !v);
-      } else if (e.key === 'Escape') {
-        setStart(false);
-        setOverview(false);
-        setPanel(null);
-        setAbout(false);
-      } else if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'l') {
-        // In a shell it clears the screen, and in Browser it goes to the address.
-        if (frontRef.current === 'browser' || (e.target as Element).closest?.('.xterm')) return;
-        e.preventDefault();
-        void lockNow(actions);
-      } else if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
-        // Ctrl W in a shell deletes a word, as it does in any terminal.
-        if (frontRef.current === null || (e.target as Element).closest?.('.xterm')) return;
-        e.preventDefault();
-        const app = frontRef.current;
-        setDesk((d) => closeApp(d, app));
-      } else if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey) {
-        const side = ({ ArrowUp: 'up', ArrowDown: 'down' } as Record<string, Side>)[e.key];
-        const step = ({ ArrowLeft: -1, ArrowRight: 1, PageUp: -1, PageDown: 1 } as const)[e.key as 'PageUp'];
-        const nth = /^Digit[1-9]$/.test(e.code) ? spacesNow().spaces[Number(e.code.slice(5)) - 1] : undefined;
-        if (nth) {
-          e.preventDefault();
-          goSpaceRef.current(nth.id);
-        } else if (side && frontRef.current) {
-          e.preventDefault();
-          const app = frontRef.current;
-          setDesk((d) => nudgeApp(d, app, side));
-        } else if (step) {
-          e.preventDefault();
-          const list = spacesNow().spaces;
-          const to = list[list.findIndex((x) => x.id === activeRef.current) + step];
-          if (to) goSpaceRef.current(to.id);
-        }
-      } else if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && frontRef.current) {
-        // In a field they move by a word, as they do everywhere.
-        if ((e.target as Element).closest?.('input, textarea, [contenteditable="true"], .xterm, .monaco-editor')) return;
-        e.preventDefault();
-        const app = frontRef.current;
-        setDesk((d) => nudgeApp(d, app, e.key === 'ArrowLeft' ? 'left' : 'right'));
-      }
-    };
-    globalThis.addEventListener('keydown', onKey);
-    return () => globalThis.removeEventListener('keydown', onKey);
-  }, [actions]);
+  useEffect(() => void readPause(actions), [actions, state.status]);
+
+  const pressApp = (app: AppId): void => {
+    setStart(false);
+    if (overview) pickApp(app);
+    else if (area) setDesk((d) => pressDock(d, app, area));
+  };
+  const run = useCommands({
+    desk,
+    front,
+    setDesk,
+    open,
+    stepSpace: (by) => {
+      const list = spacesNow().spaces;
+      const to = list[list.findIndex((x) => x.id === activeRef.current) + by];
+      if (to) goSpace(to.id);
+    },
+    moveTo: (id) => front && sendWindow(front, id),
+    press: pressApp,
+    overview: () => toggleOverview(),
+    startAll: () => {
+      setOverview(false);
+      setPanel(null);
+      setAllApps(true);
+      setStart(true);
+    },
+    about: () => setAbout(true),
+  });
+  useRunner(run);
+  useDeskKeys({
+    front,
+    nudge: (side) => front && setDesk((d) => nudgeApp(d, front, side)),
+    space: (n) => {
+      const to = spacesNow().spaces[n];
+      if (to) goSpace(to.id);
+    },
+    shutAll: () => {
+      setStart(false);
+      setOverview(false);
+      setPanel(null);
+      setAbout(false);
+    },
+  });
 
   const here = desk.wins.filter((w) => w.space === desk.active && !w.min);
   const order = [...desk.wins].sort((a, b) => a.z - b.z).map((w) => w.app);
@@ -322,7 +323,6 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     setDesk((d) => goToSpace(d, to));
     sayQuietly(`${it.name} workspace`);
   }, []);
-  goSpaceRef.current = goSpace;
   const newSpace = useCallback((fresh: { name?: string; folder?: string } = {}): void => {
     setOverview(false);
     setPanel(null);
@@ -353,8 +353,16 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         else newSpace(fresh);
       }
     };
+    const made = (e: Event): void => {
+      e.preventDefault();
+      newSpace({ name: (e as CustomEvent<{ name?: string }>).detail.name ?? '' });
+    };
     globalThis.addEventListener('lobstack:space', asked);
-    return () => globalThis.removeEventListener('lobstack:space', asked);
+    globalThis.addEventListener('lobstack:new-workspace', made);
+    return () => {
+      globalThis.removeEventListener('lobstack:space', asked);
+      globalThis.removeEventListener('lobstack:new-workspace', made);
+    };
   }, [goSpace, newSpace]);
   const sendWindow = (app: AppId, to: string): void => {
     const from = desk.active;
@@ -408,12 +416,10 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     setOverview(false);
     open(app);
   };
-  const onFront = (change: (d: Desk, app: AppId) => Desk) => (): void => {
-    if (front) setDesk((d) => change(d, front));
-  };
   const toggleStart = (): void => {
     setOverview(false);
     setPanel(null);
+    setAllApps(false);
     setStart((v) => !v);
   };
   const toggleOverview = (): void => {
@@ -424,39 +430,39 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   const closePanel = useCallback(() => setPanel(null), []);
   const closeStart = useCallback(() => setStart(false), []);
 
+  /** Right-click on the wallpaper, and in a window where nothing else has a menu of its own. */
+  const onMenu = (e: React.MouseEvent): void => {
+    const t = e.target as Element;
+    if (e.defaultPrevented || t.closest('input, textarea, [contenteditable="true"], .xterm, .monaco-editor, [data-own-menu]')) return;
+    e.preventDefault();
+    const at = whereAsked(e);
+    const el = t.closest<HTMLElement>('[data-window]');
+    const app = el?.dataset['window'] as AppId | undefined;
+    if (app) {
+      const win = winOf(desk, app);
+      return rightMenu(at, rowsOf(windowMenu({ selected: String(getSelection() ?? '') !== '', filled: win?.snap === 'max', others: desk.spaces.filter((s) => s.id !== desk.active) }), run));
+    }
+    if (t.closest('.p-topbar, .p-dock, #start, #cc, #nc, #envmenu, #tbmenu, #ctxmenu, #srch, #keys, .os-layer')) return;
+    rightMenu(at, rowsOf(deskMenu(document.documentElement.dataset['theme'] !== 'light'), (cmd) => run(cmd === 'desk:newFolder' ? `${cmd}:${at.x},${at.y}` : cmd)));
+  };
+
   return (
+    <DeskScope.Provider value={desk}>
     <div className="lobos">
-      <div className={p('stage', overview && 'ovmode', dockHide && 'dkhide', dockUp && 'dkshow')} ref={screen} data-wall={wall}>
+      <div onContextMenu={onMenu} className={p('stage', overview && 'ovmode', dockHide && 'dkhide', dockUp && 'dkshow')} ref={screen} data-wall={wall}>
         <Wallpaper />
-        <DeskIcons
-          height={(area?.h ?? 800) + BAR}
-          onApp={open}
-          onFolder={filesAt.folder}
-        />
+        {area ? <DeskIcons screen={{ w: area.w, h: area.h + BAR }} /> : null}
         {area ? <Widgets screen={{ w: area.w, h: area.h + BAR }} onLobstack={() => open('lobstack')} /> : null}
         <Bar
           front={front}
           workspace={desk.spaces.find((s) => s.id === desk.active)!.name}
-          open={open}
-          close={onFront(closeApp)}
-          minimize={onFront(minimizeApp)}
-          fill={onFront(toggleFill)}
-          snap={(to) => onFront((d, app) => snapApp(d, app, to))()}
-          overview={toggleOverview}
-          start={toggleStart}
           windows={[...desk.wins].filter((w) => w.space === desk.active).sort((a, b) => b.z - a.z).map((w) => ({ app: w.app, front: w.app === front }))}
-          spaces={desk.spaces.map((s) => ({ ...s, on: s.id === desk.active }))}
-          goSpace={goSpace}
-          newSpace={() => newSpace()}
-          nextSpace={() => goSpace(stepSpace(desk, 1).active)}
-          sendTo={(id) => front && sendWindow(front, id)}
+          others={desk.spaces.filter((s) => s.id !== desk.active)}
           panel={panel}
           onPanel={(to) => {
             setStart(false);
             setPanel(to);
           }}
-          about={() => setAbout(true)}
-          network={() => actions.store.set({ settings: { section: 'general', anchor: 'network' } })}
         />
         <ComputerBar />
         {area
@@ -475,7 +481,6 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
                 onGhost={setGhost}
                 onLift={onLift(win.app)}
                 onPick={() => pickApp(win.app)}
-                onSend={(to) => sendWindow(win.app, to)}
               >
                 <WindowContent app={win.app} front={win.app === front} place={places[win.app]} page={page} />
               </WindowFrame>
@@ -483,7 +488,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           : null}
         {ghost && area ? <div className="os-ghost" aria-hidden="true" style={boxStyle(frameOf({ rect: { x: 0, y: 0, w: 0, h: 0 }, snap: ghost }, area))} /> : null}
         {tiles && area ? <Overview desk={desk} area={area} tiles={tiles} lifted={lift?.app ?? null} over={lift?.over ?? null} onGo={goSpace} onEdit={editSpace} onNew={() => newSpace()} onDone={() => setOverview(false)} /> : null}
-        {start ? <Start onApp={pickApp} onClose={closeStart} /> : null}
+        {start ? <Start all={allApps} onAll={setAllApps} onApp={pickApp} onClose={closeStart} /> : null}
         {panel === 'env' && area ? <WorkspacesMenu desk={desk} area={area} onClose={closePanel} onGo={goSpace} onNew={() => newSpace()} onOverview={() => setOverview(true)} onDeploy={() => setDeploy(true)} onJoin={() => actions.store.toast('info', 'Ask the owner for a code. Joining asks you to Log In')} /> : null}
         {sheet && area ? <SpaceSheet key={'edit' in sheet ? sheet.edit : 'new'} ask={sheet} desk={desk} area={area} onClose={() => setSheet(null)} onGo={goSpace} onShut={(id) => void shut(id)} onReopen={(id) => void reopen(id)} /> : null}
         {deploy ? <Deploy onClose={() => setDeploy(false)} /> : null}
@@ -496,11 +501,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           overview={overview}
           onOverview={toggleOverview}
           onStart={toggleStart}
-          onApp={(app) => {
-            setStart(false);
-            if (overview) pickApp(app);
-            else if (area) setDesk((d) => pressDock(d, app, area));
-          }}
+          onApp={pressApp}
           onAgent={(id) => {
             setStart(false);
             setOverview(false);
@@ -509,16 +510,25 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           }}
         />
         <PowerAsk />
+        <VoicePill onOpen={() => open('lobstack')} />
+        <PinPad />
+        <RecipeHost />
+        <AskAbout onLobstack={() => open('lobstack')} onAside={(away) => (away ? setDesk((d) => minimizeApp(d, 'lobstack')) : open('lobstack'))} />
         {making ? <NewAgent key={making.seq} from={making} /> : null}
         <Ease />
+        <Cursors />
         <Saver actions={actions} />
         <ClipPop />
         <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
-        <SearchPanel onApp={pickApp} />
+        <SearchPanel />
+        <Switcher desk={desk} onPick={pickApp} />
+        <Keys />
+        <RightMenu />
         {about ? <About onClose={() => setAbout(false)} /> : null}
         <div className="os-layer os-old">{children}</div>
       </div>
     </div>
+    </DeskScope.Provider>
   );
 }
 
@@ -584,7 +594,6 @@ function WindowFrame({
   onGhost,
   onLift,
   onPick,
-  onSend,
   children,
 }: {
   win: Win;
@@ -600,14 +609,12 @@ function WindowFrame({
   onGhost: (snap: Snap | null) => void;
   onLift: (e: React.PointerEvent) => void;
   onPick: () => void;
-  onSend: (space: string) => void;
   children: ReactNode;
 }): JSX.Element {
   const app = deskApp(win.app);
   const frame = frameOf(win, area);
   const box = useRef<HTMLElement>(null);
   const [moving, setMoving] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
   /* The keyboard follows the window that comes forward, unless it is already inside it. */
   useEffect(() => {
@@ -678,8 +685,6 @@ function WindowFrame({
     );
   };
 
-  const act = (change: (d: Desk) => Desk) => (): void => setDesk(change);
-  const others = desk.spaces.filter((s) => s.id !== win.space);
   const does = useMemo<WindowDoes>(
     () => ({
       name: app.name,
@@ -721,11 +726,7 @@ function WindowFrame({
       onDoubleClick={(e) => {
         if (onItsBar(e.target)) setDesk((d) => toggleFill(d, win.app));
       }}
-      onContextMenu={(e) => {
-        if (!onItsBar(e.target)) return;
-        e.preventDefault();
-        setMenu({ x: e.clientX, y: e.clientY });
-      }}
+      data-window={win.app}
     >
       <div className={p('edge')} />
       <WindowScope.Provider value={does}>
@@ -733,22 +734,6 @@ function WindowFrame({
       </WindowScope.Provider>
       {win.snap === 'max' ? null : EDGES.map((edge) => <div key={edge} className={p(`rz rz-${edge}`)} aria-hidden="true" onPointerDown={onEdge(edge)} />)}
       {tile ? <button type="button" className="os-cover" onPointerDown={onLift} onClick={(e) => e.detail === 0 && onPick()} aria-label={`Go to ${app.name}`} /> : null}
-      {menu ? (
-        <Pop
-          at={menu}
-          onClose={() => setMenu(null)}
-          rows={[
-            { label: win.snap === 'max' ? 'Restore' : 'Fill the Screen', run: act((d) => toggleFill(d, win.app)) },
-            { label: 'Snap Left', run: act((d) => snapApp(d, win.app, 'left')) },
-            { label: 'Snap Right', run: act((d) => snapApp(d, win.app, 'right')) },
-            { label: 'Minimize', run: act((d) => minimizeApp(d, win.app)) },
-            ...(others.length > 0 ? [null] : []),
-            ...others.slice(0, 5).map((s) => ({ label: `Move to ${s.name}`, run: () => onSend(s.id) })),
-            null,
-            { label: 'Close Window', run: act((d) => closeApp(d, win.app)) },
-          ]}
-        />
-      ) : null}
     </section>
   );
 }
@@ -771,13 +756,13 @@ const WindowContent = memo(function WindowContent({ app, place, front, page }: {
 function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
   switch (app) {
     case 'lobstack':
-      return <LobstackApp front={front} page={page} />;
+      return <LobstackApp front={front} />;
     case 'agents':
       return <AgentsApp front={front} page={page} />;
     case 'files':
       return <FilesApp front={front} page={page} />;
     case 'work':
-      return <WorkApp front={front} page={page} />;
+      return <WorkApp front={front} />;
     case 'store':
       return <StoreApp front={front} page={page} />;
     case 'browser':
@@ -796,5 +781,7 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <SettingsApp front={front} />;
     case 'terminal':
       return <TerminalApp />;
+    case 'review':
+      return <ReviewApp front={front} />;
   }
 }

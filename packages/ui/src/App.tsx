@@ -56,6 +56,7 @@ import { LockScreen } from './desktop/shell/LockScreen.js';
 import './desktop/prototype.css';
 import './desktop/os.css';
 import { Setup } from './desktop/Setup.js';
+import { setupAgain, useSetupAgain } from './desktop/setupAgain.js';
 import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
 import { WorkApp } from './desktop/os/WorkApp.js';
 import { useLayout } from './desktop/useDesktop.js';
@@ -391,6 +392,7 @@ function Unlocked(): JSX.Element {
   const [navOpen, setNavOpen] = useState(false);
   const layout = useLayout();
   const desktop = layout === 'windows';
+  const again = useSetupAgain() && desktop;
 
   // Global keys. Escape is handled by whichever layer is open, outermost last.
   // Everything but ⌘K and Escape is in lib/shortcuts.ts, which also decides
@@ -591,9 +593,10 @@ function Unlocked(): JSX.Element {
    * six jobs, and the way to a whole team. Before the Log In gate too -- it is about
    * what the app is, and asks for nothing.
    */
-  if (state.welcomeDue && state.bots.length === 0) {
+  if (again || (state.welcomeDue && state.bots.length === 0)) {
     const first = {
       onDone: () => {
+        setupAgain(false);
         actions.finishWelcome();
         actions.setView({ kind: 'home' });
       },
@@ -637,7 +640,7 @@ function Unlocked(): JSX.Element {
   );
   const listeners = (
     <>
-      <HelpRequests />
+      <HelpRequests watch={!desktop} />
       <LoginRequestsListener />
       <SecureRequestsListener />
     </>

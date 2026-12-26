@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { easePrefs } from './prefs.js';
 
 /**
  * How LobstackOS tells you things. Nothing covers a window:
@@ -166,7 +167,8 @@ export function tell(message: string, o: TellOpts = {}): void {
   if (text === last.text && Date.now() - last.when < 1500) return;
   last = { text, when: Date.now() };
   const near = pressed !== null && Date.now() - pressed.when < 1500 && (pressed.at.width > 0 || pressed.at.height > 0);
-  const where = whereTo(text, o, near, prefs.small);
+  /* Fewer interruptions (Accessibility): only problems, and what a press can fix. */
+  const where = whereTo(text, o, near, prefs.small && !easePrefs.get().calm);
   if (where === 'mute') return;
   if (where === 'tip') {
     const fix = o.warn === true || FIX.test(text);
