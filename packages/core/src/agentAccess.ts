@@ -60,6 +60,7 @@ const TOOL_PLACE: Record<string, readonly [AccessPlace, 'look' | 'change']> = {
   save_calendar_event: ['calendar', 'change'],
   read_local_file: ['files', 'look'],
   list_local_folder: ['files', 'look'],
+  save_local_file: ['files', 'change'],
   shell: ['code', 'change'],
 };
 
@@ -87,7 +88,7 @@ export function accessPlaceOf(ask: AccessAsk, inRepo: boolean): readonly [Access
   if (ask.kind === 'payment') return ['money', 'change'];
   if (server === 'browser' || ask.kind === 'url' || ask.kind === 'login') return ['web', ask.readOnly || ask.kind === 'url' ? 'look' : 'change'];
   if (ask.kind === 'shell') return ['code', 'change'];
-  if (ask.kind === 'files') return ['files', 'look'];
+  if (ask.kind === 'files') return ['files', ask.target.startsWith('save:') ? 'change' : 'look'];
   if (ask.kind === 'read') return [inRepo ? 'code' : 'files', 'look'];
   if (ask.kind === 'write') return [inRepo ? 'code' : 'files', 'change'];
   const own = TOOL_PLACE[ask.target.replace(/^(harness|local)[./]/, '')];

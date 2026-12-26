@@ -27,8 +27,8 @@ import {
   type MethodResults,
 } from '@harness/core';
 import type { RpcDeps } from './rpc.js';
-import { FileFinder } from './findFiles.js';
 import { versionsIn } from './fileVersions.js';
+import { FileFinder } from './findFiles.js';
 import { moveAnywhere, Trash, within } from './trash.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
@@ -268,8 +268,8 @@ export const filesHandlers: { [M in Methods]: Handler<M> } = {
   },
   'files.newFolder': async (p, deps) => {
     owner(deps);
-    finder?.it.changed();
     changeable(whole(p.path));
+    finder?.it.changed();
     const made = join(whole(p.path), plainName(p.name));
     await free(made);
     await mkdir(made).catch(plainly);

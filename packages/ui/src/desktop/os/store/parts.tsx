@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { BotSigil } from '../../../components/Sigil.js';
 import { LobstackMark } from '../../../components/LobstackMark.js';
 import { AppTile } from '../../AppTile.js';
 import { BrandTile } from '../../Brand.js';
-import { G, p } from '../../p.js';
+import { AppIcon, G, p } from '../../p.js';
 import { Btn } from '../../parts.js';
 import type { Wall } from '../../wall.js';
 import { WallThumb } from '../../Wall.js';
@@ -18,6 +18,8 @@ export function Face({ mark, size, name }: { mark: Mark; size: number; name: str
       return <AppTile kind={mark.kind} size={size} />;
     case 'brand':
       return <BrandTile k={mark.id} size={size} />;
+    case 'icon':
+      return <AppIcon src={mark.src} size={size} />;
     case 'face':
       return (
         <span className={p('st-av')} style={{ borderRadius: box.borderRadius }}>
@@ -163,16 +165,29 @@ export const Blk = ({ id, title, note, end, children }: { id?: string; title: st
 
 /** The Store's own question, over its window. */
 export function Ask({ label, onClose, foot, children }: { label: string; onClose: () => void; foot: ReactNode; children: ReactNode }): JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  /* The keyboard comes in, Escape leaves, and it goes back to where it was. */
+  useEffect(() => {
+    const el = box.current!;
+    const before = document.activeElement as HTMLElement | null;
+    (el.querySelector<HTMLElement>('input:not([type=radio])') ?? [...el.querySelectorAll<HTMLElement>('button:not(:disabled)')].at(-1) ?? el).focus({ preventScroll: true });
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || document.querySelector('#pin, #dd, #tbmenu')) return;
+      e.stopPropagation();
+      close.current();
+    };
+    globalThis.addEventListener('keydown', esc, true);
+    return () => {
+      globalThis.removeEventListener('keydown', esc, true);
+      if (before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, []);
   return (
-    <div
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.stopPropagation();
-        onClose();
-      }}
-    >
+    <div>
       <div className={p('st-scrim')} onClick={onClose} />
-      <div className={`${p('st-sheet')} os-stsheet`} role="dialog" aria-modal="true" aria-label={label}>
+      <div ref={box} tabIndex={-1} className={`${p('st-sheet')} os-stsheet`} role="dialog" aria-modal="true" aria-label={label}>
         {children}
         <div className={p('row g8')}>
           <span className={p('grow')} />

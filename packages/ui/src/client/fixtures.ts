@@ -77,7 +77,7 @@ import type {
 } from '@harness/core';
 import {
   irreversibleFor,
-  type AccessLevel,
+  type FileLevel,
   folderToAllow,
   botTemplate,
   templateAvatar,
@@ -4271,7 +4271,7 @@ export class FixtureTransport implements Transport {
         case 'folders.list':
           return fixtureFolderGrants.filter((g) => (!p['botId'] || g.botId === p['botId']) && (p['blocks'] || g.level !== 'none'));
         case 'folders.set': {
-          const got = setDemoAccess(String(p['botId']), String(p['path']), p['level'] as AccessLevel);
+          const got = setDemoAccess(String(p['botId']), String(p['path']), p['level'] as FileLevel);
           this.#emit('folders.updated', { botId: String(p['botId']) });
           return got;
         }
