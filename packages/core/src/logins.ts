@@ -29,6 +29,8 @@ export interface SavedLogin {
   allowUnattended: boolean;
   /** Agents the person said "Always for this agent" to. */
   agents: Id[];
+  /** Agents may not log in here at all, or ask to. */
+  never?: boolean;
   createdAt: string;
   updatedAt: string;
   /** The last time an agent signed in with it. Null until one has. */
@@ -43,6 +45,7 @@ export interface LoginInput {
   password?: string;
   includeSubdomains?: boolean;
   allowUnattended?: boolean;
+  never?: boolean;
   /** On an edit: the agents to keep. Can only remove; an agent is added by approving a sign-in. */
   agents?: Id[];
 }
@@ -64,7 +67,7 @@ export interface LoginRequest {
 /** How a request ended. `saved` carries the login, never its password. */
 export type LoginRequestOutcome =
   | { outcome: 'saved'; login: Pick<SavedLogin, 'id' | 'site' | 'username'> }
-  | { outcome: 'skipped' | 'expired' | 'cancelled' };
+  | { outcome: 'skipped' | 'logged_in' | 'expired' | 'cancelled' };
 
 /** The shortest password the vault keeps. Shorter would be masked out of every word a tool says. */
 export const MIN_LOGIN_PASSWORD = 4;

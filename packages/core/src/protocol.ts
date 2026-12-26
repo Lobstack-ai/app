@@ -101,7 +101,7 @@ import type {
   AstacChecked, AstacInstall, AstacTested, AstacTried,
   CodeBranch, CodeCommit, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeText,
 } from './workspaceCode.js';
-import type { WebFrame, WebInput, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
+import type { AgentDownload, AgentPage, WebApp, WebBox, WebFrame, WebIn, WebInput, WebPermit, WebPermitted, WebProfile, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -1050,20 +1050,29 @@ export interface MethodParams {
   'login.list': Record<string, never>;
   /** New (no id) or an edit. No password on an edit keeps the saved one; a new password is encrypted afresh. */
   'login.save': LoginInput;
-  /** Gone from the list and from the vault. */
-  'login.remove': { id: Id };
+  /** Gone from the list and from the vault. `keep` puts it in Recently Deleted for thirty days instead. */
+  'login.remove': { id: Id; keep?: boolean };
+  /** Recently Deleted, newest first. */
+  'login.deleted': Record<string, never>;
+  'login.restore': { id: Id };
+  /** Which saved passwords are easy to guess, and which are used on more than one site. Ids only. */
+  'login.check': Record<string, never>;
   /**
    * The saved password, for the person's own Settings (Reveal, Copy). The one
    * method that returns a secret: never logged, never broadcast, and the
    * window asks for it only while it has focus and the person pressed Reveal.
    */
-  'login.reveal': { id: Id };
+  'login.reveal': { id: Id; /** Asked for when the lock screen has a PIN. */ pin?: string };
   /** Agents' requests for a login (the secure form in the conversation) still waiting. */
   'login.requests': Record<string, never>;
   /** The secure form, filled. The password goes from here to the vault and nowhere else. */
   'login.submit': { requestId: Id; site: string; username: string; password: string; includeSubdomains?: boolean; allowUnattended?: boolean };
   /** The person would rather not save a login: the agent is told and carries on without. */
-  'login.skip': { requestId: Id };
+  'login.skip': { requestId: Id; /** They logged in on the page themselves instead. */ done?: boolean };
+  /** The box of a log-in form the person is in, in an agent's browser they have taken over. */
+  'browser.field': { botId: Id };
+  /** Type one of the person's saved logins there. */
+  'browser.fill': { botId: Id; loginId: Id; pin?: string };
   /**
    * API keys, cards and bank accounts (core credentials.ts). Each answers for
    * the caller's own only. None of these answers carries a value, a full card
@@ -1565,34 +1574,47 @@ export interface MethodParams {
    * `rev` or a newer picture than `frame`, or empty after twenty seconds.
    * `pictures: false` while the window is not on the screen.
    */
-  'web.next': { rev?: number; frame?: number; pictures?: boolean };
+  'web.next': WebIn & { rev?: number; frame?: number; pictures?: boolean };
   /** How big the page area is, in the window's pixels, and the screen's scale. */
-  'web.view': WebView;
-  'web.open': { url?: string; behind?: boolean };
-  'web.tab': { id: string; do: 'pick' | 'close' | 'move'; to?: number };
-  'web.reopen': Record<string, never>;
+  'web.view': WebIn & WebView;
+  'web.open': WebIn & { url?: string; behind?: boolean };
+  'web.tab': WebIn & { id: string; do: 'pick' | 'close' | 'move'; to?: number };
+  'web.reopen': WebIn;
   /** An address, or words to search for. */
-  'web.go': { id: string; to: string };
-  'web.step': { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
-  'web.zoom': { id: string; zoom: number };
-  'web.input': { id: string; event: WebInput };
+  'web.go': WebIn & { id: string; to: string };
+  'web.step': WebIn & { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
+  'web.zoom': WebIn & { id: string; zoom: number };
+  'web.input': WebIn & { id: string; event: WebInput };
   /** A right-click: the page gets it, and this says what is there. */
-  'web.point': { id: string; x: number; y: number };
-  'web.copy': { id: string; cut?: boolean };
+  'web.point': WebIn & { id: string; x: number; y: number };
+  'web.copy': WebIn & { id: string; cut?: boolean };
   /** `step` 1 for the next match, -1 for the one before, 0 to look again. No text ends it. */
-  'web.find': { id: string; text: string; step?: 1 | -1 | 0 };
-  'web.answer': { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
-  'web.save': { id: string; url?: string; as?: 'pdf' };
-  'web.download': { do: 'cancel' | 'forget'; id?: string };
-  'web.mark': { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
-  'web.history': { q?: string; limit?: number };
-  'web.forget': { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
-  'web.set': { search?: WebSearchEngine; showMarks?: boolean };
+  'web.find': WebIn & { id: string; text: string; step?: 1 | -1 | 0 };
+  'web.answer': WebIn & { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
+  'web.save': WebIn & { id: string; url?: string; as?: 'pdf' };
+  'web.download': WebIn & { do: 'cancel' | 'forget'; id?: string };
+  'web.mark': WebIn & { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
+  'web.history': WebIn & { q?: string; limit?: number };
+  'web.forget': WebIn & { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
+  'web.set': WebIn & { search?: WebSearchEngine; showMarks?: boolean; /** Another set of tabs, history and log-ins of the person's own. */ profile?: WebProfile };
   /** A window a page tried to open: open it after all, or leave it closed. */
-  'web.held': { open: boolean };
-  'web.retry': Record<string, never>;
+  'web.held': WebIn & { open: boolean };
+  'web.retry': WebIn;
   /** Which agents have a browser open right now. */
   'web.agents': Record<string, never>;
+  /** Let an agent keep the file its page wants to download, or not. */
+  'web.agentDownload': { id: string; ok: boolean };
+  /** Say what the site in a tab may do. */
+  'web.permit': WebIn & { id: string; what: WebPermit; to: WebPermitted };
+  /** The person's saved logins that belong to the page in front. */
+  'web.logins': WebIn & { id: string };
+  /** Type a saved login into the page's own form. The person sends it themselves. Asks for the PIN when there is one. */
+  'web.fill': WebIn & { id: string; loginId: Id; pin?: string };
+  /** The login they just used: save it, or never ask for this site again. */
+  'web.keep': WebIn & { id: string; do: 'save' | 'never' | 'close' };
+  /** Sites with a window of their own. */
+  'web.apps': Record<string, never>;
+  'web.app': { do: 'add' | 'remove'; id?: string; name?: string; url?: string; icon?: string | null };
 
   /* Lobstack Code's editing (server/src/codeService.ts). Owner only. Every path is inside the project. */
   'code.open': CodePlace;
@@ -2295,10 +2317,15 @@ export interface MethodResults {
   'login.list': SavedLogin[];
   'login.save': SavedLogin;
   'login.remove': { ok: boolean };
+  'login.deleted': Array<SavedLogin & { deletedAt: string }>;
+  'login.restore': SavedLogin;
+  'login.check': { weak: Id[]; reused: Id[] };
   'login.reveal': { password: string };
   'login.requests': LoginRequest[];
   'login.submit': { login: SavedLogin };
   'login.skip': { ok: boolean };
+  'browser.field': { kind: 'username' | 'password'; box: WebBox; logins: SavedLogin[] } | { kind: null; /** The page still has a password box on it. */ asking: boolean };
+  'browser.fill': { ok: boolean; text: string };
   'secret.list': SavedSecret[];
   'secret.save': SavedSecret;
   'secret.remove': { ok: boolean };
@@ -2574,7 +2601,14 @@ export interface MethodResults {
   'web.set': { ok: true };
   'web.held': { ok: true };
   'web.retry': { ok: true };
-  'web.agents': { open: Id[] };
+  'web.agents': { open: Id[]; pages: AgentPage[]; downloads: AgentDownload[] };
+  'web.agentDownload': { ok: boolean };
+  'web.permit': { ok: true };
+  'web.logins': { logins: SavedLogin[] };
+  'web.fill': { ok: true };
+  'web.keep': { ok: true };
+  'web.apps': { apps: WebApp[] };
+  'web.app': { apps: WebApp[] };
   'code.open': CodeRoot;
   'code.list': { entries: CodeEntry[]; truncated: boolean };
   'code.files': { files: string[]; truncated: boolean };
@@ -3326,6 +3360,8 @@ export interface EventPayloads {
   'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'continued' | 'declined' | 'expired' | 'cancelled' };
   /** The human checks waiting in Needs You, whole, whenever one is added or dismissed. */
   'browser.checkNotes': { notes: HumanCheckNote[] };
+  /** Files agents' pages want to download, waiting for a yes. */
+  'browser.downloads': { downloads: AgentDownload[] };
   /** The agents' requests for a login, whole, whenever one is made or ends. */
   'login.requests': { requests: LoginRequest[] };
   /**

@@ -1,7 +1,8 @@
 import { personTimeZone, usePersonZoneFile } from './routines.js';
 import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, parsePack, serialisePack, type AgentRuntime, type Connector, type Pack } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
-import { WebBrowser } from './webBrowser.js';
+import { WebBrowsers } from './webBrowsers.js';
+import { AgentDownloads } from './agentDownloads.js';
 import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
@@ -609,18 +610,30 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
 
   /* The person's own browser: one for the daemon, whichever workspace is on screen. Chromium starts when they first open a page. */
-  const webBrowser = new WebBrowser({ dir: join(config.dataDir, 'web') });
+  const webBrowser = new WebBrowsers({ dataDir: config.dataDir, logins: () => logins });
 
   /*
    * Human checks (humanCheck.ts): a bot's browser that meets "prove you are
    * a person" asks through this socket, and the card goes up on the browser's
    * help desk -- or, for a run nobody is watching, a note goes in Needs You.
    */
+  const agentDownloads = new AgentDownloads(
+    { emit: (event, data) => workspaces.active().bus.emit(event, data) },
+    {
+      folder: () => webBrowser.of().downloadsDir,
+      brought: (d) => webBrowser.brought(d),
+      about: (botId, threadId) => {
+        const { store } = workspaces.active();
+        const b = store.bots.get(botId);
+        return b ? { name: b.name, job: (threadId ? store.threads.get(threadId)?.title : '') ?? '' } : null;
+      },
+    },
+  );
   const humanChecks = new HumanCheckDesk(
     { emit: (event, data) => workspaces.active().bus.emit(event, data) },
     liveBrowser.help,
     (botId, threadId) => workspaces.active().orchestrator.checkRunFor(botId, threadId),
-    { token: liveToken(), isBot: (id) => Boolean(workspaces.active().store.bots.get(id)) },
+    { token: liveToken(), isBot: (id) => Boolean(workspaces.active().store.bots.get(id)), downloads: agentDownloads },
   );
   await humanChecks.start().catch((err: unknown) => log().warn('browser', 'human checks unavailable: the socket did not open', { err }));
 
@@ -1009,6 +1022,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     liveBrowser,
     webBrowser,
+    agentDownloads,
     logins,
     credentials,
     humanChecks,

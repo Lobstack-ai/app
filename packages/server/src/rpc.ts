@@ -180,7 +180,8 @@ import { mailHandlers } from './rpcMail.js';
 import { calendarHandlers, notesHandlers } from './rpcCalendar.js';
 import { codeHandlers } from './rpcCode.js';
 import { webHandlers } from './rpcWeb.js';
-import type { WebBrowser } from './webBrowser.js';
+import type { WebBrowsers } from './webBrowsers.js';
+import type { AgentDownloads } from './agentDownloads.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -293,7 +294,9 @@ export interface RpcDeps {
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
   /** The person's own browser (webBrowser.ts). Absent on a daemon without it. */
-  webBrowser?: WebBrowser;
+  webBrowser?: WebBrowsers;
+  /** Files agents want to download, waiting for the person (agentDownloads.ts). */
+  agentDownloads?: AgentDownloads;
   /** Saved logins (logins.ts). Absent on a daemon without them. */
   logins?: LoginVault;
   /** Saved keys, cards and bank accounts (credentials.ts). Absent on a daemon without them. */
