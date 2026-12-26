@@ -22,9 +22,29 @@ export interface FolderGrant {
   createdAt: string;
   /** Reads that went ahead because of it (migration 62). */
   uses?: number;
+  /** What it allows. Absent is `read`. */
+  level?: AccessLevel;
 }
 
-export type LocalFileTargetKind = 'file' | 'folder';
+/**
+ * What an agent may do with a file or a folder without asking (Files, "Agents
+ * who can see it"). `none` is only kept under a wider yes: a file in a folder
+ * the agent may read, which it still asks about.
+ */
+export type AccessLevel = 'none' | 'read' | 'save';
+
+/**
+ * What the nearest yes or no says about a path: its own, or the closest
+ * folder's over it. The service decides by this, and the screen shows it.
+ */
+export function accessAt(grants: readonly FolderGrant[], path: string): { level: AccessLevel; from: FolderGrant | null } {
+  let from: FolderGrant | null = null;
+  for (const g of grants) if (isInsideFolder(path, g.path) && (!from || segments(g.path).length > segments(from.path).length)) from = g;
+  return { level: from ? (from.level ?? 'read') : 'none', from };
+}
+
+/** `save`: writing a file at that path (save_local_file). */
+export type LocalFileTargetKind = 'file' | 'folder' | 'save';
 
 /**
  * What an approval for a local read is keyed on: `file:<absolute path>` or
@@ -35,7 +55,7 @@ export function localFileTarget(kind: LocalFileTargetKind, path: string): string
 }
 
 export function parseLocalFileTarget(target: string): { kind: LocalFileTargetKind; path: string } | null {
-  const m = /^(file|folder):(.+)$/s.exec(target);
+  const m = /^(file|folder|save):(.+)$/s.exec(target);
   return m ? { kind: m[1] as LocalFileTargetKind, path: m[2]! } : null;
 }
 
@@ -60,11 +80,13 @@ export function parentFolder(path: string): string {
 
 /**
  * The folder "Allow this folder for <agent>" covers: a file's own folder, or
- * the folder that was looked in. Null for a `.env` file, which asks every time.
+ * the folder that was looked in. Null for a `.env` file, which asks every time,
+ * and for a save: letting an agent save without asking is done in Files, where
+ * what it covers is on the screen.
  */
 export function folderToAllow(target: string): string | null {
   const t = parseLocalFileTarget(target);
-  if (!t) return null;
+  if (!t || t.kind === 'save') return null;
   if (t.kind === 'file' && isEnvFileName(baseName(t.path))) return null;
   return t.kind === 'file' ? parentFolder(t.path) : t.path;
 }

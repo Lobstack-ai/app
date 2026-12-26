@@ -168,6 +168,7 @@ import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
+import { fileWorkHandlers } from './rpcFileWork.js';
 import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
@@ -749,6 +750,7 @@ export const handlers: HandlerMap = {
   ...terminalHandlers,
   /* The person's own files, owner only. See rpcFiles.ts. */
   ...filesHandlers,
+  ...fileWorkHandlers,
   /* Wi-Fi, sound, power and the lock screen, owner only. See rpcComputer.ts. */
   ...computerHandlers,
   /* The person's own wallet, owner only. See rpcMoney.ts. */

@@ -68,6 +68,7 @@ import { PaymentService, type Payees } from '../payments/service.js';
 import type { AgentRuntime } from '@harness/core';
 import { WorkspaceRegistry, type WorkspaceProblem } from './registry.js';
 import { WorkspaceLifetime } from './lifetime.js';
+import { versionsIn } from '../fileVersions.js';
 import { closeBrowserSignIns } from '../connectors/signIn.js';
 
 /** One live workspace and everything that belongs to it. */
@@ -560,7 +561,7 @@ export class WorkspaceManager {
         return scheduler.run(routineId, { unattended: false, startedBy });
       },
       workDir: this.opts.workDir,
-      ...(this.opts.dataDir ? { protectedDirs: [this.opts.dataDir] } : {}),
+      ...(this.opts.dataDir ? { protectedDirs: [this.opts.dataDir], fileVersions: versionsIn(this.opts.dataDir) } : {}),
       repos,
       vault: this.opts.vault,
       // Beside this workspace's database, so a switch takes the attachments

@@ -2271,6 +2271,18 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE bot ADD COLUMN paused INTEGER NOT NULL DEFAULT 0');
     },
   },
+  {
+    version: 66,
+    name: 'folder_grant_level',
+    /*
+     * Files, "Agents who can see it": read, read and save, or a file kept out
+     * of a folder an agent may otherwise read (core localFiles.ts
+     * `AccessLevel`). Every row there was is a read, which is what it was.
+     */
+    up: (db) => {
+      db.exec("ALTER TABLE folder_grant ADD COLUMN level TEXT NOT NULL DEFAULT 'read' CHECK (level IN ('none', 'read', 'save'))");
+    },
+  },
 ];
 
 /**

@@ -12,7 +12,7 @@ type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) =>
 type Methods = 'folders.list' | 'folders.revoke';
 
 export const folderHandlers: { [M in Methods]: Handler<M> } = {
-  'folders.list': (p, deps) => deps.store.folderGrants.list(p.botId),
+  'folders.list': (p, deps) => deps.store.folderGrants.list(p.botId, p.blocks === true),
 
   'folders.revoke': (p, deps) => {
     const g = deps.store.folderGrants.revoke(p.id);
