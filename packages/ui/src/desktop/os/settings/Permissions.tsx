@@ -104,7 +104,7 @@ function Standing({ bots }: { bots: readonly Bot[] }): JSX.Element {
             <span className={p('row g12')}>
               <BotSigil id={g.botId} name={nameOf(g.botId)} size={28} />
               <span className={p('two')}>
-                <span>{standingWhat(g)}</span>
+                <span>{standingWhat(g).replaceAll('`', '')}</span>
                 <small>{standingSub(nameOf(g.botId), g)}</small>
               </span>
             </span>

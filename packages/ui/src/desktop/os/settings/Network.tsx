@@ -231,7 +231,7 @@ export function Network(): JSX.Element {
                 />
               </Scard>
               {details ? (
-                <Scard className="sdet">
+                <Scard className={p('sdet')}>
                   <div className={p('row')}>
                     <b className={p('grow')}>{mine.ssid}</b>
                     <Btn kind="ghost icon" aria-label="Close details" onClick={() => setDetails(false)}>
@@ -253,8 +253,11 @@ export function Network(): JSX.Element {
                         {name}
                       </Srow>
                     ))}
-                  <Srow note="A different hardware address on each network, and whether big downloads wait" end={<Btn kind="ghost" onClick={system('wifi')}>Open Settings</Btn>}>
-                    Private address and metered connection
+                  <Srow note="A different hardware address on each network" end={<Btn kind="ghost" onClick={system('wifi')}>Open Settings</Btn>}>
+                    Private address
+                  </Srow>
+                  <Srow note="Big downloads wait on one that costs money to use" end={<Btn kind="ghost" onClick={system('wifi')}>Open Settings</Btn>}>
+                    Metered connection
                   </Srow>
                   <div className={p('row g8')} style={{ paddingTop: 12 }}>
                     {forgetting ? (

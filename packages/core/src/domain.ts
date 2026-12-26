@@ -804,6 +804,8 @@ export interface RelayStep {
   messageId: Id | null;
   /** Why it did not finish, when it did not. */
   error?: string | null;
+  /** The person wants to say yes before this one starts. */
+  ask?: boolean;
 }
 
 export type RelayState =
@@ -825,6 +827,10 @@ export interface Relay {
   effort?: Effort | null;
   /** What the model is told instead of the raw message (a slash command, a create), if anything. */
   ask?: string | null;
+  /** Held on purpose: the next step waits for the person's yes, or they paused it. */
+  hold?: 'yes' | 'paused' | null;
+  /** When it finished or was stopped. */
+  endedAt?: IsoDate | null;
 }
 
 /* ------------------------------------------------------------------ */

@@ -19,7 +19,7 @@
 
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { astacProgram, astacRuntime, type Bot, type Connector, type Id, type LocalToolSpec, type Trigger } from '@harness/core';
+import { astacProgram, astacRuntime, ErrorCodes, ProtocolError, type Bot, type Connector, type Id, type LocalToolSpec, type Trigger } from '@harness/core';
 import { astac } from '@harness/runtime';
 import type { Store } from '@harness/store';
 import type { EventBus } from './bus.js';
@@ -224,6 +224,31 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
       },
     },
   ];
+}
+
+/**
+ * Installing from the editor, by the person themselves: the same checks and
+ * the same steps as when an agent asks, with nobody in between.
+ */
+export function installerFor(ctx: Omit<AstacToolContext, 'bot'>): {
+  look: (text: string) => { agent: astac.AgentPowers & { builds: string[] }; more: string[]; fresh: boolean };
+  card: (text: string) => Promise<string>;
+  install: (text: string, card: string) => Promise<Bot | null>;
+} {
+  const tool = buildAstacTools({ ...ctx, bot: { name: 'You', connectorIds: [] as Id[] } as Bot }).find((t) => t.name === astac.INSTALL_TOOL)!;
+  const args = (program: string): unknown => ({ program, why: '' });
+  return {
+    look: (text) => {
+      const r = astac.install({ source: text, files: astac.loadState(ctx.dir), by: 'You', why: '', day: astac.dayAndTime(ctx.now?.() ?? new Date(), personTimeZone())[0] });
+      if (!r.ok) throw new ProtocolError(ErrorCodes.CONFLICT, astac.problemText(r.problems));
+      return { agent: { ...r.agent, builds: (r.agent as { builds?: string[] }).builds ?? [] }, more: r.more, fresh: r.new };
+    },
+    card: async (text) => String(await tool.detailFor!(args(text))),
+    install: async (text, card) => {
+      const done = (await tool.handler(args(text), { detail: card })) as { installed: string };
+      return ctx.store.bots.list().find((b) => !b.archived && astacProgram(b.runtime) === done.installed) ?? null;
+    },
+  };
 }
 
 function installAgent(ctx: AstacToolContext, asked: Asked, r: Considered): Record<string, unknown> {

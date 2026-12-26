@@ -50,6 +50,8 @@ import { Dialog } from '../../dialog.js';
 import { G, p } from '../../p.js';
 import { Btn, Link, Pick, Toggle } from '../../parts.js';
 
+const isNo = (d: ApprovalRuleDecision): boolean => d === 'deny';
+
 /** What an agent's page opens: the parts of an agent that take more than a row. */
 
 export type SheetName = 'edit' | 'rules' | 'learned' | 'skills' | 'repo' | 'shares' | 'keys' | 'outside';
@@ -98,12 +100,13 @@ export function Looks({ value, onChange }: { value: string | null; onChange: (v:
   const file = useRef<HTMLInputElement>(null);
   const own = value?.startsWith('data:') === true;
   const now = readAvatar(value);
+  const stock = now.kind === 'stock' ? now.id : null;
   return (
     <div className={p('na-look')}>
       <div className={p('na-cols')}>
         {SWATCHES.map((a) => {
           const look = LOOKS[a.id];
-          return <button key={a.id} type="button" className={p('na-col', now.kind === 'stock' && now.id === a.id && 'on')} style={{ background: `linear-gradient(180deg, ${look.from}, ${look.to})` }} aria-label={look.name} title={look.name} onClick={() => onChange(`stock:${a.id}`)} />;
+          return <button key={a.id} type="button" className={p('na-col', stock === a.id && 'on')} style={{ background: `linear-gradient(180deg, ${look.from}, ${look.to})` }} aria-label={look.name} title={look.name} onClick={() => onChange(`stock:${a.id}`)} />;
         })}
       </div>
       <Link onClick={() => file.current?.click()}>{own ? 'Change Picture' : 'Upload a Picture'}</Link>
@@ -252,7 +255,7 @@ export function RulesSheet({ bot, onClose }: Of): JSX.Element {
             <RuleForm key={r.id} rule={r} servers={servers} onClose={() => setMaking(null)} onSave={(x) => (put(putRule(rules, x)), setMaking(null))} />
           ) : (
             <Row key={r.id} icon={<span className={p('wl-n')}>{i + 1}</span>} name={ruleSubject(r, label)} note={allowLimit(r, r.server ? servers.find((s) => s.server === r.server) : undefined) ?? (r.source === 'app' ? 'From Apps on its page' : undefined)}>
-              <small className={p(r.decision === 'deny' ? 'amb' : 'muted')}>{APPROVAL_RULE_DECISION_LABELS[r.decision]}</small>
+              <small className={p(isNo(r.decision) ? 'amb' : 'muted')}>{APPROVAL_RULE_DECISION_LABELS[r.decision]}</small>
               <Btn kind="ghost icon" aria-label={`Move rule ${i + 1} up`} disabled={i === 0} onClick={() => put(moveRule(rules, i, -1))}>
                 <G d="M6 15l6-6 6 6" s={14} />
               </Btn>

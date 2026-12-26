@@ -17,5 +17,8 @@ export function WallThumb({ wall }: { wall?: Wall }): JSX.Element {
   const light = useAppearance().effective === 'light';
   const id = wall ?? now;
   if (id === 'own') return <span className={p('wthumb')} style={{ background: `center / cover url("${own ?? ''}")` }} />;
-  return <span className={p('wthumb', `wt-${id}`)}>{id === 'graphite' ? null : <img src={`/desktop/${id === 'dusk' ? 'dusk' : 'drift'}-${light ? 'light' : 'dark'}.${id === 'dusk' ? 'svg' : 'webp'}`} alt="" draggable={false} />}</span>;
+  return <span className={p('wthumb', `wt-${id}`)}>{wallPicture(id, light)}</span>;
 }
+/** What is drawn in one, by the color its box has. */
+export const wallPicture = (id: string, light: boolean): JSX.Element | null =>
+  id === 'graphite' ? null : <img src={`/desktop/${id === 'dusk' ? 'dusk' : 'drift'}-${light ? 'light' : 'dark'}.${id === 'dusk' ? 'svg' : 'webp'}`} alt="" draggable={false} />;

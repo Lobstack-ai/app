@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileEntry } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
+import { fillComposer } from '../../lib/composerFill.js';
 import { pickFolder } from '../../lib/platform.js';
+import { activeBotId } from '../../state/store.js';
 import { agentFor } from '../ask.js';
 import { gridOf, moveIcons, placesFor, spotOf, type Cell } from '../deskGrid.js';
 import { filesAt, filesChanged, useFilesChanged } from '../filesAt.js';
 import { iconId, useItems, usePlacing } from '../items.js';
 import { iconMenu, rowsOf } from '../menus.js';
 import { openFile } from '../openFile.js';
+import { useHere } from '../spaces.js';
 import type { ItemKey } from '../placed.js';
 import { putInTrash, useTrash } from '../trash.js';
 import { AppIcon, p } from '../p.js';
 import { deskCells, deskPrefs } from '../prefs.js';
+import { factsNow } from '../windowAsk.js';
+import { addOwn, nameOf } from './addFiles.js';
 import { useCarry } from './carry.js';
 import { command } from './command.js';
 import { rightMenu, whereAsked } from './Right.js';
-import { giveTo, useItemMenu } from './useItemMenu.js';
+import { askAbout, giveTo, useItemMenu } from './useItemMenu.js';
 
 /**
  * On the wallpaper: this computer, Home and Trash, the apps and agents kept
@@ -57,6 +62,8 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
   const box = useRef<HTMLDivElement>(null);
   const changed = useFilesChanged();
   const trash = useTrash();
+  /* A workspace with a folder has that on its desktop. */
+  const { folder: own } = useHere();
   const look = deskPrefs.use();
   const { cells } = deskCells.use();
   const grid = gridOf(look.size, screen);
@@ -70,14 +77,14 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
       const { places } = await actions.transport.request('files.places', {});
       setHome(places.find((x) => x.id === 'home')?.path ?? null);
       setRoot(places.find((x) => x.id === 'computer')?.path ?? null);
-      const path = places.find((x) => x.id === 'desktop')?.path;
+      const path = own ?? places.find((x) => x.id === 'desktop')?.path;
       if (!path) return;
       const got = await actions.transport.request('files.list', { path });
       setDesktop({ path, entries: got.entries.filter((e) => !e.hidden).slice(0, 200) });
     } catch {
       // A shared computer's files aren't ours to show; the apps are enough.
     }
-  }, [actions]);
+  }, [actions, own]);
   useEffect(() => {
     void load();
     // A file saved to the Desktop by anything shows soon after, and at once when the person comes back to look.
@@ -144,6 +151,21 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
           .finally(filesChanged),
     });
   };
+  /** Dropped on a window: into the folder Files shows, or for the agent whose conversation is open. Elsewhere nothing moves. */
+  const toWindow = async (list: readonly Icon[], win: HTMLElement): Promise<void> => {
+    const paths = list.flatMap((x) => (x.entry ? [x.entry.path] : []));
+    if (paths.length === 0) return;
+    if (win.dataset['window'] === 'files') {
+      const to = factsNow('files')?.folder;
+      if (to && to !== desktop?.path) await moveInto(list, to, nameOf(to));
+      return;
+    }
+    const bot = win.dataset['window'] === 'lobstack' ? state.bots.find((b) => b.id === activeBotId(state)) : undefined;
+    if (!bot) return;
+    const had = win.querySelector<HTMLTextAreaElement>('.composer textarea, textarea')?.value.trim();
+    fillComposer(`${had ? `${had}\n` : ''}${askAbout(paths)}`);
+    actions.store.toast('info', `${list.length === 1 ? list[0]!.name : `${paths.length} files`} ready to send to ${bot.name}`);
+  };
   const newFolder = async (point?: { x: number; y: number }): Promise<void> => {
     if (!desktop) return actions.store.toast('warn', 'There’s no Desktop folder here to put it in');
     const names = new Set(desktop.entries.map((e) => e.name.toLowerCase()));
@@ -208,6 +230,7 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
     const moving = new Set(picked.has(icon.id) && !add ? picked : add ? [...picked, icon.id] : [icon.id]);
     const from = { x: e.clientX, y: e.clientY };
     let step: { dx: number; dy: number; over: string | null } | null = null;
+    let onWindow: HTMLElement | null = null;
     const hold = setTimeout(() => setHeld(icon.id), 450);
     /** The folder or the Trash under the pointer, when it isn't one of the things being moved. */
     const under = (x: number, y: number): string | null => {
@@ -240,10 +263,15 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
       const over = icons.find((x) => x.id === step!.over);
       if (over?.id === 'trash') return void throwAway(list);
       if (over && list.some((x) => x.entry)) return void moveInto(list, over.id === 'home' ? home! : over.entry!.path, over.name);
+      if (onWindow) return void toWindow(list, onWindow);
       deskPrefs.set({ inOrder: false });
       deskCells.set({ cells: moveIcons(grid, spotNow(), moving, [Math.round(step.dx / grid.w), Math.round(step.dy / grid.h)]) });
     };
-    const up = (): void => stop(true);
+    const up = (ev: PointerEvent): void => {
+      if (step && !step.over) onWindow = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-window], #dicons, .p-stage') ?? null;
+      if (!onWindow?.dataset['window']) onWindow = null;
+      stop(true);
+    };
     const lost = (): void => stop(false);
     const esc = (ev: KeyboardEvent): void => {
       if (ev.key !== 'Escape' || !step) return;
@@ -254,6 +282,15 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
     globalThis.addEventListener('pointerup', up);
     globalThis.addEventListener('pointercancel', lost);
     globalThis.addEventListener('keydown', esc, true);
+  };
+
+  /** Files dragged in from outside are copied into the Desktop folder. */
+  const onOwn = (e: React.DragEvent): void => {
+    const own = [...e.dataTransfer.files];
+    if (own.length === 0) return;
+    e.preventDefault();
+    if (!desktop) return actions.store.toast('warn', 'There’s no Desktop folder here to put it in');
+    void addOwn(actions, own, desktop.path);
   };
 
   /** Press on the wallpaper and drag: every icon the band touches is picked. */
@@ -317,7 +354,7 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
           case 'icon:access':
             return filesAt.folder(list[0]!.entry!.path);
           case 'icon:move':
-            return void pickFolder().then((to) => (to ? moveInto(list, to, to.split(/[\\/]/).filter(Boolean).at(-1) ?? to) : undefined));
+            return void pickFolder().then((to) => (to ? moveInto(list, to, nameOf(to)) : undefined));
           case 'icon:trash':
             return void throwAway(list);
         }
@@ -353,10 +390,11 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
     } else if (e.key === 'Escape') setPicked(new Set());
   };
 
+  const [small, large] = [look.size === 's', look.size === 'l'];
   const spot = carried?.from === 'start' && carried.to.on === 'desk' ? spotOf(grid, carried.to.cell) : null;
   return (
     <>
-      <div id="dicons" className={`os-dicons ${p('di-' + look.size, !look.names && 'nonames')}`} ref={box} role="listbox" aria-multiselectable="true" aria-label="Desktop" tabIndex={-1} onPointerDown={onBand} onKeyDown={onKeys}>
+      <div id="dicons" className={`os-dicons ${p(small && 'di-s', large && 'di-l', !look.names && 'nonames')}`} ref={box} role="listbox" aria-multiselectable="true" aria-label="Desktop" tabIndex={-1} onPointerDown={onBand} onKeyDown={onKeys} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} onDrop={onOwn}>
         {(look.icons ? icons : []).map((x, i) => (
           <button
             key={x.id}
@@ -435,8 +473,8 @@ function FileLook({ entry }: { entry: FileEntry }): JSX.Element {
   useEffect(() => {
     if (!picture) return undefined;
     let live = true;
-    actions.transport.request('files.preview', { path: entry.path }).then(
-      (v) => live && v.kind === 'image' && setSrc(`data:${v.mime};base64,${v.base64}`),
+    actions.transport.request('files.read', { path: entry.path }).then(
+      (v) => live && v.next === null && setSrc(`data:image/${(/\.([a-z]+)$/i.exec(entry.name)?.[1] ?? 'png').toLowerCase().replace('jpg', 'jpeg')};base64,${v.base64}`),
       () => undefined,
     );
     return () => {
@@ -452,7 +490,7 @@ function FileLook({ entry }: { entry: FileEntry }): JSX.Element {
   if (src)
     return (
       <span className={p('di-th')}>
-        <img src={src} alt="" draggable={false} />
+        <img src={src} alt="" draggable={false} onError={() => setSrc(null)} />
       </span>
     );
   return (

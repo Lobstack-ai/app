@@ -138,6 +138,7 @@ export function macMore(run: Run, port: () => Promise<string | null>): ComputerM
     },
     printer: printing.printer,
     addPrinter: printing.addPrinter,
+    print: printing.print,
     scan: no('scan. Image Capture can too'),
     async people() {
       const [users, admins, names, me] = await Promise.all([quietly(run('dscl', ['.', '-list', '/Users', 'UniqueID'])), quietly(run('dscl', ['.', '-read', '/Groups/admin', 'GroupMembership'])), quietly(run('dscl', ['.', '-list', '/Users', 'RealName'])), quietly(run('id', ['-un']))]);

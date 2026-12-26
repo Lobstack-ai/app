@@ -1,12 +1,15 @@
 import { personTimeZone, usePersonZoneFile } from './routines.js';
 import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, parsePack, serialisePack, type AgentRuntime, type Connector, type Pack } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
-import { WebBrowser } from './webBrowser.js';
+import { WebBrowsers } from './webBrowsers.js';
+import { AgentDownloads } from './agentDownloads.js';
 import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
 import { computerFor } from './computer/index.js';
+import { PrintDesk } from './print.js';
+import { AgentPrinters, type Printing } from './printAgents.js';
 import { ScreenLock } from './lock.js';
 import { MyMoney } from './payments/mine.js';
 import { PrivacySettings } from './privacy.js';
@@ -607,18 +610,30 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
 
   /* The person's own browser: one for the daemon, whichever workspace is on screen. Chromium starts when they first open a page. */
-  const webBrowser = new WebBrowser({ dir: join(config.dataDir, 'web') });
+  const webBrowser = new WebBrowsers({ dataDir: config.dataDir, logins: () => logins });
 
   /*
    * Human checks (humanCheck.ts): a bot's browser that meets "prove you are
    * a person" asks through this socket, and the card goes up on the browser's
    * help desk -- or, for a run nobody is watching, a note goes in Needs You.
    */
+  const agentDownloads = new AgentDownloads(
+    { emit: (event, data) => workspaces.active().bus.emit(event, data) },
+    {
+      folder: () => webBrowser.of().downloadsDir,
+      brought: (d) => webBrowser.brought(d),
+      about: (botId, threadId) => {
+        const { store } = workspaces.active();
+        const b = store.bots.get(botId);
+        return b ? { name: b.name, job: (threadId ? store.threads.get(threadId)?.title : '') ?? '' } : null;
+      },
+    },
+  );
   const humanChecks = new HumanCheckDesk(
     { emit: (event, data) => workspaces.active().bus.emit(event, data) },
     liveBrowser.help,
     (botId, threadId) => workspaces.active().orchestrator.checkRunFor(botId, threadId),
-    { token: liveToken(), isBot: (id) => Boolean(workspaces.active().store.bots.get(id)) },
+    { token: liveToken(), isBot: (id) => Boolean(workspaces.active().store.bots.get(id)), downloads: agentDownloads },
   );
   await humanChecks.start().catch((err: unknown) => log().warn('browser', 'human checks unavailable: the socket did not open', { err }));
 
@@ -635,6 +650,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   /* This computer's controls and the lock screen (rpcComputer.ts). */
   const computer = computerFor();
+  const printing: Printing = { desk: new PrintDesk(() => renderer), agents: new AgentPrinters(join(config.dataDir, 'me', 'printers.json')), computer: () => computer };
   const machineWatch = new MachineWatch({ models: join(config.dataDir, 'llama'), agents: join(config.dataDir, 'workspaces'), trash: join(config.dataDir, 'trash') });
   const nameFile = join(config.dataDir, 'me', 'computer.json');
   const names = {
@@ -767,6 +783,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     liveBrowser,
     logins,
     credentials,
+    printing,
     ownApps: {
       mail,
       calendar,
@@ -1005,6 +1022,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     liveBrowser,
     webBrowser,
+    agentDownloads,
     logins,
     credentials,
     humanChecks,
@@ -1015,6 +1033,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get energy() {
       return energy ?? undefined;
     },
+    printing,
     backups,
     lock,
     agentPause,

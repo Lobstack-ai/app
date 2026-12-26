@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { PIN_RE, personNameProblem, weakPin, type PersonView } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { lobstackAccount } from '../../../lib/lobstackSignIn.js';
@@ -62,6 +62,8 @@ export function Accounts(): JSX.Element {
         </Ask>
       ) : null}
       {doing === 'me' ? <EditMe onClose={() => setDoing(null)} /> : null}
+      {doing === 'pin' || doing === 'nopin' ? <Pin remove={doing === 'nopin'} onClose={() => setDoing(null)} /> : null}
+      {doing === 'words' ? <Words onClose={() => setDoing(null)} /> : null}
       {login.kind === 'unverified' ? (
         <div className={p('crow')}>
           <span className={p('two grow')}>
@@ -103,8 +105,6 @@ export function Accounts(): JSX.Element {
           Recovery words
         </Srow>
       </Scard>
-      {doing === 'pin' || doing === 'nopin' ? <Pin remove={doing === 'nopin'} onClose={() => setDoing(null)} /> : null}
-      {doing === 'words' ? <Words onClose={() => setDoing(null)} /> : null}
 
       <People />
       <Lead>Each person has their own agents, files, plans and receipts. Nobody can see another person’s approvals</Lead>
@@ -326,7 +326,7 @@ function People(): JSX.Element {
       <Scard>
         {rows.length === 0 ? <Quiet>Only you</Quiet> : null}
         {rows.map((x, i) => (
-          <div key={x.name} style={{ display: 'contents' }}>
+          <Fragment key={x.name}>
             <div className={p('crow')}>
               <Face size={36} letters={lettersOf(x.name)} color={(i % 5) + 1 === 5 ? 0 : (i % 5) + 1} photo="" />
               <span className={p('two grow')}>
@@ -345,7 +345,7 @@ function People(): JSX.Element {
                 Their key stops working and any window they have open closes
               </Ask>
             ) : null}
-          </div>
+          </Fragment>
         ))}
         {admin ? null : <Quiet>Only an admin can add or remove people</Quiet>}
       </Scard>

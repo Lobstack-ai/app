@@ -60,6 +60,8 @@ import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutco
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
 import type { FileLevel, FolderGrant } from './localFiles.js';
+import type { SpaceChange, SpacesState } from './space.js';
+import type { PrintJobAsk, PrintReady, PrintSent } from './print.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
@@ -84,7 +86,7 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
-import type { FileDrive, FileEntry, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
+import type { FileDrive, FileEntry, FileLetter, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
 import type {
   AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
   LockState, MachineLoad, MachineStorage, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
@@ -96,9 +98,10 @@ import type { ApprovedPayee, MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneyS
 import type { MailAccount, MailAccountInput, MailAddress, MailFolders, MailOutgoing, MailPage, MailRow, MailRuleInput, MailRules, MailRuleWhen, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, MeetingAct, MeetingNotes } from './calendar.js';
 import type {
-  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodePlace, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeStamp, CodeStatus, CodeText,
+  AstacChecked, AstacInstall, AstacTested, AstacTried,
+  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeText,
 } from './workspaceCode.js';
-import type { WebFrame, WebInput, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
+import type { AgentDownload, AgentPage, WebApp, WebBox, WebFrame, WebIn, WebInput, WebPermit, WebPermitted, WebProfile, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -648,6 +651,14 @@ export interface RunUndoPlan {
   back?: number;
 }
 
+/** One step of a job laid out on Home. */
+export interface LaidStep {
+  botId: Id;
+  part: string;
+  /** Asked before it starts. A step that sends or pays asks anyway, when it gets there. */
+  ask: boolean;
+}
+
 export interface RunUndoResult {
   restored: string[];
   skipped: string[];
@@ -735,7 +746,8 @@ export interface MethodParams {
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
-  'thread.create': { channelId: Id; botId: Id; title?: string };
+  /** `spaceId`: the workspace it is started in, which it stays with (space.ts). */
+  'thread.create': { channelId: Id; botId: Id; title?: string; spaceId?: Id };
   'thread.archive': { threadId: Id };
   'thread.dismissSkillHint': { threadId: Id };
 
@@ -962,6 +974,13 @@ export interface MethodParams {
   'autonomy.list': { botId: Id };
   /** Take a permission back. The bot asks again from the next call. */
   'autonomy.revoke': { grantId: Id };
+  /** The desktop's workspaces (space.ts). Changing one is the owner's alone; anybody else sees only the first. */
+  'space.list': Record<string, never>;
+  /** Make one, or change one. `makeFolder`: a new folder in Documents with its name. */
+  'space.save': SpaceChange & { id?: Id; makeFolder?: boolean };
+  /** Its files, agents and receipts stay, and it can be opened again. */
+  'space.close': { id: Id };
+  'space.reopen': { id: Id };
   /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
   /** `blocks`: with the files an agent still asks about inside a folder it may read. */
   'folders.list': { botId?: Id; blocks?: boolean };
@@ -1031,20 +1050,29 @@ export interface MethodParams {
   'login.list': Record<string, never>;
   /** New (no id) or an edit. No password on an edit keeps the saved one; a new password is encrypted afresh. */
   'login.save': LoginInput;
-  /** Gone from the list and from the vault. */
-  'login.remove': { id: Id };
+  /** Gone from the list and from the vault. `keep` puts it in Recently Deleted for thirty days instead. */
+  'login.remove': { id: Id; keep?: boolean };
+  /** Recently Deleted, newest first. */
+  'login.deleted': Record<string, never>;
+  'login.restore': { id: Id };
+  /** Which saved passwords are easy to guess, and which are used on more than one site. Ids only. */
+  'login.check': Record<string, never>;
   /**
    * The saved password, for the person's own Settings (Reveal, Copy). The one
    * method that returns a secret: never logged, never broadcast, and the
    * window asks for it only while it has focus and the person pressed Reveal.
    */
-  'login.reveal': { id: Id };
+  'login.reveal': { id: Id; /** Asked for when the lock screen has a PIN. */ pin?: string };
   /** Agents' requests for a login (the secure form in the conversation) still waiting. */
   'login.requests': Record<string, never>;
   /** The secure form, filled. The password goes from here to the vault and nowhere else. */
   'login.submit': { requestId: Id; site: string; username: string; password: string; includeSubdomains?: boolean; allowUnattended?: boolean };
   /** The person would rather not save a login: the agent is told and carries on without. */
-  'login.skip': { requestId: Id };
+  'login.skip': { requestId: Id; /** They logged in on the page themselves instead. */ done?: boolean };
+  /** The box of a log-in form the person is in, in an agent's browser they have taken over. */
+  'browser.field': { botId: Id };
+  /** Type one of the person's saved logins there. */
+  'browser.fill': { botId: Id; loginId: Id; pin?: string };
   /**
    * API keys, cards and bank accounts (core credentials.ts). Each answers for
    * the caller's own only. None of these answers carries a value, a full card
@@ -1324,6 +1352,8 @@ export interface MethodParams {
   'files.add': { folder: string; name: string; base64: string; id?: string; done: boolean };
   /** Write a text file. `was`: when it had last changed as this window read it. Changed since, nothing is written and `saved` is false. */
   'files.save': { path: string; text: string; was: string | null };
+  /** An email kept as a file. */
+  'files.letter': { path: string };
   'files.versions': { path: string };
   /** The file as it was. What it is now is kept too. */
   'files.restoreVersion': { path: string; id: string };
@@ -1374,13 +1404,25 @@ export interface MethodParams {
   'machine.ping': Record<string, never>;
   'machine.vpn': { what: 'on' | 'off' | 'add' | 'remove'; name: string; server?: string };
   'machine.printers': Record<string, never>;
-  'machine.printer': { id: string; what: 'main' | 'test' | 'remove' | 'cancel'; job?: string };
+  /** `agents` and `noAgents`: whether agents may ask to print on it. */
+  'machine.printer': { id: string; what: 'main' | 'test' | 'remove' | 'cancel' | 'hold' | 'resume' | 'agents' | 'noAgents'; job?: string };
+  /** A file on this computer, or a page the window wrote, as pages. */
+  'print.make': { path: string } | { html: string; name: string } | { /** A tab in Browser. */ tab: string };
+  /** The same for what an agent wants printed: the file on its card. */
+  'print.asked': { approvalId: Id };
+  /** One side of paper the window laid out: a JPEG at 200 dots an inch. Answers with its id. */
+  'print.side': { jpeg: string };
+  'print.send': PrintJobAsk;
+  /** As a PDF in a folder. Never over a file that is there. */
+  'print.save': { id?: string; sides?: string[]; name: string; folder: string };
   /** Asks this network which printers are on it. A few seconds. */
   'machine.findPrinters': Record<string, never>;
   'machine.addPrinter': FoundPrinter;
   /** One page from a scanner, as a picture. */
   'machine.scan': { id: string; color: boolean };
   /** What was scanned, as one file in a folder. Never over a file that is there. */
+  /** A page the window turned, or took with the camera: a JPEG. */
+  'machine.scanPage': { jpeg: string };
   'machine.saveScan': { pages: string[]; as: 'pdf' | 'photo'; path: string; name: string };
   'machine.people': Record<string, never>;
   'machine.ease': Record<string, never>;
@@ -1532,34 +1574,47 @@ export interface MethodParams {
    * `rev` or a newer picture than `frame`, or empty after twenty seconds.
    * `pictures: false` while the window is not on the screen.
    */
-  'web.next': { rev?: number; frame?: number; pictures?: boolean };
+  'web.next': WebIn & { rev?: number; frame?: number; pictures?: boolean };
   /** How big the page area is, in the window's pixels, and the screen's scale. */
-  'web.view': WebView;
-  'web.open': { url?: string; behind?: boolean };
-  'web.tab': { id: string; do: 'pick' | 'close' | 'move'; to?: number };
-  'web.reopen': Record<string, never>;
+  'web.view': WebIn & WebView;
+  'web.open': WebIn & { url?: string; behind?: boolean };
+  'web.tab': WebIn & { id: string; do: 'pick' | 'close' | 'move'; to?: number };
+  'web.reopen': WebIn;
   /** An address, or words to search for. */
-  'web.go': { id: string; to: string };
-  'web.step': { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
-  'web.zoom': { id: string; zoom: number };
-  'web.input': { id: string; event: WebInput };
+  'web.go': WebIn & { id: string; to: string };
+  'web.step': WebIn & { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
+  'web.zoom': WebIn & { id: string; zoom: number };
+  'web.input': WebIn & { id: string; event: WebInput };
   /** A right-click: the page gets it, and this says what is there. */
-  'web.point': { id: string; x: number; y: number };
-  'web.copy': { id: string; cut?: boolean };
+  'web.point': WebIn & { id: string; x: number; y: number };
+  'web.copy': WebIn & { id: string; cut?: boolean };
   /** `step` 1 for the next match, -1 for the one before, 0 to look again. No text ends it. */
-  'web.find': { id: string; text: string; step?: 1 | -1 | 0 };
-  'web.answer': { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
-  'web.save': { id: string; url?: string; as?: 'pdf' };
-  'web.download': { do: 'cancel' | 'forget'; id?: string };
-  'web.mark': { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
-  'web.history': { q?: string; limit?: number };
-  'web.forget': { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
-  'web.set': { search?: WebSearchEngine; showMarks?: boolean };
+  'web.find': WebIn & { id: string; text: string; step?: 1 | -1 | 0 };
+  'web.answer': WebIn & { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
+  'web.save': WebIn & { id: string; url?: string; as?: 'pdf' };
+  'web.download': WebIn & { do: 'cancel' | 'forget'; id?: string };
+  'web.mark': WebIn & { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
+  'web.history': WebIn & { q?: string; limit?: number };
+  'web.forget': WebIn & { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
+  'web.set': WebIn & { search?: WebSearchEngine; showMarks?: boolean; /** Another set of tabs, history and log-ins of the person's own. */ profile?: WebProfile };
   /** A window a page tried to open: open it after all, or leave it closed. */
-  'web.held': { open: boolean };
-  'web.retry': Record<string, never>;
+  'web.held': WebIn & { open: boolean };
+  'web.retry': WebIn;
   /** Which agents have a browser open right now. */
   'web.agents': Record<string, never>;
+  /** Let an agent keep the file its page wants to download, or not. */
+  'web.agentDownload': { id: string; ok: boolean };
+  /** Say what the site in a tab may do. */
+  'web.permit': WebIn & { id: string; what: WebPermit; to: WebPermitted };
+  /** The person's saved logins that belong to the page in front. */
+  'web.logins': WebIn & { id: string };
+  /** Type a saved login into the page's own form. The person sends it themselves. Asks for the PIN when there is one. */
+  'web.fill': WebIn & { id: string; loginId: Id; pin?: string };
+  /** The login they just used: save it, or never ask for this site again. */
+  'web.keep': WebIn & { id: string; do: 'save' | 'never' | 'close' };
+  /** Sites with a window of their own. */
+  'web.apps': Record<string, never>;
+  'web.app': { do: 'add' | 'remove'; id?: string; name?: string; url?: string; icon?: string | null };
 
   /* Lobstack Code's editing (server/src/codeService.ts). Owner only. Every path is inside the project. */
   'code.open': CodePlace;
@@ -1583,19 +1638,61 @@ export interface MethodParams {
   'code.discard': CodePlace & { paths: string[] };
   /** The file as it was in the last commit. */
   'code.before': CodePlace & { path: string };
-  /** What is staged, or with `all` everything that changed. */
-  'code.commit': CodePlace & { message: string; all?: boolean };
+  /** What is staged, with `all` everything that changed, or with `paths` those files and nothing else. */
+  'code.commit': CodePlace & { message: string; all?: boolean; paths?: string[] };
   /** Take back the last commit, keeping its changes. Only one the remote doesn't have. */
   'code.uncommit': CodePlace;
   'code.log': CodePlace & { limit?: number };
   'code.branches': CodePlace;
-  'code.switch': CodePlace & { name: string; make?: boolean; from?: string };
+  /** `leave` keeps changes that aren't committed on the branch they were made on, until it is opened again. Otherwise they come along. */
+  'code.switch': CodePlace & { name: string; make?: boolean; from?: string; leave?: boolean };
   'code.fetch': CodePlace;
-  /** `clash` says how to settle lines both changed: this side's, the other's, or by hand in the editor. */
-  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'hand' };
+  /** `clash` says how to settle lines both changed: this side's, the other's, one after the other, or by hand in the editor. */
+  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'both' | 'hand' };
   'code.stopMerge': CodePlace;
   /** Never forced. */
   'code.push': CodePlace;
+  /** Which changed files are different on that branch, so can't be brought to it. */
+  'code.clashes': CodePlace & { name: string };
+  /** Delete a branch on this computer, or put back one just deleted. One with commits that are nowhere else is only deleted with `sure`. */
+  'code.branch': CodePlace & { do: 'delete' | 'restore'; name: string; sha?: string; sure?: boolean };
+  /** Start keeping a history of a folder that has none. */
+  'code.track': CodePlace;
+
+  /* Getting projects in and out (server/src/codeProjects.ts). Owner only. */
+  'code.projects': Record<string, never>;
+  /** A folder of the person's, with or without git. */
+  'code.openFolder': { path: string };
+  'code.newProject': { name: string; kind: 'agent' | 'empty' };
+  /** Copy a repository into the Code folder. */
+  'code.clone': { url: string };
+  'code.github': { q?: string };
+  /** Make a repository on GitHub for this project and send its commits. */
+  'code.publish': CodePlace & { name: string; private: boolean };
+  /** The pull request for the branch that is open, or null. */
+  'code.pr': CodePlace;
+  'code.openPr': CodePlace & { title: string; body: string };
+  'code.mergePr': CodePlace & { number: number };
+
+  /* A coding agent in a project (server/src/codeAgent.ts). Owner only. */
+  'code.sessions': CodePlace;
+  /** Bring the agent's own copy up to the project as it is now, before it is asked something. */
+  'code.handOver': CodePlace & { threadId: string };
+  /** What it changed there that nobody has said yes or no to. */
+  'code.proposals': CodePlace & { threadId: string };
+  /** Yes puts the change into the project. No puts the agent's copy back. */
+  'code.settle': CodePlace & { threadId: string; path: string; id: string; yes: boolean };
+
+  /* Astac, from the editor (server/src/codeAstac.ts). Owner only. Nothing here acts for real but the install. */
+  'code.astacCheck': { text: string };
+  /** `answers`: y or n for each thing it asks, in order. */
+  'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string> };
+  'code.astacTest': { text: string };
+  /** With `go`, install it as an agent. The person pressed Install under exactly what this said. */
+  'code.astacInstall': { text: string; go?: boolean };
+
+  /** Packages in the registry of a language, by name. */
+  'code.packages': { lang: CodeLang; q: string };
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -1820,7 +1917,15 @@ export interface MethodParams {
    * A relay that stopped on a step that did not finish: start the next agent
    * anyway, or (`retry`) run the one that failed again.
    */
-  'relay.continue': { messageId: Id; retry?: boolean };
+  'relay.continue': { messageId: Id; retry?: boolean; /** The step waiting for your yes is left out instead. */ skip?: boolean };
+  /** Hold a relay where it is; `relay.continue` goes on. */
+  'relay.pause': { messageId: Id };
+  /** A job as steps, one agent each, before anything starts (server rpcPlan.ts). */
+  'relay.make': { text: string };
+  /** Start those steps, as the person left them. */
+  'relay.start': { text: string; steps: LaidStep[] };
+  /** Jobs with steps: everything still open, and what ended in the last day. */
+  'relay.list': Record<string, never>;
   /** Stop a relay: the agent working now is stopped and the rest never start. */
   'relay.stop': { messageId: Id };
 
@@ -2175,6 +2280,10 @@ export interface MethodResults {
   'improvements.keep': Improvement;
   'autonomy.list': { live: AutonomyGrant[]; history: AutonomyGrant[] };
   'autonomy.revoke': AutonomyGrant;
+  'space.list': SpacesState;
+  'space.save': SpacesState & { id: Id };
+  'space.close': SpacesState;
+  'space.reopen': SpacesState;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
   'folders.set': FolderGrant[];
@@ -2208,10 +2317,15 @@ export interface MethodResults {
   'login.list': SavedLogin[];
   'login.save': SavedLogin;
   'login.remove': { ok: boolean };
+  'login.deleted': Array<SavedLogin & { deletedAt: string }>;
+  'login.restore': SavedLogin;
+  'login.check': { weak: Id[]; reused: Id[] };
   'login.reveal': { password: string };
   'login.requests': LoginRequest[];
   'login.submit': { login: SavedLogin };
   'login.skip': { ok: boolean };
+  'browser.field': { kind: 'username' | 'password'; box: WebBox; logins: SavedLogin[] } | { kind: null; /** The page still has a password box on it. */ asking: boolean };
+  'browser.fill': { ok: boolean; text: string };
   'secret.list': SavedSecret[];
   'secret.save': SavedSecret;
   'secret.remove': { ok: boolean };
@@ -2332,6 +2446,7 @@ export interface MethodResults {
   'files.recent': { entries: FileEntry[] };
   'files.add': { id: string; path: string | null };
   'files.save': { saved: boolean; modifiedAt: string };
+  'files.letter': FileLetter;
   'files.versions': { versions: FileVersion[] };
   'files.restoreVersion': { modifiedAt: string };
   'files.compress': { path: string };
@@ -2367,8 +2482,14 @@ export interface MethodResults {
   'machine.printers': Printers;
   'machine.printer': Printers;
   'machine.findPrinters': { found: FoundPrinter[] };
+  'print.make': PrintReady;
+  'print.asked': PrintReady & { printer: string; copies: number; color: boolean; ok: boolean };
+  'print.side': { id: string };
+  'print.send': PrintSent;
+  'print.save': { path: string };
   'machine.addPrinter': Printers;
   'machine.scan': { page: string; preview: string };
+  'machine.scanPage': { page: string };
   'machine.saveScan': { path: string };
   'machine.people': { people: PersonHere[] };
   'machine.ease': EaseState;
@@ -2480,7 +2601,14 @@ export interface MethodResults {
   'web.set': { ok: true };
   'web.held': { ok: true };
   'web.retry': { ok: true };
-  'web.agents': { open: Id[] };
+  'web.agents': { open: Id[]; pages: AgentPage[]; downloads: AgentDownload[] };
+  'web.agentDownload': { ok: boolean };
+  'web.permit': { ok: true };
+  'web.logins': { logins: SavedLogin[] };
+  'web.fill': { ok: true };
+  'web.keep': { ok: true };
+  'web.apps': { apps: WebApp[] };
+  'web.app': { apps: WebApp[] };
   'code.open': CodeRoot;
   'code.list': { entries: CodeEntry[]; truncated: boolean };
   'code.files': { files: string[]; truncated: boolean };
@@ -2497,13 +2625,36 @@ export interface MethodResults {
   'code.before': { text: string | null };
   'code.commit': CodeStatus;
   'code.uncommit': { status: CodeStatus; message: string };
-  'code.log': { commits: CodeCommit[] };
+  /** `coming`: on the remote and not here yet, as of the last check. */
+  'code.log': { commits: CodeCommit[]; coming: CodeCommit[] };
   'code.branches': { branches: CodeBranch[] };
   'code.switch': CodeStatus;
   'code.fetch': CodeStatus;
   'code.pull': { status: CodeStatus; result: CodePulled };
   'code.stopMerge': CodeStatus;
   'code.push': CodeStatus;
+  'code.clashes': { files: string[] };
+  /** `only`: how many commits are on it and nowhere else. Not `done` when that needs a yes first. */
+  'code.branch': { done: boolean; sha: string; only: number };
+  'code.track': CodeStatus;
+  'code.projects': { folder: string; /** Where that is, or the home folder until something is in it. */ at: string; projects: CodeProject[] };
+  'code.openFolder': Repo;
+  'code.newProject': { repo: Repo; open: string };
+  'code.clone': Repo;
+  'code.github': CodeGitHub;
+  'code.publish': CodeStatus;
+  'code.pr': CodePull | null;
+  'code.openPr': CodePull;
+  'code.mergePr': CodePull;
+  'code.sessions': { sessions: CodeSessionRow[] };
+  'code.handOver': { ok: true };
+  'code.proposals': { proposals: CodeProposal[] };
+  'code.settle': { ok: true } | { ok: false; why: 'moved' | 'changed' };
+  'code.astacCheck': AstacChecked;
+  'code.astacTry': AstacTried;
+  'code.astacTest': AstacTested;
+  'code.astacInstall': { install: AstacInstall; bot: Bot | null };
+  'code.packages': { packages: CodePackage[]; exact: boolean };
 
   'routine.list': Routine[];
   'routine.create': Routine;
@@ -2631,6 +2782,10 @@ export interface MethodResults {
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
   'relay.continue': Message;
+  'relay.pause': Message;
+  'relay.make': { steps: LaidStep[] };
+  'relay.start': Message;
+  'relay.list': { jobs: Message[] };
   'relay.stop': Message;
   'job.create': Job;
   'job.list': Job[];
@@ -3178,6 +3333,8 @@ export interface EventPayloads {
   'improvements.updated': { botId: Id | null };
   /** A bot's earned permissions changed: kept, used, revoked or expired. */
   'autonomy.updated': { botId: Id };
+  /** A workspace was made, changed, closed or opened again, or a conversation started in one (space.ts). */
+  'spaces.updated': Record<string, never>;
   /** A folder was allowed for an agent, or taken back (localFiles.ts). */
   'folders.updated': { botId: Id };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */
@@ -3203,6 +3360,8 @@ export interface EventPayloads {
   'browser.helpEnded': { botId: Id; runId: Id; outcome: 'handed_back' | 'continued' | 'declined' | 'expired' | 'cancelled' };
   /** The human checks waiting in Needs You, whole, whenever one is added or dismissed. */
   'browser.checkNotes': { notes: HumanCheckNote[] };
+  /** Files agents' pages want to download, waiting for a yes. */
+  'browser.downloads': { downloads: AgentDownload[] };
   /** The agents' requests for a login, whole, whenever one is made or ends. */
   'login.requests': { requests: LoginRequest[] };
   /**

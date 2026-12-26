@@ -9,9 +9,12 @@ import { relayPlaceOf } from '../../components/RelayStrip.js';
 import { rememberedBy } from '../../components/RunCard.js';
 import { setupAskOf } from '../../components/SetupCard.js';
 import { BotSigil } from '../../components/Sigil.js';
+import { useSpoken } from './Voice.js';
 import { openPricing, openTopUp } from '../../components/TopUp.js';
 import { printDocument, saveBytesAs } from '../../lib/attachmentUrl.js';
 import { canvasState } from '../../lib/canvasState.js';
+import { isBrowserStep } from '../../components/canvas/browserAutoOpen.js';
+import { replay } from '../bench.js';
 import { copyText } from '../../lib/clipboard.js';
 import { queueComposerFill } from '../../lib/composerFill.js';
 import { renderMarkdown } from '../../lib/markdown.js';
@@ -91,11 +94,18 @@ function Said({ message }: { message: Message }): JSX.Element {
 function Mine({ message: m }: { message: Message }): JSX.Element {
   const files = useAttachments(m.id);
   const text = m.bodyMd.trim();
+  const said = useSpoken(m.id);
   const routed = m.route && (m.route.intent !== 'chat' || m.route.source === 'person') ? routeLabel(m.route) : null;
   return (
     <>
-      <div className={`${p('me')} lob-mine`} data-message-id={m.id} title={new Date(m.createdAt).toLocaleString()}>
+      <div className={`${p('me', said && 'vmsg')} lob-mine`} data-message-id={m.id} title={new Date(m.createdAt).toLocaleString()}>
         <Given files={files} />
+        {said ? (
+          <span className={p('vtag')}>
+            <G i="mic" s={12} />
+            You said
+          </span>
+        ) : null}
         {text ? /```/.test(text) ? <Words text={text} /> : <span className="lob-plain">{text}</span> : null}
         {text ? <CopyThis text={text} /> : null}
       </div>
@@ -121,7 +131,9 @@ function Theirs({ message: m, run, detail, approvals }: { message: Message; run?
   const calls = detail?.toolCalls ?? NO_CALLS;
   const place = relayPlaceOf(parent, m.id);
   const after = place?.after ? botById(state, place.after)?.name : undefined;
+  const spoke = useSpoken(m.id);
   const meta = [
+    spoke ? 'spoke' : null,
     m.handoffFromBotId ? `from ${botById(state, m.handoffFromBotId)?.name ?? 'an agent'}` : null,
     m.askedBotId ? `asked ${botById(state, m.askedBotId)?.name ?? 'an agent'}` : null,
     place ? `${place.index + 1} of ${place.total}${after ? `, after ${after}` : ''}` : null,
@@ -142,6 +154,7 @@ function Theirs({ message: m, run, detail, approvals }: { message: Message; run?
             calls={calls}
             {...(live ? { onStop: () => void actions.interrupt(run.id) } : {})}
             end={live ? undefined : <EndChips run={run} detail={detail} />}
+            watch={live && detail?.steps.some((s) => isBrowserStep(s.summary)) ? <Watch botId={run.botId} /> : undefined}
           />
         ) : null}
         <Given files={given} />
@@ -168,6 +181,8 @@ function Theirs({ message: m, run, detail, approvals }: { message: Message; run?
   );
 }
 
+const Watch = ({ botId }: { botId: string }): JSX.Element => <Chip kind="web" text="Watch the browser" onClick={() => canvasState.openBrowser(botId)} />;
+
 /** Under the finished steps: its receipt, the model that answered and why, and the browser it used. */
 function EndChips({ run, detail }: { run: Run; detail: RunDetail | undefined }): JSX.Element {
   const state = useAppState();
@@ -179,8 +194,8 @@ function EndChips({ run, detail }: { run: Run; detail: RunDetail | undefined }):
     <>
       <Chip kind="receipt" text="Receipt" tip="Who said yes, what it ran on and what it cost" onClick={() => actions.setView({ kind: 'run', runId: run.id })} />
       {route ? <Chip kind="cpu" text={route.headline.replace(/^Routed to /, '')} tip={[route.reason, route.note].filter(Boolean).join('. ') || route.headline} onClick={() => actions.setView({ kind: 'run', runId: run.id })} /> : null}
-      {browsed && run.status === 'awaiting_approval' ? <Chip kind="web" text="Watch the browser" onClick={() => canvasState.openBrowser(run.botId)} /> : null}
-      {steps.some((s) => s.screenshotSha) ? <Chip kind="web" text="Replay the browser" onClick={() => canvasState.openRun(run.id)} /> : null}
+      {browsed && run.status === 'awaiting_approval' ? <Watch botId={run.botId} /> : null}
+      {steps.some((s) => s.screenshotSha) ? <Chip kind="web" text="Replay the browser" onClick={() => void replay(actions, run.id)} /> : null}
     </>
   );
 }

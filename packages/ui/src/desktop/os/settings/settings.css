@@ -43,10 +43,15 @@
   white-space: nowrap;
 }
 
-.os-over {
+/* Over the whole window: not one of its panes. */
+.lobos #win-settings .os-over {
   position: absolute;
   inset: 0;
   z-index: 60;
+  margin: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }
 
 /* A field at the end of a row. */
@@ -139,4 +144,29 @@
   from {
     transform: scaleX(0);
   }
+}
+
+/* A field to look through a list, in the list's first row. */
+.lobos .p-scard .p-crow > .p-search {
+  margin: 0;
+}
+
+/* Two ways to add a device stay side by side in a narrow window. */
+@container win (max-width: 1000px) {
+  .lobos .p-dv-add > button {
+    min-width: 0;
+  }
+
+  .lobos .p-dv-add small {
+    white-space: normal;
+  }
+}
+
+/* A camera reads dark on white, whatever the theme. */
+.lobos .p-dv-qr svg {
+  color: var(--qr-ink);
+}
+
+.lobos .p-dv-code .p-mono {
+  white-space: nowrap;
 }

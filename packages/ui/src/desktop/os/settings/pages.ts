@@ -4,7 +4,7 @@ import type { Glyph } from '../../glyphs.js';
 
 export type PageId =
   | 'home' | 'system' | 'about' | 'display' | 'sound' | 'power' | 'notifications' | 'backup' | 'apps' | 'conversations' | 'advanced' | 'problem' | 'setup'
-  | 'bluetoothdevices' | 'bluetooth' | 'devices' | 'printers'
+  | 'bluetoothdevices' | 'bluetooth' | 'devices' | 'phone' | 'computer' | 'printers'
   | 'network'
   | 'personalization' | 'look' | 'desktop' | 'lock'
   | 'accounts' | 'team'
@@ -51,6 +51,8 @@ export const PAGES: Record<PageId, PageInfo> = {
   bluetoothdevices: { name: 'Bluetooth and Devices', i: 'bt' },
   bluetooth: { name: 'Bluetooth', sub: 'Headphones, keyboards, mice', i: 'bt', parent: 'bluetoothdevices', words: 'mouse pair' },
   devices: { name: 'Devices', sub: 'Your phone, the Lobstack Computer, pairing', i: 'phone2', parent: 'bluetoothdevices', words: 'phone telegram approve pair server' },
+  phone: { name: 'Add a Phone', i: 'phone2', parent: 'devices', hidden: true },
+  computer: { name: 'Add a Lobstack Computer', i: 'box', parent: 'devices', hidden: true },
   printers: { name: 'Printers and Scanners', sub: 'Add one, see what’s printing, scan a page', d: PRINTER, parent: 'bluetoothdevices', words: 'print' },
   network: { name: 'Network and Internet', i: 'wifi', words: 'wi-fi vpn firewall airplane ethernet offline' },
   personalization: { name: 'Personalization', d: PALETTE },

@@ -14,6 +14,7 @@ describe('the search box', () => {
   it('shows four of each kind, answers first, and all of one kind when asked', () => {
     const all = [...files, row('Settings', 's'), row('Apps', 'a'), row('Answer', 'x')];
     expect(shownOf(all, 'All').map((r) => r.id)).toEqual(['x', 'a', 'f1', 'f2', 'f3', 'f4', 's']);
+    expect(shownOf([row('Settings', 's'), { ...row('Apps', 'a'), weak: true }], 'All').map((r) => r.id)).toEqual(['s', 'a']);
     expect(shownOf(all, 'Files')).toHaveLength(6);
     expect(counts(all)).toMatchObject({ All: 9, Files: 6, Mail: 0, Settings: 1 });
   });

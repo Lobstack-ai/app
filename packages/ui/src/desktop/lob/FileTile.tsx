@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import type { Artifact, Attachment } from '@harness/core';
 import { fileKind, type FileKind } from '../../views/libraryKinds.js';
 import { artifactTarget, type ViewerTarget } from '../../components/ArtifactViewer.js';
-import { openInCanvas } from '../../components/Canvas.js';
 import { loadAttachmentUrl } from '../../lib/attachmentUrl.js';
 import { formatBytes } from '../../lib/format.js';
 import { G, p } from '../p.js';
 import type { Glyph } from '../glyphs.js';
+import { openFile } from '../openFile.js';
 
 /** A file in a conversation: its picture or its kind, its name, its size. */
 
@@ -81,17 +81,18 @@ export function Tile({ name, note, mediaType, picture, kind, onOpen, onRemove }:
   );
 }
 
-function One({ target, name, kind }: { target: ViewerTarget; name: string; kind?: Artifact['kind'] }): JSX.Element {
+function One({ target, name, kind, among }: { target: ViewerTarget; name: string; kind?: Artifact['kind']; among: readonly ViewerTarget[] }): JSX.Element {
   const picture = usePicture(target.sha256, target.mediaType);
-  return <Tile name={name} note={formatBytes(target.bytes)} mediaType={target.mediaType} picture={picture} {...(kind ? { kind } : {})} onOpen={() => openInCanvas(target)} />;
+  return <Tile name={name} note={formatBytes(target.bytes)} mediaType={target.mediaType} picture={picture} {...(kind ? { kind } : {})} onOpen={() => openFile(target, { list: among })} />;
 }
 
 export function Given({ files }: { files: readonly Attachment[] }): JSX.Element | null {
   if (files.length === 0) return null;
+  const all = files.map((a) => ({ sha256: a.sha256, name: a.name, mediaType: a.mediaType, bytes: a.bytes }));
   return (
     <div className={p('atts')}>
-      {files.map((a) => (
-        <One key={a.id} name={a.name} target={{ sha256: a.sha256, name: a.name, mediaType: a.mediaType, bytes: a.bytes }} />
+      {files.map((a, i) => (
+        <One key={a.id} name={a.name} target={all[i]!} among={all} />
       ))}
     </div>
   );
@@ -99,10 +100,11 @@ export function Given({ files }: { files: readonly Attachment[] }): JSX.Element 
 
 export function Made({ files }: { files: readonly Artifact[] }): JSX.Element | null {
   if (files.length === 0) return null;
+  const all = files.map(artifactTarget);
   return (
     <div className={p('atts')}>
-      {files.map((a) => (
-        <One key={a.id} name={a.title || a.name} kind={a.kind} target={artifactTarget(a)} />
+      {files.map((a, i) => (
+        <One key={a.id} name={a.title || a.name} kind={a.kind} target={all[i]!} among={all} />
       ))}
     </div>
   );

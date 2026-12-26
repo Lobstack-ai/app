@@ -37,29 +37,32 @@ export async function putInTrash(actions: Actions, things: ReadonlyArray<{ path:
   }
   if (ids.length > 0) {
     filesChanged();
-    actions.store.toast('info', ids.length === 1 && things.length === 1 ? `${things[0]!.name} is in the Trash` : `${ids.length} things are in the Trash`, { label: 'Undo', run: () => void putBack(actions, ids) });
+    actions.store.toast('info', ids.length === 1 && things.length === 1 ? `${things[0]!.name} moved to Trash` : `${ids.length} files moved to Trash`, { label: 'Undo', run: () => void putBack(actions, ids) });
   }
   if (problem) actions.store.toast('warn', problem);
   return problem === null;
 }
 
-export async function putBack(actions: Actions, ids: readonly string[]): Promise<void> {
+export async function putBack(actions: Actions, ids: readonly string[], words = ids.length === 1 ? 'It’s back where it was' : `${ids.length} files are back where they were`): Promise<void> {
   try {
     const { restored, failed } = await actions.transport.request('trash.restore', { ids: [...ids] });
     filesChanged();
     if (failed[0]) actions.store.toast('warn', failed[0].why);
-    else if (restored.length > 0) actions.store.toast('info', restored.length === 1 ? 'It’s back where it was' : `${restored.length} things are back where they were`);
+    else if (restored.length > 0) actions.store.toast('info', words);
   } catch (err) {
     actions.store.toast('warn', said(err));
   }
 }
 
 /** For good. Only after it was asked. */
-export async function deleteForGood(actions: Actions, ids: readonly string[] | null): Promise<void> {
+export async function deleteForGood(actions: Actions, ids: readonly string[] | null): Promise<boolean> {
+  let done = true;
   try {
     await actions.transport.request('trash.empty', ids ? { ids: [...ids] } : {});
   } catch (err) {
     actions.store.toast('warn', said(err));
+    done = false;
   }
   filesChanged();
+  return done;
 }

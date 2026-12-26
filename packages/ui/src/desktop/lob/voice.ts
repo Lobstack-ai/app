@@ -61,6 +61,7 @@ function mark(id: string): void {
   } catch {
     /* only the tag is lost */
   }
+  heard.forEach((h) => h());
 }
 
 let actions: Actions | null = null;
@@ -179,6 +180,7 @@ async function send(text: string): Promise<void> {
 }
 
 function answered(text: string): void {
+  if (last) mark(last.id);
   if (!now) return;
   const words = speakable(text);
   if (!words) return again();

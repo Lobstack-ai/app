@@ -143,6 +143,7 @@ export interface WorkspaceManagerOptions {
   /** Saved keys, cards and bank accounts, one list for the whole install. See credentials.ts. */
   credentials?: CredentialVault | null;
   /** The owner's own Mail and Calendar (ownAppTools.ts). */
+  printing?: import('../printAgents.js').Printing;
   ownApps?: (OwnApps & { mine: (startedBy: string | null) => boolean }) | null;
   /** The integrated terminal, one for the whole daemon; bots' commands stream into it. See terminal.ts. */
   terminal?: TerminalHub | null;
@@ -574,6 +575,7 @@ export class WorkspaceManager {
       ...(this.opts.liveBrowser ? { liveBrowser: this.opts.liveBrowser } : {}),
       ...(this.opts.logins ? { logins: this.opts.logins } : {}),
       ...(this.opts.credentials ? { credentials: this.opts.credentials } : {}),
+      ...(this.opts.printing ? { printing: this.opts.printing } : {}),
       ...(this.opts.ownApps ? { ownApps: this.opts.ownApps } : {}),
       ...(this.opts.terminal ? { terminal: this.opts.terminal } : {}),
       ...(this.opts.triggerTools

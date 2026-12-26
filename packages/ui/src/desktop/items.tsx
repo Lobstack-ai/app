@@ -47,13 +47,13 @@ export function useItems(): { item: (key: ItemKey) => Item | null; all: Item[] }
     if (key.startsWith('st:')) {
       const c = state.connectors.find((x) => x.id === idOf(key));
       if (!c) return null;
-      const name = state.catalog.find((e) => e.kind === c.kind)?.label ?? c.label;
+      const name = state.catalog.find((e) => e.kind === c.kind)?.label ?? c.label.split(' — ')[0]!;
       return { key, name, kind: 'store', icon: (size) => <AppTile kind={c.kind} size={size} />, open: () => actions.store.openApps({ filter: 'all', page: { kind: 'app', connectorId: c.id } }) };
     }
     const app = deskApp(key as AppId);
     return app ? { key, name: app.name, kind: 'app', icon: (size, radius) => <AppIcon src={app.icon} size={size} {...(radius ? { radius } : {})} />, open: () => command(`open:${app.id}`) } : null;
   };
-  const keys: ItemKey[] = [...DESK_APPS.map((a) => a.id), ...state.connectors.map((c): ItemKey => `st:${c.id}`)];
+  const keys: ItemKey[] = [...DESK_APPS.filter((a) => !a.quiet).map((a) => a.id), ...state.connectors.map((c): ItemKey => `st:${c.id}`)];
   return { item, all: keys.map(item).filter((x): x is Item => x !== null).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 

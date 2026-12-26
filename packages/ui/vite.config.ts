@@ -88,6 +88,8 @@ export default defineConfig(({ mode }) => ({
   /* tokens.css writes the light theme once; this copies it for a light system
      before the first script runs (src/skins/systemThemeFallback.ts). */
   css: { postcss: { plugins: [systemThemeFallback()] } },
+  // Each is the address of a finished file (vite.monaco.ts), not a module to make ready first.
+  optimizeDeps: { exclude: ['editor', 'css', 'html', 'json', 'ts'].map((w) => `monaco-worker/${w}`) },
   server: { port: 5173 },
   preview: { port: 4173, strictPort: true },
   build: {

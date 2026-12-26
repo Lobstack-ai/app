@@ -12,11 +12,11 @@ import { draftFrom } from '../agents/draft.js';
 
 export type Shelf = 'agents' | 'apps' | 'services' | 'models' | 'lob' | 'windows' | 'skills' | 'looks' | 'drivers';
 export type Page = 'discover' | Shelf | 'installed' | 'updates' | 'publish';
-export type Mark = { k: 'app'; kind: string } | { k: 'brand'; id: string } | { k: 'face'; avatar: string | null; id: string; name: string } | { k: 'tile'; path: string; tone?: number } | { k: 'wall'; wall: string } | { k: 'letter'; name: string; tone: number };
+export type Mark = { k: 'app'; kind: string } | { k: 'brand'; id: string } | { k: 'icon'; src: string } | { k: 'face'; avatar: string | null; id: string; name: string } | { k: 'tile'; path: string; tone?: number } | { k: 'wall'; wall: string } | { k: 'letter'; name: string; tone: number };
 export type Touch = readonly ['yes' | 'ask' | 'no', string];
 
 export interface Listing {
-  /** `app:github`, `skill:code-review`, `agent:ledger`, `team:sales`, `coder:codex`, `service:host`, `model:gemma4:12b`, `plan:claude`, `pkg:requests`, `look:sea`. */
+  /** `own:markets`, `app:github`, `skill:code-review`, `agent:ledger`, `team:sales`, `coder:codex`, `service:host`, `model:gemma4:12b`, `plan:claude`, `pkg:requests`, `look:sea`. */
   id: string;
   shelf: Shelf;
   /** The chip it is under. */
@@ -88,7 +88,7 @@ function appListing(a: AppItem, connectors: readonly Connector[]): Listing {
     name: a.name,
     line: e.blurb.split(/(?<=[.:]) /)[0]!.replace(/[.:]$/, ''),
     about: `${e.blurb}${tools.length > 0 ? ` With it, an agent can ${tools.join(', ')}.` : ''}`,
-    kind: e.transport === 'stdio' ? 'On this computer' : 'Online',
+    kind: e.transport === 'stdio' ? 'Runs here' : 'Online',
     mark: { k: 'app', kind: a.key },
     maker: e.custom ? null : a.name,
     ours: !e.custom,
@@ -99,6 +99,25 @@ function appListing(a: AppItem, connectors: readonly Connector[]): Listing {
     app: a,
   };
 }
+
+/** Lobstack's own, and here already. */
+const MARKETS: Listing = {
+  id: 'own:markets',
+  shelf: 'apps',
+  sub: 'Finance',
+  name: 'Markets',
+  line: 'One place for agents that watch and trade at accounts you connect',
+  about: 'One place for agents that watch and trade at the exchange or broker you already use. Your money stays there. Prices come from there too, so until you connect one there are none to show',
+  kind: 'Made by Lobstack',
+  mark: { k: 'icon', src: '/desktop/markets.webp' },
+  maker: null,
+  ours: true,
+  have: true,
+  touch: [
+    ['yes', 'Prices and balances at accounts you connect'],
+    ['no', 'Hold your money, or move it out of an account'],
+  ],
+};
 
 /* ---- knowledge ---- */
 
@@ -374,6 +393,7 @@ export function listings(w: World): Listing[] {
     ...appItems(w.catalog, w.connectors)
       .sort((a, b) => Number(a.soon) - Number(b.soon))
       .map((a) => appListing(a, w.connectors)),
+    ...(w.catalog.length > 0 ? [MARKETS] : []),
     ...w.services.map((s) => serviceListing(s, w.approved)),
     ...LOCAL.map((m) => modelListing(m, w.detect)),
     ...own.map((tag) => modelListing({ tag, name: tag.replace(/:latest$/, ''), by: 'Ollama', brand: 'ollama', line: 'A model you already have in Ollama' }, w.detect)),

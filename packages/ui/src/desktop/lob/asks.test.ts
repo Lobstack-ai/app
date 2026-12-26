@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval } from '@harness/core';
-import { factsIn, readAsk } from './asks.js';
+import { factsIn, plain, readAsk } from './asks.js';
 
 const ask = (o: Partial<Approval>, detail: Record<string, unknown> = {}): Approval =>
   ({ id: 'a', kind: 'mcp', intention: 'Do it', target: 'x/y', detail: '', state: 'pending', detailJson: JSON.stringify(detail), irreversible: null, ...o }) as Approval;
@@ -24,6 +24,11 @@ describe('a request for your yes, on the design’s card', () => {
   it('never offers a standing yes where the service would not keep one', () => {
     expect(readAsk(ask({ kind: 'shell' }, { canRememberForSession: false }), 'Codex').next).toBeNull();
     expect(readAsk(ask({ kind: 'shell' }, {}), 'Codex').next).not.toBeNull();
+  });
+  it('says a setting made of settings in words', () => {
+    expect(plain('{"Status":"Draft","Tags":["a","b"]}')).toBe('Status: Draft, Tags: a, b');
+    expect(plain('[not json')).toBe('[not json');
+    expect(plain('Draft')).toBe('Draft');
   });
   it('splits facts from text', () => {
     expect(factsIn('When: at 9\nIt runs alone.\nPosts to: #ops')).toEqual({ rows: [['When', 'at 9'], ['Posts to', '#ops']], rest: 'It runs alone.' });

@@ -170,6 +170,7 @@ function AutoRow({ auto, who, open, onOpen, onEdit }: { auto: Auto; who: boolean
     } else if (await actions.removeTrigger(auto.id)) actions.store.toast('info', 'Automation deleted. Its receipts stay');
   };
   const [sure, setSure] = useState(false);
+  const waits = next === 'Waiting for you';
 
   return (
     <div className={p('au', open && 'open', !it.enabled && 'off')}>
@@ -178,7 +179,7 @@ function AutoRow({ auto, who, open, onOpen, onEdit }: { auto: Auto; who: boolean
           {who ? <BotSigil id={it.botId} name={bot?.name} size={28} /> : <G i="bolt" s={18} />}
           <span className={p('two grow')}>
             <span>{title}</span>
-            <small className={p(gone || next === 'Waiting for you' ? 'amb' : 'muted')}>
+            <small className={p(gone || waits ? 'amb' : 'muted')}>
               {who && bot ? `${bot.name} · ` : ''}
               {next}
             </small>

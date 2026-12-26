@@ -43,7 +43,7 @@ export function Display(): JSX.Element {
           <Srow
             end={
               <Seg
-                className="pr-seg"
+                className={p('pr-seg')}
                 label="What the screens show"
                 value={got!.mode}
                 options={[
@@ -91,7 +91,7 @@ export function Display(): JSX.Element {
           note="Bigger makes text, windows and buttons larger"
           end={
             <Seg
-              className="s4"
+              className={p('s4')}
               label="Size of everything"
               value={size}
               options={SCALES}
@@ -122,7 +122,7 @@ export function Display(): JSX.Element {
         <Srow
           end={
             <Seg
-              className="s3"
+              className={p('s3')}
               label="When"
               value={night.when}
               options={[

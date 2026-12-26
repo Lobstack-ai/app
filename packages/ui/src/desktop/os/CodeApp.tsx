@@ -2,10 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import type { CodePlace } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { useCanvas } from '../../lib/canvasState.js';
-import { RepoAdd } from '../../components/RepoPanel.js';
 import { CodeIde } from '../code/CodeIde.js';
-import { p } from '../p.js';
-import { Body, Btn, Nothing, Older, WindowKeys, type MenuRow } from '../parts.js';
+
+/** The project that was open last, for the next time. */
+const LAST = 'lobstack.code.project';
+const last = (): string | null => {
+  try {
+    return globalThis.localStorage?.getItem(LAST) ?? null;
+  } catch {
+    return null;
+  }
+};
 
 /** Lobstack Code: your projects, edited where they are, with an agent beside you. */
 export function CodeApp({ front }: { front: boolean }): JSX.Element {
@@ -13,12 +20,11 @@ export function CodeApp({ front }: { front: boolean }): JSX.Element {
   const actions = useActions();
   const canvas = useCanvas();
   const [picked, setPicked] = useState<CodePlace | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [known, setKnown] = useState(false);
   /* Opened from a conversation: that project, in that agent's copy when it has one, at that file. */
   const asked = canvas.items.find((i) => i.key === canvas.active && i.kind === 'code');
   useEffect(() => {
     if (asked?.kind !== 'code') return undefined;
-    setAdding(false);
     const { repoId, threadId, ref } = asked;
     if (!threadId || ref) return setPicked({ repoId });
     let live = true;
@@ -31,68 +37,23 @@ export function CodeApp({ front }: { front: boolean }): JSX.Element {
       live = false;
     };
   }, [asked, actions]);
-  useEffect(() => void actions.refreshRepos(), [actions]);
+  useEffect(() => void actions.refreshRepos().then(() => setKnown(true), () => setKnown(true)), [actions]);
 
-  const repo = state.repos.find((r) => r.id === picked?.repoId) ?? (adding ? undefined : (state.repos.find((r) => r.state === 'ready') ?? state.repos[0]));
-  const place = useMemo((): CodePlace | null => (repo ? { repoId: repo.id, ...(picked?.repoId === repo.id && picked.threadId ? { threadId: picked.threadId } : {}) } : null), [repo?.id, picked]);
-  const reveal = asked?.kind === 'code' && asked.repoId === repo?.id ? asked.reveal : null;
-
-  const projects: MenuRow[] = [
-    ...state.repos.map((r) => ({
-      label: r.name,
-      on: !adding && r.id === repo?.id && !place?.threadId,
-      note: r.state === 'ready' ? undefined : r.state === 'error' ? 'Can’t open' : 'Getting ready',
-      run: () => {
-        setAdding(false);
-        setPicked({ repoId: r.id });
-      },
-    })),
-    ...(state.repos.length ? [null] : []),
-    { label: 'Add a Project…', run: () => setAdding(true) },
-  ];
-
-  if (place && repo?.state === 'ready' && !adding) {
-    return <CodeIde key={`${place.repoId}~${place.threadId ?? ''}`} place={place} front={front} projects={projects} onAdd={() => setAdding(true)} onPlace={setPicked} reveal={reveal} />;
-  }
-  return (
-    <div className={p('wfull lobapp ide vsc')}>
-      <div className={p('vt')}>
-        <div className={p('wcrow')}>
-          <WindowKeys />
-        </div>
-        <span className={p('grow')} />
-        {adding && state.repos.length ? (
-          <Btn kind="ghost sm" onClick={() => setAdding(false)}>
-            Cancel
-          </Btn>
-        ) : null}
-      </div>
-      {adding || !repo ? (
-        <Body front={front} className="scroll pad20">
-          <Older className="os-addrepo">
-            <h1>Open a Project</h1>
-            <p>A folder on this computer, or a repository from GitHub or anywhere else</p>
-            <RepoAdd
-              onAdded={(r) => {
-                setAdding(false);
-                setPicked({ repoId: r.id });
-              }}
-            />
-          </Older>
-        </Body>
-      ) : (
-        <Nothing
-          i="code"
-          title={repo.state === 'error' ? 'This Project Can’t Open' : 'Getting It Ready'}
-          action={
-            <Btn kind="ghost" onClick={() => setAdding(true)}>
-              Open Another Project…
-            </Btn>
-          }
-        >
-          {repo.error ?? 'It opens here as soon as it is copied'}
-        </Nothing>
-      )}
-    </div>
-  );
+  const { repos } = state;
+  const kept = useMemo(last, []);
+  /* One that was just made is opened before the list has heard of it. */
+  const repoId = picked?.repoId ?? repos.find((r) => r.id === kept)?.id ?? (repos.find((r) => r.state === 'ready') ?? repos[0])?.id ?? null;
+  const threadId = picked?.repoId === repoId ? picked?.threadId : undefined;
+  const place = useMemo((): CodePlace | null => (repoId ? { repoId, ...(threadId ? { threadId } : {}) } : null), [repoId, threadId]);
+  const open = (next: CodePlace): void => {
+    setPicked(next);
+    void actions.refreshRepos();
+    try {
+      globalThis.localStorage?.setItem(LAST, next.repoId);
+    } catch {
+      // The newest project opens next time.
+    }
+  };
+  if (!known && !place) return <CodeIde key="" place={null} front={front} onPlace={open} />;
+  return <CodeIde key={place ? `${place.repoId}~${place.threadId ?? ''}` : ''} place={place} front={front} onPlace={open} reveal={asked?.kind === 'code' && asked.repoId === repoId ? asked.reveal : null} />;
 }

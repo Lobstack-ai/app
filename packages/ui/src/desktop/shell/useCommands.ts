@@ -19,7 +19,8 @@ import { setupAgain } from '../setupAgain.js';
 import { tell } from '../tell.js';
 import { openTool } from '../tools.js';
 import { askWindow, useFacts } from '../windowAsk.js';
-import { addSpace, APP_IDS, closeApp, minimizeApp, sendToSpace, showDesktop, snapApp, stepSpace, toggleFill, winOf, type AppId, type Desk } from '../windows.js';
+import { addOwn, pickOwn } from './addFiles.js';
+import { APP_IDS, closeApp, minimizeApp, showDesktop, snapApp, toggleFill, winOf, type AppId, type Desk } from '../windows.js';
 import { deskDo } from './DeskIcons.js';
 import { goSettings } from './goSettings.js';
 import { switchWindows } from './Switcher.js';
@@ -30,6 +31,10 @@ export interface CommandDoes {
   front: AppId | null;
   setDesk: (change: (d: Desk) => Desk) => void;
   open: (app: AppId) => void;
+  /** To the workspace beside this one. */
+  stepSpace: (by: 1 | -1) => void;
+  /** The window in front, to another workspace. */
+  moveTo: (space: string) => void;
   overview: () => void;
   /** Start, with every app showing. */
   startAll: () => void;
@@ -80,6 +85,20 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
   const onFront = (change: (d: Desk, app: AppId) => Desk): void => {
     if (front) setDesk((d) => change(d, front));
   };
+  /** Into the folder Files shows, or onto the desktop. */
+  const addTo = (here: boolean): void => {
+    const shown = here ? facts.files?.folder : null;
+    pickOwn((files) => {
+      if (shown) return void addOwn(actions, files, shown);
+      void actions.transport.request('files.places', {}).then(
+        ({ places }) => {
+          const to = places.find((x) => x.id === 'desktop') ?? places.find((x) => x.id === 'home');
+          if (to) void addOwn(actions, files, to.path);
+        },
+        (err: unknown) => tell(err instanceof Error ? err.message : String(err), { warn: true }),
+      );
+    });
+  };
   return (cmd) => {
     const [name, rest] = cmd.includes(':') ? [cmd.slice(0, cmd.indexOf(':')), cmd.slice(cmd.indexOf(':') + 1)] : [cmd, ''];
     switch (name) {
@@ -92,13 +111,12 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
       case 'snap':
         return onFront((d, app) => snapApp(d, app, rest === 'left' ? 'left' : 'right'));
       case 'move':
-        return onFront((d, app) => sendToSpace(d, app, rest));
+        return does.moveTo(rest);
       case 'set':
         return goSettings(actions, rest as PageId);
       case 'newSpace':
-        /* The sheet that asks its name, folder and agents, where there is one. */
-        if (globalThis.dispatchEvent(new CustomEvent('lobstack:new-workspace', { cancelable: true, detail: { name: rest } }))) setDesk(addSpace);
-        return;
+        /* The sheet that asks its name, folder and agents (Workspaces.tsx). */
+        return void globalThis.dispatchEvent(new CustomEvent('lobstack:new-workspace', { cancelable: true, detail: { name: rest } }));
       case 'desk':
         if (rest === 'addApp') {
           does.startAll();
@@ -109,7 +127,7 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
           const [x, y] = rest.split(':')[1]?.split(',').map(Number) ?? [];
           return deskDo('newFolder', x !== undefined && y !== undefined ? { x, y } : undefined);
         }
-        return addFiles('desktop');
+        return addTo(false);
       case 'files':
         if (rest === 'trash') {
           filesAt.trash();
@@ -144,7 +162,7 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
       case 'scan':
         return tool('scan');
       case 'addFiles':
-        return addFiles(front === 'files' ? 'here' : 'desktop');
+        return addTo(front === 'files');
       case 'close':
         return onFront(closeApp);
       case 'lock':
@@ -227,9 +245,9 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
       case 'switch':
         return switchWindows();
       case 'nextSpace':
-        return setDesk((d) => stepSpace(d, 1));
+        return does.stepSpace(1);
       case 'prevSpace':
-        return setDesk((d) => stepSpace(d, -1));
+        return does.stepSpace(-1);
       case 'showDesktop':
         return setDesk((d) => {
           const [next, tucked] = showDesktop(d, byDesk.current);
@@ -259,6 +277,4 @@ function selectWindow(app: AppId | null): void {
   s.removeAllRanges();
   s.addRange(r);
 }
-/** From the person's own computer into Files, or onto the desktop. The Files window does the bringing in. */
-const addFiles = (to: 'here' | 'desktop'): void => askWindow('files', 'add', to);
 export const isApp = (id: string): id is AppId => (APP_IDS as readonly string[]).includes(id);

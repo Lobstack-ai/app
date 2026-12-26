@@ -49,9 +49,11 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
     // Typing is one place, not one for each letter.
     setTrail((t) => (at.q && next.q ? t : [...t, at].slice(-40)));
     setAt(next);
+    setSheet(null);
     if (MORE.includes(next.page as Shelf)) setMore(true);
   };
   const back = (): void => {
+    setSheet(null);
     setAt(trail.at(-1) ?? START);
     setTrail((t) => t.slice(0, -1));
   };
@@ -106,6 +108,7 @@ export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.El
       const bot = x.have ? state.bots.find((b) => !b.archived && (b.role.trim().toLowerCase() === x.template!.role.trim().toLowerCase() || b.name.trim().toLowerCase() === x.template!.name.trim().toLowerCase())) : undefined;
       return bot && at.id !== x.id ? { label: 'Open', run: () => actions.setView({ kind: 'agent', botId: bot.id }) } : { label: 'Get', run: () => openNewAgent({ template: x.template!.id }) };
     }
+    if (x.id === 'own:markets') return { label: 'Open', run: () => goApp('markets') };
     if (x.team) return { label: 'Get', run: () => actions.setView({ kind: 'new_channel' }) };
     if (x.id.startsWith('coder:'))
       return x.have

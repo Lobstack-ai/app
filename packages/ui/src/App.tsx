@@ -256,7 +256,7 @@ function page(state: AppState): JSX.Element {
     case 'receipts':
       return <InPage><ReceiptsPage front={false} /></InPage>;
     case 'work':
-      return <InPage><WorkApp front={false} page={null} /></InPage>;
+      return <InPage><WorkApp front={false} /></InPage>;
     case 'teams':
       return <TeamsPage />;
     /* Settings is a dialog over the view (SettingsWindow below); the store
@@ -635,12 +635,12 @@ function Unlocked(): JSX.Element {
       <ShareDialogHost />
       <SharedHistoryHost />
       {desktop ? null : <CommandPalette />}
-      <ShortcutsSheet />
+      {desktop ? null : <ShortcutsSheet />}
     </>
   );
   const listeners = (
     <>
-      <HelpRequests />
+      <HelpRequests watch={!desktop} />
       <LoginRequestsListener />
       <SecureRequestsListener />
     </>

@@ -1,19 +1,16 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { CodeChanged, CodeCommit, CodeEntry, CodeFound, CodeQuery } from '@harness/core';
+import type { CodeEntry, CodeFound, CodeQuery } from '@harness/core';
 import { copyText } from '../../lib/clipboard.js';
 import { formatRelative } from '../../lib/format.js';
 import { G, p } from '../p.js';
-import { Btn, Pop, stage, type MenuRow } from '../parts.js';
-import { autoMessage, outline } from './find.js';
-import { DOWN, FileMark, Found, GIT, MARK_NAME, RIGHT, Spinning, markOf } from './parts.js';
-import { baseName, dirName, type CodeSession } from './session.js';
+import { Btn, Pop, type MenuRow } from '../parts.js';
+import { scan } from './astac.js';
+import { outline } from './find.js';
+import { useLog } from './GitSide.js';
+import { DOWN, FileMark, Found, MARK_NAME, RIGHT, markOf, spotOf } from './parts.js';
+import { baseName, dirName, isAstac, type CodeSession } from './session.js';
 
-/** What stands beside the editor: the project's files, a search through them, and Source Control. */
-
-const spotOf = (e: { clientX: number; clientY: number }): { x: number; y: number } => {
-  const box = stage().getBoundingClientRect();
-  return { x: e.clientX - box.left, y: e.clientY - box.top };
-};
+/** What stands beside the editor: the project's files, and a search through them. */
 
 function Section({ name, open, onToggle, extra, children }: { name: string; open: boolean; onToggle: () => void; extra?: ReactNode; children: ReactNode }): JSX.Element {
   return (
@@ -21,7 +18,7 @@ function Section({ name, open, onToggle, extra, children }: { name: string; open
       <div className="os-vsh">
         <button type="button" className={p('vsh')} aria-expanded={open} onClick={onToggle}>
           <G d={open ? DOWN : RIGHT} s={12} />
-          <span className={p('grow clip')}>{name}</span>
+          <span className={p('grow')}>{name}</span>
         </button>
         {extra}
       </div>
@@ -36,8 +33,8 @@ function Section({ name, open, onToggle, extra, children }: { name: string; open
 
 export type Naming = { folder: string; kind: 'file' | 'folder' | 'rename'; was?: string } | null;
 
-export function Explorer({ session: s, naming, setNaming, onDelete, onTerminal, active }: { session: CodeSession; naming: Naming; setNaming: (n: Naming) => void; onDelete: (e: CodeEntry) => void; onTerminal: () => void; active: string | null }): JSX.Element {
-  const [open, setOpen] = useState({ tree: true, outline: false, timeline: false });
+export function Explorer({ session: s, naming, setNaming, onDelete, onTerminal, onHistory, active }: { session: CodeSession; naming: Naming; setNaming: (n: Naming) => void; onDelete: (e: CodeEntry) => void; onTerminal: () => void; onHistory: () => void; active: string | null }): JSX.Element {
+  const [open, setOpen] = useState({ tree: true, outline: true, timeline: false });
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; rows: MenuRow[] } | null>(null);
   const flip = (k: keyof typeof open): void => setOpen({ ...open, [k]: !open[k] });
   const marks = new Map((s.status?.files ?? []).map((f) => [f.path, markOf(f)]));
@@ -170,12 +167,6 @@ export function Explorer({ session: s, naming, setNaming, onDelete, onTerminal, 
             <button type="button" className={p('vsa')} title="New File" aria-label="New File" onClick={() => void start('file', '')}>
               <G i="plus" s={14} />
             </button>
-            <button type="button" className={p('vsa')} title="New Folder" aria-label="New Folder" onClick={() => void start('folder', '')}>
-              <G d="M4 6h6l2 2h8v11H4zM12 11v5M9.5 13.500h5" s={14} />
-            </button>
-            <button type="button" className={p('vsa')} title="Read Again" aria-label="Read the folders again" onClick={() => void s.refresh()}>
-              <G i="refresh" s={13} />
-            </button>
           </>
         }
       >
@@ -193,22 +184,86 @@ export function Explorer({ session: s, naming, setNaming, onDelete, onTerminal, 
         </div>
       </Section>
       <Section name="Outline" open={open.outline} onToggle={() => flip('outline')}>
-        {parts.length ? (
+        {doc?.model && isAstac(doc.path) ? (
+          <AstacOutline text={doc.model.getValue()} onGo={(line) => void s.openFile(doc.path, { line })} />
+        ) : parts.length ? (
           parts.map((o) => (
             <button key={`${o.line}${o.name}`} type="button" className={p('itr')} style={{ paddingLeft: o.deep ? 34 : 20 }} onClick={() => void s.openFile(active!, { line: o.line })}>
-              <G d="M8 6h8M8 12h8M8 18h5" s={12} />
+              <G d="M8 6h8M8 12h8M8 18h5" s={12} c="var(--t3)" />
               <span className={p('grow clip')}>{o.name}</span>
               <small className={p('muted num')}>{o.line}</small>
             </button>
           ))
         ) : (
-          <p className={p('muted ishint')}>{doc ? 'Nothing to outline in this file' : 'Open a file to see what is in it'}</p>
+          <p className={p('muted ishint')}>{doc ? 'No functions in this file' : 'Open a file to see what is in it'}</p>
         )}
       </Section>
       <Section name="Timeline" open={open.timeline} onToggle={() => flip('timeline')}>
-        <History session={s} brief />
+        <Timeline session={s} onGo={onHistory} />
       </Section>
       {menu ? <Pop at={menu.at} rows={menu.rows} onClose={() => setMenu(null)} /> : null}
+    </>
+  );
+}
+
+const KIND = { agent: 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21a8 8 0 0 1 16 0', type: 'M4 6h16M4 12h16M4 18h10', fn: 'M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5' };
+/** What an Astac file declares, and everywhere it can do something that can't be undone. */
+function AstacOutline({ text, onGo }: { text: string; onGo: (line: number) => void }): JSX.Element {
+  const { outline: all, calls } = scan(text);
+  const bang = calls.filter((c) => c.does.endsWith('!'));
+  return (
+    <div className={p('lol')}>
+      {all.length ? (
+        all.map((o) => (
+          <button key={o.line} type="button" className={p('lol-r')} style={{ paddingLeft: o.deep ? 24 : 8 }} onClick={() => onGo(o.line)}>
+            <G d={KIND[o.kind]} s={14} />
+            <span className={p('grow clip')}>{o.name}</span>
+            <small className={p('muted num')}>{o.line}</small>
+          </button>
+        ))
+      ) : (
+        <p className={p('muted')}>Nothing to outline yet</p>
+      )}
+      <div className={p('lsh')}>Can’t be undone</div>
+      {bang.length ? (
+        bang.map((c, i) => (
+          <button key={i} type="button" className={p('lol-r')} onClick={() => onGo(c.line)}>
+            <code className={p('lbang')}>{c.does}</code>
+            <span className={p('grow')} />
+            <small className={p('muted num')}>{c.line}</small>
+          </button>
+        ))
+      ) : (
+        <p className={p('muted')}>Nothing. This file never needs a yes</p>
+      )}
+      <div className={p('lsh')}>Reaches outside</div>
+      {calls.length ? (
+        [...new Set(calls.map((c) => c.does))].map((k) => (
+          <div key={k} className={p('lol-r static')}>
+            <code>{k}</code>
+            <span className={p('grow')} />
+            <small className={p('muted num')}>{calls.filter((c) => c.does === k).length}×</small>
+          </div>
+        ))
+      ) : (
+        <p className={p('muted')}>Nothing</p>
+      )}
+    </div>
+  );
+}
+
+function Timeline({ session: s, onGo }: { session: CodeSession; onGo: () => void }): JSX.Element {
+  const { commits } = useLog(s, 15);
+  if (!commits.length) return <p className={p('muted ishint')}>No commits yet</p>;
+  return (
+    <>
+      {commits.map((c) => (
+        <button key={c.sha} type="button" className={p('icm')} style={{ paddingLeft: 20, width: '100%', textAlign: 'left' }} onClick={onGo}>
+          <G d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v6M12 16v6" s={12} c="var(--t3)" />
+          <span className={p('grow clip')}>{c.subject}</span>
+          <small className={p('muted')}>{formatRelative(c.date)}</small>
+        </button>
+      ))}
     </>
   );
 }
@@ -320,7 +375,7 @@ export function SearchSide({ session: s, focus }: { session: CodeSession; /** Co
         </button>
         <div>
           <label className={p('iq')}>
-            <input ref={box} autoFocus value={q.text} placeholder="Search" aria-label="Search in the project" autoComplete="off" spellCheck={false} onChange={(e) => setQ({ ...q, text: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && look(q)} />
+            <input ref={box} autoFocus value={q.text} placeholder="Search in the project" aria-label="Search in the project" autoComplete="off" spellCheck={false} onChange={(e) => setQ({ ...q, text: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && look(q)} />
             {option('matchCase', 'Match Case', 'Aa')}
             {option('word', 'Whole Words', 'ab')}
             {option('regex', 'Use a Pattern', '.*')}
@@ -395,256 +450,3 @@ export function SearchSide({ session: s, focus }: { session: CodeSession; /** Co
   );
 }
 
-/* ================================================================ */
-/* Source Control                                                    */
-/* ================================================================ */
-
-export interface GitDoes {
-  busy: 'check' | 'sync' | 'commit' | null;
-  branches: () => void;
-  check: () => void;
-  sync: () => void;
-  commit: (message: string, all: boolean, then?: 'sync') => Promise<boolean>;
-  discard: (files: CodeChanged[]) => void;
-  stopMerge: () => void;
-}
-
-export function GitSide({ session: s, git, active }: { session: CodeSession; git: GitDoes; active: string | null }): JSX.Element {
-  const [message, setMessage] = useState('');
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const st = s.status;
-  if (!st) {
-    return s.statusProblem ? (
-      <div className={p('gt-em')}>
-        <G d={GIT.branch} s={26} w={1.4} />
-        <b>Git Isn’t Ready</b>
-        <small className={p('muted')}>{s.statusProblem}</small>
-      </div>
-    ) : (
-      <p className={p('muted ishint')}>Reading…</p>
-    );
-  }
-  const staged = st.files.filter((f) => f.staged);
-  const clashes = st.files.filter((f) => f.unstaged === '!');
-  const ready = staged.length ? staged : st.files;
-  const all = staged.length === 0;
-  const stage = (paths: string[], on: boolean): void => void s.ask('code.stage', { paths, on }).then((r) => s.took(r), (e: unknown) => s.say(e));
-  const words = (): string => message.trim() || (st.merging ? `Bring in ${st.upstream ?? 'the other changes'}` : autoMessage(ready.map((f) => ({ path: f.path, mark: (all ? f.unstaged : f.staged) ?? 'M' }))));
-  const commit = (then?: 'sync'): void => void git.commit(words(), all, then).then((ok) => ok && setMessage(''));
-
-  const remote = st.remote ?? 'the shared copy';
-  const next: { label: string; icon: string; run: (() => void) | null; count?: string } = git.busy
-    ? { label: git.busy === 'check' ? `Checking ${remote}…` : git.busy === 'commit' ? 'Committing…' : 'Syncing…', icon: GIT.sync, run: null }
-    : st.files.length || st.merging
-      ? { label: clashes.length ? 'Settle the Files Below First' : `${st.merging ? 'Finish the Merge on' : all ? 'Commit All to' : 'Commit to'} ${st.branch ?? 'this commit'}`, icon: 'M5 12l4.500 4.500L19 7', run: clashes.length ? null : () => commit() }
-      : st.remote && st.branch && !st.upstream
-        ? { label: 'Publish Branch', icon: GIT.up, run: git.sync }
-        : st.remote && (st.ahead || st.behind)
-          ? { label: 'Sync Changes', icon: GIT.sync, run: git.sync, count: [st.behind ? `${st.behind}↓` : '', st.ahead ? `${st.ahead}↑` : ''].filter(Boolean).join(' ') }
-          : { label: 'Nothing to Commit', icon: 'M5 12l4.500 4.500L19 7', run: null };
-
-  const row = (f: CodeChanged): JSX.Element => {
-    const mark = markOf(f);
-    const part = Boolean(f.staged && f.unstaged);
-    return (
-      <div key={f.path} className={p('gt-f', active === f.path && 'on')}>
-        <label title={f.staged ? 'Leave Out of the Next Commit' : 'Put in the Next Commit'}>
-          <input
-            type="checkbox"
-            checked={Boolean(f.staged)}
-            ref={(el) => {
-              if (el) el.indeterminate = part;
-            }}
-            aria-label={`${f.path} in the next commit`}
-            onChange={() => stage([f.path, ...(f.from ? [f.from] : [])], !f.staged || part)}
-          />
-        </label>
-        <button type="button" title={f.from ? `${f.from} → ${f.path}` : f.path} onClick={() => s.go({ kind: 'diff', path: f.path })} onDoubleClick={() => mark !== 'D' && void s.openFile(f.path)}>
-          <FileMark path={f.path} />
-          <span className={p('clip')}>{baseName(f.path)}</span>
-          <small className={p('muted clip')}>{dirName(f.path)}</small>
-        </button>
-        <button type="button" className={p('gt-u')} title="Undo Changes…" aria-label={`Undo changes to ${f.path}`} onClick={() => git.discard([f])}>
-          <G d={GIT.back} s={14} />
-        </button>
-        <small className={mark === 'U' || mark === 'A' ? p('igit-U') : p('igit-M')} data-mark={mark} title={MARK_NAME[mark]}>
-          {mark}
-        </small>
-      </div>
-    );
-  };
-
-  return (
-    <div className="os-git">
-      <div className={p('gt-h')}>
-        <button type="button" className={p('gt-b')} onClick={git.branches} title="Switch or Make a Branch">
-          <G d={GIT.branch} s={15} />
-          <span className={p('grow clip')}>{st.branch ?? (st.head ? `At ${st.head.slice(0, 7)}` : 'No branch')}</span>
-          <G d={DOWN} s={13} />
-        </button>
-        {st.remote ? (
-          <Btn kind="ghost icon sm" title={`Check ${remote} for Changes`} aria-label={`Check ${remote} for changes`} disabled={git.busy !== null} onClick={git.check}>
-            <Spinning on={git.busy === 'check'} d={GIT.sync} />
-          </Btn>
-        ) : null}
-      </div>
-      <div className={p('gt-c')}>
-        {st.files.length || st.merging ? (
-          <div className={p('gt-m')}>
-            <textarea
-              rows={2}
-              value={message}
-              placeholder="What changed? Leave it empty and Lobstack names the files"
-              aria-label="What changed"
-              onChange={(e) => setMessage(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && next.run) {
-                  e.preventDefault();
-                  commit();
-                }
-              }}
-            />
-          </div>
-        ) : null}
-        <span className={p('gt-go')}>
-          <button type="button" className={p('btn', next.run && 'white')} disabled={!next.run} onClick={() => next.run?.()}>
-            <Spinning on={git.busy !== null} d={next.icon} />
-            <span className={p('clip')}>{next.label}</span>
-            {next.count ? <span className={p('num gt-n')}>{next.count}</span> : null}
-          </button>
-          {st.files.length && !clashes.length && !git.busy ? (
-            <button
-              type="button"
-              className={p('btn white gt-more')}
-              aria-label="More ways to commit"
-              aria-haspopup="menu"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setMenu(spotOf({ clientX: r.right - 240, clientY: r.bottom + 6 }));
-              }}
-            >
-              <G d={DOWN} s={13} w={2} />
-            </button>
-          ) : null}
-        </span>
-        {menu ? (
-          <Pop
-            at={menu}
-            onClose={() => setMenu(null)}
-            rows={[
-              { label: 'Commit', run: () => commit() },
-              { label: 'Commit and Sync', disabled: !st.remote, run: () => commit('sync') },
-              null,
-              { label: 'Put Every File In', disabled: staged.length === st.files.length, run: () => stage(st.files.map((f) => f.path), true) },
-              { label: 'Leave Every File Out', disabled: all, run: () => stage(staged.map((f) => f.path), false) },
-              null,
-              { label: 'Undo Every Change…', run: () => git.discard(st.files) },
-            ]}
-          />
-        ) : null}
-      </div>
-      {st.merging ? (
-        <div className={p('gt-cn')}>
-          <span className={p('two')}>
-            <b>A Merge Is Waiting</b>
-            <small className={p('muted')}>{clashes.length ? 'Open each file marked !, keep the lines you want, then tick it' : 'Every file is settled. Commit to finish it'}</small>
-          </span>
-          <Btn kind="sm" onClick={git.stopMerge}>
-            Stop the Merge
-          </Btn>
-        </div>
-      ) : null}
-      {!st.remote ? (
-        <div className={p('gt-cn')}>
-          <span className={p('two')}>
-            <b>Only on This Computer</b>
-            <small className={p('muted')}>Add a remote called origin to share it or back it up</small>
-          </span>
-        </div>
-      ) : null}
-      {st.files.length ? (
-        <>
-          <div className={p('ish2')}>
-            Changes <small className={p('muted num')}>{st.files.length}</small>
-            <span className={p('grow')} />
-            <button type="button" className={p('link')} onClick={() => (staged.length === st.files.length ? stage(staged.map((f) => f.path), false) : stage(st.files.map((f) => f.path), true))}>
-              {staged.length === st.files.length ? 'Untick All' : 'Tick All'}
-            </button>
-          </div>
-          {st.files.map(row)}
-          {st.truncated ? <p className={p('muted ishint')}>More files than fit here have changed</p> : null}
-        </>
-      ) : null}
-      <div className={p('ish2')}>
-        History
-        <span className={p('grow')} />
-        <small className={p('muted')}>{st.checkedAt ? `Checked ${formatRelative(st.checkedAt)}` : ''}</small>
-      </div>
-      <History session={s} />
-    </div>
-  );
-}
-
-function History({ session: s, brief = false }: { session: CodeSession; brief?: boolean }): JSX.Element {
-  const [commits, setCommits] = useState<CodeCommit[] | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  const { head = null, ahead = 0, upstream = null } = s.status ?? {};
-  useEffect(() => {
-    let live = true;
-    void s.ask('code.log', { limit: brief ? 15 : 40 }).then((r) => live && setCommits(r.commits), () => live && setCommits([]));
-    return () => {
-      live = false;
-    };
-  }, [s, head, ahead, upstream, brief]);
-  if (commits?.length === 0) return <p className={p('muted ishint')}>No commits yet</p>;
-  return (
-    <>
-      {(commits ?? []).map((c, i) => (
-        <Fragment key={c.sha}>
-          <button type="button" className={p('gt-k', c.local && 'loc', open === c.sha && 'open')} aria-expanded={brief ? undefined : open === c.sha} onClick={() => !brief && setOpen(open === c.sha ? null : c.sha)}>
-            <i />
-            <span className={p('two grow')}>
-              <span className={p('clip')}>{c.subject}</span>
-              <small className={p('muted')}>
-                {c.author} · {formatRelative(c.date)}
-                {c.local ? ` · not on ${s.status?.remote ?? 'the shared copy'} yet` : ''}
-              </small>
-            </span>
-          </button>
-          {open === c.sha ? (
-            <div className={p('gt-kx')}>
-              <span className={p('mono')}>{c.sha.slice(0, 7)}</span>
-              {c.files.slice(0, 20).map((f) => (
-                <span key={f} className={p('clip')}>
-                  {f}
-                </span>
-              ))}
-              {c.files.length > 20 ? <span>and {c.files.length - 20} more</span> : null}
-              <span className={p('row g8')}>
-                <Btn kind="sm" onClick={() => void copyText(c.sha)}>
-                  Copy ID
-                </Btn>
-                {i === 0 && (c.local || !s.status?.remote) ? (
-                  <Btn
-                    kind="sm"
-                    onClick={() =>
-                      void s.ask('code.uncommit', {}).then(
-                        (r) => {
-                          s.took(r.status);
-                          s.note('That commit is undone. Its changes are back, and nothing was lost');
-                        },
-                        (e: unknown) => s.say(e),
-                      )
-                    }
-                  >
-                    Undo This Commit
-                  </Btn>
-                ) : null}
-              </span>
-            </div>
-          ) : null}
-        </Fragment>
-      ))}
-    </>
-  );
-}

@@ -24,7 +24,7 @@ import './browser.css';
  * (browserAutoOpen.ts): the same "the browser is over here" job, before
  * anybody needs to be asked anything.
  */
-export function HelpRequests(): null {
+export function HelpRequests({ watch = true }: { /** On the desktop a window doesn’t open by itself over what you’re doing: its steps have the way in. */ watch?: boolean }): null {
   const actions = useActions();
   const state = useAppState();
   const workspace = state.activeWorkspaceId;
@@ -64,7 +64,7 @@ export function HelpRequests(): null {
       const watching = canvas.items.some((i) => i.key === key);
       const open = shouldOpenBrowser({ seen: watching, onScreen: live, open: canvas.items.length > 0 && !canvas.hidden, wide: canvas.band === 'wide' });
       if (run && live) opened.add(run.id);
-      if (open && run) canvasState.watchBrowser(run.botId);
+      if (watch && open && run) canvasState.watchBrowser(run.botId);
     };
     const offStep = actions.listen('step.created', onStep);
     const offStepUpdated = actions.listen('step.updated', onStep);
@@ -82,7 +82,7 @@ export function HelpRequests(): null {
       browserHelp.clear();
       checkNotes.set([]);
     };
-  }, [actions, workspace]);
+  }, [actions, workspace, watch]);
 
   return null;
 }

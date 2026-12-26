@@ -11,11 +11,11 @@ import { itemMenu, rowsOf } from '../menus.js';
 import type { ItemKey } from '../placed.js';
 import { winOf, type AppId } from '../windows.js';
 import { command } from './command.js';
-import { rightMenu } from './Right.js';
+import { aboveDock, rightMenu } from './Right.js';
 import { UninstallAsk } from './UninstallAsk.js';
 
 /** Right-click on an app or an agent, in the dock, in Start or on the desktop. `shut`: what goes away before it acts. */
-export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: number; y: number }) => void; sheets: JSX.Element | null } {
+export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: number; y: number }, dock?: boolean) => void; sheets: JSX.Element | null } {
   const state = useAppState();
   const actions = useActions();
   const desk = useDeskNow();
@@ -24,7 +24,7 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
   const [code, setCode] = useState<string | null>(null);
   const [gone, setGone] = useState<string | null>(null);
 
-  const show = (key: ItemKey, at: { x: number; y: number }): void => {
+  const show = (key: ItemKey, at: { x: number; y: number }, dock = false): void => {
     const it = item(key);
     if (!it) return;
     const bot = it.kind === 'agent' ? state.bots.find((b) => b.id === idOf(key)) : undefined;
@@ -73,13 +73,11 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
       }
     };
     const up = it.kind === 'app' && desk ? winOf(desk, key as AppId) !== undefined : false;
-    rightMenu(
-      at,
-      rowsOf(
+    const rows = rowsOf(
         itemMenu({ key, name: it.name, up, onDesk: place.has('desk', key), inDock: place.has('dock', key), pinned: place.has('pins', key), ...(bot ? { paused: bot.paused === true, outside: isOutside(bot) } : {}), projects: state.repos.filter((r) => r.state === 'ready') }),
         run,
-      ),
-    );
+      );
+    rightMenu(dock ? aboveDock(at, rows.length) : at, rows);
   };
 
   const shown = code ? state.bots.find((b) => b.id === code) : undefined;
@@ -87,9 +85,11 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
   return { show, sheets };
 }
 
+export const askAbout = (files: readonly string[]): string => `Have a look at ${files.length === 1 ? 'this file' : 'these files'}:\n${files.join('\n')}\n`;
+
 /** Files for an agent: it reads them with what the person gives it, and nothing is copied. */
 export async function giveTo(actions: ReturnType<typeof useActions>, botId: string, paths?: readonly string[]): Promise<void> {
   const files = paths ?? (await pickFiles(true));
   if (files === null) return actions.openBot(botId);
-  if (files.length > 0) await actions.openBotWith(botId, `Have a look at ${files.length === 1 ? 'this file' : 'these files'}:\n${files.join('\n')}\n`);
+  if (files.length > 0) await actions.openBotWith(botId, askAbout(files));
 }

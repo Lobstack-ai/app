@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -19,6 +19,7 @@ const PEOPLE = 'M9 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM3 20a6 6 0 0 1 12 0M16 5.5a3 3
 export function AgentsApp({ front }: { front: boolean; page: ReactNode }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  useEffect(() => void actions.refreshCatalog(), [actions]);
   const view = state.view;
   const overview = useOverview();
   const [list, setList] = useState<AgentsView>('list');

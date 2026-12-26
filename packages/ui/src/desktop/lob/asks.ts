@@ -1,4 +1,4 @@
-import { isCheckoutTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, type Approval, type CheckoutDetail } from '@harness/core';
+import { isCheckoutTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, type Approval, type CheckoutDetail } from '@harness/core';
 import { isMessageCall, moneyValue, outputLabel, plainFields, structuredDetail } from '../../components/ApprovalCard.js';
 import { alwaysAsksLine, cantUndo, whyLine } from '../../lib/approvalLines.js';
 import { formatCents, parseJsonObject } from '../../lib/format.js';
@@ -28,6 +28,8 @@ export interface Asked {
   warn: 'Can’t be undone' | 'Moves money' | null;
   edit: { subject?: string; body: string } | null;
   checkout: { detail: CheckoutDetail; kind: 'card' | 'bank' } | null;
+  /** It wants something on paper: the card shows the page. */
+  print?: true;
   /** The whole call, for "Details". */
   raw: string | null;
   /** A yes that can last. Null: this one asks every time. */
@@ -61,6 +63,17 @@ export function factsIn(text: string): { rows: Array<[string, string]>; rest: st
   return { rows, rest: rest.join('\n').replace(/\n{3,}/g, '\n\n').trim() };
 }
 
+/** A setting made of settings, said as words: {"Status":"Draft"} is "Status: Draft". The whole of it stays under Details. */
+export function plain(value: string): string {
+  if (!/^\s*[[{]/.test(value)) return value;
+  const say = (v: unknown): string => (Array.isArray(v) ? v.map(say).join(', ') : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${say(x)}`).join(', ') : String(v));
+  try {
+    return say(JSON.parse(value)) || value;
+  } catch {
+    return value;
+  }
+}
+
 export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked {
   const d = structuredDetail(a) as (ReturnType<typeof structuredDetail> & { edit?: { subject?: string; body: string }; args?: Record<string, unknown> }) | null;
   const readOnly = d?.readOnly === true;
@@ -83,6 +96,13 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
     yes: 'Approve',
   };
 
+  const paper = parsePrintTarget(a.target);
+  if (paper) {
+    const { rows } = factsIn(a.detail);
+    const fact = (name: string): string => rows.find(([k]) => k === name)?.[1] ?? '';
+    const n = Number(fact('Copies')) || 1;
+    return { ...base, icon: 'print', head: `Print on ${fact('Printer') || paper.printer || 'your printer'}`, title: paper.path.split(/[\\/]/).pop() ?? a.intention, words: `${n === 1 ? '1 copy' : `${n} copies`}, ${(fact('Color') || 'Black and white').toLowerCase()}`, warn: null, next: null, print: true };
+  }
   if (a.kind === 'payment') {
     const at = parseCheckoutTarget(a.target);
     const detail = isCheckoutTarget(a.target) ? parseCheckoutDetail(a.detail) : null;
@@ -126,7 +146,7 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
         title: subject ?? a.intention,
         words: get('Message') ?? null,
         why: subject ? [a.intention, ...why] : why,
-        rows: fields.filter((f) => !['To', 'Subject', 'Message'].includes(f.label)).map((f) => [f.label, f.value]),
+        rows: fields.filter((f) => !['To', 'Subject', 'Message'].includes(f.label)).map((f) => [f.label, plain(f.value)]),
         edit: d?.edit ?? null,
         raw,
       };
@@ -139,7 +159,7 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
       icon: amount ? 'receipt' : 'share',
       head: server ? `${bot} · ${said}` : `${bot} wants to ${lower(said)}`,
       amount: amount ? amount.replace(/ USD$/, '') : null,
-      rows: fields.filter((f) => !f.long && f.value !== amount).map((f) => [f.label, f.value]),
+      rows: fields.filter((f) => !f.long && f.value !== amount).map((f) => [f.label, plain(f.value)]),
       words: fields.find((f) => f.long)?.value ?? null,
       raw,
     };

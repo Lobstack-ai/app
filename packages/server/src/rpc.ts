@@ -110,6 +110,7 @@ import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { offerAfter } from './channelOffer.js';
 import { channelOverview } from './channelOverview.js';
+import { planHandlers } from './rpcPlan.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -150,6 +151,8 @@ import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
+import { spaceHandlers } from './rpcSpaces.js';
+import { printHandlers } from './rpcPrint.js';
 import { permissionHandlers } from './rpcPermissions.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import { outsideAccessHandlers } from './rpcOutsideAccess.js';
@@ -177,7 +180,8 @@ import { mailHandlers } from './rpcMail.js';
 import { calendarHandlers, notesHandlers } from './rpcCalendar.js';
 import { codeHandlers } from './rpcCode.js';
 import { webHandlers } from './rpcWeb.js';
-import type { WebBrowser } from './webBrowser.js';
+import type { WebBrowsers } from './webBrowsers.js';
+import type { AgentDownloads } from './agentDownloads.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -260,6 +264,8 @@ export interface RpcDeps {
    * a tool call.
    */
   relayPlanTimeoutMs?: number;
+  /** How Lobstack Code reaches GitHub and the package lists. Absent: the real one. */
+  webFetch?: typeof fetch;
   /**
    * How long a channel's pick waits for the lead's light model
    * (channelPick.ts). Absent: its default. 0 skips the model -- the lead
@@ -288,7 +294,9 @@ export interface RpcDeps {
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
   /** The person's own browser (webBrowser.ts). Absent on a daemon without it. */
-  webBrowser?: WebBrowser;
+  webBrowser?: WebBrowsers;
+  /** Files agents want to download, waiting for the person (agentDownloads.ts). */
+  agentDownloads?: AgentDownloads;
   /** Saved logins (logins.ts). Absent on a daemon without them. */
   logins?: LoginVault;
   /** Saved keys, cards and bank accounts (credentials.ts). Absent on a daemon without them. */
@@ -305,6 +313,8 @@ export interface RpcDeps {
   computer?: import('./computer/index.js').ComputerDriver | null;
   /** What this computer is running and where its space went (computer/load.ts). */
   machineWatch?: import('./computer/load.js').MachineWatch;
+  /** Pages, and which printers agents may ask to use (print.ts, printAgents.ts). */
+  printing?: import('./printAgents.js').Printing;
   /** What LobstackOS calls this computer. */
   names?: { name: string | null; set(name: string): void };
   /** Agents and the battery (energy.ts). */
@@ -748,6 +758,7 @@ export const handlers: HandlerMap = {
   }),
   /* Several agents in turn: see rpcRelay.ts and relay.ts. */
   ...relayHandlers,
+  ...planHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
@@ -787,6 +798,8 @@ export const handlers: HandlerMap = {
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
+  ...spaceHandlers,
+  ...printHandlers,
   ...permissionHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,
@@ -1127,11 +1140,17 @@ export const handlers: HandlerMap = {
         'That agent is not a member of this channel.',
       );
     }
+    /* The workspace it is started in, checked before there is a conversation. Only the owner has any. */
+    const space = p.spaceId !== undefined && (deps.caller === undefined || deps.caller.kind === 'owner') ? deps.store.spaces.get(String(p.spaceId)) : undefined;
+    if (space && (space.closedAt || (space.botIds && !space.botIds.includes(p.botId)))) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, space.closedAt ? `The ${space.name} workspace is closed.` : `That agent isn’t in the ${space.name} workspace.`);
+    }
     const thread = deps.store.threads.create({
       channelId: p.channelId,
       botId: p.botId,
       ...(p.title ? { title: p.title } : {}),
     });
+    if (space && deps.store.spaces.put(thread.id, space.id)) deps.bus.emit('spaces.updated', {});
     deps.bus.emit('thread.updated', { thread });
     return thread;
   },

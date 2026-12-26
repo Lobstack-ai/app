@@ -61,7 +61,7 @@ export function Discover({ go, ...x }: Shared & { go: (page: Page, id?: string) 
   const wanted = apps.filter((l) => !l.have && needed.items.some((n) => n.key === l.app!.key));
   const popular = [...wanted, ...['app:github', 'app:slack', 'app:notion-hosted', 'app:linear-hosted', 'app:stripe-hosted', 'app:zapier'].flatMap((id) => apps.filter((l) => l.id === id)), ...apps].filter((l, i, list) => list.indexOf(l) === i);
   const story = (i: number, title: string, line: string, run: () => void, marks: readonly Listing[]): JSX.Element => (
-    <button key={title} type="button" className={p('st-story', ['st-story-0', 'st-story-1', 'st-story-2'][i])} style={{ backgroundImage: `url("/desktop/drift-${i === 1 ? 'light' : 'dark'}.webp")` }} onClick={run}>
+    <button key={title} type="button" className={p('st-story', ['', 'st-story-1', 'st-story-2'][i])} style={{ backgroundImage: `url("/desktop/drift-${i === 1 ? 'light' : 'dark'}.webp")` }} onClick={run}>
       <span className={p('st-sty')}>
         <small>Story</small>
         <b>{title}</b>
@@ -640,7 +640,7 @@ export function Publish(): JSX.Element {
               ] as const
             ).map(([k, t]) => (
               <div key={k} className={p('st-lv')}>
-                <span className={p('st-lvl', { Checked: 'st-lvl-checked', Reviewed: 'st-lvl-reviewed', Lobstack: 'st-lvl-lobstack' }[k])}>{k}</span>
+                <span className={p('st-lvl', { Checked: '', Reviewed: 'st-lvl-reviewed', Lobstack: 'st-lvl-lobstack' }[k])}>{k}</span>
                 <span className={p('muted')}>{t}</span>
               </div>
             ))}

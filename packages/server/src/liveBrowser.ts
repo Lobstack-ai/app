@@ -241,6 +241,41 @@ export class LiveBrowserHub {
     return true;
   }
 
+  /** One question on a connection of its own, and its answer. Null when the bot has no browser, or it does not say. */
+  private async once(botId: Id, type: string, timeoutMs = 3_000): Promise<Record<string, unknown> | null> {
+    const socket = await this.open(botId);
+    if (!socket) return null;
+    const id = randomBytes(6).toString('hex');
+    return new Promise((resolve) => {
+      const done = (r: Record<string, unknown> | null): void => {
+        clearTimeout(t);
+        socket.destroy();
+        resolve(r);
+      };
+      const t = setTimeout(() => done(null), timeoutMs);
+      this.lines(socket, (m) => {
+        if (m.type === type && m.id === id) done(m);
+      });
+      socket.on('error', () => done(null));
+      socket.write(`${JSON.stringify({ type, id })}\n`);
+    });
+  }
+
+  /** The page a bot's browser is on, and who has it. */
+  async where(botId: Id): Promise<DriverState | null> {
+    const m = await this.once(botId, 'where');
+    return m ? { control: m.control === 'person' ? 'person' : 'bot', url: String(m.url ?? ''), title: String(m.title ?? '') } : null;
+  }
+
+  /** The log-in box the person is in, in a browser they have taken over. */
+  async field(botId: Id): Promise<{ url: string; kind: 'username' | 'password' | null; box: { x: number; y: number; w: number; h: number } | null; asking: boolean } | null> {
+    const m = await this.once(botId, 'field');
+    if (!m) return null;
+    const b = m.box as Record<string, unknown> | null;
+    const n = (v: unknown): number => (Number.isFinite(v) ? Number(v) : 0);
+    return { url: String(m.url ?? ''), kind: m.kind === 'username' || m.kind === 'password' ? m.kind : null, box: b ? { x: n(b.x), y: n(b.y), w: n(b.w), h: n(b.h) } : null, asking: m.asking === true };
+  }
+
   /** A JPEG of a bot's browser now, for the run's timeline. Null when there is none. */
   async shot(botId: Id, timeoutMs = 4000): Promise<Buffer | null> {
     const socket = await this.open(botId);

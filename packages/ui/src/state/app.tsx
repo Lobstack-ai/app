@@ -67,6 +67,7 @@ import { terminalState } from '../lib/terminalState.js';
 import { finishedUnseen, unread } from '../lib/unread.js';
 import { loginIdOf, savedRule } from '../lib/remembered.js';
 import { Notifier, needsYouEvent, runEvent, setAppNotifier, shellPlatform, subscribePrefs } from '../lib/notify.js';
+import { startedIn } from '../desktop/spaces.js';
 import { Store, activeBotId, dmChannelFor, type AppState, type Drawer, type View } from './store.js';
 
 /** What the window tells the daemon when it connects: its own time zone, so a
@@ -662,9 +663,9 @@ export class Actions {
   }
 
   /** Fire once with a sample event. The answer says what happened, in words. */
-  async testTrigger(triggerId: Id): Promise<MethodResults['trigger.test'] | null> {
+  async testTrigger(triggerId: Id, dryRun = false): Promise<MethodResults['trigger.test'] | null> {
     try {
-      return await this.transport.request('trigger.test', { triggerId });
+      return await this.transport.request('trigger.test', { triggerId, ...(dryRun ? { dryRun } : {}) });
     } catch (err) {
       this.#fail(err);
       return null;
@@ -1019,6 +1020,7 @@ export class Actions {
       const thread = await this.transport.request('thread.create', {
         channelId,
         botId: fallbackBot,
+        ...startedIn(fallbackBot),
       });
       await this.openThread(thread.id);
     } catch (err) {
@@ -1209,7 +1211,7 @@ export class Actions {
     const opener = channel?.leadBotId && members.includes(channel.leadBotId) ? channel.leadBotId : members[0];
     if (!opener || !body.trim()) return false;
     try {
-      const thread = await this.transport.request('thread.create', { channelId, botId: opener });
+      const thread = await this.transport.request('thread.create', { channelId, botId: opener, ...startedIn(opener) });
       await this.openThread(thread.id);
       await this.send(body);
       return true;
@@ -1269,7 +1271,7 @@ export class Actions {
   /** Start a conversation in a channel, with one of its members. */
   async startThread(channelId: Id, botId: Id): Promise<void> {
     try {
-      const thread = await this.transport.request('thread.create', { channelId, botId });
+      const thread = await this.transport.request('thread.create', { channelId, botId, ...startedIn(botId) });
       await this.openThread(thread.id);
     } catch (err) {
       this.#fail(err);

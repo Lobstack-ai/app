@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { LedgerRun } from '@harness/core';
+import type { FileEntry, LedgerRun } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { DESK_APPS } from '../apps.js';
@@ -8,6 +8,10 @@ import { agentKey, useItems, usePlacing, type Item } from '../items.js';
 import { dockMenu, rowsOf, startMenu } from '../menus.js';
 import { placed, type ItemKey } from '../placed.js';
 import { deskPrefs } from '../prefs.js';
+import { agentFor } from '../ask.js';
+import { filesAt } from '../filesAt.js';
+import { openFile } from '../openFile.js';
+import { useHere, worksHere } from '../spaces.js';
 import { doing } from '../agentsNow.js';
 import { G, Mark, p } from '../p.js';
 import { Btn, Link, stage } from '../parts.js';
@@ -15,10 +19,11 @@ import { openSearch } from '../search/searchAt.js';
 import { frontOf, winOf, type AppId, type Desk } from '../windows.js';
 import { carry, justCarried, useCarry, type Where } from './carry.js';
 import { command } from './command.js';
+import { VIEWERS } from '../openFile.js';
 import { DockPreview, useDockPreview } from './DockPreview.js';
 import { PowerMenu } from './Power.js';
 import { rightMenu, whereAsked } from './Right.js';
-import { useItemMenu } from './useItemMenu.js';
+import { giveTo, useItemMenu } from './useItemMenu.js';
 
 const DOCK_AGENTS = 5;
 
@@ -40,7 +45,8 @@ function useDrop(shut: () => void): (key: ItemKey, from: 'dock' | 'start') => (t
 
 export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgent }: { desk: Desk; start: boolean; overview: boolean; onStart: () => void; onOverview: () => void; onApp: (app: AppId) => void; onAgent: (id: string) => void }): JSX.Element {
   const state = useAppState();
-  const agents = state.bots.filter((b) => !b.archived).slice(0, DOCK_AGENTS);
+  const here = useHere();
+  const agents = state.bots.filter((b) => !b.archived && worksHere(here, b.id)).slice(0, DOCK_AGENTS);
   const front = frontOf(desk)?.app;
   const { dockSize, dockHide, dockAgents } = deskPrefs.use();
   const { item } = useItems();
@@ -51,7 +57,7 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgen
   const look = useDockPreview();
   const kept = now.dock.map(item).filter((x): x is Item => x !== null);
   /* An app that isn't kept in the dock shows there while it is open. */
-  const guests = DESK_APPS.filter((a) => winOf(desk, a.id) && !now.dock.includes(a.id)).map((a) => item(a.id)!);
+  const guests = DESK_APPS.filter((a) => winOf(desk, a.id) && !now.dock.includes(a.id)).map((a) => item(a.id)!).concat(VIEWERS.filter((v) => winOf(desk, v)?.min).map((v) => item(v)!));
   const beside = held?.to.on === 'dock' ? held.to : null;
 
   const button = (it: Item, keep: boolean): JSX.Element => {
@@ -92,8 +98,9 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgen
           e.stopPropagation();
           look.off();
           const key = (e.target as Element).closest<HTMLElement>('[data-item]')?.dataset['item'] as ItemKey | undefined;
-          if (key) return menu.show(key, whereAsked(e));
-          rightMenu(whereAsked(e), rowsOf(dockMenu({ hides: dockHide, agents: dockAgents }), command));
+          if (key) return menu.show(key, whereAsked(e), true);
+          const at = whereAsked(e);
+          rightMenu({ x: at.x, y: at.y - 120 }, rowsOf(dockMenu({ hides: dockHide, agents: dockAgents }), command));
         }}
       >
         <button type="button" id="start-btn" className={p('dockbtn startb', start && 'on')} title="Start" aria-label="Start" aria-expanded={start} data-start onClick={onStart}>
@@ -152,6 +159,14 @@ function Ghost(): JSX.Element | null {
   );
 }
 
+const zip = <A, B>(a: readonly A[], b: readonly B[]): Array<A | B> => Array.from({ length: Math.max(a.length, b.length) }).flatMap((_, i) => [...(i < a.length ? [a[i]!] : []), ...(i < b.length ? [b[i]!] : [])]);
+const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, '') || path;
+const since = (iso: string): string => {
+  const d = new Date(iso);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000);
+  return days === 0 ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : days === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+
 export const lettersOf = (name: string): string =>
   name
     .split(/[\s@.]+/)
@@ -164,6 +179,7 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
   const state = useAppState();
   const actions = useActions();
   const [recent, setRecent] = useState<LedgerRun[]>([]);
+  const [files, setFiles] = useState<FileEntry[]>([]);
   const [power, setPower] = useState<DOMRect | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const { item, all: every } = useItems();
@@ -179,6 +195,7 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
   useEffect(() => {
     let live = true;
     void actions.ask('runs.ledger', { status: 'done', limit: 12 }).then((l) => live && l && setRecent(l.runs));
+    actions.transport.request('files.recent', {}).then((r) => live && setFiles(r.entries), () => undefined);
     box.current?.focus({ preventScroll: true });
     const away = (e: PointerEvent): void => {
       const t = e.target as Element;
@@ -216,23 +233,32 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
   const leaving = held?.from === 'start' && held.to.on === 'desk';
   const over = held?.to.on === 'start' ? held.to.beside : undefined;
   const pins = now.pins.map(item).filter((x): x is Item => x !== null);
-  const latest = recent.filter((r) => !now.hid.includes(r.runId)).slice(0, 4);
+  /* Two jobs and two files, side by side as the design has them; more of one when there is none of the other. */
+  const jobs = recent.filter((r) => !now.hid.includes(r.runId));
+  const docs = files.filter((f) => !now.hid.includes(f.path));
+  const nJobs = Math.min(jobs.length, Math.max(2, 4 - docs.length));
+  const latest = zip(jobs.slice(0, nJobs), docs.slice(0, 4 - nJobs));
+  const approved = new Set(state.recentDecisions.filter((a) => a.state === 'granted' && a.decidedBy === 'person').map((a) => a.runId));
 
   const onMenu = (e: React.MouseEvent): void => {
     e.preventDefault();
     e.stopPropagation();
     const at = whereAsked(e);
-    const el = (e.target as Element).closest<HTMLElement>('[data-item], [data-run]');
-    const run = recent.find((r) => r.runId === el?.dataset['run']);
-    if (run) {
+    const el = (e.target as Element).closest<HTMLElement>('[data-item], [data-recent]');
+    const id = el?.dataset['recent'];
+    const file = files.find((f) => f.path === id);
+    if (id) {
+      const bot = file ? agentFor(file.name, agents) : undefined;
       return rightMenu(at, [
-        { label: 'Open', note: 'Enter', run: then(() => actions.setView({ kind: 'run', runId: run.runId })) },
+        { label: 'Open', note: 'Enter', run: then(() => (file ? openFile(file) : actions.setView({ kind: 'run', runId: id }))) },
+        ...(file ? [{ label: 'Show in Files', run: then(() => filesAt.folder(folderOf(file.path))) }] : []),
+        ...(file && bot ? [{ label: 'Give to an Agent', run: then(() => (command('open:lobstack'), void giveTo(actions, bot.id, [file.path]))) }] : []),
         null,
         {
           label: 'Remove from Recent',
           run: () => {
             const was = placed.get(company).hid;
-            placed.set(company, { hid: [...was, run.runId].slice(-200) });
+            placed.set(company, { hid: [...was, id].slice(-200) });
             actions.store.toast('info', 'Off your recent list', { label: 'Undo', run: () => placed.set(company, { hid: was }) });
           },
         },
@@ -300,19 +326,23 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
         </div>
         <div className={p('srecent')}>
           {latest.length === 0 ? <span className={p('muted sm')}>What your agents finish shows here</span> : null}
-          {latest.map((r) => (
-            <button key={r.runId} type="button" data-run={r.runId} className={p('srec')} onClick={then(() => actions.setView({ kind: 'run', runId: r.runId }))}>
-              <span className={p('sico')}>
-                <G i="receipt" s={18} />
-              </span>
-              <span className={p('two')}>
-                <span className={p('clip')}>{r.threadTitle?.trim() || r.prompt || 'A job'}</span>
-                <small style={{ color: 'var(--t3)' }}>
-                  {r.botName} · {new Date(r.endedAt ?? r.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-                </small>
-              </span>
-            </button>
-          ))}
+          {latest.map((r) => {
+            const file = 'path' in r ? r : null;
+            const run = 'runId' in r ? r : null;
+            const by = file?.byBot ? state.bots.find((b) => b.id === file.byBot)?.name : undefined;
+            const yes = run !== null && approved.has(run.runId);
+            return (
+              <button key={file?.path ?? run!.runId} type="button" data-recent={file?.path ?? run!.runId} className={p('srec')} onClick={then(() => (file ? openFile(file) : actions.setView({ kind: 'run', runId: run!.runId })))}>
+                <span className={p('sico')}>
+                  <G i={file ? 'doc' : 'receipt'} s={18} />
+                </span>
+                <span className={p('two')}>
+                  <span className={p('clip')}>{file ? file.name : run!.threadTitle?.trim() || run!.prompt || 'A job'}</span>
+                  <small style={{ color: yes ? 'var(--goldtext)' : 'var(--t3)' }}>{file ? `Changed${by ? ` by ${by}` : ''} · ${file.modifiedAt ? since(file.modifiedAt) : ''}` : `${yes ? 'You approved' : run!.botName} · ${since(run!.endedAt ?? run!.startedAt)}`}</small>
+                </span>
+              </button>
+            );
+          })}
         </div>
         <div className={p('sfoot')}>
           <span className={p('me-av')} aria-hidden="true">
@@ -320,8 +350,8 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
           </span>
           <span className={p('clip')}>{me}</span>
           <span style={{ marginLeft: 'auto' }} className={p('row g4')}>
-            <Btn kind="ghost" onClick={then(() => command('work'))}>
-              See What Is Running
+            <Btn kind="ghost" id="pause-all" onClick={() => command('pauseAll')}>
+              {state.agentsPaused ? 'Resume Agents' : 'Pause All Agents'}
             </Btn>
             <Btn kind="ghost icon" aria-label="Power" aria-haspopup="menu" onClick={(e) => setPower(power ? null : e.currentTarget.getBoundingClientRect())}>
               <G i="power" s={18} />

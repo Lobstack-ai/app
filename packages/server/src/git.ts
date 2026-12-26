@@ -583,11 +583,12 @@ export class RepoManager {
       );
     }
     const inside = await git(['rev-parse', '--git-dir'], { cwd: repo.remoteUrl });
-    if (!inside.ok) {
+    // A folder with no git of its own opens in Lobstack Code, and agents wait until it has a history to branch from.
+    if (!inside.ok || !existsSync(join(repo.remoteUrl, '.git'))) {
       return this.store.repos.setState(
         repo.id,
         'error',
-        `${repo.remoteUrl} is not a git repository any more.`,
+        `${repo.name} has no history yet. Open it in Lobstack Code and start tracking changes, then agents can work in it.`,
       );
     }
     /*

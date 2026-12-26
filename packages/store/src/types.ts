@@ -7,7 +7,7 @@
  * without adding concurrency.
  */
 
-import type { ActionClass, AutonomyGrant, CallShape, FileLevel, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
+import type { ActionClass, AutonomyGrant, CallShape, FileLevel, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, Space, SpaceChange, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { ArgCheck, RouteInfo } from '@harness/core';
 import type {
@@ -228,6 +228,8 @@ export interface MessageRepo {
   setAsk(id: Id, ask: MessageAsk | null): Message;
   /** Messages whose relay is still running or held, for recovery after a restart. */
   listOpenRelays(): Message[];
+  /** Messages with a relay sent since `since`, and every one still open, newest first. */
+  listRelays(since: string): Message[];
 }
 
 export interface AttachmentRepo {
@@ -803,6 +805,23 @@ export interface SyncMetaRepo {
   get(key: string): string | undefined;
   set(key: string, value: string): void;
   delete(key: string): boolean;
+}
+
+/** The desktop's workspaces, and which one a conversation belongs to (repos/spaces.ts). */
+export interface SpaceRepo {
+  /** Open and closed, the first one first. */
+  list(): Space[];
+  get(id: Id): Space | undefined;
+  create(space: Omit<Space, 'id' | 'closedAt' | 'createdAt'>): Space;
+  update(id: Id, change: SpaceChange & { closedAt?: string | null }): Space;
+  /** The workspace a conversation was started in, if it was written down. */
+  of(threadId: Id): Id | null;
+  /** Written once. A job stays with the workspace it was started in. */
+  put(threadId: Id, spaceId: Id): boolean;
+  /** Every conversation started in one that isn't the first. */
+  threads(): Record<Id, Id>;
+  /** What the work in it cost and what was paid in it, since it was made. */
+  spentUsd(id: Id): number;
 }
 
 /** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */
@@ -1403,6 +1422,8 @@ export interface Store {
   readonly trust: TrustRepo;
   readonly grants: AutonomyGrantRepo;
   readonly folderGrants: FolderGrantRepo;
+  /** The desktop's workspaces (migration 71). */
+  readonly spaces: SpaceRepo;
   /** Apps outside Lobstack using an agent (migration 61). See repos/outsideAccess.ts. */
   readonly outsideAccess: OutsideAccessRepo;
   /** Install-to-first-answer's two moments (migration 54). */
