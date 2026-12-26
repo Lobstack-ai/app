@@ -1470,6 +1470,8 @@ class AcpSession implements RuntimeSession {
         throw new Error(`${this.launch.name} stopped as it started.`);
       }),
     ]).catch((err: unknown) => {
+      /* Kept as they are: a caller tells "logged out" and "not this model" from a program that broke. */
+      if (err instanceof WayError || needsSignIn(err)) throw err;
       const tail = proc.stderr ? `\n${proc.stderr.split('\n').slice(-5).join('\n')}` : '';
       throw new Error(`${describe(err)}${tail}`);
     });

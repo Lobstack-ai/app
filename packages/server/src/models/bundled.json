@@ -1,229 +1,75 @@
-{
- "at": null,
- "from": "models.dev",
- "makers": {
-  "anthropic": {
-   "name": "Anthropic",
-   "models": [
-    {
-     "id": "claude-fable-5-2",
-     "name": "Claude Fable 5.2",
-     "note": "Demanding reasoning and long-horizon agentic work",
-     "family": "claude-fable",
-     "released": "2026-11-09",
-     "inUsd": 8,
-     "outUsd": 40,
-     "ctx": 1000000,
-     "beta": false
-    },
-    {
-     "id": "claude-opus-5-6",
-     "name": "Claude Opus 5.6",
-     "note": "Long-running agentic coding and knowledge work",
-     "family": "claude-opus",
-     "released": "2026-12-21",
-     "inUsd": 4,
-     "outUsd": 20,
-     "ctx": 1000000,
-     "beta": false
-    },
-    {
-     "id": "claude-sonnet-5-6",
-     "name": "Claude Sonnet 5.6",
-     "note": "Well-scoped coding, agent, and enterprise workloads",
-     "family": "claude-sonnet",
-     "released": "2026-12-21",
-     "inUsd": 2,
-     "outUsd": 10,
-     "ctx": 1000000,
-     "beta": false
-    },
-    {
-     "id": "claude-haiku-5-5",
-     "name": "Claude Haiku 5.5",
-     "note": "Responsive assistance, classification, and lightweight agents",
-     "family": "claude-haiku",
-     "released": "2026-10-07",
-     "inUsd": 0.1,
-     "outUsd": 0.5,
-     "ctx": 1000000,
-     "beta": false
-    }
-   ]
-  },
-  "openai": {
-   "name": "OpenAI",
-   "models": [
-    {
-     "id": "gpt-6.3-astra",
-     "name": "GPT-6.3 Astra",
-     "note": "Complex coding, visual design, research and professional work",
-     "family": "gpt-astra",
-     "released": "2026-12-11",
-     "inUsd": 8,
-     "outUsd": 40,
-     "ctx": 1050000,
-     "beta": false
-    },
-    {
-     "id": "gpt-6.2-sol",
-     "name": "GPT-6.2 Sol",
-     "note": "Everyday work, multistep agentic workflows, and coding",
-     "family": "gpt-sol",
-     "released": "2026-11-17",
-     "inUsd": 2,
-     "outUsd": 10,
-     "ctx": 1050000,
-     "beta": false
-    },
-    {
-     "id": "gpt-6.1-terra",
-     "name": "GPT-6.1 Terra",
-     "note": "Visual reasoning, precise computer use, and clear, natural writing",
-     "family": "gpt-terra",
-     "released": "2026-10-26",
-     "inUsd": 1,
-     "outUsd": 5,
-     "ctx": 1050000,
-     "beta": false
-    },
-    {
-     "id": "gpt-6-luna",
-     "name": "GPT-6 Luna",
-     "note": "Focused, high-volume tasks",
-     "family": "gpt-luna",
-     "released": "2026-09-22",
-     "inUsd": 0.1,
-     "outUsd": 0.5,
-     "ctx": 1050000,
-     "beta": false
-    }
-   ]
-  },
-  "google": {
-   "name": "Google",
-   "models": [
-    {
-     "id": "gemini-4-carbon",
-     "name": "Gemini 4 Carbon",
-     "note": "Complex software engineering, deep math and science",
-     "family": "gemini",
-     "released": "2026-11-10",
-     "inUsd": 4,
-     "outUsd": 20,
-     "ctx": 1048576,
-     "beta": false
-    },
-    {
-     "id": "gemini-4-neon",
-     "name": "Gemini 4 Neon",
-     "note": "Fast, frontier-level coding, knowledge work and science workflows",
-     "family": "gemini",
-     "released": "2026-11-18",
-     "inUsd": 3,
-     "outUsd": 15,
-     "ctx": 1048576,
-     "beta": false
-    },
-    {
-     "id": "gemini-helium",
-     "name": "Gemini Helium",
-     "note": "High-volume workloads, parallel subagents and everyday coding",
-     "family": "gemini",
-     "released": "2026-12-18",
-     "inUsd": 1.5,
-     "outUsd": 7.5,
-     "ctx": 1048576,
-     "beta": false
-    },
-    {
-     "id": "gemini-4-hydrogen",
-     "name": "Gemini 4 Hydrogen",
-     "note": "Everyday coding and agentic workflows, with four thinking levels",
-     "family": "gemini",
-     "released": "2026-11-12",
-     "inUsd": 1.5,
-     "outUsd": 7.5,
-     "ctx": 1048576,
-     "beta": false
-    },
-    {
-     "id": "gemini-3.8-flash",
-     "name": "Gemini 3.8 Flash",
-     "note": "Long-horizon software engineering, autonomous agents",
-     "family": "gemini-flash",
-     "released": "2026-09-02",
-     "inUsd": 1.5,
-     "outUsd": 7.5,
-     "ctx": 1048576,
-     "beta": false
-    },
-    {
-     "id": "gemini-3.5-flash-lite",
-     "name": "Gemini 3.5 Flash Lite",
-     "note": "Multimodal reasoning, tool use, and cost",
-     "family": "gemini-flash-lite",
-     "released": "2026-07-21",
-     "inUsd": 0.3,
-     "outUsd": 2.5,
-     "ctx": 1048576,
-     "beta": false
-    }
-   ]
-  },
-  "xai": {
-   "name": "SpaceXSI",
-   "models": [
-    {
-     "id": "grok-4.7",
-     "name": "Grok 4.7",
-     "note": "Long-running agents, coding, knowledge work, and visual projects",
-     "family": "grok",
-     "released": "2026-09-21",
-     "inUsd": 2,
-     "outUsd": 6,
-     "ctx": 500000,
-     "beta": false
-    }
-   ]
-  },
-  "mistral": {
-   "name": "Mistral",
-   "models": [
-    {
-     "id": "mistral-large-4",
-     "name": "Mistral Large 4",
-     "note": "Reasoning, coding, and agentic work",
-     "family": "mistral-large",
-     "released": "2026-10-05",
-     "inUsd": 0.7,
-     "outUsd": 2.1,
-     "ctx": 1048576,
-     "beta": false
-    },
-    {
-     "id": "mistral-5-flash",
-     "name": "Mistral 5 Flash",
-     "note": "Agentic and coding work",
-     "family": "mistral-flash",
-     "released": "2026-12-17",
-     "inUsd": 0.21,
-     "outUsd": 0.6,
-     "ctx": 1048576,
-     "beta": true
-    },
-    {
-     "id": "mistral-5-nano",
-     "name": "Mistral 5 Nano",
-     "note": "Mistral's compact 95B-parameter (7B active) multimodal MoE reasoning",
-     "family": "mistral-nano",
-     "released": "2026-12-17",
-     "inUsd": 0.105,
-     "outUsd": 0.3,
-     "ctx": 1048576,
-     "beta": true
-    }
-   ]
-  }
- }
-}
+{"at":null,"from":"models.dev","makers":{
+"anthropic":{"name":"Anthropic","models":[
+{"id":"claude-opus-5-6","name":"Claude Opus 5.6","note":"Long-running agentic coding and knowledge work","family":"claude-opus","released":"2026-12-21","inUsd":4,"outUsd":20,"ctx":1000000,"beta":false},
+{"id":"claude-sonnet-4-6","name":"Claude Sonnet 4.6","note":"Claude workhorse for coding agents, careful analysis","family":"claude-sonnet","released":"2026-02-17","inUsd":3,"outUsd":15,"ctx":1000000,"beta":false},
+{"id":"claude-sonnet-5","name":"Claude Sonnet 5","note":"Coding, planning, browsing, and general work","family":"claude-sonnet","released":"2026-06-29","inUsd":2,"outUsd":10,"ctx":1000000,"beta":false},
+{"id":"claude-opus-4-8","name":"Claude Opus 4.8","note":"Top Claude Opus tier for the hardest reasoning, coding","family":"claude-opus","released":"2026-05-28","inUsd":5,"outUsd":25,"ctx":1000000,"beta":false},
+{"id":"claude-sonnet-5-6","name":"Claude Sonnet 5.6","note":"Well-scoped coding, agent, and enterprise workloads","family":"claude-sonnet","released":"2026-12-21","inUsd":2,"outUsd":10,"ctx":1000000,"beta":false},
+{"id":"claude-opus-5-5","name":"Claude Opus 5.5","note":"Long-running agentic coding and knowledge work","family":"claude-opus","released":"2026-09-22","inUsd":4,"outUsd":20,"ctx":1000000,"beta":false},
+{"id":"claude-sonnet-5-5","name":"Claude Sonnet 5.5","note":"Everyday coding, agents, and knowledge work","family":"claude-sonnet","released":"2026-09-28","inUsd":2,"outUsd":10,"ctx":1000000,"beta":false},
+{"id":"claude-fable-5-1","name":"Claude Fable 5.1","note":"Demanding reasoning and long-horizon agentic work","family":"claude-fable","released":"2026-09-01","inUsd":10,"outUsd":50,"ctx":1000000,"beta":false},
+{"id":"claude-opus-4-7","name":"Claude Opus 4.7","note":"Stronger Opus tier for advanced software work and high-stakes reasoning","family":"claude-opus","released":"2026-04-14","inUsd":5,"outUsd":25,"ctx":1000000,"beta":false},
+{"id":"claude-fable-5-2","name":"Claude Fable 5.2","note":"Demanding reasoning and long-horizon agentic work","family":"claude-fable","released":"2026-11-09","inUsd":8,"outUsd":40,"ctx":1000000,"beta":false},
+{"id":"claude-opus-4-6","name":"Claude Opus 4.6","note":"High-end Claude for difficult coding, planning","family":"claude-opus","released":"2026-02-04","inUsd":5,"outUsd":25,"ctx":1000000,"beta":false},
+{"id":"claude-fable-5","name":"Claude Fable 5","note":"Creative writing, analysis, and controlled agent workflows","family":"claude-fable","released":"2026-06-07","inUsd":10,"outUsd":50,"ctx":1000000,"beta":false},
+{"id":"claude-haiku-5-5","name":"Claude Haiku 5.5","note":"Responsive assistance, classification, and lightweight agents","family":"claude-haiku","released":"2026-10-07","inUsd":0.1,"outUsd":0.5,"ctx":1000000,"beta":false},
+{"id":"claude-opus-5","name":"Claude Opus 5","note":"Coding, agents, and professional work","family":"claude-opus","released":"2026-07-24","inUsd":5,"outUsd":25,"ctx":1000000,"beta":false}
+]},
+"openai":{"name":"OpenAI","models":[
+{"id":"gpt-5.6-sol","name":"GPT-5.6 Sol","note":"Complex professional work, coding, and agentic workflows","family":"gpt-sol","released":"2026-07-09","inUsd":5,"outUsd":30,"ctx":1050000,"beta":false},
+{"id":"gpt-6.2-astra","name":"GPT-6.2 Astra","note":"Coding, computer use, and professional work such as slides, spreadsheets","family":"gpt-astra","released":"2026-11-17","inUsd":8,"outUsd":40,"ctx":1050000,"beta":false},
+{"id":"gpt-6-sol","name":"GPT-6 Sol","note":"Complex coding and agentic workflows","family":"gpt-sol","released":"2026-09-22","inUsd":2,"outUsd":10,"ctx":1050000,"beta":false},
+{"id":"gpt-5.6-terra","name":"GPT-5.6 Terra","note":"Capable, cost-efficient everyday work","family":"gpt-terra","released":"2026-07-09","inUsd":2,"outUsd":12,"ctx":1050000,"beta":false},
+{"id":"gpt-6.1-terra","name":"GPT-6.1 Terra","note":"Visual reasoning, precise computer use, and clear, natural writing","family":"gpt-terra","released":"2026-10-26","inUsd":1,"outUsd":5,"ctx":1050000,"beta":false},
+{"id":"gpt-5.6-luna","name":"GPT-5.6 Luna","note":"Fast, high-volume workloads","family":"gpt-luna","released":"2026-07-09","inUsd":0.2,"outUsd":1.2,"ctx":1050000,"beta":false},
+{"id":"gpt-5.6","name":"GPT-5.6","note":"Complex professional work, coding, and agentic workflows","family":"gpt-sol","released":"2026-07-09","inUsd":5,"outUsd":30,"ctx":1050000,"beta":false},
+{"id":"gpt-5.5-pro","name":"GPT-5.5 Pro","note":"Highest-accuracy GPT-5.5 tier for slower, precision-heavy reasoning","family":"gpt-pro","released":"2026-04-23","inUsd":30,"outUsd":180,"ctx":1050000,"beta":false},
+{"id":"gpt-6.3-astra","name":"GPT-6.3 Astra","note":"Complex coding, visual design, research and professional work","family":"gpt-astra","released":"2026-12-11","inUsd":8,"outUsd":40,"ctx":1050000,"beta":false},
+{"id":"gpt-6.2-astra-healthcare","name":"GPT-6.2 Astra Healthcare","note":"GPT-6.2 Astra paired with a harness tailored to clinical questions","family":"gpt-astra","released":"2026-11-24","inUsd":8,"outUsd":40,"ctx":1050000,"beta":false},
+{"id":"gpt-6-astra","name":"GPT-6 Astra","note":"Complex reasoning, coding, computer use, research, and document creation","family":"gpt-astra","released":"2026-09-04","inUsd":10,"outUsd":50,"ctx":1050000,"beta":false},
+{"id":"gpt-6.3-astra-healthcare","name":"GPT-6.3 Astra Healthcare","note":"GPT-6.3 Astra paired with a harness tailored to clinical questions","family":"gpt-astra","released":"2026-12-11","inUsd":8,"outUsd":40,"ctx":1050000,"beta":false},
+{"id":"gpt-5.4","name":"GPT-5.4","note":"Agent-ready GPT for coding and computer-use workflows at a lower cost","family":"gpt","released":"2026-03-05","inUsd":2.5,"outUsd":15,"ctx":1050000,"beta":false},
+{"id":"gpt-6.1-sol-healthcare","name":"GPT-6.1 Sol Healthcare","note":"GPT-6.1 Sol paired with a harness tailored to clinical questions","family":"gpt-sol","released":"2026-11-24","inUsd":2,"outUsd":10,"ctx":1050000,"beta":false},
+{"id":"gpt-6.2-sol","name":"GPT-6.2 Sol","note":"Everyday work, multistep agentic workflows, and coding","family":"gpt-sol","released":"2026-11-17","inUsd":2,"outUsd":10,"ctx":1050000,"beta":false},
+{"id":"gpt-5.4-pro","name":"GPT-5.4 Pro","note":"More exact GPT-5.4 tier for demanding professional reasoning","family":"gpt-pro","released":"2026-03-05","inUsd":30,"outUsd":180,"ctx":1050000,"beta":false},
+{"id":"gpt-6.1-terra-healthcare","name":"GPT-6.1 Terra Healthcare","note":"GPT-6.1 Terra paired with a harness tailored to clinical questions","family":"gpt-terra","released":"2026-12-11","inUsd":1,"outUsd":5,"ctx":1050000,"beta":false},
+{"id":"gpt-6-luna","name":"GPT-6 Luna","note":"Focused, high-volume tasks","family":"gpt-luna","released":"2026-09-22","inUsd":0.1,"outUsd":0.5,"ctx":1050000,"beta":false},
+{"id":"gpt-6-astra-healthcare","name":"GPT-6 Astra Healthcare","note":"GPT-6 Astra paired with a harness tailored to clinical questions","family":"gpt-astra","released":"2026-11-24","inUsd":10,"outUsd":50,"ctx":1050000,"beta":false},
+{"id":"gpt-5.4-mini","name":"GPT-5.4 mini","note":"Strong small GPT for coding subagents, quick tool use","family":"gpt-mini","released":"2026-03-17","inUsd":0.75,"outUsd":4.5,"ctx":400000,"beta":false},
+{"id":"gpt-5.5","name":"GPT-5.5","note":"Default frontier GPT for coding, computer use, research","family":"gpt","released":"2026-04-23","inUsd":5,"outUsd":30,"ctx":1050000,"beta":false},
+{"id":"gpt-6.1-sol","name":"GPT-6.1 Sol","note":"Near-Astra performance for complex coding, computer use","family":"gpt-sol","released":"2026-09-29","inUsd":2,"outUsd":10,"ctx":1050000,"beta":false},
+{"id":"gpt-6.2-sol-healthcare","name":"GPT-6.2 Sol Healthcare","note":"GPT-6.2 Sol paired with a harness tailored to clinical questions","family":"gpt-sol","released":"2026-11-24","inUsd":2,"outUsd":10,"ctx":1050000,"beta":false},
+{"id":"gpt-6-luna-healthcare","name":"GPT-6 Luna Healthcare","note":"GPT-6 Luna paired with a harness tailored to clinical questions","family":"gpt-luna","released":"2026-12-11","inUsd":0.1,"outUsd":0.5,"ctx":1050000,"beta":false}
+]},
+"google":{"name":"Google","models":[
+{"id":"gemini-3.1-flash-lite","name":"Gemini 3.1 Flash Lite","note":"High-volume multimodal and agent workloads","family":"gemini-flash-lite","released":"2026-05-07","inUsd":0.25,"outUsd":1.5,"ctx":1048576,"beta":false},
+{"id":"gemini-4-neon","name":"Gemini 4 Neon","note":"Fast, frontier-level coding, knowledge work and science workflows","family":"gemini","released":"2026-11-18","inUsd":3,"outUsd":15,"ctx":1048576,"beta":false},
+{"id":"gemini-3.6-flash","name":"Gemini 3.6 Flash","note":"Multimodal reasoning, tool use, and cost","family":"gemini-flash","released":"2026-07-21","inUsd":1.5,"outUsd":7.5,"ctx":1048576,"beta":false},
+{"id":"gemini-3.1-pro-preview","name":"Gemini 3.1 Pro Preview","note":"Reasoning-first Gemini preview for agentic coding","family":"gemini-pro","released":"2026-02-19","inUsd":2,"outUsd":12,"ctx":1048576,"beta":true},
+{"id":"gemini-pro-latest","name":"Gemini Pro Latest","note":"Reasoning-first Gemini preview for agentic coding","family":"gemini-pro","released":"2026-02-19","inUsd":2,"outUsd":12,"ctx":1048576,"beta":false},
+{"id":"gemini-4-carbon","name":"Gemini 4 Carbon","note":"Complex software engineering, deep math and science","family":"gemini","released":"2026-11-10","inUsd":4,"outUsd":20,"ctx":1048576,"beta":false},
+{"id":"gemini-flash-lite-latest","name":"Gemini Flash-Lite Latest","note":"Multimodal reasoning, tool use, and cost","family":"gemini-flash-lite","released":"2026-07-21","inUsd":0.3,"outUsd":2.5,"ctx":1048576,"beta":false},
+{"id":"gemini-helium","name":"Gemini Helium","note":"High-volume workloads, parallel subagents and everyday coding","family":"gemini","released":"2026-12-18","inUsd":1.5,"outUsd":7.5,"ctx":1048576,"beta":false},
+{"id":"gemini-3.8-flash","name":"Gemini 3.8 Flash","note":"Long-horizon software engineering, autonomous agents","family":"gemini-flash","released":"2026-09-02","inUsd":1.5,"outUsd":7.5,"ctx":1048576,"beta":false},
+{"id":"gemini-4-hydrogen","name":"Gemini 4 Hydrogen","note":"Everyday coding and agentic workflows, with four thinking levels","family":"gemini","released":"2026-11-12","inUsd":1.5,"outUsd":7.5,"ctx":1048576,"beta":false},
+{"id":"gemini-3.1-pro-preview-customtools","name":"Gemini 3.1 Pro Preview Custom Tools","note":"Complex reasoning, coding, and multimodal analysis","family":"gemini-pro","released":"2026-02-19","inUsd":2,"outUsd":12,"ctx":1048576,"beta":true},
+{"id":"gemini-flash-latest","name":"Gemini Flash Latest","note":"Long-horizon software engineering, autonomous agents","family":"gemini-flash","released":"2026-09-02","inUsd":1.5,"outUsd":7.5,"ctx":1048576,"beta":false},
+{"id":"gemini-3.5-flash-lite","name":"Gemini 3.5 Flash Lite","note":"Multimodal reasoning, tool use, and cost","family":"gemini-flash-lite","released":"2026-07-21","inUsd":0.3,"outUsd":2.5,"ctx":1048576,"beta":false}
+]},
+"xai":{"name":"SpaceXSI","models":[
+{"id":"grok-4.7","name":"Grok 4.7","note":"Long-running agents, coding, knowledge work, and visual projects","family":"grok","released":"2026-09-21","inUsd":2,"outUsd":6,"ctx":500000,"beta":false},
+{"id":"grok-4.3","name":"Grok 4.3","note":"XAI's Grok for chat, coding, agentic tools, and lower hallucination risk","family":"grok","released":"2026-04-17","inUsd":1.25,"outUsd":2.5,"ctx":1000000,"beta":false},
+{"id":"grok-4.20-0309-reasoning","name":"Grok 4.20 (Reasoning)","note":"Reasoning Grok for document-heavy analysis and long-horizon tool use","family":"grok","released":"2026-03-09","inUsd":1.25,"outUsd":2.5,"ctx":1000000,"beta":false},
+{"id":"grok-4.6","name":"Grok 4.6","note":"Long-running agents, coding, knowledge work, and visual projects","family":"grok","released":"2026-08-12","inUsd":2,"outUsd":6,"ctx":500000,"beta":false},
+{"id":"grok-4.20-0309-non-reasoning","name":"Grok 4.20 (Non-Reasoning)","note":"Agentic tool use, reasoning, coding, and live assistance","family":"grok","released":"2026-03-09","inUsd":1.25,"outUsd":2.5,"ctx":1000000,"beta":false},
+{"id":"grok-4.5","name":"Grok 4.5","note":"Chat, coding, agentic tools, and lower hallucination risk","family":"grok","released":"2026-07-08","inUsd":2,"outUsd":6,"ctx":500000,"beta":false}
+]},
+"mistral":{"name":"Mistral","models":[
+{"id":"mistral-5-nano","name":"Mistral 5 Nano","note":"Mistral's compact 95B-parameter (7B active) multimodal MoE reasoning","family":"mistral-nano","released":"2026-12-17","inUsd":0.105,"outUsd":0.3,"ctx":1048576,"beta":true},
+{"id":"mistral-small-2603","name":"Mistral Small 4","note":"Chat, extraction, and cost-sensitive agents","family":"mistral-small","released":"2026-03-16","inUsd":0.15,"outUsd":0.6,"ctx":262144,"beta":false},
+{"id":"mistral-large-4","name":"Mistral Large 4","note":"Reasoning, coding, and agentic work","family":"mistral-large","released":"2026-10-05","inUsd":0.7,"outUsd":2.1,"ctx":1048576,"beta":false},
+{"id":"mistral-large-latest","name":"Mistral Large (latest)","note":"Reasoning, coding, and agentic work","family":"mistral-large","released":"2026-10-05","inUsd":0.7,"outUsd":2.1,"ctx":1048576,"beta":false},
+{"id":"mistral-small-latest","name":"Mistral Small (latest)","note":"Fast chat, extraction, and production assistants","family":"mistral-small","released":"2026-03-16","inUsd":0.15,"outUsd":0.6,"ctx":262144,"beta":false},
+{"id":"mistral-5-flash","name":"Mistral 5 Flash","note":"Agentic and coding work","family":"mistral-flash","released":"2026-12-17","inUsd":0.21,"outUsd":0.6,"ctx":1048576,"beta":true}
+]}
+}}
