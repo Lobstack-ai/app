@@ -4400,6 +4400,9 @@ export class FixtureTransport implements Transport {
         case 'machine.set':
         case 'machine.power':
         case 'machine.openSettings':
+        case 'machine.load':
+        case 'machine.end':
+        case 'machine.storage':
         case 'lock.state':
         case 'lock.lock':
         case 'lock.unlock':

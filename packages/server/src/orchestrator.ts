@@ -94,6 +94,12 @@ import {
   countsAsFirstAnswer,
   astacProgram,
   botRuntime,
+  MAX_EDITED,
+  editableWords,
+  editedArgs,
+  withEdits,
+  type Approval,
+  type EditedWords,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -265,7 +271,7 @@ export interface JobHooks {
 
 /** Where the orchestrator records feedback (taste.ts `TasteService`), kept to an interface like `JobHooks`. */
 export interface FeedbackSink {
-  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string }): unknown;
+  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string; before?: string; after?: string }): unknown;
 }
 
 interface ActiveRun {
@@ -959,6 +965,8 @@ export class Orchestrator {
     via?: { kind: 'phone' | 'telegram'; label: string },
     /** A trigger card's "Approve and turn it on". Recorded on the row; ignored elsewhere. */
     choice: 'turn_on' | null = null,
+    /** The words the person changed on the card (core approvalEdit.ts). */
+    edited: EditedWords | null = null,
   ): Promise<void> {
     /*
      * Consent is an allowlist, not "anything that is not the word deny".
@@ -1015,6 +1023,10 @@ export class Orchestrator {
       if (refusal) throw new ProtocolError(ErrorCodes.FORBIDDEN, refusal);
     }
 
+    const edits = edited && decision !== 'deny' ? this.editsFor(approval, edited) : null;
+    /* A standing yes is for the request as it was asked. Words written by hand are for this one. */
+    if (edits && decision === 'approve_for_session') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A request you changed is approved once.');
+
     // The approval row records both halves of the pair, which is what lets a
     // decision reach the right session now that a thread can hold several.
     const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
@@ -1031,19 +1043,22 @@ export class Orchestrator {
       by?.name ?? null,
       via ?? null,
     );
+    if (edits) this.keepEdits(approval, edits);
     this.pendingAsks.delete(approval.requestId);
     /*
      * The answer is feedback on the bot's work (bots that learn, phase 1).
      * Here, in the one function every answer goes through -- the window and a
-     * paired phone alike -- so neither can skip it. Nothing can be edited on
-     * an approval card, so a yes is always the call sent exactly as drafted.
+     * paired phone alike -- so neither can skip it. A yes is the call sent
+     * exactly as drafted, unless the person changed its words on the card.
      */
     const reason = feedback?.trim() ?? '';
     try {
       this.feedback?.record(
         decision === 'deny'
           ? { kind: reason ? 'deny_reason' : 'deny', botId: approval.botId, runId: approval.runId, ...(reason ? { text: reason } : {}) }
-          : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
+          : edits
+            ? { kind: 'edit', botId: approval.botId, runId: approval.runId, before: Object.keys(edits.args).map((k) => String((edits.was as Record<string, unknown>)[k] ?? '')).join('\n'), after: Object.values(edits.args).join('\n') }
+            : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
       );
     } catch (err) {
       log().warn('orchestrator', 'could not record the answer to an approval as feedback', { err });
@@ -1117,9 +1132,31 @@ export class Orchestrator {
       approval.requestId,
       decision === 'deny'
         ? { decision: 'deny', ...(feedback ? { feedback } : {}) }
-        : { decision: 'approve_once' },
+        : { decision: 'approve_once', ...(edits ? { edits: edits.args } : {}) },
     );
     this.emitPresence();
+  }
+
+  /** What the person's words change in the call, or null when they changed nothing. Refuses where the card never offered it. */
+  private editsFor(approval: Approval, edited: EditedWords): { args: Record<string, string>; was: unknown } | null {
+    for (const v of [edited.subject, edited.body]) {
+      if (v === undefined) continue;
+      if (typeof v !== 'string' || v.length > MAX_EDITED) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That is too long to send.');
+      if (!v.trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing in it to send.');
+    }
+    const kept = allOfDetail(approval.detailJson);
+    const words = kept.edit ? editableWords(approval.target, kept.args) : null;
+    if (!words) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Nothing on this one can be changed here. Say not now, and tell the agent what to change.');
+    const args = editedArgs(words, kept.args, edited);
+    return args ? { args, was: kept.args } : null;
+  }
+
+  /** The record says what was really sent: on the approval, and on the call. */
+  private keepEdits(approval: Approval, edits: { args: Record<string, string>; was: unknown }): void {
+    const now = redactValue(withEdits(edits.was, edits.args));
+    const kept = allOfDetail(approval.detailJson);
+    this.store.approvals.setDetail(approval.id, JSON.stringify(now, null, 2), JSON.stringify({ ...kept, args: now, editedFrom: edits.was }));
+    if (typeof kept.toolCallId === 'string') this.store.toolCalls.setArgs(kept.toolCallId, now);
   }
 
   async interrupt(runId: Id): Promise<void> {
@@ -3492,6 +3529,8 @@ export class Orchestrator {
         ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
         // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
         ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
+        /* Its words can be changed on the card before a yes (core approvalEdit.ts). */
+        ...(ask.takesEdits && !money && (ask.kind === 'mcp' || ask.kind === 'custom_tool') && editableWords(ask.target, args) ? { edit: editableWords(ask.target, args) } : {}),
         ...callLink,
       }),
     });
@@ -4212,6 +4251,15 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
 }
 
 /** The `detailJson` fields a comparison reads. Tolerant: old rows differ. */
+function allOfDetail(json: string | null): Record<string, unknown> {
+  try {
+    const d: unknown = JSON.parse(json ?? '{}');
+    return d && typeof d === 'object' ? (d as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 function parseDetail(json: string | null): { server: string | null; args: unknown } {
   try {
     const d = JSON.parse(json ?? '{}') as { server?: unknown; args?: unknown };

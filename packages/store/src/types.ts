@@ -375,6 +375,8 @@ export interface ToolCallRepo {
     /** See `ToolCall.argCheck`. */
     argCheck?: ArgCheck;
   }): ToolCall;
+  /** The call ran with words the person changed on its card. */
+  setArgs(id: Id, args: unknown): void;
   complete(
     id: Id,
     /** `simulated`: a dry run's call that was not made. See `ToolCall.simulated`. */
@@ -407,6 +409,8 @@ export interface ApprovalRepo {
   listGrantedForBot(botId: Id, kind: Approval['kind'], limit?: number): Approval[];
   /** Record an extra answer given with a yes. See `Approval.choice`. */
   setChoice(id: Id, choice: 'turn_on' | null): Approval;
+  /** The person changed the words before saying yes: what the card, and the receipt after it, say was asked. */
+  setDetail(id: Id, detail: string, detailJson: string | null): Approval;
   create(
     input: Omit<
       Approval,

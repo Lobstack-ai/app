@@ -27,6 +27,7 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
   const completeStmt = db.prepare(
     'UPDATE tool_call SET ok = ?, result_json = ?, injection_json = ?, simulated = ? WHERE id = ? RETURNING *',
   );
+  const argsStmt = db.prepare('UPDATE tool_call SET args_json = ? WHERE id = ?');
   const toolNamesStmt = db.prepare(
     `SELECT DISTINCT tc.server || '/' || tc.tool AS name
        FROM tool_call tc
@@ -63,6 +64,9 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
     findByStep(stepId) {
       const row = selectByStep.get(stepId) as ToolCallRow | undefined;
       return row ? toToolCall(row) : undefined;
+    },
+    setArgs(id, args) {
+      argsStmt.run(toJsonText(args), id);
     },
     create(input) {
       const call: ToolCall = {
