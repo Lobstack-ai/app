@@ -142,6 +142,11 @@ export interface Printer {
   bad: boolean;
   main: boolean;
   jobs: PrintJob[];
+  /** What it can do, when it says. */
+  color?: boolean;
+  duplex?: boolean;
+  /** Agents may ask to print on it (Settings › Printers and Scanners). */
+  agents?: boolean;
 }
 export interface Printers {
   printers: Printer[];

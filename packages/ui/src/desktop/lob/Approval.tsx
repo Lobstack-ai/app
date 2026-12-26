@@ -12,6 +12,9 @@ import { G, p } from '../p.js';
 import { Btn, Link, Pick } from '../parts.js';
 import { readAsk, type Asked } from './asks.js';
 import { pinPad } from './PinPad.js';
+import { PrintAsked, PrintOff } from './PrintAsked.js';
+import { askedPages, printSheet, type AskedPages } from '../printing.js';
+import { SpaceLeft, SpaceOver, SpaceTag } from '../shell/Workspaces.js';
 import { Words } from './Words.js';
 
 /** A request for your yes: the design's one card, the same in a conversation, on Home and in Approvals. */
@@ -154,6 +157,18 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
   const [code, setCode] = useState('');
   const refusal = state.access?.shared && state.access ? approveRefusal(a.startedBy ?? null, state.access.you) : null;
   const team = teamChannelOf(state, a.botId);
+  /* The pages of a print: null while they are laid out, words when they couldn't be. */
+  const [paper, setPaper] = useState<AskedPages | string | null>(null);
+  const isPrint = it.print === true;
+  const readPaper = (): void => void askedPages(actions, a.id).then(setPaper, (err: unknown) => setPaper(err instanceof Error ? err.message : String(err)));
+  useEffect(() => {
+    if (isPrint) readPaper();
+  }, [actions, a.id, isPrint]);
+  const sheet = isPrint && paper !== null && typeof paper !== 'string' ? paper : null;
+  const openSheet = (): void => {
+    if (!sheet) return;
+    printSheet.open({ what: { approvalId: a.id }, printer: sheet.printer, copies: sheet.copies, color: sheet.color, sent: () => void send('deny', { feedback: 'The person printed it themselves, with their own choices. It is done, so don’t print it again.' }) });
+  };
   const alsoOn = state.phone?.out[a.id] ?? [];
   useEffect(() => {
     if (pays) void readLock(actions);
@@ -199,10 +214,17 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
       <div className={p('apr-h')}>
         <G i={it.icon} s={14} />
         <span title={it.head}>{it.head}</span>
+        <SpaceTag threadId={a.threadId} botId={a.botId} />
         {team && away ? <span className={p('ws-tag clip')}>{displayChannelName(team.name)}</span> : null}
       </div>
       {it.amount ? <div className={p('amt num')}>{it.amount}</div> : null}
-      {pays ? null : (
+      {pays ? null : isPrint ? (
+        <PrintAsked at={paper}>
+          <div className={p('apr-t')}>{it.title}</div>
+          <div className={p('apr-x')}>{sheet ? `${sheet.count === 1 ? '1 page' : `${sheet.count} pages`}, ${it.words}` : it.words}</div>
+          {it.why.length > 0 ? <div className={p('sm muted')}>{it.why.map((w) => w.replace(/\.$/, '')).join('. ')}</div> : null}
+        </PrintAsked>
+      ) : (
         <div className={p('apr-b')}>
           <Editable className="apr-t" label="Subject" text={words?.subject ?? it.title} on={editing && it.edit?.subject !== undefined} onText={(t) => setWords((w) => ({ ...w, subject: t }))} />
           {it.code === 'change' && it.words ? (
@@ -230,6 +252,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
         </div>
       ))}
       <Spend approval={a} />
+      {pays ? <SpaceLeft threadId={a.threadId} botId={a.botId} /> : null}
       {pays && it.why.length > 0 ? <div className={p('sm muted')} style={{ marginTop: 10 }}>{it.why.join('. ')}</div> : null}
       {all && it.raw ? <pre className="lob-cmd">{it.raw}</pre> : null}
       {it.checkout?.kind === 'card' && it.checkout.detail.needsCvc ? (
@@ -257,10 +280,12 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
         </div>
       ) : null}
       {it.checkout ? <Note>{it.checkout.detail.platform ? `${it.checkout.detail.merchant} is ${it.checkout.detail.platform}, which many sellers use. Check who gets paid on the page` : `${it.checkout.detail.merchant} gets your ${it.checkout.kind === 'card' ? 'card' : 'account'} details once they’re filled in. ${name} presses Pay after that, and asks you first`}</Note> : null}
+      {sheet && !sheet.ok ? <PrintOff gone={!sheet.printer} name={it.head.replace(/^Print on /, '')} onTurnOn={() => void actions.ask('machine.printer', { id: sheet.printer, what: 'agents' }).then((now) => now && readPaper())} onMyself={openSheet} /> : null}
+      {pays ? <SpaceOver approval={a} /> : null}
       {refusal ? <Note>{refusal}</Note> : null}
       {said ? <Note>{said}</Note> : null}
       <div className={p('row g8 apr-f')} style={pays ? { marginTop: 14 } : undefined}>
-        <button type="button" className={p('btn gold')} disabled={busy || refusal !== null || (code.length > 0 && code.length < 3)} data-act="approve" onClick={() => yes()}>
+        <button type="button" className={p('btn gold')} disabled={busy || refusal !== null || (isPrint && sheet?.ok !== true) || (code.length > 0 && code.length < 3)} data-act="approve" onClick={() => yes()}>
           {pin ? (
             <>
               <G i="key" s={14} />
@@ -275,6 +300,11 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
         {a.target.startsWith('trigger:new:') ? (
           <Btn disabled={busy || refusal !== null} onClick={() => yes('turn_on')}>
             Approve and Turn It On
+          </Btn>
+        ) : null}
+        {isPrint ? (
+          <Btn data-act="edit" disabled={!sheet} onClick={openSheet}>
+            Change
           </Btn>
         ) : null}
         {change ? (

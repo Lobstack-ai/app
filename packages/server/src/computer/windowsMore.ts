@@ -185,13 +185,44 @@ if ($LASTEXITCODE -eq 0) { '{"on":true}' } else { Start-Process rasphone.exe -Ar
     printers: `$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $scan = @(); try { foreach ($i in (New-Object -ComObject WIA.DeviceManager).DeviceInfos) { if ($i.Type -eq 1) { $scan += @{ id = "$($i.DeviceID)"; name = "$($i.Properties.Item('Name').Value)" } } } } catch {}
-@{ printers = @(Get-CimInstance Win32_Printer | ForEach-Object { @{ name = $_.Name; driver = $_.DriverName; port = $_.PortName; main = [bool]$_.Default; status = [int]$_.PrinterStatus; error = [int]$_.DetectedErrorState; offline = [bool]$_.WorkOffline } })
+@{ printers = @(Get-CimInstance Win32_Printer | ForEach-Object { @{ name = $_.Name; driver = $_.DriverName; port = $_.PortName; main = [bool]$_.Default; status = [int]$_.PrinterStatus; error = [int]$_.DetectedErrorState; offline = [bool]$_.WorkOffline; caps = @($_.Capabilities | ForEach-Object { [int]$_ }) } })
   jobs = @(Get-CimInstance Win32_PrintJob | ForEach-Object { @{ id = [int]$_.JobId; printer = ($_.Name -replace ', \\d+$', ''); name = $_.Document; status = "$($_.JobStatus)" } }); scanners = $scan } | ConvertTo-Json -Compress -Depth 4
 `,
     printer: `$ErrorActionPreference = 'Stop'
 $p = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq $env:LOB_ID } | Select-Object -First 1
 if (-not $p) { throw 'LOB_PRINTER_GONE' }
-switch ($env:LOB_WHAT) { 'main' { Invoke-CimMethod -InputObject $p -MethodName SetDefaultPrinter | Out-Null } 'test' { Invoke-CimMethod -InputObject $p -MethodName PrintTestPage | Out-Null } 'remove' { Remove-Printer -Name $p.Name } 'cancel' { Remove-PrintJob -PrinterName $p.Name -ID ([uint32]$env:LOB_JOB) } }
+switch ($env:LOB_WHAT) { 'main' { Invoke-CimMethod -InputObject $p -MethodName SetDefaultPrinter | Out-Null } 'test' { Invoke-CimMethod -InputObject $p -MethodName PrintTestPage | Out-Null } 'remove' { Remove-Printer -Name $p.Name } 'cancel' { Remove-PrintJob -PrinterName $p.Name -ID ([uint32]$env:LOB_JOB) } 'hold' { Suspend-PrintJob -PrinterName $p.Name -ID ([uint32]$env:LOB_JOB) } 'resume' { Resume-PrintJob -PrinterName $p.Name -ID ([uint32]$env:LOB_JOB) } }
+'{}'
+`,
+    /* Windows prints no PDF by itself: each page is drawn by its own PDF reader, then goes to the printer as a picture. */
+    print: `${head}Add-Type -AssemblyName System.Drawing
+[Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime] | Out-Null
+[Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime] | Out-Null
+$file = Wait-Op ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:LOB_FILE)) ([Windows.Storage.StorageFile])
+$pdf = Wait-Op ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+$doc = New-Object System.Drawing.Printing.PrintDocument
+$doc.PrinterSettings.PrinterName = $env:LOB_ID
+if (-not $doc.PrinterSettings.IsValid) { throw 'LOB_PRINTER_GONE' }
+$doc.DocumentName = $env:LOB_NAME
+$doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+$doc.PrinterSettings.Copies = [int16]$env:LOB_COPIES
+if ($doc.PrinterSettings.CanDuplex) { $doc.PrinterSettings.Duplex = $(if (-not $env:LOB_DUPLEX) { 'Simplex' } elseif ($env:LOB_LAND) { 'Horizontal' } else { 'Vertical' }) }
+$doc.DefaultPageSettings.Color = [bool]$env:LOB_COLOR
+$doc.DefaultPageSettings.Landscape = [bool]$env:LOB_LAND
+$size = $doc.PrinterSettings.PaperSizes | Where-Object { "$($_.Kind)" -eq $env:LOB_PAPER } | Select-Object -First 1
+if ($size) { $doc.DefaultPageSettings.PaperSize = $size }
+$script:at = 0
+$doc.add_PrintPage({ param($from, $e)
+  $page = $pdf.GetPage([uint32]$script:at); $mem = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+  $how = New-Object Windows.Data.Pdf.PdfPageRenderOptions; $how.DestinationWidth = [uint32]($page.Size.Width * 300 / 96)
+  Wait-Act ($page.RenderToStreamAsync($mem, $how))
+  $img = [System.Drawing.Image]::FromStream([System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($mem))
+  $b = $e.PageBounds; $k = [Math]::Min($b.Width / $img.Width, $b.Height / $img.Height); $w = $img.Width * $k; $h = $img.Height * $k
+  $x = ($b.Width - $w) / 2 - $e.PageSettings.HardMarginX; $y = ($b.Height - $h) / 2 - $e.PageSettings.HardMarginY
+  $e.Graphics.DrawImage($img, [single]$x, [single]$y, [single]$w, [single]$h); $img.Dispose(); $page.Dispose()
+  $script:at++; $e.HasMorePages = $script:at -lt $pdf.PageCount })
+$doc.Print()
 '{}'
 `,
     addPrinter: `$ErrorActionPreference = 'Stop'
@@ -297,6 +328,8 @@ export interface RawPrinter {
   status: number;
   error: number;
   offline: boolean;
+  /** Win32_Printer.Capabilities: 2 is color, 3 is both sides. */
+  caps?: number[];
 }
 export function printerRow(r: RawPrinter, jobs: readonly { id: number; printer: string; name: string; status: string }[]): Printer {
   const trouble = r.offline || r.status === 7 || r.error === 9 ? 'Not answering' : ({ 4: 'Out of paper', 6: 'Out of ink', 7: 'A door is open', 8: 'Paper is stuck', 1: 'Needs a look' } as Record<number, string>)[r.error];
@@ -307,6 +340,7 @@ export function printerRow(r: RawPrinter, jobs: readonly { id: number; printer: 
     status: trouble ?? (r.status === 4 ? 'Printing' : r.error === 3 ? 'Low on paper' : r.error === 5 ? 'Low on ink' : r.status === 6 ? 'Paused' : 'Ready'),
     bad: trouble !== undefined,
     main: r.main,
+    ...(r.caps?.length ? { color: r.caps.includes(2), duplex: r.caps.includes(3) } : {}),
     jobs: jobs.filter((j) => j.printer === r.name).map((j) => ({ id: String(j.id), name: j.name, status: said(j.status) ?? 'Waiting' })),
   };
 }
@@ -417,6 +451,9 @@ export function windowsMore(ps: Ps, run: (file: string, args: string[]) => Promi
     },
     async addPrinter(p) {
       await ps(S.addPrinter, { LOB_NAME: p.name, LOB_URI: p.uri }, 90_000);
+    },
+    async print(id, file, h) {
+      await ps(S.print, { LOB_ID: id, LOB_FILE: file, LOB_NAME: h.name, LOB_COPIES: String(h.copies), LOB_COLOR: h.color ? 'yes' : '', LOB_DUPLEX: h.duplex ? 'yes' : '', LOB_LAND: h.land ? 'yes' : '', LOB_PAPER: h.paper }, 170_000);
     },
     async scan(id, color, to) {
       await ps(S.scan, { LOB_ID: id, LOB_COLOR: color ? 'yes' : '', LOB_FILE: to }, 170_000);

@@ -152,6 +152,7 @@ import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
 import { spaceHandlers } from './rpcSpaces.js';
+import { printHandlers } from './rpcPrint.js';
 import { permissionHandlers } from './rpcPermissions.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import { outsideAccessHandlers } from './rpcOutsideAccess.js';
@@ -307,6 +308,8 @@ export interface RpcDeps {
   computer?: import('./computer/index.js').ComputerDriver | null;
   /** What this computer is running and where its space went (computer/load.ts). */
   machineWatch?: import('./computer/load.js').MachineWatch;
+  /** Pages, and which printers agents may ask to use (print.ts, printAgents.ts). */
+  printing?: import('./printAgents.js').Printing;
   /** What LobstackOS calls this computer. */
   names?: { name: string | null; set(name: string): void };
   /** Agents and the battery (energy.ts). */
@@ -786,6 +789,7 @@ export const handlers: HandlerMap = {
   ...autonomyHandlers,
   ...folderHandlers,
   ...spaceHandlers,
+  ...printHandlers,
   ...permissionHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,

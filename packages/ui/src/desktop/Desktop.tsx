@@ -58,6 +58,7 @@ import { Ease } from './shell/Ease.js';
 import { Saver } from './shell/Saver.js';
 import { Widgets } from './shell/Widgets.js';
 import { ClipPop } from './shell/Clips.js';
+import { Tools } from './shell/tools/Tools.js';
 import {
   closeApp, frameOf, frontOf, goToSpace, minimizeApp, nudgeApp, openApp, placeApp, pressDock,
   putBack, readDesk, resizeRect, sendToSpace, snapApp, snapAt, toggleFill, winOf, withSpaces,
@@ -75,6 +76,7 @@ import './inside.css';
 import './os/lobstack.css';
 import './os/agents.css';
 import './shell/shell.css';
+import './shell/tools.css';
 
 /**
  * LobstackOS: the app, as a desktop.
@@ -519,6 +521,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <Cursors />
         <Saver actions={actions} />
         <ClipPop />
+        <Tools front={front} />
         <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
         <SearchPanel />
         <Switcher desk={desk} onPick={pickApp} />

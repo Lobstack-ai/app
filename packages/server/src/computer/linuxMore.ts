@@ -169,6 +169,7 @@ export function linuxMore(run: Run): ComputerMore {
     },
     printer: printing.printer,
     addPrinter: printing.addPrinter,
+    print: printing.print,
     async scan(id, color, to) {
       await run('scanimage', ['-d', id, '--format=jpeg', '--resolution=200', `--mode=${color ? 'Color' : 'Gray'}`, '-o', to], { timeoutMs: 170_000 });
     },

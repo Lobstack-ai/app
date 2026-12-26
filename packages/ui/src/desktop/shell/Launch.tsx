@@ -41,8 +41,8 @@ function useDrop(shut: () => void): (key: ItemKey, from: 'dock' | 'start') => (t
 
 export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgent }: { desk: Desk; start: boolean; overview: boolean; onStart: () => void; onOverview: () => void; onApp: (app: AppId) => void; onAgent: (id: string) => void }): JSX.Element {
   const state = useAppState();
-  const now = useHere();
-  const agents = state.bots.filter((b) => !b.archived && worksHere(now, b.id)).slice(0, DOCK_AGENTS);
+  const space = useHere();
+  const agents = state.bots.filter((b) => !b.archived && worksHere(space, b.id)).slice(0, DOCK_AGENTS);
   const front = frontOf(desk)?.app;
   const { dockSize, dockHide, dockAgents } = deskPrefs.use();
   const { item } = useItems();

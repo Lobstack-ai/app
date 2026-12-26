@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MAX_SPACE_NAME, SPACE_BUDGETS, type Id, type SpaceChange, type SpaceHush, type SpaceView } from '@harness/core';
+import { MAX_SPACE_NAME, overSpaceBudget, paymentOnCard, SPACE_BUDGETS, type Approval, type Id, type SpaceChange, type SpaceHush, type SpaceView } from '@harness/core';
 import { useActions, useAppearance, useAppState } from '../../state/app.js';
 import { totalPending } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { deskApp } from '../apps.js';
 import { AppIcon, G, p } from '../p.js';
-import { Btn, Pick, stage, Toggle } from '../parts.js';
+import { Btn, Link, Pick, stage, Toggle } from '../parts.js';
 import { dollars, isMain, putSpaces, quietWall, saveSpace, spaceOf, spacesNow, useHere, useSpaces } from '../spaces.js';
 import { useOwnWall, WALLS, type Wall } from '../wall.js';
 import { wallPicture, WallThumb } from '../Wall.js';
@@ -460,6 +460,19 @@ export function SpaceTag({ threadId, botId }: { threadId: Id | null; botId: Id }
   const now = useHere();
   const s = spaceOf(threadId, botId);
   return s.id === now.id ? null : <span className={p('ws-tag clip')}>{s.name}</span>;
+}
+/** What a yes would do to the workspace's budget. */
+export function SpaceOver({ approval: a }: { approval: Approval }): JSX.Element | null {
+  useSpaces();
+  const s = spaceOf(a.threadId, a.botId);
+  const pays = paymentOnCard(a);
+  const words = pays ? overSpaceBudget(s, pays.amountUsd) : null;
+  return words ? (
+    <div className={p('apr-n')} role="status">
+      <span>{words}</span>
+      <Link onClick={() => void globalThis.dispatchEvent(new CustomEvent('lobstack:space', { detail: { edit: s.id } }))}>Change Budget</Link>
+    </div>
+  ) : null;
 }
 export function SpaceLeft({ threadId, botId }: { threadId: Id | null; botId: Id }): JSX.Element | null {
   useSpaces();

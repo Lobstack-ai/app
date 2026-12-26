@@ -7,6 +7,8 @@ import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
 import { computerFor } from './computer/index.js';
+import { PrintDesk } from './print.js';
+import { AgentPrinters, type Printing } from './printAgents.js';
 import { ScreenLock } from './lock.js';
 import { MyMoney } from './payments/mine.js';
 import { PrivacySettings } from './privacy.js';
@@ -633,6 +635,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   /* This computer's controls and the lock screen (rpcComputer.ts). */
   const computer = computerFor();
+  const printing: Printing = { desk: new PrintDesk(() => renderer), agents: new AgentPrinters(join(config.dataDir, 'me', 'printers.json')), computer: () => computer };
   const machineWatch = new MachineWatch({ models: join(config.dataDir, 'llama'), agents: join(config.dataDir, 'workspaces'), trash: join(config.dataDir, 'trash') });
   const nameFile = join(config.dataDir, 'me', 'computer.json');
   const names = {
@@ -739,6 +742,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     liveBrowser,
     logins,
     credentials,
+    printing,
     ownApps: {
       mail,
       calendar,
@@ -987,6 +991,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     get energy() {
       return energy ?? undefined;
     },
+    printing,
     backups,
     lock,
     agentPause,

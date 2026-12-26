@@ -1299,6 +1299,13 @@ export class WebBrowser {
     }
   }
 
+  /** The page as it is now, for paper (print.ts). */
+  async paper(id: string): Promise<{ name: string; pdf: Buffer }> {
+    const tab = this.tab(id);
+    if (!tab.page || tab.error) throw bad('There is no page to print');
+    return { name: (tab.title || hostOf(tab.url)).slice(0, 80), pdf: Buffer.from(await tab.page.pdf({ printBackground: true, preferCSSPageSize: true })) };
+  }
+
   /* ---------------------------- bookmarks, history, settings ---------------------------- */
 
   mark(name: string, url: string): void {

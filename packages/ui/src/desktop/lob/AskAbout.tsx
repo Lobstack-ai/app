@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useActions, useAppState } from '../../state/app.js';
 import { dmChannelFor } from '../../state/store.js';
-import { saveBytesAs } from '../../lib/attachmentUrl.js';
 import { copyText } from '../../lib/clipboard.js';
 import { asText, pictureOf, wordsIn, type Box, type Word } from '../../lib/screenPicture.js';
 import { agentFor } from '../ask.js';
 import { G, p } from '../p.js';
 import { Btn, Pick, stage } from '../parts.js';
+import { record } from '../recording.js';
+import { placeFor, saveAndSay } from '../saveFile.js';
 import { useTool } from '../tools.js';
 import { askAbout, type AskAboutAsk } from './askAbout.js';
 
@@ -99,6 +100,7 @@ function Over({ ask, onLobstack }: { ask: AskAboutAsk; onLobstack: () => void })
   const [busy, setBusy] = useState<string | null>(null);
   const [who, setWho] = useState('');
   const [text, setText] = useState('');
+  const [film, setFilm] = useState(ask.record === true);
   const shot = useRef<Promise<File | null> | null>(null);
   const bots = state.bots.filter((b) => !b.archived);
   const said = asText(words.words);
@@ -119,6 +121,10 @@ function Over({ ask, onLobstack }: { ask: AskAboutAsk; onLobstack: () => void })
     const c = clip(r);
     if (c.w < 12 || c.h < 12) return setBox(null);
     const b = { x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h) };
+    if (film && !ask.give) {
+      close();
+      return void record(actions, b, win ? nameOf(win) : 'Screen');
+    }
     const under = win ?? windowAt(b.x + b.w / 2, b.y + b.h / 2) ?? null;
     const got = wordsIn(stage(), b, root.current);
     shot.current = null;
@@ -174,7 +180,7 @@ function Over({ ask, onLobstack }: { ask: AskAboutAsk; onLobstack: () => void })
     const f = await picture(box, words.words, of);
     if (!f) return failed();
     close();
-    if (await saveBytesAs(f.name, new Uint8Array(await f.arrayBuffer()), 'image/png')) actions.store.toast('info', `${f.name} is saved`);
+    await saveAndSay(actions, await placeFor(actions, 'pictures').catch(() => null), f.name, new Uint8Array(await f.arrayBuffer()));
   };
 
   useEffect(() => {
@@ -219,7 +225,7 @@ function Over({ ask, onLobstack }: { ask: AskAboutAsk; onLobstack: () => void })
       removeEventListener('keydown', key, true);
       removeEventListener('resize', gone);
     };
-  }, [said, busy, box]);
+  }, [said, busy, box, film]);
 
   const down = (e: React.PointerEvent<HTMLDivElement>): void => {
     const t = e.target as HTMLElement;
@@ -298,8 +304,17 @@ function Over({ ask, onLobstack }: { ask: AskAboutAsk; onLobstack: () => void })
       )}
       {!box ? (
         <div className={p('ak-tip')} role="status">
-          <span>{busy ?? (over && document.activeElement === document.body ? `${nameOf(over)}. Press Enter to use this window` : ask.to ? `Drag a box around what ${ask.to} should see, or click a window` : 'Drag a box around anything, or click a window')}</span>
+          <span>{busy ?? (over && document.activeElement === document.body ? `${nameOf(over)}. Press Enter to use this window` : ask.to ? `Drag a box around what ${ask.to} should see, or click a window` : film ? 'Drag a box around what to record, or click a window' : 'Drag a box around anything, or click a window')}</span>
           <Btn onClick={() => pick(full(), null)}>Whole Screen</Btn>
+          {ask.give ? null : (
+            <span className={p('seg ak-md')}>
+              {([[false, 'Picture'], [true, 'Recording']] as const).map(([v, name]) => (
+                <button key={name} type="button" className={p(film === v && 'on')} aria-pressed={film === v} onClick={() => setFilm(v)}>
+                  {name}
+                </button>
+              ))}
+            </span>
+          )}
           <Btn kind="ghost icon" aria-label="Cancel" title="Cancel (Esc)" onClick={() => close()}>
             <G i="x" s={16} />
           </Btn>

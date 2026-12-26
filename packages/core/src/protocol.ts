@@ -61,6 +61,7 @@ import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
 import type { FileLevel, FolderGrant } from './localFiles.js';
 import type { SpaceChange, SpacesState } from './space.js';
+import type { PrintJobAsk, PrintReady, PrintSent } from './print.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
@@ -1391,13 +1392,25 @@ export interface MethodParams {
   'machine.ping': Record<string, never>;
   'machine.vpn': { what: 'on' | 'off' | 'add' | 'remove'; name: string; server?: string };
   'machine.printers': Record<string, never>;
-  'machine.printer': { id: string; what: 'main' | 'test' | 'remove' | 'cancel'; job?: string };
+  /** `agents` and `noAgents`: whether agents may ask to print on it. */
+  'machine.printer': { id: string; what: 'main' | 'test' | 'remove' | 'cancel' | 'hold' | 'resume' | 'agents' | 'noAgents'; job?: string };
+  /** A file on this computer, or a page the window wrote, as pages. */
+  'print.make': { path: string } | { html: string; name: string } | { /** A tab in Browser. */ tab: string };
+  /** The same for what an agent wants printed: the file on its card. */
+  'print.asked': { approvalId: Id };
+  /** One side of paper the window laid out: a JPEG at 200 dots an inch. Answers with its id. */
+  'print.side': { jpeg: string };
+  'print.send': PrintJobAsk;
+  /** As a PDF in a folder. Never over a file that is there. */
+  'print.save': { id?: string; sides?: string[]; name: string; folder: string };
   /** Asks this network which printers are on it. A few seconds. */
   'machine.findPrinters': Record<string, never>;
   'machine.addPrinter': FoundPrinter;
   /** One page from a scanner, as a picture. */
   'machine.scan': { id: string; color: boolean };
   /** What was scanned, as one file in a folder. Never over a file that is there. */
+  /** A page the window turned, or took with the camera: a JPEG. */
+  'machine.scanPage': { jpeg: string };
   'machine.saveScan': { pages: string[]; as: 'pdf' | 'photo'; path: string; name: string };
   'machine.people': Record<string, never>;
   'machine.ease': Record<string, never>;
@@ -2363,8 +2376,14 @@ export interface MethodResults {
   'machine.printers': Printers;
   'machine.printer': Printers;
   'machine.findPrinters': { found: FoundPrinter[] };
+  'print.make': PrintReady;
+  'print.asked': PrintReady & { printer: string; copies: number; color: boolean; ok: boolean };
+  'print.side': { id: string };
+  'print.send': PrintSent;
+  'print.save': { path: string };
   'machine.addPrinter': Printers;
   'machine.scan': { page: string; preview: string };
+  'machine.scanPage': { page: string };
   'machine.saveScan': { path: string };
   'machine.people': { people: PersonHere[] };
   'machine.ease': EaseState;

@@ -13,6 +13,7 @@ import { pauseEveryone } from '../pause.js';
 import type { Glyph } from '../glyphs.js';
 import { changeMachine, openSystemSettings, readMachine, useMachine } from '../machine.js';
 import { DefaultModel } from '../ModelPicker.js';
+import { QUIET, quietFor, quietPrefs } from '../quiet.js';
 import { G, Mark, p } from '../p.js';
 import { Toggle, Two } from '../parts.js';
 import { useBattery, useOnline } from './Bar.js';
@@ -83,6 +84,7 @@ export function QuickSettings({ onClose }: { onClose: () => void }): JSX.Element
   const machine = useMachine();
   useEffect(() => void readMachine(actions), [actions]);
   const change = (c: Parameters<typeof changeMachine>[1]): void => void changeMachine(actions, c);
+  const { minutes } = quietPrefs.use();
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme !== 'light');
   const theme = (to: 'light' | 'dark'): void => {
     applyTheme(to);
@@ -140,11 +142,20 @@ export function QuickSettings({ onClose }: { onClose: () => void }): JSX.Element
             </button>
           </div>
         </div>
-        <div className={p('cc-tile row2')}>
+        <div className={p('cc-tile row2', !prefs.on && 'bs-dt')}>
           <Two grow note={prefs.on ? 'Off' : 'Asks still wait in Lobstack'}>
             Do not disturb
           </Two>
           <Toggle label="Do not disturb" on={!prefs.on} onChange={(quiet) => writePrefs({ on: !quiet })} />
+          {prefs.on ? null : (
+            <span className={p('seg bs-dnd')}>
+              {QUIET.map(([m, name]) => (
+                <button key={m} type="button" className={p(minutes === m && 'on')} aria-pressed={minutes === m} onClick={() => quietFor(m)}>
+                  {name}
+                </button>
+              ))}
+            </span>
+          )}
         </div>
         <div className={p('cc-tile row2')}>
           <Two grow note={state.agentsPaused ? 'Nothing runs until you turn this off' : working === 0 ? 'No agent is working right now' : 'Agents are working'}>

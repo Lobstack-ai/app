@@ -107,6 +107,7 @@ import {
   overSpaceBudget,
   paymentOnCard,
   spaceRefusal,
+  parsePrintTarget,
   MAX_EDITED,
   editableWords,
   editedArgs,
@@ -144,6 +145,7 @@ import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
 import { buildOwnAppTools, type OwnApps } from './ownAppTools.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
 import { spaceFor } from './spaces.js';
+import { buildPrintTool, type Printing } from './printAgents.js';
 import type { FileVersions } from './fileVersions.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -757,6 +759,8 @@ export class Orchestrator {
        * delivery tools post what needs no browser and say so.
        */
       renderer?: Renderer | null;
+      /** This computer's printers. Absent: no way to print, and no tool that says there is. */
+      printing?: Printing;
       /**
        * The live browser view (E8.1). Used here for one thing: a picture of a
        * bot's browser after each step that acted on it, for the timeline.
@@ -2894,6 +2898,10 @@ export class Orchestrator {
         }),
       );
     }
+    /* Paper (printAgents.ts). Never with nobody there: every print is a card. */
+    if (this.opts.printing && !active.unattended) {
+      localTools.push(buildPrintTool({ botName: bot.name, printing: this.opts.printing, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], own: () => own }));
+    }
     /* Payments (Labs): plan, act, verify on chain. The policy is PaymentService.policy, through policyFor. */
     const payments = this.payments;
     if (payments?.enabled() && may.money !== 'none') {
@@ -3696,7 +3704,7 @@ export class Orchestrator {
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         // Nor a delete, a send as the person or anything that can't be undone: those always ask (core hardAsks.ts).
         canRememberForSession:
-          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || parsePrintTarget(ask.target) || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -3790,6 +3798,16 @@ export class Orchestrator {
     if (refused) return { action: 'auto_deny', reason: refused };
     const kept = this.keptOut(botId, active, ask);
     if (kept) return { action: 'auto_deny', reason: kept };
+    /* Paper can't be taken back: it asks every time, whatever the agent is set to, and the file has to be one it may read. */
+    const paper = parsePrintTarget(ask.target);
+    if (paper) {
+      const rule = matchApprovalRule(bot.approvalRules, ask);
+      const strict = rule ? strictRuleOutcome(rule, active.unattended, (s) => this.serverLabel(bot, s)) : null;
+      if (strict?.action === 'auto_deny') return strict;
+      if (active.unattended) return { action: 'auto_deny', reason: 'Printing asks the person first, and nobody is here.' };
+      const files = this.filesPolicy(bot.id, active.threadId, `file:${paper.path}`);
+      return files.refused ? { action: 'auto_deny', reason: files.refused } : { action: 'ask' };
+    }
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
     /*
@@ -3918,7 +3936,7 @@ export class Orchestrator {
   /** Why this file is out of reach in the workspace the run is in, or null (core space.ts). Read from the path the tool resolved. */
   private keptOut(botId: Id, active: ActiveRun, ask: PermissionAsk): string | null {
     if (ask.kind !== 'files' && ask.kind !== 'read' && ask.kind !== 'write') return null;
-    const path = ask.kind === 'files' ? parseLocalFileTarget(ask.target)?.path : isAbsolute(ask.target) ? ask.target : undefined;
+    const path = ask.kind === 'files' ? parseLocalFileTarget(ask.target)?.path : parsePrintTarget(ask.target) ? parsePrintTarget(ask.target)!.path : isAbsolute(ask.target) ? ask.target : undefined;
     if (!path) return null;
     const own = this.attachedFolders.get(`${botId}\u0000${active.threadId}`)?.[0] ?? null;
     return outsideSpace(spaceFor(this.store, active.threadId, botId), path, own);
