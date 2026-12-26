@@ -22,7 +22,7 @@
  * account and must not reach the next one.
  */
 
-import { createHash } from 'node:crypto';
+import { randomBytes, scryptSync } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { MAX_RECORDS_PER_CALL, agentRecordOf, type AgentRecord, type AgentRecordsView, type Approval } from '@harness/core';
 import type { Store as WorkspaceStore } from '@harness/store';
@@ -44,7 +44,7 @@ const TOO_OLD_MS = 89 * 86_400_000;
 interface State {
   on: boolean;
   waiting: AgentRecord[];
-  /** Which sign-in the waiting ones are for: a hash, never the key. */
+  /** Which sign-in the waiting ones are for: `salt:hash` of its key, never the key. */
   account: string | null;
   lastSentAt: string | null;
 }
@@ -64,7 +64,8 @@ export interface AgentRecordsOptions {
   timeoutMs?: number;
 }
 
-const accountOf = (apiKey: string): string => createHash('sha256').update(`agent-records:${apiKey}`).digest('hex').slice(0, 16);
+/** Slow on purpose, and a new salt each time, so the file on disk is no help in guessing the key. */
+const accountMark = (apiKey: string, salt = randomBytes(16).toString('hex')): string => `${salt}:${scryptSync(apiKey, salt, 32).toString('hex')}`;
 
 function readState(file: string | null): State {
   const empty: State = { on: false, waiting: [], account: null, lastSentAt: null };
@@ -89,6 +90,8 @@ export class AgentRecordsService {
   #sending: Promise<void> | null = null;
   #abort: AbortController | null = null;
   #stopped = false;
+  /** The key `#s.account` was last checked against, so the slow hash runs once a sign-in and not once a send. */
+  #checkedKey: string | null = null;
 
   constructor(private readonly opts: AgentRecordsOptions) {
     this.#s = readState(opts.file);
@@ -124,6 +127,7 @@ export class AgentRecordsService {
     if (!on) {
       this.#s.waiting = [];
       this.#s.account = null;
+      this.#checkedKey = null;
       this.#abort?.abort();
       if (this.#timer) clearTimeout(this.#timer);
       this.#timer = null;
@@ -192,15 +196,14 @@ export class AgentRecordsService {
     if (!this.#s.on || !this.#s.waiting.length) return;
     const g = await this.opts.gateway();
     if (!this.#s.on) return;
-    const account = g?.apiKey ? accountOf(g.apiKey) : null;
-    if (!g || !account || (this.#s.account !== null && this.#s.account !== account)) {
+    if (!g?.apiKey || !this.#sameAccount(g.apiKey)) {
       this.#s.waiting = [];
-      this.#s.account = account;
+      this.#s.account = null;
+      this.#checkedKey = null;
       this.#problem = null;
       this.#save();
       return;
     }
-    this.#s.account = account;
     const oldest = (this.opts.now?.() ?? Date.now()) - TOO_OLD_MS;
     this.#s.waiting = this.#s.waiting.filter((r) => Date.parse(r.at) > oldest);
 
@@ -247,6 +250,15 @@ export class AgentRecordsService {
       this.#save();
     }
     this.#save();
+  }
+
+  /** Whether the waiting records are for this sign-in. The first send after turning it on, or after a log out, decides whose they are. */
+  #sameAccount(apiKey: string): boolean {
+    if (this.#s.account !== null && this.#checkedKey === apiKey) return true;
+    if (this.#s.account === null) this.#s.account = accountMark(apiKey);
+    else if (accountMark(apiKey, this.#s.account.split(':')[0]) !== this.#s.account) return false;
+    this.#checkedKey = apiKey;
+    return true;
   }
 
   /** By identity: an answer that came while its ask was on the way is a new record, and stays. */
