@@ -1116,7 +1116,7 @@ export class Orchestrator {
     live.session.decide(
       approval.requestId,
       decision === 'deny'
-        ? { decision: 'deny', ...(feedback ? { feedback } : {}) }
+        ? { decision: 'deny', by: 'person', ...(feedback ? { feedback } : {}) }
         : { decision: 'approve_once' },
     );
     this.emitPresence();

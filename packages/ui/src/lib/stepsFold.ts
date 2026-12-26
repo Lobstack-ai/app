@@ -137,7 +137,8 @@ export function foldLine(
       parts.push(a.phrase);
     }
   } else {
-    const web = acts.filter((a) => /search/.test(a.tool) || /^Searched the web$/.test(a.phrase));
+    /* Only a search of the web: "Searched Notion" is a look-up in an app, not the web. */
+    const web = acts.filter((a) => /^Searched the web$/.test(a.phrase));
     const pages = acts.filter((a) => a.phrase === 'Read a web page').length;
     if (web.length > 0) {
       parts.push('Searched the web');

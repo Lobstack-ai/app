@@ -1,7 +1,7 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { ReportContext } from '@harness/core';
 import { ReportDialog } from './ReportDialog.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import { bootDetails, windowSystem } from '../lib/bootDetails.js';
 import { copyText } from '../lib/clipboard.js';
 import uiPackage from '../../package.json';
@@ -55,7 +55,7 @@ export function Broken({ error, componentStack }: { error: Error; componentStack
   return (
     <div className="app app--booting">
       <div className="boot boot--failed">
-        <LobMascot size={64} expression="idle" label="" className="boot__resting" />
+        <LobstackMark size={64} className="boot__resting" />
         <div className="boot__words">
           <h1 className="boot__title">Something on this screen stopped working</h1>
           <p className="boot__lead">Your agents and conversations are safe. Reloading the window usually fixes this.</p>

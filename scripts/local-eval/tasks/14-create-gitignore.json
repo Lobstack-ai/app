@@ -14,7 +14,7 @@
       "path": ".gitignore",
       "patterns": [
         "^/?node_modules/?\\s*$",
-        "^/?\\.env\\S*\\s*$",
+        "^/?\\*?\\.env\\S*\\s*$",
         "^/?dist/?\\s*$"
       ],
       "say": ".gitignore should have lines for node_modules, .env and dist."

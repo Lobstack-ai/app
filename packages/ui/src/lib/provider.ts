@@ -204,7 +204,7 @@ export const ENGINES: EngineChoice[] = [
     engine: 'copilot',
     name: 'GitHub Copilot',
     cost: 'Billed by GitHub against your Copilot subscription — Individual, Business or Enterprise. Nothing here is metered by us.',
-    needs: 'Sign in once in the copilot CLI. This window never sees the credential; it reads the one that CLI stored.',
+    needs: 'Log in once in the copilot CLI. This window never sees the credential; it reads the one that CLI stored.',
   },
   {
     engine: 'byok',

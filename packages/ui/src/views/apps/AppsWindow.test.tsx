@@ -401,7 +401,7 @@ describe('adding an app, in a sheet over the grid', () => {
     const entry = b.store.getSnapshot().catalog.find((e) => e.kind === 'sentry-hosted') as ConnectorCatalogEntry;
     expect(entry).toBeTruthy();
     const html = render(b, { filter: 'all', sheet: { kind: 'add', connectorKind: entry.kind } });
-    expect(text(html)).toMatch(/Sign in with Sentry/);
+    expect(text(html)).toMatch(/Log in with Sentry/);
   });
 
   it('one that is coming says what it waits on, and has no way to add it', async () => {
@@ -410,7 +410,7 @@ describe('adding an app, in a sheet over the grid', () => {
     expect(text(html)).toContain('Waiting on Lobstack’s app');
     expect(text(html)).toContain('Zapier reaches Google Calendar');
     expect(html).not.toContain('type="password"');
-    expect(text(html)).not.toMatch(/Sign in with/);
+    expect(text(html)).not.toMatch(/Log in with/);
   });
 
   it('once added: ✓ Added, how it is doing, and "Give it to:" with the agents as chips', async () => {

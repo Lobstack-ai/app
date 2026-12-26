@@ -1,0 +1,520 @@
+/*
+ * The app's older pages, laid out as the design lays out the same things:
+ * a conversation, a request for your yes, a settings row. Their own styles
+ * stay for the phone; these hold inside a LobstackOS window.
+ */
+
+/* ── A conversation ── */
+
+.lobos .os-old .thread-block + .thread-block {
+  margin-top: 16px;
+}
+
+.lobos .os-old .msg--human .msg__body {
+  max-width: min(560px, 80%);
+  padding: 8px 14px;
+  border-radius: var(--o-r-bubble);
+  background: var(--bubble);
+  font-size: var(--t-ui);
+}
+
+.lobos .os-old .msg .prose {
+  font-size: var(--t-ui);
+  line-height: 22px;
+}
+
+/* The agent: its face in its own column, a quiet line, then what it says. */
+.lobos .os-old .msg--bot {
+  position: relative;
+  padding-left: 38px;
+}
+
+.lobos .os-old .msg--bot .msg__head {
+  gap: 6px;
+  min-height: 18px;
+  margin-bottom: 2px;
+  color: var(--t2);
+}
+
+.lobos .os-old .msg--bot .msg__head > .sigil {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.lobos .os-old .msg--bot .msg__author {
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+
+.lobos .os-old .msg--bot .msg__time {
+  margin-left: 0;
+  color: var(--t2);
+  opacity: 1;
+}
+
+.lobos .os-old .msg--bot .msg__time::before {
+  content: '· ';
+}
+
+/* The box you type in: one row, as wide as the conversation. */
+.lobos .os-old .composer__box {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  max-width: none;
+  gap: 4px;
+  min-height: 42px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--o-r-card);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lobos .os-old .composer__box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+.lobos .os-old .composer__bar {
+  display: contents;
+}
+
+.lobos .os-old .composer__input {
+  flex: 1;
+  order: 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 6px;
+  font-size: var(--t-ui);
+  line-height: 20px;
+}
+
+.lobos .os-old .composer__attach {
+  order: -1;
+}
+
+.lobos .os-old .composer__attach,
+.lobos .os-old .composer__mic {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--o-r-btn);
+  background: none;
+  color: var(--t2);
+}
+
+.lobos .os-old .composer__attach:hover:not(:disabled),
+.lobos .os-old .composer__mic:hover:not(:disabled) {
+  background: var(--chip);
+  color: var(--t1);
+}
+
+/* What it may do on its own is behind Manage, above. */
+.lobos .os-old .composer__gap,
+.lobos .os-old .composer__leash {
+  display: none;
+}
+
+.lobos .os-old .composer__mode,
+.lobos .os-old .composer__box .work {
+  order: 1;
+  align-self: center;
+}
+
+.lobos .os-old .composer__mic {
+  order: 2;
+}
+
+.lobos .os-old .composer__send,
+.lobos .os-old .composer__stop {
+  order: 3;
+  align-self: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--pri);
+  color: var(--blueink);
+}
+
+.lobos .os-old .composer__send:disabled {
+  opacity: 0.45;
+}
+
+.lobos .os-old .work__chip {
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--o-r-tile);
+  background: var(--chip);
+  color: var(--t1);
+  font-size: var(--t-sm);
+}
+
+/* Still said to a screen reader; the design's box has no line under it. */
+.lobos .os-old .composer__hint:not(.composer__hint--turns) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ── The app's buttons ── */
+
+.lobos .os-old .btn {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--o-r-btn);
+  background: var(--btn);
+  box-shadow: none;
+  color: var(--t1);
+  font-size: var(--o-btn);
+  font-weight: 500;
+}
+
+.lobos .os-old .btn--primary,
+.lobos .os-old .sx-pill--primary {
+  background: var(--pri);
+  color: var(--blueink);
+}
+
+.lobos .os-old .btn--yes {
+  background: var(--yes-key);
+  color: var(--yes-key-ink);
+  font-weight: 600;
+}
+
+.lobos .os-old .btn--quiet {
+  background: none;
+  color: var(--t2);
+}
+
+.lobos .os-old .btn > svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Approve is a word, as in the design. */
+.lobos .os-old .btn--yes > svg:not(.spin) {
+  display: none;
+}
+
+.lobos .os-old .btn:disabled {
+  opacity: 0.45;
+}
+
+/* ── A request for your yes ── */
+
+.lobos .os-old .inbox-card,
+.lobos .os-old .apr {
+  gap: 0;
+  max-width: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--o-r-card);
+  background: var(--card-top);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lobos .os-old .msg--bot .apr,
+.lobos .os-old .msg--bot .job {
+  margin: 10px 0 0 -38px;
+}
+
+.lobos .os-old .inbox-card__who,
+.lobos .os-old .apr__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 18px;
+  margin: 0 0 8px;
+  color: var(--t2);
+  font-size: var(--t-sm);
+}
+
+.lobos .os-old .inbox-card__name,
+.lobos .os-old .inbox-card__meta,
+.lobos .os-old .apr__name,
+.lobos .os-old .apr__ask {
+  color: var(--t2);
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+
+.lobos .os-old .inbox-card__what,
+.lobos .os-old .apr__intent {
+  margin: 0 0 2px;
+  font-size: var(--t-ui);
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.lobos .os-old .inbox-card__detail,
+.lobos .os-old .apr__why {
+  margin: 0;
+  color: var(--t2);
+  font-size: var(--t-ui);
+  line-height: 20px;
+}
+
+.lobos .os-old .inbox-card__actions,
+.lobos .os-old .apr__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.lobos .os-old .apr__actions-gap {
+  display: none;
+}
+
+.lobos .os-old .inbox-card__no,
+.lobos .os-old .apr__actions .btn--deny,
+.lobos .os-old .inbox-card__actions .btn--quiet {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--t2);
+}
+
+.lobos .os-old .inbox-card__no:hover:not(:disabled),
+.lobos .os-old .apr__actions .btn--deny:hover:not(:disabled),
+.lobos .os-old .inbox-card__actions .btn--quiet:hover {
+  background: var(--chip);
+  color: var(--t1);
+}
+
+.lobos .os-old .apr__warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--amber);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.lobos .os-old .inbox__label:not(.inbox__label--gap) {
+  display: none;
+}
+
+/* The page names itself in the window's own bar. */
+.lobos .os-old .inbox > .page__head,
+.lobos .os-settings .sx-head__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.lobos .os-old .inbox {
+  position: relative;
+  max-width: none;
+  padding: 20px 24px 40px;
+}
+
+.lobos .os-old .inbox-fold + .inbox-fold,
+.lobos .os-old .inbox-fold__inner > * + * {
+  margin-top: 12px;
+}
+
+/* ── Settings ── */
+
+.lobos .os-settings.sx__body {
+  position: relative;
+  padding: 0;
+  overflow: visible;
+}
+
+.lobos .os-settings .sx-head {
+  justify-content: flex-end;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.lobos .os-settings .sx-group {
+  margin: 0;
+}
+
+.lobos .os-settings .sx-group__head {
+  min-height: 0;
+  margin: 28px 0 8px;
+  padding: 0;
+}
+
+.lobos .os-settings > :first-child .sx-group__head,
+.lobos .os-settings > .sx-group:first-child > .sx-group__head {
+  margin-top: 0;
+}
+
+.lobos .os-settings .sx-group__label {
+  color: var(--t1);
+  font-size: var(--t-ui);
+  font-weight: 600;
+}
+
+.lobos .os-settings .sx-card {
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--o-r-group);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lobos .os-settings .sx-card > * {
+  padding: 8px 16px;
+}
+
+.lobos .os-settings .sx-card > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.lobos .os-settings .sx-row {
+  min-height: 52px;
+}
+
+.lobos .os-settings .sx-row__line {
+  min-height: 36px;
+  gap: 14px;
+}
+
+.lobos .os-settings .sx-row__name {
+  font-size: var(--t-ui);
+  font-weight: 400;
+}
+
+.lobos .os-settings .sx-row__hint {
+  margin-top: 2px;
+  color: var(--t2);
+  font-size: var(--t-sm);
+  line-height: 16px;
+}
+
+.lobos .os-settings .sx-pill {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--o-r-btn);
+  background: var(--btn);
+  color: var(--t1);
+  font-size: var(--o-btn);
+  font-weight: 500;
+}
+
+.lobos .os-settings .sx-note {
+  margin: 10px 0 0;
+  padding: 0;
+  color: var(--t2);
+  font-size: var(--t-sm);
+}
+
+.os-you {
+  width: 64px;
+  height: 64px;
+  background: var(--you);
+  font-size: var(--t-xl);
+}
+
+/* Plans, one list. */
+.lobos .rt--plans > .rt-sub {
+  margin: 0 0 16px;
+  color: var(--t2);
+}
+
+.lobos .rt--plans > .rt-sub--promise {
+  margin: 10px 0 0;
+}
+
+.lobos .rt--plans .rt-list {
+  gap: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--o-r-group);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lobos .rt--plans .rt-item + .rt-item {
+  border-top: 1px solid var(--line);
+}
+
+.lobos .rt--plans .rt-row {
+  gap: 16px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.lobos .rt--plans .rt-row:hover {
+  background: var(--chip);
+}
+
+.lobos .rt--plans .rt-row__name {
+  font-weight: 500;
+}
+
+.lobos .rt--plans .rt-mark {
+  border-radius: var(--o-r-tile);
+  background: var(--chip);
+}
+
+.lobos .rt--plans .rt-pill,
+.lobos .rt--plans .rt-default {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--t2);
+}
+
+.lobos .rt--plans .rt-pill--warn {
+  color: var(--amber);
+}
+
+.lobos .rt--plans .rt-detail {
+  padding: 0 16px 16px 68px;
+}
+
+.lobos .os-settings .rt--plans .sx-group__head {
+  margin: 28px 0 8px;
+}
+
+/* Setup: the design's own ground, with the app's log in and plans on it. */
+.ob-old {
+  width: 100%;
+}
+
+.lobos #oobe .os-wall {
+  position: absolute;
+}
+
+.lobos #oobe .p-ob-tr .tbar__win {
+  height: 36px;
+}
+
+/* A receipt's line under a reply. */
+.lobos .os-old .run__receipt,
+.lobos .os-old .run--quiet.run--done:not(.is-open) .run__receipt {
+  color: var(--t2);
+  font-family: var(--font);
+  font-size: var(--t-sm);
+}

@@ -150,7 +150,7 @@ export const LOGIN_APPROVALS: Approval[] = [
     botId: BOT,
     requestId: 'rq_lg_first',
     kind: 'login',
-    intention: 'Sign in to trader.example.com as acme-ops',
+    intention: 'Log in to trader.example.com as acme-ops',
     target: 'login:lgn_fx_trader',
     detail: 'Site: trader.example.com\nUser name: acme-ops\nThe app types the password. The agent never sees it.',
     detailJson: JSON.stringify({ kind: 'login', server: null, reason: '', readOnly: false, canRememberForSession: true }),

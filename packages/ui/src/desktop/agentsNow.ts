@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { RunSummary } from '@harness/core';
-import { useActions, useAppState } from '../state/app.js';
-import type { HomeOverview } from '@harness/core';
+import { useActions, useAppState, type Actions } from '../state/app.js';
+import type { Bot, HomeOverview } from '@harness/core';
+import { presenceFor, waitingCount, type AppState } from '../state/store.js';
+import type { SigilProps } from '../components/Sigil.js';
 
 /** What is running and what just finished, read again a moment after anything moves. */
 export function useOverview(): HomeOverview | null {
@@ -29,4 +31,22 @@ export function jobsNow(working: readonly RunSummary[]): Map<string, string> {
     if (title && !jobs.has(r.run.botId)) jobs.set(r.run.botId, title);
   }
   return jobs;
+}
+
+/** What an agent is doing, in the design's few words, and the dot that goes with it. */
+export function doing(state: AppState, bot: Bot, job?: string | undefined): { words: string; dot: NonNullable<SigilProps['state']> } {
+  const now = presenceFor(state, bot.id);
+  if (now.budgetPaused) return { words: 'Paused, over its budget', dot: 'waiting' };
+  if (waitingCount(state, bot.id) > 0 || now.state === 'needs_you') return { words: 'Needs your approval', dot: 'waiting' };
+  if (now.state === 'stuck') return { words: 'Stopped by a problem', dot: 'stuck' };
+  if (now.state === 'working') return { words: job ?? 'Working', dot: 'working' };
+  return { words: 'Ready', dot: 'idle' };
+}
+
+/** Stop every job that is running. Each one keeps what it did so far. */
+export async function stopEveryone(actions: Actions): Promise<void> {
+  const now = await actions.homeOverview();
+  const running = now?.working ?? [];
+  await Promise.all(running.map((r) => actions.interrupt(r.run.id)));
+  actions.store.toast('info', running.length === 0 ? 'No agent is working right now' : running.length === 1 ? 'Stopped 1 job' : `Stopped ${running.length} jobs`);
 }

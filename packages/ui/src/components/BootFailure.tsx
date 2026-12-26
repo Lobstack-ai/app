@@ -4,7 +4,7 @@ import { bootDetails, windowSystem } from '../lib/bootDetails.js';
 import { copyText } from '../lib/clipboard.js';
 import { restartDaemon, shellDaemonInfo } from '../lib/platform.js';
 import { useInShell } from './DaemonWhy.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import uiPackage from '../../package.json';
 
 /*
@@ -90,7 +90,7 @@ export function BootFailure({
 
   return (
     <div className="boot boot--failed">
-      <LobMascot size={64} expression="idle" label="" className="boot__resting" />
+      <LobstackMark size={64} className="boot__resting" />
       <div className="boot__words">
         <h1 className="boot__title">{copy.title}</h1>
         <p className="boot__lead">{copy.lead}</p>

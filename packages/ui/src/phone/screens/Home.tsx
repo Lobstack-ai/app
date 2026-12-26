@@ -5,7 +5,7 @@ import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { AgentOnRuntime } from '../../components/WhoDoesTheWork.js';
 import { monthSoFar } from '../../components/SpendLimit.js';
-import { LobMascot } from '../../components/avatars.js';
+import { LobstackMark } from '../../components/LobstackMark.js';
 import { ChevronDown } from '../../components/Icon.js';
 import { groupWorking, homeHeadline } from '../../lib/homeNumbers.js';
 import { useCantWork, useDevices, useOverview } from '../hooks.js';
@@ -54,7 +54,7 @@ export function HomeView({ data, devices, cantWork }: { data: HomeOverview | nul
       </header>
 
       <section className="ph-home__hero">
-        <LobMascot size={64} label="" className="ph-home__lob" />
+        <LobstackMark size={64} className="ph-home__mark" />
         <div className="ph-home__hello">
           <h1 className="ph-home__name">{state.workspace?.name ?? 'Home'}</h1>
           <p className="ph-home__headline">{data ? headline : 'Loading…'}</p>

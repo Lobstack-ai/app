@@ -87,7 +87,7 @@ export function StatusPill({ status }: { status: RuntimeRow['status'] }): JSX.El
 }
 
 /** A runtime's row. The highlight is the default's, wherever it is in the list, never a fixed card's. */
-function RowButton({ row, open, onToggle }: { row: RuntimeRow; open: boolean; onToggle: () => void }): JSX.Element {
+function RowButton({ row, open, onToggle, plans = false }: { row: RuntimeRow; open: boolean; onToggle: () => void; plans?: boolean }): JSX.Element {
   return (
     <button
       type="button"
@@ -95,7 +95,7 @@ function RowButton({ row, open, onToggle }: { row: RuntimeRow; open: boolean; on
       aria-expanded={open}
       onClick={onToggle}
     >
-      <RuntimeMark mark={row.mark} />
+      <RuntimeMark mark={row.mark} size={plans ? 36 : 28} />
       <span className="rt-row__text">
         <span className="rt-row__name">
           {row.name}
@@ -205,7 +205,7 @@ export function AgentSetup({ row }: { row: RuntimeRow }): JSX.Element {
         <p className="rt-detail__line" role="status">
           {row.setup
             ? `Starting ${row.name}’s setup. A terminal opens where you choose the model account it runs on.`
-            : `Starting ${row.name}’s sign-in. Your browser opens, or a terminal with the login; finish signing in there.`}
+            : `Starting ${row.name}’s login. Your browser opens, or a terminal with the login; finish logging in there.`}
         </p>
       ) : null}
       {said ? <SetupSaid said={said} name={row.name} /> : null}
@@ -288,7 +288,7 @@ export function AgentDetail({ row }: { row: RuntimeRow }): JSX.Element {
   );
 }
 
-export function RuntimeList(): JSX.Element {
+export function RuntimeList({ plans = false }: { /** In LobstackOS Settings: the default on top, then every plan in one list. */ plans?: boolean } = {}): JSX.Element {
   const state = useAppState();
   const engine = state.engine;
   const accountList = useMemo(
@@ -334,22 +334,65 @@ export function RuntimeList(): JSX.Element {
     );
   };
 
+  const rowOf = (row: RuntimeRow): JSX.Element => (
+    <li key={row.id} className="rt-item" id={`sx-runtime-${outsideAgentId(row.id) ?? row.id}`}>
+      <RowButton row={row} open={open === row.id} onToggle={() => toggle(row.id)} plans={plans} />
+      {detail(row)}
+    </li>
+  );
+  const keyLink = (
+    <button
+      type="button"
+      className="btn btn--quiet btn--inline rt-keylink"
+      onClick={() => {
+        setExpanded(true);
+        setOpen('byok');
+      }}
+    >
+      Have an API key instead?
+    </button>
+  );
+
+  if (plans) {
+    const top = defaultRow ?? picked;
+    return (
+      <section className="rt rt--plans" aria-labelledby="rt-title">
+        <p className="rt-sub">Plans are what you pay for. Models are what think. Each agent uses one model, from a plan or from this computer</p>
+        <ul className="rt-list">
+          <li className="rt-item">
+            <button type="button" className="rt-row" onClick={() => top && setOpen(top.id)}>
+              {top ? <RuntimeMark mark={top.mark} size={36} /> : null}
+              <span className="rt-row__text">
+                <span className="rt-row__name">Default model</span>
+                <span className="rt-row__line">For new agents and anything that doesn’t pick its own</span>
+              </span>
+              <span className="rt-row__end">{top ? `${top.name}${defaultRow ? '' : ', not ready yet'}` : 'None yet'}</span>
+            </button>
+          </li>
+        </ul>
+        <div className="sx-group__head">
+          <h3 className="sx-group__label" id="rt-title">
+            Plans You Pay For
+          </h3>
+          {keyLink}
+        </div>
+        {locked ? <p className="hint err">{locked}</p> : null}
+        <ul className="rt-list">{[...(lobstack ? [lobstack] : []), ...others].map(rowOf)}</ul>
+        <p className="rt-sub rt-sub--promise">
+          With every one: <Guarantees />
+          {agents.some((r) => r.preview) ? <span className="rt-row__promise-note"> · Preview agents ask before edits only</span> : null}
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section className="sx-group rt" aria-labelledby="rt-title">
       <div className="sx-group__head">
         <h3 className="sx-group__label" id="rt-title">
           What runs your agents
         </h3>
-        <button
-          type="button"
-          className="btn btn--quiet btn--inline rt-keylink"
-          onClick={() => {
-            setExpanded(true);
-            setOpen('byok');
-          }}
-        >
-          Have an API key instead?
-        </button>
+        {keyLink}
       </div>
       <p className="rt-sub">{defaultLine(defaultRow?.name ?? null, picked)}</p>
       <p className="rt-sub rt-sub--promise">
@@ -369,12 +412,7 @@ export function RuntimeList(): JSX.Element {
       </button>
       {expanded ? (
         <ul className="rt-list" aria-label="Other runtimes">
-          {others.map((row) => (
-            <li key={row.id} className="rt-item" id={`sx-runtime-${outsideAgentId(row.id) ?? row.id}`}>
-              <RowButton row={row} open={open === row.id} onToggle={() => toggle(row.id)} />
-              {detail(row)}
-            </li>
-          ))}
+          {others.map(rowOf)}
         </ul>
       ) : null}
     </section>

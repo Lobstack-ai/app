@@ -84,7 +84,7 @@ describe('a request for help, in the window', () => {
     expect(html).toContain('Ledger needs a human check');
     expect(html).toContain('clutch.co wants a human check — complete it in the browser here, then Continue.');
     expect(html).toContain('Skip');
-    expect(html).not.toContain('Not now');
+    expect(html).not.toContain('Not Now');
     expect(html).toMatch(/btn--primary"[^>]*>Continue</);
     expect(html).toContain('never answers these itself');
     // No window opened by itself, so the card never points at one.
@@ -107,7 +107,7 @@ describe('a request for help, in the window', () => {
     let html = wrap(<BrowserTab botId={BROWSING_BOT} />);
     expect(html).toContain('Ledger needs you');
     expect(html).toContain('The bank wants the code it texted you.');
-    expect(html).toContain('Not now');
+    expect(html).toContain('Not Now');
     expect(html).toMatch(/btn--primary[^"]*"[^>]*>.*?Take over/);
     expect(html).toContain('Waiting · 10 min left');
     // One primary action: the bar's own Take over steps down while the request offers it.
