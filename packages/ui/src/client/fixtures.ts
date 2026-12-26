@@ -74,6 +74,7 @@ import type {
   ToolCall,
   Workspace,
   ReceiptShareView,
+  SharedMembers,
   SharingView,
 } from '@harness/core';
 import {
@@ -4438,6 +4439,7 @@ export class FixtureTransport implements Transport {
         case 'money.send':
         case 'store.ratings':
         case 'store.myRating':
+        case 'machine.networkDo':
         case 'store.rate':
           return demoComputer(method, p, {
             emit: (event, data) => this.#emit(event, data),
@@ -4457,7 +4459,6 @@ export class FixtureTransport implements Transport {
         case 'machine.bluetooth':
         case 'machine.bluetoothDo':
         case 'machine.network':
-        case 'machine.networkDo':
         case 'machine.ping':
         case 'machine.vpn':
         case 'machine.printers':
@@ -4867,6 +4868,11 @@ export class FixtureTransport implements Transport {
         /* Shared receipts (`?shared=1`): a link kept in memory, as the daemon keeps it in a file. */
         case 'receipt.link':
           return { share: fixtureReceiptLinks.get(String(p['runId'])) ?? null };
+        case 'share.members':
+          return FIXTURE_TEAM;
+        case 'share.invite':
+          FIXTURE_TEAM.invites.push({ email: String(p['email']), role: String(p['role']), expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() });
+          return { email: String(p['email']), emailDelivered: true };
         case 'receipt.share': {
           const runId = String(p['runId']);
           if (!fixtureShared) throw new RequestError('BAD_REQUEST', 'Share this workspace with a team first. A receipt link opens only for people in it.');
@@ -6373,6 +6379,18 @@ const FIXTURE_SHARED_VIEW: SharingView = {
     problem: null,
     waiting: 0,
   },
+};
+const FIXTURE_TEAM: SharedMembers = {
+  team: { id: 'team_northwind', name: 'Northwind', slug: 'northwind' },
+  role: 'owner',
+  canInvite: true,
+  members: [
+    { name: 'Dan', email: 'dan@northwind.com', role: 'owner', you: true },
+    { name: 'Sam Whitfield', email: 'sam@northwind.com', role: 'admin', you: false },
+    { name: 'Marco Ruiz', email: 'marco@northwind.com', role: 'member', you: false },
+    { name: 'Lena Brandt', email: 'lena@northwind.com', role: 'viewer', you: false },
+  ],
+  invites: [],
 };
 const fixtureReceiptLinks = new Map<string, ReceiptShareView>();
 

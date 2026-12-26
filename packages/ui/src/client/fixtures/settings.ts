@@ -156,8 +156,6 @@ export function demoSettings(method: string, p: Record<string, unknown>, emit: (
     }
     case 'machine.network':
       return copy(net);
-    case 'machine.networkDo':
-      return { ok: true };
     case 'machine.ping':
       return later(500, () => ({ ms: 42 }));
     case 'machine.vpn': {

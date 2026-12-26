@@ -24,6 +24,7 @@ const LINE: Record<LeftRow['kind'], (n: number) => string> = {
 };
 const SHOWN = 12;
 const words = (tokens: number): string => (tokens >= 1000 ? `${Math.round(tokens / 1000).toLocaleString()}K tokens` : `${tokens.toLocaleString()} tokens`);
+const small = (items: readonly string[]): string => items.map((t) => t[0]!.toLowerCase() + t.slice(1)).join(', ');
 
 export function Privacy(): JSX.Element {
   const go = useGo();
@@ -300,7 +301,7 @@ function Better(): JSX.Element | null {
     <>
       <Trow name="Help Make Lobstack Better" note="Off unless you turn it on. Nothing is shared without it" on={v.on} onChange={(on) => void actions.ask('nexShare.set', { on }).then((got) => got && setV(got))} />
       <Srow
-        note={[`Shared: ${SHARED_ITEMS.join(', ').toLowerCase()}`, `Never: ${NEVER_SHARED_ITEMS.join(', ').toLowerCase()}`, wait ?? ''].filter(Boolean).join('. ')}
+        note={[`Shared: ${small(SHARED_ITEMS)}`, `Never: ${small(NEVER_SHARED_ITEMS)}`, wait ?? ''].filter(Boolean).join('. ')}
         end={
           <Btn kind="ghost" onClick={() => setOpen(!open)}>
             {open ? 'Hide' : 'See What Went'}

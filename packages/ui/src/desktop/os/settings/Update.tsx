@@ -200,7 +200,7 @@ function Reports(): JSX.Element {
         <Srow note="You read it first. Nothing goes until you press Send" end={<Btn onClick={() => actions.store.openReport({ kind: 'other', what: 'A problem reported from Settings', message: '' })}>Send a Report…</Btn>}>
           Tell us about a problem
         </Srow>
-        {f?.share.available && f.share.sentAt === null && f.firstAnswerAt ? <Trow name="Share how long your first answer took" note={shareHint(f)} on={f.share.on} onChange={(on) => void actions.answerFirstAnswer(on)} /> : null}
+        {f?.share.available && f.share.sentAt === null && f.firstAnswerAt ? <Trow name="Share how long your first answer took" note={shareHint(f).replace(/\.$/, '')} on={f.share.on} onChange={(on) => void actions.answerFirstAnswer(on)} /> : null}
       </Scard>
     </>
   );

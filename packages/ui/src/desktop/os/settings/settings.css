@@ -140,3 +140,8 @@
     transform: scaleX(0);
   }
 }
+
+/* A field to look through a list, in the list's first row. */
+.lobos .p-scard .p-crow > .p-search {
+  margin: 0;
+}

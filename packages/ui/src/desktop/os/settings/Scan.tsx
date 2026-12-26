@@ -91,11 +91,11 @@ export function Scan({ from, onClose }: { from: { id: string; name: string }; on
           <div className={p('pr-l')}>
             <div className={p('pr-r')}>
               <span className={p('grow')}>Save as</span>
-              <Seg className="pr-seg" label="Save as" value={as} options={[['pdf', 'PDF'], ['photo', 'Photo']]} onPick={setAs} />
+              <Seg className={p('pr-seg')} label="Save as" value={as} options={[['pdf', 'PDF'], ['photo', 'Photo']]} onPick={setAs} />
             </div>
             <div className={p('pr-r')}>
               <span className={p('grow')}>Color</span>
-              <Seg className="pr-seg" label="Color" value={color ? 1 : 0} options={[[1, 'Color'], [0, 'Black and White']]} onPick={(v) => setColor(v === 1)} />
+              <Seg className={p('pr-seg')} label="Color" value={color ? 1 : 0} options={[[1, 'Color'], [0, 'Black and White']]} onPick={(v) => setColor(v === 1)} />
             </div>
             <div className={p('fld')}>
               Folder

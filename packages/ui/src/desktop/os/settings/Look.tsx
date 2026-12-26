@@ -35,6 +35,7 @@ export function Look(): JSX.Element {
   const { accent } = deskPrefs.use();
   const cursors = cursorPrefs.use();
   const wall = useWall();
+  const mine = wall === 'own';
   const own = useOwnWall();
   const [busy, setBusy] = useState(false);
   const on = auto.on ? 'auto' : effective;
