@@ -60,8 +60,8 @@ export function AgentWallet({ bot, onMove }: { bot: Bot; onMove: (() => void) | 
         <div className={p('gl')}>
           <div className={p('gl-r')}>
             <G i="lock" s={18} />
-            <Two grow note={view.enabled ? 'Its key is made here, kept in this computer’s safe, and never shown to the agent' : 'Payments are off on this computer. Turn them on in Settings first'}>
-              Give {bot.name} a wallet
+            <Two grow note={view.enabled ? 'Its key is made here, kept in this computer’s safe, and never shown to the agent' : 'Until you turn this on, no agent can pay for anything'}>
+              {view.enabled ? `Give ${bot.name} a wallet` : 'Agent payments are off'}
             </Two>
             {view.enabled ? (
               <Btn
@@ -78,7 +78,19 @@ export function AgentWallet({ bot, onMove }: { bot: Bot; onMove: (() => void) | 
                 {busy ? 'Making It' : 'Make It'}
               </Btn>
             ) : (
-              <Btn onClick={() => actions.store.openSettings('advanced')}>Open Settings</Btn>
+              <Btn
+                kind="white"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void actions
+                    .updateWorkspace({ labsPayments: true })
+                    .then(() => load())
+                    .finally(() => setBusy(false));
+                }}
+              >
+                {busy ? 'Turning On' : 'Turn On'}
+              </Btn>
             )}
           </div>
         </div>

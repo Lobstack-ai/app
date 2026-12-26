@@ -112,7 +112,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     const { view } = state;
     if (view.kind !== 'first_bot') been.current = view;
     else {
-      openNewAgent({ ...(view.job ? { job: view.job } : {}), ...(view.browse ? { template: '' } : {}) });
+      if (!view.landing) openNewAgent({ ...(view.job ? { job: view.job } : {}), ...(view.browse ? { template: '' } : {}) });
       actions.store.set({ view: been.current });
     }
   }, [state.view, actions]);

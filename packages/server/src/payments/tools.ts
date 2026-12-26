@@ -1,5 +1,5 @@
 /**
- * The payment tools a bot gets when Settings → Labs → Payments is on.
+ * The payment tools a bot gets when Agent payments is on in Settings.
  *
  * Plan → Act → Verify is the shape of every one that moves money:
  *

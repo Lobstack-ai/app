@@ -69,6 +69,8 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
   const ready = useBotReadiness(bot).filter((i) => i.level !== 'ok');
   const now = doing(state, bot, job);
   const waiting = waitingCount(state, bot.id);
+  /** The conversation it is waiting in: where you answer it. */
+  const asks = state.pendingApprovals.find((x) => x.botId === bot.id && x.threadId);
   const presence = presenceFor(state, bot.id);
   const runtime = botRuntime(bot);
   const outside = outsideAgentId(runtime) !== null;
@@ -210,7 +212,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
           ) : null}
           {waiting > 0 ? (
             <div className={p('gl')}>
-              <button type="button" className={p('gl-r')} onClick={() => actions.setView({ kind: 'approvals' })}>
+              <button type="button" className={p('gl-r')} onClick={() => void (asks ? actions.openThread(asks.threadId) : actions.openBot(bot.id))}>
                 <G i="warn" s={18} c="var(--amber)" />
                 <span className={p('grow')}>{waiting === 1 ? '1 approval is waiting for you' : `${waiting} approvals are waiting for you`}</span>
                 <small className={p('muted')}>Answer in Lobstack</small>

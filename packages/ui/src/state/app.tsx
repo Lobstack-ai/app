@@ -413,7 +413,7 @@ export class Actions {
 
       const state = this.store.getSnapshot();
       if (state.bots.length === 0) {
-        this.store.setView({ kind: 'first_bot' });
+        this.store.setView({ kind: 'first_bot', landing: true });
         return;
       }
       if (state.view.kind === 'thread' && state.thread) {
@@ -2637,7 +2637,7 @@ export class Actions {
     await Promise.all([this.refreshApprovals(), this.refreshSpend(), this.refreshProvider(), this.refreshSharing()]);
 
     // Another workspace opens on its own Home, like launch does.
-    this.store.setView({ kind: this.store.getSnapshot().bots.length > 0 ? 'home' : 'first_bot' });
+    this.store.setView(this.store.getSnapshot().bots.length > 0 ? { kind: 'home' } : { kind: 'first_bot', landing: true });
   }
 
   /**

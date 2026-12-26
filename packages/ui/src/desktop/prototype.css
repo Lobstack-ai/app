@@ -350,6 +350,7 @@
 :where(.lobos) .p-bdl { position: relative; }
 :where(.lobos) .p-bdl i { position: absolute; right: 2px; top: 2px; width: 8px; height: 8px; border-radius: 4px; background: var(--amber); }
 :where(.lobos) .p-bstrip { height: 44px; flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 0px 12px 0px 16px; background: var(--strip); border-bottom: 1px solid var(--line); font-size: 13px; }
+:where(.lobos) .p-bstrip.p-you { background: var(--win2); }
 :where(.lobos) .p-bpage { flex: 1 1 0%; background: rgb(255, 255, 255); color: rgb(29, 29, 31); overflow: auto; min-height: 0px; }
 :where(.lobos) .p-bpage.p-driven { cursor: not-allowed; }
 :where(.lobos) .p-wp { padding: 28px 36px; }
@@ -518,6 +519,9 @@
 :where(.lobos) table.p-ptab td:first-child { padding-left: 8px; }
 :where(.lobos) table.p-ptab tbody tr:hover td { background: var(--zebra,rgba(127,127,127,.04)); }
 :where(.lobos) .p-pcell { display: flex; align-items: center; justify-content: center; width: 100%; height: 30px; border-radius: 8px; padding: 0px 6px; font-size: 12px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.12s, box-shadow 0.12s; }
+:where(.lobos) .p-pcell.p-p-r { background: var(--chip); color: var(--t2); }
+:where(.lobos) .p-pcell.p-p-rw { background: var(--btn); color: var(--t1); }
+:where(.lobos) .p-pcell.p-p-ask { background: rgba(240, 182, 90, 0.13); color: var(--amber); }
 :where(.lobos) .p-pcell.p-p-none { background: transparent; color: var(--t3); }
 :where(.lobos) .p-pcell:hover { box-shadow: inset 0 0 0 1px var(--line2); }
 :where(.lobos) .p-pcell:focus-visible { outline: 2px solid var(--t2); outline-offset: 1px; }
@@ -3736,6 +3740,7 @@
 :where(.lobos) .p-wn-q:focus-within { box-shadow: inset 0 0 0 1.5px var(--blue); }
 :where(.lobos) .p-wn-s { font-size: 12px; color: var(--t2); white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; width: 158px; flex: 0 0 auto; }
 :where(.lobos) .p-wn-s::before { content: ""; width: 7px; height: 7px; border-radius: 4px; background: var(--ok,#7FB894); }
+:where(.lobos) .p-wn-s.p-mid::before { background: var(--amber); }
 :where(.lobos) .p-wn-s.p-no::before { background: var(--t3); }
 :where(.lobos) .p-wn-b { width: 84px; flex: 0 0 auto; display: flex; justify-content: flex-end; }
 :where(.lobos) .p-wn-n { display: block; margin-top: 12px; }

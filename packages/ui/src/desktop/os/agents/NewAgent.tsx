@@ -27,6 +27,7 @@ import { Btn, Pick, Toggle } from '../../parts.js';
 import { Checked, useChecked } from './CodeSheet.js';
 import { inAstac } from './code.js';
 import { accessFrom, briefFrom, draftFrom, EXAMPLES, jobOf, type Draft, type Item } from './draft.js';
+import { walletAt } from '../wallet/walletAt.js';
 import { closeNewAgent, type NewAgentFrom } from './newAgentAt.js';
 import { Looks } from './sheets.js';
 
@@ -149,7 +150,7 @@ export function NewAgent({ from }: { from: NewAgentFrom }): JSX.Element {
       await actions.transport.request('wallet.create', { botId: bot.id });
       if (most !== DEFAULT_SPENDING_RULES.perPaymentUsd) await actions.transport.request('wallet.setRules', { botId: bot.id, rules: { ...DEFAULT_SPENDING_RULES, perPaymentUsd: most, dailyUsd: Math.max(DEFAULT_SPENDING_RULES.dailyUsd, most * 5) }, ...(typed ? { pin: typed } : {}) });
     } catch (err) {
-      actions.store.toast('warn', `${bot.name} can’t pay yet. ${err instanceof Error ? err.message : String(err)}`);
+      actions.store.toast('warn', `${bot.name} can’t pay yet. ${err instanceof Error ? err.message : String(err)}`, { label: 'Open Wallet', run: () => walletAt.open({ botId: bot.id }) });
     }
   };
   const make = (): void => {

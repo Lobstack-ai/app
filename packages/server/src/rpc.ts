@@ -3537,7 +3537,7 @@ export const handlers: HandlerMap = {
   'wallet.create': async (p, deps) => {
     requireAdmin(deps, 'Only an admin can give an agent a wallet.');
     const payments = paymentsFor(deps);
-    if (!payments.enabled()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Turn on Payments in Settings → Labs first.');
+    if (!payments.enabled()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Agent payments are off. Turn them on in Settings, under Advanced.');
     try {
       await payments.create(p.botId);
     } catch (err) {
