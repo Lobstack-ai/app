@@ -8,7 +8,7 @@ import { useFilesChanged } from '../../filesAt.js';
 import type { Glyph } from '../../glyphs.js';
 import type { AppId } from '../../windows.js';
 import { folderOf, itemsWord, kindOfFile, listIcon, sizeWord, sorted, whenChanged, type Sort } from './look.js';
-import { agentAt, agentPlace, AGENTS, APPS, homeOf, iconOf, isPath, labelOf, MADE, pathOf, RECENTS, SEEN, TOP, TRASH, type Place, type World } from './places.js';
+import { agentAt, agentPlace, AGENTS, APPS, homeOf, iconOf, inTree, isPath, labelOf, MADE, pathOf, RECENTS, SEEN, TOP, TRASH, type Place, type World } from './places.js';
 import { levelOf } from './work.js';
 
 /** One line of the list, whatever it stands for. */
@@ -18,6 +18,8 @@ export interface Row {
   i: Glyph;
   /** A plain folder: the design's own blue. */
   folder?: boolean;
+  /** Its own drawing, big, in the details. */
+  own?: Glyph;
   /** Drawn as this agent. */
   bot?: string;
   /** Opening it goes here. */
@@ -55,8 +57,9 @@ export function entryRow(w: World, e: FileEntry, grants: readonly FolderGrant[],
   return {
     id: e.path,
     name: e.name,
-    i: folder ? (own ?? 'folder') : listIcon(kindOfFile(e.name)),
-    ...(folder && !own ? { folder: true } : {}),
+    i: folder ? 'folder' : listIcon(kindOfFile(e.name)),
+    ...(folder ? { folder: true } : {}),
+    ...(own ? { own } : {}),
     ...(folder ? { go: e.path } : {}),
     entry: e,
     by: folder ? null : e.byBot ? { bot: e.byBot } : home && e.path.startsWith(home) ? 'you' : null,
@@ -89,7 +92,7 @@ const tableRow = (t: TableSummary): Row => ({
   size: `${t.rowCount.toLocaleString()} ${t.rowCount === 1 ? 'row' : 'rows'}`,
   sees: t.access.map((a) => a.botId),
 });
-const placeRow = (w: World, go: Place, size = ''): Row => ({ id: go, name: labelOf(w, go), i: iconOf(w, go) ?? 'folder', ...(go === AGENTS ? { folder: true } : {}), ...(agentAt(go) ? { bot: agentAt(go)! } : {}), go, by: null, at: null, when: '', size, sees: [] });
+const placeRow = (w: World, go: Place, size = ''): Row => ({ id: go, name: labelOf(w, go), i: 'folder', folder: true, ...(iconOf(w, go) && go !== AGENTS ? { own: iconOf(w, go)! } : {}), ...(agentAt(go) ? { bot: agentAt(go)! } : {}), go, by: null, at: null, when: '', size, sees: [] });
 const folderEntry = (path: string, name: string): FileEntry => ({ name, path, kind: 'folder', size: null, modifiedAt: null, hidden: false });
 
 /** Everything agents may open without asking, and what they still ask about inside it. */
@@ -134,7 +137,9 @@ export function useRows(w: World | null, place: Place | null, o: { sort: Sort; q
     };
     const named = (rows: Row[]): Row[] => (q ? rows.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())) : rows);
     const order = (rows: Row[]): Row[] => (o.sort === 'name' ? [...rows].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })) : [...rows].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')));
-    const files = (l: readonly FileEntry[], where = false): Row[] => sorted(l.filter((e) => o.hidden || !e.hidden), o.sort).map((e) => entryRow(w, e, grants, where));
+    const files = (l: readonly FileEntry[], where = false): Row[] => inHome(sorted(l.filter((e) => o.hidden || !e.hidden), o.sort)).map((e) => entryRow(w, e, grants, where));
+    /* Home's own folders come in the design's order, unless they were asked for by name. */
+    const inHome = (l: FileEntry[]): FileEntry[] => (place === homeOf(w) && o.sort !== 'name' && !q ? [...inTree(w, l.filter((e) => e.kind === 'folder')), ...l.filter((e) => e.kind === 'file')] : l);
     const load = async (): Promise<void> => {
       if (isPath(place)) {
         if (q) {

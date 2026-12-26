@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useActions } from '../../../state/app.js';
-import { renderMarkdown } from '../../../lib/markdown.js';
 import { openPdf, type PdfDoc } from '../../../lib/preview/pdf.js';
 import { isDisk, type DiskFile, type KeptFile } from '../../openFile.js';
 import { G, p } from '../../p.js';
@@ -81,15 +80,14 @@ export function Preview({ file }: { file: DiskFile | KeptFile }): JSX.Element {
   }
   if (it?.t === 'deck' && it.deck.slides[0]) return picture(<SlideArt deck={it.deck} at={0} />);
   if (it?.t === 'html') return page(it.html);
-  if (it?.t === 'text') return kind === 'txt' ? page(renderMarkdown(it.text.slice(0, 1500))) : (
-    <div className={p('fp-pg')}>
-      <div className={p('fp-z')}>
-        <div className={p('vp-page vp-md')}>
-          <pre>{it.text.slice(0, 1200)}</pre>
+  if (it?.t === 'text')
+    return (
+      <div className={p('fp-pg')}>
+        <div className={p('fp-z')}>
+          <div className={p('vp-page vp-md')}>{kind === 'txt' ? <p style={{ whiteSpace: 'pre-line' }}>{it.text.slice(0, 1500)}</p> : <pre>{it.text.slice(0, 1200)}</pre>}</div>
         </div>
       </div>
-    </div>
-  );
+    );
   return (
     <div className={p('fthumb')}>
       <G i={ICON_OF[kind]} s={44} w={1.2} c="var(--t3)" />
