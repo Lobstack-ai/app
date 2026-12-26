@@ -189,8 +189,8 @@ describe('choosing who does the work', () => {
     expect(store.getSnapshot().settings).toEqual({ section: 'runtime', anchor: 'runtime-codex' });
     // Settings › Runtime opens on that row, with its sign-in.
     const t = text(render(<RuntimeList />));
-    expect(t).toContain('It needs you to sign in.');
-    expect(t).toContain('Sign in');
+    expect(t).toContain('It needs you to log in.');
+    expect(t).toContain('Log in');
   });
 });
 

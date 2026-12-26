@@ -3918,7 +3918,7 @@ async function addConnector(
     throw new ProtocolError(
       ErrorCodes.BAD_REQUEST,
       `Every agent can already search and browse the web, so there is no ${entry.label} connector to add. ` +
-        'To sign an agent in to a website, open its profile and press “Sign in to a website”.',
+        'To sign an agent in to a website, open its profile and press “Log in to a website”.',
     );
   }
   if (entry.status === 'requested' && !opts.viaSignIn) {

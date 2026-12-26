@@ -138,7 +138,7 @@ describe('desktops', () => {
   });
   it('keeps the old name when the new one is blank, and sends a window across', () => {
     const d = addSpace(open('agents'));
-    expect(renameSpace(d, 's2', '   ').spaces[1]!.name).toBe('Desktop 2');
+    expect(renameSpace(d, 's2', '   ').spaces[1]!.name).toBe('Workspace 2');
     expect(renameSpace(d, 's2', ' Taxes ').spaces[1]!.name).toBe('Taxes');
     expect(winOf(sendToSpace(d, 'agents', 's2'), 'agents')?.space).toBe('s2');
   });

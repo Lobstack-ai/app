@@ -55,12 +55,12 @@
   }
 }
 
-/* Lob, working: the one picture above the question (approved design, 2026-12-15). */
-.welcome__lob {
-  animation: welcome-lob-in var(--dur-slow) var(--ease) both;
+/* The mark above the question (approved design, 2026-12-15). */
+.welcome__mark {
+  animation: welcome-mark-in var(--dur-slow) var(--ease) both;
 }
 
-@keyframes welcome-lob-in {
+@keyframes welcome-mark-in {
   from {
     opacity: 0;
     transform: translateY(6px);
@@ -72,7 +72,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .welcome__lob {
+  .welcome__mark {
     animation: none;
   }
 }

@@ -51,20 +51,20 @@ describe('a request in the conversation', () => {
     const html = render([asked()]);
     expect(html).toContain('Ledger wants to post “Monthly budget” to the Finance team.');
     expect(html).toMatch(/class="btn btn--yes apr-ask__yes"[^>]*>Approve</);
-    expect(html).toMatch(/class="btn apr-ask__no"[^>]*>Not now</);
+    expect(html).toMatch(/class="btn apr-ask__no"[^>]*>Not Now</);
     // The whole card -- what it will send, the standing yes, Deny with a reason -- is one click away.
     expect(html).toMatch(/apr-ask__details" aria-expanded="false">Details</);
     expect(html).toContain('aria-label="Approval request"');
   });
 
   it('still says when it cannot be undone', () => {
-    expect(render([asked({ irreversible: true })])).toContain('This can’t be undone.');
-    expect(render([asked()])).not.toContain('This can’t be undone.');
+    expect(render([asked({ irreversible: true })])).toContain('Can’t be undone');
+    expect(render([asked()])).not.toContain('Can’t be undone');
   });
 
   it('keeps the whole card for a request that needs more than yes or no', () => {
     const html = render([asked({ kind: 'trigger', target: 'trigger:new:rt_1', intention: 'Set up an event' })]);
     expect(html).not.toContain('apr-ask');
-    expect(html).toContain('Approve, leave it off');
+    expect(html).toContain('Approve, Leave It Off');
   });
 });

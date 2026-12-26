@@ -40,16 +40,16 @@ describe('the Approvals inbox', () => {
       // Approve is the only gold; Not now and See what it did are not.
       expect(c.match(/btn--yes/g)).toHaveLength(1);
       expect(c).toMatch(/class="btn btn--yes inbox-card__yes"[^>]*>Approve</);
-      expect(c).toMatch(/class="btn inbox-card__no"[^>]*>Not now</);
-      expect(c).toMatch(/class="btn btn--quiet"[^>]*>See what it did</);
+      expect(c).toMatch(/class="btn inbox-card__no"[^>]*>Not Now</);
+      expect(c).toMatch(/class="btn btn--quiet"[^>]*>See What It Did</);
     }
   });
 
   it('a request that is more than yes or no keeps its whole card', async () => {
     const { html } = await render();
     // A new trigger asks on or off (fixtures: "Set up an event: New shop order").
-    expect(html).toContain('Approve, leave it off');
-    expect(html).toContain('Approve and turn it on');
+    expect(html).toContain('Approve, Leave It Off');
+    expect(html).toContain('Approve and Turn It On');
   });
 
   it('has no row of keys above the cards: j/k, a, d and Enter are on the shortcuts sheet', async () => {

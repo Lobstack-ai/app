@@ -1,365 +1,65 @@
-/*
- * An agent's face (Sigil.tsx) and Lob on his own (avatars.tsx).
- *
- * 2026-12-09: Lob's heads are pictures (public/avatars) cut out on a
- * transparent ground -- no disc, no ring. Their colours are the art. What
- * the theme decides is their depth (`--lob-glow`, `--lob-near`, `--lob-far`
- * in tokens.css, drawn by `.lob-img` below): a soft contact shadow under
- * the head on a light ground; on a dark ground a faint glow in the face's
- * own accent (`--lob-tint`, set per face) and a shadow, so the silver reads
- * against black. Everything else is a token: the
- * letters tile of an outside agent, the placeholder, the presence dot.
- *
- * Every face has a fixed box set inline by the component, so a row never
- * shifts when its picture arrives.
- */
-
+/* An agent's picture and its dot, as the LobstackOS design draws them. */
 .sigil {
   position: relative;
   display: inline-grid;
-  place-items: center;
   flex: none;
-  border-radius: var(--r-full);
-  color: var(--agent-mark);
-  font-weight: var(--w-semi);
-  line-height: 1;
-  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
-}
-
-.sigil svg {
-  display: block;
+  vertical-align: middle;
 }
 
 .sigil.is-muted {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
-/* An uploaded picture: the circle is the picture's own edge. */
-.sigil--image img {
-  display: block;
+.sigil > img,
+.sigil__disc {
   width: 100%;
   height: 100%;
-  border-radius: inherit;
-  object-fit: cover;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* On the light ground an uploaded picture needs an edge to sit on. */
-.sigil--image::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--agent-rim);
-  pointer-events: none;
-  opacity: var(--image-rim, 0);
-}
-
-/*
- * Lob's head: no clip, no fill, no ring. Without the disc the head is drawn
- * a little larger in the same box (the kit leaves room for the tallest tip
- * and the bow tie), grown from just below the middle so the antenna, not the
- * chin, takes the extra. Small, he is drawn larger still (below).
- */
-.sigil--lob {
-  border-radius: 0;
-}
-
-.lob-img {
-  --lob-u: 1px;
-  --lob-tint: transparent;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  transform: scale(1.1);
-  transform-origin: 50% 60%;
-  filter:
-    drop-shadow(0 0 calc(var(--lob-u) * 3) color-mix(in srgb, var(--lob-tint) var(--lob-glow, 0%), transparent))
-    drop-shadow(0 calc(var(--lob-u) * 1) calc(var(--lob-u) * 1.5) var(--lob-near, transparent))
-    drop-shadow(0 calc(var(--lob-u) * 3) calc(var(--lob-u) * 5) var(--lob-far, transparent));
-  -webkit-user-select: none;
-  user-select: none;
-  transition: transform var(--dur-fast) var(--ease);
-}
-
-/* 28px and under (rail rows, lists): the shell fills the box and the tip
-   rises past its top edge, so visor and eyes stay readable. */
-.is-compact .lob-img {
-  transform: scale(1.28);
-  transform-origin: 50% 70%;
-}
-
-/*
- * Small on a light ground (2026-12-15): at 20-28px on white the lit top of
- * the silver shell melted into the page, leaving the dark visor and a
- * shadow clinging to the chin -- a dark blob. Two things the art already
- * has room for, from the theme: a hairline edge round the silhouette
- * (`--lob-rim`), so the helmet keeps its outline, and the contact shadow
- * lifted clear of the chin (`--lob-lift`) instead of thickening it. On the
- * dark ground the rim is transparent and the lift the usual one: the glow
- * already sets the silver off the black.
- */
-.is-compact .lob-img {
-  filter:
-    drop-shadow(0 0 0.5px var(--lob-rim, transparent))
-    drop-shadow(0 0 calc(var(--lob-u) * 3) color-mix(in srgb, var(--lob-tint) var(--lob-glow, 0%), transparent))
-    drop-shadow(0 calc(var(--lob-u) * var(--lob-lift, 1)) calc(var(--lob-u) * 1.5) var(--lob-near, transparent))
-    drop-shadow(0 calc(var(--lob-u) * 3) calc(var(--lob-u) * 5) var(--lob-far, transparent));
-}
-
-.is-small .lob-img {
-  transform: scale(1.36);
-  transform-origin: 50% 72%;
-}
-
-.sigil--image {
-  background: var(--surface-active);
-}
-
-/*
- * Letters on a plain tile: an outside agent (Claude Code, Codex...), which
- * never wears Lob, and an uploaded picture that will not decode. The app's
- * sans at semibold, muted, on the raised surface with a hairline ring.
- */
-.sigil--letters {
-  background: var(--surface-active);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-  color: var(--text-muted);
-  font-family: var(--font);
-  letter-spacing: 0;
-}
-
-.sigil--letters > span:first-child {
-  display: block;
-}
-
-/* No identity yet: the neutral tile with a hairline. */
-.sigil--blank {
-  background: var(--agent-tile);
-  box-shadow: inset 0 0 0 1px var(--agent-rim);
-  color: var(--text-faint);
-}
-
-/* A row that is a link lifts its face very slightly on hover. The rest of the
-   row already has a background change; this is what makes it feel connected
-   to the thing you are pointing at rather than a decoration beside it. */
-@media (hover: hover) and (pointer: fine) {
-  .np-row:hover .sigil,
-  .sel__opt:hover .sigil {
-    transform: translateY(-1px);
-  }
-
-  /* Lob's head also tilts, a little, as if he looked up. */
-  .np-row:hover .sigil--lob,
-  .sel__opt:hover .sigil--lob,
-  .avpick__choice:hover .sigil--lob,
-  .identity__face:hover .sigil--lob {
-    transform: translateY(-1px) rotate(-2deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .np-row:hover .sigil,
-  .sel__opt:hover .sigil,
-  .np-row:hover .sigil--lob,
-  .sel__opt:hover .sigil--lob,
-  .avpick__choice:hover .sigil--lob,
-  .identity__face:hover .sigil--lob {
-    transform: none;
-  }
-}
-
-/* ---------------------------------------------------------------- */
-/* What the agent is doing                                           */
-/* ---------------------------------------------------------------- */
-
-/*
- * The sidebar's presence dot (rail.css `.pip--*`), pinned to the face's
- * bottom-right corner and ringed in the ground it sits on (`--sigil-ground`:
- * the rail's in the rail, a card's on a card) so it reads as a mark, not part
- * of the face. Working is a filled dot that pulses; waiting on you a ring in
- * the waiting ink that breathes; stuck a still ring. Never red, never gold.
- */
-.sigil__pip {
-  --pip-ground: var(--sigil-ground, var(--bg));
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  z-index: 1;
-  width: 8px;
-  height: 8px;
   border-radius: var(--r-full);
-  box-shadow: 0 0 0 2px var(--pip-ground);
 }
 
-.sigil.is-small .sigil__pip {
+.sigil > img {
+  display: block;
+  object-fit: cover;
+}
+
+.sigil__disc {
+  display: grid;
+  place-items: center;
+  color: var(--on-disc);
+  box-shadow: inset 0 0 0 1px var(--disc-rim);
+}
+
+.sigil__letters {
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sigil__dot {
+  position: absolute;
   right: -1px;
   bottom: -1px;
-  width: 6px;
-  height: 6px;
-  box-shadow: 0 0 0 1.5px var(--pip-ground);
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-full);
+  background: var(--dot-idle);
+  box-shadow: 0 0 0 2px var(--ring, var(--sigil-ground, var(--bg)));
 }
 
-/* On Lob the dot sits on the head's lower-right edge, not the box corner,
-   which the round head leaves empty. */
-.sigil--lob .sigil__pip {
-  right: calc(17% - 4px);
-  bottom: calc(14% - 4px);
+.sigil.is-small .sigil__dot {
+  width: 7px;
+  height: 7px;
 }
 
-.sigil--lob.is-compact .sigil__pip {
-  right: calc(10% - 4px);
-  bottom: calc(9% - 4px);
+.sigil__dot--working {
+  background: var(--dot-working);
 }
 
-.sigil--lob.is-small .sigil__pip {
-  right: calc(9% - 3px);
-  bottom: calc(8% - 3px);
+.sigil__dot--waiting,
+.sigil__dot--stuck {
+  background: var(--dot-waiting);
 }
 
-.sigil__pip.pip--working {
-  background: var(--accent-key);
-  animation: pulse var(--loop-pulse) ease-in-out infinite;
-}
-
-.sigil__pip.pip--needs_you,
-.sigil__pip.pip--stuck {
-  background: var(--pip-ground);
-}
-
-.sigil__pip.pip--needs_you {
-  box-shadow:
-    inset 0 0 0 1.5px var(--wait),
-    0 0 0 2px var(--pip-ground);
-  animation: breathe var(--loop-breathe) ease-in-out infinite;
-}
-
-.sigil__pip.pip--stuck {
-  box-shadow:
-    inset 0 0 0 1.5px var(--text),
-    0 0 0 2px var(--pip-ground);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sigil__pip.pip--working,
-  .sigil__pip.pip--needs_you {
-    animation: none;
-  }
-}
-
-/* Where the row or card already says the state in words or a mark of its
-   own (NavPanel, a team's cards), the face's dot stands down; the face still
-   moves (below). */
-.sigil--told .sigil__pip {
+/* Where the row already says it, the dot stands down, so nothing is said twice. */
+.sigil--told .sigil__dot {
   display: none;
-}
-
-/* ---------------------------------------------------------------- */
-/* Lob's face moves                                                  */
-/* ---------------------------------------------------------------- */
-
-/*
- * The head moves with its agent, driven by `data-lob` on the face
- * (Sigil.tsx; `LobMascot` too): working, a slow breath -- a 4% swell and a
- * slight lift; waiting on you, a small bob and tilt every few seconds and
- * still in between; just finished (`done`, set for one beat by Sigil.tsx), a
- * single squash-and-settle like a blink. Idle and stuck are still.
- *
- * Only the picture moves, never the box: the row does not shift and the
- * presence dot stays where it is. It moves by the `scale`, `translate` and
- * `rotate` properties, which compose with the size-dependent `transform`
- * above rather than replace it, and are composited -- no layout, no paint --
- * so a long list of working agents costs next to nothing. Lob's lift is in
- * `--lob-u`, so a 20px head moves less than a 40px one.
- */
-.sigil[data-lob='working'] .lob-img,
-.mascot[data-lob='working'] .lob-img {
-  animation: lob-breathe var(--loop-lob-breathe) var(--ease-move) infinite;
-}
-
-.sigil[data-lob='waiting'] .lob-img,
-.mascot[data-lob='waiting'] .lob-img {
-  animation: lob-nudge var(--loop-lob-nudge) var(--ease) infinite;
-}
-
-.sigil[data-lob='done'] .lob-img {
-  animation: lob-done var(--dur-lob-done) var(--ease) 1 both;
-}
-
-@keyframes lob-breathe {
-  0%,
-  100% {
-    scale: 1;
-    translate: 0 0;
-  }
-
-  50% {
-    scale: 1.04;
-    translate: 0 calc(var(--lob-u) * -0.8);
-  }
-}
-
-/* The movement is in the first sixth; the rest of the loop is still. */
-@keyframes lob-nudge {
-  0%,
-  16%,
-  100% {
-    translate: 0 0;
-    rotate: 0deg;
-  }
-
-  4% {
-    translate: 0 calc(var(--lob-u) * -1.6);
-    rotate: -4deg;
-  }
-
-  8% {
-    translate: 0 0;
-    rotate: 2deg;
-  }
-
-  12% {
-    translate: 0 calc(var(--lob-u) * -0.6);
-    rotate: 0deg;
-  }
-}
-
-@keyframes lob-done {
-  0%,
-  100% {
-    scale: 1;
-    translate: 0 0;
-  }
-
-  30% {
-    scale: 1.06 0.9;
-    translate: 0 calc(var(--lob-u) * 0.6);
-  }
-
-  60% {
-    scale: 0.98 1.03;
-    translate: 0 calc(var(--lob-u) * -0.8);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sigil[data-lob] .lob-img,
-  .mascot[data-lob] .lob-img {
-    animation: none;
-  }
-}
-
-/* ---------------------------------------------------------------- */
-/* Lob on his own                                                    */
-/* ---------------------------------------------------------------- */
-
-/* A welcome screen, an empty state, the app's own small Lob. */
-.mascot {
-  position: relative;
-  display: inline-block;
-  flex: none;
-  line-height: 0;
-  transition: transform var(--dur-fast) var(--ease);
 }

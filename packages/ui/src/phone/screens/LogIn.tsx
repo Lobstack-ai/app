@@ -1,4 +1,4 @@
-import { LobMascot } from '../../components/avatars.js';
+import { LobstackMark } from '../../components/LobstackMark.js';
 import { href } from '../router.js';
 
 /**
@@ -13,7 +13,7 @@ export function LogInScreen(): JSX.Element {
   return (
     <div className="ph-login">
       <div className="ph-login__hero">
-        <LobMascot size={208} expression="happy" label="Lob, the Lobstack mascot" className="ph-login__lob" />
+        <LobstackMark size={208} className="ph-login__mark" />
         <h1 className="ph-login__title">Your agents, everywhere</h1>
         <p className="ph-login__lede">
           The same agents, conversations and approvals on your phone and your computer. Start on one, finish on the

@@ -19,7 +19,7 @@ import {
 import { ArrowOut, Check, Person, Refresh, Spinner } from './Icon.js';
 import { Confirm } from './Menu.js';
 import { TopUpButton } from './TopUp.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import './signin.css';
 
 /*
@@ -471,7 +471,7 @@ function Waiting({
 } & SignInHandlers): JSX.Element {
   return (
     <div className="signin signin--waiting lsi lsi--waiting" role="status">
-      {mark ? <LobMascot size={24} state="working" label="" className="lsi__lob" /> : null}
+      {mark ? <LobstackMark size={24} className="lsi__mark" /> : null}
       <div className="signin__wait">
         <p className="signin__lead">
           {desktop

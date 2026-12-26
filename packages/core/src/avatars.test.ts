@@ -50,7 +50,8 @@ describe('avatars', () => {
     expect(jobForTemplate('pipeline')).toBe('bowtie');
     expect(jobForTemplate('research')).toBeNull();
     expect(templateAvatar('help-desk')).toBe('stock:headset');
-    expect(templateAvatar('research')).toBeNull();
+    expect(templateAvatar('research')).toBe('stock:bolt');
+    expect(templateAvatar('nothing-like-it')).toBeNull();
   });
 
   it('accepts null, a colour, and real PNG, JPEG and WebP bytes', () => {

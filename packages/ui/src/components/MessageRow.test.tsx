@@ -298,7 +298,7 @@ describe('noticeText', () => {
 
 /*
  * 2026-11-01: the orb that stood beside the author while a reply was written
- * is gone. The author's own face says it -- one Lob, never two marks.
+ * is gone. The author's own face says it -- one face, never two marks.
  */
 describe('a reply still being written', () => {
   const run = (status: Run['status']): Run =>
@@ -310,12 +310,12 @@ describe('a reply still being written', () => {
     ['failed', 'stuck'],
   ] as const)('%s: the author is %s, on its own face', (status, lob) => {
     const html = render(message({ bodyMd: '' }), [], [run(status)]);
-    expect(html.match(/data-lob=/g)?.length).toBe(1);
-    expect(html).toContain(`data-lob="${lob}"`);
+    expect(html.match(/data-doing=/g)?.length).toBe(1);
+    expect(html).toContain(`data-doing="${lob}"`);
     expect(html).not.toContain('<canvas');
   });
 
   it('done: a still face', () => {
-    expect(render(message({}), [], [run('done')])).not.toContain('data-lob=');
+    expect(render(message({}), [], [run('done')])).not.toContain('data-doing=');
   });
 });

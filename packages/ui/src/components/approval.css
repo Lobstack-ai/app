@@ -117,7 +117,7 @@
 
 /* Waiting for you: the app's small Lob, eyes up (avatars.tsx). Not amber,
    and not gold: gold is for after a person has said yes, and never on Lob. */
-.apr__lob {
+.apr__mark {
   align-self: center;
 }
 
@@ -645,14 +645,14 @@
 }
 
 /* A yes that just folded into the line: a happy Lob, for its moment. */
-.aprtrail__lob {
+.aprtrail__mark {
   margin-left: var(--s-1);
 }
 
 /* Lob arrives rather than appearing: a short fade. Wherever a yes or an ask
    shows it -- the card and the folded line (the toast's is in toasts.css). */
-.apr__lob,
-.aprtrail__lob {
+.apr__mark,
+.aprtrail__mark {
   animation: fade-in var(--dur-slow) var(--ease);
 }
 

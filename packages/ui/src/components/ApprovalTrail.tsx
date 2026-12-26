@@ -1,3 +1,4 @@
+import { G } from '../desktop/p.js';
 import { useState } from 'react';
 import type { Approval } from '@harness/core';
 
@@ -7,7 +8,7 @@ import { botById } from '../state/store.js';
 import { CANT_UNDO, cantUndo } from '../lib/approvalLines.js';
 import { askSentence } from '../lib/stepsFold.js';
 import { APPROVED_MS, ApprovalCard, needsFullCard, structuredDetail, useJustNow } from './ApprovalCard.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import { ChevronDown, ChevronRight } from './Icon.js';
 import { isInChatSetup, SetupCards } from './SetupCard.js';
 
@@ -81,7 +82,7 @@ export function ApprovalTrail({ approvals: all }: { approvals: Approval[] }): JS
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </span>
             <span className="aprtrail__summary">{summarise(decided)}</span>
-            {justApproved && !open ? <LobMascot size={16} expression="happy" label="" className="aprtrail__lob" /> : null}
+            {justApproved && !open ? <LobstackMark size={16} className="aprtrail__mark" /> : null}
           </button>
           {open ? (
             <div className="aprtrail__body">
@@ -161,7 +162,7 @@ function ApprovalAsk({ approval }: { approval: Approval }): JSX.Element {
         <span className="apr-ask__lede">{askSentence(bot?.name ?? 'The agent', approval.intention)}</span>
         {more ? <span className="apr-ask__more"> {more}</span> : null}
       </p>
-      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
+      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn"><G i="warn" s={14} />{CANT_UNDO}</p> : null}
       {shared && approval.startedBy ? <p className="apr-ask__more">Started by {approval.startedBy}</p> : null}
       {refusal ? <p className="apr__notice">{refusal}</p> : null}
       <div className="apr-ask__actions">
@@ -169,7 +170,7 @@ function ApprovalAsk({ approval }: { approval: Approval }): JSX.Element {
           {busy ? 'Deciding…' : 'Approve'}
         </button>
         <button type="button" className="btn apr-ask__no" disabled={busy} onClick={() => decide('deny')}>
-          Not now
+          Not Now
         </button>
         <button type="button" className="btn btn--quiet apr-ask__details" aria-expanded="false" onClick={() => setFull(true)}>
           Details

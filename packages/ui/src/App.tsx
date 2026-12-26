@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useActions, useAppState } from './state/app.js';
 import { activeBotId, botById, channelById, totalPending, waitingCount, type AppState } from './state/store.js';
 import { Rail } from './components/Rail.js';
@@ -52,12 +52,14 @@ import { isTerminalToggle, terminalState } from './lib/terminalState.js';
 import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { Desktop } from './desktop/Desktop.js';
+import { Setup } from './desktop/Setup.js';
 import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
-import { Now } from './desktop/os/WorkApp.js';
+import { WorkApp } from './desktop/os/WorkApp.js';
 import { useDesktop } from './desktop/useDesktop.js';
 import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, regionKeysBlocked, skipToContent, stepAgent } from './lib/keyboardNav.js';
+import { LobstackMark } from './components/LobstackMark.js';
 import './App.css';
 
 /**
@@ -85,22 +87,9 @@ export function bootStage(status: ConnectionStatus, elapsedMs: number): string {
 /** How long a start may take before the screen stops waiting and says so. */
 export const BOOT_GIVE_UP_MS = 15_000;
 
-/** Lob, breathing while it waits (reduced motion: still). The picture is decoration; the line under it says what is happening. */
-function BootLob({ resting }: { resting: boolean }): JSX.Element {
-  const name = resting ? 'idle' : 'working';
-  return (
-    <span className={`boot__lob${resting ? ' is-resting' : ''}`} aria-hidden="true">
-      <img
-        src={`/avatars/states/${name}.webp`}
-        srcSet={`/avatars/states/${name}.webp 128w, /avatars/states/${name}@2x.webp 256w`}
-        sizes="72px"
-        width={72}
-        height={72}
-        alt=""
-        decoding="async"
-      />
-    </span>
-  );
+/** The mark, quiet while it waits. The line under it says what is happening. */
+function BootMark({ resting }: { resting: boolean }): JSX.Element {
+  return <LobstackMark size={64} className={`boot__mark${resting ? ' is-resting' : ''}`} />;
 }
 
 function Booting({
@@ -188,7 +177,7 @@ function Booting({
   return (
     <div className="app app--booting">
       <div className="boot boot--wait">
-        <BootLob resting={false} />
+        <BootMark resting={false} />
         {/*
           * A calm line that moves through the real stages, not a spinner.
           * Four seconds in, the address it is dialling is one press away:
@@ -256,9 +245,9 @@ function page(state: AppState): JSX.Element {
     case 'agent':
       return <AgentsPage />;
     case 'receipts':
-      return <ReceiptsPage />;
+      return <InPage><ReceiptsPage front={false} /></InPage>;
     case 'work':
-      return <Now />;
+      return <InPage><WorkApp front={false} page={null} /></InPage>;
     case 'teams':
       return <TeamsPage />;
     /* Settings is a dialog over the view (SettingsWindow below); the store
@@ -286,6 +275,15 @@ function page(state: AppState): JSX.Element {
 
 /** One element for every window: the page each shows comes from its own place, not from here. */
 const PAGE = <Centre />;
+
+/** One of LobstackOS's own pages, on a screen too narrow for windows. */
+function InPage({ children }: { children: ReactNode }): JSX.Element {
+  return (
+    <div className="lobos os-inpage">
+      <div className="p-stage">{children}</div>
+    </div>
+  );
+}
 
 /**
  * What the history and the palette's Recent group call where you are.
@@ -553,29 +551,30 @@ export function App(): JSX.Element {
    * what the app is, and asks for nothing.
    */
   if (state.welcomeDue && state.bots.length === 0) {
+    const first = {
+      onDone: () => {
+        actions.finishWelcome();
+        actions.setView({ kind: 'home' });
+      },
+      onStartJob: async (jobId: string) => {
+        // Its conversation opens with the first task typed in the box (startJobAgent).
+        const job = starterJob(jobId);
+        if (!job) return { ok: false as const, message: 'That background task is not on the list any more.' };
+        const made = await startJobAgent(actions, job);
+        if (made.ok) actions.finishWelcome();
+        return made;
+      },
+      onTeams: () => {
+        // "Or set up a whole team": the team setup that already exists (views/NewChannel.tsx).
+        actions.finishWelcome();
+        actions.setView({ kind: 'new_channel' });
+      },
+      onLostError: (message: string) => actions.store.toast('error', message),
+    };
     return (
       <div className="shell">
-        <TitleBar />
-        <Welcome
-          onDone={() => {
-            actions.finishWelcome();
-            actions.setView({ kind: 'home' });
-          }}
-          onStartJob={async (jobId) => {
-            // Its conversation opens with the first task typed in the box (startJobAgent).
-            const job = starterJob(jobId);
-            if (!job) return { ok: false, message: 'That background task is not on the list any more.' };
-            const made = await startJobAgent(actions, job);
-            if (made.ok) actions.finishWelcome();
-            return made;
-          }}
-          onTeams={() => {
-            // "Or set up a whole team": the team setup that already exists (views/NewChannel.tsx).
-            actions.finishWelcome();
-            actions.setView({ kind: 'new_channel' });
-          }}
-          onLostError={(message) => actions.store.toast('error', message)}
-        />
+        {desktop ? null : <TitleBar />}
+        {desktop ? <Setup {...first} /> : <Welcome {...first} />}
         <Toasts />
       </div>
     );
@@ -591,7 +590,7 @@ export function App(): JSX.Element {
       <MissedRoutines />
       <ShareDialogHost />
       <SharedHistoryHost />
-      <CommandPalette />
+      {desktop ? null : <CommandPalette />}
       <ShortcutsSheet />
     </>
   );

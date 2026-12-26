@@ -28,9 +28,8 @@ describe('one approval card (UX 16)', () => {
   it('leads with the agent’s own face, not a grey placeholder', async () => {
     const { html } = await card(byId('apr_write'));
     const head = html.slice(html.indexOf('<header class="apr__head">'), html.indexOf('</header>'));
-    expect(head).toContain('sigil--lob');
+    expect(head).toContain('sigil__disc');
     expect(head).toMatch(/data-face="[a-z]+"/);
-    expect(head).toContain('/avatars/');
     expect(head).toContain('Repo Watcher');
     expect(head).toContain('wants to change a file');
   });
@@ -52,7 +51,7 @@ describe('one approval card (UX 16)', () => {
   it('says "This can’t be undone" when the daemon says so, and only then', async () => {
     const send = await card(byId('apr_write'), (a) => ({ ...a, kind: 'mcp', target: 'resend/send-email', detailJson: null, irreversible: true }));
     expect(send.html).toContain('class="apr__warn"');
-    expect(send.html).toContain('This can’t be undone.');
+    expect(send.html).toContain('Can’t be undone');
     const change = await card(byId('apr_write'));
     expect(change.html).not.toContain('apr__warn');
     // The daemon's "no" stands, whatever the tool is called.

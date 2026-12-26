@@ -254,8 +254,8 @@
   box-shadow: var(--led-live-halo);
 }
 
-:root[data-skin="cyber-deck"] .sigil__pip.pip--working {
-  box-shadow: 0 0 0 2px var(--pip-ground), var(--led-live-halo);
+:root[data-skin="cyber-deck"] .sigil__dot--working {
+  box-shadow: 0 0 0 2px var(--bg), var(--led-live-halo);
 }
 
 :root[data-skin="cyber-deck"] .team-pip--working:not(.team-pip--inline) {
@@ -269,9 +269,9 @@
   box-shadow: var(--led-wait-halo);
 }
 
-:root[data-skin="cyber-deck"] .sigil__pip.pip--needs_you {
+:root[data-skin="cyber-deck"] .sigil__dot--waiting {
   background: var(--led-wait);
-  box-shadow: 0 0 0 2px var(--pip-ground), var(--led-wait-halo);
+  box-shadow: 0 0 0 2px var(--bg), var(--led-wait-halo);
 }
 
 /* Idle: an unlit lamp in its socket. */

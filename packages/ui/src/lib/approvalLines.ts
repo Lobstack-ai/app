@@ -46,4 +46,4 @@ export function cantUndo(approval: Pick<Approval, 'kind' | 'target'> & { irrever
   return nameSaysFinal(tool);
 }
 
-export const CANT_UNDO = 'This can’t be undone.';
+export const CANT_UNDO = 'Can’t be undone';

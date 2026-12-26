@@ -221,30 +221,21 @@
      A monochrome tile (panel ground, line rim, ink-2 figure) with a ring
      for its state: solid while it works, breathing while it waits for
      you, none when idle. Round is still a person; agents are square.   */
+  --on-disc: #ffffff;
+  --today-ink: linear-gradient(160deg, #f4f1f8, #c3b6cc);
+  --card-top: linear-gradient(#202023, #1a1a1d);
+  --yes-key: linear-gradient(#e2c48d, #d3ae6c);
+  --yes-key-ink: #17130a;
+  --you: linear-gradient(160deg, #8a8f99, #4b4f58);
+  --disc-rim: rgba(255, 255, 255, 0.12);
+  --dot-working: #8bd3a0;
+  --dot-waiting: #f0b65a;
+  --dot-idle: #8e8e93;
   --agent-tile: #1a1d21;
   --agent-rim: #25282d;
   --agent-mark: #a3a6ad;
   --agent-mark-2: #82868e;
   --agent-ring: #f2f2f3;
-
-  /* --- Lob, the agent mascot (2026-12-02; cut out 2026-12-09) -------
-     Lob's heads are pictures (public/avatars) on a transparent ground
-     whose colours are the art, not tokens. The theme decides their depth
-     (sigil.css `.lob-img`): on the dark ground a faint glow in the
-     face's own accent (`--lob-glow` of its `--lob-tint`) over a close
-     shadow; on the light ground a soft two-step contact shadow
-     (`--lob-near`, `--lob-far`). The sizes scale with the face there.
-     `--image-rim`: whether an uploaded picture gets a hairline edge,
-     0 or 1. A small head (28px and under) adds `--lob-rim`, a hairline
-     edge round its silhouette (none on the dark ground, where the glow
-     does it), and drops its contact shadow `--lob-lift` head units
-     below it.                                                        */
-  --image-rim: 0;
-  --lob-glow: 30%;
-  --lob-near: rgb(0 0 0 / 0.55);
-  --lob-far: rgb(0 0 0 / 0);
-  --lob-rim: transparent;
-  --lob-lift: 1;
 
   /* --- type ---------------------------------------------------------
      One sans carries the interface. Mono appears ONLY where the content
@@ -342,8 +333,6 @@
      phone rail. Dark enough to push the page back, never opaque.            */
   --overlay: rgba(0, 0, 0, 0.62);
   /* An icon on the wallpaper, pointed at and picked. */
-  --desk-hover: rgba(255, 255, 255, 0.1);
-  --desk-picked: rgba(148, 169, 242, 0.32);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 16px -4px rgba(0, 0, 0, 0.5);
@@ -403,7 +392,6 @@
      still in between; just finished, one settle and then still. */
   --loop-lob-breathe: 2.4s;
   --loop-lob-nudge: 5s;
-  --dur-lob-done: 720ms;
   /* A press gives a little; a whole card gives less. */
   --press: scale(0.97);
   --press-card: scale(0.99);
@@ -486,6 +474,7 @@
  * light system never flashes dark. Nothing here is written twice.
  */
 :root[data-theme="light"] {
+  --card-top: #ffffff;
   color-scheme: light;
 
   --bg: #ffffff;
@@ -558,25 +547,15 @@
   --diff-del: rgba(15, 15, 16, 0.025);
   --diff-del-ink: #71717a;
 
+  --dot-waiting: #a3650f;
   --agent-tile: #f4f4f5;
   --agent-rim: #e4e4e7;
   --agent-mark: #5c5c60;
   --agent-mark-2: #8b8b92;
   --agent-ring: #0f0f10;
 
-  --image-rim: 1;
-  --lob-glow: 0%;
-  --lob-near: rgb(16 16 24 / 0.24);
-  --lob-far: rgb(16 16 24 / 0.11);
-  /* Small on white, the silver shell's lit top melted into the ground and
-     the dark visor read as a blob: a hairline edge keeps the helmet's
-     outline, and the shadow drops clear of the chin (sigil.css). */
-  --lob-rim: rgb(16 16 24 / 0.45);
-  --lob-lift: 2.2;
 
   --overlay: rgba(24, 24, 32, 0.42);
-  --desk-hover: rgba(255, 255, 255, 0.4);
-  --desk-picked: rgba(76, 98, 198, 0.24);
 
   --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.06);
   --shadow-md: 0 4px 16px -4px rgba(16, 16, 24, 0.1);

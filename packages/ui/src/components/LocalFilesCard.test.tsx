@@ -41,7 +41,7 @@ describe('the card asking to read a file on the computer', () => {
       expect(html).toContain('wants to read a file on your computer');
       expect(html).toContain('Allow once');
       expect(html).toContain('Approve and remember…');
-      expect(html).toContain('>Deny<');
+      expect(html).toContain('>Not Now<');
       // The target is the daemon's key, never shown as it is.
       expect(html).not.toContain('file:/Users');
     }

@@ -107,7 +107,7 @@ export function AgentsPage(): JSX.Element {
       <div className="page__body">
         {live.length === 0 ? (
           <EmptyState
-            lob="default"
+            mark
             title="No agents yet."
             note="An agent does one job for you, and asks before it changes anything."
             action={

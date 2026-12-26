@@ -67,10 +67,10 @@ describe('the create_trigger approval card', () => {
 
   it('offers two strengths of yes, and no "Always allow"', () => {
     const html = render(base);
-    expect(html).toContain('Approve and turn it on');
-    expect(html).toContain('Approve, leave it off');
+    expect(html).toContain('Approve and Turn It On');
+    expect(html).toContain('Approve, Leave It Off');
     expect(html).not.toContain('Always allow');
-    expect(html).toContain('Deny');
+    expect(html).toContain('Not Now');
   });
 
   it('does not show the internal target string', () => {
@@ -79,7 +79,7 @@ describe('the create_trigger approval card', () => {
 
   it('a change to an existing trigger has one yes', () => {
     const html = render({ ...base, intention: 'Turn off the trigger New order', target: 'trigger:trg_1' });
-    expect(html).not.toContain('Approve and turn it on');
+    expect(html).not.toContain('Approve and Turn It On');
     expect(html).toContain('>Approve<');
   });
 });

@@ -98,10 +98,10 @@ export function ConnectorSignIn({
         claim.current = null;
         setWaiting(null);
         if (r.status === 'done' && r.connectorId) {
-          actions.store.toast('info', `Signed in to ${entry?.label ?? kind}.`);
+          actions.store.toast('info', `Logged in to ${entry?.label ?? kind}.`);
           onDone(r.connectorId);
         } else {
-          setProblem(r.message ?? 'The sign-in did not finish.');
+          setProblem(r.message ?? 'The login did not finish.');
         }
       }),
     [actions, kind, entry?.label, onDone],
@@ -160,7 +160,7 @@ export function ConnectorSignIn({
           {waiting.mode === 'relay' && waiting.code ? (
             <p className="signin__note">
               Check the page shows <strong className="signin__code">{waiting.code}</strong>. If it shows a different
-              code, close it: that sign-in is not yours.
+              code, close it: that login is not yours.
             </p>
           ) : (
             <p className="signin__note">
@@ -193,7 +193,7 @@ export function ConnectorSignIn({
             onClick={() => void start()}
           >
             {kind === 'github' ? <GitHubMark /> : null}
-            {again ? `Sign in to ${name} again` : `Sign in with ${name}`}
+            {again ? `Log in to ${name} again` : `Log in with ${name}`}
           </button>
         ) : null}
         {showGh ? (
@@ -211,7 +211,7 @@ export function ConnectorSignIn({
         <p className="hint">
           {showRelay
             ? `Opens ${name} in your browser to approve access. The token is saved on this computer, encrypted.`
-            : 'Takes the token the GitHub CLI (gh) is signed in with on this computer.'}
+            : 'Takes the token the GitHub CLI (gh) is logged in with on this computer.'}
         </p>
       )}
     </div>
@@ -236,7 +236,7 @@ export function BotBrowserSignIn({ bot }: { bot: Pick<Bot, 'id' | 'name'> }): JS
     setBusy(true);
     const ok = await actions.botBrowserSignIn(bot.id, url.trim());
     setBusy(false);
-    if (ok) actions.store.toast('info', `A browser window is open for ${bot.name}. Sign in, then close it.`);
+    if (ok) actions.store.toast('info', `A browser window is open for ${bot.name}. Log in, then close it.`);
   };
 
   return (
@@ -244,7 +244,7 @@ export function BotBrowserSignIn({ bot }: { bot: Pick<Bot, 'id' | 'name'> }): JS
       <div className="signin__browser">
         <input
           className="field signin__url"
-          aria-label="Website to sign in to"
+          aria-label="Website to log in to"
           placeholder="app.example.com/login"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
@@ -254,12 +254,12 @@ export function BotBrowserSignIn({ bot }: { bot: Pick<Bot, 'id' | 'name'> }): JS
         />
         <button type="button" className="btn" disabled={busy || !url.trim()} onClick={() => void open()}>
           {busy ? <Spinner /> : null}
-          Sign in to a website
+          Log in to a website
         </button>
       </div>
       <p className="hint">
-        For sites that need a login. Opens a real browser window as {bot.name}; sign in the way you always do, then
-        close it. {bot.name} stays signed in from its next run. Nothing you type is seen by any agent.
+        For sites that need a login. Opens a real browser window as {bot.name}; log in the way you always do, then
+        close it. {bot.name} stays logged in from its next run. Nothing you type is seen by any agent.
       </p>
     </div>
   );

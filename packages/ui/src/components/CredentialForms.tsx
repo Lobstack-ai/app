@@ -127,7 +127,7 @@ function WaitingCard({ request }: { request: SecureRequest }): JSX.Element {
             void actions.skipSecure(request.id).finally(() => setSkipping(false));
           }}
         >
-          Not now
+          Not Now
         </button>
         <button type="button" className="btn btn--primary btn--sm" onClick={() => setOpen(true)}>
           Open

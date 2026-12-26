@@ -177,7 +177,7 @@ function connectorItem(c: Connector): ReadinessItem {
     case 'reachable':
       return item(key, 'ok', c.label, 'Connected.', null, null);
     case 'auth_failed':
-      return item(key, 'block', c.label, 'Its sign-in or token was refused.', fix, 'Fix sign-in');
+      return item(key, 'block', c.label, 'Its login or token was refused.', fix, 'Fix Login');
     case 'unreachable':
       return item(key, 'block', c.label, 'Could not be reached.', fix, 'Test again');
     case 'misconfigured':

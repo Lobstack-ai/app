@@ -237,12 +237,12 @@ describe('the intro does not reach the model', () => {
 });
 
 describe('the welcome', () => {
-  it('is one question: Lob working, above the choice, with nothing to click through first', () => {
+  it('is one question: the Lobstack mark, above the choice, with nothing to click through first', () => {
     const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartJob={async () => ({ ok: true })} />);
     expect(html).toContain('What should your first agent do?');
     expect(html).toContain('Pick one. It asks before it changes anything, and you get a receipt for every job.');
-    expect(html).toContain('class="mascot welcome__lob"');
-    expect(html).toContain('/avatars/states/working');
+    expect(html).toContain('welcome__mark');
+    expect(html).not.toContain('/avatars/');
     expect(html).toContain('Skip');
     expect(html).not.toContain('>Next<');
     expect(html).not.toContain('>Back<');

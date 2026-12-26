@@ -11,7 +11,7 @@ import { knownRepos, presenceFor } from '../state/store.js';
 import { fillComposer } from '../lib/composerFill.js';
 import { starterPrompts } from '../lib/starters.js';
 import { BotSigil } from './Sigil.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import './readiness.css';
 import { roleLine } from '../lib/format.js';
 
@@ -127,7 +127,7 @@ export function BotIntro({ bot }: { bot?: Bot }): JSX.Element {
       {bot ? (
         <BotSigil id={bot.id} name={bot.name} size={64} />
       ) : (
-        <LobMascot size={64} expression="idle" label="" />
+        <LobstackMark size={64} />
       )}
       {/* One agent is asked by name; a team, as a team. */}
       <h1 className="intro__greeting">{bot ? `What should ${bot.name} do?` : 'What should your team do today?'}</h1>

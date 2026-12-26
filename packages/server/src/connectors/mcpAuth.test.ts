@@ -526,11 +526,11 @@ describe('standard MCP sign-in', () => {
     await w.deps.connectors.refreshSignIns([connector.id]);
     const row = w.store.connectors.require(connector.id);
     expect(row).toMatchObject({ status: 'error', checkOutcome: 'auth_failed' });
-    expect(row.statusMessage).toMatch(/Press Sign in again/);
+    expect(row.statusMessage).toMatch(/Press Log in again/);
 
     const { specs, skipped } = await w.deps.connectors.specsFor([connector.id], { profileScope: { botId: 'bot_1' } });
     expect(specs).toEqual([]);
-    expect(skipped[0]).toMatch(/Linear: The sign-in to Linear has ended.*Press Sign in again/);
+    expect(skipped[0]).toMatch(/Linear: The login to Linear has ended.*Press Log in again/);
     // Not retried on every run: signed out stays signed out until a new sign-in.
     await w.deps.connectors.refreshSignIns([connector.id]);
     expect(w.fake.refreshGrants).toBe(1);
@@ -595,7 +595,7 @@ describe('standard MCP sign-in', () => {
     expect(c.credentialRef).toBeNull();
     expect(c.configJson).not.toContain('forged');
     expect(c.status).toBe('error');
-    expect(c.statusMessage).toMatch(/Not signed in to Airtable yet/);
+    expect(c.statusMessage).toMatch(/Not logged in to Airtable yet/);
   });
 });
 

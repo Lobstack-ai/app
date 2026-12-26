@@ -577,7 +577,7 @@ export function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.E
                 : runtimeRow?.status === 'not_installed'
                   ? 'Not on this computer yet: install it from Settings › Runtime. '
                   : runtimeRow?.status === 'needs_sign_in'
-                    ? 'Sign in from Settings › Runtime, or it asks you in the conversation. '
+                    ? 'Log in from Settings › Runtime, or it asks you in the conversation. '
                     : ''}
               It asks before it changes anything, like every agent.
             </p>
@@ -1291,7 +1291,7 @@ export function ConnectorEditor({ connector }: { connector: Connector }): JSX.El
         <Section title="Built in now">
           <p className="hint hint--strong">
             Every agent can search, read and browse the web without this connector. You can remove it. To sign an agent
-            in to a website, open that agent’s profile and use “Sign in to a website” under Web.
+            in to a website, open that agent’s profile and use “Log in to a website” under Web.
           </p>
         </Section>
       ) : null}

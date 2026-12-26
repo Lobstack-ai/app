@@ -210,7 +210,7 @@
 }
 
 /* Lob, the mascot, standing where the glyph would (EmptyState `lob`). */
-.empty__lob {
+.empty__mark {
   margin-bottom: var(--s-4);
 }
 
@@ -1625,7 +1625,7 @@
 /* What do you want help with? (the guided first run)                */
 /* ---------------------------------------------------------------- */
 
-.first__lob {
+.first__mark {
   margin-bottom: var(--s-4);
 }
 

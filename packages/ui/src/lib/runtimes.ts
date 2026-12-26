@@ -25,9 +25,9 @@ import type { RuntimeMarkSlug } from './runtimeMarks.js';
 export type RuntimeStatus = 'signed_in' | 'ready' | 'needs_sign_in' | 'not_installed' | 'not_set_up' | 'error';
 
 export const STATUS_WORDS: Record<RuntimeStatus, string> = {
-  signed_in: 'Signed in',
+  signed_in: 'Logged in',
   ready: 'Ready',
-  needs_sign_in: 'Needs sign-in',
+  needs_sign_in: 'Needs you to log in',
   not_installed: 'Not installed',
   not_set_up: 'Not set up',
   error: 'Error',
@@ -90,10 +90,10 @@ export interface AgentSetupWords {
 
 /** The usual words: a vendor's account, an npm package. */
 export const SIGN_IN_WORDS: AgentSetupWords = {
-  button: 'Sign in',
+  button: 'Log in',
   from: 'npm',
   account: 'It signs in with your own account; Lobstack never sees your password.',
-  needs: 'It needs you to sign in.',
+  needs: 'It needs you to log in.',
   about: 'It signs in with your own account; Lobstack never sees your password. It asks before it changes anything, like every agent, and you can undo what it changed.',
 };
 
@@ -351,6 +351,9 @@ export function workName(runtime: string | null, models: readonly ModelDescripto
   if (known) return known.name;
   return agentRows(models).find((r) => r.id === runtime)?.name ?? runtimeName({ name: outsideAgentId(runtime) ?? runtime });
 }
+
+/** The maker's mark for an outside agent (`claude-code`), when it has one. */
+export const runtimeBrand = (agentId: string | null): RuntimeMarkSlug | undefined => AGENTS[agentId ?? '']?.brand;
 
 /** A runtime's mark, for a badge or a receipt. */
 export function workMark(runtime: string | null, models: readonly ModelDescriptor[], own: AccountRuntime): RuntimeRow['mark'] {

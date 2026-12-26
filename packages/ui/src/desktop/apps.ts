@@ -2,11 +2,7 @@ import type { AppState, View } from '../state/store.js';
 import type { Place } from '../state/app.js';
 import type { AppId } from './windows.js';
 
-/**
- * The windows LobstackOS has today, and the one job each owns (the wireframe
- * map, 2026-12-24: one home for each job). A window is only listed once it is
- * real: Files, Mail and the Browser join as they are built.
- */
+/** Every window in LobstackOS, and the one job each owns (the wireframe map, 2026-12-24: one home for each job). */
 export interface DeskApp {
   id: AppId;
   name: string;
@@ -16,18 +12,39 @@ export interface DeskApp {
 }
 
 const icon = (name: string): string => `/desktop/${name}.webp`;
+/** In the dock's order. The last two open from Start, the desktop or another window, as in the design. */
 export const DESK_APPS: readonly DeskApp[] = [
   { id: 'lobstack', name: 'Lobstack', note: 'Talk to agents, approve, receipts', icon: icon('lobstack') },
   { id: 'agents', name: 'Agents', note: 'Agents, teams and automations', icon: icon('agents') },
   { id: 'files', name: 'Files', note: 'This computer, and what agents made', icon: icon('files') },
   { id: 'browser', name: 'Browser', note: 'Watch agents on the web, and take over', icon: icon('browser') },
-  { id: 'code', name: 'Lobstack Code', note: 'Projects, branches and changes', icon: icon('lobstack-code') },
-  { id: 'store', name: 'Store', note: 'Add apps and skills', icon: icon('store') },
+  { id: 'store', name: 'Store', note: 'Get apps and skills', icon: icon('store') },
+  { id: 'mail', name: 'Mail', note: 'Your email, with agents beside it', icon: icon('mail') },
+  { id: 'calendar', name: 'Calendar', note: 'Your week, and what agents propose', icon: icon('calendar') },
   { id: 'wallet', name: 'Wallet', note: 'Money agents can use', icon: icon('wallet') },
-  { id: 'work', name: 'Work', note: 'What is running, and what it costs', icon: icon('work') },
   { id: 'terminal', name: 'Terminal', note: 'Your shells, and what agents run', icon: icon('terminal') },
   { id: 'settings', name: 'Settings', note: 'Account, permissions, memory, devices', icon: icon('settings') },
+  { id: 'work', name: 'Work', note: 'What is running, and what it costs', icon: icon('work') },
+  { id: 'code', name: 'Lobstack Code', note: 'Projects, branches and changes', icon: icon('lobstack-code') },
 ];
+export const DOCK_APPS: readonly AppId[] = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings'];
+/** Start's pinned apps, six to a row. */
+export const PINNED: readonly AppId[] = ['lobstack', 'files', 'browser', 'mail', 'calendar', 'store', 'wallet', 'work', 'agents', 'code', 'terminal', 'settings'];
+/** The design's own name for each window, which its styles go by. */
+export const WIN_ID: Record<AppId, string> = {
+  lobstack: 'win-lob',
+  agents: 'win-agents',
+  files: 'win-files',
+  browser: 'win-browser',
+  store: 'win-store',
+  mail: 'win-mail',
+  calendar: 'win-cal',
+  wallet: 'win-wallet',
+  terminal: 'win-term',
+  settings: 'win-settings',
+  work: 'win-work',
+  code: 'win-lobapp',
+};
 
 export const deskApp = (id: AppId): DeskApp => DESK_APPS.find((a) => a.id === id)!;
 
@@ -72,6 +89,8 @@ export const FIRST_PLACES: Places = {
   store: { view: { kind: 'apps' }, apps: { filter: 'all' } },
   // These keep where they are themselves: nothing in the store is about them.
   browser: home,
+  mail: home,
+  calendar: home,
   code: home,
   wallet: home,
   terminal: home,
