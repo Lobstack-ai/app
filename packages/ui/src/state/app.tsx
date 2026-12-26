@@ -80,8 +80,8 @@ function bootstrapParams(): { timeZone?: string } {
   }
 }
 
-
-const EVENTS: EventName[] = [
+/** What the store hears. Everything its `handle` knows belongs here (store.test.ts). */
+export const EVENTS: readonly EventName[] = [
   'message.created',
   'message.delta',
   'message.updated',
@@ -111,6 +111,9 @@ const EVENTS: EventName[] = [
   'notice',
   'share.updated',
   'lock.changed',
+  'repo.updated',
+  'skill.updated',
+  'skill.removed',
 ];
 
 /* The theme choice and the skin: kept on this device (skins/appearance.ts). */
