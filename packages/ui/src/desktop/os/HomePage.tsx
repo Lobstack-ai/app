@@ -1,16 +1,13 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { isSeveral, stepSends, type HomeOverview, type RunSummary } from '@harness/core';
+import { isSeveral, type HomeOverview, type RunSummary } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById, type AppState } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { RuntimeMark } from '../../components/RuntimeList.js';
 import { useReadinessFix } from '../../components/Readiness.js';
-import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { checkNotes } from '../../components/canvas/checkNotes.js';
 import { formatCents } from '../../lib/format.js';
 import { scrollMotion } from '../../lib/presence.js';
-import { workChoices, workName } from '../../lib/runtimes.js';
 import { STARTER_JOBS } from '../../lib/starterJobs.js';
 import { blockedTitle, useNeedsYou } from '../../views/Home.js';
 import { needsSignIn } from '../../views/NotSignedIn.js';
@@ -26,6 +23,9 @@ import { JobCard, SetupCard } from '../lob/Cards.js';
 import { Jobs } from '../lob/Jobs.js';
 import { jobsAt, useJobs } from '../lob/jobs.js';
 import { plan } from '../lob/plan.js';
+import { useThinksWith } from '../lob/thinksWith.js';
+import { BrandTile } from '../Brand.js';
+import { planWords, useModels } from '../models.js';
 import { setupAskOf } from '../../components/SetupCard.js';
 import { speakable } from '../../mobile/Voice.js';
 
@@ -144,7 +144,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
     const agent = agentFor(job, bots);
     if (!agent) return;
     setSending(true);
-    const got = await actions.ask('relay.start', { text: job, steps: [{ botId: agent.id, part: job, ask: stepSends(job) }] });
+    const got = await actions.ask('relay.start', { text: job, steps: [{ botId: agent.id, part: job, ask: false }] });
     setSending(false);
     if (!got) return;
     setText('');
@@ -260,12 +260,16 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
                 <Btn
                   kind="ghost"
                   onClick={() => {
-                    setSeen(newest);
-                    try {
-                      globalThis.localStorage?.setItem(SEEN, newest);
-                    } catch {
-                      // It comes back next time, which is fine.
-                    }
+                    const keep = (v: string): void => {
+                      setSeen(v);
+                      try {
+                        globalThis.localStorage?.setItem(SEEN, v);
+                      } catch {
+                        // It comes back next time, which is fine.
+                      }
+                    };
+                    keep(newest);
+                    actions.store.toast('info', 'The Brief comes back when there’s something new', { label: 'Undo', run: () => keep(seen ?? '') });
                   }}
                 >
                   Got It
@@ -482,10 +486,10 @@ function Check({ note }: { note: ReturnType<typeof useNeedsYou>['checks'][number
 function Aside({ overview, brief }: { overview: HomeOverview | null; brief: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const own = useOwnRuntime();
+  const thinks = useThinksWith();
   const today = (overview?.recent ?? []).filter((r) => r.run.endedAt && new Date(r.run.endedAt).toDateString() === new Date().toDateString()).slice(0, 4);
-  const working = new Set((overview?.working ?? []).map((r) => r.run.route?.model ?? null));
-  const plans = workChoices(state.models, own).filter((c) => c.runtime !== null && !c.needsSetup);
+  const models = useModels();
+  const plans = (models?.plans ?? []).filter((x) => x.on);
   return (
     <div className={p('h-side')}>
       {brief ? null : (
@@ -519,7 +523,7 @@ function Aside({ overview, brief }: { overview: HomeOverview | null; brief: bool
         <div className={p('tiles flat')}>
           <div>
             <small>Model</small>
-            <b>{workName(null, state.models, own)}</b>
+            <b>{thinks()}</b>
           </div>
           <div>
             <small>Cost today</small>
@@ -538,16 +542,19 @@ function Aside({ overview, brief }: { overview: HomeOverview | null; brief: bool
           </span>
           <span className={p('muted sm')}>{state.status === 'open' ? 'Running' : 'Stopped'}</span>
         </div>
-        {plans.map((c) => (
-          <div key={c.runtime} className={p('crow')}>
-            <RuntimeMark mark={c.mark} size={28} />
-            <span className={p('two grow')}>
-              <span>{c.name}</span>
-              <small>{c.line.replace(/\.$/, '')}</small>
-            </span>
-            <span className={p('muted sm')}>{working.has(c.runtime) ? 'Running' : 'Logged in'}</span>
-          </div>
-        ))}
+        {plans.map((x) => {
+          const w = planWords(x.id);
+          return (
+            <div key={x.id} className={p('crow')}>
+              <BrandTile k={w.brand} size={28} />
+              <span className={p('two grow')}>
+                <span>{w.name}</span>
+                <small>{x.by === 'key' ? 'Your key' : `Your ${w.name} plan`}</small>
+              </span>
+              <span className={p('muted sm')}>{x.outUntil ? 'Used up' : 'Logged in'}</span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -557,7 +564,7 @@ function Aside({ overview, brief }: { overview: HomeOverview | null; brief: bool
 function FirstAgent(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const own = useOwnRuntime();
+  const thinks = useThinksWith();
   const out = needsSignIn(state.auth);
   return (
     <>
@@ -610,7 +617,7 @@ function FirstAgent(): JSX.Element {
           </div>
           <div className={p('crow')}>
             <span className={p('grow')}>Model</span>
-            <span className={p('muted sm')}>{out ? 'Not chosen yet' : workName(null, state.models, own)}</span>
+            <span className={p('muted sm')}>{out ? 'Not chosen yet' : thinks()}</span>
           </div>
           <div className={p('crow')}>
             <span className={p('grow')}>Log in to a model plan</span>
