@@ -25,7 +25,7 @@
  * disk is untrusted input, even one we wrote".
  */
 
-import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, RuntimeEvent, StartSessionSpec } from '@harness/core';
+import type { ApprovalKind, ConnectorResult, LocalToolSpec, PermissionAsk, PermissionDecision, RuntimeEvent, StartSessionSpec } from '@harness/core';
 import { TOOL_FAMILIES, UNTRUSTED_LOCAL_TOOLS, wrapSavedNotes, wrapToolOutput } from '@harness/core';
 
 import type { McpTool } from './mcp.js';
@@ -142,6 +142,21 @@ export function toWireTools(local: LocalToolSpec[], mcp: McpTool[], opts: { stri
     // would silently route one server's call to the other.
     ...mcp.map((t) => fn(t.wireName, t.description, t.parameters)),
   ];
+}
+
+/**
+ * What the model reads when a call was refused: the reason, when there is one.
+ *
+ * The daemon sends a reason when a rule, a switched-off tool or an unattended
+ * run refused the call, and a person can type one with their no. Both used to
+ * be dropped here and read as "Denied by the user.", so an agent told people
+ * they had declined something nobody asked them, and never saw what they
+ * wanted instead. Same words as acpTools.ts, for the same reason.
+ */
+export function deniedText(decision: PermissionDecision): string {
+  if (decision.decision === 'no_user') return 'Denied: nobody was there to approve this.';
+  const why = decision.decision === 'deny' ? decision.feedback?.trim() : undefined;
+  return why ? `Denied: ${why}` : 'Denied by the user.';
 }
 
 /**
