@@ -84,6 +84,7 @@ import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, 
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FilePlace, FilePreview, FolderListing } from './files.js';
+import type { WebFrame, WebInput, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -1265,6 +1266,41 @@ export interface MethodParams {
   /** Into a folder on the same drive. Refused when the name is taken there. */
   'files.move': { path: string; to: string };
 
+  /* The person's own browser (server/src/webBrowser.ts). Owner only, and never an agent's. */
+  /**
+   * The next thing to draw: answered as soon as there is a newer state than
+   * `rev` or a newer picture than `frame`, or empty after twenty seconds.
+   * `pictures: false` while the window is not on the screen.
+   */
+  'web.next': { rev?: number; frame?: number; pictures?: boolean };
+  /** How big the page area is, in the window's pixels, and the screen's scale. */
+  'web.view': WebView;
+  'web.open': { url?: string; behind?: boolean };
+  'web.tab': { id: string; do: 'pick' | 'close' | 'move'; to?: number };
+  'web.reopen': Record<string, never>;
+  /** An address, or words to search for. */
+  'web.go': { id: string; to: string };
+  'web.step': { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
+  'web.zoom': { id: string; zoom: number };
+  'web.input': { id: string; event: WebInput };
+  /** A right-click: the page gets it, and this says what is there. */
+  'web.point': { id: string; x: number; y: number };
+  'web.copy': { id: string; cut?: boolean };
+  /** `step` 1 for the next match, -1 for the one before, 0 to look again. No text ends it. */
+  'web.find': { id: string; text: string; step?: 1 | -1 | 0 };
+  'web.answer': { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
+  'web.save': { id: string; url?: string; as?: 'pdf' };
+  'web.download': { do: 'cancel' | 'forget'; id?: string };
+  'web.mark': { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
+  'web.history': { q?: string; limit?: number };
+  'web.forget': { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
+  'web.set': { search?: WebSearchEngine; showMarks?: boolean };
+  /** A window a page tried to open: open it after all, or leave it closed. */
+  'web.held': { open: boolean };
+  'web.retry': Record<string, never>;
+  /** Which agents have a browser open right now. */
+  'web.agents': Record<string, never>;
+
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
   'routine.create': {
@@ -1962,6 +1998,28 @@ export interface MethodResults {
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
+  'web.next': { state: WebState | null; frame: WebFrame | null };
+  'web.view': { ok: true };
+  'web.open': { id: string };
+  'web.tab': { ok: true };
+  'web.reopen': { ok: true };
+  'web.go': { ok: true };
+  'web.step': { ok: true };
+  'web.zoom': { ok: true };
+  'web.input': { cursor: string | null };
+  'web.point': WebUnder;
+  'web.copy': { text: string };
+  'web.find': { at: number; of: number };
+  'web.answer': { ok: true };
+  'web.save': { path: string | null };
+  'web.download': { ok: true };
+  'web.mark': { ok: true };
+  'web.history': { visits: WebVisit[] };
+  'web.forget': { ok: true };
+  'web.set': { ok: true };
+  'web.held': { ok: true };
+  'web.retry': { ok: true };
+  'web.agents': { open: Id[] };
 
   'routine.list': Routine[];
   'routine.create': Routine;

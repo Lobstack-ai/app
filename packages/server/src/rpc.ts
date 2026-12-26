@@ -164,6 +164,8 @@ import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
+import { webHandlers } from './rpcWeb.js';
+import type { WebBrowser } from './webBrowser.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -271,6 +273,8 @@ export interface RpcDeps {
   desktopSupported?: boolean;
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
+  /** The person's own browser (webBrowser.ts). Absent on a daemon without it. */
+  webBrowser?: WebBrowser;
   /** Saved logins (logins.ts). Absent on a daemon without them. */
   logins?: LoginVault;
   /** Saved keys, cards and bank accounts (credentials.ts). Absent on a daemon without them. */
@@ -689,6 +693,7 @@ export const handlers: HandlerMap = {
   ...terminalHandlers,
   /* The person's own files, owner only. See rpcFiles.ts. */
   ...filesHandlers,
+  ...webHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,

@@ -1,6 +1,7 @@
 import { usePersonZoneFile } from './routines.js';
 import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type AgentRuntime, type Connector } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
+import { WebBrowser } from './webBrowser.js';
 import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
@@ -542,6 +543,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     ],
   );
 
+  /* The person's own browser: one for the daemon, whichever workspace is on screen. Chromium starts when they first open a page. */
+  const webBrowser = new WebBrowser({ dir: join(config.dataDir, 'web') });
+
   /*
    * Human checks (humanCheck.ts): a bot's browser that meets "prove you are
    * a person" asks through this socket, and the card goes up on the browser's
@@ -812,6 +816,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return workspaces.active().autonomy;
     },
     liveBrowser,
+    webBrowser,
     logins,
     credentials,
     humanChecks,
@@ -962,6 +967,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * Windows), and the shell gives this whole shutdown three seconds.
      */
     await localModels.stop().catch(() => undefined);
+    // Early, and waited for: Chromium writes the newest cookies as it closes.
+    await webBrowser.close().catch(() => undefined);
     await server.close();
     await outsideDoor?.close().catch(() => undefined);
     await new Promise<void>((done) => http.close(() => done()));
