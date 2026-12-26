@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-// The same order as the desktop's main.tsx: faces, then the shared base, then the phone's own sheet.
+// The same order as the desktop's main.tsx: faces, then the shared base, then the page around the screens; the screens bring their own (mobile/).
 import '../styles/fonts.css';
 import '../styles/base.css';
 import './phone.css';
