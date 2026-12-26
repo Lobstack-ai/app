@@ -1,3 +1,4 @@
+import { demoModels } from './fixtures/models.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
@@ -4394,6 +4395,18 @@ export class FixtureTransport implements Transport {
         case 'trash.restore':
         case 'trash.empty':
           return demoFiles(method, p as Record<string, string>);
+        case 'models.view':
+        case 'models.set':
+        case 'models.order':
+        case 'models.refresh':
+        case 'models.runOn':
+        case 'models.search':
+        case 'plan.start':
+        case 'plan.cancel':
+        case 'plan.finish':
+        case 'plan.key':
+        case 'plan.logout':
+          return demoModels(method, p, { bots: bots.filter((b) => !b.archived), step: (x) => this.#emit('plan.step', x), changed: () => this.#emit('models.changed', {}) });
         case 'machine.state':
         case 'machine.networks':
         case 'machine.join':

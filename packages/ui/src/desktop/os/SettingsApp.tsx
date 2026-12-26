@@ -1,10 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { BotWalletView } from '@harness/core';
 import { applyTheme, useActions, useAppState, useAppearance, type ThemeChoice } from '../../state/app.js';
 import type { SettingsSection } from '../../lib/settingsSections.js';
-import { RuntimeList } from '../../components/RuntimeList.js';
 import { LobstackSignIn } from '../../components/LobstackSignIn.js';
-import { BotSigil } from '../../components/Sigil.js';
 import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { formatCents } from '../../lib/format.js';
 import { useNotifyPrefs } from '../../lib/notify.js';
@@ -21,6 +18,8 @@ import { Btn, Link, Older, Side, Toggle, Two } from '../parts.js';
 import { lettersOf } from '../shell/Launch.js';
 import { useMachine } from '../machine.js';
 import { Locking, Network, SoundAndDisplay } from './settings/Computer.js';
+import { ModelsPage } from './settings/Models.js';
+import { SpendingPage } from './settings/Spending.js';
 import { PrivacyReport } from './settings/PrivacyReport.js';
 import { useOnline } from '../shell/Bar.js';
 import { setWall, useWall, WALLS } from '../wall.js';
@@ -286,13 +285,9 @@ function PartView({ part, go, goPart }: { part: PartId; go: (page: Page) => () =
         </>
       );
     case 'models':
-      return (
-        <Older className="os-settings sx__body">
-          <RuntimeList plans />
-        </Older>
-      );
+      return <ModelsPage />;
     case 'spending':
-      return <Spending />;
+      return <SpendingPage />;
     case 'time':
       return (
         <div className={p('scard')}>
@@ -520,80 +515,6 @@ function Accessibility(): JSX.Element {
       <p className={p('muted s-lead')} style={{ marginTop: 10 }}>
         Every part of LobstackOS works from the keyboard. Press Ctrl / to see the shortcuts
       </p>
-    </>
-  );
-}
-
-function Spending(): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const [wallets, setWallets] = useState<BotWalletView[]>([]);
-  const bots = state.bots.filter((b) => !b.archived);
-  const ids = bots.map((b) => b.id).join();
-  useEffect(() => {
-    let live = true;
-    void Promise.all((ids ? ids.split(',') : []).map((botId) => actions.transport.request('wallet.get', { botId }).catch(() => null))).then((all) => live && setWallets(all.filter((w) => w !== null && w.wallet !== null) as BotWalletView[]));
-    return () => {
-      live = false;
-    };
-  }, [actions, ids]);
-  const sent = wallets.reduce((n, w) => n + w.spent.todayUsd, 0);
-  const limit = wallets.reduce((n, w) => n + (w.wallet?.rules.dailyUsd ?? 0), 0);
-  const budgets = bots.filter((b) => b.budgetUsd > 0);
-  return (
-    <>
-      <div className={p('scard sp-now')}>
-        <div className={p('row')}>
-          <span className={p('two grow')}>
-            <small className={p('muted')}>Models, this month</small>
-            <b className={p('num sp-big')}>{state.spend ? formatCents(state.spend.totalUsd) : '…'}</b>
-          </span>
-          <span className={p('two sp-r')}>
-            <small className={p('muted')}>Money sent today</small>
-            <b className={p('num')}>{formatCents(sent)}</b>
-          </span>
-          {limit > 0 ? (
-            <span className={p('two sp-r')}>
-              <small className={p('muted')}>Left today</small>
-              <b className={p('num')}>{formatCents(Math.max(0, limit - sent))}</b>
-            </span>
-          ) : null}
-        </div>
-      </div>
-      <div className={p('sh3')}>Limits</div>
-      <div className={p('scard')}>
-        {wallets.length + budgets.length === 0 ? <div className={p('crow muted')}>No agent has a budget or a wallet yet</div> : null}
-        {bots
-          .filter((b) => b.budgetUsd > 0 || wallets.some((w) => w.botId === b.id))
-          .map((b) => {
-            const rules = wallets.find((w) => w.botId === b.id)?.wallet?.rules;
-            const parts = [b.budgetUsd > 0 ? `${formatCents(b.budgetUsd)} of models a month` : '', rules ? `${formatCents(rules.dailyUsd)} a day to pay with` : '', rules ? (rules.autoApproveUsd > 0 ? `auto approve up to ${formatCents(rules.autoApproveUsd)}` : 'auto approve off') : ''];
-            return (
-              <button key={b.id} type="button" className={p('crow wl-sr')} onClick={() => actions.setView({ kind: 'agent', botId: b.id })}>
-                <span className={p('row g12 grow')}>
-                  <BotSigil id={b.id} name={b.name} size={28} />
-                  <Two note={parts.filter(Boolean).join(' · ')}>{b.name}</Two>
-                </span>
-                <small className={p('muted')}>Set on its page</small>
-                <G i="chev_r" s={14} />
-              </button>
-            );
-          })}
-      </div>
-      <div className={p('sh3')}>Always On</div>
-      <div className={p('scard')}>
-        <div className={p('crow')}>
-          <span className={p('grow')}>Someone new asks you first</span>
-          <span className={p('muted sm')}>That can’t be turned off</span>
-        </div>
-        <div className={p('crow')}>
-          <span className={p('grow')}>Money and deleting ask you first</span>
-          <span className={p('muted sm')}>Unless you set auto approve for a small amount</span>
-        </div>
-      </div>
-      <div className={p('row g8')} style={{ marginTop: 14 }}>
-        <Btn onClick={() => actions.setView({ kind: 'spend' })}>See Every Cost</Btn>
-      </div>
     </>
   );
 }
