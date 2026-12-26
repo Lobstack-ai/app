@@ -92,6 +92,8 @@ import {
   hardAskOf,
   parseLocalFileTarget,
   countsAsFirstAnswer,
+  astacProgram,
+  botRuntime,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -103,6 +105,8 @@ import { acceptArtifact, storeArtifact } from './artifacts.js';
 import { captureMedia, captureMemory, type CaptureMemory } from './mediaCapture.js';
 import type { DownloadOptions } from './media.js';
 import { ensureScratch } from './scratch.js';
+import { personTimeZone } from './routines.js';
+import { astacDir, buildAstacTools } from './astacTools.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
 import { movesMoney, publishesPublicly } from './connectors/catalog.js';
@@ -1563,7 +1567,8 @@ export class Orchestrator {
     const recalled = this.withRecall(active.dryRun ? withDryRunNote(instruction) : instruction, thread, bot, active, input, live);
     const back = toolsBackNote(this.toolsBackFor(thread, bot, live));
     const prompt = back ? `${recalled}\n\n${back}` : recalled;
-    const { images, prompt: withAttachments } = this.attachmentsFor(active, input, prompt);
+    /* A program reads the message itself, not the notes put around it for a model. */
+    const { images, prompt: withAttachments } = !active.engine && astacProgram(botRuntime(bot)) ? { images: [], prompt: input.prompt } : this.attachmentsFor(active, input, prompt);
     try {
       /* The thinking dial and the agent's routing limits, once for the whole run (modelRouting.ts). */
       const turn = active.engine ? undefined : await this.turnOptions(bot, active.effort);
@@ -2715,6 +2720,10 @@ export class Orchestrator {
       }
     }
 
+    /* Agents written in Astac: the language, the checker, and installing one (astacTools.ts). */
+    const programs = astacDir(this.opts.workDir, this.store.workspace.get().id);
+    localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs }));
+
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
     const allowed = toolAllowlist?.length ? localTools.filter((t) => allowedUnder(toolAllowlist, t.name)) : localTools;
     const restriction = toolAllowlist?.length
@@ -2778,6 +2787,7 @@ export class Orchestrator {
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,
+      ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light } } : {}),
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
       // The run each model call belongs to; only the Gateway engine sends it (runFinish.ts).

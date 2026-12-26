@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { botRuntime, outsideAgentId, type Bot } from '@harness/core';
+import { astacProgram, botRuntime, outsideAgentId, type Bot } from '@harness/core';
 import { useActions, useAppState, type Actions } from '../state/app.js';
 import { workChoices, workMark, workName, workspaceRuntime, type WorkChoice } from '../lib/runtimes.js';
 import { usePresence } from '../lib/presence.js';
@@ -92,6 +92,9 @@ export function WorkChip({ bot }: { bot: Bot }): JSX.Element {
     button.current?.focus();
     void chooseWork(actions, bot, c);
   };
+
+  /* An agent written in Astac is its program: there is nobody else to give the work to. */
+  if (astacProgram(current)) return <></>;
 
   return (
     <div className="work" ref={box}>

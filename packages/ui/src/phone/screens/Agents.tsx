@@ -1,4 +1,4 @@
-import { botRuntime, type Bot, type PresenceState } from '@harness/core';
+import { astacProgram, botRuntime, type Bot, type PresenceState } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { presenceFor } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -36,8 +36,8 @@ export function AgentsScreen(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const live = state.bots.filter((b) => !b.archived);
-  const ours = live.filter((b) => !botRuntime(b));
-  const outside = live.filter((b) => botRuntime(b));
+  const ours = live.filter((b) => !botRuntime(b) || astacProgram(botRuntime(b)));
+  const outside = live.filter((b) => botRuntime(b) && !astacProgram(botRuntime(b)));
 
   const open = async (bot: Bot): Promise<void> => {
     await actions.openBot(bot.id);

@@ -27,6 +27,7 @@ export { argProblems, canValidate, strictParameters } from './toolArgs.js';
 export { MultiplexRuntime, routedSessionId, type EngineRoute } from './multiplex.js';
 export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions } from './acp.js';
 export { AcpToolHost, BRIDGE_SOURCE, ToolGate, sameSecret, type GateResult } from './acpTools.js';
+export * as astac from './astac/index.js';
 export { OutsideLinkHub, createOutsideAppRuntime, isOutsideAppModel, type LinkServer, type OutsideLink, type OutsideAppEngineOpts } from './outsideMcp.js';
 export { ConsentStore, networkKey, settingsKey, parseConsentKey } from './acpConsent.js';
 export { OUTSIDE_AGENTS, LEFT_OUT_AMBIGUOUS, OutsideAgentCatalog, agentSearchPath, commandFor, quoteWindowsArg, findOnPath, knownBinDirs, npmBeside, pathValue, withPath, type OutsideAgentEntry, type DetectedAgent, type CatalogOptions } from './acpAgents.js';
