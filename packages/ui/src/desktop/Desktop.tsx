@@ -30,7 +30,8 @@ import { SearchPanel } from './shell/SearchPanel.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
 import { p } from './p.js';
 import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
-import { filesAt } from './filesAt.js';
+import { filesAt, useFilesAt } from './filesAt.js';
+import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js';
 import { useWall } from './wall.js';
 import {
   addSpace, closeApp, frameOf, frontOf, goToSpace, minimizeApp, nudgeApp, openApp, placeApp, pressDock,
@@ -132,6 +133,16 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     }
     lastBench.current = bench;
   }, [bench, canvas.items, open]);
+
+  /* A folder asked for from anywhere (the desktop, an attachment saved from Mail) opens Files on it. */
+  const folder = useFilesAt();
+  useEffect(() => {
+    if (ready && folder.seq > 0 && folder.path) open('files');
+  }, [ready, folder, open]);
+  const day = useCalendarAt();
+  useEffect(() => {
+    if (ready && day.seq > 0) open('calendar');
+  }, [ready, day, open]);
 
   /* Every way of asking for the terminal opens its window. */
   const terminal = useTerminalState();
@@ -248,10 +259,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <DeskIcons
           height={(area?.h ?? 800) + BAR}
           onApp={open}
-          onFolder={(path) => {
-            filesAt.folder(path);
-            open('files');
-          }}
+          onFolder={filesAt.folder}
         />
         <Bar
           front={front}
@@ -302,7 +310,8 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         {start ? <Start onApp={pickApp} onClose={closeStart} /> : null}
         {panel === 'env' && area ? <Workspaces desk={desk} area={area} onClose={closePanel} onGo={(id) => setDesk((d) => goToSpace(d, id))} onNew={() => setDesk(addSpace)} onOverview={() => setOverview(true)} /> : null}
         {panel === 'cc' ? <QuickSettings onClose={closePanel} /> : null}
-        {panel === 'nc' ? <Notifications onClose={closePanel} onCalendar={() => open('calendar')} /> : null}
+        <Reminders />
+        {panel === 'nc' ? <Notifications onClose={closePanel} onCalendar={calendarAt.open} /> : null}
         <Dock
           desk={desk}
           start={start}
@@ -548,6 +557,12 @@ function WindowFrame({
       ) : null}
     </section>
   );
+}
+
+/** Says when an event is about to start, whichever window is in front. */
+function Reminders(): null {
+  useReminders(useAgenda(3));
+  return null;
 }
 
 /** What is in a window. Memoized: dragging one redraws none of the pages. */

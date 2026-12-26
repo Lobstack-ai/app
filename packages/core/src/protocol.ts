@@ -88,6 +88,8 @@ import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNet
 import type { TrashItem } from './trash.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
 import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
+import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
+import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -189,7 +191,8 @@ import type {
  * `local.start`, `local.stop`): the llama-server the local engine runs on.
  *
  * 22: LobstackOS's Files (`files.places`, `files.list`, `files.preview`,
- * `files.newFolder`, `files.rename`, `files.move`). See core files.ts.
+ * `files.newFolder`, `files.rename`, `files.move`). See core files.ts. And its
+ * Mail and Calendar: `mail.*` (core mail.ts) and `calendar.*` (core calendar.ts).
  *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
@@ -1317,6 +1320,46 @@ export interface MethodParams {
   /** The library's words, as a new version. The words it had stay in its versions. */
   'skill.updateFromLibrary': { skillId: Id };
 
+  /* The person's own email, owner only. See server rpcMail.ts. */
+  'mail.accounts': Record<string, never>;
+  /** Log in without keeping anything, to say what is wrong before it is saved. */
+  'mail.test': { account: MailAccountInput };
+  'mail.add': { account: MailAccountInput };
+  /** A new password for an account whose old one stopped working. */
+  'mail.password': { accountId: string; password: string };
+  /** Forget the account and its password here. The mail itself is untouched. */
+  'mail.remove': { accountId: string };
+  'mail.folders': { accountId: string };
+  /** `box` is a MailBoxId, or one of the person's own folders as `folder:<path>`. `query` looks in every box. */
+  'mail.list': { accountId: string; box: string; unread?: boolean; query?: string; before?: string };
+  /** `images`: load pictures from the internet too. */
+  'mail.thread': { accountId: string; id: string; images?: boolean };
+  'mail.read': { accountId: string; ids: string[]; read: boolean };
+  'mail.flag': { accountId: string; ids: string[]; flagged: boolean };
+  /** Never deletes: Trash is a place to move to. `ids` come back as they are after the move, for Undo. */
+  'mail.move': { accountId: string; ids: string[]; to: 'inbox' | 'archive' | 'trash' };
+  'mail.send': { accountId: string; message: MailOutgoing };
+  'mail.draft': { accountId: string; message: MailOutgoing };
+  /** Into the person's Downloads folder, under a name that is safe there. */
+  'mail.saveAttachment': { accountId: string; id: string; part: string };
+
+  /* The person's own calendars, owner only. See server rpcCalendar.ts. */
+  'calendar.list': Record<string, never>;
+  'calendar.events': { from: string; to: string };
+  'calendar.save': { event: CalendarEventInput };
+  'calendar.delete': { id: string; scope: 'this' | 'all' };
+  /** Put back what the last save or delete changed. */
+  'calendar.undo': { token: string };
+  'calendar.add': { name: string; color?: string };
+  'calendar.change': { id: string; name?: string; color?: string; hidden?: boolean };
+  /** One made here goes with its events. A linked one, or an account's, is only forgotten here. */
+  'calendar.remove': { id: string };
+  'calendar.addAccount': { account: CalendarAccountInput };
+  'calendar.removeAccount': { accountId: string };
+  /** A calendar's address (ICS), read only. */
+  'calendar.addLink': { url: string; name?: string };
+  'calendar.refresh': Record<string, never>;
+
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
   'routine.create': {
@@ -2042,6 +2085,34 @@ export interface MethodResults {
   'skill.updates': { updates: SkillUpdate[] };
   'skill.updateFromLibrary': { skill: Skill };
 
+  'mail.accounts': { accounts: MailAccount[] };
+  'mail.test': { ok: true };
+  'mail.add': { account: MailAccount };
+  'mail.password': { account: MailAccount };
+  'mail.remove': { ok: true };
+  'mail.folders': MailFolders;
+  'mail.list': MailPage;
+  'mail.thread': MailThread;
+  'mail.read': { ok: true };
+  'mail.flag': { ok: true };
+  'mail.move': { ids: string[] };
+  'mail.send': { ok: true };
+  'mail.draft': { id: string | null };
+  'mail.saveAttachment': { path: string; name: string };
+
+  'calendar.list': CalendarList;
+  'calendar.events': { events: CalendarEvent[] };
+  'calendar.save': { undo: string };
+  'calendar.delete': { undo: string };
+  'calendar.undo': { ok: true };
+  'calendar.add': CalendarList;
+  'calendar.change': CalendarList;
+  'calendar.remove': CalendarList;
+  'calendar.addAccount': CalendarList;
+  'calendar.removeAccount': CalendarList;
+  'calendar.addLink': CalendarList;
+  'calendar.refresh': CalendarList;
+
   'routine.list': Routine[];
   'routine.create': Routine;
   'routine.saveFromThread': Routine;
@@ -2733,6 +2804,12 @@ export interface EventPayloads {
   'credentials.changed': Record<string, never>;
   /** Desktop control (E8.2): a bot has the computer now, or the kill switch was pressed. */
   'computer.state': { halted: boolean; active: boolean; botId?: Id; app?: string };
+  /**
+   * The person's mail or calendars changed. Nothing in them: every window
+   * hears this, and only the person at this computer may ask what it was.
+   */
+  'mail.changed': { accountId: string };
+  'calendar.changed': Record<string, never>;
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };
   'thread.updated': { thread: Thread };

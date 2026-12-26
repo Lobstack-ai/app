@@ -167,6 +167,8 @@ import { filesHandlers } from './rpcFiles.js';
 import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
+import { mailHandlers } from './rpcMail.js';
+import { calendarHandlers } from './rpcCalendar.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -296,6 +298,9 @@ export interface RpcDeps {
   storeRatings?: import('./storeRatings.js').StoreRatings;
   /** The lock screen. Absent on a daemon without one. */
   lock?: import('./lock.js').ScreenLock;
+  /** The person's own mail (mail/service.ts) and calendars (calendar/service.ts). Absent on a daemon without them. */
+  mail?: import('./mail/service.js').MailService;
+  calendar?: import('./calendar/service.js').CalendarStore;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
   /** Bots that learn, step 2: keep, reject and undo improvements. Absent on a daemon without them. */
@@ -708,6 +713,9 @@ export const handlers: HandlerMap = {
   ...moneyHandlers,
   /* The Privacy Report, Store ratings and skill updates. See rpcPrivacy.ts. */
   ...reportHandlers,
+  /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
+  ...mailHandlers,
+  ...calendarHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
