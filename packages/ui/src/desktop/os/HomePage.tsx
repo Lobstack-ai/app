@@ -19,6 +19,7 @@ import { doing, jobsNow } from '../agentsNow.js';
 import { agentFor } from '../ask.js';
 import { AppIcon, G, p } from '../p.js';
 import { Btn, Link } from '../parts.js';
+import { briefPrefs } from '../prefs.js';
 import { ApprovalCard } from '../lob/Approval.js';
 import { readAsk } from '../lob/asks.js';
 import { JobCard, SetupCard } from '../lob/Cards.js';
@@ -124,7 +125,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
   const [soon] = useNext(1);
   const nameOf = (id: string): string => botById(state, id)?.name ?? 'An agent';
   const first = waiting[0] ?? all[0];
-  const showBrief = newest !== '' && newest !== seen && finished.length > 0;
+  const showBrief = briefPrefs.use().on && newest !== '' && newest !== seen && finished.length > 0;
 
   /* Things you have asked for before, or that people start with: one press puts the words in the box and starts. */
   const again = useMemo(() => [...new Set(recent.map((r) => r.run.prompt.trim()).filter((t) => t.length > 8 && t.length < 72))].slice(0, 3), [recent]);

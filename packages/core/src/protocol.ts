@@ -59,7 +59,7 @@ import type {
 import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
-import type { FolderGrant } from './localFiles.js';
+import type { AccessLevel, FolderGrant } from './localFiles.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
@@ -84,7 +84,7 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
-import type { FilePlace, FilePreview, FilesFound, FolderListing } from './files.js';
+import type { FileDrive, FileEntry, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
 import type {
   AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
   LockState, MachineLoad, MachineStorage, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
@@ -527,6 +527,20 @@ export interface LocalModelsView {
   model: string | null;
 }
 
+/** One model on its way here, through Ollama. */
+export interface LocalPull {
+  model: string;
+  state: 'getting' | 'ready' | 'stopped' | 'failed';
+  received: number;
+  total: number;
+  problem: string | null;
+}
+export interface LocalPullsView {
+  pulls: LocalPull[];
+  /** Bytes, by model, for the ones asked about. Null: the library didn't say. */
+  sizes: Record<string, number | null>;
+}
+
 /** What this computer can run a model on, and an Ollama already running here. Nothing is downloaded to find out. */
 export interface LocalDetectView {
   hardware: {
@@ -957,9 +971,12 @@ export interface MethodParams {
   /** Take a permission back. The bot asks again from the next call. */
   'autonomy.revoke': { grantId: Id };
   /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
-  'folders.list': { botId?: Id };
+  /** `blocks`: with the files an agent still asks about inside a folder it may read. */
+  'folders.list': { botId?: Id; blocks?: boolean };
   /** Take one back: the agent asks again from its next read there. */
   'folders.revoke': { id: Id };
+  /** What one agent may do with a file or a folder on this computer. Owner only. A folder's covers everything in it. */
+  'folders.set': { botId: Id; path: string; level: AccessLevel };
   /** Every standing yes, across agents (Settings › Permissions › Without asking; standing.ts). */
   'permissions.standing': Record<string, never>;
   /** "Ask again": take one standing yes back. `undo` puts it back, for a short while (ASK_AGAIN_UNDO_MS). */
@@ -1300,7 +1317,30 @@ export interface MethodParams {
   /** Into a folder on the same drive. Refused when the name is taken there. */
   'files.move': { path: string; to: string };
   /** Into LobstackOS's own Trash (server/src/trash.ts), from any drive. Nothing is gone until the Trash is emptied. */
+  /** A copy in that folder, under a free name. */
+  'files.copy': { path: string; to: string };
   'files.trash': { path: string };
+  /** One piece of a file's own bytes, from `offset`: FILE_PIECE at most. */
+  'files.read': { path: string; offset?: number };
+  /** Each as `files.list` gives it, or null when it is not there. */
+  'files.stat': { paths: string[] };
+  /** By name, in a folder and every folder inside it. */
+  'files.find': { path: string; query: string };
+  /** What changed last in the person's own folders. */
+  'files.recent': Record<string, never>;
+  /** Bring a file in, a piece at a time. The first has no `id`; the answer to each has it, and the last says where the file is. */
+  'files.add': { folder: string; name: string; base64: string; id?: string; done: boolean };
+  /** Write a text file. `was`: when it had last changed as this window read it. Changed since, nothing is written and `saved` is false. */
+  'files.save': { path: string; text: string; was: string | null };
+  'files.versions': { path: string };
+  /** The file as it was. What it is now is kept too. */
+  'files.restoreVersion': { path: string; id: string };
+  /** A .zip beside it. */
+  'files.compress': { path: string };
+  /** What is in a .zip, in a new folder beside it. Runs nothing. */
+  'files.extract': { path: string };
+  /** In whatever program this computer opens it with. A program itself only with `run`, which is asked first. */
+  'files.openOutside': { path: string; run?: boolean };
   'trash.list': Record<string, never>;
   /** Back where it was, under another name if that one was taken since. */
   'trash.restore': { ids: string[] };
@@ -1836,6 +1876,13 @@ export interface MethodParams {
   'local.start': { model: string; backend?: LocalBackend; alias?: string };
   /** Turn local models off: the server stops, and is not started with the app again. */
   'local.stop': Record<string, never>;
+  /** Models Ollama is getting, and what the ones asked about weigh. Asks nothing of the internet but sizes. */
+  'local.pulls': { sizes?: string[] };
+  /** Get a model from Ollama's library onto this computer. Returns at once; `local.pulls` says how far it is. */
+  'local.pull': { model: string };
+  'local.pullStop': { model: string };
+  /** Take a model Ollama keeps off this computer. */
+  'local.remove': { model: string };
   /**
    * "Sign in with Lobstack": start a device sign-in against the Gateway's
    * site. The result arrives later as `provider.signInResult`; on success the
@@ -2113,6 +2160,7 @@ export interface MethodResults {
   'autonomy.revoke': AutonomyGrant;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
+  'folders.set': FolderGrant[];
   'permissions.standing': StandingGrant[];
   'permissions.askAgain': { removed: StandingGrant; undo: string };
   'permissions.undoAskAgain': StandingGrant;
@@ -2252,14 +2300,26 @@ export interface MethodResults {
   'terminal.close': { ok: true };
   'terminal.list': { available: boolean; terminals: Array<TerminalInfo & { scrollback: string }> };
   'terminal.botHistory': BotShellEntry[];
-  'files.places': { places: FilePlace[] };
+  'files.places': { places: FilePlace[]; drives?: FileDrive[]; /** Bytes free where Home is. */ free?: number | null };
   'files.list': FolderListing;
   'files.preview': FilePreview;
   'files.search': FilesFound;
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
+  'files.copy': { path: string };
   'files.trash': { id: string };
+  'files.read': { base64: string; size: number; modifiedAt: string; next: number | null };
+  'files.stat': { entries: Array<FileEntry | null> };
+  'files.find': { entries: FileEntry[]; partial: boolean };
+  'files.recent': { entries: FileEntry[] };
+  'files.add': { id: string; path: string | null };
+  'files.save': { saved: boolean; modifiedAt: string };
+  'files.versions': { versions: FileVersion[] };
+  'files.restoreVersion': { modifiedAt: string };
+  'files.compress': { path: string };
+  'files.extract': { path: string; count: number };
+  'files.openOutside': { ok: true };
   'trash.list': { items: TrashItem[] };
   'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
   'trash.empty': { removed: number };
@@ -2480,6 +2540,10 @@ export interface MethodResults {
   'local.install': LocalModelsView;
   'local.start': LocalModelsView;
   'local.stop': LocalModelsView;
+  'local.pulls': LocalPullsView;
+  'local.pull': LocalPullsView;
+  'local.pullStop': LocalPullsView;
+  'local.remove': LocalPullsView;
   /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };

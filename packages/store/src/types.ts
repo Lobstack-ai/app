@@ -7,7 +7,7 @@
  * without adding concurrency.
  */
 
-import type { ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
+import type { AccessLevel, ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { ArgCheck, RouteInfo } from '@harness/core';
 import type {
@@ -809,8 +809,16 @@ export interface SyncMetaRepo {
 
 /** "Allow this folder for <agent>": the folders each agent reads without asking (repos/folderGrants.ts). */
 export interface FolderGrantRepo {
-  /** One agent's, or everybody's, newest first. */
-  list(botId?: Id): FolderGrant[];
+  /** One agent's, or everybody's, newest first. `blocks`: with the files it still asks about inside a folder it may read. */
+  list(botId?: Id, blocks?: boolean): FolderGrant[];
+  /** What the person chose in Files, for a file or a folder and everything in it. The agent's rows as they are after. */
+  set(botId: Id, path: string, level: AccessLevel): FolderGrant[];
+  /** A file, or a folder with what is in it, has another path now: what was said about it goes with it. The agents it was about. */
+  moved(from: string, to: string): Id[];
+  /** Deleted for good: nothing is said about that path any more. */
+  forget(path: string): Id[];
+  /** What the nearest yes or no over a path says. */
+  level(botId: Id, path: string): AccessLevel;
   /** Kept once: allowing the same folder again changes nothing. */
   allow(botId: Id, path: string): FolderGrant;
   /** Take one back. Undefined when it is not there. */

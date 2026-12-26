@@ -138,6 +138,7 @@ import { buildFileTools } from './fileTools.js';
 import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
 import { buildOwnAppTools, type OwnApps } from './ownAppTools.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
+import type { FileVersions } from './fileVersions.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { toolsBack, toolsBackNote } from './toolsBack.js';
@@ -696,6 +697,8 @@ export class Orchestrator {
        * The agent's own working folder inside it is still its own.
        */
       protectedDirs?: string[];
+      /** What a file on the computer said before an agent saved over it. Without it, agents can't save there. */
+      fileVersions?: FileVersions;
       /** The person's home folder, for read_local_file's "Documents/…". Tests give their own; else the real one. */
       home?: string;
       /**
@@ -2831,7 +2834,7 @@ export class Orchestrator {
     });
     this.attachedFolders.set(`${bot.id}\u0000${thread.id}`, own);
     if (may.files !== 'none') localTools.push(
-      ...buildLocalFileTools({ botName: bot.name, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], attached: () => own }),
+      ...buildLocalFileTools({ botName: bot.name, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], attached: () => own, ...(this.opts.fileVersions ? { saving: { botId: bot.id, versions: this.opts.fileVersions } } : {}) }),
     );
     /*
      * One-click fixes for what this run lacks (setupTools.ts). Never with
@@ -3843,6 +3846,7 @@ export class Orchestrator {
       protectedRoots: this.opts.protectedDirs ?? [],
       attached: this.attachedFolders.get(`${botId}\u0000${threadId}`) ?? [],
       allowedFor: (path) => this.store.folderGrants.covers(botId, path),
+      maySave: (path) => this.store.folderGrants.level(botId, path) === 'save',
     });
   }
 

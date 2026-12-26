@@ -3,7 +3,7 @@ import { undoFixture } from './fixtures/undo.js';
 import { demoModels } from './fixtures/models.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
-import { demoFiles } from './fixtures/computerFiles.js';
+import { demoFiles, setDemoAccess } from './fixtures/computerFiles.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoSettings } from './fixtures/settings.js';
 import { demoMail } from './fixtures/ownMail.js';
@@ -77,6 +77,7 @@ import type {
 } from '@harness/core';
 import {
   irreversibleFor,
+  type AccessLevel,
   folderToAllow,
   botTemplate,
   templateAvatar,
@@ -4268,7 +4269,12 @@ export class FixtureTransport implements Transport {
           return { live: mine.filter(live), history: mine.filter((g) => !live(g)) };
         }
         case 'folders.list':
-          return fixtureFolderGrants.filter((g) => !p['botId'] || g.botId === p['botId']);
+          return fixtureFolderGrants.filter((g) => (!p['botId'] || g.botId === p['botId']) && (p['blocks'] || g.level !== 'none'));
+        case 'folders.set': {
+          const got = setDemoAccess(String(p['botId']), String(p['path']), p['level'] as AccessLevel);
+          this.#emit('folders.updated', { botId: String(p['botId']) });
+          return got;
+        }
         case 'folders.revoke': {
           const i = fixtureFolderGrants.findIndex((g) => g.id === p['id']);
           const [g] = fixtureFolderGrants.splice(i, 1);
@@ -4428,6 +4434,18 @@ export class FixtureTransport implements Transport {
         case 'files.newFolder':
         case 'files.rename':
         case 'files.move':
+        case 'files.read':
+        case 'files.stat':
+        case 'files.find':
+        case 'files.recent':
+        case 'files.add':
+        case 'files.copy':
+        case 'files.save':
+        case 'files.versions':
+        case 'files.restoreVersion':
+        case 'files.compress':
+        case 'files.extract':
+        case 'files.openOutside':
         case 'files.trash':
         case 'trash.list':
         case 'trash.restore':
@@ -4469,6 +4487,11 @@ export class FixtureTransport implements Transport {
         case 'money.unapprove':
         case 'store.services':
         case 'astac.check':
+        case 'local.detect':
+        case 'local.pull':
+        case 'local.pullStop':
+        case 'local.remove':
+        case 'local.pulls':
         case 'money.spending':
         case 'money.limit':
         case 'money.plan':

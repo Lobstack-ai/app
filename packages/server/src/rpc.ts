@@ -170,6 +170,7 @@ import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
+import { fileWorkHandlers } from './rpcFileWork.js';
 import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
@@ -239,6 +240,8 @@ import type { PhoneRelay, TelegramApprovals } from './relay/index.js';
 import { SharedHttpError, SharedOffline } from './sync/client.js';
 import { SharingError, type SharedSync } from './sync/engine.js';
 import type { LocalModels } from './llama/index.js';
+import type { LocalPullsView } from '@harness/core';
+import { isLibraryModel } from './llama/pulls.js';
 
 /**
  * Method dispatch.
@@ -474,6 +477,16 @@ function billToOrRefuse(raw: unknown): string | null {
 
 function callerName(deps: RpcDeps): string | null {
   return deps.caller?.name ?? null;
+}
+
+const libraryModel = (name: unknown): string => {
+  if (!isLibraryModel(name)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That isn’t a model from the library.');
+  return name;
+};
+async function pullsView(deps: RpcDeps, ask: readonly unknown[]): Promise<LocalPullsView> {
+  const pulls = localModelsOf(deps).pulls;
+  const names = ask.filter(isLibraryModel).slice(0, 40);
+  return { pulls: pulls.list(), sizes: Object.fromEntries(await Promise.all(names.map(async (n) => [n, await pulls.size(n)] as const))) };
 }
 
 function requireAdmin(deps: RpcDeps, message = 'Only an admin can add or remove people.'): void {
@@ -756,6 +769,7 @@ export const handlers: HandlerMap = {
   ...terminalHandlers,
   /* The person's own files, owner only. See rpcFiles.ts. */
   ...filesHandlers,
+  ...fileWorkHandlers,
   /* Wi-Fi, sound, power and the lock screen, owner only. See rpcComputer.ts. */
   ...computerHandlers,
   /* The person's own wallet, owner only. See rpcMoney.ts. */
@@ -3069,6 +3083,22 @@ export const handlers: HandlerMap = {
   'local.stop': async (_p, deps) => {
     requireAdmin(deps, 'Only an admin can stop the local model.');
     return localModelsOf(deps).turnOff();
+  },
+  'local.pulls': async (p, deps) => pullsView(deps, Array.isArray(p.sizes) ? p.sizes : []),
+  'local.pull': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can get a model for this computer.');
+    localModelsOf(deps).pulls.start(libraryModel(p.model));
+    return pullsView(deps, []);
+  },
+  'local.pullStop': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can stop getting a model.');
+    localModelsOf(deps).pulls.stop(libraryModel(p.model));
+    return pullsView(deps, []);
+  },
+  'local.remove': async (p, deps) => {
+    requireAdmin(deps, 'Only an admin can take a model off this computer.');
+    await localModelsOf(deps).pulls.remove(libraryModel(p.model)).catch(badRequest);
+    return pullsView(deps, []);
   },
 
   'provider.set': async (p, deps) => {

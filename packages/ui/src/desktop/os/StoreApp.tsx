@@ -1,396 +1,284 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { BOT_TEMPLATES, CATALOG_GROUPS, templateAvatar, type BotTemplate, type Id, type SkillUpdate, type StoreListing } from '@harness/core';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CATALOG_GROUPS, type Id } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
-import { appGroup, appItems, isAdded, searchItems, skillItems, type AppsFilter, type AppsItem } from '../../lib/appsCatalog.js';
-import { BotSigil } from '../../components/Sigil.js';
-import { ConnectorTile } from '../../components/ConnectorIcon.js';
-import { PageView, Sheet, SkillAddedBar, useAppsLists } from '../../views/apps/AppsWindow.js';
-import type { Glyph } from '../glyphs.js';
+import { goApp } from '../goApp.js';
+import { startPlan } from '../models.js';
 import { G, p } from '../p.js';
-import { Body, Btn, Cap, Link, Nav, Nothing, Older, Side } from '../parts.js';
-import { RateIt, Rated, useRatings } from './store/Ratings.js';
+import { Body, Btn, Nav, Side } from '../parts.js';
+import { setWall, useWall } from '../wall.js';
+import { openNewAgent } from './agents/newAgentAt.js';
+import { useHere } from './store/here.js';
+import { ItemPage } from './store/ItemPage.js';
+import { CODERS, find, fits, hasModel, MAIN, MORE, SHELVES, type Listing, type Page, type Shelf } from './store/listings.js';
+import type { Act } from './store/parts.js';
+import { useRatings } from './store/Ratings.js';
+import { AddPack, ApproveService, ConnectApp, GetModel, RemoveIt, ReportIt } from './store/Sheets.js';
+import { Discover, Found, Hardware, Installed, Knowledge, Looks, Models, OwnPage, Packages, Publish, Services, ShelfPage, TelegramPage, WindowsApps } from './store/Shelves.js';
 import { Updates } from './store/Updates.js';
 
-/** Store: everything new comes from here. */
+/** Store: everything new comes from here, and everything you have is kept here. */
 
 const SPARK = 'M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6z';
-const PERSON = 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21a8 8 0 0 1 16 0';
-
-type Shelf = 'discover' | 'agents' | 'apps' | 'skills' | 'installed' | 'updates';
 const REFRESH = 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5';
 
-/** What lobstack.ai calls it. */
-export const listingOf = (x: Pick<AppsItem, 'type' | 'key'>): StoreListing => `${x.type}:${x.key}`;
-
-const chipOf = (filter: AppsFilter): string => (filter.startsWith('group:') ? filter.slice(6) : 'all');
+/** Where the Store is: a shelf and its chip, one listing, or something typed. */
+interface At {
+  page: Page | 'own' | 'telegram';
+  sub: string;
+  id: string | null;
+  connectorId: string | null;
+  q: string;
+}
+const START: At = { page: 'discover', sub: 'All', id: null, connectorId: null, q: '' };
+type SheetOf = { k: 'get' | 'remove' | 'report'; id: string };
 
 export function StoreApp({ front }: { front: boolean; page: ReactNode }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const store = actions.store;
-  const open = state.apps ?? { filter: 'all' as const };
-  const library = useAppsLists(true);
-  const [shelf, setShelf] = useState<Shelf>(open.filter === 'skills' ? 'skills' : 'discover');
-  const [query, setQuery] = useState(open.query ?? '');
-  const [chip, setChip] = useState(chipOf(open.filter));
-  const [trail, setTrail] = useState<Shelf[]>([]);
-  const [justAdded, setJustAdded] = useState<{ skillId: Id; name: string } | null>(null);
-  const apps = useMemo(() => appItems(state.catalog, state.connectors).sort((a, b) => Number(a.soon) - Number(b.soon)), [state.catalog, state.connectors]);
-  const skills = useMemo(() => skillItems(library ?? [], state.skills), [library, state.skills]);
-  const installed = useMemo<AppsItem[]>(() => [...apps.filter(isAdded), ...skills.filter(isAdded)], [apps, skills]);
-  const [updates, setUpdates] = useState<SkillUpdate[]>([]);
-  const readUpdates = useCallback(
-    () => actions.transport.request('skill.updates', {}).then((r) => setUpdates(r.updates), () => undefined),
-    [actions],
-  );
-  useEffect(() => void readUpdates(), [readUpdates, state.skills]);
+  const wall = useWall();
+  const here = useHere();
   useRatings();
-  const q = query.trim();
-
-  const go = (to: Shelf): void => {
-    if (open.page) store.setAppsPage(null);
-    if (to !== shelf) setTrail((t) => [...t, shelf]);
-    setQuery('');
-    setChip('all');
-    setShelf(to);
+  const [at, setAt] = useState<At>(START);
+  const [trail, setTrail] = useState<At[]>([]);
+  const [more, setMore] = useState(false);
+  const [sheet, setSheet] = useState<SheetOf | null>(null);
+  const go = (to: Partial<At>): void => {
+    const next = { ...START, ...to };
+    if (JSON.stringify(next) === JSON.stringify(at)) return;
+    // Typing is one place, not one for each letter.
+    setTrail((t) => (at.q && next.q ? t : [...t, at].slice(-40)));
+    setAt(next);
+    if (MORE.includes(next.page as Shelf)) setMore(true);
   };
   const back = (): void => {
-    if (open.page) store.setAppsPage(null);
-    else if (q) setQuery('');
-    else {
-      setShelf(trail.at(-1) ?? 'discover');
-      setTrail((t) => t.slice(0, -1));
-    }
+    setAt(trail.at(-1) ?? START);
+    setTrail((t) => t.slice(0, -1));
   };
-  const row = (id: Shelf, name: string, icon: { i?: Glyph; d?: string }, end?: ReactNode): JSX.Element => (
-    <Nav {...icon} on={shelf === id && !open.page && !q} end={end} onClick={() => go(id)}>
+  const open = (id: string): void => go(id.startsWith('page:') ? { page: id.slice(5) as Page } : { page: here.all.find((l) => l.id === id)?.shelf ?? at.page, id });
+
+  /* Asked for from somewhere else: an agent's page, a conversation's setup card, Settings. */
+  const asked = state.apps;
+  const heard = useRef<unknown>(null);
+  useEffect(() => {
+    if (!asked || heard.current === asked) return;
+    heard.current = asked;
+    const { page, sheet: over, filter, query, shelf, item } = asked;
+    const kindId = (kind: string): string => here.all.find((l) => l.app && l.app.key === kind)?.id ?? `app:${kind}`;
+    if (page?.kind === 'app') {
+      const c = store.getSnapshot().connectors.find((x) => x.id === page.connectorId);
+      const l = here.all.find((x) => x.app?.connectorId === page.connectorId) ?? here.all.find((x) => x.app?.key === c?.kind);
+      if (l) go({ page: 'apps', id: l.id, connectorId: page.connectorId });
+      else heard.current = null;
+    } else if (page?.kind === 'skill') {
+      const l = here.all.find((x) => x.skill?.skillId === page.skillId);
+      if (l) go({ page: 'skills', id: l.id });
+      else heard.current = null;
+    } else if (page?.kind === 'connected') go({ page: 'installed' });
+    else if (page?.kind === 'paste') go({ page: 'own' });
+    else if (page?.kind === 'telegram') go({ page: 'telegram' });
+    else if (item) go({ page: (shelf as Page) ?? 'apps', id: item });
+    else if (shelf) go({ page: shelf as Page });
+    else if (query) go({ q: query });
+    else if (filter === 'skills') go({ page: 'skills' });
+    else if (filter.startsWith('group:')) go({ page: 'apps', sub: CATALOG_GROUPS.find((g) => g.id === filter.slice(6))?.label ?? 'All' });
+    if (over) {
+      const id = over.kind === 'add' ? kindId(over.connectorKind) : `skill:${over.slug}`;
+      if (over.kind === 'add') setSheet({ k: 'get', id });
+      else go({ page: 'skills', id });
+    }
+    // Once for each time it is asked; `here.all` is read again only until what was asked for is in it.
+  }, [asked, here.all]);
+
+  /* An app or a playbook that went away takes its page with it. */
+  const l = at.id ? here.all.find((x) => x.id === at.id) : undefined;
+  const ready = state.catalog.length > 0 && here.library !== null;
+
+  const getSkill = async (x: Listing): Promise<void> => {
+    const got = await actions.addSkillFromLibrary(x.skill!.key);
+    if (got) store.toast('info', `${got.title} is here. Pick who follows it`, { label: 'Pick', run: () => open(x.id) });
+  };
+  const act = (x: Listing): Act => {
+    const see = (label = 'Open'): Act => ({ label, run: () => open(x.id) });
+    if (x.app) return x.have ? (x.bad ? see('Fix It') : at.id === x.id ? { label: 'Connected', done: true } : see()) : x.cannot ? { label: 'Soon', title: x.cannot, ...(at.id === x.id ? {} : { run: () => open(x.id) }) } : { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
+    if (x.skill) return x.have ? (x.update ? { label: 'Update', run: () => go({ page: 'updates' }) } : at.id === x.id ? { label: 'Installed', done: true } : see()) : { label: 'Get', run: () => void getSkill(x) };
+    if (x.template) {
+      const bot = x.have ? state.bots.find((b) => !b.archived && (b.role.trim().toLowerCase() === x.template!.role.trim().toLowerCase() || b.name.trim().toLowerCase() === x.template!.name.trim().toLowerCase())) : undefined;
+      return bot && at.id !== x.id ? { label: 'Open', run: () => actions.setView({ kind: 'agent', botId: bot.id }) } : { label: 'Get', run: () => openNewAgent({ template: x.template!.id }) };
+    }
+    if (x.team) return { label: 'Get', run: () => actions.setView({ kind: 'new_channel' }) };
+    if (x.id.startsWith('coder:'))
+      return x.have
+        ? { label: 'Open', run: () => goApp('code') }
+        : {
+            label: 'Log In',
+            run: () => {
+              startPlan(CODERS.find((c) => `coder:${c.id}` === x.id)!.plan);
+              store.openSettings('runtime');
+            },
+          };
+    if (x.service) return x.have ? { label: 'Approved', done: true } : x.cannot ? { label: 'Can’t Pay It', title: x.cannot } : { label: 'Add', run: () => setSheet({ k: 'get', id: x.id }) };
+    if (x.model) {
+      const { tag } = x.model;
+      const pull = here.pulls.find((q) => q.model === tag);
+      if (pull?.state === 'getting') return { label: pull.total > 0 ? `${Math.floor((pull.received / pull.total) * 100)}%` : 'Starting', progress: pull.total > 0 ? pull.received / pull.total : null };
+      if (hasModel(here.detect, tag)) return { label: 'Installed', done: true };
+      const room = fits(here.sizes[tag], here.detect);
+      return room && !room.ok ? { label: 'Won’t Fit', title: `Needs about ${room.needGb} GB of memory. This computer has ${room.haveGb} GB` } : { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
+    }
+    if (x.pack) return { label: 'Get', run: () => setSheet({ k: 'get', id: x.id }) };
+    if (x.wall) return wall === x.wall ? { label: 'On Your Desktop', done: true } : { label: 'Use It', run: () => setWall(x.wall as Parameters<typeof setWall>[0]) };
+    return see();
+  };
+
+  const installed = useMemo(() => here.all.filter((x) => (x.app || x.skill || x.model || x.service) && x.have), [here.all]);
+  const shelf = (s: Shelf): Listing[] => here.all.filter((x) => x.shelf === s);
+  const shared = { act, onOpen: open, here };
+  const body = ((): JSX.Element => {
+    if (at.q.trim()) return <Found q={at.q.trim()} found={find(here.all, at.q)} {...shared} />;
+    if (at.id) {
+      if (!l)
+        return ready ? (
+          <div className={p('st-ph')}>
+            <div className={p('h1')}>It isn’t in the Store</div>
+            <p className={p('muted')}>It may have been taken off, or it was removed from this computer</p>
+          </div>
+        ) : (
+          <p className={p('muted')}>Reading the Store…</p>
+        );
+      const like = here.all.filter((x) => x.id !== l.id && x.shelf === l.shelf && !x.cannot && (l.shelf === 'agents' || x.sub === l.sub)).slice(0, 4);
+      return (
+        <ItemPage
+          key={l.id}
+          l={l}
+          connectorId={at.connectorId}
+          here={here}
+          act={act(l)}
+          like={like}
+          actOf={act}
+          onOpen={open}
+          onConnector={(connectorId) => setAt({ ...at, connectorId })}
+          onAnother={() => setSheet({ k: 'get', id: l.id })}
+          onRemove={l.app || l.skill || l.model || l.service ? () => setSheet({ k: 'remove', id: l.id }) : null}
+          onReport={() => setSheet({ k: 'report', id: l.id })}
+          onMaker={() => go({ q: l.maker && l.shelf !== 'apps' ? l.maker : 'Lobstack' })}
+        />
+      );
+    }
+    const sub = { sub: at.sub, onSub: (s: string): void => setAt({ ...at, sub: s }) };
+    switch (at.page) {
+      case 'agents':
+        return <ShelfPage s="agents" all={shelf('agents')} {...sub} {...shared} />;
+      case 'apps':
+        return ready ? <ShelfPage s="apps" all={shelf('apps')} {...sub} {...shared} onTelegram={() => go({ page: 'telegram' })} /> : <p className={p('muted')}>Reading the Store…</p>;
+      case 'services':
+        return <Services all={shelf('services')} {...sub} {...shared} />;
+      case 'models':
+        return <Models all={shelf('models')} {...sub} {...shared} />;
+      case 'lob':
+        return <Packages all={shelf('lob')} {...sub} {...shared} />;
+      case 'windows':
+        return <WindowsApps onOpen={(kind) => open(`app:${kind}`)} has={(kind) => here.all.some((x) => x.id === `app:${kind}`)} />;
+      case 'skills':
+        return <Knowledge all={shelf('skills')} {...sub} {...shared} onOwn={() => go({ page: 'own' })} />;
+      case 'looks':
+        return <Looks all={shelf('looks')} {...shared} />;
+      case 'drivers':
+        return <Hardware detect={here.detect} />;
+      case 'installed':
+        return <Installed all={installed} {...shared} onRemove={(id) => setSheet({ k: 'remove', id })} />;
+      case 'updates':
+        return <Updates updates={here.updates} onDone={here.readUpdates} onOpen={(skillId) => open(here.all.find((x) => x.skill?.skillId === skillId)?.id ?? '')} />;
+      case 'publish':
+        return <Publish />;
+      case 'own':
+        return <OwnPage onMade={(skillId: Id) => store.set({ apps: { filter: 'all', page: { kind: 'skill', skillId } } })} />;
+      case 'telegram':
+        return <TelegramPage onApp={() => open('app:telegram')} has={here.all.some((x) => x.id === 'app:telegram')} />;
+      default:
+        return ready ? <Discover {...shared} go={(page, id) => go({ page, ...(id ? { id } : {}) })} /> : <p className={p('muted')}>Reading the Store…</p>;
+    }
+  })();
+
+  const row = (id: Page, name: string, d: string, end?: ReactNode): JSX.Element => (
+    <Nav key={id} d={d} on={at.page === id && !at.q} end={end} onClick={() => go({ page: id })}>
       <span className={p('grow')}>{name}</span>
     </Nav>
   );
-
-  const shown = (list: AppsItem[]): AppsItem[] => list.filter((x) => chip === 'all' || (x.type === 'app' && appGroup(x) === chip));
-  const grid = (list: AppsItem[]): JSX.Element => (
-    <div className={p('st-grid')}>
-      {list.map((x) => (
-        <Card key={`${x.type}:${x.key}`} item={x} onAdded={setJustAdded} />
-      ))}
-    </div>
-  );
-  const templates = (list: readonly BotTemplate[]): JSX.Element => (
-    <div className={p('st-grid')}>
-      {list.map((t) => (
-        <div key={t.id} className={p('st-card')}>
-          <BotSigil id={t.id} name={t.name} size={48} avatar={templateAvatar(t.id) ?? undefined} />
-          <span className={p('st-cb')}>
-            <b className={p('clip')}>{t.name}</b>
-            <small className={p('muted clip')}>{t.blurb}</small>
-            <small className={p('st-meta clip')}>
-              <Rated listing={`agent:${t.id}`} />
-              <span className={p('muted clip')}>Agent · Made by Lobstack</span>
-            </small>
-          </span>
-          <Btn kind="subtle" className="st-get" onClick={() => actions.setView({ kind: 'first_bot', browse: true })}>
-            Get
-          </Btn>
-        </div>
-      ))}
-    </div>
-  );
-  const head = (title: string, line: string): JSX.Element => (
-    <div className={p('st-ph')}>
-      <div className={p('h1')}>{title}</div>
-      <p className={p('muted')}>{line}</p>
-    </div>
-  );
-  const chips = (
-    <div className={p('st-chips')}>
-      {[{ id: 'all', label: 'All' }, ...CATALOG_GROUPS.filter((g) => apps.some((a) => appGroup(a) === g.id))].map((g) => (
-        <button key={g.id} type="button" className={p('st-chip', chip === g.id && 'on')} aria-pressed={chip === g.id} onClick={() => setChip(g.id)}>
-          {g.label}
-        </button>
-      ))}
-    </div>
-  );
-  const ledger = BOT_TEMPLATES.find((t) => t.id === 'ledger')!;
-
-  /* The installed thing whose page is open: only what you have can be rated. A skill you wrote is yours, not a listing. */
-  const page = open.page;
-  const onPage = installed.find((x) => (x.type === 'app' ? page?.kind === 'app' && x.connectorId === page.connectorId : page?.kind === 'skill' && x.skillId === page.skillId && x.category !== 'yours'));
-
-  const body = ((): JSX.Element => {
-    if (open.page) {
-      return (
-        <>
-          <Older className="ax os-axpage">
-            <PageView page={open.page} />
-          </Older>
-          {onPage ? <RateIt listing={listingOf(onPage)} name={onPage.name} /> : null}
-        </>
-      );
-    }
-    if (q) {
-      const found = [...searchItems(apps, q), ...searchItems(skills, q)];
-      const jobs = BOT_TEMPLATES.filter((t) => `${t.name} ${t.role} ${t.blurb}`.toLowerCase().includes(q.toLowerCase()));
-      return (
-        <>
-          {head(`“${q}”`, found.length + jobs.length === 1 ? '1 thing' : `${found.length + jobs.length} things`)}
-          {found.length + jobs.length === 0 ? <Nothing i="search" title="Nothing Like That Yet">Try fewer words</Nothing> : null}
-          {jobs.length > 0 ? templates(jobs) : null}
-          {found.length > 0 ? grid(found.slice(0, 60)) : null}
-        </>
-      );
-    }
-    if (shelf === 'apps') {
-      return (
-        <>
-          {head('Apps', 'For your agents. You choose which agent uses which app')}
-          {chips}
-          {grid(shown(apps))}
-        </>
-      );
-    }
-    if (shelf === 'skills') {
-      return (
-        <>
-          {head('Skills', 'Ways of working an agent can follow')}
-          {grid(skills)}
-        </>
-      );
-    }
-    if (shelf === 'agents') {
-      return (
-        <>
-          {head('Agents', 'Each is a first draft. You name it, and see what it asks before it starts')}
-          {templates(BOT_TEMPLATES)}
-        </>
-      );
-    }
-    if (shelf === 'updates') return <Updates updates={updates} onDone={readUpdates} />;
-    if (shelf === 'installed') {
-      return (
-        <>
-          {head('Installed', installed.length === 1 ? '1 thing on this computer' : `${installed.length} things on this computer`)}
-          {installed.length === 0 ? (
-            <Nothing i="check" title="Nothing Installed Yet">
-              What you get here shows on this page
-            </Nothing>
-          ) : (
-            <div className={p('st-list')}>
-              {installed.map((x) => (
-                <div key={`${x.type}:${x.key}`} className={p('st-li')}>
-                  <Tile item={x} size={36} />
-                  <span className={p('two grow')}>
-                    <b>{x.name}</b>
-                    <small className={p('muted')}>{x.type === 'app' ? 'App' : x.category === 'yours' ? 'Skill · Yours' : 'Skill'}</small>
-                  </span>
-                  <Btn kind="subtle" className="st-get" onClick={() => openItem(store, x)}>
-                    Open
-                  </Btn>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      );
-    }
-    const popular = apps.filter((a) => !a.soon && !isAdded(a));
-    return (
-      <>
-        <div className={p('st-hero')}>
-          <div className={p('st-hero-t')}>
-            <small>Agent · Made by Lobstack</small>
-            <div className={p('st-hero-h')}>Your books, kept while you work</div>
-            <p>{ledger.blurb}</p>
-            <div className={p('row g8')}>
-              <Btn kind="white" onClick={() => actions.setView({ kind: 'first_bot', browse: true })}>
-                See What It Does
-              </Btn>
-            </div>
-          </div>
-          <div className={p('st-hero-card')}>
-            <div className={p('row g8')}>
-              <BotSigil id="ledger" name="Ledger" size={28} avatar={templateAvatar('ledger') ?? undefined} />
-              <b>Ledger</b>
-              <small className={p('muted')}>asks you</small>
-            </div>
-            <div className={p('st-hc-q')}>Example: Pay $240.00 for an invoice?</div>
-            <div className={p('row g8')} aria-hidden="true">
-              <span className={p('btn gold sm')}>Approve</span>
-              <span className={p('btn subtle sm')}>Decline</span>
-            </div>
-          </div>
-        </div>
-        <section className={p('st-sec')}>
-          <div className={p('st-sh')}>
-            <b>Worth a Look</b>
-          </div>
-          <div className={p('st-stories')}>
-            {(
-              [
-                ['Why agents here ask first', 'Paying, sending and deleting always wait for your yes', () => store.openSettings('permissions'), ['leaf', 'sphere', 'star']],
-                ['Good answers, no internet', 'Models that run on this computer for free', () => store.openSettings('runtime'), ['cube', 'bolt', 'cone']],
-                ['Agents for the jobs you repeat', 'Start from a first draft and make it yours', () => go('agents'), ['ring', 'moon', 'diamond']],
-              ] as const
-            ).map(([title, line, run, marks], i) => (
-              <button key={title} type="button" className={p(`st-story st-story-${i}`)} style={{ backgroundImage: `url("/desktop/drift-${i === 1 ? 'light' : 'dark'}.webp")` }} onClick={run}>
-                <span className={p('st-sty')}>
-                  <small>{i === 2 ? 'Agents' : 'Settings'}</small>
-                  <b>{title}</b>
-                  <span>{line}</span>
-                </span>
-                <span className={p('st-stm')}>
-                  {marks.map((m) => (
-                    <BotSigil key={m} id={m} name={m} size={36} avatar={`stock:${m}`} />
-                  ))}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-        <section className={p('st-sec')}>
-          <div className={p('st-sh')}>
-            <b>Apps You May Already Use</b>
-            <Link onClick={() => go('apps')}>See All</Link>
-          </div>
-          {grid(popular.slice(0, 9))}
-        </section>
-        <section className={p('st-sec')}>
-          <div className={p('st-sh')}>
-            <b>Agents to Start From</b>
-            <Link onClick={() => go('agents')}>See All</Link>
-          </div>
-          {templates(BOT_TEMPLATES.slice(0, 6))}
-        </section>
-        {skills.some((x) => !isAdded(x)) ? (
-          <section className={p('st-sec')}>
-            <div className={p('st-sh')}>
-              <b>Skills</b>
-              <Link onClick={() => go('skills')}>See All</Link>
-            </div>
-            {grid(skills.filter((x) => !isAdded(x)).slice(0, 6))}
-          </section>
-        ) : null}
-      </>
-    );
-  })();
+  const about = sheet ? here.all.find((x) => x.id === sheet.id) : undefined;
+  const close = (): void => {
+    setSheet(null);
+    if (state.apps?.sheet) store.setAppsSheet(null);
+  };
 
   return (
     <div className={p('wfull row stwrap')}>
       <Side label="Store" className="st-side">
-        {row('discover', 'Discover', { d: SPARK })}
-        {row('agents', 'Agents', { d: PERSON })}
-        {row('apps', 'Apps', { i: 'apps' })}
-        {row('skills', 'Skills', { i: 'book' })}
-        <Cap>Yours</Cap>
-        {row(
-          'installed',
-          'Installed',
-          { i: 'check' },
-          installed.length > 0 ? <small className={p('muted num')}>{installed.length}</small> : null,
-        )}
-        {row('updates', 'Updates', { d: REFRESH }, updates.length > 0 ? <span className={p('st-badge num')}>{updates.length}</span> : null)}
-        <Nav
-          i="plus"
-          on={open.page?.kind === 'paste'}
-          onClick={() => store.setAppsPage({ kind: 'paste' })}
-        >
-          <span className={p('grow')}>Add Your Own Skill</span>
-        </Nav>
+        {row('discover', 'Discover', SPARK)}
+        {MAIN.map((s) => row(s, SHELVES[s].name, SHELVES[s].icon))}
+        <button type="button" className={p('nav st-moreb')} aria-expanded={more} onClick={() => setMore(!more)}>
+          <G i="chevd2" s={16} />
+          <span className={p('grow')}>{more ? 'Less' : 'More'}</span>
+        </button>
+        {more ? MORE.map((s) => row(s, SHELVES[s].name, SHELVES[s].icon)) : null}
+        <div className={p('lsec')}>Yours</div>
+        {row('installed', 'Installed', 'M5 12l5 5L20 7', installed.length > 0 ? <small className={p('muted num')}>{installed.length}</small> : null)}
+        {row('updates', 'Updates', REFRESH, here.updates.length > 0 ? <span className={p('st-badge num')}>{here.updates.length}</span> : null)}
+        <div className={p('grow')} />
+        {row('publish', 'Publish on the Store', SHELVES.lob.icon)}
       </Side>
       <div className={p('st-main')}>
         <header className={p('mh st-mh')}>
-          <Btn kind="ghost icon" aria-label="Back" disabled={!open.page && !q && trail.length === 0} onClick={back}>
+          <Btn kind="ghost icon" aria-label="Back" disabled={trail.length === 0} onClick={back}>
             <G i="chev_l" s={16} />
           </Btn>
           <label className={p('st-q')}>
             <G i="search" s={16} />
             <input
               id="st-q"
-              value={query}
-              placeholder="Search apps, agents, skills"
+              value={at.q}
+              placeholder="Search apps, agents, models"
+              aria-label="Search the Store"
               autoComplete="off"
-              onChange={(e) => {
-                if (open.page) store.setAppsPage(null);
-                setQuery(e.target.value);
+              spellCheck={false}
+              onChange={(e) => (e.target.value ? go({ page: at.page, q: e.target.value }) : back())}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape' || !at.q) return;
+                e.stopPropagation();
+                back();
               }}
             />
           </label>
           <span className={p('grow')} />
           <small className={p('muted st-hint clip')}>You choose which agent gets what</small>
         </header>
-        <Body front={front} className="scroll st-body">
-          {state.catalog.length === 0 && shelf !== 'agents' && !open.page ? <p className={p('muted')}>Reading the Store…</p> : body}
-          {justAdded ? (
-            <Older className="ax">
-              <SkillAddedBar skillId={justAdded.skillId} name={justAdded.name} onClose={() => setJustAdded(null)} />
-            </Older>
-          ) : null}
+        <Body key={at.id ?? at.page} front={front} className="scroll st-body">
+          {body}
         </Body>
+        {sheet && about ? (
+          sheet.k === 'remove' ? (
+            <RemoveIt l={about} connectorId={at.id === about.id ? at.connectorId : null} here={here} onClose={close} />
+          ) : sheet.k === 'report' ? (
+            <ReportIt l={about} onClose={close} />
+          ) : about.app ? (
+            <ConnectApp
+              key={about.id}
+              l={about}
+              onClose={close}
+              onDone={(connectorId) => {
+                close();
+                go({ page: 'apps', id: about.id, connectorId });
+              }}
+            />
+          ) : about.service ? (
+            <ApproveService l={about} here={here} onClose={close} />
+          ) : about.model ? (
+            <GetModel l={about} here={here} onClose={close} />
+          ) : about.pack ? (
+            <AddPack l={about} onClose={close} />
+          ) : null
+        ) : null}
       </div>
-      {open.sheet ? (
-        <Older className="ax os-sheet">
-          <Sheet sheet={open.sheet} skills={skills} onSkillAdded={setJustAdded} />
-        </Older>
-      ) : null}
     </div>
   );
 }
-
-type StoreOf = ReturnType<typeof useActions>['store'];
-function openItem(store: StoreOf, x: AppsItem): void {
-  if (x.type === 'app') {
-    if (x.connectorId) store.setAppsPage({ kind: 'app', connectorId: x.connectorId });
-    else store.setAppsSheet({ kind: 'add', connectorKind: x.key });
-  } else if (x.skillId) store.setAppsPage({ kind: 'skill', skillId: x.skillId });
-  else store.setAppsSheet({ kind: 'skill', slug: x.key });
-}
-
-function Tile({ item, size }: { item: AppsItem; size: number }): JSX.Element {
-  if (item.type === 'app') return <ConnectorTile kind={item.key} size={size} />;
-  return (
-    <span className={p('st-tile')} style={{ width: size, height: size, borderRadius: size / 4, background: '#2B3040' }} aria-hidden="true">
-      <G i="book" s={Math.round(size / 2)} />
-    </span>
-  );
-}
-
-function Card({ item, onAdded }: { item: AppsItem; onAdded: (s: { skillId: Id; name: string }) => void }): JSX.Element {
-  const actions = useActions();
-  const [busy, setBusy] = useState(false);
-  const added = isAdded(item);
-  const soon = item.type === 'app' && item.soon;
-  const line = item.type === 'app' ? item.entry.blurb : item.description;
-  const kind = item.type === 'app' ? (CATALOG_GROUPS.find((g) => g.id === appGroup(item))?.label ?? 'App') : 'Skill';
-  return (
-    <div className={p('st-card')} onClick={(e) => !(e.target as Element).closest('button') && openItem(actions.store, item)}>
-      <Tile item={item} size={48} />
-      <span className={p('st-cb')}>
-        <b className={p('clip')}>{item.name}</b>
-        <small className={p('muted clip')} title={line}>
-          {line}
-        </small>
-        <small className={p('st-meta clip')}>
-          <Rated listing={listingOf(item)} />
-          <span className={p('muted clip')}>{kind}</span>
-        </small>
-      </span>
-      <Btn
-        kind="subtle"
-        className="st-get"
-        disabled={busy}
-        aria-label={`${added ? 'Open' : soon ? 'About' : 'Get'} ${item.name}`}
-        onClick={() => {
-          if (item.type === 'app' || added) return openItem(actions.store, item);
-          setBusy(true);
-          void actions.addSkillFromLibrary(item.key).then((skill) => {
-            setBusy(false);
-            if (skill) onAdded({ skillId: skill.id, name: skill.title });
-          });
-        }}
-      >
-        {added ? 'Open' : soon ? 'Soon' : busy ? 'Getting' : 'Get'}
-      </Btn>
-    </div>
-  );
-}
-

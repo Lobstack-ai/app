@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { SkillUpdate } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
-import { AppIcon, G, p } from '../../p.js';
+import { AppIcon, p } from '../../p.js';
 import { Btn } from '../../parts.js';
+import { SHELVES } from './listings.js';
+import { Face } from './parts.js';
 
 /** Store › Updates: LobstackOS itself, and skills from the library whose words have changed. */
-export function Updates({ updates, onDone }: { updates: readonly SkillUpdate[]; onDone: () => Promise<void> }): JSX.Element {
+export function Updates({ updates, onDone, onOpen }: { updates: readonly SkillUpdate[]; onDone: () => Promise<void>; onOpen: (skillId: string) => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [busy, setBusy] = useState<string | null>(null);
@@ -26,7 +28,7 @@ export function Updates({ updates, onDone }: { updates: readonly SkillUpdate[]; 
     <>
       <div className={p('st-ph')}>
         <div className={p('h1')}>Updates</div>
-        <p className={p('muted')}>{updates.length === 0 ? 'Your skills are up to date' : 'Nothing changes until you say so. The words a skill had stay in its versions'}</p>
+        <p className={p('muted')}>{updates.length === 0 ? 'Everything here is up to date' : 'Nothing changes until you say so. The words a playbook had stay in its versions'}</p>
         {plain.length > 1 ? (
           <Btn kind="white" disabled={busy !== null} onClick={() => void update(plain)}>
             Update All {plain.length}
@@ -35,18 +37,16 @@ export function Updates({ updates, onDone }: { updates: readonly SkillUpdate[]; 
       </div>
       {updates.map((u) => (
         <div key={u.skillId} className={p('st-box st-up')}>
-          <span className={p('st-tile')} style={{ width: 44, height: 44, borderRadius: 11, background: '#2B3040' }} aria-hidden="true">
-            <G i="book" s={22} />
-          </span>
+          <Face mark={{ k: 'tile', path: SHELVES.skills.icon }} size={44} name={u.title} />
           <div className={p('grow')}>
             <b>{u.title}</b>
             <p className={p('muted')} style={{ margin: '2px 0 8px' }}>
               {u.added === 0 && u.removed === 0 ? 'A new name or description' : `${u.added === 1 ? '1 new line' : `${u.added} new lines`}, ${u.removed} taken out`}
             </p>
-            <small className={p('muted')}>{u.changedHere ? 'You or an agent changed this one. Updating replaces those words' : 'Same skill, better words'}</small>
+            <small className={p('muted')}>{u.changedHere ? 'You or an agent changed this one. Updating replaces those words' : 'Same access as before'}</small>
           </div>
           <div className={p('st-upb')}>
-            <Btn kind="ghost" onClick={() => actions.store.setAppsPage({ kind: 'skill', skillId: u.skillId })}>
+            <Btn kind="ghost" onClick={() => onOpen(u.skillId)}>
               Look
             </Btn>
             <Btn kind="white" disabled={busy !== null} onClick={() => void update([u])}>

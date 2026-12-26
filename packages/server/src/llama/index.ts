@@ -18,6 +18,7 @@ import { installedRuntime, installRuntime, type InstalledRuntime, type Progress 
 import { detectHardware, systemProbe, type Hardware, type Probe } from './hardware.js';
 import { LLAMA_RELEASE_TAG, type LlamaBackend } from './manifest.js';
 import { detectOllama, type OllamaInfo } from './ollama.js';
+import { ModelPulls } from './pulls.js';
 import { freePort, LlamaSidecar, stopOrphan, type SidecarOptions, type SidecarStatus } from './sidecar.js';
 
 export { LLAMA_RELEASE_TAG } from './manifest.js';
@@ -70,7 +71,12 @@ export class LocalModels {
   /** Told whenever the status changes, for `local.changed`. */
   onChange: ((status: LocalModelsStatus) => void) | null = null;
 
-  constructor(private readonly opts: LocalModelsOptions) {}
+  /** Models got through the person's own Ollama. */
+  readonly pulls: ModelPulls;
+
+  constructor(private readonly opts: LocalModelsOptions) {
+    this.pulls = new ModelPulls(opts.fetchImpl ?? fetch);
+  }
 
   private get root(): string {
     return join(this.opts.dataDir, 'llama');

@@ -183,7 +183,8 @@ export function GoBack({ row, onClose, onDone }: { row: BackupRow; onClose: () =
     setBusy(true);
     setSaid(null);
     try {
-      const next = await actions.transport.request('backup.back', { id: row.id, files, agents, ...(lock?.hasPin ? { pin } : {}) });
+      await actions.transport.request('backup.back', { id: row.id, files, agents, ...(lock?.hasPin ? { pin } : {}) });
+      const next = await actions.transport.request('backup.state', {});
       filesChanged();
       onDone();
       onClose();

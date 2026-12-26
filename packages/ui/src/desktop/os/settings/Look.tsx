@@ -116,7 +116,7 @@ export function Look(): JSX.Element {
           </button>
         ))}
         {own ? (
-          <button type="button" className={p(wall === 'own' && 'on')} aria-pressed={wall === 'own'} onClick={() => setWall('own')}>
+          <button type="button" className={p(mine && 'on')} aria-pressed={mine} onClick={() => setWall('own')}>
             <WallThumb wall="own" />
             <span>Your Picture</span>
           </button>
