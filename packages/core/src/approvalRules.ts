@@ -73,9 +73,11 @@ export interface ApprovalRule {
   /** The tool on that server; `*` and `?` match any run of characters, any one. Null: any tool. */
   tool: string | null;
   when?: ApprovalRuleCondition | null;
+  /** Only a call that changes something: "read Gmail, but nothing more" is a Don't allow with this. */
+  changes?: boolean;
   decision: ApprovalRuleDecision;
-  /** `tools`: made by a connector's tool switch in the agent's settings, not typed in the list. */
-  source?: 'rule' | 'tools';
+  /** `tools`: made by a connector's tool switch in the agent's settings, not typed in the list. `app`: by its app's Read / Read, asks to change. */
+  source?: 'rule' | 'tools' | 'app';
 }
 
 /** The kinds a rule can be about, in the order the editor offers them, with their words. */
@@ -190,6 +192,7 @@ function conditionHolds(when: ApprovalRuleCondition, ask: PermissionAsk): boolea
 /** Whether one rule matches one call. */
 export function ruleMatches(rule: ApprovalRule, ask: PermissionAsk): boolean {
   if (rule.kind && rule.kind !== ask.kind) return false;
+  if (rule.changes && ask.readOnly) return false;
   if (rule.server) {
     if (!ask.server || ask.server.toLowerCase() !== rule.server.toLowerCase()) return false;
   }
@@ -257,6 +260,7 @@ export function ruleSubject(rule: ApprovalRule, serverLabel: (server: string) =>
   } else {
     head = 'Anything';
   }
+  if (rule.changes) head = where && !rule.tool ? `Changing anything on ${where}` : `${head}, when it changes something`;
   const parts: string[] = [];
   if (rule.when?.path?.prefix) {
     const p = normalizePrefix(rule.when.path.prefix) ?? rule.when.path.prefix;
@@ -370,8 +374,9 @@ export function sanitizeApprovalRules(input: unknown): ApprovalRule[] {
       server,
       tool,
       ...(when ? { when } : {}),
+      ...(r['changes'] === true ? { changes: true } : {}),
       decision,
-      ...(r['source'] === 'tools' ? { source: 'tools' as const } : {}),
+      ...(r['source'] === 'tools' || r['source'] === 'app' ? { source: r['source'] } : {}),
     });
   });
   return out;

@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { View } from '../state/store.js';
 import { PlaceScope, useActions, useAppState, type Place } from '../state/app.js';
 import { useCanvas } from '../lib/canvasState.js';
 import { terminalState, useTerminalState } from '../lib/terminalState.js';
 import { ComputerBar } from '../components/ComputerBar.js';
 import { LobstackMark } from '../components/LobstackMark.js';
 import { TopBarProvider } from '../components/TopBar.js';
+import { useGoApp } from './goApp.js';
 import { AgentsApp } from './os/AgentsApp.js';
 import { BrowserApp } from './os/BrowserApp.js';
 import { CalendarApp } from './os/CalendarApp.js';
@@ -12,6 +14,9 @@ import { CodeApp } from './os/CodeApp.js';
 import { FilesApp } from './os/FilesApp.js';
 import { LobstackApp } from './os/LobstackApp.js';
 import { MailApp } from './os/MailApp.js';
+import { MarketsApp } from './os/MarketsApp.js';
+import { NewAgent } from './os/agents/NewAgent.js';
+import { openNewAgent, useNewAgent } from './os/agents/newAgentAt.js';
 import { SettingsApp } from './os/SettingsApp.js';
 import { StoreApp } from './os/StoreApp.js';
 import { TerminalApp } from './os/TerminalApp.js';
@@ -51,6 +56,7 @@ import {
 import './prototype.css';
 import './os.css';
 import './inside.css';
+import './os/agents.css';
 
 /**
  * LobstackOS: the app, as a desktop.
@@ -117,6 +123,18 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     if (area) setDesk((d) => openApp(d, app, area));
   }, [area]);
 
+  /* New Agent is a dialog over wherever you are, not a place to go. */
+  const making = useNewAgent();
+  const been = useRef<View>({ kind: 'home' });
+  useLayoutEffect(() => {
+    const { view } = state;
+    if (view.kind !== 'first_bot') been.current = view;
+    else {
+      openNewAgent({ ...(view.job ? { job: view.job } : {}), ...(view.browse ? { template: '' } : {}) });
+      actions.store.set({ view: been.current });
+    }
+  }, [state.view, actions]);
+
   /* Going somewhere opens the window that owns it. The first time, only what opens by itself does. */
   const began = useRef(false);
   const storeApps = state.view.kind === 'apps' ? state.apps : null;
@@ -124,6 +142,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   useEffect(() => {
     if (!ready) return;
     const s = actions.store.getSnapshot();
+    if (s.view.kind === 'first_bot') return;
     setPlaces((p) => movePlace(p, s));
     if (began.current || s.view.kind !== 'home' || appPrefs.get().start.includes('lobstack')) open(ownerOf(s.view));
     // `open` changes with the screen's size, which is not somewhere to go.
@@ -168,6 +187,12 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   useEffect(() => {
     if (ready && day.seq > 0) open('calendar');
   }, [ready, day, open]);
+
+  /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
+  const wanted = useGoApp();
+  useEffect(() => {
+    if (ready && wanted.seq > 0 && wanted.app) open(wanted.app);
+  }, [ready, wanted, open]);
 
   /* Every way of asking for the terminal opens its window. */
   const terminal = useTerminalState();
@@ -484,6 +509,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           }}
         />
         <PowerAsk />
+        {making ? <NewAgent key={making.seq} from={making} /> : null}
         <Ease />
         <Saver actions={actions} />
         <ClipPop />
@@ -681,7 +707,7 @@ function WindowFrame({
     <section
       ref={box}
       id={WIN_ID[win.app]}
-      className={p('win', front && 'focus', win.snap === 'max' && 'max', lift && 'ov-drag')}
+      className={p('win', front && 'focus', win.snap === 'max' && 'max', win.app === 'markets' && 'mk-w', lift && 'ov-drag')}
       style={style}
       hidden={!shown}
       data-at={at}
@@ -764,6 +790,8 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <CodeApp front={front} />;
     case 'wallet':
       return <WalletApp front={front} />;
+    case 'markets':
+      return <MarketsApp front={front} />;
     case 'settings':
       return <SettingsApp front={front} />;
     case 'terminal':

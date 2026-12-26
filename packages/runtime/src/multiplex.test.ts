@@ -251,7 +251,7 @@ describe('setting up an agent program from Settings', () => {
 });
 
 describe('only models on this computer', () => {
-  const spec = (m: string): StartSessionSpec => ({ model: m }) as StartSessionSpec;
+  const spec = (m: string): StartSessionSpec => ({ model: m, localTools: [] }) as unknown as StartSessionSpec;
 
   it('refuses every way to a model somewhere else, open conversations included', async () => {
     let on = false;
@@ -308,5 +308,39 @@ describe('waiting before a turn', () => {
       await expect(second).rejects.toThrow('Stopped');
       expect(engine.sends).toHaveLength(1);
     }
+  });
+});
+
+describe('every agent paused', () => {
+  const paused = (): { on: boolean; over: () => Promise<void>; end: () => void } => {
+    let go = (): void => undefined;
+    const p = {
+      on: true,
+      over: () => new Promise<void>((r) => (go = r)),
+      end: () => {
+        p.on = false;
+        go();
+      },
+    };
+    return p;
+  };
+
+  it('holds a tool of ours and any step an engine asks about, then lets it go', async () => {
+    const pause = paused();
+    let got: StartSessionSpec | null = null;
+    const base = { ...fake('lobstack'), startSession: async (s: StartSessionSpec) => ((got = s), fake('lobstack').startSession(s)) };
+    const ran: string[] = [];
+    const mux = new MultiplexRuntime(() => base, [], () => false, undefined, pause);
+    await mux.startSession({ ...spec('m'), localTools: [{ name: 'note', description: '', readOnly: false, parameters: {}, handler: async () => ran.push('note') }] } as unknown as StartSessionSpec);
+    const tool = got!.localTools[0]!.handler({}, undefined);
+    let stepped = false;
+    const step = Promise.resolve();
+    await step;
+    expect(ran).toEqual([]);
+    pause.end();
+    await tool;
+    await got!.hold!().then(() => (stepped = true));
+    expect(ran).toEqual(['note']);
+    expect(stepped).toBe(true);
   });
 });

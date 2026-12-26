@@ -1,0 +1,61 @@
+/*
+ * Agents, Store and Wallet: only what the design's own rules don't say, for
+ * the things this app has that its prototype didn't.
+ */
+
+/* A field that takes what is left of its row. */
+.lobos .os-grow,
+.lobos .os-once {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--o-r-btn);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font: inherit;
+  outline: 0;
+}
+.lobos .os-grow:focus {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.lobos .os-once {
+  font-family: var(--mono, monospace);
+}
+/* A mark the design draws for itself, on its own tile. */
+.os-tile {
+  background: var(--ring);
+  color: var(--t1);
+  border-radius: 24%;
+}
+/* Markets' three columns. The design's name for them (`.mk`) is also its menus' keys, so the generated sheet leaves these rules out. */
+.lobos .os-mk {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr) 268px;
+}
+.lobos .os-mk-2 {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+@container win (max-width: 980px) {
+  .lobos .os-mk {
+    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-rows: auto;
+    overflow: auto;
+    align-content: start;
+  }
+}
+@container win (max-width: 640px) {
+  .lobos .os-mk {
+    display: block;
+  }
+}
+/* A job that says what it does takes two lines in New Agent's list. */
+.lobos .os-job {
+  height: auto;
+  min-height: 54px;
+  padding-block: 9px;
+}

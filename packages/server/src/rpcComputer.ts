@@ -27,7 +27,7 @@ import { Scans } from './scans.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
-type Methods = Extract<MethodName, `machine.${string}` | `lock.${string}` | `backup.${string}`>;
+type Methods = Extract<MethodName, `machine.${string}` | `lock.${string}` | `agents.${string}` | `backup.${string}`>;
 
 const no = (code: (typeof ErrorCodes)[keyof typeof ErrorCodes], message: string): ProtocolError => new ProtocolError(code, message);
 
@@ -289,6 +289,16 @@ export const computerHandlers: { [M in Methods]: Handler<M> } = {
   'backup.adopt': (p, deps) => {
     if (typeof p.folder !== 'string' || !isAbsolute(p.folder)) throw no(ErrorCodes.BAD_REQUEST, 'Which folder?');
     return said(backups(deps).adopt(p.folder, String(p.words ?? '')));
+  },
+
+  /* Anyone connected may know why nothing answers. Only the owner turns it. */
+  'agents.paused': async (_p, deps) => ({ on: deps.agentPause?.on ?? false }),
+  'agents.pause': async (p, deps) => {
+    owner(deps);
+    if (!deps.agentPause) throw no(ErrorCodes.CONFLICT, 'Agents can’t be paused here.');
+    if (typeof p.on !== 'boolean') throw no(ErrorCodes.BAD_REQUEST, 'Paused, or not?');
+    if (deps.agentPause.set(p.on)) deps.bus.emit('agents.paused', { on: p.on });
+    return { on: deps.agentPause.on };
   },
 
   'lock.state': async (_p, deps) => seen(deps, lockOf(deps)),

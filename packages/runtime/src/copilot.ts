@@ -58,10 +58,12 @@ import {
   type ModelDescriptor,
   type PermissionAsk,
   type PermissionDecision,
+  type PlanFacts,
   type RuntimeEvent,
   type RuntimeEventHandler,
   type RuntimeSession,
   type StartSessionSpec,
+  type WayStop,
 } from '@harness/core';
 
 import { NO_PARAMETERS, connectorNote, detailForCall, intentionForCall, irreversibleWord, kindFor, localToolOutput, remoteToolOutput, targetForCall } from './wire.js';
@@ -763,7 +765,7 @@ class SessionStream {
         return;
 
       case 'session.error':
-        this.bus.emit({ type: 'error', message: event.data.message });
+        this.bus.emit({ type: 'error', message: event.data.message, ...copilotStop(event.data.errorType) });
         this.finishTurn();
         return;
 
@@ -773,6 +775,26 @@ class SessionStream {
         return;
     }
   }
+}
+
+/**
+ * How much of the month's requests Copilot says are used. An unlimited plan
+ * has nothing to run out of, and Copilot saying nothing stays null.
+ */
+export function copilotUse(
+  snapshots: Record<string, { isUnlimitedEntitlement: boolean; remainingPercentage: number; usageAllowedWithExhaustedQuota: boolean; resetDate?: string } | undefined> | undefined,
+): Pick<PlanFacts, 'used' | 'out'> {
+  const q = snapshots?.['premium_interactions'] ?? snapshots?.['chat'];
+  if (!q || q.isUnlimitedEntitlement || !Number.isFinite(q.remainingPercentage)) return { used: null, out: false };
+  const share = Math.min(1, Math.max(0, 1 - q.remainingPercentage / 100));
+  return { used: { share, resetsAt: q.resetDate ?? null }, out: share >= 1 && !q.usageAllowedWithExhaustedQuota };
+}
+
+/** Copilot names the kind of failure: its quota is another way to pay's to get round, and so is being logged out. */
+export function copilotStop(errorType: string | undefined): { stop?: WayStop } {
+  if (errorType === 'quota' || errorType === 'rate_limit') return { stop: { why: 'ran_out', until: null } };
+  if (errorType === 'authentication') return { stop: { why: 'logged_out', until: null } };
+  return {};
 }
 
 class CopilotRuntimeSession implements RuntimeSession {
@@ -1174,6 +1196,17 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     return new CopilotRuntimeSession(session, bus, bridge, stream);
   }
 
+  /** The models this Copilot plan has, or null when it could not be asked. */
+  async function offered(): Promise<ModelDescriptor[] | null> {
+    try {
+      const c = await ensureClient();
+      const mapped = (await c.listModels()).map(toModelDescriptor);
+      return mapped.length > 0 ? mapped : null;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     engine: 'copilot',
 
@@ -1222,15 +1255,23 @@ export function createCopilotRuntime(opts: CopilotRuntimeOptions = {}): AgentRun
     },
 
     async models(): Promise<ModelDescriptor[]> {
+      // Offline or unauthenticated: the static catalogue is still the truth
+      // the router and the spend UI need to render something.
+      return (await offered()) ?? MODEL_CATALOG;
+    },
+
+    offered,
+
+    async plan(): Promise<PlanFacts> {
+      const none: PlanFacts = { loggedIn: false, account: null, planName: null, used: null, out: false };
       try {
         const c = await ensureClient();
-        const infos = await c.listModels();
-        const mapped = infos.map(toModelDescriptor);
-        return mapped.length > 0 ? mapped : MODEL_CATALOG;
+        const status = await c.getAuthStatus();
+        if (!status.isAuthenticated) return none;
+        const quota = await c.rpc.account.getQuota({}).catch(() => null);
+        return { ...none, loggedIn: true, account: status.login ?? null, ...copilotUse(quota?.quotaSnapshots) };
       } catch {
-        // Offline or unauthenticated: the static catalogue is still the truth
-        // the router and the spend UI need to render something.
-        return MODEL_CATALOG;
+        return none;
       }
     },
 

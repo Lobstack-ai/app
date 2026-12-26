@@ -112,6 +112,7 @@ export const EVENTS: readonly EventName[] = [
   'notice',
   'share.updated',
   'lock.changed',
+  'agents.paused',
   'backup.changed',
   'repo.updated',
   'skill.updated',

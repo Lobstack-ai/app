@@ -278,6 +278,9 @@ export interface BotRow {
   /** Migration 48. JSON lists; absent on a database from before it. */
   approval_rules?: string | null;
   tools_off?: string | null;
+  /** Migration 63. JSON of AgentAccess; null for the default. */
+  access_json?: string | null;
+  paused?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -643,6 +646,8 @@ function rawBot(r: BotRow): Bot {
     autonomyEnabled: r.autonomy_enabled !== 0,
     approvalRules: parseRules(r.approval_rules),
     toolsOff: parseToolsOff(r.tools_off),
+    access: cleanAccess(readJson(r.access_json)),
+    paused: r.paused === 1,
     learningBudgetUsd: typeof r.learning_budget_usd === 'number' && r.learning_budget_usd >= 0 ? r.learning_budget_usd : DEFAULT_LEARNING_BUDGET_USD,
     routing: cleanBotRouting(readJson(r.routing_json)),
     runtime: cleanRuntime(r.runtime),
@@ -673,6 +678,8 @@ export function fromBot(b: Bot): BotRow {
     autonomy_enabled: b.autonomyEnabled === false ? 0 : 1,
     approval_rules: toJsonText(b.approvalRules ?? [], '[]'),
     tools_off: toJsonText(b.toolsOff ?? [], '[]'),
+    access_json: toJsonText(cleanAccess(b.access)),
+    paused: b.paused ? 1 : 0,
     learning_budget_usd: typeof b.learningBudgetUsd === 'number' && b.learningBudgetUsd >= 0 ? b.learningBudgetUsd : DEFAULT_LEARNING_BUDGET_USD,
     routing_json: routingJson(cleanBotRouting(b.routing ?? null)),
     runtime: cleanRuntime(b.runtime),
@@ -1541,7 +1548,7 @@ export function fromArtifact(a: Artifact): ArtifactRow {
  * throwing, so nothing failed. The list lives beside the type in
  * `@harness/core` now, with a compile-time assertion that the two agree.
  */
-import { INITIATORS, isEffort, cleanRuntime, normalizeBotRuntime, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome } from '@harness/core';
+import { cleanAccess, INITIATORS, isEffort, cleanRuntime, normalizeBotRuntime, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome } from '@harness/core';
 export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */

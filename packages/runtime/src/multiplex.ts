@@ -63,6 +63,54 @@ export interface EngineRoute {
 /** Holds a turn back until it may begin (a low battery). Rejects when the turn is stopped first. */
 export type Wait = (stopped: AbortSignal) => Promise<void>;
 
+/** Every agent paused by the person: `on` now, and `over` when they may go on. Rejects like `Wait`. */
+export interface Pause {
+  readonly on: boolean;
+  over: Wait;
+}
+const NEVER_PAUSED: Pause = { on: false, over: () => Promise.resolve() };
+
+/** What can stop the turn in progress, or one a restart left waiting. */
+class Turn {
+  private now = new AbortController();
+  constructor(private readonly pause: Pause) {}
+  get paused(): boolean {
+    return this.pause.on;
+  }
+  next(): AbortSignal {
+    this.now = new AbortController();
+    return this.now.signal;
+  }
+  stop(): void {
+    this.now.abort(new Error('Stopped before it began.'));
+  }
+  readonly hold = async (): Promise<void> => {
+    if (this.pause.on) await this.pause.over(this.now.signal);
+  };
+  /** A yes given while everything is paused reaches the engine when it is over. A no goes at once. */
+  decide(inner: RuntimeSession, requestId: string, decision: PermissionDecision): void {
+    if (!this.pause.on || decision.decision === 'deny' || decision.decision === 'no_user') return inner.decide(requestId, decision);
+    void this.hold().then(
+      () => inner.decide(requestId, decision),
+      () => undefined,
+    );
+  }
+  /** The same session, whose every step waits while agents are paused. */
+  spec(spec: StartSessionSpec): StartSessionSpec {
+    return {
+      ...spec,
+      hold: this.hold,
+      localTools: spec.localTools.map((t) => ({
+        ...t,
+        handler: async (...args: Parameters<typeof t.handler>) => {
+          await this.hold();
+          return t.handler(...args);
+        },
+      })),
+    };
+  }
+}
+
 /** A session id that belongs to a route carries its prefix; the default engine's do not. */
 export function routedSessionId(prefix: string, inner: string): string {
   return `${prefix}${inner}`;
@@ -73,7 +121,6 @@ export function routedSessionId(prefix: string, inner: string): string {
  * route's own session, unchanged.
  */
 class RoutedSession implements RuntimeSession {
-  private stopped: AbortController | null = null;
   readonly sessionId: string;
 
   constructor(
@@ -81,21 +128,23 @@ class RoutedSession implements RuntimeSession {
     prefix: string,
     private readonly check: () => void,
     private readonly wait: Wait,
+    private readonly turn: Turn,
   ) {
     this.sessionId = routedSessionId(prefix, inner.sessionId);
   }
 
   async send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
     this.check();
-    this.stopped = new AbortController();
-    await this.wait(this.stopped.signal);
+    const stopped = this.turn.next();
+    if (this.turn.paused) await this.turn.hold();
+    await this.wait(stopped);
     return this.inner.send(prompt, images, opts);
   }
   decide(requestId: string, decision: PermissionDecision): void {
-    this.inner.decide(requestId, decision);
+    this.turn.decide(this.inner, requestId, decision);
   }
   interrupt(): Promise<void> {
-    this.stopped?.abort(new Error('Stopped before it began.'));
+    this.turn.stop();
     return this.inner.interrupt();
   }
   close(): Promise<void> {
@@ -114,12 +163,12 @@ class RoutedSession implements RuntimeSession {
  * so the turn runs on the session's own model instead.
  */
 class DefaultSession implements RuntimeSession {
-  private stopped: AbortController | null = null;
   constructor(
     private readonly inner: RuntimeSession,
     private readonly foreign: (model: string) => boolean,
     private readonly check: () => void,
     private readonly wait: Wait,
+    private readonly turn: Turn,
   ) {}
 
   get sessionId(): string {
@@ -127,8 +176,9 @@ class DefaultSession implements RuntimeSession {
   }
   async send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
     this.check();
-    this.stopped = new AbortController();
-    await this.wait(this.stopped.signal);
+    const stopped = this.turn.next();
+    if (this.turn.paused) await this.turn.hold();
+    await this.wait(stopped);
     if (opts?.model && this.foreign(opts.model)) {
       const { model: _dropped, ...rest } = opts;
       return this.inner.send(prompt, images, rest);
@@ -136,10 +186,10 @@ class DefaultSession implements RuntimeSession {
     return this.inner.send(prompt, images, opts);
   }
   decide(requestId: string, decision: PermissionDecision): void {
-    this.inner.decide(requestId, decision);
+    this.turn.decide(this.inner, requestId, decision);
   }
   interrupt(): Promise<void> {
-    this.stopped?.abort(new Error('Stopped before it began.'));
+    this.turn.stop();
     return this.inner.interrupt();
   }
   close(): Promise<void> {
@@ -163,6 +213,7 @@ export class MultiplexRuntime implements AgentRuntime {
     /** The person's switch: agents only think with models on this computer. Read on every session and every turn. */
     private readonly hereOnly: () => boolean = () => false,
     private readonly wait: Wait = () => Promise.resolve(),
+    private readonly pause: Pause = NEVER_PAUSED,
   ) {
     for (const r of routes) {
       if (!r.prefix) throw new Error('An engine route needs a prefix.');
@@ -259,8 +310,10 @@ export class MultiplexRuntime implements AgentRuntime {
     const engine = route ? route.runtime : this.base();
     const check = (): void => (route?.here ? undefined : this.keepHere(engine.engine));
     check();
-    if (route) return new RoutedSession(await route.runtime.startSession(spec), route.prefix, check, this.wait);
-    return new DefaultSession(await engine.startSession(spec), (m) => this.routeForModel(m) !== null, check, this.wait);
+    const turn = new Turn(this.pause);
+    const held = turn.spec(spec);
+    if (route) return new RoutedSession(await route.runtime.startSession(held), route.prefix, check, this.wait, turn);
+    return new DefaultSession(await engine.startSession(held), (m) => this.routeForModel(m) !== null, check, this.wait, turn);
   }
 
   async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
@@ -274,11 +327,13 @@ export class MultiplexRuntime implements AgentRuntime {
     const engine = owner ? owner.runtime : this.base();
     const check = (): void => (owner?.here ? undefined : this.keepHere(engine.engine));
     check();
+    const turn = new Turn(this.pause);
+    const held = turn.spec(spec);
     if (owner) {
       const inner = sessionId.slice(owner.prefix.length);
-      return new RoutedSession(await owner.runtime.resumeSession(inner, spec), owner.prefix, check, this.wait);
+      return new RoutedSession(await owner.runtime.resumeSession(inner, held), owner.prefix, check, this.wait, turn);
     }
-    return new DefaultSession(await engine.resumeSession(sessionId, spec), (m) => this.routeForModel(m) !== null, check, this.wait);
+    return new DefaultSession(await engine.resumeSession(sessionId, held), (m) => this.routeForModel(m) !== null, check, this.wait, turn);
   }
 
   /** Settings' setup for an agent program: the route that serves it, or a plain no. */
@@ -289,8 +344,9 @@ export class MultiplexRuntime implements AgentRuntime {
     return setup.call(route.runtime, model, action, ctx);
   }
 
-  /** Only the default engine has anything to tell about a run ending (the Gateway). */
+  /** Told to every engine with something to do about it (the Gateway, as the default engine or paid for beside it). */
   finishRun(runId: string, status: RunFinishStatus): void {
     this.base().finishRun?.(runId, status);
+    for (const r of this.routes) r.runtime.finishRun?.(runId, status);
   }
 }

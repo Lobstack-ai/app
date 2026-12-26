@@ -188,6 +188,8 @@ export interface AppState {
   bootError: string | null;
   /** The lock screen is up: the service answers this window only what is on it. */
   locked: boolean;
+  /** Every agent on this computer is paused: none begins a step until it is off. */
+  agentsPaused: boolean;
 
   product: Bootstrap['product'] | null;
   workspace: Workspace | null;
@@ -408,6 +410,7 @@ const EMPTY: AppState = {
   ready: false,
   bootError: null,
   locked: false,
+  agentsPaused: false,
   product: null,
   workspace: null,
   workspaces: [],
@@ -1065,6 +1068,9 @@ export class Store {
    */
   handle<E extends EventName>(event: E, data: EventPayloads[E]): void {
     switch (event) {
+      case 'agents.paused':
+        this.set({ agentsPaused: (data as EventPayloads['agents.paused']).on });
+        break;
       case 'lock.changed':
         // Opening is `boot`'s to say, once this window has caught up.
         if ((data as EventPayloads['lock.changed']).locked) this.set({ locked: true });
