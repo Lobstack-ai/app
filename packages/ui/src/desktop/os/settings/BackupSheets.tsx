@@ -56,7 +56,7 @@ export function LookInside({ list, id, onPick, onAll, onClose }: { list: readonl
       live = false;
     };
   }, [actions, id, folder]);
-  const at = folder ?? got?.folders[0]?.path ?? null;
+  const at = folder ?? (got?.folders.find((f) => f.differ > 0) ?? got?.folders[0])?.path ?? null;
   const see = async (f: BackupFile): Promise<void> => {
     try {
       const { path } = await actions.transport.request('backup.open', { id, path: f.path });
