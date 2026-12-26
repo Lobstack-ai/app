@@ -6204,7 +6204,7 @@ const FIXTURE_ENGINE = ((): string => {
 })();
 const NEX: Bootstrap['models'][number] = {
   id: 'auto',
-  name: 'Nex 1',
+  name: 'Auto',
   tier: 'balanced',
   inputUsdPerMTok: 0,
   outputUsdPerMTok: 0,

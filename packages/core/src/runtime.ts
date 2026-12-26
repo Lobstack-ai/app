@@ -55,6 +55,12 @@ export interface McpServerSpec {
    */
   excludeTools?: string[];
   /**
+   * Tools reviewed by us that only read, though their server doesn't say so.
+   * Set only for a run of an Astac program, whose reads are fixed when a
+   * person installs it. For every other agent a tool that doesn't say still asks.
+   */
+  reads?: readonly string[];
+  /**
    * How long to wait for this server to start, when it should differ from the
    * caller's default. The first start of an `npx` connector downloads it, which
    * can take a minute on a slow line; once it has started here, the ordinary

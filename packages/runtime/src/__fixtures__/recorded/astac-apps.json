@@ -1,0 +1,1352 @@
+{
+ "slack": [
+  {
+   "server": "slack",
+   "tool": "slack_list_channels",
+   "description": "List public or pre-defined channels in the workspace with pagination",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "number",
+      "description": "Maximum number of channels to return (default 100, max 200)",
+      "default": 100
+     },
+     "cursor": {
+      "type": "string",
+      "description": "Pagination cursor for next page of results"
+     }
+    }
+   },
+   "readOnly": false
+  },
+  {
+   "server": "slack",
+   "tool": "slack_post_message",
+   "description": "Post a new message to a Slack channel",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "channel_id": {
+      "type": "string",
+      "description": "The ID of the channel to post to"
+     },
+     "text": {
+      "type": "string",
+      "description": "The message text to post"
+     }
+    },
+    "required": [
+     "channel_id",
+     "text"
+    ]
+   },
+   "readOnly": false
+  },
+  {
+   "server": "slack",
+   "tool": "slack_reply_to_thread",
+   "description": "Reply to a specific message thread in Slack",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "channel_id": {
+      "type": "string",
+      "description": "The ID of the channel containing the thread"
+     },
+     "thread_ts": {
+      "type": "string",
+      "description": "The timestamp of the parent message in the format '1234567890.123456'. Timestamps in the format without the period can be converted by adding the period such that 6 numbers come after it."
+     },
+     "text": {
+      "type": "string",
+      "description": "The reply text"
+     }
+    },
+    "required": [
+     "channel_id",
+     "thread_ts",
+     "text"
+    ]
+   },
+   "readOnly": false
+  },
+  {
+   "server": "slack",
+   "tool": "slack_add_reaction",
+   "description": "Add a reaction emoji to a message",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "channel_id": {
+      "type": "string",
+      "description": "The ID of the channel containing the message"
+     },
+     "timestamp": {
+      "type": "string",
+      "description": "The timestamp of the message to react to"
+     },
+     "reaction": {
+      "type": "string",
+      "description": "The name of the emoji reaction (without ::)"
+     }
+    },
+    "required": [
+     "channel_id",
+     "timestamp",
+     "reaction"
+    ]
+   },
+   "readOnly": false
+  },
+  {
+   "server": "slack",
+   "tool": "slack_get_channel_history",
+   "description": "Get recent messages from a channel",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "channel_id": {
+      "type": "string",
+      "description": "The ID of the channel"
+     },
+     "limit": {
+      "type": "number",
+      "description": "Number of messages to retrieve (default 10)",
+      "default": 10
+     }
+    },
+    "required": [
+     "channel_id"
+    ]
+   },
+   "readOnly": false
+  },
+  {
+   "server": "slack",
+   "tool": "slack_get_thread_replies",
+   "description": "Get all replies in a message thread",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "channel_id": {
+      "type": "string",
+      "description": "The ID of the channel containing the thread"
+     },
+     "thread_ts": {
+      "type": "string",
+      "description": "The timestamp of the parent message in the format '1234567890.123456'. Timestamps in the format without the period can be converted by adding the period such that 6 numbers come after it."
+     }
+    },
+    "required": [
+     "channel_id",
+     "thread_ts"
+    ]
+   },
+   "readOnly": false
+  },
+  {
+   "server": "slack",
+   "tool": "slack_get_users",
+   "description": "Get a list of all users in the workspace with their basic profile information",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "cursor": {
+      "type": "string",
+      "description": "Pagination cursor for next page of results"
+     },
+     "limit": {
+      "type": "number",
+      "description": "Maximum number of users to return (default 100, max 200)",
+      "default": 100
+     }
+    }
+   },
+   "readOnly": false
+  },
+  {
+   "server": "slack",
+   "tool": "slack_get_user_profile",
+   "description": "Get detailed profile information for a specific user",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "user_id": {
+      "type": "string",
+      "description": "The ID of the user"
+     }
+    },
+    "required": [
+     "user_id"
+    ]
+   },
+   "readOnly": false
+  }
+ ],
+ "linear": [
+  {
+   "server": "linear",
+   "tool": "create_issue",
+   "description": "Creates a new Linear issue with specified details. Use this to create tickets for tasks, bugs, or feature requests. Returns the created issue's identifier and URL. Required fields are title and teamId, with optional description, priority (0-4, where 0 is no priority and 1 is urgent), and status.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "description": "Issue title"
+     },
+     "teamId": {
+      "type": "string",
+      "description": "Team ID"
+     },
+     "description": {
+      "type": "string",
+      "description": "Issue description"
+     },
+     "priority": {
+      "type": "number",
+      "description": "Priority (0-4)"
+     },
+     "status": {
+      "type": "string",
+      "description": "Issue status"
+     }
+    },
+    "required": [
+     "title",
+     "teamId"
+    ]
+   },
+   "readOnly": false
+  },
+  {
+   "server": "linear",
+   "tool": "update_issue",
+   "description": "Updates an existing Linear issue's properties. Use this to modify issue details like title, description, priority, or status. Requires the issue ID and accepts any combination of updatable fields. Returns the updated issue's identifier and URL.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Issue ID"
+     },
+     "title": {
+      "type": "string",
+      "description": "New title"
+     },
+     "description": {
+      "type": "string",
+      "description": "New description"
+     },
+     "priority": {
+      "type": "number",
+      "description": "New priority (0-4)"
+     },
+     "status": {
+      "type": "string",
+      "description": "New status"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "readOnly": false
+  },
+  {
+   "server": "linear",
+   "tool": "search_issues",
+   "description": "Searches Linear issues using flexible criteria. Supports filtering by any combination of: title/description text, team, status, assignee, labels, priority (1=urgent, 2=high, 3=normal, 4=low), and estimate. Returns up to 10 issues by default (configurable via limit).",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "Optional text to search in title and description"
+     },
+     "teamId": {
+      "type": "string",
+      "description": "Filter by team ID"
+     },
+     "status": {
+      "type": "string",
+      "description": "Filter by status name (e.g., 'In Progress', 'Done')"
+     },
+     "assigneeId": {
+      "type": "string",
+      "description": "Filter by assignee's user ID"
+     },
+     "labels": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Filter by label names"
+     },
+     "priority": {
+      "type": "number",
+      "description": "Filter by priority (1=urgent, 2=high, 3=normal, 4=low)"
+     },
+     "estimate": {
+      "type": "number",
+      "description": "Filter by estimate points"
+     },
+     "includeArchived": {
+      "type": "boolean",
+      "description": "Include archived issues in results (default: false)"
+     },
+     "limit": {
+      "type": "number",
+      "description": "Max results to return (default: 10)"
+     }
+    }
+   },
+   "readOnly": false
+  },
+  {
+   "server": "linear",
+   "tool": "get_user_issues",
+   "description": "Retrieves issues assigned to a specific user or the authenticated user if no userId is provided. Returns issues sorted by last updated, including priority, status, and other metadata. Useful for finding a user's workload or tracking assigned tasks.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "userId": {
+      "type": "string",
+      "description": "Optional user ID. If not provided, returns authenticated user's issues"
+     },
+     "includeArchived": {
+      "type": "boolean",
+      "description": "Include archived issues in results"
+     },
+     "limit": {
+      "type": "number",
+      "description": "Maximum number of issues to return (default: 50)"
+     }
+    }
+   },
+   "readOnly": false
+  },
+  {
+   "server": "linear",
+   "tool": "add_comment",
+   "description": "Adds a comment to an existing Linear issue. Supports markdown formatting in the comment body. Can optionally specify a custom user name and avatar for the comment. Returns the created comment's details including its URL.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "issueId": {
+      "type": "string",
+      "description": "ID of the issue to comment on"
+     },
+     "body": {
+      "type": "string",
+      "description": "Comment text in markdown format"
+     },
+     "createAsUser": {
+      "type": "string",
+      "description": "Optional custom username to show for the comment"
+     },
+     "displayIconUrl": {
+      "type": "string",
+      "description": "Optional avatar URL for the comment"
+     }
+    },
+    "required": [
+     "issueId",
+     "body"
+    ]
+   },
+   "readOnly": false
+  }
+ ],
+ "notion": [
+  {
+   "server": "notion",
+   "tool": "API-post-search",
+   "description": "Notion | Search by title\nError Responses:\n400: Bad request",
+   "parameters": {
+    "$defs": {
+     "richTextRequest": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "object",
+        "properties": {
+         "content": {
+          "type": "string"
+         },
+         "link": {
+          "type": [
+           "object",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "content"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "text"
+        ]
+       }
+      },
+      "required": [
+       "text"
+      ],
+      "additionalProperties": false
+     },
+     "pageIdParentRequest": {
+      "type": "object",
+      "properties": {
+       "page_id": {
+        "type": "string",
+        "format": "uuid"
+       }
+      },
+      "required": [
+       "page_id"
+      ],
+      "additionalProperties": true
+     },
+     "dataSourceIdParentRequest": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string",
+        "const": "database_id"
+       },
+       "database_id": {
+        "type": "string",
+        "format": "uuid"
+       }
+      },
+      "required": [
+       "database_id"
+      ],
+      "additionalProperties": true
+     },
+     "parentRequest": {
+      "oneOf": [
+       {
+        "$ref": "#/$defs/pageIdParentRequest"
+       },
+       {
+        "$ref": "#/$defs/dataSourceIdParentRequest"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "workspace"
+         }
+        },
+        "required": [
+         "type"
+        ],
+        "additionalProperties": true
+       }
+      ]
+     },
+     "movePageParentRequest": {
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "page_id"
+         },
+         "page_id": {
+          "type": "string",
+          "format": "uuid"
+         }
+        },
+        "required": [
+         "type",
+         "page_id"
+        ],
+        "additionalProperties": true
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "database_id"
+         },
+         "database_id": {
+          "type": "string",
+          "format": "uuid"
+         }
+        },
+        "required": [
+         "type",
+         "database_id"
+        ],
+        "additionalProperties": true
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "workspace"
+         }
+        },
+        "required": [
+         "type"
+        ],
+        "additionalProperties": true
+       }
+      ]
+     },
+     "sortObject": {
+      "type": "object",
+      "properties": {
+       "property": {
+        "type": "string"
+       },
+       "direction": {
+        "type": "string",
+        "enum": [
+         "ascending",
+         "descending"
+        ]
+       }
+      },
+      "required": [
+       "property",
+       "direction"
+      ],
+      "additionalProperties": true
+     },
+     "paragraphBlockRequest": {
+      "type": "object",
+      "properties": {
+       "paragraph": {
+        "type": "object",
+        "properties": {
+         "rich_text": {
+          "type": "array",
+          "items": {
+           "$ref": "#/$defs/richTextRequest"
+          }
+         }
+        },
+        "required": [
+         "rich_text"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "paragraph"
+        ]
+       }
+      },
+      "additionalProperties": false
+     },
+     "bulletedListItemBlockRequest": {
+      "type": "object",
+      "properties": {
+       "bulleted_list_item": {
+        "type": "object",
+        "properties": {
+         "rich_text": {
+          "type": "array",
+          "items": {
+           "$ref": "#/$defs/richTextRequest"
+          }
+         }
+        },
+        "required": [
+         "rich_text"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "bulleted_list_item"
+        ]
+       }
+      },
+      "additionalProperties": false
+     },
+     "blockObjectRequest": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/paragraphBlockRequest"
+       },
+       {
+        "$ref": "#/$defs/bulletedListItemBlockRequest"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "The text that the API compares page and database titles against."
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "type": "object",
+        "description": "A set of criteria, `direction` and `timestamp` keys, that orders the results. The **only** supported timestamp value is `\"last_edited_time\"`. Supported `direction` values are `\"ascending\"` and `\"descending\"`. If `sort` is not provided, then the most recently edited results are returned first.",
+        "properties": {
+         "direction": {
+          "type": "string",
+          "description": "The direction to sort. Possible values include `ascending` and `descending`."
+         },
+         "timestamp": {
+          "type": "string",
+          "description": "The name of the timestamp to sort against. Possible values include `last_edited_time`."
+         }
+        },
+        "additionalProperties": true
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "filter": {
+      "anyOf": [
+       {
+        "type": "object",
+        "description": "A set of criteria, `value` and `property` keys, that limits the results to either only pages or only data sources. Possible `value` values are `\"page\"` or `\"data_source\"`. The only supported `property` value is `\"object\"`.",
+        "properties": {
+         "value": {
+          "type": "string",
+          "description": "The value of the property to filter the results by.  Possible values for object type include `page` or `data_source`.  **Limitation**: Currently the only filter allowed is `object` which will filter by type of object (either `page` or `data_source`)",
+          "enum": [
+           "page",
+           "data_source"
+          ]
+         },
+         "property": {
+          "type": "string",
+          "description": "The name of the property to filter by. Currently the only property you can filter by is the object type.  Possible values include `object`.   Limitation: Currently the only filter allowed is `object` which will filter by type of object (either `page` or `data_source`)"
+         }
+        },
+        "additionalProperties": true
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "start_cursor": {
+      "type": "string",
+      "description": "A `cursor` value returned in a previous response that If supplied, limits the response to results starting after the `cursor`. If not supplied, then the first page of results is returned. Refer to [pagination](https://developers.notion.com/reference/intro#pagination) for more details."
+     },
+     "page_size": {
+      "type": "integer",
+      "format": "int32",
+      "description": "The number of items from the full list to include in the response. Maximum: `100`.",
+      "default": 100
+     }
+    },
+    "required": []
+   },
+   "readOnly": false
+  },
+  {
+   "server": "notion",
+   "tool": "API-retrieve-a-page",
+   "description": "Notion | Retrieve a page\nError Responses:\n400: Bad request",
+   "parameters": {
+    "$defs": {
+     "richTextRequest": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "object",
+        "properties": {
+         "content": {
+          "type": "string"
+         },
+         "link": {
+          "type": [
+           "object",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "content"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "text"
+        ]
+       }
+      },
+      "required": [
+       "text"
+      ],
+      "additionalProperties": false
+     },
+     "pageIdParentRequest": {
+      "type": "object",
+      "properties": {
+       "page_id": {
+        "type": "string",
+        "format": "uuid"
+       }
+      },
+      "required": [
+       "page_id"
+      ],
+      "additionalProperties": true
+     },
+     "dataSourceIdParentRequest": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string",
+        "const": "database_id"
+       },
+       "database_id": {
+        "type": "string",
+        "format": "uuid"
+       }
+      },
+      "required": [
+       "database_id"
+      ],
+      "additionalProperties": true
+     },
+     "parentRequest": {
+      "oneOf": [
+       {
+        "$ref": "#/$defs/pageIdParentRequest"
+       },
+       {
+        "$ref": "#/$defs/dataSourceIdParentRequest"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "workspace"
+         }
+        },
+        "required": [
+         "type"
+        ],
+        "additionalProperties": true
+       }
+      ]
+     },
+     "movePageParentRequest": {
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "page_id"
+         },
+         "page_id": {
+          "type": "string",
+          "format": "uuid"
+         }
+        },
+        "required": [
+         "type",
+         "page_id"
+        ],
+        "additionalProperties": true
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "database_id"
+         },
+         "database_id": {
+          "type": "string",
+          "format": "uuid"
+         }
+        },
+        "required": [
+         "type",
+         "database_id"
+        ],
+        "additionalProperties": true
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "workspace"
+         }
+        },
+        "required": [
+         "type"
+        ],
+        "additionalProperties": true
+       }
+      ]
+     },
+     "sortObject": {
+      "type": "object",
+      "properties": {
+       "property": {
+        "type": "string"
+       },
+       "direction": {
+        "type": "string",
+        "enum": [
+         "ascending",
+         "descending"
+        ]
+       }
+      },
+      "required": [
+       "property",
+       "direction"
+      ],
+      "additionalProperties": true
+     },
+     "paragraphBlockRequest": {
+      "type": "object",
+      "properties": {
+       "paragraph": {
+        "type": "object",
+        "properties": {
+         "rich_text": {
+          "type": "array",
+          "items": {
+           "$ref": "#/$defs/richTextRequest"
+          }
+         }
+        },
+        "required": [
+         "rich_text"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "paragraph"
+        ]
+       }
+      },
+      "additionalProperties": false
+     },
+     "bulletedListItemBlockRequest": {
+      "type": "object",
+      "properties": {
+       "bulleted_list_item": {
+        "type": "object",
+        "properties": {
+         "rich_text": {
+          "type": "array",
+          "items": {
+           "$ref": "#/$defs/richTextRequest"
+          }
+         }
+        },
+        "required": [
+         "rich_text"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "bulleted_list_item"
+        ]
+       }
+      },
+      "additionalProperties": false
+     },
+     "blockObjectRequest": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/paragraphBlockRequest"
+       },
+       {
+        "$ref": "#/$defs/bulletedListItemBlockRequest"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "properties": {
+     "page_id": {
+      "type": "string",
+      "description": "Identifier for a Notion page"
+     },
+     "filter_properties": {
+      "type": "string",
+      "description": "A list of page property value IDs associated with the page. Use this param to limit the response to a specific page property value or values. To retrieve multiple properties, specify each page property ID. For example: `?filter_properties=iAk8&filter_properties=b7dh`."
+     }
+    },
+    "required": [
+     "page_id"
+    ]
+   },
+   "readOnly": true
+  },
+  {
+   "server": "notion",
+   "tool": "API-post-page",
+   "description": "Notion | Create a page\nError Responses:\n400: Bad request",
+   "parameters": {
+    "$defs": {
+     "richTextRequest": {
+      "type": "object",
+      "properties": {
+       "text": {
+        "type": "object",
+        "properties": {
+         "content": {
+          "type": "string"
+         },
+         "link": {
+          "type": [
+           "object",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "content"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "text"
+        ]
+       }
+      },
+      "required": [
+       "text"
+      ],
+      "additionalProperties": false
+     },
+     "pageIdParentRequest": {
+      "type": "object",
+      "properties": {
+       "page_id": {
+        "type": "string",
+        "format": "uuid"
+       }
+      },
+      "required": [
+       "page_id"
+      ],
+      "additionalProperties": true
+     },
+     "dataSourceIdParentRequest": {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string",
+        "const": "database_id"
+       },
+       "database_id": {
+        "type": "string",
+        "format": "uuid"
+       }
+      },
+      "required": [
+       "database_id"
+      ],
+      "additionalProperties": true
+     },
+     "parentRequest": {
+      "oneOf": [
+       {
+        "$ref": "#/$defs/pageIdParentRequest"
+       },
+       {
+        "$ref": "#/$defs/dataSourceIdParentRequest"
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "workspace"
+         }
+        },
+        "required": [
+         "type"
+        ],
+        "additionalProperties": true
+       }
+      ]
+     },
+     "movePageParentRequest": {
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "page_id"
+         },
+         "page_id": {
+          "type": "string",
+          "format": "uuid"
+         }
+        },
+        "required": [
+         "type",
+         "page_id"
+        ],
+        "additionalProperties": true
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "database_id"
+         },
+         "database_id": {
+          "type": "string",
+          "format": "uuid"
+         }
+        },
+        "required": [
+         "type",
+         "database_id"
+        ],
+        "additionalProperties": true
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "workspace"
+         }
+        },
+        "required": [
+         "type"
+        ],
+        "additionalProperties": true
+       }
+      ]
+     },
+     "sortObject": {
+      "type": "object",
+      "properties": {
+       "property": {
+        "type": "string"
+       },
+       "direction": {
+        "type": "string",
+        "enum": [
+         "ascending",
+         "descending"
+        ]
+       }
+      },
+      "required": [
+       "property",
+       "direction"
+      ],
+      "additionalProperties": true
+     },
+     "paragraphBlockRequest": {
+      "type": "object",
+      "properties": {
+       "paragraph": {
+        "type": "object",
+        "properties": {
+         "rich_text": {
+          "type": "array",
+          "items": {
+           "$ref": "#/$defs/richTextRequest"
+          }
+         }
+        },
+        "required": [
+         "rich_text"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "paragraph"
+        ]
+       }
+      },
+      "additionalProperties": false
+     },
+     "bulletedListItemBlockRequest": {
+      "type": "object",
+      "properties": {
+       "bulleted_list_item": {
+        "type": "object",
+        "properties": {
+         "rich_text": {
+          "type": "array",
+          "items": {
+           "$ref": "#/$defs/richTextRequest"
+          }
+         }
+        },
+        "required": [
+         "rich_text"
+        ],
+        "additionalProperties": false
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "bulleted_list_item"
+        ]
+       }
+      },
+      "additionalProperties": false
+     },
+     "blockObjectRequest": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/paragraphBlockRequest"
+       },
+       {
+        "$ref": "#/$defs/bulletedListItemBlockRequest"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "properties": {
+     "parent": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/parentRequest"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "properties": {
+      "anyOf": [
+       {
+        "type": "object",
+        "description": "The property values for the new page. The keys are the names or IDs of the property and the values are property values.",
+        "additionalProperties": true
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "children": {
+      "type": "array",
+      "description": "The content to be rendered on the new page, represented as an array of [block objects](https://developers.notion.com/reference/block).",
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "type": "object",
+         "additionalProperties": true
+        }
+       ]
+      }
+     },
+     "icon": {
+      "type": "string",
+      "format": "json",
+      "description": "The icon of the new page. Either an [emoji object](https://developers.notion.com/reference/emoji-object) or an [external file object](https://developers.notion.com/reference/file-object).."
+     },
+     "cover": {
+      "type": "string",
+      "format": "json",
+      "description": "The cover image of the new page, represented as a [file object](https://developers.notion.com/reference/file-object)."
+     }
+    },
+    "required": [
+     "parent",
+     "properties"
+    ]
+   },
+   "readOnly": false
+  }
+ ],
+ "github": [
+  {
+   "server": "github",
+   "tool": "list_issues",
+   "description": "List issues in a GitHub repository. For pagination, use the 'endCursor' from the previous response's 'pageInfo' in the 'after' parameter.",
+   "parameters": {
+    "properties": {
+     "after": {
+      "description": "Cursor for pagination. Use the cursor from the previous response.",
+      "type": "string"
+     },
+     "direction": {
+      "description": "Order direction. If provided, the 'orderBy' also needs to be provided.",
+      "enum": [
+       "ASC",
+       "DESC"
+      ],
+      "type": "string"
+     },
+     "field_filters": {
+      "description": "Filter by custom issue field values. Each entry takes a field_name and a value; the server looks up the field and coerces the value to its type (single-select option name, text, number, or YYYY-MM-DD date).",
+      "items": {
+       "properties": {
+        "field_name": {
+         "description": "Name of the custom field (e.g. \"Priority\"). Case-insensitive.",
+         "type": "string"
+        },
+        "value": {
+         "description": "Value to filter on. For single-select fields, the option name (e.g. \"P1\"). For dates, YYYY-MM-DD. For numbers, the numeric value as a string. For text, the text value.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "field_name",
+        "value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "fields": {
+      "description": "Subset of fields to return for each issue. If omitted, all fields are returned. Use this to reduce response size when you only need specific fields; omitting 'body' and 'field_values' in particular drops the largest per-result data.",
+      "items": {
+       "enum": [
+        "number",
+        "title",
+        "body",
+        "state",
+        "user",
+        "labels",
+        "assignees",
+        "comments",
+        "created_at",
+        "updated_at",
+        "field_values"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "labels": {
+      "description": "Filter by labels",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "orderBy": {
+      "description": "Order issues by field. If provided, the 'direction' also needs to be provided.",
+      "enum": [
+       "CREATED_AT",
+       "UPDATED_AT",
+       "COMMENTS"
+      ],
+      "type": "string"
+     },
+     "owner": {
+      "description": "Repository owner",
+      "type": "string"
+     },
+     "perPage": {
+      "description": "Results per page for pagination (min 1, max 100)",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "number"
+     },
+     "repo": {
+      "description": "Repository name",
+      "type": "string"
+     },
+     "since": {
+      "description": "Filter by date (ISO 8601 timestamp)",
+      "type": "string"
+     },
+     "state": {
+      "description": "Filter by state, by default both open and closed issues are returned when not provided",
+      "enum": [
+       "OPEN",
+       "CLOSED"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "owner",
+     "repo"
+    ],
+    "type": "object"
+   },
+   "readOnly": true
+  },
+  {
+   "server": "github",
+   "tool": "add_issue_comment",
+   "description": "Add a comment and/or reaction to a specific issue or issue comment in a GitHub repository. Use this tool with pull requests as well (in this case pass pull request number as issue_number), but only if user is not asking specifically to add or react to review comments. At least one of body or reaction is required.",
+   "parameters": {
+    "properties": {
+     "body": {
+      "description": "Comment content. Required unless reaction is provided.",
+      "minLength": 1,
+      "type": "string"
+     },
+     "comment_id": {
+      "description": "The numeric ID of the issue or pull request comment to react to. Use this for reactions to comments; omit it to react to the issue or pull request itself. Cannot be combined with body.",
+      "minimum": 1,
+      "type": "integer"
+     },
+     "issue_number": {
+      "description": "Issue or pull request number to comment on or react to.",
+      "type": "number"
+     },
+     "owner": {
+      "description": "Repository owner",
+      "type": "string"
+     },
+     "reaction": {
+      "description": "Emoji reaction to add. Required unless body is provided.",
+      "enum": [
+       "+1",
+       "-1",
+       "laugh",
+       "confused",
+       "heart",
+       "hooray",
+       "rocket",
+       "eyes"
+      ],
+      "type": "string"
+     },
+     "repo": {
+      "description": "Repository name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "owner",
+     "repo",
+     "issue_number"
+    ],
+    "type": "object"
+   },
+   "readOnly": false
+  }
+ ]
+}

@@ -685,7 +685,7 @@ Under every finished reply, **why this model**: which model answered and why
 (for example "Routed to Claude Sonnet 5 — it has 14 tools to use, which needs a
 mid-size model"), with a link to its receipt.
 
-Each agent has a preset: **Cheapest that can do it** (Nex, the router inside
+Each agent has a preset: **Cheapest that can do it** (the router inside
 the Lobstack API, picks), **Best quality**, or **A specific model**. Limits are
 set for the workspace in **Settings › Advanced › Model routing**, and each
 agent can only narrow them: the allowed model companies and models, the order

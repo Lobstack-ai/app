@@ -447,7 +447,13 @@ export class WorkspaceManager {
    */
   startSchedulers(): void {
     this.schedulersRunning = true;
-    for (const handle of this.handles.values()) handle.scheduler.start();
+    for (const handle of this.handles.values()) this.startSchedule(handle);
+  }
+
+  /** Its schedules, and the Astac runs that closing the app cut short. */
+  private startSchedule(handle: WorkspaceHandle): void {
+    handle.scheduler.start();
+    void handle.orchestrator.carryOn().catch((err: unknown) => log().warn('workspaces', 'could not carry on the runs the last closing cut short', { err }));
   }
 
   /**
@@ -639,7 +645,7 @@ export class WorkspaceManager {
     };
     this.handles.set(id, handle);
 
-    if (this.schedulersRunning) scheduler.start();
+    if (this.schedulersRunning) this.startSchedule(handle);
 
     const detachers: Array<() => void> = [() => learning.stop(), () => improvements.stop(), () => review.stop(), () => autonomy.stop()];
     const fromHook = this.opts.onOpen?.(handle);

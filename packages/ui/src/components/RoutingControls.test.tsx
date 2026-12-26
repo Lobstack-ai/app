@@ -12,7 +12,7 @@ const m = (id: string, name: string, tier: ModelDescriptor['tier'] = 'balanced')
   cachedInputUsdPerMTok: 0.1,
 });
 const MODELS: ModelDescriptor[] = [
-  { ...m('auto', 'Nex 1'), router: true },
+  { ...m('auto', 'Auto'), router: true },
   m('claude-sonnet-5', 'Claude Sonnet 5'),
   m('gpt-6-luna', 'GPT-6 Luna', 'light'),
   m('grok-4.7', 'Grok 4.7'),

@@ -51,7 +51,7 @@ export const COMPANY_LABEL: Record<ModelCompany, string> = {
   xai: 'xAI',
 };
 
-/** The Gateway's router, Nex. A wire value, not a model. */
+/** The Gateway's router, shown as Auto. A wire value, not a model. */
 export const ROUTER_MODEL = 'auto';
 
 export function isRouterModel(id: string | null | undefined): boolean {
@@ -554,7 +554,7 @@ export function cleanRouteInfo(v: unknown): RouteInfo | null {
 
 /** "claude-haiku-4-5" as a person writes it: "Claude Haiku 4.5". For a model no catalogue names. */
 export function prettyModelName(id: string): string {
-  if (isRouterModel(id)) return 'Nex';
+  if (isRouterModel(id)) return 'Auto';
   const words = id.trim().split(/[-_\s]+/).filter(Boolean);
   const out: string[] = [];
   for (const w of words) {

@@ -4,10 +4,9 @@
  * WHAT A TURN IS
  *
  * No model decides anything here: a message, or a schedule, starts the
- * program, and the program runs to its end. It runs in steps (language.ts).
- * Each step says the one thing the program wants from the outside; `Hands`
- * does it through the app's own tools and approvals; what came back goes in a
- * journal, and the next step replays the journal to where it was.
+ * program, and the program runs to its end. Each time it wants something from
+ * the outside it says what and waits where it is (program.ts); `Hands` does it
+ * through the app's own tools and approvals, and tells it what came of it.
  *
  * WHAT A YES IS FOR
  *
@@ -28,9 +27,11 @@
  *
  * AFTER A RESTART
  *
- * The daemon fails a run it was in the middle of, so there is nothing to pick
- * up: the next message starts the program again, and everything permanent
- * asks again.
+ * A run is on disk while it goes (runFile.ts). When the app closes in the
+ * middle, the daemon starts it again on the next boot with the same message,
+ * and it carries on from the last thing that happened. An approval that was
+ * waiting is asked again. Something that was happening at that very moment is
+ * never done a second time.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -46,11 +47,13 @@ import type {
   RuntimeSession,
   StartSessionSpec,
 } from '@harness/core';
-import { astacProgram } from '@harness/core';
+import { astacProgram, type AstacPlace } from '@harness/core';
 import { ToolGate } from '../acpTools.js';
 import { addReceipts, filesDir, loadState, newPrograms, programOf, saveNotes, settingsOf } from './folder.js';
 import { fileTools, Hands } from './hands.js';
-import { install, problemText, step, type Entry, type StateFile, type Step } from './language.js';
+import { install, problemText, type Entry, type StateFile, type Step } from './language.js';
+import { Program, type ProgramOpts } from './program.js';
+import { RunFile, type RunStart } from './runFile.js';
 
 /** The tool an install goes through (server astacTools.ts). */
 export const INSTALL_TOOL = 'install_astac_program';
@@ -58,8 +61,7 @@ export const INSTALL_TOOL = 'install_astac_program';
 export interface AstacEngineOpts {
   /** The workspace's own engine, for `model.answer`. Read per call: Settings can swap it. */
   base: () => AgentRuntime;
-  /** The most time one run may spend working things out, not counting waiting. Default 20 seconds. */
-  maxThinkMs?: number;
+  program?: ProgramOpts;
   now?: () => Date;
 }
 
@@ -99,6 +101,8 @@ export function createAstacRuntime(opts: AstacEngineOpts): AgentRuntime {
 
 class Stopped extends Error {}
 
+type Told = Extract<Step, { ok: true }>;
+
 class AstacSession implements RuntimeSession {
   readonly sessionId: string;
   private readonly handlers = new Set<RuntimeEventHandler>();
@@ -109,6 +113,7 @@ class AstacSession implements RuntimeSession {
   private stopped = false;
   private closed = false;
   private stopModel: (() => void) | null = null;
+  private program: Program | null = null;
   /** Runs already served: a second turn in one run (the app's self-check) never runs a program twice. */
   private readonly served = new Set<string>();
 
@@ -150,22 +155,14 @@ class AstacSession implements RuntimeSession {
     const name = astacProgram(this.spec.model);
     const place = this.spec.astac;
     if (!name || !place) throw new Error('This agent has no Astac program to run.');
-    const files = loadState(place.dir);
-    const source = programOf(files, name);
-    if (source === null) {
-      throw new Error(`${name}’s program isn’t on this computer. An Astac agent runs where it was installed: install it here to use it here.`);
-    }
-    const [day, time] = dayAndTime(this.opts.now?.() ?? new Date(), place.timeZone());
+    const file = RunFile.for(place.dir, this.spec.botId, this.spec.threadId);
 
-    /* What it has to be given, from the message. */
-    const checked = install({ source, files: [], by: '', why: '', day });
-    if (!checked.ok) throw new Error(`${name}’s program no longer passes this version of Astac.\n${problemText(checked.problems)}`);
-    const needs = checked.agent.needs;
-    const give = given(prompt, needs);
-    const missing = needs.filter((n) => !(n in give));
-    if (missing.length) {
-      throw new Error(`${name} needs ${needs.length > 1 ? 'a few things' : 'one thing'} to start. Send a message like this:\n\n${needs.map((n) => `${n}: …`).join('\n')}`);
-    }
+    /* The same message again, and that run never ended: carry it on. Anything else starts afresh. */
+    const kept = file.read();
+    const on = kept && kept.start.name === name && kept.start.prompt === prompt ? kept : null;
+    const start = on?.start ?? this.begin(name, place, prompt);
+    if (!on) file.begin(start);
+    const { day, time, files } = start;
 
     const root = this.spec.localTools.some((t) => t.name === 'shell') && this.spec.workingDirectory ? this.spec.workingDirectory : filesDir(place.dir, name);
     this.gate ??= await ToolGate.open(
@@ -173,6 +170,17 @@ class AstacSession implements RuntimeSession {
       'astac',
     );
     const gate = this.gate;
+    this.check();
+    const program = (this.program = new Program(start, on?.journal, this.opts.program));
+    /* How much of what it was told is on disk. The rest is a yes that hasn't been given yet. */
+    let written = program.journal.length;
+    const unwritten = (): Entry[] => {
+      const more = program.journal.slice(written);
+      written = program.journal.length;
+      return more;
+    };
+    if (on) for (const e of on.journal) if ('do' in e && e.do === 'notify.tell' && 'ok' in e && e.ok) said.push(String(e.args[0] ?? ''));
+
     const hands = new Hands({
       gate,
       emit: (e) => this.emit(e),
@@ -180,26 +188,25 @@ class AstacSession implements RuntimeSession {
       settings: settingsOf(place.dir, name),
       model: (q, about) => this.answer(q, about),
       tell: (t) => said.push(t),
+      starting: (act) => file.starting(unwritten(), act),
       name,
     });
-
-    const journal: Entry[] = [];
-    let think = 0;
-    const next = async (more: readonly Entry[] = []): Promise<Extract<Step, { ok: true }>> => {
+    const tell = async (e: Entry): Promise<Told> => {
       this.check();
-      const from = performance.now();
-      const s = step({ source, day, time, give, journal: [...journal, ...more], files });
-      think += performance.now() - from;
-      if (!s.ok) throw new Error(problemText(s.problems));
-      if (think > (this.opts.maxThinkMs ?? 20_000)) throw new Error(`${name} was working for too long, so it was stopped.`);
-      // The rest of the app gets a turn between steps.
-      await new Promise((r) => setImmediate(r));
-      return s;
+      return program.answer(e);
+    };
+    /* On disk first: a payment that went through is written down before the program thinks about it. */
+    const did = async (e: Entry): Promise<Told> => {
+      const before = unwritten();
+      file.did([...before, e]);
+      written += 1;
+      return tell(e);
     };
 
-    /* Programs a person has said yes to in this run: the only ones a step may carry. */
-    let allowed: readonly StateFile[] = files;
-    const askInstall = async (after: Extract<Step, { ok: true }>, why: string): Promise<boolean> => {
+    let at: Told | null = null;
+    /* Programs a person has said yes to in this run: the only ones it may carry. */
+    let allowed: readonly StateFile[] = files as StateFile[];
+    const askInstall = async (after: Told, why: string): Promise<boolean> => {
       for (const p of newPrograms(allowed, after.files)) {
         const r = await gate.run(INSTALL_TOOL, { program: p.source, why });
         this.check();
@@ -209,10 +216,13 @@ class AstacSession implements RuntimeSession {
       return true;
     };
 
-    let at = await next();
     try {
+      at = await program.start();
+      // Whatever it had installed before the app closed was asked about then.
+      if (on) allowed = at.files;
       for (;;) {
         if (newPrograms(allowed, at.files).length && !(await askInstall(at, 'It asked to'))) throw new Error('The new agent wasn’t installed, so it stopped there.');
+        file.did(unwritten());
         if (at.state === 'done') {
           if (at.gave !== null) said.push(at.gave);
           break;
@@ -221,50 +231,79 @@ class AstacSession implements RuntimeSession {
           said.push(`It stopped: ${at.problem.msg}${at.problem.line ? ` (line ${at.problem.line})` : ''}`);
           break;
         }
-        if (at.state === 'do') {
-          journal.push(await hands.do(at.want));
-          this.check();
-          at = await next();
-          continue;
-        }
-        journal.push(...(await this.answerAsk(at, next, hands, askInstall)));
-        at = await next();
+        if (at.state === 'do') at = await did(await hands.do(at.want, at.permanent));
+        else at = await this.answerAsk(at, program, tell, did, hands, askInstall);
       }
     } finally {
-      // Whatever it wrote down and did counts, even when it was stopped part-way.
-      said.unshift(...at.out);
-      saveNotes(place.dir, files, at.files);
-      addReceipts(place.dir, name, day, time, at.receipts);
+      program.close();
+      this.program = null;
+      // The app is closing: the run stays on disk as it is, to carry on from.
+      if (!this.closed || this.stopped) {
+        if (at) {
+          // Whatever it wrote down and did counts, even when it was stopped part-way.
+          said.unshift(...at.out);
+          saveNotes(place.dir, files, at.files);
+          addReceipts(place.dir, name, day, time, at.receipts);
+        }
+        file.end();
+      }
     }
   }
 
-  /** The program asked. What to write in its journal: the answer, and the first thing the answer did. */
+  /** What a new run starts from: the program as installed, the time, and what the message gives it. */
+  private begin(name: string, place: AstacPlace, prompt: string): RunStart {
+    const files = loadState(place.dir);
+    const source = programOf(files, name);
+    if (source === null) {
+      throw new Error(`${name}’s program isn’t on this computer. An Astac agent runs where it was installed: install it here to use it here.`);
+    }
+    const now = this.opts.now?.() ?? new Date();
+    const [day, time] = dayAndTime(now, place.timeZone());
+    const checked = install({ source, files: [], by: '', why: '', day });
+    if (!checked.ok) throw new Error(`${name}’s program no longer passes this version of Astac.\n${problemText(checked.problems)}`);
+    const needs = checked.agent.needs;
+    const happened = place.happened?.() ?? null;
+    const give = happened !== null && needs.length === 1 ? { [needs[0]!]: happened } : given(prompt, needs);
+    const missing = needs.filter((n) => !(n in give));
+    if (missing.length) {
+      throw new Error(`${name} needs ${needs.length > 1 ? 'a few things' : 'one thing'} to start. Send a message like this:\n\n${needs.map((n) => `${n}: …`).join('\n')}`);
+    }
+    return { v: 1, name, prompt, source, day, time, give, files, origin: place.origin?.() ?? null, at: now.toISOString() };
+  }
+
+  /** The program asked. Get its answer, and run on to the next thing it wants. */
   private async answerAsk(
-    at: Extract<Step, { state: 'ask' }>,
-    next: (more: readonly Entry[]) => Promise<Extract<Step, { ok: true }>>,
+    at: Extract<Told, { state: 'ask' }>,
+    program: Program,
+    tell: (e: Entry) => Promise<Told>,
+    done: (e: Entry) => Promise<Told>,
     hands: Hands,
-    askInstall: (after: Extract<Step, { ok: true }>, why: string) => Promise<boolean>,
-  ): Promise<Entry[]> {
-    const yes: Entry = { ask: at.ask, yes: true };
-    const no: Entry = { ask: at.ask, yes: false };
-    /* A step touches nothing outside, so what a yes leads to can be looked at before anybody is asked. */
-    const then = await next([yes]);
+    askInstall: (after: Told, why: string) => Promise<boolean>,
+  ): Promise<Told> {
+    const here = program.journal.length;
+    const no = (): Promise<Told> => {
+      program.back(here);
+      return tell({ ask: at.ask, yes: false });
+    };
+    /* Hearing yes, a program touches nothing by itself: it says what it wants next. So it can be told yes to see what that is, and told no instead if the person says so. */
+    const then = await tell({ ask: at.ask, yes: true });
 
     if (then.state === 'do' && then.permanent) {
       const more = at.all && at.acts.length > 1 ? ` (1 of ${at.acts.length})` : '';
       this.question = `${at.ask}${more}`;
-      const did = await hands.do(then.want);
+      const did = await hands.do(then.want, true);
       this.question = null;
       this.check();
-      return 'denied' in did ? [no] : [yes, did];
+      return 'denied' in did ? no() : done(did);
     }
 
     const before = at.files;
-    if (newPrograms(before, then.files).length) return [(await askInstall(then, at.ask)) ? yes : no];
+    if (newPrograms(before, then.files).length) return (await askInstall(then, at.ask)) ? then : no();
     /* "Install the agent I wrote?", straight into the language's own install question: that is one question to a person. */
     if (then.state === 'ask' && at.allows.length > 0) {
-      const after = await next([yes, { ask: then.ask, yes: true }]);
-      if (newPrograms(before, after.files).length) return (await askInstall(after, at.ask)) ? [yes, { ask: then.ask, yes: true }] : [no];
+      const after = await tell({ ask: then.ask, yes: true });
+      if (newPrograms(before, after.files).length) return (await askInstall(after, at.ask)) ? after : no();
+      program.back(here);
     }
 
     const detail = [
@@ -285,7 +324,9 @@ class AstacSession implements RuntimeSession {
       args: null,
     });
     this.check();
-    return [d?.decision === 'approve_once' || d?.decision === 'approve_for_session' ? yes : no];
+    if (d?.decision !== 'approve_once' && d?.decision !== 'approve_for_session') return no();
+    // Still standing after the yes, unless it was taken past the next question to look for an install.
+    return program.journal.length > here ? then : tell({ ask: at.ask, yes: true });
   }
 
   private check(): void {
@@ -355,9 +396,11 @@ class AstacSession implements RuntimeSession {
   private release(): void {
     for (const settle of [...this.pending.values()]) settle(null);
     this.stopModel?.();
+    this.program?.close();
   }
 
   async interrupt(): Promise<void> {
+    if (this.spec.astac?.closing?.()) return this.close();
     this.stopped = true;
     this.release();
   }
