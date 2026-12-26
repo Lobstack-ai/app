@@ -102,7 +102,6 @@ import {
   countsAsFirstAnswer,
   astacProgram,
   botRuntime,
-  isOutsideAgentModel,
   MAIN_SPACE,
   outsideSpace,
   overSpaceBudget,

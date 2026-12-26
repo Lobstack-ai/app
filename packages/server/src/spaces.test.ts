@@ -132,7 +132,7 @@ describe('workspaces, in the service', () => {
     expect(spacesState(store).threads).toEqual({ [t]: a.id });
     await expect(orchestrator.startRun({ threadId: t, botId: scout, prompt: 'hi' })).rejects.toThrow(/Scout isn’t in the Acme workspace/);
     await expect(
-      orchestrator.handoff({ fromThreadId: t, fromBotId: ledger, toBotId: scout, task: 'look', fromMessageId: 'm', messageDepth: 0, depth: 0, startedBy: null, unattended: false, client: null, inPlace: false } as never),
+      (orchestrator as unknown as { handoff: (i: unknown) => Promise<unknown> }).handoff({ fromThreadId: t, fromBotId: ledger, toBotId: scout, task: 'look', fromMessageId: 'm', messageDepth: 0, depth: 0, startedBy: null, unattended: false, client: null, inPlace: false }),
     ).rejects.toThrow(/Scout isn’t in the Acme workspace/);
     await save({ id: a.id, botIds: [ledger, scout] });
     await expect(orchestrator.startRun({ threadId: t, botId: scout, prompt: 'hi' })).resolves.toBeTruthy();
