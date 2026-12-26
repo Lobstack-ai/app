@@ -681,6 +681,6 @@ describe('a Stripe key its server no longer takes', () => {
   });
 
   it('says nothing about keys to someone who has not signed in', async () => {
-    expect((await checkConnector('stripe-hosted', {}, {}, refusing('x'))).message).toBe('Not signed in to Stripe yet. Press Sign in.');
+    expect((await checkConnector('stripe-hosted', {}, {}, refusing('x'))).message).toBe('Not logged in to Stripe yet. Press Log in.');
   });
 });
