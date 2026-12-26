@@ -50,8 +50,8 @@ strip is the only place the brand gets to speak.
 
 - The mark is the flat white Lobstack symbol, `../icons/source/symbol.svg`, in a
   soft pool of light so it reads as placed rather than pasted.
-- **LOBSTACK**, letter-spaced, and nothing under it. The line that used to
-  follow, *BY LOBSTACK*, would now say the name twice.
+- **Lobstack**, and under it the brand's short line, *Does the work. Asks
+  first.* (`LINE_1` and `LINE_2` in the script).
 - Type is Geist, the product typeface, from `packages/ui/public/fonts`;
   `lobstack.ai` at the foot is JetBrains Mono.
 - Colours are the brand tokens from `packages/ui/src/styles/tokens.css`:
