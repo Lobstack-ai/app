@@ -86,6 +86,7 @@ import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FilePlace, FilePreview, FolderListing } from './files.js';
 import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
 import type { TrashItem } from './trash.js';
+import type { ModelChoice, ModelsView, PayWay, PlanId, PlanStep } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
 import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
 import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
@@ -1676,6 +1677,25 @@ export interface MethodParams {
   'job.review': { jobId: Id; action: 'accept' | 'changes' | 'discard'; note?: string };
   'job.cancel': { jobId: Id };
 
+  /** Plans, models and who uses what (plans.ts). Owner only, like every method here. */
+  'models.view': Record<string, never>;
+  /** An agent's model, or with no agent the default. */
+  'models.set': { botId?: Id; model: string };
+  'models.order': { order: PayWay[] };
+  /** Read the makers' lists again now. */
+  'models.refresh': Record<string, never>;
+  'models.runOn': { value: string };
+  /** OpenRouter's whole list, by name or maker. */
+  'models.search': { q: string };
+  /** Begin connecting a plan: fetch its program if needed, then its company's own login. Progress is `plan.step`. */
+  'plan.start': { plan: PlanId };
+  'plan.cancel': { plan: PlanId };
+  /** The person allowed it: keep it, and give it to these agents. */
+  'plan.finish': { plan: PlanId; agents: Id[]; capUsd?: number; keepPrivate?: boolean };
+  /** A key from the company instead of a login. Checked before it is kept. */
+  'plan.key': { plan: PlanId; key: string };
+  'plan.logout': { plan: PlanId };
+
   'provider.get': Record<string, never>;
   /**
    * Choose an engine and, optionally, set its credential.
@@ -2285,6 +2305,18 @@ export interface MethodResults {
   'receipt.link': { share: ReceiptShareView | null };
   'receipt.share': { share: ReceiptShareView };
   'receipt.unshare': { ok: true };
+
+  'models.view': ModelsView;
+  'models.set': ModelsView;
+  'models.order': ModelsView;
+  'models.refresh': ModelsView;
+  'models.runOn': ModelsView;
+  'models.search': { models: ModelChoice[]; found: number };
+  'plan.start': PlanStep;
+  'plan.cancel': { ok: true };
+  'plan.finish': ModelsView;
+  'plan.key': ModelsView;
+  'plan.logout': ModelsView;
 
   'provider.get': ProviderView;
   'provider.set': ProviderResult;
@@ -2953,6 +2985,9 @@ export interface EventPayloads {
    * whose user clicked.
    */
   'provider.changed': { engine: string; auth: AuthStatus };
+  /** Plans, models or who uses what changed: read `models.view` again. */
+  'models.changed': Record<string, never>;
+  'plan.step': PlanStep;
 
   /** Local models changed: a download moved on, the server started, loaded, crashed or stopped. */
   'local.changed': LocalModelsView;
