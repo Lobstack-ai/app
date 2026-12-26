@@ -27,7 +27,17 @@ export async function openUrl(url: string): Promise<void> {
 export type LinkBrowser = 'lobstack' | 'yours';
 
 export function browserFor(e: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean }): LinkBrowser {
-  return e.metaKey || e.ctrlKey || e.shiftKey ? 'yours' : 'lobstack';
+  const other = Boolean(e.metaKey || e.ctrlKey || e.shiftKey);
+  return other === (first() === 'yours') ? 'lobstack' : 'yours';
+}
+/** The one picked in Settings › Apps and Startup. The keys then mean the other. */
+function first(): LinkBrowser {
+  try {
+    const kept = JSON.parse(globalThis.localStorage?.getItem('harness.apps') ?? '{}') as { web?: string };
+    return kept.web === 'yours' ? 'yours' : 'lobstack';
+  } catch {
+    return 'lobstack';
+  }
 }
 
 /**

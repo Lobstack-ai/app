@@ -27,7 +27,6 @@ import { DeskIcons } from './shell/DeskIcons.js';
 import { Dock, Start } from './shell/Launch.js';
 import { Overview, tilesFor, type Tile } from './shell/Overview.js';
 import { PowerAsk } from './shell/Power.js';
-import { useIdleLock } from './idle.js';
 import { lockNow, readLock } from './machine.js';
 import { Notifications, QuickSettings, Workspaces } from './shell/Panels.js';
 import { SearchPanel } from './shell/SearchPanel.js';
@@ -38,6 +37,12 @@ import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
 import { filesAt, useFilesAt } from './filesAt.js';
 import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js';
 import { useWall } from './wall.js';
+import { Wallpaper } from './Wall.js';
+import { appPrefs, deskPrefs } from './prefs.js';
+import { Ease } from './shell/Ease.js';
+import { Saver } from './shell/Saver.js';
+import { Widgets } from './shell/Widgets.js';
+import { ClipPop } from './shell/Clips.js';
 import {
   addSpace, closeApp, frameOf, frontOf, goToSpace, minimizeApp, nudgeApp, openApp, placeApp, pressDock,
   readDesk, resizeRect, sendToSpace, snapApp, snapAt, stepSpace, toggleFill,
@@ -111,7 +116,8 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     }
   }, [state.view, actions]);
 
-  /* Going somewhere opens the window that owns it. */
+  /* Going somewhere opens the window that owns it. The first time, only what opens by itself does. */
+  const began = useRef(false);
   const storeApps = state.view.kind === 'apps' ? state.apps : null;
   const ready = area !== null;
   useEffect(() => {
@@ -119,7 +125,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     const s = actions.store.getSnapshot();
     if (s.view.kind === 'first_bot') return;
     setPlaces((p) => movePlace(p, s));
-    open(ownerOf(s.view));
+    if (began.current || s.view.kind !== 'home' || appPrefs.get().start.includes('lobstack')) open(ownerOf(s.view));
     // `open` changes with the screen's size, which is not somewhere to go.
   }, [ready, state.view, storeApps]);
 
@@ -204,7 +210,27 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   }, [desk]);
 
   useEffect(() => void readLock(actions), [actions]);
-  useIdleLock(actions);
+  const { dockHide } = deskPrefs.use();
+  const [dockUp, setDockUp] = useState(false);
+  useEffect(() => {
+    if (!dockHide) return undefined;
+    const move = (e: PointerEvent): void => {
+      const at = screen.current!.getBoundingClientRect();
+      if (e.clientY > at.bottom - 6) setDockUp(true);
+      else if (e.clientY < at.bottom - 100 && !document.getElementById('start')) setDockUp(false);
+    };
+    globalThis.addEventListener('pointermove', move);
+    return () => globalThis.removeEventListener('pointermove', move);
+  }, [dockHide]);
+
+  /* What the person has open by itself: once, the first time the desktop is up. */
+  useEffect(() => {
+    if (!ready || began.current) return;
+    began.current = true;
+    const { start: apps } = appPrefs.get();
+    for (const app of apps) if (app !== 'lobstack') open(app);
+    if (apps.length > 1 && apps.includes('lobstack')) open('lobstack');
+  }, [ready, open]);
 
   const frontRef = useRef(front);
   frontRef.current = front;
@@ -275,13 +301,14 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
 
   return (
     <div className="lobos">
-      <div className={p('stage', overview && 'ovmode')} ref={screen} data-wall={wall}>
-        <div className="os-wall" aria-hidden="true" />
+      <div className={p('stage', overview && 'ovmode', dockHide && 'dkhide', dockUp && 'dkshow')} ref={screen} data-wall={wall}>
+        <Wallpaper />
         <DeskIcons
           height={(area?.h ?? 800) + BAR}
           onApp={open}
           onFolder={filesAt.folder}
         />
+        {area ? <Widgets screen={{ w: area.w, h: area.h + BAR }} onLobstack={() => open('lobstack')} /> : null}
         <Bar
           front={front}
           workspace={desk.spaces.find((s) => s.id === desk.active)!.name}
@@ -353,6 +380,9 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         />
         <PowerAsk />
         {making ? <NewAgent key={making.seq} from={making} /> : null}
+        <Ease />
+        <Saver actions={actions} />
+        <ClipPop />
         <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
         <SearchPanel onApp={pickApp} />
         {about ? <About onClose={() => setAbout(false)} /> : null}
