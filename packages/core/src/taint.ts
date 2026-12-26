@@ -86,6 +86,9 @@ const LOCAL_SOURCE: Record<string, TaintSource> = {
   read_file: 'file',
   read_local_file: 'file',
   list_local_folder: 'file',
+  read_my_mail: 'email',
+  read_my_email: 'email',
+  read_my_calendar: 'email',
   paid_fetch: 'web',
   find_paid_services: 'web',
 };

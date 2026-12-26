@@ -47,6 +47,7 @@ export async function askLightModel(
       model,
       mcpServers: [],
       localTools: [],
+      side: true,
     });
     /* Closing the session is how a call that has been told to stop actually stops. */
     const stop = (): void => void session.close().catch(() => undefined);

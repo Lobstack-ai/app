@@ -53,9 +53,9 @@ describe('companies', () => {
     expect(companyOf('qwen3-max')).toBeNull();
   });
 
-  it('never keeps a non-US company or model from the wire', () => {
+  it('keeps the companies it knows, and any maker’s model the person listed', () => {
     const c = cleanConstraints({ companies: ['anthropic', 'deepseek', 'moonshot'], models: ['qwen3', 'gpt-6-sol'] });
-    expect(c).toEqual({ companies: ['anthropic'], models: ['gpt-6-sol'] });
+    expect(c).toEqual({ companies: ['anthropic'], models: ['qwen3', 'gpt-6-sol'] });
     expect(cleanConstraints({ companies: ['deepseek'] })).toBeNull();
     expect(cleanConstraints({ maxCallUsd: -1, overLimit: 'explode' })).toBeNull();
     expect(cleanConstraints({ maxCallUsd: '0.05', overLimit: 'refuse' })).toEqual({ maxCallUsd: 0.05, overLimit: 'refuse' });

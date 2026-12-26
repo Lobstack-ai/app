@@ -34,6 +34,8 @@ export interface Meter {
   tokensCacheWrite1h: number;
   /** True once the vendor has said anything about usage: from then on the call is billed. */
   seen: boolean;
+  /** What the host says it charged, in dollars (OpenRouter sends it on every reply). */
+  costUsd?: number;
 }
 
 export function newMeter(model: string): Meter {
@@ -76,5 +78,7 @@ export function readOpenAiUsage(meter: Meter, usage: unknown): void {
   meter.tokensCacheWrite1h = 0;
   meter.tokensIn = Math.max(0, prompt - cached - written);
   meter.tokensOut = num(u.completion_tokens) ?? num(u.output_tokens) ?? 0;
+  const cost = num(u.cost);
+  if (cost !== undefined) meter.costUsd = cost;
   meter.seen = true;
 }

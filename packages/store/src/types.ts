@@ -7,7 +7,7 @@
  * without adding concurrency.
  */
 
-import type { AccessLevel, ActionClass, AutonomyGrant, CallShape, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
+import type { ActionClass, AutonomyGrant, CallShape, FileLevel, FolderGrant, Milestone, MilestoneKey, MilestoneSource, RevokeReason, TrustRecord } from '@harness/core';
 import type { JobDecision, JobDecisionAction, JobDecisionStage, MetricsInput } from '@harness/core';
 import type { ArgCheck, RouteInfo } from '@harness/core';
 import type {
@@ -806,13 +806,13 @@ export interface FolderGrantRepo {
   /** One agent's, or everybody's, newest first. `blocks`: with the files it still asks about inside a folder it may read. */
   list(botId?: Id, blocks?: boolean): FolderGrant[];
   /** What the person chose in Files, for a file or a folder and everything in it. The agent's rows as they are after. */
-  set(botId: Id, path: string, level: AccessLevel): FolderGrant[];
+  set(botId: Id, path: string, level: FileLevel): FolderGrant[];
   /** A file, or a folder with what is in it, has another path now: what was said about it goes with it. The agents it was about. */
   moved(from: string, to: string): Id[];
   /** Deleted for good: nothing is said about that path any more. */
   forget(path: string): Id[];
   /** What the nearest yes or no over a path says. */
-  level(botId: Id, path: string): AccessLevel;
+  level(botId: Id, path: string): FileLevel;
   /** Kept once: allowing the same folder again changes nothing. */
   allow(botId: Id, path: string): FolderGrant;
   /** Take one back. Undefined when it is not there. */
@@ -1095,6 +1095,8 @@ export interface UsageRepo {
     sideByBot: Map<Id, number>;
     bySource: SpendSummary['bySource'];
   };
+  /** What the Lobstack Gateway charged since then. */
+  gatewaySince(sinceIso: string): number;
   /** Requests that went to a model somewhere else, a row per run and model. For the Privacy Report. */
   elsewhereSince(sinceIso: string): { botId: Id | null; runId: Id | null; model: string; requests: number; tokensIn: number; at: string }[];
   /** What side calls of one kind cost for one bot since an instant, in USD. The daily learning budget. */

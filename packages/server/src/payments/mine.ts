@@ -25,6 +25,7 @@ import {
   newId,
   nowIso,
   toAtomic,
+  type ApprovedPayee,
   utcDay,
   type ChainPayment,
   type Id,
@@ -45,6 +46,8 @@ interface Saved {
   frozen: boolean;
   dayLimitUsd: number;
   moves: (MoneyMove & { gas: string; value: string })[];
+  /** Who the person said yes to paying. */
+  approved: ApprovedPayee[];
 }
 const KEEP = 500;
 const startOfUtcDay = (): string => `${utcDay(nowIso())}T00:00:00.000Z`;
@@ -60,7 +63,7 @@ export interface MovePlan extends Pick<MoneyMove, 'from' | 'to' | 'kind' | 'amou
 const said = (err: unknown): string => (err instanceof BaseError ? err.shortMessage : err instanceof Error ? err.message : String(err)).split('\n')[0]!.slice(0, 200);
 
 export class MyMoney {
-  private s: Saved = { address: null, frozen: false, dayLimitUsd: DAY_LIMIT_USD, moves: [] };
+  private s: Saved = { address: null, frozen: false, dayLimitUsd: DAY_LIMIT_USD, moves: [], approved: [] };
   private stores: () => readonly Store[] = () => [];
 
   constructor(
@@ -101,6 +104,24 @@ export class MyMoney {
   }
   freeze(on: boolean): void {
     this.save({ frozen: on });
+  }
+  /** Newest payment first. */
+  get approved(): ApprovedPayee[] {
+    return [...this.s.approved].sort((a, b) => (b.lastPaidAt ?? b.approvedAt).localeCompare(a.lastPaidAt ?? a.approvedAt));
+  }
+  knows(id: string, usd: number): boolean {
+    const p = this.s.approved.find((x) => x.id === id.toLowerCase());
+    return p !== undefined && usd <= p.mostUsd + 1e-9;
+  }
+  approve(p: { id: string; name?: string; usd: number; paid?: boolean }): void {
+    const id = p.id.toLowerCase();
+    const at = new Date().toISOString();
+    const had = this.s.approved.find((x) => x.id === id);
+    const next: ApprovedPayee = { id, name: p.name?.trim() || had?.name || id, mostUsd: Math.max(p.usd, had?.mostUsd ?? 0), approvedAt: had?.approvedAt ?? at, lastPaidAt: p.paid ? at : (had?.lastPaidAt ?? null) };
+    this.save({ approved: [next, ...this.s.approved.filter((x) => x.id !== id)].slice(0, KEEP) });
+  }
+  unapprove(id: string): void {
+    this.save({ approved: this.s.approved.filter((x) => x.id !== id.toLowerCase()) });
   }
   get address(): `0x${string}` | null {
     return this.s.address;

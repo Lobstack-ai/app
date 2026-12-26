@@ -60,6 +60,24 @@ export type FilePreview =
   | { kind: 'image'; mime: string; base64: string }
   | { kind: 'none'; why: string };
 
+/** One thing the search box found on this computer. */
+export interface FileHit {
+  name: string;
+  path: string;
+  /** The folder it is in. */
+  folder: string;
+  kind: 'folder' | 'file';
+  size: number | null;
+  modifiedAt: string;
+  /** Found by what is in it: the line. Null when the name was enough. */
+  line: string | null;
+}
+/** `partial`: there was more to look through than there was time for. */
+export interface FilesFound {
+  hits: FileHit[];
+  partial: boolean;
+}
+
 export const FILES_MAX = 2000;
 /** One piece of a file as it is read or brought in: a picture in one, a film in many. */
 export const FILE_PIECE = 3 * 1024 * 1024;

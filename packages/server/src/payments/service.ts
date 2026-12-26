@@ -44,6 +44,11 @@ export const WALLET_KEY_MISMATCH =
 
 export const FROZEN = 'The person froze all payments. Nothing can be paid until they turn that off in Wallet.';
 
+export interface Payees {
+  knows(id: string, usd: number): boolean;
+  approve(p: { id: string; usd: number; paid?: boolean }): void;
+}
+
 export class PaymentService {
   readonly network: PaymentNetwork;
 
@@ -56,6 +61,8 @@ export class PaymentService {
     private readonly frozen: () => boolean = () => false,
     /** Why this amount would pass the day's limit for every agent together (mine.ts). */
     private readonly overDay: (amountUsd: number, exceptId?: Id) => string | null = () => null,
+    /** Who the person said yes to paying (mine.ts). Absent: nobody is asked about as new. */
+    private readonly payees: Payees | null = null,
   ) {
     this.network = network;
   }
@@ -134,7 +141,7 @@ export class PaymentService {
     if (!w) return { verdict: 'refuse', why: 'This agent has no wallet. The person creates one in the agent’s settings, under Wallet.' };
     const own = evaluateSpend(
       w.rules,
-      { amountUsd: p.amountUsd, payTo: p.payTo, host: p.host, network: p.network, unattended: p.unattended },
+      { amountUsd: p.amountUsd, payTo: p.payTo, host: p.host, network: p.network, unattended: p.unattended, ...(this.payees ? { known: this.payees.knows(p.host ?? p.payTo, p.amountUsd) } : {}) },
       this.spent(botId, p.id),
     );
     const over = own.verdict === 'refuse' ? null : this.overDay(p.amountUsd, p.id);
@@ -188,6 +195,8 @@ export class PaymentService {
         return { refused: v.why };
       }
       const taken = this.store.payments.claim(planId, 'sent', { txHash, unattended, nonce });
+      /* It got here by the gate: a new payee, or a dearer one, was the person's own yes. */
+      if (taken) this.payees?.approve({ id: taken.host ?? taken.payTo, usd: taken.amountUsd, paid: true });
       return taken ? { payment: taken } : { refused: `Plan ${planId} is ${this.store.payments.get(planId)?.status ?? 'gone'}, so it cannot be acted on again. Make a new plan.` };
     });
     if ('refused' in out) throw new Error(out.refused);

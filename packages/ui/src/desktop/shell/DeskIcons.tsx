@@ -5,6 +5,7 @@ import { deskApp } from '../apps.js';
 import { filesAt, useFilesChanged } from '../filesAt.js';
 import { putInTrash, useTrash } from '../trash.js';
 import { AppIcon, p } from '../p.js';
+import { deskCells, deskPrefs } from '../prefs.js';
 import type { AppId } from '../windows.js';
 
 /**
@@ -13,8 +14,7 @@ import type { AppId } from '../windows.js';
  * on the wallpaper to pick several.
  */
 
-const COL = 92;
-const ROW = 100;
+const SIZES = { s: [76, 84], m: [92, 100], l: [112, 124] } as const;
 const LEFT = 12;
 const TOP = 40;
 
@@ -36,6 +36,10 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
   const box = useRef<HTMLDivElement>(null);
   const changed = useFilesChanged();
   const trash = useTrash();
+  const look = deskPrefs.use();
+  const { cells } = deskCells.use();
+  const [COL, ROW] = SIZES[look.size];
+  const [held, setHeld] = useState<{ id: string; dx: number; dy: number } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -74,9 +78,9 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
     ),
   });
   const icons: Icon[] = [
-    app('computer', state.workspace?.name?.trim() || 'This Computer', '/desktop/computer.webp', () => (root ? onFolder(root) : onApp('files'))),
-    ...(home ? [app('home', 'Home', '/desktop/home.webp', () => onFolder(home))] : []),
-    ...(trash ? [app('trash', 'Trash', '/desktop/trash.webp', () => {
+    ...(look.computer ? [app('computer', state.workspace?.name?.trim() || 'This Computer', '/desktop/computer.webp', () => (root ? onFolder(root) : onApp('files')))] : []),
+    ...(home && look.home ? [app('home', 'Home', '/desktop/home.webp', () => onFolder(home))] : []),
+    ...(trash && look.trash ? [app('trash', 'Trash', '/desktop/trash.webp', () => {
       filesAt.trash();
       onApp('files');
     })] : []),
@@ -90,7 +94,41 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
     })),
   ];
   const perCol = Math.max(1, Math.floor((height - TOP - 100) / ROW));
-  const at = (i: number): { left: number; top: number } => ({ left: LEFT + Math.floor(i / perCol) * COL, top: TOP + (i % perCol) * ROW });
+  /* Each icon keeps the place it was dragged to. The rest take the free ones, down each column. */
+  const spots = placesFor(icons.map((x) => x.id), look.inOrder ? {} : cells, perCol);
+  const at = (i: number): { left: number; top: number } => ({ left: LEFT + spots[i]![0] * COL, top: TOP + spots[i]![1] * ROW });
+
+  /** Drag an icon to another place on the desktop. */
+  const onHold = (id: string, i: number) => (e: React.PointerEvent): void => {
+    if (e.button !== 0) return;
+    const from = { x: e.clientX, y: e.clientY };
+    let to: { dx: number; dy: number } | null = null;
+    const move = (ev: PointerEvent): void => {
+      const [dx, dy] = [ev.clientX - from.x, ev.clientY - from.y];
+      if (!to && Math.abs(dx) + Math.abs(dy) < 7) return;
+      to = { dx, dy };
+      setHeld({ id, dx, dy });
+    };
+    const stop = (): void => {
+      globalThis.removeEventListener('pointermove', move);
+      globalThis.removeEventListener('pointerup', up);
+      globalThis.removeEventListener('pointercancel', stop);
+      setHeld(null);
+    };
+    const up = (): void => {
+      stop();
+      if (!to) return;
+      const cell: Cell = [Math.max(0, Math.min(Math.floor((box.current!.clientWidth - LEFT) / COL) - 1, Math.round((at(i).left + to.dx - LEFT) / COL))), Math.max(0, Math.min(perCol - 1, Math.round((at(i).top + to.dy - TOP) / ROW)))];
+      const now = Object.fromEntries(icons.map((x, k) => [x.id, spots[k]!]));
+      const there = icons.find((_, k) => spots[k]![0] === cell[0] && spots[k]![1] === cell[1]);
+      if (there && there.id !== id) return;
+      deskPrefs.set({ inOrder: false });
+      deskCells.set({ cells: { ...now, [id]: cell } });
+    };
+    globalThis.addEventListener('pointermove', move);
+    globalThis.addEventListener('pointerup', up);
+    globalThis.addEventListener('pointercancel', stop);
+  };
 
   /** Press on the wallpaper and drag: every icon the band touches is picked. */
   const onBand = (e: React.PointerEvent<HTMLDivElement>): void => {
@@ -103,7 +141,7 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
       const r = { x: Math.min(from.x, ev.clientX), y: Math.min(from.y, ev.clientY), w: Math.abs(ev.clientX - from.x), h: Math.abs(ev.clientY - from.y) };
       if (r.w + r.h < 6) return;
       setBand(r);
-      setPicked(new Set(icons.filter((_, i) => at(i).left < r.x + r.w && at(i).left + 84 > r.x && at(i).top < r.y + r.h && at(i).top + 92 > r.y).map((x) => x.id)));
+      setPicked(new Set(icons.filter((_, i) => at(i).left < r.x + r.w && at(i).left + COL - 8 > r.x && at(i).top < r.y + r.h && at(i).top + ROW - 8 > r.y).map((x) => x.id)));
     };
     const stop = (): void => {
       el.removeEventListener('pointermove', move);
@@ -133,14 +171,17 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
     } else if (e.key === 'Escape') setPicked(new Set());
   };
 
+  if (!look.icons) return <div id="dicons" className="os-dicons" />;
   return (
-    <div id="dicons" className="os-dicons" ref={box} role="group" aria-label="On the desktop" onPointerDown={onBand} onKeyDown={onKeys}>
+    <div id="dicons" className={`os-dicons ${p(look.size === 's' && 'di-s', look.size === 'l' && 'di-l', !look.names && 'nonames')}`} ref={box} role="group" aria-label="On the desktop" onPointerDown={onBand} onKeyDown={onKeys}>
       {icons.map((x, i) => (
         <button
           key={x.id}
           type="button"
-          className={p('di', picked.has(x.id) && 'on')}
-          style={{ ...at(i), width: 84 }}
+          className={p('di', picked.has(x.id) && 'on', held?.id === x.id && 'drag')}
+          style={{ ...at(i), width: COL - 8, ...(held?.id === x.id ? { transform: `translate(${held.dx}px, ${held.dy}px)` } : {}) }}
+          onPointerDown={onHold(x.id, i)}
+          onDragStart={(e) => e.preventDefault()}
           title={x.name}
           onClick={(e) => setPicked((now) => (e.ctrlKey || e.metaKey ? new Set([...now, x.id]) : new Set([x.id])))}
           onDoubleClick={x.open}
@@ -157,6 +198,26 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
       {band ? <div className={p('di-band')} style={{ left: band.x, top: band.y, width: band.w, height: band.h }} /> : null}
     </div>
   );
+}
+
+type Cell = readonly [col: number, row: number];
+export function placesFor(ids: readonly string[], cells: Readonly<Record<string, Cell>>, perCol: number): Cell[] {
+  const taken = new Set<string>();
+  const mine = ids.map((id) => {
+    const c = cells[id];
+    if (!c || c[1] >= perCol || taken.has(String(c))) return null;
+    taken.add(String(c));
+    return c;
+  });
+  let next = 0;
+  return mine.map((c) => {
+    if (c) return c;
+    for (;;) {
+      const free: Cell = [Math.floor(next / perCol), next % perCol];
+      next += 1;
+      if (!taken.has(String(free))) return free;
+    }
+  });
 }
 
 const PICTURE = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;

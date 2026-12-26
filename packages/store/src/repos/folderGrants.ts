@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import { accessAt, isInsideFolder, newId, nowIso, type AccessLevel, type FolderGrant, type Id } from '@harness/core';
+import { accessAt, isInsideFolder, newId, nowIso, type FileLevel, type FolderGrant, type Id } from '@harness/core';
 import type { FolderGrantRepo } from '../types.js';
 
 /**
@@ -31,7 +31,7 @@ export function makeFolderGrantRepo(db: Database): FolderGrantRepo {
     path: string;
     created_at: string;
     uses?: number | null;
-    level?: AccessLevel | null;
+    level?: FileLevel | null;
   }
   const toGrant = (r: Row): FolderGrant => ({ id: r.id, botId: r.bot_id, path: r.path, createdAt: r.created_at, uses: Number(r.uses ?? 0), ...(r.level && r.level !== 'read' ? { level: r.level } : {}) });
   const mine = (botId: Id): FolderGrant[] => (byBot.all(botId) as Row[]).map(toGrant);

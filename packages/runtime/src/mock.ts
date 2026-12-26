@@ -612,6 +612,8 @@ class MockSession implements RuntimeSession {
   }
 
   private async pause(multiple = 1): Promise<void> {
+    // Stopped while it waited: what follows looks at `cancelled`, as after any pause.
+    await this.spec.hold?.().catch(() => undefined);
     const ms = this.delayMs * multiple;
     if (ms <= 0) return;
     await new Promise<void>((r) => {

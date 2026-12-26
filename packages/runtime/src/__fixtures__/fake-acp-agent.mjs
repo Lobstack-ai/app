@@ -29,6 +29,9 @@
  * FAKE_ACP_STATE: a directory where sessions are remembered, so session/resume
  * works across a restart.
  * FAKE_ACP_LOG: append every request's method to this file.
+ * FAKE_ACP_MODELS=<json rows>: offer them as the session's `model` option.
+ * FAKE_ACP_FAIL=<json data>: every prompt fails with an error carrying this data,
+ * the way Claude Code and Codex say a plan has run out.
  */
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -53,6 +56,12 @@ let authed = false;
 const signedIn = () =>
   !process.env.FAKE_ACP_AUTH || authed || (process.env.FAKE_ACP_AUTH === 'terminal' && process.env.FAKE_ACP_AUTH_FLAG && existsSync(process.env.FAKE_ACP_AUTH_FLAG));
 let n = 0;
+
+let model = null;
+function modelOption() {
+  const options = JSON.parse(process.env.FAKE_ACP_MODELS ?? '[]');
+  return options.length ? { configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model ?? options[0].value, options }] } : {};
+}
 
 function remember(id, cwd) {
   if (!state) return;
@@ -107,7 +116,13 @@ const app = acp
     const id = `fake-${process.pid}-${++n}`;
     sessions.set(id, { cwd: ctx.params.cwd, mcpServers: ctx.params.mcpServers, cancelled: false });
     remember(id, ctx.params.cwd);
-    return { sessionId: id };
+    return { sessionId: id, ...modelOption() };
+  })
+  .onRequest('session/set_config_option', (ctx) => {
+    log(`set ${ctx.params.configId}=${ctx.params.value}`);
+    if (!JSON.parse(process.env.FAKE_ACP_MODELS ?? '[]').some((m) => m.value === ctx.params.value)) throw acp.RequestError.invalidParams();
+    model = ctx.params.value;
+    return modelOption();
   })
   .onRequest('session/resume', (ctx) => {
     log(`session/resume ${ctx.params.sessionId}`);
@@ -124,6 +139,7 @@ const app = acp
   .onRequest('session/prompt', async (ctx) => {
     log('session/prompt');
     if (!signedIn()) throw acp.RequestError.authRequired();
+    if (process.env.FAKE_ACP_FAIL) throw acp.RequestError.internalError(JSON.parse(process.env.FAKE_ACP_FAIL), 'You have hit your limit.');
     const sessionId = ctx.params.sessionId;
     const s = sessions.get(sessionId);
     s.cancelled = false;

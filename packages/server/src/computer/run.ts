@@ -52,4 +52,6 @@ export interface ComputerDriver {
   deviceCheck: string | null;
   /** True: it was them. */
   checkPerson(why: string): Promise<boolean>;
+  /** The rest, for the pages of Settings (more.ts). */
+  more: import('./more.js').ComputerMore;
 }

@@ -1,5 +1,5 @@
-import { usePersonZoneFile } from './routines.js';
-import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type AgentRuntime, type Connector } from '@harness/core';
+import { personTimeZone, usePersonZoneFile } from './routines.js';
+import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, parsePack, serialisePack, type AgentRuntime, type Connector, type Pack } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
 import { WebBrowser } from './webBrowser.js';
 import { LoginVault } from './logins.js';
@@ -11,6 +11,13 @@ import { ScreenLock } from './lock.js';
 import { MyMoney } from './payments/mine.js';
 import { PrivacySettings } from './privacy.js';
 import { StoreRatings } from './storeRatings.js';
+import { Backups } from './backup.js';
+import { Energy } from './energy.js';
+import { AgentPause } from './pause.js';
+import { Rates } from './rates.js';
+import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDeps } from './packs.js';
+import { readJson, writeJson } from './smallFile.js';
+import { Trash } from './trash.js';
 import { MailService } from './mail/service.js';
 import { CalendarStore } from './calendar/service.js';
 import { driverForPlatform } from './desktop/driver.js';
@@ -50,7 +57,8 @@ import {
   upgradeByokCredential,
 } from './providers.js';
 import { RuntimeHost } from './runtimeHost.js';
-import { consentKeyOrEphemeral, outsideAgentConsents, outsideAgentRuntime } from './outsideAgents.js';
+import { consentKeyOrEphemeral, outsideAgentConsents, outsideAgents } from './outsideAgents.js';
+import { createModels, VIA_PREFIX } from './models/index.js';
 import { WorkspaceRegistry } from './workspaces/registry.js';
 import { WorkspaceManager } from './workspaces/manager.js';
 import { PeopleStore } from './people.js';
@@ -274,8 +282,43 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   /* Where the outside-app door leaves each run's connection for the engine serving it. */
   const outsideLinks = new OutsideLinkHub();
   /* The person's "only use models on this computer" switch (privacy.ts), read on every turn. */
+  let energy: Energy | null = null;
   const privacy = new PrivacySettings(join(config.dataDir, 'me', 'privacy.json'));
-  const runtime = new RuntimeHost(
+  const agentPause = new AgentPause(join(config.dataDir, 'me', 'paused.json'));
+  /* The windows are told once there is a workspace to tell them through. */
+  let planBus: (() => RpcDeps['bus']) | null = null;
+  const tellPlans = (tell: (bus: RpcDeps['bus']) => void): void => {
+    try {
+      if (planBus) tell(planBus());
+    } catch {
+      /* no workspace is open to hear it */
+    }
+  };
+  const outside = outsideAgents(config.product.id, DAEMON_VERSION, config.sessionDir, {
+    protectedRoots: [config.dataDir],
+    consentKey,
+    onPlanUse: (agentId, use) => models.service.noteUse(agentId, use),
+  });
+  /*
+   * The person's plans (models/): the engines beside the default one, which
+   * model each agent uses and what pays for it. Reached by the `via:` route.
+   */
+  const models = createModels({
+    config,
+    version: DAEMON_VERSION,
+    vault,
+    base: () => runtime.inner,
+    localModels,
+    catalog: outside.catalog,
+    agentEnv: outside.env,
+    setup: (id) => runtime.setupAgent(id, 'install'),
+    hereOnly: () => privacy.modelsStayHere,
+    emit: {
+      changed: () => tellPlans((bus) => bus.emit('models.changed', {})),
+      step: (p) => tellPlans((bus) => bus.emit('plan.step', p)),
+    },
+  });
+  const runtime: RuntimeHost = new RuntimeHost(
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
       clientName: config.product.id,
@@ -295,16 +338,22 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * to the engine above. See runtime acp.ts and multiplex.ts.
      */
     [
-      { prefix: OUTSIDE_AGENT_PREFIX, runtime: outsideAgentRuntime(config.product.id, DAEMON_VERSION, config.sessionDir, { protectedRoots: [config.dataDir], consentKey }) },
+      { prefix: OUTSIDE_AGENT_PREFIX, runtime: outside.runtime },
+      /* Every other engine the person's plans pay for. It checks "only on this computer" itself, per engine. */
+      { prefix: VIA_PREFIX, runtime: models.pool, here: true },
       /* The other direction: an agent outside the app using one of ours (outsideMcp.ts). Its runs call no model. */
       { prefix: OUTSIDE_APP_PREFIX, runtime: createOutsideAppRuntime({ hub: outsideLinks }) },
       /* Agents written in Astac: programs, run on this computer (runtime astac/engine.ts). */
       { prefix: ASTAC_PREFIX, runtime: astac.createAstacRuntime({ base: (): AgentRuntime => runtime }), here: true },
     ],
     () => privacy.modelsStayHere,
+    /* Made below, once the computer's own controls are. */
+    (stopped) => energy?.ready(stopped) ?? Promise.resolve(),
+    agentPause,
   );
 
   runtime.webSearch = webSearchAccess(resolved);
+  runtime.plans = models.service;
 
   let ready = false;
 
@@ -467,6 +516,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * request at all until a webhook trigger exists and someone is signed in.
    */
   const triggerHub = new TriggerHub({
+    paused: () => agentPause.on,
     vault,
     site: async () => {
       const { apiKey, baseUrl: base } = await resolveProvider(
@@ -582,6 +632,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   /* This computer's controls and the lock screen (rpcComputer.ts). */
   const computer = computerFor();
+  const nameFile = join(config.dataDir, 'me', 'computer.json');
+  const names = {
+    name: readJson<{ name?: string }>(nameFile)?.name ?? null,
+    set(name: string): void {
+      writeJson(nameFile, { name });
+      names.name = name;
+    },
+  };
   /* Star ratings for the Store window, from lobstack.ai (storeRatings.ts). */
   const storeRatings = new StoreRatings(async () => {
     const at = await resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
@@ -675,12 +733,21 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const workspaces: WorkspaceManager = new WorkspaceManager({
     // A new workspace starts with no agents, so the job-first first run shows.
     seedStarterAgents: false,
+    paused: () => agentPause.on,
     liveBrowser,
     logins,
     credentials,
+    ownApps: {
+      mail,
+      calendar,
+      zone: () => personTimeZone(),
+      /* A person with their own token here is not the owner, and never reads the owner's mail through an agent. */
+      mine: (startedBy) => people.list().length === 0 || startedBy === people.ownerName,
+    },
     terminal,
     desktopDriver,
     paymentsFrozen: () => money?.frozen !== false,
+    payees: { knows: (id, usd) => money?.knows(id, usd) ?? false, approve: (p) => money?.approve(p) },
     paymentsOverDay: (usd, except) => money?.overDay(usd, except) ?? null,
     userMemory,
     registry,
@@ -825,6 +892,43 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     log().warn('daemon', 'the door for outside apps did not open; agents cannot be used from other apps this run', { err });
   }
 
+  energy = new Energy(join(config.dataDir, 'me', 'energy.json'), computer, () => workspaces.busyRuns());
+  energy.start();
+
+  /* Backups: the agents of the workspace on screen, as a pack (packs.ts). */
+  const packs = (): PackDeps => {
+    const w = workspaces.active();
+    return { store: w.store, links: fileLinkStore(join(w.dir, 'shared-items.json')), vault, person: null, appVersion: DAEMON_VERSION };
+  };
+  const packIn = (text: string): Pack => {
+    const got = parsePack(text);
+    if (!got.ok) throw new Error(got.problem);
+    return got.pack;
+  };
+  const backups = new Backups({
+    file: join(config.dataDir, 'me', 'backup.json'),
+    vault,
+    trash: new Trash(join(config.dataDir, 'trash')),
+    changed: (s) => tellWindows(() => workspaces.active().bus.emit('backup.changed', s)),
+    wait: async () => {
+      const b = await energy!.battery();
+      return b !== null && !b.plugged;
+    },
+    agents: {
+      take: () => serialisePack(packFromWorkspace(packs())),
+      count: (text) => packDiffers(packs(), packIn(text)),
+      put: async (text) => {
+        const { changed } = await restorePack(packs(), packIn(text));
+        const { bus, store } = workspaces.active();
+        for (const skill of changed.skills) bus.emit('skill.updated', { skill });
+        for (const bot of changed.bots) bus.emit('bot.updated', { bot });
+        for (const routine of changed.routines) bus.emit('routine.updated', { routine });
+        bus.emit('presence.updated', { presence: store.presence() });
+      },
+    },
+  });
+  backups.start();
+
   const deps: RpcDeps = {
     account,
     mcpSignIn,
@@ -876,7 +980,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     humanChecks,
     terminal,
     computer,
+    names,
+    get energy() {
+      return energy ?? undefined;
+    },
+    backups,
     lock,
+    agentPause,
+    rates: new Rates(join(config.dataDir, 'me', 'rates.json')),
     money,
     privacy,
     storeRatings,
@@ -903,6 +1014,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     localModels,
     ...(resolved.engine === 'local' ? { localEngineUrl: resolved.baseUrl } : {}),
   };
+  planBus = () => deps.bus;
+  models.service.start();
   mail.start();
   calendar.start();
   localModels.onChange = (status) => deps.bus.emit('local.changed', status);
@@ -1040,9 +1153,12 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     phoneRelay.stop();
     telegramApprovals.stop();
     sync.stop();
+    energy?.stop();
+    backups.stop();
     account.stop();
     mail.stop();
     calendar.stop();
+    models.service.stop();
     // What is waiting goes on quit, if it is on (a few seconds at most).
     await nexShare.stop().catch(() => undefined);
     await triggerHub.stop();

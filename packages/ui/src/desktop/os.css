@@ -1275,7 +1275,7 @@ button.p-prv-row {
 .lobos .p-st-sheet.p-wl-sh > * {
   flex-shrink: 0;
 }
-.lobos .p-st-sheet.p-wl-sh > .p-wl-ft {
+.lobos .p-st-sheet.p-wl-sh:not(.p-ws-sh) > .p-wl-ft {
   position: sticky;
   bottom: -24px;
   margin-bottom: -24px;

@@ -1,4 +1,4 @@
-import { accessAt, FILE_PIECE, type AccessLevel, type FileEntry, type FilePlace, type FilePreview, type FileVersion, type FolderGrant, type FolderListing, type TrashItem } from '@harness/core';
+import { accessAt, FILE_PIECE, type FileLevel, type FileEntry, type FileHit, type FilePlace, type FilePreview, type FileVersion, type FolderGrant, type FolderListing, type TrashItem } from '@harness/core';
 import { unzipSync, zipSync } from 'fflate';
 import { attachmentBytes } from '../../lib/attachmentUrl.js';
 import { toBase64 } from '../../lib/preview/escape.js';
@@ -149,7 +149,7 @@ const bin: { item: TrashItem; held: (readonly [string, Thing])[] }[] = [];
 const coming = new Map<string, Uint8Array[]>();
 
 /** What each sample agent may do, changed the way the service does it (store folderGrants.ts `set`). */
-export function setDemoAccess(botId: string, path: string, level: AccessLevel): FolderGrant[] {
+export function setDemoAccess(botId: string, path: string, level: FileLevel): FolderGrant[] {
   for (let i = fixtureFolderGrants.length - 1; i >= 0; i -= 1) {
     const g = fixtureFolderGrants[i]!;
     if (g.botId === botId && (g.path === path || g.path.startsWith(`${path}\\`))) fixtureFolderGrants.splice(i, 1);
@@ -264,6 +264,19 @@ export function demoFiles(method: string, p: Record<string, string>): unknown {
       })();
     case 'files.openOutside':
       throw new Error('The demo has no other programs to open it with.');
+    case 'files.search': {
+      const q = (p['query'] ?? '').trim().toLowerCase();
+      const words = q.split(/[^\p{L}\p{N}.$]+/u).filter((w) => w.length > 1);
+      const has = (s: string): boolean => s.includes(q) || (words.length > 0 && words.every((w) => s.includes(w)));
+      const hits = [...disk].flatMap(([at, t]): FileHit[] => {
+        if (!at.startsWith(`${HOME}\\`) || nameOf(at) === 'desktop.ini') return [];
+        const named = has(nameOf(at).toLowerCase());
+        const line = named ? null : (t.text?.split('\n').find((l) => has(l.toLowerCase())) ?? null);
+        if (!q || (!named && line === null)) return [];
+        return [{ name: nameOf(at), path: at, folder: parentOf(at)!, kind: t.size === null ? 'folder' : 'file', size: t.size, modifiedAt: new Date(t.at).toISOString(), line }];
+      });
+      return { hits, partial: false };
+    }
     case 'files.newFolder': {
       const made = join(path, p['name']!);
       if (disk.has(made)) throw new Error(`There is already something called ${p['name']} there.`);
