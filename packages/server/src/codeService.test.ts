@@ -247,9 +247,10 @@ describe('git', { timeout: 60_000 }, () => {
     await expect(call('code.switch', { name: 'roses', make: true })).rejects.toThrow('already a branch');
     await expect(call('code.switch', { name: '--orphan' })).rejects.toThrow('branch name');
     await expect(call('code.switch', { name: 'nowhere' })).rejects.toThrow('no branch called nowhere');
-    expect((await call('code.branches', {})).branches.map((b) => [b.name, b.current, b.remote])).toEqual([
-      ['roses', false, false],
+    // Newest first, but both can be from the same second here.
+    expect((await call('code.branches', {})).branches.map((b) => [b.name, b.current, b.remote]).sort()).toEqual([
       ['main', true, false],
+      ['roses', false, false],
     ]);
   });
 
