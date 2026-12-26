@@ -1082,6 +1082,16 @@
 :where(.lobos) .p-bsite { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: rgb(127, 184, 148); }
 :where(.lobos) .p-bsite:hover { background: var(--chip); }
 :where(.lobos) .p-bsitepop { width: 320px; }
+:where(.lobos) #agcur { position: absolute; inset: 0px; pointer-events: none; z-index: 8500; }
+:where(.lobos) .p-agc { position: absolute; left: 0px; top: 0px; transition: opacity 0.3s; will-change: transform; }
+:where(.lobos) .p-agc.p-gone { opacity: 0; }
+:where(.lobos) .p-agc svg { display: block; filter: drop-shadow(rgba(0, 0, 0, 0.35) 0px 2px 4px); }
+:where(.lobos) .p-agc-l { position: absolute; left: 16px; top: 18px; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0px 10px 0px 4px; border-radius: 12px; background: var(--c); color: rgb(11, 12, 15); font-size: 12px; white-space: nowrap; box-shadow: rgba(0, 0, 0, 0.3) 0px 4px 14px; }
+:where(.lobos) .p-agc-l b { font-weight: 600; }
+:where(.lobos) .p-agc-d { opacity: 0.75; }
+:where(.lobos) .p-agc-l .p-av { box-shadow: rgba(255, 255, 255, 0.7) 0px 0px 0px 1.5px; }
+:where(.lobos) #agwatch { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); z-index: 8600; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 14px; background: var(--panel); backdrop-filter: blur(30px); box-shadow: inset 0 0 0 1px var(--line2),0 12px 30px rgba(0,0,0,.3); font-size: 13px; pointer-events: none; animation: 0.2s ease 0s 1 normal none running p-ddDown; }
+:where(.lobos) #agwatch small { font-size: 11px; }
 :where(.lobos) #win-settings .p-side { overflow-y: auto; padding-bottom: 16px; }
 :where(.lobos) #win-settings .p-setmain { max-width: none; padding: 28px 40px 40px; scroll-padding-top: 20px; }
 :where(.lobos) #win-settings .p-setmain > * { max-width: 780px; }
@@ -1265,6 +1275,8 @@
 .p-axfocus .p-stage :focus-visible { outline: 3px solid var(--blue) !important; outline-offset: 3px !important; box-shadow: 0 0 0 6px rgb(var(--blue3) / .3) !important; }
 .p-axtargets .p-stage .p-btn, .p-axtargets .p-stage .p-crow, .p-axtargets .p-stage .p-dockbtn { min-height: 44px; }
 .p-axtargets .p-stage .p-toggle { transform: scale(1.2); }
+.p-axagcur :where(.lobos) .p-agc { filter: drop-shadow(rgb(255, 255, 255) 0px 0px 0px) drop-shadow(rgb(0, 0, 0) 0px 0px 2px); }
+.p-axagcur :where(.lobos) .p-agc * { opacity: 1 !important; }
 :where(.lobos) #axcap { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); max-width: 760px; padding: 10px 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.82); color: rgb(255, 255, 255); font-size: 17px; line-height: 24px; z-index: 9000; display: flex; gap: 12px; align-items: baseline; }
 :where(.lobos) #axcap.p-hidden { display: none; }
 :where(.lobos) .p-axcap-w { font-size: 11px; color: rgba(255, 255, 255, 0.6); flex: 0 0 auto; }
@@ -2863,6 +2875,8 @@
 :where(.lobos) .p-nc-n i { width: 3px; border-radius: 2px; flex: 0 0 auto; }
 :where(.lobos) .p-nc-n b { font-size: 13px; line-height: 18px; font-weight: 500; }
 :where(.lobos) .p-nc-n small { font-size: 12px; }
+:where(.lobos) #agwatch { top: 0px; height: var(--barh,32px); padding: 0px; gap: 8px; backdrop-filter: none; border-radius: 0px; font-size: 12px; color: var(--t1); background: none !important; box-shadow: none !important; }
+:where(.lobos) #agwatch small { font-size: 12px; }
 [data-theme="dark"] :where(.lobos) .p-win.p-focus { box-shadow: rgba(255, 255, 255, 0.17) 0px 0px 0px 1px, rgba(0, 0, 0, 0.55) 0px 18px 48px; }
 [data-theme="dark"] :where(.lobos) .p-win:not(.p-focus) { box-shadow: rgba(255, 255, 255, 0.07) 0px 0px 0px 1px, rgba(0, 0, 0, 0.4) 0px 10px 30px; }
 :where(.lobos) .p-win::after { content: ""; position: absolute; inset: 0px; border-radius: inherit; pointer-events: none; background: rgb(0, 0, 0); opacity: 0; transition: opacity 0.16s; z-index: 50; }
@@ -3233,8 +3247,6 @@
 :where(.lobos) .p-svw-a small { font-size: 14px; line-height: 20px; color: rgb(166, 169, 182); display: flex; gap: 6px; }
 :where(.lobos) .p-svw-a small i { font-style: normal; opacity: 0.6; }
 :where(.lobos) .p-svw-a .p-av { position: relative; }
-:where(.lobos) .p-svw-a.p-is-wait small { color: rgb(232, 178, 92); }
-:where(.lobos) .p-svw-a.p-is-rest, :where(.lobos) .p-svw-a.p-is-off { opacity: 0.42; }
 :where(.lobos) .p-svw-a::before { content: ""; position: absolute; left: 0px; top: 50%; width: 48px; height: 48px; margin-top: -24px; border-radius: 24px; box-shadow: rgb(201, 212, 255) 0px 0px 0px 1.5px; opacity: 0; }
 :where(.lobos) .p-svw-f { position: absolute; right: 72px; bottom: 48px; display: flex; align-items: center; gap: 10px; font-size: 16px; color: rgb(198, 200, 210); }
 :where(.lobos) #clip-pop { position: absolute; width: 380px; z-index: 9700; border-radius: 14px; background: var(--panel); box-shadow: 0 0 0 1px var(--line2),0 18px 48px rgba(0,0,0,.36); overflow: hidden; inset: auto; }
