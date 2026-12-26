@@ -36,9 +36,9 @@ const REGISTRY =
   /\b(ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_[A-Z_]+|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|SELF_SIGNED_CERT_IN_CHAIN|CERT_HAS_EXPIRED)\b|\b407\b|proxy authentication|network request to https?:\/\/registry|request to https?:\/\/registry\.npmjs\.org.*failed|getaddrinfo .*registry/i;
 const SECURITY =
   /\bEPERM\b|\bEACCES\b|operation not permitted|access is denied|blocked by (your )?(group policy|administrator|smart app control)|this app has been blocked|virus or potentially unwanted software/i;
-const NO_NODE = /'node' is not recognized|node: (command )?not found|env: .?node.?: no such file|cannot find (the )?node/i;
-/* cmd.exe's word for a program that is not there (cross-spawn runs a missing command through it). */
-const NOT_RECOGNIZED = /'([^']+)' is not recognized as an internal or external command/i;
+const NO_NODE = /'"?node"?' is not recognized|node: (command )?not found|env: .?node.?: no such file|cannot find (the )?node/i;
+/* cmd.exe's word for a program that is not there. cross-spawn runs a missing command through it in quotes, so it says '"uvx"'. */
+const NOT_RECOGNIZED = /'"?([^'"]+)"?' is not recognized as an internal or external command/i;
 const NO_PACKAGE = /\bE404\b|404 not found|is not in this registry|no matching version found|notarget/i;
 const TIMED_OUT = /timed out|-32001|did not answer within/i;
 

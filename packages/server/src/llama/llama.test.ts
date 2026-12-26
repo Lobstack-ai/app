@@ -294,7 +294,8 @@ describe('the llama-server sidecar (a fake server binary)', () => {
     expect(await stopOrphan(pidFile)).toBe(false);
     expect(alive(other.pid!)).toBe(true);
     other.kill();
-  });
+    // Windows starts PowerShell for each of the two, over a second apiece on a good day.
+  }, 40_000);
 });
 
 describe('local models in the daemon', () => {
