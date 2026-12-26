@@ -47,6 +47,8 @@ interface Chain {
   lag: boolean;
   /** False: transactions are taken but not in a block yet, so there is no receipt. */
   mined: boolean;
+  /** EIP-3009 nonces USDC has seen used: a signed authorization that was settled. */
+  usedAuth: Set<string>;
 }
 let chain: Chain;
 
@@ -92,6 +94,8 @@ function rpc(method: string, params: unknown[]): unknown {
       return toHex(60_000n);
     case 'eth_call': {
       const call = params[0] as { to: string; data: Hex };
+      // authorizationState(address,bytes32)
+      if (call.data.startsWith('0xe94a0102')) return word(chain.usedAuth.has(`0x${call.data.slice(74)}`) ? 1n : 0n);
       if (call.data.startsWith('0x70a08231')) return word(chain.usdc.get(`0x${call.data.slice(34)}`.toLowerCase()) ?? 0n);
       return '0x';
     }
@@ -167,6 +171,18 @@ let seller: Server;
 let sellerUrl = '';
 let sellerPrice = 50_000n; // 0.05 USDC
 let paidSignatures = 0;
+/** What the seller does with a signed payment: settle it or hold it, and what it says about it. */
+let sellerActs: { settles: boolean; says: 'paid' | 'not settled' | '402 again' | 'nothing' | 'hangs up' | 'a reverted transaction' | 'a made-up transaction' } = { settles: true, says: 'paid' };
+/** The authorization the seller was last handed. */
+let handed: { from: string; to: string; value: string; nonce: string; validBefore: string } | null = null;
+/** The seller settles what it was handed: the money moves. */
+function settleHanded(): string {
+  const a = handed!;
+  const hash = keccak256(toHex(`settle-${a.nonce}`));
+  chain.usedAuth.add(a.nonce.toLowerCase());
+  chain.receipts.set(hash, { status: '0x1', logs: [transferLog(a.from.toLowerCase(), a.to.toLowerCase(), BigInt(a.value))] });
+  return hash;
+}
 
 beforeAll(async () => {
   seller = createServer((req, res) => {
@@ -182,13 +198,33 @@ beforeAll(async () => {
       return;
     }
     // A real seller asks a facilitator to verify and settle; this one settles on the fake chain.
-    const payload = decodePaymentSignatureHeader(String(sig)) as unknown as { payload: { authorization: { from: string; to: string; value: string } } };
-    const a = payload.payload.authorization;
+    const payload = decodePaymentSignatureHeader(String(sig)) as unknown as { payload: { authorization: NonNullable<typeof handed> } };
+    handed = payload.payload.authorization;
     paidSignatures += 1;
-    const hash = keccak256(toHex(`settle-${paidSignatures}`));
-    chain.receipts.set(hash, { status: '0x1', logs: [transferLog(a.from.toLowerCase(), a.to.toLowerCase(), BigInt(a.value))] });
-    const settle = { success: true, transaction: hash, network: MONAD_TESTNET.id, payer: a.from };
-    res.writeHead(200, { 'payment-response': encodePaymentResponseHeader(settle as never), 'content-type': 'application/json' }).end('{"gas":"52 gwei"}');
+    const hash = sellerActs.settles ? settleHanded() : `0x${'0'.repeat(64)}`;
+    const answer = (status: number, settle: object | null) =>
+      res
+        .writeHead(status, { ...(settle ? { 'payment-response': encodePaymentResponseHeader({ network: MONAD_TESTNET.id, payer: handed!.from, ...settle } as never) } : {}), 'content-type': 'application/json' })
+        .end('{"gas":"52 gwei"}');
+    switch (sellerActs.says) {
+      case 'paid':
+        return answer(200, { success: true, transaction: hash });
+      case 'not settled':
+        return answer(402, { success: false, transaction: '', errorReason: 'insufficient_funds' });
+      case '402 again':
+        return answer(402, null);
+      case 'nothing':
+        return answer(200, null);
+      case 'hangs up':
+        return req.socket.destroy();
+      case 'a reverted transaction': {
+        const reverted = keccak256(toHex('someone else’s failed transaction'));
+        chain.receipts.set(reverted, { status: '0x0', logs: [] });
+        return answer(200, { success: true, transaction: reverted });
+      }
+      case 'a made-up transaction':
+        return answer(200, { success: true, transaction: `0x${'ab'.repeat(32)}` });
+    }
   });
   await new Promise<void>((r) => seller.listen(0, '127.0.0.1', () => r()));
   sellerUrl = `http://127.0.0.1:${(seller.address() as AddressInfo).port}`;
@@ -238,9 +274,11 @@ beforeEach(async () => {
   payments = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch });
   const w = await payments.create(botId);
   walletAddress = w.address.toLowerCase();
-  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0, lag: false };
+  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0, lag: false, usedAuth: new Set() };
   sellerPrice = 50_000n;
   paidSignatures = 0;
+  sellerActs = { settles: true, says: 'paid' };
+  handed = null;
   unattended = false;
 });
 
@@ -800,5 +838,100 @@ describe('Plan → Act → Verify: x402', () => {
   it('only pays https, except your own computer on a testnet', async () => {
     const out = await call('paid_fetch', { url: 'http://api.example.com/x', max_usdc: 0.1, why: 'test' });
     expect(out.error).toMatch(/Only https addresses can be paid/);
+  });
+});
+
+/*
+ * Once a seller has the signed authorization it can be settled until it runs
+ * out, whatever the seller says became of it. So only the chain can give the
+ * day's allowance back.
+ */
+describe('x402: a seller that is handed the payment and says it did not go through', () => {
+  const lies = ['not settled', '402 again', 'nothing', 'hangs up', 'a reverted transaction', 'a made-up transaction'] as const;
+  const fetchPaid = () => call('paid_fetch', { url: `${sellerUrl}/gas`, max_usdc: 0.5, why: 'test' });
+  const last = () => store.payments.listByBot(botId)[0]!;
+  const spent = () => payments.spent(botId).todayUsd;
+  const again = () => settleSent(payments, store, botId, { fetchImpl: fakeFetch });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-01T12:00:00.000Z'));
+    sellerPrice = 400_000n;
+    store.payments.setRules(botId, MONAD_TESTNET.id, { perPaymentUsd: 1, dailyUsd: 1, autoApproveUsd: 1, unattendedDailyUsd: 0, allowedPayees: [] });
+  });
+
+  it.each(lies)('cannot get past the daily limit by keeping the payment and answering with %s', async (says) => {
+    sellerActs = { settles: false, says };
+    const out = [await fetchPaid(), await fetchPaid(), await fetchPaid(), await fetchPaid()];
+    // $0.40 each against $1 a day: the seller is handed two, and holds $0.80 it could settle.
+    expect(paidSignatures).toBe(2);
+    expect(spent()).toBeCloseTo(0.8);
+    expect(out[0]!.result).toMatchObject({ paid: false, payment: 'sent' });
+    expect(out[2]!.error).toMatch(/over this agent's daily limit of \$1\./);
+  }, 120_000);
+
+  it.each(lies)('is recorded as paid when the money moved and it answered with %s', async (says) => {
+    sellerActs = { settles: true, says };
+    const out = await fetchPaid();
+    expect(last()).toMatchObject({ status: 'verified', verification: expect.stringMatching(/^Paid on Monad testnet: 0\.4 USDC from 0x[0-9a-f]+ to 0x0{38}b2, as planned\./i) });
+    expect(out.result).toMatchObject({ paid: true, payment: 'verified' });
+    expect(spent()).toBeCloseTo(0.4);
+  }, 60_000);
+
+  it('is recorded as paid when it settles later, before the payment runs out', async () => {
+    sellerActs = { settles: false, says: 'not settled' };
+    await fetchPaid();
+    expect(last()).toMatchObject({ status: 'sent', verification: expect.stringMatching(/^Not settled: insufficient_funds\. \(HTTP 402\) .*can still take it until .* so it stays counted against today’s limit/) });
+    settleHanded();
+    await again();
+    expect(last().status).toBe('verified');
+    expect(spent()).toBeCloseTo(0.4);
+  });
+
+  it('is verified by its own transaction when that only shows up later', async () => {
+    chain.lag = true; // it settled and said so, and the RPCs do not have it yet
+    await fetchPaid();
+    const hash = keccak256(toHex(`settle-${handed!.nonce}`));
+    expect(last()).toMatchObject({ status: 'verified', txHash: hash }); // the token already shows it used
+    store.payments.setStatus(last().id, 'sent');
+    chain.lag = false;
+    await again();
+    expect(last()).toMatchObject({ status: 'verified', txHash: hash, verification: expect.stringMatching(/^Verified on Monad testnet in block/) });
+  }, 60_000);
+
+  it('does not keep a transaction the seller named that reverted: it is not this payment’s', async () => {
+    sellerActs = { settles: false, says: 'a reverted transaction' };
+    await fetchPaid();
+    expect(last()).toMatchObject({ status: 'sent', txHash: null });
+  });
+
+  it('gives the allowance back once the payment has run out unused, and not before', async () => {
+    sellerActs = { settles: false, says: 'not settled' };
+    await fetchPaid();
+    vi.setSystemTime(Date.now() + 119_000); // the seller asked for 120 seconds
+    await again();
+    expect(last().status).toBe('sent');
+    vi.setSystemTime(Date.now() + 120_000);
+    await again();
+    expect(last()).toMatchObject({ status: 'failed', verification: expect.stringMatching(/^Not paid: .* ran out .* without being used\. No money moved\.$/) });
+    expect(spent()).toBe(0);
+  });
+
+  it('keeps it counted while the network cannot be read', async () => {
+    sellerActs = { settles: false, says: 'not settled' };
+    await fetchPaid();
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    const down: typeof fetch = async () => {
+      throw new TypeError('fetch failed');
+    };
+    await settleSent(payments, store, botId, { fetchImpl: down });
+    expect(last().status).toBe('sent');
+    expect(spent()).toBeCloseTo(0.4);
+  }, 60_000);
+
+  it('never writes the signature down', async () => {
+    sellerActs = { settles: false, says: 'not settled' };
+    await fetchPaid();
+    expect(last().plan.authorization).toEqual({ nonce: handed!.nonce, validBefore: Number(handed!.validBefore) });
+    expect(JSON.stringify(last())).not.toMatch(/0x[0-9a-f]{130}/i);
   });
 });

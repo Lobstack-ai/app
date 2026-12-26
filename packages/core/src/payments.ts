@@ -291,6 +291,11 @@ export interface PaymentPlanDetail {
   nonce?: number;
   /** For x402: the resource and what the seller said it is. */
   resource?: { url: string; description?: string };
+  /**
+   * For x402: which signed authorization this payment is, so the chain can be asked what became of it.
+   * Its EIP-3009 nonce and the unix second it runs out. Never the signature.
+   */
+  authorization?: { nonce: `0x${string}`; validBefore: number };
   verdict: SpendVerdict;
 }
 
