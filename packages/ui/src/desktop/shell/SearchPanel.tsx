@@ -73,7 +73,7 @@ export function SearchPanel({ onApp }: { onApp: (app: AppId) => void }): JSX.Ele
         const chipOf: Row['chip'] = g.heading === 'Agents' ? 'Agents' : g.heading === 'Teams' || g.heading === 'Recent' ? 'Conversations' : g.heading === 'Actions' ? 'Actions' : 'Settings';
         return { ...e, chip: chipOf, heading: g.heading === 'Go to' ? 'Places and Settings' : g.heading, go: e.botId ? `Talk to ${e.label}` : 'Open', ...(e.botId ? { big: <BotSigil id={e.botId} name={e.label} size={48} /> } : {}) };
       });
-    const apps: Row[] = DESK_APPS.map((a) => ({ a, s: q ? fuzzyScore(q, a.name, a.note, []) : 1 }))
+    const apps: Row[] = DESK_APPS.filter((a) => !a.quiet).map((a) => ({ a, s: q ? fuzzyScore(q, a.name, a.note, []) : 1 }))
       .filter((x) => x.s > 0)
       .sort((x, y) => y.s - x.s)
       .map(({ a }) => ({ id: `app-${a.id}`, label: a.name, hint: a.note, glyph: <AppIcon src={a.icon} size={22} />, big: <AppIcon src={a.icon} size={56} />, chip: 'Apps', heading: 'Apps', go: 'Open', run: () => onApp(a.id) }));

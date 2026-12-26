@@ -6,7 +6,7 @@
  * Positions are kept in pixels of the work area: the screen under the top bar.
  */
 
-export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code'] as const;
+export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code', 'review'] as const;
 export type AppId = (typeof APP_IDS)[number];
 
 /** Each place a window can snap to, as shares of the room between the bar and the dock: left, top, width, height. */
@@ -91,6 +91,7 @@ const FIRST_SIZE: Record<AppId, Area> = {
   settings: { w: 1176, h: 689 },
   work: { w: 1198, h: 635 },
   code: { w: 1331, h: 727 },
+  review: { w: 632, h: 486 },
 };
 
 export const emptyDesk = (): Desk => ({ spaces: [{ id: 's1', name: 'Everyday' }], active: 's1', wins: [] });

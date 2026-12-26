@@ -450,3 +450,9 @@
   width: 100%;
   margin-top: 28px;
 }
+
+/* The accountant's sheet scrolls, so its buttons keep the design's own strip at the bottom. */
+.lobos .p-st-sheet.p-ws-sh > .p-wl-ft {
+  margin: 4px -24px -24px;
+  padding: 14px 24px 20px;
+}

@@ -55,7 +55,7 @@ export function DoneLine({ approval: a }: { approval: Approval }): JSX.Element {
   );
 }
 
-const Diff = ({ text }: { text: string }): JSX.Element => {
+export const Diff = ({ text }: { text: string }): JSX.Element => {
   const lines = text.replace(/\n+$/, '').split('\n');
   const file = lines.map((l) => /^\+\+\+ (?:b\/)?(.+)$/.exec(l)?.[1] ?? /^--- a\/(.+)$/.exec(l)?.[1]).filter((x) => x && x !== '/dev/null').pop();
   return (

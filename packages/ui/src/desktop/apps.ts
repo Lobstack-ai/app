@@ -9,6 +9,8 @@ export interface DeskApp {
   /** What it is for, in Start. */
   note: string;
   icon: string;
+  /** Opened by what it shows, never by name: it isn't in Start or search. */
+  quiet?: boolean;
 }
 
 const icon = (name: string): string => `/desktop/${name}.webp`;
@@ -26,6 +28,7 @@ export const DESK_APPS: readonly DeskApp[] = [
   { id: 'settings', name: 'Settings', note: 'Account, permissions, memory, devices', icon: icon('settings') },
   { id: 'work', name: 'Work', note: 'What is running, and what it costs', icon: icon('work') },
   { id: 'code', name: 'Lobstack Code', note: 'Projects, branches and changes', icon: icon('lobstack-code') },
+  { id: 'review', name: 'Review', note: 'What an agent changed', icon: icon('lobstack-code'), quiet: true },
 ];
 export const DOCK_APPS: readonly AppId[] = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings'];
 /** Start's pinned apps, six to a row. */
@@ -44,6 +47,7 @@ export const WIN_ID: Record<AppId, string> = {
   settings: 'win-settings',
   work: 'win-work',
   code: 'win-lobapp',
+  review: 'win-review',
 };
 
 export const deskApp = (id: AppId): DeskApp => DESK_APPS.find((a) => a.id === id)!;
@@ -92,6 +96,7 @@ export const FIRST_PLACES: Places = {
   mail: home,
   calendar: home,
   code: home,
+  review: home,
   wallet: home,
   terminal: home,
   settings: { ...home, settings: null },

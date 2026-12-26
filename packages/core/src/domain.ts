@@ -231,6 +231,8 @@ export interface Bot {
    * at the approval gate as well. Migration 48; absent reads as none.
    */
   toolsOff?: string[];
+  /** Stopped by the person: it takes no job and none of its automations run until they resume it. Migration 63. */
+  paused?: boolean;
   archived: boolean;
   createdAt: IsoDate;
   updatedAt: IsoDate;

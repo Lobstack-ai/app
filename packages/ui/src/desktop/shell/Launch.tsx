@@ -99,7 +99,7 @@ export function Start({ onApp, onClose }: { onApp: (app: AppId) => void; onClose
     onClose();
     run();
   };
-  const apps = all ? [...DESK_APPS].sort((a, b) => a.name.localeCompare(b.name)) : PINNED.map(deskApp);
+  const apps = all ? DESK_APPS.filter((a) => !a.quiet).sort((a, b) => a.name.localeCompare(b.name)) : PINNED.map(deskApp);
   return (
     <div id="start" ref={box} role="dialog" aria-label="Start" tabIndex={-1}>
       <div className={p('ssh')}>

@@ -37,6 +37,11 @@ import {
   readDesk, resizeRect, sendToSpace, snapApp, snapAt, stepSpace, toggleFill,
   type AppId, type Area, type Desk, type Edge, type Rect, type Side, type Snap, type Win,
 } from './windows.js';
+import { AskAbout } from './lob/AskAbout.js';
+import { PinPad } from './lob/PinPad.js';
+import { review } from './lob/review.js';
+import { VoicePill } from './lob/Voice.js';
+import { ReviewApp } from './os/ReviewApp.js';
 import './prototype.css';
 import './os.css';
 import './inside.css';
@@ -143,6 +148,15 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   useEffect(() => {
     if (ready && day.seq > 0) open('calendar');
   }, [ready, day, open]);
+
+  /* An agent's changes, opened from its conversation. */
+  useEffect(() => {
+    if (!ready) return undefined;
+    const look = (): void => {
+      if (review.now()) open('review');
+    };
+    return review.hear(look);
+  }, [ready, open]);
 
   /* Every way of asking for the terminal opens its window. */
   const terminal = useTerminalState();
@@ -327,6 +341,9 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           }}
         />
         <PowerAsk />
+        <VoicePill onOpen={() => open('lobstack')} />
+        <PinPad />
+        <AskAbout onLobstack={() => open('lobstack')} onAside={(away) => (away ? setDesk((d) => minimizeApp(d, 'lobstack')) : open('lobstack'))} />
         <SearchPanel onApp={pickApp} />
         {about ? <About onClose={() => setAbout(false)} /> : null}
         <div className="os-layer os-old">{children}</div>
@@ -579,7 +596,7 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
     case 'files':
       return <FilesApp front={front} page={page} />;
     case 'work':
-      return <WorkApp front={front} page={page} />;
+      return <WorkApp front={front} />;
     case 'store':
       return <StoreApp front={front} page={page} />;
     case 'browser':
@@ -596,5 +613,7 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <SettingsApp front={front} />;
     case 'terminal':
       return <TerminalApp />;
+    case 'review':
+      return <ReviewApp front={front} />;
   }
 }

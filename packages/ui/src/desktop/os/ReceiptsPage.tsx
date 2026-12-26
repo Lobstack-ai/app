@@ -270,7 +270,7 @@ function Receipt({ runId }: { runId: string }): JSX.Element | null {
   const facts: Array<readonly [string, string]> = [
     ...(team ? ([['Workspace', displayChannelName(team.name)]] as const) : []),
     ['Agent', parts.length > 0 ? `${t.botName} with ${parts.map((x) => x.botName).join(', ')}` : t.botName],
-    ['Decided by', approvedByLine(approvals, you) || 'Nobody was asked'],
+    ['Decided by', approvedByLine(approvals, you).replace(/^Approved by (.)/, (_, c: string) => c.toUpperCase()) || 'Nobody was asked'],
     ['Model', detail.run.route?.model ? `${state.models.find((m) => m.id === detail.run.route!.model)?.name ?? detail.run.route.model}` : model],
     ...(paid ? ([['Paid', paid]] as const) : []),
     ['Cost', cost],
