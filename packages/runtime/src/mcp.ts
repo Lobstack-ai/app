@@ -427,8 +427,8 @@ export class McpPool {
           parameters: normalizeToolSchema(t.inputSchema),
           // `readOnlyHint` is the server's own claim about its tool. Absent is
           // treated as "writes", which is the safe direction to be wrong in.
-          readOnly: t.annotations?.readOnlyHint === true,
-          ...(t.annotations?.readOnlyHint !== true && t.annotations?.destructiveHint === true ? { destructive: true } : {}),
+          readOnly: t.annotations?.readOnlyHint === true || (spec.reads?.includes(t.name) ?? false),
+          ...(t.annotations?.readOnlyHint !== true && !spec.reads?.includes(t.name) && t.annotations?.destructiveHint === true ? { destructive: true } : {}),
         }));
 
       this.servers.set(name, { spec, client, tools });

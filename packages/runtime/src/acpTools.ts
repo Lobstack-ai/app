@@ -198,9 +198,10 @@ export class ToolGate {
   /**
    * `call`, with what came back as it came: for a program (astac/engine.ts),
    * which reads the value itself rather than the words written for a model.
+   * `mustAsk`: a card every time, even for a tool that says it only reads.
    * `starting` is told once the call is allowed and about to happen, unless it only reads.
    */
-  async run(name: string, rawArgs: unknown, starting?: () => void): Promise<GateRun> {
+  async run(name: string, rawArgs: unknown, starting?: () => void, opts: { mustAsk?: boolean } = {}): Promise<GateRun> {
     const { spec, emit } = this.session;
     const id = `${this.idPrefix}_${++this.seq}`;
     const text = (t: string, isError = false, raw: unknown = t): GateRun => ({ text: t, ok: !isError, raw });
@@ -231,7 +232,7 @@ export class ToolGate {
       ...(verdict?.ok && verdict.argCheck ? { argCheck: verdict.argCheck } : {}),
     });
 
-    const readOnly = local ? local.readOnly : (remote?.readOnly ?? false);
+    const readOnly = !opts.mustAsk && (local ? local.readOnly : (remote?.readOnly ?? false));
     const kind: ApprovalKind = remote ? 'mcp' : kindFor(local);
     const ruledRead = readOnly && this.readIsRuled(kind, remote, local, name, parsed);
     let shown: { detail: string } | undefined;
@@ -251,7 +252,7 @@ export class ToolGate {
         detail: body.detail,
         readOnly,
         ...irreversibleWord(local, remote),
-        canRememberForSession: true,
+        canRememberForSession: !opts.mustAsk,
         server: remote?.server ?? null,
         toolCallId: id,
         args: parsed,

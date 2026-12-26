@@ -231,7 +231,7 @@ class AstacSession implements RuntimeSession {
           said.push(`It stopped: ${at.problem.msg}${at.problem.line ? ` (line ${at.problem.line})` : ''}`);
           break;
         }
-        if (at.state === 'do') at = await did(await hands.do(at.want));
+        if (at.state === 'do') at = await did(await hands.do(at.want, at.permanent));
         else at = await this.answerAsk(at, program, tell, did, hands, askInstall);
       }
     } finally {
@@ -262,7 +262,8 @@ class AstacSession implements RuntimeSession {
     const checked = install({ source, files: [], by: '', why: '', day });
     if (!checked.ok) throw new Error(`${name}’s program no longer passes this version of Astac.\n${problemText(checked.problems)}`);
     const needs = checked.agent.needs;
-    const give = given(prompt, needs);
+    const happened = place.happened?.() ?? null;
+    const give = happened !== null && needs.length === 1 ? { [needs[0]!]: happened } : given(prompt, needs);
     const missing = needs.filter((n) => !(n in give));
     if (missing.length) {
       throw new Error(`${name} needs ${needs.length > 1 ? 'a few things' : 'one thing'} to start. Send a message like this:\n\n${needs.map((n) => `${n}: …`).join('\n')}`);
@@ -290,7 +291,7 @@ class AstacSession implements RuntimeSession {
     if (then.state === 'do' && then.permanent) {
       const more = at.all && at.acts.length > 1 ? ` (1 of ${at.acts.length})` : '';
       this.question = `${at.ask}${more}`;
-      const did = await hands.do(then.want);
+      const did = await hands.do(then.want, true);
       this.question = null;
       this.check();
       return 'denied' in did ? no() : done(did);

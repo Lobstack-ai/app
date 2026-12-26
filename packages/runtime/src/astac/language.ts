@@ -9,12 +9,15 @@
  */
 
 import { gunzipSync } from 'node:zlib';
+import type { DeclaredApp } from './apps.js';
 import { ASTAC_WASM } from './wasm.js';
 
 export interface Act {
   /** "mail.send" */
   do: string;
   args: unknown[];
+  /** For a connected app: the same, by the app's own names. */
+  with?: Record<string, unknown>;
 }
 
 /** One thing that happened: what a program is told, and what it is started over from. */
@@ -69,11 +72,14 @@ export interface AgentPowers {
   team: string[];
   /** Its schedule as written: "every Friday at 16:00". */
   runs: string | null;
-  /** The same as five cron fields, or "mail" for one that new mail should start. */
+  /** The same as five cron fields, when it is a time. */
   cron: string | null;
   tests: number;
   /** What it has to be given to start: the names its `main` takes. */
   needs: string[];
+  /** What starts it, when that isn't a time. `of`: the folder, the table or the page. */
+  on: { kind: 'mail' | 'file' | 'row' | 'page'; of: string } | null;
+  apps: DeclaredApp[];
 }
 
 export type Install =

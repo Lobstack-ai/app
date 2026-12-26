@@ -13,6 +13,7 @@ import { dirname } from 'node:path';
 import type { LocalToolSpec, RuntimeEvent } from '@harness/core';
 import type { GateRun, ToolGate } from '../acpTools.js';
 import type { McpTool } from '../mcp.js';
+import { answer, fingerprint } from './apps.js';
 import { inside, type AstacSettings } from './folder.js';
 import type { Act, Entry } from './language.js';
 
@@ -85,13 +86,13 @@ class Denied extends Error {}
 
 export class Hands {
   private seq = 0;
-  private doing: Act | null = null;
+  private doing: (Act & { permanent?: boolean }) | null = null;
 
   constructor(private readonly d: HandsDeps) {}
 
   /** Do one thing, and what to write in the journal about it. Never throws. */
-  async do(act: Act): Promise<Entry> {
-    this.doing = act;
+  async do(act: Act, permanent = false): Promise<Entry> {
+    this.doing = { ...act, permanent };
     try {
       return { ...act, ok: true, value: (await this.act(act)) ?? null };
     } catch (err) {
@@ -145,8 +146,10 @@ export class Hands {
       case 'model.answer':
         return this.d.model(a(0), a(1));
       case 'web.send':
-        throw new Miss('Lobstack can’t send anything to a website from a program yet.');
+        await this.gated('send_to_website', { address: a(0), text: a(1) });
+        return null;
       default:
+        if (this.doing?.with || this.d.settings.apps?.[what.split('.')[0]!]) return this.app(what, this.doing?.with ?? {});
         if (what.startsWith('calendar.')) throw new Miss('Lobstack isn’t connected to a calendar yet.');
         throw new Miss(`Lobstack doesn’t know how to do ${what} yet.`);
     }
@@ -154,8 +157,25 @@ export class Hands {
 
   /** A tool of the app's, through the gate. */
   private async gated(name: string, args: Record<string, unknown>): Promise<unknown> {
-    const act = this.doing!;
+    const { permanent: _, ...act } = this.doing!;
     return this.read(await this.d.gate.run(name, args, () => this.d.starting(act)));
+  }
+
+  /** An action of a connected app, if it is still the one a person said yes to at install. */
+  private async app(what: string, args: Record<string, unknown>): Promise<unknown> {
+    const [app = '', action = ''] = what.split('.');
+    const pin = this.d.settings.apps?.[app]?.[action];
+    if (!pin) throw new Miss(`${this.d.name} was installed without ${app}. Install it again.`);
+    const tool = this.d.gate.connectorTools().find((t) => t.server === pin.server && t.tool === pin.tool);
+    if (!tool) throw new Miss(`${app} isn’t reachable. Check it in Apps, and that ${this.d.name} still has it.`);
+    if (fingerprint(tool) !== pin.print) throw new Miss(`${app} has changed how ${action} works since ${this.d.name} was installed, so it wasn’t used. Install ${this.d.name} again to go on.`);
+    const { permanent, ...act } = this.doing!;
+    const r = await this.d.gate.run(tool.wireName, args, () => this.d.starting(act), { mustAsk: permanent === true });
+    const raw = this.read(r);
+    if (raw === null) return null; // a dry run
+    const said = answer(raw);
+    if ('refused' in said) throw new Miss(`${app} said no: ${said.refused}`);
+    return said.value;
   }
 
   private read(r: GateRun): unknown {
@@ -186,7 +206,7 @@ export class Hands {
     if (this.hasRepo()) await this.gated('replace_file', { path, content });
     else
       this.own('save_file', { path }, () => {
-        this.d.starting(this.doing!);
+        this.d.starting({ do: this.doing!.do, args: this.doing!.args });
         mkdirSync(dirname(file), { recursive: true });
         // Never over a file that appeared in between.
         writeFileSync(file, content, { flag: 'wx' });
@@ -260,8 +280,8 @@ export class Hands {
     const context = (t: McpTool): Record<string, unknown> =>
       ((field(t.parameters, 'required') ?? []) as string[]).includes('context') ? { context: 'An automated agent reads new mail' } : {};
     const found = text(await this.gated(list.wireName, { limit: MAX_MAIL, ...context(list) }));
-    const ids = found.split('\n').flatMap((l) => / \| ID: ([0-9a-f-]{36})$/i.exec(l.trim())?.[1] ?? []);
-    if (!ids.length && !/no received emails/i.test(found)) throw new Miss(`${list.server} answered in a way Lobstack can’t read.`);
+    const ids = mailIds(found);
+    if (!ids) throw new Miss(`${list.server} answered in a way Lobstack can’t read.`);
     const out: Array<{ from: string; subject: string; body: string }> = [];
     for (const id of ids) out.push(readEmail(text(await this.gated(get.wireName, { id, ...context(get) }))));
     return out;
@@ -302,6 +322,12 @@ export function quoted(message: string, platform: NodeJS.Platform = process.plat
   // eslint-disable-next-line no-control-regex
   const line = message.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
   return platform === 'win32' ? `"${line.replace(/[^\p{L}\p{N} .,:_-]/gu, '')}"` : `'${line.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The ids in Resend's list of received mail, newest first. Null when that isn't what it is. */
+export function mailIds(list: string): string[] | null {
+  const ids = list.split('\n').flatMap((l) => / \| ID: ([0-9a-f-]{36})$/i.exec(l.trim())?.[1] ?? []);
+  return ids.length || /no received emails/i.test(list) ? ids : null;
 }
 
 /** One message as Resend writes it out. */

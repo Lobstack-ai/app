@@ -36,6 +36,8 @@ export interface AstacPlace {
    * after a restart (server astacRuns.ts). Opaque to the engine.
    */
   origin?: () => unknown;
+  /** What happened, when an event started the run in hand: what `main` takes. */
+  happened?: () => string | null;
   /** The app is closing, so a stop now is not the person's: the run is kept to carry on from. */
   closing?: () => boolean;
 }
