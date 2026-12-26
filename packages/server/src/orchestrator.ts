@@ -1524,12 +1524,17 @@ export class Orchestrator {
     }
   }
 
+  /** Where this workspace keeps its Astac agents' programs. */
+  astacPrograms(): string {
+    return astacDir(this.opts.attachmentDir ?? this.opts.workDir);
+  }
+
   /**
    * Astac runs the last closing cut short, carried on (astacRuns.ts). Called
    * once the workspace is up and its schedules are starting.
    */
   async carryOn(now = new Date()): Promise<Id[]> {
-    return carryOnRuns({ store: this.store, bus: this.bus, dir: astacDir(this.opts.attachmentDir ?? this.opts.workDir), start: (input) => this.startRun(input), now });
+    return carryOnRuns({ store: this.store, bus: this.bus, dir: this.astacPrograms(), start: (input) => this.startRun(input), now });
   }
 
   /* ================================================================ */
@@ -2737,7 +2742,7 @@ export class Orchestrator {
     }
 
     /* Agents written in Astac: the language, the checker, and installing one (astacTools.ts). */
-    const programs = astacDir(this.opts.attachmentDir ?? this.opts.workDir);
+    const programs = this.astacPrograms();
     localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs, connectors: this.connectors }));
     if (astacProgram(botRuntime(bot))) localTools.push(buildWebSendTool());
 
