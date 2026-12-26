@@ -1,102 +1,161 @@
-import { type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { DeviceView, MoneySpending } from '@harness/core';
 import { useActions, useAppState, useAppearance } from '../../../state/app.js';
-import type { SettingsSection } from '../../../lib/settingsSections.js';
-import { useOwnRuntime } from '../../../components/WhoDoesTheWork.js';
-import { formatCents } from '../../../lib/format.js';
-import { workName } from '../../../lib/runtimes.js';
+import { useUpdateNotice } from '../../../components/UpdateBanner.js';
+import { formatRelative } from '../../../lib/format.js';
 import { zoomLevel } from '../../../lib/zoom.js';
 import type { Glyph } from '../../glyphs.js';
+import { BrandTile } from '../../Brand.js';
+import { useMachine } from '../../machine.js';
+import { modelOf, planWords, usedOf, useModels } from '../../models.js';
 import { G, p } from '../../p.js';
-import { Btn, Link, Two } from '../../parts.js';
+import { Btn, Link } from '../../parts.js';
 import { useOnline } from '../../shell/Bar.js';
 import { WallThumb } from '../../Wall.js';
 import { setWall, useWall, WALLS } from '../../wall.js';
-import { BODY, PALETTE, type PageId } from './pages.js';
-import { useGo } from './rows.js';
+import { BODY, EXT, type PageId } from './pages.js';
+import { useRename } from './Rename.js';
+import { useAsk, useGo } from './rows.js';
+import { usd } from './Spending.js';
 
-/** Settings › Home, as it was. The design's own Home replaces this file. */
+/** Settings › Home: this computer, the settings people change most, your plans, devices and today's spending. */
 
-type PartId = PageId;
-
-/** A row that opens a page. */
-function Row({ i, d, name, note, end, onClick, big = true }: { i?: Glyph; d?: string; name: string; note?: string | undefined; end?: string | undefined; onClick: () => void; big?: boolean }): JSX.Element {
+function Row({ i, d, end, out = false, onClick, children }: { i?: Glyph; d?: string; end?: string | undefined; /** Opens somewhere else. */ out?: boolean; onClick: () => void; children: string }): JSX.Element {
   return (
-    <button type="button" className={p('sc-row', big && 'big')} onClick={onClick}>
-      <G {...(i ? { i } : {})} {...(d ? { d } : {})} s={big ? 20 : 18} />
-      {note ? (
-        <Two grow note={note}>
-          {name}
-        </Two>
-      ) : (
-        <span className={p('grow')}>{name}</span>
-      )}
+    <button type="button" className={p('sc-row')} onClick={onClick}>
+      <G {...(i ? { i } : {})} {...(d ? { d } : {})} s={18} />
+      <span className={p('grow')}>{children}</span>
       {end ? <small className={p('muted')}>{end}</small> : null}
-      <G i="chev_r" s={14} />
+      {out ? <G d={EXT} s={14} /> : <G i="chev_r" s={14} />}
     </button>
   );
 }
-
-const Card = ({ title, note, children, foot }: { title: string; note?: string; children: ReactNode; foot?: ReactNode }): JSX.Element => (
+const Card = ({ title, note, children, foot }: { title: string; note?: string; children: ReactNode; foot: ReactNode }): JSX.Element => (
   <div className={p('scard2')}>
     <div className={p('sc-h')}>
       <b>{title}</b>
       {note ? <small className={p('muted')}>{note}</small> : null}
     </div>
     {children}
-    {foot ? <div className={p('sc-f')}>{foot}</div> : null}
+    <div className={p('sc-f')}>{foot}</div>
   </div>
 );
+function Stat({ i, name, children, onClick }: { i: Glyph; name: string; children: string; onClick: () => void }): JSX.Element {
+  return (
+    <button type="button" className={p('sh-st')} onClick={onClick}>
+      <G i={i} s={20} />
+      <span className={p('two')}>
+        <b>{name}</b>
+        <small className={p('muted')}>{children}</small>
+      </span>
+    </button>
+  );
+}
+
+const DEVICE: Record<DeviceView['kind'], Glyph> = { phone: 'phone2', cloud: 'box', desktop: 'monitor', browser: 'globe' };
 
 export function HomePage(): JSX.Element {
-  const goPart = useGo() as (id: PartId) => void;
+  const go = useGo() as (id: PageId) => void;
   const state = useAppState();
   const actions = useActions();
-  const own = useOwnRuntime();
   const online = useOnline();
-  const { theme } = useAppearance();
-  const month = state.spend?.totalUsd;
+  const machine = useMachine();
+  const v = useModels();
+  const update = useUpdateNotice();
   const wall = useWall();
-  const to = (section: SettingsSection) => (): void => actions.store.openSettings(section);
+  const { effective } = useAppearance();
+  const about = useAsk('machine.about', {});
+  const { got } = about;
+  const rename = useRename(got?.name, (name) => got && about.put({ ...got, name }));
+  const [devices, setDevices] = useState<DeviceView[]>([]);
+  const [money, setMoney] = useState<MoneySpending | null>(null);
+  useEffect(() => {
+    let live = true;
+    void actions.listDevices().then((r) => live && setDevices(r.devices.filter((x) => !x.current && x.kind !== 'browser')));
+    actions.transport.request('money.spending', {}).then(
+      (m) => live && setMoney(m),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [actions]);
+
+  const wifi = machine?.wifi;
+  const plans = v?.plans.filter((x) => x.by !== null) ?? [];
+  const scale = Math.round(zoomLevel() * 100);
   return (
     <>
       <div className={p('sh-hero')}>
         <span className={p('sh-pc')}>
-          <img src="/desktop/drift-dark.webp" alt="" />
+          <img src={`/desktop/drift-${effective === 'light' ? 'light' : 'dark'}.webp`} alt="" />
         </span>
         <span className={p('two grow')}>
-          <b>{state.workspace?.name?.trim() || 'This Computer'}</b>
-          <small className={p('muted')}>LobstackOS{state.daemonVersion ? ` ${state.daemonVersion}` : ''}</small>
+          {rename.form ?? (
+            <>
+              <b>{got?.name ?? 'This Computer'}</b>
+              <small className={p('muted')}>
+                LobstackOS{state.daemonVersion ? ` ${state.daemonVersion}` : ''}
+                {got ? ` · ${got.memoryGb} GB memory` : ''}
+              </small>
+              {got ? <Link onClick={rename.start}>Rename</Link> : null}
+            </>
+          )}
         </span>
-        <button type="button" className={p('sh-st')} onClick={() => goPart('network')}>
-          <G i={online ? 'wifi' : 'wifioff'} s={20} />
-          <span className={p('two')}>
-            <b>Internet</b>
-            <small className={p('muted')}>{online ? 'Connected' : 'Not connected'}</small>
-          </span>
-        </button>
-        <button type="button" className={p('sh-st')} onClick={() => goPart('update')}>
-          <G i="dl" s={20} />
-          <span className={p('two')}>
-            <b>LobstackOS Update</b>
-            <small className={p('muted')}>Check for a new one</small>
-          </span>
-        </button>
+        {rename.form ? null : (
+          <>
+            <Stat i={online ? 'wifi' : 'wifioff'} name={wifi?.on && wifi.ssid ? wifi.ssid : online ? 'Internet' : 'Not connected'} onClick={() => go('network')}>
+              {online ? 'Connected' : wifi && !wifi.on ? 'Wi-Fi off' : 'No internet'}
+            </Stat>
+            <Stat i="dl" name="LobstackOS Update" onClick={() => go('update')}>
+              {update ? `${update} is ready` : 'Up to date'}
+            </Stat>
+          </>
+        )}
       </div>
       <div className={p('sh-grid')}>
         <div className={p('sh-col')}>
-          <Card title="Recommended Settings" note="The ones people change most">
-            <Row big={false} i="chip" name="What new jobs think with" end={workName(null, state.models, own)} onClick={to('runtime')} />
-            <Row big={false} d={PALETTE} name="Theme" end={theme === 'system' ? 'Matches this computer' : theme === 'dark' ? 'Dark' : 'Light'} onClick={() => goPart('personalization')} />
-            <Row big={false} d={BODY} name="Accessibility" end={`Text at ${Math.round(zoomLevel() * 100)}%`} onClick={() => goPart('accessibility')} />
-            <Row big={false} i="shield" name="What agents can do" onClick={to('permissions')} />
-          </Card>
-          <Card title="Your Plans" note="AI plans you already pay for" foot={<Btn onClick={to('runtime')}>Manage Plans</Btn>}>
-            <div className={p('sc-row static')}>
-              <G i="chip" s={18} />
-              <Two grow note="Used for every agent that doesn’t have its own">
-                {workName(null, state.models, own)}
-              </Two>
+          <div className={p('scard2')}>
+            <div className={p('sc-h')}>
+              <b>Recommended Settings</b>
+              <small className={p('muted')}>The ones people change most</small>
             </div>
+            <Row i="chip" end={v ? modelOf(v, v.default).name : undefined} onClick={() => go('models')}>
+              Default model
+            </Row>
+            <Row i="monitor" end={`${scale}%${machine?.brightness ? ` · brightness ${machine.brightness.level}%` : ''}`} onClick={() => go('display')}>
+              Display
+            </Row>
+            <Row d={BODY} end="Text size, captions, contrast" onClick={() => go('accessibility')}>
+              Accessibility
+            </Row>
+            <Row i="shield" out onClick={() => go('permissions')}>
+              What agents can touch
+            </Row>
+          </div>
+          <Card title="Your Plans" note="AI plans you already pay for" foot={<Btn onClick={() => go('models')}>Manage Plans</Btn>}>
+            {plans.map((x) => {
+              const w = planWords(x.id);
+              const used = usedOf(x);
+              return (
+                <div key={x.id} className={p('sc-row static')}>
+                  <BrandTile k={w.brand} size={28} />
+                  <span className={p('two grow')}>
+                    <span>
+                      {w.name}
+                      {x.credits ? ` $${x.credits.capUsd} a month` : x.plan ? ` ${x.plan}` : ''}
+                    </span>
+                    {used === null ? null : (
+                      <span className={p('pbar sm')}>
+                        <i style={{ width: `${used * 100}%` }} />
+                      </span>
+                    )}
+                  </span>
+                  <small className={p('muted num')}>{used === null ? 'Connected' : `${Math.round(used * 100)}% used`}</small>
+                </div>
+              );
+            })}
+            {plans.length === 0 ? <div className={p('sc-row static muted')}>{v?.models.some((m) => m.maker === 'local') ? 'No plans yet. Agents use the model on this computer' : 'No plans yet'}</div> : null}
           </Card>
         </div>
         <div className={p('sh-col')}>
@@ -105,35 +164,43 @@ export function HomePage(): JSX.Element {
             note="Everything that can approve for you"
             foot={
               <>
-                <Link onClick={() => goPart('devices')}>View All Devices</Link>
-                <Btn onClick={() => goPart('devices')}>Add a Device</Btn>
+                <Link onClick={() => go('devices')}>View All Devices</Link>
+                <Btn onClick={() => go('devices')}>Add a Device</Btn>
               </>
             }
           >
-            <Row big={false} i="desk" name="This computer" note="Where your agents run" onClick={() => goPart('devices')} />
+            {devices.slice(0, 3).map((x) => (
+              <button key={x.id} type="button" className={p('sc-row')} onClick={() => go('devices')}>
+                <G i={DEVICE[x.kind]} s={18} />
+                <span className={p('two grow')}>
+                  <span>{x.name}</span>
+                  <small className={p('muted')}>{x.lastSeenAt ? `Last here ${formatRelative(x.lastSeenAt)}` : x.kind === 'phone' ? 'Can approve for you' : 'On your account'}</small>
+                </span>
+                <G i="chev_r" s={14} />
+              </button>
+            ))}
+            {devices.length === 0 ? <div className={p('sc-row static muted')}>Only this computer so far</div> : null}
           </Card>
-          <Card title="Models This Month" note="Across every agent" foot={<Btn onClick={() => goPart('spending')}>See Spending</Btn>}>
+          <Card title="Spending Today" note="Across every agent" foot={<Btn onClick={() => go('spending')}>Change Limits</Btn>}>
             <div className={p('sc-big')}>
-              <b className={p('num')}>{month === undefined ? '…' : formatCents(month)}</b>
+              <b className={p('num')}>{usd(money?.todayUsd ?? 0)}</b>
+              {money ? <small className={p('muted')}>of your {usd(money.limitUsd, 0)} daily limit</small> : null}
+            </div>
+            <div className={p('pbar')}>
+              <i style={{ width: `${money && money.limitUsd > 0 ? Math.min(100, (money.todayUsd / money.limitUsd) * 100) : 0}%` }} />
             </div>
           </Card>
-          <Card title="Personalize" foot={<Link onClick={() => goPart('personalization')}>More Personalization</Link>}>
-            <Walls now={wall} />
+          <Card title="Personalize" foot={<Link onClick={() => go('look')}>More Personalization</Link>}>
+            <div className={p('sh-walls')}>
+              {WALLS.slice(0, 4).map(([id, name]) => (
+                <button key={id} type="button" className={p('sh-wall', wall === id && 'on')} title={name} aria-label={name} aria-pressed={wall === id} onClick={() => setWall(id)}>
+                  <WallThumb wall={id} />
+                </button>
+              ))}
+            </div>
           </Card>
         </div>
       </div>
     </>
-  );
-}
-
-function Walls({ now }: { now: string }): JSX.Element {
-  return (
-    <div className={p('sh-walls')}>
-      {WALLS.map(([id, name]) => (
-        <button key={id} type="button" className={p('sh-wall', now === id && 'on')} title={name} aria-label={name} aria-pressed={now === id} onClick={() => setWall(id)}>
-          <WallThumb wall={id} />
-        </button>
-      ))}
-    </div>
   );
 }

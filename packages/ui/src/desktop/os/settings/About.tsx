@@ -4,6 +4,7 @@ import { copyText } from '../../../lib/clipboard.js';
 import { openInWork } from '../../machine.js';
 import { G, p } from '../../p.js';
 import { Btn } from '../../parts.js';
+import { useRename } from './Rename.js';
 import { Scard, Sh3, Srow, Waiting, bytes, useAsk, useDo } from './rows.js';
 
 /** System › About: what this computer is, and how big a model it can run by itself. */
@@ -24,7 +25,7 @@ export function About(): JSX.Element {
   const { got, problem, put, again } = useAsk('machine.about', {});
   const screens = useAsk('machine.screens', {}).got;
   const run = useDo();
-  const [name, setName] = useState<string | null>(null);
+  const rename = useRename(got?.name, (name) => got && put({ ...got, name }));
   if (!got) return <Waiting problem={problem} again={again} />;
   const at = sizeAt(got.memoryGb);
   const next = SIZES[at + 1];
@@ -41,17 +42,6 @@ export function About(): JSX.Element {
     </span>
   );
   const { cpu } = got;
-  const save = async (): Promise<void> => {
-    const was = got.name;
-    const done = name && name !== was ? await run('machine.rename', { name }) : null;
-    setName(null);
-    if (!done) return;
-    put({ ...got, name: done.name });
-    /* The same name on the phone and on lobstack.ai, when there is an account. */
-    const mine = state.account?.status === 'ready' ? state.account.account?.deviceId : null;
-    if (mine) void actions.renameDevice(mine, done.name);
-    actions.store.toast('info', `This computer is now ${done.name}`, { label: 'Undo', run: () => void run('machine.rename', { name: was }).then((r) => r && put({ ...got, name: r.name })) });
-  };
   return (
     <>
       <div className={p('ab-hero')}>
@@ -59,7 +49,7 @@ export function About(): JSX.Element {
           <G i="desk" s={30} />
         </span>
         <div className={p('two grow')}>
-          {name === null ? (
+          {rename.form === null ? (
             <>
               <b style={{ fontSize: 18, fontWeight: 500 }}>{got.name}</b>
               <small className={p('muted')}>
@@ -67,32 +57,11 @@ export function About(): JSX.Element {
               </small>
             </>
           ) : (
-            <>
-              <form
-                className={p('s-ren')}
-                id="s-renf"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void save();
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Escape') return;
-                  e.stopPropagation();
-                  setName(null);
-                }}
-              >
-                <input id="s-ren" value={name} maxLength={24} aria-label="Computer name" autoComplete="off" spellCheck={false} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
-                <button className={p('btn white')}>Save</button>
-                <Btn kind="ghost" onClick={() => setName(null)}>
-                  Cancel
-                </Btn>
-              </form>
-              <small className={p('muted')}>Letters, numbers and dashes. Your phone picks up the new name by itself</small>
-            </>
+            rename.form
           )}
         </div>
-        {name === null ? (
-          <Btn kind="subtle" onClick={() => setName(got.name)}>
+        {rename.form === null ? (
+          <Btn kind="subtle" onClick={rename.start}>
             Rename
           </Btn>
         ) : null}
