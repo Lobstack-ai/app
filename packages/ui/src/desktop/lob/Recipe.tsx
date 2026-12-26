@@ -25,6 +25,8 @@ export function RecipeHost(): JSX.Element | null {
 
 const MARK: Record<Mark, StepState> = { done: 'done', running: 'work', waiting: 'wait', failed: 'held', refused: 'skip', skipped: 'skip', cancelled: 'skip', pending: 'next' };
 
+const TONE: Partial<Record<Mark, string>> = { waiting: p('amb'), failed: p('errt') };
+
 function Box({ title, note, foot, onEscape, children }: { title: string; note: string; foot: ReactNode; /** False keeps it open: there is something to lose. */ onEscape?: () => boolean; children: ReactNode }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   const esc = useRef(onEscape);
@@ -232,7 +234,7 @@ function Past({ list }: { list: HistoryEntry[] | null }): JSX.Element {
         <StepMark s={MARK[mark]} />
         <span className={p('grow')}>{words}</span>
         {r.dryRun || r.test ? <small className={p('muted')}>Practice</small> : null}
-        <small className={p(mark === 'waiting' ? 'amb' : 'muted')}>{MARK_WORDS[mark]}</small>
+        <small className={TONE[mark] ?? p('muted')}>{MARK_WORDS[mark]}</small>
         {r.costUsd > 0 ? <small className={p('muted num')}>{formatUsd(r.costUsd)}</small> : null}
         <small className={p('muted num')}>{formatRelative(r.startedAt)}</small>
       </>
@@ -352,7 +354,7 @@ function RunSheet({ id }: { id: string }): JSX.Element {
               <StepMark s={MARK[s.mark]} />
               <span className={p('two grow')}>
                 <span>{firstLine(s.instruction, 140)}</span>
-                <small className={p(s.mark === 'waiting' ? 'amb' : s.mark === 'failed' ? 'errt' : 'muted')}>
+                <small className={TONE[s.mark] ?? p('muted')}>
                   {s.mark === 'waiting' ? 'Waiting for your yes' : s.mark === 'running' ? 'Working on it' : (s.line ?? MARK_WORDS[s.mark])}
                 </small>
                 {lines?.map((l, i) => (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Thread } from '@harness/core';
+import { HIT_CLOSE, HIT_OPEN, type Thread } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { saveBytesAs } from '../../lib/attachmentUrl.js';
 import { formatRelative } from '../../lib/format.js';
@@ -48,9 +48,21 @@ export function Conversations({ onSave }: { onSave: (what: 'skill' | 'routine') 
       removeEventListener('keydown', esc, true);
     };
   }, [open]);
-  if (!thread) return null;
   const q = find.trim().toLowerCase();
-  const shown = (list ?? []).filter((t) => t.status !== 'archived' && (!q || nameOf(t).toLowerCase().includes(q)));
+  /* What was said in them, not only what they are called. */
+  const [inside, setInside] = useState<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    if (!open || q.length < 3 || !channelId) return setInside(new Map());
+    const t = setTimeout(() => {
+      actions.transport.request('history.search', { query: q, channelId, limit: 30 }).then(
+        ({ hits }) => setInside(new Map(hits.filter((h) => h.messageId).map((h) => [h.threadId, h.snippet.split(HIT_OPEN).join('').split(HIT_CLOSE).join('')]))),
+        () => setInside(new Map()),
+      );
+    }, 180);
+    return () => clearTimeout(t);
+  }, [actions, open, q, channelId]);
+  if (!thread) return null;
+  const shown = (list ?? []).filter((t) => t.status !== 'archived' && (!q || nameOf(t).toLowerCase().includes(q) || inside.has(t.id)));
   const save = async (t: Thread, format: 'markdown' | 'json'): Promise<void> => {
     const got = await actions.ask('thread.export', { threadId: t.id, format });
     if (got && (await saveBytesAs(got.name, new TextEncoder().encode(got.content), got.mediaType))) actions.store.toast('info', `Saved ${got.name}`);
@@ -75,7 +87,7 @@ export function Conversations({ onSave }: { onSave: (what: 'skill' | 'routine') 
           </button>
           <input className="lob-find" type="search" placeholder="Find a conversation" aria-label="Find a conversation" value={find} onChange={(e) => setFind(e.target.value)} />
           <div className="lob-convs-l">
-            {list === null ? <p className={p('muted sm')}>Reading them…</p> : shown.length === 0 ? <p className={p('muted sm')}>{q ? 'None with that name' : 'None yet'}</p> : null}
+            {list === null ? <p className={p('muted sm')}>Reading them…</p> : shown.length === 0 ? <p className={p('muted sm')}>{q ? 'Nothing by that name or with those words' : 'None yet'}</p> : null}
             {shown.map((t) => (
               <button
                 key={t.id}
@@ -91,7 +103,7 @@ export function Conversations({ onSave }: { onSave: (what: 'skill' | 'routine') 
               >
                 <span className={p('two grow')}>
                   <span className={p('clip')}>{nameOf(t)}</span>
-                  <small className={p('muted')}>{t.clearedAt ? 'Cleared' : formatRelative(t.lastActiveAt)}</small>
+                  <small className={p('muted clip')}>{t.clearedAt ? 'Cleared' : (q && inside.get(t.id)) || formatRelative(t.lastActiveAt)}</small>
                 </span>
                 <span
                   role="button"
