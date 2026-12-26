@@ -385,7 +385,7 @@ test "t" { expect 1 == 1 }`;
     const add = (kind: string, config: Record<string, unknown>) => kit.store.connectors.create({ kind, label: kind, transport: 'http', config } as never).id;
     expect((await m.appTools(add('http-mcp', { url: 'https://mine.example/mcp' })))[0]!.readOnly).toBe(false);
     expect((await m.appTools(add('stdio-mcp', { command: 'x' })))[0]!.readOnly).toBe(false);
-    expect((await m.appTools(add('metamask', {})))[0]!.readOnly).toBe(true);
+    expect((await m.appTools(add('metamask', { addresses: '0x1111111111111111111111111111111111111111' })))[0]!.readOnly).toBe(true);
   });
 
   it('is refused when the app has no such action', async () => {
