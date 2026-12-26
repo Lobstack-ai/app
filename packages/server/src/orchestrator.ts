@@ -684,7 +684,7 @@ export class Orchestrator {
   /** runtime requestId -> our approval id, for the currently suspended asks. */
   private pendingAsks = new Map<string, { approvalId: Id; runId: Id; threadId: Id }>();
   /** Letters an agent wrote that wait for a yes with no engine behind them, by approval (`proposeSend`). */
-  private letters = new Map<Id, { send: (words: { subject: string; body: string }) => Promise<void>; busy: boolean }>();
+  private letters = new Map<Id, { send: (words: { subject: string; body: string }) => Promise<void>; no?: () => void; busy: boolean }>();
   private stopping = false;
   /**
    * Who decides whether one bot may address another.
@@ -1096,7 +1096,7 @@ export class Orchestrator {
         } finally {
           letter.busy = false;
         }
-      }
+      } else letter.no?.();
       this.letters.delete(approvalId);
     }
 
@@ -1222,13 +1222,28 @@ export class Orchestrator {
    * the answer, so `send` is what a yes does.
    */
   proposeSend(input: { botId: Id; threadId: Id; said: string; intention: string; to: string; subject: string; body: string; send: (words: { subject: string; body: string }) => Promise<void> }): Approval {
-    const message = this.store.messages.create({ threadId: input.threadId, authorKind: 'bot', authorId: input.botId, bodyMd: input.said, parentId: null, triggerDepth: 0 });
-    this.bus.emit('message.created', { message });
-    const made = this.store.runs.create({ messageId: message.id, threadId: input.threadId, botId: input.botId, prompt: input.intention, routineId: null, initiator: 'event' });
-    const run = this.store.runs.setStatus(made.id, 'awaiting_approval');
-    this.bus.emit('run.updated', { run });
     const args = { to: input.to, subject: input.subject, body: input.body };
-    const target = 'send_email';
+    return this.propose({ ...input, target: 'send_email', irreversible: true, detail: JSON.stringify(args, null, 2), args, edit: editableWords('send_email', args) }, { send: input.send });
+  }
+  /** The same for a job the person showed once (shown.ts). The service does its steps after a yes, and they can be put back. */
+  proposeJob(input: { botId: Id; threadId: Id; said: string; intention: string; detail: string; yes: () => Promise<void>; no: () => void }): Approval {
+    return this.propose({ ...input, target: 'shown_job', irreversible: false, args: {}, edit: null }, { send: input.yes, no: input.no });
+  }
+  /** Work the service did for an agent, on its record like any other. */
+  noteJob(input: { botId: Id; threadId: Id; prompt: string; said: string; error: string | null }): void {
+    const run = this.saidBy(input.botId, input.threadId, input.said, input.prompt);
+    this.bus.emit('run.updated', { run: this.store.runs.finish(run.id, input.error ? 'failed' : 'done', input.error) });
+    this.emitPresence();
+  }
+  private saidBy(botId: Id, threadId: Id, said: string, prompt: string): Run {
+    const message = this.store.messages.create({ threadId, authorKind: 'bot', authorId: botId, bodyMd: said, parentId: null, triggerDepth: 0 });
+    this.bus.emit('message.created', { message });
+    return this.store.runs.create({ messageId: message.id, threadId, botId, prompt, routineId: null, initiator: 'event' });
+  }
+  private propose(input: { botId: Id; threadId: Id; said: string; intention: string; target: string; irreversible: boolean; detail: string; args: Record<string, unknown>; edit: ReturnType<typeof editableWords> }, then: { send: (words: { subject: string; body: string }) => Promise<void>; no?: () => void }): Approval {
+    const { target, args } = input;
+    const run = this.store.runs.setStatus(this.saidBy(input.botId, input.threadId, input.said, input.intention).id, 'awaiting_approval');
+    this.bus.emit('run.updated', { run });
     const approval = this.store.approvals.create({
       runId: run.id,
       threadId: input.threadId,
@@ -1236,14 +1251,14 @@ export class Orchestrator {
       requestId: newId('apr'),
       initiator: 'event',
       startedBy: null,
-      irreversible: true,
+      irreversible: input.irreversible,
       kind: 'custom_tool',
       intention: redact(input.intention),
       target,
-      detail: redact(JSON.stringify(args, null, 2)),
-      detailJson: JSON.stringify({ kind: 'custom_tool', server: null, target, readOnly: false, canRememberForSession: false, movesMoney: false, publishes: false, fingerprint: null, args, novelty: null, towardAskingLess: null, edit: editableWords(target, args) }),
+      detail: redact(input.detail),
+      detailJson: JSON.stringify({ kind: 'custom_tool', server: null, target, readOnly: false, canRememberForSession: false, movesMoney: false, publishes: false, fingerprint: null, args, novelty: null, towardAskingLess: null, edit: input.edit }),
     });
-    this.letters.set(approval.id, { send: input.send, busy: false });
+    this.letters.set(approval.id, { ...then, busy: false });
     this.bus.emit('approval.requested', { approval });
     this.emitPresence();
     return approval;

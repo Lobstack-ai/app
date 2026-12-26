@@ -43,7 +43,7 @@ async function bake({ src, rot }: Page, color: boolean): Promise<string> {
 }
 
 /** Pages from the glass, the camera or a picture: look at them, turn them, and keep them as one file. */
-export function Scan({ from, onClose }: { from: { id: string; name: string }; onClose: () => void }): JSX.Element {
+export function Scan({ from, into, onClose }: { from: { id: string; name: string }; /** The folder it was asked for in. */ into?: string | undefined; onClose: () => void }): JSX.Element {
   const actions = useActions();
   const run = useDo();
   const agents = useAppState().bots.filter((b) => !b.archived);
@@ -66,7 +66,7 @@ export function Scan({ from, onClose }: { from: { id: string; name: string }; on
   useEffect(() => {
     void actions.transport.request('files.places', {}).then(
       ({ places }) => {
-        const own = here().folder;
+        const own = into ?? here().folder;
         const list = ['documents', 'downloads', 'pictures', 'desktop'].flatMap((id) => places.filter((x) => x.id === id).map((x) => [x.path, x.name] as const));
         const all = own && !list.some(([x]) => x === own) ? [[own, nameOfPath(own)] as const, ...list] : list;
         setFolders(all);
@@ -74,7 +74,7 @@ export function Scan({ from, onClose }: { from: { id: string; name: string }; on
       },
       () => undefined,
     );
-  }, [actions]);
+  }, [actions, into]);
   useEffect(() => {
     const esc = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || document.getElementById('tbmenu')) return;

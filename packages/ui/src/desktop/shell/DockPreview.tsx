@@ -5,7 +5,7 @@ import { totalPending } from '../../state/store.js';
 import { useNext } from '../agenda.js';
 import { deskApp } from '../apps.js';
 import { p } from '../p.js';
-import { stage } from '../parts.js';
+import { Link, stage } from '../parts.js';
 import { winOf, type AppId, type Desk } from '../windows.js';
 import { MiniWindow } from './Switcher.js';
 
@@ -92,7 +92,7 @@ export function DockPreview({ desk, look, onApp }: { desk: Desk; look: Look; onA
   const win = winOf(desk, app);
   const waiting = totalPending(state);
   const line = app === 'lobstack' && waiting > 0 ? (waiting === 1 ? '1 approval waiting for your yes' : `${waiting} approvals waiting for your yes`) : app === 'calendar' && next ? `Next: ${next.event.title || 'No title'}, ${next.words}` : (FOR[app] ?? deskApp(app).note);
-  const elsewhere = win && win.space !== desk.active ? desk.spaces.find((s) => s.id === win.space)?.name : undefined;
+  const also = desk.spaces.filter((s) => s.id !== desk.active && desk.wins.some((w) => w.app === app && w.space === s.id));
   const press = (): void => {
     look.off();
     onApp(app);
@@ -104,7 +104,7 @@ export function DockPreview({ desk, look, onApp }: { desk: Desk; look: Look; onA
           <MiniWindow win={win} w={200} h={128} />
           <span className={p('sw-l')}>
             <span className={p('clip dp-name')}>{deskApp(app).name}</span>
-            <small className={p('muted')}>{elsewhere ? `Open in ${elsewhere} · click to go there` : win.min ? 'Minimized · click to show' : 'Open · click to switch'}</small>
+            <small className={p('muted')}>{win.min ? 'Minimized · click to show' : 'Open · click to switch'}</small>
           </span>
         </button>
       ) : (
@@ -113,6 +113,22 @@ export function DockPreview({ desk, look, onApp }: { desk: Desk; look: Look; onA
           <small className={p('muted')}>{line}</small>
         </button>
       )}
+      {also.length > 0 ? (
+        <div className={p('ws-also')}>
+          <small className={p('muted')}>Also open in</small>
+          {also.slice(0, 3).map((s) => (
+            <Link
+              key={s.id}
+              onClick={() => {
+                look.off();
+                globalThis.dispatchEvent(new CustomEvent('lobstack:space', { detail: { go: s.id } }));
+              }}
+            >
+              {s.name}
+            </Link>
+          ))}
+        </div>
+      ) : null}
     </div>,
     stage(),
   );

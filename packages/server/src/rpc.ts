@@ -177,6 +177,7 @@ import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { mailHandlers } from './rpcMail.js';
+import { shownHandlers } from './rpcShown.js';
 import { calendarHandlers, notesHandlers } from './rpcCalendar.js';
 import { codeHandlers } from './rpcCode.js';
 import { webHandlers } from './rpcWeb.js';
@@ -337,6 +338,8 @@ export interface RpcDeps {
   mail?: import('./mail/service.js').MailService;
   /** Mail rules and what agents write into the box (mail/desk.ts). */
   mailDesk?: import('./mail/desk.js').MailDesk;
+  /** Jobs the person showed once (shown.ts). */
+  shown?: import('./shown.js').ShownJobs;
   /** Meeting Notes (calendar/notes.ts). */
   meetingNotes?: import('./calendar/notes.js').MeetingNotesDesk;
   calendar?: import('./calendar/service.js').CalendarStore;
@@ -791,6 +794,7 @@ export const handlers: HandlerMap = {
   ...reportHandlers,
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,
+  ...shownHandlers,
   ...calendarHandlers,
   ...notesHandlers,
   ...webHandlers,

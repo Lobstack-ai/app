@@ -7,7 +7,7 @@ import { putInTrash } from './trash.js';
 
 /** Put something the person made into one of their folders on this computer. Never over a file that is there. */
 
-const base64 = (bytes: Uint8Array): string => {
+export const base64 = (bytes: Uint8Array): string => {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);

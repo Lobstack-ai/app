@@ -1,3 +1,4 @@
+import { usePrints } from '../printOf.js';
 import { useAsked } from '../windowAsk.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WEB_SEARCH_NAMES, WEB_SEARCHES, type WebDownload, type WebState, type WebTab, type WebUnder, type WebVisit } from '@harness/core';
@@ -290,6 +291,7 @@ function Mine({ web, s, page, root, front }: { front: boolean;  web: Web; s: Web
   const zoom = (z: number): void => void web.tell('web.zoom', { id: tab.id, zoom: z });
 
   useAsked('browser', { new: () => run('new'), find: () => run('find') });
+  usePrints('browser', () => (tab.url && !tab.error ? { name: nameOf(tab), tab: tab.id } : null));
   const run = (what: WebDo): void => {
     const step = (how: 'back' | 'forward' | 'reload'): void => void web.tell('web.step', { id: tab.id, how });
     const near = (by: number): void => {

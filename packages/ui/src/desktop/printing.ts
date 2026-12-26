@@ -1,42 +1,29 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { PAPERS_US, PAPERS_WORLD, type PaperName, type Printers } from '@harness/core';
 import { esc } from '../lib/preview/escape.js';
 import { drawPage, openPdf } from '../lib/preview/pdf.js';
 import type { Actions } from '../state/app.js';
+import { attachmentBytes } from '../lib/attachmentUrl.js';
 import { regionPrefs } from './prefs.js';
-import type { AppId } from './windows.js';
+import type { Printable } from './printOf.js';
+import { base64 } from './saveFile.js';
 
 /** What there is to print, as pages, and the printers. One sheet for every app (shell/tools/Print.tsx). */
 
-/* ---------------- what a window prints ---------------- */
-
-/** Asked for when the person presses Print: a file here, a tab, or a page the window writes out. */
-export type ToPrint = { path: string; name: string } | { tab: string; name: string } | { name: string; body: string };
-const windows = new Map<AppId, () => ToPrint | null>();
-export const printableIn = (app: AppId): ToPrint | null => windows.get(app)?.() ?? null;
-export function usePrintable(app: AppId, what: () => ToPrint | null): void {
-  const now = useRef(what);
-  now.current = what;
-  useEffect(() => {
-    const mine = (): ToPrint | null => now.current();
-    windows.set(app, mine);
-    return () => {
-      if (windows.get(app) === mine) windows.delete(app);
-    };
-  }, [app]);
-}
+/** A file here, something an agent made, a tab, or a page a window writes out (printOf.ts). */
+export type ToPrint = { path: string; name: string } | { kept: string; name: string } | { tab: string; name: string } | { name: string; body: string };
+export const toPrint = (x: Printable): ToPrint => ('tab' in x ? x : { name: x.name, body: x.pages.map((h) => `<section>${h}</section>`).join('') });
 
 /** The design's printed page: dark words on white, whatever the desktop looks like. The service's own files use the same (server print.ts). */
 const CSS = `@page{margin:0.75in}*{box-sizing:border-box}body{margin:0;font:14px/22px system-ui,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;color:#1A1B1F}
 h1{font-size:26px;line-height:32px;margin:0 0 18px;font-weight:600}h2{font-size:16px;margin:20px 0 4px;font-weight:600;break-after:avoid}p{margin:0 0 10px}
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid #DDDEE3}thead{display:table-header-group}tr{break-inside:avoid}
-pre{margin:0;font:11.5px/15.5px ui-monospace,Consolas,Menlo,monospace;white-space:pre-wrap}ul,ol{margin:0 0 10px;padding-left:20px}img{max-width:100%}
+pre{margin:0;font:11.5px/15.5px ui-monospace,Consolas,Menlo,monospace;white-space:pre-wrap}ul,ol{margin:0 0 10px;padding-left:20px}section+section{break-before:page}img{max-width:100%}
 .by{color:#666;margin-top:16px}.words{white-space:pre-wrap;overflow-wrap:anywhere}.ev{display:flex;gap:16px}.ev span{width:90px;color:#666;flex:none}`;
 export const htmlOf = (name: string, body: string, land: boolean): string => `<!doctype html><html><head><meta charset="utf-8"><title>${esc(name)}</title><style>${CSS}${land ? '@page{size:landscape}' : ''}</style></head><body>${body}</body></html>`;
 const OFFICE = /\.(docx|xlsx)$/i;
 
-/** A Word or Excel file read by the window, which has a reader for them, so it can be laid out. */
-async function officeBody(actions: Actions, path: string, name: string): Promise<string> {
+async function bytesAt(actions: Actions, path: string): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   for (let offset: number | null = 0; offset !== null; ) {
     const got: { base64: string; next: number | null } = await actions.transport.request('files.read', { path, offset });
@@ -45,6 +32,10 @@ async function officeBody(actions: Actions, path: string, name: string): Promise
   }
   const bytes = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
   parts.reduce((n, x) => (bytes.set(x, n), n + x.length), 0);
+  return bytes;
+}
+/** A Word or Excel file read by the window, which has a reader for them, so it can be laid out. */
+async function officeBody(bytes: Uint8Array, name: string): Promise<string> {
   const { readDocx, readXlsx } = await import('../lib/preview/ooxml.js');
   if (/\.docx$/i.test(name)) return readDocx(bytes).html;
   return readXlsx(bytes)
@@ -80,8 +71,10 @@ export async function makeReady(actions: Actions, what: ToPrint | { approvalId: 
     const got = await ask.request('print.asked', what);
     return { id: got.id, name: got.name, pages: await pictures(got.pdf) };
   }
-  const body = 'body' in what ? what.body : 'path' in what && OFFICE.test(what.name) ? await officeBody(actions, what.path, what.name) : null;
-  const got = await ask.request('print.make', body !== null ? { html: htmlOf(what.name, body, land), name: what.name } : 'tab' in what ? { tab: what.tab } : { path: (what as { path: string }).path });
+  const office = OFFICE.test(what.name) && ('path' in what || 'kept' in what);
+  const bytes = 'kept' in what ? await attachmentBytes(what.kept) : office ? await bytesAt(actions, (what as { path: string }).path) : null;
+  const body = 'body' in what ? what.body : office ? await officeBody(bytes!, what.name) : null;
+  const got = await ask.request('print.make', body !== null ? { html: htmlOf(what.name, body, land), name: what.name } : 'tab' in what ? { tab: what.tab } : bytes ? { base64: base64(bytes), name: what.name } : { path: (what as { path: string }).path });
   return { id: got.id, name: what.name || got.name, pages: await pictures(got.pdf) };
 }
 /** What an agent wants on paper, as its card shows it: the first page, and what it asked for. */
@@ -102,7 +95,7 @@ export async function askedPages(actions: Actions, approvalId: string): Promise<
   return { first: await pictures(got.pdf, 1), count, printer: got.printer, copies: got.copies, color: got.color, ok: got.ok };
 }
 /** Only what this window writes out can be laid out again the other way. The rest is turned on its paper. */
-export const relays = (what: ToPrint | { approvalId: string }): boolean => 'body' in what || ('path' in what && OFFICE.test(what.name));
+export const relays = (what: ToPrint | { approvalId: string }): boolean => 'body' in what || (('path' in what || 'kept' in what) && OFFICE.test(what.name));
 
 /* ---------------- sides of paper ---------------- */
 

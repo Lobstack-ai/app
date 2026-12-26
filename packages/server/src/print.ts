@@ -108,8 +108,10 @@ export class PrintDesk {
     const s = await stat(path);
     if (!s.isFile()) throw new CantPrint('Pick one file to print.');
     if (s.size > MAX_BYTES) throw new CantPrint('That file is too big to print from here.');
-    const bytes = await readFile(path);
-    const name = basename(path);
+    return this.fromBytes(basename(path), await readFile(path));
+  }
+  async fromBytes(name: string, bytes: Buffer): Promise<PrintReady> {
+    if (bytes.length > MAX_BYTES) throw new CantPrint('That file is too big to print from here.');
     const html = pageOf(name, bytes);
     return html === null ? { id: await this.put(bytes), name, pdf: bytes.toString('base64') } : this.fromHtml(html, name);
   }

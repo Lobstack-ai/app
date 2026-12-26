@@ -61,6 +61,7 @@ import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
 import type { FileLevel, FolderGrant } from './localFiles.js';
 import type { SpaceChange, SpacesState } from './space.js';
+import type { ShownAsk, ShownDone, ShownJob, ShownLine, ShownWhen } from './shown.js';
 import type { PrintJobAsk, PrintReady, PrintSent } from './print.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
@@ -1407,7 +1408,7 @@ export interface MethodParams {
   /** `agents` and `noAgents`: whether agents may ask to print on it. */
   'machine.printer': { id: string; what: 'main' | 'test' | 'remove' | 'cancel' | 'hold' | 'resume' | 'agents' | 'noAgents'; job?: string };
   /** A file on this computer, or a page the window wrote, as pages. */
-  'print.make': { path: string } | { html: string; name: string } | { /** A tab in Browser. */ tab: string };
+  'print.make': { path: string } | { html: string; name: string } | { /** Something the app keeps. */ base64: string; name: string } | { /** A tab in Browser. */ tab: string };
   /** The same for what an agent wants printed: the file on its card. */
   'print.asked': { approvalId: Id };
   /** One side of paper the window laid out: a JPEG at 200 dots an inch. Answers with its id. */
@@ -1524,6 +1525,19 @@ export interface MethodParams {
   /** An agent writes the words of an email into the box for the person to read. Nothing is sent. */
   'mail.write': { accountId: string; botId: string; to: string; subject: string; text: string; answers?: string };
   'mail.rules': { accountId: string };
+  /** Show It Once: jobs the person did once, which an agent does from then on. */
+  'shown.list': Record<string, never>;
+  /** How many emails or files here fit each way it could start. */
+  'shown.counts': { job: ShownAsk };
+  /** What would happen, had it run last week. Changes nothing. */
+  'shown.try': { job: ShownAsk };
+  /** Do these now: the person picked them. */
+  'shown.now': { job: ShownAsk; refs: string[] };
+  'shown.save': { job: ShownAsk; id?: string };
+  'shown.set': { id: string; on?: boolean; ask?: number };
+  'shown.remove': { id: string };
+  /** Put back what one time did. */
+  'shown.back': { doneId: string };
   /** Which emails here a rule like this would fit, before it is one. */
   'mail.ruleTry': { accountId: string; when: MailRuleWhen };
   /** `now`: the emails that fit already, too. */
@@ -2551,6 +2565,15 @@ export interface MethodResults {
   'mail.people': { people: MailAddress[] };
   'mail.write': { text: string };
   'mail.rules': MailRules;
+  'shown.list': { jobs: ShownJob[] };
+  'shown.counts': { counts: Partial<Record<ShownWhen, number>> };
+  'shown.try': { lines: ShownLine[] };
+  'shown.now': { done: ShownDone; lines: ShownLine[]; back: string | null };
+  'shown.save': ShownJob;
+  'shown.set': ShownJob;
+  'shown.remove': { ok: true };
+  /** `failed`: what stopped it, with the rest still to put back. */
+  'shown.back': { failed: string | null };
   'mail.ruleTry': { count: number; rows: MailRow[] };
   'mail.ruleSave': MailRules & { id: string; did: number };
   'mail.ruleDelete': MailRules;
@@ -3380,6 +3403,8 @@ export interface EventPayloads {
    * hears this, and only the person at this computer may ask what it was.
    */
   'mail.changed': { accountId: string };
+  /** A job the person showed once did something, or changed. `say`: worth telling them. */
+  'shown.changed': { say?: string; jobId?: string };
   'calendar.changed': Record<string, never>;
   /** Memory in one scope changed -- by a person, a bot or a sync. A window showing it asks again. */
   'memory.changed': { scope: MemoryScope; scopeId: string };

@@ -23,6 +23,7 @@ import { readJson, writeJson } from './smallFile.js';
 import { Trash } from './trash.js';
 import { MailService } from './mail/service.js';
 import { MailDesk } from './mail/desk.js';
+import { ShownJobs } from './shown.js';
 import { CalendarStore } from './calendar/service.js';
 import { MeetingNotesDesk } from './calendar/notes.js';
 import { driverForPlatform } from './desktop/driver.js';
@@ -713,7 +714,21 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     home: (botId) => workspaces.findBot(botId),
     stores: () => workspaces.stores(),
     changed: (accountId) => tellWindows(() => workspaces.active().bus.emit('mail.changed', { accountId })),
-    saw: (_accountId, fresh) => meetingNotes.saw(fresh),
+    saw: async (accountId, fresh) => {
+      await meetingNotes.saw(fresh);
+      await shown.arrived(accountId, fresh);
+    },
+  });
+  const trash = new Trash(join(config.dataDir, 'trash'));
+  const shown: ShownJobs = new ShownJobs({
+    file: join(config.dataDir, 'me', 'shown-jobs.json'),
+    mail,
+    desk: mailDesk,
+    trash: () => trash,
+    home: (botId) => workspaces.findBot(botId),
+    paused: () => agentPause.on,
+    changed: () => tellWindows(() => workspaces.active().bus.emit('shown.changed', {})),
+    say: (say, jobId) => tellWindows(() => workspaces.active().bus.emit('shown.changed', { say, jobId })),
   });
   const meetingNotes: MeetingNotesDesk = new MeetingNotesDesk({
     file: join(config.dataDir, 'me', 'meeting-notes.json'),
@@ -955,7 +970,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const backups = new Backups({
     file: join(config.dataDir, 'me', 'backup.json'),
     vault,
-    trash: new Trash(join(config.dataDir, 'trash')),
+    trash,
     changed: (s) => tellWindows(() => workspaces.active().bus.emit('backup.changed', s)),
     wait: async () => {
       const b = await energy!.battery();
@@ -1043,6 +1058,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     storeRatings,
     mail,
     mailDesk,
+    shown,
     calendar,
     meetingNotes,
     renderer,
@@ -1070,6 +1086,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   models.service.start();
   mail.start();
   mailDesk.start();
+  shown.start();
   calendar.start();
   meetingNotes.start();
   localModels.onChange = (status) => deps.bus.emit('local.changed', status);
@@ -1213,6 +1230,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     mail.stop();
     calendar.stop();
     meetingNotes.stop();
+    shown.stop();
     models.service.stop();
     // What is waiting goes on quit, if it is on (a few seconds at most).
     await nexShare.stop().catch(() => undefined);
