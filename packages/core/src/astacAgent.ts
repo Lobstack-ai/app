@@ -1,0 +1,34 @@
+/**
+ * Agents written in Astac, Lobstack's own language (github.com/Lobstack-ai/astac).
+ *
+ * An Astac agent is a program, not a prompt: no model decides what it does
+ * next. It runs on its own engine (runtime astac/engine.ts), picked the way an
+ * outside agent is, by the agent's runtime: `astac:<Name>`, the program's name.
+ */
+
+export const ASTAC_PREFIX = 'astac:';
+
+/** A program's name, as the language writes one: a capital, then letters, digits or `_`. */
+const NAME = /^[A-Z][A-Za-z0-9_]{0,63}$/;
+
+/** The program a runtime id names, or null when it isn't one of these. */
+export function astacProgram(runtime: string | null | undefined): string | null {
+  if (typeof runtime !== 'string' || !runtime.startsWith(ASTAC_PREFIX)) return null;
+  const name = runtime.slice(ASTAC_PREFIX.length);
+  return NAME.test(name) ? name : null;
+}
+
+/** The runtime id of a program. */
+export function astacRuntime(name: string): string {
+  return `${ASTAC_PREFIX}${name}`;
+}
+
+/** Where a workspace's Astac agents live, and the clock they go by (StartSessionSpec.astac). */
+export interface AstacPlace {
+  /** The workspace's own folder for them: programs, notes, each agent's files. */
+  dir: string;
+  /** The person's time zone, read per run. */
+  timeZone: () => string;
+  /** The model its questions go to (`model.answer`), read per question. */
+  model: () => string;
+}

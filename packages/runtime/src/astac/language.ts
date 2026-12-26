@@ -1,0 +1,143 @@
+/**
+ * The Astac language itself: its checker and interpreter, built to WebAssembly
+ * from github.com/Lobstack-ai/astac and carried in this package (wasm.ts), so
+ * a program is checked and run by the same code everywhere.
+ *
+ * Nothing in here can touch the outside. A program runs one step at a time:
+ * `step` is given everything that has happened so far and answers with the one
+ * thing the program wants next. The engine does it, through the app's own
+ * tools and approvals, writes down what came back, and asks again.
+ */
+
+import { gunzipSync } from 'node:zlib';
+import { ASTAC_WASM } from './wasm.js';
+
+export interface Act {
+  /** "mail.send" */
+  do: string;
+  args: unknown[];
+}
+
+/** One thing that happened: what `step` replays. */
+export type Entry =
+  | (Act & { ok: true; value: unknown })
+  | (Act & { ok: false; error: string })
+  | (Act & { denied: true })
+  | { ask: string; yes: boolean };
+
+export type StateFile = [path: string, text: string];
+
+export interface Problem {
+  msg: string;
+  line?: number;
+  help?: string | null;
+}
+
+interface Ran {
+  ok: true;
+  out: string[];
+  receipts: Array<{ who: string; action: string; detail: string; status: string }>;
+  /** The program's own notes and records, as they stand after this step. */
+  files: StateFile[];
+}
+
+export type Step =
+  | (Ran & { state: 'do'; want: Act; words: string; permanent: boolean; agent: string | null })
+  | (Ran & {
+      state: 'ask';
+      ask: string;
+      agent: string | null;
+      /** What a yes lets it do, in words: "send money". */
+      allows: string[];
+      /** Exactly what a yes would do, worked out without doing it. */
+      acts: Array<{ act: Act; words: string }>;
+      /** Whether `acts` is all of it. */
+      all: boolean;
+      /** The limit that would stop it even after a yes. */
+      stops: string | null;
+    })
+  | (Ran & { state: 'done'; gave: string | null })
+  | (Ran & { state: 'stopped'; problem: Problem })
+  | { ok: false; problems: Problem[] };
+
+export interface AgentPowers {
+  name: string;
+  uses: string[];
+  can: string[];
+  asksFirst: string[];
+  sites: string[];
+  limit: string | null;
+  team: string[];
+  /** Its schedule as written: "every Friday at 16:00". */
+  runs: string | null;
+  /** The same as five cron fields, or "mail" for one that new mail should start. */
+  cron: string | null;
+  tests: number;
+  /** What it has to be given to start: the names its `main` takes. */
+  needs: string[];
+}
+
+export type Install =
+  | { ok: true; agent: AgentPowers; more: string[]; new: boolean; question: string; files: StateFile[] }
+  | { ok: false; problems: Problem[] };
+
+interface Exports {
+  memory: { buffer: ArrayBuffer };
+  lob_alloc(n: number): number;
+  lob_free(p: number, n: number): void;
+  lob_call(p: number, n: number): number;
+  lob_out_len(): number;
+}
+
+/* Node has it; this package's TypeScript settings leave the browser's types, and so this one's, out. */
+const { WebAssembly } = globalThis as unknown as {
+  WebAssembly: { Module: new (bytes: Uint8Array) => object; Instance: new (module: object, imports: object) => { exports: unknown } };
+};
+
+let module: object | null = null;
+let live: Exports | null = null;
+
+function call(input: string): unknown {
+  module ??= new WebAssembly.Module(gunzipSync(Buffer.from(ASTAC_WASM, 'base64')));
+  live ??= new WebAssembly.Instance(module, {}).exports as Exports;
+  const x = live;
+  try {
+    const bytes = Buffer.from(input, 'utf8');
+    const p = x.lob_alloc(bytes.length);
+    new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
+    const at = x.lob_call(p, bytes.length);
+    const text = Buffer.from(new Uint8Array(x.memory.buffer, at, x.lob_out_len())).toString('utf8');
+    x.lob_free(p, bytes.length);
+    return JSON.parse(text) as unknown;
+  } catch (err) {
+    // A crash leaves that copy's memory in an unknown state: the next call starts a fresh one.
+    live = null;
+    throw new Error(`Astac hit a problem inside itself: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export function step(input: {
+  source: string;
+  day: string;
+  time: string;
+  give: Record<string, string>;
+  journal: readonly Entry[];
+  files: readonly StateFile[];
+}): Step {
+  return call(`step\x01${JSON.stringify(input)}`) as Step;
+}
+
+/** Check a program, run its tests, and say what installing it would allow; with `install`, the files it would be kept as. */
+export function install(input: { source: string; files: readonly StateFile[]; by: string; why: string; day: string; install?: boolean }): Install {
+  return call(`install\x01${JSON.stringify(input)}`) as Install;
+}
+
+/** The language in one page, written for a model. */
+export function guide(): string {
+  return (call('guide\x01') as { guide: string }).guide;
+}
+
+/** Problems as a person or a model reads them. */
+export function problemText(problems: readonly Problem[]): string {
+  return problems.map((p) => `${p.line ? `Line ${p.line}: ` : ''}${p.msg}${p.help ? ` ${p.help}` : ''}`).join('\n');
+}
