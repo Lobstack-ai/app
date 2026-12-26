@@ -59,7 +59,7 @@ import type {
 import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
-import type { AccessLevel, FolderGrant } from './localFiles.js';
+import type { FileLevel, FolderGrant } from './localFiles.js';
 import type { SpaceChange, SpacesState } from './space.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
@@ -985,7 +985,7 @@ export interface MethodParams {
   /** Take one back: the agent asks again from its next read there. */
   'folders.revoke': { id: Id };
   /** What one agent may do with a file or a folder on this computer. Owner only. A folder's covers everything in it. */
-  'folders.set': { botId: Id; path: string; level: AccessLevel };
+  'folders.set': { botId: Id; path: string; level: FileLevel };
   /** Every standing yes, across agents (Settings › Permissions › Without asking; standing.ts). */
   'permissions.standing': Record<string, never>;
   /** "Ask again": take one standing yes back. `undo` puts it back, for a short while (ASK_AGAIN_UNDO_MS). */

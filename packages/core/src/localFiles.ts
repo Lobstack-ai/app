@@ -23,7 +23,7 @@ export interface FolderGrant {
   /** Reads that went ahead because of it (migration 62). */
   uses?: number;
   /** What it allows. Absent is `read`. */
-  level?: AccessLevel;
+  level?: FileLevel;
 }
 
 /**
@@ -31,13 +31,13 @@ export interface FolderGrant {
  * who can see it"). `none` is only kept under a wider yes: a file in a folder
  * the agent may read, which it still asks about.
  */
-export type AccessLevel = 'none' | 'read' | 'save';
+export type FileLevel = 'none' | 'read' | 'save';
 
 /**
  * What the nearest yes or no says about a path: its own, or the closest
  * folder's over it. The service decides by this, and the screen shows it.
  */
-export function accessAt(grants: readonly FolderGrant[], path: string): { level: AccessLevel; from: FolderGrant | null } {
+export function accessAt(grants: readonly FolderGrant[], path: string): { level: FileLevel; from: FolderGrant | null } {
   let from: FolderGrant | null = null;
   for (const g of grants) if (isInsideFolder(path, g.path) && (!from || segments(g.path).length > segments(from.path).length)) from = g;
   return { level: from ? (from.level ?? 'read') : 'none', from };
