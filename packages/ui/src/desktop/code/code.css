@@ -1,0 +1,297 @@
+/* Lobstack Code and Terminal: only what the design can't say, because the editor and the shells here are real ones. */
+.lobos .p-vsc {
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* Its suggestions and hints, over every window. */
+.os-monaco-over {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 9000;
+  width: 0;
+  height: 0;
+}
+
+/* Monaco stacks its own parts up to 15 high. They stay under the panels that open over it. */
+.os-monaco {
+  isolation: isolate;
+}
+
+.os-monaco,
+.os-diff {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--win2);
+}
+
+.os-monaco > div {
+  flex: 1;
+}
+
+/* Monaco writes its own colors into its own rules; these are the design's shapes on its boxes. */
+.lobos .os-monaco .monaco-editor {
+  outline: 0;
+}
+
+.lobos .os-monaco .find-widget {
+  border-radius: 0 0 var(--o-r-group) var(--o-r-group);
+}
+
+.lobos .os-monaco :is(button, input, textarea) {
+  font-size: inherit;
+}
+
+.lobos .p-vsc .p-ltb button {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.lobos .p-vsc .p-vtabrow {
+  flex-wrap: nowrap;
+}
+
+.lobos .p-vsc .p-vtabrow > .p-ltbar {
+  flex: 1 1 0;
+  height: 100%;
+  border-bottom: 0;
+}
+
+.os-vsh {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+}
+
+.os-vsh > .p-vsh {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.lobos .os-vsh .p-vsa,
+.lobos .os-findrow .p-vsa {
+  opacity: 0.75;
+}
+
+.lobos .p-vsc .p-itr[data-ignored] {
+  opacity: 0.5;
+}
+
+/* As the design does for the marks on files, so they can be read on white. */
+[data-theme='light'] .lobos .p-vsc :is(.p-igit-M, .p-igit-U, .p-igit-D) {
+  filter: brightness(0.62) saturate(1.3);
+}
+
+.lobos .os-namebox {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--o-r-sm) - 2px);
+  outline: 0;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--blue);
+  color: var(--t1);
+  font: inherit;
+}
+
+.os-find {
+  padding: 4px 0 12px;
+}
+
+.os-findrow {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 10px 0 4px;
+}
+
+.os-findrow > .p-vsa {
+  height: 30px;
+}
+
+.os-findrow > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.lobos .os-findrow .p-iq {
+  margin: 0 0 6px;
+  padding: 0 6px 0 10px;
+}
+
+.lobos .os-findrow input {
+  border: 0;
+  outline: 0;
+  background: none;
+  font-family: inherit;
+}
+
+.lobos .os-findrow .p-iq:focus-within {
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.lobos .os-qopt {
+  flex: 0 0 auto;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: calc(var(--o-r-sm) - 2px);
+  color: var(--t3);
+  font: 500 var(--t-sm) / 20px var(--mono);
+}
+
+.lobos .os-qopt:hover:not(:disabled) {
+  background: var(--chip);
+  color: var(--t1);
+}
+
+.lobos .os-qopt[aria-pressed='true'] {
+  background: var(--sel);
+  color: var(--blue);
+}
+
+.os-hitfile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+
+.os-hitfile > .p-itr {
+  flex: 1;
+  min-width: 0;
+  padding-left: 10px;
+}
+
+.os-hitfile > .p-itr > .p-clip:not(small) {
+  flex: 0 1 auto;
+}
+
+.lobos .os-hitfile > .p-itr > small.p-clip {
+  flex: 1 1 0;
+}
+
+.lobos .os-hitfile:hover .p-gt-u {
+  opacity: 1;
+}
+
+.os-stale {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--strip);
+}
+
+.os-stale > svg {
+  flex: 0 0 auto;
+  color: var(--amber);
+}
+
+.os-stale > .p-grow {
+  min-width: 220px;
+}
+
+.lobos .os-diff > .p-idh {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.lobos .p-ia-send:disabled {
+  opacity: 0.35;
+}
+
+/* The line Debug is stopped at, as the design draws it on its own lines. */
+.os-here {
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+  box-shadow: inset 2px 0 0 var(--amber);
+}
+
+/* A word in the status bar that can be pressed, and looks like the words beside it. */
+.lobos .os-say {
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.lobos .os-say:hover {
+  color: var(--t1);
+}
+
+/* A shell fills the page it is on, in that page's own letters. */
+.os-xterm {
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  font: inherit;
+}
+
+.os-xterm[hidden],
+.lobos .p-iterm[hidden] {
+  display: none;
+}
+
+.os-xterm .xterm {
+  height: 100%;
+}
+
+/* What is left under the last whole line is the page, not the shell's black. */
+.os-xterm :is(.xterm, .xterm-viewport, .xterm-screen, .xterm-scrollable-element) {
+  background: transparent !important;
+}
+
+.lobos .p-ibb[data-pane='terminal'] {
+  overflow: hidden;
+}
+
+.lobos .p-ibb > .p-iterm {
+  height: 100%;
+}
+
+.os-picture {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  overflow: auto;
+  min-height: 0;
+  padding: 24px;
+  background: var(--win2);
+}
+
+.os-picture img {
+  max-width: 100%;
+}
+
+.lobos .os-cant {
+  flex: 1;
+  justify-content: center;
+  background: var(--win2);
+}
+
+/* Chat stays reachable in a small window: it comes over the code instead of beside it. */
+@container win (max-width: 860px) {
+  .lobos .p-vsc .p-vb {
+    position: relative;
+  }
+
+  .lobos .p-vsc .p-vchat {
+    display: flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    width: min(320px, calc(100% - 48px));
+    box-shadow: var(--shadow-md);
+  }
+}

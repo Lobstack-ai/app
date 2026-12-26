@@ -3,4 +3,4 @@ export { filesDir, keepProgram, keepSettings, loadState, programOf, settingsOf, 
 export { answer, describe, fingerprint, match, type AppTool, type DeclaredApp } from './apps.js';
 export { mailIds, readEmail } from './hands.js';
 export { RunFile, type RunStart } from './runFile.js';
-export { guide, install, problemText, type AgentPowers, type Install } from './language.js';
+export { guide, install, look, problemText, type AgentPowers, type Install, type Looked } from './language.js';
