@@ -3,6 +3,7 @@ import { applyTheme, readTheme, useActions, useAppState } from '../../state/app.
 import { totalPending } from '../../state/store.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { chromeKind, isDesktopShell, type ChromeKind } from '../../lib/platform.js';
+import { goSettings } from './goSettings.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
 import { runMenuCommand } from '../../lib/menuCommands.js';
 import { guessChrome, resolveChrome, WindowButtons } from '../../components/TitleBar.js';
@@ -241,6 +242,8 @@ export function Bar(does: BarDoes): JSX.Element {
         { label: 'Report a Problem…', run: run('help.report') },
         null,
         ...(isDesktopShell() ? [{ label: 'Check for Updates…', run: run('app.update') }] : []),
+        { label: 'Try a Problem…', run: () => goSettings(actions, 'problem') },
+        { label: 'Run Setup Again…', run: () => goSettings(actions, 'setup') },
         { label: 'About LobstackOS', run: does.about },
       ],
     ],
