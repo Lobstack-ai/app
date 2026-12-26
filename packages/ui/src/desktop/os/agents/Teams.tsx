@@ -24,7 +24,7 @@ export function Teams({ front }: { front: boolean }): JSX.Element {
         </span>
       </Head>
       {teams.length === 0 ? (
-        <Body front={front} className="sx-pg first">
+        <Body front={front} className="sx-pg">
           <div className={p('sx-in')}>
             <h2>No teams yet</h2>
             <p>A team is a few agents with one purpose, sharing notes. Give it a job, and the right one takes it.</p>

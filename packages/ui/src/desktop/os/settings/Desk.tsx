@@ -1,8 +1,10 @@
-import { useActions } from '../../../state/app.js';
-import { deskApp } from '../../apps.js';
+import { Fragment } from 'react';
+import { useActions, useAppState } from '../../../state/app.js';
 import type { Glyph } from '../../glyphs.js';
-import { AppIcon, G, p } from '../../p.js';
+import { useItems } from '../../items.js';
+import { G, p } from '../../p.js';
 import { Btn, stage } from '../../parts.js';
+import { FIRST_PLACED, placed, usePlaced } from '../../placed.js';
 import { deskCells, deskPrefs, widgets, type Size, type WidgetId } from '../../prefs.js';
 import { freePlace, WIDGETS } from '../../shell/Widgets.js';
 import { Scard, Seg, Sh3, Srow, Trow } from './rows.js';
@@ -25,6 +27,9 @@ const SIZES: ReadonlyArray<readonly [Size, string]> = [
 
 export function Desk(): JSX.Element {
   const actions = useActions();
+  const company = useAppState().activeWorkspaceId ?? '';
+  const { item } = useItems();
+  const { dock } = usePlaced(company);
   const look = deskPrefs.use();
   const { list } = widgets.use();
   const flip = (id: WidgetId): void => {
@@ -35,16 +40,18 @@ export function Desk(): JSX.Element {
     actions.store.toast('info', `${WIDGETS[id].name} is ${there ? 'off' : 'on'} the desktop`, { label: 'Undo', run: () => widgets.set({ list: was }) });
   };
   const reset = (): void => {
-    const [a, b, c] = [deskPrefs.get(), widgets.get(), deskCells.get()];
+    const [a, b, c, d] = [deskPrefs.get(), widgets.get(), deskCells.get(), placed.get(company)];
     deskPrefs.reset();
     widgets.set({ list: [] });
     deskCells.reset();
+    placed.set(company, { ...FIRST_PLACED, hid: d.hid });
     actions.store.toast('info', 'The desktop and dock are back to how they came', {
       label: 'Undo',
       run: () => {
         deskPrefs.set(a);
         widgets.set(b);
         deskCells.set(c);
+        placed.set(company, d);
       },
     });
   };
@@ -101,8 +108,8 @@ export function Desk(): JSX.Element {
           note="Drag to change the order. Drag one out to remove it"
           end={
             <span className={p('sd-dk')}>
-              {look.dock.map((id) => (
-                <AppIcon key={id} src={deskApp(id).icon} size={24} radius={6} />
+              {dock.map((key) => (
+                <Fragment key={key}>{item(key)?.icon(24, 6)}</Fragment>
               ))}
             </span>
           }

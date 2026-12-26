@@ -4,12 +4,11 @@ import { stepSends, type LaidStep } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
-import { workName } from '../../lib/runtimes.js';
 import { G, p } from '../p.js';
 import { Btn, stage } from '../parts.js';
 import { jobsAt } from './jobs.js';
 import { plan } from './plan.js';
+import { useThinksWith } from './thinksWith.js';
 import { StepsEditor } from './StepsEditor.js';
 
 type Row = LaidStep & { key: number };
@@ -24,7 +23,7 @@ export function PlanSheet({ onHome }: { onHome: () => void }): JSX.Element | nul
 function Laid({ job, onHome }: { job: string; onHome: () => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const own = useOwnRuntime();
+  const thinks = useThinksWith();
   const bots = state.bots.filter((b) => !b.archived);
   const [steps, setSteps] = useState<Row[] | null>(null);
   const [edit, setEdit] = useState(false);
@@ -108,7 +107,7 @@ function Laid({ job, onHome }: { job: string; onHome: () => void }): JSX.Element
           })}
         </div>
         <div className={p('pb-f')}>
-          <small className={p('muted grow')}>{edit ? 'Anything that sends or pays always asks' : `Runs on ${workName(null, state.models, own)}. You’re asked before anything is sent or paid`}</small>
+          <small className={p('muted grow')}>{edit ? 'Anything that sends or pays always asks' : `Runs on ${thinks()}. You’re asked before anything is sent or paid`}</small>
           <Btn
             disabled={steps === null}
             onClick={() => {

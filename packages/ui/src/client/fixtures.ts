@@ -1,7 +1,7 @@
 import { laidFixture, type LaidWorld } from './fixtures/laid.js';
 import { undoFixture } from './fixtures/undo.js';
 import { demoModels } from './fixtures/models.js';
-import { demoCode } from './fixtures/codeEdit.js';
+import { demoCode, demoRepos } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles, setDemoAccess } from './fixtures/computerFiles.js';
 import { demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
@@ -75,6 +75,7 @@ import type {
   ToolCall,
   Workspace,
   ReceiptShareView,
+  SharedMembers,
   SharingView,
 } from '@harness/core';
 import {
@@ -3401,6 +3402,21 @@ const repos: Repo[] = [
     createdAt: '2026-09-20T09:00:00.000Z',
     updatedAt: '2026-09-21T09:00:00.000Z',
   },
+  {
+    id: 'repo_agents',
+    workspaceId: 'ws_demo',
+    name: 'Northwind Agents',
+    kind: 'local',
+    remoteUrl: 'C:\\Users\\dan\\Code\\northwind-agents',
+    defaultBranch: 'main',
+    credentialKey: null,
+    state: 'ready',
+    error: null,
+    networkAllow: null,
+    lastFetchedAt: '2026-09-21T09:00:00.000Z',
+    createdAt: '2026-09-20T10:00:00.000Z',
+    updatedAt: '2026-09-21T09:00:00.000Z',
+  },
 ];
 
 /**
@@ -3810,7 +3826,7 @@ export class FixtureTransport implements Transport {
             String(p['decision']) as 'approve_once' | 'approve_for_session' | 'deny',
           );
         case 'repo.list':
-          return repos;
+          return [...repos, ...demoRepos()];
         case 'repo.add':
           return this.#addRepo(
             String(p['name']),
@@ -4531,6 +4547,7 @@ export class FixtureTransport implements Transport {
         case 'money.send':
         case 'store.ratings':
         case 'store.myRating':
+        case 'machine.networkDo':
         case 'store.rate':
           return demoComputer(method, p, {
             emit: (event, data) => this.#emit(event, data),
@@ -4550,7 +4567,6 @@ export class FixtureTransport implements Transport {
         case 'machine.bluetooth':
         case 'machine.bluetoothDo':
         case 'machine.network':
-        case 'machine.networkDo':
         case 'machine.ping':
         case 'machine.vpn':
         case 'machine.printers':
@@ -4622,30 +4638,51 @@ export class FixtureTransport implements Transport {
           return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
-        case 'code.open':
-        case 'code.list':
-        case 'code.files':
-        case 'code.read':
-        case 'code.save':
-        case 'code.stale':
-        case 'code.make':
-        case 'code.move':
-        case 'code.search':
-        case 'code.replace':
-        case 'code.status':
-        case 'code.stage':
-        case 'code.discard':
+        case 'code.astacCheck':
+        case 'code.astacInstall':
+        case 'code.astacTest':
+        case 'code.astacTry':
         case 'code.before':
-        case 'code.commit':
-        case 'code.uncommit':
-        case 'code.log':
+        case 'code.branch':
         case 'code.branches':
-        case 'code.switch':
+        case 'code.clashes':
+        case 'code.clone':
+        case 'code.commit':
+        case 'code.discard':
         case 'code.fetch':
+        case 'code.files':
+        case 'code.github':
+        case 'code.handOver':
+        case 'code.list':
+        case 'code.log':
+        case 'code.make':
+        case 'code.mergePr':
+        case 'code.move':
+        case 'code.newProject':
+        case 'code.open':
+        case 'code.openFolder':
+        case 'code.openPr':
+        case 'code.packages':
+        case 'code.pr':
+        case 'code.projects':
+        case 'code.proposals':
+        case 'code.publish':
         case 'code.pull':
-        case 'code.stopMerge':
         case 'code.push':
-          return demoCode(method, p, repos);
+        case 'code.read':
+        case 'code.replace':
+        case 'code.save':
+        case 'code.search':
+        case 'code.sessions':
+        case 'code.settle':
+        case 'code.stage':
+        case 'code.stale':
+        case 'code.status':
+        case 'code.stopMerge':
+        case 'code.switch':
+        case 'code.track':
+        case 'code.uncommit':
+          return demoCode(method, p, [...repos, ...demoRepos()], (id) => threads.find((t) => t.id === id));
         case 'web.agents':
         case 'web.next':
         case 'web.view':
@@ -4949,6 +4986,11 @@ export class FixtureTransport implements Transport {
         /* Shared receipts (`?shared=1`): a link kept in memory, as the daemon keeps it in a file. */
         case 'receipt.link':
           return { share: fixtureReceiptLinks.get(String(p['runId'])) ?? null };
+        case 'share.members':
+          return FIXTURE_TEAM;
+        case 'share.invite':
+          FIXTURE_TEAM.invites.push({ email: String(p['email']), role: String(p['role']), expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString() });
+          return { email: String(p['email']), emailDelivered: true };
         case 'receipt.share': {
           const runId = String(p['runId']);
           if (!fixtureShared) throw new RequestError('BAD_REQUEST', 'Share this workspace with a team first. A receipt link opens only for people in it.');
@@ -6455,6 +6497,18 @@ const FIXTURE_SHARED_VIEW: SharingView = {
     problem: null,
     waiting: 0,
   },
+};
+const FIXTURE_TEAM: SharedMembers = {
+  team: { id: 'team_northwind', name: 'Northwind', slug: 'northwind' },
+  role: 'owner',
+  canInvite: true,
+  members: [
+    { name: 'Dan', email: 'dan@northwind.com', role: 'owner', you: true },
+    { name: 'Sam Whitfield', email: 'sam@northwind.com', role: 'admin', you: false },
+    { name: 'Marco Ruiz', email: 'marco@northwind.com', role: 'member', you: false },
+    { name: 'Lena Brandt', email: 'lena@northwind.com', role: 'viewer', you: false },
+  ],
+  invites: [],
 };
 const fixtureReceiptLinks = new Map<string, ReceiptShareView>();
 

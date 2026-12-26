@@ -212,7 +212,7 @@ export function Pop({ at, rows, onClose, id = 'tbmenu', quiet = false, onSide }:
       r = el.getBoundingClientRect();
     }
     if (r.right > s.right - 8) el.style.left = `${Math.max(8, s.width - r.width - 8)}px`;
-    if (r.bottom > s.bottom - 8) el.style.top = `${Math.max(36, at.y - r.height)}px`;
+    if (r.bottom > s.bottom - 8) el.style.top = `${Math.max(36, id === 'ctxmenu' ? s.height - r.height - 8 : at.y - r.height)}px`;
     const first = el.querySelector<HTMLButtonElement>('button[data-on]:not(:disabled)') ?? el.querySelector<HTMLButtonElement>('button:not(:disabled)');
     if (quiet) el.focus({ preventScroll: true });
     else {
@@ -277,13 +277,13 @@ export function Pop({ at, rows, onClose, id = 'tbmenu', quiet = false, onSide }:
 }
 
 /** The design's dropdown. */
-export function Pick<T extends string>({ label, value, options, onPick, disabled = false }: { label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; disabled?: boolean }): JSX.Element {
+export function Pick<T extends string>({ label, value, options, onPick, disabled = false, kind = 'chipsel' }: { /** The design's class for it, where it isn't a chip. */ kind?: string; label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; disabled?: boolean }): JSX.Element {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
       <button
         type="button"
-        className={p('dd chipsel', at && 'open')}
+        className={p('dd', kind, at && 'open')}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={at !== null}

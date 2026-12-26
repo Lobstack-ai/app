@@ -28,8 +28,8 @@ export const DESK_APPS: readonly DeskApp[] = [
   { id: 'settings', name: 'Settings', note: 'Account, permissions, memory, devices', icon: icon('settings') },
   { id: 'work', name: 'Work', note: 'What is running, and what it costs', icon: icon('work') },
   { id: 'code', name: 'Lobstack Code', note: 'Projects, branches and changes', icon: icon('lobstack-code') },
-  { id: 'review', name: 'Review', note: 'What an agent changed', icon: icon('lobstack-code'), quiet: true },
   { id: 'markets', name: 'Markets', note: 'Agents that trade at accounts you connect', icon: icon('markets') },
+  { id: 'review', name: 'Review', note: 'What an agent changed', icon: icon('lobstack-code'), quiet: true },
 ];
 export const DOCK_APPS: readonly AppId[] = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings'];
 /** Start's pinned apps, six to a row. */

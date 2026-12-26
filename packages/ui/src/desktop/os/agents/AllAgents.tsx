@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AccessPlace, Bot } from '@harness/core';
-import { botTemplate, templateAvatar } from '@harness/core';
+import { type AccessLevel, botTemplate, templateAvatar } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { BotSigil } from '../../../components/Sigil.js';
 import { AppTile } from '../../AppTile.js';
@@ -27,6 +27,8 @@ function Logos({ apps, max }: { apps: ReturnType<typeof appsOf>; max: number }):
     </span>
   );
 }
+
+const CELL: Record<AccessLevel, string> = { none: 'p-none', read: 'p-r', save: 'p-rw', ask: 'p-ask' };
 
 /** Every agent, and what each may use. */
 export function AllAgents({ front, jobs, view, onView }: { front: boolean; jobs: ReadonlyMap<string, string>; view: AgentsView; onView: (v: AgentsView) => void }): JSX.Element {
@@ -151,7 +153,7 @@ function Access({ bots }: { bots: readonly Bot[] }): JSX.Element {
                       <td key={x}>
                         <button
                           type="button"
-                          className={p('pcell', v === 'ask' ? 'p-ask' : v === 'none' ? 'p-none' : v === 'read' ? 'p-r' : 'p-rw')}
+                          className={p('pcell', CELL[v])}
                           aria-label={`${b.name}, ${PLACE[x].name}: ${LEVEL[v]}`}
                           onClick={(e) => {
                             const r = e.currentTarget.getBoundingClientRect();
@@ -200,7 +202,7 @@ function NoAgents({ front }: { front: boolean }): JSX.Element {
       <Head title="All Agents">
         <span style={{ marginLeft: 'auto' }} className={p('row g8')} />
       </Head>
-      <Body front={front} className="sx-pg first">{/* p('sx-pg first'), for the style sheet */}
+      <Body front={front} className="sx-pg">{/* p('sx-pg'), for the style sheet */}
         <div className={p('sx-in')}>
           <h2>No agents on this computer</h2>
           <p>An agent takes a kind of work off your plate, and asks before it sends, pays or deletes.</p>

@@ -334,6 +334,21 @@ describe('a run', () => {
     expect((await k.say('hello')).text).toBe('gateway answered.');
   });
 
+  it('an agent nobody touched keeps its own model when another agent gets a plan', async () => {
+    const k = await kit();
+    const other = k.store.bots.create({ name: 'Ledger', role: '', systemPrompt: '', approvalPolicy: 'auto' });
+    await connectClaude(k);
+    const v = await k.service.view(k.store);
+    expect(v.agents[other.id]).toBeUndefined();
+    expect(v.default).toBe('pick:anthropic/claude-sonnet-5');
+    expect((await k.service.waysForBot(other))!.ways[0]!.model).toBe('claude-sonnet-5');
+    k.service.set(k.store, 'pick:openai/gpt-6.2-sol');
+    expect((await k.service.view(k.store)).default).toBe('pick:openai/gpt-6.2-sol');
+    expect((await k.service.waysForBot(k.store.bots.get(other.id)!))!.ways[0]!.model).toBe('gpt-6.2-sol');
+    /* One that picked for itself is not the default's to change. */
+    expect(k.store.bots.get(k.bot.id)!.modelPolicy.primary).toBe(SONNET);
+  });
+
   it('says what to do when nothing connected can run the pick', async () => {
     const k = await kit();
     k.flags.gateway = false;

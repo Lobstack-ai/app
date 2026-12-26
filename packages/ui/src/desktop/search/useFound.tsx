@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { snippetParts } from '@harness/core';
 import type { CalendarEvent, FileHit, HistoryHit, LedgerRun, MailRow, MethodResults, MoneyRates, SavedLogin } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { copyText } from '../../lib/clipboard.js';
@@ -148,6 +149,7 @@ export function useFound(open: boolean, query: string): { all: Hit[]; busy: bool
         name: x.name,
         note: `${isAdded(x) ? 'Installed' : 'In the Store'} · ${x.type === 'app' ? x.entry.blurb : x.description}`,
         store: x,
+        ...(says(x.name, q) ? {} : { weak: true }),
         go: () =>
           actions.store.openApps({
             filter: 'all',
@@ -186,8 +188,10 @@ export function useFound(open: boolean, query: string): { all: Hit[]; busy: bool
       });
     }
     /* What was said to them, and what they said. */
-    messageEntries(state, actions, fresh.words).forEach((e, i) => {
-      const botId = fresh.words[i]!.botId;
+    /* Only where every word that matters was said, as everywhere else here. */
+    const words = fresh.words.filter((h) => says(`${snippetParts(h.snippet).map((x) => x.text).join('')} ${h.threadTitle}`, q));
+    messageEntries(state, actions, words).forEach((e, i) => {
+      const botId = words[i]!.botId;
       out.push({ id: e.id, group: 'Agents', name: e.label, note: e.hint, ...(botId ? { botId } : {}), go: () => (command('open:lobstack'), e.run()) });
     });
     for (const id of (Object.keys(PAGES) as PageId[]).filter((x) => x !== 'home' && says(`${PAGES[x].name} ${PAGES[x].words ?? ''}`, q)).sort((a, b) => Number(says(PAGES[b].name, q)) - Number(says(PAGES[a].name, q)))) out.push({ id: `set:${id}`, group: 'Settings', name: PAGES[id].name, note: PAGES[id].sub ?? 'Settings', page: id, go: () => goSettings(actions, id) });

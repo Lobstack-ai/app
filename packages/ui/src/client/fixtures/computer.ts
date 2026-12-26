@@ -120,6 +120,13 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
       return structuredClone(machine);
     case 'machine.networks':
       return { networks: structuredClone(nets) };
+    case 'machine.networkDo':
+      for (const x of nets) {
+        if (x.ssid === p['ssid'] && p['what'] === 'forget') x.known = false;
+        x.joined = false;
+      }
+      machine.wifi = { on: true, ssid: null };
+      return { ok: true };
     case 'machine.join': {
       const n = nets.find((x) => x.ssid === p['ssid']);
       if (!n) return refuse('That network is out of range now.');

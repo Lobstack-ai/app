@@ -57,6 +57,9 @@ const REST_MS = 30 * 60_000;
 /** Lists and plan facts older than this are read again when somebody looks. */
 const FRESH_MS = 10 * 60_000;
 const NIGHT_MS = 24 * 60 * 60_000;
+/** How long a run, and how long the page, waits for a company's list the first time. */
+const RUN_WAIT_MS = 8_000;
+const PAGE_WAIT_MS = 1_200;
 const DEFAULT_CAP_USD = 25;
 
 /** The programs that are a plan's own way in. Gemini's and Grok's are not: see `KEY_ONLY`. */
@@ -138,7 +141,7 @@ const said = (err: unknown): string => redact(err instanceof Error ? err.message
 
 export class ModelsService {
   private flow: Flow | null = null;
-  private readonly offers = new Map<PoolEngine, { at: number; list: ModelDescriptor[] | null; reading: Promise<void> | null }>();
+  private readonly offers = new Map<PoolEngine, { at: number; list: ModelDescriptor[] | null; reading: Promise<void> | null; late: boolean }>();
   private readonly factsAt = new Map<PlanId, number>();
   private readonly here = new Map<string, { installed: boolean; mb: number | null }>();
   private or: { at: number; models: OpenRouterModel[] } | null = null;
@@ -147,6 +150,7 @@ export class ModelsService {
   /** Ways that said they don't have the model, until when. In memory: tomorrow they may. */
   private readonly refused = new Map<string, number>();
   private gatewayRest = 0;
+  private copilotAsked = 0;
   private readonly keyRest = new Map<PlanId, number>();
   private held = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -201,9 +205,9 @@ export class ModelsService {
   }
 
   /** The models an engine's account lists: from memory, read again in the background when old, waited for only the first time. */
-  private async offered(engine: PoolEngine, wait = 8_000): Promise<string[] | null> {
+  private async offered(engine: PoolEngine, wait = RUN_WAIT_MS): Promise<string[] | null> {
     let e = this.offers.get(engine);
-    if (!e) this.offers.set(engine, (e = { at: 0, list: null, reading: null }));
+    if (!e) this.offers.set(engine, (e = { at: 0, list: null, reading: null, late: false }));
     if (!e.reading && this.now - e.at > FRESH_MS) {
       const mine = e;
       e.reading = (async () => {
@@ -214,9 +218,13 @@ export class ModelsService {
         .finally(() => {
           mine.at = this.now;
           mine.reading = null;
+          /* Somebody was shown the page without it. */
+          if (mine.late && mine.list) this.o.emit.changed();
+          mine.late = false;
         });
     }
     if (!e.list && e.reading) await Promise.race([e.reading, new Promise((r) => setTimeout(r, wait).unref())]);
+    if (!e.list && e.reading) e.late = true;
     return e.list ? e.list.map((m) => m.id) : null;
   }
 
@@ -235,7 +243,8 @@ export class ModelsService {
   private async copilotOn(): Promise<boolean> {
     if (this.s.left.includes('githubcopilot')) return false;
     if (this.record('githubcopilot')) return true;
-    if (this.o.base().engine !== 'copilot') return false;
+    if (this.o.base().engine !== 'copilot' || this.now - this.copilotAsked < 60_000) return false;
+    this.copilotAsked = this.now;
     /* The engine this install already runs on: connected, if its program is logged in. */
     const facts = await this.o.base().plan?.().catch(() => null);
     if (!facts?.loggedIn) return false;
@@ -278,7 +287,7 @@ export class ModelsService {
   };
 
   /** Everything the resolver reads. */
-  private async snapshot(): Promise<PaySnapshot> {
+  private async snapshot(wait = RUN_WAIT_MS): Promise<PaySnapshot> {
     const hereOnly = this.o.hereOnly();
     const plans: PaySnapshot['plans'] = {};
     const [copilot, gateway, keyed] = await Promise.all([
@@ -287,6 +296,9 @@ export class ModelsService {
       Promise.all(PLAN_IDS.map(async (p) => [p, !hereOnly && !this.s.left.includes(p) && (await this.o.keys.has(p).catch(() => false))] as const)),
     ]);
     const hasKey = new Map(keyed);
+    const lists = new Map<PoolEngine, string[] | null>();
+    const ask: PoolEngine[] = [...(copilot ? (['copilot'] as const) : []), ...(gateway ? (['gateway'] as const) : []), ...keyed.flatMap(([p, has]) => (has && p !== 'openrouter' ? [KEY_PLACES[p]!.engine] : []))];
+    await Promise.all(ask.map(async (e) => lists.set(e, await this.offered(e, wait))));
     for (const id of PLAN_IDS) {
       if (id === 'githubcopilot' || id === 'openrouter') continue;
       const r = this.record(id);
@@ -299,7 +311,7 @@ export class ModelsService {
         restUntil: r?.restUntil ?? 0,
         keyRestUntil: this.keyRest.get(id) ?? 0,
         offers: r?.offers ?? null,
-        keyOffers: key ? await this.offered(key) : null,
+        keyOffers: key ? (lists.get(key) ?? null) : null,
         /* Claude Code checks a model it doesn't list with Anthropic; the others run only what they list. */
         open: id === 'claude',
       } satisfies PlanState;
@@ -316,9 +328,9 @@ export class ModelsService {
       order: this.s.order,
       hereOnly,
       plans,
-      copilot: { on: copilot, restUntil: this.record('githubcopilot')?.restUntil ?? 0, offers: copilot ? await this.offered('copilot') : null },
+      copilot: { on: copilot, restUntil: this.record('githubcopilot')?.restUntil ?? 0, offers: lists.get('copilot') ?? null },
       credits: { on: credits, restUntil: c && c.spentUsd >= c.capUsd ? Date.parse(nextMonth(this.now)) : (this.record('openrouter')?.restUntil ?? 0), offers: credits ? ((await this.openRouter(false))?.map((m) => m.id) ?? null) : null },
-      gateway: { on: gateway, restUntil: this.gatewayRest, offers: gateway ? await this.offered('gateway') : null },
+      gateway: { on: gateway, restUntil: this.gatewayRest, offers: lists.get('gateway') ?? null },
       local: await this.localModels(),
       defaults,
       labels: { plan: (p) => `Your ${PLAN_NAME[p]} plan`, key: (p) => `Your ${KEY_PLACES[p]!.company} key` },
@@ -386,7 +398,8 @@ export class ModelsService {
     if (opts.side) ways = ways.filter((w) => !isOutsideAgentModel(w.engineModel));
     if (!ways.length) {
       /* An older id the plans can't place, and the test engine, stay with the engine this install runs on. */
-      if (!needsPlans(stored) && !snap.hereOnly) return null;
+      const leftIt = this.o.base().engine === 'copilot' && this.s.left.includes('githubcopilot');
+      if (!needsPlans(stored) && !snap.hereOnly && !leftIt) return null;
       if (this.o.base().engine === 'mock') return { ways: [{ key: `mock:${stored}`, engineModel: bareModel(stored), engine: 'mock', model: bareModel(stored), paid: { way: 'key', plan: null, label: 'Practice engine', model: bareModel(stored) } }], none: '' };
     }
     return { ways, none: nothingRuns(this.nameOf(stored), snap, stored) };
@@ -516,24 +529,25 @@ export class ModelsService {
     }
     if (this.untouched(bot)) return null;
     const p = readStoredModel(primary);
-    if (!p) return null;
+    if (!p) return this.o.base().engine === 'local' ? `local:${primary}` : null;
     /* The list may spell the same model another way (a date on the end). */
     const listed = p.kind === 'pick' && p.model !== OWN_CHOICE ? this.o.list.find(p.maker, p.model) : undefined;
     return listed && p.kind === 'pick' ? `pick:${p.maker}/${listed.id}` : modelChoiceId(p);
   }
 
   /** The default as a row. Before anybody sets one: what every new agent is made with. */
-  private get defaultId(): string {
+  private defaultId(snap: PaySnapshot): string {
     if (this.s.default) return this.s.default;
-    if (this.s.used) return 'auto';
-    const p = readStoredModel(DEFAULT_MODEL_POLICY.primary)!;
-    return modelChoiceId(p);
+    /* An install that runs on this computer answers with the model it has, whatever the agent names. */
+    if (!this.s.used && this.o.base().engine === 'local' && snap.local[0]) return `local:${snap.local[0].name}`;
+    return modelChoiceId(readStoredModel(DEFAULT_MODEL_POLICY.primary)!);
   }
 
   async view(store: Store): Promise<ModelsView> {
     this.lookAround(store);
-    const snap = await this.snapshot();
+    const snap = await this.snapshot(PAGE_WAIT_MS);
     const plans = await this.planViews(snap);
+    const fallback = this.defaultId(snap);
     const bots = store.bots.list();
     const agents: Record<Id, string> = {};
     for (const b of bots) {
@@ -565,7 +579,7 @@ export class ModelsService {
       models.push({ id: `local:${l.name}`, name: l.name, maker: 'local', note: 'Never leaves this computer', tag: 'Free', inUsd: null, outUsd: null, ctx: null, pays: { way: 'local', plan: null, label: 'On this computer' } });
     }
     /* Everything somebody already picked is on the list, whatever it is. */
-    for (const id of new Set([this.defaultId, ...Object.values(agents)])) {
+    for (const id of new Set([fallback, ...Object.values(agents)])) {
       if (models.some((m) => m.id === id)) continue;
       if (isOutsideAgentModel(id)) {
         const d = (await this.o.launch(id).catch(() => null))?.name.replace(/ \(your login\)$/, '') ?? id.slice(4);
@@ -586,7 +600,7 @@ export class ModelsService {
     const gatewayOn = await this.o.gatewayOn().catch(() => false);
     const run = this.o.local.chosen();
     return {
-      default: this.defaultId,
+      default: fallback,
       makers,
       models,
       plans,

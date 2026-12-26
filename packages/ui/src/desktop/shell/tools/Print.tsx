@@ -185,7 +185,7 @@ function Open({ ask }: { ask: PrintAsk }): JSX.Element {
             ) : null}
             {n > 1 ? (
               <Row name="Pages">
-                <Seg className="pr-seg" label="Pages" value={which} options={[['all', 'All'], ['this', 'This One'], ['range', 'Some']]} onPick={setWhich} />
+                <Seg className={p('pr-seg')} label="Pages" value={which} options={[['all', 'All'], ['this', 'This One'], ['range', 'Some']]} onPick={setWhich} />
               </Row>
             ) : null}
             {which === 'range' ? (
@@ -210,7 +210,7 @@ function Open({ ask }: { ask: PrintAsk }): JSX.Element {
             )}
             {pdf || at?.color !== false ? (
               <Row name="Color">
-                <Seg className="pr-seg" label="Color" value={inColor ? 1 : 0} options={[[1, 'Color'], [0, 'Black and White']]} onPick={(v) => setColor(v === 1)} />
+                <Seg className={p('pr-seg')} label="Color" value={inColor ? 1 : 0} options={[[1, 'Color'], [0, 'Black and White']]} onPick={(v) => setColor(v === 1)} />
               </Row>
             ) : null}
             {!pdf && at?.duplex !== false && (n > 1 || copies > 1) ? (
@@ -228,11 +228,11 @@ function Open({ ask }: { ask: PrintAsk }): JSX.Element {
                   <Pick label="Paper" value={paper} options={papers.map((x) => [x, x] as const)} onPick={setPaper} />
                 </Row>
                 <Row name="Direction">
-                  <Seg className="pr-seg" label="Direction" value={land ? 1 : 0} options={[[0, 'Tall'], [1, 'Wide']]} onPick={(v) => setTurned(v === 1)} />
+                  <Seg className={p('pr-seg')} label="Direction" value={land ? 1 : 0} options={[[0, 'Tall'], [1, 'Wide']]} onPick={(v) => setTurned(v === 1)} />
                 </Row>
                 {n > 1 ? (
                   <Row name="Pages on each side">
-                    <Seg className="pr-seg" label="Pages on each side" value={up} options={[[1, '1'], [2, '2'], [4, '4']]} onPick={setUp} />
+                    <Seg className={p('pr-seg')} label="Pages on each side" value={up} options={[[1, '1'], [2, '2'], [4, '4']]} onPick={setUp} />
                   </Row>
                 ) : null}
               </>

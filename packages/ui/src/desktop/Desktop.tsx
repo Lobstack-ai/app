@@ -535,6 +535,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   );
 }
 
+const isMarkets = (app: AppId): boolean => app === 'markets';
 /** The bar's height. A window's own numbers start under it. */
 const BAR = 32;
 const boxStyle = (r: Rect): CSSProperties => ({ left: r.x, top: r.y + BAR, width: r.w, height: r.h });
@@ -715,7 +716,7 @@ function WindowFrame({
     <section
       ref={box}
       id={WIN_ID[win.app]}
-      className={p('win', front && 'focus', win.snap === 'max' && 'max', win.app === 'markets' && 'mk-w', lift && 'ov-drag')}
+      className={p('win', front && 'focus', win.snap === 'max' && 'max', isMarkets(win.app) && 'mk-w', lift && 'ov-drag')}
       style={style}
       hidden={!shown}
       data-at={at}

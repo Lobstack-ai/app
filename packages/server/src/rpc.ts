@@ -263,6 +263,8 @@ export interface RpcDeps {
    * a tool call.
    */
   relayPlanTimeoutMs?: number;
+  /** How Lobstack Code reaches GitHub and the package lists. Absent: the real one. */
+  webFetch?: typeof fetch;
   /**
    * How long a channel's pick waits for the lead's light model
    * (channelPick.ts). Absent: its default. 0 skips the model -- the lead

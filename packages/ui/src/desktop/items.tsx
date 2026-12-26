@@ -47,7 +47,7 @@ export function useItems(): { item: (key: ItemKey) => Item | null; all: Item[] }
     if (key.startsWith('st:')) {
       const c = state.connectors.find((x) => x.id === idOf(key));
       if (!c) return null;
-      const name = state.catalog.find((e) => e.kind === c.kind)?.label ?? c.label;
+      const name = state.catalog.find((e) => e.kind === c.kind)?.label ?? c.label.split(' — ')[0]!;
       return { key, name, kind: 'store', icon: (size) => <AppTile kind={c.kind} size={size} />, open: () => actions.store.openApps({ filter: 'all', page: { kind: 'app', connectorId: c.id } }) };
     }
     const app = deskApp(key as AppId);

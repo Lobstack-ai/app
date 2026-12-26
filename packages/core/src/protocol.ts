@@ -98,7 +98,8 @@ import type { ApprovedPayee, MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneyS
 import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
 import type {
-  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodePlace, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeStamp, CodeStatus, CodeText,
+  AstacChecked, AstacInstall, AstacTested, AstacTried,
+  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeText,
 } from './workspaceCode.js';
 import type { WebFrame, WebInput, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
@@ -1580,19 +1581,61 @@ export interface MethodParams {
   'code.discard': CodePlace & { paths: string[] };
   /** The file as it was in the last commit. */
   'code.before': CodePlace & { path: string };
-  /** What is staged, or with `all` everything that changed. */
-  'code.commit': CodePlace & { message: string; all?: boolean };
+  /** What is staged, with `all` everything that changed, or with `paths` those files and nothing else. */
+  'code.commit': CodePlace & { message: string; all?: boolean; paths?: string[] };
   /** Take back the last commit, keeping its changes. Only one the remote doesn't have. */
   'code.uncommit': CodePlace;
   'code.log': CodePlace & { limit?: number };
   'code.branches': CodePlace;
-  'code.switch': CodePlace & { name: string; make?: boolean; from?: string };
+  /** `leave` keeps changes that aren't committed on the branch they were made on, until it is opened again. Otherwise they come along. */
+  'code.switch': CodePlace & { name: string; make?: boolean; from?: string; leave?: boolean };
   'code.fetch': CodePlace;
-  /** `clash` says how to settle lines both changed: this side's, the other's, or by hand in the editor. */
-  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'hand' };
+  /** `clash` says how to settle lines both changed: this side's, the other's, one after the other, or by hand in the editor. */
+  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'both' | 'hand' };
   'code.stopMerge': CodePlace;
   /** Never forced. */
   'code.push': CodePlace;
+  /** Which changed files are different on that branch, so can't be brought to it. */
+  'code.clashes': CodePlace & { name: string };
+  /** Delete a branch on this computer, or put back one just deleted. One with commits that are nowhere else is only deleted with `sure`. */
+  'code.branch': CodePlace & { do: 'delete' | 'restore'; name: string; sha?: string; sure?: boolean };
+  /** Start keeping a history of a folder that has none. */
+  'code.track': CodePlace;
+
+  /* Getting projects in and out (server/src/codeProjects.ts). Owner only. */
+  'code.projects': Record<string, never>;
+  /** A folder of the person's, with or without git. */
+  'code.openFolder': { path: string };
+  'code.newProject': { name: string; kind: 'agent' | 'empty' };
+  /** Copy a repository into the Code folder. */
+  'code.clone': { url: string };
+  'code.github': { q?: string };
+  /** Make a repository on GitHub for this project and send its commits. */
+  'code.publish': CodePlace & { name: string; private: boolean };
+  /** The pull request for the branch that is open, or null. */
+  'code.pr': CodePlace;
+  'code.openPr': CodePlace & { title: string; body: string };
+  'code.mergePr': CodePlace & { number: number };
+
+  /* A coding agent in a project (server/src/codeAgent.ts). Owner only. */
+  'code.sessions': CodePlace;
+  /** Bring the agent's own copy up to the project as it is now, before it is asked something. */
+  'code.handOver': CodePlace & { threadId: string };
+  /** What it changed there that nobody has said yes or no to. */
+  'code.proposals': CodePlace & { threadId: string };
+  /** Yes puts the change into the project. No puts the agent's copy back. */
+  'code.settle': CodePlace & { threadId: string; path: string; id: string; yes: boolean };
+
+  /* Astac, from the editor (server/src/codeAstac.ts). Owner only. Nothing here acts for real but the install. */
+  'code.astacCheck': { text: string };
+  /** `answers`: y or n for each thing it asks, in order. */
+  'code.astacTry': CodePlace & { text: string; answers: string; give?: Record<string, string> };
+  'code.astacTest': { text: string };
+  /** With `go`, install it as an agent. The person pressed Install under exactly what this said. */
+  'code.astacInstall': { text: string; go?: boolean };
+
+  /** Packages in the registry of a language, by name. */
+  'code.packages': { lang: CodeLang; q: string };
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -2491,13 +2534,36 @@ export interface MethodResults {
   'code.before': { text: string | null };
   'code.commit': CodeStatus;
   'code.uncommit': { status: CodeStatus; message: string };
-  'code.log': { commits: CodeCommit[] };
+  /** `coming`: on the remote and not here yet, as of the last check. */
+  'code.log': { commits: CodeCommit[]; coming: CodeCommit[] };
   'code.branches': { branches: CodeBranch[] };
   'code.switch': CodeStatus;
   'code.fetch': CodeStatus;
   'code.pull': { status: CodeStatus; result: CodePulled };
   'code.stopMerge': CodeStatus;
   'code.push': CodeStatus;
+  'code.clashes': { files: string[] };
+  /** `only`: how many commits are on it and nowhere else. Not `done` when that needs a yes first. */
+  'code.branch': { done: boolean; sha: string; only: number };
+  'code.track': CodeStatus;
+  'code.projects': { folder: string; /** Where that is, or the home folder until something is in it. */ at: string; projects: CodeProject[] };
+  'code.openFolder': Repo;
+  'code.newProject': { repo: Repo; open: string };
+  'code.clone': Repo;
+  'code.github': CodeGitHub;
+  'code.publish': CodeStatus;
+  'code.pr': CodePull | null;
+  'code.openPr': CodePull;
+  'code.mergePr': CodePull;
+  'code.sessions': { sessions: CodeSessionRow[] };
+  'code.handOver': { ok: true };
+  'code.proposals': { proposals: CodeProposal[] };
+  'code.settle': { ok: true } | { ok: false; why: 'moved' | 'changed' };
+  'code.astacCheck': AstacChecked;
+  'code.astacTry': AstacTried;
+  'code.astacTest': AstacTested;
+  'code.astacInstall': { install: AstacInstall; bot: Bot | null };
+  'code.packages': { packages: CodePackage[]; exact: boolean };
 
   'routine.list': Routine[];
   'routine.create': Routine;

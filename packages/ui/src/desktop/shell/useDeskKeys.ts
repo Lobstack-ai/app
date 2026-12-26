@@ -27,6 +27,8 @@ export function commandFor(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | '
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') return 'prevSpace';
     if (e.key === 'ArrowUp') return 'nudge:up';
     if (e.key === 'ArrowDown') return 'nudge:down';
+    /* AltGr is Ctrl and Alt on many keyboards: a bracket typed that way is a bracket. */
+    if (typing && !/^\d$/.test(e.key)) return null;
     return /^Digit[1-9]$/.test(e.code) ? `space:${Number(e.code.slice(5)) - 1}` : null;
   }
   if (e.code === 'Space' && !e.shiftKey) return 'search';

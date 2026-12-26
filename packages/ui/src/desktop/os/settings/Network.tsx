@@ -231,7 +231,7 @@ export function Network(): JSX.Element {
                 />
               </Scard>
               {details ? (
-                <Scard className="sdet">
+                <Scard className={p('sdet')}>
                   <div className={p('row')}>
                     <b className={p('grow')}>{mine.ssid}</b>
                     <Btn kind="ghost icon" aria-label="Close details" onClick={() => setDetails(false)}>

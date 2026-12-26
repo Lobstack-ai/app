@@ -289,7 +289,7 @@ describe('git', { timeout: 60_000 }, () => {
     expect(disk('tulips.txt')).toBe('white\n');
     await call('code.commit', { message: 'White', all: true });
     let out = await call('code.pull', {});
-    expect(out.result).toEqual({ did: 'clash', files: ['tulips.txt'], from: 'the shared copy' });
+    expect(out.result).toEqual({ did: 'clash', files: ['tulips.txt'], from: 'the shared copy', who: 'Sam', yours: 'white', theirs: 'yellow' });
     expect(out.status).toMatchObject({ merging: false, files: [], ahead: 1, behind: 1 });
     expect(disk('tulips.txt')).toBe('white\n');
 

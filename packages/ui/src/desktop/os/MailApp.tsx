@@ -1,3 +1,4 @@
+import { useAsked } from '../windowAsk.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MailAccount, MailBoxId, MailFolders, MailMessage, MailOutgoing, MailRow, MailThread } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -278,6 +279,16 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
     letters += 1;
     setLetter({ key: letters, accountId: id, to: '', cc: '', subject: '', text: '', carry: [], ...to });
   };
+  useAsked('mail', {
+    new: () => write(),
+    /* Found in search: its box, then the email. */
+    open: (r) => {
+      const row = r as MailRow & { accountId?: string };
+      if (row.accountId && row.accountId !== id) setAccountId(row.accountId);
+      go('inbox');
+      pick(row);
+    },
+  });
   const last = thread?.got.messages.filter((m) => !m.draft).at(-1) ?? thread?.got.messages.at(-1) ?? null;
   const answer = (m: MailMessage, all: boolean): void => {
     const { to, cc } = answerTo(m, account?.address ?? '', all);
