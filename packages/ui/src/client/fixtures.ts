@@ -1,3 +1,4 @@
+import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
@@ -4386,6 +4387,30 @@ export class FixtureTransport implements Transport {
           return demoFiles(method, p as Record<string, string>);
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
+        case 'code.open':
+        case 'code.list':
+        case 'code.files':
+        case 'code.read':
+        case 'code.save':
+        case 'code.stale':
+        case 'code.make':
+        case 'code.move':
+        case 'code.search':
+        case 'code.replace':
+        case 'code.status':
+        case 'code.stage':
+        case 'code.discard':
+        case 'code.before':
+        case 'code.commit':
+        case 'code.uncommit':
+        case 'code.log':
+        case 'code.branches':
+        case 'code.switch':
+        case 'code.fetch':
+        case 'code.pull':
+        case 'code.stopMerge':
+        case 'code.push':
+          return demoCode(method, p, repos);
         case 'web.agents':
         case 'web.next':
         case 'web.view':

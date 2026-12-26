@@ -356,7 +356,7 @@ function useFit(
   }, [visible, host, term, fit, onSize]);
 }
 
-function Shell({ info, visible }: { info: TerminalInfo & { scrollback?: string }; visible: boolean }): JSX.Element {
+export function Shell({ info, visible }: { info: TerminalInfo & { scrollback?: string }; visible: boolean }): JSX.Element {
   const actions = useActions();
   const { host, term, fit } = useXterm({});
   const id = info.terminalId;

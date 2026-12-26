@@ -384,6 +384,7 @@
   --loop-sweep: 2s;
   --loop-dots: 1.4s;
   --loop-spin: 800ms;
+  --page-load: 8s; /* the line over a page that is opening: it slows down and waits near the end, it does not loop */
   /* On-screen movement that starts and stops of its own accord (Lob's eyes). */
   --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
   /* Something that has just finished, calming and then leaving: the team's

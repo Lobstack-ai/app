@@ -609,13 +609,14 @@ export async function logIn(deps: ChangesDeps, p: CodePlace & { limit?: number }
   const s = await statusOf(place);
   if (!s.head) return { commits: [] };
   const out = await must(['log', '-n', String(limit), '--name-only', '--format=%x1e%H%x1f%s%x1f%an%x1f%aI%x1f'], place.root, 'The history couldn’t be read');
-  const local = new Set(s.upstream ? (await git(['rev-list', '-n', '500', `${s.upstream}..HEAD`], { cwd: place.root })).stdout.split('\n') : []);
+  // A branch that was never published still starts from commits that were.
+  const local = new Set(s.remote === null ? [] : (await git(['rev-list', '-n', '500', 'HEAD', '--not', ...(s.upstream ? [s.upstream] : ['--remotes'])], { cwd: place.root })).stdout.split('\n'));
   const commits = out
     .split('\u001e')
     .filter((r) => r.trim())
     .map((r) => {
       const [sha = '', subject = '', author = '', date = '', files = ''] = r.split('\u001f');
-      return { sha, subject, author, date, local: s.remote === null ? false : s.upstream === null || local.has(sha), files: files.split('\n').filter(Boolean).slice(0, 200) };
+      return { sha, subject, author, date, local: local.has(sha), files: files.split('\n').filter(Boolean).slice(0, 200) };
     });
   return { commits };
 }
