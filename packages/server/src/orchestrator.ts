@@ -107,6 +107,7 @@ import {
   editedArgs,
   withEdits,
   type Approval,
+  newId,
   type EditedWords,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';

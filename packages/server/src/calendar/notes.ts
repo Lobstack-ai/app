@@ -27,7 +27,8 @@ import type { CalendarStore } from './service.js';
 interface Kept extends MeetingNotes {
   /** The email that told everyone, whose answers are looked for. */
   asked: string;
-  threadId: string | null;
+  /** The approval the email with the notes waits on. What became of it is only read from there. */
+  letter: string | null;
 }
 export interface MeetingNotesOptions {
   /** `me/meeting-notes.json`. */
@@ -90,8 +91,13 @@ export class MeetingNotesDesk {
     return this.kept.map((n) => this.view(n));
   }
   private view(n: Kept): MeetingNotes {
-    const { asked: _asked, threadId: _thread, ...rest } = n;
-    return structuredClone(rest);
+    const { asked: _asked, letter: _letter, ...rest } = n;
+    return { ...structuredClone(rest), sent: this.went(n) };
+  }
+  /** Sent, or waiting for a yes. After a no they can be sent again. */
+  private went(n: Kept): boolean {
+    const state = n.letter ? this.opts.home(n.botId)?.store.approvals.get(n.letter)?.state : undefined;
+    return state ? state === 'granted' || state === 'pending' : n.sent;
   }
   private find(id: string): Kept {
     const n = this.kept.find((x) => x.id === id);
@@ -122,7 +128,7 @@ export class MeetingNotesDesk {
     const n: Kept = {
       id: event.id, title: event.title, at: event.start, botId: bot.id, botName: bot.name, state: 'told',
       people: people.map((g) => ({ name: g.name, address: g.address, ok: null })),
-      lines: [], since: null, ranMs: 0, busy: false, sum: '', decided: [], todo: [], gone: false, doc: null, sent: false, asked: messageId, threadId: null,
+      lines: [], since: null, ranMs: 0, busy: false, sum: '', decided: [], todo: [], gone: false, doc: null, sent: false, asked: messageId, letter: null,
     };
     this.kept.push(n);
     this.save();
@@ -132,7 +138,7 @@ export class MeetingNotesDesk {
   /** Their answers, in the email they sent back. One that isn't clear is not a yes. */
   async saw(fresh: readonly MailFacts[]): Promise<void> {
     for (const f of fresh) {
-      if (f.calendar) await this.opts.calendar.takeAnswer(f.calendar).catch((err: unknown) => log().warn('calendar', 'a guest’s answer could not be kept', { err }));
+      if (f.calendar) await this.opts.calendar.takeAnswer(f.calendar, f.row.from.address).catch((err: unknown) => log().warn('calendar', 'a guest’s answer could not be kept', { err }));
       const n = this.kept.find((x) => x.state === 'told' && x.asked && f.inReplyTo.includes(x.asked));
       const ok = n ? consentIn(f.text) : null;
       if (n && ok !== null && n.people.some((p) => p.address.toLowerCase() === f.row.from.address.toLowerCase())) this.answer(n.id, f.row.from.address, ok);
@@ -264,7 +270,7 @@ export class MeetingNotesDesk {
   send(id: string): MeetingNotes {
     const n = this.find(id);
     if (n.state !== 'done' || n.busy) throw conflict('The notes aren’t finished');
-    if (n.sent) return this.view(n);
+    if (this.went(n)) return this.view(n);
     const account = this.opts.mail.accounts()[0];
     if (!account) throw conflict('Add your email first, so there is an address to send them from');
     const ws = this.opts.home(n.botId);
@@ -273,7 +279,7 @@ export class MeetingNotesDesk {
     const thread = ws.store.threads.create({ channelId: ws.store.channels.dmFor(bot.id, bot.name).id, botId: bot.id, title: `Notes from ${n.title}`.slice(0, 120) });
     ws.bus.emit('thread.updated', { thread });
     const to = n.people.map((p) => (p.name && p.name !== p.address ? `"${p.name.replace(/["\\]/g, '')}" <${p.address}>` : p.address)).join(', ');
-    ws.orchestrator.proposeSend({
+    const waits = ws.orchestrator.proposeSend({
       botId: bot.id,
       threadId: thread.id,
       said: `The notes from ${n.title} are ready to send. They wait for your yes.`,
@@ -286,6 +292,7 @@ export class MeetingNotesDesk {
       },
     });
     n.sent = true;
+    n.letter = waits.id;
     this.save();
     return this.view(n);
   }

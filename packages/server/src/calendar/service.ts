@@ -671,9 +671,10 @@ export class CalendarStore {
   }
 
   /** A guest's calendar app answered by email. False when it isn't about an event here. */
-  async takeAnswer(ics: string): Promise<boolean> {
+  async takeAnswer(ics: string, from: string): Promise<boolean> {
     const a = answerIn(ics);
-    if (!a) return false;
+    // Everyone answers for themselves.
+    if (!a || a.address.toLowerCase() !== from.toLowerCase()) return false;
     for (const c of this.calendars) {
       if (c.readOnly) continue;
       for (const [key, item] of this.holding(c.id).items) {
