@@ -11,6 +11,7 @@ import { deskPrefs } from '../prefs.js';
 import { agentFor } from '../ask.js';
 import { filesAt } from '../filesAt.js';
 import { openFile } from '../openFile.js';
+import { useHere, worksHere } from '../spaces.js';
 import { doing } from '../agentsNow.js';
 import { G, Mark, p } from '../p.js';
 import { Btn, Link, stage } from '../parts.js';
@@ -43,7 +44,8 @@ function useDrop(shut: () => void): (key: ItemKey, from: 'dock' | 'start') => (t
 
 export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgent }: { desk: Desk; start: boolean; overview: boolean; onStart: () => void; onOverview: () => void; onApp: (app: AppId) => void; onAgent: (id: string) => void }): JSX.Element {
   const state = useAppState();
-  const agents = state.bots.filter((b) => !b.archived).slice(0, DOCK_AGENTS);
+  const now = useHere();
+  const agents = state.bots.filter((b) => !b.archived && worksHere(now, b.id)).slice(0, DOCK_AGENTS);
   const front = frontOf(desk)?.app;
   const { dockSize, dockHide, dockAgents } = deskPrefs.use();
   const { item } = useItems();

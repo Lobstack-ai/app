@@ -241,3 +241,36 @@ export function weakPin(pin: string): boolean {
   for (let i = 1; i < pin.length; i += 1) if (pin.charCodeAt(i) - pin.charCodeAt(i - 1) !== step) return false;
   return true;
 }
+
+/** What is running on the computer, and what it uses. `null`: this system gives no way to know. */
+export interface MachineLoad {
+  cpu: { percent: number; model: string; threads: number; ghz: number | null };
+  memory: { used: number; total: number };
+  gpu: { percent: number; name: string } | null;
+  disk: { read: number; write: number; free: number; total: number } | null;
+  net: { up: number; down: number; name: string | null } | null;
+  /** Seconds since it was started. */
+  upFor: number;
+  /** The busiest and the biggest, not all of them. */
+  programs: MachineProgram[];
+}
+/** One program: every process of its name together. */
+export interface MachineProgram {
+  name: string;
+  pids: number[];
+  /** `lobstack`: LobstackOS itself. `model`: a model running here. `system`: the computer's own. */
+  kind: 'app' | 'model' | 'lobstack' | 'system';
+  cpu: number;
+  memory: number;
+  gpu: number | null;
+  /** Bytes a second, read and written. */
+  disk: number | null;
+}
+/** Where the space went. */
+export interface MachineStorage {
+  free: number;
+  total: number;
+  places: Array<{ kind: 'models' | 'home' | 'agents' | 'trash' | 'system'; bytes: number; path: string | null }>;
+  /** True while it is still being added up: ask again. */
+  counting: boolean;
+}

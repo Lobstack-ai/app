@@ -1,4 +1,4 @@
-import { type EventPayloads, MONAD_TESTNET, type LocalPullsView, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
+import { type EventPayloads, MONAD_TESTNET, type LocalPullsView, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MachineLoad, type MachineProgram, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
 
 /**
  * A pretend computer for sample mode: networks that aren't there, a volume
@@ -23,6 +23,33 @@ const nets: WifiNetwork[] = [
   { ssid: 'Harbor Street', bars: 2, secure: true, known: false, joined: false },
   { ssid: 'CoffeeLab', bars: 1, secure: false, known: false, joined: false },
 ];
+const GB = 1e9;
+const MB = 1e6;
+const program = (name: string, kind: MachineProgram['kind'], cpu: number, memory: number, gpu: number, disk: number): MachineProgram => ({ name, kind, pids: [1], cpu, memory: memory * GB, gpu, disk: disk * MB });
+const running: MachineProgram[] = [
+  program('Nemotron 3.5 Lightning', 'model', 6, 21.2, 58, 0.1),
+  program('Lobstack Core', 'lobstack', 2, 0.5, 0, 0.3),
+  program('Google Chrome', 'app', 5, 1.4, 3, 0.1),
+  program('Spotify', 'app', 1, 0.3, 1, 0),
+  program('Figma', 'app', 2, 0.9, 4, 0),
+  program('Desktop Window Manager', 'system', 2, 0.4, 6, 0),
+  program('Windows Defender', 'system', 1, 0.3, 0, 0.2),
+];
+/** Moves a little each time it is asked, as a real one does. */
+function load(): MachineLoad {
+  const near = (v: number): number => Math.max(0, v + (Math.random() - 0.5) * (v > 10 ? 6 : 1.5));
+  const now = running.map((x) => ({ ...x, cpu: near(x.cpu), gpu: x.gpu ? near(x.gpu) : 0 }));
+  const sum = (of: (x: MachineProgram) => number): number => now.reduce((n, x) => n + of(x), 0);
+  return {
+    cpu: { percent: sum((x) => x.cpu), model: 'AMD Ryzen AI Max+ 395', threads: 32, ghz: 4.6 },
+    memory: { used: sum((x) => x.memory) + 6.1 * GB, total: 64 * GB },
+    gpu: { percent: Math.min(100, sum((x) => x.gpu ?? 0)), name: 'Radeon 8060S' },
+    disk: { read: 2.1 * MB, write: sum((x) => x.disk ?? 0), free: 412 * GB, total: 2000 * GB },
+    net: { up: near(0.4) * MB, down: near(2.2) * MB, name: 'Northwind' },
+    upFor: 3 * 86_400 + 4 * 3600,
+    programs: now,
+  };
+}
 let pin: string | null = null;
 let allPaused = false;
 let locked = false;
@@ -109,6 +136,28 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
       if (p['muted'] !== undefined) machine.sound!.muted = p['muted'] === true;
       if (p['brightness'] !== undefined) machine.brightness!.level = Number(p['brightness']);
       return { ok: true };
+    case 'machine.load':
+      return load();
+    case 'machine.end': {
+      const i = running.findIndex((x) => x.name === p['name']);
+      if (i < 0) return refuse('That isn’t running any more');
+      if (running[i]!.kind === 'system' || running[i]!.kind === 'lobstack') return refuse('The computer needs that one');
+      running.splice(i, 1);
+      return { ok: true };
+    }
+    case 'machine.storage':
+      return {
+        free: 412 * GB,
+        total: 2000 * GB,
+        counting: false,
+        places: [
+          { kind: 'models', bytes: 158.4 * GB, path: '/library' },
+          { kind: 'home', bytes: 612 * GB, path: '~' },
+          { kind: 'agents', bytes: 3.6 * GB, path: '/agents' },
+          { kind: 'trash', bytes: 0.3 * GB, path: null },
+          { kind: 'system', bytes: 813.7 * GB, path: null },
+        ],
+      };
     case 'machine.power':
     case 'machine.openSettings':
       return refuse('This is a sample, so your real computer stays as it is.');

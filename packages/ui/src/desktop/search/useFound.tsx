@@ -140,7 +140,7 @@ export function useFound(open: boolean, query: string): { all: Hit[]; busy: bool
         },
       });
     const score = (name: string, words: string): number => fuzzyScore(q, name, words, []);
-    for (const a of DESK_APPS.map((app) => ({ app, s: score(app.name, app.note) })).filter((x) => x.s > 0 && (says(x.app.name, q) || x.s >= 30)).sort((x, y) => y.s - x.s)) out.push({ id: `app:${a.app.id}`, group: 'Apps', name: a.app.name, note: 'On this computer', app: a.app, go: () => command(`open:${a.app.id}`) });
+    for (const a of DESK_APPS.filter((a) => !a.quiet).map((app) => ({ app, s: score(app.name, app.note) })).filter((x) => x.s > 0 && (says(x.app.name, q) || x.s >= 30)).sort((x, y) => y.s - x.s)) out.push({ id: `app:${a.app.id}`, group: 'Apps', name: a.app.name, note: 'On this computer', app: a.app, go: () => command(`open:${a.app.id}`) });
     const store: AppsItem[] = [...appItems(state.catalog, state.connectors), ...skillItems(skills, state.skills)];
     for (const x of store.filter((i) => matchesSearch(i, q)).sort((a, b) => Number(isAdded(b)) - Number(isAdded(a)) || Number(says(b.name, q)) - Number(says(a.name, q))).slice(0, 12)) {
       out.push({

@@ -22,6 +22,10 @@ const HOOKS = new Set([
   'g6', // a small gap the design never gave a rule
   'trk', // its track record, a section
   'sug', // a suggestion under the search box
+  'has', // the message box with files in it; laid out by its children
+  'rm', // a file that can be taken off again
+  'vp-st', // what voice is doing, in the small bar
+  'vx-time', // how long voice has been on
   'stage', // the whole screen
   'wt-fold', // the first wallpaper's thumbnail: the picture as it is
 ]);

@@ -38,6 +38,7 @@ import { makeRunRepo } from './repos/runs.js';
 import { makeStepRepo } from './repos/steps.js';
 import { makeThreadRepo } from './repos/threads.js';
 import { makeFolderGrantRepo } from './repos/folderGrants.js';
+import { makeSpaceRepo } from './repos/spaces.js';
 import { makeOutsideAccessRepo } from './repos/outsideAccess.js';
 import { makeMilestoneRepo } from './repos/milestones.js';
 import { makeSyncItemRepo, makeSyncMetaRepo, makeSyncOutboxRepo } from './repos/sync.js';
@@ -213,6 +214,7 @@ export function openStore(opts: OpenStoreOptions): Store {
   const trust = makeTrustRepo(db);
   const grants = makeAutonomyGrantRepo(db);
   const folderGrants = makeFolderGrantRepo(db);
+  const spaces = makeSpaceRepo(db);
   const outsideAccess = makeOutsideAccessRepo(db);
   const milestones = makeMilestoneRepo(db);
   const syncOutbox = makeSyncOutboxRepo(db);
@@ -373,6 +375,7 @@ export function openStore(opts: OpenStoreOptions): Store {
     trust,
     grants,
     folderGrants,
+    spaces,
     outsideAccess,
     milestones,
     syncOutbox,

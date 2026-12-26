@@ -102,6 +102,17 @@ import {
   countsAsFirstAnswer,
   astacProgram,
   botRuntime,
+  MAIN_SPACE,
+  outsideSpace,
+  overSpaceBudget,
+  paymentOnCard,
+  spaceRefusal,
+  MAX_EDITED,
+  editableWords,
+  editedArgs,
+  withEdits,
+  type Approval,
+  type EditedWords,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -132,9 +143,11 @@ import { buildFileTools } from './fileTools.js';
 import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
 import { buildOwnAppTools, type OwnApps } from './ownAppTools.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
+import { spaceFor } from './spaces.js';
 import type { FileVersions } from './fileVersions.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { isAbsolute } from 'node:path';
 import { toolsBack, toolsBackNote } from './toolsBack.js';
 import { buildPaymentTools } from './payments/tools.js';
 import type { PaymentService } from './payments/service.js';
@@ -279,7 +292,7 @@ export interface JobHooks {
 
 /** Where the orchestrator records feedback (taste.ts `TasteService`), kept to an interface like `JobHooks`. */
 export interface FeedbackSink {
-  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string }): unknown;
+  record(input: { kind: FeedbackKind; botId: Id; runId: Id; text?: string; before?: string; after?: string }): unknown;
 }
 
 interface ActiveRun {
@@ -860,6 +873,11 @@ export class Orchestrator {
           `Raise or clear the cap in the agent's settings to continue.`,
       );
     }
+
+    /* The workspace it belongs to can only narrow: who works in it, its budget, its folder (core space.ts). */
+    const space = spaceFor(this.store, thread.id, bot.id);
+    const refused = spaceRefusal(space, bot, isOutsideAgentModel(botRuntime(bot)));
+    if (refused) throw new ProtocolError(space.budgetUsd > 0 && space.spentUsd >= space.budgetUsd ? ErrorCodes.BUDGET_EXCEEDED : ErrorCodes.CONFLICT, refused);
   }
 
   async startRun(input: StartRunInput): Promise<{ runId: Id; messageId: Id }> {
@@ -868,6 +886,8 @@ export class Orchestrator {
     const thread = this.store.threads.require(input.threadId);
     const bot = this.store.bots.require(input.botId);
     this.checkCanStart(thread, bot);
+    /* A job stays with the workspace it was started in, even if who works where changes later. */
+    if (this.store.spaces.put(thread.id, spaceFor(this.store, thread.id, bot.id).id)) this.bus.emit('spaces.updated', {});
 
     // A replay changes what the bot is told; outside a Dry Run that would be a
     // real run on words nobody saved.
@@ -992,6 +1012,8 @@ export class Orchestrator {
     via?: { kind: 'phone' | 'telegram'; label: string },
     /** A trigger card's "Approve and turn it on". Recorded on the row; ignored elsewhere. */
     choice: 'turn_on' | null = null,
+    /** The words the person changed on the card (core approvalEdit.ts). */
+    edited: EditedWords | null = null,
   ): Promise<void> {
     /*
      * Consent is an allowlist, not "anything that is not the word deny".
@@ -1048,6 +1070,10 @@ export class Orchestrator {
       if (refusal) throw new ProtocolError(ErrorCodes.FORBIDDEN, refusal);
     }
 
+    const edits = edited && decision !== 'deny' ? this.editsFor(approval, edited) : null;
+    /* A standing yes is for the request as it was asked. Words written by hand are for this one. */
+    if (edits && decision === 'approve_for_session') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A request you changed is approved once.');
+
     // The approval row records both halves of the pair, which is what lets a
     // decision reach the right session now that a thread can hold several.
     const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
@@ -1064,19 +1090,22 @@ export class Orchestrator {
       by?.name ?? null,
       via ?? null,
     );
+    if (edits) this.keepEdits(approval, edits);
     this.pendingAsks.delete(approval.requestId);
     /*
      * The answer is feedback on the bot's work (bots that learn, phase 1).
      * Here, in the one function every answer goes through -- the window and a
-     * paired phone alike -- so neither can skip it. Nothing can be edited on
-     * an approval card, so a yes is always the call sent exactly as drafted.
+     * paired phone alike -- so neither can skip it. A yes is the call sent
+     * exactly as drafted, unless the person changed its words on the card.
      */
     const reason = feedback?.trim() ?? '';
     try {
       this.feedback?.record(
         decision === 'deny'
           ? { kind: reason ? 'deny_reason' : 'deny', botId: approval.botId, runId: approval.runId, ...(reason ? { text: reason } : {}) }
-          : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
+          : edits
+            ? { kind: 'edit', botId: approval.botId, runId: approval.runId, before: Object.keys(edits.args).map((k) => String((edits.was as Record<string, unknown>)[k] ?? '')).join('\n'), after: Object.values(edits.args).join('\n') }
+            : { kind: 'sent_unedited', botId: approval.botId, runId: approval.runId, text: approval.intention },
       );
     } catch (err) {
       log().warn('orchestrator', 'could not record the answer to an approval as feedback', { err });
@@ -1150,9 +1179,31 @@ export class Orchestrator {
       approval.requestId,
       decision === 'deny'
         ? { decision: 'deny', ...(feedback ? { feedback } : {}) }
-        : { decision: 'approve_once' },
+        : { decision: 'approve_once', ...(edits ? { edits: edits.args } : {}) },
     );
     this.emitPresence();
+  }
+
+  /** What the person's words change in the call, or null when they changed nothing. Refuses where the card never offered it. */
+  private editsFor(approval: Approval, edited: EditedWords): { args: Record<string, string>; was: unknown } | null {
+    for (const v of [edited.subject, edited.body]) {
+      if (v === undefined) continue;
+      if (typeof v !== 'string' || v.length > MAX_EDITED) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That is too long to send.');
+      if (!v.trim()) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'There is nothing in it to send.');
+    }
+    const kept = allOfDetail(approval.detailJson);
+    const words = kept.edit ? editableWords(approval.target, kept.args) : null;
+    if (!words) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Nothing on this one can be changed here. Say not now, and tell the agent what to change.');
+    const args = editedArgs(words, kept.args, edited);
+    return args ? { args, was: kept.args } : null;
+  }
+
+  /** The record says what was really sent: on the approval, and on the call. */
+  private keepEdits(approval: Approval, edits: { args: Record<string, string>; was: unknown }): void {
+    const now = redactValue(withEdits(edits.was, edits.args));
+    const kept = allOfDetail(approval.detailJson);
+    this.store.approvals.setDetail(approval.id, JSON.stringify(now, null, 2), JSON.stringify({ ...kept, args: now, editedFrom: edits.was }));
+    if (typeof kept.toolCallId === 'string') this.store.toolCalls.setArgs(kept.toolCallId, now);
   }
 
   async interrupt(runId: Id): Promise<void> {
@@ -2356,6 +2407,9 @@ export class Orchestrator {
       .sort()
       .map((id) => `${id}:${this.store.connectors.get(id)?.status ?? 'gone'}`)
       .join(',');
+    /* Where the session may look, and what it was told the workspace is. */
+    const space = spaceFor(this.store, active.threadId, bot.id);
+    const place = space.id === MAIN_SPACE ? 'main' : JSON.stringify([space.id, space.name, space.folder, space.keep]);
     const grant = this.desktop?.grantFor(active.runId);
     /* A refresh of an existing copy passes through "cloning"; that is not a change of access. */
     const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
@@ -2372,7 +2426,7 @@ export class Orchestrator {
     const skills = [...(current.skillIds ?? [])].sort().join(',');
     /* Moving the agent to or from an outside agent (its runtime, `acp:...`) is a different engine, so a different session. */
     const engineKey = this.engineKeyOf(current, active);
-    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `may:${ACCESS_PLACES.map((x) => cleanAccess(current.access)[x]).join(',')}`, `keys:${keys}`, `skills:${skills}`].join(';');
+    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `may:${ACCESS_PLACES.map((x) => cleanAccess(current.access)[x]).join(',')}`, `keys:${keys}`, `skills:${skills}`, `space:${place}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -2435,7 +2489,7 @@ export class Orchestrator {
     // A hosted connector's sign-in is renewed here if it is close to expiry;
     // one that cannot be renewed is skipped below with the reason, not fatal.
     await this.connectors.refreshSignIns(bot.connectorIds);
-    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds, {
+    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds.filter((id) => this.filesInReach(id, thread.id, bot.id)), {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
       // Tools the person turned off for this agent are not in its toolset (migration 48).
       ...(bot.toolsOff?.length ? { toolsOff: bot.toolsOff } : {}),
@@ -2546,9 +2600,12 @@ export class Orchestrator {
        a bot that can run a command can always change a file with a diff. */
     let repoTools: LocalToolSpec[] = [];
     let worktree: { path: string; branch: string } | null = null;
+    /* A workspace that keeps its agents in one folder: a repository somewhere else isn't theirs here (core space.ts). */
+    const space = spaceFor(this.store, thread.id, bot.id);
+    const inReach = (path: string): boolean => outsideSpace(space, path, null) === null;
     if (bot.repoId && this.opts.repos) {
       const repo = this.store.repos.get(bot.repoId);
-      if (repo && repo.state === 'ready') {
+      if (repo && repo.state === 'ready' && (repo.kind !== 'local' || inReach(repo.remoteUrl))) {
         try {
           const wt = await this.opts.repos.ensureWorktree(repo.id, thread.id);
           workspaceDir = wt.path;
@@ -2788,7 +2845,7 @@ export class Orchestrator {
     if (ownApps?.mine(active.startedBy)) localTools.push(...buildOwnAppTools(ownApps, () => cleanAccess(this.store.bots.get(bot.id)?.access)));
     /* Files anywhere on the computer, with the person's yes outside these folders (localFiles.ts). */
     const boundRepo = bot.repoId ? this.store.repos.get(bot.repoId) : undefined;
-    const own = [workspaceDir, ...(boundRepo?.kind === 'local' ? [boundRepo.remoteUrl] : [])].map((d) => {
+    const own = [workspaceDir, ...(boundRepo?.kind === 'local' && inReach(boundRepo.remoteUrl) ? [boundRepo.remoteUrl] : [])].map((d) => {
       try {
         return realpathSync.native(d);
       } catch {
@@ -2932,6 +2989,7 @@ export class Orchestrator {
     const systemPrompt = composeSystemPrompt({
       bot,
       workspace,
+      ...(space.id === MAIN_SPACE ? {} : { space }),
       teammates,
       inChannel: channel?.kind === 'channel',
       skills,
@@ -3662,6 +3720,8 @@ export class Orchestrator {
         ...(outcome.action === 'ask' && outcome.taint ? { cameAfter: outcome.taint } : {}),
         // Asked because of the always-ask rule (core hardAsks.ts): the card says which, in one muted line.
         ...(outcome.action === 'ask' && outcome.hard ? { hard: outcome.hard } : {}),
+        /* Its words can be changed on the card before a yes (core approvalEdit.ts). */
+        ...(ask.takesEdits && !money && (ask.kind === 'mcp' || ask.kind === 'custom_tool') && editableWords(ask.target, args) ? { edit: editableWords(ask.target, args) } : {}),
         ...callLink,
       }),
     });
@@ -3728,6 +3788,8 @@ export class Orchestrator {
     /* Before everything: a place the person took away is refused, whatever the engine still offered (core agentAccess.ts). */
     const refused = accessRefusal(cleanAccess(bot.access), ask, bot.repoId !== null);
     if (refused) return { action: 'auto_deny', reason: refused };
+    const kept = this.keptOut(botId, active, ask);
+    if (kept) return { action: 'auto_deny', reason: kept };
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
     /*
@@ -3745,7 +3807,14 @@ export class Orchestrator {
       const rule = matchApprovalRule(bot.approvalRules, ask);
       const strict = rule ? strictRuleOutcome(rule, active.unattended, serverLabel) : null;
       if (strict) return strict;
-      return this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
+      const outcome: PolicyOutcome = this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
+      if (outcome.action !== 'auto_approve') return outcome;
+      /* Small enough for the agent's own rules, but past the budget of the job it is for: the person is asked. */
+      const space = spaceFor(this.store, active.threadId, bot.id);
+      const amount = paymentOnCard(ask)?.amountUsd;
+      const over = space.budgetUsd > 0 && amount === undefined ? `This doesn’t say what it costs, and ${space.name} has a budget` : overSpaceBudget(space, amount ?? 0);
+      if (!over) return outcome;
+      return active.unattended ? { action: 'auto_deny', reason: `${over}, and nobody is here to ask.` } : { action: 'ask' };
     }
     /* A workflow step may ask more (or less) than the bot usually does, for its own run only. */
     const again = (unattended: boolean): PolicyOutcome => applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
@@ -3833,8 +3902,35 @@ export class Orchestrator {
     }
   }
 
+  /** A Files connector reads its own folder without the gate above seeing which file, so its whole folder has to be in reach. */
+  private filesInReach(connectorId: Id, threadId: Id, botId: Id): boolean {
+    const c = this.store.connectors.get(connectorId);
+    if (c?.kind !== 'filesystem') return true;
+    let root = '';
+    try {
+      root = String((JSON.parse(c.configJson) as { root?: unknown }).root ?? '');
+    } catch {
+      /* A config nobody can read reaches nothing. */
+    }
+    return outsideSpace(spaceFor(this.store, threadId, botId), root, null) === null;
+  }
+
+  /** Why this file is out of reach in the workspace the run is in, or null (core space.ts). Read from the path the tool resolved. */
+  private keptOut(botId: Id, active: ActiveRun, ask: PermissionAsk): string | null {
+    if (ask.kind !== 'files' && ask.kind !== 'read' && ask.kind !== 'write') return null;
+    const path = ask.kind === 'files' ? parseLocalFileTarget(ask.target)?.path : isAbsolute(ask.target) ? ask.target : undefined;
+    if (!path) return null;
+    const own = this.attachedFolders.get(`${botId}\u0000${active.threadId}`)?.[0] ?? null;
+    return outsideSpace(spaceFor(this.store, active.threadId, botId), path, own);
+  }
+
   /** A command that gets saved keys, or an action on a page a card was just filled on. */
   private mustAsk(botId: Id, active: ActiveRun, ask: PermissionAsk): boolean {
+    /* A command, or an app on the screen, can open any file. Where agents are kept in one folder, a person sees each one. */
+    if (ask.kind === 'shell' || ask.kind === 'computer') {
+      const space = spaceFor(this.store, active.threadId, botId);
+      if (space.keep && space.folder) return true;
+    }
     if (ask.kind === 'shell') return this.keysOnCard(botId, active, ask.target).length > 0;
     return this.filledCheckout.has(botId) && isActingBrowserCall(ask);
   }
@@ -4058,6 +4154,9 @@ export class Orchestrator {
       botId: target.id,
       title: truncate(input.task, 60),
     });
+    /* Work handed on is the same job: the same budget, the same folder, the same agents. */
+    const startedIn = this.store.spaces.of(input.fromThreadId);
+    if (startedIn) this.store.spaces.put(thread.id, startedIn);
     this.bus.emit('thread.updated', { thread });
 
     const body =
@@ -4153,11 +4252,11 @@ export class Orchestrator {
    * Put back the files a finished run changed. Files changed again since are
    * left. Said in the thread, so the conversation records it.
    */
-  async undoRun(runId: Id): Promise<UndoResult> {
+  async undoRun(runId: Id, how: { only?: readonly string[] | undefined; toss?: ((path: string) => Promise<unknown>) | undefined } = {}): Promise<UndoResult> {
     const run = this.store.runs.require(runId);
     if (this.runs.has(runId)) throw new Error('This run is still working. Stop it first, then undo its changes.');
     if (!this.opts.checkpoints) throw new Error('There is nothing to undo for this run.');
-    const result = await this.opts.checkpoints.undo(runId);
+    const result = await this.opts.checkpoints.undo(runId, how);
     const bot = this.store.bots.get(run.botId);
     const n = (k: number): string => `${k} file${k === 1 ? '' : 's'}`;
     this.bus.emit('notice', {
@@ -4167,6 +4266,13 @@ export class Orchestrator {
         (result.skipped.length ? ` Left ${n(result.skipped.length)} that changed since: ${result.skipped.slice(0, 3).join(', ')}${result.skipped.length > 3 ? '…' : ''}.` : ''),
     });
     return result;
+  }
+
+  /** Take that back: the files as they were just before `undoRun`. */
+  async redoRun(runId: Id): Promise<{ files: number }> {
+    this.store.runs.require(runId);
+    if (!this.opts.checkpoints) throw new Error('There is nothing to take back here.');
+    return { files: await this.opts.checkpoints.redo(runId) };
   }
 
   private finishRun(
@@ -4386,6 +4492,15 @@ function rememberRuleFor(kind: ApprovalKind, target: string, detailJson: string 
 }
 
 /** The `detailJson` fields a comparison reads. Tolerant: old rows differ. */
+function allOfDetail(json: string | null): Record<string, unknown> {
+  try {
+    const d: unknown = JSON.parse(json ?? '{}');
+    return d && typeof d === 'object' ? (d as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 function parseDetail(json: string | null): { server: string | null; args: unknown } {
   try {
     const d = JSON.parse(json ?? '{}') as { server?: unknown; args?: unknown };

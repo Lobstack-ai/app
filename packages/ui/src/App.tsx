@@ -640,7 +640,7 @@ function Unlocked(): JSX.Element {
   );
   const listeners = (
     <>
-      <HelpRequests />
+      <HelpRequests watch={!desktop} />
       <LoginRequestsListener />
       <SecureRequestsListener />
     </>

@@ -10,6 +10,7 @@ import { filesAt, filesChanged, useFilesChanged } from '../filesAt.js';
 import { iconId, useItems, usePlacing } from '../items.js';
 import { iconMenu, rowsOf } from '../menus.js';
 import { openFile } from '../openFile.js';
+import { useHere } from '../spaces.js';
 import type { ItemKey } from '../placed.js';
 import { putInTrash, useTrash } from '../trash.js';
 import { AppIcon, p } from '../p.js';
@@ -61,6 +62,8 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
   const box = useRef<HTMLDivElement>(null);
   const changed = useFilesChanged();
   const trash = useTrash();
+  /* A workspace with a folder has that on its desktop. */
+  const { folder: own } = useHere();
   const look = deskPrefs.use();
   const { cells } = deskCells.use();
   const grid = gridOf(look.size, screen);
@@ -74,14 +77,14 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
       const { places } = await actions.transport.request('files.places', {});
       setHome(places.find((x) => x.id === 'home')?.path ?? null);
       setRoot(places.find((x) => x.id === 'computer')?.path ?? null);
-      const path = places.find((x) => x.id === 'desktop')?.path;
+      const path = own ?? places.find((x) => x.id === 'desktop')?.path;
       if (!path) return;
       const got = await actions.transport.request('files.list', { path });
       setDesktop({ path, entries: got.entries.filter((e) => !e.hidden).slice(0, 200) });
     } catch {
       // A shared computer's files aren't ours to show; the apps are enough.
     }
-  }, [actions]);
+  }, [actions, own]);
   useEffect(() => {
     void load();
     // A file saved to the Desktop by anything shows soon after, and at once when the person comes back to look.

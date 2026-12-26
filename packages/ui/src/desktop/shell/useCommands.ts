@@ -20,7 +20,7 @@ import { tell } from '../tell.js';
 import { openTool } from '../tools.js';
 import { askWindow, useFacts } from '../windowAsk.js';
 import { addOwn, pickOwn } from './addFiles.js';
-import { addSpace, APP_IDS, closeApp, minimizeApp, sendToSpace, showDesktop, snapApp, stepSpace, toggleFill, winOf, type AppId, type Desk } from '../windows.js';
+import { APP_IDS, closeApp, minimizeApp, showDesktop, snapApp, toggleFill, winOf, type AppId, type Desk } from '../windows.js';
 import { deskDo } from './DeskIcons.js';
 import { goSettings } from './goSettings.js';
 import { switchWindows } from './Switcher.js';
@@ -31,6 +31,10 @@ export interface CommandDoes {
   front: AppId | null;
   setDesk: (change: (d: Desk) => Desk) => void;
   open: (app: AppId) => void;
+  /** To the workspace beside this one. */
+  stepSpace: (by: 1 | -1) => void;
+  /** The window in front, to another workspace. */
+  moveTo: (space: string) => void;
   overview: () => void;
   /** Start, with every app showing. */
   startAll: () => void;
@@ -107,13 +111,12 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
       case 'snap':
         return onFront((d, app) => snapApp(d, app, rest === 'left' ? 'left' : 'right'));
       case 'move':
-        return onFront((d, app) => sendToSpace(d, app, rest));
+        return does.moveTo(rest);
       case 'set':
         return goSettings(actions, rest as PageId);
       case 'newSpace':
-        /* The sheet that asks its name, folder and agents, where there is one. */
-        if (globalThis.dispatchEvent(new CustomEvent('lobstack:new-workspace', { cancelable: true, detail: { name: rest } }))) setDesk(addSpace);
-        return;
+        /* The sheet that asks its name, folder and agents (Workspaces.tsx). */
+        return void globalThis.dispatchEvent(new CustomEvent('lobstack:new-workspace', { cancelable: true, detail: { name: rest } }));
       case 'desk':
         if (rest === 'addApp') {
           does.startAll();
@@ -242,9 +245,9 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
       case 'switch':
         return switchWindows();
       case 'nextSpace':
-        return setDesk((d) => stepSpace(d, 1));
+        return does.stepSpace(1);
       case 'prevSpace':
-        return setDesk((d) => stepSpace(d, -1));
+        return does.stepSpace(-1);
       case 'showDesktop':
         return setDesk((d) => {
           const [next, tucked] = showDesktop(d, byDesk.current);

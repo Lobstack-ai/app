@@ -781,6 +781,7 @@ class MockSession implements RuntimeSession {
       // The gate already holds these structured; the ask carries them so the
       // daemon never has to work out which open call they belonged to.
       args: gate.args ?? null,
+      takesEdits: true,
     };
     this.state.pending = [...this.state.pending, { ask, gate, toolCallId, prompt }];
     this.state.updatedAt = new Date().toISOString();
@@ -856,7 +857,7 @@ class MockSession implements RuntimeSession {
         type: 'tool_end',
         toolCallId,
         ok: true,
-        result: { ok: true, target: gate.target, note: 'Mock engine: nothing actually happened.' },
+        result: { ok: true, target: gate.target, note: 'Mock engine: nothing actually happened.', ...(decision.decision === 'approve_once' && decision.edits ? { sent: { ...gate.args, ...decision.edits } } : {}) },
       });
       return `I ran ${gate.tool} on ${gate.target} after you approved it.`;
     }

@@ -80,6 +80,7 @@ import { createPrompt, personRoute, routeFor } from './router.js';
 import { MAX_SPLIT_TASKS } from './localTools.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { Trash } from './trash.js';
 import { readdir } from 'node:fs/promises';
 import type { MemoryRepo, Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
@@ -109,6 +110,7 @@ import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { offerAfter } from './channelOffer.js';
 import { channelOverview } from './channelOverview.js';
+import { planHandlers } from './rpcPlan.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -149,6 +151,7 @@ import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
+import { spaceHandlers } from './rpcSpaces.js';
 import { permissionHandlers } from './rpcPermissions.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import { outsideAccessHandlers } from './rpcOutsideAccess.js';
@@ -302,6 +305,8 @@ export interface RpcDeps {
   terminal?: TerminalHub;
   /** This computer's Wi-Fi, sound, screen and power (computer/). Null where there is no way to them. */
   computer?: import('./computer/index.js').ComputerDriver | null;
+  /** What this computer is running and where its space went (computer/load.ts). */
+  machineWatch?: import('./computer/load.js').MachineWatch;
   /** What LobstackOS calls this computer. */
   names?: { name: string | null; set(name: string): void };
   /** Agents and the battery (energy.ts). */
@@ -700,6 +705,20 @@ function makeBot(deps: RpcDeps, p: MethodParams['bot.create']): Bot {
   return bot;
 }
 
+/** Money leaves only for the person at this computer: their PIN, or the computer's own check, when a PIN is set. Phones have their own keys. */
+async function payerIsHere(p: MethodParams['approval.decide'], deps: RpcDeps): Promise<void> {
+  if (!deps.lock?.hasPin || (deps.caller !== undefined && deps.caller.kind !== 'owner')) return;
+  if (deps.store.approvals.get(p.approvalId)?.kind !== 'payment') return;
+  if (p.device && deps.computer?.deviceCheck) {
+    if (await deps.computer.checkPerson('Approve a payment').catch(() => false)) return;
+    throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, `${deps.computer.deviceCheck} didn’t recognize you. Use your PIN`);
+  }
+  const tried = await deps.lock.tryPin(String(p.pin ?? ''));
+  if (tried.ok) return;
+  if (tried.reason === 'wait') throw new ProtocolError(ErrorCodes.CONFLICT, `Too many tries. Wait ${Math.ceil(tried.waitMs / 1000)} seconds. Nothing was paid`);
+  throw new ProtocolError(ErrorCodes.NOT_AUTHENTICATED, 'That PIN isn’t right. Nothing was paid');
+}
+
 export const handlers: HandlerMap = {
   'system.bootstrap': (p, deps) => {
     rememberPersonZone(p?.timeZone);
@@ -727,6 +746,7 @@ export const handlers: HandlerMap = {
   }),
   /* Several agents in turn: see rpcRelay.ts and relay.ts. */
   ...relayHandlers,
+  ...planHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */
@@ -765,6 +785,7 @@ export const handlers: HandlerMap = {
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
+  ...spaceHandlers,
   ...permissionHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,
@@ -1105,11 +1126,17 @@ export const handlers: HandlerMap = {
         'That agent is not a member of this channel.',
       );
     }
+    /* The workspace it is started in, checked before there is a conversation. Only the owner has any. */
+    const space = p.spaceId !== undefined && (deps.caller === undefined || deps.caller.kind === 'owner') ? deps.store.spaces.get(String(p.spaceId)) : undefined;
+    if (space && (space.closedAt || (space.botIds && !space.botIds.includes(p.botId)))) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, space.closedAt ? `The ${space.name} workspace is closed.` : `That agent isn’t in the ${space.name} workspace.`);
+    }
     const thread = deps.store.threads.create({
       channelId: p.channelId,
       botId: p.botId,
       ...(p.title ? { title: p.title } : {}),
     });
+    if (space && deps.store.spaces.put(thread.id, space.id)) deps.bus.emit('spaces.updated', {});
     deps.bus.emit('thread.updated', { thread });
     return thread;
   },
@@ -1582,11 +1609,16 @@ export const handlers: HandlerMap = {
   'run.undoPlan': (p, deps) => deps.orchestrator.undoPlan(p.runId),
 
   'run.undo': async (p, deps) => {
-    const result = await deps.orchestrator.undoRun(p.runId);
+    const result = await deps.orchestrator.undoRun(p.runId, {
+      only: p.paths,
+      toss: (path) => new Trash(join(deps.config.dataDir, 'trash')).put(path),
+    });
     // Help make Lobstack cheaper: a run it shared, or will, now says "undone".
     deps.nexShare?.undone(p.runId);
     return result;
   },
+
+  'run.redo': (p, deps) => deps.orchestrator.redoRun(p.runId),
 
   'run.resumeFromStep': async (p, deps) =>
     deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction, callerName(deps)),
@@ -1598,6 +1630,7 @@ export const handlers: HandlerMap = {
   'approval.history': (p, deps) => deps.store.approvals.listDecided(p.limit ?? 50),
 
   'approval.decide': async (p, deps) => {
+    if (p.decision !== 'deny') await payerIsHere(p, deps);
     /* The answer -- a yes, a no, a reason -- is recorded as feedback in `decideApproval` itself, so the phone's answers count too. */
     await deps.orchestrator.decideApproval(
       p.approvalId,
@@ -1606,6 +1639,7 @@ export const handlers: HandlerMap = {
       deps.caller,
       undefined,
       p.choice === 'turn_on' ? 'turn_on' : null,
+      p.edited && typeof p.edited === 'object' ? { ...(p.edited.subject !== undefined ? { subject: p.edited.subject } : {}), ...(p.edited.body !== undefined ? { body: p.edited.body } : {}) } : null,
     );
     return { ok: true };
   },

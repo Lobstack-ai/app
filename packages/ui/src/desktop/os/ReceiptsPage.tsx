@@ -1,20 +1,30 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { LedgerRun, RunTimeline } from '@harness/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { botRuntime, monthAgainstLimit, paidLine, type LedgerRun, type ReceiptShareView, type RunDetail, type RunTimeline } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
-import { botById } from '../../state/store.js';
+import { botById, teamChannelOf } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
+import { monthSoFar } from '../../components/SpendLimit.js';
+import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
+import { printDocument } from '../../lib/attachmentUrl.js';
+import { displayChannelName } from '../../lib/channel.js';
 import { copyText } from '../../lib/clipboard.js';
 import { formatCents } from '../../lib/format.js';
-import { approvedByLine } from '../../lib/receiptPage.js';
+import { escapeHtml } from '../../lib/markdown.js';
+import { approvedByLine, changedLine, longDuration, receiptPageSteps, teamReceiptSteps } from '../../lib/receiptPage.js';
+import { linkLife, receiptSnapshot } from '../../lib/receiptShare.js';
 import { runRuntime, workName, workPlan } from '../../lib/runtimes.js';
-import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
-import { botRuntime } from '@harness/core';
+import { Accountant } from '../lob/Accountant.js';
+import { Over } from '../lob/Over.js';
+import { PutBack, useChanged, WhatChanged } from '../lob/PutBack.js';
+import { Steps } from '../lob/Steps.js';
 import { G, p } from '../p.js';
-import { Body, Btn, Grow, Head, Nothing } from '../parts.js';
+import { Body, Btn, Grow, Head, Pick, Pop } from '../parts.js';
+import { Sheet } from '../sheet.js';
 
-/** Lobstack › Receipts: every job that finished, and beside it who said yes, what it ran on and what it cost. */
+/** Lobstack › Receipts: every job that finished, and beside it who said yes, what it ran on, what it changed and what it cost. */
 
 const PAGE = 60;
+const COPY = 'M9 9h11v11H9zM5 15H4V4h11v1';
 
 export function byDay(runs: readonly LedgerRun[], now = new Date()): Array<{ day: string; runs: LedgerRun[] }> {
   const label = (iso: string): string => {
@@ -37,7 +47,7 @@ export const costOf = (run: Pick<LedgerRun, 'costUsd' | 'costLabel'>): string =>
   run.costLabel === 'local' ? 'Free, on this computer' : run.costLabel === 'none' ? 'Nothing' : formatCents(run.costUsd);
 
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-const nameOf = (r: LedgerRun): string => r.threadTitle?.trim() || r.prompt || 'A job';
+const nameOf = (r: Pick<LedgerRun, 'threadTitle' | 'prompt'>): string => r.threadTitle?.trim() || r.prompt || 'A job';
 
 const FILTERS = [
   ['all', 'All'],
@@ -58,17 +68,25 @@ export function saidOf(t: RunTimeline | null | undefined): Exclude<Filter, 'all'
 const SAID = { yes: 'You approved', no: 'Declined', alone: 'Allowed' } as const;
 const SAID_COLOR = { yes: 'var(--goldtext)', no: 'var(--t2)', alone: 'var(--t2)' } as const;
 
-export function ReceiptsPage({ front }: { front: boolean }): JSX.Element {
+/** `runId`: the one asked for, from a conversation or a link. It may still be going, or be older than the list. */
+export function ReceiptsPage({ front, runId }: { front: boolean; runId?: string | undefined }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const own = useOwnRuntime();
   const [runs, setRuns] = useState<LedgerRun[] | null>(null);
   const [records, setRecords] = useState<ReadonlyMap<string, RunTimeline>>(new Map());
   const [limit, setLimit] = useState(PAGE);
   const [more, setMore] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
-  const [picked, setPicked] = useState<string | null>(null);
+  const [who, setWho] = useState('');
+  const [picked, setPicked] = useState<string | null>(runId ?? null);
+  const [accountant, setAccountant] = useState(false);
 
+  useEffect(() => {
+    if (!runId) return;
+    setPicked(runId);
+    setFilter('all');
+    setWho('');
+  }, [runId]);
   useEffect(() => {
     let live = true;
     void actions.ask('runs.ledger', { status: 'done', limit }).then(async (l) => {
@@ -87,109 +105,327 @@ export function ReceiptsPage({ front }: { front: boolean }): JSX.Element {
     };
   }, [actions, limit, state.presence, state.activeWorkspaceId]);
 
-  const shown = useMemo(() => (runs ?? []).filter((r) => filter === 'all' || saidOf(records.get(r.runId)) === filter), [runs, filter, records]);
-  const one = shown.find((r) => r.runId === picked) ?? shown[0];
+  /* What an agent works for: its team. A workspace of one kind of work, in the design's words. */
+  const teams = useMemo(() => state.channels.filter((c) => c.kind === 'channel'), [state.channels]);
+  const shown = useMemo(
+    () => (runs ?? []).filter((r) => (filter === 'all' || saidOf(records.get(r.runId)) === filter) && (!who || (who.startsWith('bot:') ? r.botId === who.slice(4) : teams.find((t) => t.id === who)?.memberBotIds.includes(r.botId)))),
+    [runs, filter, records, who, teams],
+  );
+  const id = picked && (shown.some((r) => r.runId === picked) || picked === runId) ? picked : (shown[0]?.runId ?? null);
   const today = (runs ?? []).filter((r) => new Date(r.endedAt ?? r.startedAt).toDateString() === new Date().toDateString()).length;
-  const record = one ? records.get(one.runId) : undefined;
-  const bot = one ? botById(state, one.botId) : undefined;
-  const runtime = one ? runRuntime(record?.entries ?? [], bot ? botRuntime(bot) : null) : null;
-  const said = saidOf(record);
-  const facts: Array<readonly [string, string]> = one
-    ? [
-        ['Agent', one.botName],
-        ['Decided by', record ? approvedByLine(record.approvals ?? [], null) || 'Nobody was asked' : 'Reading…'],
-        ['Model', workName(runtime, state.models, own)],
-        ['Cost', workPlan(runtime, own) ?? costOf(one)],
-        ['Steps', String(one.steps)],
-      ]
-    : [];
+  const agents = [...new Map((runs ?? []).map((r) => [r.botId, r.botName])).entries()];
 
   return (
     <>
-      <Head title="Receipts" sub={runs ? `${today} today · kept on this computer` : undefined}>
+      <Head title="Receipts" sub={runs && runs.length > 0 ? `${today} today · kept on this computer` : undefined}>
         <Grow />
+        {runs && runs.length > 0 ? <Btn onClick={() => setAccountant(true)}>For Your Accountant…</Btn> : null}
       </Head>
-      <div className={p('row g8 fbar')}>
-        {FILTERS.map(([id, name]) => (
-          <button key={id} type="button" className={p('pill', filter === id && 'on')} aria-pressed={filter === id} onClick={() => setFilter(id)}>
-            {name}
-          </button>
-        ))}
-      </div>
-      {runs !== null && runs.length === 0 ? (
-        <Body front={front}>
-          <Nothing i="receipt" title="No Receipts Yet">
-            When an agent finishes a job, what it did and what it cost is kept here
-          </Nothing>
-        </Body>
+      {runs !== null && runs.length === 0 && !id ? (
+        <NoneYet front={front} />
       ) : (
-        <div className={p('rsplit')}>
-          <Body front={front} className="scroll rlist">
-            {runs === null ? <p className={p('muted pad20')}>Reading your receipts…</p> : null}
-            {byDay(shown).map((d) => (
-              <div key={d.day}>
-                {d.day === 'Today' ? null : <div className={p('cap')}>{d.day}</div>}
-                {d.runs.map((r) => {
-                  const what = saidOf(records.get(r.runId));
-                  return (
-                    <button key={r.runId} type="button" className={p('rrow wide', one?.runId === r.runId && 'sel')} aria-current={one?.runId === r.runId ? 'true' : undefined} onClick={() => setPicked(r.runId)} onDoubleClick={() => actions.setView({ kind: 'run', runId: r.runId })}>
-                      <BotSigil id={r.botId} name={r.botName} size={28} />
-                      <span className={p('two grow')}>
-                        <span className={p('clip')}>{nameOf(r)}</span>
-                        <small className={p('muted')}>
-                          {r.botName} · <span className={p('num')}>{clock(r.endedAt ?? r.startedAt)}</span>
-                        </small>
-                      </span>
-                      {what ? <small style={{ color: SAID_COLOR[what] }}>{SAID[what]}</small> : null}
-                    </button>
-                  );
-                })}
-              </div>
+        <>
+          <div className={p('row g8 fbar')}>
+            {FILTERS.map(([f, name]) => (
+              <button key={f} type="button" className={p('pill', filter === f && 'on')} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {name}
+              </button>
             ))}
-            {runs !== null && shown.length === 0 ? <p className={p('muted pad20')}>None like that here</p> : null}
-            {more ? (
-              <div className={p('pad20')}>
-                <Btn onClick={() => setLimit(limit + PAGE)}>Show Older</Btn>
-              </div>
-            ) : null}
-          </Body>
-          {one ? (
-            <aside className={p('rdet')} aria-label={nameOf(one)}>
-              <div className={p('row g8')}>
-                <BotSigil id={one.botId} name={one.botName} size={32} />
-                <span className={p('two')}>
-                  <b>{nameOf(one)}</b>
-                  <small style={{ color: said ? SAID_COLOR[said] : 'var(--t3)' }}>
-                    {said ? `${SAID[said]} · ` : ''}
-                    {clock(one.endedAt ?? one.startedAt)}
-                  </small>
-                </span>
-              </div>
-              {facts.map(([k, v]) => (
-                <div key={k} className={p('frow')}>
-                  <span className={p('muted')}>{k}</span>
-                  <span>{v}</span>
+            <Grow />
+            <Pick label="Whose" value={who} options={[['', 'All Agents'], ...teams.map((t) => [t.id, displayChannelName(t.name)] as const), ...agents.map(([b, n]) => [`bot:${b}`, n] as const)]} onPick={setWho} />
+          </div>
+          <div className={p('rsplit')}>
+            <Body front={front} className="scroll rlist">
+              {runs === null ? <p className={p('muted pad20')}>Reading your receipts…</p> : null}
+              {byDay(shown).map((d) => (
+                <div key={d.day}>
+                  {d.day === 'Today' ? null : <div className={p('cap')}>{d.day}</div>}
+                  {d.runs.map((r) => {
+                    const what = saidOf(records.get(r.runId));
+                    return (
+                      <button key={r.runId} type="button" className={p('rrow wide', id === r.runId && 'sel')} aria-current={id === r.runId ? 'true' : undefined} onClick={() => setPicked(r.runId)} onDoubleClick={() => r.threadId && void actions.openThread(r.threadId)}>
+                        <BotSigil id={r.botId} name={r.botName} size={28} />
+                        <span className={p('two grow')}>
+                          <span className={p('clip')}>{nameOf(r)}</span>
+                          <small className={p('muted')}>
+                            {r.botName} · <span className={p('num')}>{clock(r.endedAt ?? r.startedAt)}</span>
+                          </small>
+                        </span>
+                        {what ? <small style={{ color: SAID_COLOR[what] }}>{SAID[what]}</small> : null}
+                      </button>
+                    );
+                  })}
                 </div>
               ))}
-              <div className={p('row g8')} style={{ marginTop: 'auto' }}>
-                <Btn kind="white" onClick={() => actions.setView({ kind: 'run', runId: one.runId })}>
-                  See Every Step
-                </Btn>
-                <Btn
-                  onClick={() =>
-                    void copyText([nameOf(one), ...facts.map(([k, v]) => `${k}: ${v}`), `When: ${new Date(one.endedAt ?? one.startedAt).toLocaleString()}`].join('\n')).then((ok) =>
-                      actions.store.toast(ok ? 'info' : 'warn', ok ? 'Copied' : 'Couldn’t copy. Try again'),
-                    )
-                  }
-                >
-                  <G i="copy" s={14} />
-                  &nbsp;Copy as Text
-                </Btn>
-              </div>
-            </aside>
-          ) : null}
-        </div>
+              {runs !== null && shown.length === 0 ? (
+                <div className={`${p('gl')} lob-nomatch`}>
+                  <div className={p('gl-r')}>
+                    <span className={p('two grow')}>
+                      <span>{filter === 'no' ? 'You haven’t said no to anything' : 'Nothing here yet'}</span>
+                      <small className={p('muted')}>{filter === 'no' ? 'When you do, the receipt shows what the agent wanted' : 'Receipts of this kind show up as they happen'}</small>
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+              {more ? (
+                <div className={p('pad20')}>
+                  <Btn onClick={() => setLimit(limit + PAGE)}>Show Older</Btn>
+                </div>
+              ) : null}
+            </Body>
+            {id ? <Receipt key={id} runId={id} /> : null}
+          </div>
+        </>
       )}
+      {accountant ? <Accountant onClose={() => setAccountant(false)} /> : null}
     </>
+  );
+}
+
+function NoneYet({ front }: { front: boolean }): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const bot = state.bots.find((b) => !b.archived);
+  return (
+    <Body front={front} className="sx-pg">
+      <div className={p('sx-in')}>
+        <h2>No receipts yet</h2>
+        <p>Each thing an agent does leaves one here: what it did, who said yes, which model it used and what it cost.</p>
+        <div className={p('sx-a')}>
+          <Btn kind="white" onClick={() => actions.setView(bot ? { kind: 'home' } : { kind: 'first_bot' })}>
+            {bot ? 'Give an Agent a Job' : 'Add an Agent'}
+          </Btn>
+        </div>
+      </div>
+    </Body>
+  );
+}
+
+interface Part {
+  botId: string;
+  botName: string;
+  timeline: RunTimeline;
+  detail: RunDetail;
+}
+
+function Receipt({ runId }: { runId: string }): JSX.Element | null {
+  const state = useAppState();
+  const actions = useActions();
+  const own = useOwnRuntime();
+  const [t, setT] = useState<RunTimeline | null>(null);
+  const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [parts, setParts] = useState<Part[]>([]);
+  const [gone, setGone] = useState(false);
+  const [back, setBack] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const read = useCallback(async () => {
+    const [time, got] = await Promise.all([actions.ask('run.timeline', { runId }), actions.ask('run.get', { runId })]);
+    if (!time || !got) return setGone(true);
+    setT(time);
+    setDetail(got);
+    const more = await Promise.all((time.parts ?? []).map(async (x) => {
+      const [pt, pd] = await Promise.all([actions.ask('run.timeline', { runId: x.runId }), actions.ask('run.get', { runId: x.runId })]);
+      return pt && pd ? { botId: x.botId, botName: x.botName, timeline: pt, detail: pd } : null;
+    }));
+    setParts(more.filter((x): x is Part => x !== null));
+  }, [actions, runId]);
+  useEffect(() => void read(), [read]);
+  /* One still going keeps itself up to date. */
+  useEffect(() => {
+    const mine = (id: string): void => {
+      if (id === runId) void read();
+    };
+    const offs = [actions.listen('step.created', (d) => mine(d.step.runId)), actions.listen('run.updated', (d) => mine(d.run.id)), actions.listen('approval.resolved', (d) => mine(d.approval.runId))];
+    return () => offs.forEach((f) => f());
+  }, [actions, runId, read]);
+  const approvals = useMemo(() => [...(t?.approvals ?? []), ...parts.flatMap((x) => x.timeline.approvals ?? [])], [t, parts]);
+  const changed = useChanged(detail?.run ?? null, detail?.toolCalls, approvals);
+
+  if (gone)
+    return (
+      <aside className={p('rdet')}>
+        <b>This receipt isn’t here</b>
+        <p className={p('muted')}>It may belong to another company on this computer</p>
+      </aside>
+    );
+  if (!t || !detail)
+    return (
+      <aside className={p('rdet')} aria-busy="true">
+        <p className={p('muted')}>Reading it…</p>
+      </aside>
+    );
+
+  const bot = botById(state, t.botId);
+  const runtime = runRuntime(detail.steps, bot ? botRuntime(bot) : null, detail.run.route);
+  const plan = workPlan(runtime, own);
+  const said = saidOf(t);
+  const title = t.threadTitle?.trim() || (detail.run.prompt.split('\n')[0] ?? '').trim() || `${t.botName}’s job`;
+  const team = teamChannelOf(state, t.botId);
+  const you = state.access?.shared ? (state.access.you?.name ?? null) : null;
+  const paid = paidLine(approvals);
+  const month = paid && bot ? monthAgainstLimit(monthSoFar(state, bot.id), bot.budgetUsd) : null;
+  const cost = plan ?? costOf({ costUsd: t.totalUsd, costLabel: t.costLabel === 'unpriced' ? 'estimated' : t.costLabel });
+  const model = workName(runtime, state.models, own);
+  const facts: Array<readonly [string, string]> = [
+    ...(team ? ([['Workspace', displayChannelName(team.name)]] as const) : []),
+    ['Agent', parts.length > 0 ? `${t.botName} with ${parts.map((x) => x.botName).join(', ')}` : t.botName],
+    ['Decided by', approvedByLine(approvals, you).replace(/^Approved by (.)/, (_, c: string) => c.toUpperCase()) || 'Nobody was asked'],
+    ['Model', detail.run.route?.model ? `${state.models.find((m) => m.id === detail.run.route!.model)?.name ?? detail.run.route.model}` : model],
+    ...(paid ? ([['Paid', paid]] as const) : []),
+    ['Cost', cost],
+    ...(month ? ([[`${t.botName} this month`, month]] as const) : []),
+    ['Took', longDuration(t.wallMs)],
+  ];
+  const steps = parts.length > 0
+    ? teamReceiptSteps([
+        { who: { botId: t.botId, name: t.botName, runtime }, steps: detail.steps, toolCalls: detail.toolCalls, approvals: t.approvals ?? [] },
+        ...parts.map((x) => ({ who: { botId: x.botId, name: x.botName, runtime: runRuntime(x.detail.steps, null, x.detail.run.route) }, steps: x.detail.steps.filter((s) => s.kind !== 'message'), toolCalls: x.detail.toolCalls, approvals: x.timeline.approvals ?? [] })),
+      ])
+    : receiptPageSteps(detail.steps, detail.toolCalls, approvals);
+  const when = t.endedAt ?? t.startedAt;
+  const text = (): string => [title, ...facts.map(([k, v]) => `${k}: ${v}`), `When: ${new Date(when).toLocaleString()}`, '', ...steps.map((s, i) => `${i + 1}. ${s.who ? `${s.who.name}: ` : ''}${s.title}${s.detail ? ` (${s.detail})` : ''}`)].join('\n').trim();
+  const pdf = (): void =>
+    void printDocument(
+      `<p>Receipt</p><h1>${escapeHtml(title)}</h1><ol>${steps.map((s) => `<li><strong>${escapeHtml(`${s.who ? `${s.who.name}: ` : ''}${s.title}`)}</strong>${s.detail ? `<br>${escapeHtml(s.detail)}` : ''}</li>`).join('')}</ol><table><tbody>${facts.map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join('')}</tbody></table>`,
+      `Receipt, ${title}`,
+      state.workspace?.logo,
+    );
+  const live = detail.run.status === 'running' || detail.run.status === 'queued' || detail.run.status === 'awaiting_approval';
+  return (
+    <aside className={p('rdet')} aria-label={title}>
+      <div className={p('row g8')}>
+        <BotSigil id={t.botId} name={t.botName} size={32} />
+        <span className={p('two')}>
+          <b>{title}</b>
+          <small style={{ color: said ? SAID_COLOR[said] : 'var(--t3)' }}>
+            {live ? 'Still going' : detail.run.status === 'failed' ? 'It ran into a problem' : detail.run.status === 'cancelled' ? 'Stopped' : said ? SAID[said] : 'Done'} · {clock(when)}
+          </small>
+        </span>
+      </div>
+      {t.error ? <p className="lob-err">{t.error}</p> : null}
+      {facts.map(([k, v]) => (
+        <div key={k} className={p('frow')}>
+          <span className={p('muted')}>{k}</span>
+          <span>{v}</span>
+        </div>
+      ))}
+      <Steps run={detail.run} steps={detail.steps} calls={detail.toolCalls} end={t.threadId ? undefined : null} />
+      {parts.map((x) => (
+        <div key={x.detail.run.id} className="lob-part">
+          <small className={p('muted')}>{x.botName}</small>
+          <Steps run={x.detail.run} steps={x.detail.steps} calls={x.detail.toolCalls} />
+        </div>
+      ))}
+      {live ? null : <WhatChanged changed={changed} />}
+      <div className={p('row g8')} style={{ marginTop: 'auto' }}>
+        {changed.can > 0 || changed.gone.some((g) => g.instead) ? (
+          <Btn kind={changed.can > 0 ? 'white' : ''} onClick={() => setBack(true)}>
+            {changed.can > 0 ? 'Put It Back…' : 'What You Can Do…'}
+          </Btn>
+        ) : null}
+        <Btn onClick={() => void copyText(text()).then((ok) => actions.store.toast(ok ? 'info' : 'warn', ok ? 'Copied' : 'That didn’t copy. Try again'))}>
+          <G d={COPY} s={14} />
+          &nbsp;Copy as Text
+        </Btn>
+        <Btn
+          kind="ghost icon"
+          aria-label="More"
+          aria-haspopup="menu"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setMenu({ x: r.right - 200, y: r.top - 8 });
+          }}
+        >
+          <G i="more" s={16} />
+        </Btn>
+      </div>
+      {menu ? (
+        <Pop
+          id="ctxmenu"
+          at={menu}
+          onClose={() => setMenu(null)}
+          rows={[
+            { label: 'Open the Conversation', run: () => void actions.openThread(t.threadId) },
+            { label: 'Save as PDF…', run: pdf },
+            ...(state.sharing.shared ? [{ label: 'Share a Link…', run: () => setSharing(true) }] : []),
+            ...(live ? [null, { label: 'Stop', run: () => void actions.interrupt(runId) }] : []),
+          ]}
+        />
+      ) : null}
+      {back ? <PutBack runId={runId} botId={t.botId} title={title} at={when} changed={changed} onClose={() => setBack(false)} /> : null}
+      {sharing && state.sharing.shared ? (
+        <Share
+          runId={runId}
+          workspace={state.sharing.shared.name}
+          onClose={() => setSharing(false)}
+          snapshot={() =>
+            receiptSnapshot({ title, botName: t.botName, steps, approvals, agent: facts.find(([k]) => k === 'Agent')![1], runtime: model, changed: changedLine(detail.steps, detail.toolCalls), cost, took: longDuration(t.wallMs), ranAt: when, me: state.access?.you?.name ?? null, workspace: state.sharing.shared?.name ?? '' })
+          }
+        />
+      ) : null}
+    </aside>
+  );
+}
+
+/** A receipt for the people you share this company with: a link they can read, and nobody else. */
+function Share({ runId, workspace, snapshot, onClose }: { runId: string; workspace: string; snapshot: () => ReturnType<typeof receiptSnapshot>; onClose: () => void }): JSX.Element {
+  const actions = useActions();
+  const [share, setShare] = useState<ReceiptShareView | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => void actions.ask('receipt.link', { runId }).then((r) => setShare(r?.share ?? null)), [actions, runId]);
+  const make = async (): Promise<void> => {
+    setBusy(true);
+    const got = await actions.ask('receipt.share', { runId, snapshot: snapshot() });
+    setBusy(false);
+    if (got) setShare(got.share);
+  };
+  const stop = async (): Promise<void> => {
+    setBusy(true);
+    const got = await actions.ask('receipt.unshare', { runId });
+    setBusy(false);
+    if (!got) return;
+    setShare(null);
+    actions.store.toast('info', 'The link doesn’t work any more');
+  };
+  return (
+    <Over>
+      <Sheet
+        title="Share This Receipt"
+        className="ws-sh"
+        onClose={onClose}
+        foot={
+          share ? (
+            <>
+              <Btn kind="ghost" disabled={busy} onClick={() => void stop()}>
+                Stop Sharing
+              </Btn>
+              <span className={p('grow')} />
+              <Btn kind="white" onClick={() => void copyText(share.link).then((ok) => (ok ? actions.store.toast('info', 'Link copied') : field.current?.select()))}>
+                Copy Link
+              </Btn>
+            </>
+          ) : (
+            <>
+              <span className={p('grow')} />
+              <Btn onClick={onClose}>Cancel</Btn>
+              <Btn kind="white" disabled={busy || share === undefined} onClick={() => void make()}>
+                {busy ? 'Making It…' : 'Make a Link'}
+              </Btn>
+            </>
+          )
+        }
+      >
+        <p className={p('muted')}>Anyone in {workspace} with the link can read it: what was done, who said yes and what it cost. It’s encrypted, so Lobstack can’t read it</p>
+        {share ? (
+          <label className={p('fld')}>
+            <span>The link</span>
+            <input ref={field} readOnly value={share.link} onFocus={(e) => e.target.select()} />
+            <small className={p('muted')}>{linkLife(share)}</small>
+          </label>
+        ) : null}
+      </Sheet>
+    </Over>
   );
 }

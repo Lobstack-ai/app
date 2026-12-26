@@ -8,15 +8,13 @@ import { useNotifyPrefs, writePrefs } from '../../lib/notify.js';
 import { workName } from '../../lib/runtimes.js';
 import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { useNext } from '../agenda.js';
-import { deskApp } from '../apps.js';
 import { useOverview } from '../agentsNow.js';
 import { pauseEveryone } from '../pause.js';
 import type { Glyph } from '../glyphs.js';
 import { changeMachine, openSystemSettings, readMachine, useMachine } from '../machine.js';
 import { DefaultModel } from '../ModelPicker.js';
-import { AppIcon, G, Mark, p } from '../p.js';
+import { G, Mark, p } from '../p.js';
 import { Toggle, Two } from '../parts.js';
-import { frameOf, type Area, type Desk, type Space } from '../windows.js';
 import { useBattery, useOnline } from './Bar.js';
 
 /** What drops from the bar: workspaces, quick settings, notifications. */
@@ -36,118 +34,6 @@ function Panel({ id, label, onClose, children }: { id: string; label: string; on
     <div id={id} ref={box} role="dialog" aria-label={label}>
       {children}
     </div>
-  );
-}
-
-const windows = (n: number): string => (n === 0 ? 'No windows' : n === 1 ? '1 window' : `${n} windows`);
-export const windowsIn = (desk: Desk, s: Space): string => windows(desk.wins.filter((w) => w.space === s.id).length);
-
-/** A small picture of a workspace: its wallpaper, and where each window is. */
-export function Mini({ desk, space, area, width, height }: { desk: Desk; space: string; area: Area; width: number; height: number }): JSX.Element {
-  const k = width / area.w;
-  return (
-    <span className={p('ws-m wthumb wt-fold')} style={{ width, height }}>
-      <img src={document.documentElement.dataset.theme === 'light' ? '/desktop/drift-light.webp' : '/desktop/drift-dark.webp'} alt="" draggable={false} />
-      {desk.wins
-        .filter((w) => w.space === space && !w.min)
-        .sort((a, b) => a.z - b.z)
-        .map((w) => {
-          const f = frameOf(w, area);
-          const s = Math.round(Math.max(10, Math.min(24, Math.min(f.w * k, f.h * k) * 0.36)));
-          return (
-            <i key={w.app} style={{ left: f.x * k, top: (f.y + 32) * k, width: f.w * k, height: f.h * k }}>
-              <AppIcon src={deskApp(w.app).icon} size={s} />
-            </i>
-          );
-        })}
-    </span>
-  );
-}
-
-export function Workspaces({ desk, area, onGo, onNew, onOverview, onClose }: { desk: Desk; area: Area; onGo: (id: string) => void; onNew: () => void; onOverview: () => void; onClose: () => void }): JSX.Element {
-  const state = useAppState();
-  const actions = useActions();
-  const pending = totalPending(state) + useDelegatedWaiting().length;
-  const agents = state.bots.filter((b) => !b.archived).length;
-  const then = (run: () => void) => (): void => {
-    onClose();
-    run();
-  };
-  return (
-    <Panel id="envmenu" label="Workspaces" onClose={onClose}>
-      <div className={p('sm muted ws-mh')}>Workspaces</div>
-      {desk.spaces.map((s) => {
-        const on = s.id === desk.active;
-        return (
-          <button key={s.id} type="button" className={p('envrow', on && 'on')} aria-current={on} onClick={then(() => onGo(s.id))}>
-            <Mini desk={desk} space={s.id} area={area} width={52} height={29} />
-            <span className={p('two grow')} style={{ textAlign: 'left' }}>
-              <b style={{ fontWeight: 500 }} className={p('clip')}>
-                {s.name}
-              </b>
-              <small>{windowsIn(desk, s)}</small>
-            </span>
-            {on ? (
-              <span className={p('mk')}>
-                <G i="check" s={16} />
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-      <button type="button" className={p('envrow')} onClick={then(onNew)}>
-        <G i="plus" s={18} />
-        <span className={p('grow')} style={{ textAlign: 'left' }}>
-          New Workspace
-        </span>
-      </button>
-      <button type="button" className={p('envrow')} onClick={then(onOverview)}>
-        <G i="apps" s={18} />
-        <span className={p('grow')} style={{ textAlign: 'left' }}>
-          Overview
-        </span>
-        <span className={p('mk')}>F3</span>
-      </button>
-      <div className={p('sep')} />
-      <div className={p('sm muted ws-mh')} style={{ padding: '6px 10px 8px' }}>
-        On This Computer
-      </div>
-      {state.workspaces.map((w) => {
-        const on = w.id === state.activeWorkspaceId;
-        return (
-          <button key={w.id} type="button" className={p('envrow', on && 'on')} aria-current={on} onClick={then(() => (on ? undefined : void actions.switchWorkspace(w.id)))}>
-            <span className={p('sico')}>
-              <G i="desk" s={18} />
-            </span>
-            <span className={p('two grow')} style={{ textAlign: 'left' }}>
-              <b style={{ fontWeight: 500 }} className={p('clip')}>
-                {w.name.trim() || 'This computer'}
-              </b>
-              <small>{on ? (agents === 1 ? '1 agent' : `${agents} agents`) : 'Its own agents, files and receipts'}</small>
-            </span>
-            {on && pending > 0 ? (
-              <small style={{ color: 'var(--amber)' }}>
-                <span className={p('pip')} style={{ background: 'currentColor', marginRight: 6 }} />
-                {pending === 1 ? '1 approval' : `${pending} approvals`}
-              </small>
-            ) : null}
-            {on ? <G i="check" s={16} /> : <span style={{ width: 16 }} />}
-          </button>
-        );
-      })}
-      <div className={p('sep')} />
-      <button type="button" className={p('envrow')} onClick={then(() => actions.setView({ kind: 'new_workspace' }))}>
-        <G i="plus" s={18} />
-        <span>Add Another Company</span>
-      </button>
-      <button type="button" className={p('envrow')} onClick={then(() => actions.store.openSettings('devices'))}>
-        <G i="link" s={18} />
-        <span>Phones and Other Computers</span>
-      </button>
-      <div className={p('sm muted')} style={{ padding: '8px 10px 4px', lineHeight: '17px' }}>
-        Each company has its own agents, files and receipts
-      </div>
-    </Panel>
   );
 }
 

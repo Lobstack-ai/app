@@ -2283,6 +2283,38 @@ export const MIGRATIONS: Migration[] = [
       db.exec("ALTER TABLE folder_grant ADD COLUMN level TEXT NOT NULL DEFAULT 'read' CHECK (level IN ('none', 'read', 'save'))");
     },
   },
+  {
+    version: 71,
+    name: 'desktop_spaces',
+    /*
+     * The desktop's workspaces (core space.ts), and which one a conversation
+     * was started in. A conversation with no row is judged by its agent
+     * (`homeSpaceOf`), so work from before this says what it always did.
+     * Kept when a workspace is closed: its jobs stay with it.
+     */
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE space (
+          id         TEXT PRIMARY KEY,
+          name       TEXT NOT NULL,
+          wall       TEXT NOT NULL,
+          folder     TEXT,
+          bot_ids    TEXT,
+          budget_usd REAL NOT NULL DEFAULT 0,
+          keep       INTEGER NOT NULL DEFAULT 0,
+          hush       TEXT NOT NULL DEFAULT 'all',
+          closed_at  TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE space_thread (
+          thread_id TEXT PRIMARY KEY REFERENCES thread(id) ON DELETE CASCADE,
+          space_id  TEXT NOT NULL REFERENCES space(id)
+        );
+        CREATE INDEX space_thread_idx ON space_thread(space_id);
+      `);
+      db.prepare("INSERT INTO space (id, name, wall, created_at) VALUES ('main', 'Everyday', 'fold', ?)").run(new Date().toISOString());
+    },
+  },
 ];
 
 /**

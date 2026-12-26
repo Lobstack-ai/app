@@ -14,6 +14,7 @@
  *                    | { t: 'evt', event, data }
  */
 
+import type { EditedWords } from './approvalEdit.js';
 import type { TriggerCatalogInfo } from './triggers.js';
 import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
@@ -59,6 +60,7 @@ import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutco
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
 import type { FileLevel, FolderGrant } from './localFiles.js';
+import type { SpaceChange, SpacesState } from './space.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
@@ -86,7 +88,7 @@ import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FileDrive, FileEntry, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
 import type {
   AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
-  LockState, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
+  LockState, MachineLoad, MachineStorage, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
 } from './thisComputer.js';
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
@@ -643,6 +645,16 @@ export interface RunUndoPlan {
   files: Array<{ path: string; change: 'added' | 'changed' | 'deleted' }>;
   changedSince: string[];
   committed: boolean;
+  /** Once undone: how many files went back. */
+  back?: number;
+}
+
+/** One step of a job laid out on Home. */
+export interface LaidStep {
+  botId: Id;
+  part: string;
+  /** Asked before it starts. A step that sends or pays asks anyway, when it gets there. */
+  ask: boolean;
 }
 
 export interface RunUndoResult {
@@ -732,7 +744,8 @@ export interface MethodParams {
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
-  'thread.create': { channelId: Id; botId: Id; title?: string };
+  /** `spaceId`: the workspace it is started in, which it stays with (space.ts). */
+  'thread.create': { channelId: Id; botId: Id; title?: string; spaceId?: Id };
   'thread.archive': { threadId: Id };
   'thread.dismissSkillHint': { threadId: Id };
 
@@ -763,8 +776,10 @@ export interface MethodParams {
   'run.interrupt': { runId: Id };
   /** What Undo would put back for a finished run. */
   'run.undoPlan': { runId: Id };
-  /** Put back the files a finished run changed; files changed since are left. */
-  'run.undo': { runId: Id };
+  /** Put back the files a finished run changed; files changed since are left, unless `paths` names them. */
+  'run.undo': { runId: Id; paths?: string[] };
+  /** Take that back: the files as they were just before `run.undo`. */
+  'run.redo': { runId: Id };
   /** Fork a failed run and continue from a step rather than from the top. */
   'run.resumeFromStep': { runId: Id; stepId: Id; correction?: string };
 
@@ -781,6 +796,11 @@ export interface MethodParams {
     feedback?: string;
     /** A trigger card's "Approve and turn it on". Ignored on any other card. */
     choice?: 'turn_on';
+    /** The person changed the words before saying yes. Only on a card whose detail says which words (`edit`). */
+    edited?: EditedWords;
+    /** A payment on a computer with a PIN: the PIN, or `device` to ask the computer itself (Windows Hello). */
+    pin?: string;
+    device?: boolean;
   };
 
   'connector.list': Record<string, never>;
@@ -952,6 +972,13 @@ export interface MethodParams {
   'autonomy.list': { botId: Id };
   /** Take a permission back. The bot asks again from the next call. */
   'autonomy.revoke': { grantId: Id };
+  /** The desktop's workspaces (space.ts). Changing one is the owner's alone; anybody else sees only the first. */
+  'space.list': Record<string, never>;
+  /** Make one, or change one. `makeFolder`: a new folder in Documents with its name. */
+  'space.save': SpaceChange & { id?: Id; makeFolder?: boolean };
+  /** Its files, agents and receipts stay, and it can be opened again. */
+  'space.close': { id: Id };
+  'space.reopen': { id: Id };
   /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
   /** `blocks`: with the files an agent still asks about inside a folder it may read. */
   'folders.list': { botId?: Id; blocks?: boolean };
@@ -1337,6 +1364,12 @@ export interface MethodParams {
   'machine.set': { wifi?: boolean; bluetooth?: boolean; volume?: number; muted?: boolean; brightness?: number };
   'machine.power': { action: PowerAction };
   'machine.openSettings': { page: SystemSettingsPage };
+  /** What is running and what it uses. Rates are since the last time it was asked. */
+  'machine.load': Record<string, never>;
+  /** Close one program `machine.load` named. Never the computer's own, and never LobstackOS. */
+  'machine.end': { name: string };
+  /** Where the space went. Sizes are added up in the background: `counting` says so. */
+  'machine.storage': Record<string, never>;
   'machine.about': Record<string, never>;
   /** What LobstackOS calls this computer. The system keeps its own name for it. */
   'machine.rename': { name: string };
@@ -1771,7 +1804,15 @@ export interface MethodParams {
    * A relay that stopped on a step that did not finish: start the next agent
    * anyway, or (`retry`) run the one that failed again.
    */
-  'relay.continue': { messageId: Id; retry?: boolean };
+  'relay.continue': { messageId: Id; retry?: boolean; /** The step waiting for your yes is left out instead. */ skip?: boolean };
+  /** Hold a relay where it is; `relay.continue` goes on. */
+  'relay.pause': { messageId: Id };
+  /** A job as steps, one agent each, before anything starts (server rpcPlan.ts). */
+  'relay.make': { text: string };
+  /** Start those steps, as the person left them. */
+  'relay.start': { text: string; steps: LaidStep[] };
+  /** Jobs with steps: everything still open, and what ended in the last day. */
+  'relay.list': Record<string, never>;
   /** Stop a relay: the agent working now is stopped and the rest never start. */
   'relay.stop': { messageId: Id };
 
@@ -2052,6 +2093,7 @@ export interface MethodResults {
   'run.interrupt': { ok: true };
   'run.undoPlan': RunUndoPlan;
   'run.undo': RunUndoResult;
+  'run.redo': { files: number };
   'run.resumeFromStep': { runId: Id };
 
   'approval.list': Approval[];
@@ -2125,6 +2167,10 @@ export interface MethodResults {
   'improvements.keep': Improvement;
   'autonomy.list': { live: AutonomyGrant[]; history: AutonomyGrant[] };
   'autonomy.revoke': AutonomyGrant;
+  'space.list': SpacesState;
+  'space.save': SpacesState & { id: Id };
+  'space.close': SpacesState;
+  'space.reopen': SpacesState;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
   'folders.set': FolderGrant[];
@@ -2296,6 +2342,9 @@ export interface MethodResults {
   'machine.set': { ok: true };
   'machine.power': { ok: true };
   'machine.openSettings': { ok: true };
+  'machine.load': MachineLoad;
+  'machine.end': { ok: true };
+  'machine.storage': MachineStorage;
   'machine.about': ComputerAbout;
   'machine.rename': { name: string };
   'machine.screens': ScreensState;
@@ -2557,6 +2606,10 @@ export interface MethodResults {
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
   'relay.continue': Message;
+  'relay.pause': Message;
+  'relay.make': { steps: LaidStep[] };
+  'relay.start': Message;
+  'relay.list': { jobs: Message[] };
   'relay.stop': Message;
   'job.create': Job;
   'job.list': Job[];
@@ -3104,6 +3157,8 @@ export interface EventPayloads {
   'improvements.updated': { botId: Id | null };
   /** A bot's earned permissions changed: kept, used, revoked or expired. */
   'autonomy.updated': { botId: Id };
+  /** A workspace was made, changed, closed or opened again, or a conversation started in one (space.ts). */
+  'spaces.updated': Record<string, never>;
   /** A folder was allowed for an agent, or taken back (localFiles.ts). */
   'folders.updated': { botId: Id };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */

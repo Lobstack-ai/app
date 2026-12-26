@@ -6,7 +6,9 @@
  * Positions are kept in pixels of the work area: the screen under the top bar.
  */
 
-export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code', 'markets'] as const;
+import { MAIN_SPACE } from '@harness/core';
+
+export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code', 'markets', 'review'] as const;
 export type AppId = (typeof APP_IDS)[number];
 
 /** Each place a window can snap to, as shares of the room between the bar and the dock: left, top, width, height. */
@@ -55,7 +57,7 @@ export interface Win {
   z: number;
 }
 
-/** One workspace: its own windows, as the design has it. A company's agents and data are a different thing, and are called a company on screen. */
+/** A workspace, as far as its windows go. The rest of it (its folder, its agents, its budget) is the service's: spaces.ts. */
 export interface Space {
   id: string;
   name: string;
@@ -90,6 +92,7 @@ const FIRST: Record<AppId, Rect> = {
   work: { x: 230, y: 84, w: 1100, h: 670 },
   code: { x: 204, y: 44, w: 1222, h: 766 },
   markets: { x: 140, y: 60, w: 1160, h: 720 },
+  review: { x: 330, y: 96, w: 580, h: 512 },
 };
 /** The bar above every window, and what the bar, the dock and their gaps take of the height. */
 const TOP = 32;
@@ -115,7 +118,7 @@ export function firstPlace(app: AppId, area: Area): Rect {
   return { w: ww, h: hh, x: Math.min(Math.max(8, at.x), W - ww - 8), y: Math.max(40, Math.min(Math.max(40, at.y), H - hh - 84)) - TOP };
 }
 
-export const emptyDesk = (): Desk => ({ spaces: [{ id: 's1', name: 'Everyday' }], active: 's1', wins: [] });
+export const emptyDesk = (): Desk => ({ spaces: [{ id: MAIN_SPACE, name: 'Everyday' }], active: MAIN_SPACE, wins: [] });
 
 const clamp = (n: number, lo: number, hi: number): number => Math.min(Math.max(n, lo), Math.max(lo, hi));
 
@@ -142,7 +145,8 @@ export function frameOf(win: Pick<Win, 'rect' | 'snap'>, area: Area): Rect {
   };
 }
 
-export const winOf = (desk: Desk, app: AppId): Win | undefined => desk.wins.find((w) => w.app === app);
+/** An app has one window in each workspace. This one's, unless another is named. */
+export const winOf = (desk: Desk, app: AppId, space = desk.active): Win | undefined => desk.wins.find((w) => w.app === app && w.space === space);
 
 const topZ = (desk: Desk): number => desk.wins.reduce((z, w) => Math.max(z, w.z), 0);
 
@@ -155,25 +159,21 @@ export function frontOf(desk: Desk, space = desk.active): Win | undefined {
 
 const patch = (desk: Desk, app: AppId, change: Partial<Win>): Desk => ({
   ...desk,
-  wins: desk.wins.map((w) => (w.app === app ? { ...w, ...change } : w)),
+  wins: desk.wins.map((w) => (w.app === app && w.space === desk.active ? { ...w, ...change } : w)),
 });
 
-/**
- * Bring an app to the front, opening it if it is closed. An app has one
- * window, so if it is open in another workspace, that one comes up.
- */
+/** Bring an app to the front, opening it here if it is closed. Nothing moves the person to another workspace except the person. */
 export function openApp(desk: Desk, app: AppId, area: Area): Desk {
   const win = winOf(desk, app);
   if (win) {
-    const front = frontOf(desk, win.space);
-    if (win.space === desk.active && !win.min && front?.app === app) return desk;
-    return { ...patch(desk, app, { min: false, z: topZ(desk) + 1 }), active: win.space };
+    if (!win.min && frontOf(desk)?.app === app) return desk;
+    return patch(desk, app, { min: false, z: topZ(desk) + 1 });
   }
   const rect = fitRect(firstPlace(app, area), area);
   return { ...desk, wins: [...desk.wins, { app, rect, snap: null, min: false, space: desk.active, z: topZ(desk) + 1 }] };
 }
 
-export const closeApp = (desk: Desk, app: AppId): Desk => ({ ...desk, wins: desk.wins.filter((w) => w.app !== app) });
+export const closeApp = (desk: Desk, app: AppId): Desk => ({ ...desk, wins: desk.wins.filter((w) => w.app !== app || w.space !== desk.active) });
 export const minimizeApp = (desk: Desk, app: AppId): Desk => patch(desk, app, { min: true });
 
 /**
@@ -189,7 +189,7 @@ export function showDesktop(desk: Desk, tucked: readonly AppId[]): [desk: Desk, 
 /** The dock's button: open it, bring it forward, or tuck it away if it is already in front. */
 export function pressDock(desk: Desk, app: AppId, area: Area): Desk {
   const win = winOf(desk, app);
-  if (win && !win.min && win.space === desk.active && frontOf(desk)?.app === app) return minimizeApp(desk, app);
+  if (win && !win.min && frontOf(desk)?.app === app) return minimizeApp(desk, app);
   return openApp(desk, app, area);
 }
 
@@ -268,16 +268,16 @@ export function resizeRect(from: Rect, edge: Edge, dx: number, dy: number, area:
 /* Workspaces                                                        */
 /* ---------------------------------------------------------------- */
 
-export const MAX_SPACES = 8;
-
-export function addSpace(desk: Desk): Desk {
-  if (desk.spaces.length >= MAX_SPACES) return desk;
-  const n = 1 + desk.spaces.reduce((max, s) => Math.max(max, Number(s.id.slice(1)) || 0), 0);
-  const names = new Set(desk.spaces.map((s) => s.name));
-  let k = desk.spaces.length + 1;
-  while (names.has(`Workspace ${k}`)) k += 1;
-  const id = `s${n}`;
-  return { ...desk, spaces: [...desk.spaces, { id, name: `Workspace ${k}` }], active: id };
+/**
+ * The workspaces there are now. A closed one's windows are kept, so opening it
+ * again finds them; the person is in the first one if theirs has gone.
+ */
+export function withSpaces(desk: Desk, spaces: readonly Space[]): Desk {
+  const next = spaces.map(({ id, name }) => ({ id, name }));
+  if (next.length === 0) return desk;
+  const active = next.some((s) => s.id === desk.active) ? desk.active : next[0]!.id;
+  const same = active === desk.active && next.length === desk.spaces.length && next.every((s, i) => s.id === desk.spaces[i]!.id && s.name === desk.spaces[i]!.name);
+  return same ? desk : { ...desk, spaces: next, active };
 }
 
 export const goToSpace = (desk: Desk, id: string): Desk =>
@@ -289,31 +289,24 @@ export function stepSpace(desk: Desk, by: 1 | -1): Desk {
   return to ? goToSpace(desk, to.id) : desk;
 }
 
-export function renameSpace(desk: Desk, id: string, name: string): Desk {
-  const clean = name.trim().slice(0, 40);
-  return clean ? { ...desk, spaces: desk.spaces.map((s) => (s.id === id ? { ...s, name: clean } : s)) } : desk;
-}
-
-/** Closing a workspace never closes its windows: they move to the one beside it. The last one stays. */
-export function closeSpace(desk: Desk, id: string): Desk {
-  const at = desk.spaces.findIndex((s) => s.id === id);
-  if (at < 0 || desk.spaces.length < 2) return desk;
-  const to = (desk.spaces[at - 1] ?? desk.spaces[at + 1])!.id;
-  return {
-    spaces: desk.spaces.filter((s) => s.id !== id),
-    active: desk.active === id ? to : desk.active,
-    wins: desk.wins.map((w) => (w.space === id ? { ...w, space: to } : w)),
-  };
-}
-
+/** Move this workspace's window to another. One already open there makes room for it. */
 export function sendToSpace(desk: Desk, app: AppId, space: string): Desk {
-  return desk.spaces.some((s) => s.id === space) ? patch(desk, app, { space, min: false, z: topZ(desk) + 1 }) : desk;
+  const win = winOf(desk, app);
+  if (!win || space === desk.active || !desk.spaces.some((s) => s.id === space)) return desk;
+  return { ...desk, wins: [...desk.wins.filter((w) => w.app !== app || (w.space !== desk.active && w.space !== space)), { ...win, space, min: false, z: topZ(desk) + 1 }] };
 }
+
+/** Undo of that: both workspaces' windows of this app as they were. */
+export const putBack = (desk: Desk, app: AppId, was: Desk, spaces: readonly string[]): Desk => {
+  const its = (w: Win): boolean => w.app === app && spaces.includes(w.space);
+  return { ...desk, wins: [...desk.wins.filter((w) => !its(w)), ...was.wins.filter(its)] };
+};
 
 /* ---------------------------------------------------------------- */
 /* Remembering it                                                    */
 /* ---------------------------------------------------------------- */
 
+const ID = /^(main|s\d+|spc_\w{1,60})$/;
 const SNAPS: readonly string[] = Object.keys(ZONES);
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -322,17 +315,21 @@ export function readDesk(raw: string | null): Desk {
   if (!raw) return emptyDesk();
   try {
     const d = JSON.parse(raw) as Partial<Desk>;
+    /* Before workspaces were the service's, the first one was `s1`. */
+    const moved = (id: unknown): unknown => (id === 's1' ? MAIN_SPACE : id);
     const spaces = (Array.isArray(d.spaces) ? d.spaces : [])
-      .filter((s): s is Space => typeof s?.id === 'string' && /^s\d+$/.test(s.id) && typeof s?.name === 'string')
-      .slice(0, MAX_SPACES);
+      .map((s) => ({ id: moved(s?.id), name: s?.name }))
+      .filter((s): s is Space => ID.test(String(s.id)) && typeof s.name === 'string');
     if (!spaces.length) return emptyDesk();
     const ids = new Set(spaces.map((s) => s.id));
+    const active = moved(d.active) as string;
     const seen = new Set<string>();
-    const wins = (Array.isArray(d.wins) ? d.wins : []).filter((w): w is Win => {
+    const wins = (Array.isArray(d.wins) ? d.wins.map((w) => ({ ...w, space: moved(w?.space) as string })) : []).filter((w): w is Win => {
+      const key = `${w.app} ${w.space}`;
       const ok =
-        APP_IDS.includes(w?.app) &&
-        !seen.has(w.app) &&
-        ids.has(w.space) &&
+        APP_IDS.includes(w.app) &&
+        !seen.has(key) &&
+        ID.test(w.space) &&
         num(w.z) &&
         num(w.rect?.x) &&
         num(w.rect?.y) &&
@@ -340,10 +337,10 @@ export function readDesk(raw: string | null): Desk {
         num(w.rect?.h) &&
         (w.snap === null || SNAPS.includes(w.snap)) &&
         typeof w.min === 'boolean';
-      if (ok) seen.add(w.app);
+      if (ok) seen.add(key);
       return ok;
     });
-    return { spaces, active: ids.has(d.active ?? '') ? d.active! : spaces[0]!.id, wins };
+    return { spaces, active: ids.has(active) ? active : spaces[0]!.id, wins };
   } catch {
     return emptyDesk();
   }

@@ -8,6 +8,7 @@ import { openUrl } from '../../lib/openUrl.js';
 import { renderMarkdown } from '../../lib/markdown.js';
 import { G, p } from '../p.js';
 import { Btn, Pick } from '../parts.js';
+import { startedIn } from '../spaces.js';
 import { FileMark } from './parts.js';
 import { baseName, type CodeSession } from './session.js';
 
@@ -107,7 +108,7 @@ export function ChatSide({ session, about, focus, onClose, onChanges }: { sessio
     const body = `${words}\n\n${place ? `About \`${place}\` in ${name}.${fence}` : `About the project ${name}.`}`;
     setBusy(true);
     try {
-      const t = thread ?? (await actions.transport.request('thread.create', { channelId: channel.id, botId: bot.id, title: words.slice(0, 80) }));
+      const t = thread ?? (await actions.transport.request('thread.create', { channelId: channel.id, botId: bot.id, title: words.slice(0, 80), ...startedIn(bot.id) }));
       if (!thread) setThread(t);
       const params: MethodParams['message.send'] = { threadId: t.id, body };
       const { message, botMessage } = await actions.transport.request('message.send', params);

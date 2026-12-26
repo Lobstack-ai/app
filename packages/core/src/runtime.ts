@@ -367,10 +367,13 @@ export interface PermissionAsk {
    * Absent: one of our tools or connectors, judged as before.
    */
   origin?: 'outside_agent';
+  /** This engine can run the call with words the person changed (`PermissionDecision.edits`). */
+  takesEdits?: boolean;
 }
 
 export type PermissionDecision =
-  | { decision: 'approve_once' }
+  /** `edits`: arguments the person changed on the card, to put over the call's own. Only when the ask said `takesEdits`. */
+  | { decision: 'approve_once'; edits?: Record<string, string> }
   | { decision: 'approve_for_session' }
   | { decision: 'deny'; feedback?: string }
   /** No human is available (unattended run with ask_on_write). */

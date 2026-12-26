@@ -1,7 +1,10 @@
+import { laidFixture, type LaidWorld } from './fixtures/laid.js';
+import { undoFixture } from './fixtures/undo.js';
 import { demoModels } from './fixtures/models.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles, setDemoAccess } from './fixtures/computerFiles.js';
+import { demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoSettings } from './fixtures/settings.js';
 import { demoMail } from './fixtures/ownMail.js';
@@ -2066,6 +2069,26 @@ const stepSeeds: StepSeed[] = [
   },
   {
     runId: 'run_1',
+    kind: 'tool',
+    summary: 'Write the notes down',
+    model: null,
+    tokensIn: 0,
+    tokensOut: 0,
+    tokensCached: 0,
+    costUsd: 0,
+    latencyMs: 40,
+    agoMs: 48 * MIN + 2_000,
+    tool: {
+      server: 'builtin',
+      tool: 'write_file',
+      readOnly: false,
+      ok: true,
+      args: { path: 'docs/fastify-5.md' },
+      result: { ok: true },
+    },
+  },
+  {
+    runId: 'run_1',
     kind: 'message',
     summary: 'Write up the three things that touch us',
     model: 'claude-sonnet-5',
@@ -3639,6 +3662,10 @@ export class FixtureTransport implements Transport {
     for (const h of [...set]) h(data as never);
   }
 
+  #laid(): LaidWorld {
+    return { messages, runs, threads, channels, now: () => new Date().toISOString(), later: (ms, fn) => this.#later(ms, fn), emit: (m) => this.#emit('message.updated', { message: { ...m } }) };
+  }
+
   #later(ms: number, fn: () => void): void {
     this.#timers.push(setTimeout(fn, ms));
   }
@@ -3708,8 +3735,21 @@ export class FixtureTransport implements Transport {
           return threads.filter((t) => t.channelId === p['channelId']);
         case 'thread.get':
           return this.#threadView(String(p['threadId']));
-        case 'thread.create':
-          return this.#createThread(String(p['channelId']), String(p['botId']));
+        case 'thread.create': {
+          const thread = this.#createThread(String(p['channelId']), String(p['botId']));
+          demoSpaceThread(thread.id, thread.botId, p['spaceId'] as string | undefined);
+          this.#emit('spaces.updated', {});
+          return thread;
+        }
+        case 'space.list':
+          return demoSpaces(method, p);
+        case 'space.save':
+        case 'space.close':
+        case 'space.reopen': {
+          const out = demoSpaces(method, p);
+          this.#emit('spaces.updated', {});
+          return out;
+        }
         case 'thread.archive':
           return { ok: true };
         case 'thread.dismissSkillHint': {
@@ -3727,9 +3767,11 @@ export class FixtureTransport implements Transport {
         case 'run.interrupt':
           return this.#interrupt(String(p['runId']));
         case 'run.undoPlan':
-          return { state: 'none', files: [], changedSince: [], committed: false };
+          return undoFixture.plan(String(p['runId']));
         case 'run.undo':
-          throw new Error('There is nothing to undo for this run.');
+          return undoFixture.undo(String(p['runId']), p['paths'] as string[] | undefined);
+        case 'run.redo':
+          return undoFixture.redo(String(p['runId']));
         case 'run.resumeFromStep':
           return this.#resume(String(p['runId']));
         case 'approval.list':
@@ -4018,10 +4060,17 @@ export class FixtureTransport implements Transport {
           return p['format'] === 'markdown'
             ? { name: 'conversations.md', mediaType: 'text/markdown', content: '# Every conversation', count: 0 }
             : { name: 'conversations.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}', count: 0 };
+        case 'relay.make':
+          return laidFixture.make(String(p['text']), bots);
+        case 'relay.start':
+        case 'relay.pause':
+        case 'relay.list':
+          return laidFixture.call(method, p, this.#laid());
         case 'relay.continue':
         case 'relay.stop': {
           const m = messages.find((x) => x.id === p['messageId']);
           if (!m?.relay) throw new Error('That message has no relay.');
+          if (laidFixture.has(m.id)) return laidFixture.call(method, p, this.#laid());
           const relay = m.relay;
           if (method === 'relay.stop') {
             m.relay = {
@@ -4434,6 +4483,9 @@ export class FixtureTransport implements Transport {
         case 'machine.set':
         case 'machine.power':
         case 'machine.openSettings':
+        case 'machine.load':
+        case 'machine.end':
+        case 'machine.storage':
         case 'agents.paused':
         case 'agents.pause':
         case 'money.rates':

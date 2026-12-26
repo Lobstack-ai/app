@@ -132,6 +132,7 @@ import {
   TOOL_FAMILIES,
   trimTrailing,
   type RouteInfo,
+  withEdits,
   type CallRoute,
   type WayStop,
 } from '@harness/core';
@@ -1038,6 +1039,7 @@ class ByokSession implements RuntimeSession {
     /* What the person approved, handed to the tool so it can refuse to do
        anything else. See `handler` on LocalToolSpec. */
     let shown: { detail: string } | undefined;
+    let edits: Record<string, string> | undefined;
 
     if (needsAsk) {
       /*
@@ -1075,6 +1077,7 @@ class ByokSession implements RuntimeSession {
         server: remote?.server ?? null,
         toolCallId: call.id,
         args: parsed,
+        takesEdits: true,
       };
       // Written before it is emitted, and synchronously: a process killed
       // between the two would otherwise lose an approval the user can still see
@@ -1096,9 +1099,10 @@ class ByokSession implements RuntimeSession {
         return;
       }
       shown = { detail: ask.detail };
+      edits = decision.decision === 'approve_once' ? decision.edits : undefined;
     }
 
-    await this.runCleared(call, name, local, remote, parsed, shown);
+    await this.runCleared(call, name, local, remote, withEdits(parsed, edits), edits ? undefined : shown);
   }
 
   /**
@@ -1294,7 +1298,8 @@ class ByokSession implements RuntimeSession {
         this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: fresh.message, notRun: true });
       } else {
         // The ask survived the restart, so what the person saw did too.
-        await this.runCleared(p.call, name, local, remote, fresh.args, { detail: p.ask.detail });
+        const edits = decision.decision === 'approve_once' ? decision.edits : undefined;
+        await this.runCleared(p.call, name, local, remote, withEdits(fresh.args, edits), edits ? undefined : { detail: p.ask.detail });
         this.flushToolImages();
       }
     }
