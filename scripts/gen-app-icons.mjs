@@ -25,6 +25,10 @@
  *                       paints in the bar's own color.
  *   32x32, 128x128, 128x128@2x, icon.png (512)   Tauri's bundle set.
  *   ui/public/icon.png  The favicon, 256.
+ *   apps/mobile/src-tauri/icons/icon.png
+ *                       The iPhone icon, 1024: square to the corners and opaque,
+ *                       because iOS cuts its own rounded shape. Drawn from
+ *                       icons/source/symbol.svg.
  *
  * The in-app symbol is packages/ui/public/desktop/drift.svg, the same small cut.
  */
@@ -75,6 +79,14 @@ async function tile(size) {
 async function template(size) {
   const none = { create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } };
   return png(sharp(none).composite([{ input: await symbol(Math.round(size * 0.86), '#000000'), gravity: 'centre' }]));
+}
+
+/** The iPhone icon: the symbol on the app icon's black, with no corners cut. */
+async function iphone(size) {
+  const ink = Math.round(size * 0.6);
+  const mark = await sharp(join(ICONS, 'source/symbol.svg'), { density: 144 }).resize(ink, ink, { fit: 'inside', kernel: 'lanczos3' }).png().toBuffer();
+  const ground = { create: { width: size, height: size, channels: 4, background: '#0e0b0a' } };
+  return png(sharp(ground).composite([{ input: mark, gravity: 'centre' }]));
 }
 
 /**
@@ -135,6 +147,7 @@ async function main() {
   write(icon('trayTemplate.png'), await template(32));
   write(icon('trayTemplate@2x.png'), await template(64));
   write(join(ROOT, 'packages/ui/public/icon.png'), await tile(256));
+  write(join(ROOT, 'apps/mobile/src-tauri/icons/icon.png'), await iphone(1024));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
