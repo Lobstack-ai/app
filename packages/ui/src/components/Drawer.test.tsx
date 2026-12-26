@@ -210,7 +210,7 @@ describe('training a bot from its profile', () => {
 
 describe('the bot drawer, models', () => {
   const CATALOGUE: ModelDescriptor[] = [
-    { id: 'auto', name: 'Nex 1', tier: 'balanced', inputUsdPerMTok: 0, outputUsdPerMTok: 0, cachedInputUsdPerMTok: 0, router: true },
+    { id: 'auto', name: 'Auto', tier: 'balanced', inputUsdPerMTok: 0, outputUsdPerMTok: 0, cachedInputUsdPerMTok: 0, router: true },
     { id: 'claude-opus-5', name: 'Claude Opus 5', tier: 'heavy', inputUsdPerMTok: 5, outputUsdPerMTok: 25, cachedInputUsdPerMTok: 0.5 },
     { id: 'claude-sonnet-5', name: 'Claude Sonnet 5', tier: 'balanced', inputUsdPerMTok: 2, outputUsdPerMTok: 10, cachedInputUsdPerMTok: 0.2 },
     { id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', tier: 'light', inputUsdPerMTok: 0.2, outputUsdPerMTok: 1.2, cachedInputUsdPerMTok: 0.02 },
