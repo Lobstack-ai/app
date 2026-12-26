@@ -138,8 +138,11 @@ function isAmber(lit: string): boolean {
   return h >= 20 && h <= 40 && s >= 0.7;
 }
 
+/** The dot on an agent's picture, as the approved LobstackOS design has it: green while it works, amber while it waits for you. */
+const DOT_PROPS = new Set(['--dot-working', '--dot-waiting']);
+
 /** Gold, and the only properties allowed to hold it. */
-const GOLD_PROPS = new Set(['--yes', '--yes-text']);
+const GOLD_PROPS = new Set(['--yes', '--yes-text', '--yes-key', '--yes-key-ink']);
 
 describe('the dark theme is calm', () => {
   const dark = blocks().filter((b) => b.body.includes('color-scheme: dark'));
@@ -153,7 +156,7 @@ describe('the dark theme is calm', () => {
     const found: string[] = [];
     for (const b of dark) {
       for (const { prop, lit } of literals(b.body)) {
-        if (GOLD_PROPS.has(prop)) continue;
+        if (GOLD_PROPS.has(prop) || DOT_PROPS.has(prop)) continue;
         if (WARN_PROPS.has(prop) && isAmber(lit)) continue;
         if (DANGER_PROPS.has(prop) && isRed(lit)) continue;
         if (isWarmOrGreen(lit)) found.push(`${b.name} ${prop}: ${lit}`);
@@ -219,6 +222,7 @@ describe('the dark theme is calm', () => {
       'views/ApprovalInbox.tsx', // Approve on the Approvals page's cards (approved design, 2026-12-15)
       'views/runs.css', // a receipt's "Approved by you" under the step that asked
       'views/ApprovalInbox.test.tsx', // checks gold is on Approve and nowhere else on the page's cards
+      'desktop/inside.css', // Approve inside a LobstackOS window, as the design draws it
       'components/ApprovalTrail.tsx', // Approve on a request in the conversation (the conversation design, 2026-12-15)
       'components/ApprovalTrail.test.tsx', // checks that Approve is the gold on that request
     ]);
@@ -251,10 +255,12 @@ describe('the dark theme is calm', () => {
       return out;
     };
     for (const f of walk(SRC)) {
+      // The approved design's own rules, taken as they are: `.p-gold` is a class there.
+      if (f.endsWith('desktop/prototype.css')) continue;
       strip(readFileSync(f, 'utf8'))
         .split('\n')
         .forEach((line, i) => {
-          if (/:\s*[^;]*\b(red|green|lime|crimson|orange|gold|yellow|tomato|salmon|amber)\b/i.test(line) && !/--[a-z-]*(red|green|gold)/i.test(line)) {
+          if (/:\s*[^;]*\b(red|green|lime|crimson|orange|gold|yellow|tomato|salmon|amber)\b/i.test(line) && !/--[a-z-]*(red|green|gold|amber)/i.test(line)) {
             found.push(`${f.slice(SRC.length)}:${i + 1}: ${line.trim()}`);
           }
         });
@@ -268,7 +274,7 @@ describe('the dark theme is calm', () => {
     const found: string[] = [];
     for (const b of light) {
       for (const { prop, lit } of literals(b.body)) {
-        if (GOLD_PROPS.has(prop)) continue;
+        if (GOLD_PROPS.has(prop) || DOT_PROPS.has(prop)) continue;
         if (DANGER_PROPS.has(prop) && isRed(lit)) continue;
         const rgb = rgbOf(lit);
         if (!rgb) continue;
@@ -343,7 +349,7 @@ describe('every skin keeps the meanings', () => {
         for (const b of own) {
           const dark = !b.body.includes('color-scheme: light');
           for (const { prop, lit } of literals(b.body)) {
-            if (GOLD_PROPS.has(prop)) continue;
+            if (GOLD_PROPS.has(prop) || DOT_PROPS.has(prop)) continue;
             if (WARN_PROPS.has(prop) && isAmber(lit)) continue;
             if (DANGER_PROPS.has(prop) && isRed(lit)) continue;
             if (profile.lamp?.test(prop) && isGreen(lit)) continue;

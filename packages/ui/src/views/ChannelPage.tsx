@@ -597,7 +597,7 @@ function Conversations({ overview }: { overview: ChannelOverview | null }): JSX.
       ) : overview.threads.length === 0 ? (
         <EmptyState
           tight
-          lob="default"
+          mark
           title="No conversations yet"
           note="Ask your team anything above. The right agent picks it up."
         />

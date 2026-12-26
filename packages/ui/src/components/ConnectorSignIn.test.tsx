@@ -44,7 +44,7 @@ describe('signing in to a connector', () => {
 
   it('offers standard sign-in for a hosted server, with no relay to ask', () => {
     const html = render(<ConnectorSignIn kind="notion-hosted" onDone={() => undefined} />, [hosted()]);
-    expect(html).toContain('Sign in with Notion');
+    expect(html).toContain('Log in with Notion');
   });
 
   it('holds the button until a required setting is filled in, and says which', () => {
@@ -65,7 +65,7 @@ describe('signing in to a connector', () => {
 
   it('signs one bot in to a website from its own profile, with no connector', () => {
     const html = render(<BotBrowserSignIn bot={{ id: 'bot_1', name: 'Research' }} />);
-    expect(html).toContain('Sign in to a website');
+    expect(html).toContain('Log in to a website');
     expect(html).toContain('as Research');
     expect(html).not.toMatch(/connector/i);
   });

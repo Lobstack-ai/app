@@ -196,7 +196,7 @@ function AppCard({ approval, kind, asked }: { approval: Approval; kind: string; 
         actions={
           <>
             <button type="button" className="btn btn--quiet btn--sm" disabled={decide.busy} onClick={decide.no}>
-              Not now
+              Not Now
             </button>
             <button type="button" className="btn btn--primary btn--sm" disabled={decide.busy} onClick={decide.yes}>
               {decide.busy ? <Spinner /> : null}
@@ -219,7 +219,7 @@ function AppCard({ approval, kind, asked }: { approval: Approval; kind: string; 
       actions={
         <>
           <button type="button" className="btn btn--quiet btn--sm" disabled={decide.busy} onClick={decide.no}>
-            Not now
+            Not Now
           </button>
           {existing.length > 0 ? (
             <button type="button" className="btn btn--primary btn--sm" disabled={decide.busy} onClick={decide.yes}>
@@ -278,7 +278,7 @@ function SkillCard({ approval, slug }: { approval: Approval; slug: string }): JS
       actions={
         <>
           <button type="button" className="btn btn--quiet btn--sm" disabled={decide.busy} onClick={decide.no}>
-            Not now
+            Not Now
           </button>
           <button type="button" className="btn btn--primary btn--sm" disabled={decide.busy} onClick={decide.yes}>
             {decide.busy ? <Spinner /> : null}

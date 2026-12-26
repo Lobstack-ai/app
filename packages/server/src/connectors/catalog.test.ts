@@ -155,7 +155,7 @@ describe('hosted recipes', () => {
   });
 
   it('refuses a row that is not signed in, with the sentence to fix it', () => {
-    expect(validateConnectorConfig('linear-hosted', {}, {})).toBe('Not signed in to Linear yet. Press Sign in.');
+    expect(validateConnectorConfig('linear-hosted', {}, {})).toBe('Not logged in to Linear yet. Press Log in.');
     expect(connectorSpec('linear-hosted', {}, {})).toBeNull();
   });
 
@@ -167,7 +167,7 @@ describe('hosted recipes', () => {
       expiresAt: Date.now() - 1,
     };
     expect(validateConnectorConfig('gmail', {}, { [MCP_OAUTH_KEY]: writeStoredOAuth(expired) })).toMatch(
-      /has expired\. Press Sign in again/,
+      /has expired\. Press Log in again/,
     );
   });
 
@@ -459,7 +459,7 @@ describe('the second batch of recipes', () => {
 
   it('sends a pasted Perplexity key as the bearer, instead of the sign-in', () => {
     expect(connectorSpec('perplexity', {}, { token: 'pplx-key' })?.headers).toEqual({ Authorization: 'Bearer pplx-key' });
-    expect(validateConnectorConfig('perplexity', {}, {})).toBe('Not signed in to Perplexity yet. Press Sign in.');
+    expect(validateConnectorConfig('perplexity', {}, {})).toBe('Not logged in to Perplexity yet. Press Log in.');
   });
 
   it('refuses a waiting kind with no server, with its note', () => {
@@ -472,14 +472,14 @@ describe('the second batch of recipes', () => {
 
 describe('the third batch of recipes', () => {
   it('lets Hunter sign in, or sends a pasted key as the bearer instead', () => {
-    expect(validateConnectorConfig('hunter', {}, {})).toBe('Not signed in to Hunter yet. Press Sign in.');
+    expect(validateConnectorConfig('hunter', {}, {})).toBe('Not logged in to Hunter yet. Press Log in.');
     expect(validateConnectorConfig('hunter', {}, { token: 'hunter-key' })).toBeNull();
     const spec = connectorSpec('hunter', {}, { token: 'hunter-key' })!;
     expect(spec).toMatchObject({ transport: 'http', url: 'https://mcp.hunter.io/mcp', headers: { Authorization: 'Bearer hunter-key' } });
   });
 
   it('lets Apify sign in, or take a pasted token instead', () => {
-    expect(validateConnectorConfig('apify', {}, {})).toBe('Not signed in to Apify yet. Press Sign in.');
+    expect(validateConnectorConfig('apify', {}, {})).toBe('Not logged in to Apify yet. Press Log in.');
     expect(connectorSpec('apify', {}, { token: 'apify_api_x' })?.headers).toEqual({ Authorization: 'Bearer apify_api_x' });
   });
 
@@ -560,7 +560,7 @@ describe('the fourth batch: ClimbX, and sign-in where a key used to be the only 
     const e = catalogEntry('climbx')!;
     expect(e).toMatchObject({ auth: 'signin', status: 'available', transport: 'http', url: 'https://climbx.so/mcp', category: 'social' });
     expect(e.scopes).toEqual(['climbx:read', 'climbx:write', 'offline_access']);
-    expect(validateConnectorConfig('climbx', {}, {})).toBe('Not signed in to ClimbX yet. Press Sign in.');
+    expect(validateConnectorConfig('climbx', {}, {})).toBe('Not logged in to ClimbX yet. Press Log in.');
     expect(connectorSpec('climbx', {}, { token: 'climbx_sk_x' })?.headers).toEqual({ Authorization: 'Bearer climbx_sk_x' });
   });
 
@@ -568,7 +568,7 @@ describe('the fourth batch: ClimbX, and sign-in where a key used to be the only 
     const e = catalogEntry('gitlab-hosted')!;
     expect(e).toMatchObject({ auth: 'signin', url: 'https://gitlab.com/api/v4/mcp', fields: [] });
     expect(e.scopes).toEqual(['mcp']);
-    expect(validateConnectorConfig('gitlab-hosted', {}, {})).toBe('Not signed in to GitLab yet. Press Sign in.');
+    expect(validateConnectorConfig('gitlab-hosted', {}, {})).toBe('Not logged in to GitLab yet. Press Log in.');
     expect(catalogEntry('gitlab')?.legacy).toBe(true);
   });
 
@@ -611,7 +611,7 @@ describe('the team batch: Salesforce, Zendesk, Asana and ClickUp', () => {
       url: 'https://mcp.clickup.com/mcp',
       category: 'projects',
     });
-    expect(validateConnectorConfig('clickup', {}, {})).toBe('Not signed in to ClickUp yet. Press Sign in.');
+    expect(validateConnectorConfig('clickup', {}, {})).toBe('Not logged in to ClickUp yet. Press Log in.');
   });
 
   it('lists Salesforce, Asana and Zendesk as waiting, each saying on whom', () => {

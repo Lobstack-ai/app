@@ -195,7 +195,7 @@ export function JobCard({ jobId, compact = false }: { jobId: Id; compact?: boole
               {/* Deny is set apart from the yes, as on every approval card. It cancels the job. */}
               <span className="apr__actions-gap" />
               <button type="button" className="btn btn--deny btn--tall" disabled={busy} title="Say no to this plan. The job is cancelled." onClick={() => void decidePlan('cancel')}>
-                Deny
+                Not Now
               </button>
             </>
           )

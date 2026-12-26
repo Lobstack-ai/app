@@ -70,7 +70,7 @@ const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayout
 const AsPage = createContext(false);
 
 /** Fresh lists each time Apps opens: the catalogue, what is connected, the skills and the library. */
-function useAppsLists(open: boolean): SkillLibraryEntry[] | null {
+export function useAppsLists(open: boolean): SkillLibraryEntry[] | null {
   const actions = useActions();
   const [library, setLibrary] = useState<SkillLibraryEntry[] | null>(null);
   useEffect(() => {
@@ -654,7 +654,7 @@ export function GiveTo({ target }: { target: { connectorId: Id } | { skillId: Id
 }
 
 /** Under the grid after a skill's Add: one quiet line, then it goes when closed. */
-function SkillAddedBar({ skillId, name, onClose }: { skillId: Id; name: string; onClose: () => void }): JSX.Element {
+export function SkillAddedBar({ skillId, name, onClose }: { skillId: Id; name: string; onClose: () => void }): JSX.Element {
   return (
     <div className="ax-after" role="status">
       <span className="ax-after__done">
@@ -673,7 +673,7 @@ function SkillAddedBar({ skillId, name, onClose }: { skillId: Id; name: string; 
 /* The sheet: adding one app, or looking at one library skill           */
 /* ------------------------------------------------------------------ */
 
-function Sheet({
+export function Sheet({
   sheet,
   skills,
   onSkillAdded,
@@ -926,7 +926,7 @@ function PageHead({ title, sub, lead, action }: { title: string; sub?: ReactNode
   );
 }
 
-function PageView({ page }: { page: AppsPage }): JSX.Element {
+export function PageView({ page }: { page: AppsPage }): JSX.Element {
   if (page.kind === 'connected') return <ConnectedPage />;
   if (page.kind === 'app') return <AppPage connectorId={page.connectorId} />;
   if (page.kind === 'skill') return <SkillPage skillId={page.skillId} />;

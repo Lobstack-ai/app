@@ -34,7 +34,9 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-const files = walk(SRC).map((path) => ({ name: path.slice(SRC.length), css: strip(readFileSync(path, 'utf8')) }));
+/* The approved LobstackOS design's own rules, taken as they are, keep the design's own clock. */
+const DESIGN = /desktop[\\/]prototype\.css$/;
+const files = walk(SRC).filter((path) => !DESIGN.test(path)).map((path) => ({ name: path.slice(SRC.length), css: strip(readFileSync(path, 'utf8')) }));
 const tokens = files.find((f) => f.name.replace(/\\/g, '/') === 'styles/tokens.css')!.css;
 
 /** Innermost `selector { body }` rules: what a nested @media holds, keyframe stops included. */

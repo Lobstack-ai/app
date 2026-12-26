@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { LobMascot } from './avatars.js';
 import { LobstackMark } from './LobstackMark.js';
 import { topJobs } from '../lib/starterJobs.js';
 import './welcome.css';
@@ -178,7 +177,7 @@ export function Welcome({
           the agent in the picture below is an agent, not the company. */}
       <LobstackMark size={24} className="welcome__brand" />
       <div className="welcome__body welcome__body--start">
-        <LobMascot size={72} state="working" label="" className="welcome__lob" />
+        <LobstackMark size={72} className="welcome__mark" />
         <div>
           <h1 className="welcome__title" id="welcome-title">
             {screen.title}

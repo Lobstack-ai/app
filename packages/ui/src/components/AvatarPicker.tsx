@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { LOB_JOBS, STOCK_AVATARS, botFace, readAvatar } from '@harness/core';
 import { imageToAvatar } from '../lib/avatarImage.js';
 import { BotSigil } from './Sigil.js';
+import { LOOKS } from './agentLook.js';
 import { Check, Plus, Spinner } from './Icon.js';
 
 /**
@@ -78,10 +79,10 @@ export function AvatarPicker({
           <Choice
             key={a.id}
             on={!isAuto && !uploaded && picked === a.id}
-            label={a.name}
+            label={LOOKS[a.id].name}
             onPick={() => onChange(`stock:${a.id}`)}
           >
-            <BotSigil id={null} name={a.name} size={40} avatar={`stock:${a.id}`} />
+            <BotSigil id={null} name={LOOKS[a.id].name} size={40} avatar={`stock:${a.id}`} />
           </Choice>
         ))}
         <button

@@ -1,5 +1,5 @@
 import type { BotPresence, Id, Run, RunStatus } from '@harness/core';
-import type { LobState } from '../components/avatars.js';
+import type { LobState } from '../components/Sigil.js';
 
 /**
  * Live activity: an agent's presence dot (Sigil.tsx) and Lob's own eyes

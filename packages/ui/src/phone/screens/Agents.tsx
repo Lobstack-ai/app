@@ -4,7 +4,7 @@ import { presenceFor } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { RuntimeMark } from '../../components/RuntimeList.js';
 import { runtimeOf } from '../hooks.js';
-import type { LobState } from '../../components/avatars.js';
+import type { LobState } from '../../components/Sigil.js';
 import { Group, Row, TitleHeader } from '../parts.js';
 import { go } from '../router.js';
 

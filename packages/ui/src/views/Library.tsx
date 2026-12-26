@@ -307,7 +307,7 @@ export function Library(): JSX.Element {
           filtered ? (
             <EmptyState
               tight
-              lob="default"
+              mark
               title="Nothing matches."
               note="Try another name, or show everything again."
               action={
@@ -327,7 +327,7 @@ export function Library(): JSX.Element {
           ) : (
             <EmptyState
               tight
-              lob="default"
+              mark
               title={kind === 'files' ? 'No other files yet.' : kind === 'apps' ? 'No apps yet.' : 'No documents yet.'}
               note={
                 kind === 'apps'
