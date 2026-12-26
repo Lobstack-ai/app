@@ -169,6 +169,9 @@ import { moneyHandlers } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { mailHandlers } from './rpcMail.js';
 import { calendarHandlers } from './rpcCalendar.js';
+import { codeHandlers } from './rpcCode.js';
+import { webHandlers } from './rpcWeb.js';
+import type { WebBrowser } from './webBrowser.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -276,6 +279,8 @@ export interface RpcDeps {
   desktopSupported?: boolean;
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
+  /** The person's own browser (webBrowser.ts). Absent on a daemon without it. */
+  webBrowser?: WebBrowser;
   /** Saved logins (logins.ts). Absent on a daemon without them. */
   logins?: LoginVault;
   /** Saved keys, cards and bank accounts (credentials.ts). Absent on a daemon without them. */
@@ -716,6 +721,8 @@ export const handlers: HandlerMap = {
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,
   ...calendarHandlers,
+  ...webHandlers,
+  ...codeHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
@@ -4106,7 +4113,7 @@ async function applyToken(
   );
 }
 
-function changesDeps(deps: RpcDeps): ChangesDeps {
+export function changesDeps(deps: RpcDeps): ChangesDeps {
   return {
     store: deps.store,
     repos: deps.repos,

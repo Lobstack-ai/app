@@ -90,6 +90,10 @@ import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
 import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
 import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
+import type {
+  CodeBranch, CodeCommit, CodeEntry, CodeFound, CodePlace, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeStamp, CodeStatus, CodeText,
+} from './workspaceCode.js';
+import type { WebFrame, WebInput, WebSearchEngine, WebState, WebUnder, WebView, WebVisit } from './web.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -1253,7 +1257,7 @@ export interface MethodParams {
 
   /* The integrated terminal (terminal.ts). Owner only: a caller from a shared workspace is refused. */
   /** A shell in the working copy `botId` uses in `threadId`, or at home with neither. */
-  'terminal.open': { botId?: Id; threadId?: Id; cols?: number; rows?: number };
+  'terminal.open': { botId?: Id; threadId?: Id; /** In a project's own folder instead (Lobstack Code). */ repoId?: Id; cols?: number; rows?: number };
   'terminal.input': { terminalId: string; data: string };
   'terminal.resize': { terminalId: string; cols: number; rows: number };
   'terminal.close': { terminalId: string };
@@ -1359,6 +1363,77 @@ export interface MethodParams {
   /** A calendar's address (ICS), read only. */
   'calendar.addLink': { url: string; name?: string };
   'calendar.refresh': Record<string, never>;
+
+  /* The person's own browser (server/src/webBrowser.ts). Owner only, and never an agent's. */
+  /**
+   * The next thing to draw: answered as soon as there is a newer state than
+   * `rev` or a newer picture than `frame`, or empty after twenty seconds.
+   * `pictures: false` while the window is not on the screen.
+   */
+  'web.next': { rev?: number; frame?: number; pictures?: boolean };
+  /** How big the page area is, in the window's pixels, and the screen's scale. */
+  'web.view': WebView;
+  'web.open': { url?: string; behind?: boolean };
+  'web.tab': { id: string; do: 'pick' | 'close' | 'move'; to?: number };
+  'web.reopen': Record<string, never>;
+  /** An address, or words to search for. */
+  'web.go': { id: string; to: string };
+  'web.step': { id: string; how: 'back' | 'forward' | 'reload' | 'stop' };
+  'web.zoom': { id: string; zoom: number };
+  'web.input': { id: string; event: WebInput };
+  /** A right-click: the page gets it, and this says what is there. */
+  'web.point': { id: string; x: number; y: number };
+  'web.copy': { id: string; cut?: boolean };
+  /** `step` 1 for the next match, -1 for the one before, 0 to look again. No text ends it. */
+  'web.find': { id: string; text: string; step?: 1 | -1 | 0 };
+  'web.answer': { askId: string; ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> };
+  'web.save': { id: string; url?: string; as?: 'pdf' };
+  'web.download': { do: 'cancel' | 'forget'; id?: string };
+  'web.mark': { do: 'add' | 'change' | 'remove'; id?: string; name?: string; url?: string; to?: number };
+  'web.history': { q?: string; limit?: number };
+  'web.forget': { visit?: string; history?: boolean; cookies?: boolean; cache?: boolean };
+  'web.set': { search?: WebSearchEngine; showMarks?: boolean };
+  /** A window a page tried to open: open it after all, or leave it closed. */
+  'web.held': { open: boolean };
+  'web.retry': Record<string, never>;
+  /** Which agents have a browser open right now. */
+  'web.agents': Record<string, never>;
+
+  /* Lobstack Code's editing (server/src/codeService.ts). Owner only. Every path is inside the project. */
+  'code.open': CodePlace;
+  /** One folder of the project. No path is the top. */
+  'code.list': CodePlace & { path?: string };
+  /** Every file git knows or would, for Go to File. */
+  'code.files': CodePlace;
+  'code.read': CodePlace & { path: string };
+  /** `hash` is what was read, or null for a file that is new. Refused when the file on disk is not that any more, unless `over` says so. */
+  'code.save': CodePlace & { path: string; text: string; hash: string | null; bom?: boolean; over?: boolean };
+  /** Which of these are not what they were, or not there. */
+  'code.stale': CodePlace & { files: CodeStamp[] };
+  'code.make': CodePlace & { path: string; kind: 'file' | 'folder' };
+  'code.move': CodePlace & { path: string; to: string };
+  'code.search': CodePlace & { query: CodeQuery };
+  /** In these files, everywhere the words are. Files open with unsaved work are left out by the window. */
+  'code.replace': CodePlace & { query: CodeQuery; with: string; paths: string[] };
+  'code.status': CodePlace;
+  'code.stage': CodePlace & { paths: string[]; on: boolean };
+  /** Back to the last commit. A file git has never seen is left alone and named. */
+  'code.discard': CodePlace & { paths: string[] };
+  /** The file as it was in the last commit. */
+  'code.before': CodePlace & { path: string };
+  /** What is staged, or with `all` everything that changed. */
+  'code.commit': CodePlace & { message: string; all?: boolean };
+  /** Take back the last commit, keeping its changes. Only one the remote doesn't have. */
+  'code.uncommit': CodePlace;
+  'code.log': CodePlace & { limit?: number };
+  'code.branches': CodePlace;
+  'code.switch': CodePlace & { name: string; make?: boolean; from?: string };
+  'code.fetch': CodePlace;
+  /** `clash` says how to settle lines both changed: this side's, the other's, or by hand in the editor. */
+  'code.pull': CodePlace & { clash?: 'mine' | 'theirs' | 'hand' };
+  'code.stopMerge': CodePlace;
+  /** Never forced. */
+  'code.push': CodePlace;
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -2112,6 +2187,51 @@ export interface MethodResults {
   'calendar.removeAccount': CalendarList;
   'calendar.addLink': CalendarList;
   'calendar.refresh': CalendarList;
+  'web.next': { state: WebState | null; frame: WebFrame | null };
+  'web.view': { ok: true };
+  'web.open': { id: string };
+  'web.tab': { ok: true };
+  'web.reopen': { ok: true };
+  'web.go': { ok: true };
+  'web.step': { ok: true };
+  'web.zoom': { ok: true };
+  'web.input': { cursor: string | null };
+  'web.point': WebUnder;
+  'web.copy': { text: string };
+  'web.find': { at: number; of: number };
+  'web.answer': { ok: true };
+  'web.save': { path: string | null };
+  'web.download': { ok: true };
+  'web.mark': { ok: true };
+  'web.history': { visits: WebVisit[] };
+  'web.forget': { ok: true };
+  'web.set': { ok: true };
+  'web.held': { ok: true };
+  'web.retry': { ok: true };
+  'web.agents': { open: Id[] };
+  'code.open': CodeRoot;
+  'code.list': { entries: CodeEntry[]; truncated: boolean };
+  'code.files': { files: string[]; truncated: boolean };
+  'code.read': CodeText;
+  'code.save': CodeSaved;
+  'code.stale': { stale: Array<{ path: string; gone: boolean }> };
+  'code.make': { path: string };
+  'code.move': { path: string };
+  'code.search': CodeFound;
+  'code.replace': { files: number; places: number; skipped: string[] };
+  'code.status': CodeStatus;
+  'code.stage': CodeStatus;
+  'code.discard': { status: CodeStatus; left: string[] };
+  'code.before': { text: string | null };
+  'code.commit': CodeStatus;
+  'code.uncommit': { status: CodeStatus; message: string };
+  'code.log': { commits: CodeCommit[] };
+  'code.branches': { branches: CodeBranch[] };
+  'code.switch': CodeStatus;
+  'code.fetch': CodeStatus;
+  'code.pull': { status: CodeStatus; result: CodePulled };
+  'code.stopMerge': CodeStatus;
+  'code.push': CodeStatus;
 
   'routine.list': Routine[];
   'routine.create': Routine;

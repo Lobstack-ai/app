@@ -124,6 +124,15 @@ export class LiveBrowserHub {
     return tryAt(this.paths(botId));
   }
 
+  /** Whether a bot has a browser open right now. Asks its socket, and says nothing to it. */
+  async isOpen(botId: Id): Promise<boolean> {
+    if (this.links.has(botId)) return true;
+    const socket = await this.open(botId);
+    socket?.on('error', () => undefined);
+    socket?.end();
+    return socket !== null;
+  }
+
   private lines(socket: Socket, on: (msg: Record<string, unknown>) => void): void {
     let buf = '';
     socket.setEncoding('utf8');

@@ -71,6 +71,8 @@ export * from './money.js';
 export * from './privacy.js';
 export * from './mail.js';
 export * from './calendar.js';
+export * from './web.js';
+export * from './workspaceCode.js';
 export * from './canvas.js';
 export * from './workflows.js';
 export * from './toolFamilies.js';

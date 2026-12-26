@@ -229,6 +229,13 @@ export async function readChanges(deps: ChangesDeps, threadId: Id, repoId?: Id):
 /* Acting                                                              */
 /* ------------------------------------------------------------------ */
 
+/** Settings for a commit where git doesn't know who the person is: a name, rather than a refusal. Empty when it does. */
+export async function gitIdentity(cwd: string): Promise<string[]> {
+  const name = (await git(['config', 'user.name'], { cwd })).stdout.trim();
+  const email = (await git(['config', 'user.email'], { cwd })).stdout.trim();
+  return [...(name ? [] : ['-c', `user.name=${FALLBACK_NAME}`]), ...(email ? [] : ['-c', `user.email=${FALLBACK_EMAIL}`])];
+}
+
 function required(deps: ChangesDeps, threadId: Id, repoId: Id): Where {
   const where = locate(deps, threadId, repoId);
   if (!where) throw new ChangesError('This conversation has not worked in that repository yet.');
@@ -247,13 +254,7 @@ export async function commitAll(deps: ChangesDeps, threadId: Id, repoId: Id, mes
    * machine, a CI image -- `git commit` refuses outright with "Please tell me
    * who you are", which is not something to show someone who pressed a button.
    */
-  const name = (await git(['config', 'user.name'], { cwd: where.path })).stdout.trim();
-  const email = (await git(['config', 'user.email'], { cwd: where.path })).stdout.trim();
-  const identity = [
-    ...(name ? [] : ['-c', `user.name=${FALLBACK_NAME}`]),
-    ...(email ? [] : ['-c', `user.email=${FALLBACK_EMAIL}`]),
-  ];
-  await must([...identity, 'commit', '-q', '-m', msg], where.path, 'Could not commit');
+  await must([...(await gitIdentity(where.path)), 'commit', '-q', '-m', msg], where.path, 'Could not commit');
   return (await readChanges(deps, threadId, repoId))!;
 }
 
@@ -339,12 +340,7 @@ export async function mergeIntoFolder(deps: ChangesDeps, threadId: Id, repoId: I
 
   // The same identity rule as commitAll: a machine git does not know a name
   // for refuses a merge commit with "Please tell me who you are".
-  const name = (await git(['config', 'user.name'], { cwd: folder })).stdout.trim();
-  const email = (await git(['config', 'user.email'], { cwd: folder })).stdout.trim();
-  const identity = [
-    ...(name ? [] : ['-c', `user.name=${FALLBACK_NAME}`]),
-    ...(email ? [] : ['-c', `user.email=${FALLBACK_EMAIL}`]),
-  ];
+  const identity = await gitIdentity(folder);
 
   let fastForward = true;
   let res = await git(['merge', '--ff-only', '--quiet', branch], { cwd: folder });
@@ -381,7 +377,7 @@ function mergeFailure(stderr: string, folder: string): string {
   return `The merge did not happen: ${text}`;
 }
 
-function pushFailure(stderr: string, token: string | null): string {
+export function pushFailure(stderr: string, token: string | null): string {
   const text = trimGitError(stderr, token);
   if (/rejected|non-fast-forward|fetch first/i.test(text)) {
     return 'The branch on the remote has commits this one does not. Nothing was overwritten.';

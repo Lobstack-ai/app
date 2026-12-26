@@ -1,3 +1,5 @@
+import { demoCode } from './fixtures/codeEdit.js';
+import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoMail } from './fixtures/ownMail.js';
@@ -4458,6 +4460,53 @@ export class FixtureTransport implements Transport {
           return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
+        case 'code.open':
+        case 'code.list':
+        case 'code.files':
+        case 'code.read':
+        case 'code.save':
+        case 'code.stale':
+        case 'code.make':
+        case 'code.move':
+        case 'code.search':
+        case 'code.replace':
+        case 'code.status':
+        case 'code.stage':
+        case 'code.discard':
+        case 'code.before':
+        case 'code.commit':
+        case 'code.uncommit':
+        case 'code.log':
+        case 'code.branches':
+        case 'code.switch':
+        case 'code.fetch':
+        case 'code.pull':
+        case 'code.stopMerge':
+        case 'code.push':
+          return demoCode(method, p, repos);
+        case 'web.agents':
+        case 'web.next':
+        case 'web.view':
+        case 'web.open':
+        case 'web.tab':
+        case 'web.reopen':
+        case 'web.go':
+        case 'web.step':
+        case 'web.zoom':
+        case 'web.input':
+        case 'web.point':
+        case 'web.copy':
+        case 'web.find':
+        case 'web.answer':
+        case 'web.save':
+        case 'web.download':
+        case 'web.mark':
+        case 'web.history':
+        case 'web.forget':
+        case 'web.set':
+        case 'web.held':
+        case 'web.retry':
+          return demoWeb(method, p, bots.filter((b) => /^ledger$/i.test(b.name)).map((b) => b.id));
         case 'browser.watch': {
           /* A demo browser: the revenue chart, as if a bot had it open. */
           const botId = String(p['botId']);
