@@ -109,7 +109,7 @@ export function SetupCard({ approval: a }: { approval: Approval }): JSX.Element 
         {kind ? <AppTile kind={kind} size={36} /> : <span className={p('wl-ic')}>{<G i="book" s={16} />}</span>}
         <span className={p('two grow')}>
           <b>{title}</b>
-          <small className={p('muted')}>{skill ? (skill.fromLibrary ? 'From the Store' : 'Written steps it follows') : giving ? `${name} is already connected. ${agent} carries on once you say yes` : (entry?.blurb ?? '').replace(/\.$/, '')}</small>
+          <small className={p('muted')}>{skill ? (skill.fromLibrary ? 'From the Store' : 'Written steps it follows') : giving ? `${name} is already connected. ${agent} carries on once you say yes` : (entry?.blurb ?? '').replace(/\bsign(s|ed|ing)? in\b/gi, (w) => w.replace(/sign/i, (x) => (x[0] === 'S' ? 'Log' : 'log')).replace(/logs? in/i, (x) => x)).replace(/\.$/, '')}</small>
         </span>
       </div>
       {reason ? <div className={p('apr-x')}>{reason}</div> : null}

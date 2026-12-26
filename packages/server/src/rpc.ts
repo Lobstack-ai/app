@@ -108,6 +108,7 @@ import { newRelay, planRelay, teamPrompt } from './relay.js';
 import { isActiveMember, pickAnswerer } from './channelPick.js';
 import { offerAfter } from './channelOffer.js';
 import { channelOverview } from './channelOverview.js';
+import { planHandlers } from './rpcPlan.js';
 import { relayHandlers } from './rpcRelay.js';
 import type { Orchestrator } from './orchestrator.js';
 import {
@@ -706,6 +707,7 @@ export const handlers: HandlerMap = {
   ...historyHandlers,
   /* Several agents in turn: see rpcRelay.ts and relay.ts. */
   ...relayHandlers,
+  ...planHandlers,
   /* Delegated jobs: see rpcJobs.ts. */
   ...jobHandlers,
   /* The canvas: versions, edits, changes, compare. See rpcArtifacts.ts. */

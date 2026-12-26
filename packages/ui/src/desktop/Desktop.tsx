@@ -573,7 +573,7 @@ const WindowContent = memo(function WindowContent({ app, place, front, page }: {
 function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
   switch (app) {
     case 'lobstack':
-      return <LobstackApp front={front} page={page} />;
+      return <LobstackApp front={front} />;
     case 'agents':
       return <AgentsApp front={front} page={page} />;
     case 'files':

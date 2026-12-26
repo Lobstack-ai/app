@@ -228,6 +228,8 @@ export interface MessageRepo {
   setAsk(id: Id, ask: MessageAsk | null): Message;
   /** Messages whose relay is still running or held, for recovery after a restart. */
   listOpenRelays(): Message[];
+  /** Messages with a relay sent since `since`, and every one still open, newest first. */
+  listRelays(since: string): Message[];
 }
 
 export interface AttachmentRepo {

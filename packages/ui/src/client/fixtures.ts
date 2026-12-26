@@ -1,3 +1,4 @@
+import { laidFixture, type LaidWorld } from './fixtures/laid.js';
 import { undoFixture } from './fixtures/undo.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
@@ -3657,6 +3658,10 @@ export class FixtureTransport implements Transport {
     for (const h of [...set]) h(data as never);
   }
 
+  #laid(): LaidWorld {
+    return { messages, runs, threads, channels, now: () => new Date().toISOString(), later: (ms, fn) => this.#later(ms, fn), emit: (m) => this.#emit('message.updated', { message: { ...m } }) };
+  }
+
   #later(ms: number, fn: () => void): void {
     this.#timers.push(setTimeout(fn, ms));
   }
@@ -4037,10 +4042,17 @@ export class FixtureTransport implements Transport {
           return p['format'] === 'markdown'
             ? { name: 'conversations.md', mediaType: 'text/markdown', content: '# Every conversation', count: 0 }
             : { name: 'conversations.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}', count: 0 };
+        case 'plan.make':
+          return laidFixture.make(String(p['text']), bots);
+        case 'plan.start':
+        case 'relay.pause':
+        case 'plan.list':
+          return laidFixture.call(method, p, this.#laid());
         case 'relay.continue':
         case 'relay.stop': {
           const m = messages.find((x) => x.id === p['messageId']);
           if (!m?.relay) throw new Error('That message has no relay.');
+          if (laidFixture.has(m.id)) return laidFixture.call(method, p, this.#laid());
           const relay = m.relay;
           if (method === 'relay.stop') {
             m.relay = {

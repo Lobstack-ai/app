@@ -30,6 +30,12 @@ export function makeMessageRepo(db: Database): MessageRepo {
         AND (relay_json LIKE '%"state":"running"%' OR relay_json LIKE '%"state":"held"%')
       ORDER BY created_at ASC, rowid ASC`,
   );
+  const selectRelays = db.prepare(
+    `SELECT * FROM message
+      WHERE relay_json IS NOT NULL
+        AND (created_at >= ? OR relay_json LIKE '%"state":"running"%' OR relay_json LIKE '%"state":"held"%')
+      ORDER BY created_at DESC, rowid DESC LIMIT 50`,
+  );
   /**
    * One statement, concatenating inside SQLite. Streaming deltas arrive faster
    * than a read-modify-write round trip can keep up with, and two overlapping
@@ -86,6 +92,9 @@ export function makeMessageRepo(db: Database): MessageRepo {
     },
     listOpenRelays() {
       return (selectOpenRelays.all() as MessageRow[]).map(toMessage);
+    },
+    listRelays(since) {
+      return (selectRelays.all(since) as MessageRow[]).map(toMessage);
     },
     setRoute(id, route) {
       const row = setRouteStmt.get(route ? JSON.stringify(route) : null, id) as MessageRow | undefined;

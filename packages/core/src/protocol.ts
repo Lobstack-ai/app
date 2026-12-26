@@ -630,6 +630,14 @@ export interface RunUndoPlan {
   back?: number;
 }
 
+/** One step of a job laid out on Home. */
+export interface LaidStep {
+  botId: Id;
+  part: string;
+  /** Asked before it starts. A step that sends or pays asks anyway, when it gets there. */
+  ask: boolean;
+}
+
 export interface RunUndoResult {
   restored: string[];
   skipped: string[];
@@ -1674,7 +1682,15 @@ export interface MethodParams {
    * A relay that stopped on a step that did not finish: start the next agent
    * anyway, or (`retry`) run the one that failed again.
    */
-  'relay.continue': { messageId: Id; retry?: boolean };
+  'relay.continue': { messageId: Id; retry?: boolean; /** The step waiting for your yes is left out instead. */ skip?: boolean };
+  /** Hold a relay where it is; `relay.continue` goes on. */
+  'relay.pause': { messageId: Id };
+  /** A job as steps, one agent each, before anything starts (server rpcPlan.ts). */
+  'plan.make': { text: string };
+  /** Start those steps, as the person left them. */
+  'plan.start': { text: string; steps: LaidStep[] };
+  /** Jobs with steps: everything still open, and what ended in the last day. */
+  'plan.list': Record<string, never>;
   /** Stop a relay: the agent working now is stopped and the rest never start. */
   'relay.stop': { messageId: Id };
 
@@ -2363,6 +2379,10 @@ export interface MethodResults {
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
   'relay.continue': Message;
+  'relay.pause': Message;
+  'plan.make': { steps: LaidStep[] };
+  'plan.start': Message;
+  'plan.list': { jobs: Message[] };
   'relay.stop': Message;
   'job.create': Job;
   'job.list': Job[];

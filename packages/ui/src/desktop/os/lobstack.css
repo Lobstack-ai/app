@@ -389,3 +389,64 @@
 .p-diff .lob-hunk {
   padding: 0 12px;
 }
+
+/* ── Home, approvals, receipts, teams ── */
+
+.lob-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lob-none {
+  margin: 0;
+  line-height: 21px;
+}
+
+.lob-story {
+  display: contents;
+}
+
+.lob-nomatch {
+  margin: 12px 16px;
+}
+
+.lob-part {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lob-plainb {
+  min-width: 0;
+  text-align: left;
+}
+
+.lob-lead {
+  margin-left: 6px;
+  font-size: var(--o-small);
+  font-weight: 400;
+}
+
+.lob-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.lob-notes > .p-link {
+  align-self: flex-start;
+}
+
+.lob-note {
+  width: 100%;
+}
+
+.lob-own {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  margin-top: 28px;
+}

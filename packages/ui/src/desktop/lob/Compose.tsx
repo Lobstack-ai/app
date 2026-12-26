@@ -14,6 +14,7 @@ import { ModelButton } from '../ModelPicker.js';
 import { G, p } from '../p.js';
 import { Btn } from '../parts.js';
 import { iconFor, Tile } from './FileTile.js';
+import { hearGiven, takeGiven } from './giveFiles.js';
 import { askAbout } from './askAbout.js';
 import { voice } from './voice.js';
 
@@ -108,6 +109,13 @@ export const Compose = forwardRef<ComposeHandle, { onPicking: (open: boolean) =>
     },
     [actions],
   );
+  /* Something for this conversation from elsewhere: a picture of the screen, a spreadsheet for an accountant. */
+  useEffect(() => {
+    if (!threadId) return undefined;
+    const got = (): void => void take(takeGiven());
+    got();
+    return hearGiven(got);
+  }, [threadId, take]);
   useImperativeHandle(handle, () => ({ take: (f) => void take(f) }), [take]);
   const drop = (key: string): void =>
     setFiles((had) => {

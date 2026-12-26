@@ -861,6 +861,7 @@ function readRelay(json: string | null): Relay | null {
         runId: typeof st.runId === 'string' ? st.runId : null,
         messageId: typeof st.messageId === 'string' ? st.messageId : null,
         error: typeof st.error === 'string' ? st.error : null,
+        ...(st.ask === true ? { ask: true } : {}),
       })),
       state: v.state,
       plannedBy: v.plannedBy === 'model' ? 'model' : 'order',
@@ -868,6 +869,8 @@ function readRelay(json: string | null): Relay | null {
       startedBy: typeof v.startedBy === 'string' ? v.startedBy : null,
       effort: v.effort ?? null,
       ask: typeof v.ask === 'string' ? v.ask : null,
+      ...(v.hold === 'yes' || v.hold === 'paused' ? { hold: v.hold } : {}),
+      ...(typeof v.endedAt === 'string' ? { endedAt: v.endedAt } : {}),
     };
   } catch {
     return null;

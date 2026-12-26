@@ -216,11 +216,11 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
           ) : it.words !== null ? (
             <Editable className="apr-x" label="What it says" text={words?.body ?? it.words} on={editing && canEdit} onText={(t) => setWords((w) => ({ ...w, body: t }))} />
           ) : null}
-          {it.why.map((w) => (
-            <div key={w} className={p('apr-x')}>
-              {w}
+          {it.why.length > 0 ? (
+            <div className={p('sm muted')} style={{ marginTop: it.words ? 10 : 2 }}>
+              {it.why.map((w) => w.replace(/\.$/, '')).join('. ')}
             </div>
-          ))}
+          ) : null}
         </div>
       )}
       {(all ? it.rows : it.rows.slice(0, pays ? 8 : 5)).map(([k, v], i) => (
