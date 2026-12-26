@@ -3,10 +3,9 @@
  * from github.com/Lobstack-ai/astac and carried in this package (wasm.ts), so
  * a program is checked and run by the same code everywhere.
  *
- * Nothing in here can touch the outside. A program runs one step at a time:
- * `step` is given everything that has happened so far and answers with the one
- * thing the program wants next. The engine does it, through the app's own
- * tools and approvals, writes down what came back, and asks again.
+ * Nothing in here can touch the outside. A running program (program.ts) says
+ * the one thing it wants next and waits where it is. The engine does it,
+ * through the app's own tools and approvals, and hands back what came of it.
  */
 
 import { gunzipSync } from 'node:zlib';
@@ -18,7 +17,7 @@ export interface Act {
   args: unknown[];
 }
 
-/** One thing that happened: what `step` replays. */
+/** One thing that happened: what a program is told, and what it is started over from. */
 export type Entry =
   | (Act & { ok: true; value: unknown })
   | (Act & { ok: false; error: string })
@@ -37,7 +36,7 @@ interface Ran {
   ok: true;
   out: string[];
   receipts: Array<{ who: string; action: string; detail: string; status: string }>;
-  /** The program's own notes and records, as they stand after this step. */
+  /** The program's own notes and records, as they stand now. */
   files: StateFile[];
 }
 
@@ -97,9 +96,22 @@ const { WebAssembly } = globalThis as unknown as {
 let module: object | null = null;
 let live: Exports | null = null;
 
+/** The compiled language, shared with the threads programs run on. */
+export function compiled(): object {
+  return (module ??= new WebAssembly.Module(gunzipSync(Buffer.from(ASTAC_WASM, 'base64'))));
+}
+
+/** Only a running program asks the outside for anything, and those have their own thread. */
+const NO_OUTSIDE = {
+  astac: {
+    outside: () => {
+      throw new Error('Nothing runs for real here.');
+    },
+  },
+};
+
 function call(input: string): unknown {
-  module ??= new WebAssembly.Module(gunzipSync(Buffer.from(ASTAC_WASM, 'base64')));
-  live ??= new WebAssembly.Instance(module, {}).exports as Exports;
+  live ??= new WebAssembly.Instance(compiled(), NO_OUTSIDE).exports as Exports;
   const x = live;
   try {
     const bytes = Buffer.from(input, 'utf8');
@@ -114,17 +126,6 @@ function call(input: string): unknown {
     live = null;
     throw new Error(`Astac hit a problem inside itself: ${err instanceof Error ? err.message : String(err)}`);
   }
-}
-
-export function step(input: {
-  source: string;
-  day: string;
-  time: string;
-  give: Record<string, string>;
-  journal: readonly Entry[];
-  files: readonly StateFile[];
-}): Step {
-  return call(`step\x01${JSON.stringify(input)}`) as Step;
 }
 
 /** Check a program, run its tests, and say what installing it would allow; with `install`, the files it would be kept as. */

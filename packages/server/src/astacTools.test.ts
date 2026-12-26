@@ -5,7 +5,11 @@ import type { Bot, LocalToolSpec, PermissionAsk } from '@harness/core';
 import { applyApprovalPolicy, astacProgram } from '@harness/core';
 import { astac, createMockRuntime } from '@harness/runtime';
 import { makeKit, settle, type Kit } from './__fixtures__/triggerKit.js';
+import { carryOnRuns } from './astacRuns.js';
 import { astacDir, buildAstacTools } from './astacTools.js';
+import { ConnectorManager } from './connectors/manager.js';
+import { Orchestrator } from './orchestrator.js';
+import { memoryVault } from './vault.js';
 import { Scheduler } from './routines.js';
 import { RuntimeHost } from './runtimeHost.js';
 
@@ -21,7 +25,7 @@ beforeEach(async () => {
   const host: RuntimeHost = new RuntimeHost(createMockRuntime({ speed: 0 }), [{ prefix: 'astac:', runtime: astac.createAstacRuntime({ base: () => host, now: () => clock.now }) }]);
   kit = await makeKit({ runtime: host });
   ops = kit.store.bots.findByName('Ops')!;
-  dir = astacDir(kit.dir, kit.store.workspace.get().id);
+  dir = astacDir(kit.dir);
   tools = new Map(buildAstacTools({ store: kit.store, bus: kit.bus, bot: ops, dir, now: () => clock.now }).map((t) => [t.name, t]));
 });
 afterEach(() => kit.close());
@@ -147,6 +151,52 @@ test "t" { expect Morning.run() == "Left alone" }`;
     expect(readFileSync(list(), 'utf8')).toBe('new');
   });
 
+  it('waits across a restart: the same run, the same terms, one card, and it happens once', async () => {
+    await install({ program: SWEEP, why: 'x' });
+    const bot = morning();
+    const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(bot.id, 'Morning').id, botId: bot.id, title: 't' });
+    const { runId } = await kit.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'go', startedBy: 'Dana' });
+    for (let i = 0; i < 200 && !kit.store.approvals.listPending().length; i += 1) await settle(20);
+    await kit.orchestrator.shutdown();
+    expect(kit.store.runs.require(runId).status).toBe('failed');
+
+    const host: RuntimeHost = new RuntimeHost(createMockRuntime({ speed: 0 }), [{ prefix: 'astac:', runtime: astac.createAstacRuntime({ base: () => host, now: () => clock.now }) }]);
+    const again = new Orchestrator(kit.store, host, kit.bus, new ConnectorManager(kit.store, memoryVault()), { workDir: kit.dir, attachmentDir: kit.dir });
+    again.reconcileOnBoot();
+    const [next] = await again.carryOn(clock.now);
+    expect(kit.store.runs.require(next!)).toMatchObject({ prompt: 'go', startedBy: 'Dana', threadId: thread.id });
+    expect(kit.store.messages.get(kit.store.runs.require(runId).messageId)!.bodyMd).toContain('It carries on below');
+    for (let i = 0; i < 200 && !kit.store.approvals.listPending().length; i += 1) await settle(20);
+    const pending = kit.store.approvals.listPending();
+    expect(pending.map((a) => a.intention)).toEqual(['Replace the list?']);
+    expect(existsSync(list())).toBe(false);
+    await again.decideApproval(pending[0]!.id, 'approve_once');
+    await again.waitFor(next!);
+    expect(kit.store.messages.get(kit.store.runs.require(next!).messageId)!.bodyMd).toBe('Replaced');
+    expect(await again.carryOn(clock.now)).toEqual([]);
+    await again.shutdown();
+  });
+
+  it('leaves alone a run from more than a week ago, or whose agent is gone', async () => {
+    await install({ program: SWEEP, why: 'x' });
+    const bot = morning();
+    const start = async (): Promise<void> => {
+      const thread = kit.store.threads.create({ channelId: kit.store.channels.dmFor(bot.id, 'Morning').id, botId: bot.id, title: 't' });
+      await kit.orchestrator.startRun({ threadId: thread.id, botId: bot.id, prompt: 'go' });
+    };
+    await start();
+    await start();
+    for (let i = 0; i < 200 && kit.store.approvals.listPending().length < 2; i += 1) await settle(20);
+    await kit.orchestrator.shutdown();
+    const begun: unknown[] = [];
+    const carry = (now: Date) => carryOnRuns({ store: kit.store, bus: kit.bus, dir, now, start: async (i) => (begun.push(i), { runId: 'run_x' }) });
+    const [one] = astac.RunFile.unfinished(dir);
+    expect(await carry(new Date(clock.now.getTime() + 8 * 86_400_000))).toEqual([]);
+    expect(one!.run.read()).toBeNull();
+    expect(astac.RunFile.unfinished(dir)).toEqual([]);
+    expect(begun).toEqual([]);
+  });
+
   it('on a schedule with nobody there, the answer is no and the program carries on', async () => {
     await install({ program: SWEEP, why: 'x' });
     const r = kit.store.routines.list().find((x) => x.botId === morning().id)!;
@@ -160,7 +210,3 @@ test "t" { expect Morning.run() == "Left alone" }`;
   });
 });
 
-it('a program is kept apart from other workspaces', () => {
-  expect(astacDir('/w', 'ws_a')).toBe(join('/w', 'astac', 'ws_a'));
-  expect(astacDir('/w', 'ws_a')).not.toBe(astacDir('/w', 'ws_b'));
-});

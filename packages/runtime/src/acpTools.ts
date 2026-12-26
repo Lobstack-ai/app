@@ -198,8 +198,9 @@ export class ToolGate {
   /**
    * `call`, with what came back as it came: for a program (astac/engine.ts),
    * which reads the value itself rather than the words written for a model.
+   * `starting` is told once the call is allowed and about to happen, unless it only reads.
    */
-  async run(name: string, rawArgs: unknown): Promise<GateRun> {
+  async run(name: string, rawArgs: unknown, starting?: () => void): Promise<GateRun> {
     const { spec, emit } = this.session;
     const id = `${this.idPrefix}_${++this.seq}`;
     const text = (t: string, isError = false, raw: unknown = t): GateRun => ({ text: t, ok: !isError, raw });
@@ -267,6 +268,7 @@ export class ToolGate {
       shown = { detail: body.detail };
     }
 
+    if (!readOnly) starting?.();
     if (remote) {
       const { ok, text: raw, raw: result } = await this.pool!.call(name, parsed);
       const note = await connectorNote(spec, { toolCallId: id, server: remote.server, tool: remote.tool, args: parsed, ok, result: result ?? raw });

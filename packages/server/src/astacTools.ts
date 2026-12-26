@@ -32,9 +32,9 @@ export interface AstacToolContext {
   now?: () => Date;
 }
 
-/** Where a workspace keeps its Astac agents. */
-export function astacDir(workDir: string, workspaceId: Id): string {
-  return join(workDir, 'astac', workspaceId);
+/** Where a workspace keeps its Astac agents: in the workspace's own folder, so they go when it is deleted. */
+export function astacDir(workspaceFolder: string): string {
+  return join(workspaceFolder, 'astac');
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');

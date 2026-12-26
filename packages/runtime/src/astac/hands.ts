@@ -31,6 +31,8 @@ export interface HandsDeps {
   model: (question: string, about: string) => Promise<string>;
   /** Something the agent wants the person to read. */
   tell: (text: string) => void;
+  /** Told once something that changes the outside is allowed and about to happen. */
+  starting: (act: Act) => void;
   /** The program, by name, for what a card says. */
   name: string;
 }
@@ -83,11 +85,13 @@ class Denied extends Error {}
 
 export class Hands {
   private seq = 0;
+  private doing: Act | null = null;
 
   constructor(private readonly d: HandsDeps) {}
 
   /** Do one thing, and what to write in the journal about it. Never throws. */
   async do(act: Act): Promise<Entry> {
+    this.doing = act;
     try {
       return { ...act, ok: true, value: (await this.act(act)) ?? null };
     } catch (err) {
@@ -150,7 +154,8 @@ export class Hands {
 
   /** A tool of the app's, through the gate. */
   private async gated(name: string, args: Record<string, unknown>): Promise<unknown> {
-    return this.read(await this.d.gate.run(name, args));
+    const act = this.doing!;
+    return this.read(await this.d.gate.run(name, args, () => this.d.starting(act)));
   }
 
   private read(r: GateRun): unknown {
@@ -181,6 +186,7 @@ export class Hands {
     if (this.hasRepo()) await this.gated('replace_file', { path, content });
     else
       this.own('save_file', { path }, () => {
+        this.d.starting(this.doing!);
         mkdirSync(dirname(file), { recursive: true });
         // Never over a file that appeared in between.
         writeFileSync(file, content, { flag: 'wx' });

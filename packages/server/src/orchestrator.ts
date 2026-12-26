@@ -106,6 +106,7 @@ import { captureMedia, captureMemory, type CaptureMemory } from './mediaCapture.
 import type { DownloadOptions } from './media.js';
 import { ensureScratch } from './scratch.js';
 import { personTimeZone } from './routines.js';
+import { carryOnRuns, originOf } from './astacRuns.js';
 import { astacDir, buildAstacTools } from './astacTools.js';
 import type { EventBus } from './bus.js';
 import { withBuiltinWeb, type ConnectorManager } from './connectors/manager.js';
@@ -1517,6 +1518,14 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Astac runs the last closing cut short, carried on (astacRuns.ts). Called
+   * once the workspace is up and its schedules are starting.
+   */
+  async carryOn(now = new Date()): Promise<Id[]> {
+    return carryOnRuns({ store: this.store, bus: this.bus, dir: astacDir(this.opts.attachmentDir ?? this.opts.workDir), start: (input) => this.startRun(input), now });
+  }
+
   /* ================================================================ */
   /* Execution                                                         */
   /* ================================================================ */
@@ -2721,7 +2730,7 @@ export class Orchestrator {
     }
 
     /* Agents written in Astac: the language, the checker, and installing one (astacTools.ts). */
-    const programs = astacDir(this.opts.workDir, this.store.workspace.get().id);
+    const programs = astacDir(this.opts.attachmentDir ?? this.opts.workDir);
     localTools.push(...buildAstacTools({ store: this.store, bus: this.bus, bot, dir: programs }));
 
     /* Named in the allowlist, or a lookup every run may make (toolFamilies.ts). */
@@ -2787,7 +2796,7 @@ export class Orchestrator {
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,
-      ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light } } : {}),
+      ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light, origin: () => originOf(this.store.runs.require(current().runId), current(), toolAllowlist), closing: () => this.stopping } } : {}),
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
       // The run each model call belongs to; only the Gateway engine sends it (runFinish.ts).
