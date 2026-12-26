@@ -11,15 +11,16 @@
  * `fake.fail` instead -- a wrong value, a missed step, broken JSON, or just
  * claiming to be done -- so the self-test can show the checks catch it.
  *
+ * A task with follow-up messages has one script per message: `fake.pass` is
+ * then a list of lists.
+ *
  *   node scripts/local-eval/fake-model.mjs --port=8090 --fail=02,08,14
+ *   node scripts/local-eval/fake-model.mjs --port=8090 --set=hard --fail=all
  */
 
 import http from 'node:http';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { loadTaskSet } from './lib/tasks.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
 const flag = (name, fallback) => {
   const hit = argv.find((a) => a.startsWith(`--${name}=`));
@@ -29,11 +30,9 @@ const PORT = Number(flag('port', '8090'));
 const FAIL = new Set(flag('fail', '').split(',').map((s) => s.trim()).filter(Boolean));
 const MODEL = flag('model', 'fake-scripted-model');
 
-const tasks = readdirSync(join(HERE, 'tasks'))
-  .filter((f) => f.endsWith('.json'))
-  .map((f) => JSON.parse(readFileSync(join(HERE, 'tasks', f), 'utf8')));
+const tasks = await loadTaskSet(flag('set', 'main'));
 
-const failing = (task) => FAIL.has(task.id) || FAIL.has(task.id.split('-')[0]);
+const failing = (task) => FAIL.has('all') || FAIL.has(task.id) || FAIL.has(task.id.split('-')[0]);
 
 const textOf = (content) =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => p?.text ?? '').join('\n') : '';
@@ -78,25 +77,33 @@ function fill(value, messages) {
   return value;
 }
 
+/** The app's name for one of the pretend office's tools, from the ones it offered. */
+const officeTool = (tools, name) => tools.map((t) => t.function?.name ?? '').find((n) => n.endsWith(`__${name}`)) ?? `http-mcp__${name}`;
+
 function plan(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const hasTools = Array.isArray(body.tools) && body.tools.length > 0 && body.tool_choice !== 'none';
   if (!hasTools) return { say: 'Evaluation run' };
   let at = -1;
   let task = null;
+  let turn = 0;
   messages.forEach((m, i) => {
     if (m.role !== 'user') return;
     const text = textOf(m.content);
     const hit = tasks.find((t) => text.includes(t.prompt.slice(0, 60)));
-    if (hit) {
+    const next = task?.then?.findIndex((t) => text.includes(t.slice(0, 60))) ?? -1;
+    if (hit || next >= 0) {
       at = i;
-      task = hit;
+      task = hit ?? task;
+      turn = hit ? 0 : next + 1;
     }
   });
   if (!task) return { say: 'On it, done.' }; // a teammate's own run
-  const script = (failing(task) ? task.fake?.fail : task.fake?.pass) ?? [{ say: 'Done.' }];
+  const played = (failing(task) ? task.fake?.fail : task.fake?.pass) ?? [{ say: 'Done.' }];
+  const script = (Array.isArray(played[0]) ? played[turn] : played) ?? [{ say: 'Done.' }];
   const step = messages.slice(at + 1).filter((m) => m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length).length;
   const next = script[step] ?? { say: 'Done.' };
+  if (next.office) return { call: officeTool(body.tools, next.office), args: JSON.stringify(next.args ?? {}) };
   if (next.call) return { call: next.call, args: JSON.stringify(fill(next.args ?? {}, messages)) };
   if (next.broken) return { call: next.broken, args: next.raw };
   return { say: next.say ?? 'Done.' };

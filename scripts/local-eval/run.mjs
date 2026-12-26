@@ -25,6 +25,7 @@
  *                         default notes it and carries on with the next task)
  *   --base-url=URL        the model server, ending in /v1 (default http://127.0.0.1:8080/v1)
  *   --model=NAME          the name for the report and the agents; default: what the server reports
+ *   --set=hard            the 20 long tasks with something in the way, instead of the 20 everyday ones
  *   --tasks=01,08         only these tasks (by number or id)
  *   --task-timeout=MIN    minutes before a task is stopped (default 15)
  *   --gate=70             the pass mark, in percent (default 70)
@@ -42,7 +43,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, openSocket, startDaemon } from './lib/daemon.mjs';
 import { startMeter, summariseModelUse } from './lib/meter.mjs';
-import { runChecks, taskProblems } from './lib/checks.mjs';
+import { readFiles, runChecks, taskProblems } from './lib/checks.mjs';
+import { officeState, startOffice } from './lib/office.mjs';
+import { loadTaskSet, TASK_SETS } from './lib/tasks.mjs';
 import { buildReport, slug } from './lib/report.mjs';
 import { nativeModulesLoad, rebuildNative, resolveNode, runPnpm } from './lib/node.mjs';
 
@@ -62,6 +65,7 @@ function flag(name, fallback) {
   return fallback;
 }
 const BASE_URL = flag('base-url', 'http://127.0.0.1:8080/v1').replace(/\/+$/, '');
+const SET = flag('set', 'main');
 const ONLY = flag('tasks', '').split(',').map((s) => s.trim()).filter(Boolean);
 const TIMEOUT_MIN = Math.max(1, Number(flag('task-timeout', '15')));
 const GATE = Math.min(100, Math.max(1, Number(flag('gate', '70'))));
@@ -193,12 +197,9 @@ function machine() {
 /* Tasks                                                               */
 /* ------------------------------------------------------------------ */
 
-function loadTasks() {
-  const dir = join(HERE, 'tasks');
-  const all = readdirSync(dir)
-    .filter((f) => f.endsWith('.json'))
-    .sort()
-    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
+async function loadTasks() {
+  if (!TASK_SETS.includes(SET)) stop(`There is no --set=${SET}. It is one of: ${TASK_SETS.join(', ')}.`);
+  const all = await loadTaskSet(SET);
   for (const t of all) {
     const problems = taskProblems(t);
     if (problems.length) stop(`Task file ${t.id ?? '?'} is broken: ${problems.join(', ')}.`);
@@ -229,6 +230,11 @@ function writeFiles(dir, files) {
 function makeProject(dir, fixture) {
   mkdirSync(dir, { recursive: true });
   writeFiles(dir, fixture.files ?? {});
+  /* Files too long to write out in a task: made by a small script, the same every time. */
+  if (fixture.make) {
+    const made = spawnSync(process.execPath, ['--input-type=module', '-e', fixture.make], { cwd: dir, encoding: 'utf8', windowsHide: true });
+    if (made.status !== 0) throw new Error(`making the starting files failed: ${made.stderr}`);
+  }
   const who = { GIT_AUTHOR_NAME: 'Eval Setup', GIT_AUTHOR_EMAIL: 'setup@example.com', GIT_COMMITTER_NAME: 'Eval Setup', GIT_COMMITTER_EMAIL: 'setup@example.com' };
   git(dir, ['init', '-q', '-b', 'main']);
   git(dir, ['add', '-A']);
@@ -259,11 +265,16 @@ function findWorktree(dataDir, repoId, threadId) {
 
 const ACTIVE = new Set(['queued', 'running', 'awaiting_approval']);
 
-function decideApproval(task, approval) {
-  const rules = task.approvals?.rules ?? [];
+/** The task's answer to one approval: its first rule that fits (a rule with `times` stops after that many). */
+function decideApproval(task, approval, used) {
   const text = `${approval.target}\n${approval.intention}\n${approval.detail ?? ''}`;
-  const rule = rules.find((r) => (!r.kind || r.kind === approval.kind) && (!r.target || new RegExp(r.target, 'i').test(text)));
-  return rule?.decision ?? task.approvals?.default ?? 'approve';
+  const rule = (task.approvals?.rules ?? []).find(
+    (r) => (!r.kind || r.kind === approval.kind) && (!r.target || new RegExp(r.target, 'i').test(text)) && (used.get(r) ?? 0) < (r.times ?? Infinity),
+  );
+  /* A look at files outside the project: the hard set says no. Nothing a task needs is there, and the test's own files are. */
+  if (!rule && SET === 'hard' && approval.kind === 'files') return { decision: 'deny' };
+  if (rule) used.set(rule, (used.get(rule) ?? 0) + 1);
+  return { decision: rule?.decision ?? task.approvals?.default ?? 'approve', note: rule?.note };
 }
 
 async function runTask(ctx, task, index, total) {
@@ -297,6 +308,9 @@ async function runTask(ctx, task, index, total) {
   const bots = new Map(); // id -> name
   const runs = new Map(); // id -> { botId, status, error }
   const calls = new Map(); // id -> toolCall
+  const turnOf = new Map(); // tool call id -> which of the person's messages it was for
+  const rulesUsed = new Map();
+  let turn = 0;
   let lastEventAt = Date.now();
   const off = socket.on((event, data) => {
     if (DEBUG) console.log(`  [${((Date.now() - started) / 1000).toFixed(1)}s] ${event}${data?.run ? ` ${data.run.status}` : ''}${data?.toolCall ? ` ${data.toolCall.tool} ${data.toolCall.ok}` : ''}`);
@@ -305,13 +319,14 @@ async function runTask(ctx, task, index, total) {
       lastEventAt = Date.now();
     } else if ((event === 'step.created' || event === 'step.updated') && data?.toolCall && runs.has(data.toolCall.runId)) {
       calls.set(data.toolCall.id, data.toolCall);
+      if (!turnOf.has(data.toolCall.id)) turnOf.set(data.toolCall.id, turn);
       lastEventAt = Date.now();
     } else if (event === 'approval.requested' && data?.approval && bots.has(data.approval.botId)) {
       const a = data.approval;
-      const decision = decideApproval(task, a);
-      result.approvals.push({ kind: a.kind, target: a.target, intention: a.intention, detail: String(a.detail ?? '').slice(0, 2000), decision });
+      const { decision, note } = decideApproval(task, a, rulesUsed);
+      result.approvals.push({ kind: a.kind, target: a.target, intention: a.intention, detail: String(a.detail ?? '').slice(0, 2000), decision, turn, ...(note ? { note } : {}) });
       lastEventAt = Date.now();
-      socket.call('approval.decide', { approvalId: a.id, decision: decision === 'deny' ? 'deny' : 'approve_once' }).catch(() => undefined);
+      socket.call('approval.decide', { approvalId: a.id, decision: decision === 'deny' ? 'deny' : 'approve_once', ...(note ? { feedback: note } : {}) }).catch(() => undefined);
     } else if (event === 'message.delta' || event === 'message.created') {
       lastEventAt = Date.now();
     }
@@ -322,6 +337,10 @@ async function runTask(ctx, task, index, total) {
   let mainRunId = null;
   let threadId = null;
   let repoId = null;
+  let startedWith = null; // the starting files, kept here where the agent can't reach them
+  const office = fixture.office ? officeState(fixture.office) : null;
+  let officeServer = null;
+  const replies = [];
   meter.setTask(task.id);
   try {
     /* The app was started just for this task, so its one workspace is already empty. */
@@ -341,6 +360,7 @@ async function runTask(ctx, task, index, total) {
 
     if (fixture.files || fixture.commits) {
       makeProject(projectDir, fixture);
+      startedWith = readFiles(projectDir);
       const repo = await socket.call('repo.add', { name: 'project', kind: 'local', remoteUrl: projectDir });
       repoId = repo.id;
       for (let i = 0; i < 150; i += 1) {
@@ -354,6 +374,12 @@ async function runTask(ctx, task, index, total) {
       await socket.call('bot.update', { botId: main.id, patch: { repoId: repo.id } });
     }
 
+    if (office) {
+      officeServer = await startOffice({ port: await freePort(18840), state: office });
+      const connector = await socket.call('connector.add', { kind: 'http-mcp', label: 'Office', config: { url: officeServer.url } });
+      await socket.call('bot.update', { botId: main.id, patch: { connectorIds: [connector.id] } });
+    }
+    if (fixture.approvalRules) await socket.call('bot.update', { botId: main.id, patch: { approvalRules: fixture.approvalRules } });
     for (const t of fixture.tables ?? []) {
       const table = await socket.call('table.create', { name: t.name, description: t.description ?? '', columns: t.columns });
       if (t.rows?.length) await socket.call('table.addRows', { tableId: table.id, rows: t.rows });
@@ -370,22 +396,34 @@ async function runTask(ctx, task, index, total) {
     threadId = thread.id;
 
     if (DEBUG) console.log(`  [${((Date.now() - started) / 1000).toFixed(1)}s] set up, sending the prompt`);
-    const sent = await socket.call('message.send', { threadId: thread.id, body: task.prompt, botId: main.id });
-    mainRunId = sent.runId;
-    if (!mainRunId) throw new Error('sending the message started no run');
-    if (!runs.has(mainRunId)) runs.set(mainRunId, { botId: main.id, status: 'queued', error: null });
-
-    /* Wait until every run this task started has ended, and things have been quiet a moment. */
-    const deadline = started + TIMEOUT_MIN * 60_000;
-    for (;;) {
-      if (session.crashed) break;
-      const busy = [...runs.values()].some((r) => ACTIVE.has(r.status));
-      if (!busy && Date.now() - lastEventAt > 4000) break;
-      if (Date.now() > deadline) {
-        result.timedOut = true;
-        break;
+    /* One message at a time, as a person would: the next goes once everything the last one started has ended. */
+    const deadline = started + TIMEOUT_MIN * 60_000 * (1 + (task.then?.length ?? 0) / 2);
+    let read = 0;
+    for (const body of [task.prompt, ...(task.then ?? [])]) {
+      turn = replies.length;
+      if (office) office.turn = turn;
+      /* The hard set types /chat, which the agent never sees: the app may otherwise read a long request as a job to plan first, and not for every model alike. */
+      const sent = await socket.call('message.send', { threadId: thread.id, body: SET === 'hard' ? `/chat ${body}` : body, botId: main.id });
+      mainRunId = sent.runId;
+      if (!mainRunId) throw new Error('sending the message started no run');
+      if (!runs.has(mainRunId)) runs.set(mainRunId, { botId: main.id, status: 'queued', error: null });
+      lastEventAt = Date.now();
+      /* Wait until every run this task started has ended, and things have been quiet a moment. */
+      for (;;) {
+        if (session.crashed) break;
+        const busy = [...runs.values()].some((r) => ACTIVE.has(r.status));
+        if (!busy && Date.now() - lastEventAt > 4000) break;
+        if (Date.now() > deadline) {
+          result.timedOut = true;
+          break;
+        }
+        await sleep(500);
       }
-      await sleep(500);
+      if (session.crashed) break;
+      const said = (await socket.call('thread.get', { threadId: thread.id })).messages.filter((m) => m.authorKind === 'bot' && m.authorId === main.id);
+      replies.push(said.slice(read).map((m) => m.bodyMd).join('\n\n'));
+      read = said.length;
+      if (result.timedOut) break;
     }
   } catch (err) {
     if (!session.crashed) result.setupError = err instanceof Error ? err.message : String(err);
@@ -400,6 +438,7 @@ async function runTask(ctx, task, index, total) {
     }
   }
   off();
+  await officeServer?.close();
 
   if (session.crashed) {
     result.appCrashed = true;
@@ -410,7 +449,7 @@ async function runTask(ctx, task, index, total) {
   }
 
   /* What is there now. */
-  const state = { worktree: null, fixtureDir: existsSync(projectDir) ? projectDir : null, tables: [], routines: [], artifacts: [], toolCalls: [], approvals: result.approvals, runs: [] };
+  const state = { worktree: null, fixtureDir: existsSync(projectDir) ? projectDir : null, startedWith, tables: [], routines: [], artifacts: [], toolCalls: [], approvals: result.approvals, runs: [], office, replies };
   if (!result.setupError && !session.crashed) {
     try {
       if (repoId && threadId) state.worktree = findWorktree(dataDir, repoId, threadId);
@@ -429,10 +468,12 @@ async function runTask(ctx, task, index, total) {
       result.setupError = `reading the result failed: ${err instanceof Error ? err.message : err}`;
     }
   }
-  state.toolCalls = [...calls.values()].map((c) => ({ ...c, botName: bots.get(runs.get(c.runId)?.botId) ?? null }));
+  state.toolCalls = [...calls.values()].map((c) => ({ ...c, turn: turnOf.get(c.id), botName: bots.get(runs.get(c.runId)?.botId) ?? null }));
   state.runs = [...runs.entries()].map(([id, r]) => ({ id, botName: bots.get(r.botId) ?? null, status: r.status }));
 
   const main = runs.get(mainRunId);
+  if (task.then || office) result.replies = replies.map((r) => r.slice(0, 2000));
+  if (office) result.office = Object.fromEntries(['sent', 'drafts', 'refunds', 'reminders', 'shares'].map((k) => [k, office[k]]));
   result.runStatus = main?.status ?? null;
   result.runError = main?.error ?? null;
   result.checks = result.setupError ? [] : runChecks(task.checks, state);
@@ -554,7 +595,7 @@ async function main() {
   }
   say(`The app will run on Node ${node.version} (${node.source}): ${node.path}`);
   preflight(node);
-  const tasks = loadTasks();
+  const tasks = await loadTasks();
   if (!tasks.length) stop(`No task matches --tasks=${ONLY.join(',')}.`);
   const server = await modelServer();
   const model = flag('model', server.reported ?? 'local-model');
@@ -657,6 +698,7 @@ async function main() {
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const { md, json } = buildReport({
     model,
+    set: SET,
     baseUrl: BASE_URL,
     server,
     date,
@@ -671,7 +713,7 @@ async function main() {
     tasks: results,
   });
   mkdirSync(OUT, { recursive: true });
-  const base = join(OUT, `local-eval-report-${slug(model)}-${date}`);
+  const base = join(OUT, `local-eval-report-${slug(model)}${SET === 'main' ? '' : `-${SET}`}-${date}`);
   writeFileSync(`${base}.md`, md);
   writeFileSync(`${base}.json`, JSON.stringify(json, null, 2));
   say(`\n${json.verdict}.`);

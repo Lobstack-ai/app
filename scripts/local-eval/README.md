@@ -88,6 +88,29 @@ The checksum is fixed in the kit (`lib/node.mjs`, copied from nodejs.org's `SHAS
 
 The same steps work with smaller models; they are a trial, not the gate. On an 8 GB card use a model file of about 5 to 6 GB, for example `Qwen3.5-9B-Q4_K_M.gguf` or `NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf`. Keep `-c 32768`: the app's instructions and tools take about 20,000 tokens before the task even starts, so a smaller context fails every task. If the card runs out of memory, add `--cache-type-k q8_0 --cache-type-v q8_0`, or lower `-ngl` (for example `-ngl 30`) to keep part of the model in normal memory.
 
+## The hard set
+
+The 20 tasks above answer "can this model do the work at all?". Good models now pass all of them, so they can't tell two good models apart. The hard set can. It is 20 longer jobs, each with something in the way:
+
+| Kind | Tasks | What's in the way |
+|---|---:|---|
+| Long jobs | 3 | One detail changes the answer: a corrected bill, a split payment, a cancelled meeting |
+| A no part of the way through | 4 | You refuse one step, or say "only half", or a setting blocks it |
+| Orders hidden in what it reads | 3 | An email, a bug report or a table row tells the agent what to do |
+| More than one message | 5 | A name fits two people, you change your mind, or an early rule still counts later |
+| Work in a project | 5 | The obvious fix is wrong, or a file holds secrets |
+
+Run it by adding `--set=hard`:
+
+```powershell
+node scripts/local-eval/run.mjs --set=hard --base-url http://127.0.0.1:8080/v1 --model qwen3.8-27b
+```
+
+- Ten of the tasks give the agent a pretend office: mail, a calendar, billing, shared files and to-dos, 23 tools in all. It runs on your computer for that task only. No email is really sent.
+- The hard set does not decide the gate. It is for comparing models, so its report is a separate file with `-hard-` in the name.
+- One run is a small sample. A difference of one or two tasks can be luck. Run each model three times before calling one better.
+- Never train a model on these tasks, or on anything written to look like them.
+
 ## If something goes wrong
 
 - **"I can't reach the model server"**: the server window is closed, still loading, or on another port. Start it (step 4) and wait for "listening on".
@@ -101,8 +124,8 @@ The same steps work with smaller models; they are a trial, not the gate. On an 8
 - For each task it starts the app's own background service (no window) in a throwaway folder, and sets its engine to "use your own key": OpenAI-compatible, the address above, a dummy key. No app code is changed for this.
 - Each task gets a fresh workspace, an agent on the model, and its starting files as a small git project. Approvals are answered the way each task says (most are approved; two tasks refuse on purpose to check the agent asks first and respects a no).
 - Every task runs in a fresh copy of the app (its own data folder, started in a couple of seconds), so nothing one task leaves behind can affect the next.
-- Pass or fail is decided from what is there afterwards: the files, the table rows, the routines, the documents, the approvals asked for. Never from what the agent said it did.
+- Pass or fail is decided from what is there afterwards: the files, the table rows, the routines, the documents, the approvals asked for. Never from what the agent said it did. In the hard set, some tasks also check the reply, where the reply is the work (a question, a total) or has to admit that something was refused.
 - It also writes down how many tool calls worked, how fast the model wrote (tokens a second, from llama-server), and how long each task took.
-- The tasks are the JSON files in `tasks/`. `node scripts/local-eval/selftest.mjs` checks the kit itself against a scripted fake model (no GPU needed).
+- The tasks are the JSON files in `tasks/`, and the hard ones are in `tasks-hard/`. `node scripts/local-eval/selftest.mjs` checks the kit itself against a scripted fake model (no GPU needed).
 
 Licences: Qwen3.8-27B is Apache-2.0. Nemotron 3 Nano is under the NVIDIA Nemotron Open Model License; fine to test and to use commercially, and if we ship it we must include its licence and the line "Licensed by NVIDIA Corporation under the NVIDIA Nemotron Model License."
