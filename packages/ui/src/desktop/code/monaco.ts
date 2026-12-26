@@ -4,6 +4,8 @@
  * lazily (`import('./monaco.js')`), so the megabytes are paid for the first
  * time Lobstack Code opens a file and never by the rest of the app.
  */
+import { p } from '../p.js';
+import { teachAstac } from './astac.js';
 import { css, html, json, monaco, typescript } from './monacoParts.js';
 import editorWorker from 'monaco-worker/editor';
 import cssWorker from 'monaco-worker/css';
@@ -55,6 +57,7 @@ for (const js of [typescript.typescriptDefaults, typescript.javascriptDefaults])
 json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true, trailingCommas: 'ignore', enableSchemaRequest: false });
 void css;
 void html;
+teachAstac(monaco);
 
 /* ---------------------------- the app's own colors ---------------------------- */
 
@@ -70,34 +73,50 @@ function hex(css: string, fallback: string): string {
   return `#${[r, g, b, a].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
 }
 
+const lightness = (c: string): number => [1, 3, 5].reduce((n, i) => n + Number.parseInt(c.slice(i, i + 2), 16), 0) / 765;
+
+/** What color the design gives one of its own classes, here and in this theme. */
+function drawn(from: HTMLElement, name: string): string {
+  const probe = document.createElement('span');
+  probe.className = p(name);
+  from.append(probe);
+  const color = hex(getComputedStyle(probe).color, '#808080').slice(0, 7);
+  probe.remove();
+  return color;
+}
+
 /** The editor in the design's colors, light or dark, read from where the window is. */
 export function paint(from: HTMLElement): void {
   const at = getComputedStyle(from);
   const v = (name: string, fallback = '#808080'): string => hex(at.getPropertyValue(name).trim(), fallback);
-  const dark = at.colorScheme.includes('dark');
+  // A look of its own (Paper, Midnight) can be the other way round from the system's.
+  const dark = lightness(hex(at.getPropertyValue('--win2').trim(), at.colorScheme.includes('dark') ? '#1c1c1f' : '#ffffff')) < 0.5;
   const solid = (name: string, fallback?: string): string => v(name, fallback).slice(0, 7);
-  const rule = (token: string, name: string, more: object = {}): object => ({ token, foreground: solid(name).slice(1), ...more });
-  const win = solid('--win', dark ? '#1c1c1f' : '#ffffff');
+  const ink = (token: string, name: string, more: object = {}): object => ({ token, foreground: drawn(from, name).slice(1), ...more });
+  const win = solid('--win2', dark ? '#1c1c1f' : '#ffffff');
   monaco.editor.defineTheme('lobstack', {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
     rules: [
-      rule('comment', '--syn-comment', { fontStyle: 'italic' }),
-      rule('keyword', '--syn-keyword'),
-      rule('string', '--syn-string'),
-      rule('string.key.json', '--syn-attr'),
-      rule('string.value.json', '--syn-string'),
-      rule('number', '--syn-number'),
-      rule('regexp', '--syn-regexp'),
-      rule('type', '--syn-type'),
-      rule('type.identifier', '--syn-type'),
-      rule('tag', '--syn-keyword'),
-      rule('attribute.name', '--syn-attr'),
-      rule('attribute.value', '--syn-string'),
-      rule('variable', '--syn-variable'),
-      rule('delimiter', '--syn-punct'),
-      rule('annotation', '--syn-meta'),
-      rule('metatag', '--syn-meta'),
+      ink('comment', 'lc'),
+      ink('keyword', 'lk'),
+      ink('string', 'ls'),
+      ink('string.key.json', 'lt'),
+      ink('string.value.json', 'ls'),
+      ink('number', 'ln2'),
+      ink('money', 'lm'),
+      ink('inside', 'li'),
+      ink('permanent', 'lbang'),
+      ink('regexp', 'ls'),
+      ink('type', 'lt'),
+      ink('type.identifier', 'lt'),
+      ink('tag', 'lk'),
+      ink('attribute.name', 'lt'),
+      ink('attribute.value', 'ls'),
+      ink('key', 'lt'),
+      ink('annotation', 'lt'),
+      ink('metatag', 'lk'),
+      ink('strong', 'lt', { fontStyle: 'bold' }),
     ] as monaco.editor.ITokenThemeRule[],
     colors: {
       'editor.background': win,
@@ -124,7 +143,7 @@ export function paint(from: HTMLElement): void {
       'editor.findMatchBackground': `${solid('--amber', '#e0b060')}66`,
       'editor.findMatchHighlightBackground': `${solid('--amber', '#e0b060')}38`,
       'widget.shadow': '#00000000',
-      'textLink.foreground': solid('--syn-string'),
+      'textLink.foreground': solid('--blue', '#8fa8f0'),
       'editorHoverWidget.background': solid('--win2', win),
       'editorHoverWidget.border': v('--line2'),
       'input.background': solid('--win', win),

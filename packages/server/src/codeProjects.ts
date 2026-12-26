@@ -94,7 +94,7 @@ async function add(deps: ChangesDeps, path: string, name = basename(path)): Prom
   return deps.repos.clone(repo.id);
 }
 
-export async function projectsIn(deps: ChangesDeps): Promise<{ folder: string; projects: CodeProject[] }> {
+export async function projectsIn(deps: ChangesDeps): Promise<{ folder: string; at: string; projects: CodeProject[] }> {
   const projects = await Promise.all(
     deps.store.repos.list().map(async (r): Promise<CodeProject> => {
       const root = r.kind === 'local' ? r.remoteUrl : deps.repos.gitDirFor(r.id);
@@ -113,7 +113,7 @@ export async function projectsIn(deps: ChangesDeps): Promise<{ folder: string; p
       };
     }),
   );
-  return { folder: short(codeFolder()), projects };
+  return { folder: short(codeFolder()), at: existsSync(codeFolder()) ? codeFolder() : homedir(), projects };
 }
 
 export async function openFolder(deps: ChangesDeps, p: { path: string }): Promise<Repo> {

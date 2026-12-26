@@ -268,13 +268,13 @@ export function Pop({ at, rows, onClose, id = 'tbmenu' }: { at: { x: number; y: 
 }
 
 /** The design's dropdown. */
-export function Pick<T extends string>({ label, value, options, onPick, disabled = false }: { label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; disabled?: boolean }): JSX.Element {
+export function Pick<T extends string>({ label, value, options, onPick, disabled = false, kind = 'chipsel' }: { /** The design's class for it, where it isn't a chip. */ kind?: string; label: string; value: T; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; disabled?: boolean }): JSX.Element {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
       <button
         type="button"
-        className={p('dd chipsel', at && 'open')}
+        className={p('dd', kind, at && 'open')}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={at !== null}

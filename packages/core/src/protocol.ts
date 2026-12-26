@@ -2305,7 +2305,7 @@ export interface MethodResults {
   /** `only`: how many commits are on it and nowhere else. Not `done` when that needs a yes first. */
   'code.branch': { done: boolean; sha: string; only: number };
   'code.track': CodeStatus;
-  'code.projects': { folder: string; projects: CodeProject[] };
+  'code.projects': { folder: string; /** Where that is, or the home folder until something is in it. */ at: string; projects: CodeProject[] };
   'code.openFolder': Repo;
   'code.newProject': { repo: Repo; open: string };
   'code.clone': Repo;
