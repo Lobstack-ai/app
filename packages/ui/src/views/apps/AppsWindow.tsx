@@ -58,7 +58,7 @@ import './apps.css';
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /*
- * UX 10, a real place: Apps & Skills is a page (view `apps`) with its own
+ * UX 10, a real place: Store is a page (view `apps`) with its own
  * breadcrumb and its rail row lit, not a pop-over left over whatever page was
  * underneath ("Library" in the trail while Apps was on screen). The window
  * stays for one thing: adding an app from where you are -- a conversation's
@@ -89,7 +89,7 @@ function useAppsLists(open: boolean): SkillLibraryEntry[] | null {
   return library;
 }
 
-/** The Apps & Skills page (view `apps`). */
+/** The Store page (view `apps`). */
 export function AppsPage(): JSX.Element {
   const state = useAppState();
   const library = useAppsLists(true);
@@ -233,7 +233,7 @@ export function AppsWindow({
         onAnimationEnd={onAnimationEnd}
       >
         {inner}
-        <button type="button" className="sx__close ax__close" aria-label="Close Apps &amp; Skills" onClick={close}>
+        <button type="button" className="sx__close ax__close" aria-label="Close Store" onClick={close}>
           <Cross size={14} />
         </button>
         {open.sheet ? <Sheet sheet={open.sheet} skills={skills} onSkillAdded={setJustAdded} /> : null}
@@ -312,7 +312,7 @@ function Browse({
   return (
     <>
       <header className="ax-top">
-        <Title>Apps &amp; Skills</Title>
+        <Title>Store</Title>
         <ConnectedButton connectors={state.connectors} onOpen={() => store.setAppsPage({ kind: 'connected' })} />
       </header>
       {asPage ? (
@@ -911,7 +911,7 @@ function PageHead({ title, sub, lead, action }: { title: string; sub?: ReactNode
   const actions = useActions();
   return (
     <header className="ax-page__head">
-      <button type="button" className="ax-back" aria-label="Back to Apps &amp; Skills" onClick={() => actions.store.setAppsPage(null)}>
+      <button type="button" className="ax-back" aria-label="Back to the Store" onClick={() => actions.store.setAppsPage(null)}>
         <ChevronLeft size={14} />
       </button>
       {lead}

@@ -38,7 +38,7 @@ async function render(node: ReactNode, simple: boolean): Promise<string> {
 describe('Spend: one page where Runs, Spend, Performance and Budgets were four (2026-12 sweep)', () => {
   it('leads with the total, then each agent against its cap, then the runs; the detail tables only in Advanced', async () => {
     const simple = await render(<Spend />, true);
-    expect(simple).toContain('>Spend<');
+    expect(simple).toContain('>Work<');
     expect(simple).toContain('>Each agent<');
     expect(simple).toContain('>Runs<');
     // Each agent: one row, spend against its cap -- By agent and Budgets were the same agents twice.
@@ -71,11 +71,11 @@ describe('Spend: one page where Runs, Spend, Performance and Budgets were four (
     expect(store.getSnapshot().view).toEqual({ kind: 'spend' });
   });
 
-  it('calls a run’s trail Spend › Receipt, and the way back is one click', async () => {
+  it('calls a run’s trail Work › Receipt, and the way back is one click', async () => {
     const { store } = await booted(true);
     store.set({ view: { kind: 'run', runId: 'run_x' } });
     const crumbs = crumbsFor(store.getSnapshot());
-    expect(crumbs.map((c) => c.label).slice(1)).toEqual(['Spend', 'Receipt']);
+    expect(crumbs.map((c) => c.label).slice(1)).toEqual(['Work', 'Receipt']);
     expect(crumbs[1]!.to).toEqual({ view: { kind: 'spend' } });
   });
 

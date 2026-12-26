@@ -43,13 +43,13 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   approvals: 'Approvals',
   routines: 'Automations',
   triggers: 'Automations',
-  apps: 'Apps & Skills',
+  apps: 'Store',
   connectors: 'Connectors',
   skills: 'Skills',
-  spend: 'Spend',
-  performance: 'Spend',
-  jobs: 'Spend',
-  runs: 'Spend',
+  spend: 'Work',
+  performance: 'Work',
+  jobs: 'Work',
+  runs: 'Work',
   run: 'Receipt',
   tables: 'Library',
   agents: 'Agents',
@@ -121,7 +121,7 @@ export function crumbsFor(state: AppState): Crumb[] {
     return [ws, { id: 'spend', label: VIEW_LABEL.spend, to: { view: { kind: 'spend' } }, keepOnPhone: true }, { id: 'run', label: VIEW_LABEL.run }];
   }
 
-  /* Apps & Skills is a page (UX 10); Simple mode calls it Apps, as its rail row does. */
+  /* Store is a page (UX 10); Simple mode calls it Apps, as its rail row does. */
   if (view.kind === 'apps') return [ws, { id: 'apps', label: state.simple ? 'Apps' : VIEW_LABEL.apps }];
 
   /* Simple mode's New channel is only the team cards (NewChannel.tsx), and its heading says so. */

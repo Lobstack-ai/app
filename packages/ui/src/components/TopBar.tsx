@@ -64,6 +64,12 @@ export function TopBarActions({ children }: { children: ReactNode }): JSX.Elemen
   return slot.el ? createPortal(children, slot.el) : null;
 }
 
+/** The slot on its own: a LobstackOS window without the trail puts its page's buttons in its title bar. */
+export function TopBarSlot({ className }: { className?: string }): JSX.Element {
+  const { setEl } = useContext(SlotSetter);
+  return <div className={className} ref={setEl} />;
+}
+
 /** Holds the slot for the bar and for every view under it. */
 export function TopBarProvider({ children }: { children: ReactNode }): JSX.Element {
   const [el, setEl] = useState<HTMLElement | null>(null);

@@ -58,14 +58,14 @@ function sections(html: string): Array<{ title: string; rows: string[] }> {
 
 /* ------------------------------------------------------------------ */
 
-describe('Apps & Skills is a page (UX 10), and old links land on it', () => {
+describe('Store is a page (UX 10), and old links land on it', () => {
   it('Connectors and Skills (either tab) go to the Apps page, with its own breadcrumb', async () => {
     const { store } = await booted();
     store.setView({ kind: 'library' });
     store.setView({ kind: 'connectors' });
     expect(store.getSnapshot().view).toEqual({ kind: 'apps' });
     expect(store.getSnapshot().apps).toEqual({ filter: 'all' });
-    expect(crumbsFor(store.getSnapshot()).map((c) => c.label).at(-1)).toBe('Apps & Skills');
+    expect(crumbsFor(store.getSnapshot()).map((c) => c.label).at(-1)).toBe('Store');
     store.setView({ kind: 'skills', tab: 'library' });
     expect(store.getSnapshot().apps).toEqual({ filter: 'skills' });
     store.setView({ kind: 'skills', tab: 'installed' });
@@ -105,7 +105,7 @@ describe('Apps & Skills is a page (UX 10), and old links land on it', () => {
     expect(appsOpenFor({ kind: 'connector_add', connectorKind: 'x' })).toEqual({ filter: 'all', sheet: { kind: 'add', connectorKind: 'x' } });
   });
 
-  it('the menu’s Apps & Skills, and the old Tools room id, open it', async () => {
+  it('the menu’s Store, and the old Tools room id, open it', async () => {
     const { store, actions } = await booted();
     await runMenuCommand('go.apps', { actions });
     expect(store.getSnapshot().apps).toEqual({ filter: 'all' });
@@ -304,11 +304,11 @@ describe('the window', () => {
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-labelledby="ax-title"');
-    expect(html).toContain('id="ax-title">Apps &amp; Skills</h2>');
+    expect(html).toContain('id="ax-title">Store</h2>');
     expect(text(html)).toContain(`${b.store.getSnapshot().connectors.length} connected`);
     expect(html).toContain('placeholder="Search across apps and skills"');
     expect(text(html)).not.toContain('Agent templates');
-    expect(html).toContain('aria-label="Close Apps &amp; Skills"');
+    expect(html).toContain('aria-label="Close Store"');
   });
 
   it('rows are a logo, a name and one pill: Add, Added, or Soon', async () => {
@@ -341,7 +341,7 @@ describe('the window', () => {
   it('lists what is connected, with its state and who has it', async () => {
     const b = await booted();
     const html = render(b, { filter: 'all', page: { kind: 'connected' } });
-    expect(html).toContain('Back to Apps &amp; Skills');
+    expect(html).toContain('Back to the Store');
     for (const c of b.store.getSnapshot().connectors) expect(html).toContain(c.label.replace(/&/g, '&amp;'));
     expect(text(html)).toMatch(/Used by|No agent has it yet/);
     b.store.set({ connectors: [] });
@@ -447,7 +447,7 @@ describe('the Apps page (UX 10)', () => {
         <AppsPage />
       </RuntimeProvider>,
     );
-    expect(html).toContain('<h1 class="ax-top__title" id="ax-title">Apps &amp; Skills</h1>');
+    expect(html).toContain('<h1 class="ax-top__title" id="ax-title">Store</h1>');
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toContain('Close Apps');
     expect(html).toContain('When a task needs an app, the agent asks in its conversation');

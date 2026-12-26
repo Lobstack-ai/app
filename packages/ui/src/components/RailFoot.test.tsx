@@ -31,9 +31,9 @@ function render(): string {
 const pos = (html: string, label: string): number => html.indexOf(`aria-label="${label}"`);
 
 describe('the rail', () => {
-  it('reads Home, Approvals, Agents, Teams, Library, Automations, Spend, Apps & Skills, in that order', () => {
+  it('reads Home, Approvals, Agents, Teams, Library, Automations, Work, Store, in that order', () => {
     const rail = render().split('class="navpanel')[0]!;
-    const order = ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Spend', 'Apps &amp; Skills'];
+    const order = ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Work', 'Store'];
     for (let i = 1; i < order.length; i += 1) {
       expect(pos(rail, order[i]!), order[i]).toBeGreaterThan(pos(rail, order[i - 1]!));
     }

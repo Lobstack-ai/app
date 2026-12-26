@@ -401,7 +401,7 @@ describe('the rail', () => {
 
   it('names every place for a screen reader and lights the one the panel shows', () => {
     const html = render([], [bot()], true, {}, 'library');
-    for (const name of ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Spend', 'Apps &amp; Skills', 'Settings']) {
+    for (const name of ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Work', 'Store', 'Settings']) {
       expect(html, name).toContain(`aria-label="${name}"`);
     }
     expect(html).toMatch(/class="rail-item is-active"[^>]*aria-label="Library"/);

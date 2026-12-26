@@ -71,7 +71,7 @@ export function PhoneTab(): JSX.Element {
 }
 
 /**
- * Telegram approvals are set up in Apps & Skills, beside the Telegram app
+ * Telegram approvals are set up in the Store, beside the Telegram app
  * (app sweep, 2026-12-13); Settings only says whether a chat answers and
  * where to change it. The setup itself is `TelegramApprovals` below.
  */
@@ -95,7 +95,7 @@ function TelegramRow({ telegram }: { telegram: TelegramApprovalsView }): JSX.Ele
             actions.setDrawer({ kind: 'connector_add', connectorKind: 'telegram' });
           }}
         >
-          Set up in Apps &amp; Skills
+          Set up in the Store
         </Pill>
       }
     />

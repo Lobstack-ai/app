@@ -130,12 +130,12 @@ describe('Settings › Phone approvals', () => {
   });
 });
 
-describe('Settings › Devices › Telegram: one row that points at Apps & Skills', () => {
+describe('Settings › Devices › Telegram: one row that points at the Store', () => {
   const tg = { bot: null, chat: null, pairing: null, problem: null };
 
-  it('says whether a chat answers, never asks for a token, and links to Apps & Skills', () => {
+  it('says whether a chat answers, never asks for a token, and links to the Store', () => {
     const html = render(<PhoneTab />, { ...base, telegram: tg });
-    expect(html).toContain('Set up in Apps &amp; Skills');
+    expect(html).toContain('Set up in the Store');
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain('BotFather');
     const paired = render(<PhoneTab />, { ...base, telegram: { ...tg, bot: '@lob_bot', chat: { name: 'Ops', person: '@dan', pairedAt: '2026-10-13T09:00:00.000Z' } } });
@@ -147,7 +147,7 @@ describe('Settings › Devices › Telegram: one row that points at Apps & Skill
   });
 });
 
-describe('Telegram approvals setup (shown in Apps & Skills)', () => {
+describe('Telegram approvals setup (shown in the Store)', () => {
   const tg = { bot: null, chat: null, pairing: null, problem: null };
 
   it('asks for a bot token, even before Log In with Lobstack', () => {

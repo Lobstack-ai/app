@@ -124,14 +124,14 @@ export function paletteGroups(
       ...view('routines', 'Automations', 'Work on a schedule, or when something happens', <Bolt />, () => actions.setView({ kind: 'routines' })),
       keywords: ['schedules', 'events', 'triggers', 'routines'],
     },
-    view('connectors', 'Apps & Skills', 'The apps your agents can reach, and what they have been taught', <Plug />, () => actions.setView({ kind: 'connectors' })),
+    view('connectors', 'Store', 'The apps your agents can reach, and what they have been taught', <Plug />, () => actions.setView({ kind: 'connectors' })),
     {
       ...view('tables', 'Tables', 'In Library: lists your agents read and keep up to date', <Grid />, () => actions.setView({ kind: 'tables' })),
       keywords: ['spreadsheet', 'rows'],
     },
     /* Runs, Performance and Budgets are one Spend page now, and usage and the plan moved in from Settings; their names still find it. */
     {
-      ...view('spend', 'Spend', 'What your agents did and what it cost', <Coins />, () => actions.setView({ kind: 'spend' })),
+      ...view('spend', 'Work', 'What your agents did and what it cost', <Coins />, () => actions.setView({ kind: 'spend' })),
       keywords: ['runs', 'performance', 'budgets', 'cost', 'what got done', 'usage', 'plan', 'credit', 'top up', 'billing'],
     },
     { ...view('settings', 'Settings', 'Account, permissions, memory, runtime and the vault', <Gear />, () => actions.setView({ kind: 'settings' })), keywords: ['preferences', 'options'] },

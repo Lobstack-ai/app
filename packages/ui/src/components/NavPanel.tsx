@@ -21,6 +21,7 @@ import {
   Gauge,
   Grid,
   Hash,
+  Home,
   Inbox,
   Plug,
   Plus,
@@ -37,6 +38,8 @@ import { lobForPresence } from '../lib/liveRuns.js';
 import { unread, useUnread } from '../lib/unread.js';
 import { ContextMenu, Confirm } from './Menu.js';
 import { DaemonWhy } from './DaemonWhy.js';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
+import { useDelegatedWaiting } from '../lib/delegatedWaiting.js';
 import { Tooltip } from './Tooltip.js';
 import { TipWithKey } from './Kbd.js';
 import { railState, useRail, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN, type NavDest } from '../lib/railState.js';
@@ -92,8 +95,8 @@ export const DEST_LABEL: Record<NavDest, string> = {
   teams: 'Teams',
   library: 'Library',
   automations: 'Automations',
-  spend: 'Spend',
-  apps: 'Apps & Skills',
+  spend: 'Work',
+  apps: 'Store',
 };
 
 function statusLine(state: AppState): { text: string; tone: string } | null {
@@ -377,7 +380,30 @@ function HomeBody({ rove, go }: BodyProps): JSX.Element {
   );
 }
 
-function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
+/** Home and Approvals, for the one-list sidebar. */
+function PlacesBody({ rove, go }: BodyProps): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const pending = totalPending(state) + useDelegatedWaiting().length;
+  return (
+    <Section title="Places" bare>
+      <Row active={state.view.kind === 'home'} rove={rove('place:home')} onClick={go(() => actions.setView({ kind: 'home' }))} glyph={<Home />}>
+        <span className="np-row__name">Home</span>
+      </Row>
+      <Row
+        active={state.view.kind === 'approvals'}
+        rove={rove('place:approvals')}
+        onClick={go(() => actions.setView({ kind: 'approvals' }))}
+        glyph={<Inbox />}
+        trail={pending > 0 ? <Count n={pending} title={`${pending} waiting on you`} /> : null}
+      >
+        <span className="np-row__name">Approvals</span>
+      </Row>
+    </Section>
+  );
+}
+
+function AgentsBody({ rove, go, openMenu, titled = false }: BodyProps & { titled?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [query, setQuery] = useState('');
@@ -393,8 +419,8 @@ function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
   const active = inTeam || state.view.kind !== 'thread' ? null : activeBotId(state);
   return (
     <>
-      {/* A box to type in only once the list is long enough to need one. */}
-      {bots.length > 5 ? (
+      {/* A box to type in only once the list is long enough to need one. LobstackOS has one search box, in the dock. */}
+      {bots.length > 5 && !titled ? (
         <label className="np-search">
           <Search size={13} />
           <input
@@ -413,7 +439,7 @@ function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
           />
         </label>
       ) : null}
-      <Section title="Agents" bare>
+      <Section title="Agents" bare={!titled}>
         {bots.length === 0 ? (
           <button type="button" className="np-row np-row--quiet np-row--empty" {...rove('empty:agents')} onClick={go(() => actions.setView({ kind: 'first_bot' }))}>
             <span className="np-row__glyph">
@@ -445,12 +471,12 @@ function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
   );
 }
 
-function TeamsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
+function TeamsBody({ rove, go, openMenu, titled = false }: BodyProps & { titled?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const channels = realChannels(state);
   return (
-    <Section title="Teams" bare>
+    <Section title="Teams" bare={!titled}>
       {channels.length === 0 ? (
         <button type="button" className="np-row np-row--quiet np-row--empty" {...rove('empty:teams')} onClick={go(() => actions.setView({ kind: 'new_channel' }))}>
           <span className="np-row__glyph">
@@ -507,9 +533,17 @@ function activeKeyFor(dest: NavDest, state: AppState): string | null {
 export function NavPanel({
   dest,
   peek = false,
+  whole = false,
   onNavigate,
 }: {
   dest: NavDest;
+  /**
+   * LobstackOS: the Lobstack window's one sidebar. Home and Approvals, then
+   * every agent, every team and the recent conversations, instead of a rail
+   * of places with a panel for each. Library, Work, the Store and Settings
+   * have windows of their own, so they are not here.
+   */
+  whole?: boolean;
   /** Shown over the page while the sidebar is collapsed. */
   peek?: boolean;
   /** After anything that changes the page: closes the phone's slide-over and a peek. */
@@ -644,17 +678,17 @@ export function NavPanel({
   return (
     <nav
       ref={ref}
-      className={`navpanel${peek ? ' is-peek' : ''}`}
-      aria-label={DEST_LABEL[dest]}
+      className={`navpanel${peek ? ' is-peek' : ''}${whole ? ' navpanel--whole' : ''}`}
+      aria-label={whole ? 'Lobstack' : DEST_LABEL[dest]}
       style={{ ['--navpanel-w' as string]: `${rail.width}px` }}
       onKeyDown={onKeyDown}
       onFocus={onFocus}
     >
       <header className="navpanel__head">
-        <h2 className="navpanel__title">{DEST_LABEL[dest]}</h2>
+        {whole ? <WorkspaceSwitcher /> : <h2 className="navpanel__title">{DEST_LABEL[dest]}</h2>}
         {/* Also the spacer that pushes the buttons to the end. */}
-        <span className="navpanel__count">{titleCount || null}</span>
-        {add ? (
+        <span className="navpanel__count">{whole ? null : titleCount || null}</span>
+        {add && !whole ? (
           <Tooltip tip={add.label} side="bottom">
             <button type="button" className="navpanel__btn" aria-label={add.label} onClick={go(add.run)}>
               <Plus size={14} />
@@ -689,9 +723,17 @@ export function NavPanel({
       {state.status === 'failed' ? <DaemonWhy compact /> : null}
 
       <div className="navpanel__scroll nav-scroll" ref={scroller}>
-        {dest === 'home' ? <HomeBody {...body} /> : null}
-        {dest === 'agents' ? <AgentsBody {...body} /> : null}
-        {dest === 'teams' ? <TeamsBody {...body} /> : null}
+        {whole ? (
+          <>
+            <PlacesBody {...body} />
+            <AgentsBody {...body} titled />
+            <TeamsBody {...body} titled />
+            <HomeBody {...body} />
+          </>
+        ) : null}
+        {!whole && dest === 'home' ? <HomeBody {...body} /> : null}
+        {!whole && dest === 'agents' ? <AgentsBody {...body} /> : null}
+        {!whole && dest === 'teams' ? <TeamsBody {...body} /> : null}
       </div>
 
       {phone || peek ? null : (
