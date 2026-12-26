@@ -83,6 +83,8 @@ export interface WsServerOptions {
 
 /** Where `verifyClient` leaves who a connection is, for the `connection` handler. */
 const CALLER = Symbol('harness.caller');
+/** The owner's terminal, mail, calendars and lock screen. */
+const OWNERS_EVENT = /^(terminal|mail|calendar|lock)\./;
 type IdentifiedRequest = IncomingMessage & { [CALLER]?: Caller };
 
 /**
@@ -315,13 +317,18 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
   const windows = new WeakSet<WebSocket>();
   const behindLock = (socket: WebSocket): boolean => opts.deps.lock?.locked === true && windows.has(socket);
 
-  // Every event from the ACTIVE workspace goes to every connected client.
-  // There is one user, so per-socket filtering is still a Phase 3 problem --
-  // but per-WORKSPACE filtering is not optional, and it happens upstream of
-  // here: `opts.bus` is subscribed to one workspace at a time.
+  // Every event from the ACTIVE workspace goes to every connected client,
+  // except what is the owner's own: the methods behind these are owner only,
+  // so somebody with a named token must not be told what they say either.
+  // Per-WORKSPACE filtering happens upstream of here: `opts.bus` is subscribed
+  // to one workspace at a time.
   const unsubscribe = opts.bus.onAny((event, data) => {
     const frame: ServerFrame = { t: 'evt', event: event as EventName, data } as ServerFrame;
-    for (const socket of sockets) if (event === 'lock.changed' || !behindLock(socket)) send(socket, frame);
+    const own = OWNERS_EVENT.test(event);
+    for (const socket of sockets) {
+      if (own && callers.get(socket)?.kind !== 'owner') continue;
+      if (event === 'lock.changed' || !behindLock(socket)) send(socket, frame);
+    }
   });
 
   wss.on('connection', (socket, req: IdentifiedRequest) => {

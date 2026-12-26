@@ -109,6 +109,8 @@ afterEach(async () => {
 interface Client {
   call<T = unknown>(method: string, params?: unknown): Promise<T>;
   closed: Promise<number>;
+  /** The names of the events it was sent. */
+  heard: string[];
   close(): void;
 }
 
@@ -127,10 +129,12 @@ function connect(port: number, token: string | null, headers: Record<string, str
       headers,
     });
     const waiting = new Map<string, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
+    const heard: string[] = [];
     let n = 0;
     const closed = new Promise<number>((done) => ws.on('close', (code) => done(code)));
     ws.on('message', (raw) => {
-      const frame = JSON.parse(String(raw)) as { t: string; id?: string; ok?: boolean; result?: unknown; error?: { code: string; message: string } };
+      const frame = JSON.parse(String(raw)) as { t: string; id?: string; ok?: boolean; result?: unknown; event?: string; error?: { code: string; message: string } };
+      if (frame.event) heard.push(frame.event);
       if (frame.t !== 'res' || !frame.id) return;
       const w8 = waiting.get(frame.id);
       if (!w8) return;
@@ -147,6 +151,7 @@ function connect(port: number, token: string | null, headers: Record<string, str
             ws.send(JSON.stringify({ t: 'req', id, method, params }));
           }),
         closed,
+        heard,
         close: () => ws.close(),
       }),
     );
@@ -518,6 +523,24 @@ describe('wrong tokens are slowed down', () => {
     expect((await handshake(port, '/?token=wrong-3')).status).toBe(401);
     expect((await handshake(port, '/?token=wrong-4')).status).toBe(401);
     expect((await handshake(port, `/?token=${OWNER_TOKEN}`)).status).toBe('open');
+  });
+});
+
+describe('what the owner’s own things say', () => {
+  it('reaches the owner and nobody with a named token', async () => {
+    const { token } = w.people.add('Ana', 'admin');
+    const ana = await connect(w.port, token);
+    const owner = await connect(w.port, OWNER_TOKEN);
+    w.deps.bus.emit('terminal.data', { terminalId: 't1', data: 'cat .env' });
+    w.deps.bus.emit('mail.changed', { accountId: 'a1' });
+    w.deps.bus.emit('calendar.changed', {});
+    // Sent in order, so an answer after them means they were or were not sent.
+    await Promise.all([ana.call('system.bootstrap'), owner.call('system.bootstrap')]);
+    const own = (c: Client): string[] => c.heard.filter((e) => /^(terminal|mail|calendar)\./.test(e));
+    expect(own(owner)).toEqual(['terminal.data', 'mail.changed', 'calendar.changed']);
+    expect(own(ana)).toEqual([]);
+    ana.close();
+    owner.close();
   });
 });
 
