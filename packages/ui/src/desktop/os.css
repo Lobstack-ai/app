@@ -699,11 +699,11 @@ button.p-prv-row {
 .lobos .p-win .p-side > .p-wcrow:first-child {
   position: sticky;
   top: 0;
-  margin-top: -10px;
-  padding-top: 10px;
   z-index: 6;
   background: var(--side);
   box-shadow: 0 -10px 0 var(--side);
+}
+
 /* Mail: an email that came as a web page keeps its own white page, like paper. */
 .os-mail-page {
   display: block;
