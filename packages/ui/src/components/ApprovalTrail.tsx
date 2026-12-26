@@ -1,3 +1,4 @@
+import { G } from '../desktop/p.js';
 import { useState } from 'react';
 import type { Approval } from '@harness/core';
 
@@ -161,7 +162,7 @@ function ApprovalAsk({ approval }: { approval: Approval }): JSX.Element {
         <span className="apr-ask__lede">{askSentence(bot?.name ?? 'The agent', approval.intention)}</span>
         {more ? <span className="apr-ask__more"> {more}</span> : null}
       </p>
-      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
+      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn"><G i="warn" s={14} />{CANT_UNDO}</p> : null}
       {shared && approval.startedBy ? <p className="apr-ask__more">Started by {approval.startedBy}</p> : null}
       {refusal ? <p className="apr__notice">{refusal}</p> : null}
       <div className="apr-ask__actions">
@@ -169,7 +170,7 @@ function ApprovalAsk({ approval }: { approval: Approval }): JSX.Element {
           {busy ? 'Deciding…' : 'Approve'}
         </button>
         <button type="button" className="btn apr-ask__no" disabled={busy} onClick={() => decide('deny')}>
-          Not now
+          Not Now
         </button>
         <button type="button" className="btn btn--quiet apr-ask__details" aria-expanded="false" onClick={() => setFull(true)}>
           Details

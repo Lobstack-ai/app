@@ -1388,7 +1388,7 @@ export class ConnectorManager {
       const label = catalogEntry(connector.kind)?.label ?? connector.label;
       this.store.connectors.recordCheck(id, {
         status: 'error',
-        message: signInProblem(result.oauth, label) ?? `Sign in to ${label} again.`,
+        message: signInProblem(result.oauth, label) ?? `Log in to ${label} again.`,
         outcome: 'auth_failed',
       });
     }

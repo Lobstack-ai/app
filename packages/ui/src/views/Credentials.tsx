@@ -178,7 +178,7 @@ const EMPTY: Record<VaultFilter, string> = {
 };
 
 const DELETE_NOTE: Record<VaultKind, string> = {
-  login: 'Delete it? Agents can no longer sign in with it.',
+  login: 'Delete it? Agents can no longer log in with it.',
   key: 'Delete it? Agents can no longer use it.',
   card: 'Delete it? Agents can no longer pay with it.',
   bank: 'Delete it? Agents can no longer fill it in.',

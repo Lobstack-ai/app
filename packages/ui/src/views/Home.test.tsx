@@ -202,7 +202,7 @@ describe('Home’s numbers are true (UX 12)', () => {
   it('a refused sign-in is its own row under "To fix", and named as a sign-in', async () => {
     const { html, text } = await boot();
     expect(text).toMatch(/To fix \d+/);
-    expect(text).toMatch(/can’t sign in to [A-Z]/);
+    expect(text).toMatch(/can’t log in to [A-Z]/);
     expect(html.indexOf('To fix')).toBeLessThan(html.indexOf('Fix sign-in'));
     expect(text).toContain('can’t work');
   });

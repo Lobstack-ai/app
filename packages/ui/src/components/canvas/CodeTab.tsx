@@ -15,6 +15,7 @@ import { ChevronDown, ChevronRight, CodeGlyph, Folder, Refresh, Search, SidebarI
 import { PaneBar, PaneEmpty, PaneTitle } from './Pane.js';
 import { buildTree, filterFiles, groupHits, openFolders, type TreeNode } from './codeTree.js';
 import { G, p } from '../../desktop/p.js';
+import { Pick } from '../../desktop/parts.js';
 import '../changes.css';
 import '../preview/preview.css';
 import './code.css';
@@ -494,13 +495,7 @@ export function CodeTab({ item, ide = false }: { item: CodeItem; /** In Lobstack
           {b ? (
             <span className="os-branch">
               <G d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9" s={13} />
-              <select aria-label="Branch" value={pickerValue} onChange={(e) => onPickBranch(e.target.value)}>
-                {options.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+              <Pick label="Branch" value={pickerValue} options={options.map((o) => [o.value, o.label] as const)} onPick={onPickBranch} />
             </span>
           ) : null}
           <button type="button" className={p('ist-b')} onClick={() => go('changes')}>

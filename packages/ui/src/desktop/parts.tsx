@@ -115,9 +115,9 @@ export function WindowKeys(): JSX.Element | null {
 }
 
 /** A window's sidebar. Its buttons come first. */
-export function Side({ label, className, children, style }: { label: string; className?: string; style?: CSSProperties; children: ReactNode }): JSX.Element {
+export function Side({ label, className, children, style, open }: { label: string; className?: string; style?: CSSProperties; /** Slid in over a small window. */ open?: boolean; children: ReactNode }): JSX.Element {
   return (
-    <nav className={p('side', className)} aria-label={label} style={style}>
+    <nav className={p('side', className)} aria-label={label} style={style} data-open={open || undefined}>
       <div className={p('wcrow')}>
         <WindowKeys />
       </div>

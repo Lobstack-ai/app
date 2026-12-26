@@ -281,19 +281,19 @@ export function ProviderPanel({
       ) : null}
 
       {choice === 'copilot' && fixed ? (
-        <p className="hint">Nothing to enter: it uses the GitHub Copilot sign-in on this computer. Not set up yet? Install it or sign in below.</p>
+        <p className="hint">Nothing to enter: it uses the GitHub Copilot login on this computer. Not set up yet? Install it or log in below.</p>
       ) : choice === 'copilot' && dense ? (
         <p className="hint">Nothing to enter: the Copilot CLI holds the login. Not logged in? Run copilot in a terminal once.</p>
       ) : choice === 'copilot' ? (
         <p className="hint hint--strong">
           Nothing to enter. The Copilot CLI holds the credential and this app reads the one it
           stored — there is no second login, and this window never sees your password or your
-          token. If it says you are not signed in, run <code>copilot</code> in a terminal once.
+          token. If it says you are not logged in, run <code>copilot</code> in a terminal once.
         </p>
       ) : (
         <>
           {/* The Gateway's key without the Console: the same button as the
-              gate's -- or, once signed in, the account it signed in to.
+              gate's -- or, once logged in, the account it logged in to.
               Pasting is folded below it, for a key minted by hand. */}
           {offerSignIn ? (
             <>

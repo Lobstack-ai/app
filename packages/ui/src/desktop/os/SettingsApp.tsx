@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { BotWalletView } from '@harness/core';
 import { applyTheme, useActions, useAppState, useAppearance, type ThemeChoice } from '../../state/app.js';
 import type { SettingsSection } from '../../lib/settingsSections.js';
+import { RuntimeList } from '../../components/RuntimeList.js';
 import { LobstackSignIn } from '../../components/LobstackSignIn.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
@@ -15,7 +16,7 @@ import { AdvancedRow, ConversationsGroup, NotificationsGroup, WorkspaceGroup } f
 import { Group } from '../../views/settings/ui.js';
 import '../../views/settings/settings.css';
 import type { Glyph } from '../glyphs.js';
-import { G, p } from '../p.js';
+import { AppIcon, G, p } from '../p.js';
 import { Btn, Link, Older, Side, Toggle, Two } from '../parts.js';
 import { lettersOf } from '../shell/Launch.js';
 import { useOnline } from '../shell/Bar.js';
@@ -252,8 +253,9 @@ function PartView({ part, go, goPart }: { part: PartId; go: (page: Page) => () =
     case 'accounts':
       return (
         <>
+          <You />
           <Older className="os-settings sx__body">
-            <Group id="account" label="You">
+            <Group id="account" label="Logging In">
               <LobstackSignIn variant="row" />
             </Group>
           </Older>
@@ -264,7 +266,11 @@ function PartView({ part, go, goPart }: { part: PartId; go: (page: Page) => () =
         </>
       );
     case 'models':
-      return <Section id="runtime" />;
+      return (
+        <Older className="os-settings sx__body">
+          <RuntimeList plans />
+        </Older>
+      );
     case 'spending':
       return <Spending />;
     case 'time':
@@ -302,8 +308,37 @@ function PartView({ part, go, goPart }: { part: PartId; go: (page: Page) => () =
         </div>
       );
     case 'update':
-      return <Section id="about" />;
+      return (
+        <>
+          <div className={p('up-h')}>
+            <AppIcon src="/desktop/lobstack.webp" size={56} radius={15} />
+            <span className={p('two grow')}>
+              <b>LobstackOS{state.daemonVersion ? ` ${state.daemonVersion}` : ''}</b>
+              <span className={p('muted')}>Nothing installs until you say so</span>
+            </span>
+          </div>
+          <Section id="about" />
+        </>
+      );
   }
+}
+
+/** Who is using this computer. */
+function You(): JSX.Element {
+  const state = useAppState();
+  const account = state.account?.status === 'ready' ? state.account.account : null;
+  const name = account?.name || account?.email || 'Not Logged In';
+  return (
+    <div className={p('pp-you')}>
+      <span className={`${p('ob-av')} os-you`} aria-hidden="true">
+        {account ? lettersOf(name) : <G i="user" s={28} />}
+      </span>
+      <span className={p('two grow')}>
+        <b>{name}</b>
+        <small className={p('muted')}>{account?.name ? account.email : account ? '' : 'Your agents and files stay on this computer either way'}</small>
+      </span>
+    </div>
+  );
 }
 
 function SettingsHome({ goPart }: { goPart: (id: PartId) => void }): JSX.Element {

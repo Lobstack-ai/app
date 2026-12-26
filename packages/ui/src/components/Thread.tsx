@@ -153,7 +153,7 @@ function SkillHint({ threadId, title }: { threadId: string; title: string }): JS
             className="btn btn--quiet"
             onClick={() => void actions.dismissSkillHint(threadId)}
           >
-            Not now
+            Not Now
           </button>
         </div>
       </div>

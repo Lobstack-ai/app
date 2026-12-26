@@ -21,18 +21,12 @@ describe('EmptyState', () => {
   });
 });
 
-describe('an empty state with Lob', () => {
-  /* 2026-11-01: Lob, not the orb, where "nothing" is the news. */
-  it('stands Lob where the glyph would be, sized for the screen, in the expression asked', () => {
-    const html = renderToStaticMarkup(<EmptyState lob="happy" title="Nothing needs you." />);
-    expect(html).toContain('class="empty empty--mark"');
-    expect(html).toContain('class="mascot empty__mark"');
-    expect(html).toContain('width:64px');
-    // Happy: Lob himself, with the happy arcs (the "done" picture).
-    expect(html).toContain('data-look="done"');
-    expect(html).toContain('/avatars/states/done.webp');
-    expect(html).not.toContain('<canvas');
-    expect(renderToStaticMarkup(<EmptyState tight lob="default" title="No conversations yet" />)).toContain('width:56px');
+describe('an empty state with the mark', () => {
+  it('stands the Lobstack mark where the glyph would be', () => {
+    const html = renderToStaticMarkup(<EmptyState mark title="Nothing needs you." />);
+    expect(html).toContain('empty--mark');
+    expect(html).toContain('empty__mark');
+    expect(html).not.toContain('/avatars/');
   });
 });
 

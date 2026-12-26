@@ -186,7 +186,7 @@ describe('Settings › Runtime', () => {
     expect(text).toContain('Collapse');
     expect(text).toContain('Uses your GitHub Copilot plan');
     expect(text).toContain('Claude Code');
-    expect(text).toContain('Needs sign-in');
+    expect(text).toContain('Needs you to log in');
     expect(text).toContain('Not installed');
     expect(text).toContain('Error');
   });
@@ -225,6 +225,6 @@ describe('the Brain tab’s Runtime', () => {
   it('reads an agent saved the old way, with the agent program as its model, as that runtime', () => {
     const text = words(brain({ modelPolicy: { primary: 'acp:codex', light: 'gpt-5.6-luna' } }));
     expect(text).toContain('Uses Codex’s own model setting.');
-    expect(text).toContain('Sign in from Settings › Runtime, or it asks you in the conversation.');
+    expect(text).toContain('Log in from Settings › Runtime, or it asks you in the conversation.');
   });
 });

@@ -1,3 +1,4 @@
+import { G } from '../desktop/p.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { approveRefusal, botRuntime, wasWatched, type Approval, type Bot, type Id, type LedgerRun, type RunTimeline } from '@harness/core';
 import { JobCard } from '../components/JobCard.js';
@@ -658,7 +659,7 @@ export function InboxCard({
       aria-current={selected ? 'true' : undefined}
     >
       <header className="inbox-card__who">
-        <AgentOnRuntime bot={bot} botId={approval.botId} runtime={runtime} size={36} />
+        <AgentOnRuntime bot={bot} botId={approval.botId} runtime={runtime} size={18} />
         <span className="inbox-card__name">{bot?.name ?? 'An agent'}</span>
         <span className="inbox-card__meta">
           {metaLine([team, `on ${workName(runtime, state.models, own)}`, whenOf(approval.createdAt)])}
@@ -670,7 +671,6 @@ export function InboxCard({
       {alwaysAsks ? <p className="inbox-card__detail inbox-card__always">{alwaysAsks}</p> : null}
       {/* A card that spends: the agent's limit this month, when it has one. */}
       <SpendLimit approval={approval} />
-      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
       {shared && approval.startedBy ? <p className="inbox-card__detail">Started by {approval.startedBy}</p> : null}
       {refusal ? <p className="apr__notice">{refusal}</p> : null}
       <div className="inbox-card__actions">
@@ -678,11 +678,12 @@ export function InboxCard({
           {busy ? 'Deciding…' : 'Approve'}
         </button>
         <button type="button" className="btn inbox-card__no" disabled={busy} onClick={onNotNow}>
-          Not now
+          Not Now
         </button>
         <button type="button" className="btn btn--quiet" onClick={() => actions.setView({ kind: 'run', runId: approval.runId })}>
-          See what it did
+          See What It Did
         </button>
+        {cantUndo(approval, structured?.readOnly === true) ? <span className="apr__warn"><G i="warn" s={14} />{CANT_UNDO}</span> : null}
       </div>
     </article>
   );

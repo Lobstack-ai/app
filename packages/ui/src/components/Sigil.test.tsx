@@ -143,7 +143,7 @@ describe('the picture picker', () => {
       </RuntimeProvider>,
     );
     expect(html).not.toContain('/avatars/');
-    expect(html).toContain('sigil--outside');
+    expect(html).toContain('data-face="outside"');
     expect(html).toContain('Upload');
   });
 });

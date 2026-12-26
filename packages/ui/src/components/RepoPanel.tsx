@@ -489,7 +489,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
               {detecting ? <Spinner /> : null} Set it up
             </button>
             <button type="button" className="btn" onClick={() => setOffer(null)}>
-              Not now
+              Not Now
             </button>
           </div>
         </div>

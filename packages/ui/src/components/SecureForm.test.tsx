@@ -45,12 +45,12 @@ describe('the secure form card', () => {
       { id: 'lgq_1', botId: 'b', runId: 'run_1', threadId: 't', site: 'trader.example.com', reason: 'To read your positions.', at: '', expiresAt: '' },
     ]);
     const html = wrap(<SecureFormCards runId="run_1" toolCalls={[call({})]} />);
-    expect(html).toContain('Sign in to trader.example.com');
+    expect(html).toContain('Log in to trader.example.com');
     expect(html).toContain('Opens a secure form');
     expect(html).toContain('>Open<');
     expect(html).toContain('To read your positions.');
     // A call still waiting is not also drawn as finished.
-    expect(html.match(/>Sign in to trader/g)).toHaveLength(1);
+    expect(html.match(/>Log in to trader/g)).toHaveLength(1);
     // Another run's request is not this run's card.
     expect(wrap(<SecureFormCards runId="run_2" toolCalls={[]} />)).toBe('');
   });
@@ -83,7 +83,7 @@ describe('the sign-in approval', () => {
     botId: 'bot_1',
     requestId: 'rq_1',
     kind: 'login',
-    intention: 'Sign in to trader.example.com as acme-ops',
+    intention: 'Log in to trader.example.com as acme-ops',
     target: 'login:lgn_1',
     detail: 'Site: trader.example.com\nUser name: acme-ops\nThe app types the password. The agent never sees it.',
     // An engine that offers no "for this session" (Copilot): Always is still there.
@@ -98,8 +98,8 @@ describe('the sign-in approval', () => {
 
   it('says what it is, offers Log In and Approve and remember…, and hides the id', () => {
     const html = wrap(<ApprovalCard approval={approval} />);
-    expect(html).toContain('Sign in to trader.example.com as acme-ops');
-    expect(html).toContain('wants to sign in with a saved login');
+    expect(html).toContain('Log in to trader.example.com as acme-ops');
+    expect(html).toContain('wants to log in with a saved login');
     expect(html).toContain('Log In');
     expect(html).toContain('Approve and remember…');
     expect(html).toContain('The agent never sees it.');

@@ -16,6 +16,15 @@ import { costOf } from './ReceiptsPage.js';
 
 const PEOPLE = 'M9 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM3 20a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5.8M18 14a5.5 5.5 0 0 1 3 6';
 
+/** A note as a person reads it: without its list marks; a heading alone is not a note. */
+export const plainNote = (text: string): string =>
+  text
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .map((line) => line.replace(/^\s*[-*]\s+/, '').replace(/[`*]/g, ''))
+    .join(' ')
+    .trim();
+
 /** Agents: who works for you, what each may use, and one page for each. */
 export function AgentsApp({ front, page }: { front: boolean; page: ReactNode }): JSX.Element {
   const state = useAppState();
@@ -197,7 +206,7 @@ function AgentPage({ front, bot, job, edit: startEdit, focus }: { front: boolean
       actions.ask('runs.ledger', { status: 'done', botId: bot.id, limit: 5 }),
       actions.ask('runs.ledger', { botId: bot.id, from: new Date(new Date().setHours(0, 0, 0, 0)).toISOString(), limit: 1 }),
     ]).then(([recent, today]) => live && setRuns({ recent: recent?.runs ?? [], today: today?.totalRuns ?? 0, todayUsd: today?.totalUsd ?? 0 }));
-    void actions.ask('memory.list', { scope: 'bot', scopeId: bot.id }).then((l) => live && setTold((l?.items ?? []).slice(0, 5).map((m) => ({ id: m.id, text: m.text }))));
+    void actions.ask('memory.list', { scope: 'bot', scopeId: bot.id }).then((l) => live && setTold((l?.items ?? []).map((m) => ({ id: m.id, text: plainNote(m.text) })).filter((m) => m.text).slice(0, 5)));
     actions.transport.request('wallet.get', { botId: bot.id }).then(
       (w) => live && setWallet(w),
       () => undefined,
@@ -322,7 +331,7 @@ function AgentPage({ front, bot, job, edit: startEdit, focus }: { front: boolean
                             void actions.ask('memory.forget', { id: t.id }).then((ok) => {
                               if (!ok) return;
                               setTold((l) => l.filter((x) => x.id !== t.id));
-                              actions.store.toast('info', `${bot.name} forgot it`, { label: 'Undo', run: () => void actions.ask('memory.restore', { id: t.id }).then((m) => m && setTold((l) => [{ id: m.id, text: m.text }, ...l])) });
+                              actions.store.toast('info', `${bot.name} forgot it`, { label: 'Undo', run: () => void actions.ask('memory.restore', { id: t.id }).then((m) => m && setTold((l) => [{ id: m.id, text: plainNote(m.text) }, ...l])) });
                             })
                           }
                         >
@@ -339,7 +348,7 @@ function AgentPage({ front, bot, job, edit: startEdit, focus }: { front: boolean
                         void actions.ask('memory.create', { scope: 'bot', scopeId: bot.id, text, pinned: true }).then((m) => {
                           if (!m) return;
                           setTell('');
-                          setTold((l) => [{ id: m.id, text: m.text }, ...l]);
+                          setTold((l) => [{ id: m.id, text: plainNote(m.text) }, ...l]);
                         });
                       }}
                     >

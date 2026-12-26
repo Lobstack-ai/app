@@ -505,7 +505,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
             onClick={() => void take('takeover')}
           >
             <Hand size={14} />
-            Take over
+            Take Over
           </button>
         ) : null}
       </div>
@@ -536,7 +536,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
               </p>
               <span className="btab__yours-esc">Esc lets go of the keyboard</span>
               {help?.kind === 'human_check' && canWindow && !windowed ? (
-                <Tooltip tip="For a site that won’t let you through in here. Opens this browser in its own window on your computer, still signed in.">
+                <Tooltip tip="For a site that won’t let you through in here. Opens this browser in its own window on your computer, still logged in.">
                   <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={() => void moveTo(true)}>
                     <ArrowOut size={13} />
                     Open in a Window
@@ -776,7 +776,7 @@ function HelpPanel({
       </div>
       <div className="bhelp__actions">
         <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={onDecline}>
-          {check ? 'Skip' : 'Not now'}
+          {check ? 'Skip' : 'Not Now'}
         </button>
         <button type="button" className={`btn btn--sm${check ? '' : ' btn--primary'}`} disabled={busy} onClick={onTakeOver}>
           <Hand size={14} />

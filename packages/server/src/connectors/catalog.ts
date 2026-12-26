@@ -2930,7 +2930,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     label: 'Browser',
     blurb:
       'Built into every agent now: agents search, read and browse the web without a connector. ' +
-      'To sign an agent in to a website, open its profile and press “Sign in to a website”.',
+      'To sign an agent in to a website, open its profile and press “Log in to a website”.',
     legacy: true,
     builtIn: true,
     transport: 'stdio',

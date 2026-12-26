@@ -223,6 +223,10 @@
      you, none when idle. Round is still a person; agents are square.   */
   --on-disc: #ffffff;
   --today-ink: linear-gradient(160deg, #f4f1f8, #c3b6cc);
+  --card-top: linear-gradient(#202023, #1a1a1d);
+  --yes-key: linear-gradient(#e2c48d, #d3ae6c);
+  --yes-key-ink: #17130a;
+  --you: linear-gradient(160deg, #8a8f99, #4b4f58);
   --disc-rim: rgba(255, 255, 255, 0.12);
   --dot-working: #8bd3a0;
   --dot-waiting: #f0b65a;
@@ -470,6 +474,7 @@
  * light system never flashes dark. Nothing here is written twice.
  */
 :root[data-theme="light"] {
+  --card-top: #ffffff;
   color-scheme: light;
 
   --bg: #ffffff;

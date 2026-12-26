@@ -345,7 +345,7 @@ describe('a whole run, grepped for the password', () => {
     /* 3. The agent signs in. The first time, the person is asked. */
     const second = await h.call<{ runId: Id }>('message.send', { threadId: thread.id, body: `use:fill_login {"loginId":"${login.id}"}` });
     const approval = await until(() => h.store.approvals.listPending()[0]);
-    expect(approval).toMatchObject({ kind: 'login', intention: 'Sign in to trader.example.com as acme-ops', target: `login:${login.id}` });
+    expect(approval).toMatchObject({ kind: 'login', intention: 'Log in to trader.example.com as acme-ops', target: `login:${login.id}` });
     expect(approval.detail).toContain('The agent never sees it.');
     await h.call('approval.decide', { approvalId: approval.id, decision: 'approve_for_session' });
     await h.orchestrator.waitFor(second.runId);

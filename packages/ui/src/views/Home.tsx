@@ -296,7 +296,7 @@ export function GettingStarted({ first, onHide }: { first: HomeOverview['firstRu
 
 /** A sign-in problem says so, and with what; anything else, that the agent can't work. */
 export function blockedTitle(name: string, item: ReadinessItem): string {
-  if (item.fixLabel === 'Fix sign-in') return `${name} can’t sign in to ${item.label}`;
+  if (item.fixLabel === 'Fix sign-in') return `${name} can’t log in to ${item.label}`;
   if (item.key === 'engine') return `${name} has no AI account to work with`;
   return `${name} can’t do its job`;
 }
@@ -418,7 +418,7 @@ export function useNeedsYou(): {
   /* Human checks a run nobody watched met (humanCheck.ts): pass each once, and later runs read the site. */
   const checks = useCheckNotes();
   /* UX 12: the count is Approvals' count. What else needs a hand -- an agent
-     that can't sign in, a budget pause, a check, a missed schedule -- is
+     that can't log in, a budget pause, a check, a missed schedule -- is
      listed under its own "To fix" line with its own number. */
   const total = approvals.length;
   const fixes = blocked.length + paused.length + missed.length + checks.length;

@@ -286,14 +286,14 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
         </div>
         <div className={p('fsplit')} onKeyDown={onKeys}>
           <Body front={front} className="scroll fpad" role="grid" aria-label={folder?.trail.at(-1)?.name ?? 'Files'} aria-rowcount={shown.length}>
-            <div className={p('fhead')} style={cols} role="row" hidden={grid}>
+            {grid ? null : <div className={p('fhead')} style={cols} role="row">
               <span role="columnheader">Name</span>
               <span role="columnheader">Date</span>
               <span role="columnheader" className={p('r')}>
                 Size
               </span>
               <span role="columnheader">Agents can see</span>
-            </div>
+            </div>}
             {naming?.path === null ? (
               <div className={p('frow2 on')} style={cols} role="row">
                 <span className={p('row g8 clip')}>

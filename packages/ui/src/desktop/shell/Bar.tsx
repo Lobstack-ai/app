@@ -14,6 +14,15 @@ import { G, Mark, p } from '../p.js';
 import { Pop, type MenuRow } from '../parts.js';
 import type { AppId, Snap } from '../windows.js';
 
+/** Whose window buttons these are to draw: LobstackOS's own, or the system's. */
+export function useChromeKind(): ChromeKind {
+  const [kind, setKind] = useState<ChromeKind>(() => guessChrome(isMacPlatform()));
+  useEffect(() => {
+    void chromeKind().then((k) => setKind(resolveChrome(k, isMacPlatform(), guessChrome(false) === 'custom' ? 'custom' : null)));
+  }, []);
+  return kind;
+}
+
 /** The bar across the top: the window in front, its menus, and how things are. */
 
 export interface BarDoes {
@@ -121,10 +130,9 @@ export function Bar(does: BarDoes): JSX.Element {
   const [open, setOpen] = useState<number | null>(null);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const last = useRef<HTMLElement | null>(null);
-  const [kind, setKind] = useState<ChromeKind>(() => guessChrome(isMacPlatform()));
+  const kind = useChromeKind();
   const [full, setFull] = useState(false);
   useEffect(() => {
-    void chromeKind().then((k) => setKind(resolveChrome(k, isMacPlatform(), guessChrome(false) === 'custom' ? 'custom' : null)));
     const read = (): void => setFull(document.fullscreenElement !== null);
     document.addEventListener('fullscreenchange', read);
     return () => document.removeEventListener('fullscreenchange', read);

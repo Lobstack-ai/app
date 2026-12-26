@@ -52,6 +52,7 @@ import { isTerminalToggle, terminalState } from './lib/terminalState.js';
 import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { Desktop } from './desktop/Desktop.js';
+import { Setup } from './desktop/Setup.js';
 import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
 import { WorkApp } from './desktop/os/WorkApp.js';
 import { useDesktop } from './desktop/useDesktop.js';
@@ -550,29 +551,30 @@ export function App(): JSX.Element {
    * what the app is, and asks for nothing.
    */
   if (state.welcomeDue && state.bots.length === 0) {
+    const first = {
+      onDone: () => {
+        actions.finishWelcome();
+        actions.setView({ kind: 'home' });
+      },
+      onStartJob: async (jobId: string) => {
+        // Its conversation opens with the first task typed in the box (startJobAgent).
+        const job = starterJob(jobId);
+        if (!job) return { ok: false as const, message: 'That background task is not on the list any more.' };
+        const made = await startJobAgent(actions, job);
+        if (made.ok) actions.finishWelcome();
+        return made;
+      },
+      onTeams: () => {
+        // "Or set up a whole team": the team setup that already exists (views/NewChannel.tsx).
+        actions.finishWelcome();
+        actions.setView({ kind: 'new_channel' });
+      },
+      onLostError: (message: string) => actions.store.toast('error', message),
+    };
     return (
       <div className="shell">
-        <TitleBar />
-        <Welcome
-          onDone={() => {
-            actions.finishWelcome();
-            actions.setView({ kind: 'home' });
-          }}
-          onStartJob={async (jobId) => {
-            // Its conversation opens with the first task typed in the box (startJobAgent).
-            const job = starterJob(jobId);
-            if (!job) return { ok: false, message: 'That background task is not on the list any more.' };
-            const made = await startJobAgent(actions, job);
-            if (made.ok) actions.finishWelcome();
-            return made;
-          }}
-          onTeams={() => {
-            // "Or set up a whole team": the team setup that already exists (views/NewChannel.tsx).
-            actions.finishWelcome();
-            actions.setView({ kind: 'new_channel' });
-          }}
-          onLostError={(message) => actions.store.toast('error', message)}
-        />
+        {desktop ? null : <TitleBar />}
+        {desktop ? <Setup {...first} /> : <Welcome {...first} />}
         <Toasts />
       </div>
     );

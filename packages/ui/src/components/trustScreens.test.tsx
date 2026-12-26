@@ -35,7 +35,7 @@ describe('Permissions › Without asking', () => {
 
   it('says each one in words, with who, since when and how often', () => {
     expect(standingWhat(grants[0]!)).toBe('Read files in Desktop/Q3');
-    expect(standingWhat(grants[2]!)).toBe('Sign in to mail.example.com as ana');
+    expect(standingWhat(grants[2]!)).toBe('Log in to mail.example.com as ana');
     expect(standingSub('Ledger', grants[0]!)).toBe('Ledger · Since Dec 9 · used 6 times');
     expect(standingSub('Scout', grants[2]!)).toBe('Scout');
     expect(standingSub('A', { since: null, uses: 1 })).toBe('A · used 1 time');

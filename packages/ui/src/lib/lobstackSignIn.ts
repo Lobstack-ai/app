@@ -102,11 +102,11 @@ export function afterResult(phase: SignInPhase, result: SignInResult): SignInPha
         note: result.switched === false ? (result.message ?? null) : null,
       };
     case 'denied':
-      return { kind: 'failed', message: result.message ?? 'The sign-in was cancelled in the browser.' };
+      return { kind: 'failed', message: result.message ?? 'The login was cancelled in the browser.' };
     case 'expired':
-      return { kind: 'failed', message: result.message ?? 'The sign-in took too long. Try again.' };
+      return { kind: 'failed', message: result.message ?? 'The login took too long. Try again.' };
     case 'error':
-      return { kind: 'failed', message: result.message ?? 'The sign-in did not finish.' };
+      return { kind: 'failed', message: result.message ?? 'The login did not finish.' };
   }
 }
 

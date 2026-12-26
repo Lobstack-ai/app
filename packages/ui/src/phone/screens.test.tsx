@@ -41,14 +41,15 @@ function goldButtons(html: string): string[] {
 }
 
 describe('Log In', () => {
-  it('says Log In as the app does, offers Sign in with Apple, and shows Lob', async () => {
+  it('says Log In as the app does, offers Sign in with Apple, and shows the Lobstack mark', async () => {
     const { wrap } = await boot();
     const html = wrap(<Screen route={{ name: 'login' }} />);
     expect(text(html)).toContain('Log In');
     expect(text(html)).toContain('Continue with Apple');
     expect(text(html)).toContain('Create an account');
     expect(text(html)).not.toMatch(/Sign In\b|Sign in\b/);
-    expect(html).toContain('class="mascot');
+    expect(html).toMatch(/<svg|lmark/);
+    expect(html).not.toContain('/avatars/');
     expect(text(html)).toContain('agents');
   });
 });
@@ -229,14 +230,14 @@ describe('Lock-screen notification', () => {
 });
 
 describe('Agents', () => {
-  it('shows every agent as Lob with what it is doing', async () => {
+  it('shows every agent’s own picture with what it is doing', async () => {
     const { wrap } = await boot();
     const html = wrap(<Screen route={{ name: 'agents' }} />);
     const t = text(html);
     expect(t).toContain('Repo Watcher');
     expect(t).toContain('Needs you');
     expect(t).toContain('Idle');
-    expect(html).toContain('sigil--lob');
+    expect(html).toContain('sigil__disc');
   });
 
   it('lists an agent on an outside runtime under Outside agents, with that company’s mark', async () => {

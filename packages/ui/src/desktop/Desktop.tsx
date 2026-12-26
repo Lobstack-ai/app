@@ -35,6 +35,7 @@ import {
 } from './windows.js';
 import './prototype.css';
 import './os.css';
+import './inside.css';
 
 /**
  * LobstackOS: the app, as a desktop.

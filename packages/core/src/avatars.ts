@@ -87,9 +87,17 @@ export function jobForTemplate(templateId: string | null | undefined): LobJobId 
 
 /** The value `bot.create` stores for an agent made from a template: its job's face, or nothing. */
 export function templateAvatar(templateId: string | null | undefined): string | null {
-  const job = jobForTemplate(templateId);
-  return job ? `stock:${job}` : null;
+  const face = jobForTemplate(templateId) ?? (templateId && Object.hasOwn(TEMPLATE_TIPS, templateId) ? TEMPLATE_TIPS[templateId] : null);
+  return face ? `stock:${face}` : null;
 }
+
+/** Templates whose own picture is one anybody can pick: Research is a magnifier, a bug fixer is code. */
+const TEMPLATE_TIPS: Readonly<Record<string, LobTipId>> = {
+  research: 'bolt',
+  'reply-drafter': 'sphere',
+  'bug-fixer': 'cube',
+  chaser: 'ring',
+};
 
 /**
  * The eleven colours of the set before this one (2026-10-31 to 2026-12-02),

@@ -7,6 +7,16 @@
  */
 
 .lobos {
+  /* The design's own steps, for what is drawn here and not there. */
+  --o-r-hair: 1px;
+  --o-r-sm: 6px;
+  --o-r-btn: 8px;
+  --o-r-tile: 9px;
+  --o-r-group: 10px;
+  --o-r-card: 12px;
+  --o-r-bubble: 18px;
+  --o-small: 12px;
+  --o-btn: 13px;
   position: relative;
   display: flex;
   flex: 1;
@@ -302,7 +312,7 @@ pre.os-look {
 }
 
 .os-empty > b {
-  font-size: var(--t-md);
+  font-size: var(--t-h3);
   font-weight: 600;
 }
 
@@ -326,10 +336,10 @@ pre.os-look {
   height: 26px;
   padding: 0 6px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--o-r-sm);
   background: var(--win2);
   box-shadow: inset 0 0 0 1px var(--line2);
-  font-size: 12px;
+  font-size: var(--o-small);
   text-align: left;
 }
 
@@ -345,7 +355,7 @@ pre.os-look {
   position: absolute;
   z-index: 3;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--o-r-hair);
   background: var(--blue);
   pointer-events: none;
 }
@@ -378,7 +388,7 @@ pre.os-look {
 .os-month > .is-today > span {
   align-self: flex-start;
   padding: 0 7px;
-  border-radius: 9px;
+  border-radius: var(--o-r-tile);
   background: var(--pri);
   color: var(--win);
 }
@@ -414,6 +424,11 @@ pre.os-look {
 /* ── The app's older pages, inside the new windows ── */
 
 .lobos .os-old {
+  /* The design's text sizes: 14 to read, 12 beside it. */
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-ui: 14px;
+  --t-body: 14px;
   --bg: var(--win);
   --surface: var(--win2);
   --surface-2: var(--win2);
@@ -460,7 +475,7 @@ pre.os-look {
 /* Its buttons, at the design's size and shape. */
 .lobos .os-old .btn {
   min-height: 30px;
-  border-radius: 8px;
+  border-radius: var(--o-r-btn);
   font-weight: 500;
 }
 
@@ -506,7 +521,7 @@ pre.os-look {
 /* The drop of a canvas beside a conversation sits on the window's own ground. */
 .lobos .p-lobin > .canvas {
   margin: 6px 6px 6px 0;
-  border-radius: 9px;
+  border-radius: var(--o-r-tile);
 }
 
 /* Calendar's icon: today, on the design's black tile. */
@@ -574,14 +589,70 @@ pre.os-look {
   display: inline-flex;
 }
 
-.os-branch select {
-  max-width: 180px;
-  border: 0;
+/* A quiet word in the bar, not a button on it. */
+.lobos .os-branch .p-dd {
+  height: 22px;
+  padding: 0 4px;
   background: none;
+  box-shadow: none;
   color: inherit;
-  font: inherit;
+  font-size: var(--t-sm);
 }
 
-.os-branch option {
-  background: var(--panel);
+/* ── A small window ── */
+
+.os-scrim,
+.os-mail-small {
+  display: none;
+}
+
+@container win (max-width: 900px) {
+  .lobos #win-mail .p-inner > .p-side[data-open] {
+    transform: none;
+    visibility: visible;
+  }
+
+  .lobos #win-mail .p-inner > .os-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    width: auto;
+    margin: 0;
+    border-radius: inherit;
+    background: var(--dim) !important;
+    box-shadow: none;
+  }
+
+  .lobos .os-event > small {
+    display: none;
+  }
+}
+
+@container win (max-width: 880px) {
+  .lobos .p-st-side .p-wcrow {
+    padding-left: 0;
+  }
+
+  .lobos .p-st-side .p-wc {
+    margin-left: -8px;
+  }
+
+  .lobos .p-st-side .p-wc button {
+    width: 19px;
+  }
+}
+
+@container win (max-width: 720px) {
+  .os-mail-small {
+    display: block;
+    padding: 0 14px;
+  }
+}
+
+/* The mark keeps its size when the dock's icons grow to fill their buttons. */
+.lobos #start-btn > .p-lmark {
+  width: 21px !important;
+  height: 21px !important;
+  border-radius: 0 !important;
 }
