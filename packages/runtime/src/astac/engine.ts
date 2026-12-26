@@ -53,6 +53,7 @@ import { addReceipts, filesDir, loadState, newPrograms, programOf, saveNotes, se
 import { fileTools, Hands } from './hands.js';
 import { install, problemText, type Entry, type StateFile, type Step } from './language.js';
 import { Program, type ProgramOpts } from './program.js';
+import { keepRun } from './pastRuns.js';
 import { RunFile, type RunStart } from './runFile.js';
 
 /** The tool an install goes through (server astacTools.ts). */
@@ -181,6 +182,7 @@ class AstacSession implements RuntimeSession {
     };
     if (on) for (const e of on.journal) if ('do' in e && e.do === 'notify.tell' && 'ok' in e && e.ok) said.push(String(e.args[0] ?? ''));
 
+    let simulated = false;
     const hands = new Hands({
       gate,
       emit: (e) => this.emit(e),
@@ -188,6 +190,10 @@ class AstacSession implements RuntimeSession {
       settings: settingsOf(place.dir, name),
       model: (q, about) => this.answer(q, about),
       tell: (t) => said.push(t),
+      dir: place.dir,
+      onDryRun: () => {
+        simulated = true;
+      },
       starting: (act) => file.starting(unwritten(), act),
       name,
     });
@@ -244,9 +250,20 @@ class AstacSession implements RuntimeSession {
           said.unshift(...at.out);
           saveNotes(place.dir, files, at.files);
           addReceipts(place.dir, name, day, time, at.receipts);
+          /* A run cut short by a person, or rehearsed as a dry run, says nothing about how the program does. */
+          if (!this.stopped && !simulated && (at.state === 'done' || at.state === 'stopped')) this.keep(place, start, program.journal);
         }
         file.end();
       }
+    }
+  }
+
+  /** Keep it for trying new versions on, if the person keeps runs. Never a reason for a run to fail. */
+  private keep(place: AstacPlace, start: RunStart, journal: readonly Entry[]): void {
+    try {
+      keepRun(place.dir, start, journal, this.spec.threadId, place.keepDays ? place.keepDays() : 0);
+    } catch {
+      /* a full disk, say */
     }
   }
 

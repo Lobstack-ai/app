@@ -608,6 +608,7 @@ export class Scheduler {
     this.store.routineMisses.markChecked(now.toISOString());
     try {
       this.sweepHistory(now);
+      this.orchestrator.sweepPastRuns(now);
     } catch (err) {
       log().warn('scheduler', 'history sweep failed; will try again', { err });
     }

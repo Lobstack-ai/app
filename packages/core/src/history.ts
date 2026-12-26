@@ -67,6 +67,17 @@ export function snippetParts(snippet: string): Array<{ text: string; hit: boolea
 /** The retention choices Settings offers. Null is forever. */
 export const HISTORY_RETENTION_CHOICES: ReadonlyArray<number | null> = [null, 365, 90, 30];
 
+/** How long an Astac agent's past runs can be kept. 0 is not at all, null is until the person clears them. */
+export const ASTAC_RUNS_CHOICES: ReadonlyArray<number | null> = [0, 30, 90, 365, null];
+export const ASTAC_RUNS_DEFAULT = 30;
+
+/** What the setting comes to: runs hold the same words conversations do, so they are never kept for longer. */
+export function astacRunsDays(w: { astacRunsDays?: number | null; historyRetentionDays?: number | null }): number | null {
+  const runs = w.astacRunsDays === undefined ? ASTAC_RUNS_DEFAULT : w.astacRunsDays;
+  const words = w.historyRetentionDays ?? null;
+  return runs === null ? words : words === null ? runs : Math.min(runs, words);
+}
+
 /** What a conversation cleared by retention says in place of its words. */
 export const CLEARED_BODY = '_Cleared by your history setting. What this cost and any files it made are kept._';
 

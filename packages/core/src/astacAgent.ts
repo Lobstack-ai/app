@@ -38,6 +38,8 @@ export interface AstacPlace {
   origin?: () => unknown;
   /** What happened, when an event started the run in hand: what `main` takes. */
   happened?: () => string | null;
+  /** How long runs that ended are kept, in days: 0 for not at all, null until the person clears them. Read as each run ends. */
+  keepDays?: () => number | null;
   /** The app is closing, so a stop now is not the person's: the run is kept to carry on from. */
   closing?: () => boolean;
 }

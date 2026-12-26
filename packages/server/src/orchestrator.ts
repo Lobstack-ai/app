@@ -93,6 +93,7 @@ import {
   parseLocalFileTarget,
   countsAsFirstAnswer,
   astacProgram,
+  astacRunsDays,
   botRuntime,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
@@ -107,6 +108,7 @@ import type { DownloadOptions } from './media.js';
 import { ensureScratch } from './scratch.js';
 import { personTimeZone } from './routines.js';
 import { carryOnRuns, originOf } from './astacRuns.js';
+import { astac } from '@harness/runtime';
 import { astacDir, buildAstacTools } from './astacTools.js';
 import { buildWebSendTool } from './astacWeb.js';
 import type { EventBus } from './bus.js';
@@ -1524,6 +1526,12 @@ export class Orchestrator {
     }
   }
 
+  /** Delete past runs of Astac agents that are older than the person keeps them, or whose agent is gone. */
+  sweepPastRuns(now = new Date()): number {
+    const here = new Set(this.store.bots.list().filter((b) => !b.archived).flatMap((b) => astacProgram(botRuntime(b)) ?? []));
+    return astac.prunePast(astacDir(this.opts.attachmentDir ?? this.opts.workDir), astacRunsDays(this.store.workspace.get()), now, here);
+  }
+
   /**
    * Astac runs the last closing cut short, carried on (astacRuns.ts). Called
    * once the workspace is up and its schedules are starting.
@@ -2804,7 +2812,7 @@ export class Orchestrator {
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,
-      ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light, origin: () => originOf(this.store.runs.require(current().runId), current(), toolAllowlist), happened: () => current().happened, closing: () => this.stopping } } : {}),
+      ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light, origin: () => originOf(this.store.runs.require(current().runId), current(), toolAllowlist), happened: () => current().happened, keepDays: () => astacRunsDays(this.store.workspace.get()), closing: () => this.stopping } } : {}),
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
       // The run each model call belongs to; only the Gateway engine sends it (runFinish.ts).

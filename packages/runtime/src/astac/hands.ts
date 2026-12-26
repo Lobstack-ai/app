@@ -15,6 +15,8 @@ import type { GateRun, ToolGate } from '../acpTools.js';
 import type { McpTool } from '../mcp.js';
 import { answer, fingerprint } from './apps.js';
 import { inside, type AstacSettings } from './folder.js';
+import { pastRuns } from './pastRuns.js';
+import { forAgent, rehearse, split } from './rehearse.js';
 import type { Act, Entry } from './language.js';
 
 /** The most one read hands a program. The language has its own limits past this. */
@@ -34,6 +36,10 @@ export interface HandsDeps {
   tell: (text: string) => void;
   /** Told once something that changes the outside is allowed and about to happen. */
   starting: (act: Act) => void;
+  /** Where the workspace keeps its Astac agents. */
+  dir: string;
+  /** Told when something was only described, because this run is a dry one. */
+  onDryRun: () => void;
   /** The program, by name, for what a card says. */
   name: string;
 }
@@ -145,6 +151,8 @@ export class Hands {
       }
       case 'model.answer':
         return this.d.model(a(0), a(1));
+      case 'workshop.rehearse':
+        return this.rehearsal(a(0), a(1));
       case 'web.send':
         await this.gated('send_to_website', { address: a(0), text: a(1) });
         return null;
@@ -181,6 +189,7 @@ export class Hands {
   private read(r: GateRun): unknown {
     if (r.denied !== undefined) throw new Denied(r.denied);
     if (!r.ok) throw new Miss(text(r.raw) || r.text);
+    if (r.simulated) this.d.onDryRun();
     return r.simulated ? null : r.raw;
   }
 
@@ -217,6 +226,14 @@ export class Hands {
 
   private hasRepo(): boolean {
     return this.d.gate.toolNames().includes('shell');
+  }
+
+  /** Try a program on another agent's kept runs. It hears how many and in what way, never what was in them. */
+  private async rehearsal(program: string, who: string): Promise<unknown> {
+    const { practice } = split(pastRuns(this.d.dir, who));
+    if (!practice.length) throw new Miss(`No runs of ${who} are kept to try it on.`);
+    const r = forAgent(await rehearse(program, practice, { model: this.d.model }));
+    return this.own('try_on_past_runs', { agent: who, runs: practice.length }, () => r);
   }
 
   /* ---------------------------- websites ---------------------------- */

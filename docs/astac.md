@@ -36,6 +36,16 @@ A program lists the actions it uses. At install each one is matched with the rea
 
 Each thing that happens starts one run. If they come faster than an agent's limit, the rest wait their turn. Files added while the app was closed are picked up when it opens. Mail that was there before is left alone, and so is mail from the agent's own address.
 
+## Past runs
+
+Runs that end are kept for 30 days, so a new version of an agent can be tried on work it has already done. The workspace setting `astacRunsDays` changes that: 0 keeps none, null keeps them until they're cleared. They are never kept longer than conversations are. There's no screen for it yet.
+
+A kept run holds what the agent read, such as emails. It stays on this computer, in the workspace's own folder. Agents can't open one.
+
+When a version replaces another, its card says how it would have done: how many runs would go the same way, better, worse or differently, and what would change. Nothing real happens while it's worked out. "Better" has a narrow meaning: it no longer asks for something you turned down, or it finishes where it used to stop. What the record can't answer is counted as "can't be told", never guessed.
+
+An agent that improves others can try a version with `workshop.rehearse`. It hears how many runs went better or worse and in what kind of way, never what was in them. The newest third is held back from it, and the card shows you how the version did on those.
+
 ## Approvals
 
 When a program asks, the card you see is the action itself, such as the real email or the real payment plan, with the program's question at the top. If a yes covers more than one action, each further one has its own card. Your rules apply, as for any agent, and one that says no is a no. A change in a connected app always asks, even if the agent is set to never ask. With nobody there, the question waits in Approvals with the run behind it, for as long as it takes. If the app closes meanwhile, the run carries on when it opens again. Installing something with nobody there is always refused.
