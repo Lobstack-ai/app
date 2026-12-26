@@ -6,10 +6,32 @@
  * Positions are kept in pixels of the work area: the screen under the top bar.
  */
 
-export type AppId = 'lobstack' | 'agents' | 'files' | 'browser' | 'code' | 'store' | 'wallet' | 'work' | 'terminal' | 'settings';
-export const APP_IDS: readonly AppId[] = ['lobstack', 'agents', 'files', 'browser', 'code', 'store', 'wallet', 'work', 'terminal', 'settings'];
+export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code'] as const;
+export type AppId = (typeof APP_IDS)[number];
 
-export type Snap = 'max' | 'left' | 'right' | 'tl' | 'tr' | 'bl' | 'br';
+/** Each place a window can snap to, as shares of the room between the bar and the dock: left, top, width, height. */
+export const ZONES = {
+  max: [0, 0, 1, 1],
+  left: [0, 0, 1 / 2, 1],
+  right: [1 / 2, 0, 1 / 2, 1],
+  tl: [0, 0, 1 / 2, 1 / 2],
+  tr: [1 / 2, 0, 1 / 2, 1 / 2],
+  bl: [0, 1 / 2, 1 / 2, 1 / 2],
+  br: [1 / 2, 1 / 2, 1 / 2, 1 / 2],
+  first: [0, 0, 1 / 3, 1],
+  middle: [1 / 3, 0, 1 / 3, 1],
+  last: [2 / 3, 0, 1 / 3, 1],
+  wide: [0, 0, 0.64, 1],
+  slim: [0.64, 0, 0.36, 1],
+} as const satisfies Record<string, readonly [number, number, number, number]>;
+export type Snap = keyof typeof ZONES;
+/** The layouts the snap button offers, in the design's order. */
+export const LAYOUTS: ReadonlyArray<readonly Snap[]> = [
+  ['left', 'right'],
+  ['first', 'middle', 'last'],
+  ['wide', 'slim'],
+  ['tl', 'bl', 'tr', 'br'],
+];
 
 export interface Rect {
   x: number;
@@ -33,11 +55,7 @@ export interface Win {
   z: number;
 }
 
-/**
- * One desktop, with its own windows. The design calls these workspaces, but in
- * the app a workspace is already a company's agents and data, and one word
- * can't mean both on the same screen. So people see "desktop".
- */
+/** One workspace: its own windows, as the design has it. A company's agents and data are a different thing, and are called a company on screen. */
 export interface Space {
   id: string;
   name: string;
@@ -56,18 +74,23 @@ export const DOCK_ROOM = 84;
 /** How much of a window's bar must stay on the screen, so it can be dragged back. */
 const KEEP = 96;
 const GAP = 8;
+/** Two columns of the desktop's icons. */
+const ICONS_ROOM = 212;
 
+/** How big each window opens, from the design. */
 const FIRST_SIZE: Record<AppId, Area> = {
-  lobstack: { w: 1120, h: 720 },
-  agents: { w: 1080, h: 680 },
-  files: { w: 1000, h: 640 },
-  browser: { w: 1080, h: 720 },
-  code: { w: 1120, h: 720 },
-  store: { w: 1080, h: 700 },
-  wallet: { w: 940, h: 660 },
-  work: { w: 1000, h: 620 },
-  terminal: { w: 860, h: 520 },
-  settings: { w: 980, h: 700 },
+  lobstack: { w: 1067, h: 664 },
+  agents: { w: 1313, h: 713 },
+  files: { w: 1067, h: 569 },
+  browser: { w: 1176, h: 692 },
+  store: { w: 1313, h: 711 },
+  mail: { w: 1302, h: 692 },
+  calendar: { w: 1302, h: 706 },
+  wallet: { w: 1089, h: 673 },
+  terminal: { w: 980, h: 531 },
+  settings: { w: 1176, h: 689 },
+  work: { w: 1198, h: 635 },
+  code: { w: 1331, h: 727 },
 };
 
 export const emptyDesk = (): Desk => ({ spaces: [{ id: 's1', name: 'Everyday' }], active: 's1', wins: [] });
@@ -84,27 +107,17 @@ export function fitRect(r: Rect, area: Area): Rect {
 /** Where a window is drawn: its snapped place, or its own rect. */
 export function frameOf(win: Pick<Win, 'rect' | 'snap'>, area: Area): Rect {
   if (!win.snap) return fitRect(win.rect, area);
-  const h = area.h - DOCK_ROOM;
-  const halfW = Math.round((area.w - GAP * 3) / 2);
-  const halfH = Math.round((h - GAP * 2) / 2);
-  const right = area.w - GAP - halfW;
-  const low = GAP + halfH + GAP;
-  switch (win.snap) {
-    case 'max':
-      return { x: 0, y: 0, w: area.w, h };
-    case 'left':
-      return { x: GAP, y: GAP, w: halfW, h: h - GAP };
-    case 'right':
-      return { x: right, y: GAP, w: halfW, h: h - GAP };
-    case 'tl':
-      return { x: GAP, y: GAP, w: halfW, h: halfH };
-    case 'tr':
-      return { x: right, y: GAP, w: halfW, h: halfH };
-    case 'bl':
-      return { x: GAP, y: low, w: halfW, h: halfH };
-    default:
-      return { x: right, y: low, w: halfW, h: halfH };
-  }
+  const [x, y, w, h] = ZONES[win.snap];
+  const W = area.w - GAP * 2;
+  const H = area.h - DOCK_ROOM - GAP;
+  /* Two windows side by side share one gap, half each. */
+  const half = GAP / 2;
+  return {
+    x: Math.round(GAP + W * x + (x ? half : 0)),
+    y: Math.round(GAP + H * y + (y ? half : 0)),
+    w: Math.round(W * w - (x ? half : 0) - (x + w < 0.999 ? half : 0)),
+    h: Math.round(H * h - (y ? half : 0) - (y + h < 0.999 ? half : 0)),
+  };
 }
 
 export const winOf = (desk: Desk, app: AppId): Win | undefined => desk.wins.find((w) => w.app === app);
@@ -125,7 +138,7 @@ const patch = (desk: Desk, app: AppId, change: Partial<Win>): Desk => ({
 
 /**
  * Bring an app to the front, opening it if it is closed. An app has one
- * window, so if it is open on another desktop, that desktop comes up.
+ * window, so if it is open in another workspace, that one comes up.
  */
 export function openApp(desk: Desk, app: AppId, area: Area): Desk {
   const win = winOf(desk, app);
@@ -141,7 +154,9 @@ export function openApp(desk: Desk, app: AppId, area: Area): Desk {
   const step = desk.wins.filter((o) => o.space === desk.active).length * 32;
   // It never starts under the dock or off the side, either.
   const at = (room: number, size: number): number => clamp(Math.round((room - size) / 2) + step, GAP, room - size - GAP);
-  const rect = fitRect({ w, h, x: at(area.w, w), y: at(area.h - DOCK_ROOM, h) }, area);
+  // Beside the desktop's icons while there is room for both.
+  const x = Math.max(at(area.w, w), Math.min(ICONS_ROOM, area.w - w - GAP));
+  const rect = fitRect({ w, h, x, y: at(area.h - DOCK_ROOM, h) }, area);
   return { ...desk, wins: [...desk.wins, { app, rect, snap: null, min: false, space: desk.active, z: topZ(desk) + 1 }] };
 }
 
@@ -227,7 +242,7 @@ export function resizeRect(from: Rect, edge: Edge, dx: number, dy: number, area:
 }
 
 /* ---------------------------------------------------------------- */
-/* Desktops                                                          */
+/* Workspaces                                                        */
 /* ---------------------------------------------------------------- */
 
 export const MAX_SPACES = 8;
@@ -237,15 +252,15 @@ export function addSpace(desk: Desk): Desk {
   const n = 1 + desk.spaces.reduce((max, s) => Math.max(max, Number(s.id.slice(1)) || 0), 0);
   const names = new Set(desk.spaces.map((s) => s.name));
   let k = desk.spaces.length + 1;
-  while (names.has(`Desktop ${k}`)) k += 1;
+  while (names.has(`Workspace ${k}`)) k += 1;
   const id = `s${n}`;
-  return { ...desk, spaces: [...desk.spaces, { id, name: `Desktop ${k}` }], active: id };
+  return { ...desk, spaces: [...desk.spaces, { id, name: `Workspace ${k}` }], active: id };
 }
 
 export const goToSpace = (desk: Desk, id: string): Desk =>
   desk.active === id || !desk.spaces.some((s) => s.id === id) ? desk : { ...desk, active: id };
 
-/** The desktop beside this one. Stops at the ends rather than going round. */
+/** The workspace beside this one. Stops at the ends rather than going round. */
 export function stepSpace(desk: Desk, by: 1 | -1): Desk {
   const to = desk.spaces[desk.spaces.findIndex((s) => s.id === desk.active) + by];
   return to ? goToSpace(desk, to.id) : desk;
@@ -256,7 +271,7 @@ export function renameSpace(desk: Desk, id: string, name: string): Desk {
   return clean ? { ...desk, spaces: desk.spaces.map((s) => (s.id === id ? { ...s, name: clean } : s)) } : desk;
 }
 
-/** Closing a desktop never closes its windows: they move to the one beside it. The last one stays. */
+/** Closing a workspace never closes its windows: they move to the one beside it. The last one stays. */
 export function closeSpace(desk: Desk, id: string): Desk {
   const at = desk.spaces.findIndex((s) => s.id === id);
   if (at < 0 || desk.spaces.length < 2) return desk;
@@ -276,7 +291,7 @@ export function sendToSpace(desk: Desk, app: AppId, space: string): Desk {
 /* Remembering it                                                    */
 /* ---------------------------------------------------------------- */
 
-const SNAPS: readonly string[] = ['max', 'left', 'right', 'tl', 'tr', 'bl', 'br'];
+const SNAPS: readonly string[] = Object.keys(ZONES);
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** What was saved, or a fresh desktop when any of it can't be trusted. */

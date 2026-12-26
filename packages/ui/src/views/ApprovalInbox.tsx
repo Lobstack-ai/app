@@ -550,7 +550,7 @@ export function ApprovalInbox(): JSX.Element {
       <div className="page__body page__body--inbox">
         {clear ? (
           <EmptyState
-            lob="happy"
+            mark
             title="Nothing needs you."
             note="When an agent wants to send, change or spend something, it asks here first."
             action={

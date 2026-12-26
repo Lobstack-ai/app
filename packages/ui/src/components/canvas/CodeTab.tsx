@@ -14,6 +14,7 @@ import { Tooltip } from '../Tooltip.js';
 import { ChevronDown, ChevronRight, CodeGlyph, Folder, Refresh, Search, SidebarIcon, Spinner } from '../Icon.js';
 import { PaneBar, PaneEmpty, PaneTitle } from './Pane.js';
 import { buildTree, filterFiles, groupHits, openFolders, type TreeNode } from './codeTree.js';
+import { G, p } from '../../desktop/p.js';
 import '../changes.css';
 import '../preview/preview.css';
 import './code.css';
@@ -58,7 +59,7 @@ function splitPath(path: string): { dir: string; base: string } {
   return { dir: slash >= 0 ? path.slice(0, slash + 1) : '', base: path.slice(slash + 1) };
 }
 
-export function CodeTab({ item }: { item: CodeItem }): JSX.Element {
+export function CodeTab({ item, ide = false }: { item: CodeItem; /** In Lobstack Code: laid out as an editor, with tabs and a status bar. */ ide?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const repo = state.repos.find((r) => r.id === item.repoId);
@@ -133,7 +134,10 @@ export function CodeTab({ item }: { item: CodeItem }): JSX.Element {
   /* ----------------------------- selection --------------------------- */
   const [picked, setPicked] = useState<{ path: string; line: number | null; seq: number; changes: boolean } | null>(null);
   const seq = useRef(0);
+  /** Files open in Lobstack Code, one tab each. */
+  const [tabs, setTabs] = useState<string[]>([]);
   const pick = useCallback((path: string, line: number | null = null, changes = false): void => {
+    setTabs((had) => (had.includes(path) ? had : [...had, path]));
     setPicked({ path, line, seq: ++seq.current, changes });
     setDrawer(false);
   }, []);
@@ -183,6 +187,7 @@ export function CodeTab({ item }: { item: CodeItem }): JSX.Element {
 
   /* ------------------------------ sidebar ---------------------------- */
   const [side, setSide] = useState<'files' | 'search'>('files');
+  const [onlyChanged, setOnlyChanged] = useState(false);
   const [filter, setFilter] = useState('');
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<Load<RepoGrep> | null>(null);
@@ -406,6 +411,109 @@ export function CodeTab({ item }: { item: CodeItem }): JSX.Element {
       </div>
     );
   })();
+
+  if (ide) {
+    const language = picked ? codeLanguageFor(picked.path) : null;
+    const go = (to: 'files' | 'changes' | 'search'): void => {
+      setSide(to === 'search' ? 'search' : 'files');
+      setOnlyChanged(to === 'changes');
+      if (to === 'search') requestAnimationFrame(() => searchBox.current?.focus());
+    };
+    const at = side === 'search' ? 'search' : onlyChanged ? 'changes' : 'files';
+    const closeTab = (path: string): void => {
+      const i = tabs.indexOf(path);
+      const left = tabs.filter((x) => x !== path);
+      setTabs(left);
+      if (picked?.path !== path) return;
+      const next = left[Math.min(i, left.length - 1)];
+      if (next) pick(next);
+      else setPicked(null);
+    };
+    return (
+      <>
+        <div className={p('vb')} ref={root}>
+          <div className={p('iact')}>
+            {(
+              [
+                ['files', 'Explorer', 'M14 3H6v18h12V7zM14 3v4h4'],
+                ['search', 'Search', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5'],
+                ['changes', 'Changes', 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9'],
+              ] as const
+            ).map(([id, label, d]) => (
+              <button key={id} type="button" className={p(at === id && 'on')} title={label} aria-label={label} aria-pressed={at === id} onClick={() => go(id)}>
+                <G d={d} s={22} w={1.5} />
+              </button>
+            ))}
+          </div>
+          <div className={p('side lside iside vside')}>
+            <div className={p('vsth')}>
+              <span className={p('grow')}>{at === 'files' ? 'Explorer' : at === 'search' ? 'Search' : 'Changes'}</span>
+              <button type="button" className={p('btn ghost icon sm')} aria-label="Read again" title="Read again" onClick={reload}>
+                <G i="refresh" s={14} />
+              </button>
+            </div>
+            <div className={p('vsbody')}>
+              {at === 'changes' ? (
+                changedCount === 0 ? (
+                  <p className="os-old codetab__note">Nothing has changed on {refLabel || 'this branch'}</p>
+                ) : (
+                  <div className="os-old os-tree">
+                    <FilterList paths={[...marks.keys()].sort()} marks={marks} active={picked?.path ?? null} onPick={(path) => pick(path, null, true)} filter="" />
+                  </div>
+                )
+              ) : (
+                <div className="os-old os-tree">{sidebar}</div>
+              )}
+            </div>
+          </div>
+          <div className={p('lmain')}>
+            {tabs.length > 0 ? (
+              <div className={p('vtabs')} role="tablist" aria-label="Open files">
+                {tabs.map((path) => (
+                  <span key={path} className={p('ltb', picked?.path === path && 'on')}>
+                    <button type="button" role="tab" aria-selected={picked?.path === path} title={path} onClick={() => pick(path)}>
+                      {splitPath(path).base}
+                    </button>
+                    <button type="button" className={p('ltx')} aria-label={`Close ${splitPath(path).base}`} onClick={() => closeTab(path)}>
+                      <G i="x" s={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            <section className="os-old codetab__main" aria-label="File">
+              {fileView}
+            </section>
+          </div>
+        </div>
+        <div className={p('lstat vstat')}>
+          <span className={p('vs-pc')}>
+            <G i="desk" s={12} />
+            This Computer
+          </span>
+          {b ? (
+            <span className="os-branch">
+              <G d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9" s={13} />
+              <select aria-label="Branch" value={pickerValue} onChange={(e) => onPickBranch(e.target.value)}>
+                {options.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </span>
+          ) : null}
+          <button type="button" className={p('ist-b')} onClick={() => go('changes')}>
+            {changedCount === 0 ? 'No changes' : changedCount === 1 ? '1 changed file' : `${changedCount} changed files`}
+          </button>
+          <span className={p('grow')} />
+          <span>{t ? `${t.files.length.toLocaleString()} files` : 'Reading…'}</span>
+          {language ? <span>{language}</span> : null}
+          <span>Read only</span>
+        </div>
+      </>
+    );
+  }
 
   return (
     <div className={`codetab${narrow ? ' codetab--narrow' : ''}`} ref={root}>

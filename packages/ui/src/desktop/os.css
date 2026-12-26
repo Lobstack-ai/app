@@ -1,1252 +1,587 @@
 /*
- * Inside the windows: the sidebar, the sheet beside it, and the few shapes
- * every app is made of (a list, a table, a number). One hairline each, never
- * a box in a box.
+ * LobstackOS: what the design's own styles (prototype.css) don't cover.
+ *
+ * The stage fills the window instead of the design's fixed picture; the
+ * wallpaper; and the app's older pages inside the new windows (`.os-old`),
+ * dressed in the design's colors, buttons and cards so both read as one.
  */
 
-/* ── Sidebar ── */
-
-.os-side,
-.navpanel.navpanel--whole {
+.lobos {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  flex: none;
-  width: 212px;
-  min-height: 0;
-  background: none;
-  box-shadow: none;
-  animation: none;
-}
-
-.navpanel--whole .navpanel__head {
-  padding: 0;
-}
-
-.os-side__scroll,
-.navpanel--whole .navpanel__scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  padding: 2px var(--s-2) var(--s-3);
 }
 
-.os-side__group,
-.navpanel--whole .np-sect + .np-sect {
-  margin-top: var(--s-4);
-  padding-top: 0;
-}
-
-.os-side__group h3,
-.navpanel--whole .np-sect__title {
-  margin: 0 0 var(--s-1);
-  padding: 0 var(--s-2);
-  color: var(--text-faint);
-  font: inherit;
-  font-size: var(--t-sm);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.os-row,
-.navpanel--whole .np-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  min-height: 30px;
+.lobos > .p-stage {
+  position: relative;
+  flex: 1;
+  width: auto;
   height: auto;
-  margin: 1px 0;
-  padding: 3px var(--s-2);
-  border-radius: var(--r-sm);
-  color: var(--text-muted);
-  font-size: var(--t-ui);
-  font-weight: var(--w-normal);
-  text-align: left;
-}
-
-.os-row:hover,
-.navpanel--whole .np-row:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.os-row.is-on,
-.navpanel--whole .np-row.is-active {
-  background: var(--surface-active);
-  color: var(--text);
-}
-
-.os-row__icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 20px;
-  color: var(--text-faint);
-}
-
-.os-row.is-on .os-row__icon {
-  color: var(--text);
-}
-
-.os-row__text,
-.os-two {
-  display: grid;
-  flex: 1;
   min-width: 0;
-  line-height: 1.3;
+  container-name: scr;
 }
 
-.os-row__text > *,
-.os-two > * {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.os-inpage {
+  height: 100%;
 }
 
-.os-row small,
-.os-two small,
-.np-row__doing {
-  color: var(--text-faint);
-  font-size: var(--t-sm);
-}
-
-.navpanel--whole .np-row__label {
-  display: grid;
-  grid-template-columns: minmax(0, auto) 1fr;
-  align-items: center;
-  gap: 0 6px;
-  line-height: 1.3;
-}
-
-.np-row__doing {
-  grid-column: 1 / -1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: var(--w-normal);
-}
-
-.navpanel--whole .badge--needs {
-  background: none;
-  color: var(--warn);
-}
-
-.navpanel__foot {
-  flex: none;
-  padding: var(--s-2);
-}
-
-.navpanel__foot .wss {
-  padding: 0;
-}
-
-.os-count {
-  color: var(--text-faint);
-  font-size: var(--t-sm);
-}
-
-.os-me {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: var(--s-1) var(--s-2) var(--s-3);
-}
-
-.os-me > :first-child {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-full);
-  background: var(--surface-raised);
-}
-
-.os-none {
-  padding: var(--s-2);
-}
-
-.os-find {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface-sunken);
-  color: var(--text-faint);
-}
-
-.os-side .os-find {
-  margin-bottom: var(--s-3);
-}
-
-.os-find input,
-.os-ask__box input {
-  border: none;
-  padding: 0;
-}
-
-.os-find input {
-  flex: 1;
-  width: 100%;
-  min-width: 0;
-  background: none;
-  color: var(--text);
-  font-size: var(--t-ui);
-}
-
-.os-find:focus-within {
-  border-color: var(--edge-focus);
-}
-
-.os-find input:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-
-/* ── The sheet ── */
-
-.os-pane {
+.os-inpage > .p-stage {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  margin: 6px 6px 6px 0;
-  overflow: hidden;
-  border: 1px solid var(--border-quiet);
-  border-radius: var(--r-control);
-  background: var(--bg);
 }
 
-.os-pane--bare,
-.win > .term--window {
-  margin: 0;
-  border: none;
-  border-radius: 0;
+.os-wall {
+  position: absolute;
+  inset: 0;
+  background: url('/desktop/drift-dark.webp') 70% 50% / cover no-repeat;
 }
 
-.os-pane__bar {
-  gap: 10px;
-  padding: 0 var(--s-3) 0 var(--s-5);
-  border-bottom: 1px solid var(--border-quiet);
+[data-theme='light'] .os-wall {
+  background-image: url('/desktop/drift-light.webp');
 }
 
-.os-pane--bare > .os-pane__bar {
-  padding-left: 106px;
+[data-wall='sea'] > .os-wall,
+.lobos .wall-sea {
+  filter: hue-rotate(-52deg) saturate(0.8);
 }
 
-.os-pane--lobstack > .os-pane__bar {
-  padding: 0;
+[data-wall='rose'] > .os-wall {
+  filter: hue-rotate(96deg) saturate(0.7);
 }
 
-.os-pane__bar .topbar {
-  flex: 1;
-  height: 100%;
-  padding-left: var(--s-5);
+[data-wall='sand'] > .os-wall {
+  filter: hue-rotate(168deg) saturate(0.55);
 }
 
-/* One search box: the dock's. */
-.os-pane__bar .topbar__search,
-.os-pane__bar .topbar__rail {
+/* The icons' layer takes the press that draws a band. */
+.lobos .os-dicons {
+  pointer-events: auto;
+}
+
+/* A window being dragged follows the pointer at once. */
+.lobos .p-win[data-moving] {
+  transition: none;
+  user-select: none;
+}
+
+.lobos .p-win[hidden] {
   display: none;
 }
 
-.os-pane__title {
-  flex: none;
-  margin: 0;
-  font-size: var(--t-body);
-  font-weight: var(--w-medium);
+.lobos .p-win:focus {
+  outline: none;
 }
 
-.os-pane__sub {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-faint);
-  font-size: var(--t-ui);
-  text-overflow: ellipsis;
+.lobos .p-inner:focus,
+.lobos .p-scroll:focus,
+.lobos .p-setmain:focus,
+.lobos .p-wfull:focus {
+  outline: none;
+}
+
+/* The design's strip over a window's top would sit on the app's own buttons; the bar itself holds the window here. */
+.lobos .p-wcrow,
+.lobos .p-mh,
+.lobos .p-ahead,
+.lobos .p-ttabs,
+.lobos .p-btabs,
+.lobos .p-cx-head {
+  cursor: default;
+  touch-action: none;
+}
+
+/* Under its own buttons, in the overview. */
+.os-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  cursor: pointer;
+}
+
+.lobos .p-ovmode .p-win .os-cover {
+  pointer-events: auto;
+}
+
+/* The bar stays usable while the overview is up. */
+.lobos .p-ovmode #ov {
+  z-index: 5;
+}
+
+/* Where a dragged window will land. */
+.os-ghost {
+  position: absolute;
+  z-index: 9;
+  border: 1px solid var(--line2);
+  border-radius: var(--r-lg);
+  background: var(--sel);
+  pointer-events: none;
+}
+
+/* Notices and dialogs, over every window and the dock. */
+.os-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 9800;
+  pointer-events: none;
+}
+
+:where(.os-layer) > * {
+  pointer-events: auto;
+}
+
+.os-layer .toasts {
+  top: 44px;
+  right: var(--s-3);
+  bottom: auto;
+  left: auto;
+  width: 360px;
+}
+
+.lobos .p-topbar .tbar__win {
+  align-self: stretch;
+  margin: 0 -12px 0 2px;
+}
+
+.lobos .p-sapp .sigil,
+.lobos .p-dockbtn .sigil {
+  --ring: var(--glass);
+}
+
+.lobos .p-side .sigil {
+  --ring: var(--side);
+}
+
+.lobos .sigil {
+  --ring: var(--win);
+}
+
+.lobos .p-ch-h .sigil {
+  --ring: var(--win);
+}
+
+/* The first bit of a line that is a link reads as the design's. */
+.lobos button.p-bf-a {
+  display: inline;
+  text-align: left;
+}
+
+.lobos .p-ask.p-big > small {
+  flex: none;
   white-space: nowrap;
 }
 
-.os-pane__acts {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s-2);
-  flex: 1 0 auto;
+.lobos .p-send:disabled {
+  opacity: 0.45;
 }
 
-.os-pane__body {
-  position: relative;
+.lobos .p-btn:disabled,
+.lobos .p-mitem2:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lobos #nc .p-nc-cal {
+  width: 100%;
+  text-align: left;
+}
+
+.lobos .p-gl-r .p-btn {
+  flex: none;
+}
+
+.lobos .p-told-f input {
   flex: 1;
+}
+
+.lobos .p-trk-m button {
+  padding: 0;
+}
+
+.lobos .p-st-card {
+  cursor: pointer;
+}
+
+.lobos .p-st-li .connector-tile,
+.lobos .p-st-card .connector-tile {
+  flex: none;
+}
+
+.lobos .p-frow2,
+.lobos .p-fhead {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+}
+
+.lobos .p-frow2 {
+  cursor: default;
+}
+
+.lobos .p-fpad .p-frow2:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+@container (max-width: 560px) {
+  .lobos .p-frow2,
+  .lobos .p-fhead {
+    grid-template-columns: minmax(0, 1fr) 90px !important;
+  }
+
+  .lobos .p-frow2 > span:nth-child(n + 3),
+  .lobos .p-fhead > span:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+.os-look {
+  width: 100%;
+  max-height: 300px;
+  margin: 0;
+  overflow: auto;
+  border-radius: var(--r-md);
+  object-fit: contain;
+}
+
+pre.os-look {
+  height: 140px;
+  padding: 10px;
+  font: var(--t-xs) / 1.5 var(--font-mono);
+  white-space: pre-wrap;
+  color: var(--t2);
+}
+
+.lobos .p-fthumb:has(img) {
+  height: auto;
+}
+
+.lobos .p-fpath {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.lobos input.os-rename {
+  min-width: 0;
+  flex: 1;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--win);
+  color: var(--t1);
+  box-shadow: 0 0 0 2px var(--blue);
+}
+
+.os-crumb {
+  color: var(--t3);
+}
+
+.lobos .p-s3-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A window with nothing in it yet. */
+.os-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 260px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.os-empty > svg {
+  color: var(--t3);
+}
+
+.os-empty > b {
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+
+.os-empty > span {
+  max-width: 44ch;
+  line-height: 1.5;
+}
+
+.os-empty > .p-btn {
+  margin-top: 8px;
+}
+
+/* Calendar: what an agent will do, at its hour. */
+.lobos .os-event {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  font-size: 12px;
+  text-align: left;
+}
+
+.lobos .os-event > .p-clip {
+  flex: 1;
+}
+
+.lobos .os-event:hover {
+  background: var(--bubble);
+}
+
+.os-now {
+  position: absolute;
+  z-index: 3;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--blue);
+  pointer-events: none;
+}
+
+.os-month {
+  display: grid;
+  flex: 1;
+  grid-auto-rows: minmax(92px, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: 28px;
   min-height: 0;
   overflow: auto;
 }
 
-.os-pane__body:focus {
-  outline: none;
+.os-month > small {
+  align-self: center;
+  padding-left: 10px;
 }
 
-/* The window says where you are, so a page does not say it again. */
-.os-pane .page__title:not(:has(*)),
-.os-pane .ax-top__title,
-.os-pane .sx-head__title {
-  display: none;
-}
-
-.os-pane .page__head {
-  padding-top: var(--s-5);
-  padding-bottom: var(--s-3);
-}
-
-.os-pane .page__sub {
-  margin-top: 0;
-  font-size: var(--t-ui);
-}
-
-.os-page,
-.os-home,
-.os-receipts {
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: var(--s-6) var(--s-6) var(--s-10);
-}
-
-.os-lead {
-  margin: 0 0 var(--s-4);
-  color: var(--text-muted);
-}
-
-.os-wait {
-  padding: var(--s-6);
-  color: var(--text-faint);
-}
-
-.os-nothing {
-  display: grid;
-  justify-items: center;
-  gap: var(--s-2);
-  max-width: 380px;
-  margin: 12vh auto 0;
-  padding: 0 var(--s-4);
-  text-align: center;
-}
-
-.os-nothing h2 {
-  margin: 0;
-  font-size: var(--t-lg);
-  font-weight: var(--w-medium);
-}
-
-.os-nothing p {
-  margin: 0 0 var(--s-3);
-  color: var(--text-muted);
-}
-
-.os-faint {
-  color: var(--text-faint);
-}
-
-.os-grow {
-  flex: 1;
-}
-
-.os-mono {
-  font-family: var(--font-mono);
-  font-size: var(--t-sm);
-}
-
-.os-num {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.os-icon,
-.os-go {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-sm);
-  color: var(--text-muted);
-}
-
-.os-icon:hover:not(:disabled),
-.os-go:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.os-icon:disabled {
-  color: var(--border-strong);
-}
-
-.os-link {
+.os-month > div {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 3px;
-  color: var(--text-faint);
-  font-size: var(--t-sm);
+  min-width: 0;
+  padding: 6px;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
 }
 
-.os-link:hover {
-  color: var(--text);
+.os-month > .is-today > span {
+  align-self: flex-start;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--pri);
+  color: var(--win);
 }
 
-.os-tabs {
-  display: flex;
-  gap: 2px;
-}
-
-.os-tabs button {
-  height: 28px;
-  padding: 0 var(--s-3);
-  border-radius: var(--r-md);
-  color: var(--text-muted);
-  font-size: var(--t-ui);
-}
-
-.os-tabs button:hover {
-  color: var(--text);
-}
-
-.os-tabs button.is-on {
-  background: var(--surface-active);
-  color: var(--text);
-}
-
-/* ── Lists ── */
-
-.os-block {
-  margin-top: var(--s-6);
-}
-
-.os-receipts > .os-block:first-child {
-  margin-top: 0;
-}
-
-.os-block > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--s-2);
-}
-
-.os-block h2 {
-  margin: 0;
-  font-size: var(--t-body);
-  font-weight: var(--w-medium);
-}
-
-.os-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.os-list > li + li {
-  border-top: 1px solid var(--border-quiet);
-}
-
-.os-list > li > button,
-.os-line {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
+.lobos .os-month .os-event {
+  position: static;
   width: 100%;
-  min-height: 52px;
-  padding: var(--s-2) var(--s-2);
-  font-size: var(--t-ui);
-  text-align: left;
+  height: 22px;
 }
 
-.os-list > li > button:hover {
-  background: var(--surface-hover);
-}
-
-.os-list > li small {
-  color: var(--text-faint);
-  font-size: var(--t-sm);
-}
-
-.os-list > li > button > svg:last-child {
+.os-glyph {
+  display: grid;
   flex: none;
-  color: var(--text-faint);
+  place-items: center;
+  width: 22px;
+  height: 22px;
 }
 
-.os-list--boxed {
-  margin-bottom: var(--s-4);
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
+.os-glyph .palette__glyph {
+  display: contents;
 }
 
-.os-list--boxed > li > button,
-.os-list--boxed .os-line {
-  padding: var(--s-2) var(--s-4);
+.os-glyph--big {
+  width: 48px;
+  height: 48px;
 }
 
-/* ── Tables ── */
-
-.os-table-wrap {
-  padding: var(--s-4) var(--s-5) var(--s-6);
+.os-glyph--big svg {
+  width: 28px;
+  height: 28px;
 }
 
-.os-table-wrap--flush {
+/* ── The app's older pages, inside the new windows ── */
+
+.lobos .os-old {
+  --bg: var(--win);
+  --surface: var(--win2);
+  --surface-2: var(--win2);
+  --surface-sunken: var(--win3);
+  --surface-hover: var(--chip);
+  --surface-active: var(--sel);
+  --border: var(--line);
+  --border-strong: var(--line2);
+  --text: var(--t1);
+  --text-muted: var(--t2);
+  --text-faint: var(--t3);
+  min-width: 0;
+  cursor: auto;
+  user-select: text;
+}
+
+.lobos .os-layer.os-old {
+  --bg: var(--panel);
+}
+
+.lobos .p-scroll > .os-old.centre__view {
+  display: flow-root;
+  min-height: 100%;
+}
+
+.lobos .os-old .page {
   padding-top: 0;
 }
 
-.os-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--t-ui);
-}
-
-.os-table th {
-  height: 34px;
-  color: var(--text-faint);
-  font-size: var(--t-sm);
-  font-weight: var(--w-normal);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.os-table th.os-num {
-  text-align: right;
-}
-
-.os-table td {
-  max-width: 280px;
-  height: 56px;
-  padding-right: var(--s-4);
-  border-top: 1px solid var(--border-quiet);
-}
-
-.os-table td:last-child {
-  width: 1%;
-  padding-right: 0;
-}
-
-.os-table td small {
-  color: var(--text-faint);
-}
-
-.os-table .is-idle td {
-  color: var(--text-muted);
-}
-
-.os-table .os-faint {
-  white-space: nowrap;
-}
-
-.os-table .os-who {
-  min-width: 132px;
-}
-
-.os-who {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  text-align: left;
-}
-
-.os-two small.is-needs_you {
-  color: var(--warn);
-}
-
-.os-apps {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.os-acts {
-  white-space: nowrap;
-}
-
-.os-acts > * {
-  display: inline-grid;
-  vertical-align: middle;
-}
-
-/* ── Work ── */
-
-.os-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-bottom: 1px solid var(--border-quiet);
-}
-
-.os-stat {
-  display: grid;
-  gap: 2px;
-  padding: var(--s-4) var(--s-5);
-}
-
-.os-stat + .os-stat {
-  border-left: 1px solid var(--border-quiet);
-}
-
-.os-stat span,
-.os-stat small {
-  color: var(--text-faint);
-  font-size: var(--t-sm);
-}
-
-.os-stat strong {
+.lobos .os-old .page__title {
   font-size: var(--t-xl);
-  font-weight: var(--w-medium);
-  font-variant-numeric: tabular-nums;
 }
 
-/* ── Home ── */
-
-.os-away {
-  margin-bottom: var(--s-6);
-  padding: var(--s-4) var(--s-5);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-}
-
-.os-away h2 {
-  margin: 0 0 var(--s-2);
-  font-size: var(--t-ui);
-  font-weight: var(--w-medium);
-}
-
-.os-away p {
-  margin: 0 0 var(--s-2);
-  color: var(--text-muted);
-  line-height: 1.55;
-}
-
-.os-away b {
-  color: var(--text);
-  font-weight: var(--w-medium);
-}
-
-.os-away__acts {
-  display: flex;
-  gap: var(--s-2);
-  margin-top: var(--s-3);
-}
-
-.os-ask h1 {
-  margin: 0 0 var(--s-3);
-  font-size: var(--t-xl);
-  font-weight: var(--w-medium);
-  letter-spacing: -0.01em;
-}
-
-.os-ask__box {
+.lobos .os-slot {
   display: flex;
   align-items: center;
-  height: 46px;
-  padding: 0 var(--s-2) 0 var(--s-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-lg);
-  background: var(--surface);
+  gap: 8px;
 }
 
-.os-ask__box:focus-within {
-  border-color: var(--edge-focus);
+.lobos .os-slot:empty {
+  display: none;
 }
 
-.os-ask__box input {
+/* Its buttons, at the design's size and shape. */
+.lobos .os-old .btn {
+  min-height: 30px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.lobos .os-browser,
+.lobos .os-code {
+  position: relative;
+  display: flex;
   flex: 1;
-  min-width: 0;
-  background: none;
-  font-size: var(--t-body);
-}
-
-.os-ask__box input:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-
-.os-ask__box button {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--r-full);
-  background: var(--accent-key);
-  color: var(--accent-ink);
-}
-
-.os-ask__box button:disabled {
-  background: var(--surface-raised);
-  color: var(--text-faint);
-}
-
-.os-ask__who {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-1);
-  margin-top: var(--s-2);
-}
-
-.os-ask__who button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px 0 6px;
-  border-radius: var(--r-full);
-  color: var(--text-muted);
-  font-size: var(--t-sm);
-}
-
-.os-ask__who button:hover {
-  background: var(--surface-hover);
-}
-
-.os-ask__who button.is-on {
-  background: var(--surface-active);
-  color: var(--text);
-}
-
-.os-home .gs {
-  margin-top: var(--s-6);
-}
-
-.os-home .inbox-card {
-  margin-bottom: var(--s-3);
-}
-
-/* ── An agent's page ── */
-
-.os-agent {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: var(--s-5) var(--s-6) 0;
-  overflow: visible;
-}
-
-.os-agent__role {
-  margin: 0 0 var(--s-4);
-  color: var(--text-muted);
-}
-
-.os-agent .drawer__tabs {
-  background: var(--bg);
-}
-
-/* ── Files ── */
-
-.os-path {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--t-ui);
-}
-
-.os-path > span {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  color: var(--text-faint);
-}
-
-.os-path button {
-  max-width: 180px;
-  padding: 3px 6px;
-  overflow: hidden;
-  border-radius: var(--r-sm);
-  color: var(--text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.os-path button:hover {
-  background: var(--surface-hover);
-}
-
-.os-path [aria-current] {
-  color: var(--text);
-  font-weight: var(--w-medium);
-}
-
-.os-files {
-  display: flex;
-  height: 100%;
-}
-
-.os-files__main {
-  display: flex;
   flex-direction: column;
-  flex: 1;
-  min-width: 0;
+  min-height: 0;
 }
 
-.os-files__tools {
-  display: flex;
-  gap: var(--s-2);
-  flex: none;
-  padding: 10px var(--s-3) var(--s-1);
-}
-
-.os-files__list {
+.lobos .os-term {
+  position: relative;
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 0 var(--s-3);
 }
 
-.os-files__head,
-.os-file {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 80px;
-  align-items: center;
-  padding: 0 10px;
+.lobos .os-addrepo {
+  max-width: 620px;
+  margin: 0 auto;
+  padding-top: 32px;
 }
 
-.os-files__head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  height: 32px;
-  background: var(--bg);
-  color: var(--text-faint);
-  font-size: var(--t-sm);
+.lobos .os-agent {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
 }
 
-.os-files__head button {
-  text-align: left;
+.lobos .os-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
 }
 
-.os-files__head button:last-child,
-.os-file > :last-child:not(:first-child) {
-  text-align: right;
-}
-
-.os-files__head button.is-on {
-  color: var(--text);
-}
-
-.os-file {
-  height: 34px;
-  border-radius: var(--r-sm);
-  color: var(--text-faint);
-  font-size: var(--t-ui);
-  font-variant-numeric: tabular-nums;
-  cursor: default;
-  user-select: none;
-}
-
-.os-file:hover {
-  background: var(--surface-hover);
-}
-
-.os-file.is-on {
-  background: var(--surface-active);
-}
-
-.os-file.is-hidden {
-  opacity: 0.6;
-}
-
-.os-file__name {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  color: var(--text);
-}
-
-.os-file__name > svg {
-  flex: none;
-  color: var(--accent-key);
-}
-
-.os-file__name > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.os-file__edit {
-  flex: 1;
-  min-width: 0;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--edge-focus);
-  border-radius: var(--r-xs);
-  background: var(--bg);
-}
-
-.os-files__foot {
-  flex: none;
-  padding: var(--s-2) var(--s-5);
-  border-top: 1px solid var(--border-quiet);
-  color: var(--text-faint);
-  font-size: var(--t-sm);
-}
-
-.os-files__about {
-  flex: none;
-  width: 248px;
-  overflow-y: auto;
-  padding: var(--s-4);
-  border-left: 1px solid var(--border-quiet);
-  font-size: var(--t-ui);
-}
-
-.os-files__about h2 {
-  margin: var(--s-3) 0 2px;
-  font-size: var(--t-body);
-  font-weight: var(--w-medium);
-  overflow-wrap: anywhere;
-}
-
-.os-files__about > p {
-  margin: 0;
-  color: var(--text-faint);
-}
-
-.os-files__look {
-  display: grid;
-  place-items: center;
-  height: 168px;
-  overflow: hidden;
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--accent-key);
-}
-
-.os-files__look img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.os-files__look pre {
-  align-self: start;
-  width: 100%;
-  margin: 0;
-  padding: var(--s-3);
-  overflow: hidden;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--t-micro);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.os-files__look p {
-  padding: 0 var(--s-4);
-  color: var(--text-faint);
-  text-align: center;
-}
-
-.os-files__acts {
-  display: flex;
-  gap: var(--s-2);
-  margin: var(--s-3) 0 var(--s-4);
-}
-
-.os-files__about dl {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-}
-
-.os-files__about dt {
-  margin-top: var(--s-2);
-  color: var(--text-faint);
-  font-size: var(--t-sm);
-}
-
-.os-files__about dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.win.is-narrow .os-files__about {
-  display: none;
-}
-
-/* ── Browser ── */
-
-.os-btabs {
-  display: flex;
-  gap: 2px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.os-btabs button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 0 1 auto;
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--s-3);
-  border-radius: var(--r-md);
-  color: var(--text-muted);
-  font-size: var(--t-ui);
-}
-
-.os-btabs button span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.os-btabs button:hover {
-  background: var(--surface-hover);
-}
-
-.os-btabs button.is-on {
-  background: var(--surface-active);
-  color: var(--text);
-}
-
-/* These fill their window; the page inside scrolls itself. */
-.os-pane__body.is-fill {
+.lobos .os-aprs {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  gap: 12px;
 }
 
-/* The title over it already says which project. */
-.os-pane__body.is-fill > .codetab .pane__bar .pane__title {
-  display: none;
+/* The drop of a canvas beside a conversation sits on the window's own ground. */
+.lobos .p-lobin > .canvas {
+  margin: 6px 6px 6px 0;
+  border-radius: 9px;
 }
 
-/* ── Code ── */
-
-.os-addrepo {
-  max-width: 560px;
-  margin: 0 auto;
-  padding: var(--s-8) var(--s-6);
-}
-
-.os-addrepo > p {
-  margin: 0 0 var(--s-4);
-  color: var(--text-muted);
-}
-
-/* ── Store: its sections are the sidebar ── */
-
-.os-store,
-.os-store .page {
-  height: 100%;
-}
-
-.os-store .ax-top,
-.os-store .ax-chips,
-.os-store .ax-lead {
-  display: none;
-}
-
-/* ── Wallet ── */
-
-.os-money {
-  margin-bottom: var(--s-6);
-}
-
-.os-money small {
-  color: var(--text-muted);
-  font-size: var(--t-ui);
-}
-
-.os-money strong {
-  display: block;
-  font-size: var(--t-display);
-  font-weight: var(--w-medium);
-  font-variant-numeric: tabular-nums;
-}
-
-.os-money p {
-  margin: 0;
-  color: var(--text-faint);
-  font-size: var(--t-ui);
-}
-
-.os-meter {
-  display: grid;
-  gap: 5px;
-  flex: none;
-  width: 190px;
-  text-align: right;
-}
-
-.os-meter::before {
-  content: '';
-  grid-area: 1 / 1;
-  height: 4px;
-  border-radius: var(--r-full);
-  background: var(--surface-raised);
-}
-
-.os-meter i {
-  grid-area: 1 / 1;
-  height: 4px;
-  border-radius: var(--r-full);
-  background: var(--accent-key);
-}
-
-/* ── Terminal ── */
-
-.win > .term--window {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-}
-
-.term--window .term__head {
-  padding-left: 106px;
-}
-
-/* ── Settings ── */
-
-.os-settings {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: var(--s-5) var(--s-6) var(--s-10);
-  overflow: visible;
-}
-
-/* A part's own heading is the window's. */
-.os-settings .sx-head {
-  margin: 0;
-  padding: 0;
-}
-
-.os-sethome {
-  display: grid;
-  gap: var(--s-4);
-}
-
-.os-sethome .os-list {
-  margin: 0;
-}
-
-.os-this {
-  display: flex;
+/* Calendar's icon: today, on the design's black tile. */
+.lobos .os-today {
+  display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--s-4);
-  padding: var(--s-4);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-}
-
-.os-this strong {
-  font-size: var(--t-lg);
-  font-weight: var(--w-medium);
-}
-
-.os-this__sum {
-  font-variant-numeric: tabular-nums;
-}
-
-.os-this__wall {
-  flex: none;
-  width: 104px;
-  height: 64px;
-  border-radius: var(--r-md);
-  background: url('/desktop/drift-dark.webp') center / cover no-repeat;
-}
-
-[data-theme='light'] .os-this__wall {
-  background-image: url('/desktop/drift-light.webp');
-}
-
-/*
- * ── A narrow window ──
- * Half of a small screen, usually. The sidebar becomes its icons, so the page
- * keeps the room; every row still has its name for a pointer and a reader.
- */
-
-.win.is-narrow .os-side,
-.win.is-narrow .navpanel.navpanel--whole {
-  width: 52px;
-}
-
-/* One ground, so the window's buttons sit on nothing but it. */
-.win.is-narrow {
-  background: var(--bg);
-}
-
-.win.is-narrow .os-pane {
-  margin: 0;
-  border: none;
-  border-radius: 0;
-}
-
-.win.is-narrow .os-side + .os-pane > .os-pane__body,
-.win.is-narrow .os-pane--lobstack > .os-pane__body {
-  border-left: 1px solid var(--border-quiet);
-}
-
-.win.is-narrow .os-side + .os-pane > .os-pane__bar,
-.win.is-narrow .os-pane--lobstack > .os-pane__bar {
-  padding-left: 58px;
-}
-
-.win.is-narrow .os-pane--lobstack .topbar {
-  padding-left: 0;
-}
-
-.win.is-narrow .os-row,
-.win.is-narrow .navpanel--whole .np-row {
   justify-content: center;
-  gap: 0;
-  min-height: 34px;
-  padding: 0;
+  gap: calc(var(--s) * 0.02);
+  font-family: var(--ui);
+  letter-spacing: -0.02em;
 }
 
-.win.is-narrow .os-row__text,
-.win.is-narrow .navpanel--whole .np-row__label,
-.win.is-narrow .os-side__group h3,
-.win.is-narrow .np-sect__title,
-.win.is-narrow .os-me .os-two {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.os-today > * {
+  background: var(--today-ink);
+  background-clip: text;
+  color: transparent;
 }
 
-.win.is-narrow .os-side .os-find,
-.win.is-narrow .os-side .os-count,
-.win.is-narrow .navpanel--whole .badge,
-.win.is-narrow .navpanel__foot,
-.win.is-narrow .os-pane__sub,
-.win.is-narrow .os-table .os-wide,
-.win.is-narrow .os-table .os-num small {
+.lobos .os-today > span {
+  font-size: calc(var(--s) * 0.2);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.lobos .os-today > b {
+  font-size: calc(var(--s) * 0.42);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.lobos .p-fmain,
+.lobos .p-ftr {
+  --folder: var(--blue);
+}
+
+/* The browser: the tab already says whose it is, so its own title row stands down. */
+.os-browser > .pane__bar,
+.os-browser .btab__take {
   display: none;
 }
 
-.win.is-narrow .os-me {
-  justify-content: center;
-  padding: 0 0 var(--s-2);
+.lobos .btab__now-take {
+  margin-left: auto;
 }
 
-.win.is-narrow .os-stats {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Lobstack Code. */
+.lobos .p-vsc .p-lmain > .codetab__main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 
-.win.is-narrow .os-table-wrap,
-.win.is-narrow .os-page,
-.win.is-narrow .os-home,
-.win.is-narrow .os-receipts,
-.win.is-narrow .os-settings {
-  padding-right: var(--s-4);
-  padding-left: var(--s-4);
+.os-tree .codetab__side {
+  width: auto;
+  border: 0;
+  background: none;
+}
+
+.os-tree .codetab__switch {
+  display: none;
+}
+
+.os-branch {
+  display: inline-flex;
+}
+
+.os-branch select {
+  max-width: 180px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.os-branch option {
+  background: var(--panel);
 }

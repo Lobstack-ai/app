@@ -241,7 +241,7 @@ describe('the welcome', () => {
     const html = renderToStaticMarkup(<Welcome onDone={() => undefined} onStartJob={async () => ({ ok: true })} />);
     expect(html).toContain('What should your first agent do?');
     expect(html).toContain('Pick one. It asks before it changes anything, and you get a receipt for every job.');
-    expect(html).toContain('class="mascot welcome__lob"');
+    expect(html).toContain('class="mascot welcome__mark"');
     expect(html).toContain('/avatars/states/working');
     expect(html).toContain('Skip');
     expect(html).not.toContain('>Next<');

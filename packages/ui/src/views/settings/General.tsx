@@ -44,7 +44,7 @@ export function GeneralSection(): JSX.Element {
   );
 }
 
-function WorkspaceGroup(): JSX.Element {
+export function WorkspaceGroup(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const workspace = state.workspace;
@@ -193,7 +193,7 @@ const RETENTION_OPTIONS: SelectOption<string>[] = HISTORY_RETENTION_CHOICES.map(
  * Whatever it says, what a conversation cost and the files it made stay in
  * Spend and Library.
  */
-function ConversationsGroup(): JSX.Element {
+export function ConversationsGroup(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const days = state.workspace?.historyRetentionDays ?? null;

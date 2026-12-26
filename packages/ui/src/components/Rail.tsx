@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useActions, useAppState } from '../state/app.js';
 import { channelById, totalPending, type View } from '../state/store.js';
 import { Bot as BotIcon, Coins, FilledIcons, Gear, Home as HomeIcon, Inbox, Library as LibraryIcon, People, Plug, Bolt, UpdateIcon } from './Icon.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import { useUnread } from '../lib/unread.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 import { Tooltip } from './Tooltip.js';
@@ -312,7 +312,7 @@ export function Rail({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
               onPointerLeave={hoverOut}
               glyph={
                 /* While something waits for a yes, the inbox becomes the app's own small Lob, looking up. */
-                place.dest === 'approvals' && pending > 0 ? <LobMascot size={18} state="waiting" label="" /> : place.glyph
+                place.dest === 'approvals' && pending > 0 ? <LobstackMark size={18} /> : place.glyph
               }
               badge={badgeFor(place.dest)}
             />

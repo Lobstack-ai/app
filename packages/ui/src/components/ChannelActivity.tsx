@@ -3,7 +3,7 @@ import type { Id } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { activityLabel, channelActivity, liveForActivity } from '../lib/liveRuns.js';
 import { useSettling } from './LiveLob.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import './channelActivity.css';
 
 /**
@@ -89,7 +89,7 @@ function Count({ channelId }: { channelId: Id }): JSX.Element | null {
   if ((!live && !settling) || !words) return null;
   return (
     <span className={`chact${live ? '' : ' is-settling'}`} role="status">
-      <LobMascot size={16} state={live} label="" className="chact__lob" />
+      <LobstackMark size={16} className="chact__mark" />
       <span className="chact__text">{words}</span>
     </span>
   );

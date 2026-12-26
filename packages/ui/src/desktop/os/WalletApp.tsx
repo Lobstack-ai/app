@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { BotWalletView, ChainPayment, SavedBankAccount, SavedCard } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
-import { BankIcon, CardIcon, ChevronRight, Coins, Clock } from '../../components/Icon.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { BotWallet } from '../../components/BotWallet.js';
 import { formatCents, formatRelative } from '../../lib/format.js';
-import { Nothing, Pane, Side, SideGroup, SideRow } from '../frame.js';
+import { saveBytesAs } from '../../lib/attachmentUrl.js';
+import { G, p } from '../p.js';
+import { Body, Btn, Cap, Head, Link, Nav, Nothing, Older, Side, Two } from '../parts.js';
 
 /**
  * Wallet: the money agents can use. Each agent's own wallet and its limits,
  * the cards and accounts they may ask to use, and every payment so far.
  */
+
+const WALLET = 'M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3M4 7.5V17a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H6.5M16 13.5h.01';
 
 type At = 'home' | 'cards' | 'activity' | { botId: string };
 type Paid = ChainPayment & { botId: string };
@@ -21,6 +24,10 @@ export const usdOf = (v: BotWalletView): number | null => {
   return v.balances.error || !Number.isFinite(n) ? null : n;
 };
 
+const STATUS: Record<ChainPayment['status'], string> = { planned: 'Waiting', refused: 'Refused', sent: 'Sent', verified: 'Paid', mismatch: 'Didn’t match', failed: 'Failed', expired: 'Expired' };
+/** What left a wallet, or is on its way. */
+const left = (p: Pick<ChainPayment, 'status'>): boolean => p.status === 'sent' || p.status === 'verified';
+
 export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -28,6 +35,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const [wallets, setWallets] = useState<BotWalletView[] | null>(null);
   const [cards, setCards] = useState<SavedCard[]>([]);
   const [banks, setBanks] = useState<SavedBankAccount[]>([]);
+  const [only, setOnly] = useState<string | null>(null);
   const bots = useMemo(() => state.bots.filter((b) => !b.archived), [state.bots]);
   const ids = bots.map((b) => b.id).join();
 
@@ -53,153 +61,234 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const total = known.reduce<number>((n, v) => n + (v ?? 0), 0);
   const unread = known.some((v) => v === null);
   const test = withMoney.length > 0 && withMoney.every((w) => w.network.testnet);
-  const payments: Paid[] = withMoney.flatMap((w) => w.payments.map((p) => ({ ...p, botId: w.botId }))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const payments: Paid[] = withMoney.flatMap((w) => w.payments.map((x) => ({ ...x, botId: w.botId }))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const now = new Date();
+  const month = payments.filter((x) => left(x) && new Date(x.createdAt).getMonth() === now.getMonth() && new Date(x.createdAt).getFullYear() === now.getFullYear());
+  const spent = month.reduce((n, x) => n + x.amountUsd, 0);
+  const byBot = withMoney.map((w) => ({ botId: w.botId, usd: month.filter((x) => x.botId === w.botId).reduce((n, x) => n + x.amountUsd, 0) })).sort((a, b) => b.usd - a.usd);
 
-  const row = (p: Paid): JSX.Element => (
-    <li key={p.id}>
-      <button type="button" onClick={() => setAt({ botId: p.botId })}>
-        <BotSigil id={p.botId} name={nameOf(p.botId)} size={28} />
-        <span className="os-two">
-          <span>{p.host ?? 'A payment'}</span>
-          <small>
-            {nameOf(p.botId)} · {formatRelative(p.createdAt)}
+  const row = (x: Paid): JSX.Element => (
+    <div key={x.id} className={p('wl-a')}>
+      <button type="button" className={p('gl-r')} onClick={() => setAt({ botId: x.botId })}>
+        <BotSigil id={x.botId} name={nameOf(x.botId)} size={28} />
+        <Two grow note={nameOf(x.botId)}>
+          {x.host ?? 'A payment'}
+        </Two>
+        <span className={p('two wl-r')}>
+          <b className={p('num')}>
+            {left(x) ? '−' : ''}
+            {formatCents(x.amountUsd)}
+          </b>
+          <small style={{ color: 'var(--t3)' }}>
+            {STATUS[x.status]} · {formatRelative(x.createdAt)}
           </small>
         </span>
-        <span className="os-num">{formatCents(p.amountUsd)}</span>
-        <ChevronRight size={14} />
       </button>
-    </li>
+    </div>
   );
+
+  const save = (): void => {
+    const cell = (v: string): string => (/^[=+\-@\t\r]/.test(v) ? `"'${v.replace(/"/g, '""')}"` : `"${v.replace(/"/g, '""')}"`);
+    const lines = [['When', 'Agent', 'To', 'Amount in dollars', 'Status'], ...payments.map((x) => [new Date(x.createdAt).toISOString(), nameOf(x.botId), x.host ?? '', String(x.amountUsd), STATUS[x.status]])];
+    void saveBytesAs('payments.csv', new TextEncoder().encode(lines.map((l) => l.map(cell).join(',')).join('\r\n')), 'text/csv');
+  };
 
   const side = (
     <Side label="Wallet">
-      <SideRow icon={<Coins size={15} />} label="Home" on={at === 'home'} onClick={() => setAt('home')} />
-      <SideRow icon={<CardIcon size={15} />} label="Cards and Accounts" on={at === 'cards'} onClick={() => setAt('cards')} />
-      <SideRow icon={<Clock size={15} />} label="Activity" on={at === 'activity'} onClick={() => setAt('activity')} />
+      <Nav d={WALLET} on={at === 'home'} onClick={() => setAt('home')}>
+        Home
+      </Nav>
+      <Nav i="card" on={at === 'cards'} onClick={() => setAt('cards')}>
+        Cards and Accounts
+      </Nav>
+      <Nav i="list" on={at === 'activity'} onClick={() => setAt('activity')}>
+        Activity
+      </Nav>
       {bots.length > 0 ? (
-        <SideGroup title="Agents’ Wallets">
+        <>
+          <Cap>Agents’ Wallets</Cap>
           {bots.map((b) => (
-            <SideRow key={b.id} icon={<BotSigil id={b.id} name={b.name} size={20} />} label={b.name} on={one?.id === b.id} onClick={() => setAt({ botId: b.id })} />
+            <Nav key={b.id} className="agent" on={one?.id === b.id} icon={<BotSigil id={b.id} name={b.name} size={24} />} onClick={() => setAt({ botId: b.id })}>
+              {b.name}
+            </Nav>
           ))}
-        </SideGroup>
+        </>
       ) : null}
     </Side>
   );
+  const pane = (title: string, inside: JSX.Element): JSX.Element => (
+    <>
+      {side}
+      <div className={p('lobmain agx')} style={{ position: 'relative' }}>
+        <Head title={title}>
+          <span className={p('grow')} />
+        </Head>
+        <Body front={front} className="scroll ag-pg">
+          <div className={p('ag-in wl-in1')}>{inside}</div>
+        </Body>
+      </div>
+    </>
+  );
 
   if (one) {
-    return (
+    return pane(
+      `${one.name}’s Wallet`,
+      <Older className="os-page">
+        <BotWallet key={one.id} botId={one.id} />
+      </Older>,
+    );
+  }
+  if (wallets === null) return pane('Wallet', <p className={p('muted')}>Reading your wallets…</p>);
+
+  if (at === 'cards') {
+    return pane(
+      'Cards and Accounts',
       <>
-        {side}
-        <Pane front={front} lead={<BotSigil id={one.id} name={one.name} size={24} />} title={`${one.name}’s Wallet`}>
-          <div className="os-page">
-            <BotWallet key={one.id} botId={one.id} />
+        <section>
+          <div className={p('gl')}>
+            {cards.length + banks.length === 0 ? <div className={p('gl-r muted')}>Nothing saved yet. Add a card or a bank account and agents can ask to use it</div> : null}
+            {cards.map((c) => (
+              <div key={c.id} className={p('gl-r')}>
+                <G i="card" s={18} />
+                <Two grow note={`Ends in ${c.last4} · expires ${String(c.expMonth).padStart(2, '0')}/${String(c.expYear).slice(-2)}`}>
+                  {c.nickname}
+                </Two>
+                <small className={p('muted')}>{c.lastUsedAt ? `Used ${formatRelative(c.lastUsedAt)}` : 'Not used yet'}</small>
+              </div>
+            ))}
+            {banks.map((b) => (
+              <div key={b.id} className={p('gl-r')}>
+                <G i="coin" s={18} />
+                <Two grow note={`Ends in ${b.last4}`}>
+                  {b.nickname}
+                </Two>
+                <small className={p('muted')}>{b.lastUsedAt ? `Used ${formatRelative(b.lastUsedAt)}` : 'Not used yet'}</small>
+              </div>
+            ))}
           </div>
-        </Pane>
-      </>
+          <small className={p('muted gl-n')}>Agents never see a number. Every payment with one of these asks you first</small>
+        </section>
+        <div>
+          <Btn onClick={() => actions.store.openSettings('vault')}>Add or Change</Btn>
+        </div>
+      </>,
     );
   }
 
-  return (
+  if (at === 'activity') {
+    const shown = payments.filter((x) => only === null || x.botId === only);
+    return pane(
+      'Activity',
+      payments.length === 0 ? (
+        <Nothing i="list" title="No Payments Yet">
+          Every payment an agent makes shows here, and the ones its limits refused
+        </Nothing>
+      ) : (
+        <>
+          <section>
+            <h3 className={p('gl-h')}>
+              {now.toLocaleDateString(undefined, { month: 'long' })}
+              <span className={p('num')}>{formatCents(spent)}</span>
+            </h3>
+            <div className={p('gl')}>
+              {byBot.map((b) => (
+                <div key={b.botId} className={p('gl-r')}>
+                  <BotSigil id={b.botId} name={nameOf(b.botId)} size={28} />
+                  <span className={p('grow')}>{nameOf(b.botId)}</span>
+                  <span className={p('pbar sm wl-mb')}>
+                    <i style={{ width: `${spent > 0 ? (b.usd / spent) * 100 : 0}%` }} />
+                  </span>
+                  <b className={p('num wl-mv')}>{formatCents(b.usd)}</b>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section>
+            <h3 className={p('gl-h')}>
+              Payments
+              <Link onClick={save}>Save as a Spreadsheet</Link>
+            </h3>
+            <div className={p('st-chips wl-chips')}>
+              <button type="button" className={p('st-chip', only === null && 'on')} aria-pressed={only === null} onClick={() => setOnly(null)}>
+                All
+              </button>
+              {withMoney.map((w) => (
+                <button key={w.botId} type="button" className={p('st-chip', only === w.botId && 'on')} aria-pressed={only === w.botId} onClick={() => setOnly(w.botId)}>
+                  {nameOf(w.botId)}
+                </button>
+              ))}
+            </div>
+            <div className={p('gl')}>{shown.length === 0 ? <div className={p('gl-r muted')}>None yet</div> : shown.map(row)}</div>
+          </section>
+        </>
+      ),
+    );
+  }
+
+  return pane(
+    'Wallet',
     <>
-      {side}
-      <Pane front={front} title={at === 'cards' ? 'Cards and Accounts' : at === 'activity' ? 'Activity' : 'Wallet'}>
-        {wallets === null ? (
-          <p className="os-wait">Reading your wallets…</p>
-        ) : at === 'cards' ? (
-          <div className="os-page">
-            <p className="os-lead">Agents never see a number. Every payment with one of these asks you first.</p>
-            {cards.length + banks.length === 0 ? (
-              <Nothing title="Nothing Saved Yet">Add a card or a bank account and agents can ask to use it.</Nothing>
-            ) : (
-              <ul className="os-list os-list--boxed">
-                {cards.map((c) => (
-                  <li key={c.id} className="os-line">
-                    <CardIcon size={18} />
-                    <span className="os-two">
-                      <span>{c.nickname}</span>
-                      <small>
-                        Ends in {c.last4} · expires {String(c.expMonth).padStart(2, '0')}/{String(c.expYear).slice(-2)}
-                      </small>
+      <div className={p('wl-top')}>
+        <div className={p('two grow')}>
+          <span className={p('muted')}>In your agents’ wallets</span>
+          <b className={p('wl-big num')}>{formatCents(total)}</b>
+          <small className={p('muted')}>
+            {withMoney.length === 0 ? 'No agent has a wallet yet' : `${unread ? 'One or more balances can’t be read right now. ' : ''}${test ? 'Test money, on a test network. ' : ''}Lobstack can’t move it`}
+          </small>
+        </div>
+        {withMoney.length === 0 && bots[0] ? (
+          <div className={p('row g8')}>
+            <Btn kind="white" onClick={() => setAt({ botId: bots[0]!.id })}>
+              Give {bots[0].name} a Wallet
+            </Btn>
+          </div>
+        ) : withMoney[0] ? (
+          <div className={p('row g8')}>
+            <Btn kind="white" onClick={() => setAt({ botId: withMoney[0]!.botId })}>
+              Add Money
+            </Btn>
+          </div>
+        ) : null}
+      </div>
+      {withMoney.length > 0 ? (
+        <section>
+          <h3 className={p('gl-h')}>What Agents Can Spend</h3>
+          <div className={p('gl')}>
+            {withMoney.map((w) => {
+              const day = w.wallet!.rules.dailyUsd;
+              const used = w.spent.todayUsd;
+              const auto = w.wallet!.rules.autoApproveUsd;
+              return (
+                <button key={w.botId} type="button" className={p('gl-r')} onClick={() => setAt({ botId: w.botId })}>
+                  <BotSigil id={w.botId} name={nameOf(w.botId)} size={32} />
+                  <Two grow note={auto > 0 ? `Auto approve: up to ${formatCents(auto)} each` : 'Auto approve: off'}>
+                    {nameOf(w.botId)}
+                  </Two>
+                  <span className={p('wl-bud')}>
+                    <span className={p('pbar sm')}>
+                      <i style={{ width: `${day > 0 ? Math.min(100, (used / day) * 100) : 0}%` }} />
                     </span>
-                    <small>{c.lastUsedAt ? `Used ${formatRelative(c.lastUsedAt)}` : 'Not used yet'}</small>
-                  </li>
-                ))}
-                {banks.map((b) => (
-                  <li key={b.id} className="os-line">
-                    <BankIcon size={18} />
-                    <span className="os-two">
-                      <span>{b.nickname}</span>
-                      <small>Ends in {b.last4}</small>
-                    </span>
-                    <small>{b.lastUsedAt ? `Used ${formatRelative(b.lastUsedAt)}` : 'Not used yet'}</small>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button type="button" className="btn btn--sm" onClick={() => actions.setView({ kind: 'settings', tab: 'vault' })}>
-              Add or Change in Vault
-            </button>
+                    <small className={p('muted num')}>
+                      {formatCents(Math.max(0, day - used))} left of {formatCents(day)} today
+                    </small>
+                  </span>
+                  <G i="chev_r" s={14} />
+                </button>
+              );
+            })}
           </div>
-        ) : at === 'activity' ? (
-          <div className="os-page">
-            {payments.length === 0 ? <Nothing title="No Payments Yet">Every payment an agent makes shows here, and the ones its limits refused.</Nothing> : <ul className="os-list os-list--boxed">{payments.map(row)}</ul>}
-          </div>
-        ) : (
-          <div className="os-page">
-            <section className="os-money">
-              <small>In Your Agents’ Wallets</small>
-              <strong>{formatCents(total)}</strong>
-              <p>
-                {withMoney.length === 0
-                  ? 'No agent has a wallet yet. Open one of your agents to give it one.'
-                  : `${unread ? 'One or more balances can’t be read right now. ' : ''}${test ? 'Test money, on a test network. ' : ''}Only you can add to it. Lobstack can’t move it.`}
-              </p>
-            </section>
-            {withMoney.length > 0 ? (
-              <section className="os-block" aria-label="What agents can spend">
-                <header>
-                  <h2>What Agents Can Spend</h2>
-                </header>
-                <ul className="os-list os-list--boxed">
-                  {withMoney.map((w) => {
-                    const day = w.wallet!.rules.dailyUsd;
-                    const used = w.spent.todayUsd;
-                    return (
-                      <li key={w.botId}>
-                        <button type="button" onClick={() => setAt({ botId: w.botId })}>
-                          <BotSigil id={w.botId} name={nameOf(w.botId)} size={28} />
-                          <span className="os-two">
-                            <span>{nameOf(w.botId)}</span>
-                            <small>{w.wallet!.rules.autoApproveUsd > 0 ? `Auto approve: up to ${formatCents(w.wallet!.rules.autoApproveUsd)} each` : 'Auto approve: off'}</small>
-                          </span>
-                          <span className="os-meter">
-                            <i style={{ width: `${day > 0 ? Math.min(100, (used / day) * 100) : 0}%` }} />
-                            <small>
-                              {formatCents(Math.max(0, day - used))} left of {formatCents(day)} today
-                            </small>
-                          </span>
-                          <ChevronRight size={14} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ) : null}
-            {payments.length > 0 ? (
-              <section className="os-block" aria-label="Recent payments">
-                <header>
-                  <h2>Recent</h2>
-                  <button type="button" className="os-link" onClick={() => setAt('activity')}>
-                    All <ChevronRight size={12} />
-                  </button>
-                </header>
-                <ul className="os-list os-list--boxed">{payments.slice(0, 5).map(row)}</ul>
-              </section>
-            ) : null}
-          </div>
-        )}
-      </Pane>
-    </>
+          <small className={p('muted gl-n')}>Each agent pays from its own wallet, up to its budget. It can never take more</small>
+        </section>
+      ) : null}
+      {payments.length > 0 ? (
+        <section>
+          <h3 className={p('gl-h')}>
+            Recent
+            <Link onClick={() => setAt('activity')}>All</Link>
+          </h3>
+          <div className={p('gl')}>{payments.slice(0, 5).map(row)}</div>
+        </section>
+      ) : null}
+    </>,
   );
 }

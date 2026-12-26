@@ -548,7 +548,7 @@ export function BrowserTab({ botId }: { botId: Id }): JSX.Element {
               </button>
             </div>
           ) : running && !asking ? (
-            <NowLine name={name} step={steps[0]?.action ?? null} now={now} />
+            <NowLine name={name} step={steps[0]?.action ?? null} now={now} botId={botId} busy={busy} onTake={() => void take('takeover')} />
           ) : null}
           {windowed && !asking ? (
             <div className="btab__windowed" role="status">
@@ -801,10 +801,11 @@ const NOW_MS = 20_000;
  * "You're in control" bar takes when the person drives, so that slot always
  * says who has the page.
  */
-function NowLine({ name, step, now }: { name: string; step: BrowserAction | null; now: number }): JSX.Element {
+function NowLine({ name, botId, step, now, onTake, busy }: { name: string; botId: Id; step: BrowserAction | null; now: number; onTake: () => void; busy: boolean }): JSX.Element {
   const fresh = step !== null && Math.max(now, Date.now()) - Date.parse(step.at) < NOW_MS;
   return (
     <div className="btab__now" role="status">
+      <BotSigil id={botId} name={name} size={22} className="btab__now-face" />
       <span className="btab__now-who">{name} is using the browser</span>
       {fresh ? (
         <span className="btab__now-what" title={step.label}>
@@ -813,6 +814,9 @@ function NowLine({ name, step, now }: { name: string; step: BrowserAction | null
       ) : (
         <span className="btab__now-what is-quiet">Take over any time to use it yourself.</span>
       )}
+      <button type="button" className="btn btn--sm btab__now-take" disabled={busy} onClick={onTake}>
+        Take Over
+      </button>
     </div>
   );
 }

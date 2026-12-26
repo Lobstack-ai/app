@@ -480,7 +480,7 @@ async function editRole(role: NativeRole): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 /** Minimise, maximise/restore, close -- drawn because the window is frameless. */
-function WindowButtons(): JSX.Element {
+export function WindowButtons(): JSX.Element {
   const [max, setMax] = useState(false);
   useEffect(() => {
     const read = (): void => void windowIsMaximized().then(setMax);

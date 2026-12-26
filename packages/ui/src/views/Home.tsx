@@ -471,7 +471,7 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
         /* A workspace with no agents yet: say what one is, and the one way to get one. */
         <EmptyState
           tight
-          lob="default"
+          mark
           title="No agents yet"
           note="An agent does one job for you, and asks before anything that matters goes out."
           action={
@@ -486,7 +486,7 @@ function NeedsYou({ needs, guided = false }: { needs: ReturnType<typeof useNeeds
       ) : total === 0 && fixes === 0 ? (
         <EmptyState
           tight
-          lob="happy"
+          mark
           title={improvementTotal > 0 ? 'Nothing urgent.' : 'Nothing needs you.'}
           note="Your agents are either working or waiting for you to ask."
         />

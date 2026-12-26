@@ -5,7 +5,7 @@ import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import { BotSigil } from './Sigil.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { CANT_UNDO, alwaysAsksLine, cantUndo, whyLine } from '../lib/approvalLines.js';
@@ -1057,7 +1057,7 @@ function GenericApprovalCard({
         {/* The moment of a yes: the app's Lob, happy, for a few seconds beside
             the gold stamp (the gold is the stamp's, never Lob's); then the
             line is just the stamp, like every older one above it. */}
-        {justApproved ? <LobMascot size={16} expression="happy" label="" className="apr__lob" /> : null}
+        {justApproved ? <LobstackMark size={16} className="apr__mark" /> : null}
         <span className="apr__verb">
           {verb}
           {earnedGrant(approval) ? ' by an earned permission' : shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}

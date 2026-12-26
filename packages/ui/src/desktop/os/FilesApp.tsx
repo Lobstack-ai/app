@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { FileEntry, FilePlace, FilePreview, FolderListing } from '@harness/core';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { FileEntry, FilePlace, FilePreview, FolderGrant, FolderListing } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
-import { ArrowUp, ChevronLeft, ChevronRight, Download, Eye, EyeOff, Folder, Home, ImageGlyph, Monitor, Page, Pencil, Plus, Search, Spark } from '../../components/Icon.js';
+import { botById } from '../../state/store.js';
+import { BotSigil } from '../../components/Sigil.js';
+import { copyText } from '../../lib/clipboard.js';
 import { formatBytes } from '../../lib/format.js';
 import { filesChanged, useFilesAt } from '../filesAt.js';
-import { Nothing, Pane, Side, SideGroup, SideRow } from '../frame.js';
+import type { Glyph } from '../glyphs.js';
+import { G, p } from '../p.js';
+import { Body, Btn, Cap, Head, Nav, Nothing, Older, Pop, Side } from '../parts.js';
 
 /**
  * Files: this computer's own folders, and what agents have made.
@@ -13,14 +17,7 @@ import { Nothing, Pane, Side, SideGroup, SideRow } from '../frame.js';
  * there is a Trash to put things in: nothing here can lose a file.
  */
 
-const PLACE_ICON: Record<FilePlace['id'], ReactNode> = {
-  home: <Home size={15} />,
-  desktop: <Monitor size={15} />,
-  documents: <Page size={15} />,
-  downloads: <Download size={15} />,
-  pictures: <ImageGlyph size={15} />,
-  computer: <Monitor size={15} />,
-};
+const PLACE_ICON: Record<FilePlace['id'], Glyph> = { home: 'home', desktop: 'desk', documents: 'doc', downloads: 'dl', pictures: 'image', computer: 'desk' };
 
 const DRAG = 'application/x-lobstack-file';
 const PICTURE = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
@@ -63,6 +60,9 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('name');
   const [hidden, setHidden] = useState(false);
+  const [about, setAbout] = useState(true);
+  const [grid, setGrid] = useState(false);
+  const [sortMenu, setSortMenu] = useState<{ x: number; y: number } | null>(null);
   const [naming, setNaming] = useState<{ path: string | null } | null>(null);
   const path = trail.at >= 0 ? trail.list[trail.at]! : null;
 
@@ -99,6 +99,13 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
   useEffect(() => {
     if (view.kind === 'library' && view.tableId !== undefined) setMade(true);
   }, [view]);
+
+  /* File › New Folder, from the bar. */
+  useEffect(() => {
+    const make = (): void => setNaming({ path: null });
+    globalThis.addEventListener('lobstack:new-folder', make);
+    return () => globalThis.removeEventListener('lobstack:new-folder', make);
+  }, []);
 
   const seq = useRef(0);
   const load = useCallback(async (): Promise<void> => {
@@ -176,16 +183,23 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
     }
   };
 
+  const grants = useGrants();
+  const root = places?.find((x) => x.id === 'computer') ?? places?.[0];
   const side = (
-    <Side label="Files">
-      {(places ?? []).map((p) => (
-        <div key={p.id} {...dropInto(p.path)}>
-          <SideRow icon={PLACE_ICON[p.id]} label={p.name} on={!made && path === p.path} onClick={() => go(p.path)} />
-        </div>
-      ))}
-      <SideGroup title="From Agents">
-        <SideRow icon={<Spark size={15} />} label="Made by Agents" on={made} onClick={() => setMade(true)} />
-      </SideGroup>
+    <Side label="Files" className="fside" style={{ width: 252 }}>
+      <Cap>Pinned</Cap>
+      {(places ?? [])
+        .filter((x) => x.id !== 'computer')
+        .map((x) => (
+          <Nav key={x.id} i={PLACE_ICON[x.id]} on={!made && path === x.path} onClick={() => go(x.path)} {...dropInto(x.path)}>
+            {x.name}
+          </Nav>
+        ))}
+      <Nav d="M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6z" on={made} onClick={() => setMade(true)}>
+        Made by Agents
+      </Nav>
+      <Cap>This Computer</Cap>
+      {root ? <Branch path={root.path} name={state.workspace?.name?.trim() || root.name} icon="desk" depth={0} at={made ? null : path} trail={(folder?.trail ?? []).map((t) => t.path)} onGo={go} drop={dropInto} first /> : null}
     </Side>
   );
 
@@ -193,121 +207,231 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
     return (
       <>
         {side}
-        <Pane front={front} title="Made by Agents">
-          {page}
-        </Pane>
+        <div className={p('fmain')}>
+          <Head title="Made by Agents" sub="Documents, pictures, tables and files" />
+          <Body front={front}>
+            <Older className="centre__view">{page}</Older>
+          </Body>
+        </div>
       </>
     );
   }
 
+  const canSee = (at: string): FolderGrant[] => grants.filter((g) => at === g.path || at.startsWith(g.path.endsWith('/') || g.path.endsWith('\\') ? g.path : `${g.path}/`) || at.startsWith(`${g.path}\\`));
+  const cols = { gridTemplateColumns: 'minmax(0,1.9fr) 130px 90px 120px' };
   return (
     <>
       {side}
-      <Pane
-        front={front}
-        lead={
-          <>
-            <button type="button" className="os-icon" aria-label="Back" disabled={trail.at <= 0} onClick={() => setTrail({ ...trail, at: trail.at - 1 })}>
-              <ChevronLeft size={15} />
+      <div className={p('fmain')}>
+        <header className={p('mh fmh')}>
+          <span className={p('row g4 fnavb')}>
+            <button type="button" className={p('tbtn')} aria-label="Back" disabled={trail.at <= 0} onClick={() => setTrail({ ...trail, at: trail.at - 1 })}>
+              <G i="chev_l" s={18} />
             </button>
-            <button type="button" className="os-icon" aria-label="Forward" disabled={trail.at >= trail.list.length - 1} onClick={() => setTrail({ ...trail, at: trail.at + 1 })}>
-              <ChevronRight size={15} />
+            <button type="button" className={p('tbtn')} aria-label="Forward" disabled={trail.at >= trail.list.length - 1} onClick={() => setTrail({ ...trail, at: trail.at + 1 })}>
+              <G i="chev_r" s={18} />
             </button>
-            <button type="button" className="os-icon" aria-label="Up one folder" disabled={!folder?.parent} onClick={() => folder?.parent && go(folder.parent)}>
-              <ArrowUp size={15} />
+            <button type="button" className={p('tbtn')} aria-label="Up one folder" disabled={!folder?.parent} onClick={() => folder?.parent && go(folder.parent)}>
+              <G i="up" s={16} />
             </button>
-            <nav className="os-path" aria-label="Where you are">
-              {(folder?.trail ?? []).slice(-4).map((s, i, all) => (
-                <span key={s.path}>
-                  {i > 0 ? <ChevronRight size={11} /> : null}
-                  <button type="button" aria-current={i === all.length - 1 ? 'page' : undefined} onClick={() => go(s.path)} {...dropInto(s.path)}>
-                    {s.name}
-                  </button>
-                </span>
-              ))}
-            </nav>
-          </>
-        }
-        actions={
-          <label className="os-find">
-            <Search size={14} />
-            <input type="search" value={query} placeholder="Find in this folder" aria-label="Find in this folder" onChange={(e) => setQuery(e.target.value)} />
+          </span>
+          <nav className={p('faddr')} aria-label="Where you are">
+            {(folder?.trail ?? []).slice(-5).map((s, i, all) => (
+              <span key={s.path} style={{ display: 'contents' }}>
+                {i > 0 ? <G i="chevr" s={11} /> : null}
+                <button type="button" className={p('fcr', i === all.length - 1 && 'on')} title={s.path} aria-current={i === all.length - 1 ? 'page' : undefined} onClick={() => go(s.path)} {...dropInto(s.path)}>
+                  {s.name}
+                </button>
+              </span>
+            ))}
+            <span className={p('grow')} />
+          </nav>
+          <label className={p('search fsearch')}>
+            <G i="search" s={14} />
+            <input id="fs-q" value={query} placeholder={`Search ${folder?.trail.at(-1)?.name ?? 'this folder'}`} aria-label="Search this folder" onChange={(e) => setQuery(e.target.value)} />
           </label>
-        }
-      >
-        <div className="os-files" onKeyDown={onKeys}>
-          <div className="os-files__main">
-            <div className="os-files__tools">
-              <button type="button" className="btn btn--sm" disabled={!folder} onClick={() => setNaming({ path: null })}>
-                <Plus size={13} /> New Folder
-              </button>
-              <button type="button" className="btn btn--quiet btn--sm" onClick={() => setHidden(!hidden)} aria-pressed={hidden}>
-                {hidden ? <EyeOff size={13} /> : <Eye size={13} />} {hidden ? 'Hide System Files' : 'Show System Files'}
-              </button>
+        </header>
+        <div className={p('ftools')}>
+          <Btn disabled={!folder} onClick={() => setNaming({ path: null })}>
+            <G i="plus" s={14} />
+            <span>New Folder</span>
+          </Btn>
+          <Btn
+            kind="ghost"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setSortMenu({ x: r.left, y: r.bottom + 6 });
+            }}
+          >
+            <G i="list" s={14} />
+            <span>Sort: {SORTS[sort]}</span>
+          </Btn>
+          <span className={p('grow')} />
+          <Btn kind="ghost" aria-pressed={hidden} onClick={() => setHidden(!hidden)}>
+            <G i="lock" s={13} />
+            <span>{hidden ? 'Hide System Files' : 'System Files'}</span>
+          </Btn>
+          <span className={p('segi')} role="group" aria-label="Show as">
+            <button type="button" className={p(!grid && 'on')} aria-label="A list" aria-pressed={!grid} onClick={() => setGrid(false)}>
+              <G i="list" s={14} />
+            </button>
+            <button type="button" className={p(grid && 'on')} aria-label="Icons" aria-pressed={grid} onClick={() => setGrid(true)}>
+              <G i="apps" s={14} />
+            </button>
+          </span>
+          <button type="button" className={p('tbtn', about && 'on')} aria-label="Details" aria-pressed={about} onClick={() => setAbout(!about)}>
+            <G i="panel" s={16} />
+          </button>
+        </div>
+        <div className={p('fsplit')} onKeyDown={onKeys}>
+          <Body front={front} className="scroll fpad" role="grid" aria-label={folder?.trail.at(-1)?.name ?? 'Files'} aria-rowcount={shown.length}>
+            <div className={p('fhead')} style={cols} role="row" hidden={grid}>
+              <span role="columnheader">Name</span>
+              <span role="columnheader">Date</span>
+              <span role="columnheader" className={p('r')}>
+                Size
+              </span>
+              <span role="columnheader">Agents can see</span>
             </div>
-            <div className="os-files__list" role="grid" aria-label={folder?.trail.at(-1)?.name ?? 'Files'} aria-rowcount={shown.length}>
-              <div className="os-files__head" role="row">
-                {(
-                  [
-                    ['name', 'Name'],
-                    ['date', 'Changed'],
-                    ['size', 'Size'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button key={id} type="button" role="columnheader" aria-sort={sort === id ? (id === 'name' ? 'ascending' : 'descending') : 'none'} className={sort === id ? 'is-on' : ''} onClick={() => setSort(id)}>
-                    {label}
+            {naming?.path === null ? (
+              <div className={p('frow2 on')} style={cols} role="row">
+                <span className={p('row g8 clip')}>
+                  <G i="folder" s={18} />
+                  <NameBox start="New Folder" onDone={name} onStop={() => setNaming(null)} />
+                </span>
+              </div>
+            ) : null}
+            {grid ? (
+              <div className={p('fgrid')}>
+                {shown.map((e) => (
+                  <button key={e.path} type="button" className={p('ftile', picked === e.path && 'on')} title={e.name} onClick={() => setPicked(e.path)} onDoubleClick={() => open(e)}>
+                    <span className={p('fti')}>
+                      <G i={e.kind === 'folder' ? 'folder' : PICTURE.test(e.name) ? 'image' : 'doc'} s={40} w={1.2} />
+                    </span>
+                    <span className={p('clip')}>{e.name}</span>
                   </button>
                 ))}
               </div>
-              {naming?.path === null ? (
-                <div className="os-file is-on" role="row">
-                  <span className="os-file__name">
-                    <Folder size={17} />
-                    <NameBox start="New Folder" onDone={name} onStop={() => setNaming(null)} />
-                  </span>
-                </div>
-              ) : null}
-              {shown.map((e, i) => (
-                <div
-                  key={e.path}
-                  id={`file-${i}`}
-                  role="row"
-                  tabIndex={picked === e.path || (picked === null && i === 0) ? 0 : -1}
-                  aria-selected={picked === e.path}
-                  className={`os-file${picked === e.path ? ' is-on' : ''}${e.hidden ? ' is-hidden' : ''}`}
-                  draggable={naming?.path !== e.path}
-                  onDragStart={(ev) => {
-                    ev.dataTransfer.setData(DRAG, e.path);
-                    ev.dataTransfer.effectAllowed = 'move';
-                  }}
-                  {...(e.kind === 'folder' ? dropInto(e.path) : {})}
-                  onClick={() => setPicked(e.path)}
-                  onDoubleClick={() => open(e)}
-                  onKeyDown={(ev) => ev.key === 'Enter' && ev.target === ev.currentTarget && open(e)}
-                >
-                  <span className="os-file__name" role="gridcell">
-                    {e.kind === 'folder' ? <Folder size={17} /> : PICTURE.test(e.name) ? <ImageGlyph size={17} /> : <Page size={17} />}
-                    {naming?.path === e.path ? <NameBox start={e.name} onDone={name} onStop={() => setNaming(null)} /> : <span>{e.name}</span>}
-                  </span>
-                  <span role="gridcell">{whenChanged(e.modifiedAt)}</span>
-                  <span role="gridcell">{e.size === null ? '' : formatBytes(e.size)}</span>
-                </div>
-              ))}
-              {problem ? (
-                <Nothing title="Can’t Open This Folder" action={<button type="button" className="btn btn--sm" onClick={() => void load()}>Try Again</button>}>
-                  {problem}
-                </Nothing>
-              ) : folder && shown.length === 0 && !naming ? (
-                <Nothing title={q ? 'No Match Here' : 'This Folder Is Empty'}>{q ? `Nothing in this folder is called “${query.trim()}”.` : undefined}</Nothing>
-              ) : null}
-            </div>
-            <footer className="os-files__foot">
-              {folder ? `${shown.length} ${shown.length === 1 ? 'item' : 'items'}${folder.truncated ? ', and more than can be listed' : ''}` : ''}
-            </footer>
-          </div>
-          {one ? <Details entry={one} onOpen={() => open(one)} onRename={() => setNaming({ path: one.path })} /> : null}
+            ) : null}
+            {(grid ? [] : shown).map((e, i) => (
+              <div
+                key={e.path}
+                id={`file-${i}`}
+                role="row"
+                tabIndex={picked === e.path || (picked === null && i === 0) ? 0 : -1}
+                aria-selected={picked === e.path}
+                className={p('frow2', picked === e.path && 'on')}
+                style={e.hidden ? { ...cols, opacity: 0.6 } : cols}
+                draggable={naming?.path !== e.path}
+                onDragStart={(ev) => {
+                  ev.dataTransfer.setData(DRAG, e.path);
+                  ev.dataTransfer.effectAllowed = 'move';
+                }}
+                {...(e.kind === 'folder' ? dropInto(e.path) : {})}
+                onClick={() => setPicked(e.path)}
+                onDoubleClick={() => open(e)}
+                onKeyDown={(ev) => ev.key === 'Enter' && ev.target === ev.currentTarget && open(e)}
+              >
+                <span className={p('row g8 clip')} role="gridcell">
+                  <G i={e.kind === 'folder' ? 'folder' : PICTURE.test(e.name) ? 'image' : 'doc'} s={18} />
+                  {naming?.path === e.path ? <NameBox start={e.name} onDone={name} onStop={() => setNaming(null)} /> : <span className={p('clip')}>{e.name}</span>}
+                </span>
+                <span className={p('muted num')} role="gridcell">
+                  {whenChanged(e.modifiedAt)}
+                </span>
+                <span className={p('muted num r')} role="gridcell">
+                  {e.size === null ? '' : formatBytes(e.size)}
+                </span>
+                <span className={p('row g4')} role="gridcell">
+                  {canSee(e.path)
+                    .slice(0, 4)
+                    .map((g) => (
+                      <BotSigil key={g.id} id={g.botId} name={botById(state, g.botId)?.name} size={18} />
+                    ))}
+                </span>
+              </div>
+            ))}
+            {problem ? (
+              <Nothing i="folder" title="Can’t Open This Folder" action={<Btn onClick={() => void load()}>Try Again</Btn>}>
+                {problem}
+              </Nothing>
+            ) : folder && shown.length === 0 && !naming ? (
+              <Nothing i="folder" title={q ? 'No Match Here' : 'This Folder Is Empty'}>
+                {q ? `Nothing in this folder is called “${query.trim()}”` : undefined}
+              </Nothing>
+            ) : null}
+            {folder?.truncated ? <p className={p('muted sm pad20')}>This folder has more than can be listed here</p> : null}
+          </Body>
+          {one && about ? <Details entry={one} trail={folder?.trail.map((t) => t.name) ?? []} agents={canSee(one.path)} onOpen={() => open(one)} onRename={() => setNaming({ path: one.path })} /> : null}
         </div>
-      </Pane>
+        <div className={p('fstatus')}>
+          <span>
+            {folder ? `${shown.length} ${shown.length === 1 ? 'item' : 'items'}${one ? ' · 1 selected' : ''}` : ''}
+          </span>
+        </div>
+      </div>
+      {sortMenu ? <Pop at={sortMenu} onClose={() => setSortMenu(null)} rows={(['name', 'date', 'size'] as const).map((id) => ({ label: SORTS[id], on: sort === id, run: () => setSort(id) }))} /> : null}
+    </>
+  );
+}
+
+const SORTS: Record<Sort, string> = { name: 'Name', date: 'Date Changed', size: 'Size' };
+
+/** Folders agents may read without asking. */
+function useGrants(): FolderGrant[] {
+  const actions = useActions();
+  const [grants, setGrants] = useState<FolderGrant[]>([]);
+  useEffect(() => {
+    let live = true;
+    const load = (): void =>
+      void actions.transport.request('folders.list', {}).then(
+        (l) => live && setGrants(l),
+        () => undefined,
+      );
+    load();
+    const off = actions.listen('folders.updated', load);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [actions]);
+  return grants;
+}
+
+/** One folder in the tree, and the folders in it once it is opened. */
+function Branch({ path, name, icon = 'folder', depth, at, trail, onGo, drop, first = false }: { path: string; name: string; icon?: Glyph; depth: number; /** Where the window is. */ at: string | null; trail: readonly string[]; onGo: (path: string) => void; drop: (to: string) => object; first?: boolean }): JSX.Element {
+  const actions = useActions();
+  const [open, setOpen] = useState(first);
+  const [inside, setInside] = useState<FileEntry[] | null>(null);
+  const onWay = useMemo(() => trail.includes(path) && at !== path, [trail, path, at]);
+  useEffect(() => {
+    if (onWay) setOpen(true);
+  }, [onWay]);
+  useEffect(() => {
+    if (!open || inside) return undefined;
+    let live = true;
+    actions.transport.request('files.list', { path }).then(
+      (l) => live && setInside(l.entries.filter((e) => e.kind === 'folder' && !e.hidden).slice(0, 80)),
+      () => live && setInside([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, inside, actions, path]);
+  const none = inside !== null && inside.length === 0;
+  return (
+    <>
+      <div className={p('ftr', at === path && 'on')} style={{ paddingLeft: 4 + depth * 14 }}>
+        <button type="button" className={p('ftw')} aria-label={open ? `Close ${name}` : `Open ${name}`} aria-expanded={open} disabled={none} onClick={() => setOpen(!open)}>
+          {none ? null : <G i={open ? 'chevd2' : 'chevr'} s={12} />}
+        </button>
+        <button type="button" className={p('ftn')} title={path} onClick={() => onGo(path)} {...drop(path)}>
+          <G i={icon} s={16} />
+          <span className={p('clip grow')}>{name}</span>
+        </button>
+      </div>
+      {open && depth < 12 ? sorted(inside ?? [], 'name').map((e) => <Branch key={e.path} path={e.path} name={e.name} depth={depth + 1} at={at} trail={trail} onGo={onGo} drop={drop} />) : null}
     </>
   );
 }
@@ -317,7 +441,7 @@ function NameBox({ start, onDone, onStop }: { start: string; onDone: (name: stri
   return (
     <input
       autoFocus
-      className="os-file__edit"
+      className="os-rename"
       defaultValue={start}
       aria-label="Name"
       onFocus={(e) => {
@@ -342,7 +466,8 @@ function NameBox({ start, onDone, onStop }: { start: string; onDone: (name: stri
   );
 }
 
-function Details({ entry, onOpen, onRename }: { entry: FileEntry; onOpen: () => void; onRename: () => void }): JSX.Element {
+function Details({ entry, trail, agents, onOpen, onRename }: { entry: FileEntry; trail: readonly string[]; agents: readonly FolderGrant[]; onOpen: () => void; onRename: () => void }): JSX.Element {
+  const state = useAppState();
   const actions = useActions();
   const [preview, setPreview] = useState<FilePreview | null>(null);
   useEffect(() => {
@@ -350,7 +475,7 @@ function Details({ entry, onOpen, onRename }: { entry: FileEntry; onOpen: () => 
     if (entry.kind === 'folder') return undefined;
     let live = true;
     actions.transport.request('files.preview', { path: entry.path }).then(
-      (p) => live && setPreview(p),
+      (v) => live && setPreview(v),
       (err: unknown) => live && setPreview({ kind: 'none', why: err instanceof Error ? err.message : String(err) }),
     );
     return () => {
@@ -359,39 +484,71 @@ function Details({ entry, onOpen, onRename }: { entry: FileEntry; onOpen: () => 
   }, [actions, entry.path, entry.kind, entry.modifiedAt]);
 
   return (
-    <aside className="os-files__about" aria-label={entry.name}>
-      <div className="os-files__look">
-        {entry.kind === 'folder' ? (
-          <Folder size={44} />
-        ) : preview?.kind === 'image' ? (
-          <img src={`data:${preview.mime};base64,${preview.base64}`} alt="" />
+    <aside className={p('fprev')} aria-label={entry.name}>
+      <div className={p('fthumb')}>
+        {preview?.kind === 'image' ? (
+          <img className="os-look" src={`data:${preview.mime};base64,${preview.base64}`} alt="" />
         ) : preview?.kind === 'text' ? (
-          <pre>{preview.text.slice(0, 4000)}</pre>
+          <pre className="os-look">{preview.text.slice(0, 4000)}</pre>
         ) : (
-          <p>{preview?.kind === 'none' ? preview.why : ''}</p>
+          <G i={entry.kind === 'folder' ? 'folder' : 'doc'} s={64} w={1.2} />
         )}
       </div>
-      <h2>{entry.name}</h2>
-      <p>
-        {kindOf(entry)}
-        {entry.size === null ? '' : ` · ${formatBytes(entry.size)}`}
-      </p>
-      <div className="os-files__acts">
-        {entry.kind === 'folder' ? (
-          <button type="button" className="btn btn--primary btn--sm" onClick={onOpen}>
-            Open
-          </button>
-        ) : null}
-        <button type="button" className="btn btn--sm" onClick={onRename}>
-          <Pencil size={12} /> Rename
-        </button>
+      <div>
+        <b style={{ fontSize: 15 }}>{entry.name}</b>
+        <div className={p('muted sm')} style={{ marginTop: 2 }}>
+          {kindOf(entry)}
+          {entry.size === null ? '' : ` · ${formatBytes(entry.size)}`}
+        </div>
       </div>
-      <dl>
-        <dt>Changed</dt>
-        <dd>{entry.modifiedAt ? new Date(entry.modifiedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Not known'}</dd>
-        <dt>Where</dt>
-        <dd className="os-mono">{entry.path}</dd>
-      </dl>
+      <div className={p('row g8')}>
+        {entry.kind === 'folder' ? (
+          <Btn kind="white" onClick={onOpen}>
+            Open
+          </Btn>
+        ) : null}
+        <Btn onClick={onRename}>Rename</Btn>
+      </div>
+      <div className={p('fmeta')}>
+        <div className={p('frow')}>
+          <span className={p('muted')}>Where</span>
+          <span>{trail.join(' › ')}</span>
+        </div>
+        <div className={p('frow')}>
+          <span className={p('muted')}>Path</span>
+          <span>
+            <button type="button" className={p('fpath')} title="Copy" onClick={() => void copyText(entry.path).then((ok) => actions.store.toast(ok ? 'info' : 'warn', ok ? 'Path copied' : 'Couldn’t copy the path'))}>
+              {entry.path}
+            </button>
+          </span>
+        </div>
+        <div className={p('frow')}>
+          <span className={p('muted')}>Changed</span>
+          <span>{entry.modifiedAt ? new Date(entry.modifiedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Not known'}</span>
+        </div>
+        {preview?.kind === 'none' && preview.why ? (
+          <div className={p('frow')}>
+            <span className={p('muted')}>Preview</span>
+            <span>{preview.why}</span>
+          </div>
+        ) : null}
+      </div>
+      <div>
+        <div className={p('sm muted')} style={{ marginBottom: 4 }}>
+          {agents.length === 0 ? 'Every agent asks before it opens this' : 'These agents can read it without asking'}
+        </div>
+        {agents.map((g) => (
+          <button key={g.id} type="button" className={p('facc')} onClick={() => actions.store.openSettings('permissions')}>
+            <BotSigil id={g.botId} name={botById(state, g.botId)?.name} size={22} />
+            <span className={p('grow')} style={{ textAlign: 'left' }}>
+              {botById(state, g.botId)?.name ?? 'An agent'}
+            </span>
+            <span className={p('sm')} style={{ color: 'var(--t2)' }}>
+              Read
+            </span>
+          </button>
+        ))}
+      </div>
     </aside>
   );
 }

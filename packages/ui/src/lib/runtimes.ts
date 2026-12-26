@@ -352,6 +352,9 @@ export function workName(runtime: string | null, models: readonly ModelDescripto
   return agentRows(models).find((r) => r.id === runtime)?.name ?? runtimeName({ name: outsideAgentId(runtime) ?? runtime });
 }
 
+/** The maker's mark for an outside agent (`claude-code`), when it has one. */
+export const runtimeBrand = (agentId: string | null): RuntimeMarkSlug | undefined => AGENTS[agentId ?? '']?.brand;
+
 /** A runtime's mark, for a badge or a receipt. */
 export function workMark(runtime: string | null, models: readonly ModelDescriptor[], own: AccountRuntime): RuntimeRow['mark'] {
   if (!runtime) return ACCOUNTS[own].mark;

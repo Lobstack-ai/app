@@ -7,7 +7,7 @@ import { botById } from '../state/store.js';
 import { CANT_UNDO, cantUndo } from '../lib/approvalLines.js';
 import { askSentence } from '../lib/stepsFold.js';
 import { APPROVED_MS, ApprovalCard, needsFullCard, structuredDetail, useJustNow } from './ApprovalCard.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import { ChevronDown, ChevronRight } from './Icon.js';
 import { isInChatSetup, SetupCards } from './SetupCard.js';
 
@@ -81,7 +81,7 @@ export function ApprovalTrail({ approvals: all }: { approvals: Approval[] }): JS
               {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </span>
             <span className="aprtrail__summary">{summarise(decided)}</span>
-            {justApproved && !open ? <LobMascot size={16} expression="happy" label="" className="aprtrail__lob" /> : null}
+            {justApproved && !open ? <LobstackMark size={16} className="aprtrail__mark" /> : null}
           </button>
           {open ? (
             <div className="aprtrail__body">

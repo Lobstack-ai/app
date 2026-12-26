@@ -3,9 +3,9 @@
  *
  * `Bot.avatar` is one of three things:
  *
- *   - null: Lob with the antenna tip its id lands on (`autoAvatar`), or its
+ *   - null: the picture its id lands on (`autoAvatar`), or its
  *     job's face when a template made it (`botFace`).
- *   - `stock:<face>`: a Lob face the person picked, or a template's job face.
+ *   - `stock:<face>`: a picture the person picked, or a template's job face.
  *   - a `data:` URL of a small raster image the person uploaded.
  *
  * WHY AN UPLOAD IS STORED INLINE, WHEN ATTACHMENTS ARE NOT
@@ -29,13 +29,9 @@ import { BOT_TEMPLATES } from './templates.js';
 import { isOutsideAgentModel } from './outsideAgent.js';
 
 /**
- * Lob, Lobstack's mascot: one head, worn by every Lobstack agent (2026-12-02).
- *
- * Agents differ by the tip of Lob's antenna and the accent colour that goes
- * with it -- twelve of them, below. The eyes are never identity: they say what
- * Lob himself is doing (ui components/avatars.tsx), and only Lob himself has
- * them drawn in every state. The art is raster (ui public/avatars, made by
- * scripts/gen-avatars.mjs), so the colours live in the pictures, not in tokens.
+ * The pictures an agent can have: a line drawing on a soft disc, drawn by the
+ * client (ui components/agentLook.ts, 2026-12-26). The ids are from the set
+ * before it, Lob's twelve antenna tips, and stay because agents store them.
  *
  * A stored value is `stock:<tip>`. The ORDER is load-bearing: `autoAvatar`
  * indexes into it, so reordering or removing one changes the face of every
@@ -59,7 +55,7 @@ export const LOB_TIPS = [
 export type LobTipId = (typeof LOB_TIPS)[number]['id'];
 
 /**
- * Lob dressed for a job: worn by an agent made from one of these templates
+ * A picture for a job: the one an agent has when it is made from one of these templates
  * (`BOT_TEMPLATES` ids), never offered for any other. Stored as `stock:<job>`
  * when the agent is made, so it survives the role being edited; an agent made
  * before that is recognised by its role (`botFace`).
@@ -75,7 +71,7 @@ export const LOB_JOBS = [
 
 export type LobJobId = (typeof LOB_JOBS)[number]['id'];
 
-/** Any face Lob can wear: a tip or a job. */
+/** Any picture an agent can have. */
 export type LobFaceId = LobTipId | LobJobId;
 
 /** The faces a person can pick: the tips. Jobs come only from a template. */
@@ -248,7 +244,7 @@ export function autoAvatar(id: string): LobTipId {
 export type BotFace =
   | { kind: 'lob'; id: LobFaceId }
   | { kind: 'image'; src: string }
-  /** An outside agent (`acp:` model): never Lob, a plain tile with its initials. */
+  /** An outside agent (`acp:` model): its maker's mark, or its initials. */
   | { kind: 'outside' }
   /** No identity yet: a placeholder. */
   | { kind: 'none' };
@@ -270,7 +266,7 @@ function jobByRole(role: string): LobJobId | null {
 /**
  * An agent's face, from what is known about it. In order:
  *
- *   1. an outside agent (its model is `acp:<id>`) wears no Lob: it is someone
+ *   1. an outside agent (its model is `acp:<id>`) keeps its maker's mark: it is someone
  *      else's program, and dressing it as ours would say otherwise. An image
  *      the person uploaded still wins, being their own choice;
  *   2. the picture the person chose (`stock:` or an upload);
