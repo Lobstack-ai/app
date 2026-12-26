@@ -42,7 +42,7 @@ export interface CheckResult {
 /** The part of `McpPool` a check uses, so a test can stand in for it. */
 export interface CheckPool {
   status(): Array<{ name: string; connected: boolean; error?: string; startLog?: StartLog }>;
-  tools(): Array<{ wireName: string; tool: string; readOnly: boolean }>;
+  tools(): Array<{ wireName: string; tool: string; readOnly: boolean; server?: string; description?: string; parameters?: unknown }>;
   callReadOnly(wireName: string, args: unknown): Promise<{ ok: boolean; text: string }>;
   listResources(server: string): Promise<{ ok: boolean; text: string }>;
   close(): Promise<void>;

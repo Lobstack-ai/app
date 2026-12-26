@@ -3095,3 +3095,17 @@ export function publishesPublicly(server: string | null | undefined): boolean {
 export function offeredCatalog(): ConnectorCatalogEntry[] {
   return CONNECTOR_CATALOG.filter((c) => !c.legacy);
 }
+
+/**
+ * Tools that only read, whose server doesn't say so or says otherwise. Each was
+ * read in its source: Slack's and Linear's servers annotate nothing, and
+ * Notion's marks its two searches as changes because they are POSTs.
+ * Used only for Astac programs (core `McpServerSpec.reads`).
+ *
+ *   @modelcontextprotocol/server-slack 2025.4.25, mcp-linear 0.1.8, @notionhq/notion-mcp-server 2.7.0
+ */
+export const REVIEWED_READS: Readonly<Record<string, readonly string[]>> = {
+  slack: ['slack_list_channels', 'slack_get_channel_history', 'slack_get_thread_replies', 'slack_get_users', 'slack_get_user_profile'],
+  linear: ['search_issues', 'get_user_issues'],
+  notion: ['API-post-search', 'API-query-data-source'],
+};

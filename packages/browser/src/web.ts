@@ -233,6 +233,41 @@ export async function openGuarded(rawUrl: string, opts: FetchOptions & { accept?
   throw new FetchRefusal(`More than ${opts.maxRedirects ?? FETCH_MAX_REDIRECTS} redirects from ${rawUrl}; stopped following them.`);
 }
 
+/**
+ * One POST, over https, to the public internet: the same address checks as a
+ * read. A redirect is not followed. Whoever approved this approved that
+ * address, and what is sent must not end up at another.
+ */
+export async function postText(rawUrl: string, text: string, contentType: string, opts: Pick<FetchOptions, 'allowPrivate' | 'timeoutMs'> = {}): Promise<{ status: number; text: string }> {
+  const url = new URL(rawUrl);
+  const allowPrivate = typeof opts.allowPrivate === 'function' ? opts.allowPrivate(url.hostname) : (opts.allowPrivate ?? false);
+  if (url.protocol !== 'https:' && !allowPrivate) throw new FetchRefusal('Only https addresses can be sent to.');
+  if (url.username || url.password) throw new FetchRefusal('Leave the sign-in out of the address.');
+  const literal = url.hostname.replace(/^\[|\]$/g, '');
+  if (!allowPrivate && isIP(literal) && isPrivateAddress(literal)) throw new FetchRefusal(refusedPrivate(url.hostname, literal));
+  const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
+  const body = Buffer.from(text, 'utf8');
+  const res = await new Promise<IncomingMessage>((resolve, reject) => {
+    const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
+      url,
+      { method: 'POST', headers: { 'user-agent': USER_AGENT, 'content-type': contentType, 'content-length': body.length }, lookup: guardedLookup(allowPrivate) as never, timeout: timeoutMs },
+      resolve,
+    );
+    const timer = setTimeout(() => req.destroy(new FetchRefusal(`${url.hostname} took longer than ${Math.round(timeoutMs / 1000)} seconds to answer. It may still have got this.`)), timeoutMs);
+    req.on('close', () => clearTimeout(timer));
+    req.on('error', reject);
+    req.end(body);
+  });
+  const status = res.statusCode ?? 0;
+  if (status >= 300 && status < 400) {
+    res.destroy();
+    throw new FetchRefusal(`${url.hostname} asked for this to be sent somewhere else, so it wasn’t.`);
+  }
+  const said = await readCapped(res, 20_000, deadline);
+  return { status, text: said.body.toString('utf8') };
+}
+
 function refusedPrivate(host: string, address: string): string {
   return (
     `Refused: ${host} is ${address === host ? 'an address' : `at ${address}, which is`} on a private or local ` +

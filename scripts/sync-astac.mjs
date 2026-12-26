@@ -5,7 +5,7 @@
  *   node scripts/sync-astac.mjs ../astac
  *
  * Build it there first:
- *   cargo build --release --target wasm32-unknown-unknown --lib
+ *   cargo build --release --target wasm32-unknown-unknown --lib --features host
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,9 @@ import { gzipSync } from 'node:zlib';
 
 const repo = resolve(process.argv[2] ?? '../astac');
 const wasm = readFileSync(join(repo, 'target/wasm32-unknown-unknown/release/astacweb.wasm'));
+if (!WebAssembly.Module.imports(new WebAssembly.Module(wasm)).some((i) => i.module === 'astac' && i.name === 'outside')) {
+  throw new Error('That is the build for the browser. The app needs the one with --features host.');
+}
 const commit = execFileSync('git', ['-C', repo, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
 const out = new URL('../packages/runtime/src/astac/wasm.ts', import.meta.url);
 writeFileSync(
