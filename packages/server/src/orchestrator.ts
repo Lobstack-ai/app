@@ -4018,11 +4018,11 @@ export class Orchestrator {
    * Put back the files a finished run changed. Files changed again since are
    * left. Said in the thread, so the conversation records it.
    */
-  async undoRun(runId: Id): Promise<UndoResult> {
+  async undoRun(runId: Id, how: { only?: readonly string[] | undefined; toss?: ((path: string) => Promise<unknown>) | undefined } = {}): Promise<UndoResult> {
     const run = this.store.runs.require(runId);
     if (this.runs.has(runId)) throw new Error('This run is still working. Stop it first, then undo its changes.');
     if (!this.opts.checkpoints) throw new Error('There is nothing to undo for this run.');
-    const result = await this.opts.checkpoints.undo(runId);
+    const result = await this.opts.checkpoints.undo(runId, how);
     const bot = this.store.bots.get(run.botId);
     const n = (k: number): string => `${k} file${k === 1 ? '' : 's'}`;
     this.bus.emit('notice', {
@@ -4032,6 +4032,13 @@ export class Orchestrator {
         (result.skipped.length ? ` Left ${n(result.skipped.length)} that changed since: ${result.skipped.slice(0, 3).join(', ')}${result.skipped.length > 3 ? '…' : ''}.` : ''),
     });
     return result;
+  }
+
+  /** Take that back: the files as they were just before `undoRun`. */
+  async redoRun(runId: Id): Promise<{ files: number }> {
+    this.store.runs.require(runId);
+    if (!this.opts.checkpoints) throw new Error('There is nothing to take back here.');
+    return { files: await this.opts.checkpoints.redo(runId) };
   }
 
   private finishRun(

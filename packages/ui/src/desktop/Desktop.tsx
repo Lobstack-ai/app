@@ -40,6 +40,7 @@ import {
 import './prototype.css';
 import './os.css';
 import './inside.css';
+import './os/lobstack.css';
 
 /**
  * LobstackOS: the app, as a desktop.

@@ -78,6 +78,7 @@ import { createPrompt, personRoute, routeFor } from './router.js';
 import { MAX_SPLIT_TASKS } from './localTools.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { Trash } from './trash.js';
 import { readdir } from 'node:fs/promises';
 import type { MemoryRepo, Store } from '@harness/store';
 import type { InboundAttachment } from '@harness/core';
@@ -1555,11 +1556,16 @@ export const handlers: HandlerMap = {
   'run.undoPlan': (p, deps) => deps.orchestrator.undoPlan(p.runId),
 
   'run.undo': async (p, deps) => {
-    const result = await deps.orchestrator.undoRun(p.runId);
+    const result = await deps.orchestrator.undoRun(p.runId, {
+      only: p.paths,
+      toss: (path) => new Trash(join(deps.config.dataDir, 'trash')).put(path),
+    });
     // Help make Lobstack cheaper: a run it shared, or will, now says "undone".
     deps.nexShare?.undone(p.runId);
     return result;
   },
+
+  'run.redo': (p, deps) => deps.orchestrator.redoRun(p.runId),
 
   'run.resumeFromStep': async (p, deps) =>
     deps.orchestrator.resumeFromStep(p.runId, p.stepId, p.correction, callerName(deps)),

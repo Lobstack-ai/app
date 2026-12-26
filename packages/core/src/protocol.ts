@@ -626,6 +626,8 @@ export interface RunUndoPlan {
   files: Array<{ path: string; change: 'added' | 'changed' | 'deleted' }>;
   changedSince: string[];
   committed: boolean;
+  /** Once undone: how many files went back. */
+  back?: number;
 }
 
 export interface RunUndoResult {
@@ -746,8 +748,10 @@ export interface MethodParams {
   'run.interrupt': { runId: Id };
   /** What Undo would put back for a finished run. */
   'run.undoPlan': { runId: Id };
-  /** Put back the files a finished run changed; files changed since are left. */
-  'run.undo': { runId: Id };
+  /** Put back the files a finished run changed; files changed since are left, unless `paths` names them. */
+  'run.undo': { runId: Id; paths?: string[] };
+  /** Take that back: the files as they were just before `run.undo`. */
+  'run.redo': { runId: Id };
   /** Fork a failed run and continue from a step rather than from the top. */
   'run.resumeFromStep': { runId: Id; stepId: Id; correction?: string };
 
@@ -1924,6 +1928,7 @@ export interface MethodResults {
   'run.interrupt': { ok: true };
   'run.undoPlan': RunUndoPlan;
   'run.undo': RunUndoResult;
+  'run.redo': { files: number };
   'run.resumeFromStep': { runId: Id };
 
   'approval.list': Approval[];

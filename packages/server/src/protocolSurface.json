@@ -266,6 +266,7 @@
     "routine.update",
     "run.get",
     "run.interrupt",
+    "run.redo",
     "run.resumeFromStep",
     "run.timeline",
     "run.undo",
