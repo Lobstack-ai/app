@@ -350,7 +350,7 @@ function People(): JSX.Element {
         {admin ? null : <Quiet>Only an admin can add or remove people</Quiet>}
       </Scard>
       {made ? (
-        <div className={p('pp-box')}>
+        <div className={p('pp-box')} data-secret>
           <div className={p('pp-you flat')}>
             <Face size={44} letters={lettersOf(made.name)} color={1} photo="" />
             <span className={p('two grow')}>
@@ -358,7 +358,7 @@ function People(): JSX.Element {
               <small className={p('muted')}>Send them this key privately. It is shown only once, and they paste it in Devices, under Add a Lobstack Computer</small>
             </span>
           </div>
-          <code className={p('mono')} data-secret>
+          <code className={p('mono')}>
             {made.token}
           </code>
           <div className={p('pp-btns')}>

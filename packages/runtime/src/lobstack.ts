@@ -1733,11 +1733,15 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     },
 
     async models(): Promise<ModelDescriptor[]> {
+      return (await this.offered!()) ?? MODEL_CATALOG;
+    },
+
+    async offered(): Promise<ModelDescriptor[] | null> {
       try {
         const res = await listModels();
-        if (!res.ok) return MODEL_CATALOG;
+        if (!res.ok) return null;
         const body = (await res.json()) as { data?: Partial<GatewayModel>[] };
-        if ((body.data ?? []).length === 0) return MODEL_CATALOG;
+        if ((body.data ?? []).length === 0) return null;
         // The Gateway is the authority on what it will accept; the local
         // catalogue is the authority on price. Anything it serves that we
         // cannot price is still offered, at zero, rather than hidden — an
@@ -1771,7 +1775,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
             };
           });
       } catch {
-        return MODEL_CATALOG;
+        return null;
       }
     },
 

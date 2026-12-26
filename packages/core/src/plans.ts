@@ -91,4 +91,6 @@ export interface PlanProgress {
   message: string | null;
   account: string | null;
   planName: string | null;
+  /** The company has no login another app may use: `url` is where a key is made, `message` says why, and `plan.key` takes it. */
+  needsKey?: true;
 }

@@ -344,8 +344,9 @@ export class MultiplexRuntime implements AgentRuntime {
     return setup.call(route.runtime, model, action, ctx);
   }
 
-  /** Only the default engine has anything to tell about a run ending (the Gateway). */
+  /** Told to every engine with something to do about it (the Gateway, as the default engine or paid for beside it). */
   finishRun(runId: string, status: RunFinishStatus): void {
     this.base().finishRun?.(runId, status);
+    for (const r of this.routes) r.runtime.finishRun?.(runId, status);
   }
 }

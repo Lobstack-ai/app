@@ -1,4 +1,4 @@
-import { MONAD_TESTNET, type ComputerState, type LockState, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
+import { MONAD_TESTNET, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
 
 /**
  * A pretend computer for sample mode: networks that aren't there, a volume
@@ -27,6 +27,18 @@ let pin: string | null = null;
 let allPaused = false;
 let locked = false;
 let wrong = 0;
+
+/* The design's own sample services. */
+const SERVICES: PaidService[] = [
+  { url: 'https://lookup.harbor-labs.example/v1', host: 'lookup.harbor-labs.example', description: 'Who a company is, how big, and where', prices: ['0.02 USDC on Monad testnet'], usd: 0.02, payable: true },
+  { url: 'https://weather.harbor-labs.example/v1', host: 'weather.harbor-labs.example', description: 'Any place, any day, since 1950', prices: ['0.001 USDC on Monad testnet'], usd: 0.001, payable: true },
+  { url: 'https://pdf.studio-ten.example/v1', host: 'pdf.studio-ten.example', description: 'Turns any web page into a clean PDF', prices: ['0.01 USDC on Monad testnet'], usd: 0.01, payable: true },
+  { url: 'https://address.studio-ten.example/v1', host: 'address.studio-ten.example', description: 'Fixes and confirms postal addresses', prices: ['0.005 USDC on Base'], usd: 0.005, payable: false },
+];
+let payees: ApprovedPayee[] = [
+  { id: 'fly.io', name: 'Fly.io', mostUsd: 240, approvedAt: '2026-12-02T14:00:00Z', lastPaidAt: '2026-12-26T14:40:00Z' },
+  { id: 'lookup.harbor-labs.example', name: 'Company Lookup', mostUsd: 0.02, approvedAt: '2026-12-10T14:00:00Z', lastPaidAt: '2026-12-26T15:04:00Z' },
+];
 
 const mine: { address: `0x${string}` | null; frozen: boolean; limitUsd: number; moves: MoneyMove[]; usd: number } = { address: '0x1D96F2f6BeF1202E4Ce1Ff6Dad0c2CB002861d3e', frozen: false, limitUsd: 500, moves: [], usd: 250 };
 let plan: MoneyMove | null = null;
@@ -123,6 +135,20 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
     case 'money.freeze':
       mine.frozen = p['on'] === true;
       return { frozen: mine.frozen };
+    case 'money.approved':
+      return { payees };
+    case 'money.approve':
+      payees = [{ id: String(p['payee']), name: String(p['name'] ?? p['payee']), mostUsd: Number(p['mostUsd']), approvedAt: new Date().toISOString(), lastPaidAt: null }, ...payees.filter((x) => x.id !== p['payee'])];
+      return { payees };
+    case 'money.unapprove':
+      payees = payees.filter((x) => x.id !== p['id']);
+      return { payees };
+    case 'astac.check':
+      return { ok: true, problem: null, can: [], asks: [] };
+    case 'store.services': {
+      const q = String(p['query'] ?? '').toLowerCase();
+      return { services: SERVICES.filter((s) => !q || q === 'data' || `${s.host} ${s.description}`.toLowerCase().includes(q)) };
+    }
     case 'money.spending':
       return spending(w);
     case 'money.limit':

@@ -61,6 +61,7 @@ import type {
 import { MultiplexRuntime, type EngineRoute, type Pause, type Wait } from '@harness/runtime';
 
 import { log } from './logger.js';
+import type { ModelsService } from './models/service.js';
 
 /*
  * ONE ENGINE PER AGENT, NOT ONE PER DAEMON
@@ -84,6 +85,13 @@ export class RuntimeHost implements AgentRuntime {
    * the runtime (main.ts, and `swapEngine` in rpc.ts); read per run.
    */
   webSearch: { url: string; apiKey: string } | null = null;
+
+  /**
+   * The person's plans (models/service.ts), once the daemon has them. A run
+   * asks them which way to go before it starts (orchestrator.ts); a side job
+   * or an Astac program that names an agent's stored model is resolved here.
+   */
+  plans: ModelsService | null = null;
 
   constructor(initial: AgentRuntime, routes: readonly EngineRoute[] = [], hereOnly?: () => boolean, wait?: Wait, pause?: Pause) {
     this.current = initial;
@@ -141,18 +149,18 @@ export class RuntimeHost implements AgentRuntime {
     return this.router.setupAgent(model, action, ctx);
   }
 
-  startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
-    return this.router.startSession(spec);
+  async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
+    return this.router.startSession(this.plans ? await this.plans.sessionModel(spec) : spec);
   }
 
-  resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
-    return this.router.resumeSession(sessionId, spec);
+  async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
+    return this.router.resumeSession(sessionId, this.plans ? await this.plans.sessionModel(spec) : spec);
   }
 
   /** To the engine in force; a no-op for one that has nothing to tell (only the Gateway does). */
   finishRun(runId: string, status: RunFinishStatus): void {
     try {
-      this.current.finishRun?.(runId, status);
+      this.router.finishRun(runId, status);
     } catch (err) {
       log().warn('runtime', 'telling the engine a run ended did not work', { err });
     }

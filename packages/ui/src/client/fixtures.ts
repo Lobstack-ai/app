@@ -3880,6 +3880,7 @@ export class FixtureTransport implements Transport {
         case 'bot.update':
           return this.#updateBot(String(p['botId']), p['patch'] as Partial<Bot>);
         case 'bot.archive':
+          this.#updateBot(String(p['botId']), { archived: true });
           return { ok: true };
         case 'channel.create':
           return this.#createChannel(
@@ -4425,6 +4426,11 @@ export class FixtureTransport implements Transport {
         case 'money.get':
         case 'money.create':
         case 'money.freeze':
+        case 'money.approved':
+        case 'money.approve':
+        case 'money.unapprove':
+        case 'store.services':
+        case 'astac.check':
         case 'money.spending':
         case 'money.limit':
         case 'money.plan':

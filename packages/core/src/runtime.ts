@@ -190,6 +190,15 @@ export interface StartSessionSpec {
   localTools: LocalToolSpec[];
   /** Absolute path the agent may treat as its working directory. */
   workingDirectory?: string;
+  /**
+   * The model the person's plans chose for an outside agent (server
+   * models/resolver.ts), set in the program itself when its session opens.
+   * Null: the program's own choice. Absent: this agent is not run through the
+   * plans, and a limit it hits is said in the conversation as before.
+   */
+  agentModel?: string | null;
+  /** A small job on the side (sorting a message): never worth starting an agent program for. */
+  side?: true;
   /** Set for an agent written in Astac: where its program and notes are (astacAgent.ts). */
   astac?: AstacPlace;
   /**
@@ -475,6 +484,17 @@ export interface UsageDelta {
  */
 export type ArgCheck = 'repaired' | 'invalid' | 'retried';
 
+/**
+ * Why the plan, key or program behind this turn could not serve it, when that
+ * is something another way to pay gets round (server models/resolver.ts).
+ * Only what the company or its program said: `until` is null when it gave no
+ * time.
+ */
+export interface WayStop {
+  why: 'ran_out' | 'not_offered' | 'logged_out';
+  until: string | null;
+}
+
 export type RuntimeEvent =
   /** A chunk of assistant text. Accumulate into the message body. */
   | { type: 'text_delta'; text: string }
@@ -549,7 +569,7 @@ export type RuntimeEvent =
   /** The turn is complete and the agent is idle. */
   | { type: 'idle' }
   /** Something went wrong. The run is over. */
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string; stop?: WayStop };
 
 export type RuntimeEventHandler = (event: RuntimeEvent) => void;
 
@@ -743,6 +763,14 @@ export interface AgentRuntime {
   auth(): Promise<AuthStatus>;
   /** Models this engine will accept, with pricing for the router and spend UI. */
   models(): Promise<ModelDescriptor[]>;
+  /**
+   * The models this account can really use, or null when nobody could say
+   * (offline, not logged in). Unlike `models()` it never fills in a list of
+   * ours: the person's plans are matched against it. Optional.
+   */
+  offered?(): Promise<ModelDescriptor[] | null>;
+  /** What the company says about the plan behind this engine: whose it is, and how much is used. Optional. */
+  plan?(): Promise<PlanFacts>;
   /** Open a fresh session. */
   startSession(spec: StartSessionSpec): Promise<RuntimeSession>;
   /**
@@ -774,6 +802,16 @@ export interface AgentRuntime {
    * yes; it never runs on its own.
    */
   setupAgent?(model: string, action: RuntimeSetupAction, ctx?: RuntimeSetupContext): Promise<RuntimeSetupOutcome>;
+}
+
+/** What a company or its program says about a plan. Null is "it didn't say", never a guess. */
+export interface PlanFacts {
+  loggedIn: boolean;
+  account: string | null;
+  planName: string | null;
+  used: { share: number; resetsAt: string | null } | null;
+  /** It says there is none left. */
+  out: boolean;
 }
 
 /** What Settings can ask an agent program's setup to do. */

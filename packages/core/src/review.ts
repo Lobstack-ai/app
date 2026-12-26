@@ -74,6 +74,10 @@ export const UNTRUSTED_LOCAL_TOOLS: ReadonlySet<string> = new Set([
   // What a paid x402 resource and the service directory returned: the web.
   'paid_fetch',
   'find_paid_services',
+  // The person's own mail and calendar: other people's words (server ownAppTools.ts).
+  'read_my_mail',
+  'read_my_email',
+  'read_my_calendar',
 ]);
 
 /**
