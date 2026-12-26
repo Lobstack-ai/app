@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useActions, useAppState } from '../../../state/app.js';
 import { copyText } from '../../../lib/clipboard.js';
-import { openInWork } from '../../machine.js';
 import { G, p } from '../../p.js';
 import { Btn } from '../../parts.js';
 import { useRename } from './Rename.js';
@@ -106,8 +105,8 @@ export function About(): JSX.Element {
         <Srow end={<V>On this computer</V>}>Receipts kept</Srow>
       </Scard>
       <div className={p('row g8')} style={{ marginTop: 16 }}>
-        <Btn onClick={() => openInWork(actions, 'performance')}>See Performance</Btn>
-        <Btn onClick={() => openInWork(actions, 'storage')}>See Storage</Btn>
+        <Btn onClick={() => actions.setView({ kind: 'performance' })}>See Performance</Btn>
+        <Btn onClick={() => actions.setView({ kind: 'work' })}>See Storage</Btn>
         <Btn
           kind="ghost"
           onClick={() =>

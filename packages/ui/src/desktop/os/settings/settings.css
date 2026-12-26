@@ -1,0 +1,142 @@
+/*
+ * Settings: what the design's own rules can't say, because the design has a
+ * fixed picture where the app has a real field, a file or a second choice.
+ */
+
+/* Wallpapers the shell's own rules don't have yet. */
+[data-wall='silver'] > .os-wall,
+.lobos .p-wt-silver img {
+  filter: saturate(0.08);
+}
+
+[data-wall='dusk'] > .os-wall {
+  background-image: url('/desktop/dusk-dark.svg');
+}
+
+[data-theme='light'] [data-wall='dusk'] > .os-wall {
+  background-image: url('/desktop/dusk-light.svg');
+}
+
+.os-wall--plain {
+  position: absolute;
+  inset: 0;
+}
+
+/* Night Light. */
+.os-warm {
+  position: absolute;
+  inset: 0;
+  z-index: 9000;
+  background: var(--os-warmth);
+  opacity: 0.18;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.os-heard,
+.lobos .os-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.os-over {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+}
+
+/* A field at the end of a row. */
+.lobos .os-in,
+.lobos .os-area {
+  height: 30px;
+  width: 190px;
+  padding: 0 10px;
+  border-radius: var(--o-r-btn);
+  background: var(--chip);
+}
+
+.lobos .os-in.is-wide {
+  flex: 1;
+  width: auto;
+}
+
+.lobos .os-in:focus,
+.lobos .os-area:focus {
+  box-shadow: 0 0 0 2px var(--blue);
+}
+
+.lobos .os-area {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 0;
+  color: var(--t1);
+  font: inherit;
+  resize: vertical;
+}
+
+.os-form {
+  display: contents;
+}
+
+/* The words that open your account: written down once, read easily. */
+.os-words {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.os-words > li {
+  display: flex;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--o-r-btn);
+  background: var(--chip);
+}
+
+.os-words small {
+  min-width: 14px;
+}
+
+.os-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--o-r-btn);
+  object-fit: contain;
+}
+
+/* An agent's cursor goes to its next step, rather than jumping. */
+.lobos .os-agc {
+  transition: transform var(--dur-slow) ease-in-out;
+}
+
+/* Hold to approve: how much longer. */
+.lobos [data-hold] {
+  position: relative;
+  overflow: hidden;
+}
+
+.lobos [data-hold]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentcolor;
+  opacity: 0.25;
+  transform-origin: left;
+  animation: os-hold var(--hold) linear both;
+}
+
+@keyframes os-hold {
+  from {
+    transform: scaleX(0);
+  }
+}

@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { applyTheme, useActions, useAppState } from '../../state/app.js';
 import { readTheme } from '../../skins/appearance.js';
 import { useNotifyPrefs } from '../../lib/notify.js';
+import { writeFor } from '../../lib/region.js';
 import { isNight } from '../night.js';
 import { p } from '../p.js';
 import { stage } from '../parts.js';
-import { autoTheme, deskPrefs, easePrefs, nightPrefs, tellSounds, type Filter } from '../prefs.js';
+import { autoTheme, deskPrefs, easePrefs, nightPrefs, regionPrefs, tellSounds, type Filter } from '../prefs.js';
 import { oneSound, playSound } from '../sounds.js';
 import { tell, useTelling } from '../tell.js';
 import { noteBattery } from '../batteryLog.js';
@@ -47,6 +48,8 @@ export function Ease(): JSX.Element {
   const said = useRef('');
 
   useEffect(oneSound, []);
+  const { region } = regionPrefs.use();
+  useEffect(() => writeFor(region), [region]);
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(t);

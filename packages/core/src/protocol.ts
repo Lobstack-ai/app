@@ -526,6 +526,20 @@ export interface LocalModelsView {
   model: string | null;
 }
 
+/** One model on its way here, through Ollama. */
+export interface LocalPull {
+  model: string;
+  state: 'getting' | 'ready' | 'stopped' | 'failed';
+  received: number;
+  total: number;
+  problem: string | null;
+}
+export interface LocalPullsView {
+  pulls: LocalPull[];
+  /** Bytes, by model, for the ones asked about. Null: the library didn't say. */
+  sizes: Record<string, number | null>;
+}
+
 /** What this computer can run a model on, and an Ollama already running here. Nothing is downloaded to find out. */
 export interface LocalDetectView {
   hardware: {
@@ -1804,6 +1818,13 @@ export interface MethodParams {
   'local.start': { model: string; backend?: LocalBackend; alias?: string };
   /** Turn local models off: the server stops, and is not started with the app again. */
   'local.stop': Record<string, never>;
+  /** Models Ollama is getting, and what the ones asked about weigh. Asks nothing of the internet but sizes. */
+  'local.pulls': { sizes?: string[] };
+  /** Get a model from Ollama's library onto this computer. Returns at once; `local.pulls` says how far it is. */
+  'local.pull': { model: string };
+  'local.pullStop': { model: string };
+  /** Take a model Ollama keeps off this computer. */
+  'local.remove': { model: string };
   /**
    * "Sign in with Lobstack": start a device sign-in against the Gateway's
    * site. The result arrives later as `provider.signInResult`; on success the
@@ -2444,6 +2465,10 @@ export interface MethodResults {
   'local.install': LocalModelsView;
   'local.start': LocalModelsView;
   'local.stop': LocalModelsView;
+  'local.pulls': LocalPullsView;
+  'local.pull': LocalPullsView;
+  'local.pullStop': LocalPullsView;
+  'local.remove': LocalPullsView;
   /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };

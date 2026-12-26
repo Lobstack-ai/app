@@ -213,6 +213,7 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
     onPointerDown: (e) => carry(e, key, 'start', { mayOrder, drop: drop(key, 'start') }),
     onDragStart: (e) => e.preventDefault(),
   });
+  const leaving = held?.from === 'start' && held.to.on === 'desk';
   const over = held?.to.on === 'start' ? held.to.beside : undefined;
   const pins = now.pins.map(item).filter((x): x is Item => x !== null);
   const latest = recent.filter((r) => !now.hid.includes(r.runId)).slice(0, 4);
@@ -243,7 +244,7 @@ export function Start({ all, onAll, onApp, onClose }: { all: boolean; onAll: (al
 
   return (
     <>
-      <div id="start" ref={box} role="dialog" aria-label="Start" tabIndex={-1} className={p(all && 'allapps', held?.from === 'start' && held.to.on === 'desk' && 'away')} onContextMenu={onMenu} onClickCapture={(e) => justCarried() && (e.stopPropagation(), e.preventDefault())}>
+      <div id="start" ref={box} role="dialog" aria-label="Start" tabIndex={-1} className={p(all && 'allapps', leaving && 'away')} onContextMenu={onMenu} onClickCapture={(e) => justCarried() && (e.stopPropagation(), e.preventDefault())}>
         <div className={p('ssh')}>
           <b>{all ? 'All Apps' : 'Pinned'}</b>
           <Link
