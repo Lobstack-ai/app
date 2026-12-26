@@ -206,7 +206,9 @@ export class ClaudeProgram extends Program {
       throw new Error('Claude Code didn’t say whether it is logged in.');
     }
     if (said['loggedIn'] !== true) return OUT;
-    const plan = claudePlanName(str(said['subscriptionType']), str(said['planTier']));
+    /* Logged in with a key or the Console, Claude Code bills by use: not a plan, and never shown as one. */
+    const byUse = Boolean(str(said['apiKeySource'])) || /console|api/i.test(str(said['authMethod']) ?? '');
+    const plan = byUse ? 'Pay per use' : claudePlanName(str(said['subscriptionType']), str(said['planTier']));
     return { ...OUT, loggedIn: true, account: str(said['email']) ?? str(said['orgName']), planName: plan, models: await this.models() };
   }
 
