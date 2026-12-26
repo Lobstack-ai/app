@@ -47,24 +47,26 @@ const CLOCK = new Date(flag('clock', '2026-12-02T10:12:00'));
 
 export const SCREENS = [
   ['01-log-in', '#/login'],
-  ['02-home', '#/home'],
+  ['02-today', '#/today'],
   // A plain-language conversation (Ledger's monthly budget, waiting on a yes): these double as the site's pictures.
   ['03-agent-conversation', '#/thread/th_budget_asking'],
-  ['04-approvals', '#/approvals'],
+  ['04-agent', '#/agent/bot_ledger'],
   ['05-approval-payment', '#/approval/apr_cr_card'],
   ['06-lock-screen', '#/lock'],
   ['07-agents', '#/agents'],
-  ['08-library', '#/library'],
-  ['09-settings-devices', '#/devices'],
+  ['08-receipts', '#/receipts'],
+  ['09-computers', '#/computers'],
   ['10-receipt', '#/receipt/run_receipt_budget'],
-  ['11-who-does-the-work', '#/thread/th_budget_asking/who'],
+  ['11-new-agent', '#/new'],
+  ['12-store', '#/store'],
+  ['13-wallet', '#/wallet'],
 ];
 
 /*
  * Fixture switches for every shot: the workspace on Lobstack's own runtime
  * (as the design draws it), Ledger's monthly limit with room under it
  * (so the payment shows its limit bar, not the near-limit warning), and three
- * agents on outside agent programs (the Agents screen's "Outside agents").
+ * agents on outside agent programs (they wear their own marks).
  */
 const FIXTURE_QUERY = 'fixtures=1&frame=iphone&engine=lobstack&spend=room&agents=outside';
 
@@ -170,7 +172,7 @@ async function main() {
       // A fresh load for each screen, so one screen's state never leaks into the next.
       await page.goto('about:blank');
       await page.goto(`http://127.0.0.1:${PORT}/phone.html?${query}${hash}`, { waitUntil: 'load' });
-      await page.waitForSelector('.ph');
+      await page.waitForSelector('.mob');
       await page.evaluate(() => document.fonts.ready);
       // The fixtures answer after a beat; the screens settle a little after that.
       await page.waitForTimeout(900);
@@ -185,7 +187,7 @@ async function main() {
           await page.evaluate(() => {
             window.scrollTo(0, 0);
             document.scrollingElement?.scrollTo(0, 0);
-            for (const el of document.querySelectorAll('.ph *')) {
+            for (const el of document.querySelectorAll('.mob *')) {
               if (el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).overflowY !== 'visible') el.scrollTop = 0;
             }
           });
@@ -200,7 +202,7 @@ async function main() {
       mkdirSync(frames, { recursive: true });
       const { context, page } = await open('dark');
       await load(page, STILL_QUERY, '#/lock');
-      await page.waitForSelector('.ph-lock .ph-note');
+      await page.waitForSelector('.mob-lock .m-nt');
       // iOS-like entrance: a damped spring, about 0.45 s (as the website's iphone-lock-frames.mjs).
       const spring = (t) => 1 - Math.exp(-7 * t) * Math.cos(9 * t);
       for (let i = 0; i <= LOCK_STEPS; i++) {
@@ -209,7 +211,7 @@ async function main() {
         const o = Math.min(1, t * 2.2);
         await page.evaluate(
           ({ p, o }) => {
-            const el = document.querySelector('.ph-lock__stack .ph-note');
+            const el = document.querySelector('.mob-lock .m-nt');
             el.style.transformOrigin = '50% 0';
             el.style.transform = `translateY(${(1 - p) * -36}px) scale(${0.92 + 0.08 * p})`;
             el.style.opacity = String(o);

@@ -16,7 +16,7 @@ import { SharedBanner } from './components/SharedBanner.js';
 import { ShareDialogHost } from './components/ShareDialog.js';
 import { SharedHistoryHost } from './components/SharedLine.js';
 import { CommandPalette } from './components/CommandPalette.js';
-import { TopBar, TopBarProvider, goToPlace } from './components/TopBar.js';
+import { TopBar, TopBarProvider, TopBarSlot, goToPlace } from './components/TopBar.js';
 import { runMenuCommand } from './lib/menuCommands.js';
 import { Menu } from './components/Icon.js';
 import { ApprovalInbox } from './views/ApprovalInbox.js';
@@ -58,7 +58,9 @@ import './desktop/os.css';
 import { Setup } from './desktop/Setup.js';
 import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
 import { WorkApp } from './desktop/os/WorkApp.js';
-import { useDesktop } from './desktop/useDesktop.js';
+import { useLayout } from './desktop/useDesktop.js';
+import { FirstRun } from './mobile/FirstRun.js';
+import { Narrow } from './mobile/Narrow.js';
 import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, regionKeysBlocked, skipToContent, stepAgent } from './lib/keyboardNav.js';
@@ -384,7 +386,8 @@ function Unlocked(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [navOpen, setNavOpen] = useState(false);
-  const desktop = useDesktop();
+  const layout = useLayout();
+  const desktop = layout === 'windows';
 
   // Global keys. Escape is handled by whichever layer is open, outermost last.
   // Everything but ⌘K and Escape is in lib/shortcuts.ts, which also decides
@@ -609,7 +612,7 @@ function Unlocked(): JSX.Element {
     return (
       <div className="shell">
         {desktop ? null : <TitleBar />}
-        {desktop ? <Setup {...first} /> : <Welcome {...first} />}
+        {desktop ? <Setup {...first} /> : layout === 'phone' ? <FirstRun {...first} /> : <Welcome {...first} />}
         <Toasts />
       </div>
     );
@@ -619,7 +622,7 @@ function Unlocked(): JSX.Element {
   const layers = (
     <>
       <Drawer />
-      <Toasts />
+      {layout === 'phone' ? null : <Toasts />}
       <ReportHost />
       <UpdateBanner />
       <MissedRoutines />
@@ -655,6 +658,20 @@ function Unlocked(): JSX.Element {
         {layers}
         {listeners}
       </Desktop>
+    ) : layout === 'phone' ? (
+      <>
+        <TitleBar />
+        <ComputerBar />
+        <TopBarProvider>
+          <Narrow page={PAGE} controls={<TopBarSlot className="os-slot os-old" />}>
+            {layers}
+            {listeners}
+            <CanvasHost />
+          </Narrow>
+        </TopBarProvider>
+        <SettingsWindow />
+        <AppsHost />
+      </>
     ) : (
       <>
     <TitleBar />

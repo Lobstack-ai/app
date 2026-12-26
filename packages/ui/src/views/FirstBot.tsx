@@ -48,7 +48,7 @@ export interface Draft {
   scheduleOn: boolean;
 }
 
-const BLANK: Draft = {
+export const BLANK: Draft = {
   from: null,
   name: '',
   role: '',
@@ -167,7 +167,7 @@ export async function createTemplateRoutine(
  * A skill that fails to install is skipped -- the toast says why -- rather
  * than stopping the agent. The schedule is the caller's.
  */
-async function makeAgent(actions: Actions, draft: Draft, opts: { open?: boolean } = {}): Promise<Bot | null> {
+export async function makeAgent(actions: Actions, draft: Draft, opts: { open?: boolean } = {}): Promise<Bot | null> {
   const installed: Id[] = [];
   for (const slug of draft.librarySlugs) {
     const skill = await actions.addSkillFromLibrary(slug);

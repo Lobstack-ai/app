@@ -30,11 +30,11 @@ function walk(dir: string, ext: RegExp, out: string[] = []): string[] {
 }
 
 /*
- * `desktop/prototype.css` is the approved LobstackOS design's own rules, taken
- * as they are: it is where the OS's values are set, as tokens.css is for the
- * rest. It still counts as a place a custom property is defined.
+ * `desktop/prototype.css` and `mobile/prototype.css` are the approved
+ * LobstackOS designs' own rules, taken as they are: they are where the OS's
+ * values are set, as tokens.css is for the rest. Each still counts as a place a custom property is defined.
  */
-const DESIGN = /desktop[\\/]prototype\.css$/;
+const DESIGN = /(?:desktop|mobile)[\\/]prototype\.css$/;
 const allCss = walk(SRC, /\.css$/);
 const cssFiles = allCss.filter((f) => !DESIGN.test(f));
 
