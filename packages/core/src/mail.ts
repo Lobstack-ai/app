@@ -69,11 +69,15 @@ export const MAIL_PRESETS: Record<Exclude<MailKind, 'other'>, MailPreset> = {
 };
 
 /** Microsoft's own mail turned passwords off for other apps. Saying so beats a refusal nobody can read. */
-const MICROSOFT = /(^|\.)(outlook|hotmail|live|msn|passport)\.[a-z.]+$|(^|\.)office365\.com$/i;
+const MICROSOFT = new Set(['outlook', 'hotmail', 'live', 'msn', 'passport']);
 export const MICROSOFT_MAIL = 'Microsoft doesn’t let other apps read Outlook mail with a password any more, so Outlook, Hotmail and Live addresses can’t be added here yet';
 
 export function isMicrosoftMail(addressOrHost: string): boolean {
-  return MICROSOFT.test(addressOrHost.slice(addressOrHost.lastIndexOf('@') + 1).trim());
+  const parts = addressOrHost.slice(addressOrHost.lastIndexOf('@') + 1).trim().toLowerCase().split('.');
+  if (parts.slice(-2).join('.') === 'office365.com') return true;
+  // outlook.com, smtp.live.com and hotmail.co.uk, and not a company with a part of its site called live.
+  const country = parts.length > 2 && parts.at(-1)!.length === 2 && parts.at(-2)!.length <= 3;
+  return MICROSOFT.has(parts.at(country ? -3 : -2) ?? '');
 }
 
 /** Which preset an address belongs to. A company's own domain is `other`: the person says who runs it. */
