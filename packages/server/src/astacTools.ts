@@ -130,6 +130,34 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
     return { ...r, bot: there ?? null, ...(await matchApps(ctx, r.agent, asked.accounts)) };
   };
 
+  /*
+   * How a version would have done on work already done. Worked out once per
+   * program: the card is built again when the yes comes back and has to say the
+   * same, and a run that ended in between would change the count.
+   */
+  const tried = new Map<string, Promise<string | null>>();
+  const onPastRuns = (asked: Asked, r: Considered): Promise<string | null> => {
+    if (!r.bot) return Promise.resolve(null);
+    const key = `${r.agent.name}\n${asked.program}`;
+    let p = tried.get(key);
+    if (!p) {
+      p = (async () => {
+        const runs = astac.pastRuns(ctx.dir, r.agent.name);
+        if (!runs.length) return null;
+        const all = await astac.rehearse(asked.program, runs);
+        const held = astacProgram(ctx.bot.runtime) ? astac.split(runs).held.length : 0;
+        const h = all.each.slice(0, held);
+        const n = (v: string): number => h.filter((e) => e.verdict === v).length;
+        /* An agent wrote it, and could try it on the rest. These are the ones it never saw. */
+        const unseen = held ? `${ctx.bot.name} never saw the newest ${held}: ${n('better')} better, ${n('worse')} worse, ${n('same')} the same, ${n('different')} different, ${n('unknown')} can’t be told.` : '';
+        const [count = '', ...what] = astac.forPerson(all).split('\n');
+        return [count, ...(unseen ? [unseen] : []), ...what].join('\n');
+      })().catch((err: unknown) => `It couldn’t be tried on past runs: ${err instanceof Error ? err.message : String(err)}`);
+      tried.set(key, p);
+    }
+    return p;
+  };
+
   /** What the card says. Built again from the program when the yes comes back, and compared. */
   const card = async (asked: Asked): Promise<string> => {
     const r = await consider(asked);
@@ -139,6 +167,8 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
     for (const a of r.used) lines.push(`${a.name} is your connection “${a.connector.label}”.`);
     if (r.agent.uses.includes('mail') && s.mailFrom) lines.push(`Its email goes out from ${s.mailFrom}.`);
     for (const [name, address] of Object.entries(s.payees ?? {})) lines.push(`"${name}" is the wallet ${address}.`);
+    const past = await onPastRuns(asked, r);
+    if (past) lines.push(past);
     lines.push(`The program:\n\n${asked.program}`);
     return lines.join('\n\n');
   };
@@ -180,8 +210,12 @@ export function buildAstacTools(ctx: AstacToolContext): LocalToolSpec[] {
       parameters: { type: 'object', properties: { program: { type: 'string', description: 'The whole program, tests included.' } }, required: ['program'] },
       handler: async (args) => {
         try {
-          const { agent, more, new: isNew } = await consider(read(args));
-          return { ok: true, name: agent.name, can: agent.can, asks_first: agent.asksFirst, runs: agent.runs, needs: agent.needs, tests: agent.tests, ...(isNew ? {} : { new_powers: more }) };
+          const asked = read(args);
+          const { agent, more, new: isNew } = await consider(asked);
+          /* The agent asking hears how many and in what way, never what was in a run, and never about the newest. */
+          const { practice } = isNew ? { practice: [] } : astac.split(astac.pastRuns(ctx.dir, agent.name));
+          const past = practice.length ? astac.forAgent(await astac.rehearse(asked.program, practice)).text : null;
+          return { ok: true, name: agent.name, can: agent.can, asks_first: agent.asksFirst, runs: agent.runs, needs: agent.needs, tests: agent.tests, ...(isNew ? {} : { new_powers: more }), ...(past ? { on_past_runs: past } : {}) };
         } catch (err) {
           return { ok: false, problems: err instanceof Error ? err.message : String(err) };
         }

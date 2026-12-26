@@ -923,6 +923,7 @@ describe('patch updates round-trip every field the type admits', () => {
       // from an UPDATE that forgot it.
       billTo: 'Acme Corp',
       historyRetentionDays: 90,
+      astacRunsDays: null,
       // Not false: false is the default.
       routeWithModel: true,
       labsDesktop: true,
