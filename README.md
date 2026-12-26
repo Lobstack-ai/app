@@ -1,13 +1,13 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/lobstack-mark-light.png">
-  <img src="docs/readme/lobstack-mark.png" alt="Lobstack" width="64">
-</picture>
+<a href="https://www.lobstack.ai/download">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/readme/banner-light.png">
+    <img src="docs/readme/banner-dark.png" alt="Lobstack. The computer where AI does the work and asks first." width="900">
+  </picture>
+</a>
 
-# Lobstack
-
-### An AI team on your computer that asks before it acts.
+# The Lobstack app
 
 Message an agent like a colleague. It does the work in your repos, files and apps,<br>
 and **stops for your yes before it changes anything.**
@@ -32,31 +32,43 @@ and **stops for your yes before it changes anything.**
 
 > [!IMPORTANT]
 > **Reads run. Writes wait.** A step that only reads goes straight through. A step that changes
-> something — writes a file, runs a command, sends a message, spends money — stops and shows you
+> something (writes a file, runs a command, sends a message, spends money) stops and shows you
 > exactly what will happen. That one rule is what turns an agent you have to watch into one you
 > can leave running.
 
 <br>
 
-## Why Lobstack
+## Why we built it
+
+Computers were built for a person at the keyboard. You read the email before it went out. You
+checked the amount before you paid. Now AI agents are doing that work, with your files, your logins
+and your money, and somebody still has to answer for it.
+
+This app puts your yes back in front of the moments that matter. It's also the start of something
+bigger: **LobstackOS**, a full desktop built around agents, approvals and receipts. That's in the
+works, and it isn't out yet.
+
+<br>
+
+## What it does
 
 <table>
 <tr>
 <td width="33%" valign="top">
 
-### 🛑 It asks first
+### It asks first
 Every change waits on an approval card with the real diff or the exact command. **Approve**, **Allow in this conversation**, or **Deny** with a reason it has to work around.
 
 </td>
 <td width="33%" valign="top">
 
-### 🧩 Bring any agent
+### Bring any agent
 Claude Code, Codex, Gemini CLI, Copilot CLI, Hermes, OpenCode, Cursor and more run *inside* Lobstack, under the same rules as your own agents.
 
 </td>
 <td width="33%" valign="top">
 
-### 💻 Yours, on your machine
+### Yours, on your machine
 Your workspace, files, keys and memory stay on your computer. Secrets live in an encrypted vault keyed by your OS keychain.
 
 </td>
@@ -64,19 +76,19 @@ Your workspace, files, keys and memory stay on your computer. Secrets live in an
 <tr>
 <td valign="top">
 
-### 📄 Real work, handed over
+### Real work, handed over
 Documents, slide decks, spreadsheets, designs and small apps open in a canvas beside the chat, every version kept in your **Library**.
 
 </td>
 <td valign="top">
 
-### 🔌 Your tools, one click
+### Your tools, one click
 72 apps and local tools (Linear, Notion, GitHub, Slack, Stripe, Supabase…), most with a **Sign in with…** button, plus any MCP server.
 
 </td>
 <td valign="top">
 
-### ⏰ It keeps working
+### It keeps working
 Delegate a whole job: it plans first, works in the background, and runs on a schedule or when an event fires.
 
 </td>
@@ -330,14 +342,14 @@ Lobstack is open source under the [Apache License 2.0](LICENSE). See [NOTICE](NO
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The GitHub Copilot CLI isn't covered: it's
 GitHub's, isn't bundled in the installers, and is used only if you install it yourself.
 
-**The name and logo aren't licensed.** "Lobstack" and the L mark are trademarks; a fork ships
+**The name and logo aren't licensed.** "Lobstack" and its logos are trademarks; a fork ships
 under its own name and icons. [TRADEMARKS.md](TRADEMARKS.md) says what's fine.
 
 <br>
 
 <div align="center">
 
-**If Lobstack is useful to you, a ⭐ helps other people find it.**
+**If Lobstack is useful to you, a star helps other people find it.**
 
 [lobstack.ai](https://www.lobstack.ai) · [Download](https://www.lobstack.ai/download) · [Docs](https://www.lobstack.ai/docs) · [Changelog](https://www.lobstack.ai/docs/changelog) · [Security](SECURITY.md)
 
