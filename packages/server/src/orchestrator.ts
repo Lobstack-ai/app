@@ -92,6 +92,7 @@ import {
   hardAskOf,
   parseLocalFileTarget,
   countsAsFirstAnswer,
+  type PastRunsView,
   astacProgram,
   astacRunsDays,
   botRuntime,
@@ -1530,6 +1531,32 @@ export class Orchestrator {
   sweepPastRuns(now = new Date()): number {
     const here = new Set(this.store.bots.list().filter((b) => !b.archived).flatMap((b) => astacProgram(botRuntime(b)) ?? []));
     return astac.prunePast(astacDir(this.opts.attachmentDir ?? this.opts.workDir), astacRunsDays(this.store.workspace.get()), now, here);
+  }
+
+  /** The runs that are kept: one agent's, each with its receipt, or how many there are in all. */
+  pastRuns(botId?: Id): PastRunsView {
+    const dir = astacDir(this.opts.attachmentDir ?? this.opts.workDir);
+    if (botId === undefined) return { ...astac.sizePast(dir), runs: [] };
+    const name = this.programOf(botId);
+    if (!name) return { kept: 0, bytes: 0, runs: [] };
+    const runs = astac.listPast(dir, name).map(({ threadId, ...r }) => {
+      /* The run it was: the conversation's last one that had started by then. A second covers the two clocks reads. */
+      const by = Date.parse(r.at) + 1_000;
+      const its = this.store.runs.listByThread(threadId).filter((x) => x.botId === botId && Date.parse(x.startedAt) <= by);
+      return { ...r, runId: its.sort((a, b) => a.startedAt.localeCompare(b.startedAt)).at(-1)?.id ?? null };
+    });
+    return { ...astac.sizePast(dir, name), runs };
+  }
+
+  clearPastRuns(botId?: Id): PastRunsView {
+    const name = botId === undefined ? undefined : this.programOf(botId);
+    if (name !== null) astac.clearPast(astacDir(this.opts.attachmentDir ?? this.opts.workDir), name);
+    return this.pastRuns(botId);
+  }
+
+  private programOf(botId: Id): string | null {
+    const bot = this.store.bots.get(botId);
+    return bot ? astacProgram(botRuntime(bot)) : null;
   }
 
   /**

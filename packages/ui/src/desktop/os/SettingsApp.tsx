@@ -44,7 +44,7 @@ const PALETTE = 'M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.9-.5-1.2-.3-.3
 const BODY = 'M12 4.5a1.5 1.5 0 1 1 0-.01M5 8.5l7 1.5 7-1.5M12 10v4.5M9 21l3-6.5 3 6.5';
 const PARTS: readonly Part[] = [
   { id: 'home', name: 'Home', d: HOME, words: '' },
-  { id: 'system', name: 'System', i: 'desk', words: 'notifications sound badge conversations history export advanced labs data where it runs company name' },
+  { id: 'system', name: 'System', i: 'desk', words: 'notifications sound badge conversations history past runs export advanced labs data where it runs company name' },
   { id: 'devices', name: 'Bluetooth and Devices', i: 'bt', words: 'phone computer pair telegram approvals' },
   { id: 'network', name: 'Network and Internet', i: 'wifi', words: 'connection online offline' },
   { id: 'personalization', name: 'Personalization', d: PALETTE, words: 'theme light dark wallpaper color' },
@@ -240,7 +240,7 @@ function PartView({ part, go, goPart }: { part: PartId; go: (page: Page) => () =
         <div className={p('sc-list')}>
           <Row i="desk" name="This Company" note="Its name, and what it is" end={state.workspace?.name} onClick={go('company')} />
           <Row d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" name="Notifications" note="How agents get your attention" end={prefs.on ? 'On' : 'Off'} onClick={go('notifications')} />
-          <Row i="chat" name="Conversations" note="How long they are kept, and taking them with you" onClick={go('conversations')} />
+          <Row i="chat" name="Conversations" note="How long they and past runs are kept, and taking them with you" onClick={go('conversations')} />
           <Row i="gear" name="Advanced" note="Model routing, early features, where it runs and where your data lives" onClick={go('advanced')} />
         </div>
       );

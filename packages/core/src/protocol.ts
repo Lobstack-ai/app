@@ -70,6 +70,7 @@ import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } fr
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
+import type { PastRunsView } from './astacAgent.js';
 import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
@@ -188,11 +189,13 @@ import type {
  * 22: LobstackOS's Files (`files.places`, `files.list`, `files.preview`,
  * `files.newFolder`, `files.rename`, `files.move`). See core files.ts.
  *
+ * 23: runs of Astac agents that are kept (`pastRuns.list`, `pastRuns.clear`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1480,6 +1483,10 @@ export interface MethodParams {
   'history.search': { query: string; botId?: Id; channelId?: Id; since?: IsoDate; until?: IsoDate; limit?: number };
   /** Every conversation (or one bot's), as JSON (default) or one Markdown file, for the person to save. */
   'history.export': { botId?: Id; format?: 'markdown' | 'json' };
+  /** Runs of Astac agents kept for trying new versions on: one agent's, or how many there are in all. */
+  'pastRuns.list': { botId?: Id };
+  /** Delete them, for one agent or all. They can't be got back. */
+  'pastRuns.clear': { botId?: Id };
   'thread.rename': { threadId: Id; title: string };
   /** One conversation as Markdown (default) or JSON, for the person to save. */
   'thread.export': { threadId: Id; format?: 'markdown' | 'json' };
@@ -2075,6 +2082,8 @@ export interface MethodResults {
   'memory.import': { imported: number; skipped: number };
   'history.search': { hits: HistoryHit[] };
   'history.export': { name: string; mediaType: string; content: string; count: number };
+  'pastRuns.list': PastRunsView;
+  'pastRuns.clear': PastRunsView;
   'thread.rename': Thread;
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
