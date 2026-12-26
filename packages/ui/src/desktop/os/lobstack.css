@@ -146,7 +146,7 @@
 }
 
 .lob-found {
-  animation: lob-found 2.4s ease-out;
+  animation: lob-found var(--dur-settle) ease-out;
 }
 
 @keyframes lob-found {

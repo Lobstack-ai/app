@@ -106,7 +106,7 @@ export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CAL
         <ol className={p('th-l')} aria-live={live ? 'polite' : undefined}>
           {reasons.length > 0 ? <Reason steps={reasons} /> : null}
           {list.map((s, i) => (
-            <li key={s.id} className={p(i === last && 'on', s.state === 'failed' && 'no')}>
+            <li key={s.id} className={s.state === 'failed' ? p('no') : p(i === last && 'on')}>
               <div className={p('th-t')}>
                 {i === last ? s.title.replace(/…$/, '') : s.title}
                 {s.state === 'failed' ? <small>Didn’t work</small> : null}

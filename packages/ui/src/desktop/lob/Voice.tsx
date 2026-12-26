@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { botRuntime, type Approval } from '@harness/core';
+import {  type Approval } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
-import { workName } from '../../lib/runtimes.js';
 import { useLock } from '../machine.js';
 import { G, p } from '../p.js';
 import { Btn, stage, WindowKeys } from '../parts.js';
@@ -13,8 +11,11 @@ import { useTool } from '../tools.js';
 import { answer } from './Approval.js';
 import { readAsk } from './asks.js';
 import { pinPad } from './PinPad.js';
+import { useThinksWith } from './thinksWith.js';
 import { hearVoice, voice, voiceNow, wasSpoken, type VoiceNow } from './voice.js';
 
+/* Whole names, so the design's rules for each come along (gen.py reads them here). */
+const STAGE = { listen: p('st-listen'), think: p('st-think'), speak: p('st-speak'), wait: p('st-wait') };
 const MUTED = 'M3 3l18 18M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.9-.8M5 11a7 7 0 0 0 11.9 5M19 11a7 7 0 0 1-.6 2.8M12 18v3';
 const SHIELD = 'M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z';
 const CAPTIONS = 'M4 6h16v12H4zM8 10h3M8 14h6M14 10h2';
@@ -53,7 +54,7 @@ function saying(v: VoiceNow, name: string): [string, string] {
 export function VoiceView(): JSX.Element | null {
   const v = useVoice();
   const state = useAppState();
-  const own = useOwnRuntime();
+  const thinks = useThinksWith();
   const words = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const showing = v !== null && !v.small;
@@ -90,14 +91,14 @@ export function VoiceView(): JSX.Element | null {
   const [label, hint] = saying(v, name);
   const ask = v.stage === 'wait' ? [...state.pendingApprovals, ...state.threadApprovals].find((a) => a.threadId === v.threadId && a.state === 'pending') : undefined;
   return (
-    <div className={p('vx', `st-${v.stage}`, !v.captions && 'nocaps', v.held && 'held')} role="dialog" aria-label={`Voice with ${name}`} tabIndex={-1} ref={box}>
+    <div className={`${p('vx', !v.captions && 'nocaps', v.held && 'held')} ${STAGE[v.stage]}`} role="dialog" aria-label={`Voice with ${name}`} tabIndex={-1} ref={box}>
       <div className={p('vx-top')}>
         <WindowKeys />
         <BotSigil id={v.botId} name={name} size={28} />
         <span className={p('two grow')}>
           <b>{name}</b>
           <small className={p('muted')}>
-            {workName(bot ? botRuntime(bot) : null, state.models, own)} · <Clock since={v.since} />
+            {thinks(bot)} · <Clock since={v.since} />
           </small>
         </span>
         <button type="button" className={p('btn ghost sm', v.captions && 'on')} aria-pressed={v.captions} onClick={voice.captions}>
@@ -250,7 +251,7 @@ export function VoicePill({ onOpen }: { onOpen: () => void }): JSX.Element | nul
     voice.small(false);
   };
   return createPortal(
-    <div id="vpill" role="status" className={p(`st-${v.stage}`)}>
+    <div id="vpill" role="status" className={STAGE[v.stage]}>
       <button type="button" className={p('vp-main')} title="Open voice" onClick={open}>
         <BotSigil id={v.botId} name={name} size={22} />
         <span className={p('two')}>

@@ -3,14 +3,12 @@ import { DEFAULT_EFFORT, MAX_ATTACHMENTS_PER_MESSAGE, astacProgram, botRuntime, 
 import { useActions, useAppState } from '../../state/app.js';
 import { botById, channelById, presenceFor } from '../../state/store.js';
 import { engineHasEffort } from '../../components/EffortPicker.js';
-import { chooseWork, useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { filesFrom, human, readFiles, type PendingAttachment } from '../../lib/attach.js';
 import { displayChannelName } from '../../lib/channel.js';
 import { onComposerFill, takeQueuedFill } from '../../lib/composerFill.js';
 import { imeComposing } from '../../lib/ime.js';
-import { workChoices } from '../../lib/runtimes.js';
 import { runToStop } from '../../lib/working.js';
-import { ModelButton } from '../ModelPicker.js';
+import { AgentModel } from '../ModelPicker.js';
 import { G, p } from '../p.js';
 import { Btn } from '../parts.js';
 import { iconFor, Tile } from './FileTile.js';
@@ -38,7 +36,6 @@ function useBlocked(bot: Bot | undefined): string | null {
 export const Compose = forwardRef<ComposeHandle, { onPicking: (open: boolean) => void }>(function Compose({ onPicking }, handle): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const own = useOwnRuntime();
   const thread = state.thread;
   const threadId = thread?.id ?? null;
   const channel = channelById(state, thread?.channelId);
@@ -297,14 +294,7 @@ export const Compose = forwardRef<ComposeHandle, { onPicking: (open: boolean) =>
           }}
         />
         {bot && !team && !astacProgram(runtime) ? (
-          <ModelButton
-            value={runtime ?? ''}
-            ctx={`agent:${bot.id}`}
-            onPick={(id) => {
-              const c = workChoices(state.models, own, runtime).find((x) => (x.runtime ?? '') === id);
-              void chooseWork(actions, bot, c ?? ({ runtime: id || null } as Parameters<typeof chooseWork>[2]));
-            }}
-          />
+          <AgentModel bot={bot} kind="sm" />
         ) : null}
         {bot && !team && threadId ? (
           <button type="button" className={p('btn ghost icon')} aria-label={`Talk to ${who}`} disabled={blocked !== null} onClick={() => voice.start(actions, bot.id, threadId)}>

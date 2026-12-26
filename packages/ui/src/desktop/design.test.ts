@@ -25,6 +25,9 @@ const HOOKS = new Set([
   'has', // the message box with files in it; laid out by its children
   'rm', // a file that can be taken off again
   'vp-st', // what voice is doing, in the small bar
+  'hd', // the box over a list in What It Changed
+  'sx-done', // a page's own finished line on Home
+  'wk-big', // the large line on Performance
   'vx-time', // how long voice has been on
   'stage', // the whole screen
   'wt-fold', // the first wallpaper's thumbnail: the picture as it is

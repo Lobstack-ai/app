@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { botRuntime, type Bot, type LedgerSummary, type MachineLoad, type MachineProgram, type MachineStorage, type SpendSummary, type TrashItem } from '@harness/core';
+import { type Bot, type LedgerSummary, type MachineLoad, type MachineProgram, type MachineStorage, type SpendSummary, type TrashItem } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { totalPending } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { formatCents } from '../../lib/format.js';
-import { workName } from '../../lib/runtimes.js';
-import { doing, jobsNow, stopEveryone, useOverview } from '../agentsNow.js';
+import { useThinksWith } from '../lob/thinksWith.js';
+import { doing, jobsNow, useOverview } from '../agentsNow.js';
+import { pauseEveryone } from '../pause.js';
 import { BrandTile, hasBrand } from '../Brand.js';
 import { filesAt, filesChanged } from '../filesAt.js';
 import { AppIcon, G, p } from '../p.js';
@@ -84,12 +84,10 @@ function useLoad(on: boolean): { load: MachineLoad | null; gone: boolean } {
 export function WorkApp({ front }: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const overview = useOverview();
   const at = useSyncExternalStore(workTab.hear, () => tab);
   const [name, setName] = useState('This Computer');
   const bots = state.bots.filter((b) => !b.archived);
-  const running = overview?.working ?? [];
-  const allPaused = bots.length > 0 && bots.every((b) => b.paused);
+  const allPaused = bots.length > 0 && (state.agentsPaused || bots.every((b) => b.paused));
   const { load, gone } = useLoad(at === 'agents' || at === 'apps' || at === 'perf');
   const [busy, setBusy] = useState(false);
 
@@ -98,15 +96,14 @@ export function WorkApp({ front }: { front: boolean }): JSX.Element {
   useEffect(() => {
     if (kind === 'spend' || kind === 'runs' || kind === 'performance' || kind === 'jobs') workTab.go('costs');
   }, [kind]);
-  useEffect(() => void actions.ask('devices.list', {}).then((d) => setName(d?.devices.find((x) => x.thisDevice)?.name ?? 'This Computer')), [actions]);
+  useEffect(() => void actions.ask('devices.list', {}).then((d) => setName(d?.devices.find((x) => x.current)?.name ?? 'This Computer')), [actions]);
 
   const pauseAll = async (): Promise<void> => {
     setBusy(true);
-    const to = !allPaused;
-    if (to && running.length > 0) await stopEveryone(actions);
-    await Promise.all(bots.map((b) => actions.updateBot(b.id, { paused: to })));
+    /* Resuming everyone also lets go of the ones paused one at a time. */
+    if (allPaused) await Promise.all(bots.filter((b) => b.paused).map((b) => actions.updateBot(b.id, { paused: false })));
+    await pauseEveryone(actions, !allPaused);
     setBusy(false);
-    actions.store.toast('info', to ? 'All agents are paused. They take no job until you resume them' : 'Agents are back at work');
   };
 
   return (
@@ -152,10 +149,22 @@ export function WorkApp({ front }: { front: boolean }): JSX.Element {
   );
 }
 
+/** Pause one agent, or resume it. Resuming one while everyone is paused leaves the others paused, each on its own. */
 function usePause(): (b: Bot) => void {
   const actions = useActions();
-  return (b) =>
+  return (b) => {
+    const { agentsPaused, bots } = actions.store.getSnapshot();
+    if (agentsPaused) {
+      const others = bots.filter((x) => !x.archived && x.id !== b.id && !x.paused);
+      return void Promise.all([...others.map((x) => actions.updateBot(x.id, { paused: true })), ...(b.paused ? [actions.updateBot(b.id, { paused: false })] : [])])
+        .then(() => actions.transport.request('agents.pause', { on: false }))
+        .then(({ on }) => {
+          actions.store.set({ agentsPaused: on });
+          actions.store.toast('info', `${b.name} is back at work`);
+        }, (err: unknown) => actions.store.toast('warn', err instanceof Error ? err.message : String(err)));
+    }
     void actions.updateBot(b.id, { paused: !b.paused }).then(() => actions.store.toast('info', b.paused ? `${b.name} is back at work` : `${b.name} is paused. It takes no job until you resume it`, { label: 'Undo', run: () => void actions.updateBot(b.id, { paused: b.paused === true }) }));
+  };
 }
 
 /* ── Agents ── */
@@ -163,7 +172,7 @@ function usePause(): (b: Bot) => void {
 function Agents({ front, bots, load }: { front: boolean; bots: readonly Bot[]; load: MachineLoad | null }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const own = useOwnRuntime();
+  const thinks = useThinksWith();
   const overview = useOverview();
   const pause = usePause();
   const [today, setToday] = useState<LedgerSummary | null>(null);
@@ -185,6 +194,7 @@ function Agents({ front, bots, load }: { front: boolean; bots: readonly Bot[]; l
         </Nothing>
       </Body>
     );
+  const still = (b: Bot): boolean => state.agentsPaused || b.paused === true;
   const cost = (id: string): number => (today?.runs ?? []).filter((r) => r.botId === id).reduce((n, r) => n + r.costUsd, 0);
   const models = load?.programs.filter((x) => x.kind === 'model').reduce((n, x) => n + x.memory, 0) ?? 0;
   return (
@@ -239,11 +249,11 @@ function Agents({ front, bots, load }: { front: boolean; bots: readonly Bot[]; l
                     </span>
                   </td>
                   <td className={p('muted clip')}>{now.words}</td>
-                  <td className={p('muted')}>{workName(botRuntime(b), state.models, own)}</td>
+                  <td className={p('muted')}>{thinks(b)}</td>
                   <td className={p('r num')}>{today ? formatCents(cost(b.id)) : '…'}</td>
                   <td className={p('r')}>
-                    <Btn kind="ghost icon" aria-label={`${b.paused ? 'Resume' : 'Pause'} ${b.name}`} title={b.paused ? 'Resume' : 'Pause'} onClick={() => pause(b)}>
-                      <G i={b.paused ? 'play' : 'pause'} s={16} />
+                    <Btn kind="ghost icon" aria-label={`${still(b) ? 'Resume' : 'Pause'} ${b.name}`} title={still(b) ? 'Resume' : 'Pause'} onClick={() => pause(b)}>
+                      <G i={still(b) ? 'play' : 'pause'} s={16} />
                     </Btn>
                     <Btn kind="ghost icon" aria-label={`Open ${b.name}`} title="Open" onClick={() => (run ? void actions.openThread(run.run.threadId) : void actions.openBot(b.id))}>
                       <G i="chev_r" s={16} />
@@ -286,6 +296,8 @@ const heat = (v: number): string => (v > 30 ? 'hot' : v > 10 ? 'warm' : '');
 function Programs({ front, load, bots }: { front: boolean; load: MachineLoad; bots: readonly Bot[] }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const { agentsPaused } = useAppState();
+  const still = (b: Bot): boolean => agentsPaused || b.paused === true;
   const pause = usePause();
   const overview = useOverview();
   const jobs = useMemo(() => jobsNow(overview?.working ?? []), [overview]);
@@ -331,9 +343,9 @@ function Programs({ front, load, bots }: { front: boolean; load: MachineLoad; bo
           </thead>
           <tbody>
             {bots
-              .filter((b) => b.paused || state.presence[b.id]?.state === 'working')
+              .filter((b) => still(b) || state.presence[b.id]?.state === 'working')
               .map((b) => (
-                <tr key={b.id} className={p(b.paused && 'paused')}>
+                <tr key={b.id} className={p(still(b) && 'paused')}>
                   <td>
                     <span className={p('row g8')}>
                       <BotSigil id={b.id} name={b.name} size={24} />
@@ -349,7 +361,7 @@ function Programs({ front, load, bots }: { front: boolean; load: MachineLoad; bo
                   </td>
                   <td className={p('r')}>
                     <Btn kind="ghost sm" onClick={() => pause(b)}>
-                      {b.paused ? 'Resume' : 'Pause'}
+                      {still(b) ? 'Resume' : 'Pause'}
                     </Btn>
                   </td>
                 </tr>
