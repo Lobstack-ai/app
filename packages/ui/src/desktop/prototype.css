@@ -462,6 +462,11 @@
 :where(.lobos) .p-sjoin .p-bar input { flex: 1 1 0%; height: 100%; }
 :where(.lobos) .p-spin { width: 14px; height: 14px; border-radius: 50%; border-top-style: ; border-top-width: ; border-right-color: ; border-right-style: ; border-right-width: ; border-bottom-color: ; border-bottom-style: ; border-bottom-width: ; border-left-color: ; border-left-style: ; border-left-width: ; border-image-source: ; border-image-slice: ; border-image-width: ; border-image-outset: ; border-image-repeat: ; border-top-color: var(--t1); animation: 0.8s linear 0s infinite normal none running p-spin; display: inline-block; flex: 0 0 auto; }
 :where(.lobos) .p-nomotion .p-spin { animation-duration: 2.4s; }
+:where(.lobos) .p-sdet { margin-top: 12px; padding: 14px 16px 16px; }
+:where(.lobos) .p-sdet > .p-row:first-child { padding-bottom: 4px; }
+:where(.lobos) .p-seg.p-s4 { grid-template-columns: repeat(4, 1fr); width: 280px; }
+:where(.lobos) .p-seg.p-s3 { grid-template-columns: repeat(3, auto); width: auto; }
+:where(.lobos) .p-seg.p-s3 button { padding: 0px 12px; font-size: 12px; }
 :where(.lobos) .p-srad { width: 100%; text-align: left; border-top: 1px solid var(--line); }
 :where(.lobos) .p-scard > .p-srad:first-child { border-top: 0px; }
 :where(.lobos) .p-srad:hover { background: transparent; }
@@ -480,6 +485,7 @@
 :where(.lobos) .p-cc-q small { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :where(.lobos) .p-topbar .p-tbi { cursor: default; border-radius: 6px; padding: 0px 4px; height: 24px; align-items: center; }
 :where(.lobos) .p-topbar .p-tbi:hover { background: var(--sel); }
+:where(.lobos) .p-setmain .p-sdet .p-crow { min-height: 40px; }
 .p-stage input[type="range"] { appearance: none; height: 20px; background: transparent; cursor: default; min-width: 80px; }
 .p-stage input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right,var(--t1) var(--p,50%),var(--line2) var(--p,50%)); }
 .p-stage input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: rgb(255, 255, 255); box-shadow: rgba(0, 0, 0, 0.28) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.3) 0px 1px 3px; margin-top: -6px; transition: transform 0.1s; }
@@ -1693,6 +1699,7 @@
 :where(.lobos) #win-settings .p-s3main .p-card { background: var(--win2); box-shadow: inset 0 0 0 1px var(--line); border-radius: 10px; padding: 16px 18px; }
 :where(.lobos) #win-settings .p-s3main p.p-muted, :where(.lobos) #win-settings .p-s3main > p { margin-top: 12px; }
 [data-theme="light"] :where(.lobos) #win-settings .p-s3main .p-scard, [data-theme="light"] :where(.lobos) #win-settings .p-s3main > .p-crow, [data-theme="light"] :where(.lobos) #win-settings .p-s3main .p-card { background: rgb(255, 255, 255) !important; }
+:where(.lobos) .p-ab-cap { flex-direction: column; gap: 16px; padding: 18px 20px !important; display: flex !important; }
 :where(.lobos) .p-ab-cap-h b { font-size: 15px; font-weight: 600; }
 :where(.lobos) .p-ab-cap-h small { margin-top: 3px; display: block; }
 :where(.lobos) .p-ab-meter { display: grid; grid-template-columns: repeat(4, minmax(0px, 1fr)); gap: 4px; }
@@ -1705,6 +1712,7 @@
 :where(.lobos) .p-ab-seg small { font-size: 12px; }
 :where(.lobos) .p-ab-foot { font-size: 12px; line-height: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 :where(.lobos) .p-card.p-apr { outline: 0px; margin: 0px; }
+:where(.lobos) #win-settings .p-s3main .p-scard.p-ab-cap { flex-direction: column; gap: 16px; padding: 18px 20px !important; display: flex !important; }
 :where(.lobos) .p-gl { border-radius: 10px; background: var(--win2); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 [data-theme="light"] :where(.lobos) .p-gl { background: rgb(255, 255, 255); }
 :where(.lobos) .p-gl-r { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 54px; padding: 9px 16px; text-align: left; border-top: 1px solid var(--line); color: var(--t1); }
@@ -2429,6 +2437,9 @@
 :where(.lobos) .p-pr-l .p-fld .p-dd, :where(.lobos) .p-pr-l .p-fld .p-chipsel { width: 100%; height: 40px; margin: 0px; font-size: 14px; padding: 0px 12px; }
 :where(.lobos) .p-pr-l .p-fld input { height: 40px; }
 :where(.lobos) .p-pr-r { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+:where(.lobos) .p-pr-seg { display: flex; width: auto; }
+:where(.lobos) .p-pr-seg button { padding: 0px 11px; white-space: nowrap; font-size: 13px; }
+:where(.lobos) .p-pr-seg button.p-on { background: var(--btn); color: var(--t1); box-shadow: inset 0 0 0 1px var(--line2); }
 :where(.lobos) .p-pr-f { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px 20px; border-top: 1px solid var(--line); }
 :where(.lobos) .p-pr-f .p-btn.p-white { min-width: 88px; justify-content: center; }
 :where(.lobos) .p-pr-warn { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; color: var(--t2); padding: 4px 0px 8px; }
@@ -3015,6 +3026,8 @@
 :where(.lobos) .p-svw-a small { font-size: 14px; line-height: 20px; color: rgb(166, 169, 182); display: flex; gap: 6px; }
 :where(.lobos) .p-svw-a small i { font-style: normal; opacity: 0.6; }
 :where(.lobos) .p-svw-a .p-av { position: relative; }
+:where(.lobos) .p-svw-a.p-is-wait small { color: rgb(232, 178, 92); }
+:where(.lobos) .p-svw-a.p-is-rest, :where(.lobos) .p-svw-a.p-is-off { opacity: 0.42; }
 :where(.lobos) .p-svw-a::before { content: ""; position: absolute; left: 0px; top: 50%; width: 48px; height: 48px; margin-top: -24px; border-radius: 24px; box-shadow: rgb(201, 212, 255) 0px 0px 0px 1.5px; opacity: 0; }
 :where(.lobos) .p-svw-f { position: absolute; right: 72px; bottom: 48px; display: flex; align-items: center; gap: 10px; font-size: 16px; color: rgb(198, 200, 210); }
 :where(.lobos) #clip-pop { position: absolute; width: 380px; z-index: 9700; border-radius: 14px; background: var(--panel); box-shadow: 0 0 0 1px var(--line2),0 18px 48px rgba(0,0,0,.36); overflow: hidden; inset: auto; }
@@ -3059,9 +3072,14 @@
 :where(.lobos) .p-vfl { font-size: 0px; color: rgb(148, 169, 242); }
 :where(.lobos) .p-vfl svg { display: block; }
 [data-theme="light"] :where(.lobos) .p-vfl { color: rgb(76, 98, 198); filter: none; }
+:where(.lobos) .p-setmain .p-scard .p-seg.p-s4 { display: grid; grid-template-columns: repeat(4, minmax(58px, 1fr)); width: min(280px, 100%); }
+:where(.lobos) .p-setmain .p-scard .p-seg.p-s4 button { padding: 0px; }
+:where(.lobos) .p-setmain .p-scard .p-seg.p-s3 { display: flex; width: auto; }
+:where(.lobos) .p-setmain .p-scard .p-seg.p-s3 button { padding: 0px 12px; }
 @container win (max-width: 760px) {
 :where(.lobos) #win-settings .p-scard .p-crow:has(> .p-seg) { flex-wrap: wrap; row-gap: 10px; }
 :where(.lobos) #win-settings .p-scard .p-crow:has(> .p-seg) > .p-seg { width: 100%; max-width: none; }
+:where(.lobos) #win-settings .p-scard .p-crow > .p-seg.p-s3 button { flex: 1 1 0%; padding: 0px 6px; }
 }
 :where(.lobos) #win-settings .p-s3-title { flex-wrap: nowrap; min-width: 0px; }
 :where(.lobos) #win-settings .p-s3-title > .p-s3-bc { white-space: nowrap; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
