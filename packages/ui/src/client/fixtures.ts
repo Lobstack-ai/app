@@ -4388,6 +4388,7 @@ export class FixtureTransport implements Transport {
         case 'files.places':
         case 'files.list':
         case 'files.preview':
+        case 'files.search':
         case 'files.newFolder':
         case 'files.rename':
         case 'files.move':
@@ -4414,6 +4415,9 @@ export class FixtureTransport implements Transport {
         case 'machine.set':
         case 'machine.power':
         case 'machine.openSettings':
+        case 'agents.paused':
+        case 'agents.pause':
+        case 'money.rates':
         case 'lock.state':
         case 'lock.lock':
         case 'lock.unlock':

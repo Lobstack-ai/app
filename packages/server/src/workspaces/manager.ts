@@ -114,6 +114,8 @@ export interface WorkspaceManagerOptions {
   onOpen?: (handle: WorkspaceHandle) => (() => void) | void;
   /** Scheduler tick, exposed so a test can drive time rather than wait for it. */
   schedulerIntervalMs?: number;
+  /** Every agent paused by the person (pause.ts). */
+  paused?: () => boolean;
   /**
    * Whether an empty workspace is given the three starter agents and
    * #general. The daemon passes false: a new person starts from "What do you
@@ -612,6 +614,7 @@ export class WorkspaceManager {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }
         : {}),
+      ...(this.opts.paused ? { paused: this.opts.paused } : {}),
     });
 
     /*

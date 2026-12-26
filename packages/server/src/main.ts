@@ -13,6 +13,8 @@ import { PrivacySettings } from './privacy.js';
 import { StoreRatings } from './storeRatings.js';
 import { Backups } from './backup.js';
 import { Energy } from './energy.js';
+import { AgentPause } from './pause.js';
+import { Rates } from './rates.js';
 import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDeps } from './packs.js';
 import { readJson, writeJson } from './smallFile.js';
 import { Trash } from './trash.js';
@@ -281,6 +283,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   /* The person's "only use models on this computer" switch (privacy.ts), read on every turn. */
   let energy: Energy | null = null;
   const privacy = new PrivacySettings(join(config.dataDir, 'me', 'privacy.json'));
+  const agentPause = new AgentPause(join(config.dataDir, 'me', 'paused.json'));
   const runtime = new RuntimeHost(
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
@@ -310,6 +313,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     () => privacy.modelsStayHere,
     /* Made below, once the computer's own controls are. */
     (stopped) => energy?.ready(stopped) ?? Promise.resolve(),
+    agentPause,
   );
 
   runtime.webSearch = webSearchAccess(resolved);
@@ -475,6 +479,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * request at all until a webhook trigger exists and someone is signed in.
    */
   const triggerHub = new TriggerHub({
+    paused: () => agentPause.on,
     vault,
     site: async () => {
       const { apiKey, baseUrl: base } = await resolveProvider(
@@ -691,6 +696,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const workspaces: WorkspaceManager = new WorkspaceManager({
     // A new workspace starts with no agents, so the job-first first run shows.
     seedStarterAgents: false,
+    paused: () => agentPause.on,
     liveBrowser,
     logins,
     credentials,
@@ -935,6 +941,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     },
     backups,
     lock,
+    agentPause,
+    rates: new Rates(join(config.dataDir, 'me', 'rates.json')),
     money,
     privacy,
     storeRatings,

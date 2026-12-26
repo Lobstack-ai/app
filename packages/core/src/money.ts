@@ -59,3 +59,10 @@ export interface MyMoneyView {
   /** The newest first; plans that were never sent are left out. */
   moves: MoneyMove[];
 }
+
+/** What one euro is in other money, on `date`, and who says so. */
+export interface MoneyRates {
+  date: string;
+  source: string;
+  rates: Record<string, number>;
+}

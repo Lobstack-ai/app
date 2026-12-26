@@ -118,6 +118,8 @@ export interface EventIngressDeps {
    * ten-a-minute is ten across all of its triggers. Omitted: its own.
    */
   limiter?: TriggerLimiter;
+  /** Every agent paused by the person (pause.ts). */
+  paused?: () => boolean;
 }
 
 export class EventIngress {
@@ -211,7 +213,7 @@ export class EventIngress {
     const bot = this.deps.store.bots.get(trigger.botId);
     if (!bot || bot.archived) return this.#refuse(trigger, input, 'paused');
     const presence = this.deps.store.presence().find((p) => p.botId === trigger.botId);
-    if (presence?.budgetPaused) return this.#refuse(trigger, input, 'paused');
+    if (presence?.budgetPaused || this.deps.paused?.()) return this.#refuse(trigger, input, 'paused');
 
     return this.#run(trigger, entry.eventName, facts, input);
   }

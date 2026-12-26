@@ -172,6 +172,14 @@ export interface StartSessionSpec {
    * Copilot ask about everything anyway).
    */
   askAboutRead?: (ask: PermissionAsk) => boolean;
+  /**
+   * Awaited before each step inside a turn: a model call, and a tool about to
+   * run. It returns at once unless the person has paused their agents; then it
+   * returns when they turn them back on, and rejects when the turn is stopped
+   * first. The multiplexer supplies it (runtime multiplex.ts), so nobody who
+   * opens a session has to.
+   */
+  hold?: () => Promise<void>;
   /** Our thread id. Carried through for correlation only. */
   threadId: Id;
   botId: Id;

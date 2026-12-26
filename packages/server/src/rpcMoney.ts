@@ -58,6 +58,10 @@ export const moneyHandlers: { [M in Methods]: Handler<M> } = {
     mine(deps).freeze(p.on === true);
     return { frozen: mine(deps).frozen };
   },
+  'money.rates': async (_p, deps) => {
+    if (deps.caller !== undefined && deps.caller.kind !== 'owner') throw new ProtocolError(ErrorCodes.FORBIDDEN, 'Only the person who owns this computer can ask it for rates.');
+    return { list: (await deps.rates?.today()) ?? null };
+  },
   'money.spending': async (_p, deps) => mine(deps).spending(),
   'money.limit': async (p, deps) => {
     const money = mine(deps);

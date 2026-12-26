@@ -24,6 +24,7 @@ const nets: WifiNetwork[] = [
   { ssid: 'CoffeeLab', bars: 1, secure: false, known: false, joined: false },
 ];
 let pin: string | null = null;
+let allPaused = false;
 let locked = false;
 let wrong = 0;
 
@@ -86,6 +87,15 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
     case 'machine.power':
     case 'machine.openSettings':
       return refuse('This is a sample, so your real computer stays as it is.');
+    case 'agents.paused':
+      return { on: allPaused };
+    case 'agents.pause':
+      allPaused = p['on'] === true;
+      w.emit('agents.paused', { on: allPaused });
+      return { on: allPaused };
+    case 'money.rates':
+      /* The bank's list for that day. Sample mode reads nothing from the web. */
+      return { list: { date: '2026-12-24', source: 'European Central Bank', rates: { EUR: 1, USD: 1.0695, JPY: 173.21, GBP: 0.83718, CHF: 0.9249, CAD: 1.5362, AUD: 1.6412, INR: 99.3505, CNY: 7.1433, MXN: 21.322, DKK: 7.4748, SEK: 11.238, NOK: 10.664, BRL: 6.0418, KRW: 1427.52 } } };
     case 'lock.state':
       return lockState(w);
     case 'lock.lock':

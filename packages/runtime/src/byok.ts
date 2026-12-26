@@ -847,6 +847,7 @@ class ByokSession implements RuntimeSession {
   private async toolLoop(): Promise<void> {
     try {
       for (let round = 0; round < this.maxToolRounds; round += 1) {
+        await this.spec.hold?.();
         const result = await this.callModel();
         if (this.cancelled) return this.finishEarly();
 
@@ -909,6 +910,7 @@ class ByokSession implements RuntimeSession {
     this.save();
     let text = '';
     try {
+      await this.spec.hold?.();
       const result = await this.callModel({ tools: false });
       if (this.cancelled) return this.finishEarly();
       text = result.text.trim();
@@ -1070,6 +1072,14 @@ class ByokSession implements RuntimeSession {
     parsed: unknown,
     shown: { detail: string } | undefined,
   ): Promise<void> {
+    try {
+      await this.spec.hold?.();
+    } catch {
+      /* Stopped while it waited: the model's transcript still needs an answer to its call. */
+      this.pushToolResult(call, 'Stopped before it ran.');
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'Stopped before it ran.', notRun: true });
+      return;
+    }
     if (remote) {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.

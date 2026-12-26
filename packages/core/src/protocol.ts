@@ -83,7 +83,7 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
-import type { FilePlace, FilePreview, FolderListing } from './files.js';
+import type { FilePlace, FilePreview, FilesFound, FolderListing } from './files.js';
 import type {
   AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
   LockState, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
@@ -91,7 +91,7 @@ import type {
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
-import type { MoneyFrom, MoneyKind, MoneyMove, MoneySpending, MoneyTo, MyMoneyView } from './money.js';
+import type { MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneySpending, MoneyTo, MyMoneyView } from './money.js';
 import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
 import type {
@@ -1275,6 +1275,8 @@ export interface MethodParams {
   'files.list': { path: string };
   /** The start of a text file, or a picture. Never the whole of anything big. */
   'files.preview': { path: string };
+  /** The person's own files by name, and small text ones by what is in them (server findFiles.ts). */
+  'files.search': { query: string; limit?: number };
   'files.newFolder': { path: string; name: string };
   'files.rename': { path: string; name: string };
   /** Into a folder on the same drive. Refused when the name is taken there. */
@@ -1343,6 +1345,10 @@ export interface MethodParams {
   'backup.words': { pin?: string };
   /** Backups made by another computer, opened with its words. */
   'backup.adopt': { folder: string; words: string };
+  /** Every agent on this computer paused, or not (server/src/pause.ts). */
+  'agents.paused': Record<string, never>;
+  /** Owner only. Paused: no agent begins a step until it is off again. What each was doing waits where it is. */
+  'agents.pause': { on: boolean };
   'lock.state': Record<string, never>;
   'lock.lock': Record<string, never>;
   /** With the PIN, or by the computer's own check (Windows Hello). */
@@ -1356,6 +1362,8 @@ export interface MethodParams {
   /** Every agent's payments refused, or not. Turning it off asks for the PIN, when there is one. */
   'money.freeze': { on: boolean; pin?: string };
   'money.spending': Record<string, never>;
+  /** The European Central Bank's list for the day. Null when it can't be read and never was. */
+  'money.rates': Record<string, never>;
   /** The most every agent together may pay in a day. Raising it takes the PIN, when there is one. */
   'money.limit': { dayUsd: number; pin?: string };
   /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
@@ -2203,6 +2211,7 @@ export interface MethodResults {
   'files.places': { places: FilePlace[] };
   'files.list': FolderListing;
   'files.preview': FilePreview;
+  'files.search': FilesFound;
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
@@ -2250,6 +2259,8 @@ export interface MethodResults {
   'backup.back': { ok: true };
   'backup.words': { words: string[] };
   'backup.adopt': BackupState;
+  'agents.paused': { on: boolean };
+  'agents.pause': { on: boolean };
   'lock.state': LockState;
   'lock.lock': LockState;
   'lock.unlock': LockState;
@@ -2258,6 +2269,7 @@ export interface MethodResults {
   'money.create': MyMoneyView;
   'money.freeze': { frozen: boolean };
   'money.spending': MoneySpending;
+  'money.rates': { list: MoneyRates | null };
   'money.limit': MoneySpending;
   'money.plan': MoneyMove;
   'money.send': MoneyMove;
@@ -2955,6 +2967,8 @@ export interface EventPayloads {
   };
 
   'presence.updated': { presence: BotPresence[] };
+  /** Every agent was paused, or let go on. */
+  'agents.paused': { on: boolean };
   /** The lock screen went up or came down, in any window. */
   'lock.changed': { locked: boolean };
   /** How far a backup is, and when it is done. */

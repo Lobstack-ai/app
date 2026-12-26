@@ -1474,8 +1474,8 @@ class AcpSession implements RuntimeSession {
       .client({ name: this.opts.clientName ?? 'lobstack' })
       .onNotification('session/update', (ctx) => this.onUpdate(ctx.params))
       .onRequest('session/request_permission', (ctx) => this.onPermission(ctx.params))
-      .onRequest('fs/read_text_file', (ctx) => this.onRead(ctx.params))
-      .onRequest('fs/write_text_file', (ctx) => this.onWrite(ctx.params));
+      .onRequest('fs/read_text_file', (ctx) => this.held(() => this.onRead(ctx.params)))
+      .onRequest('fs/write_text_file', (ctx) => this.held(() => this.onWrite(ctx.params)));
     const conn = app.connect(proc.stream());
     this.conn = conn;
     void conn.closed.then(() => this.onConnectionClosed());
@@ -2197,6 +2197,12 @@ class AcpSession implements RuntimeSession {
    * step -- `read_file` on our own server, so the run is marked as having
    * read a file (core taint.ts) exactly as a native read would be.
    */
+  /** A file it asks for waits while the person has paused their agents. */
+  private async held<T>(work: () => T | Promise<T>): Promise<T> {
+    await this.spec.hold?.();
+    return work();
+  }
+
   private onRead(p: acp.ReadTextFileRequest): acp.ReadTextFileResponse {
     if (p.sessionId !== this.acpId || !this.writeTool) throw acp.RequestError.invalidRequest(undefined, 'Not available.');
     const rel = relativeInside(this.root, p.path);

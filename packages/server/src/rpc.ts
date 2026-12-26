@@ -309,6 +309,10 @@ export interface RpcDeps {
   storeRatings?: import('./storeRatings.js').StoreRatings;
   /** The lock screen. Absent on a daemon without one. */
   lock?: import('./lock.js').ScreenLock;
+  /** Every agent on this computer, paused or not. */
+  /** What money is worth today (rates.ts). */
+  rates?: import('./rates.js').Rates;
+  agentPause?: import('./pause.js').AgentPause;
   /** The person's own mail (mail/service.ts) and calendars (calendar/service.ts). Absent on a daemon without them. */
   mail?: import('./mail/service.js').MailService;
   calendar?: import('./calendar/service.js').CalendarStore;
