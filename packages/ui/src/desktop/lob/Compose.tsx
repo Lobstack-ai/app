@@ -291,7 +291,6 @@ export const Compose = forwardRef<ComposeHandle, { onPicking: (open: boolean) =>
         {bot && !team && !astacProgram(runtime) ? (
           <ModelButton
             value={runtime ?? ''}
-           `}
             onPick={(id) => {
               const c = workChoices(state.models, own, runtime).find((x) => (x.runtime ?? '') === id);
               void chooseWork(actions, bot, c ?? ({ runtime: id || null } as Parameters<typeof chooseWork>[2]));
