@@ -271,13 +271,14 @@ export async function run(
     // gigabyte should not be able to take the daemon's heap with it on the way
     // to being truncated for display.
     const CAP = 1_000_000;
-    child.stdout.on('data', (d: Buffer) => {
-      const text = d.toString('utf8');
+    // Decoded as a stream: a letter of two bytes can fall across two chunks.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (text: string) => {
       if (stdout.length < CAP) stdout += text;
       opts.onData?.('stdout', text);
     });
-    child.stderr.on('data', (d: Buffer) => {
-      const text = d.toString('utf8');
+    child.stderr.on('data', (text: string) => {
       if (stderr.length < CAP) stderr += text;
       opts.onData?.('stderr', text);
     });

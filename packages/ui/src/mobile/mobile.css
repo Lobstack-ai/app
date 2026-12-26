@@ -1,0 +1,469 @@
+/*
+ * What the phone design's own styles (prototype.css) don't cover: filling the
+ * real screen instead of the picture of a phone, the device's own edges, and
+ * the app's older pages inside it.
+ */
+
+.mob {
+  /* The clock and the home bar are the device's: these are how much room each takes. */
+  --m-top: max(env(safe-area-inset-top, 0px), 10px);
+  --m-foot: max(calc(env(safe-area-inset-bottom, 0px) - 8px), 8px);
+  /* Wider than a phone, a screen keeps a readable column in the middle. */
+  --m-side: max(16px, calc(50% - 320px));
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  font: 15px/21px 'Familjen Grotesk', -apple-system, system-ui, sans-serif;
+  color: var(--t1);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* `?frame=iphone`: an iPhone's own edges, for a preview in a browser and the pictures. */
+[data-frame='iphone'] .mob {
+  --m-top: 54px;
+  --m-foot: 26px;
+}
+
+.mob .m-scr {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border-radius: 0;
+}
+
+.mob .m-view {
+  transition: none;
+}
+
+.mob .m-scroll {
+  padding: calc(var(--m-top) + 6px) var(--m-side) calc(var(--m-foot) + 84px);
+}
+
+.mob .m-view::before {
+  height: calc(var(--m-top) - 8px);
+}
+
+.mob .m-tabs {
+  height: calc(var(--m-foot) + 60px);
+  padding-bottom: var(--m-foot);
+}
+
+.mob .m-tabs button {
+  max-width: 160px;
+}
+
+.mob .m-chips {
+  scroll-padding: 0 16px;
+}
+
+.mob .m-sh-top {
+  padding: calc(var(--m-top) + 4px) var(--m-side) 8px;
+}
+
+.mob .m-sh-body {
+  padding-inline: var(--m-side);
+}
+
+.mob .m-sh-foot {
+  padding: 12px var(--m-side) calc(var(--m-foot) + 10px);
+}
+
+.mob .m-sheet:not(.m-on),
+.mob .m-half:not(.m-on) {
+  visibility: hidden;
+  transition-property: transform, visibility;
+}
+
+.mob .m-sheet:focus,
+.mob .m-half:focus {
+  outline: none;
+}
+
+.mob .m-half {
+  max-height: calc(100% - var(--m-top) - 12px);
+  overflow: auto;
+  padding-inline: var(--m-side);
+  padding-bottom: calc(var(--m-foot) + 8px);
+}
+
+.mob .m-chat-h {
+  padding-top: var(--m-top);
+}
+
+.mob .m-chat-h,
+.mob .m-sugs,
+.mob .m-tray,
+.mob .m-composer {
+  padding-inline: max(12px, calc(50% - 324px));
+}
+
+.mob .m-composer {
+  padding-bottom: calc(var(--m-foot) + 4px);
+}
+
+/* The box you type in is the design's one line, and grows when there is more. */
+.mob .m-composer {
+  align-items: flex-end;
+}
+
+.mob .m-composer > .m-ibtn {
+  margin-bottom: 4px;
+}
+
+.mob .m-composer .m-inw {
+  height: auto;
+  min-height: 44px;
+  align-items: flex-end;
+}
+
+.mob .m-composer .m-inw > button {
+  margin-bottom: 6px;
+}
+
+.mob .m-composer .m-inw > .m-ibtn {
+  margin-bottom: 7px;
+}
+
+.mob .m-composer textarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  max-height: 152px;
+  padding: 11px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  color: var(--t1);
+  font: inherit;
+  line-height: 22px;
+}
+
+.mob .m-composer textarea::placeholder {
+  color: var(--t3);
+}
+
+.mob .m-voice.m-pv {
+  padding: calc(var(--m-top) + 4px) max(20px, calc(50% - 316px)) var(--m-foot);
+}
+
+.mob button:disabled {
+  cursor: default;
+}
+
+.mob .m-btn:disabled {
+  opacity: 0.5;
+}
+
+.mob .m-send:disabled {
+  opacity: 1;
+}
+
+.mob a {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+/* A message can be a sentence long: it wraps instead of ending in dots. */
+.mob .m-toast {
+  top: max(9px, calc(var(--m-top) - 45px));
+  gap: 12px;
+  height: auto;
+  min-height: 36px;
+  padding-block: 8px;
+  white-space: normal;
+  width: max-content;
+  pointer-events: none;
+}
+
+.mob .m-toast.m-on {
+  pointer-events: auto;
+}
+
+/* A heading or a button drawn as the words around it. */
+.mob .mob-plain {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.mob h1.m-rd-title.mob-plain {
+  margin: 10px 0 8px;
+  font-size: var(--m-t-title);
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.mob .mob-wide {
+  width: 100%;
+  text-align: left;
+}
+
+.mob .mob-act {
+  width: 100%;
+  text-align: left;
+}
+
+.mob .m-act + .m-act {
+  border-top: 1px solid var(--line);
+}
+
+.mob .mob-two {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.mob span.m-row {
+  width: 100%;
+}
+
+.mob .mob-pick {
+  max-height: min(60vh, 520px);
+  overflow: auto;
+}
+
+/* The conversation's list, inside the box that scrolls. */
+.mob .m-msgs {
+  display: block;
+  padding-inline: max(16px, calc(50% - 320px));
+}
+
+.mob .mob-msgs {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-height: 100%;
+}
+
+.mob .mob-msgs > * {
+  flex: none;
+}
+
+.mob .mob-me {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mob .mob-me small {
+  display: block;
+  margin-top: 4px;
+}
+
+.mob .m-day {
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.mob .mob-newer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--m-foot) + 116px);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.mob .mob-newer .m-pill {
+  pointer-events: auto;
+  color: var(--t1);
+  background: var(--card2);
+}
+
+.mob .mob-newer svg {
+  transform: rotate(90deg);
+}
+
+/* What an agent writes: the design's prose, with lists, tables and code that fit a phone. */
+.mob .mob-md {
+  overflow-wrap: anywhere;
+}
+
+.mob .mob-md > :first-child {
+  margin-top: 0;
+}
+
+.mob .mob-md > :last-child {
+  margin-bottom: 0;
+}
+
+.mob .mob-md p,
+.mob .mob-md ul,
+.mob .mob-md ol,
+.mob .mob-md pre,
+.mob .mob-md table,
+.mob .mob-md blockquote {
+  margin: 0 0 10px;
+}
+
+.mob .mob-md :is(h1, h2, h3, h4) {
+  margin: 16px 0 6px;
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 600;
+}
+
+.mob .mob-md :is(ul, ol) {
+  padding-left: 20px;
+}
+
+.mob .mob-md li + li {
+  margin-top: 4px;
+}
+
+.mob .mob-md :is(code, pre) {
+  font: 13px/19px 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.mob .mob-md :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: var(--m-r-code);
+  background: var(--chip);
+}
+
+.mob .mob-md pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 12px;
+  border-radius: var(--m-r-block);
+  background: var(--chip);
+}
+
+.mob .mob-md .code-block {
+  position: relative;
+  margin: 0 0 10px;
+}
+
+.mob .mob-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--m-t-small);
+  line-height: 20px;
+}
+
+.mob .mob-md :is(th, td) {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.mob .mob-md img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--m-r-block);
+}
+
+.mob .mob-md blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--line2);
+  color: var(--t2);
+}
+
+.mob .mob-md hr {
+  height: 0;
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.mob .mob-md a:hover {
+  text-decoration: underline;
+}
+
+.mob .mob-code-in {
+  flex: 1;
+  text-align: right;
+}
+
+.mob :is(.m-limit, .m-lim, .m-pchg) svg {
+  flex: none;
+}
+
+/* A change or a command, one line under another. */
+.mob .mob-code {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-x: auto;
+}
+
+.mob .mob-code code {
+  font: 12px/18px 'JetBrains Mono', ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mob .mob-code .is-file,
+.mob .mob-code .is-del {
+  color: var(--t3);
+}
+
+.mob .mob-code .is-del {
+  text-decoration: line-through;
+}
+
+.mob .mob-tile,
+.mob .mob-tile .sigil__disc {
+  border-radius: var(--m-r-tile);
+}
+
+.mob {
+  --m-t-title: 24px;
+  --m-t-small: 14px;
+  --m-r-code: 5px;
+  --m-r-block: 12px;
+  --m-r-tile: 13px;
+}
+
+/* ---- the app's older pages, inside a phone screen ---- */
+
+.mob .mob-old-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mob .mob-older,
+.mob .mob-older > .p-stage {
+  display: block;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  background: none;
+  /* As tall as what is in it: a desktop's stage is a size of its own. */
+  container-type: inline-size;
+}
+
+.mob .mob-older .page {
+  padding-inline: 4px;
+}
+
+/* Nothing to add under this reply. */
+.mob .mob-older:not(:has(.os-old > *)) {
+  display: none;
+}
+
+/* ---- the paired phone's lock screen ---- */
+
+.mob .mob-lock {
+  background-image: url('/desktop/drift-dark.webp');
+  background-position: 64% center;
+}
+
+[data-theme='light'] .mob .mob-lock {
+  background-image: url('/desktop/drift-light.webp');
+}

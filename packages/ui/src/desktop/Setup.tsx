@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { templateAvatar } from '@harness/core';
-import { useAppState } from '../state/app.js';
+import { useActions, useAppState } from '../state/app.js';
 import { LobstackSignIn } from '../components/LobstackSignIn.js';
 import { RuntimeList } from '../components/RuntimeList.js';
 import { BotSigil } from '../components/Sigil.js';
@@ -8,6 +8,8 @@ import { WindowButtons } from '../components/TitleBar.js';
 import { pickTeam, type StartJob } from '../components/Welcome.js';
 import { topJobs } from '../lib/starterJobs.js';
 import { zoomIn, zoomLevel, zoomReset } from '../lib/zoom.js';
+import { readLock, useLock } from './machine.js';
+import { MakePin } from './MakePin.js';
 import { G, p } from './p.js';
 import { Btn, Older } from './parts.js';
 import { useChromeKind } from './shell/Bar.js';
@@ -20,15 +22,15 @@ import './inside.css';
  * Setting up LobstackOS, in the design's own setup: the wallpaper and a
  * heading on one side, what to choose on the other.
  *
- * The design has twelve steps. These are the ones this app can do for real;
- * Wi-Fi, language, a PIN and recovery words belong to the computer LobstackOS
- * will run itself, and are not asked for here just to look the part.
+ * The design has twelve steps. These are the ones that do something here;
+ * the computer already has its Wi-Fi and language, and is not asked again.
  */
 
-type Step = 'hello' | 'acct' | 'models' | 'rules' | 'agent';
-const STEPS: readonly Step[] = ['hello', 'acct', 'models', 'rules', 'agent'];
+type Step = 'hello' | 'acct' | 'secure' | 'models' | 'rules' | 'agent';
+const STEPS: readonly Step[] = ['hello', 'acct', 'secure', 'models', 'rules', 'agent'];
 const WORDS: Record<Exclude<Step, 'hello'>, readonly [title: string, line: string]> = {
   acct: ['Your account', 'Use the same agents on your phone and other computers'],
+  secure: ['Lock it to you', 'A PIN for the lock screen, and to send money to someone'],
   models: ['How agents think', 'Use plans you already pay for, or your own key'],
   rules: ['Your rules for agents', 'The lines agents can’t cross without you'],
   agent: ['Pick your first agent', 'It asks before it changes anything, and you get a receipt for every job'],
@@ -48,7 +50,7 @@ const HELLO: ReadonlyArray<readonly [word: string, lang: string]> = [
 /** What always asks, whatever an agent is allowed to do (core hardAsks.ts). */
 const LOCKED = ['Sending email or messages as you', 'Paying someone new', 'Deleting files', 'Installing anything'];
 /** How far along the wallpaper each step looks. */
-const LOOK: Record<Step, string> = { hello: 'none', acct: 'scale(1.5) translate3d(7.6%, -1.8%, 0)', models: 'scale(1.4) translate3d(3%, 2%, 0)', rules: 'scale(1.5) translate3d(-3%, 4%, 0)', agent: 'scale(1.3) translate3d(-6%, 0, 0)' };
+const LOOK: Record<Step, string> = { hello: 'none', acct: 'scale(1.5) translate3d(7.6%, -1.8%, 0)', secure: 'scale(1.6) translate3d(5%, 1%, 0)', models: 'scale(1.4) translate3d(3%, 2%, 0)', rules: 'scale(1.5) translate3d(-3%, 4%, 0)', agent: 'scale(1.3) translate3d(-6%, 0, 0)' };
 
 export function Setup({
   onDone,
@@ -66,7 +68,10 @@ export function Setup({
   start?: Step;
 }): JSX.Element {
   const state = useAppState();
+  const actions = useActions();
+  const lock = useLock();
   const chrome = useChromeKind();
+  useEffect(() => void readLock(actions), [actions]);
   const [step, setStep] = useState<Step>(start);
   const [hello, setHello] = useState(0);
   const [ax, setAx] = useState(false);
@@ -182,6 +187,7 @@ export function Setup({
                   </Older>
                 </div>
               ) : null}
+              {step === 'secure' ? <MakePin onMade={() => go(1)} /> : null}
               {step === 'models' ? (
                 <Older className="os-settings ob-old">
                   <RuntimeList plans />
@@ -242,7 +248,7 @@ export function Setup({
               </Btn>
             ) : (
               <Btn kind="white" onClick={() => go(1)}>
-                {step === 'acct' && !account ? 'This Computer Only' : 'Continue'}
+                {step === 'acct' && !account ? 'This Computer Only' : step === 'secure' && !lock?.hasPin ? 'Without a PIN' : 'Continue'}
               </Btn>
             )}
           </div>

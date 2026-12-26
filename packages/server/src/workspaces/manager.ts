@@ -141,6 +141,8 @@ export interface WorkspaceManagerOptions {
   /** The integrated terminal, one for the whole daemon; bots' commands stream into it. See terminal.ts. */
   terminal?: TerminalHub | null;
   /** This computer's desktop driver (E8.2), shared by every workspace. Null where there is none. */
+  /** The person's switch over every agent's payments. */
+  paymentsFrozen?: () => boolean;
   desktopDriver?: DesktopDriver | null;
   /**
    * What else the switcher should say about a workspace: whether it is shared
@@ -603,7 +605,7 @@ export class WorkspaceManager {
       interrupt: (runId) => orchestrator.interrupt(runId),
     });
     orchestrator.attachDesktop(desktop);
-    orchestrator.attachPayments(new PaymentService(store, this.opts.vault));
+    orchestrator.attachPayments(new PaymentService(store, this.opts.vault, {}, undefined, this.opts.paymentsFrozen));
     scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }

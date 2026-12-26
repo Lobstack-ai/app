@@ -186,6 +186,8 @@ export interface AppState {
    * message spending six seconds in a toast. This is that message, kept.
    */
   bootError: string | null;
+  /** The lock screen is up: the service answers this window only what is on it. */
+  locked: boolean;
 
   product: Bootstrap['product'] | null;
   workspace: Workspace | null;
@@ -405,6 +407,7 @@ const EMPTY: AppState = {
   status: 'connecting',
   ready: false,
   bootError: null,
+  locked: false,
   product: null,
   workspace: null,
   workspaces: [],
@@ -1062,6 +1065,10 @@ export class Store {
    */
   handle<E extends EventName>(event: E, data: EventPayloads[E]): void {
     switch (event) {
+      case 'lock.changed':
+        // Opening is `boot`'s to say, once this window has caught up.
+        if ((data as EventPayloads['lock.changed']).locked) this.set({ locked: true });
+        return;
       case 'message.delta':
         this.#onDelta(data as EventPayloads['message.delta']);
         return;

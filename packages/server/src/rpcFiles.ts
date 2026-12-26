@@ -6,8 +6,8 @@
  * workspace from another computer is refused every method. Nothing here is a
  * tool an agent has. Agents read folders through their own tools, which ask.
  *
- * It never deletes and never writes over anything. A name that is taken is
- * refused, and the move is a rename, so a file is in one place or the other.
+ * It never writes over anything: a name that is taken is refused. Deleting is
+ * into the Trash (trash.ts), and only `trash.empty` is for good.
  */
 
 import { constants } from 'node:fs';
@@ -26,9 +26,10 @@ import {
   type MethodResults,
 } from '@harness/core';
 import type { RpcDeps } from './rpc.js';
+import { moveAnywhere, Trash, within } from './trash.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
-type Methods = 'files.places' | 'files.list' | 'files.preview' | 'files.newFolder' | 'files.rename' | 'files.move';
+type Methods = 'files.places' | 'files.list' | 'files.preview' | 'files.newFolder' | 'files.rename' | 'files.move' | 'files.trash' | 'trash.list' | 'trash.restore' | 'trash.empty';
 
 const ELSEWHERE = "This workspace runs on someone else's computer. Its files open only there.";
 const TEXT_MAX = 256 * 1024;
@@ -71,7 +72,7 @@ function plainly(err: unknown): never {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   if (code === 'ENOENT') throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That is not there any more.');
   if (code === 'EACCES' || code === 'EPERM') throw new ProtocolError(ErrorCodes.FORBIDDEN, 'This computer does not let you open that.');
-  if (code === 'EXDEV') throw new ProtocolError(ErrorCodes.CONFLICT, 'That is on another drive. Files can only move within one drive for now.');
+  if (code === 'ENOSPC') throw new ProtocolError(ErrorCodes.CONFLICT, 'There isn’t enough room on that drive.');
   if (code === 'EBUSY') throw new ProtocolError(ErrorCodes.CONFLICT, 'Another program is using that. Close it and try again.');
   throw new ProtocolError(ErrorCodes.INTERNAL, err instanceof Error ? err.message : String(err));
 }
@@ -116,6 +117,16 @@ export async function listFolder(path: string): Promise<FolderListing> {
   );
   const up = dirname(path);
   return { path, parent: up === path ? null : up, trail: trailOf(path), entries, truncated: sorted.length > kept.length };
+}
+
+const trashOf = (deps: RpcDeps): Trash => new Trash(join(deps.config.dataDir, 'trash'));
+
+/** What the computer, or LobstackOS, needs where it is. */
+function keep(path: string, dataDir: string): void {
+  const home = homedir();
+  const own = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos', 'Movies'].map((n) => join(home, n));
+  if (within(home, path) || own.some((p) => relative(p, path) === '')) throw bad('This computer needs that folder. It stays.');
+  if (within(path, dataDir) || within(dataDir, path)) throw bad('LobstackOS keeps your agents and receipts there. It stays.');
 }
 
 export const filesHandlers: { [M in Methods]: Handler<M> } = {
@@ -189,10 +200,41 @@ export const filesHandlers: { [M in Methods]: Handler<M> } = {
       const to = join(into, basename(from));
       if (to === from) return { path: from };
       await free(to);
-      await rename(from, to);
+      await moveAnywhere(from, to);
       return { path: to };
     } catch (err) {
       return plainly(err);
     }
+  },
+  'files.trash': async (p, deps) => {
+    owner(deps);
+    const path = whole(p.path);
+    keep(path, deps.config.dataDir);
+    return { id: await trashOf(deps).put(path).catch(plainly) };
+  },
+  'trash.list': async (_p, deps) => {
+    owner(deps);
+    return { items: await trashOf(deps).list() };
+  },
+  'trash.restore': async (p, deps) => {
+    owner(deps);
+    const restored: MethodResults['trash.restore']['restored'] = [];
+    const failed: MethodResults['trash.restore']['failed'] = [];
+    for (const id of p.ids) {
+      try {
+        restored.push({ id, path: await trashOf(deps).restore(id) });
+      } catch (err) {
+        try {
+          plainly(err);
+        } catch (said) {
+          failed.push({ id, why: (said as Error).message });
+        }
+      }
+    }
+    return { restored, failed };
+  },
+  'trash.empty': async (p, deps) => {
+    owner(deps);
+    return { removed: await trashOf(deps).empty(p.ids).catch(plainly) };
   },
 };

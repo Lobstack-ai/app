@@ -1,13 +1,17 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeFunctionData, erc20Abi, keccak256, parseTransaction, pad, toHex, type Hex } from 'viem';
 import { encodePaymentRequiredHeader, encodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
-import { MONAD_TESTNET, type PermissionAsk } from '@harness/core';
+import { MONAD_TESTNET, type MoneyMove, type PermissionAsk } from '@harness/core';
 import { openStore, type Store } from '@harness/store';
 import { memoryVault } from '../vault.js';
 import { TRANSFER_TOPIC } from './chain.js';
 import { PaymentService } from './service.js';
+import { MyMoney } from './mine.js';
 import { buildPaymentTools } from './tools.js';
 import { sendTransfer, verifyPayment } from './transfer.js';
 import { settleSent } from './settle.js';
@@ -30,6 +34,8 @@ interface Chain {
   receipts: Map<string, { status: '0x1' | '0x0'; logs: { address: string; topics: string[]; data: string }[] }>;
   simulateRevert: string | null;
   sent: string[];
+  /** What was broadcast, whole. */
+  raws: Hex[];
   /** Broadcasts that reached the node, held or not. */
   arrived: number;
   /** While set, a broadcast waits here before the node acts on it: a send held open. */
@@ -115,6 +121,7 @@ function rpc(method: string, params: unknown[]): unknown {
       if (chain.broadcast === 'refuse') throw Object.assign(new Error(chain.refusal.message), { code: chain.refusal.code });
       if (chain.sent.includes(hash)) throw Object.assign(new Error(chain.resent.message), { code: chain.resent.code });
       chain.sent.push(hash);
+      chain.raws.push(raw);
       const from = '0x' + '0'.repeat(40); // the receipt below is built from the wallet we know sent it
       void from;
       const e = effect(walletAddress, tx.data as Hex);
@@ -274,7 +281,7 @@ beforeEach(async () => {
   payments = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch });
   const w = await payments.create(botId);
   walletAddress = w.address.toLowerCase();
-  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0, lag: false, usedAuth: new Set() };
+  chain = { usdc: new Map([[walletAddress, 2_000_000n]]), native: new Map([[walletAddress, 10n ** 18n]]), receipts: new Map(), simulateRevert: null, sent: [], raws: [], arrived: 0, hold: null, broadcast: 'ok', mined: true, refusal: { code: -32000, message: 'insufficient funds for gas * price + value' }, resent: { code: -32000, message: 'already known' }, nonceBase: 0, blocks: 0, lag: false, usedAuth: new Set() };
   sellerPrice = 50_000n;
   paidSignatures = 0;
   sellerActs = { settles: true, says: 'paid' };
@@ -933,5 +940,102 @@ describe('x402: a seller that is handed the payment and says it did not go throu
     await fetchPaid();
     expect(last().plan.authorization).toEqual({ nonce: handed!.nonce, validBefore: Number(handed!.validBefore) });
     expect(JSON.stringify(last())).not.toMatch(/0x[0-9a-f]{130}/i);
+  });
+});
+
+describe('the person’s own wallet', () => {
+  const vault = memoryVault();
+  let file: string;
+  let money: MyMoney;
+  let me: `0x${string}`;
+  const open = (): MyMoney => new MyMoney(file, vault, { fetchImpl: fakeFetch, waitMs: 1_500 });
+  const plan = (over: Partial<Parameters<MyMoney['plan']>[0]> = {}): Promise<MoneyMove> =>
+    money.plan({ from: { who: 'me' }, to: { who: 'address', address: PAYEE }, kind: 'usd', amount: '1.25', fromAddress: me, toAddress: PAYEE, ...over });
+
+  beforeEach(async () => {
+    file = join(mkdtempSync(join(tmpdir(), 'money-')), 'money.json');
+    money = open();
+    me = await money.create();
+    walletAddress = me.toLowerCase();
+    chain.usdc.set(walletAddress, 10_000_000n);
+    chain.native.set(walletAddress, 10n ** 18n);
+  });
+
+  it('is made once, and its key is only in the vault', async () => {
+    expect(await money.create()).toBe(me);
+    expect(await open().create()).toBe(me);
+    const key = (await vault.get(`wallet:me:${MONAD_TESTNET.id}`)).privateKey!;
+    expect(readFileSync(file, 'utf8')).not.toContain(key.slice(2));
+    expect(JSON.stringify(await money.view())).not.toContain(key.slice(2));
+  });
+
+  it('sends exactly what was shown, for no more than the fee shown, once', async () => {
+    const m = await plan();
+    expect(chain.sent).toEqual([]);
+    expect((await money.view()).moves).toEqual([]);
+    const account = await money.account();
+    const [a, b] = await Promise.allSettled([money.send(m.id, account), money.send(m.id, account)]);
+    expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected']);
+    expect(chain.raws).toHaveLength(1);
+    const tx = parseTransaction(chain.raws[0]!);
+    expect(tx.to!.toLowerCase()).toBe(USDC);
+    expect(decodeFunctionData({ abi: erc20Abi, data: tx.data! }).args!.map(String).map((x) => x.toLowerCase())).toEqual([PAYEE, '1250000']);
+    expect(tx.gas! * tx.maxFeePerGas!).toBeLessThanOrEqual(BigInt(Math.ceil(Number(m.fee) * 1e18)));
+    expect((await open().view()).moves).toMatchObject([{ id: m.id, status: 'done', amount: '1.25', txHash: chain.sent[0] }]);
+  });
+
+  it('sends the network’s own coin too, leaving enough for the fee', async () => {
+    await expect(plan({ kind: 'fees', amount: '1' })).rejects.toThrow('with the network’s fee');
+    const m = await plan({ kind: 'fees', amount: '0.5' });
+    await money.send(m.id, await money.account());
+    const tx = parseTransaction(chain.raws[0]!);
+    expect([tx.to!.toLowerCase(), tx.value]).toEqual([PAYEE, 5n * 10n ** 17n]);
+  });
+
+  it('refuses what would lose the money, before anything is signed', async () => {
+    await expect(plan({ toAddress: '0x123' })).rejects.toThrow('isn’t a wallet address');
+    await expect(plan({ toAddress: `${PAYEE.slice(0, 2)}5AAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD` })).rejects.toThrow('check each letter');
+    await expect(plan({ toAddress: `0x${'0'.repeat(40)}` })).rejects.toThrow('Nobody owns');
+    await expect(plan({ toAddress: MONAD_TESTNET.usdc.address })).rejects.toThrow('not a wallet');
+    await expect(plan({ toAddress: me })).rejects.toThrow('same wallet');
+    await expect(plan({ amount: '10.01' })).rejects.toThrow('There is 10 in');
+    await expect(plan({ amount: '-1' })).rejects.toThrow('Type an amount');
+    chain.native.set(walletAddress, 0n);
+    await expect(plan()).rejects.toThrow(/no MON/);
+    expect(chain.sent).toEqual([]);
+  });
+
+  it('will not sign with another wallet’s key', async () => {
+    const m = await plan();
+    await expect(money.send(m.id, await payments.account(botId))).rejects.toThrow('nothing was sent');
+    expect(chain.sent).toEqual([]);
+  });
+
+  it('never sends again what may already have gone, over a restart too', async () => {
+    chain.broadcast = 'lose-reply';
+    chain.mined = false;
+    const m = await plan();
+    expect(await money.send(m.id, await money.account())).toMatchObject({ status: 'sent' });
+    const later = open();
+    await expect(later.send(m.id, await later.account())).rejects.toThrow('already sent');
+    chain.mined = true;
+    expect((await later.view()).moves[0]).toMatchObject({ status: 'done' });
+    expect(new Set(chain.sent).size).toBe(1);
+  }, 30_000);
+
+  it('freezes every agent’s payments, and remembers', async () => {
+    const guarded = new PaymentService(store, memoryVault(), { fetchImpl: fakeFetch }, undefined, () => open().frozen);
+    await guarded.create(store.bots.create({ name: 'Other', role: 'x', systemPrompt: '', approvalPolicy: 'auto' }).id);
+    const ask = (): string => guarded.verdict(botId, { amountUsd: 0.01, payTo: PAYEE, host: null, network: MONAD_TESTNET.id, unattended: false }).verdict;
+    expect(ask()).toBe('allow');
+    money.freeze(true);
+    expect(ask()).toBe('refuse');
+    money.freeze(false);
+    expect(ask()).toBe('allow');
+  });
+
+  it('does not take a damaged file for an empty one', () => {
+    writeFileSync(file, '{"frozen": tr');
+    expect(open).toThrow();
   });
 });

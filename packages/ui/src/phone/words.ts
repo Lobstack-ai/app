@@ -8,7 +8,7 @@
  * `parseCheckoutDetail`), the same text the desktop card shows.
  */
 import { limitUsd, parseCheckoutDetail, type Approval, type DeviceView } from '@harness/core';
-import { formatClock, formatRelative } from '../lib/format.js';
+import { formatRelative } from '../lib/format.js';
 import { splitToolId } from '../lib/toolNames.js';
 
 export function isPayment(a: Pick<Approval, 'kind'>): boolean {
@@ -79,24 +79,6 @@ export function asksTo(a: Pick<Approval, 'kind' | 'target' | 'detail'>): string 
   }
 }
 
-/** One word for the list row: what kind of thing it is. */
-export function kindWord(a: Pick<Approval, 'kind'>): string {
-  switch (a.kind) {
-    case 'payment':
-      return 'money';
-    case 'write':
-      return 'files';
-    case 'shell':
-      return 'command';
-    case 'login':
-      return 'login';
-    case 'setup':
-      return 'setup';
-    default:
-      return 'tool';
-  }
-}
-
 /** Services whose own spelling is not title case. */
 const SPELLED: Record<string, string> = { github: 'GitHub', gitlab: 'GitLab', hubspot: 'HubSpot', linkedin: 'LinkedIn', youtube: 'YouTube' };
 
@@ -118,38 +100,6 @@ export function waitingOrder(list: readonly Approval[]): Approval[] {
   });
 }
 
-/** "Turned down", never "Denied" (the updated phone design, 2026-12-15), as the receipts say it. */
-export type Outcome = 'Approved' | 'Turned down' | 'Expired' | 'Waiting';
-
-export function outcome(a: Pick<Approval, 'state'>): Outcome {
-  switch (a.state) {
-    case 'granted':
-      return 'Approved';
-    case 'denied':
-      return 'Turned down';
-    case 'expired':
-      return 'Expired';
-    default:
-      return 'Waiting';
-  }
-}
-
-/** "Approved on this phone · 9:41", "Approved by a rule · 9:12". */
-export function decidedLine(a: Pick<Approval, 'state' | 'decidedBy' | 'decidedVia' | 'decidedAt'>): string {
-  const word = outcome(a);
-  const where =
-    a.state === 'expired'
-      ? 'nobody answered'
-      : a.decidedBy === 'policy'
-        ? 'by a rule'
-        : a.decidedVia === 'phone'
-          ? 'on this phone'
-          : a.decidedVia === 'telegram'
-            ? 'in Telegram'
-            : 'on your computer';
-  return `${word} ${where} · ${formatClock(a.decidedAt)}`;
-}
-
 /** True when it was decided within the last day. */
 export function decidedToday(a: Pick<Approval, 'decidedAt'>, now = Date.now()): boolean {
   if (!a.decidedAt) return false;
@@ -161,33 +111,6 @@ export const ONLINE_MS = 5 * 60_000;
 
 export function isOnline(d: Pick<DeviceView, 'lastSeenAt'>, now = Date.now()): boolean {
   return d.lastSeenAt !== null && now - Date.parse(d.lastSeenAt) < ONLINE_MS;
-}
-
-const PLATFORM: Record<DeviceView['platform'], string> = {
-  macos: 'Mac',
-  windows: 'Windows PC',
-  linux: 'Linux computer',
-  ios: 'iPhone',
-  android: 'Android phone',
-  web: 'browser',
-  cloud: 'cloud',
-};
-
-/** "Mac", "Windows PC": the kind of computer, for "Synced · Mac online". */
-export function platformWord(p: DeviceView['platform']): string {
-  return PLATFORM[p];
-}
-
-/**
- * The status line at the top of Home: "Synced · Mac online" when a computer
- * that runs agents is up, "Synced · computer offline" when none is, and
- * "Offline" when the phone itself cannot reach anything.
- */
-export function syncLine(connected: boolean, devices: readonly DeviceView[], now = Date.now()): { text: string; on: boolean } {
-  if (!connected) return { text: 'Offline · showing what was synced', on: false };
-  const computer = devices.find((d) => d.kind === 'desktop' && isOnline(d, now));
-  if (computer) return { text: `Synced · ${platformWord(computer.platform)} online`, on: true };
-  return { text: 'Synced · computer offline', on: false };
 }
 
 /** Under a device's name: what it is doing for you, or when it was last seen. */

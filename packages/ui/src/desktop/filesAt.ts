@@ -1,16 +1,17 @@
 import { useSyncExternalStore } from 'react';
 
-/** Where the Files window was asked to go: a folder from the desktop, or what agents made. */
-type Ask = { path: string | null; made: boolean; seq: number };
-let ask: Ask = { path: null, made: false, seq: 0 };
+/** Where the Files window was asked to go: a folder from the desktop, what agents made, or the Trash. */
+type Ask = { path: string | null; made: boolean; trash: boolean; seq: number };
+let ask: Ask = { path: null, made: false, trash: false, seq: 0 };
 const subs = new Set<() => void>();
 const set = (next: Omit<Ask, 'seq'>): void => {
   ask = { ...next, seq: ask.seq + 1 };
   subs.forEach((f) => f());
 };
 export const filesAt = {
-  folder: (path: string): void => set({ path, made: false }),
-  made: (): void => set({ path: null, made: true }),
+  folder: (path: string): void => set({ path, made: false, trash: false }),
+  made: (): void => set({ path: null, made: true, trash: false }),
+  trash: (): void => set({ path: null, made: false, trash: true }),
 };
 /** Something on disk was made, renamed or moved here: whoever shows a folder reads it again. */
 let changes = 0;

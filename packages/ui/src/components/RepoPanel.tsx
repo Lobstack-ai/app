@@ -437,7 +437,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
             setOffer(null);
             setDetectError(null);
           }}
-          placeholder={desktop ? 'Paste a repository link, owner/repo, or a folder path' : 'Paste a repository link or owner/repo'}
+          placeholder="Paste a repository link, owner/repo, or a folder path"
           aria-label="Repository link or folder"
           spellCheck={false}
           autoComplete="off"
@@ -465,7 +465,7 @@ export function RepoAdd({ onAdded }: { onAdded?: (repo: Repo) => void }): JSX.El
         <p className="repo-add__lede">
           Works with <code>github.com/acme/app</code>, <code>acme/app</code>,{' '}
           <code>git@github.com:acme/app.git</code>
-          {desktop ? ', or a folder on this computer' : ''}. Lobstack works on a branch of its own in
+          , or the path of a folder on this computer. Lobstack works on a branch of its own in
           every conversation, so nothing you have is touched.
         </p>
       ) : null}

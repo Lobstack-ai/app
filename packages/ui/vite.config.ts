@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 // @ts-expect-error -- a plain .mjs script with no type declarations; its exports are used as below.
 import { buildThirdPartyLicenses, LICENSES_FILE } from '../../scripts/third-party-licenses.mjs';
 import { systemThemeFallback } from './src/skins/systemThemeFallback.js';
+import { monacoInOne, monacoWorkers } from './vite.monaco.js';
 
 const shim = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
 
@@ -74,13 +75,14 @@ const page = (name: string): string => fileURLToPath(new URL(`./${name}.html`, i
  * untouched by it.
  */
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), katexWoff2Only(), thirdPartyLicenses()],
+  plugins: [react(), katexWoff2Only(), monacoInOne(), thirdPartyLicenses()],
   resolve: {
     alias: [
       // @harness/core is daemon-side code we consume for its types and its
       // pricing helpers; its id module is the only thing in it that reaches for
       // a Node builtin. See src/lib/node-crypto-shim.ts.
       { find: /^node:crypto$/, replacement: shim('./src/lib/node-crypto-shim.ts') },
+      ...monacoWorkers(),
     ],
   },
   /* tokens.css writes the light theme once; this copies it for a light system

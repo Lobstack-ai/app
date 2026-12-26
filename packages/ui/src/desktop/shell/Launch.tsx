@@ -7,7 +7,7 @@ import { doing } from '../agentsNow.js';
 import { AppIcon, G, Mark, p } from '../p.js';
 import { Btn, Link, Pop } from '../parts.js';
 import { frontOf, winOf, type AppId, type Desk } from '../windows.js';
-import { powerRows } from './Bar.js';
+import { PowerMenu } from './Power.js';
 
 const DOCK_AGENTS = 5;
 
@@ -74,7 +74,7 @@ export function Start({ onApp, onClose }: { onApp: (app: AppId) => void; onClose
   const actions = useActions();
   const [all, setAll] = useState(false);
   const [recent, setRecent] = useState<LedgerRun[]>([]);
-  const [power, setPower] = useState<{ x: number; y: number } | null>(null);
+  const [power, setPower] = useState<DOMRect | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const agents = state.bots.filter((b) => !b.archived);
   const account = state.account?.status === 'ready' ? state.account.account : null;
@@ -86,7 +86,7 @@ export function Start({ onApp, onClose }: { onApp: (app: AppId) => void; onClose
     box.current?.focus();
     const away = (e: PointerEvent): void => {
       const t = e.target as Element;
-      if (!box.current?.contains(t) && !t.closest('[data-start], #start-mini, #tbmenu')) onClose();
+      if (!box.current?.contains(t) && !t.closest('[data-start], #start-mini, #tbmenu, #pw-menu')) onClose();
     };
     globalThis.addEventListener('pointerdown', away, true);
     return () => {
@@ -165,16 +165,13 @@ export function Start({ onApp, onClose }: { onApp: (app: AppId) => void; onClose
             kind="ghost icon"
             aria-label="Power"
             aria-haspopup="menu"
-            onClick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              setPower({ x: r.right - 240, y: r.top - 8 });
-            }}
+            onClick={(e) => setPower(power ? null : e.currentTarget.getBoundingClientRect())}
           >
             <G i="power" s={18} />
           </Btn>
         </span>
       </div>
-      {power ? <Pop at={power} rows={powerRows(actions)} onClose={() => setPower(null)} /> : null}
+      {power ? <PowerMenu at={power} onClose={() => setPower(null)} /> : null}
     </div>
   );
 }

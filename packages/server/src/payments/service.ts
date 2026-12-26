@@ -42,6 +42,8 @@ export const PLAN_ID_RE = /\b(pay_[0-9a-f]{20})\b/;
 export const WALLET_KEY_MISMATCH =
   'This agent’s wallet address does not match the key saved on this computer, so it cannot pay. Nothing was sent.';
 
+export const FROZEN = 'The person froze all payments. Nothing can be paid until they turn that off in Wallet.';
+
 export class PaymentService {
   readonly network: PaymentNetwork;
 
@@ -50,6 +52,8 @@ export class PaymentService {
     private readonly vault: SecretVault,
     private readonly deps: ChainDeps = {},
     network: PaymentNetwork = DEFAULT_PAYMENT_NETWORK,
+    /** The person's one switch over every agent's payments (mine.ts). */
+    private readonly frozen: () => boolean = () => false,
   ) {
     this.network = network;
   }
@@ -123,6 +127,7 @@ export class PaymentService {
 
   /** The rules' answer for a payment, from stored rules and recorded payments only. */
   verdict(botId: Id, p: Pick<ChainPayment, 'amountUsd' | 'payTo' | 'host' | 'network' | 'unattended'> & { id?: Id }): SpendVerdict {
+    if (this.frozen()) return { verdict: 'refuse', why: FROZEN };
     const w = this.wallet(botId);
     if (!w) return { verdict: 'refuse', why: 'This agent has no wallet. The person creates one in the agent’s settings, under Wallet.' };
     return evaluateSpend(

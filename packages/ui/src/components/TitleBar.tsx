@@ -5,6 +5,7 @@ import { runMenuCommand } from '../lib/menuCommands.js';
 import { chromeKind, isDesktopShell, setNativeMenu, windowAction, windowIsMaximized, type ChromeKind } from '../lib/platform.js';
 import { isMacPlatform } from '../lib/shortcuts.js';
 import { useRail } from '../lib/railState.js';
+import { toggleFullScreen, useFullScreen } from '../desktop/fullScreen.js';
 import './titlebar.css';
 
 /**
@@ -479,9 +480,21 @@ async function editRole(role: NativeRole): Promise<void> {
 
 /* ------------------------------------------------------------------ */
 
+/** The same buttons over a screen that has no bar of its own: starting, or saying why it could not. */
+export function CornerButtons(): JSX.Element | null {
+  const [custom, setCustom] = useState(false);
+  useEffect(() => void chromeKind().then((k) => setCustom(resolveChrome(k, isMacPlatform(), askedChrome()) === 'custom')), []);
+  return custom ? (
+    <div className="tbar__corner">
+      <WindowButtons />
+    </div>
+  ) : null;
+}
+
 /** Minimise, maximise/restore, close -- drawn because the window is frameless. */
 export function WindowButtons(): JSX.Element {
   const [max, setMax] = useState(false);
+  const full = useFullScreen();
   useEffect(() => {
     const read = (): void => void windowIsMaximized().then(setMax);
     read();
@@ -498,10 +511,10 @@ export function WindowButtons(): JSX.Element {
       <button
         type="button"
         className="tbar__winbtn"
-        aria-label={max ? 'Restore' : 'Maximise'}
-        onClick={() => void windowAction('toggle_maximize')}
+        aria-label={full ? 'Leave Full Screen' : max ? 'Restore' : 'Maximise'}
+        onClick={() => void (full ? toggleFullScreen() : windowAction('toggle_maximize'))}
       >
-        {max ? (
+        {max || full ? (
           <svg viewBox="0 0 10 10" aria-hidden="true">
             <path d="M2.5 2.5V0.5h7v7h-2" />
             <rect x="0.5" y="2.5" width="7" height="7" />

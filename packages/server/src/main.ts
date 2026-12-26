@@ -1,10 +1,18 @@
 import { usePersonZoneFile } from './routines.js';
 import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type AgentRuntime, type Connector } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
+import { WebBrowser } from './webBrowser.js';
 import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
+import { computerFor } from './computer/index.js';
+import { ScreenLock } from './lock.js';
+import { MyMoney } from './payments/mine.js';
+import { PrivacySettings } from './privacy.js';
+import { StoreRatings } from './storeRatings.js';
+import { MailService } from './mail/service.js';
+import { CalendarStore } from './calendar/service.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -266,6 +274,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const consentKey = await consentKeyOrEphemeral(vault, (message, err) => log().warn('daemon', message, { error: err instanceof Error ? err.message : String(err) }));
   /* Where the outside-app door leaves each run's connection for the engine serving it. */
   const outsideLinks = new OutsideLinkHub();
+  /* The person's "only use models on this computer" switch (privacy.ts), read on every turn. */
+  const privacy = new PrivacySettings(join(config.dataDir, 'me', 'privacy.json'));
   const runtime = new RuntimeHost(
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
@@ -290,8 +300,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       /* The other direction: an agent outside the app using one of ours (outsideMcp.ts). Its runs call no model. */
       { prefix: OUTSIDE_APP_PREFIX, runtime: createOutsideAppRuntime({ hub: outsideLinks }) },
       /* Agents written in Astac: programs, run on this computer (runtime astac/engine.ts). */
-      { prefix: ASTAC_PREFIX, runtime: astac.createAstacRuntime({ base: (): AgentRuntime => runtime }) },
+      { prefix: ASTAC_PREFIX, runtime: astac.createAstacRuntime({ base: (): AgentRuntime => runtime }), here: true },
     ],
+    () => privacy.modelsStayHere,
   );
 
   runtime.webSearch = webSearchAccess(resolved);
@@ -543,6 +554,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     ],
   );
 
+  /* The person's own browser: one for the daemon, whichever workspace is on screen. Chromium starts when they first open a page. */
+  const webBrowser = new WebBrowser({ dir: join(config.dataDir, 'web') });
+
   /*
    * Human checks (humanCheck.ts): a bot's browser that meets "prove you are
    * a person" asks through this socket, and the card goes up on the browser's
@@ -566,6 +580,47 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     await loadPty(),
   );
   if (!terminal.available()) log().warn('terminal', 'the PTY module did not load; the terminal panel is off');
+
+  /* This computer's controls and the lock screen (rpcComputer.ts). */
+  const computer = computerFor();
+  /* Star ratings for the Store window, from lobstack.ai (storeRatings.ts). */
+  const storeRatings = new StoreRatings(async () => {
+    const at = await resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
+    return { origin: new URL(at.baseUrl || DEFAULT_LOBSTACK_BASE_URL).origin, apiKey: at.apiKey || null };
+  });
+  const lock = new ScreenLock(join(config.dataDir, 'lock.json'));
+  /* Starting again is behind the PIN, as turning a computer on is. */
+  if (lock.hasPin) lock.lock();
+
+  /* The person's own wallet. A file that can't be read freezes payments rather than forgetting that they were frozen. */
+  let money: MyMoney | undefined;
+  try {
+    money = new MyMoney(join(config.dataDir, 'me', 'money.json'), vault);
+  } catch (err) {
+    log().error('payments', 'the wallet file could not be read; every payment is refused until it can', { err });
+  }
+  /*
+   * The person's own mail and calendars: one of each for the install, beside
+   * their memory. Their events say only that something changed, because every
+   * window on every workspace hears them.
+   */
+  const tellWindows = (tell: () => void): void => {
+    try {
+      tell();
+    } catch {
+      /* no workspace open: the window asks when it connects */
+    }
+  };
+  const mail = new MailService({
+    file: join(config.dataDir, 'me', 'mail.json'),
+    vault,
+    changed: (accountId) => tellWindows(() => workspaces.active().bus.emit('mail.changed', { accountId })),
+  });
+  const calendar = new CalendarStore({
+    dir: join(config.dataDir, 'me'),
+    vault,
+    changed: () => tellWindows(() => workspaces.active().bus.emit('calendar.changed', {})),
+  });
 
   /* The desktop driver (E8.2): macOS and Windows; none elsewhere. */
   const desktopDriver = driverForPlatform();
@@ -633,6 +688,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     credentials,
     terminal,
     desktopDriver,
+    paymentsFrozen: () => money?.frozen !== false,
     userMemory,
     registry,
     runtime,
@@ -822,10 +878,18 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       return workspaces.active().autonomy;
     },
     liveBrowser,
+    webBrowser,
     logins,
     credentials,
     humanChecks,
     terminal,
+    computer,
+    lock,
+    money,
+    privacy,
+    storeRatings,
+    mail,
+    calendar,
     renderer,
     get desktop() {
       return workspaces.active().desktop;
@@ -848,6 +912,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     localModels,
     ...(resolved.engine === 'local' ? { localEngineUrl: resolved.baseUrl } : {}),
   };
+  mail.start();
+  calendar.start();
   localModels.onChange = (status) => deps.bus.emit('local.changed', status);
   localModels.onUrlChange = () => {
     void followLocalServer(deps).catch((err: unknown) => log().warn('local', 'could not move the local engine to the new address', { err }));
@@ -973,6 +1039,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
      * Windows), and the shell gives this whole shutdown three seconds.
      */
     await localModels.stop().catch(() => undefined);
+    // Early, and waited for: Chromium writes the newest cookies as it closes.
+    await webBrowser.close().catch(() => undefined);
     await server.close();
     await outsideDoor?.close().catch(() => undefined);
     await new Promise<void>((done) => http.close(() => done()));
@@ -982,6 +1050,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     telegramApprovals.stop();
     sync.stop();
     account.stop();
+    mail.stop();
+    calendar.stop();
     // What is waiting goes on quit, if it is on (a few seconds at most).
     await Promise.all([nexShare.stop().catch(() => undefined), agentRecords.stop()]);
     await triggerHub.stop();
