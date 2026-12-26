@@ -177,7 +177,7 @@ import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { mailHandlers } from './rpcMail.js';
-import { calendarHandlers } from './rpcCalendar.js';
+import { calendarHandlers, notesHandlers } from './rpcCalendar.js';
 import { codeHandlers } from './rpcCode.js';
 import { webHandlers } from './rpcWeb.js';
 import type { WebBrowser } from './webBrowser.js';
@@ -332,6 +332,10 @@ export interface RpcDeps {
   agentPause?: import('./pause.js').AgentPause;
   /** The person's own mail (mail/service.ts) and calendars (calendar/service.ts). Absent on a daemon without them. */
   mail?: import('./mail/service.js').MailService;
+  /** Mail rules and what agents write into the box (mail/desk.ts). */
+  mailDesk?: import('./mail/desk.js').MailDesk;
+  /** Meeting Notes (calendar/notes.ts). */
+  meetingNotes?: import('./calendar/notes.js').MeetingNotesDesk;
   calendar?: import('./calendar/service.js').CalendarStore;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
@@ -785,6 +789,7 @@ export const handlers: HandlerMap = {
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,
   ...calendarHandlers,
+  ...notesHandlers,
   ...webHandlers,
   ...codeHandlers,
   ...replayHandlers,

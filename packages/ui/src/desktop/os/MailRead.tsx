@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MailAttachment, MailMessage } from '@harness/core';
+import type { MailAddress, MailAttachment, MailMessage } from '@harness/core';
+import { useActions } from '../../state/app.js';
+import { BrandTile, hasBrand } from '../Brand.js';
 import { formatBytes } from '../../lib/format.js';
 import { browserFor, openPage } from '../../lib/openUrl.js';
 import { G, p } from '../p.js';
@@ -69,35 +71,87 @@ function MailFrame({ html, from, onWrite }: { html: string; from: string; onWrit
   return <iframe ref={frame} className="os-mail-page" title={`Email from ${from}`} sandbox="allow-same-origin" srcDoc={mailPage(html)} style={{ height }} onLoad={ready} />;
 }
 
-export function Attached({ files, onSave }: { files: ReadonlyArray<Pick<MailAttachment, 'part' | 'name' | 'type' | 'size'>>; onSave: (part: string) => void }): JSX.Element {
+/** Companies whose mark the design has, by the address they write from. */
+const COMPANIES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(^|\.)(fly\.io|fly\.example)$/, 'flydotio'],
+  [/(^|\.)github\.(com|example)$/, 'github'],
+  [/(^|\.)figma\.com$/, 'figma'],
+  [/(^|\.)slack\.com$/, 'slack'],
+  [/(^|\.)notion\.so$|(^|\.)makenotion\.com$/, 'notion'],
+  [/(^|\.)linear\.app$/, 'linear'],
+  [/(^|\.)stripe\.com$/, 'stripe'],
+  [/(^|\.)zoom\.us$/, 'zoom'],
+  [/(^|\.)vercel\.com$/, 'vercel'],
+];
+/** Whoever wrote it: a company by its mark, a person by a letter. The mark follows the address, never the name they gave. */
+export function Sender({ who, size = 32 }: { who: MailAddress; size?: number }): JSX.Element {
+  const domain = who.address.slice(who.address.lastIndexOf('@') + 1).toLowerCase();
+  const brand = COMPANIES.find(([re]) => re.test(domain))?.[1];
+  return hasBrand(brand) ? <BrandTile k={brand} size={size} round /> : <Face name={nameOf(who)} size={size} />;
+}
+
+const PICTURE = /^image\/(png|jpe?g|gif|webp)$/;
+function Thumb({ accountId, id, part }: { accountId: string; id: string; part: string }): JSX.Element {
+  const actions = useActions();
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    actions.transport.request('mail.picture', { accountId, id, part }).then(
+      (r) => live && setSrc(`data:${r.type};base64,${r.base64}`),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [actions, accountId, id, part]);
+  return src ? (
+    <img src={src} alt="" />
+  ) : (
+    <span className={p('att-i')}>
+      <G i="image" s={16} />
+    </span>
+  );
+}
+
+type File = Pick<MailAttachment, 'part' | 'name' | 'type' | 'size'>;
+export function Attached({ files, from, onOpen, onSave }: { files: readonly File[]; from: { accountId: string; id: string }; onOpen: (f: File) => void; onSave: (f: File, at: DOMRect) => void }): JSX.Element {
   return (
     <div className={p('matts')}>
       {files.map((f) => (
-        <button key={f.part} type="button" className={p('att')} title={`Save ${f.name} to Downloads`} onClick={() => onSave(f.part)}>
-          <span className={p('att-i')}>
-            <G i={/^image\//.test(f.type) ? 'image' : 'doc'} s={16} />
-          </span>
-          <span className={p('two')}>
-            <span className={p('clip')}>{f.name}</span>
-            <small className={p('muted')}>{formatBytes(f.size)}</small>
-          </span>
-        </button>
+        <span key={f.part} className={p('att-w')}>
+          <button type="button" className={p('att')} title={f.name} onClick={() => onOpen(f)}>
+            {PICTURE.test(f.type) && f.size < 3_000_000 ? (
+              <Thumb {...from} part={f.part} />
+            ) : (
+              <span className={p('att-i')}>
+                <G i="doc" s={16} />
+              </span>
+            )}
+            <span className={p('two')}>
+              <span className={p('clip')}>{f.name}</span>
+              <small className={p('muted')}>{formatBytes(f.size)}</small>
+            </span>
+          </button>
+          <button type="button" className={p('btn ghost icon')} aria-label={`Save ${f.name} in Files`} title="Save in Files" aria-haspopup="menu" onClick={(e) => onSave(f, e.currentTarget.getBoundingClientRect())}>
+            <G i="dl" s={16} />
+          </button>
+        </span>
       ))}
     </div>
   );
 }
 
-export function Message({ m, me, onSave, onPictures, onWrite }: { m: MailMessage; me: { name: string; address: string }; onSave: (id: string, part: string) => void; onPictures: () => void; onWrite: (to: string) => void }): JSX.Element {
+export function Message({ m, me, accountId, onOpen, onSave, onPictures, onWrite }: { m: MailMessage; me: { name: string; address: string }; accountId: string; onOpen: (m: MailMessage, f: File) => void; onSave: (m: MailMessage, f: File, at: DOMRect) => void; onPictures: () => void; onWrite: (to: string) => void }): JSX.Element {
   const [whole, setWhole] = useState(false);
   const { own, quoted } = apart(m.text);
   const to = [...m.to, ...m.cc].map((a) => (a.address.toLowerCase() === me.address.toLowerCase() ? me.name.trim().split(/\s+/)[0] || 'you' : nameOf(a)));
   useEffect(() => setWhole(false), [m.id]);
   return (
     <div className={p('mmsg')}>
-      {m.mine ? <Me {...me} /> : <Face name={nameOf(m.from)} />}
+      {m.mine ? <Me {...me} /> : <Sender who={m.from} />}
       <div className={p('grow')}>
         <div className={p('row')}>
-          <b className={p('grow clip')} style={{ fontWeight: 500 }} title={m.from.address}>
+          <b className={p('grow')} style={{ fontWeight: 500 }} title={m.from.address}>
             {m.mine ? 'You' : nameOf(m.from)}
           </b>
           <small className={p('muted num')}>{whenFull(m.at)}</small>
@@ -127,7 +181,7 @@ export function Message({ m, me, onSave, onPictures, onWrite }: { m: MailMessage
             ) : null}
           </div>
         )}
-        {m.attachments.length > 0 ? <Attached files={m.attachments} onSave={(part) => onSave(m.id, part)} /> : null}
+        {m.attachments.length > 0 ? <Attached files={m.attachments} from={{ accountId, id: m.id }} onOpen={(f) => onOpen(m, f)} onSave={(f, at) => onSave(m, f, at)} /> : null}
       </div>
     </div>
   );

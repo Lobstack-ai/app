@@ -14,6 +14,7 @@ import { CodeApp } from './os/CodeApp.js';
 import { FilesApp } from './os/FilesApp.js';
 import { LobstackApp } from './os/LobstackApp.js';
 import { MailApp } from './os/MailApp.js';
+import { MeetingNotesHost } from './os/MeetingNotes.js';
 import { MarketsApp } from './os/MarketsApp.js';
 import { ViewerApp } from './os/ViewerApp.js';
 import { FileSheets } from './os/files/Sheets.js';
@@ -524,6 +525,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <PinPad />
         <RecipeHost />
         <AskAbout onLobstack={() => open('lobstack')} onAside={(away) => (away ? setDesk((d) => minimizeApp(d, 'lobstack')) : open('lobstack'))} />
+        <MeetingNotesHost />
         {making ? <NewAgent key={making.seq} from={making} /> : null}
         <Ease />
         <Cursors />
@@ -585,7 +587,7 @@ const EDGES: readonly Edge[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 /** What a press on the bar must not drag: anything that does something itself. */
 const CONTROL = 'button, a, input, select, textarea, label, [role="menu"], [role="menuitem"], [role="tab"]';
 /** The parts of a window that hold it: the row with its buttons, and the bar over its page. */
-const HOLDS = ['dragstrip', 'wcrow', 'mh', 'ttabs', 'btabs', 'cx-head', 'mf-top', 'ahead'].map((c) => `.p-${c}`).join(', ');
+const HOLDS = ['dragstrip', 'wcrow', 'mh', 'mlh', 'ttabs', 'btabs', 'cx-head', 'mf-top', 'ahead'].map((c) => `.p-${c}`).join(', ');
 
 /** The whole bar holds the window, except what on it does something itself. */
 const onItsBar = (target: EventTarget): boolean => {

@@ -1788,7 +1788,7 @@ export interface BotPresence {
  * `review`: a bot looking back at its work and writing episodes (bots that learn, step 2).
  * `replay`: testing a change by re-running past jobs in Dry Run (step 3).
  */
-export type ModelCallSource = 'turn' | 'router' | 'taste' | 'review' | 'replay';
+export type ModelCallSource = 'turn' | 'router' | 'taste' | 'review' | 'replay' | 'writing';
 
 export interface SpendSummary {
   workspaceId: Id;

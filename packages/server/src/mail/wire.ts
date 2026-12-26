@@ -115,6 +115,13 @@ export const isRefusedLogin = (err: unknown): boolean => {
   return e?.authenticationFailed === true || e?.code === 'EAUTH' || e?.responseCode === 535;
 };
 
+/** The server was never reached, so nothing can have gone through. A send that broke halfway is not this. */
+export const neverReached = (err: unknown): boolean => {
+  const e = err as { code?: string; command?: string } | null;
+  const code = e?.code ?? '';
+  return /^(ENOTFOUND|EAI_AGAIN|EDNS|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ENETDOWN)$/.test(code) || (e?.command === 'CONN' && /^(ETIMEDOUT|ECONNECTION|ESOCKET|ECONNRESET)$/.test(code));
+};
+
 /** What went wrong, in words, with nothing a server said repeated. */
 export function mailTrouble(err: unknown, server: MailServer, side: 'incoming' | 'outgoing'): string {
   const e = err as { code?: string; message?: string; tlsFailed?: boolean; responseCode?: number } | null;

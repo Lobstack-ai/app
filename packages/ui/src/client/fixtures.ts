@@ -8,7 +8,8 @@ import { demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoSettings, prints } from './fixtures/settings.js';
 import { demoPrint } from './fixtures/printing.js';
-import { demoMail } from './fixtures/ownMail.js';
+import { demoLetters, demoMail, demoMailDecided } from './fixtures/ownMail.js';
+import { demoNotes } from './fixtures/meetingNotes.js';
 import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
@@ -3821,6 +3822,7 @@ export class FixtureTransport implements Transport {
             )
             .slice(0, Math.min(500, Math.max(1, Number(p['limit'] ?? 50))));
         case 'approval.decide':
+          demoMailDecided(String(p['approvalId']), p['decision'] !== 'deny', p['edited'] as { body?: string } | undefined, (accountId) => this.#emit('mail.changed', { accountId }));
           return this.#decide(
             String(p['approvalId']),
             String(p['decision']) as 'approve_once' | 'approve_for_session' | 'deny',
@@ -4623,6 +4625,17 @@ export class FixtureTransport implements Transport {
         case 'mail.send':
         case 'mail.draft':
         case 'mail.saveAttachment':
+        case 'mail.picture':
+        case 'mail.people':
+        case 'mail.write':
+        case 'mail.rules':
+        case 'mail.ruleTry':
+        case 'mail.ruleSave':
+        case 'mail.ruleDelete':
+          for (const a of demoLetters()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
           return demoMail(method, p as Record<string, unknown>, (accountId) => this.#emit('mail.changed', { accountId }));
         case 'calendar.list':
         case 'calendar.events':
@@ -4636,7 +4649,24 @@ export class FixtureTransport implements Transport {
         case 'calendar.removeAccount':
         case 'calendar.addLink':
         case 'calendar.refresh':
+        case 'calendar.tell':
+        case 'calendar.busy':
           return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
+        case 'notes.list':
+        case 'notes.tell':
+        case 'notes.answer':
+        case 'notes.act':
+        case 'notes.line':
+        case 'notes.change':
+        case 'notes.save':
+        case 'notes.send': {
+          const got = demoNotes(method, p as Record<string, unknown>, (id) => bots.find((b) => b.id === id)?.name ?? 'An agent', () => this.#emit('calendar.changed', {}));
+          for (const a of demoLetters()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
+          return got;
+        }
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
         case 'code.astacCheck':

@@ -1,0 +1,70 @@
+/* The Calendar window: only what the design's own rules can't say. */
+
+/* Calendar: a calendar's row, with its menu there when it is wanted. */
+.os-cal-li {
+  display: flex;
+  align-items: center;
+}
+
+.lobos .os-cal-li > .p-cx-li {
+  flex: 1;
+  min-width: 0;
+}
+
+.lobos .os-cal-li > .p-cx-ib {
+  opacity: 0;
+}
+
+.lobos .os-cal-li:hover > .p-cx-ib,
+.lobos .os-cal-li > .p-cx-ib:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .lobos .os-cal-li > .p-cx-ib {
+    opacity: 1;
+  }
+}
+
+/* An agent's automation, where the person has an event of their own. */
+.lobos .os-cal-edge {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  height: 20px;
+  padding: 0;
+  border-radius: var(--o-r-tile);
+  background: var(--chip);
+  color: var(--t2);
+  place-items: center;
+}
+
+.lobos .os-cal-edge:hover {
+  background: var(--sel);
+}
+
+.os-swatches {
+  display: flex;
+  gap: 8px;
+}
+
+.lobos .os-swatches > button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  place-items: center;
+}
+
+
+/* What a guest said about notes can be put right with a press, and looks as it reads. */
+.lobos .os-mn-said {
+  height: auto;
+  padding: 0;
+  background: none;
+  text-align: right;
+}
+
+.lobos .os-mn-said:hover > small {
+  color: var(--t1);
+}

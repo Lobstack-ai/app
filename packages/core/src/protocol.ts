@@ -95,8 +95,8 @@ import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
 import type { ApprovedPayee, MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneySpending, MoneyTo, MyMoneyView, PaidService } from './money.js';
-import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
-import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
+import type { MailAccount, MailAccountInput, MailAddress, MailFolders, MailOutgoing, MailPage, MailRow, MailRuleInput, MailRules, MailRuleWhen, MailThread } from './mail.js';
+import type { CalendarAccountInput, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, MeetingAct, MeetingNotes } from './calendar.js';
 import type {
   AstacChecked, AstacInstall, AstacTested, AstacTried,
   CodeBranch, CodeCommit, CodeEntry, CodeFound, CodeGitHub, CodeLang, CodePackage, CodePlace, CodeProject, CodeProposal, CodePull, CodePulled, CodeQuery, CodeRoot, CodeSaved, CodeSessionRow, CodeStamp, CodeStatus, CodeText,
@@ -1506,14 +1506,32 @@ export interface MethodParams {
   'mail.move': { accountId: string; ids: string[]; to: 'inbox' | 'archive' | 'trash' };
   'mail.send': { accountId: string; message: MailOutgoing };
   'mail.draft': { accountId: string; message: MailOutgoing };
-  /** Into the person's Downloads folder, under a name that is safe there. */
-  'mail.saveAttachment': { accountId: string; id: string; part: string };
+  /** Into the person's Downloads folder, or `dir`, under a name that is safe there. `open`: a copy only to look at, gone when the app closes. */
+  'mail.saveAttachment': { accountId: string; id: string; part: string; dir?: string; open?: boolean };
+  /** A picture that came with an email, for its small likeness. Up to 3 MB. */
+  'mail.picture': { accountId: string; id: string; part: string };
+  /** Who the person writes with, for the To box and a calendar's guests. */
+  'mail.people': Record<string, never>;
+  /** An agent writes the words of an email into the box for the person to read. Nothing is sent. */
+  'mail.write': { accountId: string; botId: string; to: string; subject: string; text: string; answers?: string };
+  'mail.rules': { accountId: string };
+  /** Which emails here a rule like this would fit, before it is one. */
+  'mail.ruleTry': { accountId: string; when: MailRuleWhen };
+  /** `now`: the emails that fit already, too. */
+  'mail.ruleSave': { accountId: string; rule: MailRuleInput; now?: boolean };
+  /** `back`: also put back what adding it just did. */
+  'mail.ruleDelete': { accountId: string; id: string; back?: boolean };
 
   /* The person's own calendars, owner only. See server rpcCalendar.ts. */
   'calendar.list': Record<string, never>;
   'calendar.events': { from: string; to: string };
   'calendar.save': { event: CalendarEventInput };
-  'calendar.delete': { id: string; scope: 'this' | 'all' };
+  /** `tell`: email the guests that it is off. */
+  'calendar.delete': { id: string; scope: 'this' | 'all'; tell?: boolean };
+  /** Email the guests the event as it is now. */
+  'calendar.tell': { id: string };
+  /** When people are busy, from calendars they share with this one. */
+  'calendar.busy': { people: Array<{ name: string; address: string }>; from: string; to: string };
   /** Put back what the last save or delete changed. */
   'calendar.undo': { token: string };
   'calendar.add': { name: string; color?: string };
@@ -1525,6 +1543,21 @@ export interface MethodParams {
   /** A calendar's address (ICS), read only. */
   'calendar.addLink': { url: string; name?: string };
   'calendar.refresh': Record<string, never>;
+
+  /* Meeting Notes, on the person's own events. Owner only. See server notes.ts. */
+  'notes.list': Record<string, never>;
+  /** Email everyone invited that an agent will take notes. It can't start before they all say yes. */
+  'notes.tell': { eventId: string; botId: string; message: string };
+  /** What somebody said out loud, when they didn't answer the email. */
+  'notes.answer': { id: string; address: string; ok: boolean };
+  'notes.act': { id: string; act: MeetingAct };
+  'notes.line': { id: string; who: string; text: string };
+  /** What the person changed in them. `lines: []` with `gone` deletes the words. */
+  'notes.change': { id: string; lines?: MeetingNotes['lines']; decided?: string[]; todo?: MeetingNotes['todo']; gone?: boolean };
+  /** A document in the person's Documents folder. */
+  'notes.save': { id: string };
+  /** The email to everyone, waiting in Approvals. */
+  'notes.send': { id: string };
 
   /* The person's own browser (server/src/webBrowser.ts). Owner only, and never an agent's. */
   /**
@@ -2483,14 +2516,25 @@ export interface MethodResults {
   'mail.read': { ok: true };
   'mail.flag': { ok: true };
   'mail.move': { ids: string[] };
-  'mail.send': { ok: true };
+  /** `waits`: there was no internet, so it goes by itself later. */
+  'mail.send': { ok: true; waits: boolean };
   'mail.draft': { id: string | null };
   'mail.saveAttachment': { path: string; name: string };
+  'mail.picture': { type: string; base64: string };
+  'mail.people': { people: MailAddress[] };
+  'mail.write': { text: string };
+  'mail.rules': MailRules;
+  'mail.ruleTry': { count: number; rows: MailRow[] };
+  'mail.ruleSave': MailRules & { id: string; did: number };
+  'mail.ruleDelete': MailRules;
 
   'calendar.list': CalendarList;
   'calendar.events': { events: CalendarEvent[] };
-  'calendar.save': { undo: string };
-  'calendar.delete': { undo: string };
+  /** `told`: how many people were emailed. */
+  'calendar.save': { undo: string; id: string | null; told: number };
+  'calendar.delete': { undo: string; told: number };
+  'calendar.tell': { told: number };
+  'calendar.busy': { busy: CalendarBusy };
   'calendar.undo': { ok: true };
   'calendar.add': CalendarList;
   'calendar.change': CalendarList;
@@ -2499,6 +2543,16 @@ export interface MethodResults {
   'calendar.removeAccount': CalendarList;
   'calendar.addLink': CalendarList;
   'calendar.refresh': CalendarList;
+
+  'notes.list': { notes: MeetingNotes[] };
+  'notes.tell': { notes: MeetingNotes };
+  'notes.answer': { notes: MeetingNotes };
+  'notes.act': { notes: MeetingNotes | null };
+  'notes.line': { notes: MeetingNotes };
+  'notes.change': { notes: MeetingNotes };
+  'notes.save': { notes: MeetingNotes };
+  'notes.send': { notes: MeetingNotes };
+
   'web.next': { state: WebState | null; frame: WebFrame | null };
   'web.view': { ok: true };
   'web.open': { id: string };

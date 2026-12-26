@@ -21,7 +21,9 @@ import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDe
 import { readJson, writeJson } from './smallFile.js';
 import { Trash } from './trash.js';
 import { MailService } from './mail/service.js';
+import { MailDesk } from './mail/desk.js';
 import { CalendarStore } from './calendar/service.js';
+import { MeetingNotesDesk } from './calendar/notes.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -677,11 +679,37 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     file: join(config.dataDir, 'me', 'mail.json'),
     vault,
     changed: (accountId) => tellWindows(() => workspaces.active().bus.emit('mail.changed', { accountId })),
+    arrived: (accountId) => void mailDesk.look(accountId),
+    returned: (subject, why) => tellWindows(() => workspaces.active().bus.emit('notice', { level: 'warn', message: `“${subject}” didn’t go. ${why}. It’s in Drafts` })),
   });
   const calendar = new CalendarStore({
     dir: join(config.dataDir, 'me'),
     vault,
     changed: () => tellWindows(() => workspaces.active().bus.emit('calendar.changed', {})),
+    post: {
+      from: () => mail.sender(),
+      own: () => mail.accounts().map((a) => a.address),
+      invite: (m) => mail.invite(m),
+    },
+  });
+  /* What agents have to do with either: rules, words written into the box, and notes in a call. */
+  const mailDesk: MailDesk = new MailDesk({
+    file: join(config.dataDir, 'me', 'mail-rules.json'),
+    mail,
+    runtime,
+    home: (botId) => workspaces.findBot(botId),
+    stores: () => workspaces.stores(),
+    changed: (accountId) => tellWindows(() => workspaces.active().bus.emit('mail.changed', { accountId })),
+    saw: (_accountId, fresh) => meetingNotes.saw(fresh),
+  });
+  const meetingNotes: MeetingNotesDesk = new MeetingNotesDesk({
+    file: join(config.dataDir, 'me', 'meeting-notes.json'),
+    calendar,
+    mail,
+    desk: mailDesk,
+    home: (botId) => workspaces.findBot(botId),
+    changed: () => tellWindows(() => workspaces.active().bus.emit('calendar.changed', {})),
+    say: (message) => tellWindows(() => workspaces.active().bus.emit('notice', { level: 'info', message })),
   });
 
   /* The desktop driver (E8.2): macOS and Windows; none elsewhere. */
@@ -1000,7 +1028,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     privacy,
     storeRatings,
     mail,
+    mailDesk,
     calendar,
+    meetingNotes,
     renderer,
     get desktop() {
       return workspaces.active().desktop;
@@ -1025,7 +1055,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   planBus = () => deps.bus;
   models.service.start();
   mail.start();
+  mailDesk.start();
   calendar.start();
+  meetingNotes.start();
   localModels.onChange = (status) => deps.bus.emit('local.changed', status);
   localModels.onUrlChange = () => {
     void followLocalServer(deps).catch((err: unknown) => log().warn('local', 'could not move the local engine to the new address', { err }));
@@ -1166,6 +1198,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     account.stop();
     mail.stop();
     calendar.stop();
+    meetingNotes.stop();
     models.service.stop();
     // What is waiting goes on quit, if it is on (a few seconds at most).
     await nexShare.stop().catch(() => undefined);

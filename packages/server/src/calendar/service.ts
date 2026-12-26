@@ -18,6 +18,7 @@ import {
   ErrorCodes,
   ProtocolError,
   type CalendarAccountInput,
+  type CalendarBusy,
   type CalendarEvent,
   type CalendarEventInput,
   type CalendarInfo,
@@ -27,7 +28,7 @@ import {
 import { log } from '../logger.js';
 import { rememberExactSecretForRedaction, writeFileAtomic, type SecretVault } from '../vault.js';
 import { realDav, type DavAccount, type DavLogin } from './dav.js';
-import { changedEvent, eventsBetween, newEvent, readCalendar, withoutSlot, type ReadCalendar } from './ics.js';
+import { answerIn, changedEvent, eventsBetween, invitation, newEvent, preparedWith, readCalendar, toldAll, withAnswer, withoutSlot, type Host, type ReadCalendar } from './ics.js';
 
 interface SavedCalendar {
   id: string;
@@ -49,9 +50,13 @@ interface SavedAccount {
 interface Item {
   ics: string;
   etag: string | null;
+  /** Changed here while its server couldn't be reached. Sent when it can. */
+  ours?: boolean;
 }
 interface Held {
   items: Map<string, Item>;
+  /** Deleted here while its server couldn't be reached, by its name there and the version we had. */
+  gone: Map<string, string | null>;
   syncedAt: string | null;
   problem: string | null;
 }
@@ -71,6 +76,16 @@ export interface CalendarServiceOptions {
   now?: () => number;
   /** Off in tests that count requests. */
   timers?: boolean;
+  /** The person's own mail, for invites. */
+  post?: Post;
+}
+/** Sending invites, in the person's own name (mail/service.ts). */
+export interface Post {
+  /** Who invites come from, or null when there is no mail account. */
+  from(): Host | null;
+  /** Every address that is the person. */
+  own(): string[];
+  invite(m: { to: Host[]; subject: string; text: string; ics: string; method: 'REQUEST' | 'CANCEL' }): Promise<void>;
 }
 
 const DAY = 86_400_000;
@@ -117,6 +132,11 @@ function trouble(err: unknown, host: string): string {
   if (e?.name === 'TimeoutError' || /timeout/i.test(code)) return `${host} didn’t answer in time`;
   return `${host} couldn’t show its calendars`;
 }
+/** It could not be reached at all, which is not the same as it saying no. */
+const outOfReach = (err: unknown): boolean => {
+  const e = err as { cause?: { code?: string }; name?: string; message?: string } | null;
+  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|UND_ERR/.test(e?.cause?.code ?? '') || e?.name === 'TimeoutError' || /fetch failed/i.test(e?.message ?? '');
+};
 
 export class CalendarStore {
   private calendars: SavedCalendar[] = [];
@@ -191,11 +211,12 @@ export class CalendarStore {
   private holding(id: string): Held {
     let h = this.held.get(id);
     if (h) return h;
-    h = { items: new Map(), syncedAt: null, problem: null };
+    h = { items: new Map(), gone: new Map(), syncedAt: null, problem: null };
     try {
       if (existsSync(this.eventsFile(id))) {
-        const got = JSON.parse(readFileSync(this.eventsFile(id), 'utf8')) as { syncedAt?: string | null; items?: Record<string, Item> };
+        const got = JSON.parse(readFileSync(this.eventsFile(id), 'utf8')) as { syncedAt?: string | null; items?: Record<string, Item>; gone?: Record<string, string | null> };
         h.items = new Map(Object.entries(got.items ?? {}));
+        h.gone = new Map(Object.entries(got.gone ?? {}));
         h.syncedAt = got.syncedAt ?? null;
       }
     } catch (err) {
@@ -211,7 +232,7 @@ export class CalendarStore {
     // A file that would not open is never written over: what is in it may still be saved by hand.
     if (h.problem?.startsWith('The events kept')) throw conflict(h.problem);
     mkdirSync(join(this.opts.dir, 'calendars'), { recursive: true });
-    writeFileAtomic(this.eventsFile(id), JSON.stringify({ syncedAt: h.syncedAt, items: Object.fromEntries(h.items) }));
+    writeFileAtomic(this.eventsFile(id), JSON.stringify({ syncedAt: h.syncedAt, items: Object.fromEntries(h.items), ...(h.gone.size ? { gone: Object.fromEntries(h.gone) } : {}) }));
   }
 
   private find(id: string): SavedCalendar {
@@ -396,6 +417,7 @@ export class CalendarStore {
           items.set('link', { ics: await this.readLink(url), etag: null });
         } else {
           const dav = await this.login(c.accountId!);
+          await this.pushOurs(c, dav);
           for (const o of await dav.objects(c.url!, { start: new Date(this.range.from).toISOString(), end: new Date(this.range.to).toISOString() })) items.set(o.url, { ics: o.ics, etag: o.etag });
         }
         if (!this.calendars.includes(c)) return;
@@ -418,6 +440,22 @@ export class CalendarStore {
     })().finally(() => this.syncing.delete(c.id));
     this.syncing.set(c.id, p);
     return p;
+  }
+
+  /** What was changed here without the internet goes to the server. One that also changed there stays as it is there. */
+  private async pushOurs(c: SavedCalendar, dav: DavAccount): Promise<void> {
+    const h = this.holding(c.id);
+    for (const [url, etag] of h.gone) {
+      await dav.remove({ url, etag });
+      h.gone.delete(url);
+    }
+    for (const [key, item] of h.items) {
+      if (!item.ours) continue;
+      const r = item.etag ? await dav.update({ url: key, etag: item.etag }, item.ics) : await dav.create(c.url!, key.slice(key.lastIndexOf('/') + 1), item.ics);
+      if (r.status === 412) log().warn('calendar', 'an event changed offline had changed on its server too; the server’s stays');
+      delete item.ours;
+    }
+    this.keep(c.id);
   }
 
   async refresh(): Promise<CalendarList> {
@@ -463,13 +501,27 @@ export class CalendarStore {
       this.range = { from: Math.min(this.range.from, a.getTime() - 100 * DAY), to: Math.max(this.range.to, b.getTime() + 100 * DAY) };
       await Promise.all(this.calendars.filter((c) => c.kind === 'account').map((c) => this.sync(c)));
     }
+    return this.between(a, b, this.calendars.filter((c) => !c.hidden));
+  }
+
+  private between(a: Date, b: Date, from: readonly SavedCalendar[], only?: string): CalendarEvent[] {
+    const me = new Set((this.opts.post?.own() ?? []).map((x) => x.toLowerCase()));
     const out: CalendarEvent[] = [];
-    for (const c of this.calendars) {
-      if (c.hidden) continue;
+    for (const c of from) {
       for (const [key, item] of this.holding(c.id).items) {
+        if (only !== undefined && key !== only) continue;
         const r = this.reading(item);
         if (!r) continue;
-        for (const { uid, slot, ...e } of eventsBetween(r, a, b)) out.push({ ...e, id: idOf(c.id, key, uid, slot), calendarId: c.id, readOnly: c.readOnly });
+        for (const { uid, slot, organizer, guests, ...e } of eventsBetween(r, a, b)) {
+          out.push({
+            ...e,
+            id: idOf(c.id, key, uid, slot),
+            calendarId: c.id,
+            readOnly: c.readOnly,
+            guests: guests.filter((g) => !me.has(g.address.toLowerCase())),
+            yours: !c.readOnly && (!organizer || me.has(organizer.toLowerCase())),
+          });
+        }
       }
     }
     return out.sort((x, y) => x.start.localeCompare(y.start) || x.title.localeCompare(y.title));
@@ -506,7 +558,20 @@ export class CalendarStore {
       }
     } catch (err) {
       this.logins.delete(c.accountId!);
-      throw conflict(`${trouble(err, new URL(c.url!).host)}. Nothing was changed`);
+      if (!outOfReach(err)) throw conflict(`${trouble(err, new URL(c.url!).host)}. Nothing was changed`);
+      // Kept here, and sent when the server answers again.
+      const had = key ? h.items.get(key) : undefined;
+      at = key ?? new URL(`${randomUUID()}.ics`, c.url!).href;
+      if (ics === null) {
+        h.items.delete(at);
+        if (had?.etag) h.gone.set(at, had.etag);
+      } else {
+        h.items.set(at, { ics, etag: had?.etag ?? h.gone.get(at) ?? null, ours: true });
+        h.gone.delete(at);
+      }
+      h.problem = trouble(err, new URL(c.url!).host);
+      this.keep(c.id);
+      return at;
     }
     if (status === 412 || (status === 404 && ics !== null)) {
       await this.sync(c);
@@ -533,13 +598,25 @@ export class CalendarStore {
     return token;
   }
 
-  async saveEvent(raw: CalendarEventInput): Promise<{ undo: string }> {
+  async saveEvent(raw: CalendarEventInput): Promise<{ undo: string; id: string | null; told: number }> {
     const input = checked(raw);
     const to = this.writable(input.calendarId);
-    if (!input.id) {
-      const key = await this.put(to, null, newEvent(input, `${randomUUID()}@lobstack`));
+    const host = this.opts.post?.from() ?? null;
+    if (input.send && input.guests?.length && !host) throw conflict('Add your email first, so the invite has somewhere to come from');
+    const done = async (undo: string, cal: SavedCalendar, key: string, uid: string, slot: string): Promise<{ undo: string; id: string | null; told: number }> => {
+      let id = idOf(cal.id, key, uid, slot);
+      try {
+        id = this.one(id).event.id;
+      } catch {
+        // Moved further than a month from where it was: it has the id it had.
+      }
       this.tell();
-      return { undo: this.remember([{ calendarId: to.id, key, before: null }]) };
+      return { undo, id, told: input.send ? await this.tellGuests(id) : 0 };
+    };
+    if (!input.id) {
+      const uid = `${randomUUID()}@lobstack`;
+      const key = await this.put(to, null, newEvent(input, uid, host));
+      return done(this.remember([{ calendarId: to.id, key, before: null }]), to, key, uid, '');
     }
     const at = placeOf(input.id);
     const from = this.writable(at.calendarId);
@@ -547,7 +624,7 @@ export class CalendarStore {
     if (!item) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That event isn’t there any more.');
     let ics: string;
     try {
-      ics = changedEvent(item.ics, at.uid, at.slot, input.scope === 'all' ? 'all' : 'this', input);
+      ics = changedEvent(item.ics, at.uid, at.slot, input.scope === 'all' ? 'all' : 'this', input, host);
     } catch (err) {
       log().warn('calendar', 'an event could not be changed', { err });
       throw conflict('That event is written in a way this calendar can’t change. Change it where it was made');
@@ -557,23 +634,107 @@ export class CalendarStore {
       // Into the new one first: if that fails, nothing is lost.
       const key = await this.put(to, null, ics);
       await this.put(from, at.key, null);
-      this.tell();
-      return { undo: this.remember([{ calendarId: from.id, key: at.key, before }, { calendarId: to.id, key, before: null }]) };
+      return done(this.remember([{ calendarId: from.id, key: at.key, before }, { calendarId: to.id, key, before: null }]), to, key, at.uid, at.slot);
     }
     const key = await this.put(from, at.key, ics);
-    this.tell();
-    return { undo: this.remember([{ calendarId: from.id, key, before }]) };
+    return done(this.remember([{ calendarId: from.id, key, before }]), from, key, at.uid, at.slot);
   }
 
-  async deleteEvent(id: string, scope: 'this' | 'all'): Promise<{ undo: string }> {
+  /* ---------------- guests ---------------- */
+
+  /** One time of an event, as it is now. */
+  one(id: string): { calendar: SavedCalendar; at: ReturnType<typeof placeOf>; item: Item; event: CalendarEvent } {
+    const at = placeOf(id);
+    const calendar = this.find(at.calendarId);
+    const item = this.holding(calendar.id).items.get(at.key);
+    const first = item && this.reading(item)?.events.find((e) => e.uid === at.uid)?.start;
+    const around = at.slot ? new Date(at.slot).getTime() : first instanceof Date ? first.getTime() : Number.NaN;
+    // A changed time of it can sit a month from where it was meant to be.
+    const near = item && !Number.isNaN(around) ? this.between(new Date(around - 40 * DAY), new Date(around + 40 * DAY), [calendar], at.key).filter((e) => placeOf(e.id).uid === at.uid) : [];
+    const event = near.find((e) => e.id === id) ?? (at.slot ? undefined : near[0]);
+    if (!item || !event) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That event isn’t there any more.');
+    return { calendar, at, item, event };
+  }
+
+  /** Email the guests this event as it is now. How many were told. */
+  async tellGuests(id: string): Promise<number> {
+    const { calendar, at, item, event } = this.one(id);
+    const post = this.opts.post;
+    if (!event.guests.length) return 0;
+    if (!event.yours) throw bad('Only the person whose meeting it is can tell its guests');
+    if (!post?.from()) throw conflict('Add your email first, so the invite has somewhere to come from');
+    const fresh = event.guests.every((g) => g.answer === 'out');
+    await post.invite({ to: event.guests, subject: `${fresh ? 'Invitation' : 'Updated'}: ${event.title}`, text: `${event.title}\n${whenOf(event)}${event.place ? `\n${event.place}` : ''}${event.notes ? `\n\n${event.notes}` : ''}`, ics: invitation(item.ics, at.uid, at.slot, 'REQUEST'), method: 'REQUEST' });
+    if (event.guests.some((g) => g.answer === 'out')) await this.put(calendar, at.key, toldAll(item.ics, at.uid, at.slot));
+    this.tell();
+    return event.guests.length;
+  }
+
+  /** A guest's calendar app answered by email. False when it isn't about an event here. */
+  async takeAnswer(ics: string, from: string): Promise<boolean> {
+    const a = answerIn(ics);
+    // Everyone answers for themselves.
+    if (!a || a.address.toLowerCase() !== from.toLowerCase()) return false;
+    for (const c of this.calendars) {
+      if (c.readOnly) continue;
+      for (const [key, item] of this.holding(c.id).items) {
+        if (!item.ics.includes(a.uid)) continue;
+        const next = withAnswer(item.ics, a);
+        if (!next) continue;
+        await this.put(c, key, next);
+        this.tell();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** What an agent wrote for a meeting goes in its notes. */
+  async prepared(id: string, notes: string): Promise<void> {
+    const { calendar, at, item } = this.one(id);
+    await this.put(calendar, at.key, preparedWith(item.ics, at.uid, at.slot, notes));
+    this.tell();
+  }
+
+  /** Meetings about to start that somebody is still to get ready for. */
+  toPrepare(withinMs = 60 * 60_000): CalendarEvent[] {
+    const now = this.now();
+    return this.between(new Date(now), new Date(now + withinMs), this.calendars.filter((c) => !c.readOnly)).filter((e) => e.prep && !e.prep.done && !e.allDay && new Date(e.start).getTime() > now);
+  }
+
+  /**
+   * When people are busy. Only from a calendar they share with this one, which
+   * is to say one that is here under their name or address; null for the rest.
+   */
+  busy(people: ReadonlyArray<{ name: string; address: string }>, from: string, to: string): CalendarBusy {
+    const a = new Date(from);
+    const b = new Date(to);
+    if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b <= a || b.getTime() - a.getTime() > 60 * DAY) throw bad('Ask for up to two months at a time.');
+    const out: CalendarBusy = {};
+    for (const p of people.slice(0, 60)) {
+      const names = new Set([p.address.toLowerCase(), p.name.trim().toLowerCase()].filter(Boolean));
+      const theirs = this.calendars.filter((c) => c.kind !== 'here' && names.has(c.name.trim().toLowerCase()));
+      out[p.address] = theirs.length ? this.between(a, b, theirs).filter((e) => !e.allDay).map(({ start, end }) => ({ start, end })) : null;
+    }
+    return out;
+  }
+
+  async deleteEvent(id: string, scope: 'this' | 'all', tell = false): Promise<{ undo: string; told: number }> {
     const at = placeOf(id);
     const c = this.writable(at.calendarId);
     const item = this.holding(c.id).items.get(at.key);
     if (!item) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That event isn’t there any more.');
     const before = item.ics;
+    const guests = tell ? this.one(id).event.guests.filter((g) => g.answer !== 'out') : [];
+    if (guests.length) {
+      const post = this.opts.post;
+      if (!post?.from()) throw conflict('Add your email first, so there is an address to tell them from');
+      const { event } = this.one(id);
+      await post.invite({ to: guests, subject: `Canceled: ${event.title}`, text: `${event.title}\n${whenOf(event)}\n\nThis is off.`, ics: invitation(item.ics, at.uid, scope === 'all' ? '' : at.slot, 'CANCEL'), method: 'CANCEL' });
+    }
     const key = await this.put(c, at.key, at.slot && scope !== 'all' ? withoutSlot(item.ics, at.uid, at.slot) : null);
     this.tell();
-    return { undo: this.remember([{ calendarId: c.id, key, before }]) };
+    return { undo: this.remember([{ calendarId: c.id, key, before }]), told: guests.length };
   }
 
   async undo(token: string): Promise<void> {
@@ -587,7 +748,19 @@ export class CalendarStore {
 
 // eslint-disable-next-line no-control-regex
 const plain = (name: string): string => String(name ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80) || 'Calendar';
+// eslint-disable-next-line no-control-regex
+const plainName = (name: unknown): string => String(name ?? '').replace(/[\u0000-\u001f"]/g, ' ').trim().slice(0, 100);
 const hex = (c: string | undefined): string | null => (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c ?? '') ? c!.slice(0, 7).toUpperCase() : null);
+
+/** "Thursday, December 24, 2:00 to 3:00 PM", for the words of an invite. */
+function whenOf(e: CalendarEvent): string {
+  if (e.allDay) return new Date(`${e.start}T00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  const s = new Date(e.start);
+  const clock = (d: Date): string => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  return `${s.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ${clock(s)} to ${clock(new Date(e.end))}`;
+}
+
+const GUEST = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+$/;
 
 function checked(e: CalendarEventInput): CalendarEventInput {
   const shape = e?.allDay ? /^\d{4}-\d\d-\d\d$/ : /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/;
@@ -599,6 +772,12 @@ function checked(e: CalendarEventInput): CalendarEventInput {
   }
   const repeats = ['', 'daily', 'weekdays', 'weekly', 'two', 'monthly', 'yearly'];
   if (e.repeat !== undefined && !repeats.includes(e.repeat)) throw bad('That is not a way to repeat.');
+  if (e.guests) {
+    if (!Array.isArray(e.guests) || e.guests.length > 100) throw bad('That is more than 100 guests. Make two events');
+    for (const g of e.guests) if (!GUEST.test(String(g?.address ?? ''))) throw bad(`“${String(g?.address ?? g?.name ?? '').slice(0, 80)}” isn’t an email address`);
+  }
+  const guests = e.guests?.map((g) => ({ name: plainName(g.name), address: g.address }));
+  const prep = e.prep ? { botId: String(e.prep.botId).replace(/[^\w-]/g, ''), name: plainName(e.prep.name) || 'An agent' } : e.prep;
   const remind = e.remind === null || e.remind === undefined ? null : Math.max(0, Math.min(40_320, Math.round(Number(e.remind) || 0)));
-  return { ...e, title: String(e.title ?? '').slice(0, 500), place: String(e.place ?? '').slice(0, 1_000), notes: String(e.notes ?? '').slice(0, 20_000), remind };
+  return { ...e, title: String(e.title ?? '').slice(0, 500), place: String(e.place ?? '').slice(0, 1_000), notes: String(e.notes ?? '').slice(0, 20_000), remind, ...(guests ? { guests } : {}), ...(prep !== undefined ? { prep } : {}) };
 }
