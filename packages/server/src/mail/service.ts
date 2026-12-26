@@ -14,12 +14,12 @@
 
 import { randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { extname, join } from 'node:path';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { basename, extname, isAbsolute, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { FetchMessageObject, ListResponse, MessageAddressObject, SearchObject } from 'imapflow';
+import type { FetchMessageObject, ListResponse, MessageAddressObject, MessageStructureObject, SearchObject } from 'imapflow';
 import addressparser from 'nodemailer/lib/addressparser/index.js';
 import {
   ErrorCodes,
@@ -45,7 +45,7 @@ import { log } from '../logger.js';
 import { downloadMedia, type DownloadOptions } from '../media.js';
 import { rememberExactSecretForRedaction, writeFileAtomic, type SecretVault } from '../vault.js';
 import { cleanHtml, partOf, partsOf, plainOf, previewOf, rootOf, safeFileName, wordsAreEnough, wordsOf } from './message.js';
-import { checkedServer, composed, isRefusedLogin, mailTrouble, realWire, type ImapClient, type MailLogin, type MailWire } from './wire.js';
+import { checkedServer, composed, isRefusedLogin, mailTrouble, neverReached, realWire, type ImapClient, type MailLogin, type MailWire } from './wire.js';
 
 interface Saved {
   id: string;
@@ -81,6 +81,35 @@ export interface MailServiceOptions {
   pictures?: DownloadOptions;
   /** Off in tests that count connections. */
   watch?: boolean;
+  /** Something new is in an inbox: the rules look at it (mail/desk.ts). */
+  arrived?: (accountId: string) => void;
+  /** An email that was waiting for the internet was refused when it got there. It is in Drafts. */
+  returned?: (subject: string, why: string) => void;
+}
+
+/** An email that waits for the internet. Kept on this computer, because there is nowhere else to keep it. */
+interface Waiting {
+  id: string;
+  accountId: string;
+  at: string;
+  message: MailOutgoing;
+}
+
+/** One email, as far as a rule needs to know it. */
+export interface MailFacts {
+  row: MailRow;
+  uid: number;
+  messageId: string;
+  inReplyTo: string;
+  /** It says how to stop getting it, which is what makes a newsletter one. */
+  news: boolean;
+  /** The person wrote it. */
+  mine: boolean;
+  /** Its own words, without what it answers. */
+  text: string;
+  files: string[];
+  /** What a guest's calendar app sent with it. */
+  calendar: string | null;
 }
 
 const PAGE = 40;
@@ -90,9 +119,14 @@ const WORDS_MAX = 2 * 1024 * 1024;
 const SAVE_MAX = 200 * 1024 * 1024;
 const PICTURES_MAX = 12 * 1024 * 1024;
 const QUIET_MS = 3 * 60_000;
+const FACT_WORDS = 8 * 1024;
+const OUT = 'out:';
 const bad = (m: string): ProtocolError => new ProtocolError(ErrorCodes.BAD_REQUEST, m);
 const GONE = 'That email isn’t there any more. Something else may have moved it';
 const ADDRESS = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$|^[^\s@<>"(),;:]+@localhost$/;
+
+/** The account's server can't be reached. Unlike a refusal, waiting helps. */
+class OutOfReach extends ProtocolError {}
 
 /** Where a message is: its number, the numbering it belongs to, and its folder. */
 const idOf = (uid: number, validity: bigint | number | string, path: string): string => `${uid}.${validity}.${path}`;
@@ -131,9 +165,20 @@ export class MailService {
   private stopped = false;
   /** The file would not open. It is left as it is. */
   private broken = false;
+  private readonly facts = new Map<string, Omit<MailFacts, 'row' | 'uid'>>();
+  private readonly met = new Map<string, { at: number; people: MailAddress[] }>();
+  private waiting: Waiting[] = [];
+  private flushing: Promise<void> | null = null;
+  private flushTimer: ReturnType<typeof setInterval> | null = null;
+  private opened: Promise<string> | null = null;
 
   constructor(private readonly opts: MailServiceOptions) {
     this.wire = opts.wire ?? realWire;
+    try {
+      if (existsSync(this.outboxFile())) this.waiting = (JSON.parse(readFileSync(this.outboxFile(), 'utf8')) as { waiting?: Waiting[] }).waiting ?? [];
+    } catch (err) {
+      log().warn('mail', 'the emails waiting to be sent could not be read', { err });
+    }
     try {
       if (existsSync(opts.file)) {
         const got = JSON.parse(readFileSync(opts.file, 'utf8')) as { accounts?: Saved[] };
@@ -148,11 +193,16 @@ export class MailService {
   /** Begin listening for new mail in every account. */
   start(): void {
     if (this.opts.watch === false) return;
+    this.flushTimer = setInterval(() => void this.flush(), 60_000);
+    this.flushTimer.unref();
+    void this.flush();
     for (const a of this.saved) void this.listen(a);
   }
 
   stop(): void {
     this.stopped = true;
+    if (this.flushTimer) clearInterval(this.flushTimer);
+    void this.opened?.then((dir) => rm(dir, { recursive: true, force: true })).catch(() => undefined);
     for (const id of [...this.live.keys()]) this.drop(id);
   }
 
@@ -295,9 +345,11 @@ export class MailService {
   private setState(a: Saved, state: MailAccount['state'], message: string | null): void {
     const l = this.liveOf(a.id);
     if (l.state === state && l.message === message) return;
+    const back = l.state === 'offline' && state === 'on';
     l.state = state;
     l.message = message;
     this.opts.changed(a.id);
+    if (back) void this.flush();
   }
 
   private failed(a: Saved, err: unknown): ProtocolError {
@@ -308,7 +360,7 @@ export class MailService {
     }
     const words = mailTrouble(err, a.imap, 'incoming');
     this.setState(a, 'offline', words);
-    return new ProtocolError(ErrorCodes.CONFLICT, words);
+    return new OutOfReach(ErrorCodes.CONFLICT, words);
   }
 
   private async connected(a: Saved): Promise<ImapClient> {
@@ -393,7 +445,10 @@ export class MailService {
       l.watch = client;
       const tell = (): void => this.tell(a);
       client.on('error', () => undefined);
-      client.on('exists', tell);
+      client.on('exists', () => {
+        tell();
+        this.opts.arrived?.(a.id);
+      });
       client.on('expunge', tell);
       client.on('flags', tell);
       client.on('close', () => {
@@ -404,6 +459,7 @@ export class MailService {
       await client.connect();
       await client.mailboxOpen('INBOX');
       if (l.tries > 0) this.tell(a);
+      this.opts.arrived?.(a.id);
       l.tries = 0;
       this.setState(a, 'on', null);
     } catch (err) {
@@ -459,6 +515,7 @@ export class MailService {
 
   async folders(accountId: string): Promise<MailFolders> {
     const a = this.find(accountId);
+    const waits = this.waiting.filter((w) => w.accountId === a.id).length;
     return this.on(a, async (client) => {
       const list = await this.folderList(a, client);
       const inbox = await client.status('INBOX', { unseen: true });
@@ -467,7 +524,7 @@ export class MailService {
       const flagged = await this.inFolder(client, 'INBOX', async () => (await client.search({ flagged: true }, { uid: true })) || []);
       return {
         unread: (inbox && inbox.unseen) || 0,
-        drafts: (held && held.messages) || 0,
+        drafts: ((held && held.messages) || 0) + waits,
         flagged: flagged.length,
         others: list
           .filter((f) => !f.specialUse && f.path.toUpperCase() !== 'INBOX' && !/^\[(gmail|google mail)\]$/i.test(f.path) && !/^(archive|trash|drafts|sent)$/i.test(f.path))
@@ -482,7 +539,8 @@ export class MailService {
   async list(p: { accountId: string; box: string; unread?: boolean | undefined; query?: string | undefined; before?: string | undefined }): Promise<MailPage> {
     const a = this.find(p.accountId);
     const query = p.query?.trim().slice(0, 200);
-    return this.on(a, async (client) => {
+    const waits = p.box === 'drafts' && !query && !p.before ? this.waiting.filter((w) => w.accountId === a.id).map((w) => this.waitingRow(a, w)) : [];
+    const got = this.on(a, async (client): Promise<MailPage> => {
       if (query) return { rows: await this.search(a, client, query), next: null };
       const filter: SearchObject = p.unread ? { seen: false } : { all: true };
       if (p.box === 'flagged') {
@@ -499,6 +557,121 @@ export class MailService {
       const got = await this.rowsIn(a, client, path, filter, p.before ? Number(p.before) || null : null, PAGE);
       return { rows: joined(got.rows), next: got.next };
     });
+    if (!waits.length) return got;
+    try {
+      const page = await got;
+      return { ...page, rows: [...waits, ...page.rows] };
+    } catch (err) {
+      if (err instanceof OutOfReach) return { rows: waits, next: null };
+      throw err;
+    }
+  }
+
+  /* ---------------- what the rules read ---------------- */
+
+  /** The newest emails in a box, with what a rule asks about each. Words are asked for once. */
+  async look(accountId: string, box: 'inbox' | 'archive' | 'sent', max: number): Promise<MailFacts[]> {
+    const a = this.find(accountId);
+    return this.on(a, async (client) => {
+      const path = await this.pathOf(a, client, box);
+      if (!path) return [];
+      const { rows } = await this.rowsIn(a, client, path, { all: true }, null, max);
+      return this.inFolder(client, path, async (validity) => {
+        const at = (r: MailRow): { uid: number; key: string } => ({ uid: placeOf(r.id).uid, key: `${a.id}/${r.id}` });
+        const want = rows.filter((r) => !this.facts.has(at(r).key));
+        if (want.length) {
+          const got = await client.fetchAll(want.map((r) => at(r).uid).join(','), { uid: true, envelope: true, bodyStructure: true, headers: ['references', 'list-unsubscribe', 'list-id'] }, { uid: true });
+          const by = new Map<string, FetchMessageObject[]>();
+          for (const m of got) {
+            const n = partsOf(m.bodyStructure).text ?? partsOf(m.bodyStructure).html;
+            const key = n ? partOf(n) : '';
+            by.set(key, [...(by.get(key) ?? []), m]);
+          }
+          if (this.facts.size > 4_000) this.facts.clear();
+          for (const [part, list] of by) {
+            const bodies = part ? await client.fetchAll(list.map((m) => m.uid).join(','), { uid: true, bodyParts: [{ key: part, start: 0, maxLength: FACT_WORDS * 3 }] }, { uid: true }) : [];
+            for (const m of list) {
+              const parts = partsOf(m.bodyStructure);
+              const n = parts.text ?? parts.html;
+              const raw = bodies.find((b) => b.uid === m.uid)?.bodyParts?.get(part.toLowerCase());
+              const words = n && raw ? await wordsOf(n, raw).catch(() => '') : '';
+              const cal = calendarPart(m.bodyStructure);
+              const calRaw = cal ? await client.fetchOne(String(m.uid), { uid: true, bodyParts: [partOf(cal)] }, { uid: true }) : false;
+              const calWords = cal && calRaw ? calRaw.bodyParts?.get(partOf(cal).toLowerCase()) : undefined;
+              const from = person(m.envelope?.from?.[0]);
+              this.facts.set(`${a.id}/${idOf(m.uid, validity, path)}`, {
+                messageId: m.envelope?.messageId ?? '',
+                inReplyTo: m.envelope?.inReplyTo ?? '',
+                news: /^(list-unsubscribe|list-id):/im.test(m.headers?.toString('utf8') ?? ''),
+                mine: from.address.toLowerCase() === a.address.toLowerCase(),
+                text: ownWords(parts.text ? words : plainOf(words)).slice(0, FACT_WORDS),
+                files: parts.attachments.map((f) => f.name),
+                calendar: cal && calWords ? await wordsOf({ ...cal, type: 'text/plain' }, calWords).catch(() => null) : null,
+              });
+            }
+          }
+        }
+        return rows.flatMap((row) => {
+          const f = this.facts.get(at(row).key);
+          return f ? [{ ...f, row, uid: at(row).uid }] : [];
+        });
+      });
+    });
+  }
+
+  /** Whether they have written before, or been written to. */
+  async knows(accountId: string, address: string): Promise<boolean> {
+    const a = this.find(accountId);
+    return this.on(a, async (client) => {
+      for (const [box, filter] of [['sent', { to: address }], ['archive', { from: address }], ['inbox', { from: address }]] as const) {
+        const path = await this.pathOf(a, client, box);
+        if (!path) continue;
+        const found = await this.inFolder(client, path, async () => ((await client.search(filter, { uid: true })) || []).length);
+        if (found > (box === 'inbox' ? 1 : 0)) return true;
+      }
+      return false;
+    });
+  }
+
+  /** Who the person writes with, the ones they write to first. */
+  async people(): Promise<MailAddress[]> {
+    const score = new Map<string, { a: MailAddress; n: number }>();
+    for (const a of this.saved) {
+      let had = this.met.get(a.id);
+      if (!had || Date.now() - had.at > 10 * 60_000) {
+        const met = await this.on(a, async (client) => {
+          const out: MailAddress[] = [];
+          for (const box of ['sent', 'inbox'] as const) {
+            const path = await this.pathOf(a, client, box);
+            if (!path) continue;
+            await this.inFolder(client, path, async () => {
+              const uids = ((await client.search({ all: true }, { uid: true })) || []).sort((x, y) => y - x).slice(0, 200);
+              if (!uids.length) return;
+              for (const m of await client.fetchAll(uids.join(','), { uid: true, envelope: true }, { uid: true })) {
+                const who = box === 'sent' ? [...people(m.envelope?.to), ...people(m.envelope?.cc)] : people(m.envelope?.from);
+                // Once for a letter received, three times for one written.
+                out.push(...(box === 'sent' ? [...who, ...who, ...who] : who));
+              }
+            });
+          }
+          return out;
+        }).catch(() => null);
+        if (met) {
+          had = { at: Date.now(), people: met };
+          this.met.set(a.id, had);
+        }
+      }
+      for (const p of had?.people ?? []) {
+        const key = p.address.toLowerCase();
+        if (/^(no-?reply|do-?not-?reply|notifications?|mailer-daemon|postmaster|bounce)/i.test(key) || this.saved.some((x) => x.address.toLowerCase() === key)) continue;
+        const s = score.get(key);
+        if (s) {
+          s.n += 1;
+          if (!s.a.name && p.name) s.a = p;
+        } else score.set(key, { a: p, n: 1 });
+      }
+    }
+    return [...score.values()].sort((x, y) => y.n - x.n).slice(0, 300).map((x) => x.a);
   }
 
   private async known(a: Saved, client: ImapClient, path: string): Promise<string> {
@@ -592,6 +765,7 @@ export class MailService {
   /** The whole conversation: what is in this folder, and the person's own answers in Sent. */
   async thread(accountId: string, id: string, images: boolean): Promise<MailThread> {
     const a = this.find(accountId);
+    if (id.startsWith(OUT)) return this.waitingThread(a, id);
     const at = placeOf(id);
     return this.on(a, async (client) => {
       const drafts = await this.pathOf(a, client, 'drafts');
@@ -725,6 +899,7 @@ export class MailService {
   }
 
   async read(accountId: string, ids: string[], read: boolean): Promise<void> {
+    if (ids.every((x) => x.startsWith(OUT))) return;
     await this.each(this.find(accountId), ids, async (client, _path, uids) => {
       await (read ? client.messageFlagsAdd(uids, ['\\Seen'], { uid: true }) : client.messageFlagsRemove(uids, ['\\Seen'], { uid: true }));
     });
@@ -739,6 +914,11 @@ export class MailService {
   async move(accountId: string, ids: string[], to: string): Promise<string[]> {
     const a = this.find(accountId);
     if (to !== 'inbox' && to !== 'archive' && to !== 'trash') throw bad('Mail can go to the Inbox, Archive or Trash.');
+    if (ids.some((x) => x.startsWith(OUT))) {
+      this.unwait(ids);
+      this.tell(a);
+      return [];
+    }
     const target = await this.on(a, (client) => (to === 'inbox' ? Promise.resolve('INBOX') : this.pathOrMake(a, client, to)));
     const now: string[] = [];
     await this.each(a, ids, async (client, path, uids, validity) => {
@@ -756,10 +936,17 @@ export class MailService {
     return now;
   }
 
-  async saveAttachment(accountId: string, id: string, part: string): Promise<{ path: string; name: string }> {
+  async saveAttachment(accountId: string, id: string, part: string, where: { dir?: string | undefined; open?: boolean | undefined } = {}): Promise<{ path: string; name: string }> {
     const a = this.find(accountId);
     const at = placeOf(id);
-    const dir = this.opts.downloads ?? join(homedir(), 'Downloads');
+    let dir = this.opts.downloads ?? join(homedir(), 'Downloads');
+    if (where.open) {
+      this.opened ??= mkdtemp(join(tmpdir(), 'lobstack-mail-'));
+      dir = await this.opened;
+    } else if (where.dir) {
+      if (!isAbsolute(where.dir) || !(await stat(where.dir).then((s) => s.isDirectory(), () => false))) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That folder isn’t there any more.');
+      dir = where.dir;
+    }
     return this.on(a, (client) =>
       this.inFolder(client, at.path, async (validity) => {
         if (validity !== at.validity) throw new ProtocolError(ErrorCodes.NOT_FOUND, GONE);
@@ -810,6 +997,14 @@ export class MailService {
     const files = m.files ?? [];
     let total = files.reduce((n, f) => n + Math.ceil((f.base64?.length ?? 0) * 0.75), 0);
     const attachments: Array<{ filename: string; content: Buffer; contentType: string }> = files.map((f) => ({ filename: safeFileName(String(f.name ?? '')), content: Buffer.from(f.base64 ?? '', 'base64'), contentType: /^[\w.+-]+\/[\w.+-]+$/.test(f.type) ? f.type : 'application/octet-stream' }));
+    for (const path of m.local ?? []) {
+      if (typeof path !== 'string' || !isAbsolute(path)) throw bad('That is not a file on this computer.');
+      const s = await stat(path).catch(() => null);
+      if (!s?.isFile()) throw new ProtocolError(ErrorCodes.NOT_FOUND, `${basename(path)} isn’t there any more`);
+      total += s.size;
+      if (total > MAIL_FILES_MAX) break;
+      attachments.push({ filename: safeFileName(basename(path)), content: await readFile(path), contentType: 'application/octet-stream' });
+    }
     for (const c of m.carry ?? []) {
       const got = await this.bytesOf(a, c.id, c.part);
       total += got.content.length;
@@ -831,12 +1026,17 @@ export class MailService {
       cc,
       subject: String(m.subject ?? '').replace(/[\r\n]+/g, ' ').slice(0, 900),
       text: String(m.text ?? ''),
-      attachments,
+      attachments: attachments.map((f) => (f.contentType === 'application/octet-stream' ? { filename: f.filename, content: f.content } : f)),
       ...headers,
     }, bcc);
   }
 
   private async bytesOf(a: Saved, id: string, part: string): Promise<{ filename: string; content: Buffer; contentType: string }> {
+    if (id.startsWith(OUT)) {
+      const f = this.waiting.find((w) => `${OUT}${w.id}` === id)?.message.files?.[Number(part)];
+      if (!f) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That attachment isn’t in the email.');
+      return { filename: safeFileName(f.name), content: Buffer.from(f.base64, 'base64'), contentType: f.type };
+    }
     const at = placeOf(id);
     return this.on(a, (client) =>
       this.inFolder(client, at.path, async (validity) => {
@@ -853,18 +1053,19 @@ export class MailService {
     );
   }
 
-  async send(accountId: string, m: MailOutgoing): Promise<void> {
+  /** True when it has gone; false when it waits here for the internet. */
+  async send(accountId: string, m: MailOutgoing, wait = true): Promise<boolean> {
     const a = this.find(accountId);
-    const made = await this.build(a, m, true);
+    let made: Awaited<ReturnType<MailService['build']>>;
     try {
-      await this.wire.smtpSend(a.smtp, { ...(await this.login(a)), user: a.kind === 'icloud' ? a.address : a.user }, { from: a.address, to: made.to }, made.raw);
+      made = await this.build(a, m, true);
+      await this.post(a, made.to, made.raw);
     } catch (err) {
-      if (err instanceof ProtocolError) throw err;
-      if (isRefusedLogin(err)) throw new ProtocolError(ErrorCodes.CONFLICT, `${refused(a.kind)}. Nothing was sent`);
-      const e = err as { rejected?: string[]; responseCode?: number };
-      if (e.rejected?.length) throw new ProtocolError(ErrorCodes.CONFLICT, `${a.smtp.host} won’t deliver to ${e.rejected[0]}. Nothing was sent`);
-      if ((e.responseCode ?? 0) >= 400) throw new ProtocolError(ErrorCodes.CONFLICT, `${a.smtp.host} refused the email (code ${e.responseCode}). Nothing was sent`);
-      throw new ProtocolError(ErrorCodes.CONFLICT, `${mailTrouble(err, a.smtp, 'outgoing')}. Nothing was sent`);
+      if (!wait || !(err instanceof OutOfReach)) throw err;
+      // Every address in it was read before anything was looked for, so what waits can be sent.
+      for (const [typed, what] of [[m.to, 'To'], [m.cc, 'Cc'], [m.bcc, 'Bcc']] as const) addressesIn(typed, what);
+      await this.keepWaiting(a, m);
+      return false;
     }
     // It has gone. What is left is keeping the boxes tidy, and none of that may look like a failed send.
     await this.on(a, async (client) => {
@@ -879,7 +1080,145 @@ export class MailService {
       }
       if (m.draftId) await this.dropDraft(a, client, m.draftId);
     }).catch((err: unknown) => log().warn('mail', 'sent, but the copy in Sent could not be kept', { code: (err as { code?: string }).code ?? null }));
+    this.met.delete(a.id);
     this.tell(a);
+    return true;
+  }
+
+  /** Hand a finished message to the sending server. */
+  private async post(a: Saved, to: string[], raw: Buffer): Promise<void> {
+    try {
+      await this.wire.smtpSend(a.smtp, { ...(await this.login(a)), user: a.kind === 'icloud' ? a.address : a.user }, { from: a.address, to }, raw);
+    } catch (err) {
+      if (err instanceof ProtocolError) throw err;
+      if (isRefusedLogin(err)) throw new ProtocolError(ErrorCodes.CONFLICT, `${refused(a.kind)}. Nothing was sent`);
+      const e = err as { rejected?: string[]; responseCode?: number };
+      if (e.rejected?.length) throw new ProtocolError(ErrorCodes.CONFLICT, `${a.smtp.host} won’t deliver to ${e.rejected[0]}. Nothing was sent`);
+      if ((e.responseCode ?? 0) >= 400) throw new ProtocolError(ErrorCodes.CONFLICT, `${a.smtp.host} refused the email (code ${e.responseCode}). Nothing was sent`);
+      const words = `${mailTrouble(err, a.smtp, 'outgoing')}. Nothing was sent`;
+      throw neverReached(err) ? new OutOfReach(ErrorCodes.CONFLICT, words) : new ProtocolError(ErrorCodes.CONFLICT, words);
+    }
+  }
+
+  /** The person as others see them on what they send. Null: no mail account. */
+  sender(): MailAddress | null {
+    const a = this.saved[0];
+    return a ? { name: a.name, address: a.address } : null;
+  }
+
+  /** An invite, a change to one, or a cancelling, as calendars write to each other. */
+  async invite(m: { to: MailAddress[]; subject: string; text: string; ics: string; method: 'REQUEST' | 'CANCEL' }): Promise<void> {
+    const a = this.saved[0];
+    if (!a) throw new ProtocolError(ErrorCodes.CONFLICT, 'Add your email first, so the invite has somewhere to come from');
+    const made = await composed({
+      from: { name: a.name, address: a.address },
+      to: m.to.map(({ name, address }) => ({ name, address })),
+      subject: m.subject.replace(/[\r\n]+/g, ' ').slice(0, 900),
+      text: m.text,
+      icalEvent: { method: m.method, content: m.ics, filename: 'invite.ics' },
+    });
+    await this.post(a, made.to, made.raw);
+    await this.on(a, async (client) => {
+      if (a.imap.host !== MAIL_PRESETS.gmail.imap.host) await client.append(await this.pathOrMake(a, client, 'sent'), made.raw, ['\\Seen']);
+    }).catch((err: unknown) => log().warn('mail', 'an invite was sent, but not kept in Sent', { code: (err as { code?: string }).code ?? null }));
+    this.tell(a);
+  }
+
+  /** A plain email in the person's name, whose answers are looked for later. Its own id. */
+  async note(to: MailAddress[], subject: string, text: string): Promise<{ accountId: string; messageId: string }> {
+    const a = this.saved[0];
+    if (!a) throw new ProtocolError(ErrorCodes.CONFLICT, 'Add your email first, so everyone can be told');
+    const made = await composed({ from: { name: a.name, address: a.address }, to: to.map(({ name, address }) => ({ name, address })), subject: subject.replace(/[\r\n]+/g, ' ').slice(0, 900), text });
+    await this.post(a, made.to, made.raw);
+    await this.on(a, async (client) => {
+      if (a.imap.host !== MAIL_PRESETS.gmail.imap.host) await client.append(await this.pathOrMake(a, client, 'sent'), made.raw, ['\\Seen']);
+    }).catch(() => undefined);
+    this.tell(a);
+    return { accountId: a.id, messageId: made.messageId };
+  }
+
+  /* ---------------- waiting for the internet ---------------- */
+
+  private outboxFile(): string {
+    return this.opts.file.replace(/\.json$/, '-waiting.json');
+  }
+  private saveWaiting(): void {
+    writeFileAtomic(this.outboxFile(), JSON.stringify({ waiting: this.waiting }));
+  }
+  private async keepWaiting(a: Saved, m: MailOutgoing): Promise<void> {
+    // A file on this computer may be gone by then: its bytes go in with it now.
+    const files = [...(m.files ?? [])];
+    for (const path of m.local ?? []) files.push({ name: basename(path), type: 'application/octet-stream', base64: (await readFile(path)).toString('base64') });
+    // So do the files of a waiting email this one replaces.
+    const carry = [];
+    for (const c of m.carry ?? []) {
+      if (!c.id.startsWith(OUT)) {
+        carry.push(c);
+        continue;
+      }
+      const f = await this.bytesOf(a, c.id, c.part);
+      files.push({ name: f.filename, type: f.contentType, base64: f.content.toString('base64') });
+    }
+    const { local: _local, draftId, ...rest } = m;
+    this.waiting = [...this.waiting.filter((w) => `${OUT}${w.id}` !== draftId), { id: randomUUID(), accountId: a.id, at: new Date().toISOString(), message: { ...rest, files, carry, ...(draftId && !draftId.startsWith(OUT) ? { draftId } : {}) } }];
+    this.saveWaiting();
+    this.opts.changed(a.id);
+  }
+  private unwait(ids: readonly string[]): void {
+    const gone = new Set(ids);
+    const left = this.waiting.filter((w) => !gone.has(`${OUT}${w.id}`));
+    if (left.length === this.waiting.length) return;
+    this.waiting = left;
+    this.saveWaiting();
+  }
+  private waitingRow(a: Saved, w: Waiting): MailRow {
+    let to: MailAddress[] = [];
+    try {
+      to = addressesIn(w.message.to, 'To');
+    } catch {
+      // Shown as nobody yet.
+    }
+    const id = `${OUT}${w.id}`;
+    return { id, thread: id, ids: [id], from: { name: a.name, address: a.address }, to, subject: w.message.subject, preview: previewOf(w.message.text), at: w.at, unread: false, flagged: false, attachments: Boolean(w.message.files?.length || w.message.carry?.length), waits: true };
+  }
+  private waitingThread(a: Saved, id: string): MailThread {
+    const w = this.waiting.find((x) => `${OUT}${x.id}` === id);
+    if (!w) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That email has gone out');
+    const row = this.waitingRow(a, w);
+    return {
+      subject: row.subject,
+      messages: [{ id, mine: true, draft: true, from: row.from, to: row.to, cc: [], replyTo: [], subject: row.subject, at: row.at, text: w.message.text, html: null, blocked: false, attachments: (w.message.files ?? []).map((f, i) => ({ part: String(i), name: f.name, type: f.type, size: Math.ceil(f.base64.length * 0.75) })) }],
+    };
+  }
+
+  /** Send what waits, oldest first, as far as the internet goes. */
+  flush(): Promise<void> {
+    this.flushing ??= (async () => {
+      for (const w of [...this.waiting]) {
+        if (this.stopped || !this.waiting.includes(w)) continue;
+        if (!this.saved.some((a) => a.id === w.accountId)) {
+          this.unwait([`${OUT}${w.id}`]);
+          continue;
+        }
+        try {
+          await this.send(w.accountId, w.message, false);
+          this.unwait([`${OUT}${w.id}`]);
+        } catch (err) {
+          if (err instanceof OutOfReach || this.liveOf(w.accountId).state !== 'on') return;
+          // The server said no to this one. It is the person's to fix, not ours to keep trying.
+          const why = err instanceof Error ? err.message : String(err);
+          const kept = await this.draft(w.accountId, w.message).then(() => true, () => false);
+          if (!kept) return;
+          this.unwait([`${OUT}${w.id}`]);
+          this.opts.returned?.(w.message.subject || 'Your email', why);
+        }
+      }
+    })()
+      .catch((err: unknown) => log().warn('mail', 'sending what waited failed', { err }))
+      .finally(() => {
+        this.flushing = null;
+      });
+    return this.flushing;
   }
 
   async draft(accountId: string, m: MailOutgoing): Promise<string | null> {
@@ -907,6 +1246,7 @@ export class MailService {
 
   /** Only ever a draft: a message in Drafts, replaced by a newer one or sent. */
   private async dropDraft(a: Saved, client: ImapClient, id: string): Promise<void> {
+    if (id.startsWith(OUT)) return this.unwait([id]);
     const at = placeOf(id);
     if (at.path !== (await this.pathOf(a, client, 'drafts')) && !/^drafts$/i.test(at.path)) return;
     await this.inFolder(client, at.path, async (validity) => {
@@ -914,6 +1254,24 @@ export class MailService {
     });
   }
 }
+
+/** A guest's answer to an invite, when an email carries one. */
+function calendarPart(n: MessageStructureObject | undefined): MessageStructureObject | null {
+  if (!n) return null;
+  if (/^text\/calendar$/i.test(n.type ?? '')) return n;
+  for (const c of n.childNodes ?? []) {
+    const hit = calendarPart(c);
+    if (hit) return hit;
+  }
+  return null;
+}
+/** What this message says itself: a question in what it answers is not its own. */
+const ownWords = (words: string): string =>
+  words
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*>/.test(l) && !/^\s*On .+ wrote:\s*$/.test(l))
+    .join('\n')
+    .trim();
 
 const ref = (id: string): string => `mail:${id}`;
 /** Providers print app passwords in groups of four; the spaces are for reading. */

@@ -649,6 +649,8 @@ export class Orchestrator {
   private shuttingDown: Promise<void> | null = null;
   /** runtime requestId -> our approval id, for the currently suspended asks. */
   private pendingAsks = new Map<string, { approvalId: Id; runId: Id; threadId: Id }>();
+  /** Letters an agent wrote that wait for a yes with no engine behind them, by approval (`proposeSend`). */
+  private letters = new Map<Id, { send: (words: { subject: string; body: string }) => Promise<void>; busy: boolean }>();
   private stopping = false;
   /**
    * Who decides whether one bot may address another.
@@ -1027,6 +1029,25 @@ export class Orchestrator {
     /* A standing yes is for the request as it was asked. Words written by hand are for this one. */
     if (edits && decision === 'approve_for_session') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A request you changed is approved once.');
 
+    /*
+     * A letter goes before the yes is written down: if the mail server refuses
+     * it, the card is still there, with the reason, and nothing says it went.
+     */
+    const letter = this.letters.get(approvalId);
+    if (letter) {
+      if (letter.busy) throw new ProtocolError(ErrorCodes.CONFLICT, 'It is on its way.');
+      if (decision !== 'deny') {
+        const args = withEdits(allOfDetail(approval.detailJson).args, edits?.args ?? {}) as { subject?: string; body?: string };
+        letter.busy = true;
+        try {
+          await letter.send({ subject: String(args.subject ?? ''), body: String(args.body ?? '') });
+        } finally {
+          letter.busy = false;
+        }
+      }
+      this.letters.delete(approvalId);
+    }
+
     // The approval row records both halves of the pair, which is what lets a
     // decision reach the right session now that a thread can hold several.
     const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
@@ -1072,6 +1093,12 @@ export class Orchestrator {
         ? this.store.approvals.setChoice(approvalId, choice)
         : updated;
     this.bus.emit('approval.resolved', { approval: decided });
+    if (letter) {
+      const run = this.store.runs.finish(approval.runId, 'done', null);
+      this.bus.emit('run.updated', { run });
+      this.emitPresence();
+      return;
+    }
 
     if (rule && live) live.sessionRules.add(rule);
     /* Desktop: "for this session" is this app, for ten minutes (computer.ts). */
@@ -1135,6 +1162,39 @@ export class Orchestrator {
         : { decision: 'approve_once', ...(edits ? { edits: edits.args } : {}) },
     );
     this.emitPresence();
+  }
+
+  /**
+   * A letter an agent wrote, put to the person like any other request to send
+   * as them: the same row, the same card, the same record. No engine waits on
+   * the answer, so `send` is what a yes does.
+   */
+  proposeSend(input: { botId: Id; threadId: Id; said: string; intention: string; to: string; subject: string; body: string; send: (words: { subject: string; body: string }) => Promise<void> }): Approval {
+    const message = this.store.messages.create({ threadId: input.threadId, authorKind: 'bot', authorId: input.botId, bodyMd: input.said, parentId: null, triggerDepth: 0 });
+    this.bus.emit('message.created', { message });
+    const made = this.store.runs.create({ messageId: message.id, threadId: input.threadId, botId: input.botId, prompt: input.intention, routineId: null, initiator: 'event' });
+    const run = this.store.runs.setStatus(made.id, 'awaiting_approval');
+    this.bus.emit('run.updated', { run });
+    const args = { to: input.to, subject: input.subject, body: input.body };
+    const target = 'send_email';
+    const approval = this.store.approvals.create({
+      runId: run.id,
+      threadId: input.threadId,
+      botId: input.botId,
+      requestId: newId('apr'),
+      initiator: 'event',
+      startedBy: null,
+      irreversible: true,
+      kind: 'custom_tool',
+      intention: redact(input.intention),
+      target,
+      detail: redact(JSON.stringify(args, null, 2)),
+      detailJson: JSON.stringify({ kind: 'custom_tool', server: null, target, readOnly: false, canRememberForSession: false, movesMoney: false, publishes: false, fingerprint: null, args, novelty: null, towardAskingLess: null, edit: editableWords(target, args) }),
+    });
+    this.letters.set(approval.id, { send: input.send, busy: false });
+    this.bus.emit('approval.requested', { approval });
+    this.emitPresence();
+    return approval;
   }
 
   /** What the person's words change in the call, or null when they changed nothing. Refuses where the card never offered it. */

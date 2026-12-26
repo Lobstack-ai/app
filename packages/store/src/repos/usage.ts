@@ -23,7 +23,7 @@ interface Row {
   incomplete: number;
 }
 
-const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review', 'replay'];
+const SOURCES: ModelCallSource[] = ['turn', 'router', 'taste', 'review', 'replay', 'writing'];
 const basisOf = (v: string): CostBasis => (v === 'metered' || v === 'unpriced' || v === 'local' ? v : 'estimated');
 
 export function makeUsageRepo(db: Database): UsageRepo {

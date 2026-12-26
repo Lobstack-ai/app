@@ -142,6 +142,10 @@ export interface MailRow {
   unread: boolean;
   flagged: boolean;
   attachments: boolean;
+  /** An agent has something to do with it. */
+  mark?: MailMark;
+  /** Written while there was no internet: it goes by itself when there is. */
+  waits?: boolean;
 }
 
 export interface MailPage {
@@ -201,9 +205,73 @@ export interface MailOutgoing {
   files?: MailFile[];
   /** Attachments of a message already on the server: a forward's, or a draft's own. */
   carry?: Array<{ id: string; part: string }>;
+  /** Files on this computer, by path. */
+  local?: string[];
   /** The saved draft this replaces, or was sent from. */
   draftId?: string;
 }
 
 /** All of an email's new files together. Most servers refuse more than this once it is encoded. */
 export const MAIL_FILES_MAX = 18 * 1024 * 1024;
+
+/* ---------------- rules: which emails go to which agent ---------------- */
+
+export const MAIL_RULE_WHEN = {
+  invoice: 'Has an invoice attached',
+  question: 'Asks a question',
+  deal: 'From someone in a deal',
+  new: 'From someone new',
+  date: 'Has a date or a meeting',
+  news: 'Is a newsletter',
+} as const;
+export type MailRuleWhen = keyof typeof MAIL_RULE_WHEN;
+
+/** What a rule is called until the person names it otherwise. */
+export const MAIL_RULE_NAMES: Record<MailRuleWhen, string> = {
+  invoice: 'Invoices',
+  question: 'Questions',
+  deal: 'Deals',
+  new: 'New people',
+  date: 'Dates and meetings',
+  news: 'Newsletters',
+};
+
+export interface MailRule {
+  id: string;
+  name: string;
+  when: MailRuleWhen;
+  botId: string;
+  /** Kept for when the agent is in another workspace, or gone. */
+  botName: string;
+  then: 'stay' | 'archive';
+  on: boolean;
+}
+
+export interface MailRuleInput {
+  /** Absent for a new one. */
+  id?: string;
+  when: MailRuleWhen;
+  botId: string;
+  then: 'stay' | 'archive';
+  on?: boolean;
+}
+
+export interface MailRules {
+  rules: MailRule[];
+  /** How many emails here fit each, by its id. */
+  counts: Record<string, number>;
+}
+
+/** What an agent did with a conversation a rule gave it. */
+export interface MailMark {
+  botId: string;
+  botName: string;
+  /** `with`: it is reading it. `asks`: its answer waits for a yes. `sent`: the person said yes to its answer. */
+  state: 'with' | 'handled' | 'asks' | 'sent';
+  approvalId: string | null;
+  /** What the email wants, in the agent's one sentence. */
+  sum: string | null;
+  /** How many emails it read to write its answer. */
+  read: number;
+  threadId: string | null;
+}
