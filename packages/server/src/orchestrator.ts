@@ -3351,6 +3351,8 @@ export class Orchestrator {
         detailJson: JSON.stringify({
           kind: ask.kind,
           server: ask.server ?? null,
+          // So a read the settings let through can be told from a change (core agentRecords.ts).
+          readOnly: ask.readOnly,
           reason,
           fingerprint: ask.fingerprint ?? null,
           ...callLink,

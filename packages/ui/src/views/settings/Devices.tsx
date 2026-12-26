@@ -5,6 +5,7 @@ import { Globe, Monitor, PhoneIcon, Spinner } from '../../components/Icon.js';
 import { Confirm } from '../../components/Menu.js';
 import { PhoneTab } from '../PhoneApprovals.js';
 import { formatRelative } from '../../lib/format.js';
+import { AgentActivityGroup } from './AgentActivity.js';
 import { Group, Pill, Row, SectionHead } from './ui.js';
 
 /*
@@ -48,6 +49,7 @@ export function DevicesSection({ initial }: { initial?: DevicesList } = {}): JSX
     <>
       <SectionHead title="Devices" />
       <DevicesGroup list={list} loading={loading} onRetry={load} onChanged={setList} />
+      <AgentActivityGroup />
       <PhoneTab />
     </>
   );

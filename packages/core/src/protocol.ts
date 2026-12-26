@@ -19,6 +19,7 @@ import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type { FirstAnswerView } from './firstAnswer.js';
+import type { AgentRecordsView } from './agentRecords.js';
 import type { NexShareView } from './nexShare.js';
 import type { AccountView, DeviceView, DevicesList } from './account.js';
 import type { OutsideAccessView, OutsideAgentConsent } from './outsideAgent.js';
@@ -1627,6 +1628,11 @@ export interface MethodParams {
   /** Stop and delete what was shared: turns it off, asks Lobstack to delete every row, and forgets the local copy. */
   'nexShare.delete': Record<string, never>;
 
+  /** Agent activity in your Console (core agentRecords.ts): the switch, and what is waiting to go. */
+  'agentRecords.get': Record<string, never>;
+  /** On: each action is reported to your own account. Off: nothing more goes, and what was waiting is dropped. */
+  'agentRecords.set': { on: boolean };
+
   /**
    * Outside agents' remembered yeses (runtime acpConsent.ts), for Settings ›
    * Permissions › Outside agents: each in plain words, never its key or hash.
@@ -2091,6 +2097,8 @@ export interface MethodResults {
   'nexShare.get': NexShareView;
   'nexShare.set': NexShareView;
   'nexShare.delete': NexShareView & { deleted: boolean };
+  'agentRecords.get': AgentRecordsView;
+  'agentRecords.set': AgentRecordsView;
   'outsideAgents.consents.list': OutsideAgentConsent[];
   /** What is still remembered after it. */
   'outsideAgents.consents.forget': OutsideAgentConsent[];
