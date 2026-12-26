@@ -63,6 +63,8 @@ import './prototype.css';
 import './os.css';
 import './inside.css';
 import './os/lobstack.css';
+import './os/mail.css';
+import './os/calendar.css';
 import './os/agents.css';
 import './shell/shell.css';
 

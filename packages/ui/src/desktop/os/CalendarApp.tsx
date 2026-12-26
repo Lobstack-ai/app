@@ -19,7 +19,6 @@ import { CalendarSheet, EventSheet, VIDEO, dayOptions, endOptions, startOptions,
 import { GuestOnNotes, NotesOnEvent } from './MeetingNotes.js';
 import { Strip, Under } from './states.js';
 import { REPEATS, addDays, asLine, blocksOf, clockOf, dayShort, dayStart, dayText, dayWords, during, firstDay, freeTimes, hourOf, inputOf, lanesOf, longFor, monthGrid, monthOf, proposalIn, readSaid, remindWords, sameDay, spanOf, wallText, weekOf, whoIn, zoneHere, type Block, type Proposal, type Span } from './calendarTime.js';
-import './calendar.css';
 
 /**
  * Calendar: the person's own events, and what their agents are set to do.

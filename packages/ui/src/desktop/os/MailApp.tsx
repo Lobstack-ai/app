@@ -25,8 +25,7 @@ import { Message, Sender } from './MailRead.js';
 import { RuleSheet } from './MailRules.js';
 import { EVERYDAY, inSpace, putMail, usePutMail, type MailSpace } from './mailSpace.js';
 import { None, Page, Row, Rows, Strip, Under } from './states.js';
-import { aboutRow, answerTo, chipsFor, clock, forwarded, fwdSubject, nameOf, reSubject, typed, whenFull, whenShort } from './mailWords.js';
-import './mail.css';
+import { aboutRow, answerTo, chipsFor, clock, forwarded, fwdSubject, nameOf, onlyTo, reSubject, typed, whenFull, whenShort } from './mailWords.js';
 
 /**
  * Mail: the person's own email, on the design's three columns.
@@ -120,7 +119,12 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
     [state.pendingApprovals],
   );
   const connected = state.connectors.find((c) => MAIL_APPS.some((k) => sameService(c.kind, k)));
-  const writer = useMemo(() => agentFor(MAIL_JOB, state.bots.filter((b) => !b.archived)) ?? null, [state.bots]);
+  /** Who writes a reply when asked: the agent whose work is email, then whoever a rule gives questions to. */
+  const writer = useMemo(() => {
+    const here = state.bots.filter((b) => !b.archived);
+    const asked = rules.rules.find((r) => r.on && r.when === 'question')?.botId;
+    return here.find((b) => /\b(inbox|e-?mail)\b/i.test(b.name)) ?? here.find((b) => b.id === asked) ?? agentFor(MAIL_JOB, here) ?? null;
+  }, [state.bots, rules.rules]);
   const agents = state.bots.filter((b) => !b.archived);
   const name = (botId: string): string => botById(state, botId)?.name ?? 'An agent';
 
@@ -600,6 +604,9 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
     const here_ = thread?.of === row.id ? thread : null;
     const draft = here_?.got.messages.find((m) => m.draft);
     const mark = row.mark;
+    // Only when it goes to the very address on the page; any other is spelled out.
+    const theirs = here_?.got.messages.filter((m) => !m.mine).at(-1)?.from;
+    const answering = asked && theirs && onlyTo(asked, theirs.address) ? nameOf(theirs) : null;
     const space = SPACES.list.find((s) => s.id === puts[row.thread] && s.id !== EVERYDAY.id);
     pane = (
       <>
@@ -646,7 +653,7 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
           {asked ? (
             <>
               <div style={{ marginTop: 16 }}>
-                <ApprovalCard key={asked.id} approval={asked} />
+                <ApprovalCard key={asked.id} approval={asked} {...(answering ? { answers: answering } : {})} />
               </div>
               {mark && mark.approvalId === asked.id ? (
                 <small className={p('muted')} style={{ display: 'block', marginTop: 8 }}>
