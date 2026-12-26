@@ -5,9 +5,9 @@
  *
  * Two drawings, because a fine shape turns to mush when it is only shrunk:
  *
- *   36px and up   icons/source/app-icon.png: the kit's app icon, resampled once
- *                 to the size it is shown at.
- *   16 to 32px    icons/source/symbol-small.svg: the kit's own cut for small
+ *   60px and up   icons/source/app-icon.png: the symbol in glass on the black
+ *                 tile, resampled once to the size it is shown at.
+ *   16 to 48px    icons/source/symbol-small.svg: the kit's own cut for small
  *                 sizes, white on the black tile, drawn at that size and larger
  *                 in the tile.
  *
@@ -46,7 +46,8 @@ const SYMBOL = readFileSync(join(ICONS, 'source/symbol-small.svg'), 'utf8');
 /** Every size Windows asks an .ico for, across its scale factors. */
 export const ICO_SIZES = [256, 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128];
 const TRAY_SIZES = [16, 20, 24, 32];
-const SMALL_MAX = 32;
+/** Up to this size the icon is flat: glass blurs when it is this small. */
+const SMALL_MAX = 48;
 /** How much of the tile the symbol fills when it is small. */
 const SMALL_INK = 0.72;
 /** Superellipse exponent: the squircle every platform has converged on. */
