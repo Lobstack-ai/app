@@ -10,7 +10,7 @@ import { newRelay } from './relay.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]> | MethodResults[M];
-type Methods = 'plan.make' | 'plan.start' | 'plan.list';
+type Methods = 'relay.make' | 'relay.start' | 'relay.list';
 
 const MAX_STEPS = 8;
 const PLAN_MS = 6000;
@@ -59,7 +59,7 @@ export function readSteps(answer: string, bots: readonly Pick<Bot, 'id' | 'name'
 const team = (deps: RpcDeps): Bot[] => deps.store.bots.list().filter((b) => !b.archived);
 
 export const planHandlers: { [M in Methods]: Handler<M> } = {
-  'plan.make': async (p, deps) => {
+  'relay.make': async (p, deps) => {
     const text = p.text.trim();
     const bots = team(deps);
     if (!text || bots.length === 0) return { steps: [] };
@@ -77,7 +77,7 @@ export const planHandlers: { [M in Methods]: Handler<M> } = {
     return { steps: steps.map((s) => ({ ...s, ask: s.ask || stepSends(s.part) })) };
   },
 
-  'plan.start': async (p, deps) => {
+  'relay.start': async (p, deps) => {
     const text = p.text.trim();
     const known = new Set(team(deps).map((b) => b.id));
     const steps = p.steps.map((s) => ({ ...s, part: s.part.trim() })).filter((s) => s.part);
@@ -101,5 +101,5 @@ export const planHandlers: { [M in Methods]: Handler<M> } = {
     return deps.dispatcher.startPlan(message, relay);
   },
 
-  'plan.list': (_p, deps) => ({ jobs: deps.store.messages.listRelays(new Date(Date.now() - DAY).toISOString()) }),
+  'relay.list': (_p, deps) => ({ jobs: deps.store.messages.listRelays(new Date(Date.now() - DAY).toISOString()) }),
 };

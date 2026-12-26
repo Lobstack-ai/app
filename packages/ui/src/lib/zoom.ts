@@ -47,6 +47,8 @@ async function apply(level: number): Promise<void> {
 
 export const zoomIn = (): Promise<void> => apply(stepZoom(current, 1));
 export const zoomOut = (): Promise<void> => apply(stepZoom(current, -1));
+/** Straight to one of the steps. */
+export const setZoom = (level: number): Promise<void> => (STEPS.includes(level as (typeof STEPS)[number]) ? apply(level) : Promise.resolve());
 export const zoomReset = (): Promise<void> => apply(1);
 /** On boot: put back the level the person last chose. */
 export const restoreZoom = (): Promise<void> => (current === 1 ? Promise.resolve() : apply(current));

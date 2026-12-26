@@ -1093,6 +1093,8 @@ export interface UsageRepo {
     sideByBot: Map<Id, number>;
     bySource: SpendSummary['bySource'];
   };
+  /** What the Lobstack Gateway charged since then. */
+  gatewaySince(sinceIso: string): number;
   /** Requests that went to a model somewhere else, a row per run and model. For the Privacy Report. */
   elsewhereSince(sinceIso: string): { botId: Id | null; runId: Id | null; model: string; requests: number; tokensIn: number; at: string }[];
   /** What side calls of one kind cost for one bot since an instant, in USD. The daily learning budget. */

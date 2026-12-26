@@ -9,10 +9,11 @@ import { workName } from '../../lib/runtimes.js';
 import { useLock } from '../machine.js';
 import { G, p } from '../p.js';
 import { Btn, stage, WindowKeys } from '../parts.js';
+import { useTool } from '../tools.js';
 import { answer } from './Approval.js';
 import { readAsk } from './asks.js';
 import { pinPad } from './PinPad.js';
-import { hearVoice, voice, voiceNow, type VoiceNow } from './voice.js';
+import { hearVoice, voice, voiceNow, wasSpoken, type VoiceNow } from './voice.js';
 
 const MUTED = 'M3 3l18 18M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.9-.8M5 11a7 7 0 0 0 11.9 5M19 11a7 7 0 0 1-.6 2.8M12 18v3';
 const SHIELD = 'M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z';
@@ -20,6 +21,8 @@ const CAPTIONS = 'M4 6h16v12H4zM8 10h3M8 14h6M14 10h2';
 const KEYS = 'M4 7h16v10H4zM7 10h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8';
 const BARS = Array.from({ length: 44 }, (_, i) => ({ '--d': `${(Math.sin(i * 1.7) * 0.5 + 0.5) * 0.9}s`, '--h': 0.25 + ((i * 37) % 11) / 14 }) as CSSProperties);
 
+/** Said out loud rather than typed: its message has a small mic. */
+export const useSpoken = (id: string): boolean => useSyncExternalStore(hearVoice, () => wasSpoken(id));
 export const useVoice = (): VoiceNow | null => useSyncExternalStore(hearVoice, voiceNow);
 
 function Clock({ since }: { since: number }): JSX.Element {
@@ -229,6 +232,17 @@ function VoiceAsk({ approval: a, name }: { approval: Approval; name: string }): 
 export function VoicePill({ onOpen }: { onOpen: () => void }): JSX.Element | null {
   const v = useVoice();
   const state = useAppState();
+  const actions = useActions();
+  /* Asked for by a menu or a key, with an agent in mind or not. */
+  useTool('voice', (d) => {
+    const id = typeof d['botId'] === 'string' ? d['botId'] : (state.thread?.botId ?? state.bots.find((b) => !b.archived)?.id);
+    if (!id) return actions.store.toast('info', 'Make an agent first, then talk to it');
+    onOpen();
+    void (state.thread?.botId === id ? Promise.resolve() : actions.openBot(id)).then(() => {
+      const t = actions.store.getSnapshot().thread;
+      if (t?.botId === id) voice.start(actions, id, t.id);
+    });
+  });
   if (!v?.small) return null;
   const name = botById(state, v.botId)?.name ?? 'Agent';
   const open = (): void => {

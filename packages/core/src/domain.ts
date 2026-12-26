@@ -1,3 +1,4 @@
+import type { AgentAccess } from './agentAccess.js';
 import type { CatchUpPolicy, WorkflowStep } from './canvas.js';
 import type { RouteDecision } from './router.js';
 import type { Effort } from './effort.js';
@@ -231,6 +232,8 @@ export interface Bot {
    * at the approval gate as well. Migration 48; absent reads as none.
    */
   toolsOff?: string[];
+  /** What on this computer it can use (agentAccess.ts). Migration 63; absent reads as `DEFAULT_ACCESS`. */
+  access?: AgentAccess;
   /** Stopped by the person: it takes no job and none of its automations run until they resume it. Migration 63. */
   paused?: boolean;
   archived: boolean;

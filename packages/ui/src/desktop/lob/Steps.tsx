@@ -66,7 +66,7 @@ function useNow(on: boolean): number {
 const NO_STEPS: readonly Step[] = [];
 const NO_CALLS: readonly ToolCall[] = [];
 
-export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CALLS, onStop, end }: { run: Run; steps?: readonly Step[] | undefined; calls?: readonly ToolCall[] | undefined; onStop?: () => void; /** Under the last line, once it is done: its receipt, the model that answered. */ end?: React.ReactNode }): JSX.Element | null {
+export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CALLS, onStop, end, watch }: { run: Run; steps?: readonly Step[] | undefined; calls?: readonly ToolCall[] | undefined; onStop?: () => void; /** Under the last line, once it is done: its receipt, the model that answered. */ end?: React.ReactNode; /** While it browses: the way to see it. */ watch?: React.ReactNode }): JSX.Element | null {
   const live = isWorking(run);
   const [chosen, setChosen] = useState<boolean | null>(null);
   const now = useNow(live);
@@ -112,6 +112,7 @@ export const Steps = memo(function Steps({ run, steps = NO_STEPS, calls = NO_CAL
                 {s.state === 'failed' ? <small>Didn’t work</small> : null}
               </div>
               <Chips call={byStep.get(s.id)} />
+              {i === last && watch ? <div className={p('th-cs')}>{watch}</div> : null}
             </li>
           ))}
           {live ? null : (

@@ -29,6 +29,7 @@ export const DESK_APPS: readonly DeskApp[] = [
   { id: 'work', name: 'Work', note: 'What is running, and what it costs', icon: icon('work') },
   { id: 'code', name: 'Lobstack Code', note: 'Projects, branches and changes', icon: icon('lobstack-code') },
   { id: 'review', name: 'Review', note: 'What an agent changed', icon: icon('lobstack-code'), quiet: true },
+  { id: 'markets', name: 'Markets', note: 'Agents that trade at accounts you connect', icon: icon('markets') },
 ];
 export const DOCK_APPS: readonly AppId[] = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings'];
 /** Start's pinned apps, six to a row. */
@@ -48,6 +49,7 @@ export const WIN_ID: Record<AppId, string> = {
   work: 'win-work',
   code: 'win-lobapp',
   review: 'win-review',
+  markets: 'win-ext',
 };
 
 export const deskApp = (id: AppId): DeskApp => DESK_APPS.find((a) => a.id === id)!;
@@ -97,6 +99,7 @@ export const FIRST_PLACES: Places = {
   calendar: home,
   code: home,
   review: home,
+  markets: home,
   wallet: home,
   terminal: home,
   settings: { ...home, settings: null },

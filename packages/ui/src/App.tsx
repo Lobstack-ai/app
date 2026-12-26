@@ -625,7 +625,7 @@ function Unlocked(): JSX.Element {
   const layers = (
     <>
       <Drawer />
-      {layout === 'phone' ? null : <Toasts />}
+      {layout === 'phone' || desktop ? null : <Toasts />}
       <ReportHost />
       <UpdateBanner />
       <MissedRoutines />
@@ -637,7 +637,7 @@ function Unlocked(): JSX.Element {
   );
   const listeners = (
     <>
-      <HelpRequests />
+      <HelpRequests watch={!desktop} />
       <LoginRequestsListener />
       <SecureRequestsListener />
     </>

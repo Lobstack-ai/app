@@ -1,6 +1,7 @@
 /** Linux, through the tools its desktops share: NetworkManager, BlueZ, PipeWire or PulseAudio, brightnessctl and systemd. A missing tool means that control isn't shown. */
 import type { WifiNetwork } from '@harness/core';
 import { CantDo, level, quietly, run as realRun, type ComputerDriver, type Run } from './run.js';
+import { linuxMore } from './linuxMore.js';
 import { tidy } from './windows.js';
 
 /** One line of `nmcli -t`: fields split on ":", with "\:" and "\\" standing for themselves. */
@@ -19,6 +20,7 @@ const lines = (t: string | null): string[] => (t ?? '').split('\n').filter(Boole
 
 export function linuxComputer(run: Run = realRun): ComputerDriver {
   return {
+    more: linuxMore(run),
     deviceCheck: null,
     async state() {
       const [radio, active, btShow, btOn, wp, sink, mute, bright] = await Promise.all([
@@ -83,8 +85,9 @@ export function linuxComputer(run: Run = realRun): ComputerDriver {
     setBrightness: async (to) => void (await run('brightnessctl', ['-c', 'backlight', 'set', `${Math.max(1, level(to))}%`])),
     power: async (action) => void (await run('systemctl', [action === 'sleep' ? 'suspend' : action === 'restart' ? 'reboot' : 'poweroff'])),
     async openSettings(page) {
-      const names = { wifi: 'wifi', bluetooth: 'bluetooth', sound: 'sound', display: 'display', power: 'power' } as const;
-      if ((await quietly(run('gnome-control-center', [names[page]], { timeoutMs: 3_000 }))) === null) throw new CantDo('Open your system’s own settings to change this.');
+      const names: Record<typeof page, string> = { wifi: 'wifi', bluetooth: 'bluetooth', sound: 'sound', display: 'display', power: 'power', battery: 'power', printers: 'printers', vpn: 'network', firewall: 'network', people: 'user-accounts', reader: 'universal-access', captions: 'universal-access', voice: 'universal-access', language: 'region', apps: 'applications' };
+      /* Left running by itself: `run` ends what it starts. */
+      if ((await quietly(run('sh', ['-c', 'command -v gnome-control-center >/dev/null || exit 1; setsid gnome-control-center "$0" >/dev/null 2>&1 &', names[page]]))) === null) throw new CantDo('Open your system’s own settings to change this.');
     },
     async checkPerson() {
       throw new CantDo('This computer has no check LobstackOS can ask for.');

@@ -27,6 +27,7 @@ import { DEFAULT_MODEL_POLICY } from './pricing.js';
 import { isOutsideAgentModel } from './outsideAgent.js';
 import { astacProgram } from './astacAgent.js';
 import { modelForEffort, type Effort } from './effort.js';
+import { wireModel } from './modelPick.js';
 
 /** The account runtimes: the daemon's own engine, set for the whole workspace in Settings › Runtime. */
 export type AccountRuntime = 'lobstack' | 'copilot' | 'byok';
@@ -95,7 +96,9 @@ export function engineModel(bot: Pick<Bot, 'modelPolicy'> & { runtime?: string |
  */
 export function legacyModelPolicy(bot: Pick<Bot, 'modelPolicy'> & { runtime?: string | null }): ModelPolicy {
   const runtime = botRuntime(bot);
-  return runtime ? { ...bot.modelPolicy, primary: runtime } : { ...bot.modelPolicy };
+  const { primary, light, heavy } = bot.modelPolicy;
+  const policy: ModelPolicy = { ...bot.modelPolicy, primary: wireModel(primary), light: wireModel(light), ...(heavy !== undefined ? { heavy: wireModel(heavy) } : {}) };
+  return runtime ? { ...policy, primary: runtime } : policy;
 }
 
 /**

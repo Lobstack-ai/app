@@ -3170,7 +3170,7 @@ describe('a relay: several bots named in one message take turns', () => {
   it('runs a job laid out on Home: each step in turn, waiting for a yes where the person wanted one', async () => {
     const triage = named('Triage');
     const research = named('Research');
-    const plan = await h.call<{ steps: LaidStep[] }>('plan.make', { text: 'List the open tickets and email the summary' });
+    const plan = await h.call<{ steps: LaidStep[] }>('relay.make', { text: 'List the open tickets and email the summary' });
     expect(plan.steps.map((s) => s.part)).toEqual(['List the open tickets', 'Email the summary']);
     // A step that sends says so before anything starts.
     expect(plan.steps.map((s) => s.ask)).toEqual([false, true]);
@@ -3179,7 +3179,7 @@ describe('a relay: several bots named in one message take turns', () => {
       { botId: triage.id, part: 'List the open tickets', ask: false },
       { botId: research.id, part: 'Sum them up', ask: true },
     ];
-    const job = await h.call<Message>('plan.start', { text: 'Sum up the open tickets', steps });
+    const job = await h.call<Message>('relay.start', { text: 'Sum up the open tickets', steps });
     const held = await waitForRelay(job.id);
     expect(held).toMatchObject({ state: 'held', hold: 'yes' });
     expect(held.steps.map((s) => s.status)).toEqual(['done', 'waiting']);
@@ -3188,18 +3188,18 @@ describe('a relay: several bots named in one message take turns', () => {
     expect(done.steps.map((s) => s.status)).toEqual(['done', 'done']);
     expect(done.endedAt).toBeTruthy();
     expect(done.hold ?? null).toBeNull();
-    const { jobs } = await h.call<{ jobs: Message[] }>('plan.list', {});
+    const { jobs } = await h.call<{ jobs: Message[] }>('relay.list', {});
     expect(jobs.map((m) => m.id)).toContain(job.id);
 
-    const other = await h.call<Message>('plan.start', { text: 'Again', steps });
+    const other = await h.call<Message>('relay.start', { text: 'Again', steps });
     await waitForRelay(other.id);
     await h.call('relay.continue', { messageId: other.id, skip: true });
     expect((await waitForRelay(other.id)).steps.map((s) => s.status)).toEqual(['done', 'skipped']);
-    await expect(h.call('plan.start', { text: 'x', steps: [] })).rejects.toThrow(/at least one step/);
+    await expect(h.call('relay.start', { text: 'x', steps: [] })).rejects.toThrow(/at least one step/);
   });
 
   it('pauses: the working agent stops, and starts again when the job goes on', async () => {
-    const job = await h.call<Message>('plan.start', { text: 'Notes', steps: [{ botId: named('Triage').id, part: 'write the summary to notes.md', ask: false }] });
+    const job = await h.call<Message>('relay.start', { text: 'Notes', steps: [{ botId: named('Triage').id, part: 'write the summary to notes.md', ask: false }] });
     await waitForApproval();
     const paused = await h.call<Message>('relay.pause', { messageId: job.id });
     expect(paused.relay).toMatchObject({ state: 'held', hold: 'paused' });

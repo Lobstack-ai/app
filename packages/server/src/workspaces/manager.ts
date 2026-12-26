@@ -34,6 +34,7 @@
  * waiting on you" beside a workspace nobody is looking at.
  */
 
+import type { OwnApps } from '../ownAppTools.js';
 import type { LiveBrowserHub } from '../liveBrowser.js';
 import type { LoginVault } from '../logins.js';
 import type { CredentialVault } from '../credentials.js';
@@ -63,7 +64,7 @@ import type { TriggerToolHost } from '../triggers/tools.js';
 import { dropStarterKnowledge, seedIfEmpty } from '../seed.js';
 import type { SecretVault } from '../vault.js';
 import type { MaybePromise } from '../serial.js';
-import { PaymentService } from '../payments/service.js';
+import { PaymentService, type Payees } from '../payments/service.js';
 import type { AgentRuntime } from '@harness/core';
 import { WorkspaceRegistry, type WorkspaceProblem } from './registry.js';
 import { WorkspaceLifetime } from './lifetime.js';
@@ -114,6 +115,8 @@ export interface WorkspaceManagerOptions {
   onOpen?: (handle: WorkspaceHandle) => (() => void) | void;
   /** Scheduler tick, exposed so a test can drive time rather than wait for it. */
   schedulerIntervalMs?: number;
+  /** Every agent paused by the person (pause.ts). */
+  paused?: () => boolean;
   /**
    * Whether an empty workspace is given the three starter agents and
    * #general. The daemon passes false: a new person starts from "What do you
@@ -138,11 +141,17 @@ export interface WorkspaceManagerOptions {
   logins?: LoginVault | null;
   /** Saved keys, cards and bank accounts, one list for the whole install. See credentials.ts. */
   credentials?: CredentialVault | null;
+  /** The owner's own Mail and Calendar (ownAppTools.ts). */
+  ownApps?: (OwnApps & { mine: (startedBy: string | null) => boolean }) | null;
   /** The integrated terminal, one for the whole daemon; bots' commands stream into it. See terminal.ts. */
   terminal?: TerminalHub | null;
   /** This computer's desktop driver (E8.2), shared by every workspace. Null where there is none. */
   /** The person's switch over every agent's payments. */
   paymentsFrozen?: () => boolean;
+  /** Who the person said yes to paying (payments/mine.ts). */
+  payees?: Payees;
+  /** Why an amount would pass the day's limit for every agent together. */
+  paymentsOverDay?: (amountUsd: number, exceptId?: string) => string | null;
   desktopDriver?: DesktopDriver | null;
   /**
    * What else the switcher should say about a workspace: whether it is shared
@@ -564,6 +573,7 @@ export class WorkspaceManager {
       ...(this.opts.liveBrowser ? { liveBrowser: this.opts.liveBrowser } : {}),
       ...(this.opts.logins ? { logins: this.opts.logins } : {}),
       ...(this.opts.credentials ? { credentials: this.opts.credentials } : {}),
+      ...(this.opts.ownApps ? { ownApps: this.opts.ownApps } : {}),
       ...(this.opts.terminal ? { terminal: this.opts.terminal } : {}),
       ...(this.opts.triggerTools
         ? { triggerTools: () => this.opts.triggerTools!({ id, store, bus }) }
@@ -605,11 +615,12 @@ export class WorkspaceManager {
       interrupt: (runId) => orchestrator.interrupt(runId),
     });
     orchestrator.attachDesktop(desktop);
-    orchestrator.attachPayments(new PaymentService(store, this.opts.vault, {}, undefined, this.opts.paymentsFrozen));
+    orchestrator.attachPayments(new PaymentService(store, this.opts.vault, {}, undefined, this.opts.paymentsFrozen, this.opts.paymentsOverDay, this.opts.payees ?? null));
     scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }
         : {}),
+      ...(this.opts.paused ? { paused: this.opts.paused } : {}),
     });
 
     /*

@@ -1,9 +1,11 @@
 import { laidFixture, type LaidWorld } from './fixtures/laid.js';
 import { undoFixture } from './fixtures/undo.js';
+import { demoModels } from './fixtures/models.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
+import { demoSettings } from './fixtures/settings.js';
 import { demoMail } from './fixtures/ownMail.js';
 import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
@@ -3906,6 +3908,7 @@ export class FixtureTransport implements Transport {
         case 'bot.update':
           return this.#updateBot(String(p['botId']), p['patch'] as Partial<Bot>);
         case 'bot.archive':
+          this.#updateBot(String(p['botId']), { archived: true });
           return { ok: true };
         case 'channel.create':
           return this.#createChannel(
@@ -4042,11 +4045,11 @@ export class FixtureTransport implements Transport {
           return p['format'] === 'markdown'
             ? { name: 'conversations.md', mediaType: 'text/markdown', content: '# Every conversation', count: 0 }
             : { name: 'conversations.json', mediaType: 'application/json', content: '{"format":"lobstack-conversations","version":1,"conversations":[]}', count: 0 };
-        case 'plan.make':
+        case 'relay.make':
           return laidFixture.make(String(p['text']), bots);
-        case 'plan.start':
+        case 'relay.start':
         case 'relay.pause':
-        case 'plan.list':
+        case 'relay.list':
           return laidFixture.call(method, p, this.#laid());
         case 'relay.continue':
         case 'relay.stop': {
@@ -4421,6 +4424,7 @@ export class FixtureTransport implements Transport {
         case 'files.places':
         case 'files.list':
         case 'files.preview':
+        case 'files.search':
         case 'files.newFolder':
         case 'files.rename':
         case 'files.move':
@@ -4429,6 +4433,18 @@ export class FixtureTransport implements Transport {
         case 'trash.restore':
         case 'trash.empty':
           return demoFiles(method, p as Record<string, string>);
+        case 'models.view':
+        case 'models.set':
+        case 'models.order':
+        case 'models.refresh':
+        case 'models.runOn':
+        case 'models.search':
+        case 'plan.start':
+        case 'plan.cancel':
+        case 'plan.finish':
+        case 'plan.key':
+        case 'plan.logout':
+          return demoModels(method, p, { bots: bots.filter((b) => !b.archived), step: (x) => this.#emit('plan.step', x), changed: () => this.#emit('models.changed', {}) });
         case 'machine.state':
         case 'machine.networks':
         case 'machine.join':
@@ -4438,6 +4454,9 @@ export class FixtureTransport implements Transport {
         case 'machine.load':
         case 'machine.end':
         case 'machine.storage':
+        case 'agents.paused':
+        case 'agents.pause':
+        case 'money.rates':
         case 'lock.state':
         case 'lock.lock':
         case 'lock.unlock':
@@ -4445,6 +4464,13 @@ export class FixtureTransport implements Transport {
         case 'money.get':
         case 'money.create':
         case 'money.freeze':
+        case 'money.approved':
+        case 'money.approve':
+        case 'money.unapprove':
+        case 'store.services':
+        case 'astac.check':
+        case 'money.spending':
+        case 'money.limit':
         case 'money.plan':
         case 'money.send':
         case 'store.ratings':
@@ -4454,8 +4480,43 @@ export class FixtureTransport implements Transport {
             emit: (event, data) => this.#emit(event, data),
             approvals: approvals.filter((a) => a.state === 'pending').length,
             working: runs.filter((r) => r.status === 'running').length,
-            agents: bots.map((b) => ({ id: b.id, address: fixtureWallets.get(b.id)?.address ?? null })),
+            agents: bots.map((b) => ({ id: b.id, name: b.name, address: fixtureWallets.get(b.id)?.address ?? null })),
           });
+        case 'machine.about':
+        case 'machine.rename':
+        case 'machine.screens':
+        case 'machine.screen':
+        case 'machine.screenMode':
+        case 'machine.audio':
+        case 'machine.setAudio':
+        case 'machine.energy':
+        case 'machine.setEnergy':
+        case 'machine.bluetooth':
+        case 'machine.bluetoothDo':
+        case 'machine.network':
+        case 'machine.networkDo':
+        case 'machine.ping':
+        case 'machine.vpn':
+        case 'machine.printers':
+        case 'machine.printer':
+        case 'machine.findPrinters':
+        case 'machine.addPrinter':
+        case 'machine.scan':
+        case 'machine.saveScan':
+        case 'machine.people':
+        case 'machine.ease':
+        case 'machine.setEase':
+        case 'backup.state':
+        case 'backup.set':
+        case 'backup.now':
+        case 'backup.look':
+        case 'backup.open':
+        case 'backup.put':
+        case 'backup.diff':
+        case 'backup.back':
+        case 'backup.words':
+        case 'backup.adopt':
+          return demoSettings(method, p, (event, data) => this.#emit(event, data));
         case 'privacy.report':
         case 'privacy.set':
           return demoPrivacy(

@@ -8,6 +8,7 @@ import { asText, pictureOf, wordsIn, type Box, type Word } from '../../lib/scree
 import { agentFor } from '../ask.js';
 import { G, p } from '../p.js';
 import { Btn, Pick, stage } from '../parts.js';
+import { useTool } from '../tools.js';
 import { askAbout, type AskAboutAsk } from './askAbout.js';
 
 /**
@@ -71,6 +72,10 @@ export function AskAbout({ onLobstack, onAside }: { onLobstack: () => void; /** 
       removeEventListener('keyup', print);
     };
   }, []);
+  useTool('ask', (d) => {
+    const el = d['el'];
+    askAbout.open(el instanceof Element ? { el } : {});
+  });
   const aside = Boolean(ask?.to);
   useEffect(() => {
     if (!aside) return undefined;

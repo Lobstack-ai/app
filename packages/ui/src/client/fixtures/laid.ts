@@ -40,8 +40,8 @@ export const laidFixture = {
     return { steps: planByRules(text, members).map((s) => ({ ...s, ask: stepSends(s.part) })) };
   },
   call(method: string, p: Record<string, unknown>, w: LaidWorld): Message | { jobs: Message[] } {
-    if (method === 'plan.list') return { jobs: w.messages.filter((m) => mine.has(m.id)).map((m) => ({ ...m })) };
-    if (method === 'plan.start') {
+    if (method === 'relay.list') return { jobs: w.messages.filter((m) => mine.has(m.id)).map((m) => ({ ...m })) };
+    if (method === 'relay.start') {
       const steps = p['steps'] as LaidStep[];
       const at = w.now();
       n += 1;

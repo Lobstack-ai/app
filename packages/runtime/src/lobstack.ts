@@ -673,6 +673,7 @@ class LobstackSession implements RuntimeSession {
   private async toolLoop(): Promise<void> {
     try {
       for (let round = 0; round < this.opts.maxToolRounds; round += 1) {
+        await this.spec.hold?.();
         const result = await this.callModel();
         if (this.cancelled) return this.finishEarly();
 
@@ -735,6 +736,7 @@ class LobstackSession implements RuntimeSession {
     this.save();
     let text = '';
     try {
+      await this.spec.hold?.();
       const result = await this.callModel({ tools: false });
       if (this.cancelled) return this.finishEarly();
       text = result.text.trim();
@@ -899,6 +901,14 @@ class LobstackSession implements RuntimeSession {
     parsed: unknown,
     shown: { detail: string } | undefined,
   ): Promise<void> {
+    try {
+      await this.spec.hold?.();
+    } catch {
+      /* Stopped while it waited: the model's transcript still needs an answer to its call. */
+      this.pushToolResult(call, 'Stopped before it ran.');
+      this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'Stopped before it ran.', notRun: true });
+      return;
+    }
     if (remote) {
       // The pool never throws: a connector failing mid-turn is a result the
       // model can read and route around, not the end of the conversation.
@@ -1728,11 +1738,15 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
     },
 
     async models(): Promise<ModelDescriptor[]> {
+      return (await this.offered!()) ?? MODEL_CATALOG;
+    },
+
+    async offered(): Promise<ModelDescriptor[] | null> {
       try {
         const res = await listModels();
-        if (!res.ok) return MODEL_CATALOG;
+        if (!res.ok) return null;
         const body = (await res.json()) as { data?: Partial<GatewayModel>[] };
-        if ((body.data ?? []).length === 0) return MODEL_CATALOG;
+        if ((body.data ?? []).length === 0) return null;
         // The Gateway is the authority on what it will accept; the local
         // catalogue is the authority on price. Anything it serves that we
         // cannot price is still offered, at zero, rather than hidden — an
@@ -1766,7 +1780,7 @@ export function createLobstackRuntime(opts: LobstackRuntimeOptions = {}): AgentR
             };
           });
       } catch {
-        return MODEL_CATALOG;
+        return null;
       }
     },
 

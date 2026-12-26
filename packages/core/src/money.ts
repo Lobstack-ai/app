@@ -34,6 +34,21 @@ export interface MoneyMove {
   createdAt: IsoDate;
 }
 
+/** The most every agent together may pay in a day, until the person changes it. */
+export const DAY_LIMIT_USD = 500;
+export const DAY_LIMIT_MAX_USD = 10_000;
+
+/** What agents paid this month, for Settings › Spending. Days are UTC, as the limits count them. */
+export interface MoneySpending {
+  frozen: boolean;
+  limitUsd: number;
+  todayUsd: number;
+  monthUsd: number;
+  /** The first of the month to today, a zero for a day nobody paid. */
+  days: Array<{ day: string; usd: number }>;
+  today: Array<{ id: Id; botId: Id; botName: string; to: string; usd: number; at: IsoDate; unattended: boolean; approved: boolean }>;
+}
+
 export interface MyMoneyView {
   /** Null until the person makes a wallet. */
   address: `0x${string}` | null;
@@ -43,4 +58,35 @@ export interface MyMoneyView {
   frozen: boolean;
   /** The newest first; plans that were never sent are left out. */
   moves: MoneyMove[];
+}
+
+/** What one euro is in other money, on `date`, and who says so. */
+export interface MoneyRates {
+  date: string;
+  source: string;
+  rates: Record<string, number>;
+}
+
+/** Somebody the person said yes to paying. Agents may pay them again inside their limits; anyone else asks every time. */
+export interface ApprovedPayee {
+  /** A site ("api.example.com") or an address. */
+  id: string;
+  name: string;
+  /** The most the person has approved in one payment. More asks again. */
+  mostUsd: number;
+  approvedAt: string;
+  lastPaidAt: string | null;
+}
+
+/** Something agents can pay for by the call, from the x402 Bazaar. Prices are the seller's own. */
+export interface PaidService {
+  url: string;
+  host: string;
+  description: string;
+  /** "0.01 USDC on Monad". */
+  prices: string[];
+  /** The least of its prices, in dollars, when it names one. */
+  usd: number | null;
+  /** Payable from a wallet here. */
+  payable: boolean;
 }

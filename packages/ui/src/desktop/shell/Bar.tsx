@@ -3,6 +3,7 @@ import { applyTheme, readTheme, useActions, useAppState } from '../../state/app.
 import { totalPending } from '../../state/store.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { chromeKind, isDesktopShell, type ChromeKind } from '../../lib/platform.js';
+import { goSettings } from './goSettings.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
 import { runMenuCommand } from '../../lib/menuCommands.js';
 import { guessChrome, resolveChrome, WindowButtons } from '../../components/TitleBar.js';
@@ -12,6 +13,8 @@ import { deskApp } from '../apps.js';
 import { toggleFullScreen, useFullScreen } from '../fullScreen.js';
 import { stopEveryone } from '../agentsNow.js';
 import { lockNow, useLock, useMachine } from '../machine.js';
+import { DefaultModel } from '../ModelPicker.js';
+import { TellAsk, TellLine } from './Tell.js';
 import { G, Mark, p } from '../p.js';
 import { Pop, type MenuRow } from '../parts.js';
 import type { AppId, Snap } from '../windows.js';
@@ -239,6 +242,8 @@ export function Bar(does: BarDoes): JSX.Element {
         { label: 'Report a Problem…', run: run('help.report') },
         null,
         ...(isDesktopShell() ? [{ label: 'Check for Updates…', run: run('app.update') }] : []),
+        { label: 'Try a Problem…', run: () => goSettings(actions, 'problem') },
+        { label: 'Run Setup Again…', run: () => goSettings(actions, 'setup') },
         { label: 'About LobstackOS', run: does.about },
       ],
     ],
@@ -294,6 +299,7 @@ export function Bar(does: BarDoes): JSX.Element {
             {state.status === 'failed' ? 'Can’t Connect. Retry' : 'Reconnecting…'}
           </button>
         ) : null}
+        <TellAsk />
         <button type="button" id="tb-env" className={p('tbtn envchip')} title={`${does.workspace} on This computer. Change workspace or company`} aria-haspopup="menu" aria-expanded={does.panel === 'env'} data-panel onClick={() => does.onPanel(does.panel === 'env' ? null : 'env')}>
           <G d="M3.5 5.5h17v10h-17zM7 19h10M3.5 9h17" s={14} />
           <span>{companies.length > 1 ? `${state.workspace?.name ?? ''} · ${does.workspace}` : does.workspace}</span>
@@ -305,10 +311,7 @@ export function Bar(does: BarDoes): JSX.Element {
             {pending === 1 ? '1 Approval' : `${pending} Approvals`}
           </button>
         ) : null}
-        <button type="button" id="tb-model" className={p('tb-mp')} title="What new jobs think with" onClick={() => actions.store.openSettings('runtime')}>
-          <Mark size={14} />
-          <span>{workName(null, state.models, own)}</span>
-        </button>
+        <DefaultModel bar />
         <button type="button" className={p('tbtn')} aria-label="Network" title={online ? (machine?.wifi?.on && machine.wifi.ssid ? machine.wifi.ssid : 'Connected') : 'No internet'} style={online ? undefined : { color: 'var(--amber)' }} onClick={does.network}>
           <G i={online ? 'wifi' : 'wifioff'} s={16} />
         </button>
@@ -331,6 +334,7 @@ export function Bar(does: BarDoes): JSX.Element {
       </span>
       {kind === 'custom' && !full ? <WindowButtons /> : null}
       {shown && box ? <Pop key={open} at={{ x: Math.round(box.left - 8), y: 30 }} rows={shown[1]} onClose={close} /> : null}
+      <TellLine />
     </header>
   );
 }

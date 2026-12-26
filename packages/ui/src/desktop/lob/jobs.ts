@@ -40,7 +40,7 @@ export const jobsAt = {
     say();
   },
   async read(actions: Actions): Promise<void> {
-    const got = await actions.transport.request('plan.list', {}).catch(() => null);
+    const got = await actions.transport.request('relay.list', {}).catch(() => null);
     if (!got) return;
     list = got.jobs.filter((m): m is Laid => Boolean(m.relay));
     say();

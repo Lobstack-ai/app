@@ -1,4 +1,4 @@
-import type { FileEntry, FilePlace, FilePreview, FolderListing, TrashItem } from '@harness/core';
+import type { FileEntry, FileHit, FilePlace, FilePreview, FolderListing, TrashItem } from '@harness/core';
 
 /** A small computer for the demo (`?fixtures=1`): made-up folders that behave like the real service (server rpcFiles.ts). */
 
@@ -84,6 +84,19 @@ export function demoFiles(method: string, p: Record<string, string>): unknown {
     case 'files.preview': {
       const text = disk.get(path)?.text;
       return (text ? { kind: 'text', text, truncated: false } : { kind: 'none', why: 'No preview for this kind of file yet.' }) satisfies FilePreview;
+    }
+    case 'files.search': {
+      const q = (p['query'] ?? '').trim().toLowerCase();
+      const words = q.split(/[^\p{L}\p{N}.$]+/u).filter((w) => w.length > 1);
+      const has = (s: string): boolean => s.includes(q) || (words.length > 0 && words.every((w) => s.includes(w)));
+      const hits = [...disk].flatMap(([at, t]): FileHit[] => {
+        if (!at.startsWith(`${HOME}\\`) || nameOf(at) === 'desktop.ini') return [];
+        const named = has(nameOf(at).toLowerCase());
+        const line = named ? null : (t.text?.split('\n').find((l) => has(l.toLowerCase())) ?? null);
+        if (!q || (!named && line === null)) return [];
+        return [{ name: nameOf(at), path: at, folder: parentOf(at)!, kind: t.size === null ? 'folder' : 'file', size: t.size, modifiedAt: new Date(t.at).toISOString(), line }];
+      });
+      return { hits, partial: false };
     }
     case 'files.newFolder': {
       const made = join(path, p['name']!);

@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { View } from '../state/store.js';
 import { PlaceScope, useActions, useAppState, type Place } from '../state/app.js';
-import { useCanvas } from '../lib/canvasState.js';
 import { terminalState, useTerminalState } from '../lib/terminalState.js';
 import { ComputerBar } from '../components/ComputerBar.js';
 import { LobstackMark } from '../components/LobstackMark.js';
 import { TopBarProvider } from '../components/TopBar.js';
+import { useBench } from './bench.js';
+import { useGoApp } from './goApp.js';
 import { AgentsApp } from './os/AgentsApp.js';
 import { BrowserApp } from './os/BrowserApp.js';
 import { CalendarApp } from './os/CalendarApp.js';
@@ -12,6 +14,9 @@ import { CodeApp } from './os/CodeApp.js';
 import { FilesApp } from './os/FilesApp.js';
 import { LobstackApp } from './os/LobstackApp.js';
 import { MailApp } from './os/MailApp.js';
+import { MarketsApp } from './os/MarketsApp.js';
+import { NewAgent } from './os/agents/NewAgent.js';
+import { openNewAgent, useNewAgent } from './os/agents/newAgentAt.js';
 import { SettingsApp } from './os/SettingsApp.js';
 import { StoreApp } from './os/StoreApp.js';
 import { TerminalApp } from './os/TerminalApp.js';
@@ -22,16 +27,22 @@ import { DeskIcons } from './shell/DeskIcons.js';
 import { Dock, Start } from './shell/Launch.js';
 import { Overview, tilesFor, type Tile } from './shell/Overview.js';
 import { PowerAsk } from './shell/Power.js';
-import { useIdleLock } from './idle.js';
 import { lockNow, readLock } from './machine.js';
 import { Notifications, QuickSettings, Workspaces } from './shell/Panels.js';
 import { SearchPanel } from './shell/SearchPanel.js';
+import { TellHost } from './shell/Tell.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
 import { p } from './p.js';
 import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
 import { filesAt, useFilesAt } from './filesAt.js';
 import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js';
 import { useWall } from './wall.js';
+import { Wallpaper } from './Wall.js';
+import { appPrefs, deskPrefs } from './prefs.js';
+import { Ease } from './shell/Ease.js';
+import { Saver } from './shell/Saver.js';
+import { Widgets } from './shell/Widgets.js';
+import { ClipPop } from './shell/Clips.js';
 import {
   addSpace, closeApp, frameOf, frontOf, goToSpace, minimizeApp, nudgeApp, openApp, placeApp, pressDock,
   readDesk, resizeRect, sendToSpace, snapApp, snapAt, stepSpace, toggleFill,
@@ -39,6 +50,7 @@ import {
 } from './windows.js';
 import { AskAbout } from './lob/AskAbout.js';
 import { PinPad } from './lob/PinPad.js';
+import { RecipeHost } from './lob/Recipe.js';
 import { review } from './lob/review.js';
 import { VoicePill } from './lob/Voice.js';
 import { ReviewApp } from './os/ReviewApp.js';
@@ -46,6 +58,7 @@ import './prototype.css';
 import './os.css';
 import './inside.css';
 import './os/lobstack.css';
+import './os/agents.css';
 
 /**
  * LobstackOS: the app, as a desktop.
@@ -73,7 +86,6 @@ function savedDesk(): Desk {
 export function Desktop({ page, children }: { page: ReactNode; /** What sits over every window: search, notices, dialogs. */ children: ReactNode }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const canvas = useCanvas();
   const wall = useWall();
   const [desk, setDesk] = useState<Desk>(savedDesk);
   const [places, setPlaces] = useState<Places>(FIRST_PLACES);
@@ -98,14 +110,28 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     if (area) setDesk((d) => openApp(d, app, area));
   }, [area]);
 
-  /* Going somewhere opens the window that owns it. */
+  /* New Agent is a dialog over wherever you are, not a place to go. */
+  const making = useNewAgent();
+  const been = useRef<View>({ kind: 'home' });
+  useLayoutEffect(() => {
+    const { view } = state;
+    if (view.kind !== 'first_bot') been.current = view;
+    else {
+      openNewAgent({ ...(view.job ? { job: view.job } : {}), ...(view.browse ? { template: '' } : {}) });
+      actions.store.set({ view: been.current });
+    }
+  }, [state.view, actions]);
+
+  /* Going somewhere opens the window that owns it. The first time, only what opens by itself does. */
+  const began = useRef(false);
   const storeApps = state.view.kind === 'apps' ? state.apps : null;
   const ready = area !== null;
   useEffect(() => {
     if (!ready) return;
     const s = actions.store.getSnapshot();
+    if (s.view.kind === 'first_bot') return;
     setPlaces((p) => movePlace(p, s));
-    open(ownerOf(s.view));
+    if (began.current || s.view.kind !== 'home' || appPrefs.get().start.includes('lobstack')) open(ownerOf(s.view));
     // `open` changes with the screen's size, which is not somewhere to go.
   }, [ready, state.view, storeApps]);
 
@@ -124,20 +150,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     actions.store.closeSettings();
   }, [ready, state.settings]);
 
-  /*
-   * What a conversation opens. A repository goes to Lobstack Code and an
-   * agent's page to Browser; the rest (a file it made, an automation) stays
-   * beside the conversation, so Lobstack comes forward.
-   */
-  const bench = canvas.hidden ? null : canvas.active;
-  const lastBench = useRef(bench);
-  useEffect(() => {
-    if (bench && bench !== lastBench.current) {
-      const kind = canvas.items.find((i) => i.key === bench)?.kind;
-      open(kind === 'code' ? 'code' : 'lobstack');
-    }
-    lastBench.current = bench;
-  }, [bench, canvas.items, open]);
+  useBench(ready, open);
 
   /* A folder asked for from anywhere (the desktop, an attachment saved from Mail) opens Files on it. */
   const folder = useFilesAt();
@@ -157,6 +170,11 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     };
     return review.hear(look);
   }, [ready, open]);
+  /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
+  const wanted = useGoApp();
+  useEffect(() => {
+    if (ready && wanted.seq > 0 && wanted.app) open(wanted.app);
+  }, [ready, wanted, open]);
 
   /* Every way of asking for the terminal opens its window. */
   const terminal = useTerminalState();
@@ -193,7 +211,27 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   }, [desk]);
 
   useEffect(() => void readLock(actions), [actions]);
-  useIdleLock(actions);
+  const { dockHide } = deskPrefs.use();
+  const [dockUp, setDockUp] = useState(false);
+  useEffect(() => {
+    if (!dockHide) return undefined;
+    const move = (e: PointerEvent): void => {
+      const at = screen.current!.getBoundingClientRect();
+      if (e.clientY > at.bottom - 6) setDockUp(true);
+      else if (e.clientY < at.bottom - 100 && !document.getElementById('start')) setDockUp(false);
+    };
+    globalThis.addEventListener('pointermove', move);
+    return () => globalThis.removeEventListener('pointermove', move);
+  }, [dockHide]);
+
+  /* What the person has open by itself: once, the first time the desktop is up. */
+  useEffect(() => {
+    if (!ready || began.current) return;
+    began.current = true;
+    const { start: apps } = appPrefs.get();
+    for (const app of apps) if (app !== 'lobstack') open(app);
+    if (apps.length > 1 && apps.includes('lobstack')) open('lobstack');
+  }, [ready, open]);
 
   const frontRef = useRef(front);
   frontRef.current = front;
@@ -264,13 +302,14 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
 
   return (
     <div className="lobos">
-      <div className={p('stage', overview && 'ovmode')} ref={screen} data-wall={wall}>
-        <div className="os-wall" aria-hidden="true" />
+      <div className={p('stage', overview && 'ovmode', dockHide && 'dkhide', dockUp && 'dkshow')} ref={screen} data-wall={wall}>
+        <Wallpaper />
         <DeskIcons
           height={(area?.h ?? 800) + BAR}
           onApp={open}
           onFolder={filesAt.folder}
         />
+        {area ? <Widgets screen={{ w: area.w, h: area.h + BAR }} onLobstack={() => open('lobstack')} /> : null}
         <Bar
           front={front}
           workspace={desk.spaces.find((s) => s.id === desk.active)!.name}
@@ -343,7 +382,13 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <PowerAsk />
         <VoicePill onOpen={() => open('lobstack')} />
         <PinPad />
+        <RecipeHost />
         <AskAbout onLobstack={() => open('lobstack')} onAside={(away) => (away ? setDesk((d) => minimizeApp(d, 'lobstack')) : open('lobstack'))} />
+        {making ? <NewAgent key={making.seq} from={making} /> : null}
+        <Ease />
+        <Saver actions={actions} />
+        <ClipPop />
+        <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
         <SearchPanel onApp={pickApp} />
         {about ? <About onClose={() => setAbout(false)} /> : null}
         <div className="os-layer os-old">{children}</div>
@@ -526,7 +571,7 @@ function WindowFrame({
     <section
       ref={box}
       id={WIN_ID[win.app]}
-      className={p('win', front && 'focus', win.snap === 'max' && 'max')}
+      className={p('win', front && 'focus', win.snap === 'max' && 'max', win.app === 'markets' && 'mk-w')}
       style={style}
       hidden={!shown}
       data-at={at}
@@ -609,6 +654,8 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <CodeApp front={front} />;
     case 'wallet':
       return <WalletApp front={front} />;
+    case 'markets':
+      return <MarketsApp front={front} />;
     case 'settings':
       return <SettingsApp front={front} />;
     case 'terminal':

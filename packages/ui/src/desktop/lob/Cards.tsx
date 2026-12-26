@@ -133,7 +133,7 @@ export function SetupCard({ approval: a }: { approval: Approval }): JSX.Element 
 
 /* ── Steps with who has each: work handed over, and agents taking turns ── */
 
-type StepState = 'done' | 'work' | 'wait' | 'held' | 'skip' | 'next';
+export type StepState = 'done' | 'work' | 'wait' | 'held' | 'skip' | 'next';
 export function StepMark({ s }: { s: StepState }): JSX.Element {
   return <i className={p('jb-i', s === 'next' ? '' : s)}>{s === 'done' ? <G i="check" s={12} w={2.6} /> : s === 'skip' ? <G d="M7 12h10" s={12} w={2.4} /> : null}</i>;
 }

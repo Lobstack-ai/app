@@ -3,6 +3,7 @@ import { paymentOnCard, type Approval } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { saveBytesAs } from '../../lib/attachmentUrl.js';
+import { xlsx, XLSX, type SheetPage } from '../../lib/xlsx.js';
 import { agentFor } from '../ask.js';
 import { G, p } from '../p.js';
 import { Btn, Pick } from '../parts.js';
@@ -45,13 +46,15 @@ export function paidFrom(approvals: readonly Approval[], nameOf: (id: string) =>
 
 const month = (iso: string): string => new Date(iso).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 const usd = (n: number): string => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const cell = (v: string): string => {
-  /* A name that starts like a formula stays words in a spreadsheet. */
-  const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-};
-export const paidCsv = (rows: readonly Paid[]): string =>
-  [['Date', 'Paid to', 'Amount', 'Category', 'Prepared by', 'Approved by', 'Invoice'], ...rows.map((r) => [new Date(r.at).toLocaleDateString('en-CA'), r.to, r.usd.toFixed(2), r.kind, r.by, r.yes, r.invoice ?? 'Missing'])].map((r) => r.map(cell).join(',')).join('\r\n');
+export function bookOf(rows: readonly Paid[]): SheetPage[] {
+  const day = (r: Paid): string => new Date(r.at).toLocaleDateString('en-CA');
+  const missing = rows.filter((r) => !r.invoice);
+  return [
+    { name: 'Payments', cols: ['Date', 'Paid to', 'Amount', 'Category', 'Prepared by', 'Approved by', 'Invoice'], rows: rows.map((r) => [day(r), r.to, r.usd, r.kind, r.by, r.yes, r.invoice ?? 'Missing']) },
+    { name: 'By category', cols: ['Category', 'Payments', 'Total'], rows: [...new Set(rows.map((r) => r.kind))].map((k) => { const of = rows.filter((r) => r.kind === k); return [k, String(of.length), Math.round(of.reduce((n, r) => n + r.usd, 0) * 100) / 100]; }) },
+    ...(missing.length > 0 ? [{ name: 'Missing invoices', cols: ['Date', 'Paid to', 'Amount'], rows: missing.map((r) => [day(r), r.to, r.usd]) }] : []),
+  ];
+}
 
 export function Accountant({ onClose }: { onClose: () => void }): JSX.Element {
   const state = useAppState();
@@ -85,8 +88,8 @@ export function Accountant({ onClose }: { onClose: () => void }): JSX.Element {
   const kinds = [...new Set(rows.map((r) => r.kind))].map((k) => [k, rows.filter((r) => r.kind === k)] as const).sort((a, b) => total(b[1]) - total(a[1]));
   const bots = state.bots.filter((b) => !b.archived);
   const finder = agentFor('find invoices and receipts in email, bookkeeping', bots);
-  const name = `For accountant, ${which === 'all' ? 'everything' : which}.csv`;
-  const sheet = (): File => new File([`\ufeff${paidCsv(rows)}`], name, { type: 'text/csv' });
+  const name = `For accountant, ${which === 'all' ? 'everything' : which}.xlsx`;
+  const sheet = (): File => new File([xlsx(bookOf(rows)) as BlobPart], name, { type: XLSX });
   const here = [...papers.entries()].filter(([id]) => rows.some((r) => r.id === id)).map(([, f]) => f);
 
   const save = async (): Promise<void> => {

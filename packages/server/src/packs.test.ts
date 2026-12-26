@@ -8,7 +8,9 @@ import {
   applyPack,
   fileLinkStore,
   memoryLinkStore,
+  packDiffers,
   packFromWorkspace,
+  restorePack,
   type PackDeps,
   type PackLinkStore,
 } from './packs.js';
@@ -475,6 +477,22 @@ describe('applyPack', () => {
     });
     await applyPack(maaz.deps, pack);
     expect(packFromWorkspace(maaz.deps).items.find((i) => i.kind === 'template')?.id).toBe('shr_tpl_triage');
+  });
+});
+
+describe('going back to a pack made here (backups)', () => {
+  it('undoes newer edits, looser and tighter, and brings back what was deleted', async () => {
+    const dan = machine('Dan');
+    const { coder, scribe } = dansWorkspace(dan);
+    const then = viaFile(packFromWorkspace(dan.deps));
+    const before = dan.store.bots.get(coder)!;
+    dan.store.bots.update(coder, { systemPrompt: 'Something else', approvalPolicy: before.approvalPolicy === 'auto' ? 'ask_always' : 'auto' });
+    dan.store.bots.update(scribe, { archived: true });
+    expect(packDiffers(dan.deps, then)).toBe(2);
+    await restorePack(dan.deps, then);
+    expect(dan.store.bots.get(coder)).toMatchObject({ systemPrompt: before.systemPrompt, approvalPolicy: before.approvalPolicy });
+    expect(dan.store.bots.list().map((b) => b.name).sort()).toEqual(then.items.flatMap((i) => (i.kind === 'bot' ? [i.data.name] : [])).sort());
+    expect(packDiffers(dan.deps, viaFile(packFromWorkspace(dan.deps)))).toBe(0);
   });
 });
 

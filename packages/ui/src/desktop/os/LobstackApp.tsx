@@ -5,7 +5,6 @@ import { activeBotId, botById, channelById, realChannels, totalPending } from '.
 import { displayChannelName } from '../../lib/channel.js';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { CanvasHost } from '../../components/Canvas.js';
 import { doing, jobsNow, useOverview } from '../agentsNow.js';
 import { CONTENT_ID } from '../../lib/keyboardNav.js';
 import { p } from '../p.js';
@@ -110,7 +109,6 @@ export function LobstackApp({ front }: { front: boolean }): JSX.Element {
         {inside}
       </div>
       <VoiceView />
-      <CanvasHost />
       <PlanSheet onHome={() => actions.setView({ kind: 'home' })} />
     </div>
   );

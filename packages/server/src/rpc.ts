@@ -71,6 +71,8 @@ import {
   type Message,
   type RouteDecision,
   cleanSpendingRules,
+  looserSpending,
+  cleanAccess,
   sanitizeApprovalRules,
   sanitizeToolsOff,
 } from '@harness/core';
@@ -158,6 +160,8 @@ import { browserHandlers } from './rpcBrowser.js';
 import { loginHandlers } from './rpcLogins.js';
 import { credentialHandlers } from './rpcCredentials.js';
 import { designHandlers } from './rpcDesign.js';
+import { modelsHandlers } from './rpcModels.js';
+import { KEY_PLACES } from './models/keys.js';
 import { workflowHandlers } from './rpcWorkflows.js';
 import type { LiveBrowserHub } from './liveBrowser.js';
 import type { LoginVault } from './logins.js';
@@ -167,7 +171,7 @@ import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
 import { computerHandlers } from './rpcComputer.js';
-import { moneyHandlers } from './rpcMoney.js';
+import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { mailHandlers } from './rpcMail.js';
 import { calendarHandlers } from './rpcCalendar.js';
@@ -299,6 +303,12 @@ export interface RpcDeps {
   computer?: import('./computer/index.js').ComputerDriver | null;
   /** What this computer is running and where its space went (computer/load.ts). */
   machineWatch?: import('./computer/load.js').MachineWatch;
+  /** What LobstackOS calls this computer. */
+  names?: { name: string | null; set(name: string): void };
+  /** Agents and the battery (energy.ts). */
+  energy?: import('./energy.js').Energy;
+  /** Copies of the person's files and agents (backup.ts). */
+  backups?: import('./backup.js').Backups;
   /** The person's own wallet and the freeze switch (payments/mine.ts). */
   money?: import('./payments/mine.js').MyMoney;
   /** The Privacy Report's switch (privacy.ts). */
@@ -307,6 +317,10 @@ export interface RpcDeps {
   storeRatings?: import('./storeRatings.js').StoreRatings;
   /** The lock screen. Absent on a daemon without one. */
   lock?: import('./lock.js').ScreenLock;
+  /** Every agent on this computer, paused or not. */
+  /** What money is worth today (rates.ts). */
+  rates?: import('./rates.js').Rates;
+  agentPause?: import('./pause.js').AgentPause;
   /** The person's own mail (mail/service.ts) and calendars (calendar/service.ts). Absent on a daemon without them. */
   mail?: import('./mail/service.js').MailService;
   calendar?: import('./calendar/service.js').CalendarStore;
@@ -705,6 +719,17 @@ export const handlers: HandlerMap = {
   ...memoryHandlers,
   /* Past conversations: see rpcHistory.ts. */
   ...historyHandlers,
+  /* What pays for the agents, and which model each uses: see rpcModels.ts and models/. */
+  ...modelsHandlers({
+    forget: async (deps, vendor) => void (await handlers['provider.forgetKey']({ vendor }, deps)),
+    replaced: async (deps, plan) => {
+      const settings = readProviderSettings(deps.config.providerFile);
+      const vendor = KEY_PLACES[plan as keyof typeof KEY_PLACES]?.vendor;
+      if (!vendor || deps.runtime.engine !== 'byok' || settings.byok.vendor !== vendor) return;
+      refuseWhileBusy(deps);
+      await swapEngine(deps, await resolveProvider(settings, deps.vault, deps.config.engineOverride));
+    },
+  }),
   /* Several agents in turn: see rpcRelay.ts and relay.ts. */
   ...relayHandlers,
   ...planHandlers,
@@ -767,7 +792,7 @@ export const handlers: HandlerMap = {
     return bot;
   },
 
-  'bot.update': (p, deps) => {
+  'bot.update': async (p, deps) => {
     // Now that the column is actually written, a stale id would surface as a
     // raw foreign-key error; say what happened instead.
     if (p.patch.repoId && !deps.store.repos.get(p.patch.repoId)) {
@@ -802,7 +827,11 @@ export const handlers: HandlerMap = {
       }
       patch.learningBudgetUsd = Math.round(usd * 100) / 100;
     }
+    if (patch.access !== undefined) patch.access = cleanAccess(patch.access, cleanAccess(deps.store.bots.require(p.botId).access));
+    if (patch.paused !== undefined) patch.paused = patch.paused === true;
     const bot = deps.store.bots.update(p.botId, patch);
+    /* Paused is stopped: what it was doing ends too. */
+    if (patch.paused) for (const run of deps.store.runs.active()) if (run.botId === bot.id) await deps.orchestrator.interrupt(run.id).catch(() => undefined);
     deps.bus.emit('bot.updated', { bot });
     deps.bus.emit('presence.updated', { presence: deps.store.presence() });
     return bot;
@@ -3523,7 +3552,10 @@ export const handlers: HandlerMap = {
     requireAdmin(deps, 'Only an admin can change what an agent may spend.');
     const payments = paymentsFor(deps);
     if (!payments.wallet(p.botId)) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'This agent has no wallet yet.');
-    payments.setRules(p.botId, cleanSpendingRules(p.rules));
+    const next = cleanSpendingRules(p.rules);
+    const was = payments.wallet(p.botId)!.rules;
+    if (looserSpending(was, next)) await pinFor(deps, p.pin, 'Nothing changed');
+    payments.setRules(p.botId, next);
     return payments.view(p.botId);
   },
 
@@ -3535,7 +3567,7 @@ export const handlers: HandlerMap = {
 
 /** The wallet service for the workspace this call is in. Stateless apart from the store and the vault. */
 function paymentsFor(deps: RpcDeps): PaymentService {
-  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true);
+  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true, (usd, except) => deps.money?.overDay(usd, except) ?? null);
 }
 
 /** The provider panel's data, assembled from settings + vault + live engine. */

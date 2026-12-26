@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { LedgerRun } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { DESK_APPS, deskApp, DOCK_APPS, PINNED } from '../apps.js';
+import { DESK_APPS, deskApp, PINNED } from '../apps.js';
+import { deskPrefs } from '../prefs.js';
+import { goSettings } from './goSettings.js';
 import { doing } from '../agentsNow.js';
 import { AppIcon, G, Mark, p } from '../p.js';
-import { Btn, Link, Pop } from '../parts.js';
+import { Btn, Link, Pop, stage } from '../parts.js';
 import { frontOf, winOf, type AppId, type Desk } from '../windows.js';
 import { PowerMenu } from './Power.js';
 
@@ -17,9 +20,67 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgen
   const agents = state.bots.filter((b) => !b.archived).slice(0, DOCK_AGENTS);
   const front = frontOf(desk)?.app;
   /* An app that isn't kept in the dock shows there while it is open. */
-  const shown = [...DOCK_APPS, ...DESK_APPS.map((a) => a.id).filter((id) => !DOCK_APPS.includes(id) && winOf(desk, id))];
+  const { dock, dockSize, dockHide, dockAgents } = deskPrefs.use();
+  const shown = [...dock, ...DESK_APPS.map((a) => a.id).filter((id) => !dock.includes(id) && winOf(desk, id))];
+  const [menu, setMenu] = useState<{ x: number; y: number; app: AppId | null } | null>(null);
+  const [drag, setDrag] = useState<{ id: AppId; x: number; y: number; at: number | null } | null>(null);
+  const bar = useRef<HTMLElement>(null);
+  const moved = useRef(false);
+  const keep = (next: AppId[], id: AppId, on: boolean): void => {
+    const was = deskPrefs.get().dock;
+    deskPrefs.set({ dock: next });
+    if (was.includes(id) !== on) actions.store.toast('info', on ? `${deskApp(id).name} stays in the dock` : `${deskApp(id).name} is out of the dock`, { label: 'Undo', run: () => deskPrefs.set({ dock: was }) });
+  };
+  /* Drag an app along the dock to move it, or out of it to take it off. */
+  const onDrag = (id: AppId) => (e: React.PointerEvent): void => {
+    moved.current = false;
+    if (e.button !== 0) return;
+    const from = { x: e.clientX, y: e.clientY };
+    let to: { at: number | null } | null = null;
+    const move = (ev: PointerEvent): void => {
+      if (!to && Math.abs(ev.clientX - from.x) + Math.abs(ev.clientY - from.y) < 7) return;
+      moved.current = true;
+      const r = bar.current!.getBoundingClientRect();
+      const over = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top - 12;
+      const others = [...bar.current!.querySelectorAll<HTMLElement>('[data-app]')].filter((b) => b.dataset['app'] !== id && deskPrefs.get().dock.includes(b.dataset['app'] as AppId));
+      const i = others.findIndex((b) => ev.clientX < b.getBoundingClientRect().left + b.offsetWidth / 2);
+      to = { at: over ? (i < 0 ? others.length : i) : null };
+      setDrag({ id, x: ev.clientX, y: ev.clientY, at: to.at });
+    };
+    const stop = (done: boolean) => (): void => {
+      globalThis.removeEventListener('pointermove', move);
+      globalThis.removeEventListener('pointerup', up);
+      globalThis.removeEventListener('pointercancel', lost);
+      globalThis.removeEventListener('keydown', key, true);
+      setDrag(null);
+      if (!done || !to) return;
+      const rest = deskPrefs.get().dock.filter((x) => x !== id);
+      if (to.at === null) keep(rest, id, false);
+      else keep([...rest.slice(0, to.at), id, ...rest.slice(to.at)], id, true);
+    };
+    const up = stop(true);
+    const lost = stop(false);
+    const key = (ev: KeyboardEvent): void => {
+      if (ev.key !== 'Escape') return;
+      ev.stopImmediatePropagation();
+      lost();
+    };
+    globalThis.addEventListener('pointermove', move);
+    globalThis.addEventListener('pointerup', up);
+    globalThis.addEventListener('pointercancel', lost);
+    globalThis.addEventListener('keydown', key, true);
+  };
   return (
-    <nav className={p('dock')} aria-label="Dock">
+    <nav
+      className={p('dock', dockSize === 's' && 'dk-s', dockSize === 'l' && 'dk-l')}
+      aria-label="Dock"
+      ref={bar}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const app = (e.target as Element).closest<HTMLElement>('[data-app]')?.dataset['app'] as AppId | undefined;
+        setMenu({ x: e.clientX, y: e.clientY, app: app ?? null });
+      }}
+    >
       <button type="button" id="start-btn" className={p('dockbtn startb', start && 'on')} title="Start" aria-label="Start" aria-expanded={start} data-start onClick={onStart}>
         <Mark size={21} />
       </button>
@@ -36,13 +97,13 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgen
         const app = deskApp(id);
         const win = winOf(desk, id);
         return (
-          <button key={id} type="button" className={p('dockbtn')} title={app.name} aria-label={win ? `${app.name}, open` : app.name} aria-current={front === id ? 'true' : undefined} onClick={() => onApp(id)}>
+          <button key={id} type="button" data-app={id} className={p('dockbtn', drag?.id === id && 'lifted')} title={app.name} aria-label={win ? `${app.name}, open` : app.name} aria-current={front === id ? 'true' : undefined} onPointerDown={onDrag(id)} onDragStart={(e) => e.preventDefault()} onClick={() => !moved.current && onApp(id)}>
             <AppIcon src={app.icon} size={44} radius={11} />
             <span className={p('run')} style={{ opacity: win ? 1 : 0 }} />
           </button>
         );
       })}
-      {agents.length > 0 ? (
+      {dockAgents && agents.length > 0 ? (
         <>
           <span className={p('dsep')} />
           <span id="dock-agents" className={p('row g12')}>
@@ -56,6 +117,33 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgen
             })}
           </span>
         </>
+      ) : null}
+      {drag
+        ? createPortal(
+            <div id="sd-ghost" aria-hidden="true" style={{ left: drag.x - 26, top: drag.y - 26 }}>
+              <AppIcon src={deskApp(drag.id).icon} size={52} />
+            </div>,
+            stage(),
+          )
+        : null}
+      {menu ? (
+        <Pop
+          at={{ x: menu.x, y: menu.y - 120 }}
+          onClose={() => setMenu(null)}
+          rows={
+            menu.app
+              ? [
+                  { label: winOf(desk, menu.app) ? 'Show' : 'Open', note: 'Enter', run: () => onApp(menu.app!) },
+                  null,
+                  dock.includes(menu.app) ? { label: 'Remove from Dock', run: () => keep(dock.filter((x) => x !== menu.app), menu.app!, false) } : { label: 'Keep in Dock', run: () => keep([...dock, menu.app!], menu.app!, true) },
+                ]
+              : [
+                  { label: 'Desktop and Dock Settings', run: () => goSettings(actions, 'desktop') },
+                  { label: dockHide ? 'Always Show the Dock' : 'Hide the Dock Until I Need It', run: () => deskPrefs.set({ dockHide: !dockHide }) },
+                  { label: dockAgents ? 'Hide Agents Here' : 'Show Agents Here', run: () => deskPrefs.set({ dockAgents: !dockAgents }) },
+                ]
+          }
+        />
       ) : null}
     </nav>
   );

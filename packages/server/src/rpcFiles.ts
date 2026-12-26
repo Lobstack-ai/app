@@ -26,10 +26,11 @@ import {
   type MethodResults,
 } from '@harness/core';
 import type { RpcDeps } from './rpc.js';
+import { FileFinder } from './findFiles.js';
 import { moveAnywhere, Trash, within } from './trash.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
-type Methods = 'files.places' | 'files.list' | 'files.preview' | 'files.newFolder' | 'files.rename' | 'files.move' | 'files.trash' | 'trash.list' | 'trash.restore' | 'trash.empty';
+type Methods = 'files.places' | 'files.list' | 'files.preview' | 'files.search' | 'files.newFolder' | 'files.rename' | 'files.move' | 'files.trash' | 'trash.list' | 'trash.restore' | 'trash.empty';
 
 const ELSEWHERE = "This workspace runs on someone else's computer. Its files open only there.";
 const TEXT_MAX = 256 * 1024;
@@ -129,6 +130,14 @@ function keep(path: string, dataDir: string): void {
   if (within(path, dataDir) || within(dataDir, path)) throw bad('LobstackOS keeps your agents and receipts there. It stays.');
 }
 
+/** One finder for the service, so every search shares one look through the home folder. */
+let finder: { dir: string; it: FileFinder } | null = null;
+function finderFor(deps: RpcDeps): FileFinder {
+  const dir = deps.config.dataDir;
+  if (finder?.dir !== dir) finder = { dir, it: new FileFinder(homedir(), [dir]) };
+  return finder.it;
+}
+
 export const filesHandlers: { [M in Methods]: Handler<M> } = {
   'files.places': async (_p, deps) => {
     owner(deps);
@@ -172,8 +181,14 @@ export const filesHandlers: { [M in Methods]: Handler<M> } = {
       return plainly(err);
     }
   },
+  'files.search': async (p, deps) => {
+    owner(deps);
+    const limit = Number.isInteger(p.limit) ? Math.max(1, Math.min(200, p.limit!)) : 40;
+    return finderFor(deps).find(typeof p.query === 'string' ? p.query.slice(0, 200) : '', limit);
+  },
   'files.newFolder': async (p, deps) => {
     owner(deps);
+    finder?.it.changed();
     const made = join(whole(p.path), plainName(p.name));
     await free(made);
     await mkdir(made).catch(plainly);
@@ -181,6 +196,7 @@ export const filesHandlers: { [M in Methods]: Handler<M> } = {
   },
   'files.rename': async (p, deps) => {
     owner(deps);
+    finder?.it.changed();
     const from = whole(p.path);
     const to = join(dirname(from), plainName(p.name));
     if (to === from) return { path: from };
@@ -191,6 +207,7 @@ export const filesHandlers: { [M in Methods]: Handler<M> } = {
   },
   'files.move': async (p, deps) => {
     owner(deps);
+    finder?.it.changed();
     try {
       const from = whole(p.path);
       const into = whole(p.to);
@@ -208,6 +225,7 @@ export const filesHandlers: { [M in Methods]: Handler<M> } = {
   },
   'files.trash': async (p, deps) => {
     owner(deps);
+    finder?.it.changed();
     const path = whole(p.path);
     keep(path, deps.config.dataDir);
     return { id: await trashOf(deps).put(path).catch(plainly) };
@@ -218,6 +236,7 @@ export const filesHandlers: { [M in Methods]: Handler<M> } = {
   },
   'trash.restore': async (p, deps) => {
     owner(deps);
+    finder?.it.changed();
     const restored: MethodResults['trash.restore']['restored'] = [];
     const failed: MethodResults['trash.restore']['failed'] = [];
     for (const id of p.ids) {

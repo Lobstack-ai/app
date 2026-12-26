@@ -1,4 +1,4 @@
-import { MONAD_TESTNET, type ComputerState, type LockState, type MachineLoad, type MachineProgram, type MoneyMove, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
+import { MONAD_TESTNET, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MachineLoad, type MachineProgram, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
 
 /**
  * A pretend computer for sample mode: networks that aren't there, a volume
@@ -51,10 +51,23 @@ function load(): MachineLoad {
   };
 }
 let pin: string | null = null;
+let allPaused = false;
 let locked = false;
 let wrong = 0;
 
-const mine: { address: `0x${string}` | null; frozen: boolean; moves: MoneyMove[]; usd: number } = { address: '0x1D96F2f6BeF1202E4Ce1Ff6Dad0c2CB002861d3e', frozen: false, moves: [], usd: 250 };
+/* The design's own sample services. */
+const SERVICES: PaidService[] = [
+  { url: 'https://lookup.harbor-labs.example/v1', host: 'lookup.harbor-labs.example', description: 'Who a company is, how big, and where', prices: ['0.02 USDC on Monad testnet'], usd: 0.02, payable: true },
+  { url: 'https://weather.harbor-labs.example/v1', host: 'weather.harbor-labs.example', description: 'Any place, any day, since 1950', prices: ['0.001 USDC on Monad testnet'], usd: 0.001, payable: true },
+  { url: 'https://pdf.studio-ten.example/v1', host: 'pdf.studio-ten.example', description: 'Turns any web page into a clean PDF', prices: ['0.01 USDC on Monad testnet'], usd: 0.01, payable: true },
+  { url: 'https://address.studio-ten.example/v1', host: 'address.studio-ten.example', description: 'Fixes and confirms postal addresses', prices: ['0.005 USDC on Base'], usd: 0.005, payable: false },
+];
+let payees: ApprovedPayee[] = [
+  { id: 'fly.io', name: 'Fly.io', mostUsd: 240, approvedAt: '2026-12-02T14:00:00Z', lastPaidAt: '2026-12-26T14:40:00Z' },
+  { id: 'lookup.harbor-labs.example', name: 'Company Lookup', mostUsd: 0.02, approvedAt: '2026-12-10T14:00:00Z', lastPaidAt: '2026-12-26T15:04:00Z' },
+];
+
+const mine: { address: `0x${string}` | null; frozen: boolean; limitUsd: number; moves: MoneyMove[]; usd: number } = { address: '0x1D96F2f6BeF1202E4Ce1Ff6Dad0c2CB002861d3e', frozen: false, limitUsd: 500, moves: [], usd: 250 };
 let plan: MoneyMove | null = null;
 let staysHere = false;
 const rated = new Map<string, number>();
@@ -63,7 +76,7 @@ export interface ComputerWorld {
   emit: (event: 'lock.changed', data: { locked: boolean }) => void;
   approvals: number;
   working: number;
-  agents: ReadonlyArray<{ id: string; address: `0x${string}` | null }>;
+  agents: ReadonlyArray<{ id: string; name: string; address: `0x${string}` | null }>;
 }
 
 const lockState = (w: ComputerWorld): LockState => ({ hasPin: pin !== null, locked, waitMs: 0, deviceCheck: 'Windows Hello', approvals: w.approvals, working: w.working });
@@ -74,6 +87,17 @@ const money = (): MyMoneyView => ({
   frozen: mine.frozen,
   moves: [...mine.moves],
 });
+
+/* The month the design draws, ending today. */
+const PAID = [120, 0, 45, 240, 0, 0, 0, 480, 85, 31, 0, 412, 0, 0, 240, 60, 0, 0, 45, 0, 0, 240, 0, 60, 0, 31, 0, 0, 45, 0];
+const spending = (w: ComputerWorld): MoneySpending => {
+  const now = new Date().toISOString();
+  const today = w.agents.slice(0, 1).map((a) => ({ id: 'pay_sample', botId: a.id, botName: a.name, to: 'api.harborlabs.example', usd: 240, at: now, unattended: false, approved: true }));
+  const todayUsd = today.reduce((n, x) => n + x.usd, 0);
+  const n = new Date().getUTCDate();
+  const days = Array.from({ length: n }, (_, i) => ({ day: `${now.slice(0, 8)}${String(i + 1).padStart(2, '0')}`, usd: i === n - 1 ? todayUsd : PAID[i % PAID.length]! }));
+  return { frozen: mine.frozen, limitUsd: mine.limitUsd, todayUsd, monthUsd: days.reduce((a, d) => a + d.usd, 0), days, today };
+};
 
 export const isLocked = (): boolean => locked;
 
@@ -124,6 +148,15 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
     case 'machine.power':
     case 'machine.openSettings':
       return refuse('This is a sample, so your real computer stays as it is.');
+    case 'agents.paused':
+      return { on: allPaused };
+    case 'agents.pause':
+      allPaused = p['on'] === true;
+      w.emit('agents.paused', { on: allPaused });
+      return { on: allPaused };
+    case 'money.rates':
+      /* The bank's list for that day. Sample mode reads nothing from the web. */
+      return { list: { date: '2026-12-24', source: 'European Central Bank', rates: { EUR: 1, USD: 1.0695, JPY: 173.21, GBP: 0.83718, CHF: 0.9249, CAD: 1.5362, AUD: 1.6412, INR: 99.3505, CNY: 7.1433, MXN: 21.322, DKK: 7.4748, SEK: 11.238, NOK: 10.664, BRL: 6.0418, KRW: 1427.52 } } };
     case 'lock.state':
       return lockState(w);
     case 'lock.lock':
@@ -151,6 +184,26 @@ export function demoComputer(method: string, p: Record<string, unknown>, w: Comp
     case 'money.freeze':
       mine.frozen = p['on'] === true;
       return { frozen: mine.frozen };
+    case 'money.approved':
+      return { payees };
+    case 'money.approve':
+      payees = [{ id: String(p['payee']), name: String(p['name'] ?? p['payee']), mostUsd: Number(p['mostUsd']), approvedAt: new Date().toISOString(), lastPaidAt: null }, ...payees.filter((x) => x.id !== p['payee'])];
+      return { payees };
+    case 'money.unapprove':
+      payees = payees.filter((x) => x.id !== p['id']);
+      return { payees };
+    case 'astac.check':
+      return { ok: true, problem: null, can: [], asks: [] };
+    case 'store.services': {
+      const q = String(p['query'] ?? '').toLowerCase();
+      return { services: SERVICES.filter((s) => !q || q === 'data' || `${s.host} ${s.description}`.toLowerCase().includes(q)) };
+    }
+    case 'money.spending':
+      return spending(w);
+    case 'money.limit':
+      if (Number(p['dayUsd']) > mine.limitUsd && pin !== null && p['pin'] !== pin) return refuse('That PIN isn’t right. The limit is the same as before');
+      mine.limitUsd = Number(p['dayUsd']);
+      return spending(w);
     case 'money.plan': {
       const from = p['from'] as MoneyMove['from'];
       const to = p['to'] as MoneyMove['to'];

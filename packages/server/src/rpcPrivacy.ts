@@ -12,13 +12,15 @@ import {
   type Skill,
   type SkillUpdate,
 } from '@harness/core';
+import { astac } from '@harness/runtime';
+import { searchBazaar } from './payments/discover.js';
 import { privacyReport } from './privacy.js';
 import type { RpcDeps } from './rpc.js';
 import { updateSkill } from './skillService.js';
 import { RatingRefused, type StoreRatings } from './storeRatings.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
-type Methods = 'privacy.report' | 'privacy.set' | 'store.ratings' | 'store.myRating' | 'store.rate' | 'skill.updates' | 'skill.updateFromLibrary';
+type Methods = 'privacy.report' | 'privacy.set' | 'store.ratings' | 'store.myRating' | 'store.rate' | 'store.services' | 'astac.check' | 'skill.updates' | 'skill.updateFromLibrary';
 
 function owner(deps: RpcDeps, message: string): void {
   if (deps.caller !== undefined && deps.caller.kind !== 'owner') throw new ProtocolError(ErrorCodes.FORBIDDEN, message);
@@ -77,6 +79,26 @@ export const reportHandlers: { [M in Methods]: Handler<M> } = {
     if (!deps.privacy) throw new ProtocolError(ErrorCodes.CONFLICT, 'This can’t be changed here.');
     deps.privacy.modelsStayHere = p.modelsStayHere === true;
     return report(deps);
+  },
+  'astac.check': async (p) => {
+    const program = String(p.program);
+    if (program.length > 200_000) throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'That program is too long to check here.');
+    const r = astac.install({ source: program, files: [], by: 'You', why: '', day: new Date().toISOString().slice(0, 10) });
+    return r.ok ? { ok: true, problem: null, can: r.agent.can, asks: r.agent.asksFirst } : { ok: false, problem: astac.problemText(r.problems.slice(0, 1)), can: [], asks: [] };
+  },
+  'store.services': async (p, deps) => {
+    owner(deps, 'Only the person who owns this computer can look for things to pay for.');
+    try {
+      const found = await searchBazaar(String(p.query ?? '').trim() || 'data', { limit: 40 });
+      return {
+        services: found.map((f) => {
+          const usd = f.prices.map((x) => Number.parseFloat(x)).filter((n) => Number.isFinite(n) && n > 0);
+          return { url: f.url, host: new URL(f.url).hostname, description: f.description, prices: f.prices, usd: usd.length > 0 ? Math.min(...usd) : null, payable: f.monad };
+        }),
+      };
+    } catch (err) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, `The list of services can’t be read right now: ${err instanceof Error ? err.message : String(err)}`);
+    }
   },
   'store.ratings': async (_p, deps) => {
     const t = await deps.storeRatings?.totals();

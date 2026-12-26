@@ -143,7 +143,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
     const agent = agentFor(job, bots);
     if (!agent) return;
     setSending(true);
-    const got = await actions.ask('plan.start', { text: job, steps: [{ botId: agent.id, part: job, ask: stepSends(job) }] });
+    const got = await actions.ask('relay.start', { text: job, steps: [{ botId: agent.id, part: job, ask: stepSends(job) }] });
     setSending(false);
     if (!got) return;
     setText('');

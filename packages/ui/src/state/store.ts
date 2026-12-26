@@ -165,7 +165,7 @@ export interface Toast {
    * A happy Lob (avatars.tsx) beside the words: this toast says a person just
    * said yes.
    */
-  mark?: 'approved';
+  mark?: 'approved' | /** An agent's question, which the desktop shows in its own place. */ 'asks';
 }
 
 export interface AppState {
@@ -188,6 +188,8 @@ export interface AppState {
   bootError: string | null;
   /** The lock screen is up: the service answers this window only what is on it. */
   locked: boolean;
+  /** Every agent on this computer is paused: none begins a step until it is off. */
+  agentsPaused: boolean;
 
   product: Bootstrap['product'] | null;
   workspace: Workspace | null;
@@ -408,6 +410,7 @@ const EMPTY: AppState = {
   ready: false,
   bootError: null,
   locked: false,
+  agentsPaused: false,
   product: null,
   workspace: null,
   workspaces: [],
@@ -1065,6 +1068,9 @@ export class Store {
    */
   handle<E extends EventName>(event: E, data: EventPayloads[E]): void {
     switch (event) {
+      case 'agents.paused':
+        this.set({ agentsPaused: (data as EventPayloads['agents.paused']).on });
+        break;
       case 'lock.changed':
         // Opening is `boot`'s to say, once this window has caught up.
         if ((data as EventPayloads['lock.changed']).locked) this.set({ locked: true });
@@ -1360,7 +1366,7 @@ export class Store {
     this.set(patch);
     if (requested && this.#state.thread?.id !== approval.threadId) {
       const bot = this.#state.bots.find((b) => b.id === approval.botId);
-      this.toast('warn', `${bot?.name ?? 'An agent'} needs a decision: ${approval.intention}`);
+      this.toast('warn', `${bot?.name ?? 'An agent'} needs a decision: ${approval.intention}`, undefined, 'asks');
     }
   }
 }
