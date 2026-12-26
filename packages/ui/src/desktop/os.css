@@ -755,3 +755,31 @@ button.p-prv-row {
 #oobe .p-ob-main:focus {
   outline: none;
 }
+
+/* A box over a short window scrolls inside itself, with its buttons always in reach. */
+.lobos .p-st-sheet.p-wl-sh {
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.lobos .p-st-sheet.p-wl-sh > * {
+  flex-shrink: 0;
+}
+.lobos .p-st-sheet.p-wl-sh > .p-wl-ft {
+  position: sticky;
+  bottom: -24px;
+  margin-bottom: -24px;
+  padding: 12px 0 24px;
+  background: var(--panel);
+}
+
+/* The window's own buttons stay put while a long sidebar scrolls. */
+.lobos .p-win .p-side > .p-wcrow:first-child {
+  position: sticky;
+  top: 0;
+  margin-top: -10px;
+  padding-top: 10px;
+  z-index: 6;
+  background: var(--side);
+  box-shadow: 0 -10px 0 var(--side);
+}
