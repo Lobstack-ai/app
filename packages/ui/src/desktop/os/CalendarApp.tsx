@@ -1,4 +1,3 @@
-import { useAsked } from '../windowAsk.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Approval, Bot, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, Routine } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -13,7 +12,8 @@ import { Face } from '../faces.js';
 import { G, p } from '../p.js';
 import { ApprovalCard } from '../lob/Approval.js';
 import { Btn, Pick, Pop, Side, Sure, WindowKeys } from '../parts.js';
-import { safe, usePrints } from '../printOf.js';
+import { usePrintable } from '../printing.js';
+import { esc } from '../../lib/preview/escape.js';
 import { useMinute, useOnline } from '../shell/Bar.js';
 import { useAsked } from '../windowAsk.js';
 import { CalendarSheet, EventSheet, VIDEO, dayOptions, endOptions, startOptions, type AddKind, type Draft } from './CalendarSheets.js';
@@ -489,7 +489,6 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     setQuick(null);
     setSure(null);
   };
-  useAsked('calendar', { new: () => openEditor(null) });
   const calendarCall = (run: Promise<CalendarList>): void => {
     run.then(
       (l) => {
@@ -1096,17 +1095,17 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
       today();
     },
   });
-  usePrints('calendar', () => ({
-    name: `Calendar, ${title} ${year}`,
-    pages: [
-      `<h1>${safe(`${title} ${year}`)}</h1>${span
-        .map((d) => {
-          const on = items.filter((i) => i.event && (i.allDay ? i.from <= d && i.to > d : sameDay(i.from, d)));
-          return on.length ? `<h2>${safe(say(d, { weekday: 'long', month: 'long', day: 'numeric' }))}</h2><ul>${on.map((i) => `<li><b>${safe(i.allDay ? 'All day' : spanOf(hourOf(i.from), (i.to.getTime() - i.from.getTime()) / 3_600_000))}</b> ${safe(i.title)}${i.event!.place ? `, ${safe(i.event!.place)}` : ''}</li>`).join('')}</ul>` : '';
-        })
+  usePrintable('calendar', () => {
+    const name = look === 'Week' ? `Week of ${say(span[0]!, { month: 'long', day: 'numeric' })}` : `${title} ${year}`;
+    const days = span.map((d) => [d, items.filter((i) => i.event && (i.allDay ? i.from <= d && i.to > d : sameDay(i.from, d)))] as const).filter(([, on]) => on.length > 0);
+    return {
+      name,
+      body: `<h1>${esc(name)}</h1>${days
+        .map(([d, on]) => `<h2>${esc(say(d, { weekday: 'long', month: 'short', day: 'numeric' }))}</h2>${on.map((i) => `<p class="ev"><span>${esc(i.allDay ? 'All day' : clockOf(hourOf(i.from)))}</span>${esc(i.title)}</p>`).join('')}`)
         .join('')}`,
-    ],
-  }));
+    };
+  });
+
 
   return (
     <>

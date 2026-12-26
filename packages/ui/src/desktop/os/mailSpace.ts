@@ -4,9 +4,6 @@ import type { MailRow } from '@harness/core';
 /**
  * Which workspace an email belongs to: the one the person put it in, else one
  * it names. The first workspace, the everyday one, shows everything.
- *
- * The desktop's workspaces come from their own store; until there is more
- * than one, nothing here shows.
  */
 export interface MailSpace {
   id: string;
@@ -46,6 +43,6 @@ export function inSpace(row: MailRow, space: MailSpace, puts: Record<string, str
   if (space.id === EVERYDAY.id) return true;
   const own = puts[row.thread];
   if (own) return own === space.id;
-  const said = `${row.from.name} ${row.subject} ${row.preview}`.toLowerCase();
+  const said = `${row.from.name} ${row.from.address} ${row.subject} ${row.preview}`.toLowerCase();
   return space.name.toLowerCase().split(/\s+/).some((w) => w.length > 3 && !COMMON.has(w) && said.includes(w));
 }
