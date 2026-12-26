@@ -80,7 +80,7 @@ export interface ModelsView {
 }
 
 /** Where connecting a plan has got to. The sheet's middle steps follow it. */
-export interface PlanStep {
+export interface PlanProgress {
   plan: PlanId;
   state: 'installing' | 'waiting' | 'checking' | 'ready' | 'error' | 'cancelled';
   /** The company's page the person logs in on, when Lobstack is given one, and a code to type there. */

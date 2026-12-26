@@ -86,7 +86,7 @@ import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FilePlace, FilePreview, FolderListing } from './files.js';
 import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
 import type { TrashItem } from './trash.js';
-import type { ModelChoice, ModelsView, PayWay, PlanId, PlanStep } from './plans.js';
+import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
 import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
 import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
@@ -2312,7 +2312,7 @@ export interface MethodResults {
   'models.refresh': ModelsView;
   'models.runOn': ModelsView;
   'models.search': { models: ModelChoice[]; found: number };
-  'plan.start': PlanStep;
+  'plan.start': PlanProgress;
   'plan.cancel': { ok: true };
   'plan.finish': ModelsView;
   'plan.key': ModelsView;
@@ -2987,7 +2987,7 @@ export interface EventPayloads {
   'provider.changed': { engine: string; auth: AuthStatus };
   /** Plans, models or who uses what changed: read `models.view` again. */
   'models.changed': Record<string, never>;
-  'plan.step': PlanStep;
+  'plan.step': PlanProgress;
 
   /** Local models changed: a download moved on, the server started, loaded, crashed or stopped. */
   'local.changed': LocalModelsView;
