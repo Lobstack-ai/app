@@ -1,4 +1,4 @@
-import { MONAD_TESTNET, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
+import { type EventPayloads, MONAD_TESTNET, type ApprovedPayee, type PaidService, type ComputerState, type LockState, type MoneyMove, type MoneySpending, type MyMoneyView, type PrivacyReport, type StarCounts, type WifiNetwork } from '@harness/core';
 
 /**
  * A pretend computer for sample mode: networks that aren't there, a volume
@@ -46,7 +46,7 @@ let staysHere = false;
 const rated = new Map<string, number>();
 
 export interface ComputerWorld {
-  emit: (event: 'lock.changed', data: { locked: boolean }) => void;
+  emit: <E extends 'lock.changed' | 'agents.paused'>(event: E, data: EventPayloads[E]) => void;
   approvals: number;
   working: number;
   agents: ReadonlyArray<{ id: string; name: string; address: `0x${string}` | null }>;

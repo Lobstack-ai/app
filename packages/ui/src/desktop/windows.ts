@@ -176,6 +176,16 @@ export function openApp(desk: Desk, app: AppId, area: Area): Desk {
 export const closeApp = (desk: Desk, app: AppId): Desk => ({ ...desk, wins: desk.wins.filter((w) => w.app !== app) });
 export const minimizeApp = (desk: Desk, app: AppId): Desk => patch(desk, app, { min: true });
 
+/**
+ * Show Desktop: every window here is tucked away, and pressing it again brings
+ * back the ones it tucked. `tucked` is what it did last time.
+ */
+export function showDesktop(desk: Desk, tucked: readonly AppId[]): [desk: Desk, tucked: AppId[]] {
+  const up = desk.wins.filter((w) => w.space === desk.active && !w.min).map((w) => w.app);
+  const min = (apps: readonly AppId[], on: boolean): Desk => ({ ...desk, wins: desk.wins.map((w) => (w.space === desk.active && apps.includes(w.app) ? { ...w, min: on } : w)) });
+  return up.length > 0 ? [min(up, true), up] : [min(tucked, false), []];
+}
+
 /** The dock's button: open it, bring it forward, or tuck it away if it is already in front. */
 export function pressDock(desk: Desk, app: AppId, area: Area): Desk {
   const win = winOf(desk, app);

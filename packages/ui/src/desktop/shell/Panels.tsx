@@ -9,7 +9,8 @@ import { workName } from '../../lib/runtimes.js';
 import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
 import { useNext } from '../agenda.js';
 import { deskApp } from '../apps.js';
-import { stopEveryone, useOverview } from '../agentsNow.js';
+import { useOverview } from '../agentsNow.js';
+import { pauseEveryone } from '../pause.js';
 import type { Glyph } from '../glyphs.js';
 import { changeMachine, openSystemSettings, readMachine, useMachine } from '../machine.js';
 import { DefaultModel } from '../ModelPicker.js';
@@ -202,7 +203,7 @@ export function QuickSettings({ onClose }: { onClose: () => void }): JSX.Element
     setDark(to === 'dark');
   };
   return (
-    <Panel id="cc" label="Quick settings" onClose={onClose}>
+    <Panel id="cc" label="Control Center" onClose={onClose}>
       <div className={p('cc-grid')}>
         <div className={p('cc-two')}>
           {machine?.wifi ? (
@@ -254,18 +255,16 @@ export function QuickSettings({ onClose }: { onClose: () => void }): JSX.Element
           </div>
         </div>
         <div className={p('cc-tile row2')}>
-          <Two grow note={prefs.on ? 'Off' : 'On. Approvals still wait for you here'}>
-            Do Not Disturb
+          <Two grow note={prefs.on ? 'Off' : 'Asks still wait in Lobstack'}>
+            Do not disturb
           </Two>
-          <Toggle label="Do Not Disturb" on={!prefs.on} onChange={(quiet) => writePrefs({ on: !quiet })} />
+          <Toggle label="Do not disturb" on={!prefs.on} onChange={(quiet) => writePrefs({ on: !quiet })} />
         </div>
         <div className={p('cc-tile row2')}>
-          <Two grow note={working === 0 ? 'No agent is working' : working === 1 ? '1 job is running' : `${working} jobs are running`}>
-            Agents
+          <Two grow note={state.agentsPaused ? 'Nothing runs until you turn this off' : working === 0 ? 'No agent is working right now' : 'Agents are working'}>
+            Pause all agents
           </Two>
-          <button type="button" className={p('btn')} disabled={working === 0} onClick={() => void stopEveryone(actions)}>
-            Stop All
-          </button>
+          <Toggle label="Pause all agents" on={state.agentsPaused} onChange={(on) => void pauseEveryone(actions, on)} />
         </div>
         <div className={p('cc-tile row2')}>
           <span className={p('grow')}>Model for new jobs</span>
