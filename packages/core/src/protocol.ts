@@ -59,6 +59,7 @@ import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutco
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
 import type { FolderGrant } from './localFiles.js';
+import type { SpaceChange, SpacesState } from './space.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
@@ -718,7 +719,8 @@ export interface MethodParams {
 
   'thread.list': { channelId: Id };
   'thread.get': { threadId: Id };
-  'thread.create': { channelId: Id; botId: Id; title?: string };
+  /** `spaceId`: the workspace it is started in, which it stays with (space.ts). */
+  'thread.create': { channelId: Id; botId: Id; title?: string; spaceId?: Id };
   'thread.archive': { threadId: Id };
   'thread.dismissSkillHint': { threadId: Id };
 
@@ -938,6 +940,13 @@ export interface MethodParams {
   'autonomy.list': { botId: Id };
   /** Take a permission back. The bot asks again from the next call. */
   'autonomy.revoke': { grantId: Id };
+  /** The desktop's workspaces (space.ts). Changing one is the owner's alone; anybody else sees only the first. */
+  'space.list': Record<string, never>;
+  /** Make one, or change one. `makeFolder`: a new folder in Documents with its name. */
+  'space.save': SpaceChange & { id?: Id; makeFolder?: boolean };
+  /** Its files, agents and receipts stay, and it can be opened again. */
+  'space.close': { id: Id };
+  'space.reopen': { id: Id };
   /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
   'folders.list': { botId?: Id };
   /** Take one back: the agent asks again from its next read there. */
@@ -2059,6 +2068,10 @@ export interface MethodResults {
   'improvements.keep': Improvement;
   'autonomy.list': { live: AutonomyGrant[]; history: AutonomyGrant[] };
   'autonomy.revoke': AutonomyGrant;
+  'space.list': SpacesState;
+  'space.save': SpacesState & { id: Id };
+  'space.close': SpacesState;
+  'space.reopen': SpacesState;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
   'permissions.standing': StandingGrant[];
@@ -3010,6 +3023,8 @@ export interface EventPayloads {
   'improvements.updated': { botId: Id | null };
   /** A bot's earned permissions changed: kept, used, revoked or expired. */
   'autonomy.updated': { botId: Id };
+  /** A workspace was made, changed, closed or opened again, or a conversation started in one (space.ts). */
+  'spaces.updated': Record<string, never>;
   /** A folder was allowed for an agent, or taken back (localFiles.ts). */
   'folders.updated': { botId: Id };
   /** A frame of a bot's browser, while someone watches (E8.1). JPEG, base64. */

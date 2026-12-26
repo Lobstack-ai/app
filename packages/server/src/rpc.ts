@@ -147,6 +147,7 @@ import { improvementHandlers } from './rpcImprovements.js';
 import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
+import { spaceHandlers } from './rpcSpaces.js';
 import { permissionHandlers } from './rpcPermissions.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import { outsideAccessHandlers } from './rpcOutsideAccess.js';
@@ -732,6 +733,7 @@ export const handlers: HandlerMap = {
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
+  ...spaceHandlers,
   ...permissionHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,
@@ -1068,11 +1070,17 @@ export const handlers: HandlerMap = {
         'That agent is not a member of this channel.',
       );
     }
+    /* The workspace it is started in, checked before there is a conversation. Only the owner has any. */
+    const space = p.spaceId !== undefined && (deps.caller === undefined || deps.caller.kind === 'owner') ? deps.store.spaces.get(String(p.spaceId)) : undefined;
+    if (space && (space.closedAt || (space.botIds && !space.botIds.includes(p.botId)))) {
+      throw new ProtocolError(ErrorCodes.CONFLICT, space.closedAt ? `The ${space.name} workspace is closed.` : `That agent isn’t in the ${space.name} workspace.`);
+    }
     const thread = deps.store.threads.create({
       channelId: p.channelId,
       botId: p.botId,
       ...(p.title ? { title: p.title } : {}),
     });
+    if (space && deps.store.spaces.put(thread.id, space.id)) deps.bus.emit('spaces.updated', {});
     deps.bus.emit('thread.updated', { thread });
     return thread;
   },

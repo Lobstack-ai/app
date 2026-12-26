@@ -94,6 +94,12 @@ import {
   countsAsFirstAnswer,
   astacProgram,
   botRuntime,
+  isOutsideAgentModel,
+  MAIN_SPACE,
+  outsideSpace,
+  overSpaceBudget,
+  paymentOnCard,
+  spaceRefusal,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
 import type { MemoryRepo, Store } from '@harness/store';
@@ -123,8 +129,10 @@ import { buildShellTool } from './shellTool.js';
 import { buildFileTools } from './fileTools.js';
 import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
+import { spaceFor } from './spaces.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { isAbsolute } from 'node:path';
 import { toolsBack, toolsBackNote } from './toolsBack.js';
 import { buildPaymentTools } from './payments/tools.js';
 import type { PaymentService } from './payments/service.js';
@@ -830,6 +838,11 @@ export class Orchestrator {
           `Raise or clear the cap in the agent's settings to continue.`,
       );
     }
+
+    /* The workspace it belongs to can only narrow: who works in it, its budget, its folder (core space.ts). */
+    const space = spaceFor(this.store, thread.id, bot.id);
+    const refused = spaceRefusal(space, bot, isOutsideAgentModel(botRuntime(bot)));
+    if (refused) throw new ProtocolError(space.budgetUsd > 0 && space.spentUsd >= space.budgetUsd ? ErrorCodes.BUDGET_EXCEEDED : ErrorCodes.CONFLICT, refused);
   }
 
   async startRun(input: StartRunInput): Promise<{ runId: Id; messageId: Id }> {
@@ -838,6 +851,8 @@ export class Orchestrator {
     const thread = this.store.threads.require(input.threadId);
     const bot = this.store.bots.require(input.botId);
     this.checkCanStart(thread, bot);
+    /* A job stays with the workspace it was started in, even if who works where changes later. */
+    if (this.store.spaces.put(thread.id, spaceFor(this.store, thread.id, bot.id).id)) this.bus.emit('spaces.updated', {});
 
     // A replay changes what the bot is told; outside a Dry Run that would be a
     // real run on words nobody saved.
@@ -2206,6 +2221,9 @@ export class Orchestrator {
       .sort()
       .map((id) => `${id}:${this.store.connectors.get(id)?.status ?? 'gone'}`)
       .join(',');
+    /* Where the session may look, and what it was told the workspace is. */
+    const space = spaceFor(this.store, active.threadId, bot.id);
+    const place = space.id === MAIN_SPACE ? 'main' : JSON.stringify([space.id, space.name, space.folder, space.keep]);
     const grant = this.desktop?.grantFor(active.runId);
     /* A refresh of an existing copy passes through "cloning"; that is not a change of access. */
     const repoState = !repo ? 'none' : repo.state === 'ready' || (repo.state === 'cloning' && this.opts.repos?.isCloned(repo.id)) ? 'ready' : repo.state;
@@ -2222,7 +2240,7 @@ export class Orchestrator {
     const skills = [...(current.skillIds ?? [])].sort().join(',');
     /* Moving the agent to or from an outside agent (its runtime, `acp:...`) is a different engine, so a different session. */
     const engineKey = active.engine ?? engineRouteKey(engineModel(current));
-    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`, `skills:${skills}`].join(';');
+    return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `keys:${keys}`, `skills:${skills}`, `space:${place}`].join(';');
   }
 
   private restrictionFor(active: ActiveRun, toolAllowlist: readonly string[], missing: string[]): Restriction {
@@ -2285,7 +2303,7 @@ export class Orchestrator {
     // A hosted connector's sign-in is renewed here if it is close to expiry;
     // one that cannot be renewed is skipped below with the reason, not fatal.
     await this.connectors.refreshSignIns(bot.connectorIds);
-    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds, {
+    const { specs: connectorSpecs, skipped } = await this.connectors.specsFor(bot.connectorIds.filter((id) => this.filesInReach(id, thread.id, bot.id)), {
       ...(toolAllowlist?.length ? { toolAllowlist } : {}),
       // Tools the person turned off for this agent are not in its toolset (migration 48).
       ...(bot.toolsOff?.length ? { toolsOff: bot.toolsOff } : {}),
@@ -2396,9 +2414,12 @@ export class Orchestrator {
        a bot that can run a command can always change a file with a diff. */
     let repoTools: LocalToolSpec[] = [];
     let worktree: { path: string; branch: string } | null = null;
+    /* A workspace that keeps its agents in one folder: a repository somewhere else isn't theirs here (core space.ts). */
+    const space = spaceFor(this.store, thread.id, bot.id);
+    const inReach = (path: string): boolean => outsideSpace(space, path, null) === null;
     if (bot.repoId && this.opts.repos) {
       const repo = this.store.repos.get(bot.repoId);
-      if (repo && repo.state === 'ready') {
+      if (repo && repo.state === 'ready' && (repo.kind !== 'local' || inReach(repo.remoteUrl))) {
         try {
           const wt = await this.opts.repos.ensureWorktree(repo.id, thread.id);
           workspaceDir = wt.path;
@@ -2633,7 +2654,7 @@ export class Orchestrator {
     localTools.push(...repoTools);
     /* Files anywhere on the computer, with the person's yes outside these folders (localFiles.ts). */
     const boundRepo = bot.repoId ? this.store.repos.get(bot.repoId) : undefined;
-    const own = [workspaceDir, ...(boundRepo?.kind === 'local' ? [boundRepo.remoteUrl] : [])].map((d) => {
+    const own = [workspaceDir, ...(boundRepo?.kind === 'local' && inReach(boundRepo.remoteUrl) ? [boundRepo.remoteUrl] : [])].map((d) => {
       try {
         return realpathSync.native(d);
       } catch {
@@ -2777,6 +2798,7 @@ export class Orchestrator {
     const systemPrompt = composeSystemPrompt({
       bot,
       workspace,
+      ...(space.id === MAIN_SPACE ? {} : { space }),
       teammates,
       inChannel: channel?.kind === 'channel',
       skills,
@@ -3555,6 +3577,8 @@ export class Orchestrator {
 
   private basePolicyFor(botId: Id, active: ActiveRun, ask: PermissionAsk, remembered: ReadonlySet<string>): PolicyOutcome {
     const bot = this.store.bots.require(botId);
+    const kept = this.keptOut(botId, active, ask);
+    if (kept) return { action: 'auto_deny', reason: kept };
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
     /*
@@ -3572,7 +3596,14 @@ export class Orchestrator {
       const rule = matchApprovalRule(bot.approvalRules, ask);
       const strict = rule ? strictRuleOutcome(rule, active.unattended, serverLabel) : null;
       if (strict) return strict;
-      return this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
+      const outcome: PolicyOutcome = this.payments ? this.payments.policy(bot.id, ask, active.unattended) : { action: 'auto_deny', reason: 'Payments are not set up in this workspace.' };
+      if (outcome.action !== 'auto_approve') return outcome;
+      /* Small enough for the agent's own rules, but past the budget of the job it is for: the person is asked. */
+      const space = spaceFor(this.store, active.threadId, bot.id);
+      const amount = paymentOnCard(ask)?.amountUsd;
+      const over = space.budgetUsd > 0 && amount === undefined ? `This doesn’t say what it costs, and ${space.name} has a budget` : overSpaceBudget(space, amount ?? 0);
+      if (!over) return outcome;
+      return active.unattended ? { action: 'auto_deny', reason: `${over}, and nobody is here to ask.` } : { action: 'ask' };
     }
     /* A workflow step may ask more (or less) than the bot usually does, for its own run only. */
     const again = (unattended: boolean): PolicyOutcome => applyApprovalPolicy(active.approvalPolicy ?? bot.approvalPolicy, ask, remembered, {
@@ -3659,8 +3690,35 @@ export class Orchestrator {
     }
   }
 
+  /** A Files connector reads its own folder without the gate above seeing which file, so its whole folder has to be in reach. */
+  private filesInReach(connectorId: Id, threadId: Id, botId: Id): boolean {
+    const c = this.store.connectors.get(connectorId);
+    if (c?.kind !== 'filesystem') return true;
+    let root = '';
+    try {
+      root = String((JSON.parse(c.configJson) as { root?: unknown }).root ?? '');
+    } catch {
+      /* A config nobody can read reaches nothing. */
+    }
+    return outsideSpace(spaceFor(this.store, threadId, botId), root, null) === null;
+  }
+
+  /** Why this file is out of reach in the workspace the run is in, or null (core space.ts). Read from the path the tool resolved. */
+  private keptOut(botId: Id, active: ActiveRun, ask: PermissionAsk): string | null {
+    if (ask.kind !== 'files' && ask.kind !== 'read' && ask.kind !== 'write') return null;
+    const path = ask.kind === 'files' ? parseLocalFileTarget(ask.target)?.path : isAbsolute(ask.target) ? ask.target : undefined;
+    if (!path) return null;
+    const own = this.attachedFolders.get(`${botId}\u0000${active.threadId}`)?.[0] ?? null;
+    return outsideSpace(spaceFor(this.store, active.threadId, botId), path, own);
+  }
+
   /** A command that gets saved keys, or an action on a page a card was just filled on. */
   private mustAsk(botId: Id, active: ActiveRun, ask: PermissionAsk): boolean {
+    /* A command, or an app on the screen, can open any file. Where agents are kept in one folder, a person sees each one. */
+    if (ask.kind === 'shell' || ask.kind === 'computer') {
+      const space = spaceFor(this.store, active.threadId, botId);
+      if (space.keep && space.folder) return true;
+    }
     if (ask.kind === 'shell') return this.keysOnCard(botId, active, ask.target).length > 0;
     return this.filledCheckout.has(botId) && isActingBrowserCall(ask);
   }
@@ -3884,6 +3942,9 @@ export class Orchestrator {
       botId: target.id,
       title: truncate(input.task, 60),
     });
+    /* Work handed on is the same job: the same budget, the same folder, the same agents. */
+    const startedIn = this.store.spaces.of(input.fromThreadId);
+    if (startedIn) this.store.spaces.put(thread.id, startedIn);
     this.bus.emit('thread.updated', { thread });
 
     const body =

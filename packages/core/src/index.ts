@@ -58,6 +58,7 @@ export * from './channelBrief.js';
 export * from './channelOffer.js';
 export * from './channelHome.js';
 export * from './teams.js';
+export * from './space.js';
 export * from './channelDigest.js';
 export { diffLines, splitLines, unifiedDiff } from './lineDiff.js';
 export * from './taste.js';

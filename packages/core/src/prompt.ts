@@ -15,6 +15,7 @@
 
 import type { ApprovalPolicy, AuthorKind, Bot, RunStatus, Skill, Workspace } from './domain.js';
 import type { PermissionAsk } from './runtime.js';
+import type { Space } from './space.js';
 import { TOOL_OUTPUT_GUIDANCE } from './injection.js';
 import { hardAskOf, type HardAsk } from './hardAsks.js';
 import { deliveryKinds, deliverySection } from './delivery.js';
@@ -73,6 +74,8 @@ export interface PromptParts {
    * write access, desktop control (capabilities.ts). Absent: no section.
    */
   capabilities?: CapabilityState;
+  /** The desktop workspace the conversation is in, when it is one the person made (space.ts). */
+  space?: Pick<Space, 'name' | 'folder' | 'keep'>;
 }
 
 const BASE = `You are an agent in a shared workspace. People message you the way they
@@ -207,6 +210,12 @@ export function composeSystemPrompt(parts: PromptParts): string {
   // The truth about this run's access, with the fix for each gap. After the
   // tool list, so "what you can do" and "what you have" read together.
   if (parts.capabilities) sections.push(capabilitySummary(parts.capabilities));
+  if (parts.space) {
+    const { name, folder, keep } = parts.space;
+    const where = folder ? ` Its folder is ${folder}: look there first for its files.` : '';
+    const only = folder && keep ? ' While you work here you can only open files in that folder. Anything outside it is refused, so do not try; say what you would need.' : '';
+    sections.push(`## The workspace you are in\n\nThe person is doing this in their “${name}” workspace.${where}${only}`);
+  }
   if (parts.tools?.includes('request_connector')) sections.push(SUGGEST_APPS_AND_SKILLS);
   // Only where the session has it: an unattended routine whose allowlist
   // leaves it out is not told to call a tool it cannot see.
