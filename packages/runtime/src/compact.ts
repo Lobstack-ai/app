@@ -88,7 +88,7 @@ export const REFUSED_SHARE = 0.55;
  * Worded by each provider in its own way; these are the ones in use.
  */
 export function isContextRefusal(message: string): boolean {
-  return /context[_ ]length[_ ]exceeded|maximum context length|context window|prompt is too long|too many tokens|input is too long|exceeds the (?:model'?s? )?(?:maximum|context)|request too large/i.test(
+  return /context[_ ]length[_ ]exceeded|maximum context length|context window|prompt is too long|too many tokens|input is too long|exceeds the (?:model'?s? |available )?(?:maximum|context)|request too large/i.test(
     message,
   );
 }
@@ -98,6 +98,7 @@ export function windowFromRefusal(message: string): number | null {
   const patterns = [
     /maximum context length is\s*([\d,]+)\s*tokens/i, // OpenAI-compatible
     /prompt is too long:\s*[\d,]+\s*tokens\s*>\s*([\d,]+)/i, // Anthropic
+    /available context size \(([\d,]+)\s*tokens\)/i, // llama.cpp, which runs the models on this computer
     /context window (?:of|is)\s*([\d,]+)/i,
     /maximum (?:number of )?(?:input )?tokens(?: allowed)?(?: is|:)?\s*([\d,]+)/i,
   ];

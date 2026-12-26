@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import { openStore, type Store } from '@harness/store';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { markdownToDocx } from './docx.js';
-import { expandLocalPath, hideEnvValues, neverReadReason } from './localFiles.js';
+import { buildLocalFileTools, expandLocalPath, hideEnvValues, neverReadReason } from './localFiles.js';
 import { Orchestrator } from './orchestrator.js';
 import { folderHandlers } from './rpcFolders.js';
 import type { RpcDeps } from './rpc.js';
@@ -138,6 +138,20 @@ describe('reading files on the computer, end to end', () => {
     const out = c?.resultJson ? (JSON.parse(c.resultJson) as Record<string, unknown>) : null;
     return { ok: c?.ok ?? null, out };
   };
+
+  it('a path like "docs/plan.md" is found in the agent’s own folder when the home folder has none', async () => {
+    const own = join(root, 'data', 'mine');
+    mkdirSync(join(own, 'docs'), { recursive: true });
+    writeFileSync(join(own, 'docs', 'plan.md'), 'the plan');
+    writeFileSync(join(root, 'data', 'secret.txt'), 'no');
+    const [read, look] = buildLocalFileTools({ botName: 'Ledger', home, protectedRoots: [join(root, 'data')], attached: () => [own] });
+    const real = realpathSync(join(own, 'docs', 'plan.md'));
+    expect(read!.targetFor!({ path: 'docs/plan.md' }), 'the approval is about the file that is read').toContain(real);
+    expect(JSON.stringify(await read!.handler({ path: 'docs/plan.md' }))).toContain('the plan');
+    expect(JSON.stringify(await look!.handler({ path: 'docs' }))).toContain('plan.md');
+    expect(JSON.stringify(await read!.handler({ path: 'Documents/notes.txt' }))).toContain('second file');
+    await expect((async () => read!.handler({ path: '../secret.txt' }))(), 'not a way out of it').rejects.toThrow(/nothing at/);
+  });
 
   it('reads in its own folder without asking', async () => {
     const own = ensureScratch(join(root, 'data', 'work'), botId, threadId);

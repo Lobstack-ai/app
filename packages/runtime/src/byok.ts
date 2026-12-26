@@ -89,7 +89,7 @@ import {
   unknownToolText,
 } from './wire.js';
 import { ToolArgsGate } from './toolArgs.js';
-import { LOCAL_MAX_TOKENS, agentsOf, compactWireTool, isLoopbackUrl, pickTools, recoverTextToolCalls, samplingFor } from './localTuning.js';
+import { LOCAL_MAX_TOKENS, agentsOf, compactWireTool, findToolsSpec, foundTools, isLoopbackUrl, needOf, pickTools, recoverTextToolCalls, samplingFor, type ToolCard } from './localTuning.js';
 import {
   DEFAULT_WINDOW_TOKENS,
   REFUSED_SHARE,
@@ -660,7 +660,7 @@ class ByokSession implements RuntimeSession {
 
   constructor(
     private readonly state: SessionState,
-    private readonly spec: StartSessionSpec,
+    private spec: StartSessionSpec,
     private readonly endpoint: Endpoint,
     private readonly maxToolRounds: number,
     private readonly f: typeof fetch,
@@ -679,6 +679,8 @@ class ByokSession implements RuntimeSession {
     // otherwise (see connectorsNote).
     const note = connectorsNote(mcp.status(), mcp.tools());
     this.system = note ? `${spec.systemPrompt}\n\n${note}` : spec.systemPrompt;
+    /* A local model is offered some of its tools at a time, and this one to reach the rest. */
+    if (endpoint.lean) this.spec = { ...spec, localTools: [...spec.localTools, findToolsSpec(() => this.toolCards(), TOOL_FAMILIES)] };
 
     // Re-offer anything this session died holding, ahead of any new send.
     if (state.pending.length > 0) {
@@ -1495,25 +1497,32 @@ class ByokSession implements RuntimeSession {
    * described to a model with a small context.
    */
   private offeredTools(all: { function: { name: string; description: string } }[]): Set<string> {
+    const sizes = new Map(all.map((t) => [t.function.name, JSON.stringify(t).length]));
+    const cards = this.toolCards().map((c) => ({ ...c, size: sizes.get(c.name) ?? 0 }));
     const asked: string[] = [];
     const used = new Set<string>();
     for (const m of this.state.messages) {
       if (m.role === 'user' && !m.images?.length) asked.push(m.content);
-      if (m.role === 'assistant') for (const c of m.toolCalls ?? []) used.add(c.function.name);
+      if (m.role !== 'assistant') continue;
+      for (const c of m.toolCalls ?? []) {
+        used.add(c.function.name);
+        /* What it looked for is offered from then on, read back from the transcript so it holds after a restart. */
+        if (c.function.name === 'find_tools') for (const n of foundTools(cards, needOf(prettyArgs(c.function.arguments).parsed), TOOL_FAMILIES)) used.add(n);
+      }
     }
-    /* The full descriptions judge relevance; the size is what the shortened one costs. */
-    const full = new Map<string, string>([
-      ...this.spec.localTools.map((t): [string, string] => [t.name, t.description]),
-      ...this.mcp.tools().map((t): [string, string] => [t.wireName, `${t.server} ${t.tool}. ${t.description}`]),
-    ]);
-    const agents = new Map(this.spec.localTools.map((t) => [t.name, agentsOf(t.parameters)]));
-    const cards = all.map((t) => ({
-      name: t.function.name,
-      description: full.get(t.function.name) ?? t.function.description,
-      size: JSON.stringify(t).length,
-      agents: agents.get(t.function.name) ?? [],
-    }));
-    return pickTools(cards, asked.slice(-3), used, TOOL_FAMILIES);
+    const offered = pickTools(cards, asked.slice(-3), used, TOOL_FAMILIES);
+    /* Everything fits: there is nothing left to find. */
+    if (offered.size === cards.length) offered.delete('find_tools');
+    return offered;
+  }
+
+  /** Every tool this session has, as the picker reads them. The full descriptions judge relevance. */
+  private toolCards(): ToolCard[] {
+    return [
+      ...this.spec.localTools.map((t) => ({ name: t.name, description: t.description, agents: agentsOf(t.parameters) })),
+      /* `browser` is the app's own, on every agent; any other server is one the person gave this agent. */
+      ...this.mcp.tools().map((t) => ({ name: t.wireName, description: `${t.server} ${t.tool}. ${t.description}`, ...(t.server !== 'browser' ? { connector: t.server } : {}) })),
+    ];
   }
 
   private anthropicBody(opts: { tools?: boolean } = {}): Record<string, unknown> {

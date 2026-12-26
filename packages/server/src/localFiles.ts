@@ -243,8 +243,22 @@ export function buildLocalFileTools(ctx: LocalFilesContext): LocalToolSpec[] {
   const extract = ctx.extract ?? runWorker;
   const attached = (): readonly string[] => ctx.attached?.() ?? [];
 
+  /**
+   * The path a call means. One like "docs/plan.md" that is not in the home
+   * folder may be in the agent's own folders (its project, its working
+   * folder), which is where an agent working on a project means. Every use
+   * goes through here, so the card, the approval and the read are of one file.
+   */
+  function meant(raw: unknown): unknown {
+    const asked = str(raw).trim();
+    if (!asked || asked.includes('\0') || /^[~%]/.test(asked) || isAbsolute(asked) || win32.isAbsolute(asked) || existsSync(expandLocalPath(asked, home, platform))) return raw;
+    const at = attached().map((d) => ({ d, p: join(d, asked) })).find(({ d, p }) => isInsideFolder(p, d) && existsSync(p));
+    return at ? at.p : raw;
+  }
+
   /** The real path, checked: a refusal for a place never read, or one that is not what the tool reads. */
-  function checked(raw: unknown, want: 'file' | 'folder'): { real: string; size: number } {
+  function checked(given: unknown, want: 'file' | 'folder'): { real: string; size: number } {
+    const raw = meant(given);
     const asked = expandLocalPath(str(raw), home, platform);
     const real = realOf(raw, home, platform);
     const why =
@@ -281,8 +295,8 @@ export function buildLocalFileTools(ctx: LocalFilesContext): LocalToolSpec[] {
         },
         required: ['path'],
       },
-      targetFor: (args) => localFileTarget('file', targetPath(obj(args).path, home, platform)),
-      intentionFor: (args) => `${ctx.botName} wants to read ${placeOf(targetPath(obj(args).path, home, platform), home).rel}`,
+      targetFor: (args) => localFileTarget('file', targetPath(meant(obj(args).path), home, platform)),
+      intentionFor: (args) => `${ctx.botName} wants to read ${placeOf(targetPath(meant(obj(args).path), home, platform), home).rel}`,
       detailFor: (args) => {
         const { real, size } = checked(obj(args).path, 'file');
         const env = isEnvFileName(baseName(real));
@@ -356,9 +370,9 @@ export function buildLocalFileTools(ctx: LocalFilesContext): LocalToolSpec[] {
         properties: { path: { type: 'string', description: 'The folder: "Desktop", "Documents/Reports", "~/Downloads" or a full path.' } },
         required: ['path'],
       },
-      targetFor: (args) => localFileTarget('folder', targetPath(obj(args).path, home, platform)),
+      targetFor: (args) => localFileTarget('folder', targetPath(meant(obj(args).path), home, platform)),
       intentionFor: (args) => {
-        const { place, rel } = placeOf(targetPath(obj(args).path, home, platform), home);
+        const { place, rel } = placeOf(targetPath(meant(obj(args).path), home, platform), home);
         return rel.includes('/') || rel === '~' ? `${ctx.botName} wants to look in ${rel === '~' ? 'your home folder' : rel}` : `${ctx.botName} wants to look in your ${place} folder`;
       },
       detailFor: (args) => checked(obj(args).path, 'folder').real,
