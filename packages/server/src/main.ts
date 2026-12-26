@@ -5,6 +5,8 @@ import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
+import { MailService } from './mail/service.js';
+import { CalendarStore } from './calendar/service.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -566,6 +568,29 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
   if (!terminal.available()) log().warn('terminal', 'the PTY module did not load; the terminal panel is off');
 
+  /*
+   * The person's own mail and calendars: one of each for the install, beside
+   * their memory. Their events say only that something changed, because every
+   * window on every workspace hears them.
+   */
+  const tellWindows = (tell: () => void): void => {
+    try {
+      tell();
+    } catch {
+      /* no workspace open: the window asks when it connects */
+    }
+  };
+  const mail = new MailService({
+    file: join(config.dataDir, 'me', 'mail.json'),
+    vault,
+    changed: (accountId) => tellWindows(() => workspaces.active().bus.emit('mail.changed', { accountId })),
+  });
+  const calendar = new CalendarStore({
+    dir: join(config.dataDir, 'me'),
+    vault,
+    changed: () => tellWindows(() => workspaces.active().bus.emit('calendar.changed', {})),
+  });
+
   /* The desktop driver (E8.2): macOS and Windows; none elsewhere. */
   const desktopDriver = driverForPlatform();
 
@@ -816,6 +841,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     credentials,
     humanChecks,
     terminal,
+    mail,
+    calendar,
     renderer,
     get desktop() {
       return workspaces.active().desktop;
@@ -837,6 +864,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     localModels,
     ...(resolved.engine === 'local' ? { localEngineUrl: resolved.baseUrl } : {}),
   };
+  mail.start();
+  calendar.start();
   localModels.onChange = (status) => deps.bus.emit('local.changed', status);
   localModels.onUrlChange = () => {
     void followLocalServer(deps).catch((err: unknown) => log().warn('local', 'could not move the local engine to the new address', { err }));
@@ -971,6 +1000,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     telegramApprovals.stop();
     sync.stop();
     account.stop();
+    mail.stop();
+    calendar.stop();
     // What is waiting goes on quit, if it is on (a few seconds at most).
     await nexShare.stop().catch(() => undefined);
     await triggerHub.stop();

@@ -9,6 +9,7 @@ import { formatCents } from '../../lib/format.js';
 import { BlockedBot, CheckNoteRow, GettingStarted, readHidden, useNeedsYou, writeHidden } from '../../views/Home.js';
 import '../../views/home.css';
 import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
+import { calendarAt, useNext } from '../agenda.js';
 import { doing, jobsNow } from '../agentsNow.js';
 import { agentFor, handTo } from '../ask.js';
 import { G, p } from '../p.js';
@@ -65,6 +66,16 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
   const needs = useNeedsYou();
   const first = waiting[0];
   const total = waiting.length + useDelegatedWaiting().length;
+  const [soon] = useNext(1);
+  const next = soon ? (
+    <p className={p('muted')}>
+      Next for you:{' '}
+      <button type="button" className={p('bf-a')} onClick={() => calendarAt.open(soon.event)}>
+        {soon.event.title || 'No title'}
+      </button>
+      . {soon.words}
+    </p>
+  ) : null;
   const words = text.trim();
   const agent = words ? agentFor(words, bots) : undefined;
   /* A card that takes more than a yes or no is answered on its own page. */
@@ -119,6 +130,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
             ) : (
               <p>Nothing needs you</p>
             )}
+            {next}
             <div className={p('bf-f')}>
               {first ? (
                 <Btn kind="white" onClick={() => actions.setView({ kind: 'approvals', focus: first.id })}>
@@ -142,6 +154,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
             </div>
           </section>
         ) : null}
+        {newest && newest !== seen && finished.length > 0 ? null : next}
         <div className={p('h1')}>What Do You Need Done?</div>
         {bots.length === 0 ? (
           <Btn kind="white" onClick={() => actions.setView({ kind: 'first_bot' })}>

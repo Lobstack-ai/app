@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { RunSummary } from '@harness/core';
+import type { CalendarEvent, RunSummary } from '@harness/core';
 import { applyTheme, useActions, useAppState } from '../../state/app.js';
 import { botById, totalPending } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -7,6 +7,7 @@ import { useDelegatedWaiting } from '../../lib/delegatedWaiting.js';
 import { useNotifyPrefs, writePrefs } from '../../lib/notify.js';
 import { workName } from '../../lib/runtimes.js';
 import { useOwnRuntime } from '../../components/WhoDoesTheWork.js';
+import { useNext } from '../agenda.js';
 import { deskApp } from '../apps.js';
 import { stopEveryone, useOverview } from '../agentsNow.js';
 import { AppIcon, G, Mark, p } from '../p.js';
@@ -250,11 +251,16 @@ export function notesToday(recent: readonly RunSummary[], cleared: string, now =
 
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-export function Notifications({ onClose, onCalendar }: { onClose: () => void; onCalendar: () => void }): JSX.Element {
+export function Notifications({ onClose, onCalendar }: { onClose: () => void; onCalendar: (e?: CalendarEvent) => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const overview = useOverview();
   const [cleared, setCleared] = useState(read);
+  const next = useNext();
+  const go = (e?: CalendarEvent): void => {
+    onClose();
+    onCalendar(e);
+  };
   const now = new Date();
   const waiting = [...state.pendingApprovals].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const total = waiting.length + useDelegatedWaiting().length;
@@ -262,24 +268,24 @@ export function Notifications({ onClose, onCalendar }: { onClose: () => void; on
   const nameOf = (id: string): string => botById(state, id)?.name ?? 'An agent';
   return (
     <Panel id="nc" label="Notifications" onClose={onClose}>
-      <button
-        type="button"
-        className={p('nc-cal')}
-        aria-label="Open Calendar"
-        onClick={() => {
-          onClose();
-          onCalendar();
-        }}
-      >
-        <span className={p('nc-d')}>
+      <div className={p('nc-cal')}>
+        <button type="button" className={p('nc-d')} aria-label="Open Calendar" title="Open Calendar" onClick={() => go()}>
           <small className={p('muted')}>{now.toLocaleDateString(undefined, { weekday: 'short' })}</small>
           <b>{now.getDate()}</b>
-        </span>
-        <span className={p('nc-n')}>
-          <small className={p('muted')}>Next</small>
-          <span className={p('muted')}>No calendar connected yet</span>
-        </span>
-      </button>
+        </button>
+        <div className={p('nc-n')}>
+          <small className={p('muted')}>{next.length ? 'Next' : 'Nothing coming up this week'}</small>
+          {next.map(({ event, words }) => (
+            <button key={event.id} type="button" onClick={() => go(event)}>
+              <i style={{ background: 'var(--blue)' }} />
+              <span className={p('two')}>
+                <b className={p('clip')}>{event.title || 'No title'}</b>
+                <small className={p('num')}>{words}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
       <div className={p('sh')}>
         <b>Approvals</b>
         {total > 0 ? (

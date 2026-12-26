@@ -1,4 +1,6 @@
 import { demoFiles } from './fixtures/computerFiles.js';
+import { demoMail } from './fixtures/ownMail.js';
+import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
@@ -4383,6 +4385,34 @@ export class FixtureTransport implements Transport {
         case 'files.rename':
         case 'files.move':
           return demoFiles(method, p as Record<string, string>);
+        case 'mail.accounts':
+        case 'mail.test':
+        case 'mail.add':
+        case 'mail.password':
+        case 'mail.remove':
+        case 'mail.folders':
+        case 'mail.list':
+        case 'mail.thread':
+        case 'mail.read':
+        case 'mail.flag':
+        case 'mail.move':
+        case 'mail.send':
+        case 'mail.draft':
+        case 'mail.saveAttachment':
+          return demoMail(method, p as Record<string, unknown>, (accountId) => this.#emit('mail.changed', { accountId }));
+        case 'calendar.list':
+        case 'calendar.events':
+        case 'calendar.save':
+        case 'calendar.delete':
+        case 'calendar.undo':
+        case 'calendar.add':
+        case 'calendar.change':
+        case 'calendar.remove':
+        case 'calendar.addAccount':
+        case 'calendar.removeAccount':
+        case 'calendar.addLink':
+        case 'calendar.refresh':
+          return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
         case 'browser.watch': {
