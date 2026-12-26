@@ -162,7 +162,7 @@ function AgentSummary({ botId }: { botId: Id; who: string }): JSX.Element {
           actions.setView({ kind: 'spend', botId });
         }}
       >
-        See Spend
+        See Costs
       </button>
     </p>
   );
@@ -352,7 +352,8 @@ function MemoryPreview({ botId }: { botId: Id }): JSX.Element {
   );
 }
 
-function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element {
+/** An agent's page: in the drawer, and in LobstackOS's Agents window. */
+export function BotEditor({ bot, focus }: { bot: Bot; focus?: BotFocus }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [draft, setDraft] = useState<Bot>(bot);

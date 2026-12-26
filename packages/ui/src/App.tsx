@@ -52,6 +52,8 @@ import { isTerminalToggle, terminalState } from './lib/terminalState.js';
 import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { Desktop } from './desktop/Desktop.js';
+import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
+import { Now } from './desktop/os/WorkApp.js';
 import { useDesktop } from './desktop/useDesktop.js';
 import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
@@ -251,7 +253,12 @@ function page(state: AppState): JSX.Element {
     case 'tables':
       return <Library />;
     case 'agents':
+    case 'agent':
       return <AgentsPage />;
+    case 'receipts':
+      return <ReceiptsPage />;
+    case 'work':
+      return <Now />;
     case 'teams':
       return <TeamsPage />;
     /* Settings is a dialog over the view (SettingsWindow below); the store

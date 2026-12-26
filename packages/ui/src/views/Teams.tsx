@@ -24,7 +24,7 @@ export function TeamsPage(): JSX.Element {
         <TopBarActions>
           <button type="button" className="btn btn--sm btn--primary" onClick={start}>
             <Plus />
-            Start a team
+            Start a Team
           </button>
         </TopBarActions>
       ) : null}
@@ -40,7 +40,7 @@ export function TeamsPage(): JSX.Element {
             note="A team is a few agents with one purpose, sharing notes. Start one from a ready-made crew, or pick the agents yourself."
             action={
               <button type="button" className="btn btn--primary" onClick={start}>
-                Start a team
+                Start a Team
               </button>
             }
           />

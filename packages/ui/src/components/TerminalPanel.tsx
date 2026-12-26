@@ -26,9 +26,14 @@ export function TerminalPanel(): JSX.Element | null {
   return <Panel />;
 }
 
+/** LobstackOS's Terminal window: the same shells, the size of the window. */
+export function TerminalWindow(): JSX.Element {
+  return <Panel windowed />;
+}
+
 type Sessions = Array<TerminalInfo & { scrollback?: string }>;
 
-function Panel(): JSX.Element {
+function Panel({ windowed = false }: { windowed?: boolean }): JSX.Element {
   const t = useTerminalState();
   const state = useAppState();
   const actions = useActions();
@@ -96,6 +101,15 @@ function Panel(): JSX.Element {
     }
   }, [t.wantNew, loaded, problem, openNew]);
 
+  /* The window opens on a shell, not on a list with nothing in it. */
+  const started = useRef(false);
+  useEffect(() => {
+    if (!windowed || !loaded || problem || started.current) return;
+    started.current = true;
+    if (sessions.length === 0) void openNew();
+    else if (t.active === BOTS_TAB) terminalState.setActive(sessions[0]!.terminalId);
+  }, [windowed, loaded, problem, sessions, openNew, t.active]);
+
   async function closeTab(id: string): Promise<void> {
     const i = sessions.findIndex((s) => s.terminalId === id);
     await actions.ask('terminal.close', { terminalId: id }).catch(() => undefined);
@@ -121,12 +135,12 @@ function Panel(): JSX.Element {
 
   return (
     <section
-      className={`term${t.maximized ? ' is-max' : ''}`}
-      style={t.maximized ? undefined : { height: t.height }}
+      className={`term${windowed ? ' term--window' : t.maximized ? ' is-max' : ''}`}
+      style={windowed || t.maximized ? undefined : { height: t.height }}
       aria-label="Terminal"
     >
-      <div className="term__grip" role="separator" aria-orientation="horizontal" aria-label="Resize the terminal" onPointerDown={startResize} />
-      <div className="term__head">
+      {windowed ? null : <div className="term__grip" role="separator" aria-orientation="horizontal" aria-label="Resize the terminal" onPointerDown={startResize} />}
+      <div className={`term__head${windowed ? ' win__bar' : ''}`}>
         <div className="term__tabs" role="tablist" aria-label="Terminals">
           <button
             type="button"
@@ -162,6 +176,8 @@ function Panel(): JSX.Element {
           <button type="button" className="term__tool" aria-label={newTitle} title={newTitle} disabled={Boolean(problem)} onClick={() => void openNew()}>
             <Plus size={13} />
           </button>
+          {windowed ? null : (
+            <>
           <button
             type="button"
             className="term__tool"
@@ -175,6 +191,8 @@ function Panel(): JSX.Element {
           <button type="button" className="term__tool" aria-label="Hide the terminal" title="Hide (Ctrl+`)" onClick={() => terminalState.hide()}>
             <ChevronDown size={13} />
           </button>
+            </>
+          )}
         </div>
       </div>
       <div className="term__body">

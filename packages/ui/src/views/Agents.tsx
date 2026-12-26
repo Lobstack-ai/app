@@ -96,7 +96,7 @@ export function AgentsPage(): JSX.Element {
         <TopBarActions>
           <button type="button" className="btn btn--sm btn--primary" onClick={() => actions.setView({ kind: 'first_bot' })}>
             <Plus />
-            New agent
+            New Agent
           </button>
         </TopBarActions>
       ) : null}

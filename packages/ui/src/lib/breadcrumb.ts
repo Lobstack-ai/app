@@ -53,6 +53,9 @@ export const VIEW_LABEL: Record<View['kind'], string> = {
   run: 'Receipt',
   tables: 'Library',
   agents: 'Agents',
+  agent: 'Agent',
+  receipts: 'Receipts',
+  work: 'Work',
   teams: 'Teams',
   settings: 'Settings',
   first_bot: 'New agent',
@@ -116,9 +119,9 @@ export function crumbsFor(state: AppState): Crumb[] {
     ];
   }
 
-  // A run sits under Spend, where its list is, so the way back is one click.
+  // A run's record sits under Receipts, where its list is, so the way back is one click.
   if (view.kind === 'run') {
-    return [ws, { id: 'spend', label: VIEW_LABEL.spend, to: { view: { kind: 'spend' } }, keepOnPhone: true }, { id: 'run', label: VIEW_LABEL.run }];
+    return [ws, { id: 'receipts', label: VIEW_LABEL.receipts, to: { view: { kind: 'receipts' } }, keepOnPhone: true }, { id: 'run', label: VIEW_LABEL.run }];
   }
 
   /* Store is a page (UX 10); Simple mode calls it Apps, as its rail row does. */

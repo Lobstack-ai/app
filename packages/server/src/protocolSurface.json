@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 22,
   "methods": [
     "account.get",
     "approval.decide",
@@ -66,6 +66,12 @@
     "devices.revoke",
     "document.docx",
     "feedback.thumb",
+    "files.list",
+    "files.move",
+    "files.newFolder",
+    "files.places",
+    "files.preview",
+    "files.rename",
     "firstAnswer.get",
     "firstAnswer.share",
     "folders.list",

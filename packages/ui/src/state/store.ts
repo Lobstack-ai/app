@@ -67,6 +67,12 @@ export type View =
   | { kind: 'library'; tableId?: Id }
   /** Every agent as a card: its face, its job, what it is doing now. The rail's Agents. */
   | { kind: 'agents' }
+  /** One agent's own page: who it is, what it can do, what it knows. */
+  | { kind: 'agent'; botId: Id; focus?: BotFocus }
+  /** Every finished job, by day. */
+  | { kind: 'receipts' }
+  /** What every agent is doing now. */
+  | { kind: 'work' }
   /** Every team as a crew: who is on it, who is working, who waits on you. The rail's Teams. */
   | { kind: 'teams' }
   | { kind: 'thread'; threadId: Id }

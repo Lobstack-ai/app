@@ -15,13 +15,18 @@ export interface DeskApp {
   icon: string;
 }
 
+const icon = (name: string): string => `/desktop/${name}.webp`;
 export const DESK_APPS: readonly DeskApp[] = [
-  { id: 'lobstack', name: 'Lobstack', note: 'Talk to agents and approve', icon: '/desktop/lobstack.webp' },
-  { id: 'agents', name: 'Agents', note: 'Agents, teams and automations', icon: '/desktop/agents.webp' },
-  { id: 'library', name: 'Library', note: 'Everything agents have made', icon: '/desktop/library.webp' },
-  { id: 'work', name: 'Work', note: 'What agents did and what it cost', icon: '/desktop/work.webp' },
-  { id: 'store', name: 'Store', note: 'Add apps and skills', icon: '/desktop/store.webp' },
-  { id: 'settings', name: 'Settings', note: 'This computer, permissions and memory', icon: '/desktop/settings.webp' },
+  { id: 'lobstack', name: 'Lobstack', note: 'Talk to agents, approve, receipts', icon: icon('lobstack') },
+  { id: 'agents', name: 'Agents', note: 'Agents, teams and automations', icon: icon('agents') },
+  { id: 'files', name: 'Files', note: 'This computer, and what agents made', icon: icon('files') },
+  { id: 'browser', name: 'Browser', note: 'Watch agents on the web, and take over', icon: icon('browser') },
+  { id: 'code', name: 'Lobstack Code', note: 'Projects, branches and changes', icon: icon('lobstack-code') },
+  { id: 'store', name: 'Store', note: 'Add apps and skills', icon: icon('store') },
+  { id: 'wallet', name: 'Wallet', note: 'Money agents can use', icon: icon('wallet') },
+  { id: 'work', name: 'Work', note: 'What is running, and what it costs', icon: icon('work') },
+  { id: 'terminal', name: 'Terminal', note: 'Your shells, and what agents run', icon: icon('terminal') },
+  { id: 'settings', name: 'Settings', note: 'Account, permissions, memory, devices', icon: icon('settings') },
 ];
 
 export const deskApp = (id: AppId): DeskApp => DESK_APPS.find((a) => a.id === id)!;
@@ -30,13 +35,15 @@ export const deskApp = (id: AppId): DeskApp => DESK_APPS.find((a) => a.id === id
 export function ownerOf(view: View): AppId {
   switch (view.kind) {
     case 'agents':
+    case 'agent':
     case 'teams':
     case 'routines':
     case 'triggers':
       return 'agents';
     case 'library':
     case 'tables':
-      return 'library';
+      return 'files';
+    case 'work':
     case 'spend':
     case 'performance':
     case 'jobs':
@@ -56,14 +63,23 @@ export function ownerOf(view: View): AppId {
 export type Places = Record<AppId, Place>;
 
 /** Where each window opens the first time. */
+const home: Place = { view: { kind: 'home' } };
 export const FIRST_PLACES: Places = {
-  lobstack: { view: { kind: 'home' } },
+  lobstack: home,
   agents: { view: { kind: 'agents' } },
-  library: { view: { kind: 'library' } },
-  work: { view: { kind: 'spend' } },
+  files: { view: { kind: 'library' } },
+  work: { view: { kind: 'work' } },
   store: { view: { kind: 'apps' }, apps: { filter: 'all' } },
-  settings: { view: { kind: 'home' }, settings: { section: 'general' } },
+  // These keep where they are themselves: nothing in the store is about them.
+  browser: home,
+  code: home,
+  wallet: home,
+  terminal: home,
+  settings: { ...home, settings: null },
 };
+
+/** The windows whose place is the store's `view`. */
+export const PLACED: ReadonlySet<AppId> = new Set<AppId>(['lobstack', 'agents', 'files', 'work', 'store']);
 
 /** The store's one place, filed under the window that owns it. The same object when nothing moved. */
 export function movePlace(places: Places, state: Pick<AppState, 'view' | 'apps'>): Places {

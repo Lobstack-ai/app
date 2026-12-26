@@ -6,8 +6,8 @@
  * Positions are kept in pixels of the work area: the screen under the top bar.
  */
 
-export type AppId = 'lobstack' | 'agents' | 'library' | 'work' | 'store' | 'settings';
-export const APP_IDS: readonly AppId[] = ['lobstack', 'agents', 'library', 'work', 'store', 'settings'];
+export type AppId = 'lobstack' | 'agents' | 'files' | 'browser' | 'code' | 'store' | 'wallet' | 'work' | 'terminal' | 'settings';
+export const APP_IDS: readonly AppId[] = ['lobstack', 'agents', 'files', 'browser', 'code', 'store', 'wallet', 'work', 'terminal', 'settings'];
 
 export type Snap = 'max' | 'left' | 'right' | 'tl' | 'tr' | 'bl' | 'br';
 
@@ -59,11 +59,15 @@ const GAP = 8;
 
 const FIRST_SIZE: Record<AppId, Area> = {
   lobstack: { w: 1120, h: 720 },
-  agents: { w: 900, h: 620 },
-  library: { w: 960, h: 640 },
-  work: { w: 920, h: 660 },
-  store: { w: 940, h: 680 },
-  settings: { w: 900, h: 660 },
+  agents: { w: 1080, h: 680 },
+  files: { w: 1000, h: 640 },
+  browser: { w: 1080, h: 720 },
+  code: { w: 1120, h: 720 },
+  store: { w: 1080, h: 700 },
+  wallet: { w: 940, h: 660 },
+  work: { w: 1000, h: 620 },
+  terminal: { w: 860, h: 520 },
+  settings: { w: 980, h: 700 },
 };
 
 export const emptyDesk = (): Desk => ({ spaces: [{ id: 's1', name: 'Everyday' }], active: 's1', wins: [] });

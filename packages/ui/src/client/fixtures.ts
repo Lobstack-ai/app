@@ -1,3 +1,4 @@
+import { demoFiles } from './fixtures/computerFiles.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
@@ -4375,6 +4376,13 @@ export class FixtureTransport implements Transport {
           this.#emit('terminal.closed', { terminalId: id });
           return { ok: true };
         }
+        case 'files.places':
+        case 'files.list':
+        case 'files.preview':
+        case 'files.newFolder':
+        case 'files.rename':
+        case 'files.move':
+          return demoFiles(method, p as Record<string, string>);
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
         case 'browser.watch': {

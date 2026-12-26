@@ -623,7 +623,7 @@ function teamFor(state: ReturnType<typeof useAppState>, botId: Id): string | nul
  * no; See what it did opens the run's receipt so far. A request that cannot
  * be undone still says so.
  */
-function InboxCard({
+export function InboxCard({
   approval,
   selected,
   busy,

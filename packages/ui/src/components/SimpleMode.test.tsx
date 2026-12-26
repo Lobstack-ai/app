@@ -42,7 +42,7 @@ describe('the rail', () => {
     const html = render(<Rail />, true, []);
     expect(html).toContain('Agents');
     expect(html).toContain('>Teams<');
-    expect(html).toContain('aria-label="Start a team"');
+    expect(html).toContain('aria-label="Start a Team"');
     expect(html).not.toContain('Channels');
     // "Apps", not "Connect Apps" with suggested marks: agents ask for an app when a task needs one (UX 10).
     expect(html).toContain('aria-label="Store"');
@@ -59,7 +59,7 @@ describe('the rail', () => {
     const html = render(<Rail />, true);
     expect(html).toContain('>Teams<');
     expect(html).toContain('>Eng<');
-    expect(html).toContain('aria-label="Start a team"');
+    expect(html).toContain('aria-label="Start a Team"');
     expect(html).not.toContain('No teams yet');
   });
 

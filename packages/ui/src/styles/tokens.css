@@ -60,24 +60,24 @@
      sense of depth and makes every surface above it look like a patch.
      The steps between these are deliberately tiny -- depth here comes
      from 2-3% lifts, not from outlines.                                */
-  --bg: #0a0a0b;
-  --bg-rail: #0a0a0b;
-  --surface: #131316;
-  --surface-raised: #1b1b1f;
-  --surface-sunken: #060607;
-  --surface-quiet: #101013;
+  --bg: #151517;
+  --bg-rail: #101012;
+  --surface: #1c1c1f;
+  --surface-raised: #242428;
+  --surface-sunken: #0f0f11;
+  --surface-quiet: #19191b;
   /* A wash of the text colour, not a fixed grey: the grey it was equalled
        --surface-raised, so a hover on a menu, popover or raised card changed
        nothing (2026-11-20 polish). On --bg it reads as the old grey. */
-  --surface-hover: color-mix(in srgb, var(--text) 7%, transparent);
-  --surface-active: #232328;
+  --surface-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --surface-active: #292d3e;
 
   /* Hairlines. Lobstack's are opaque steps rather than white at a few
      percent, so a border reads the same over the rail, a card and a
      popover instead of getting lighter as the surface under it does.   */
-  --border: #26262b;
-  --border-strong: #3a3a41;
-  --border-quiet: #1e1e23;
+  --border: #2b2b2f;
+  --border-strong: #3f3f46;
+  --border-quiet: #242427;
 
   /* Scrollbar thumb (base.css): resting, under the pointer, dragged. */
   --scroll-thumb: rgba(244, 244, 245, 0.18);
@@ -87,9 +87,9 @@
   /* --- text ---------------------------------------------------------
      Three levels and no more. Most interfaces look muddy because they
      have six greys doing the work of three.                            */
-  --text: #f4f4f5;
-  --text-muted: #a1a1aa;
-  --text-faint: #8b8b92;
+  --text: #ededef;
+  --text-muted: #b2b2b6;
+  --text-faint: #97979d;
 
   /* --- accent -------------------------------------------------------
      `--accent-key` is what the UI paints with: the primary button, the
@@ -101,9 +101,9 @@
      product.config.json names `accentColorDark`, in which case
      applyProduct() writes it and it wins here. `--accent` stays as the
      name the rest of the app can read.                                 */
-  --accent: var(--accent-dark, #f2f2f3);
+  --accent: var(--accent-dark, #b4c3fa);
   --accent-key: var(--accent);
-  --accent-ink: var(--accent-fg-dark, #0a0a0b);
+  --accent-ink: var(--accent-fg-dark, #0f1738);
   --accent-fg: var(--accent-ink);
   --accent-hover: color-mix(in oklab, var(--accent-key) 88%, #ffffff);
   --accent-quiet: color-mix(in srgb, var(--accent-key) 13%, transparent);
@@ -116,7 +116,7 @@
      for the keyboard, and white is the one ring that can never be mistaken
      for gold (a yes) or for a state. */
   --edge-on: var(--border-strong);
-  --edge-focus: #f2f2f3;
+  --edge-focus: #94a9f2;
 
   /* --- the cool hues -------------------------------------------------
      Ten hues, named --bot-N for history: they used to give each agent a
@@ -170,10 +170,6 @@
   /* The mark's shading (LobstackMark.tsx): the light cut, for dark ground.
      Sampled from the website's lobstack-mark-light.png, whose two faces
      these gradients reproduce. */
-  --mark-back-a: #b9b9b4;
-  --mark-back-b: #e0e0dd;
-  --mark-front-a: #efefed;
-  --mark-front-b: #b0b0ab;
 
   /* The send button's hover: brushed metal sampled from the mark's rim. */
   --chrome: linear-gradient(145deg, #f4f4f7 0%, #cfcfd8 34%, #93939e 70%, #6b6b76 100%);
@@ -202,7 +198,7 @@
      undone." (calm.test.ts holds it to a red that clears AA, and nothing
      but --danger may be red). `--on-danger` is text on a filled --danger
      (a confirm-delete button). */
-  --wait: #f2f2f3;
+  --wait: #ededef;
   --wait-quiet: color-mix(in srgb, var(--wait) 9%, transparent);
   --wait-line: color-mix(in srgb, var(--wait) 34%, transparent);
   --warn: #f0943c;
@@ -255,7 +251,7 @@
      is genuinely code: a diff, a command, a fenced block, an inline
      span. Mono status labels and mono timestamps are what made the last
      attempt read as a log viewer rather than a product.                */
-  --font: "Geist", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+  --font: "Familjen Grotesk", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
     Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo,
     Consolas, monospace;
@@ -345,6 +341,9 @@
   /* The ground behind a transient overlay -- the palette, the drawer, the
      phone rail. Dark enough to push the page back, never opaque.            */
   --overlay: rgba(0, 0, 0, 0.62);
+  /* An icon on the wallpaper, pointed at and picked. */
+  --desk-hover: rgba(255, 255, 255, 0.1);
+  --desk-picked: rgba(148, 169, 242, 0.32);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 16px -4px rgba(0, 0, 0, 0.5);
@@ -490,27 +489,27 @@
   color-scheme: light;
 
   --bg: #ffffff;
-  --bg-rail: #fafafa;
+  --bg-rail: #f3f3f4;
   --surface: #ffffff;
-  --surface-raised: #f4f4f5;
+  --surface-raised: #f3f3f5;
   --surface-sunken: #fafafa;
   --surface-quiet: #fafafa;
   --surface-hover: color-mix(in srgb, var(--text) 5%, transparent);
-  --surface-active: #e4e4e7;
+  --surface-active: #e1e5f6;
 
-  --border: #e8e8e8;
+  --border: #e4e4e7;
   --border-strong: #c8c8cc;
-  --border-quiet: #f0f0f0;
+  --border-quiet: #eeeef0;
 
   --scroll-thumb: rgba(15, 15, 16, 0.2);
   --scroll-thumb-hover: rgba(15, 15, 16, 0.38);
   --scroll-thumb-active: rgba(15, 15, 16, 0.52);
 
-  --text: #0f0f10;
-  --text-muted: #5c5c60;
-  --text-faint: #71717a;
+  --text: #18181b;
+  --text-muted: #55555b;
+  --text-faint: #65656d;
 
-  --accent: var(--accent-light, #0f0f10);
+  --accent: var(--accent-light, #3d53b8);
   --accent-key: var(--accent);
   --accent-ink: var(--accent-fg-light, #ffffff);
   /* Toward white in both themes. Ink lifts to #2a2a30 and paper lifts to
@@ -520,7 +519,7 @@
   --accent-wash: color-mix(in srgb, var(--accent-key) 5%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-key) 26%, transparent);
   --edge-on: var(--accent-line);
-  --edge-focus: var(--accent-key);
+  --edge-focus: #4c62c6;
 
   /* The cool hues, re-tuned: the dark set is far too pale to read as text
      or as a bar on a near-white ground. Same order, same meaning, and no
@@ -543,7 +542,7 @@
   --yes: #d9b779;
   --yes-ink: #0b0c0e;
   --yes-text: #7a5a1c;
-  --wait: #0f0f10;
+  --wait: #18181b;
   --wait-quiet: color-mix(in srgb, var(--wait) 7%, transparent);
   --wait-line: color-mix(in srgb, var(--wait) 30%, transparent);
   --warn: #9a4a00;
@@ -576,6 +575,8 @@
   --lob-lift: 2.2;
 
   --overlay: rgba(24, 24, 32, 0.42);
+  --desk-hover: rgba(255, 255, 255, 0.4);
+  --desk-picked: rgba(76, 98, 198, 0.24);
 
   --shadow-sm: 0 1px 2px rgba(16, 16, 24, 0.06);
   --shadow-md: 0 4px 16px -4px rgba(16, 16, 24, 0.1);
@@ -583,10 +584,6 @@
     0 0 0 1px rgba(0, 0, 0, 0.06);
 
   /* The mark's dark cut, from lobstack-mark.png. */
-  --mark-back-a: #606168;
-  --mark-back-b: #2b2b2f;
-  --mark-front-a: #141416;
-  --mark-front-b: #6c6c73;
 }
 
 @media (prefers-reduced-motion: reduce) {

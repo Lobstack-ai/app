@@ -55,13 +55,13 @@ function bodiesFor(theme: 'dark' | 'light'): string[] {
 /** The site's values. Source: lobstack/src/app/globals.css. */
 const LOBSTACK = {
   dark: {
-    '--bg': '#0a0a0b',
-    '--surface': '#131316',
-    '--surface-raised': '#1b1b1f',
-    '--border': '#26262b',
-    '--border-strong': '#3a3a41',
-    '--text': '#f4f4f5',
-    '--text-muted': '#a1a1aa',
+    '--bg': '#151517',
+    '--surface': '#1c1c1f',
+    '--surface-raised': '#242428',
+    '--border': '#2b2b2f',
+    '--border-strong': '#3f3f46',
+    '--text': '#ededef',
+    '--text-muted': '#b2b2b6',
     /*
      * No green. Waiting is ink in a breathing outline (--wait), and gold is a
      * person's yes. One restrained red since 2026-11-19, for true errors
@@ -70,20 +70,20 @@ const LOBSTACK = {
      */
     '--danger': '#e5675e',
     '--warn': '#f0943c',
-    '--wait': '#f2f2f3',
+    '--wait': '#ededef',
     '--yes': '#d9b779',
   },
   light: {
     '--bg': '#ffffff',
     '--surface': '#ffffff',
-    '--surface-raised': '#f4f4f5',
-    '--border': '#e8e8e8',
+    '--surface-raised': '#f3f3f5',
+    '--border': '#e4e4e7',
     '--border-strong': '#c8c8cc',
-    '--text': '#0f0f10',
-    '--text-muted': '#5c5c60',
+    '--text': '#18181b',
+    '--text-muted': '#55555b',
     '--danger': '#b42e27',
     '--warn': '#9a4a00',
-    '--wait': '#0f0f10',
+    '--wait': '#18181b',
     '--yes': '#d9b779',
   },
 } as const;
@@ -104,18 +104,15 @@ describe('tokens.css is painted in Lobstack', () => {
     });
   }
 
-  it('the accent is ink and paper, not a hue', () => {
-    // Saturation, not lightness, is the thing being asserted: the house rule is
-    // that emphasis comes from contrast. A grey passes; a green does not.
+  it('the accent is the logo’s blue, per theme', () => {
+    // Brandon, 2026-12-25: "Implement the blue into the UI as a part of theme
+    // and branding." It marks the main button, what is picked and focus.
     for (const [theme, hex] of [
-      ['dark', '#f2f2f3'],
-      ['light', '#0f0f10'],
+      ['dark', '#b4c3fa'],
+      ['light', '#3d53b8'],
     ] as const) {
-      const r = parseInt(hex.slice(1, 3), 16);
-      const g = parseInt(hex.slice(3, 5), 16);
-      const b = parseInt(hex.slice(5, 7), 16);
-      const spread = Math.max(r, g, b) - Math.min(r, g, b);
-      expect(spread, `${theme} accent is neutral`).toBeLessThanOrEqual(4);
+      const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+      expect(b!, `${theme} accent is blue`).toBeGreaterThan(Math.max(r!, g!));
       expect(css).toContain(`var(--accent-${theme}, ${hex})`);
     }
   });
@@ -142,7 +139,17 @@ describe('tokens.css is painted in Lobstack', () => {
       const [hi, lo] = lum(a) >= lum(b) ? [lum(a), lum(b)] : [lum(b), lum(a)];
       return (hi + 0.05) / (lo + 0.05);
     };
-    expect(ratio('#f2f2f3', '#0a0a0b')).toBeGreaterThan(4.5); // dark: paper button
-    expect(ratio('#0f0f10', '#ffffff')).toBeGreaterThan(4.5); // light: ink button
+    expect(ratio('#b4c3fa', '#0f1738')).toBeGreaterThan(4.5); // dark: the blue button
+    expect(ratio('#3d53b8', '#ffffff')).toBeGreaterThan(4.5); // light: the blue button
+    // Every level of text, on every ground it is written on, picked rows included.
+    for (const theme of ['dark', 'light'] as const) {
+      const body = bodiesFor(theme).at(-1)!;
+      const hex = (name: string): string => new RegExp(`${name}:\\s*(#[0-9a-f]{6});`).exec(body)?.[1] ?? '';
+      for (const ink of ['--text', '--text-muted', '--text-faint']) {
+        for (const ground of ['--bg', '--bg-rail', '--surface', '--surface-raised', '--surface-active']) {
+          expect(ratio(hex(ink), hex(ground)), `${theme}: ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
   });
 });

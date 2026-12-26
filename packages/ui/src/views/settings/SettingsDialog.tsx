@@ -64,7 +64,6 @@ export function SettingsDialog({
   onPick,
   onClose,
   onAnimationEnd,
-  windowed = false,
   children,
 }: {
   open: SettingsOpen;
@@ -72,8 +71,6 @@ export function SettingsDialog({
   onPick: (section: SettingsSection) => void;
   onClose: () => void;
   onAnimationEnd?: (e: React.AnimationEvent) => void;
-  /** Inside a LobstackOS window: the window has the frame, the X and the focus rules, so this is only the list and the part. */
-  windowed?: boolean;
   children: ReactNode;
 }): JSX.Element {
   const panel = useRef<HTMLDivElement>(null);
@@ -82,14 +79,13 @@ export function SettingsDialog({
 
   /* Focus comes in on open and goes back on close. */
   useEffect(() => {
-    if (windowed) return undefined;
     returnTo.current = (document.activeElement as HTMLElement | null) ?? null;
     panel.current?.focus({ preventScroll: true });
     return () => {
       const back = returnTo.current;
       if (back && back.isConnected) back.focus({ preventScroll: true });
     };
-  }, [windowed]);
+  }, []);
 
   /* A new part starts at its top -- or at the group an old link named. */
   useIsoLayoutEffect(() => {
@@ -128,8 +124,20 @@ export function SettingsDialog({
     }
   };
 
-  const parts = (
-    <>
+  return (
+    <div className="sx" data-state={state}>
+      <div className="sx__scrim" aria-hidden="true" onClick={onClose} />
+      <div
+        className="sx__panel"
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        aria-describedby="sx-title"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        onAnimationEnd={onAnimationEnd}
+      >
         <nav className="sx__nav" aria-label="Settings">
           {SETTINGS_SECTIONS.map((s) => {
             const Icon = s.icon;
@@ -153,26 +161,6 @@ export function SettingsDialog({
         <div className="sx__body" ref={body} data-section={open.section}>
           {children}
         </div>
-    </>
-  );
-
-  if (windowed) return <div className="sx__panel sx__panel--window">{parts}</div>;
-
-  return (
-    <div className="sx" data-state={state}>
-      <div className="sx__scrim" aria-hidden="true" onClick={onClose} />
-      <div
-        className="sx__panel"
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Settings"
-        aria-describedby="sx-title"
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-        onAnimationEnd={onAnimationEnd}
-      >
-        {parts}
         <button type="button" className="sx__close" aria-label="Close settings" onClick={onClose}>
           <Cross size={14} />
         </button>

@@ -1,41 +1,46 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { FileEntry } from '@harness/core';
 import { PlaceScope, useActions, useAppState, type Place } from '../state/app.js';
 import { presenceFor, totalPending, waitingCount } from '../state/store.js';
 import { useCanvas } from '../lib/canvasState.js';
-import { CONTENT_ID } from '../lib/keyboardNav.js';
 import { lobForPresence } from '../lib/liveRuns.js';
-import { useRail } from '../lib/railState.js';
+import { terminalState, useTerminalState } from '../lib/terminalState.js';
 import { useDelegatedWaiting } from '../lib/delegatedWaiting.js';
-import { CanvasHost } from '../components/Canvas.js';
 import { ComputerBar } from '../components/ComputerBar.js';
-import { ChevronDown, Cross, Pencil, Plus, Search } from '../components/Icon.js';
-import { Kbd } from '../components/Kbd.js';
+import { ChevronDown, Cross, Folder, Page, Pencil, Plus, Search } from '../components/Icon.js';
 import { LobstackMark } from '../components/LobstackMark.js';
 import { ContextMenu } from '../components/Menu.js';
-import { NavPanel } from '../components/NavPanel.js';
-import { SharedBanner } from '../components/SharedBanner.js';
 import { BotSigil } from '../components/Sigil.js';
-import { TerminalPanel } from '../components/TerminalPanel.js';
+import { TerminalWindow } from '../components/TerminalPanel.js';
 import { TitleBar } from '../components/TitleBar.js';
 import { Tooltip } from '../components/Tooltip.js';
-import { TopBar, TopBarProvider, TopBarSlot } from '../components/TopBar.js';
-import { SettingsDialog } from '../views/settings/SettingsDialog.js';
-import { SettingsSectionView } from '../views/Settings.js';
-import { DESK_APPS, deskApp, FIRST_PLACES, movePlace, ownerOf, type Places } from './apps.js';
+import { TopBarProvider } from '../components/TopBar.js';
+import { AgentsApp } from './os/AgentsApp.js';
+import { BrowserApp } from './os/BrowserApp.js';
+import { CodeApp } from './os/CodeApp.js';
+import { FilesApp } from './os/FilesApp.js';
+import { LobstackApp } from './os/LobstackApp.js';
+import { SettingsApp } from './os/SettingsApp.js';
+import { StoreApp } from './os/StoreApp.js';
+import { WalletApp } from './os/WalletApp.js';
+import { WorkApp } from './os/WorkApp.js';
+import { DESK_APPS, deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, type Places } from './apps.js';
+import { Squares } from './frame.js';
+import { filesAt, useFilesChanged } from './filesAt.js';
 import {
   addSpace, closeApp, closeSpace, DOCK_ROOM, frameOf, frontOf, goToSpace, MAX_SPACES, minimizeApp, nudgeApp, openApp, placeApp, pressDock,
   readDesk, renameSpace, resizeRect, sendToSpace, snapApp, snapAt, stepSpace, toggleFill, winOf,
   type AppId, type Area, type Desk, type Edge, type Rect, type Side, type Snap, type Win,
 } from './windows.js';
 import './desktop.css';
+import './os.css';
 
 /**
  * LobstackOS: the app, as a desktop.
  *
  * The app used to be one window with a rail of places. Each job now has a
- * window of its own (apps.ts), over a wallpaper, with a dock, Start and as
- * many desktops as you like. The pages inside are the app's own pages on the
- * app's own data.
+ * window of its own (apps.ts, os/), over a wallpaper, with a dock, Start, your
+ * own Desktop folder on it, and as many desktops as you like.
  *
  * The store still has one `view`: where the window in front is. This keeps
  * every window's own place beside it (PlaceScope), so:
@@ -104,18 +109,41 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     actions.store.closeSettings();
   }, [ready, state.settings]);
 
-  /* The workbench lives beside the conversation, so something opened in it brings Lobstack forward. */
+  /*
+   * What a conversation opens. A repository goes to Lobstack Code and an
+   * agent's page to Browser; the rest (a file it made, an automation) stays
+   * beside the conversation, so Lobstack comes forward.
+   */
   const bench = canvas.hidden ? null : canvas.active;
   const lastBench = useRef(bench);
   useEffect(() => {
-    if (bench && bench !== lastBench.current) open('lobstack');
+    if (bench && bench !== lastBench.current) {
+      const kind = canvas.items.find((i) => i.key === bench)?.kind;
+      open(kind === 'code' ? 'code' : 'lobstack');
+    }
     lastBench.current = bench;
-  }, [bench, open]);
+  }, [bench, canvas.items, open]);
+
+  /* Every way of asking for the terminal opens its window. */
+  const terminal = useTerminalState();
+  useEffect(() => {
+    if (!ready || !terminal.open) return;
+    terminalState.hide();
+    open('terminal');
+  }, [ready, terminal.open, open]);
+
+  /* An agent's details are its page in Agents, not a panel over whatever is in front. */
+  useEffect(() => {
+    const d = state.drawer;
+    if (!ready || d?.kind !== 'bot') return;
+    actions.setDrawer(null);
+    actions.setView({ kind: 'agent', botId: d.botId, ...(d.focus ? { focus: d.focus } : {}) });
+  }, [ready, state.drawer, actions]);
 
   /* Bringing a window forward puts its place back in the store. */
   const front = frontOf(desk)?.app ?? null;
   useEffect(() => {
-    if (!front || front === 'settings') return;
+    if (!front || !PLACED.has(front)) return;
     const place = places[front];
     const s = actions.store.getSnapshot();
     if (place.view !== s.view) actions.store.set(front === 'store' ? { view: place.view, apps: place.apps ?? null } : { view: place.view });
@@ -195,6 +223,15 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           }
         }}
       >
+        {overview ? null : (
+          <Shortcuts
+            onApp={open}
+            onFolder={(path) => {
+              filesAt.folder(path);
+              open('files');
+            }}
+          />
+        )}
         {area
           ? desk.wins.map((win) => (
               <WindowFrame
@@ -220,6 +257,11 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <Dock
           desk={desk}
           start={start}
+          overview={overview}
+          onOverview={() => {
+            setStart(false);
+            setOverview((v) => !v);
+          }}
           onStart={() => {
             setOverview(false);
             setStart((v) => !v);
@@ -480,84 +522,103 @@ function WindowKeys({
 const WindowContent = memo(function WindowContent({ app, place, front, page }: { app: AppId; place: Place; front: boolean; page: ReactNode }): JSX.Element {
   return (
     <PlaceScope.Provider value={place}>
-      <TopBarProvider>{app === 'lobstack' ? <LobstackWindow page={page} front={front} /> : app === 'settings' ? <SettingsWindow front={front} /> : <PageWindow app={app} page={page} front={front} />}</TopBarProvider>
+      <TopBarProvider>{contentOf(app, front, page)}</TopBarProvider>
     </PlaceScope.Provider>
   );
 });
 
-/** Skip to content and F6 land in the window in front. */
-const content = (front: boolean): { id?: string; tabIndex: number } => (front ? { id: CONTENT_ID, tabIndex: -1 } : { tabIndex: -1 });
+function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
+  switch (app) {
+    case 'lobstack':
+      return <LobstackApp front={front} page={page} />;
+    case 'agents':
+      return <AgentsApp front={front} page={page} />;
+    case 'files':
+      return <FilesApp front={front} page={page} />;
+    case 'work':
+      return <WorkApp front={front} page={page} />;
+    case 'store':
+      return <StoreApp front={front} page={page} />;
+    case 'browser':
+      return <BrowserApp front={front} />;
+    case 'code':
+      return <CodeApp front={front} />;
+    case 'wallet':
+      return <WalletApp front={front} />;
+    case 'settings':
+      return <SettingsApp front={front} />;
+    case 'terminal':
+      return <TerminalWindow />;
+  }
+}
 
-function LobstackWindow({ page, front }: { page: ReactNode; front: boolean }): JSX.Element {
-  const rail = useRail();
+/* ---------------------------------------------------------------- */
+/* On the wallpaper                                                  */
+/* ---------------------------------------------------------------- */
+
+const ON_DESK: readonly AppId[] = ['files', 'code', 'store'];
+
+/** Three apps, then what is in the person's own Desktop folder. A folder opens in Files; so does a file, beside its neighbours. */
+function Shortcuts({ onApp, onFolder }: { onApp: (app: AppId) => void; onFolder: (path: string) => void }): JSX.Element {
+  const actions = useActions();
+  const [desktop, setDesktop] = useState<{ path: string; entries: FileEntry[] } | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const changed = useFilesChanged();
+  useEffect(() => {
+    let live = true;
+    const load = async (): Promise<void> => {
+      try {
+        const { places } = await actions.transport.request('files.places', {});
+        const path = places.find((p) => p.id === 'desktop')?.path;
+        if (!path) return;
+        const got = await actions.transport.request('files.list', { path });
+        if (live) setDesktop({ path, entries: got.entries.filter((e) => !e.hidden).slice(0, 40) });
+      } catch {
+        // A shared computer's files aren't ours to show; the wallpaper is enough.
+      }
+    };
+    void load();
+    // A file saved to the Desktop shows when the person comes back to look.
+    const again = (): void => void load();
+    globalThis.addEventListener('focus', again);
+    return () => {
+      live = false;
+      globalThis.removeEventListener('focus', again);
+    };
+  }, [actions, changed]);
+
+  const item = (id: string, name: string, look: ReactNode, open: () => void): JSX.Element => (
+    <li key={id}>
+      <button
+        type="button"
+        className={picked === id ? 'is-on' : ''}
+        title={name}
+        onClick={() => setPicked(id)}
+        onBlur={() => setPicked(null)}
+        onDoubleClick={open}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          open();
+        }}
+      >
+        {look}
+        <span>{name}</span>
+      </button>
+    </li>
+  );
   return (
-    <>
-      <div className="win__bar win__bar--trail">
-        <TopBar />
-      </div>
-      <div className="win__body win__body--row">
-        {rail.collapsed ? null : <NavPanel whole dest="home" />}
-        <main className="centre" aria-label="Lobstack">
-          <div className="centre__view" {...content(front)}>
-            <SharedBanner />
-            {page}
-          </div>
-          <TerminalPanel />
-        </main>
-        <CanvasHost />
-      </div>
-    </>
+    <ul className="deskicons" aria-label="On the desktop">
+      {ON_DESK.map((id) => item(id, deskApp(id).name, <img src={deskApp(id).icon} alt="" width={48} height={48} draggable={false} />, () => onApp(id)))}
+      {desktop?.entries.map((e) => item(e.path, e.name, <FileFace entry={e} />, () => onFolder(e.kind === 'folder' ? e.path : desktop.path)))}
+    </ul>
   );
 }
 
-const AGENT_TABS = [
-  ['agents', 'Agents'],
-  ['teams', 'Teams'],
-  ['routines', 'Automations'],
-] as const;
-
-function PageWindow({ app, page, front }: { app: AppId; page: ReactNode; front: boolean }): JSX.Element {
-  const { view } = useAppState();
-  const actions = useActions();
-  return (
-    <>
-      <div className="win__bar">
-        {app === 'agents' ? (
-          <nav className="win__tabs" aria-label="Agents">
-            {AGENT_TABS.map(([kind, label]) => (
-              <button key={kind} type="button" className={view.kind === kind ? 'is-on' : ''} aria-current={view.kind === kind ? 'page' : undefined} onClick={() => actions.setView({ kind })}>
-                {label}
-              </button>
-            ))}
-          </nav>
-        ) : (
-          <h2 className="win__title">{deskApp(app).name}</h2>
-        )}
-        <TopBarSlot className="win__slot" />
-      </div>
-      <div className="win__body centre__view" {...content(front)}>
-        {page}
-      </div>
-    </>
-  );
-}
-
-function SettingsWindow({ front }: { front: boolean }): JSX.Element {
-  const { settings } = useAppState();
-  const actions = useActions();
-  const open = settings ?? { section: 'general' as const };
-  return (
-    <>
-      <div className="win__bar">
-        <h2 className="win__title">Settings</h2>
-      </div>
-      <div className="win__body" {...content(front)}>
-        <SettingsDialog windowed open={open} onPick={(section) => actions.store.openSettings(section)} onClose={() => undefined}>
-          <SettingsSectionView section={open.section} />
-        </SettingsDialog>
-      </div>
-    </>
-  );
+function FileFace({ entry }: { entry: FileEntry }): JSX.Element {
+  if (entry.kind === 'folder') return <span className="deskicons__folder"><Folder size={40} /></span>;
+  const ext = /\.([a-z0-9]{1,4})$/i.exec(entry.name)?.[1];
+  return <span className="deskicons__file">{ext ? ext.toUpperCase() : <Page size={18} />}</span>;
 }
 
 /* ---------------------------------------------------------------- */
@@ -619,12 +680,16 @@ const DOCK_AGENTS = 5;
 function Dock({
   desk,
   start,
+  overview,
   onStart,
+  onOverview,
   onApp,
   onAgent,
 }: {
   desk: Desk;
   start: boolean;
+  overview: boolean;
+  onOverview: () => void;
   onStart: () => void;
   onApp: (app: AppId) => void;
   onAgent: (id: string) => void;
@@ -637,16 +702,21 @@ function Dock({
     <nav className="dock" aria-label="Dock">
       <Tooltip tip="Start" side="top">
         <button type="button" className={`dock__btn dock__start${start ? ' is-on' : ''}`} aria-label="Start" aria-expanded={start} onClick={onStart}>
-          <LobstackMark size={24} />
+          <LobstackMark size={22} />
+        </button>
+      </Tooltip>
+      <Tooltip tip="Every Window (F3)" side="top">
+        <button type="button" className={`dock__btn dock__start${overview ? ' is-on' : ''}`} aria-label="Every window" aria-expanded={overview} onClick={onOverview}>
+          <Squares size={18} />
         </button>
       </Tooltip>
       <button type="button" className="dock__search" onClick={() => actions.store.setPalette(true)} aria-label="Search and go to">
         <Search size={15} />
-        <span>Search</span>
-        <Kbd shortcut="palette" />
+        <span>Ask or Search</span>
+        <kbd>Ctrl Space</kbd>
       </button>
       <span className="dock__line" aria-hidden="true" />
-      {DESK_APPS.map((app) => {
+      {DESK_APPS.filter((app) => app.id !== 'work' || winOf(desk, app.id)).map((app) => {
         const win = winOf(desk, app.id);
         return (
           <Tooltip key={app.id} tip={app.name} side="top">
