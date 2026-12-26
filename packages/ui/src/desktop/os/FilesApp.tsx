@@ -6,6 +6,7 @@ import { BotSigil } from '../../components/Sigil.js';
 import { copyText } from '../../lib/clipboard.js';
 import { formatBytes } from '../../lib/format.js';
 import { filesChanged, useFilesAt } from '../filesAt.js';
+import { here, usePerSpace } from '../spaces.js';
 import { putInTrash, useTrash } from '../trash.js';
 import { TrashView } from './TrashView.js';
 import type { Glyph } from '../glyphs.js';
@@ -85,7 +86,8 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
       (r) => {
         if (!live) return;
         setPlaces(r.places);
-        setTrail((t) => (t.at >= 0 || !r.places[0] ? t : { list: [r.places[0].path], at: 0 }));
+        const first = here().folder ?? r.places[0]?.path;
+        setTrail((t) => (t.at >= 0 || !first ? t : { list: [first], at: 0 }));
       },
       (err: unknown) => live && setProblem(err instanceof Error ? err.message : String(err)),
     );
@@ -93,6 +95,14 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
       live = false;
     };
   }, [actions]);
+
+  /* Each workspace finds Files where it left it, and at its own folder the first time. */
+  usePerSpace({ trail, made, trash }, (was, s) => {
+    if (was || s.folder) setTrail(was?.trail ?? { list: [s.folder!], at: 0 });
+    setMade(was?.made ?? false);
+    setTrash(was?.trash ?? false);
+    setPicked(null);
+  });
 
   /* Asked from the desktop, or by a link to something an agent made. */
   useEffect(() => {

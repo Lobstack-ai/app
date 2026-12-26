@@ -5,6 +5,7 @@ import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { DESK_APPS, deskApp, PINNED } from '../apps.js';
 import { deskPrefs } from '../prefs.js';
+import { useHere, worksHere } from '../spaces.js';
 import { goSettings } from './goSettings.js';
 import { doing } from '../agentsNow.js';
 import { AppIcon, G, Mark, p } from '../p.js';
@@ -17,7 +18,8 @@ const DOCK_AGENTS = 5;
 export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgent }: { desk: Desk; start: boolean; overview: boolean; onStart: () => void; onOverview: () => void; onApp: (app: AppId) => void; onAgent: (id: string) => void }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
-  const agents = state.bots.filter((b) => !b.archived).slice(0, DOCK_AGENTS);
+  const now = useHere();
+  const agents = state.bots.filter((b) => !b.archived && worksHere(now, b.id)).slice(0, DOCK_AGENTS);
   const front = frontOf(desk)?.app;
   /* An app that isn't kept in the dock shows there while it is open. */
   const { dock, dockSize, dockHide, dockAgents } = deskPrefs.use();

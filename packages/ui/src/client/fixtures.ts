@@ -2,6 +2,7 @@ import { demoModels } from './fixtures/models.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
+import { demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoSettings } from './fixtures/settings.js';
 import { demoMail } from './fixtures/ownMail.js';
@@ -3707,8 +3708,21 @@ export class FixtureTransport implements Transport {
           return threads.filter((t) => t.channelId === p['channelId']);
         case 'thread.get':
           return this.#threadView(String(p['threadId']));
-        case 'thread.create':
-          return this.#createThread(String(p['channelId']), String(p['botId']));
+        case 'thread.create': {
+          const thread = this.#createThread(String(p['channelId']), String(p['botId']));
+          demoSpaceThread(thread.id, thread.botId, p['spaceId'] as string | undefined);
+          this.#emit('spaces.updated', {});
+          return thread;
+        }
+        case 'space.list':
+          return demoSpaces(method, p);
+        case 'space.save':
+        case 'space.close':
+        case 'space.reopen': {
+          const out = demoSpaces(method, p);
+          this.#emit('spaces.updated', {});
+          return out;
+        }
         case 'thread.archive':
           return { ok: true };
         case 'thread.dismissSkillHint': {

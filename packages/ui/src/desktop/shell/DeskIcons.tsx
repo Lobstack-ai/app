@@ -3,6 +3,7 @@ import type { FileEntry } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { deskApp } from '../apps.js';
 import { filesAt, useFilesChanged } from '../filesAt.js';
+import { useHere } from '../spaces.js';
 import { putInTrash, useTrash } from '../trash.js';
 import { AppIcon, p } from '../p.js';
 import { deskCells, deskPrefs } from '../prefs.js';
@@ -36,6 +37,8 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
   const box = useRef<HTMLDivElement>(null);
   const changed = useFilesChanged();
   const trash = useTrash();
+  /* A workspace with a folder has that on its desktop. */
+  const { folder: own } = useHere();
   const look = deskPrefs.use();
   const { cells } = deskCells.use();
   const [COL, ROW] = SIZES[look.size];
@@ -49,7 +52,7 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
         if (!live) return;
         setHome(places.find((x) => x.id === 'home')?.path ?? null);
         setRoot(places.find((x) => x.id === 'computer')?.path ?? null);
-        const path = places.find((x) => x.id === 'desktop')?.path;
+        const path = own ?? places.find((x) => x.id === 'desktop')?.path;
         if (!path) return;
         const got = await actions.transport.request('files.list', { path });
         if (live) setDesktop({ path, entries: got.entries.filter((e) => !e.hidden).slice(0, 60) });
@@ -65,7 +68,7 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
       live = false;
       globalThis.removeEventListener('focus', again);
     };
-  }, [actions, changed]);
+  }, [actions, changed, own]);
 
   const app = (id: string, name: string, picture: string, open: () => void): Icon => ({
     id,

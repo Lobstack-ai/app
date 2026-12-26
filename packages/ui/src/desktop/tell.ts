@@ -156,6 +156,9 @@ export const letLineGo = (ms = 1800): void => {
   lineTimer = setTimeout(lineOff, ms);
 };
 
+/** Heard by a screen reader, drawn nowhere: what just happened is already on the screen. */
+export const sayQuietly = (text: string): void => show({ heard: text });
+
 export function tell(message: string, o: TellOpts = {}): void {
   const text = message.trim().replace(/\.$/, '');
   if (!text) return;
