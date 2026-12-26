@@ -84,6 +84,10 @@ import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, 
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FilePlace, FilePreview, FolderListing } from './files.js';
+import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
+import type { TrashItem } from './trash.js';
+import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
+import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -1264,6 +1268,54 @@ export interface MethodParams {
   'files.rename': { path: string; name: string };
   /** Into a folder on the same drive. Refused when the name is taken there. */
   'files.move': { path: string; to: string };
+  /** Into LobstackOS's own Trash (server/src/trash.ts), from any drive. Nothing is gone until the Trash is emptied. */
+  'files.trash': { path: string };
+  'trash.list': Record<string, never>;
+  /** Back where it was, under another name if that one was taken since. */
+  'trash.restore': { ids: string[] };
+  /** Gone for good. `ids` absent: everything in it. */
+  'trash.empty': { ids?: string[] };
+
+  /* This computer's own controls, and the lock screen. Owner only (server/src/rpcComputer.ts). */
+  'machine.state': Record<string, never>;
+  /** Looks around for Wi-Fi: a few seconds. */
+  'machine.networks': Record<string, never>;
+  'machine.join': { ssid: string; password?: string };
+  'machine.set': { wifi?: boolean; bluetooth?: boolean; volume?: number; muted?: boolean; brightness?: number };
+  'machine.power': { action: PowerAction };
+  'machine.openSettings': { page: SystemSettingsPage };
+  'lock.state': Record<string, never>;
+  'lock.lock': Record<string, never>;
+  /** With the PIN, or by the computer's own check (Windows Hello). */
+  'lock.unlock': { pin?: string; device?: boolean };
+  /** Make, change or (`null`) remove the PIN. Changing and removing need the one in use. */
+  'lock.setPin': { pin: string | null; current?: string };
+
+  /* The person's own wallet, and money they move. Owner only; no agent has a tool for it (server/src/rpcMoney.ts). */
+  'money.get': Record<string, never>;
+  'money.create': Record<string, never>;
+  /** Every agent's payments refused, or not. */
+  'money.freeze': { on: boolean };
+  /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
+  'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
+  /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */
+  'money.send': { id: Id; pin?: string };
+
+  /** What agents saw today and what left this computer, from the receipts (server/src/privacy.ts). */
+  'privacy.report': Record<string, never>;
+  /** Only models on this computer, or any. Owner only. */
+  'privacy.set': { modelsStayHere: boolean };
+
+  /* The Store (server/src/rpcPrivacy.ts). */
+  'store.ratings': Record<string, never>;
+  /** My own stars for one listing. */
+  'store.myRating': { listing: string };
+  /** `null` takes it back. */
+  'store.rate': { listing: string; stars: number | null };
+  /** Library skills whose words this version changed. */
+  'skill.updates': Record<string, never>;
+  /** The library's words, as a new version. The words it had stay in its versions. */
+  'skill.updateFromLibrary': { skillId: Id };
 
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
@@ -1962,6 +2014,33 @@ export interface MethodResults {
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
+  'files.trash': { id: string };
+  'trash.list': { items: TrashItem[] };
+  'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
+  'trash.empty': { removed: number };
+  'machine.state': ComputerState;
+  'machine.networks': { networks: WifiNetwork[] };
+  'machine.join': { ok: true };
+  'machine.set': { ok: true };
+  'machine.power': { ok: true };
+  'machine.openSettings': { ok: true };
+  'lock.state': LockState;
+  'lock.lock': LockState;
+  'lock.unlock': LockState;
+  'lock.setPin': LockState;
+  'money.get': MyMoneyView;
+  'money.create': MyMoneyView;
+  'money.freeze': { frozen: boolean };
+  'money.plan': MoneyMove;
+  'money.send': MoneyMove;
+  'privacy.report': PrivacyReport;
+  'privacy.set': PrivacyReport;
+  /** `on` false: lobstack.ai has no ratings to give, or can't be reached. */
+  'store.ratings': { on: boolean; ratings: Record<string, StarCounts> };
+  'store.myRating': { stars: number | null };
+  'store.rate': { stars: number | null };
+  'skill.updates': { updates: SkillUpdate[] };
+  'skill.updateFromLibrary': { skill: Skill };
 
   'routine.list': Routine[];
   'routine.create': Routine;
@@ -2563,6 +2642,8 @@ export interface EventPayloads {
   };
 
   'presence.updated': { presence: BotPresence[] };
+  /** The lock screen went up or came down, in any window. */
+  'lock.changed': { locked: boolean };
 
   /**
    * The list of workspaces, or what one of them is waiting on, changed.
@@ -2735,6 +2816,8 @@ export const ErrorCodes = {
   FORBIDDEN: 'forbidden',
   /** Git is not installed on the machine the daemon runs on. The message says how to fix it. */
   GIT_MISSING: 'git_missing',
+  /** The lock screen is up. Only its own calls are answered. */
+  LOCKED: 'locked',
   INTERNAL: 'internal',
 } as const;
 

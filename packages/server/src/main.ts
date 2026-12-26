@@ -5,6 +5,11 @@ import { LoginVault } from './logins.js';
 import { CredentialVault } from './credentials.js';
 import { HumanCheckDesk } from './humanCheck.js';
 import { TerminalHub, loadPty } from './terminal.js';
+import { computerFor } from './computer/index.js';
+import { ScreenLock } from './lock.js';
+import { MyMoney } from './payments/mine.js';
+import { PrivacySettings } from './privacy.js';
+import { StoreRatings } from './storeRatings.js';
 import { driverForPlatform } from './desktop/driver.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -265,6 +270,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   const consentKey = await consentKeyOrEphemeral(vault, (message, err) => log().warn('daemon', message, { error: err instanceof Error ? err.message : String(err) }));
   /* Where the outside-app door leaves each run's connection for the engine serving it. */
   const outsideLinks = new OutsideLinkHub();
+  /* The person's "only use models on this computer" switch (privacy.ts), read on every turn. */
+  const privacy = new PrivacySettings(join(config.dataDir, 'me', 'privacy.json'));
   const runtime = new RuntimeHost(
     createRuntime(resolved.engine, {
       persistDir: config.sessionDir,
@@ -289,8 +296,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       /* The other direction: an agent outside the app using one of ours (outsideMcp.ts). Its runs call no model. */
       { prefix: OUTSIDE_APP_PREFIX, runtime: createOutsideAppRuntime({ hub: outsideLinks }) },
       /* Agents written in Astac: programs, run on this computer (runtime astac/engine.ts). */
-      { prefix: ASTAC_PREFIX, runtime: astac.createAstacRuntime({ base: (): AgentRuntime => runtime }) },
+      { prefix: ASTAC_PREFIX, runtime: astac.createAstacRuntime({ base: (): AgentRuntime => runtime }), here: true },
     ],
+    () => privacy.modelsStayHere,
   );
 
   runtime.webSearch = webSearchAccess(resolved);
@@ -566,6 +574,23 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   );
   if (!terminal.available()) log().warn('terminal', 'the PTY module did not load; the terminal panel is off');
 
+  /* This computer's controls and the lock screen (rpcComputer.ts). */
+  const computer = computerFor();
+  /* Star ratings for the Store window, from lobstack.ai (storeRatings.ts). */
+  const storeRatings = new StoreRatings(async () => {
+    const at = await resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
+    return { origin: new URL(at.baseUrl || DEFAULT_LOBSTACK_BASE_URL).origin, apiKey: at.apiKey || null };
+  });
+  const lock = new ScreenLock(join(config.dataDir, 'lock.json'));
+
+  /* The person's own wallet. A file that can't be read freezes payments rather than forgetting that they were frozen. */
+  let money: MyMoney | undefined;
+  try {
+    money = new MyMoney(join(config.dataDir, 'me', 'money.json'), vault);
+  } catch (err) {
+    log().error('payments', 'the wallet file could not be read; every payment is refused until it can', { err });
+  }
+
   /* The desktop driver (E8.2): macOS and Windows; none elsewhere. */
   const desktopDriver = driverForPlatform();
 
@@ -625,6 +650,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     credentials,
     terminal,
     desktopDriver,
+    paymentsFrozen: () => money?.frozen !== false,
     userMemory,
     registry,
     runtime,
@@ -816,6 +842,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     credentials,
     humanChecks,
     terminal,
+    computer,
+    lock,
+    money,
+    privacy,
+    storeRatings,
     renderer,
     get desktop() {
       return workspaces.active().desktop;

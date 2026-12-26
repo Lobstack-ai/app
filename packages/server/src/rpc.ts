@@ -164,6 +164,9 @@ import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
 import { filesHandlers } from './rpcFiles.js';
+import { computerHandlers } from './rpcComputer.js';
+import { moneyHandlers } from './rpcMoney.js';
+import { reportHandlers } from './rpcPrivacy.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -283,6 +286,16 @@ export interface RpcDeps {
   humanChecks?: HumanCheckDesk;
   /** The integrated terminal. Absent on a daemon without it. See terminal.ts. */
   terminal?: TerminalHub;
+  /** This computer's Wi-Fi, sound, screen and power (computer/). Null where there is no way to them. */
+  computer?: import('./computer/index.js').ComputerDriver | null;
+  /** The person's own wallet and the freeze switch (payments/mine.ts). */
+  money?: import('./payments/mine.js').MyMoney;
+  /** The Privacy Report's switch (privacy.ts). */
+  privacy?: import('./privacy.js').PrivacySettings;
+  /** The Store's star ratings (storeRatings.ts). */
+  storeRatings?: import('./storeRatings.js').StoreRatings;
+  /** The lock screen. Absent on a daemon without one. */
+  lock?: import('./lock.js').ScreenLock;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
   /** Bots that learn, step 2: keep, reject and undo improvements. Absent on a daemon without them. */
@@ -689,6 +702,12 @@ export const handlers: HandlerMap = {
   ...terminalHandlers,
   /* The person's own files, owner only. See rpcFiles.ts. */
   ...filesHandlers,
+  /* Wi-Fi, sound, power and the lock screen, owner only. See rpcComputer.ts. */
+  ...computerHandlers,
+  /* The person's own wallet, owner only. See rpcMoney.ts. */
+  ...moneyHandlers,
+  /* The Privacy Report, Store ratings and skill updates. See rpcPrivacy.ts. */
+  ...reportHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
@@ -3475,7 +3494,7 @@ export const handlers: HandlerMap = {
 
 /** The wallet service for the workspace this call is in. Stateless apart from the store and the vault. */
 function paymentsFor(deps: RpcDeps): PaymentService {
-  return new PaymentService(deps.store, deps.vault);
+  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true);
 }
 
 /** The provider panel's data, assembled from settings + vault + live engine. */

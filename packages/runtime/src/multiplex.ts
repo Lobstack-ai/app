@@ -49,11 +49,15 @@ import type {
   TurnOptions,
 } from '@harness/core';
 
+export const MODELS_STAY_HERE = 'Agents only use models on this computer right now, and this one is somewhere else. Pick a model on this computer, or turn that off in Settings › Privacy and Security.';
+
 /** An engine that serves the model ids starting with `prefix`. */
 export interface EngineRoute {
   /** E.g. `acp:`. Must not be empty: an empty prefix would take every model. */
   prefix: string;
   runtime: AgentRuntime;
+  /** It runs here and asks any model it needs through this router again, so it is checked there. */
+  here?: boolean;
 }
 
 /** A session id that belongs to a route carries its prefix; the default engine's do not. */
@@ -68,11 +72,16 @@ export function routedSessionId(prefix: string, inner: string): string {
 class RoutedSession implements RuntimeSession {
   readonly sessionId: string;
 
-  constructor(private readonly inner: RuntimeSession, prefix: string) {
+  constructor(
+    private readonly inner: RuntimeSession,
+    prefix: string,
+    private readonly check: () => void,
+  ) {
     this.sessionId = routedSessionId(prefix, inner.sessionId);
   }
 
-  send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
+  async send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
+    this.check();
     return this.inner.send(prompt, images, opts);
   }
   decide(requestId: string, decision: PermissionDecision): void {
@@ -100,12 +109,14 @@ class DefaultSession implements RuntimeSession {
   constructor(
     private readonly inner: RuntimeSession,
     private readonly foreign: (model: string) => boolean,
+    private readonly check: () => void,
   ) {}
 
   get sessionId(): string {
     return this.inner.sessionId;
   }
-  send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
+  async send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
+    this.check();
     if (opts?.model && this.foreign(opts.model)) {
       const { model: _dropped, ...rest } = opts;
       return this.inner.send(prompt, images, rest);
@@ -136,6 +147,8 @@ export class MultiplexRuntime implements AgentRuntime {
   constructor(
     private readonly base: () => AgentRuntime,
     routes: readonly EngineRoute[] = [],
+    /** The person's switch: agents only think with models on this computer. Read on every session and every turn. */
+    private readonly hereOnly: () => boolean = () => false,
   ) {
     for (const r of routes) {
       if (!r.prefix) throw new Error('An engine route needs a prefix.');
@@ -222,10 +235,18 @@ export class MultiplexRuntime implements AgentRuntime {
     return out;
   }
 
+  /** Refuses words for a model somewhere else while the switch is on. Every turn, so a session opened before it was on is refused too. */
+  private keepHere(engine: RuntimeEngine): void {
+    if (engine !== 'local' && this.hereOnly()) throw new Error(MODELS_STAY_HERE);
+  }
+
   async startSession(spec: StartSessionSpec): Promise<RuntimeSession> {
     const route = this.routeForModel(spec.model);
-    if (route) return new RoutedSession(await route.runtime.startSession(spec), route.prefix);
-    return new DefaultSession(await this.base().startSession(spec), (m) => this.routeForModel(m) !== null);
+    const engine = route ? route.runtime : this.base();
+    const check = (): void => (route?.here ? undefined : this.keepHere(engine.engine));
+    check();
+    if (route) return new RoutedSession(await route.runtime.startSession(spec), route.prefix, check);
+    return new DefaultSession(await engine.startSession(spec), (m) => this.routeForModel(m) !== null, check);
   }
 
   async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
@@ -236,11 +257,14 @@ export class MultiplexRuntime implements AgentRuntime {
         'This conversation was with a different engine, so its session cannot be picked up here; a new one starts and the visible history stays.',
       );
     }
+    const engine = owner ? owner.runtime : this.base();
+    const check = (): void => (owner?.here ? undefined : this.keepHere(engine.engine));
+    check();
     if (owner) {
       const inner = sessionId.slice(owner.prefix.length);
-      return new RoutedSession(await owner.runtime.resumeSession(inner, spec), owner.prefix);
+      return new RoutedSession(await owner.runtime.resumeSession(inner, spec), owner.prefix, check);
     }
-    return new DefaultSession(await this.base().resumeSession(sessionId, spec), (m) => this.routeForModel(m) !== null);
+    return new DefaultSession(await engine.resumeSession(sessionId, spec), (m) => this.routeForModel(m) !== null, check);
   }
 
   /** Settings' setup for an agent program: the route that serves it, or a plain no. */

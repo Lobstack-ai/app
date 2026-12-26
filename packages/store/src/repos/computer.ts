@@ -66,6 +66,9 @@ export function makeComputerActionRepo(db: Database): ComputerActionRepo {
       insert.run(row);
       return toAction(row);
     },
+    countSince(sinceIso) {
+      return (db.prepare("SELECT COUNT(*) AS n FROM computer_action WHERE created_at >= ? AND outcome = 'done'").get(sinceIso) as { n: number }).n;
+    },
     list({ runId, limit = 200 } = {}) {
       const rows = runId
         ? db.prepare('SELECT * FROM computer_action WHERE run_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(runId, limit)

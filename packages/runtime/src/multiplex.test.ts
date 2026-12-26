@@ -249,3 +249,37 @@ describe('setting up an agent program from Settings', () => {
     expect(await mux.setupAgent('gpt-5', 'check')).toMatchObject({ ok: false });
   });
 });
+
+describe('only models on this computer', () => {
+  const spec = (m: string): StartSessionSpec => ({ model: m }) as StartSessionSpec;
+
+  it('refuses every way to a model somewhere else, open conversations included', async () => {
+    let on = false;
+    const cloud = fake('lobstack');
+    const outside = fake('acp');
+    const program = fake('acp');
+    const r = new MultiplexRuntime(() => cloud, [{ prefix: 'acp:', runtime: outside }, { prefix: 'astac:', runtime: program, here: true }], () => on);
+    const open = await r.startSession(spec('sonnet'));
+    const openOutside = await r.startSession(spec('acp:codex'));
+    await open.send('hi');
+    on = true;
+    for (const s of [open, openOutside]) await expect(s.send('hi')).rejects.toThrow('only use models on this computer');
+    for (const m of ['sonnet', 'acp:codex']) await expect(r.startSession(spec(m))).rejects.toThrow('only use models on this computer');
+    await expect(r.resumeSession(open.sessionId, spec('sonnet'))).rejects.toThrow('only use models on this computer');
+    expect(cloud.sends).toHaveLength(1);
+    expect(outside.sends).toHaveLength(0);
+    /* A program that runs here still runs; a model it asks for comes through this router too. */
+    await (await r.startSession(spec('astac:x'))).send('go');
+    expect(program.sends).toHaveLength(1);
+    on = false;
+    await open.send('again');
+    expect(cloud.sends).toHaveLength(2);
+  });
+
+  it('lets a model on this computer through', async () => {
+    const here = fake('local');
+    const r = new MultiplexRuntime(() => here, [], () => true);
+    await (await r.startSession(spec('qwen'))).send('hi');
+    expect(here.sends).toHaveLength(1);
+  });
+});

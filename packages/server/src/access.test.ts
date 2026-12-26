@@ -20,6 +20,7 @@ import { PeopleStore } from './people.js';
 import { startWsServer, type RunningServer } from './wsServer.js';
 import { createHttpServer } from './httpServer.js';
 import { AuthLimiter } from './authLimiter.js';
+import { ScreenLock } from './lock.js';
 
 /**
  * A shared server, driven over real sockets by different people.
@@ -517,5 +518,41 @@ describe('wrong tokens are slowed down', () => {
     expect((await handshake(port, '/?token=wrong-3')).status).toBe(401);
     expect((await handshake(port, '/?token=wrong-4')).status).toBe(401);
     expect((await handshake(port, `/?token=${OWNER_TOKEN}`)).status).toBe('open');
+  });
+});
+
+describe('the lock screen', () => {
+  const SHELL = { origin: 'tauri://localhost' };
+
+  it('answers a locked window only what the lock screen needs, and leaves the command line and other people alone', async () => {
+    const lock = new ScreenLock(join(w.dir, 'lock.json'));
+    w.deps.lock = lock;
+    const window = await connect(w.port, OWNER_TOKEN, SHELL);
+    const cli = await connect(w.port, OWNER_TOKEN);
+    await window.call('lock.setPin', { pin: '483920' });
+    expect(await window.call('lock.lock')).toMatchObject({ locked: true, hasPin: true });
+
+    for (const [method, params] of [['system.bootstrap', {}], ['files.places', {}], ['approval.list', {}], ['lock.setPin', { pin: null }], ['lock.lock', {}]] as const) {
+      await expect(window.call(method, params)).rejects.toMatchObject({ code: 'locked' });
+    }
+    /* A new window is behind the same lock. */
+    const again = await connect(w.port, OWNER_TOKEN, SHELL);
+    await expect(again.call('system.bootstrap')).rejects.toMatchObject({ code: 'locked' });
+    expect(await cli.call<Bootstrap>('system.bootstrap')).toBeTruthy();
+
+    await expect(window.call('lock.unlock', { pin: '000001' })).rejects.toMatchObject({ code: 'not_authenticated', message: expect.stringContaining('4 tries left') });
+    expect(await window.call('lock.unlock', { pin: '483920' })).toMatchObject({ locked: false });
+    expect(await window.call<Bootstrap>('system.bootstrap')).toBeTruthy();
+    for (const c of [window, again, cli]) c.close();
+  });
+
+  it('is only the owner’s to lock, open or change', async () => {
+    w.deps.lock = new ScreenLock(null);
+    const { token } = w.people.add('Ana', 'admin');
+    const ana = await connect(w.port, token);
+    for (const method of ['lock.state', 'lock.lock', 'machine.state', 'trash.list', 'money.get', 'privacy.report']) {
+      await expect(ana.call(method)).rejects.toMatchObject({ code: 'forbidden' });
+    }
+    ana.close();
   });
 });

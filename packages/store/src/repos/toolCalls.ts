@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import { newId, nowIso, toolTrust, type Id, type ToolCall } from '@harness/core';
+import { newId, nowIso, OWN_TOOL_SERVERS, toolTrust, type Id, type ToolCall } from '@harness/core';
 import { fromToolCall, toJsonText, toToolCall, type ToolCallRow } from '../rows.js';
 import type { ToolCallRepo } from '../types.js';
 
@@ -40,7 +40,19 @@ export function makeToolCallRepo(db: Database): ToolCallRepo {
     return row ? toToolCall(row) : undefined;
   }
 
+  const outside = db.prepare(
+    `SELECT r.bot_id, tc.run_id, tc.server, tc.tool, tc.args_json, tc.created_at
+       FROM tool_call tc JOIN run r ON r.id = tc.run_id
+      WHERE tc.created_at >= ? AND COALESCE(tc.simulated, 0) = 0
+        AND tc.server NOT IN (${[...OWN_TOOL_SERVERS].map((s) => `'${s}'`).join(', ')})
+      ORDER BY tc.created_at DESC, tc.rowid DESC`,
+  );
+
   return {
+    outsideSince(sinceIso) {
+      const rows = outside.all(sinceIso) as { bot_id: string; run_id: string; server: string; tool: string; args_json: string; created_at: string }[];
+      return rows.map((r) => ({ botId: r.bot_id, runId: r.run_id, server: r.server, tool: r.tool, argsJson: r.args_json, at: r.created_at }));
+    },
     listByRun(runId) {
       return (selectByRun.all(runId) as ToolCallRow[]).map(toToolCall);
     },

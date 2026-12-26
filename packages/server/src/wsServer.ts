@@ -10,6 +10,7 @@ import {
 } from '@harness/core';
 import type { EventBus } from './bus.js';
 import { dispatch, type RpcDeps } from './rpc.js';
+import { LOCKED_ALLOWS } from './lock.js';
 import { log } from './logger.js';
 import { AuthLimiter, remoteKey } from './authLimiter.js';
 import { sameToken, type PeopleStore } from './people.js';
@@ -310,13 +311,17 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     }
   };
 
+  /** The owner's own windows: a page has an Origin, the command line has none. */
+  const windows = new WeakSet<WebSocket>();
+  const behindLock = (socket: WebSocket): boolean => opts.deps.lock?.locked === true && windows.has(socket);
+
   // Every event from the ACTIVE workspace goes to every connected client.
   // There is one user, so per-socket filtering is still a Phase 3 problem --
   // but per-WORKSPACE filtering is not optional, and it happens upstream of
   // here: `opts.bus` is subscribed to one workspace at a time.
   const unsubscribe = opts.bus.onAny((event, data) => {
     const frame: ServerFrame = { t: 'evt', event: event as EventName, data } as ServerFrame;
-    for (const socket of sockets) send(socket, frame);
+    for (const socket of sockets) if (event === 'lock.changed' || !behindLock(socket)) send(socket, frame);
   });
 
   wss.on('connection', (socket, req: IdentifiedRequest) => {
@@ -329,6 +334,7 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
     }
     sockets.add(socket);
     callers.set(socket, caller);
+    if (caller.kind === 'owner' && req.headers.origin) windows.add(socket);
 
     socket.on('message', (raw) => {
       void (async () => {
@@ -374,6 +380,16 @@ export function startWsServer(opts: WsServerOptions): Promise<RunningServer> {
             error: { code: ErrorCodes.NOT_AUTHENTICATED, message: 'Your access to this server was removed.' },
           });
           socket.close(4401, 'Access removed');
+          return;
+        }
+
+        /*
+         * Locked: a window at this computer is told only what the lock screen
+         * needs. The phone and other people come in their own ways and are
+         * not at this keyboard.
+         */
+        if (behindLock(socket) && !LOCKED_ALLOWS.has(frame.method)) {
+          send(socket, { t: 'res', id: frame.id, ok: false, error: { code: ErrorCodes.LOCKED, message: 'LobstackOS is locked.' } });
           return;
         }
 
