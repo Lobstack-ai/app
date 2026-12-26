@@ -12,6 +12,7 @@ import { deskApp } from '../apps.js';
 import { stopEveryone, useOverview } from '../agentsNow.js';
 import type { Glyph } from '../glyphs.js';
 import { changeMachine, openSystemSettings, readMachine, useMachine } from '../machine.js';
+import { DefaultModel } from '../ModelPicker.js';
 import { AppIcon, G, Mark, p } from '../p.js';
 import { Toggle, Two } from '../parts.js';
 import { frameOf, type Area, type Desk, type Space } from '../windows.js';
@@ -25,7 +26,7 @@ function Panel({ id, label, onClose, children }: { id: string; label: string; on
   useEffect(() => {
     const away = (e: PointerEvent): void => {
       const t = e.target as Element;
-      if (!box.current?.contains(t) && !t.closest('[data-panel], #tbmenu')) onClose();
+      if (!box.current?.contains(t) && !t.closest('[data-panel], #tbmenu, #mp')) onClose();
     };
     globalThis.addEventListener('pointerdown', away, true);
     return () => globalThis.removeEventListener('pointerdown', away, true);
@@ -267,19 +268,8 @@ export function QuickSettings({ onClose }: { onClose: () => void }): JSX.Element
           </button>
         </div>
         <div className={p('cc-tile row2')}>
-          <span className={p('grow')}>New jobs think with</span>
-          <button
-            type="button"
-            className={p('mp-btn')}
-            onClick={() => {
-              onClose();
-              actions.store.openSettings('runtime');
-            }}
-          >
-            <Mark size={16} />
-            <span className={p('clip')}>{workName(null, state.models, own)}</span>
-            <G i="chevd2" s={12} />
-          </button>
+          <span className={p('grow')}>Model for new jobs</span>
+          <DefaultModel />
         </div>
       </div>
     </Panel>

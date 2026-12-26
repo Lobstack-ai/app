@@ -11,7 +11,7 @@ import { formatCents } from '../../lib/format.js';
 import { doing, jobsNow, useOverview } from '../agentsNow.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Cap, Head, Link, Nav, Nothing, Older, Pick, Side, Toggle, Two } from '../parts.js';
-import { WorkPick } from '../WorkPick.js';
+import { AgentModel } from '../ModelPicker.js';
 import { costOf } from './ReceiptsPage.js';
 
 const PEOPLE = 'M9 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM3 20a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5.8M18 14a5.5 5.5 0 0 1 3 6';
@@ -158,7 +158,7 @@ function AgentRow({ bot, job }: { bot: Bot; job: string | undefined }): JSX.Elem
         </span>
       </button>
       <span>
-        <WorkPick bot={bot} />
+        <AgentModel bot={bot} />
       </span>
       <span className={p('ap-use')}>
         <span className={p('muted clip')}>{apps.length === 0 ? 'No apps yet' : apps.map((c) => c.label).join(', ')}</span>
@@ -369,7 +369,7 @@ function AgentPage({ front, bot, job, edit: startEdit, focus }: { front: boolean
                     <Two grow note={outside ? 'Another company’s agent, on its own plan' : 'You can change this any time'}>
                       Thinks with
                     </Two>
-                    <WorkPick bot={bot} />
+                    <AgentModel bot={bot} />
                   </div>
                 </div>
               </section>

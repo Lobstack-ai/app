@@ -74,24 +74,45 @@ export const DOCK_ROOM = 84;
 /** How much of a window's bar must stay on the screen, so it can be dragged back. */
 const KEEP = 96;
 const GAP = 8;
-/** Two columns of the desktop's icons. */
-const ICONS_ROOM = 212;
 
-/** How big each window opens, from the design. */
-const FIRST_SIZE: Record<AppId, Area> = {
-  lobstack: { w: 1067, h: 664 },
-  agents: { w: 1313, h: 713 },
-  files: { w: 1067, h: 569 },
-  browser: { w: 1176, h: 692 },
-  store: { w: 1313, h: 711 },
-  mail: { w: 1302, h: 692 },
-  calendar: { w: 1302, h: 706 },
-  wallet: { w: 1089, h: 673 },
-  terminal: { w: 980, h: 531 },
-  settings: { w: 1176, h: 689 },
-  work: { w: 1198, h: 635 },
-  code: { w: 1331, h: 727 },
+/** Where each window opens and how big, on the design's own 1440 by 900 screen. */
+const FIRST: Record<AppId, Rect> = {
+  lobstack: { x: 250, y: 74, w: 980, h: 700 },
+  agents: { x: 208, y: 50, w: 1206, h: 752 },
+  files: { x: 230, y: 62, w: 980, h: 600 },
+  browser: { x: 210, y: 56, w: 1080, h: 730 },
+  store: { x: 208, y: 50, w: 1206, h: 750 },
+  mail: { x: 212, y: 60, w: 1196, h: 730 },
+  calendar: { x: 212, y: 54, w: 1196, h: 744 },
+  wallet: { x: 250, y: 72, w: 1000, h: 710 },
+  terminal: { x: 300, y: 130, w: 900, h: 560 },
+  settings: { x: 230, y: 60, w: 1080, h: 726 },
+  work: { x: 230, y: 84, w: 1100, h: 670 },
+  code: { x: 204, y: 44, w: 1222, h: 766 },
 };
+/** The bar above every window, and what the bar, the dock and their gaps take of the height. */
+const TOP = 32;
+const FRAME = 124;
+
+/** The same places on any other screen, by the design's own rule: spread out on a bigger one, drawn in on a smaller one. */
+export function firstPlace(app: AppId, area: Area): Rect {
+  const { x, y, w, h } = FIRST[app];
+  const W = area.w;
+  const H = area.h + TOP;
+  const fx = W / 1440;
+  const fy = (H - FRAME) / (900 - FRAME);
+  let at = { x, y, w, h };
+  if (Math.abs(fx - 1) >= 0.04 || Math.abs(fy - 1) >= 0.04) {
+    const nw = Math.round(w * (fx > 1 ? Math.min(fx, 1.2) : Math.max(fx, 0.84)));
+    const nh = Math.round(h * (fy > 1 ? Math.min(fy, 1.15) : Math.max(fy, 0.8)));
+    const cx = fx > 1 ? W / 2 + (x + w / 2 - 800) * fx + 80 : (x + w / 2) * fx;
+    const cy = ((y + h / 2 - 40) / 776) * (H - FRAME) + 40;
+    at = { x: Math.round(cx - nw / 2), y: Math.round(cy - nh / 2), w: nw, h: nh };
+  }
+  const ww = Math.min(at.w, W - 16);
+  const hh = Math.min(at.h, H - FRAME);
+  return { w: ww, h: hh, x: Math.min(Math.max(8, at.x), W - ww - 8), y: Math.max(40, Math.min(Math.max(40, at.y), H - hh - 84)) - TOP };
+}
 
 export const emptyDesk = (): Desk => ({ spaces: [{ id: 's1', name: 'Everyday' }], active: 's1', wins: [] });
 
@@ -147,16 +168,7 @@ export function openApp(desk: Desk, app: AppId, area: Area): Desk {
     if (win.space === desk.active && !win.min && front?.app === app) return desk;
     return { ...patch(desk, app, { min: false, z: topZ(desk) + 1 }), active: win.space };
   }
-  const size = FIRST_SIZE[app];
-  const w = Math.min(size.w, area.w - 64);
-  const h = Math.min(size.h, area.h - DOCK_ROOM - 32);
-  // Each new window steps down and right, so it never lands exactly on another.
-  const step = desk.wins.filter((o) => o.space === desk.active).length * 32;
-  // It never starts under the dock or off the side, either.
-  const at = (room: number, size: number): number => clamp(Math.round((room - size) / 2) + step, GAP, room - size - GAP);
-  // Beside the desktop's icons while there is room for both.
-  const x = Math.max(at(area.w, w), Math.min(ICONS_ROOM, area.w - w - GAP));
-  const rect = fitRect({ w, h, x, y: at(area.h - DOCK_ROOM, h) }, area);
+  const rect = fitRect(firstPlace(app, area), area);
   return { ...desk, wins: [...desk.wins, { app, rect, snap: null, min: false, space: desk.active, z: topZ(desk) + 1 }] };
 }
 

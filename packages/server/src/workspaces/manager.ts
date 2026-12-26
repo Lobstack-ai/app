@@ -143,6 +143,8 @@ export interface WorkspaceManagerOptions {
   /** This computer's desktop driver (E8.2), shared by every workspace. Null where there is none. */
   /** The person's switch over every agent's payments. */
   paymentsFrozen?: () => boolean;
+  /** Why an amount would pass the day's limit for every agent together. */
+  paymentsOverDay?: (amountUsd: number, exceptId?: string) => string | null;
   desktopDriver?: DesktopDriver | null;
   /**
    * What else the switcher should say about a workspace: whether it is shared
@@ -605,7 +607,7 @@ export class WorkspaceManager {
       interrupt: (runId) => orchestrator.interrupt(runId),
     });
     orchestrator.attachDesktop(desktop);
-    orchestrator.attachPayments(new PaymentService(store, this.opts.vault, {}, undefined, this.opts.paymentsFrozen));
+    orchestrator.attachPayments(new PaymentService(store, this.opts.vault, {}, undefined, this.opts.paymentsFrozen, this.opts.paymentsOverDay));
     scheduler = new Scheduler(store, orchestrator, bus, {
       ...(this.opts.schedulerIntervalMs !== undefined
         ? { intervalMs: this.opts.schedulerIntervalMs }

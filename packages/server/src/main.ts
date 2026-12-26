@@ -697,6 +697,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     terminal,
     desktopDriver,
     paymentsFrozen: () => money?.frozen !== false,
+    paymentsOverDay: (usd, except) => money?.overDay(usd, except) ?? null,
     userMemory,
     registry,
     runtime,
@@ -751,6 +752,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       };
     },
   });
+  money?.countIn(() => workspaces.stores());
   markStartup('daemon.workspacesOpen');
   void phoneRelay.start();
   void telegramApprovals.start();

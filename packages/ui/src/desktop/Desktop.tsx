@@ -26,6 +26,7 @@ import { useIdleLock } from './idle.js';
 import { lockNow, readLock } from './machine.js';
 import { Notifications, QuickSettings, Workspaces } from './shell/Panels.js';
 import { SearchPanel } from './shell/SearchPanel.js';
+import { TellHost } from './shell/Tell.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
 import { p } from './p.js';
 import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
@@ -326,6 +327,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           }}
         />
         <PowerAsk />
+        <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
         <SearchPanel onApp={pickApp} />
         {about ? <About onClose={() => setAbout(false)} /> : null}
         <div className="os-layer os-old">{children}</div>

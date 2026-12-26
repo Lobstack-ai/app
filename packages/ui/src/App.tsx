@@ -625,7 +625,7 @@ function Unlocked(): JSX.Element {
   const layers = (
     <>
       <Drawer />
-      {layout === 'phone' ? null : <Toasts />}
+      {layout === 'phone' || desktop ? null : <Toasts />}
       <ReportHost />
       <UpdateBanner />
       <MissedRoutines />

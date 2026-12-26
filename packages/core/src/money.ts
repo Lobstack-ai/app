@@ -34,6 +34,21 @@ export interface MoneyMove {
   createdAt: IsoDate;
 }
 
+/** The most every agent together may pay in a day, until the person changes it. */
+export const DAY_LIMIT_USD = 500;
+export const DAY_LIMIT_MAX_USD = 10_000;
+
+/** What agents paid this month, for Settings › Spending. Days are UTC, as the limits count them. */
+export interface MoneySpending {
+  frozen: boolean;
+  limitUsd: number;
+  todayUsd: number;
+  monthUsd: number;
+  /** The first of the month to today, a zero for a day nobody paid. */
+  days: Array<{ day: string; usd: number }>;
+  today: Array<{ id: Id; botId: Id; botName: string; to: string; usd: number; at: IsoDate; unattended: boolean; approved: boolean }>;
+}
+
 export interface MyMoneyView {
   /** Null until the person makes a wallet. */
   address: `0x${string}` | null;

@@ -30,8 +30,10 @@ export const widgets = kept('harness.widgets', { list: [] as { id: WidgetId; x: 
 export type SaverId = 'work' | 'drift' | 'clock';
 export const saverPrefs = kept('harness.saver', { style: 'work' as SaverId, after: 0, pin: true, hideDetails: true });
 
-/** System › Notifications. */
-export const tellPrefs = kept('harness.tell', { ask: 'bar' as 'bar' | 'card', quiet: true, full: false, small: true, brief: true, sndWait: true, sndApprove: true, sndDone: true });
+/** System › Sound › Alerts. Where and when agents ask is tell.ts. */
+export const tellSounds = kept('harness.sounds', { wait: true, approve: true, done: true });
+/** System › Notifications › The Brief. */
+export const briefPrefs = kept('harness.brief', { on: true });
 
 /** System › Display › Night Light. */
 export const nightPrefs = kept('harness.night', { on: false, when: 'sunset' as 'sunset' | 'always' | 'custom' });
