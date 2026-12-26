@@ -24,7 +24,7 @@ export { McpPool, flattenToolResult, splitWireName, redactWithSpec, setConnector
 export { describeStartFailure, formatStartLog, type StartFailure } from './startFailure.js';
 export { createMockRuntime, parseLocalToolCalls, type MockRuntimeOptions } from './mock.js';
 export { argProblems, canValidate, strictParameters } from './toolArgs.js';
-export { MultiplexRuntime, routedSessionId, type EngineRoute } from './multiplex.js';
+export { MultiplexRuntime, routedSessionId, type EngineRoute, type Wait } from './multiplex.js';
 export { createAcpRuntime, acpServerName, agentEnv, optionFor, relativeInside, toPermissionAsk, type AcpAgentLaunch, type AcpRuntimeOptions } from './acp.js';
 export { AcpToolHost, BRIDGE_SOURCE, ToolGate, sameSecret, type GateResult } from './acpTools.js';
 export * as astac from './astac/index.js';

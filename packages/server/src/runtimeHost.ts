@@ -58,7 +58,7 @@ import type {
   StartSessionSpec,
 } from '@harness/core';
 
-import { MultiplexRuntime, type EngineRoute } from '@harness/runtime';
+import { MultiplexRuntime, type EngineRoute, type Wait } from '@harness/runtime';
 
 import { log } from './logger.js';
 
@@ -85,9 +85,9 @@ export class RuntimeHost implements AgentRuntime {
    */
   webSearch: { url: string; apiKey: string } | null = null;
 
-  constructor(initial: AgentRuntime, routes: readonly EngineRoute[] = [], hereOnly?: () => boolean) {
+  constructor(initial: AgentRuntime, routes: readonly EngineRoute[] = [], hereOnly?: () => boolean, wait?: Wait) {
     this.current = initial;
-    this.router = new MultiplexRuntime(() => this.current, routes, hereOnly);
+    this.router = new MultiplexRuntime(() => this.current, routes, hereOnly, wait);
   }
 
   /** The engine actually in force right now. Read per call, never cached. */
