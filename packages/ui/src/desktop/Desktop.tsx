@@ -18,7 +18,6 @@ import { TerminalApp } from './os/TerminalApp.js';
 import { WalletApp } from './os/WalletApp.js';
 import { WorkApp } from './os/WorkApp.js';
 import { Bar } from './shell/Bar.js';
-import { toggleFullScreen, useOpensFull } from './fullScreen.js';
 import { DeskIcons } from './shell/DeskIcons.js';
 import { Dock, Start } from './shell/Launch.js';
 import { Overview, tilesFor, type Tile } from './shell/Overview.js';
@@ -180,7 +179,6 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
 
   useEffect(() => void readLock(actions), [actions]);
   useIdleLock(actions);
-  useOpensFull();
 
   const frontRef = useRef(front);
   frontRef.current = front;
@@ -193,9 +191,6 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         e.preventDefault();
         setStart(false);
         setOverview((v) => !v);
-      } else if (e.key === 'F11') {
-        e.preventDefault();
-        void toggleFullScreen();
       } else if (e.key === 'Escape') {
         setStart(false);
         setOverview(false);

@@ -1,14 +1,15 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { isDesktopShell, windowAction, windowIsFullScreen } from '../lib/platform.js';
 
 /**
  * LobstackOS over the whole screen.
  *
- * In the app it opens that way, as the design does, and remembers when it was
- * left that way with F11. In a browser the page may only do it on a press, so
- * there it waits for one.
+ * The app opens that way and remembers when F11 left it (chrome.rs). In a
+ * browser the page may only do it on a press, so there it waits for one.
+ *
+ * Everything here works without the desktop: the setup, the lock screen, and
+ * the screens that say the app could not start need a way out just as much.
  */
-const KEY = 'harness.window';
 let full = false;
 const heard = new Set<() => void>();
 const now = (to: boolean): void => {
@@ -21,14 +22,12 @@ export const useFullScreen = (): boolean =>
   useSyncExternalStore((h) => {
     heard.add(h);
     return () => heard.delete(h);
-  }, () => full);
+  }, () => full, () => false);
 
-const wantsWindow = (): boolean => {
-  try {
-    return globalThis.localStorage?.getItem(KEY) === 'yes';
-  } catch {
-    return false;
-  }
+const read = async (): Promise<void> => {
+  if (!isDesktopShell()) return now(document.fullscreenElement !== null);
+  const is = await windowIsFullScreen();
+  if (is !== null) now(is);
 };
 
 export async function toggleFullScreen(): Promise<void> {
@@ -38,39 +37,22 @@ export async function toggleFullScreen(): Promise<void> {
     return;
   }
   await windowAction('toggle_fullscreen');
-  const to = await windowIsFullScreen();
-  if (to === null) return;
-  now(to);
-  try {
-    globalThis.localStorage?.setItem(KEY, to ? 'no' : 'yes');
-  } catch {
-    // It opens over the whole screen next time.
-  }
+  await read();
 }
 
-/** Once, by the desktop: open over the whole screen, and keep up with the system changing it. */
-export function useOpensFull(): void {
-  useEffect(() => {
-    if (!isDesktopShell()) {
-      const read = (): void => now(document.fullscreenElement !== null);
-      document.addEventListener('fullscreenchange', read);
-      return () => document.removeEventListener('fullscreenchange', read);
-    }
-    let live = true;
-    const read = async (): Promise<void> => {
-      const is = await windowIsFullScreen();
-      if (live && is !== null) now(is);
-    };
-    void (async () => {
-      const is = await windowIsFullScreen();
-      if (is === false && !wantsWindow()) await windowAction('toggle_fullscreen');
-      await read();
-    })();
-    const resized = (): void => void read();
-    globalThis.addEventListener('resize', resized);
-    return () => {
-      live = false;
-      globalThis.removeEventListener('resize', resized);
-    };
-  }, []);
+/** Once, before anything is drawn (main.tsx): F11 anywhere, and keep up with the system changing it. */
+export function watchFullScreen(): void {
+  globalThis.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'F11' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) void toggleFullScreen();
+    },
+    true,
+  );
+  document.addEventListener('fullscreenchange', () => void read());
+  globalThis.addEventListener('resize', () => void read());
+  void read();
 }

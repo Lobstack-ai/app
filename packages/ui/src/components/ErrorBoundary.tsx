@@ -2,6 +2,7 @@ import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { ReportContext } from '@harness/core';
 import { ReportDialog } from './ReportDialog.js';
 import { LobstackMark } from './LobstackMark.js';
+import { CornerButtons } from './TitleBar.js';
 import { bootDetails, windowSystem } from '../lib/bootDetails.js';
 import { copyText } from '../lib/clipboard.js';
 import uiPackage from '../../package.json';
@@ -54,6 +55,7 @@ export function Broken({ error, componentStack }: { error: Error; componentStack
 
   return (
     <div className="app app--booting">
+      <CornerButtons />
       <div className="boot boot--failed">
         <LobstackMark size={64} className="boot__resting" />
         <div className="boot__words">

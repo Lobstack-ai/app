@@ -42,7 +42,7 @@ import type { ReportContext } from '@harness/core';
 import { displayChannelName } from './lib/channel.js';
 import { VIEW_LABEL, pageLabel } from './lib/breadcrumb.js';
 import { isMacPlatform, isTypingTarget, matchShortcut } from './lib/shortcuts.js';
-import { TitleBar } from './components/TitleBar.js';
+import { CornerButtons, TitleBar } from './components/TitleBar.js';
 import { ShortcutsSheet } from './components/ShortcutsSheet.js';
 import { shortcutsSheet } from './lib/shortcutsSheet.js';
 import { isDesktopShell } from './lib/platform.js';
@@ -151,6 +151,7 @@ function Booting({
   if (bootError && !failed) {
     return (
       <div className="app app--booting">
+        <CornerButtons />
         <BootFailure kind="workspace" message={bootError} url={url} onRetry={onRetry} onReport={setReport} />
         <Toasts />
         {reportDialog}
@@ -161,6 +162,7 @@ function Booting({
   if (down) {
     return (
       <div className="app app--booting">
+        <CornerButtons />
         <BootFailure
           kind="unreachable"
           url={url}
@@ -181,6 +183,7 @@ function Booting({
 
   return (
     <div className="app app--booting">
+        <CornerButtons />
       <div className="boot boot--wait">
         <BootMark resting={false} />
         {/*

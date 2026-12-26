@@ -137,6 +137,15 @@
 
 /* ── Window buttons (Windows only) ── */
 
+/* Over a screen with no bar: starting, or saying why it could not. */
+.tbar__corner {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  height: var(--tbar-h, 32px);
+}
+
 .tbar__win {
   display: flex;
 }
