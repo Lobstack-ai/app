@@ -4,6 +4,8 @@ import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoSettings } from './fixtures/settings.js';
+import { demoFirstRun, firstRunParam } from './fixtures/firstRun.js';
+import { samplePin } from './fixtures/computer.js';
 import { demoMail } from './fixtures/ownMail.js';
 import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
@@ -3524,6 +3526,9 @@ function fixtureLedgerRuns(): LedgerRun[] {
 
 let updatedSkill = false;
 
+/* A computer nobody has used: the sample's agents and what they did aren't there yet. */
+if (firstRunParam()) for (const list of [bots, channels, threads, messages, runs, steps, approvals, connectors, routines] as unknown[][]) list.length = 0;
+
 export class FixtureTransport implements Transport {
   readonly url = 'fixtures://';
   /** Every payload `report.send` was given, in order. Tests read this. */
@@ -4418,6 +4423,7 @@ export class FixtureTransport implements Transport {
         case 'lock.lock':
         case 'lock.unlock':
         case 'lock.setPin':
+        case 'lock.forgot':
         case 'money.get':
         case 'money.create':
         case 'money.freeze':
@@ -4468,7 +4474,21 @@ export class FixtureTransport implements Transport {
         case 'backup.back':
         case 'backup.words':
         case 'backup.adopt':
+          if (method === 'backup.words' && !samplePin(p['pin'])) throw new Error('That PIN isn’t right. 4 tries left before a short wait');
           return demoSettings(method, p, (event, data) => this.#emit(event, data));
+        case 'setup.state':
+        case 'setup.done':
+        case 'machine.switchPerson':
+        case 'machine.screenOff':
+        case 'local.offer':
+        case 'local.get':
+        case 'local.drop':
+        case 'move.state':
+        case 'move.start':
+        case 'move.agree':
+        case 'move.stop':
+        case 'move.file':
+          return demoFirstRun(method, p, (event, data) => this.#emit(event, data));
         case 'privacy.report':
         case 'privacy.set':
           return demoPrivacy(

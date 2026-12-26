@@ -5,7 +5,7 @@ import { useActions } from '../../../state/app.js';
 import { p } from '../../p.js';
 import { Btn, Pick, stage } from '../../parts.js';
 import { GoBack, LookInside } from './BackupSheets.js';
-import { Move } from './Move.js';
+import { bringThings, isMoving, useMove } from '../../bring.js';
 import { bytes, dayAndTime, Scard, Srow, Trow, useAsk, useDo, useGo, Waiting } from './rows.js';
 
 /** System › Backup: copies made by themselves, locked with the recovery words. Look inside one, take back a file, or go back completely. */
@@ -24,7 +24,7 @@ export function Backup(): JSX.Element {
   const run = useDo();
   const { got: s, problem, put, again } = useAsk('backup.state', {});
   const [open, setOpen] = useState<{ id: string; as: 'look' | 'back' } | null>(null);
-  const [moving, setMoving] = useState(false);
+  const move = useMove();
   const [all, setAll] = useState(false);
   useEffect(() => actions.listen('backup.changed', (next) => put(next)), [actions, put]);
   if (!s) return <Waiting problem={problem} again={again} />;
@@ -123,7 +123,7 @@ export function Backup(): JSX.Element {
             <span>Move your things here</span>
             <small className={p('muted')}>Files, passwords, bookmarks and calendars, from Windows, a Mac or another LobstackOS computer</small>
           </span>
-          <Btn onClick={() => setMoving(true)}>Start…</Btn>
+          <Btn onClick={() => bringThings(true)}>{isMoving(move) ? 'See Progress' : 'Start…'}</Btn>
         </div>
       </div>
       {open
@@ -132,7 +132,6 @@ export function Backup(): JSX.Element {
             stage(),
           )
         : null}
-      {moving ? createPortal(<Move onClose={() => setMoving(false)} onBackups={() => void again()} />, stage()) : null}
     </>
   );
 }

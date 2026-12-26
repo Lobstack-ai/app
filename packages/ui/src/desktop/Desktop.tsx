@@ -22,6 +22,8 @@ import { DeskIcons } from './shell/DeskIcons.js';
 import { Dock, Start } from './shell/Launch.js';
 import { Overview, tilesFor, type Tile } from './shell/Overview.js';
 import { PowerAsk } from './shell/Power.js';
+import { BringThings } from './shell/BringThings.js';
+import { SetupAgain } from './setup/Setup.js';
 import { lockNow, readLock } from './machine.js';
 import { Notifications, QuickSettings, Workspaces } from './shell/Panels.js';
 import { SearchPanel } from './shell/SearchPanel.js';
@@ -29,6 +31,7 @@ import { TellHost } from './shell/Tell.js';
 import { deskApp, FIRST_PLACES, movePlace, ownerOf, PLACED, WIN_ID, type Places } from './apps.js';
 import { p } from './p.js';
 import { Btn, Pop, WindowScope, type WindowDoes } from './parts.js';
+import { useAskedApp } from './askApp.js';
 import { filesAt, useFilesAt } from './filesAt.js';
 import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js';
 import { useWall } from './wall.js';
@@ -145,6 +148,10 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   useEffect(() => {
     if (ready && folder.seq > 0 && folder.path) open('files');
   }, [ready, folder, open]);
+  const asked = useAskedApp();
+  useEffect(() => {
+    if (ready && asked.seq > 0 && asked.app) open(asked.app);
+  }, [ready, asked, open]);
   const day = useCalendarAt();
   useEffect(() => {
     if (ready && day.seq > 0) open('calendar');
@@ -354,6 +361,8 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           }}
         />
         <PowerAsk />
+        <BringThings />
+        <SetupAgain />
         <Ease />
         <Saver actions={actions} />
         <ClipPop />

@@ -55,7 +55,7 @@ import { Desktop } from './desktop/Desktop.js';
 import { LockScreen } from './desktop/shell/LockScreen.js';
 import './desktop/prototype.css';
 import './desktop/os.css';
-import { Setup } from './desktop/Setup.js';
+import { FirstSetup } from './desktop/setup/Setup.js';
 import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
 import { WorkApp } from './desktop/os/WorkApp.js';
 import { useLayout } from './desktop/useDesktop.js';
@@ -615,8 +615,8 @@ function Unlocked(): JSX.Element {
     return (
       <div className="shell">
         {desktop ? null : <TitleBar />}
-        {desktop ? <Setup {...first} /> : layout === 'phone' ? <FirstRun {...first} /> : <Welcome {...first} />}
-        <Toasts />
+        {desktop ? <FirstSetup onDone={first.onDone} /> : layout === 'phone' ? <FirstRun {...first} /> : <Welcome {...first} />}
+        {desktop ? null : <Toasts />}
       </div>
     );
   }

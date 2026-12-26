@@ -94,8 +94,6 @@ export const setupHandlers: { [M in Methods]: Handler<M> } = {
       const done = await lock.newPin(String(p.pin));
       if (done === 'digits') throw no(ErrorCodes.BAD_REQUEST, 'A PIN is six digits.');
       if (done === 'weak') throw no(ErrorCodes.BAD_REQUEST, 'That one is easy to guess. Pick another.');
-      lock.open();
-      deps.bus.emit('lock.changed', { locked: false });
     }
     return { hasPin: lock.hasPin, locked: lock.locked, waitMs: lock.waitMs, deviceCheck: deps.computer?.deviceCheck ?? null, approvals: 0, working: 0 };
   },

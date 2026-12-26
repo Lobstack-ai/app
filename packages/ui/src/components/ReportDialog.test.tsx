@@ -1,3 +1,4 @@
+import { setupKept } from '../desktop/setup/kept.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -191,6 +192,11 @@ describe('nothing is sent without the Send button', () => {
     const src = (p: string): string => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
     const app = src('../state/app.tsx');
     expect(app.match(/'report\.send'/g)).toHaveLength(1);
+    /* And one that needs the switch in setup, which starts off. */
+    expect(app.match(/this\.sendReport\(/g)).toHaveLength(1);
+    expect(app.match(/#sendCrash\(\);/g)).toHaveLength(1);
+    expect(app).toContain('if (setupKept.get().crash) return void this.#sendCrash();');
+    expect(setupKept.get().crash).toBe(false);
     const dialog = src('./ReportDialog.tsx');
     expect(dialog.match(/actions\.sendReport\(/g)).toHaveLength(1);
     expect(dialog.match(/void send\(\)/g)).toHaveLength(1);

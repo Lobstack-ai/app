@@ -1364,7 +1364,7 @@ export interface MethodParams {
   'lock.unlock': { pin?: string; device?: boolean };
   /** Make, change or (`null`) remove the PIN. Changing and removing need the one in use. */
   'lock.setPin': { pin: string | null; current?: string };
-  /** A new PIN, for the person who has the recovery words. */
+  /** A new PIN, for the person who has the recovery words. The screen stays locked until it is typed. */
   'lock.forgot': { words: string; pin?: string };
 
   /* The person's own wallet, and money they move. Owner only; no agent has a tool for it (server/src/rpcMoney.ts). */

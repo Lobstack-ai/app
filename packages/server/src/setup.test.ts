@@ -37,15 +37,13 @@ describe('a PIN', () => {
     const lock = new ScreenLock(null);
     await lock.setPin('273946');
     lock.lock();
-    const events: unknown[] = [];
-    const deps = { lock, backups: { knows: async (w: string) => (w === 'junk' ? Promise.reject(new Error('A recovery key is 24 words; this is 1.')) : w === 'mine') }, bus: { emit: (_: string, d: unknown) => events.push(d) } } as unknown as RpcDeps;
+    const deps = { lock, backups: { knows: async (w: string) => (w === 'junk' ? Promise.reject(new Error('A recovery key is 24 words; this is 1.')) : w === 'mine') } } as unknown as RpcDeps;
     const forgot = (p: { words: string; pin?: string }) => setupHandlers['lock.forgot'](p, deps);
     await expect(forgot({ words: 'junk' })).rejects.toThrow('24 words');
     await expect(forgot({ words: 'theirs', pin: '482915' })).rejects.toThrow('not this computer’s');
     await expect(forgot({ words: 'mine', pin: '123456' })).rejects.toThrow('easy to guess');
     expect((await forgot({ words: 'mine' })).locked).toBe(true);
-    expect(await forgot({ words: 'mine', pin: '482915' })).toMatchObject({ locked: false, hasPin: true });
-    expect(events).toEqual([{ locked: false }]);
+    expect(await forgot({ words: 'mine', pin: '482915' })).toMatchObject({ locked: true, hasPin: true });
     expect((await lock.tryPin('273946')).ok).toBe(false);
     expect((await lock.tryPin('482915')).ok).toBe(true);
   });

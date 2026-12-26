@@ -97,7 +97,7 @@ const files: Array<[folder: string, name: string, days: number, kb: number, now:
   ['Documents/Invoices', 'figma-118.pdf', 4, 96, 'same'],
   ['Desktop', 'Depot map.png', 5, 1400, 'same'],
 ];
-const WORDS = 'sample words only these are not a real key and open no backup they fill the place of the twenty four you would see'.split(' ');
+export const WORDS = 'sample words only these are not a real key and open no backup they fill the place of the twenty four you would see'.split(' ');
 
 const later = <T>(ms: number, v: () => T): Promise<T> => new Promise((r) => setTimeout(() => r(v()), ms));
 
