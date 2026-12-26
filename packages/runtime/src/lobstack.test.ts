@@ -118,7 +118,7 @@ function modelsResponse(): Response {
       data: [
         // The Gateway lists its own router first, with no price: its cost is
         // whichever model it lands on. See api/gateway/v1/models on the site.
-        { id: 'auto', label: 'Nex 1', tier: 'router', price_per_mtok: null },
+        { id: 'auto', label: 'Auto', tier: 'router', price_per_mtok: null },
         { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', tier: 'standard', price_per_mtok: { input: 9, output: 10 } },
         { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', tier: 'standard', price_per_mtok: { input: 0.75, output: 3.75 } },
         { id: 'claude-opus-5', label: 'Claude Opus 5', tier: 'flagship', price_per_mtok: { input: 5, output: 25 } },
@@ -314,7 +314,7 @@ describe('the Lobstack Gateway adapter', () => {
 
     const nex = models.find((m) => m.id === 'auto');
     expect(nex).toBeDefined();
-    expect(nex?.name).toBe('Nex 1');
+    expect(nex?.name).toBe('Auto');
     // The flag, not the price, is what the UI branches on.
     expect(nex?.router).toBe(true);
     // 'router' is not one of the three picker tiers; it sorts as the middle.
