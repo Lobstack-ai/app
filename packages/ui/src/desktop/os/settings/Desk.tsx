@@ -63,7 +63,7 @@ export function Desk(): JSX.Element {
                 <span>{WIDGETS[id].name}</span>
                 <small className={p('muted')}>{WIDGETS[id].note}</small>
               </span>
-              <small className={p('dw-s')}>{on ? 'Added' : 'Add'}</small>
+              <small className={p('dw-s')}>{on ? 'On' : 'Add'}</small>
             </button>
           );
         })}

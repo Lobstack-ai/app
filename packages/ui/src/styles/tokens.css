@@ -568,6 +568,7 @@
  */
 .p-stage {
   --hold: 1s;
+  --qr-ink: #1d1d1f;
   --av-0a: #94a9f2;
   --av-0b: #2f5bc0;
   --av-1a: #7fb894;

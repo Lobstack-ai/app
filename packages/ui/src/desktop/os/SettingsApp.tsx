@@ -13,7 +13,7 @@ import { Backup } from './settings/Backup.js';
 import { Bluetooth } from './settings/Bluetooth.js';
 import { Conversations } from './settings/Conversations.js';
 import { Desk } from './settings/Desk.js';
-import { Devices } from './settings/Devices.js';
+import { AddComputer, AddPhone, Devices } from './settings/Devices.js';
 import { Display } from './settings/Display.js';
 import { HomePage } from './settings/Home.js';
 import { LockScreen } from './settings/LockScreen.js';
@@ -82,6 +82,8 @@ const VIEW: Record<PageId, () => JSX.Element | null> = {
   bluetoothdevices: () => <Group of="bluetoothdevices" />,
   bluetooth: Bluetooth,
   devices: Devices,
+  phone: AddPhone,
+  computer: AddComputer,
   printers: Printers,
   network: Network,
   personalization: () => <Group of="personalization" />,
