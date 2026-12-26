@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeFunctionData, erc20Abi, keccak256, parseTransaction, pad, toHex, type Hex } from 'viem';
 import { encodePaymentRequiredHeader, encodePaymentResponseHeader, decodePaymentSignatureHeader } from '@x402/core/http';
-import { MONAD_TESTNET, type MoneyMove, type PermissionAsk } from '@harness/core';
+import { DEFAULT_SPENDING_RULES, MONAD_TESTNET, type MoneyMove, type PermissionAsk } from '@harness/core';
 import { openStore, type Store } from '@harness/store';
 import { memoryVault } from '../vault.js';
 import { TRANSFER_TOPIC } from './chain.js';
@@ -967,6 +967,30 @@ describe('the person’s own wallet', () => {
     const key = (await vault.get(`wallet:me:${MONAD_TESTNET.id}`)).privateKey!;
     expect(readFileSync(file, 'utf8')).not.toContain(key.slice(2));
     expect(JSON.stringify(await money.view())).not.toContain(key.slice(2));
+  });
+
+  it('holds every agent together to one daily limit, whichever company they are in', async () => {
+    money.countIn(() => [store]);
+    const pay = (usd: number, status: 'sent' | 'failed'): string => {
+      const p = store.payments.record({ botId, runId: null, kind: 'transfer', network: MONAD_TESTNET.id, asset: USDC, amount: String(usd * 1e6), amountUsd: usd, from: me, payTo: PAYEE, host: null, unattended: false, status: 'planned', plan: { simulated: { ok: true, transfers: [] }, verdict: { verdict: 'allow', why: 'small' } } });
+      store.payments.setStatus(p.id, status);
+      return p.id;
+    };
+    pay(300, 'sent');
+    pay(150, 'failed');
+    expect(money.dayLimitUsd).toBe(500);
+    expect(money.overDay(200)).toBeNull();
+    expect(money.overDay(200.01)).toContain('$500 a day');
+    money.setDayLimit(100);
+    expect(open().dayLimitUsd).toBe(100);
+    expect(money.overDay(1)).toContain('$100 a day');
+    expect(money.spending()).toMatchObject({ limitUsd: 100, todayUsd: 300, monthUsd: 300, today: [{ usd: 300, approved: false }] });
+    expect(money.spending().days).toHaveLength(new Date().getUTCDate());
+    expect(() => money.setDayLimit(-1)).toThrow('Pick a limit');
+    expect(() => money.setDayLimit(Number.NaN)).toThrow('Pick a limit');
+    const strict = new PaymentService(store, vault, {}, undefined, () => false, (usd, except) => money.overDay(usd, except));
+    store.payments.setRules(botId, MONAD_TESTNET.id, { ...DEFAULT_SPENDING_RULES, dailyUsd: 500, perPaymentUsd: 100 });
+    expect(strict.verdict(botId, { amountUsd: 1, payTo: PAYEE, host: null, network: MONAD_TESTNET.id, unattended: false })).toMatchObject({ verdict: 'refuse', why: expect.stringContaining('All agents together') });
   });
 
   it('sends exactly what was shown, for no more than the fee shown, once', async () => {

@@ -3509,7 +3509,7 @@ export const handlers: HandlerMap = {
 
 /** The wallet service for the workspace this call is in. Stateless apart from the store and the vault. */
 function paymentsFor(deps: RpcDeps): PaymentService {
-  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true);
+  return new PaymentService(deps.store, deps.vault, {}, undefined, () => deps.money?.frozen === true, (usd, except) => deps.money?.overDay(usd, except) ?? null);
 }
 
 /** The provider panel's data, assembled from settings + vault + live engine. */

@@ -4407,6 +4407,8 @@ export class FixtureTransport implements Transport {
         case 'money.get':
         case 'money.create':
         case 'money.freeze':
+        case 'money.spending':
+        case 'money.limit':
         case 'money.plan':
         case 'money.send':
         case 'store.ratings':
@@ -4416,7 +4418,7 @@ export class FixtureTransport implements Transport {
             emit: (event, data) => this.#emit(event, data),
             approvals: approvals.filter((a) => a.state === 'pending').length,
             working: runs.filter((r) => r.status === 'running').length,
-            agents: bots.map((b) => ({ id: b.id, address: fixtureWallets.get(b.id)?.address ?? null })),
+            agents: bots.map((b) => ({ id: b.id, name: b.name, address: fixtureWallets.get(b.id)?.address ?? null })),
           });
         case 'privacy.report':
         case 'privacy.set':

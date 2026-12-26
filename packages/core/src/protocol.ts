@@ -88,7 +88,7 @@ import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNet
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
-import type { MoneyFrom, MoneyKind, MoneyMove, MoneyTo, MyMoneyView } from './money.js';
+import type { MoneyFrom, MoneyKind, MoneyMove, MoneySpending, MoneyTo, MyMoneyView } from './money.js';
 import type { MailAccount, MailAccountInput, MailFolders, MailOutgoing, MailPage, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarEvent, CalendarEventInput, CalendarList } from './calendar.js';
 import type {
@@ -1304,6 +1304,9 @@ export interface MethodParams {
   'money.create': Record<string, never>;
   /** Every agent's payments refused, or not. Turning it off asks for the PIN, when there is one. */
   'money.freeze': { on: boolean; pin?: string };
+  'money.spending': Record<string, never>;
+  /** The most every agent together may pay in a day. Raising it takes the PIN, when there is one. */
+  'money.limit': { dayUsd: number; pin?: string };
   /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
   'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
   /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */
@@ -2169,6 +2172,8 @@ export interface MethodResults {
   'money.get': MyMoneyView;
   'money.create': MyMoneyView;
   'money.freeze': { frozen: boolean };
+  'money.spending': MoneySpending;
+  'money.limit': MoneySpending;
   'money.plan': MoneyMove;
   'money.send': MoneyMove;
   'privacy.report': PrivacyReport;
