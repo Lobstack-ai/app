@@ -119,7 +119,7 @@ function commandLine(pid: number): Promise<string> {
       ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`]]
       : ['ps', ['-p', String(pid), '-o', 'command=']];
   return new Promise((resolve) => {
-    execFile(cmd as string, args as string[], { timeout: 5000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out)));
+    execFile(cmd as string, args as string[], { timeout: 15_000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out)));
   });
 }
 

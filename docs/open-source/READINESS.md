@@ -323,7 +323,7 @@ as they are.
 | Stale work branches | 117 `claude/*` branches and about 25 others | ~140 | **Delete the merged ones before going public** | Noise, and old internal commit messages |
 | Hard-coded lobstack.ai endpoints | see 4.1 | — | **Keep as defaults**, all overridable | They are the product's hosted services, which is the business model |
 | `product.config.json` | root | 1 | **Keep.** It's the white-label seam, with no secrets. Document it in CONTRIBUTING as "a fork points these at its own services or removes them" | — |
-| Brand assets | `apps/desktop/src-tauri/icons/`, `installer/*.bmp`, `packages/ui/public/brand/`, `docs/readme/lobstack-mark*.png`, `scripts/render-brand-art.mjs` | — | **Keep in the repo, outside Apache-2.0.** The trademark policy (L3) says the name and the L mark aren't licensed, and that forks must rebrand | Apache-2.0 §6 already excludes trademarks. The policy says it plainly |
+| Brand assets | `apps/desktop/src-tauri/icons/`, `installer/*.bmp`, `packages/ui/public/brand/`, `docs/readme/banner-*.png`, `scripts/render-brand-art.mjs` | — | **Keep in the repo, outside Apache-2.0.** The trademark policy (L3) says the name and the logo aren't licensed, and that forks must rebrand | Apache-2.0 §6 already excludes trademarks. The policy says it plainly |
 | Third-party brand marks | `scripts/brand-svgs/*.svg` (30), `developer-icons`, `simple-icons` | — | **Keep.** They're openly licensed sets with sources in `scripts/brand-svgs/README.md`, used nominatively | — |
 | Updater public key | CI variable `TAURI_UPDATER_PUBKEY`, never committed | — | **Keep as is.** Public keys are fine; the private key stays in CI secrets | — |
 | `LICENSE` | root, proprietary since 9a13979 (2026-10-03) | 1 | **Replace with Apache-2.0 at Phase 5** (L1). Versions up to 0.11.3 were already Apache-2.0 | — |
@@ -396,7 +396,7 @@ Do these in order. Each one is a PR unless it says "setting".
       Khan for his 5 commits, or the agreement that already assigns them.
       *Done: Brandon confirmed on 2026-12-02 that Maaz OK'd relicensing his
       commits under Apache-2.0.*
-- [x] **L3. Trademark policy** (`TRADEMARKS.md`). "Lobstack" and the L mark
+- [x] **L3. Trademark policy** (`TRADEMARKS.md`). "Lobstack" and the logo
       are not licensed. Forks must change the name, the icons and
       `product.config.json`'s display name, bundle id and support URLs. Saying
       "compatible with Lobstack" or "based on Lobstack" is fine.
