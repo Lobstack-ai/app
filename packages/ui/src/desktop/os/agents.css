@@ -172,3 +172,12 @@
   color: var(--t3);
   text-decoration: line-through;
 }
+/* In the Store an agent is a tile, like everything else there. */
+.lobos .p-st-av .sigil,
+.lobos .p-st-av .sigil__disc {
+  border-radius: inherit !important;
+}
+.lobos .p-st-body > .p-wn-n {
+  display: block;
+  margin-top: 16px;
+}
