@@ -60,6 +60,9 @@ export interface EngineRoute {
   here?: boolean;
 }
 
+/** Holds a turn back until it may begin (a low battery). Rejects when the turn is stopped first. */
+export type Wait = (stopped: AbortSignal) => Promise<void>;
+
 /** A session id that belongs to a route carries its prefix; the default engine's do not. */
 export function routedSessionId(prefix: string, inner: string): string {
   return `${prefix}${inner}`;
@@ -70,24 +73,29 @@ export function routedSessionId(prefix: string, inner: string): string {
  * route's own session, unchanged.
  */
 class RoutedSession implements RuntimeSession {
+  private stopped: AbortController | null = null;
   readonly sessionId: string;
 
   constructor(
     private readonly inner: RuntimeSession,
     prefix: string,
     private readonly check: () => void,
+    private readonly wait: Wait,
   ) {
     this.sessionId = routedSessionId(prefix, inner.sessionId);
   }
 
   async send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
     this.check();
+    this.stopped = new AbortController();
+    await this.wait(this.stopped.signal);
     return this.inner.send(prompt, images, opts);
   }
   decide(requestId: string, decision: PermissionDecision): void {
     this.inner.decide(requestId, decision);
   }
   interrupt(): Promise<void> {
+    this.stopped?.abort(new Error('Stopped before it began.'));
     return this.inner.interrupt();
   }
   close(): Promise<void> {
@@ -106,10 +114,12 @@ class RoutedSession implements RuntimeSession {
  * so the turn runs on the session's own model instead.
  */
 class DefaultSession implements RuntimeSession {
+  private stopped: AbortController | null = null;
   constructor(
     private readonly inner: RuntimeSession,
     private readonly foreign: (model: string) => boolean,
     private readonly check: () => void,
+    private readonly wait: Wait,
   ) {}
 
   get sessionId(): string {
@@ -117,6 +127,8 @@ class DefaultSession implements RuntimeSession {
   }
   async send(prompt: string, images?: readonly RuntimeImage[], opts?: TurnOptions): Promise<void> {
     this.check();
+    this.stopped = new AbortController();
+    await this.wait(this.stopped.signal);
     if (opts?.model && this.foreign(opts.model)) {
       const { model: _dropped, ...rest } = opts;
       return this.inner.send(prompt, images, rest);
@@ -127,6 +139,7 @@ class DefaultSession implements RuntimeSession {
     this.inner.decide(requestId, decision);
   }
   interrupt(): Promise<void> {
+    this.stopped?.abort(new Error('Stopped before it began.'));
     return this.inner.interrupt();
   }
   close(): Promise<void> {
@@ -149,6 +162,7 @@ export class MultiplexRuntime implements AgentRuntime {
     routes: readonly EngineRoute[] = [],
     /** The person's switch: agents only think with models on this computer. Read on every session and every turn. */
     private readonly hereOnly: () => boolean = () => false,
+    private readonly wait: Wait = () => Promise.resolve(),
   ) {
     for (const r of routes) {
       if (!r.prefix) throw new Error('An engine route needs a prefix.');
@@ -245,8 +259,8 @@ export class MultiplexRuntime implements AgentRuntime {
     const engine = route ? route.runtime : this.base();
     const check = (): void => (route?.here ? undefined : this.keepHere(engine.engine));
     check();
-    if (route) return new RoutedSession(await route.runtime.startSession(spec), route.prefix, check);
-    return new DefaultSession(await engine.startSession(spec), (m) => this.routeForModel(m) !== null, check);
+    if (route) return new RoutedSession(await route.runtime.startSession(spec), route.prefix, check, this.wait);
+    return new DefaultSession(await engine.startSession(spec), (m) => this.routeForModel(m) !== null, check, this.wait);
   }
 
   async resumeSession(sessionId: string, spec: StartSessionSpec): Promise<RuntimeSession> {
@@ -262,9 +276,9 @@ export class MultiplexRuntime implements AgentRuntime {
     check();
     if (owner) {
       const inner = sessionId.slice(owner.prefix.length);
-      return new RoutedSession(await owner.runtime.resumeSession(inner, spec), owner.prefix, check);
+      return new RoutedSession(await owner.runtime.resumeSession(inner, spec), owner.prefix, check, this.wait);
     }
-    return new DefaultSession(await engine.resumeSession(sessionId, spec), (m) => this.routeForModel(m) !== null, check);
+    return new DefaultSession(await engine.resumeSession(sessionId, spec), (m) => this.routeForModel(m) !== null, check, this.wait);
   }
 
   /** Settings' setup for an agent program: the route that serves it, or a plain no. */

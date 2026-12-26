@@ -24,7 +24,198 @@ export type PowerAction = 'sleep' | 'restart' | 'shutdown';
 export const POWER_ACTIONS: readonly PowerAction[] = ['sleep', 'restart', 'shutdown'];
 
 /** Pages of the computer's own settings LobstackOS can open when it can't do the thing itself. */
-export type SystemSettingsPage = 'wifi' | 'bluetooth' | 'sound' | 'display' | 'power';
+export type SystemSettingsPage = 'wifi' | 'bluetooth' | 'sound' | 'display' | 'power' | 'battery' | 'printers' | 'vpn' | 'firewall' | 'people' | 'reader' | 'captions' | 'voice' | 'language' | 'apps';
+
+/** What this computer is made of, for About. Null where it doesn't say. */
+export interface ComputerAbout {
+  /** What LobstackOS calls it. Its own name until the person gives it another. */
+  name: string;
+  os: string;
+  cpu: { name: string; cores: number; threads: number; ghz: number | null };
+  memoryGb: number;
+  graphics: string[];
+  npu: string | null;
+  disk: { total: number; free: number } | null;
+  wireless: string | null;
+  serial: string | null;
+  made: string | null;
+}
+
+export interface Screen {
+  id: string;
+  name: string;
+  main: boolean;
+  builtIn: boolean;
+  /** Where it sits beside the others, in its own dots. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hz: number;
+  rates: number[];
+}
+export interface ScreensState {
+  screens: Screen[];
+  /** `same`: every screen shows the same picture. */
+  mode: 'more' | 'same';
+  /** False: they can be read here but only changed in the system's own settings. */
+  canSet: boolean;
+}
+
+export interface AudioDevice {
+  id: string;
+  name: string;
+  kind: 'speaker' | 'headphones' | 'monitor' | 'mic';
+  /** The one in use. */
+  on: boolean;
+}
+export interface AudioDevices {
+  out: AudioDevice[];
+  in: AudioDevice[];
+  canSet: boolean;
+}
+
+export type PowerSpeed = 'save' | 'auto' | 'full';
+/** What agents do when the battery runs low, and whether they keep the computer awake. LobstackOS's own (server/src/energy.ts). */
+export interface EnergyRules {
+  /** Below 20% on battery, new jobs wait for power. */
+  low: 'pause' | 'go';
+  awake: boolean;
+}
+export interface EnergyState {
+  battery: { percent: number; charging: boolean; plugged: boolean; minutes: number | null; health: number | null; cycles: number | null } | null;
+  speed: PowerSpeed | null;
+  /** Minutes. 0: never. Null: this computer doesn't say. */
+  screenOff: number | null;
+  sleep: number | null;
+  lid: 'sleep' | 'work' | null;
+  rules: EnergyRules;
+}
+
+export interface BluetoothDevice {
+  id: string;
+  name: string;
+  kind: 'headphones' | 'keyboard' | 'mouse' | 'speaker' | 'phone' | 'other';
+  on: boolean;
+  battery: number | null;
+}
+export interface BluetoothDevices {
+  mine: BluetoothDevice[];
+  /** Nearby and not paired. Only after looking. */
+  found: BluetoothDevice[];
+  /** What LobstackOS may do itself. The rest opens the system's own page. */
+  can: { connect: boolean; forget: boolean; pair: boolean };
+}
+
+export interface Vpn {
+  name: string;
+  server: string | null;
+  on: boolean;
+}
+export interface NetworkDetails {
+  ip: string | null;
+  router: string | null;
+  dns: string[];
+  security: string | null;
+  band: string | null;
+  ethernet: { on: boolean; name: string } | null;
+  vpns: Vpn[];
+  canVpn: boolean;
+  /** Whether connections from outside are blocked. Null: this computer doesn't say. */
+  firewall: boolean | null;
+  /** Folders other computers here can open. */
+  shared: number | null;
+}
+
+export interface PrintJob {
+  id: string;
+  name: string;
+  status: string;
+}
+export interface Printer {
+  id: string;
+  name: string;
+  /** "Plugged in with USB", "On this network". */
+  where: string;
+  status: string;
+  /** It needs somebody. */
+  bad: boolean;
+  main: boolean;
+  jobs: PrintJob[];
+}
+export interface Printers {
+  printers: Printer[];
+  scanners: { id: string; name: string }[];
+}
+/** A printer that answered on this network. `uri` is where it takes pages. */
+export interface FoundPrinter {
+  name: string;
+  uri: string;
+}
+
+/** Somebody else with an account on this computer. Each has a LobstackOS of their own. */
+export interface PersonHere {
+  name: string;
+  admin: boolean;
+}
+
+/** What the computer's own accessibility does. Null: it doesn't say. */
+export interface EaseState {
+  sticky: boolean | null;
+  slow: boolean | null;
+  mono: boolean | null;
+  /** 0 is all left, 100 all right. */
+  balance: number | null;
+}
+
+/* Backups (server/src/backup.ts). */
+export type BackupEvery = 'hour' | 'day' | 'week';
+export interface BackupPlace {
+  id: string;
+  name: string;
+  note: string;
+  free: number | null;
+}
+export interface BackupRow {
+  id: string;
+  at: string;
+  place: string;
+  files: number;
+  bytes: number;
+  /** Why it was made, when nobody asked and no clock did. */
+  why: string | null;
+}
+export interface BackupState {
+  on: boolean;
+  every: BackupEvery;
+  place: string;
+  places: BackupPlace[];
+  /** Its place isn't there now: a drive that was unplugged. */
+  missing: boolean;
+  running: { done: number; total: number } | null;
+  problem: string | null;
+  list: BackupRow[];
+  /** The folders it copies. */
+  folders: string[];
+}
+export interface BackupFile {
+  name: string;
+  path: string;
+  modified: string;
+  size: number;
+  /** Against what is there now. */
+  now: 'same' | 'gone' | 'changed';
+}
+export interface BackupLook {
+  folders: { path: string; name: string; differ: number }[];
+  files: BackupFile[];
+}
+export interface BackupDiff {
+  gone: number;
+  changed: number;
+  newer: number;
+  agents: number;
+}
 
 export interface LockState {
   /** Someone made a PIN. Without one the screen still locks, and opens with a press. */

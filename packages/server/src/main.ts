@@ -1,5 +1,5 @@
 import { usePersonZoneFile } from './routines.js';
-import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, type AgentRuntime, type Connector } from '@harness/core';
+import { ASTAC_PREFIX, OUTSIDE_AGENT_PREFIX, OUTSIDE_APP_PREFIX, parsePack, serialisePack, type AgentRuntime, type Connector, type Pack } from '@harness/core';
 import { LiveBrowserHub, liveToken } from './liveBrowser.js';
 import { WebBrowser } from './webBrowser.js';
 import { LoginVault } from './logins.js';
@@ -11,6 +11,11 @@ import { ScreenLock } from './lock.js';
 import { MyMoney } from './payments/mine.js';
 import { PrivacySettings } from './privacy.js';
 import { StoreRatings } from './storeRatings.js';
+import { Backups } from './backup.js';
+import { Energy } from './energy.js';
+import { fileLinkStore, packDiffers, packFromWorkspace, restorePack, type PackDeps } from './packs.js';
+import { readJson, writeJson } from './smallFile.js';
+import { Trash } from './trash.js';
 import { MailService } from './mail/service.js';
 import { CalendarStore } from './calendar/service.js';
 import { driverForPlatform } from './desktop/driver.js';
@@ -274,6 +279,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   /* Where the outside-app door leaves each run's connection for the engine serving it. */
   const outsideLinks = new OutsideLinkHub();
   /* The person's "only use models on this computer" switch (privacy.ts), read on every turn. */
+  let energy: Energy | null = null;
   const privacy = new PrivacySettings(join(config.dataDir, 'me', 'privacy.json'));
   const runtime = new RuntimeHost(
     createRuntime(resolved.engine, {
@@ -302,6 +308,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       { prefix: ASTAC_PREFIX, runtime: astac.createAstacRuntime({ base: (): AgentRuntime => runtime }), here: true },
     ],
     () => privacy.modelsStayHere,
+    /* Made below, once the computer's own controls are. */
+    (stopped) => energy?.ready(stopped) ?? Promise.resolve(),
   );
 
   runtime.webSearch = webSearchAccess(resolved);
@@ -582,6 +590,14 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
 
   /* This computer's controls and the lock screen (rpcComputer.ts). */
   const computer = computerFor();
+  const nameFile = join(config.dataDir, 'me', 'computer.json');
+  const names = {
+    name: readJson<{ name?: string }>(nameFile)?.name ?? null,
+    set(name: string): void {
+      writeJson(nameFile, { name });
+      names.name = name;
+    },
+  };
   /* Star ratings for the Store window, from lobstack.ai (storeRatings.ts). */
   const storeRatings = new StoreRatings(async () => {
     const at = await resolveProvider(readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl);
@@ -825,6 +841,43 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     log().warn('daemon', 'the door for outside apps did not open; agents cannot be used from other apps this run', { err });
   }
 
+  energy = new Energy(join(config.dataDir, 'me', 'energy.json'), computer, () => workspaces.busyRuns());
+  energy.start();
+
+  /* Backups: the agents of the workspace on screen, as a pack (packs.ts). */
+  const packs = (): PackDeps => {
+    const w = workspaces.active();
+    return { store: w.store, links: fileLinkStore(join(w.dir, 'shared-items.json')), vault, person: null, appVersion: DAEMON_VERSION };
+  };
+  const packIn = (text: string): Pack => {
+    const got = parsePack(text);
+    if (!got.ok) throw new Error(got.problem);
+    return got.pack;
+  };
+  const backups = new Backups({
+    file: join(config.dataDir, 'me', 'backup.json'),
+    vault,
+    trash: new Trash(join(config.dataDir, 'trash')),
+    changed: (s) => tellWindows(() => workspaces.active().bus.emit('backup.changed', s)),
+    wait: async () => {
+      const b = await energy!.battery();
+      return b !== null && !b.plugged;
+    },
+    agents: {
+      take: () => serialisePack(packFromWorkspace(packs())),
+      count: (text) => packDiffers(packs(), packIn(text)),
+      put: async (text) => {
+        const { changed } = await restorePack(packs(), packIn(text));
+        const { bus, store } = workspaces.active();
+        for (const skill of changed.skills) bus.emit('skill.updated', { skill });
+        for (const bot of changed.bots) bus.emit('bot.updated', { bot });
+        for (const routine of changed.routines) bus.emit('routine.updated', { routine });
+        bus.emit('presence.updated', { presence: store.presence() });
+      },
+    },
+  });
+  backups.start();
+
   const deps: RpcDeps = {
     account,
     mcpSignIn,
@@ -876,6 +929,11 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     humanChecks,
     terminal,
     computer,
+    names,
+    get energy() {
+      return energy ?? undefined;
+    },
+    backups,
     lock,
     money,
     privacy,
@@ -1040,6 +1098,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     phoneRelay.stop();
     telegramApprovals.stop();
     sync.stop();
+    energy?.stop();
+    backups.stop();
     account.stop();
     mail.stop();
     calendar.stop();

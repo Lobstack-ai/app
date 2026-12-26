@@ -84,7 +84,10 @@ import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, 
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
 import type { FilePlace, FilePreview, FolderListing } from './files.js';
-import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
+import type {
+  AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
+  LockState, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
+} from './thisComputer.js';
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
@@ -1292,6 +1295,54 @@ export interface MethodParams {
   'machine.set': { wifi?: boolean; bluetooth?: boolean; volume?: number; muted?: boolean; brightness?: number };
   'machine.power': { action: PowerAction };
   'machine.openSettings': { page: SystemSettingsPage };
+  'machine.about': Record<string, never>;
+  /** What LobstackOS calls this computer. The system keeps its own name for it. */
+  'machine.rename': { name: string };
+  'machine.screens': Record<string, never>;
+  /** Move a screen, make it the main one, or change how often it redraws. */
+  'machine.screen': { id: string; main?: boolean; x?: number; y?: number; hz?: number };
+  'machine.screenMode': { mode: ScreensState['mode'] };
+  'machine.audio': Record<string, never>;
+  'machine.setAudio': { id: string };
+  'machine.energy': Record<string, never>;
+  'machine.setEnergy': { speed?: PowerSpeed; screenOff?: number; sleep?: number; lid?: 'sleep' | 'work'; low?: EnergyRules['low']; awake?: boolean };
+  /** `look`: also listens for devices nearby, which takes a few seconds. */
+  'machine.bluetooth': { look?: boolean };
+  'machine.bluetoothDo': { id: string; what: 'connect' | 'disconnect' | 'forget' | 'pair' };
+  'machine.network': Record<string, never>;
+  /** Leave the network joined now, or forget one and its password. */
+  'machine.networkDo': { ssid: string; what: 'leave' | 'forget' };
+  /** How long lobstack.ai takes to answer. */
+  'machine.ping': Record<string, never>;
+  'machine.vpn': { what: 'on' | 'off' | 'add' | 'remove'; name: string; server?: string };
+  'machine.printers': Record<string, never>;
+  'machine.printer': { id: string; what: 'main' | 'test' | 'remove' | 'cancel'; job?: string };
+  /** Asks this network which printers are on it. A few seconds. */
+  'machine.findPrinters': Record<string, never>;
+  'machine.addPrinter': FoundPrinter;
+  /** One page from a scanner, as a picture. */
+  'machine.scan': { id: string; color: boolean };
+  /** What was scanned, as one file in a folder. Never over a file that is there. */
+  'machine.saveScan': { pages: string[]; as: 'pdf' | 'photo'; path: string; name: string };
+  'machine.people': Record<string, never>;
+  'machine.ease': Record<string, never>;
+  'machine.setEase': { sticky?: boolean; slow?: boolean; mono?: boolean; balance?: number };
+
+  /* Backups (server/src/backup.ts). Owner only. */
+  'backup.state': Record<string, never>;
+  'backup.set': { on?: boolean; every?: BackupEvery; place?: string };
+  'backup.now': Record<string, never>;
+  'backup.look': { id: string; path?: string };
+  /** One file as it was, beside this data and not in its old place. Answers with its path. */
+  'backup.open': { id: string; path: string };
+  'backup.put': { id: string; paths: string[] };
+  'backup.diff': { id: string };
+  /** Asks for the PIN when there is one. A copy of how things are now is made first. */
+  'backup.back': { id: string; files: boolean; agents: boolean; pin?: string };
+  /** The words that open the backups on another computer. Asks for the PIN when there is one. */
+  'backup.words': { pin?: string };
+  /** Backups made by another computer, opened with its words. */
+  'backup.adopt': { folder: string; words: string };
   'lock.state': Record<string, never>;
   'lock.lock': Record<string, never>;
   /** With the PIN, or by the computer's own check (Windows Hello). */
@@ -2165,6 +2216,40 @@ export interface MethodResults {
   'machine.set': { ok: true };
   'machine.power': { ok: true };
   'machine.openSettings': { ok: true };
+  'machine.about': ComputerAbout;
+  'machine.rename': { name: string };
+  'machine.screens': ScreensState;
+  'machine.screen': ScreensState;
+  'machine.screenMode': ScreensState;
+  'machine.audio': AudioDevices;
+  'machine.setAudio': AudioDevices;
+  'machine.energy': EnergyState;
+  'machine.setEnergy': EnergyState;
+  'machine.bluetooth': BluetoothDevices;
+  'machine.bluetoothDo': BluetoothDevices;
+  'machine.network': NetworkDetails;
+  'machine.networkDo': { ok: true };
+  'machine.ping': { ms: number };
+  'machine.vpn': NetworkDetails;
+  'machine.printers': Printers;
+  'machine.printer': Printers;
+  'machine.findPrinters': { found: FoundPrinter[] };
+  'machine.addPrinter': Printers;
+  'machine.scan': { page: string; preview: string };
+  'machine.saveScan': { path: string };
+  'machine.people': { people: PersonHere[] };
+  'machine.ease': EaseState;
+  'machine.setEase': EaseState;
+  'backup.state': BackupState;
+  'backup.set': BackupState;
+  'backup.now': BackupState;
+  'backup.look': BackupLook;
+  'backup.open': { path: string };
+  'backup.put': { put: number; renamed: number };
+  'backup.diff': BackupDiff;
+  'backup.back': { ok: true };
+  'backup.words': { words: string[] };
+  'backup.adopt': BackupState;
   'lock.state': LockState;
   'lock.lock': LockState;
   'lock.unlock': LockState;
@@ -2872,6 +2957,8 @@ export interface EventPayloads {
   'presence.updated': { presence: BotPresence[] };
   /** The lock screen went up or came down, in any window. */
   'lock.changed': { locked: boolean };
+  /** How far a backup is, and when it is done. */
+  'backup.changed': BackupState;
 
   /**
    * The list of workspaces, or what one of them is waiting on, changed.

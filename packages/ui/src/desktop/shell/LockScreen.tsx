@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { RequestError } from '../../client/transport.js';
 import { useActions, useAppState } from '../../state/app.js';
 import { useWall } from '../wall.js';
+import { Wallpaper } from '../Wall.js';
+import { Face } from '../os/settings/me.js';
+import { mePrefs, saverPrefs } from '../prefs.js';
+import { Ease, whoAsks } from './Ease.js';
 import { readLock, setLock, useLock } from '../machine.js';
 import { G, p } from '../p.js';
 import { useMinute } from './Bar.js';
-import { lettersOf } from './Launch.js';
 import { PowerMenu, PowerQuestion } from './Power.js';
 
 /**
@@ -27,7 +30,9 @@ export function LockScreen(): JSX.Element {
   const [power, setPower] = useState<DOMRect | null>(null);
   const box = useRef<HTMLInputElement>(null);
   const account = state.account?.status === 'ready' ? state.account.account : null;
-  const name = account?.name || account?.email || state.workspace?.name?.trim() || 'This Computer';
+  const me = mePrefs.use();
+  const { hideDetails } = saverPrefs.use();
+  const name = me.name || account?.name || account?.email || state.workspace?.name?.trim() || 'This Computer';
 
   useEffect(() => {
     void readLock(actions);
@@ -88,7 +93,7 @@ export function LockScreen(): JSX.Element {
   return (
     <div id="lock" role="dialog" aria-modal="true" aria-label="Locked">
       <div className={p('lk-bg')} aria-hidden="true" data-wall={wall}>
-        <div className="os-wall" />
+        <Wallpaper />
       </div>
       <div className={p('lk-top')}>
         <div className={p('lk-d')}>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
@@ -97,7 +102,7 @@ export function LockScreen(): JSX.Element {
           <div className={p('lk-n')}>
             <i className={p('pip')} style={{ background: 'var(--amber)' }} />
             <b>{approvals === 1 ? '1 approval' : `${approvals} approvals`}</b>
-            <span>Unlock to see {approvals === 1 ? 'it' : 'them'}</span>
+            <span>{!hideDetails && whoAsks().length > 0 ? `From ${whoAsks().join(' and ')}` : `Unlock to see ${approvals === 1 ? 'it' : 'them'}`}</span>
           </div>
         ) : null}
         {working > 0 ? (
@@ -116,9 +121,7 @@ export function LockScreen(): JSX.Element {
           else if (pin) void open({ pin });
         }}
       >
-        <span className={`${p('ob-av')} os-lk-av`} aria-hidden="true">
-          {lettersOf(name)}
-        </span>
+        <Face size={88} />
         <b className={p('lk-name')}>{name}</b>
         {hasPin ? (
           <span className={p('lk-f')}>
@@ -167,6 +170,7 @@ export function LockScreen(): JSX.Element {
           <G i="power" s={20} />
         </button>
       </div>
+      <Ease />
       <PowerQuestion busy={[]} count={working} />
       {power ? <PowerMenu at={power} locked onClose={() => setPower(null)} /> : null}
     </div>
