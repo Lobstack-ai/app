@@ -338,7 +338,7 @@ function AddPhone({ onBack }: { onBack: () => void }): JSX.Element {
                 ] as const
               ).map(([can, text]) => (
                 <span key={text}>
-                  <G i={can ? 'check' : 'x'} s={14} w={2} {...(can ? { c: 'var(--ok)' } : { c: 'var(--t3)' })} />
+                  <G i={can ? 'check' : 'x'} s={14} w={2} {...(can ? { c: 'var(--os-ok)' } : { c: 'var(--t3)' })} />
                   {text}
                 </span>
               ))}

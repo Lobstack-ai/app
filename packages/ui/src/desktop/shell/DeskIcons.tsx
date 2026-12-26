@@ -1,147 +1,279 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileEntry } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
-import { deskApp } from '../apps.js';
-import { filesAt, useFilesChanged } from '../filesAt.js';
+import { pickFolder } from '../../lib/platform.js';
+import { agentFor } from '../ask.js';
+import { gridOf, moveIcons, placesFor, spotOf, type Cell } from '../deskGrid.js';
+import { filesAt, filesChanged, useFilesChanged } from '../filesAt.js';
+import { iconId, useItems, usePlacing } from '../items.js';
+import { iconMenu, rowsOf } from '../menus.js';
+import { openFile } from '../openFile.js';
+import type { ItemKey } from '../placed.js';
 import { putInTrash, useTrash } from '../trash.js';
 import { AppIcon, p } from '../p.js';
 import { deskCells, deskPrefs } from '../prefs.js';
-import type { AppId } from '../windows.js';
+import { useCarry } from './carry.js';
+import { command } from './command.js';
+import { rightMenu, whereAsked } from './Right.js';
+import { giveTo, useItemMenu } from './useItemMenu.js';
 
 /**
- * On the wallpaper: this computer, Home, two apps, then what is in the
- * person's own Desktop folder, down each column from the left. Press and drag
- * on the wallpaper to pick several.
+ * On the wallpaper: this computer, Home and Trash, the apps and agents kept
+ * here, then what is in the person's own Desktop folder. Each has its own
+ * place. Drag to move, onto a folder to put it in, onto Trash to throw it
+ * away; press and drag on the wallpaper to pick several.
  */
-
-const SIZES = { s: [76, 84], m: [92, 100], l: [112, 124] } as const;
-const LEFT = 12;
-const TOP = 40;
 
 interface Icon {
   id: string;
   name: string;
+  kind: 'fixed' | 'app' | 'folder' | 'file';
   look: JSX.Element;
   open: () => void;
+  entry?: FileEntry;
+  item?: ItemKey;
 }
+type Does = 'newFolder' | 'sort';
+let does: ((what: Does, at?: { x: number; y: number }) => void) | null = null;
+/** From the wallpaper's own menu. */
+export const deskDo = (what: Does, at?: { x: number; y: number }): void => does?.(what, at);
 
-export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own height. */ height: number; onApp: (app: AppId) => void; onFolder: (path: string) => void }): JSX.Element {
+/** Folders first, then by name, numbers in order. */
+const byName = (a: Icon, b: Icon): number => Number(a.kind === 'folder' || a.kind === 'file') - Number(b.kind === 'folder' || b.kind === 'file') || a.name.localeCompare(b.name, undefined, { numeric: true });
+const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ screen: { w: number; h: number } }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [home, setHome] = useState<string | null>(null);
   const [root, setRoot] = useState<string | null>(null);
   const [desktop, setDesktop] = useState<{ path: string; entries: FileEntry[] } | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [last, setLast] = useState<string | null>(null);
   const [band, setBand] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [drag, setDrag] = useState<{ dx: number; dy: number; over: string | null } | null>(null);
+  const [held, setHeld] = useState<string | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const changed = useFilesChanged();
   const trash = useTrash();
   const look = deskPrefs.use();
   const { cells } = deskCells.use();
-  const [COL, ROW] = SIZES[look.size];
-  const [held, setHeld] = useState<{ id: string; dx: number; dy: number } | null>(null);
+  const grid = gridOf(look.size, screen);
+  const { item } = useItems();
+  const place = usePlacing();
+  const menu = useItemMenu();
+  const carried = useCarry();
 
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      const { places } = await actions.transport.request('files.places', {});
+      setHome(places.find((x) => x.id === 'home')?.path ?? null);
+      setRoot(places.find((x) => x.id === 'computer')?.path ?? null);
+      const path = places.find((x) => x.id === 'desktop')?.path;
+      if (!path) return;
+      const got = await actions.transport.request('files.list', { path });
+      setDesktop({ path, entries: got.entries.filter((e) => !e.hidden).slice(0, 200) });
+    } catch {
+      // A shared computer's files aren't ours to show; the apps are enough.
+    }
+  }, [actions]);
   useEffect(() => {
-    let live = true;
-    const load = async (): Promise<void> => {
-      try {
-        const { places } = await actions.transport.request('files.places', {});
-        if (!live) return;
-        setHome(places.find((x) => x.id === 'home')?.path ?? null);
-        setRoot(places.find((x) => x.id === 'computer')?.path ?? null);
-        const path = places.find((x) => x.id === 'desktop')?.path;
-        if (!path) return;
-        const got = await actions.transport.request('files.list', { path });
-        if (live) setDesktop({ path, entries: got.entries.filter((e) => !e.hidden).slice(0, 60) });
-      } catch {
-        // A shared computer's files aren't ours to show; the apps are enough.
-      }
-    };
     void load();
-    // A file saved to the Desktop shows when the person comes back to look.
-    const again = (): void => void load();
+    // A file saved to the Desktop by anything shows soon after, and at once when the person comes back to look.
+    const again = (): void => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    const every = setInterval(again, 8_000);
     globalThis.addEventListener('focus', again);
     return () => {
-      live = false;
+      clearInterval(every);
       globalThis.removeEventListener('focus', again);
     };
-  }, [actions, changed]);
+  }, [load, changed]);
 
-  const app = (id: string, name: string, picture: string, open: () => void): Icon => ({
-    id,
-    name,
-    open,
-    look: (
-      <span className={p('di-app')}>
-        <AppIcon src={picture} size={48} />
-      </span>
-    ),
-  });
+  const pictured = (src: string): JSX.Element => (
+    <span className={p('di-app')}>
+      <AppIcon src={src} size={48} />
+    </span>
+  );
+  const files = desktop?.entries ?? [];
   const icons: Icon[] = [
-    ...(look.computer ? [app('computer', state.workspace?.name?.trim() || 'This Computer', '/desktop/computer.webp', () => (root ? onFolder(root) : onApp('files')))] : []),
-    ...(home && look.home ? [app('home', 'Home', '/desktop/home.webp', () => onFolder(home))] : []),
-    ...(trash && look.trash ? [app('trash', 'Trash', '/desktop/trash.webp', () => {
-      filesAt.trash();
-      onApp('files');
-    })] : []),
-    ...(['code', 'store'] as const).map((id) => app(id, deskApp(id).name, deskApp(id).icon, () => onApp(id))),
-    ...(desktop?.entries ?? []).map((e) => ({
-      id: e.path,
-      name: e.name,
-      look: <FileLook entry={e} />,
-      // A folder opens in Files; a file shows there, beside its neighbours.
-      open: () => onFolder(e.kind === 'folder' ? e.path : desktop!.path),
-    })),
+    ...(look.computer ? [{ id: 'computer', name: state.workspace?.name?.trim() || 'This Computer', kind: 'fixed' as const, look: pictured('/desktop/computer.webp'), open: () => (root ? filesAt.folder(root) : command('open:files')) }] : []),
+    ...(home && look.home ? [{ id: 'home', name: 'Home', kind: 'fixed' as const, look: pictured('/desktop/home.webp'), open: () => filesAt.folder(home) }] : []),
+    ...(trash && look.trash ? [{ id: 'trash', name: 'Trash', kind: 'fixed' as const, look: pictured('/desktop/trash.webp'), open: () => command('files:trash') }] : []),
+    ...place.now.desk.flatMap((key): Icon[] => {
+      const it = item(key);
+      return it ? [{ id: iconId(key), name: it.name, kind: 'app', item: key, look: <span className={p('di-app')}>{it.icon(48)}</span>, open: it.open }] : [];
+    }),
+    ...files.map((e): Icon => ({ id: e.path, name: e.name, kind: e.kind, entry: e, look: <FileLook entry={e} />, open: () => openFile(e, { list: files }) })),
   ];
-  const perCol = Math.max(1, Math.floor((height - TOP - 100) / ROW));
-  /* Each icon keeps the place it was dragged to. The rest take the free ones, down each column. */
-  const spots = placesFor(icons.map((x) => x.id), look.inOrder ? {} : cells, perCol);
-  const at = (i: number): { left: number; top: number } => ({ left: LEFT + spots[i]![0] * COL, top: TOP + spots[i]![1] * ROW });
+  const spots = placesFor(icons.map((x) => x.id), look.inOrder ? {} : cells, grid.rows, grid.cols);
+  const at = (i: number): { left: number; top: number } => spotOf(grid, spots[i]!);
+  const spotNow = (): Record<string, Cell> => Object.fromEntries(icons.map((x, i) => [x.id, spots[i]!]));
+  const chosen = icons.filter((x) => picked.has(x.id));
 
-  /** Drag an icon to another place on the desktop. */
-  const onHold = (id: string, i: number) => (e: React.PointerEvent): void => {
-    if (e.button !== 0) return;
+  /* ---- what is done to them ---- */
+
+  /** Files go to the Trash and apps only leave the desktop. This computer, Home and Trash stay. */
+  const throwAway = async (list: readonly Icon[]): Promise<void> => {
+    const gone = list.flatMap((x) => (x.entry ? [x.entry] : []));
+    const off = list.flatMap((x) => (x.item ? [x.item] : []));
+    setPicked(new Set());
+    if (gone.length === 0 && off.length === 0) return actions.store.toast('info', 'This Computer, Home and Trash always stay on the desktop');
+    for (const key of off) place.put('desk', key, false);
+    if (gone.length > 0) await putInTrash(actions, gone);
+  };
+  const moveInto = async (list: readonly Icon[], to: string, name: string): Promise<void> => {
+    const moving = list.flatMap((x) => (x.entry ? [x.entry] : []));
+    const done: Array<{ from: string; to: string }> = [];
+    try {
+      for (const e of moving) done.push({ from: e.path, to: (await actions.transport.request('files.move', { path: e.path, to })).path });
+    } catch (err) {
+      actions.store.toast('warn', said(err));
+    }
+    filesChanged();
+    setPicked(new Set());
+    if (done.length === 0 || !desktop) return;
+    const back = desktop.path;
+    actions.store.toast('info', done.length === 1 ? `Moved to ${name}` : `Moved ${done.length} items to ${name}`, {
+      label: 'Undo',
+      run: () =>
+        void Promise.all(done.map((d) => actions.transport.request('files.move', { path: d.to, to: back })))
+          .catch((err: unknown) => actions.store.toast('warn', said(err)))
+          .finally(filesChanged),
+    });
+  };
+  const newFolder = async (point?: { x: number; y: number }): Promise<void> => {
+    if (!desktop) return actions.store.toast('warn', 'There’s no Desktop folder here to put it in');
+    const names = new Set(desktop.entries.map((e) => e.name.toLowerCase()));
+    let name = 'New Folder';
+    for (let n = 2; names.has(name.toLowerCase()); n += 1) name = `New Folder ${n}`;
+    try {
+      const { path } = await actions.transport.request('files.newFolder', { path: desktop.path, name });
+      if (point) {
+        const now = spotNow();
+        const step = moveIcons(grid, { ...now, [path]: [0, 0] }, new Set([path]), [Math.floor((point.x - 12) / grid.w), Math.floor((point.y - 40) / grid.h)]);
+        deskCells.set({ cells: step });
+      }
+      deskPrefs.set({ icons: true });
+      await load();
+      filesChanged();
+      setPicked(new Set([path]));
+      setLast(path);
+      setNaming(path);
+    } catch (err) {
+      actions.store.toast('warn', said(err));
+    }
+  };
+  const rename = async (icon: Icon, value: string): Promise<void> => {
+    setNaming(null);
+    const name = value.trim();
+    if (!icon.entry || !name || name === icon.name) return;
+    try {
+      const { path } = await actions.transport.request('files.rename', { path: icon.entry.path, name });
+      const { [icon.id]: spot, ...rest } = deskCells.get().cells;
+      if (spot) deskCells.set({ cells: { ...rest, [path]: spot } });
+      await load();
+      filesChanged();
+      setPicked(new Set([path]));
+    } catch (err) {
+      actions.store.toast('warn', said(err));
+    }
+  };
+  does = (what, point) => {
+    if (what === 'newFolder') return void newFolder(point);
+    const sorted = [...icons].sort(byName);
+    deskPrefs.set({ inOrder: false });
+    deskCells.set({ cells: Object.fromEntries(sorted.map((x, i) => [x.id, [Math.floor(i / grid.rows), i % grid.rows] as const])) });
+  };
+  useEffect(
+    () => () => {
+      does = null;
+    },
+    [],
+  );
+
+  /* ---- the pointer ---- */
+
+  const pick = (icon: Icon, add: boolean): void => {
+    setLast(icon.id);
+    if (add) setPicked((now) => (now.has(icon.id) ? new Set([...now].filter((x) => x !== icon.id)) : new Set([...now, icon.id])));
+    else if (!picked.has(icon.id)) setPicked(new Set([icon.id]));
+  };
+  const onIcon = (icon: Icon) => (e: React.PointerEvent): void => {
+    if (e.button !== 0 || naming === icon.id) return;
+    const add = e.ctrlKey || e.metaKey || e.shiftKey;
+    pick(icon, add);
+    const moving = new Set(picked.has(icon.id) && !add ? picked : add ? [...picked, icon.id] : [icon.id]);
     const from = { x: e.clientX, y: e.clientY };
-    let to: { dx: number; dy: number } | null = null;
+    let step: { dx: number; dy: number; over: string | null } | null = null;
+    const hold = setTimeout(() => setHeld(icon.id), 450);
+    /** The folder or the Trash under the pointer, when it isn't one of the things being moved. */
+    const under = (x: number, y: number): string | null => {
+      const b = box.current!.getBoundingClientRect();
+      const i = icons.findIndex((q, k) => !moving.has(q.id) && (q.id === 'trash' || q.id === 'home' || q.kind === 'folder') && x - b.left > at(k).left && x - b.left < at(k).left + grid.w - 8 && y - b.top > at(k).top && y - b.top < at(k).top + grid.h - 8);
+      return i < 0 ? null : icons[i]!.id;
+    };
     const move = (ev: PointerEvent): void => {
       const [dx, dy] = [ev.clientX - from.x, ev.clientY - from.y];
-      if (!to && Math.abs(dx) + Math.abs(dy) < 7) return;
-      to = { dx, dy };
-      setHeld({ id, dx, dy });
+      if (!step && Math.abs(dx) + Math.abs(dy) < 5) return;
+      clearTimeout(hold);
+      setHeld(null);
+      step = { dx, dy, over: under(ev.clientX, ev.clientY) };
+      setDrag(step);
     };
-    const stop = (): void => {
+    const stop = (dropped: boolean): void => {
+      clearTimeout(hold);
       globalThis.removeEventListener('pointermove', move);
       globalThis.removeEventListener('pointerup', up);
-      globalThis.removeEventListener('pointercancel', stop);
+      globalThis.removeEventListener('pointercancel', lost);
+      globalThis.removeEventListener('keydown', esc, true);
       setHeld(null);
-    };
-    const up = (): void => {
-      stop();
-      if (!to) return;
-      const cell: Cell = [Math.max(0, Math.min(Math.floor((box.current!.clientWidth - LEFT) / COL) - 1, Math.round((at(i).left + to.dx - LEFT) / COL))), Math.max(0, Math.min(perCol - 1, Math.round((at(i).top + to.dy - TOP) / ROW)))];
-      const now = Object.fromEntries(icons.map((x, k) => [x.id, spots[k]!]));
-      const there = icons.find((_, k) => spots[k]![0] === cell[0] && spots[k]![1] === cell[1]);
-      if (there && there.id !== id) return;
+      setDrag(null);
+      if (!dropped) return;
+      if (!step) {
+        if (!add && picked.size > 1 && picked.has(icon.id)) setPicked(new Set([icon.id]));
+        return;
+      }
+      const list = icons.filter((x) => moving.has(x.id));
+      const over = icons.find((x) => x.id === step!.over);
+      if (over?.id === 'trash') return void throwAway(list);
+      if (over && list.some((x) => x.entry)) return void moveInto(list, over.id === 'home' ? home! : over.entry!.path, over.name);
       deskPrefs.set({ inOrder: false });
-      deskCells.set({ cells: { ...now, [id]: cell } });
+      deskCells.set({ cells: moveIcons(grid, spotNow(), moving, [Math.round(step.dx / grid.w), Math.round(step.dy / grid.h)]) });
+    };
+    const up = (): void => stop(true);
+    const lost = (): void => stop(false);
+    const esc = (ev: KeyboardEvent): void => {
+      if (ev.key !== 'Escape' || !step) return;
+      ev.stopImmediatePropagation();
+      lost();
     };
     globalThis.addEventListener('pointermove', move);
     globalThis.addEventListener('pointerup', up);
-    globalThis.addEventListener('pointercancel', stop);
+    globalThis.addEventListener('pointercancel', lost);
+    globalThis.addEventListener('keydown', esc, true);
   };
 
   /** Press on the wallpaper and drag: every icon the band touches is picked. */
   const onBand = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (e.target !== e.currentTarget || e.button !== 0) return;
-    setPicked(new Set());
+    const before = e.ctrlKey || e.metaKey || e.shiftKey ? picked : new Set<string>();
+    setPicked(before);
     const el = e.currentTarget;
-    const from = { x: e.clientX, y: e.clientY };
+    const s = el.getBoundingClientRect();
+    const from = { x: e.clientX - s.left, y: e.clientY - s.top };
     el.setPointerCapture(e.pointerId);
+    el.focus({ preventScroll: true });
     const move = (ev: PointerEvent): void => {
-      const r = { x: Math.min(from.x, ev.clientX), y: Math.min(from.y, ev.clientY), w: Math.abs(ev.clientX - from.x), h: Math.abs(ev.clientY - from.y) };
-      if (r.w + r.h < 6) return;
+      const to = { x: ev.clientX - s.left, y: ev.clientY - s.top };
+      const r = { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), w: Math.abs(to.x - from.x), h: Math.abs(to.y - from.y) };
+      if (r.w + r.h < 4) return;
       setBand(r);
-      setPicked(new Set(icons.filter((_, i) => at(i).left < r.x + r.w && at(i).left + COL - 8 > r.x && at(i).top < r.y + r.h && at(i).top + ROW - 8 > r.y).map((x) => x.id)));
+      const hit = icons.filter((_, i) => at(i).left < r.x + r.w && at(i).left + grid.w - 8 > r.x && at(i).top < r.y + r.h && at(i).top + grid.h - 8 > r.y);
+      setPicked(new Set([...before, ...hit.map((x) => x.id)]));
+      if (hit.length > 0) setLast(hit[0]!.id);
     };
     const stop = (): void => {
       el.removeEventListener('pointermove', move);
@@ -154,70 +286,144 @@ export function DeskIcons({ height, onApp, onFolder }: { /** The screen's own he
     el.addEventListener('pointercancel', stop);
   };
 
+  /* ---- the menu and the keys ---- */
+
+  const onMenu = (icon: Icon) => (e: React.MouseEvent): void => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (naming === icon.id) return;
+    const list = picked.has(icon.id) ? chosen : [icon];
+    if (!picked.has(icon.id)) setPicked(new Set([icon.id]));
+    setLast(icon.id);
+    const at = whereAsked(e);
+    /* One app or agent has the same menu here as in Start and the dock. */
+    if (list.length === 1 && icon.item) return menu.show(icon.item, at);
+    const some = list.filter((x) => x.entry?.kind === 'file').map((x) => x.entry!);
+    const count = (kind: Icon['kind']): number => list.filter((x) => x.kind === kind).length;
+    rightMenu(
+      at,
+      rowsOf(iconMenu({ files: count('file'), folders: count('folder'), apps: count('app'), fixed: count('fixed') }), (cmd) => {
+        switch (cmd) {
+          case 'icon:open':
+            return list.slice(0, 4).forEach((x) => x.open());
+          case 'icon:newWindow':
+            return openFile(some[0]!, { list: files, newWindow: true });
+          case 'icon:give': {
+            const bot = agentFor(some.map((f) => f.name).join(' '), state.bots.filter((b) => !b.archived));
+            if (!bot) return command('newAgent');
+            command('open:lobstack');
+            return void giveTo(actions, bot.id, some.map((f) => f.path)).then(() => actions.store.toast('info', `${some.length === 1 ? `${some[0]!.name} is` : `${some.length} files are`} ready to send to ${bot.name}`));
+          }
+          case 'icon:access':
+            return filesAt.folder(list[0]!.entry!.path);
+          case 'icon:move':
+            return void pickFolder().then((to) => (to ? moveInto(list, to, to.split(/[\\/]/).filter(Boolean).at(-1) ?? to) : undefined));
+          case 'icon:trash':
+            return void throwAway(list);
+        }
+      }),
+    );
+  };
   const onKeys = (e: React.KeyboardEvent): void => {
-    const i = icons.findIndex((x) => picked.has(x.id));
-    const step = ({ ArrowDown: 1, ArrowUp: -1, ArrowRight: perCol, ArrowLeft: -perCol } as Record<string, number>)[e.key];
-    if (step !== undefined) {
+    if ((e.target as Element).tagName === 'INPUT') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
       e.preventDefault();
-      const to = icons[Math.max(0, Math.min(icons.length - 1, i + step))];
-      if (to) {
-        setPicked(new Set([to.id]));
-        box.current?.querySelectorAll<HTMLButtonElement>('button')[icons.indexOf(to)]?.focus();
-      }
-    } else if (e.key === 'Delete') {
-      /* Only files. This computer, Home, Trash and the apps stay. */
-      const files = (desktop?.entries ?? []).filter((x) => picked.has(x.path));
-      if (files.length > 0) void putInTrash(actions, files);
+      return setPicked(new Set(icons.map((x) => x.id)));
+    }
+    const step = ({ ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] } as Record<string, Cell>)[e.key];
+    if (step && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      const from = icons.findIndex((x) => x.id === last);
+      const c = from < 0 ? null : spots[from]!;
+      const i = c ? spots.findIndex((s) => s[0] === c[0] + step[0] && s[1] === c[1] + step[1]) : 0;
+      const to = icons[i];
+      if (!to) return;
+      setPicked((now) => (e.shiftKey ? new Set([...now, to.id]) : new Set([to.id])));
+      setLast(to.id);
+      box.current?.querySelector<HTMLElement>(`[data-icon="${CSS.escape(to.id)}"]`)?.focus({ preventScroll: true });
+    } else if (e.key === 'Enter' && chosen.length > 0) {
+      e.preventDefault();
+      chosen.slice(0, 4).forEach((x) => x.open());
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && chosen.length > 0) {
+      e.preventDefault();
+      void throwAway(chosen);
+    } else if (e.key === 'F2' && chosen.length === 1 && chosen[0]!.entry) {
+      e.preventDefault();
+      setNaming(chosen[0]!.id);
     } else if (e.key === 'Escape') setPicked(new Set());
   };
 
-  if (!look.icons) return <div id="dicons" className="os-dicons" />;
+  const spot = carried?.from === 'start' && carried.to.on === 'desk' ? spotOf(grid, carried.to.cell) : null;
   return (
-    <div id="dicons" className={`os-dicons ${p(look.size === 's' && 'di-s', look.size === 'l' && 'di-l', !look.names && 'nonames')}`} ref={box} role="group" aria-label="On the desktop" onPointerDown={onBand} onKeyDown={onKeys}>
-      {icons.map((x, i) => (
-        <button
-          key={x.id}
-          type="button"
-          className={p('di', picked.has(x.id) && 'on', held?.id === x.id && 'drag')}
-          style={{ ...at(i), width: COL - 8, ...(held?.id === x.id ? { transform: `translate(${held.dx}px, ${held.dy}px)` } : {}) }}
-          onPointerDown={onHold(x.id, i)}
-          onDragStart={(e) => e.preventDefault()}
-          title={x.name}
-          onClick={(e) => setPicked((now) => (e.ctrlKey || e.metaKey ? new Set([...now, x.id]) : new Set([x.id])))}
-          onDoubleClick={x.open}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            x.open();
-          }}
-        >
-          {x.look}
-          <span className={p('di-n')}>{x.name}</span>
-        </button>
-      ))}
-      {band ? <div className={p('di-band')} style={{ left: band.x, top: band.y, width: band.w, height: band.h }} /> : null}
-    </div>
+    <>
+      <div id="dicons" className={`os-dicons ${p('di-' + look.size, !look.names && 'nonames')}`} ref={box} role="listbox" aria-multiselectable="true" aria-label="Desktop" tabIndex={-1} onPointerDown={onBand} onKeyDown={onKeys}>
+        {(look.icons ? icons : []).map((x, i) => (
+          <button
+            key={x.id}
+            type="button"
+            data-icon={x.id}
+            role="option"
+            aria-selected={picked.has(x.id)}
+            className={p('di', picked.has(x.id) && 'on', drag && picked.has(x.id) && 'drag', held === x.id && 'held', drag?.over === x.id && 'drop')}
+            style={{ ...at(i), width: grid.w - 8, ...(drag && picked.has(x.id) ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {}) }}
+            tabIndex={x.id === last || (last === null && i === 0) ? 0 : -1}
+            title={x.name}
+            onPointerDown={onIcon(x)}
+            onDragStart={(e) => e.preventDefault()}
+            onFocus={(e) => {
+              if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible') && !picked.has(x.id)) pick(x, false);
+            }}
+            onDoubleClick={() => naming !== x.id && x.open()}
+            onContextMenu={onMenu(x)}
+          >
+            {x.look}
+            {naming === x.id ? <Naming name={x.name} onDone={(v) => void rename(x, v)} /> : <span className={p('di-n')}>{x.name}</span>}
+          </button>
+        ))}
+        {spot ? <i className={p('sd-cell')} style={{ ...spot, width: grid.w - 8, height: grid.h - 8 }} /> : null}
+        {band ? <div className={p('di-band')} style={{ left: band.x, top: band.y, width: band.w, height: band.h }} /> : null}
+      </div>
+      {menu.sheets}
+    </>
   );
 }
 
-type Cell = readonly [col: number, row: number];
-export function placesFor(ids: readonly string[], cells: Readonly<Record<string, Cell>>, perCol: number): Cell[] {
-  const taken = new Set<string>();
-  const mine = ids.map((id) => {
-    const c = cells[id];
-    if (!c || c[1] >= perCol || taken.has(String(c))) return null;
-    taken.add(String(c));
-    return c;
-  });
-  let next = 0;
-  return mine.map((c) => {
-    if (c) return c;
-    for (;;) {
-      const free: Cell = [Math.floor(next / perCol), next % perCol];
-      next += 1;
-      if (!taken.has(String(free))) return free;
-    }
-  });
+function Naming({ name, onDone }: { name: string; onDone: (value: string) => void }): JSX.Element {
+  const box = useRef<HTMLInputElement>(null);
+  const over = useRef(false);
+  const done = (value: string): void => {
+    if (over.current) return;
+    over.current = true;
+    onDone(value);
+  };
+  useEffect(() => {
+    const t = setTimeout(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(0, /\.[^.]+$/.test(name) ? name.lastIndexOf('.') : name.length);
+    }, 30);
+    return () => clearTimeout(t);
+  }, []);
+  const still = (e: React.SyntheticEvent): void => e.stopPropagation();
+  return (
+    <input
+      ref={box}
+      className={p('di-in')}
+      defaultValue={name}
+      aria-label="Name"
+      spellCheck={false}
+      autoComplete="off"
+      onPointerDown={still}
+      onClick={still}
+      onDoubleClick={still}
+      onContextMenu={still}
+      onBlur={(e) => done(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') done(e.currentTarget.value);
+        if (e.key === 'Escape') done(name);
+      }}
+    />
+  );
 }
 
 const PICTURE = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
@@ -239,8 +445,8 @@ function FileLook({ entry }: { entry: FileEntry }): JSX.Element {
   }, [actions, entry.path, picture]);
   if (entry.kind === 'folder')
     return (
-      <span className={p('di-app')}>
-        <AppIcon src="/desktop/files.webp" size={48} />
+      <span className={p('di-app di-dir')}>
+        <FolderIcon size={48} />
       </span>
     );
   if (src)
@@ -255,3 +461,10 @@ function FileLook({ entry }: { entry: FileEntry }): JSX.Element {
     </span>
   );
 }
+
+export const FolderIcon = ({ size }: { size: number }): JSX.Element => (
+  <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+    <path d="M5 12.5A3.5 3.5 0 0 1 8.5 9h9.6c1 0 1.9.4 2.5 1.1l2.6 2.9h16.3a3.5 3.5 0 0 1 3.5 3.5V20H5z" fill="#6F86D8" />
+    <path d="M4.4 20.6A3 3 0 0 1 7.4 17h33.2a3 3 0 0 1 3 3.6l-2.6 15a4 4 0 0 1-4 3.4H11a4 4 0 0 1-4-3.4z" fill="#A9BAF7" />
+  </svg>
+);

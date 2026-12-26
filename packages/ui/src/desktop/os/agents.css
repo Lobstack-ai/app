@@ -59,3 +59,116 @@
   min-height: 54px;
   padding-block: 9px;
 }
+
+/* ---------- Store ---------- */
+.os-wallpic {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+}
+.os-wallpic > * {
+  width: 100%;
+  height: 100%;
+}
+/* A plain tile for what has no mark of its own. */
+.os-tone {
+  background: var(--ring);
+  color: var(--t1);
+  font-weight: 600;
+}
+.os-tone[data-tone='0'] {
+  background: color-mix(in srgb, var(--blue) 34%, var(--ring));
+}
+.os-tone[data-tone='1'] {
+  background: color-mix(in srgb, var(--ok, var(--blue)) 30%, var(--ring));
+}
+.os-tone[data-tone='2'] {
+  background: color-mix(in srgb, var(--amber) 26%, var(--ring));
+}
+.os-tone[data-tone='3'] {
+  background: color-mix(in srgb, var(--blue) 18%, var(--ring));
+}
+.os-tone[data-tone='4'] {
+  background: color-mix(in srgb, var(--goldtext) 22%, var(--ring));
+}
+.os-tone[data-tone='5'] {
+  background: color-mix(in srgb, var(--t1) 12%, var(--ring));
+}
+.os-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--o-r-btn);
+  background: var(--chip);
+  color: var(--t2);
+}
+.lobos .os-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lobos .os-fields input:not([type='radio']) {
+  width: 100%;
+}
+.lobos .os-fields.os-in {
+  padding: 4px 16px 16px;
+}
+.lobos .os-words {
+  min-height: 260px;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--o-r-group);
+  background: var(--win2);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font: inherit;
+  line-height: 1.55;
+  outline: 0;
+  resize: vertical;
+}
+.lobos .os-words:focus {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.lobos .os-log {
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lobos .os-says {
+  max-height: 340px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.lobos .os-says,
+.lobos .os-log {
+  line-height: 1.55;
+}
+.lobos .os-over {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.os-code {
+  letter-spacing: 0.12em;
+}
+/* An app's sheet can ask for more than fits on a small screen. */
+.lobos .os-stsheet {
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.lobos .os-stsheet > * {
+  flex-shrink: 0;
+}
+.lobos .p-pbar > i[data-over] {
+  background: var(--amber);
+}
+.lobos .p-lline[data-d='in'] {
+  color: var(--t1);
+  background: var(--chip);
+}
+.lobos .p-lline[data-d='out'] {
+  color: var(--t3);
+  text-decoration: line-through;
+}

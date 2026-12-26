@@ -42,7 +42,7 @@ export const PAGES: Record<PageId, PageInfo> = {
   sound: { name: 'Sound', sub: 'Volume, output, input', i: 'speaker', parent: 'system', words: 'speakers microphone mute alerts' },
   power: { name: 'Power and Battery', sub: 'Battery, sleep, and what agents do on battery', d: CELL, parent: 'system', words: 'lid charging awake speed' },
   notifications: { name: 'Notifications', sub: 'How agents and apps get your attention', d: BELL, parent: 'system', words: 'approvals the brief badge do not disturb messages' },
-  backup: { name: 'Backup', sub: 'Copies you can go back to', i: 'copy', parent: 'system', words: 'restore recovery move your things' },
+  backup: { name: 'Backup', sub: 'Copies you can go back to', i: 'monitor', parent: 'system', words: 'restore recovery move your things' },
   apps: { name: 'Apps and Startup', sub: 'Which app opens what, and what opens when you log in', i: 'grid', parent: 'system', words: 'default apps' },
   conversations: { name: 'Conversations', sub: 'How long they are kept, and taking them with you', i: 'chat', parent: 'system', words: 'history export' },
   advanced: { name: 'Advanced', sub: 'Early features, model routing, and where your data lives', i: 'gear', parent: 'system', words: 'labs server where it runs data limits web search keys prices' },
