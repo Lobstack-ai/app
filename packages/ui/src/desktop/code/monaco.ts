@@ -4,7 +4,6 @@
  * lazily (`import('./monaco.js')`), so the megabytes are paid for the first
  * time Lobstack Code opens a file and never by the rest of the app.
  */
-import { p } from '../p.js';
 import { teachAstac } from './astac.js';
 import { css, html, json, monaco, typescript } from './monacoParts.js';
 import editorWorker from 'monaco-worker/editor';
@@ -75,10 +74,13 @@ function hex(css: string, fallback: string): string {
 
 const lightness = (c: string): number => [1, 3, 5].reduce((n, i) => n + Number.parseInt(c.slice(i, i + 2), 16), 0) / 765;
 
+/** The design's own class for each kind of word. Editor.tsx names them. */
+export type Inks = Record<'word' | 'text' | 'type' | 'inside' | 'money' | 'number' | 'comment' | 'permanent', string>;
+
 /** What color the design gives one of its own classes, here and in this theme. */
 function drawn(from: HTMLElement, name: string): string {
   const probe = document.createElement('span');
-  probe.className = p(name);
+  probe.className = name;
   from.append(probe);
   const color = hex(getComputedStyle(probe).color, '#808080').slice(0, 7);
   probe.remove();
@@ -86,37 +88,37 @@ function drawn(from: HTMLElement, name: string): string {
 }
 
 /** The editor in the design's colors, light or dark, read from where the window is. */
-export function paint(from: HTMLElement): void {
+export function paint(from: HTMLElement, inks: Inks): void {
   const at = getComputedStyle(from);
   const v = (name: string, fallback = '#808080'): string => hex(at.getPropertyValue(name).trim(), fallback);
   // A look of its own (Paper, Midnight) can be the other way round from the system's.
-  const dark = lightness(hex(at.getPropertyValue('--win2').trim(), at.colorScheme.includes('dark') ? '#1c1c1f' : '#ffffff')) < 0.5;
+  const dark = lightness(hex(at.getPropertyValue('--win').trim(), at.colorScheme.includes('dark') ? '#151517' : '#ffffff')) < 0.5;
   const solid = (name: string, fallback?: string): string => v(name, fallback).slice(0, 7);
-  const ink = (token: string, name: string, more: object = {}): object => ({ token, foreground: drawn(from, name).slice(1), ...more });
-  const win = solid('--win2', dark ? '#1c1c1f' : '#ffffff');
+  const ink = (token: string, name: keyof Inks, more: object = {}): object => ({ token, foreground: drawn(from, inks[name]).slice(1), ...more });
+  const win = solid('--win', dark ? '#151517' : '#ffffff');
   monaco.editor.defineTheme('lobstack', {
     base: dark ? 'vs-dark' : 'vs',
     inherit: true,
     rules: [
-      ink('comment', 'lc'),
-      ink('keyword', 'lk'),
-      ink('string', 'ls'),
-      ink('string.key.json', 'lt'),
-      ink('string.value.json', 'ls'),
-      ink('number', 'ln2'),
-      ink('money', 'lm'),
-      ink('inside', 'li'),
-      ink('permanent', 'lbang'),
-      ink('regexp', 'ls'),
-      ink('type', 'lt'),
-      ink('type.identifier', 'lt'),
-      ink('tag', 'lk'),
-      ink('attribute.name', 'lt'),
-      ink('attribute.value', 'ls'),
-      ink('key', 'lt'),
-      ink('annotation', 'lt'),
-      ink('metatag', 'lk'),
-      ink('strong', 'lt', { fontStyle: 'bold' }),
+      ink('comment', 'comment'),
+      ink('keyword', 'word'),
+      ink('string', 'text'),
+      ink('string.key.json', 'type'),
+      ink('string.value.json', 'text'),
+      ink('number', 'number'),
+      ink('money', 'money'),
+      ink('inside', 'inside'),
+      ink('permanent', 'permanent'),
+      ink('regexp', 'text'),
+      ink('type', 'type'),
+      ink('type.identifier', 'type'),
+      ink('tag', 'word'),
+      ink('attribute.name', 'type'),
+      ink('attribute.value', 'text'),
+      ink('key', 'type'),
+      ink('annotation', 'type'),
+      ink('metatag', 'word'),
+      ink('strong', 'type', { fontStyle: 'bold' }),
     ] as monaco.editor.ITokenThemeRule[],
     colors: {
       'editor.background': win,

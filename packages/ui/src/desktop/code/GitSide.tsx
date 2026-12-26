@@ -33,6 +33,8 @@ export interface GitDoes {
   toMain: () => void;
 }
 
+const FACE: Record<string, string> = { U: p('igit-U'), D: p('igit-D'), '!': p('igit-D') };
+
 /** The files going into the next commit. A merge takes all of them. */
 export const ticked = (s: CodeSession): CodeChanged[] => (s.status?.merging ? s.status.files : (s.status?.files ?? []).filter((f) => !s.off.has(f.path)));
 export const wordsFor = (s: CodeSession): string => {
@@ -138,7 +140,7 @@ export function GitSide({ session: s, git, active }: { session: CodeSession; git
         <button type="button" className={p('gt-u')} title="Undo Changes" aria-label={`Undo changes to ${f.path}`} onClick={() => git.discard([f])}>
           <G d={GIT.back} s={14} />
         </button>
-        <small className={p(face === 'U' ? 'igit-U' : face === 'D' || face === '!' ? 'igit-D' : 'igit-M')} title={MARK_NAME[mark]}>
+        <small className={FACE[face] ?? p('igit-M')} title={MARK_NAME[mark]}>
           {face}
         </small>
       </div>

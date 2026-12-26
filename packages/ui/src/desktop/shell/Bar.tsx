@@ -12,6 +12,7 @@ import { deskApp } from '../apps.js';
 import { toggleFullScreen, useFullScreen } from '../fullScreen.js';
 import { stopEveryone } from '../agentsNow.js';
 import { lockNow, useLock, useMachine } from '../machine.js';
+import { sayInShell } from '../term/shellAt.js';
 import { DefaultModel } from '../ModelPicker.js';
 import { TellAsk, TellLine } from './Tell.js';
 import { G, Mark, p } from '../p.js';
@@ -237,6 +238,7 @@ export function Bar(does: BarDoes): JSX.Element {
       'Help',
       [
         { label: 'Keyboard Shortcuts', note: 'Ctrl /', run: run('help.shortcuts') },
+        { label: 'Lobstack Shell Commands', run: () => sayInShell('help') },
         { label: 'Guides', run: run('help.docs') },
         { label: 'Report a Problem…', run: run('help.report') },
         null,

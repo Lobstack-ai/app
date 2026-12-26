@@ -32,7 +32,7 @@ export function readModels(actions: Actions): Promise<void> {
 /** Null until it has answered, and in a window that isn't the owner's. */
 export function useModels(): ModelsView | null {
   const actions = useActions();
-  const now = useSyncExternalStore(hear, () => view);
+  const now = useSyncExternalStore(hear, () => view, () => view);
   useEffect(() => {
     if (!listening.has(actions.transport)) {
       listening.add(actions.transport);
@@ -120,4 +120,4 @@ export const startPlan = (id: PlanId | null): void => {
   connecting = id;
   heard.forEach((h) => h());
 };
-export const useConnecting = (): PlanId | null => useSyncExternalStore(hear, () => connecting);
+export const useConnecting = (): PlanId | null => useSyncExternalStore(hear, () => connecting, () => connecting);

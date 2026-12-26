@@ -5,6 +5,7 @@ import { terminalState, useTerminalState } from '../lib/terminalState.js';
 import { ComputerBar } from '../components/ComputerBar.js';
 import { LobstackMark } from '../components/LobstackMark.js';
 import { TopBarProvider } from '../components/TopBar.js';
+import { useGoApp } from './goApp.js';
 import { AgentsApp } from './os/AgentsApp.js';
 import { BrowserApp } from './os/BrowserApp.js';
 import { CalendarApp } from './os/CalendarApp.js';
@@ -103,6 +104,12 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     open(ownerOf(s.view));
     // `open` changes with the screen's size, which is not somewhere to go.
   }, [ready, state.view, storeApps]);
+
+  /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
+  const wanted = useGoApp();
+  useEffect(() => {
+    if (ready && wanted.seq > 0 && wanted.app) open(wanted.app);
+  }, [ready, wanted, open]);
 
   /* The Store opened over a page is the Store's window here. */
   useEffect(() => {
@@ -596,6 +603,6 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
     case 'settings':
       return <SettingsApp front={front} />;
     case 'terminal':
-      return <TerminalApp />;
+      return <TerminalApp front={front} />;
   }
 }

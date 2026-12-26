@@ -141,6 +141,7 @@ export class CodeSession {
       await this.list('');
       this.changed();
       void this.look();
+      void this.spread();
       if (!this.docs.size) await this.restoreDrafts();
       await this.reopen();
       void this.bench.checkAll();
@@ -164,6 +165,19 @@ export class CodeSession {
       });
     } else this.open.delete(folder);
     this.changed();
+  }
+  /** A small project shows what is in it at once. In a big one, folders wait to be opened. */
+  private async spread(): Promise<void> {
+    let room = 30 - (this.folders.get('')?.length ?? 0);
+    for (const f of this.folders.get('') ?? []) {
+      if (f.kind !== 'folder' || f.ignored || f.name.startsWith('.') || this.open.has(f.path)) continue;
+      const inside = await this.ask('code.list', { path: f.path }).catch(() => null);
+      if (!inside || inside.entries.length > room) return;
+      room -= inside.entries.length;
+      this.folders.set(f.path, inside.entries);
+      this.open.add(f.path);
+      this.changed();
+    }
   }
   /** Open every folder on the way to a file, so the tree shows it. */
   async show(path: string): Promise<void> {

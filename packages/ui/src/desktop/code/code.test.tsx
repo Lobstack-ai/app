@@ -5,8 +5,9 @@ import { Actions, RuntimeProvider } from '../../state/app.js';
 import { Store } from '../../state/store.js';
 import { FixtureTransport } from '../../client/fixtures.js';
 import { CodeApp } from '../os/CodeApp.js';
+import { TerminalApp } from '../os/TerminalApp.js';
 import { autoMessage, branchName, closest, closeness, outline } from './find.js';
-import { GitSide, type GitDoes } from './Sides.js';
+import { GitSide, nextStep, type GitDoes } from './GitSide.js';
 import { CodeSession } from './session.js';
 
 /** Monaco needs a real browser. What the session asks of it is a text with a count of its changes. */
@@ -174,7 +175,8 @@ describe('finding things', () => {
 });
 
 describe('the window', () => {
-  const git: GitDoes = { busy: null, branches() {}, check() {}, sync() {}, commit: async () => true, discard() {}, stopMerge() {} };
+  const no = (): void => undefined;
+  const git: GitDoes = { busy: null, github: true, pr: null, branches: no, check: no, sync: no, commit: no, discard: no, undoCommit: no, stopMerge: no, track: no, put: no, connect: no, openPr: no, mergePr: no, toMain: no };
   const draw = async (what: JSX.Element): Promise<string> => {
     const store = new Store();
     const transport = new FixtureTransport();
@@ -206,5 +208,26 @@ describe('the window', () => {
     const { s } = project();
     s.statusProblem = 'This folder isn’t a git project';
     expect(await draw(<GitSide session={s} git={git} active={null} />)).toContain('This folder isn’t a git project');
+  });
+  it('always offers the next step, and only one', () => {
+    const { s } = project();
+    const step = (over: Partial<CodeStatus>, how: Partial<GitDoes> = {}): string => {
+      s.status = { ...status(), ...over };
+      return nextStep(s, { ...git, ...how }).label;
+    };
+    const changed = { files: [{ path: 'a.ts', from: null, staged: null, unstaged: 'M' as const }] };
+    expect(step(changed)).toBe('Commit to main');
+    expect(step({ files: [{ path: 'a.ts', from: null, staged: null, unstaged: '!' as const }], merging: true })).toBe('Settle the Files Below First');
+    expect(step({ ahead: 2 })).toBe('Sync Changes');
+    expect(step({ branch: 'fix', upstream: null })).toBe('Publish Branch');
+    expect(step({ branch: 'fix', upstream: 'origin/fix' })).toBe('Open a Pull Request');
+    expect(step({ branch: 'fix', upstream: 'origin/fix' }, { github: false })).toBe('Nothing to Commit');
+    expect(step({})).toBe('Nothing to Commit');
+  });
+  it('is drawn whole in the design’s own markup, in both windows', async () => {
+    const terminal = await draw(<TerminalApp front />);
+    expect(terminal).toContain('Lobstack Shell');
+    expect(terminal).toContain('northwind ›');
+    for (const html of [terminal, await draw(<CodeApp front />)]) expect(html).not.toContain('os-old');
   });
 });

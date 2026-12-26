@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { paint, monaco as M } from './monaco.js';
+import { p } from '../p.js';
 import { lineHeight, type Look } from './look.js';
 import type { CodeSession, Doc } from './session.js';
 
@@ -8,16 +9,20 @@ import type { CodeSession, Doc } from './session.js';
 type Code = ReturnType<typeof M.editor.create>;
 export type EditorHandle = Code;
 
+/** The colors are the design's: read from its own classes, so they follow the theme. */
+const INKS = { word: p('lk'), text: p('ls'), type: p('lt'), inside: p('li'), money: p('lm'), number: p('ln2'), comment: p('lc'), permanent: p('lbang') };
+
 const OPTIONS: Parameters<typeof M.editor.create>[1] = {
   theme: 'lobstack',
   automaticLayout: true,
   fontLigatures: false,
   scrollBeyondLastLine: true,
   smoothScrolling: false,
-  padding: { top: 8 },
-  renderLineHighlight: 'line',
+  padding: { top: 12 },
+  lineDecorationsWidth: 6,
+  renderLineHighlight: 'none',
   bracketPairColorization: { enabled: false },
-  guides: { indentation: true, bracketPairs: false },
+  guides: { indentation: false, bracketPairs: false },
   // Right-click opens the design's own menu (CodeIde.tsx).
   contextmenu: false,
   fixedOverflowWidgets: true,
@@ -49,7 +54,7 @@ function usePaint(host: { current: HTMLElement | null }, theme: string): void {
   useEffect(() => {
     const el = host.current;
     if (!el) return undefined;
-    const again = (): void => paint(el);
+    const again = (): void => paint(el, INKS);
     // After the window has taken on its new look.
     const soon = requestAnimationFrame(again);
     const watch = new MutationObserver(() => requestAnimationFrame(again));
@@ -78,7 +83,7 @@ export function CodeEditor({ session, doc, look, readOnly = false, onReady, onCu
 
   useEffect(() => {
     const el = host.current!;
-    paint(el);
+    paint(el, INKS);
     const e = M.editor.create(el, { ...OPTIONS, ...shape(look), readOnly, model: null, fontFamily: mono(el), ariaLabel: 'Code editor', overflowWidgetsDomNode: over() });
     const say = (): void => {
       const s = e.getSelection();
@@ -160,7 +165,7 @@ export function CodeDiff({ session, path, before, language, look }: { session: C
   usePaint(host, look.theme);
   useEffect(() => {
     const el = host.current!;
-    paint(el);
+    paint(el, INKS);
     const was = M.editor.createModel(before, language);
     was.updateOptions({ bracketColorizationOptions: { enabled: false, independentColorPoolPerBracketType: false } });
     const now = doc?.model ?? M.editor.createModel('', language);

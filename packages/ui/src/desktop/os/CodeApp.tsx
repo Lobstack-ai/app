@@ -6,7 +6,7 @@ import { CodeIde } from '../code/CodeIde.js';
 
 /** The project that was open last, for the next time. */
 const LAST = 'lobstack.code.project';
-const last = (): string | null => {
+export const lastProject = (): string | null => {
   try {
     return globalThis.localStorage?.getItem(LAST) ?? null;
   } catch {
@@ -40,7 +40,7 @@ export function CodeApp({ front }: { front: boolean }): JSX.Element {
   useEffect(() => void actions.refreshRepos().then(() => setKnown(true), () => setKnown(true)), [actions]);
 
   const { repos } = state;
-  const kept = useMemo(last, []);
+  const kept = useMemo(lastProject, []);
   /* One that was just made is opened before the list has heard of it. */
   const repoId = picked?.repoId ?? repos.find((r) => r.id === kept)?.id ?? (repos.find((r) => r.state === 'ready') ?? repos[0])?.id ?? null;
   const threadId = picked?.repoId === repoId ? picked?.threadId : undefined;

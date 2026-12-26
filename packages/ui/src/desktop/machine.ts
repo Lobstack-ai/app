@@ -44,10 +44,10 @@ export function setLock(s: LockState | null): void {
   say();
 }
 
-export const useLock = (): LockState | null => useSyncExternalStore(hear, () => lock);
+export const useLock = (): LockState | null => useSyncExternalStore(hear, () => lock, () => lock);
 export function useMachine(): ComputerState | null {
   const actions = useActions();
-  const now = useSyncExternalStore(hear, () => machine);
+  const now = useSyncExternalStore(hear, () => machine, () => machine);
   useEffect(() => {
     if (!machine) void readMachine(actions);
   }, [actions]);
