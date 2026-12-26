@@ -296,7 +296,7 @@ export function GettingStarted({ first, onHide }: { first: HomeOverview['firstRu
 
 /** A sign-in problem says so, and with what; anything else, that the agent can't work. */
 export function blockedTitle(name: string, item: ReadinessItem): string {
-  if (item.fixLabel === 'Fix sign-in') return `${name} can’t log in to ${item.label}`;
+  if (item.fixLabel === 'Fix Login') return `${name} can’t log in to ${item.label}`;
   if (item.key === 'engine') return `${name} has no AI account to work with`;
   return `${name} can’t do its job`;
 }

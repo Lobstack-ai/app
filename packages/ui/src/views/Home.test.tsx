@@ -203,7 +203,7 @@ describe('Home’s numbers are true (UX 12)', () => {
     const { html, text } = await boot();
     expect(text).toMatch(/To fix \d+/);
     expect(text).toMatch(/can’t log in to [A-Z]/);
-    expect(html.indexOf('To fix')).toBeLessThan(html.indexOf('Fix sign-in'));
+    expect(html.indexOf('To fix')).toBeLessThan(html.indexOf('Fix Login'));
     expect(text).toContain('can’t work');
   });
 });
