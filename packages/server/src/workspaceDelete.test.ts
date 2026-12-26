@@ -201,6 +201,13 @@ function agentPids(): number[] {
   return readdirSync(pidDir).flatMap((f) => readFileSync(join(pidDir, f), 'utf8').trim().split(/\s+/).map(Number));
 }
 
+/**
+ * Every running agent process and child of one (fake-acp-agent.mjs), found by what it
+ * runs. Asking only whether a pid is alive is not enough: Windows hands a dead
+ * process's number to the next one that starts.
+ */
+const agentProcesses = (): number[] => [...processesWith('fake-acp-agent.mjs'), ...processesWith('setInterval(')];
+
 describe(`deleting ${WORKSPACES} workspaces while their agents work`, () => {
   it('stops every agent process and browser helper they had, keeps the others, and the process stays up', async () => {
     const kept = manager.active();
@@ -224,7 +231,8 @@ describe(`deleting ${WORKSPACES} workspaces while their agents work`, () => {
     }
     const settledAgents = agentPids().filter((pid) => !keptAgents.includes(pid));
     expect(settledAgents).toHaveLength(settled.length * 2);
-    expect(settledAgents.every(alive)).toBe(true);
+    const seen = agentProcesses();
+    expect(settledAgents.filter((pid) => !seen.includes(pid))).toEqual([]);
 
     const opening: Array<{ handle: WorkspaceHandle; helperBot: Id; runs: Id[] }> = [];
     for (let i = 0; i < WORKSPACES / 2; i += 1) {
@@ -237,11 +245,16 @@ describe(`deleting ${WORKSPACES} workspaces while their agents work`, () => {
 
     // Nothing the deleted workspaces started is still running: no agent, no agent's child, no
     // browser helper -- including one whose session finished opening after its workspace went.
-    const theirs = (): number[] => agentPids().filter((pid) => !keptAgents.includes(pid));
-    const gone = (): boolean => theirs().every((pid) => !alive(pid)) && doomed.every((w) => processesWith(`default--${w.helperBot}`).length === 0);
-    await until('the deleted workspaces\u2019 processes to exit', gone, 30_000);
+    const left = (): string[] => {
+      const agents = agentProcesses();
+      return [
+        ...agentPids().filter((pid) => !keptAgents.includes(pid) && agents.includes(pid)).map((pid) => `agent process ${pid}`),
+        ...doomed.flatMap((w) => processesWith(`default--${w.helperBot}`).map((pid) => `browser helper ${pid} of ${w.handle.id}`)),
+      ];
+    };
+    await until('the deleted workspaces\u2019 processes to exit', () => left().length === 0, 30_000);
     await new Promise((r) => setTimeout(r, 3_000));
-    expect(gone()).toBe(true);
+    expect(left()).toEqual([]);
 
     // The kept workspace's agents are untouched.
     for (const runId of keptWork.runs) expect(kept.store.runs.require(runId).status).toBe('running');
