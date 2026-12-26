@@ -199,6 +199,19 @@ function movedRule(rule: string, from: Temporal.PlainDateTime, to: Temporal.Plai
 
 /* ---------------- reading ---------------- */
 
+/** A file of many events, as one calendar for each: its times, its zones and nothing of the others. */
+export function eachEvent(ics: string): Array<{ uid: string; ics: string }> {
+  const tree = readTree(ics);
+  const kept = tree.body.filter((x) => (isPart(x) ? x.part === 'VTIMEZONE' : x.name !== 'METHOD'));
+  const byUid = new Map<string, Part[]>();
+  for (const x of tree.body) {
+    if (!isPart(x) || x.part !== 'VEVENT') continue;
+    const uid = get(x, 'UID')?.value.trim();
+    if (uid) byUid.set(uid, [...(byUid.get(uid) ?? []), x]);
+  }
+  return [...byUid].map(([uid, events]) => ({ uid, ics: writeTree({ part: 'VCALENDAR', body: [...kept, ...events] }) }));
+}
+
 export interface ReadEvent {
   uid: string;
   /** Which time of a repeating one: when it was first meant to be. Empty when it happens once. */

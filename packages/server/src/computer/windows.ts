@@ -117,6 +117,10 @@ Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{ Time
 [System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false) | Out-Null
 '{}'
 `,
+  screenOff: `Add-Type -Namespace Lob -Name Screen -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
+[Lob.Screen]::PostMessage([IntPtr]0xffff, 0x0112, [IntPtr]0xF170, [IntPtr]2) | Out-Null
+'{}'
+`,
   hello: `${HEAD}[Windows.Security.Credentials.UI.UserConsentVerifier, Windows.Security.Credentials.UI, ContentType = WindowsRuntime] | Out-Null
 [Windows.Security.Credentials.UI.UserConsentVerifierAvailability, Windows.Security.Credentials.UI, ContentType = WindowsRuntime] | Out-Null
 [Windows.Security.Credentials.UI.UserConsentVerificationResult, Windows.Security.Credentials.UI, ContentType = WindowsRuntime] | Out-Null
@@ -222,6 +226,9 @@ export function windowsComputer(run: Run = realRun): ComputerDriver {
     async openSettings(page) {
       await run('cmd.exe', ['/d', '/c', 'start', '', PAGES[page]]);
     },
+    screenOff: async () => void (await ps(SCRIPTS.screenOff)),
+    /* Its lock screen lists everybody with an account here. */
+    switchPerson: async () => void (await run('rundll32.exe', ['user32.dll,LockWorkStation'])),
     async checkPerson(why) {
       const r = await ps<{ can: string; result: string }>(SCRIPTS.hello, { LOB_WHY: why }, 120_000);
       if (r.can !== 'Available') throw new CantDo('Windows Hello isn’t set up on this computer.');

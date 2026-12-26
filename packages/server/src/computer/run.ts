@@ -48,6 +48,10 @@ export interface ComputerDriver {
   setBrightness(level: number): Promise<void>;
   power(action: import('@harness/core').PowerAction): Promise<void>;
   openSettings(page: import('@harness/core').SystemSettingsPage): Promise<void>;
+  /** Off until somebody touches it. The computer stays on. */
+  screenOff(): Promise<void>;
+  /** To the system's own login screen, where another person can log in. */
+  switchPerson(): Promise<void>;
   /** Its own check that this is the person it belongs to. Null: it has none we can ask. */
   deviceCheck: string | null;
   /** True: it was them. */

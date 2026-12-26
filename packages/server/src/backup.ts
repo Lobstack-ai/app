@@ -18,7 +18,7 @@
  * Trash, and a backup of how things are now is made first. Conversations,
  * receipts, mail and calendars are not in it.
  */
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, open, readFile, readdir, rename, rm, stat, statfs, utimes, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -229,6 +229,11 @@ export class Backups {
   }
   async words(): Promise<string[]> {
     return encodeRecoveryWords((await this.key()).toString('base64url'));
+  }
+  /** Whether these are this computer's words. Throws, in words, when they are nobody's. */
+  async knows(words: string): Promise<boolean> {
+    const typed = createHash('sha256').update(await decodeRecoveryWords(words)).digest();
+    return timingSafeEqual(typed, createHash('sha256').update((await this.key()).toString('base64url')).digest());
   }
 
   private async sources(): Promise<Source[]> {
