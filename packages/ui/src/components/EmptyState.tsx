@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { LobMascot, type Expression } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 
 /**
  * One empty state for every screen that can have nothing on it.
@@ -11,15 +11,13 @@ import { LobMascot, type Expression } from './avatars.js';
  * about it. The classes are the old `.empty` ones, so the spacing a screen
  * already had is the spacing it keeps.
  *
- * `lob` puts Lob, the mascot, where the glyph would be (2026-11-01; the orb
- * before it): 64px, in the expression that fits -- `happy` for "nothing needs
- * you", `default` for a list with nothing in it yet, `stuck` for a page that
- * is not there. One plain line and one action go with it. A glyph is still
- * right for a narrow list inside a page, which says which list it is.
+ * `mark` puts Lobstack's own mark where the glyph would be, for a whole page
+ * with nothing on it yet. A glyph is still right for a narrow list inside a
+ * page, which says which list it is.
  */
 export function EmptyState({
   glyph,
-  lob,
+  mark = false,
   title,
   note,
   extra,
@@ -28,8 +26,8 @@ export function EmptyState({
 }: {
   /** An icon from Icon.tsx, drawn in a quiet tile. */
   glyph?: ReactNode;
-  /** Lob, in this expression, instead of a glyph. */
-  lob?: Expression;
+  /** Lobstack's mark instead of a glyph. */
+  mark?: boolean;
   title: ReactNode;
   /** The line under the title. Wrapped in a paragraph. */
   note?: ReactNode;
@@ -41,9 +39,9 @@ export function EmptyState({
   tight?: boolean;
 }): JSX.Element {
   return (
-    <div className={`empty${tight ? ' empty--tight' : ''}${lob ? ' empty--lob' : ''}`}>
-      {lob ? (
-        <LobMascot size={tight ? 56 : 64} expression={lob} label="" className="empty__lob" />
+    <div className={`empty${tight ? ' empty--tight' : ''}${mark ? ' empty--mark' : ''}`}>
+      {mark ? (
+        <LobstackMark size={tight ? 56 : 64} className="empty__mark" />
       ) : glyph ? (
         <span className="empty__glyph" aria-hidden="true">
           {glyph}

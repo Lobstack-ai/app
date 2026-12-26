@@ -34,7 +34,7 @@ import {
   Trash,
 } from './Icon.js';
 import { BotSigil } from './Sigil.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import { lobForPresence } from '../lib/liveRuns.js';
 import { unread, useUnread } from '../lib/unread.js';
 import { ContextMenu, Confirm } from './Menu.js';
@@ -221,7 +221,7 @@ function CrewGlyph({ channel }: { channel: Channel }): JSX.Element {
   const state = useAppState();
   const now = crewNow(state, channel);
   const face = now.waiting[0] ?? now.working[0] ?? now.members.find((b) => b.id === channel.leadBotId) ?? now.members[0];
-  if (!face) return <LobMascot size={20} expression="idle" label="" />;
+  if (!face) return <LobstackMark size={20} />;
   const live = now.waiting.length > 0 ? 'waiting' : now.working.length > 0 ? 'working' : null;
   return <BotSigil id={face.id} name={face.name} size={20} state={live} className="sigil--told" />;
 }
@@ -457,7 +457,7 @@ function AgentsBody({ rove, go, openMenu, titled = false }: BodyProps & { titled
         {bots.length === 0 ? (
           <button type="button" className="np-row np-row--quiet np-row--empty" {...rove('empty:agents')} onClick={go(() => actions.setView({ kind: 'first_bot' }))}>
             <span className="np-row__glyph">
-              <LobMascot size={20} expression="idle" label="" />
+              <LobstackMark size={20} />
             </span>
             <span className="np-row__label">No agents yet — add one.</span>
           </button>
@@ -495,7 +495,7 @@ function TeamsBody({ rove, go, openMenu, titled = false }: BodyProps & { titled?
       {channels.length === 0 ? (
         <button type="button" className="np-row np-row--quiet np-row--empty" {...rove('empty:teams')} onClick={go(() => actions.setView({ kind: 'new_channel' }))}>
           <span className="np-row__glyph">
-            <LobMascot size={20} expression="idle" label="" />
+            <LobstackMark size={20} />
           </span>
           <span className="np-row__label">No teams yet. Start one.</span>
         </button>

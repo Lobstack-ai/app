@@ -137,7 +137,7 @@ export function describeBrowserCall(call: Pick<ToolCall, 'tool' | 'argsJson' | '
       case 'browser_current':
         return 'Checked where it is';
       case 'browser_signin_required':
-        return 'Found a sign-in wall';
+        return 'Found a login wall';
       default:
         return toolName(call.tool).replace(/^browser_/, '').replace(/_/g, ' ');
     }

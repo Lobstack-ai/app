@@ -4,7 +4,8 @@ import { presenceFor } from '../../state/store.js';
 import { useCanvas } from '../../lib/canvasState.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { BrowserTab } from '../../components/canvas/BrowserTab.js';
-import { Nothing, Pane } from '../frame.js';
+import { p } from '../p.js';
+import { Btn, Nothing, Older, WindowKeys } from '../parts.js';
 
 /**
  * Browser: every agent's own browser, a tab each. Watch one work, or take over.
@@ -12,7 +13,7 @@ import { Nothing, Pane } from '../frame.js';
  * It is not yet a browser for the person: that needs Chromium inside the app
  * (approved, not built), and a page in a frame would be a poor stand-in.
  */
-export function BrowserApp({ front }: { front: boolean }): JSX.Element {
+export function BrowserApp(_: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const canvas = useCanvas();
@@ -24,35 +25,35 @@ export function BrowserApp({ front }: { front: boolean }): JSX.Element {
   }, [canvas.browser]);
   const at = bots.find((b) => b.id === picked) ?? bots.find((b) => presenceFor(state, b.id).activeRuns > 0) ?? bots[0];
   return (
-    <Pane
-      front={front}
-      bare
-      fill={at !== undefined}
-      lead={
-        <div className="os-btabs" role="tablist" aria-label="Agents’ browsers">
+    <div className={p('wfull')} style={{ position: 'relative' }}>
+      <div className={p('btabs')}>
+        <WindowKeys />
+        <span className={p('row')} style={{ gap: 2, minWidth: 0, flex: 1, alignSelf: 'flex-end' }} role="tablist" aria-label="Agents’ browsers">
           {bots.map((b) => (
-            <button key={b.id} type="button" role="tab" aria-selected={b.id === at?.id} className={b.id === at?.id ? 'is-on' : ''} onClick={() => setPicked(b.id)}>
-              <BotSigil id={b.id} name={b.name} size={18} />
-              <span>{b.name}</span>
+            <button key={b.id} type="button" role="tab" aria-selected={b.id === at?.id} className={p('btab', b.id === at?.id && 'on')} onClick={() => setPicked(b.id)}>
+              <BotSigil id={b.id} name={b.name} size={16} />
+              <span className={p('clip grow')}>{b.name}</span>
             </button>
           ))}
-        </div>
-      }
-    >
+        </span>
+      </div>
       {at ? (
-        <BrowserTab key={at.id} botId={at.id} />
+        <Older className="os-browser">
+          <BrowserTab key={at.id} botId={at.id} />
+        </Older>
       ) : (
         <Nothing
+          i="globe"
           title="No Agent Has a Browser Yet"
           action={
-            <button type="button" className="btn btn--primary" onClick={() => actions.setView({ kind: 'first_bot' })}>
+            <Btn kind="white" onClick={() => actions.setView({ kind: 'first_bot' })}>
               New Agent
-            </button>
+            </Btn>
           }
         >
-          Each agent gets its own browser. You can watch it work here, and take over any time.
+          Each agent gets its own browser. You can watch it work here, and take over any time
         </Nothing>
       )}
-    </Pane>
+    </div>
   );
 }

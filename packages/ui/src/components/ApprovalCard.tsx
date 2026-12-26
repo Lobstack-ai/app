@@ -1,3 +1,4 @@
+import { G } from '../desktop/p.js';
 import { useEffect, useRef, useState } from 'react';
 import { amountsDiffer, approveRefusal, parseCheckoutDetail, parseCheckoutTarget, type Approval, type ApprovalKind, type CallNovelty, type CheckoutDetail } from '@harness/core';
 import { useActions, useAppState, useSimple, type Actions } from '../state/app.js';
@@ -5,7 +6,7 @@ import { humanTool, splitToolId } from '../lib/toolNames.js';
 import { botById } from '../state/store.js';
 import { formatRelative, parseJsonObject } from '../lib/format.js';
 import { ArrowOut, Check, Spinner } from './Icon.js';
-import { LobMascot } from './avatars.js';
+import { LobstackMark } from './LobstackMark.js';
 import { BotSigil } from './Sigil.js';
 import { botHueStyle } from '../lib/botColor.js';
 import { CANT_UNDO, alwaysAsksLine, cantUndo, whyLine } from '../lib/approvalLines.js';
@@ -82,7 +83,7 @@ const KIND_ASK: Record<ApprovalKind, string> = {
   payment: 'Wants to pay, from its own wallet',
   setup: 'Wants to change how your workspace is set up',
   /* The password is typed by the app, on that site only; the agent never sees it (logins.ts). */
-  login: 'Wants to sign in with a saved login',
+  login: 'Wants to log in with a saved login',
   files: 'Wants to read a file on your computer',
   custom_tool: 'Wants to use a tool',
   other: 'Wants your go-ahead',
@@ -1057,7 +1058,7 @@ function GenericApprovalCard({
         {/* The moment of a yes: the app's Lob, happy, for a few seconds beside
             the gold stamp (the gold is the stamp's, never Lob's); then the
             line is just the stamp, like every older one above it. */}
-        {justApproved ? <LobMascot size={16} expression="happy" label="" className="apr__lob" /> : null}
+        {justApproved ? <LobstackMark size={16} className="apr__mark" /> : null}
         <span className="apr__verb">
           {verb}
           {earnedGrant(approval) ? ' by an earned permission' : shared && approval.decidedByName ? ` by ${approval.decidedByName}` : ''}
@@ -1094,7 +1095,6 @@ function GenericApprovalCard({
       {typeof structured?.cameAfter === 'string' && structured.cameAfter ? <p className="apr__why apr__from">{structured.cameAfter}</p> : null}
       {/* Why it asked when a setting would have let it through (core hardAsks.ts): one muted line, never gold or red. */}
       {alwaysAsks ? <p className="apr__why apr__always">{alwaysAsks}</p> : null}
-      {cantUndo(approval, structured?.readOnly === true) ? <p className="apr__warn">{CANT_UNDO}</p> : null}
 
       {/* A login's target is its id (`login:lgn_…`); the heading already names the site and the user. */}
       {approval.kind === 'trigger' || approval.kind === 'login' || approval.kind === 'files' || checkout || (simple && FOLDED_IN_SIMPLE.has(approval.kind)) ? null : simple && approval.kind === 'artifact' ? (
@@ -1159,7 +1159,7 @@ function GenericApprovalCard({
             disabled={deciding}
             onClick={() => decide('deny', feedback)}
           >
-            Deny
+            Not Now
           </button>
           <button type="button" className="btn btn--quiet" onClick={() => setDenying(false)}>
             Cancel
@@ -1180,7 +1180,7 @@ function GenericApprovalCard({
                 title="Save it switched off. Turn it on from Automations when you are ready."
               >
                 {deciding ? <Spinner /> : <Check />}
-                {deciding ? 'Deciding…' : 'Approve, leave it off'}
+                {deciding ? 'Deciding…' : 'Approve, Leave It Off'}
               </button>
               <button
                 type="button"
@@ -1188,7 +1188,7 @@ function GenericApprovalCard({
                 disabled={deciding || refusal !== null}
                 onClick={() => decide('approve_once', undefined, 'turn_on')}
               >
-                Approve and turn it on
+                Approve and Turn It On
               </button>
             </>
           ) : (
@@ -1199,7 +1199,7 @@ function GenericApprovalCard({
             onClick={() => (checkout ? approveCheckout() : decide('approve_once'))}
           >
             {deciding ? <Spinner /> : <Check />}
-            {deciding ? 'Deciding…' : checkoutOf ? (checkoutOf.kind === 'card' ? 'Fill card' : 'Fill account') : accessLabel(approval) ?? 'Approve'}
+            {deciding ? 'Deciding…' : checkoutOf ? (checkoutOf.kind === 'card' ? 'Fill Card' : 'Fill Account') : accessLabel(approval) ?? 'Approve'}
           </button>
           )}
           {canRemember && approval.kind !== 'trigger' && approval.kind !== 'payment' ? (
@@ -1224,8 +1224,9 @@ function GenericApprovalCard({
             disabled={deciding}
             onClick={() => setDenying(true)}
           >
-            Deny
+            Not Now
           </button>
+          {cantUndo(approval, structured?.readOnly === true) ? <span className="apr__warn"><G i="warn" s={14} />{CANT_UNDO}</span> : null}
         </div>
         </>
       )}

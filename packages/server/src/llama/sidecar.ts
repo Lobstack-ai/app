@@ -27,6 +27,7 @@ import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type WriteStream } from 'node:fs';
 import { createServer } from 'node:net';
+import { totalmem } from 'node:os';
 import { basename, delimiter, dirname } from 'node:path';
 
 export type SidecarState = 'stopped' | 'starting' | 'loading' | 'ready' | 'crashed' | 'failed';
@@ -72,6 +73,17 @@ export interface SidecarOptions {
 }
 
 const LOG_LIMIT = 10 * 1024 * 1024;
+
+/**
+ * Memory, in MB, for the prompts llama-server keeps so a conversation it saw
+ * before starts faster. Left unset, it keeps up to 8192 MB on top of the model,
+ * whatever the computer has: on 2026-12-26 a 0.6 GB model grew until an 8 GB
+ * machine ran out and the system killed the server mid-job. A sixteenth of the
+ * computer's memory, and never more than 2 GB.
+ */
+export function promptCacheMb(ramMb: number): number {
+  return Math.min(2048, Math.max(0, Math.floor(ramMb / 16)));
+}
 
 /** A port on 127.0.0.1 nobody is using right now. */
 export function freePort(): Promise<number> {
@@ -216,6 +228,7 @@ export class LlamaSidecar extends EventEmitter {
       '--jinja',
       '--ctx-size', String(o.contextSize ?? 16384),
       '--n-gpu-layers', String(o.gpuLayers ?? 999),
+      '--cache-ram', String(promptCacheMb(totalmem() / 1024 / 1024)),
       ...(o.extraArgs ?? []),
     ];
   }

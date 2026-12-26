@@ -77,7 +77,7 @@ describe('an approval card on a shared server', () => {
     expect(button(html, 'Approve')).toContain('disabled');
     expect(button(html, 'Approve and remember…')).toContain('disabled');
     // Deny stays open to everyone.
-    expect(button(html, 'Deny')).not.toContain('disabled');
+    expect(button(html, 'Not Now')).not.toContain('disabled');
     expect(html).toContain('Started by Maaz');
   });
 
@@ -146,7 +146,7 @@ describe('whose account a connector uses', () => {
     );
     expect(whoseAccount({ configJson: '{"owner":"maaz-k"}', addedBy: null })).toBe('Signs in as @maaz-k.');
     expect(whoseAccount({ configJson: '{}', addedBy: 'Maaz' })).toBe(
-      'Connected by Maaz, so it uses the account they signed in with.',
+      'Connected by Maaz, so it uses the account they logged in with.',
     );
     expect(whoseAccount({ configJson: '{}', addedBy: null })).toMatch(/not recorded/);
   });

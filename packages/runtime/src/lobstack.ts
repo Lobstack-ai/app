@@ -82,6 +82,7 @@ import {
   DEFAULT_MAX_TOOL_ROUNDS,
   roundsLeftNote,
   WRAP_UP_ROUNDS,
+  deniedText,
   wrapUpNote,
   resolveToolName,
   unknownToolText,
@@ -871,7 +872,7 @@ class LobstackSession implements RuntimeSession {
         return;
       }
       if (!cleared) {
-        this.pushToolResult(call, 'Denied by the user.');
+        this.pushToolResult(call, deniedText(decision));
         this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied', notRun: true });
         return;
       }
@@ -1074,7 +1075,7 @@ class LobstackSession implements RuntimeSession {
       this.pushToolResult(p.call, decision.result);
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: decision.result, simulated: true });
     } else if (!cleared || (!local && !remote)) {
-      this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
+      this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : deniedText(decision));
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {
       // Exactly what the person approved, and only if the tool still takes it (wire.ts `recheckReoffered`).

@@ -173,7 +173,7 @@ describe('an agent at work, in the rail', () => {
     ['stuck', 0, 'stuck', 'stuck'],
   ] as const)('%s: its own face, with the words, and no dot', (state, pending, lob, words) => {
     const html = render([], [bot()], true, at(state, pending));
-    expect(html).toContain(`data-lob="${lob}"`);
+    expect(html).toContain(`data-doing="${lob}"`);
     expect(html).toContain(`aria-label="Repo Watcher, ${words}"`);
     expect(html).not.toMatch(/class="pip /);
     expect(html).not.toContain('<canvas');
@@ -183,12 +183,12 @@ describe('an agent at work, in the rail', () => {
     const html = render([], [bot()], true, {
       bot_repo: { botId: 'bot_repo', state: 'idle', pendingApprovals: 0, activeRuns: 0, spendMtdUsd: 25, budgetPaused: true },
     });
-    expect(html).toContain('data-lob="waiting"');
+    expect(html).toContain('data-doing="waiting"');
   });
 
   it('at rest: a still face and no mark at all (UX 18)', () => {
     const html = render([], [bot()], true, at('idle'));
-    expect(html).not.toContain('data-lob=');
+    expect(html).not.toContain('data-doing=');
     expect(html).not.toContain('pip--idle');
     expect(html).not.toContain('rail-working');
     expect(html).not.toContain('badge');
@@ -198,15 +198,15 @@ describe('an agent at work, in the rail', () => {
   it('says waiting once: the count, not also a ring on the face', () => {
     const waiting = render([], [bot()], true, at('needs_you', 2));
     expect(waiting).toContain('badge--needs');
-    expect(waiting).toMatch(/class="sigil sigil--lob is-compact sigil--told"/);
+    expect(waiting).toMatch(/class="sigil[^"]* sigil--told"/);
     const working = render([], [bot()], true, at('working'));
     expect(working).toContain('rail-working');
     // The name always shows in the panel, so the working mark beside it is enough.
-    expect(working).toMatch(/class="sigil sigil--lob is-compact sigil--told"/);
+    expect(working).toMatch(/class="sigil[^"]* sigil--told"/);
     const stuck = render([], [bot()], true, at('stuck'));
     expect(stuck).not.toContain('sigil--told');
     const sigil = readFileSync(new URL('./sigil.css', import.meta.url), 'utf8');
-    expect(sigil).toMatch(/\.sigil--told \.sigil__pip \{\s*display: none;/);
+    expect(sigil).toMatch(/\.sigil--told \.sigil__dot \{\s*display: none;/);
   });
 });
 

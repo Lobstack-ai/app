@@ -59,7 +59,7 @@ export function asksTo(a: Pick<Approval, 'kind' | 'target' | 'detail'>): string 
     case 'url':
       return 'wants to open a web page';
     case 'login':
-      return 'wants to sign in to a site';
+      return 'wants to log in to a site';
     case 'setup':
       return 'wants to connect something';
     case 'trigger':
@@ -89,7 +89,7 @@ export function kindWord(a: Pick<Approval, 'kind'>): string {
     case 'shell':
       return 'command';
     case 'login':
-      return 'sign-in';
+      return 'login';
     case 'setup':
       return 'setup';
     default:

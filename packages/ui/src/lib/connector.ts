@@ -48,7 +48,7 @@ export interface ConnectorReading {
  */
 const HEADLINES: Record<NonNullable<Connector['checkOutcome']>, ConnectorReading['headline']> = {
   reachable: 'Connected',
-  auth_failed: 'Sign-in refused',
+  auth_failed: 'Login refused',
   unreachable: 'Can’t reach it',
   misconfigured: 'Settings incomplete',
 };
@@ -110,7 +110,7 @@ export function readConnector(connector: Connector, now = Date.now(), auth?: Con
         connector.checkOutcome === 'reachable'
           ? null
           : connector.checkOutcome === 'auth_failed' && auth === 'signin'
-            ? 'The service no longer accepts this sign-in. Sign in again under Settings below.'
+            ? 'The service no longer accepts this login. Log in again under Settings below.'
             : connector.checkOutcome === 'unreachable' && connector.transport === 'stdio'
               ? LOCAL_UNREACHABLE
               : FIXES[connector.checkOutcome],
@@ -228,6 +228,6 @@ export function whoseAccount(connector: Pick<Connector, 'configJson' | 'addedBy'
   const by = connector.addedBy?.trim() || null;
   if (owner && by) return `Signs in as @${owner}. Connected by ${by}.`;
   if (owner) return `Signs in as @${owner}.`;
-  if (by) return `Connected by ${by}, so it uses the account they signed in with.`;
+  if (by) return `Connected by ${by}, so it uses the account they logged in with.`;
   return 'Whose account this uses is not recorded. Sign it in again to record it.';
 }

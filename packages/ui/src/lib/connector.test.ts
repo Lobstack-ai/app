@@ -49,7 +49,7 @@ describe('readConnector', () => {
     });
     expect(
       readConnector(connector({ status: 'error', checkOutcome: 'auth_failed', checkedAt: at }), NOW),
-    ).toMatchObject({ headline: 'Sign-in refused', tone: 'bad' });
+    ).toMatchObject({ headline: 'Login refused', tone: 'bad' });
     expect(
       readConnector(connector({ status: 'error', checkOutcome: 'unreachable', checkedAt: at }), NOW),
     ).toMatchObject({ headline: 'Can’t reach it', tone: 'bad' });

@@ -80,10 +80,10 @@ describe('an email on the approval card, in simple mode', () => {
     expect(html).not.toContain('&quot;to&quot;');
   });
 
-  it('keeps Approve and Deny', () => {
+  it('keeps Approve and Not Now', () => {
     const html = render(email, true);
     expect(html).toContain('Approve');
-    expect(html).toContain('Deny');
+    expect(html).toContain('Not Now');
   });
 });
 

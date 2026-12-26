@@ -73,10 +73,10 @@ function WaitingCard({ request }: { request: LoginRequest }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [skipping, setSkipping] = useState(false);
   return (
-    <section className="sfc" aria-label={`Sign in to ${request.site}`}>
+    <section className="sfc" aria-label={`Log in to ${request.site}`}>
       <Tile />
       <div className="sfc__text">
-        <h3 className="sfc__title">Sign in to {request.site}</h3>
+        <h3 className="sfc__title">Log in to {request.site}</h3>
         <p className="sfc__sub">Opens a secure form</p>
         {request.reason ? <p className="sfc__reason">{request.reason}</p> : null}
       </div>
@@ -90,7 +90,7 @@ function WaitingCard({ request }: { request: LoginRequest }): JSX.Element {
             void actions.skipLogin(request.id).finally(() => setSkipping(false));
           }}
         >
-          Not now
+          Not Now
         </button>
         <button type="button" className="btn btn--primary btn--sm" onClick={() => setOpen(true)}>
           Open
@@ -98,7 +98,7 @@ function WaitingCard({ request }: { request: LoginRequest }): JSX.Element {
       </div>
       {open ? (
         <LoginForm
-          title={`Sign in to ${request.site}`}
+          title={`Log in to ${request.site}`}
           lede={
             <>
               Your agent never sees the password. It is kept encrypted on this computer, and the agent’s browser types it
@@ -131,10 +131,10 @@ function EndedCard({ done }: { done: FinishedLoginRequest }): JSX.Element {
           ? 'Not filled in'
           : 'Stopped';
   return (
-    <section className={`sfc sfc--done${done.state === 'saved' ? ' sfc--saved' : ''}`} aria-label={`Sign in to ${done.site}`}>
+    <section className={`sfc sfc--done${done.state === 'saved' ? ' sfc--saved' : ''}`} aria-label={`Log in to ${done.site}`}>
       <Tile />
       <div className="sfc__text">
-        <h3 className="sfc__title">Sign in to {done.site}</h3>
+        <h3 className="sfc__title">Log in to {done.site}</h3>
         <p className="sfc__sub">
           {done.state === 'saved' ? <Check size={12} /> : null}
           {line}
@@ -275,7 +275,7 @@ export function LoginForm({
         </label>
         <p className="hint lgf__hint">
           {unattended
-            ? 'A schedule or an event may sign in with this while nobody is watching.'
+            ? 'A schedule or an event may log in with this while nobody is watching.'
             : 'Off: an agent signs in with this only while you are here to say yes.'}
         </p>
         {extra}

@@ -117,30 +117,22 @@
   max-width: 100%;
 }
 
-/* Waiting: Lob and one calm line, nothing else (Brandon, 2026-12-09). */
+/* Waiting: the mark and one calm line, nothing else (Brandon, 2026-12-09). */
 .boot--wait {
   gap: var(--s-4);
 }
 
-.boot__lob {
+.boot__mark {
   display: block;
-  width: 72px;
-  height: 72px;
-  animation: boot-lob-breathe var(--loop-breathe) var(--ease-move) infinite;
+  animation: boot-breathe var(--loop-breathe) var(--ease-move) infinite;
 }
 
-.boot__lob img {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.boot__lob.is-resting {
+.boot__mark.is-resting {
   animation: none;
   opacity: 0.85;
 }
 
-@keyframes boot-lob-breathe {
+@keyframes boot-breathe {
   0%,
   100% {
     transform: translateY(0) scale(1);

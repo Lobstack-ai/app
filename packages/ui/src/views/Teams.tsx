@@ -35,7 +35,7 @@ export function TeamsPage(): JSX.Element {
       <div className="page__body">
         {teams.length === 0 ? (
           <EmptyState
-            lob="default"
+            mark
             title="No teams yet."
             note="A team is a few agents with one purpose, sharing notes. Start one from a ready-made crew, or pick the agents yourself."
             action={

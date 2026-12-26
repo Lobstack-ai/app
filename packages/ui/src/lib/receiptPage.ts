@@ -118,7 +118,8 @@ export function ownApprovalTitle(a: Pick<Approval, 'intention' | 'state'>): stri
   if (a.state !== 'granted') return said;
   const past: Array<[RegExp, string]> = [
     [/^Install\b/, 'Installed'],
-    [/^Sign in\b/, 'Signed in'],
+    [/^Log in\b/, 'Logged in'],
+  [/^Sign in\b/, 'Logged in'],
     [/^Start\b/, 'Started'],
     [/^Run\b/, 'Started'],
     [/^Set up\b/, 'Set up'],

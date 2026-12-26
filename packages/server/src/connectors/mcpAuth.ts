@@ -134,14 +134,14 @@ export function expiresAtFor(tokens: OAuthTokens, now: number): number | null {
  * this state is skipped with the sentence instead of failing a run.
  */
 export function signInProblem(oauth: StoredOAuth | null, label: string, now = Date.now()): string | null {
-  if (!oauth || !oauth.tokens?.access_token) return `Not signed in to ${label} yet. Press Sign in.`;
+  if (!oauth || !oauth.tokens?.access_token) return `Not logged in to ${label} yet. Press Log in.`;
   if (oauth.signedOut) {
-    return `The sign-in to ${label} has ended${oauth.refreshError ? ` (${oauth.refreshError})` : ''}. Press Sign in again.`;
+    return `The login to ${label} has ended${oauth.refreshError ? ` (${oauth.refreshError})` : ''}. Press Log in again.`;
   }
   if (oauth.expiresAt !== null && now >= oauth.expiresAt) {
     return oauth.refreshError
-      ? `The sign-in to ${label} expired and could not be renewed just now (${oauth.refreshError}). Try again, or press Sign in again.`
-      : `The sign-in to ${label} has expired. Press Sign in again.`;
+      ? `The login to ${label} expired and could not be renewed just now (${oauth.refreshError}). Try again, or press Sign in again.`
+      : `The login to ${label} has expired. Press Log in again.`;
   }
   return null;
 }
