@@ -63,7 +63,7 @@ export function HomePage(): JSX.Element {
   const v = useModels();
   const update = useUpdateNotice();
   const wall = useWall();
-  const { resolved } = useAppearance();
+  const { effective } = useAppearance();
   const about = useAsk('machine.about', {});
   const { got } = about;
   const rename = useRename(got?.name, (name) => got && about.put({ ...got, name }));
@@ -88,7 +88,7 @@ export function HomePage(): JSX.Element {
     <>
       <div className={p('sh-hero')}>
         <span className={p('sh-pc')}>
-          <img src={`/desktop/drift-${resolved === 'light' ? 'light' : 'dark'}.webp`} alt="" />
+          <img src={`/desktop/drift-${effective === 'light' ? 'light' : 'dark'}.webp`} alt="" />
         </span>
         <span className={p('two grow')}>
           {rename.form ?? (
