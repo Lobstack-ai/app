@@ -86,7 +86,7 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
-import type { FileDrive, FileEntry, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
+import type { FileDrive, FileEntry, FileLetter, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
 import type {
   AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
   LockState, MachineLoad, MachineStorage, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
@@ -1343,6 +1343,8 @@ export interface MethodParams {
   'files.add': { folder: string; name: string; base64: string; id?: string; done: boolean };
   /** Write a text file. `was`: when it had last changed as this window read it. Changed since, nothing is written and `saved` is false. */
   'files.save': { path: string; text: string; was: string | null };
+  /** An email kept as a file. */
+  'files.letter': { path: string };
   'files.versions': { path: string };
   /** The file as it was. What it is now is kept too. */
   'files.restoreVersion': { path: string; id: string };
@@ -2384,6 +2386,7 @@ export interface MethodResults {
   'files.recent': { entries: FileEntry[] };
   'files.add': { id: string; path: string | null };
   'files.save': { saved: boolean; modifiedAt: string };
+  'files.letter': FileLetter;
   'files.versions': { versions: FileVersion[] };
   'files.restoreVersion': { modifiedAt: string };
   'files.compress': { path: string };

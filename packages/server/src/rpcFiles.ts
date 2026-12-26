@@ -111,8 +111,8 @@ async function look(full: string, whose: Whose, count = true): Promise<FileEntry
   try {
     const s = await stat(full);
     if (s.isDirectory()) {
-      const items = count ? await readdir(full).then((l) => l.filter((n) => !n.startsWith('.') && !SYSTEM_NAME.test(n)).length, () => null) : undefined;
-      return { name, path: full, kind: 'folder', size: null, modifiedAt: s.mtime.toISOString(), hidden, ...(items === undefined ? {} : { items }) };
+      const inside = count ? await readdir(full, { withFileTypes: true }).then((l) => l.filter((d) => !d.name.startsWith('.') && !SYSTEM_NAME.test(d.name)), () => null) : undefined;
+      return { name, path: full, kind: 'folder', size: null, modifiedAt: s.mtime.toISOString(), hidden, ...(inside === undefined ? {} : { items: inside?.length ?? null, holds: inside?.some((d) => d.isDirectory()) ?? false }) };
     }
     const byBot = whose(full, s.mtimeMs);
     return { name, path: full, kind: 'file', size: s.size, modifiedAt: s.mtime.toISOString(), hidden, ...(byBot ? { byBot } : {}) };

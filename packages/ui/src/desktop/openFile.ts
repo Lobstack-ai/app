@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import type { Artifact, Attachment, FileEntry } from '@harness/core';
 import type { ViewerTarget } from '../components/ArtifactViewer.js';
+import { nameWindow } from './apps.js';
 import { filesAt } from './filesAt.js';
+import { goApp } from './goApp.js';
+import { kindOfFile } from './os/files/look.js';
+import type { AppId } from './windows.js';
 
 /**
  * One way to open a file, from anywhere: Files, the desktop, search, mail and
@@ -53,31 +57,70 @@ export function shownOf(what: Openable): Shown {
 export const sameFile = (a: Shown, b: Shown): boolean =>
   isDisk(a) ? isDisk(b) && a.path === b.path : isTable(a) ? isTable(b) && a.tableId === b.tableId : 'sha256' in b && a.sha256 === b.sha256 && a.name === b.name;
 
+/** The Viewer's windows. Each shows its own file. */
+export const VIEWERS = ['viewer', 'viewer2', 'viewer3', 'viewer4'] as const satisfies readonly AppId[];
+export type ViewerId = (typeof VIEWERS)[number];
+export const isViewer = (app: AppId | null): app is ViewerId => app !== null && (VIEWERS as readonly string[]).includes(app);
+
 export interface Opening {
   file: Shown;
   /** What it was opened among, for Next and Previous. Always holds `file`. */
   list: readonly Shown[];
-  newWindow: boolean;
   seq: number;
 }
-let last: Opening | null = null;
+const KEPT = 'os.viewer';
+/** What each window showed last, so one that was left open has its file again. */
+function read(): Partial<Record<ViewerId, Opening>> {
+  try {
+    const got = JSON.parse(globalThis.localStorage?.getItem(KEPT) ?? '{}') as Partial<Record<ViewerId, Shown>>;
+    return Object.fromEntries(VIEWERS.flatMap((v) => (got[v] && typeof got[v]?.name === 'string' ? [[v, { file: got[v]!, list: [got[v]!], seq: 0 }]] : [])));
+  } catch {
+    return {};
+  }
+}
+let shown = read();
+for (const v of VIEWERS) if (shown[v]) nameWindow(v, shown[v].file.name);
+/** Open windows, the one last in front at the end. */
+let up: ViewerId[] = [];
 const subs = new Set<() => void>();
+const tellAll = (): void => subs.forEach((f) => f());
+
+export function showIn(win: ViewerId, file: Shown, list?: readonly Shown[]): void {
+  shown = { ...shown, [win]: { file, list: list ?? shown[win]?.list ?? [file], seq: (shown[win]?.seq ?? 0) + 1 } };
+  try {
+    globalThis.localStorage?.setItem(KEPT, JSON.stringify(Object.fromEntries(Object.entries(shown).map(([k, v]) => [k, v.file]))));
+  } catch {
+    // Kept for this visit.
+  }
+  nameWindow(win, file.name);
+  tellAll();
+}
+
+/** A program was asked for: nothing starts until the person says so (os/files/Program.tsx). */
+let asks: ((file: DiskFile) => void) | null = null;
+export const onProgram = (f: ((file: DiskFile) => void) | null): void => void (asks = f);
 
 export function openFile(what: Openable, o: { list?: readonly Openable[]; newWindow?: boolean } = {}): void {
   if (typeof what === 'object' && 'kind' in what && what.kind === 'folder' && 'path' in what) return filesAt.folder(what.path);
   const file = shownOf(what);
-  const all = (o.list ?? []).filter((x) => !(typeof x === 'object' && 'kind' in x && x.kind === 'folder')).map(shownOf);
-  last = { file, list: all.some((x) => sameFile(x, file)) ? all : [file], newWindow: o.newWindow === true, seq: (last?.seq ?? 0) + 1 };
-  subs.forEach((f) => f());
+  if (isDisk(file) && kindOfFile(file.name) === 'program') return asks?.(file);
+  const all = (o.list ?? []).filter((x) => !(typeof x === 'object' && 'kind' in x && x.kind === 'folder')).map(shownOf).filter((x) => isTable(x) || kindOfFile(x.name) !== 'program');
+  const win = (o.newWindow ? VIEWERS.find((v) => !up.includes(v)) : up.at(-1)) ?? (o.newWindow ? VIEWERS.at(-1)! : 'viewer');
+  showIn(win, file, all.some((x) => sameFile(x, file)) ? all : [file]);
+  goApp(win);
 }
 
-/** The last file asked for. Desktop gives it to a Viewer window. */
-export const useOpening = (): Opening | null =>
-  useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      return () => subs.delete(f);
-    },
-    () => last,
-    () => last,
-  );
+const hear = (f: () => void): (() => void) => {
+  subs.add(f);
+  return () => subs.delete(f);
+};
+/** What one Viewer window shows. */
+export const useShown = (win: ViewerId): Opening | null => useSyncExternalStore(hear, () => shown[win] ?? null, () => shown[win] ?? null);
+/** Reads again when any Viewer shows another file: its name is the window's (apps.ts `nameWindow`). */
+export const useWindowNames = (): void => void useSyncExternalStore(hear, () => shown, () => shown);
+/** A Viewer window came up, came forward, or went away. */
+export function viewerIs(win: ViewerId, state: 'front' | 'open' | 'shut'): void {
+  const rest = up.filter((v) => v !== win);
+  up = state === 'shut' ? rest : state === 'front' ? [...rest, win] : up.includes(win) ? up : [win, ...up];
+}
+export const viewersOpen = (): number => up.length;

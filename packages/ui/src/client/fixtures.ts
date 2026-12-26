@@ -4490,6 +4490,7 @@ export class FixtureTransport implements Transport {
         case 'files.add':
         case 'files.copy':
         case 'files.save':
+        case 'files.letter':
         case 'files.versions':
         case 'files.restoreVersion':
         case 'files.compress':

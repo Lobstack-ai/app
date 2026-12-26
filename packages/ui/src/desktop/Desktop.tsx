@@ -15,6 +15,9 @@ import { FilesApp } from './os/FilesApp.js';
 import { LobstackApp } from './os/LobstackApp.js';
 import { MailApp } from './os/MailApp.js';
 import { MarketsApp } from './os/MarketsApp.js';
+import { ViewerApp } from './os/ViewerApp.js';
+import { FileSheets } from './os/files/Sheets.js';
+import { useWindowNames } from './openFile.js';
 import { NewAgent } from './os/agents/NewAgent.js';
 import { openNewAgent, useNewAgent } from './os/agents/newAgentAt.js';
 import { SettingsApp } from './os/SettingsApp.js';
@@ -205,6 +208,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     return review.hear(look);
   }, [ready, open]);
   /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
+  useWindowNames();
   const wanted = useGoApp();
   useEffect(() => {
     if (ready && wanted.seq > 0 && wanted.app) open(wanted.app);
@@ -357,7 +361,10 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     };
     const made = (e: Event): void => {
       e.preventDefault();
-      newSpace({ name: (e as CustomEvent<{ name?: string }>).detail.name ?? '' });
+      const { name = '', folder } = (e as CustomEvent<{ name?: string; folder?: string }>).detail;
+      const has = folder ? spacesNow().spaces.find((s) => s.folder === folder) : undefined;
+      if (has) goSpace(has.id);
+      else newSpace({ name, ...(folder ? { folder } : {}) });
     };
     globalThis.addEventListener('lobstack:space', asked);
     globalThis.addEventListener('lobstack:new-workspace', made);
@@ -511,6 +518,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
             void actions.openBot(id);
           }}
         />
+        <FileSheets />
         <PowerAsk />
         <VoicePill onOpen={() => open('lobstack')} />
         <PinPad />
@@ -764,7 +772,7 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
     case 'agents':
       return <AgentsApp front={front} page={page} />;
     case 'files':
-      return <FilesApp front={front} page={page} />;
+      return <FilesApp front={front} />;
     case 'work':
       return <WorkApp front={front} />;
     case 'store':
@@ -783,6 +791,11 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <MarketsApp front={front} />;
     case 'settings':
       return <SettingsApp front={front} />;
+    case 'viewer':
+    case 'viewer2':
+    case 'viewer3':
+    case 'viewer4':
+      return <ViewerApp win={app} front={front} />;
     case 'terminal':
       return <TerminalApp />;
     case 'review':

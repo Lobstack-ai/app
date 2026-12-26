@@ -1,513 +1,733 @@
-import { useTellBar } from '../windowAsk.js';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { FileEntry, FilePlace, FilePreview, FolderGrant, FolderListing } from '@harness/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FileDrive, FileEntry, FilePlace } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
-import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
-import { copyText } from '../../lib/clipboard.js';
-import { formatBytes } from '../../lib/format.js';
+import { LIBRARY_KINDS, libraryFilter, useLibraryFilter } from '../../lib/libraryFilter.js';
+import { dragged, endDrag, holdsDrag, holdsFiles, startDrag } from '../fileDrag.js';
 import { filesChanged, useFilesAt } from '../filesAt.js';
+import { openFile, type Openable } from '../openFile.js';
 import { here, usePerSpace } from '../spaces.js';
-import { putInTrash, useTrash } from '../trash.js';
-import { TrashView } from './TrashView.js';
-import type { Glyph } from '../glyphs.js';
+import { openTool } from '../tools.js';
+import { deleteForGood, putBack, putInTrash, useTrash } from '../trash.js';
+import { useAsked, useTellBar } from '../windowAsk.js';
 import { G, p } from '../p.js';
-import { Body, Btn, Cap, Head, Nav, Nothing, Older, Pop, Side } from '../parts.js';
+import { Body, Btn, Cap, Nav, Pick, Side, type MenuRow } from '../parts.js';
+import { command } from '../shell/command.js';
+import { goSettings } from '../shell/goSettings.js';
+import { rightMenu, whereAsked } from '../shell/Right.js';
+import { askFolder, PLACE_ICON } from './files/Pick.js';
+import { Branch, type TreeDoes } from './files/Tree.js';
+import { Details, Who } from './files/Details.js';
+import { itemsWord, kindOfFile, nameOf, sizeWord, tilde, typed, type Sort } from './files/look.js';
+import { AGENTS, agentAt, chainOf, driveOf, homeOf, isPath, labelOf, MADE, noteOf, pathOf, RECENTS, SEEN, stays, TOP, TRASH, upFrom, type Place, type World } from './files/places.js';
+import { useGrants, useRows, type Row } from './files/rows.js';
+import { saveKept } from './files/out.js';
+import { addFiles, compress, copyFile, copyPath, extract, moveFile, openOutside, problem } from './files/work.js';
+import './files.css';
 
 /**
- * Files: this computer's own folders, and what agents have made.
- *
- * It lists, shows, makes folders, renames, moves, and puts things in the
- * Trash. Only emptying the Trash is for good, and that asks.
+ * Files: this computer's folders, what agents made, and what each agent may
+ * see. The design's own window (lobstackos design/desktop fs2.js), over the
+ * person's real files.
  */
 
-const PLACE_ICON: Record<FilePlace['id'], Glyph> = { home: 'home', desktop: 'desk', documents: 'doc', downloads: 'dl', pictures: 'image', computer: 'desk' };
+const PINNED: ReadonlyArray<FilePlace['id']> = ['home', 'desktop', 'documents', 'downloads'];
+const NARROW = 860;
 
-const DRAG = 'application/x-lobstack-file';
-const PICTURE = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
-
-export const kindOf = (e: Pick<FileEntry, 'name' | 'kind'>): string => {
-  if (e.kind === 'folder') return 'Folder';
-  const ext = /\.([a-z0-9]{1,8})$/i.exec(e.name)?.[1];
-  return ext ? `${ext.toUpperCase()} file` : 'File';
-};
-
-/** "8:31 AM" today, "Nov 20" this year, "Nov 20, 2025" before that. */
-export function whenChanged(iso: string | null, now = new Date()): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
-}
-
-type Sort = 'name' | 'date' | 'size';
-/** Folders first, always; then by what was asked for. */
-export function sorted(entries: readonly FileEntry[], by: Sort): FileEntry[] {
-  return [...entries].sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
-    if (by === 'date') return (b.modifiedAt ?? '').localeCompare(a.modifiedAt ?? '');
-    if (by === 'size') return (b.size ?? -1) - (a.size ?? -1);
-    return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-  });
-}
-
-export function FilesApp({ front, page }: { front: boolean; /** What agents made: the library. */ page: ReactNode }): JSX.Element {
+/** What there is to be in: the person's places, their drives and their agents. */
+function useWorld(): { world: World | null; problem: string | null } {
   const state = useAppState();
   const actions = useActions();
-  const asked = useFilesAt();
-  const [places, setPlaces] = useState<FilePlace[] | null>(null);
-  const [made, setMade] = useState(false);
-  const [trash, setTrash] = useState(false);
-  const trashed = useTrash();
-  const [trail, setTrail] = useState<{ list: string[]; at: number }>({ list: [], at: -1 });
-  const [folder, setFolder] = useState<FolderListing | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<Sort>('name');
-  const [hidden, setHidden] = useState(false);
-  const [about, setAbout] = useState(true);
-  const [grid, setGrid] = useState(false);
-  const [sortMenu, setSortMenu] = useState<{ x: number; y: number } | null>(null);
-  const [naming, setNaming] = useState<{ path: string | null } | null>(null);
-  const path = trail.at >= 0 ? trail.list[trail.at]! : null;
-
-  const go = useCallback((to: string): void => {
-    setMade(false);
-    setTrash(false);
-    setPicked(null);
-    setQuery('');
-    setNaming(null);
-    setTrail((t) => (t.list[t.at] === to ? t : { list: [...t.list.slice(0, t.at + 1), to], at: t.at + 1 }));
-  }, []);
-
-  useEffect(() => {
-    let live = true;
-    actions.transport.request('files.places', {}).then(
-      (r) => {
-        if (!live) return;
-        setPlaces(r.places);
-        const first = here().folder ?? r.places[0]?.path;
-        setTrail((t) => (t.at >= 0 || !first ? t : { list: [first], at: 0 }));
-      },
-      (err: unknown) => live && setProblem(err instanceof Error ? err.message : String(err)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [actions]);
-
-  /* Each workspace finds Files where it left it, and at its own folder the first time. */
-  usePerSpace({ trail, made, trash }, (was, s) => {
-    if (was || s.folder) setTrail(was?.trail ?? { list: [s.folder!], at: 0 });
-    setMade(was?.made ?? false);
-    setTrash(was?.trash ?? false);
-    setPicked(null);
-  });
-
-  /* Asked from the desktop, or by a link to something an agent made. */
-  useEffect(() => {
-    if (asked.seq === 0) return;
-    if (asked.trash) setTrash(true);
-    else if (asked.made) {
-      setTrash(false);
-      setMade(true);
-    }
-    else if (asked.path) go(asked.path);
-  }, [asked, go]);
-  const view = state.view;
-  useEffect(() => {
-    if (view.kind === 'library' && view.tableId !== undefined) setMade(true);
-  }, [view]);
-
-  /* File › New Folder, from the bar. */
-  useEffect(() => {
-    const make = (): void => setNaming({ path: null });
-    globalThis.addEventListener('lobstack:new-folder', make);
-    return () => globalThis.removeEventListener('lobstack:new-folder', make);
-  }, []);
-
-  const seq = useRef(0);
-  const load = useCallback(async (): Promise<void> => {
-    if (!path) return;
-    const mine = ++seq.current;
-    try {
-      const got = await actions.transport.request('files.list', { path });
-      if (mine !== seq.current) return;
-      setFolder(got);
-      setProblem(null);
-    } catch (err) {
-      if (mine !== seq.current) return;
-      setFolder(null);
-      setProblem(err instanceof Error ? err.message : String(err));
-    }
-  }, [actions, path]);
-  useEffect(() => void load(), [load]);
-
-  /** Do one thing, then show the folder as it now is. */
-  const act = async (work: () => Promise<{ path: string }>): Promise<void> => {
-    try {
-      const { path: to } = await work();
-      filesChanged();
-      await load();
-      setPicked(to);
-    } catch (err) {
-      actions.store.toast('warn', err instanceof Error ? err.message : String(err));
-    }
-  };
-  const move = (from: string, to: string): void => {
-    if (from !== to) void act(() => actions.transport.request('files.move', { path: from, to }));
-  };
-  const bin = async (e: Pick<FileEntry, 'path' | 'name'>): Promise<void> => {
-    if (await putInTrash(actions, [e])) {
-      setPicked(null);
-      await load();
-    }
-  };
-  const dropInto = (to: string): Pick<React.HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDrop'> => ({
-    onDragOver: (e) => {
-      if (e.dataTransfer.types.includes(DRAG)) e.preventDefault();
-    },
-    onDrop: (e) => {
-      const from = e.dataTransfer.getData(DRAG);
-      if (!from) return;
-      e.preventDefault();
-      move(from, to);
-    },
-  });
-
-  useTellBar('files', { picked: folder?.entries.find((e) => e.path === picked) ?? null, folder: made || trash ? null : path });
-  const q = query.trim().toLowerCase();
-  const shown = sorted((folder?.entries ?? []).filter((e) => (hidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q))), sort);
-  const one = shown.find((e) => e.path === picked);
-  const open = (e: FileEntry): void => (e.kind === 'folder' ? go(e.path) : setPicked(e.path));
-
-  const name = (value: string): void => {
-    const target = naming;
-    setNaming(null);
-    const to = value.trim();
-    if (!target || !to || !path) return;
-    if (target.path === null) void act(() => actions.transport.request('files.newFolder', { path, name: to }));
-    else void act(() => actions.transport.request('files.rename', { path: target.path!, name: to }));
-  };
-
-  const onKeys = (e: React.KeyboardEvent): void => {
-    if ((e.target as HTMLElement).tagName === 'INPUT') return;
-    const i = shown.findIndex((x) => x.path === picked);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const next = shown[Math.max(0, Math.min(shown.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
-      if (next) {
-        setPicked(next.path);
-        document.getElementById(`file-${shown.indexOf(next)}`)?.focus();
-      }
-    } else if (e.key === 'F2' && one) {
-      e.preventDefault();
-      setNaming({ path: one.path });
-    } else if (e.key === 'Delete' && one) {
-      e.preventDefault();
-      void bin(one);
-    } else if (e.key === 'Backspace' && folder?.parent) {
-      e.preventDefault();
-      go(folder.parent);
-    }
-  };
-
-  const grants = useGrants();
-  const root = places?.find((x) => x.id === 'computer') ?? places?.[0];
-  const side = (
-    <Side label="Files" className="fside" style={{ width: 252 }}>
-      <Cap>Pinned</Cap>
-      {(places ?? [])
-        .filter((x) => x.id !== 'computer')
-        .map((x) => (
-          <Nav key={x.id} i={PLACE_ICON[x.id]} on={!made && !trash && path === x.path} onClick={() => go(x.path)} {...dropInto(x.path)}>
-            {x.name}
-          </Nav>
-        ))}
-      <Nav d="M12 3l2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6z" on={made && !trash} onClick={() => {
-        setTrash(false);
-        setMade(true);
-      }}>
-        Made by Agents
-      </Nav>
-      <Cap>This Computer</Cap>
-      {root ? <Branch path={root.path} name={state.workspace?.name?.trim() || root.name} icon="desk" depth={0} at={made || trash ? null : path} trail={(folder?.trail ?? []).map((t) => t.path)} onGo={go} drop={dropInto} first /> : null}
-      <div style={{ marginTop: 'auto' }}>
-        <Nav
-          i="trash"
-          on={trash}
-          end={trashed && trashed.length > 0 ? <small className={p('muted num')}>{trashed.length}</small> : null}
-          onClick={() => setTrash(true)}
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes(DRAG)) e.preventDefault();
-          }}
-          onDrop={(e) => {
-            const from = e.dataTransfer.getData(DRAG);
-            if (!from) return;
-            e.preventDefault();
-            void bin({ path: from, name: from.split(/[\\/]/).pop() ?? from });
-          }}
-        >
-          <span className={p('grow')}>Trash</span>
-        </Nav>
-      </div>
-    </Side>
-  );
-
-  if (trash) {
-    return (
-      <>
-        {side}
-        <TrashView front={front} items={trashed} />
-      </>
-    );
-  }
-  if (made) {
-    return (
-      <>
-        {side}
-        <div className={p('fmain')}>
-          <Head title="Made by Agents" sub="Documents, pictures, tables and files" />
-          <Body front={front}>
-            <Older className="centre__view">{page}</Older>
-          </Body>
-        </div>
-      </>
-    );
-  }
-
-  const canSee = (at: string): FolderGrant[] => grants.filter((g) => at === g.path || at.startsWith(g.path.endsWith('/') || g.path.endsWith('\\') ? g.path : `${g.path}/`) || at.startsWith(`${g.path}\\`));
-  const cols = { gridTemplateColumns: 'minmax(0,1.9fr) 130px 90px 120px' };
-  return (
-    <>
-      {side}
-      <div className={p('fmain')}>
-        <header className={p('mh fmh')}>
-          <span className={p('row g4 fnavb')}>
-            <button type="button" className={p('tbtn')} aria-label="Back" disabled={trail.at <= 0} onClick={() => setTrail({ ...trail, at: trail.at - 1 })}>
-              <G i="chev_l" s={18} />
-            </button>
-            <button type="button" className={p('tbtn')} aria-label="Forward" disabled={trail.at >= trail.list.length - 1} onClick={() => setTrail({ ...trail, at: trail.at + 1 })}>
-              <G i="chev_r" s={18} />
-            </button>
-            <button type="button" className={p('tbtn')} aria-label="Up one folder" disabled={!folder?.parent} onClick={() => folder?.parent && go(folder.parent)}>
-              <G i="up" s={16} />
-            </button>
-          </span>
-          <nav className={p('faddr')} aria-label="Where you are">
-            {(folder?.trail ?? []).slice(-5).map((s, i, all) => (
-              <span key={s.path} style={{ display: 'contents' }}>
-                {i > 0 ? <G i="chevr" s={11} /> : null}
-                <button type="button" className={p('fcr', i === all.length - 1 && 'on')} title={s.path} aria-current={i === all.length - 1 ? 'page' : undefined} onClick={() => go(s.path)} {...dropInto(s.path)}>
-                  {s.name}
-                </button>
-              </span>
-            ))}
-            <span className={p('grow')} />
-          </nav>
-          <label className={p('search fsearch')}>
-            <G i="search" s={14} />
-            <input id="fs-q" value={query} placeholder={`Search ${folder?.trail.at(-1)?.name ?? 'this folder'}`} aria-label="Search this folder" onChange={(e) => setQuery(e.target.value)} />
-          </label>
-        </header>
-        <div className={p('ftools')}>
-          <Btn disabled={!folder} onClick={() => setNaming({ path: null })}>
-            <G i="plus" s={14} />
-            <span>New Folder</span>
-          </Btn>
-          <Btn
-            kind="ghost"
-            aria-haspopup="menu"
-            onClick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              setSortMenu({ x: r.left, y: r.bottom + 6 });
-            }}
-          >
-            <G i="list" s={14} />
-            <span>Sort: {SORTS[sort]}</span>
-          </Btn>
-          <span className={p('grow')} />
-          <Btn kind="ghost" aria-pressed={hidden} onClick={() => setHidden(!hidden)}>
-            <G i="lock" s={13} />
-            <span>{hidden ? 'Hide System Files' : 'System Files'}</span>
-          </Btn>
-          <span className={p('segi')} role="group" aria-label="Show as">
-            <button type="button" className={p(!grid && 'on')} aria-label="A list" aria-pressed={!grid} onClick={() => setGrid(false)}>
-              <G i="list" s={14} />
-            </button>
-            <button type="button" className={p(grid && 'on')} aria-label="Icons" aria-pressed={grid} onClick={() => setGrid(true)}>
-              <G i="apps" s={14} />
-            </button>
-          </span>
-          <button type="button" className={p('tbtn', about && 'on')} aria-label="Details" aria-pressed={about} onClick={() => setAbout(!about)}>
-            <G i="panel" s={16} />
-          </button>
-        </div>
-        <div className={p('fsplit')} onKeyDown={onKeys}>
-          <Body front={front} className="scroll fpad" role="grid" aria-label={folder?.trail.at(-1)?.name ?? 'Files'} aria-rowcount={shown.length}>
-            {grid ? null : <div className={p('fhead')} style={cols} role="row">
-              <span role="columnheader">Name</span>
-              <span role="columnheader">Date</span>
-              <span role="columnheader" className={p('r')}>
-                Size
-              </span>
-              <span role="columnheader">Agents can see</span>
-            </div>}
-            {naming?.path === null ? (
-              <div className={p('frow2 on')} style={cols} role="row">
-                <span className={p('row g8 clip')}>
-                  <G i="folder" s={18} />
-                  <NameBox start="New Folder" onDone={name} onStop={() => setNaming(null)} />
-                </span>
-              </div>
-            ) : null}
-            {grid ? (
-              <div className={p('fgrid')}>
-                {shown.map((e) => (
-                  <button key={e.path} type="button" className={p('ftile', picked === e.path && 'on')} title={e.name} onClick={() => setPicked(e.path)} onDoubleClick={() => open(e)}>
-                    <span className={p('fti')}>
-                      <G i={e.kind === 'folder' ? 'folder' : PICTURE.test(e.name) ? 'image' : 'doc'} s={40} w={1.2} />
-                    </span>
-                    <span className={p('clip')}>{e.name}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {(grid ? [] : shown).map((e, i) => (
-              <div
-                key={e.path}
-                id={`file-${i}`}
-                role="row"
-                tabIndex={picked === e.path || (picked === null && i === 0) ? 0 : -1}
-                aria-selected={picked === e.path}
-                className={p('frow2', picked === e.path && 'on')}
-                style={e.hidden ? { ...cols, opacity: 0.6 } : cols}
-                draggable={naming?.path !== e.path}
-                onDragStart={(ev) => {
-                  ev.dataTransfer.setData(DRAG, e.path);
-                  ev.dataTransfer.effectAllowed = 'move';
-                }}
-                {...(e.kind === 'folder' ? dropInto(e.path) : {})}
-                onClick={() => setPicked(e.path)}
-                onDoubleClick={() => open(e)}
-                onKeyDown={(ev) => ev.key === 'Enter' && ev.target === ev.currentTarget && open(e)}
-              >
-                <span className={p('row g8 clip')} role="gridcell">
-                  <G i={e.kind === 'folder' ? 'folder' : PICTURE.test(e.name) ? 'image' : 'doc'} s={18} />
-                  {naming?.path === e.path ? <NameBox start={e.name} onDone={name} onStop={() => setNaming(null)} /> : <span className={p('clip')}>{e.name}</span>}
-                </span>
-                <span className={p('muted num')} role="gridcell">
-                  {whenChanged(e.modifiedAt)}
-                </span>
-                <span className={p('muted num r')} role="gridcell">
-                  {e.size === null ? '' : formatBytes(e.size)}
-                </span>
-                <span className={p('row g4')} role="gridcell">
-                  {canSee(e.path)
-                    .slice(0, 4)
-                    .map((g) => (
-                      <BotSigil key={g.id} id={g.botId} name={botById(state, g.botId)?.name} size={18} />
-                    ))}
-                </span>
-              </div>
-            ))}
-            {problem ? (
-              <Nothing i="folder" title="Can’t Open This Folder" action={<Btn onClick={() => void load()}>Try Again</Btn>}>
-                {problem}
-              </Nothing>
-            ) : folder && shown.length === 0 && !naming ? (
-              <Nothing i="folder" title={q ? 'No Match Here' : 'This Folder Is Empty'}>
-                {q ? `Nothing in this folder is called “${query.trim()}”` : undefined}
-              </Nothing>
-            ) : null}
-            {folder?.truncated ? <p className={p('muted sm pad20')}>This folder has more than can be listed here</p> : null}
-          </Body>
-          {one && about ? <Details entry={one} trail={folder?.trail.map((t) => t.name) ?? []} agents={canSee(one.path)} onOpen={() => open(one)} onRename={() => setNaming({ path: one.path })} onTrash={() => void bin(one)} /> : null}
-        </div>
-        <div className={p('fstatus')}>
-          <span>
-            {folder ? `${shown.length} ${shown.length === 1 ? 'item' : 'items'}${one ? ' · 1 selected' : ''}` : ''}
-          </span>
-        </div>
-      </div>
-      {sortMenu ? <Pop at={sortMenu} onClose={() => setSortMenu(null)} rows={(['name', 'date', 'size'] as const).map((id) => ({ label: SORTS[id], on: sort === id, run: () => setSort(id) }))} /> : null}
-    </>
-  );
-}
-
-const SORTS: Record<Sort, string> = { name: 'Name', date: 'Date Changed', size: 'Size' };
-
-/** Folders agents may read without asking. */
-function useGrants(): FolderGrant[] {
-  const actions = useActions();
-  const [grants, setGrants] = useState<FolderGrant[]>([]);
+  const [got, setGot] = useState<{ places: FilePlace[]; drives: FileDrive[]; free: number | null } | null>(null);
+  const [bad, setBad] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     const load = (): void =>
-      void actions.transport.request('folders.list', {}).then(
-        (l) => live && setGrants(l),
-        () => undefined,
+      void actions.transport.request('files.places', {}).then(
+        (r) => live && setGot({ places: r.places, drives: r.drives ?? [], free: r.free ?? null }),
+        (err: unknown) => live && setBad(err instanceof Error ? err.message : String(err)),
       );
     load();
-    const off = actions.listen('folders.updated', load);
+    /* A drive plugged in or taken out shows the next time you look. */
+    globalThis.addEventListener('focus', load);
     return () => {
       live = false;
-      off();
+      globalThis.removeEventListener('focus', load);
     };
   }, [actions]);
-  return grants;
+  const name = state.workspace?.name?.trim() || 'This Computer';
+  const bots = useMemo(() => state.bots.filter((b) => !b.archived), [state.bots]);
+  const world = useMemo(() => (got ? { ...got, name, bots } : null), [got, name, bots]);
+  return { world, problem: bad };
 }
 
-/** One folder in the tree, and the folders in it once it is opened. */
-function Branch({ path, name, icon = 'folder', depth, at, trail, onGo, drop, first = false }: { path: string; name: string; icon?: Glyph; depth: number; /** Where the window is. */ at: string | null; trail: readonly string[]; onGo: (path: string) => void; drop: (to: string) => object; first?: boolean }): JSX.Element {
+interface Trail {
+  list: Place[];
+  at: number;
+}
+
+export function FilesApp({ front }: { front: boolean }): JSX.Element {
+  const state = useAppState();
   const actions = useActions();
-  const [open, setOpen] = useState(first);
-  const [inside, setInside] = useState<FileEntry[] | null>(null);
-  const onWay = useMemo(() => trail.includes(path) && at !== path, [trail, path, at]);
+  const asked = useFilesAt();
+  const { world: w, problem: shut } = useWorld();
+  const grants = useGrants();
+  const trashed = useTrash();
+  const filter = useLibraryFilter();
+  const root = useRef<HTMLDivElement>(null);
+  const [trail, setTrail] = useState<Trail>({ list: [], at: -1 });
+  const [open, setOpen] = useState<ReadonlySet<Place>>(new Set([TOP]));
+  const [picked, setPicked] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<Sort>('date');
+  const [system, setSystem] = useState(false);
+  const [grid, setGrid] = useState(false);
+  const [about, setAbout] = useState(true);
+  const [aboutNarrow, setAboutNarrow] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ ids: string[] | null; words: string } | null>(null);
+  const [over, setOver] = useState<Place | null>(null);
+  const place = trail.at >= 0 ? trail.list[trail.at]! : null;
+  const { shown, again } = useRows(w, place, { sort, q, hidden: system, kind: filter.kind, trash: trashed, front });
+
+  const rows = shown?.rows ?? [];
+  const row = rows.find((r) => r.id === picked) ?? rows[0] ?? null;
+  const home = w ? homeOf(w) : null;
+  const trash = place === TRASH;
+  const locked = shown?.locked ?? false;
+  /** New things can be made here. */
+  const can = place !== null && isPath(place) && !locked && shown !== null && !shown.problem;
+  const mayChange = (r: Row | null): boolean => r?.entry !== undefined && w !== null && !stays(w, r.entry.path) && (isPath(place ?? '') ? !locked : true);
+
+  /* ---- going places ---- */
+  const go = useCallback((to: Place): void => {
+    setPicked(null);
+    setQ('');
+    setNaming(null);
+    setAsking(null);
+    setTyping(false);
+    setTrail((t) => (t.list[t.at] === to ? t : { list: [...t.list.slice(0, t.at + 1), to], at: t.at + 1 }));
+  }, []);
+  const step = (by: 1 | -1): void => {
+    if (!trail.list[trail.at + by]) return;
+    setPicked(null);
+    setQ('');
+    setNaming(null);
+    setTrail({ ...trail, at: trail.at + by });
+  };
   useEffect(() => {
-    if (onWay) setOpen(true);
-  }, [onWay]);
+    if (w && place) setOpen((o) => new Set([...o, ...chainOf(w, place)]));
+  }, [w, place]);
   useEffect(() => {
-    if (!open || inside) return undefined;
-    let live = true;
-    actions.transport.request('files.list', { path }).then(
-      (l) => live && setInside(l.entries.filter((e) => e.kind === 'folder' && !e.hidden).slice(0, 80)),
-      () => live && setInside([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [open, inside, actions, path]);
-  const none = inside !== null && inside.length === 0;
+    if (home) setTrail((t) => (t.at >= 0 ? t : { list: [here().folder ?? home], at: 0 }));
+    if (home) setOpen((o) => new Set([...o, home]));
+  }, [home]);
+  /* Each workspace finds Files where it left it, and at its own folder the first time. */
+  usePerSpace(trail, (was, s) => {
+    if (was || s.folder) setTrail(was ?? { list: [s.folder!], at: 0 });
+    setPicked(null);
+    setQ('');
+  });
+  /* Asked for from somewhere else: a folder, one file in its folder, the Trash, what agents made. */
+  useEffect(() => {
+    if (asked.seq === 0) return;
+    if (asked.trash) go(TRASH);
+    else if (asked.made) go(MADE);
+    else if (asked.path) {
+      go(asked.path);
+      if (asked.pick) setPicked(asked.pick);
+    }
+  }, [asked, go]);
+  const view = state.view;
+  useEffect(() => {
+    if (view.kind !== 'library' || view.tableId === undefined) return;
+    libraryFilter.set({ kind: 'tables' });
+    go(MADE);
+    if (view.tableId) openFile({ tableId: view.tableId, name: 'Table' });
+  }, [view, go]);
+  useEffect(() => {
+    const el = root.current?.parentElement;
+    if (!el) return undefined;
+    const seen = new ResizeObserver(() => setNarrow(el.offsetWidth > 0 && el.offsetWidth < NARROW));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  useEffect(() => setAboutNarrow(false), [narrow]);
+
+  /* ---- doing things ---- */
+  const list = (): Openable[] => rows.flatMap((r): Openable[] => (r.entry ? [r.entry] : r.kept ? [r.kept.artifact] : r.table ? [{ tableId: r.table.id, name: r.table.name }] : []));
+  const openRow = (r: Row, newWindow = false): void => {
+    if (r.trash) return;
+    if (r.go) return go(r.go);
+    if (r.app) return command(`open:${r.app}`);
+    const what = r.entry ?? r.kept?.artifact ?? (r.table ? { tableId: r.table.id, name: r.table.name } : null);
+    if (what) openFile(what, { list: list(), newWindow });
+  };
+  const nextTo = (r: Row): string | null => {
+    const i = rows.indexOf(r);
+    return (rows[i + 1] ?? rows[i - 1])?.id ?? null;
+  };
+  const bin = async (r: Row): Promise<void> => {
+    if (!r.entry) return;
+    const next = nextTo(r);
+    if (await putInTrash(actions, [r.entry])) setPicked(next);
+  };
+  const back = async (r: Row): Promise<void> => {
+    if (!r.trash) return;
+    setPicked(null);
+    await putBack(actions, [r.trash.id], `${r.trash.name} is back in ${w ? labelOf(w, r.trash.from.slice(0, Math.max(1, r.trash.from.length - r.trash.name.length - 1))) : 'its folder'}`);
+  };
+  const moveTo = async (r: Row): Promise<void> => {
+    if (!r.entry || !w) return;
+    const from = r.entry.path.slice(0, Math.max(1, r.entry.path.length - r.entry.name.length - 1));
+    const to = await askFolder({ title: `Move ${r.entry.name}`, ok: 'Move Here', from, ...(r.entry.kind === 'folder' ? { not: r.entry.path } : {}) });
+    if (to) await moveFile(actions, r.entry, to, labelOf(w, to));
+  };
+  const saveCopy = async (r: Row): Promise<void> => {
+    if (!w) return;
+    const to = await askFolder({ title: `Save a Copy of ${r.name}`, ok: 'Save Here' });
+    if (!to) return;
+    if (r.entry) await copyFile(actions, r.entry, to, labelOf(w, to));
+    else if (r.kept) await saveKept(actions, r.kept.artifact, to, labelOf(w, to));
+  };
+  const newFolder = async (): Promise<void> => {
+    if (!can || !place) return;
+    const names = new Set(rows.map((r) => r.name.toLowerCase()));
+    let name = 'Untitled folder';
+    for (let i = 2; names.has(name.toLowerCase()); i += 1) name = `Untitled folder ${i}`;
+    try {
+      const { path } = await actions.transport.request('files.newFolder', { path: place, name });
+      setGrid(false);
+      setQ('');
+      filesChanged();
+      again();
+      setPicked(path);
+      setNaming(path);
+    } catch (err) {
+      problem(actions, err);
+    }
+  };
+  const rename = async (r: Row, value: string): Promise<void> => {
+    setNaming(null);
+    const to = value.trim();
+    if (!r.entry || !to || to === r.name) return;
+    try {
+      const { path } = await actions.transport.request('files.rename', { path: r.entry.path, name: to });
+      filesChanged();
+      setPicked(path);
+      actions.store.toast('info', `Renamed to ${to}`);
+    } catch (err) {
+      problem(actions, err);
+    }
+  };
+  const share = (): void => {
+    setAbout(true);
+    setAboutNarrow(true);
+    actions.store.toast('info', 'Pick an agent in the details pane');
+  };
+  const inShell = async (path: string): Promise<void> => {
+    try {
+      const t = await actions.transport.request('terminal.open', {});
+      command('open:terminal');
+      const quoted = path.replace(/'/g, /^[A-Za-z]:|^\\\\/.test(path) ? "''" : "'\\''");
+      await actions.transport.request('terminal.input', { terminalId: t.terminalId, data: `cd '${quoted}'\r` });
+    } catch (err) {
+      problem(actions, err);
+    }
+  };
+  const asWorkspace = (path: string): void => {
+    const detail = { name: w ? labelOf(w, path) : nameOf(path), folder: path };
+    if (globalThis.dispatchEvent(new CustomEvent('lobstack:new-workspace', { cancelable: true, detail }))) command(`newSpace:${detail.name}`);
+  };
+  /* Your own files, from anywhere on this computer or a drop. */
+  const chooser = useRef<HTMLInputElement>(null);
+  const into = useRef<string>('');
+  const addHere = (to: string | null): void => {
+    if (!to) return;
+    into.current = to;
+    chooser.current!.value = '';
+    chooser.current!.click();
+  };
+  const desktop = w ? pathOf(w, 'desktop') : null;
+  useAsked('files', {
+    add: (to) => addHere(to === 'here' && can ? place : desktop),
+    newFolder: () => void newFolder(),
+    access: (path) => {
+      if (typeof path !== 'string') return;
+      go(path.slice(0, Math.max(1, path.length - nameOf(path).length - 1)));
+      setPicked(path);
+      setAbout(true);
+      setAboutNarrow(true);
+    },
+  });
+  useTellBar('files', { picked: row?.entry?.kind === 'file' ? row.entry : null });
+  useEffect(() => {
+    const make = (): void => void newFolder();
+    globalThis.addEventListener('lobstack:new-folder', make);
+    return () => globalThis.removeEventListener('lobstack:new-folder', make);
+  });
+
+  /* ---- menus ---- */
+  const rowMenu = (r: Row, e: React.MouseEvent): void => {
+    e.preventDefault();
+    e.stopPropagation();
+    setPicked(r.id);
+    const en = r.entry;
+    const ok = mayChange(r);
+    const file = en?.kind === 'file';
+    const kind = kindOfFile(r.name);
+    const out: MenuRow[] = r.trash
+      ? [{ label: 'Put Back', run: () => void back(r) }, null, { label: 'Delete Forever…', run: () => setAsking({ ids: [r.trash!.id], words: r.name }) }]
+      : [
+          { label: 'Open', note: 'Enter', run: () => openRow(r) },
+          ...(file && (kind === 'zip' ? ok : ok) ? [kind === 'zip' ? { label: 'Extract Here', run: () => void extract(actions, en!) } : { label: 'Compress to a .zip', run: () => void compress(actions, en!).then((path) => path && setPicked(path)) }] : []),
+          ...(file || r.kept || r.table ? [{ label: 'Open in New Window', note: 'Ctrl Shift N', run: () => openRow(r, true) }] : []),
+          ...(file ? [{ label: 'Open with Another Program', run: () => (kind === 'program' ? openRow(r) : void openOutside(actions, en!.path)) }] : []),
+          ...(en?.kind === 'folder' && home && en.path.startsWith(home) && en.path !== home ? [{ label: 'Open as a Workspace', run: () => asWorkspace(en.path) }] : []),
+          ...(en?.kind === 'folder' ? [{ label: 'Open in Lobstack Shell', run: () => void inShell(en.path) }] : []),
+          ...(en
+            ? [
+                null,
+                { label: 'Rename', note: 'F2', disabled: !ok, run: () => (setGrid(false), setNaming(r.id)) },
+                ...(file ? [{ label: 'Print…', note: 'Ctrl P', run: () => print(r) }, { label: 'Save a Copy…', run: () => void saveCopy(r) }] : []),
+                { label: 'Share with an Agent', disabled: locked && place !== TOP, run: share },
+                { label: 'Copy Path', run: () => void copyPath(actions, en.path) },
+                null,
+                { label: 'Move To…', disabled: !ok, run: () => void moveTo(r) },
+                { label: 'Move to Trash', note: 'Delete', disabled: !ok, run: () => void bin(r) },
+              ]
+            : r.kept
+              ? [null, { label: 'Save a Copy…', run: () => void saveCopy(r) }, { label: 'Go to the Conversation', run: () => void actions.openThread(r.kept!.threadId) }]
+              : []),
+        ];
+    rightMenu(whereAsked(e), out);
+  };
+  const listMenu = (e: React.MouseEvent): void => {
+    if ((e.target as Element).closest('input')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    rightMenu(whereAsked(e), [
+      { label: 'New Folder', note: 'Ctrl Shift N', disabled: !can, run: () => void newFolder() },
+      { label: 'Scan a Document…', run: () => openTool('scan', { folder: can ? place : desktop }) || actions.store.toast('warn', 'No scanner was found') },
+      { label: 'Add Your Own Files…', disabled: !can && !desktop, run: () => addHere(can ? place : desktop) },
+      { label: 'Look at This Folder in a Backup…', run: () => goSettings(actions, 'backup') },
+      { label: 'Sort by Name', on: sort === 'name', run: () => setSort('name') },
+      { label: 'Sort by Date Changed', on: sort === 'date', run: () => setSort('date') },
+      { label: 'Sort by Size', on: sort === 'size', run: () => setSort('size') },
+      null,
+      { label: showAbout ? 'Hide Details' : 'Show Details', run: toggleAbout },
+      ...(can && place ? [{ label: 'Open This Folder in Lobstack Shell', run: () => void inShell(place) }] : []),
+    ]);
+  };
+  const treeMenu = (to: Place, e: React.MouseEvent): void => {
+    e.preventDefault();
+    e.stopPropagation();
+    rightMenu(whereAsked(e), [
+      { label: 'Open', run: () => go(to) },
+      ...(isPath(to) && home && to.startsWith(home) && to !== home ? [{ label: 'Open as a Workspace', run: () => asWorkspace(to) }] : []),
+      ...(isPath(to) ? [{ label: 'Copy Path', run: () => void copyPath(actions, to) }, { label: 'Open in Lobstack Shell', run: () => void inShell(to) }] : []),
+    ]);
+  };
+  const print = (r: Row): void => {
+    const what = r.entry ? { path: r.entry.path, name: r.name } : r.kept ? { artifact: r.kept.artifact, name: r.name } : null;
+    if (what && !openTool('print', { app: 'files', ...what })) actions.store.toast('warn', 'Printing isn’t in this version of LobstackOS yet');
+  };
+
+  /* ---- dragging ---- */
+  const ghost = useRef<HTMLDivElement>(null);
+  const [carried, setCarried] = useState<{ name: string; folder: boolean } | null>(null);
+  const holds = (path: string, name: string, folder: boolean): object => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      ghost.current!.querySelector('span')!.textContent = name;
+      startDrag(e, { path, name, kind: folder ? 'folder' : 'file' }, ghost.current);
+      setTimeout(() => setCarried({ name, folder }));
+    },
+    onDragEnd: () => {
+      endDrag();
+      setCarried(null);
+      setOver(null);
+    },
+  });
+  /** Files let go over a folder go into it; with Ctrl they are copied. */
+  const drops = (to: Place | null): object =>
+    to === null || (!isPath(to) && to !== TRASH)
+      ? {}
+      : {
+          onDragOver: (e: React.DragEvent) => {
+            if (!holdsDrag(e) && !(holdsFiles(e) && to !== TRASH)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = holdsFiles(e) || (e.ctrlKey && to !== TRASH) ? 'copy' : 'move';
+            if (over !== to) setOver(to);
+          },
+          onDragLeave: (e: React.DragEvent) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === to ? null : o));
+          },
+          onDrop: (e: React.DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setOver(null);
+            if (holdsFiles(e)) return void addFiles(actions, [...e.dataTransfer.files], to, w ? labelOf(w, to) : undefined);
+            const it = dragged(e);
+            endDrag();
+            if (!it || it.path === to) return;
+            if (to === TRASH) return void putInTrash(actions, [it]);
+            if (w && !e.ctrlKey && stays(w, it.path)) return actions.store.toast('warn', 'LobstackOS uses this folder, so it stays where it is');
+            void (e.ctrlKey ? copyFile : moveFile)(actions, it, to, w ? labelOf(w, to) : undefined);
+          },
+        };
+
+  /* ---- drawing ---- */
+  const showAbout = narrow ? aboutNarrow : about;
+  const toggleAbout = (): void => (narrow ? setAboutNarrow(!aboutNarrow) : setAbout(!about));
+  const virtual = place === RECENTS || place === SEEN || place === MADE;
+  const label = w && place ? labelOf(w, place) : '';
+  const steps = w && place ? (virtual ? [] : chainOf(w, place)) : [];
+  const note = w && place ? noteOf(w, place, locked) : null;
+  const drive = w && place && isPath(place) ? driveOf(w, place) : null;
+  const does: TreeDoes | null = w
+    ? {
+        world: w,
+        at: place,
+        open,
+        system,
+        toggle: (x) => setOpen((o) => (o.has(x) ? new Set([...o].filter((y) => y !== x)) : new Set([...o, x]))),
+        go,
+        menu: treeMenu,
+        drop: (x) => ({ ...drops(x), ...(over === x ? { 'data-over': '' } : {}) }),
+        hold: (x, name) => (isPath(x) && !stays(w, x) ? holds(x, name, true) : {}),
+      }
+    : null;
+
+  const onKeys = (e: React.KeyboardEvent): void => {
+    if ((e.target as Element).tagName === 'INPUT') return;
+    const i = row ? rows.indexOf(row) : -1;
+    const by = { ArrowDown: 1, ArrowUp: -1, ...(grid ? { ArrowRight: 1, ArrowLeft: -1 } : {}) }[e.key];
+    if (by && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      const next = rows[Math.max(0, Math.min(rows.length - 1, i + by))];
+      if (next) {
+        setPicked(next.id);
+        document.getElementById(`file-${rows.indexOf(next)}`)?.scrollIntoView({ block: 'nearest' });
+      }
+    } else if (e.key === 'Enter' && row && (e.target as Element).closest('[data-row], .p-fpad') && !(e.target as Element).closest('button:not([data-row])')) {
+      e.preventDefault();
+      openRow(row);
+    } else if ((e.key === 'Backspace' || (e.altKey && e.key === 'ArrowLeft')) && trail.at > 0) {
+      e.preventDefault();
+      step(-1);
+    } else if (e.key === 'F2' && mayChange(row)) {
+      e.preventDefault();
+      setGrid(false);
+      setNaming(row!.id);
+    } else if (e.key === 'Delete' && row) {
+      e.preventDefault();
+      if (row.trash) setAsking({ ids: [row.trash.id], words: row.name });
+      else if (mayChange(row)) void bin(row);
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p' && row && (row.entry?.kind === 'file' || row.kept)) {
+      e.preventDefault();
+      e.stopPropagation();
+      print(row);
+    }
+  };
+
+  const face = (r: Row, size: number, w2?: number): JSX.Element => (r.bot ? <BotSigil id={r.bot} name={r.name} size={size} /> : <G i={r.i} s={size} {...(w2 ? { w: w2 } : {})} {...(r.folder ? {} : { c: 'var(--t2)' })} />);
+  const rowProps = (r: Row, i: number): object => ({
+    id: `file-${i}`,
+    'data-row': '',
+    'aria-selected': r === row,
+    tabIndex: r === row ? 0 : -1,
+    onClick: () => setPicked(r.id),
+    onDoubleClick: () => naming !== r.id && openRow(r),
+    onContextMenu: (e: React.MouseEvent) => rowMenu(r, e),
+    ...(r.go && isPath(r.go) ? drops(r.go) : {}),
+    ...(r.entry && !trash && mayChange(r) && naming !== r.id ? holds(r.entry.path, r.name, r.go !== undefined) : {}),
+  });
+  const n = trashed?.length ?? 0;
+  const gone = async (): Promise<void> => {
+    const ids = asking?.ids ?? null;
+    const many = ids ? ids.length : n;
+    setAsking(null);
+    if (await deleteForGood(actions, ids)) actions.store.toast('info', ids ? `${asking!.words} deleted forever` : `${many} ${many === 1 ? 'file' : 'files'} deleted forever`);
+  };
+
   return (
-    <>
-      <div className={p('ftr', at === path && 'on')} style={{ paddingLeft: 4 + depth * 14 }}>
-        <button type="button" className={p('ftw')} aria-label={open ? `Close ${name}` : `Open ${name}`} aria-expanded={open} disabled={none} onClick={() => setOpen(!open)}>
-          {none ? null : <G i={open ? 'chevd2' : 'chevr'} s={12} />}
-        </button>
-        <button type="button" className={p('ftn')} title={path} onClick={() => onGo(path)} {...drop(path)}>
-          <G i={icon} s={16} />
-          <span className={p('clip grow')}>{name}</span>
-        </button>
+    <div className="fv-files" ref={root}>
+      <Side label="Files" className="fside" style={{ width: 252 }}>
+        <Cap>Pinned</Cap>
+        {PINNED.map((id) => w?.places.find((x) => x.id === id)).map((x) =>
+          x ? (
+            <Nav key={x.id} i={PLACE_ICON[x.id]} on={place === x.path} onClick={() => go(x.path)} {...drops(x.path)} data-over={over === x.path || undefined}>
+              {x.name}
+            </Nav>
+          ) : null,
+        )}
+        <Nav i="clock" on={place === RECENTS} onClick={() => go(RECENTS)}>
+          Recents
+        </Nav>
+        <Nav i="share" on={place === SEEN} onClick={() => go(SEEN)}>
+          Agents Can See
+        </Nav>
+        <Nav i="bolt" on={place === MADE} onClick={() => go(MADE)}>
+          Made by Agents
+        </Nav>
+        <Cap>This Computer</Cap>
+        {does ? <Branch place={TOP} depth={0} does={does} /> : null}
+        {does && w!.drives.length > 0 ? (
+          <>
+            <Cap>Drives and Other Computers</Cap>
+            {w!.drives.map((d) => (
+              <Branch key={d.path} place={d.path} depth={0} does={does} />
+            ))}
+          </>
+        ) : null}
+        <div style={{ marginTop: 'auto' }}>
+          <Nav i="trash" on={trash} end={n > 0 ? <b className={p('num')} style={{ fontWeight: 400, color: 'var(--t3)' }}>{n}</b> : null} onClick={() => go(TRASH)} {...drops(TRASH)} data-over={over === TRASH || undefined}>
+            <span>Trash</span>
+          </Nav>
+        </div>
+      </Side>
+      <div className={p('fmain')} onKeyDown={onKeys}>
+        <header className={p('mh fmh')}>
+          <span className={p('row g4 fnavb')}>
+            <button type="button" className={p('tbtn')} aria-label="Back" disabled={trail.at <= 0} onClick={() => step(-1)}>
+              <G i="chev_l" s={18} />
+            </button>
+            <button type="button" className={p('tbtn')} aria-label="Forward" disabled={trail.at >= trail.list.length - 1} onClick={() => step(1)}>
+              <G i="chev_r" s={18} />
+            </button>
+            <button type="button" className={p('tbtn')} aria-label="Up One Folder" disabled={!w || !place || !upFrom(w, place)} onClick={() => go(upFrom(w!, place!)!)}>
+              <G i="up" s={16} />
+            </button>
+          </span>
+          {typing ? (
+            <Typing
+              start={place && isPath(place) ? tilde(place, home) : '~'}
+              onStop={() => setTyping(false)}
+              onGo={async (v) => {
+                setTyping(false);
+                if (!v.trim()) return;
+                const path = typed(v, home);
+                if (w && (v.trim() === w.name || path === '/')) return go(path === '/' && pathOf(w, 'computer') === '/' ? '/' : TOP);
+                const e = await actions.transport.request('files.stat', { paths: [path] }).then((r) => r.entries[0], () => null);
+                if (!e) return actions.store.toast('warn', `There’s no folder at ${v.trim()}`);
+                if (e.kind === 'folder') go(e.path);
+                else openFile(e);
+              }}
+            />
+          ) : (
+            <div className={p('faddr')} title="Click to type a path" onClick={(e) => !(e.target as Element).closest('button') && setTyping(true)}>
+              {virtual ? <span className={p('fcr on')}>{label}</span> : null}
+              {steps.map((x, i, all) => (
+                <span key={x} style={{ display: 'contents' }}>
+                  {i > 0 ? <G i="chevr" s={11} c="var(--t3)" /> : null}
+                  <button type="button" className={p('fcr', i === all.length - 1 && 'on')} {...(i === 0 ? { 'aria-label': w!.name, title: w!.name } : {})} aria-current={i === all.length - 1 ? 'page' : undefined} onClick={() => go(x)} {...drops(isPath(x) ? x : null)}>
+                    {i === 0 ? <G i="desk" s={13} /> : null}
+                    {i === 0 && all.length > 2 ? null : labelOf(w!, x)}
+                  </button>
+                </span>
+              ))}
+              <span className={p('grow')} />
+            </div>
+          )}
+          <label className={p('search fsearch')}>
+            <G i="search" s={14} />
+            <input id="fs-q" value={q} placeholder={`Search ${label}`} aria-label="Search this folder" autoComplete="off" onChange={(e) => (setQ(e.target.value), setPicked(null))} onKeyDown={(e) => e.key === 'Escape' && q && (e.stopPropagation(), setQ(''))} />
+          </label>
+        </header>
+        <div className={p('ftools')}>
+          {trash ? (
+            n > 0 ? <Btn onClick={() => setAsking({ ids: null, words: '' })}>Empty Trash</Btn> : null
+          ) : (
+            <>
+              {can ? (
+                <Btn onClick={() => void newFolder()}>
+                  <G i="plus" s={14} />
+                  <span>New Folder</span>
+                </Btn>
+              ) : null}
+              {can && row?.entry?.kind === 'file' ? (
+                <Btn kind="ghost" onClick={share}>
+                  <G i="share" s={14} />
+                  <span>Share with an Agent</span>
+                </Btn>
+              ) : null}
+              {place === MADE ? <Pick label="Show" value={filter.kind} options={LIBRARY_KINDS.map(([k, name]) => [k, name.replace('files', 'Files')] as const)} onPick={(kind) => libraryFilter.set({ kind })} /> : null}
+              {place === MADE && (filter.kind === 'tables' || filter.kind === 'all') ? (
+                <Btn
+                  onClick={() =>
+                    void actions.ask('table.create', { name: 'New table', columns: [{ name: 'Name', type: 'text' }] }).then((t) => {
+                      if (!t) return;
+                      again();
+                      openFile({ tableId: t.id, name: t.name });
+                    })
+                  }
+                >
+                  <G i="plus" s={14} />
+                  <span>New Table</span>
+                </Btn>
+              ) : null}
+              <Btn kind="ghost" onClick={() => setSort(sort === 'name' ? 'date' : 'name')}>
+                <G i="list" s={14} />
+                <span>Sort: {{ name: 'Name', date: 'Date Changed', size: 'Size' }[sort]}</span>
+              </Btn>
+              <span className={p('grow')} />
+              <Btn
+                kind={system ? 'ghost on' : 'ghost'}
+                aria-pressed={system}
+                onClick={() => {
+                  if (system && w && place && place === pathOf(w, 'computer')) go(TOP);
+                  setSystem(!system);
+                  actions.store.toast('info', system ? 'System files hidden' : 'Showing System. Nobody can change it');
+                }}
+              >
+                <G i="lock" s={13} />
+                <span>System Files</span>
+              </Btn>
+              <span className={p('segi')}>
+                <button type="button" className={p(!grid && 'on')} aria-label="List view" aria-pressed={!grid} onClick={() => setGrid(false)}>
+                  <G i="list" s={14} />
+                </button>
+                <button type="button" className={p(grid && 'on')} aria-label="Grid view" aria-pressed={grid} onClick={() => setGrid(true)}>
+                  <G i="grid" s={14} />
+                </button>
+              </span>
+              <button type="button" className={p('tbtn', showAbout && 'on')} aria-label="Details" aria-pressed={showAbout} onClick={toggleAbout}>
+                <G i="panel" s={16} />
+              </button>
+            </>
+          )}
+        </div>
+        {note ? (
+          <div className={p('fro', note.info && 'info')}>
+            <G i={note.i} s={14} />
+            <span>{note.text}</span>
+          </div>
+        ) : null}
+        <div className={p('fsplit')}>
+          <Body front={front} className="scroll fpad" tabIndex={0} aria-label={`Files in ${label}`} onContextMenu={trash ? undefined : listMenu} data-over={(over !== null && over === place) || undefined} {...(can ? drops(place) : {})}>
+            {asking ? (
+              <div className={p('card fconfirm')} role="alertdialog" aria-label="Delete forever">
+                <b>{asking.ids ? `Delete ${asking.words} forever?` : `Delete ${n} ${n === 1 ? 'file' : 'files'} forever?`}</b>
+                <div className={p('muted')} style={{ margin: '4px 0 12px' }}>
+                  You can’t get {asking.ids || n === 1 ? 'it' : 'them'} back after this
+                </div>
+                <div className={p('row g8')}>
+                  <Btn kind="white" autoFocus onClick={() => void gone()}>
+                    Delete Forever
+                  </Btn>
+                  <Btn kind="ghost" onClick={() => setAsking(null)}>
+                    Cancel
+                  </Btn>
+                </div>
+              </div>
+            ) : null}
+            {shut || shown?.problem ? (
+              <Away drive={w?.drives.some((d) => place?.startsWith(d.path)) || (place !== null && isPath(place) && !home?.startsWith(place.slice(0, 2)))} why={shut ?? shown!.problem!} onAgain={again} onHome={() => home && go(home)} />
+            ) : shown && rows.length === 0 ? (
+              <None q={q.trim()} place={place!} home={place === home} label={label} can={can} onFolder={() => void newFolder()} onClear={() => setQ('')} onAll={home ? () => (go(home), setTimeout(() => setQ(q))) : null} />
+            ) : grid && !trash ? (
+              <div className={p('fgrid')}>
+                {rows.map((r, i) => (
+                  <button key={r.id} type="button" className={p('ftile', r === row && 'on')} data-over={(r.go && over === r.go) || undefined} title={r.name} {...rowProps(r, i)}>
+                    <span className={p('fti')}>{r.entry && kindOfFile(r.name) === 'img' ? <Tile entry={r.entry} /> : face(r, r.bot ? 44 : 40, 1.2)}</span>
+                    <span className={p('clip')}>{r.name}</span>
+                    <small className={p('muted')}>{r.go ? r.size : r.by === 'you' ? 'You' : r.by ? (w?.bots.find((b) => b.id === (r.by as { bot: string }).bot)?.name ?? 'An agent') : r.size}</small>
+                  </button>
+                ))}
+              </div>
+            ) : shown ? (
+              <>
+                <div className={p('fhead f5')}>
+                  <span>Name</span>
+                  <span>{trash ? 'From' : 'Changed By'}</span>
+                  <span>Date</span>
+                  <span className={p('r')}>Size</span>
+                  <span>Agents Can See</span>
+                </div>
+                {rows.map((r, i) => {
+                  const El = naming === r.id ? 'div' : 'button';
+                  return (
+                    <El key={r.id} {...(El === 'button' ? { type: 'button' as const } : {})} className={p('frow2 f5', r === row && 'on', carried?.name === r.name && r === row && 'dragging')} data-over={(r.go && over === r.go) || undefined} {...rowProps(r, i)}>
+                      <span className={p('row g8 clip')}>
+                        {face(r, 18)}
+                        {naming === r.id ? <NameBox start={r.name} whole={r.go !== undefined} onDone={(v) => void rename(r, v)} onStop={() => setNaming(null)} /> : <span className={p('clip')}>{r.name}</span>}
+                        {r.where && (q || virtual) && !trash ? <small className={p('muted clip')}>in {r.where}</small> : null}
+                      </span>
+                      <span className={p('row g8 muted clip')}>
+                        {trash ? (
+                          r.where
+                        ) : r.by === 'you' ? (
+                          'You'
+                        ) : r.by ? (
+                          <>
+                            <Who bot={r.by.bot} size={18} />
+                            {w?.bots.find((b) => b.id === (r.by as { bot: string }).bot)?.name ?? 'An agent'}
+                          </>
+                        ) : null}
+                      </span>
+                      <span className={p('muted num')}>{r.when}</span>
+                      <span className={p('muted num r')}>{r.size}</span>
+                      <span className={p('row g4')}>
+                        {r.go || trash || r.app ? null : r.sees.length > 0 ? r.sees.slice(0, 4).map((b) => <Who key={b} bot={b} size={18} />) : <small className={p('muted')}>{locked && r.entry ? 'Nobody' : 'Only You'}</small>}
+                      </span>
+                    </El>
+                  );
+                })}
+              </>
+            ) : null}
+            {shown?.partial ? <p className={p('muted sm pad20')}>There is more here than fits. Search for it by name</p> : null}
+          </Body>
+          {row && w && showAbout && shown ? <Details row={row} place={place!} world={w} grants={grants} locked={locked} over={narrow} does={{ open: () => openRow(row), moveTo: () => void moveTo(row), trash: () => void bin(row), putBack: () => void back(row), saveCopy: () => void saveCopy(row) }} /> : null}
+        </div>
+        <div className={p('fstatus')}>
+          <span>{shown ? `${itemsWord(rows.length)}${row ? ` · 1 selected${row.go || !row.size ? '' : ` · ${row.size}`}` : ''}` : ''}</span>
+          <span className={p('grow')} />
+          <span>{drive ? (drive.free === null ? '' : `${sizeWord(drive.free)} free${drive.size ? ` of ${sizeWord(drive.size)}` : ''}`) : w?.free ? `${sizeWord(w.free)} free on this computer` : ''}</span>
+        </div>
       </div>
-      {open && depth < 12 ? sorted(inside ?? [], 'name').map((e) => <Branch key={e.path} path={e.path} name={e.name} depth={depth + 1} at={at} trail={trail} onGo={onGo} drop={drop} />) : null}
-    </>
+      <div className={p('fd-g')} ref={ghost} aria-hidden="true">
+        <G i="doc" s={18} />
+        <span />
+      </div>
+      <input ref={chooser} type="file" multiple hidden onChange={(e) => void addFiles(actions, [...(e.target.files ?? [])], into.current, w ? labelOf(w, into.current) : undefined)} />
+    </div>
   );
 }
 
-function NameBox({ start, onDone, onStop }: { start: string; onDone: (name: string) => void; onStop: () => void }): JSX.Element {
+/** A path typed by hand. Enter goes there; anything else puts the steps back. */
+function Typing({ start, onGo, onStop }: { start: string; onGo: (v: string) => void; onStop: () => void }): JSX.Element {
+  const [v, setV] = useState(start);
+  return (
+    <form
+      className={p('faddr typing')}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onGo(v);
+      }}
+    >
+      <input id="faddr-in" autoFocus value={v} aria-label="Type a path" spellCheck={false} autoComplete="off" onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)} onBlur={onStop} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onStop())} />
+    </form>
+  );
+}
+
+function NameBox({ start, whole, onDone, onStop }: { start: string; /** A folder has no ending to leave out. */ whole: boolean; onDone: (name: string) => void; onStop: () => void }): JSX.Element {
   const stopped = useRef(false);
   return (
     <input
       autoFocus
-      className="os-rename"
+      id="fren"
+      className={p('fren')}
       defaultValue={start}
-      aria-label="Name"
+      aria-label="New name"
+      spellCheck={false}
       onFocus={(e) => {
         // The name without its ending, which is the part people change.
         const dot = start.lastIndexOf('.');
-        e.target.setSelectionRange(0, dot > 0 ? dot : start.length);
+        e.target.setSelectionRange(0, dot > 0 && !whole ? dot : start.length);
       }}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -526,92 +746,99 @@ function NameBox({ start, onDone, onStop }: { start: string; onDone: (name: stri
   );
 }
 
-function Details({ entry, trail, agents, onOpen, onRename, onTrash }: { entry: FileEntry; trail: readonly string[]; agents: readonly FolderGrant[]; onOpen: () => void; onRename: () => void; onTrash: () => void }): JSX.Element {
-  const state = useAppState();
+/** A picture's own picture, in the grid. */
+function Tile({ entry }: { entry: FileEntry }): JSX.Element {
   const actions = useActions();
-  const [preview, setPreview] = useState<FilePreview | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    setPreview(null);
-    if (entry.kind === 'folder') return undefined;
     let live = true;
-    actions.transport.request('files.preview', { path: entry.path }).then(
-      (v) => live && setPreview(v),
-      (err: unknown) => live && setPreview({ kind: 'none', why: err instanceof Error ? err.message : String(err) }),
-    );
+    let made: string | null = null;
+    void (async () => {
+      const [{ readFile }, { readInside }] = await Promise.all([import('./files/bytes.js'), import('./files/read.js')]);
+      const { bytes } = await readFile(actions, entry, { most: 12e6, live: () => live });
+      const it = live ? await readInside('img', entry.name, bytes) : null;
+      if (it?.t !== 'url') return;
+      made = it.url;
+      if (live) setUrl(it.url);
+      else URL.revokeObjectURL(it.url);
+    })().catch(() => undefined);
     return () => {
       live = false;
+      if (made) URL.revokeObjectURL(made);
     };
-  }, [actions, entry.path, entry.kind, entry.modifiedAt]);
+  }, [actions, entry.path, entry.modifiedAt]);
+  return url ? <img src={url} alt="" draggable={false} /> : <G i="image" s={40} w={1.2} c="var(--t2)" />;
+}
 
-  return (
-    <aside className={p('fprev')} aria-label={entry.name}>
-      <div className={p('fthumb')}>
-        {preview?.kind === 'image' ? (
-          <img className="os-look" src={`data:${preview.mime};base64,${preview.base64}`} alt="" />
-        ) : preview?.kind === 'text' ? (
-          <pre className="os-look">{preview.text.slice(0, 4000)}</pre>
-        ) : (
-          <G i={entry.kind === 'folder' ? 'folder' : 'doc'} s={64} w={1.2} />
-        )}
-      </div>
-      <div>
-        <b style={{ fontSize: 15 }}>{entry.name}</b>
-        <div className={p('muted sm')} style={{ marginTop: 2 }}>
-          {kindOf(entry)}
-          {entry.size === null ? '' : ` · ${formatBytes(entry.size)}`}
-        </div>
-      </div>
-      <div className={p('row g8')}>
-        {entry.kind === 'folder' ? (
-          <Btn kind="white" onClick={onOpen}>
-            Open
+/** Nothing to show, and why, with what to do about it. */
+function None({ q, place, home, label, can, onFolder, onClear, onAll }: { q: string; place: Place; home: boolean; label: string; can: boolean; onFolder: () => void; onClear: () => void; onAll: (() => void) | null }): JSX.Element {
+  const say = (title: string, note: string, acts?: JSX.Element): JSX.Element => (
+    <div className={p('sx-none')}>
+      <b>{title}</b>
+      <span className={p('muted')}>{note}</span>
+      {acts ? <div className={p('sx-a')}>{acts}</div> : null}
+    </div>
+  );
+  if (q)
+    return say(
+      `Nothing called “${q}” here`,
+      home ? 'Looked in Home and every folder inside it' : isPath(place) ? 'Only this folder was searched' : `Only ${label} was searched`,
+      home || !onAll ? (
+        <Btn onClick={onClear}>Clear Search</Btn>
+      ) : (
+        <>
+          <Btn kind="white" onClick={onAll}>
+            Search All of Home
           </Btn>
+          <Btn kind="ghost" onClick={onClear}>
+            Clear Search
+          </Btn>
+        </>
+      ),
+    );
+  if (place === TRASH) return say('Trash is empty', 'What you delete stays here until you empty it');
+  if (place === RECENTS) return say('No recent files', 'Files you or your agents change show up here');
+  if (place === SEEN) return say('Agents can’t see any files', 'Open a file’s details to choose who can');
+  if (place === MADE || agentAt(place) || place === AGENTS) return say('Nothing here yet', 'Ask any agent for something “as a document”, and it lands here');
+  if (/[\\/]Downloads$/.test(place)) return say('No downloads', 'What you download in the Browser lands here. Agents ask before they download anything', <Btn onClick={() => command('open:browser')}>Open Browser</Btn>);
+  if (/[\\/]Desktop$/.test(place)) return say('Nothing on the desktop', 'Files you drop on the desktop show up here too');
+  if (!can) return say('Nothing here yet', '');
+  return (
+    <div className={p('sx-drop')}>
+      <b>Drop files here</b>
+      <span className={p('muted')}>or have an agent save its work in this folder</span>
+      <div className={p('sx-a')}>
+        <Btn onClick={onFolder}>New Folder</Btn>
+      </div>
+    </div>
+  );
+}
+
+/** A folder that can't be opened: a drive that was taken out, or one this computer keeps shut. */
+function Away({ drive, why, onAgain, onHome }: { drive: boolean; why: string; onAgain: () => void; onHome: () => void }): JSX.Element {
+  const out = drive && /not there/i.test(why);
+  return (
+    <div className={p('sx-pg')}>
+      <div className={p('sx-in')}>
+        <h2>{out ? 'This drive isn’t plugged in' : 'This folder can’t be opened'}</h2>
+        <p>{out ? 'Plug it back in and this folder opens by itself.' : why}</p>
+        <div className={p('sx-a')}>
+          <Btn kind="white" onClick={onAgain}>
+            Try Again
+          </Btn>
+          <Btn kind="ghost" onClick={onHome}>
+            Open Home
+          </Btn>
+        </div>
+        {out ? (
+          <ul className={p('sx-safe')}>
+            <li>
+              <G i="check" s={14} />
+              <span>Your files on this computer aren’t affected</span>
+            </li>
+          </ul>
         ) : null}
-        <Btn onClick={onRename}>Rename</Btn>
-        <Btn kind="icon" aria-label="Move to Trash" title="Move to Trash" onClick={onTrash}>
-          <G i="trash" s={15} />
-        </Btn>
       </div>
-      <div className={p('fmeta')}>
-        <div className={p('frow')}>
-          <span className={p('muted')}>Where</span>
-          <span>{trail.join(' › ')}</span>
-        </div>
-        <div className={p('frow')}>
-          <span className={p('muted')}>Path</span>
-          <span>
-            <button type="button" className={p('fpath')} title="Copy" onClick={() => void copyText(entry.path).then((ok) => actions.store.toast(ok ? 'info' : 'warn', ok ? 'Path copied' : 'Couldn’t copy the path'))}>
-              {entry.path}
-            </button>
-          </span>
-        </div>
-        <div className={p('frow')}>
-          <span className={p('muted')}>Changed</span>
-          <span>{entry.modifiedAt ? new Date(entry.modifiedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Not known'}</span>
-        </div>
-        {preview?.kind === 'none' && preview.why ? (
-          <div className={p('frow')}>
-            <span className={p('muted')}>Preview</span>
-            <span>{preview.why}</span>
-          </div>
-        ) : null}
-      </div>
-      <div>
-        <div className={p('sm muted')} style={{ marginBottom: 4 }}>
-          {agents.length === 0 ? 'Every agent asks before it opens this' : 'These agents can read it without asking'}
-        </div>
-        {agents.map((g) => (
-          <button key={g.id} type="button" className={p('facc')} onClick={() => actions.store.openSettings('permissions')}>
-            <BotSigil id={g.botId} name={botById(state, g.botId)?.name} size={22} />
-            <span className={p('grow')} style={{ textAlign: 'left' }}>
-              {botById(state, g.botId)?.name ?? 'An agent'}
-            </span>
-            <span className={p('sm')} style={{ color: 'var(--t2)' }}>
-              Read
-            </span>
-          </button>
-        ))}
-      </div>
-    </aside>
+    </div>
   );
 }

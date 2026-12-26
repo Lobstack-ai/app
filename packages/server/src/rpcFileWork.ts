@@ -13,6 +13,7 @@ import { appendFile, cp, lstat, mkdir, open, opendir, readdir, readFile, realpat
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { unzip, zip, type AsyncZippable } from 'fflate';
+import PostalMime from 'postal-mime';
 import { ErrorCodes, FILE_PIECE, isProgram, ProtocolError, type MethodName, type MethodParams, type MethodResults } from '@harness/core';
 import type { RpcDeps } from './rpc.js';
 import { neverReadReason } from './localFiles.js';
@@ -23,7 +24,7 @@ import { versionsIn, writeWhole } from './fileVersions.js';
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
 type Methods =
   | 'files.read' | 'files.stat' | 'files.find' | 'files.recent' | 'files.add' | 'files.copy' | 'files.save' | 'files.versions' | 'files.restoreVersion'
-  | 'files.compress' | 'files.extract' | 'files.openOutside' | 'folders.set';
+  | 'files.letter' | 'files.compress' | 'files.extract' | 'files.openOutside' | 'folders.set';
 
 const TEXT_MAX = 8 * 1024 * 1024;
 const ZIP_MAX = 1024 * 1024 * 1024;
@@ -287,6 +288,28 @@ export const fileWorkHandlers: { [M in Methods]: Handler<M> } = {
       const data = await readFile(old.file);
       await versions.change(path, { botId: null, what: `Restored the version from ${new Date(old.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` }, () => writeWhole(path, data));
       return { modifiedAt: (await stat(path)).mtime.toISOString() };
+    } catch (err) {
+      return plainly(err);
+    }
+  },
+  'files.letter': async (p, deps) => {
+    owner(deps);
+    try {
+      const path = whole(p.path);
+      if ((await stat(path)).size > 40 * 1024 * 1024) throw bad('That email is too big to show here.');
+      const m = await PostalMime.parse(await readFile(path));
+      const who = (a: { name?: string; address?: string } | undefined): string => [a?.name, a?.address ? (a.name ? `<${a.address}>` : a.address) : ''].filter(Boolean).join(' ');
+      const at = m.date ? new Date(m.date) : null;
+      /* An email with only a page has the words of the page: nothing in it runs or loads. */
+      const text = m.text ?? (m.html ?? '').replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '').replace(/<(br|\/p|\/div|\/tr|\/h\d|\/li)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+      return {
+        from: who(m.from),
+        to: (m.to ?? []).map(who).join(', '),
+        subject: m.subject ?? '',
+        at: at && !Number.isNaN(at.getTime()) ? at.toISOString() : null,
+        text,
+        files: m.attachments.map((a) => ({ name: a.filename ?? 'A file', size: typeof a.content === 'string' ? a.content.length : a.content.byteLength })),
+      };
     } catch (err) {
       return plainly(err);
     }

@@ -218,61 +218,6 @@
   flex: none;
 }
 
-.lobos .p-frow2,
-.lobos .p-fhead {
-  display: grid;
-  align-items: center;
-  gap: 12px;
-  padding: 0 10px;
-}
-
-.lobos .p-frow2 {
-  cursor: default;
-}
-
-.lobos .p-fpad .p-frow2:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: -2px;
-}
-
-@container (max-width: 560px) {
-  .lobos .p-frow2,
-  .lobos .p-fhead {
-    grid-template-columns: minmax(0, 1fr) 90px !important;
-  }
-
-  .lobos .p-frow2 > span:nth-child(n + 3),
-  .lobos .p-fhead > span:nth-child(n + 3) {
-    display: none;
-  }
-}
-
-.os-look {
-  width: 100%;
-  max-height: 300px;
-  margin: 0;
-  overflow: auto;
-  border-radius: var(--r-md);
-  object-fit: contain;
-}
-
-pre.os-look {
-  height: 140px;
-  padding: 10px;
-  font: var(--t-xs) / 1.5 var(--font-mono);
-  white-space: pre-wrap;
-  color: var(--t2);
-}
-
-.lobos .p-fthumb:has(img) {
-  height: auto;
-}
-
-.lobos .p-fpath {
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-
 .lobos input.os-rename {
   min-width: 0;
   flex: 1;
@@ -282,10 +227,6 @@ pre.os-look {
   background: var(--win);
   color: var(--t1);
   box-shadow: 0 0 0 2px var(--blue);
-}
-
-.os-crumb {
-  color: var(--t3);
 }
 
 .lobos .p-s3-title {
