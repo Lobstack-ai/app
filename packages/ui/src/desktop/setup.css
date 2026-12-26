@@ -1,0 +1,95 @@
+/* Setup, the lock screen and what is before the desktop: only what the design doesn't say. */
+
+.lobos #oobe .os-wall {
+  position: absolute;
+}
+
+.lobos #oobe .p-ob-tr .tbar__win {
+  height: 36px;
+}
+
+/* Setup moves the keyboard to each new step; the step itself is not a control. */
+#oobe .p-ob-main:focus {
+  outline: none;
+}
+
+/* A plan's log in opens over setup. */
+.os-obsheet {
+  position: absolute;
+  inset: 0;
+  z-index: 9991;
+}
+
+/* The design draws its own menu on the same box as the fields beside it. */
+#oobe .os-obpick .p-dd {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: var(--o-r-group);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  justify-content: space-between;
+  font-size: var(--t-body);
+}
+
+/* Twenty-four words, where the design has twelve. */
+.p-ob-paper.os-paper ol {
+  columns: 3;
+  column-gap: 20px;
+}
+
+.p-ob-paper.os-paper li {
+  height: 36px;
+  gap: 10px;
+  font-size: var(--t-body);
+  line-height: 36px;
+}
+
+#oobe .p-ob-fld small.p-ob-warn {
+  color: var(--amber);
+}
+
+/* Over everything, the lock screen too: turning off, asleep, and starting. */
+.os-power {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483001;
+  font-family: var(--font);
+}
+
+.os-power:has(.p-gone) {
+  pointer-events: none;
+}
+
+/* The bar follows the start itself, not a clock. */
+.os-bt i {
+  animation: none;
+  transition: transform 0.6s var(--ease);
+}
+
+.os-said {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.p-rc-r > .tbar__corner {
+  align-self: flex-end;
+}
+
+.os-mvwords {
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--o-r-group);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font: inherit;
+  resize: vertical;
+}
+
+.os-limitpin {
+  padding: 0 0 12px;
+}

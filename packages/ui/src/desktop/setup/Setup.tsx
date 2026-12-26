@@ -29,7 +29,7 @@ import { Letters, Scene } from './Scene.js';
 import { Opt, Tick } from './bits.js';
 import { Joining, useNets } from './Nets.js';
 import { WordsStep } from './Words.js';
-import './setup.css';
+import '../setup.css';
 
 /**
  * First setup, in the design's steps. Each answer is kept when you leave its
@@ -37,7 +37,7 @@ import './setup.css';
  */
 
 const HEAD: Partial<Record<StepId, readonly [title: string, line: string]>> = {
-  lang: ['Choose your language', 'Dates and money follow your region. Agents answer in the language you pick'],
+  lang: ['Choose your language', 'Dates and money follow this. Agents answer in it too'],
   net: ['Get online', 'Pick a network. LobstackOS works offline too'],
   who: ['Who is this computer for?', 'Your answer changes the next steps'],
   acct: ['Make your account', 'Your agents, files and receipts belong to this login'],
@@ -112,6 +112,8 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
   const [offline, setOffline] = useState(false);
   const [way, setWay] = useState<AccountWay>('new');
   const [asked, setAsked] = useState(false);
+  /** Logging in with this company, on lobstack.ai's own page. */
+  const [via, setVia] = useState<string | null>(null);
   const [name, setName] = useState(me.name);
   const [email, setEmail] = useState('');
   const [color, setColor] = useState(me.name || again ? me.color : 0);
@@ -139,11 +141,16 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
   const [other, setOther] = useState('');
   const [busy, setBusy] = useState(false);
   const main = useRef<HTMLDivElement>(null);
+  const shownCode = useRef('');
   const nets = useNets();
 
   const account = state.account?.status === 'ready' ? state.account.account : null;
   const loggedIn = account !== null || state.provider?.lobstack.hasKey === true;
   const phase = state.engineSignIn;
+  if (phase.kind === 'waiting') shownCode.current = phase.code;
+  useEffect(() => {
+    if (phase.kind === 'connected') void actions.refreshAccount();
+  }, [phase.kind, actions]);
   const online = !offline && (machine?.wifi ? machine.wifi.ssid !== null || globalThis.navigator?.onLine !== false : globalThis.navigator?.onLine !== false);
   const [lang, setLang] = useState(told.speak);
   const place = region.region || ownRegion();
@@ -166,7 +173,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
       setHere(s);
       if (again && s.hasWords) setKnown(true);
     }, () => undefined);
-    void t.request('money.spending', {}).then((m) => setLimit({ now: m.limitUsd, to: Math.min(BIG, m.limitUsd) }), () => undefined);
+    void t.request('money.spending', {}).then((m) => setLimit({ now: m.limitUsd, to: m.limitUsd }), () => undefined);
     void t.request('nexShare.get', {}).then((n) => setShare(n.on), () => undefined);
     void actions.refreshCatalog();
     loadPeople();
@@ -189,6 +196,13 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
 
   const list = useMemo(() => offers(state.catalog ?? [], state.connectors), [state.catalog, state.connectors]);
   const chosen = list.filter((o) => picked.includes(o.id));
+  /* Everything starts off except this one. */
+  const firstLocal = useRef(false);
+  useEffect(() => {
+    if (step !== 'priv' || again || firstLocal.current || !view || !here || here.done) return;
+    firstLocal.current = true;
+    if (view.order[0] !== 'local') void changeModels(actions, 'models.order', { order: ['local', ...view.order.filter((x) => x !== 'local')] });
+  }, [step, again, view, here, actions]);
   /* The model comes while the rest is asked, as the design has it. "Don’t Download" is right there. */
   const began = useRef(false);
   useEffect(() => {
@@ -534,19 +548,24 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
                   {['Google', 'Apple', 'GitHub'].map((x) => (
                     <Btn
                       key={x}
-                      disabled={!name.trim() || phase.kind === 'starting'}
+                      disabled={via === x && (phase.kind === 'starting' || phase.kind === 'waiting')}
                       onClick={() => {
-                        mePrefs.set({ name: name.trim(), color, photo });
-                        setEmail('');
-                        setAsked(true);
+                        setVia(x);
                         void actions.engineSignIn();
-                        by(1);
                       }}
                     >
-                      Use {x}
+                      {via === x && (phase.kind === 'starting' || phase.kind === 'waiting') ? 'Opening…' : `Use ${x}`}
                     </Btn>
                   ))}
                 </div>
+                {via && phase.kind === 'waiting' ? (
+                  <p className={p('ob-exp')} role="status">
+                    {phase.openFailed ? 'Your browser didn’t open. ' : ''}Pick {via} on lobstack.ai, and check that it shows <b className={p('num')}>{phase.code}</b> before you press Connect.{' '}
+                    <button type="button" className={p('link')} onClick={() => void openUrl(phase.url).catch(() => undefined)}>
+                      Open It Again
+                    </button>
+                  </p>
+                ) : null}
               </>
             )}
           </div>
@@ -555,12 +574,10 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
       case 'code':
         return (
           <div className={p('ob-form')}>
-            {loggedIn ? null : (
-              <label className={p('ob-fld')}>
-                <span>Code on the page</span>
-                <input className={p('ob-code num')} readOnly tabIndex={-1} value={phase.kind === 'waiting' ? phase.code : ''} placeholder={phase.kind === 'failed' ? '' : '····'} />
-              </label>
-            )}
+            <label className={p('ob-fld')}>
+              <span>Code on the page</span>
+              <input className={p('ob-code num')} readOnly tabIndex={-1} value={phase.kind === 'waiting' ? phase.code : loggedIn ? shownCode.current : ''} placeholder="······" />
+            </label>
             {loggedIn ? (
               <div className={p('ob-sso-ok')} role="status">
                 <G i="check" s={16} w={2} />
@@ -655,7 +672,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
               <Prow name="Help improve Lobstack" note={noUsage ? 'LobstackOS doesn’t count what you use, so there’s nothing to send' : 'Which features get used, counted on this computer and sent once a week'}>
                 <Toggle on={false} label="Help improve Lobstack" onChange={() => setNoUsage(true)} />
               </Prow>
-              <Prow name="Location" note={near ? `Lets agents use your city for weather, time zones and travel. From your time zone, that’s ${near}` : 'This computer’s time zone doesn’t name a city'}>
+              <Prow name="Location" note={near ? `Lets agents use your city, ${near}, for weather, time zones and travel` : 'This computer’s time zone doesn’t name a city'}>
                 <Toggle on={told.placeNote !== ''} disabled={!near && !told.placeNote} label="Location" onChange={(on) => void placeNote(actions, on ? near : null)} />
               </Prow>
               <Prow name="Help make Lobstack better" note="Off unless you turn it on. Receipts are stripped of names and amounts first">
@@ -685,7 +702,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
                     disabled={!view || (!online && !on)}
                     onClick={() => (on ? void changeModels(actions, 'plan.logout', { plan: w.id }).then((ok) => ok && actions.store.toast('info', `Logged out of ${w.name}`, { label: 'Log In Again', run: () => startPlan(w.id) })) : startPlan(w.id))}
                   >
-                    <BrandTile k={w.brand} size={32} />
+                    <BrandTile k={w.id} size={32} />
                     <span className={p('grow')}>
                       <b>{w.name}</b>
                       <small>{on ? 'Logged in' : w.by}</small>
@@ -792,7 +809,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
             <div className={p('ob-rules w560')}>
               <Prow name="Agents can spend up to" note="Each day, across every agent. More than this always asks">
                 <span className={p('ob-spend')}>
-                  <input type="range" min={0} max={BIG} step={50} value={limit.to} aria-label="Daily limit" onChange={(e) => setLimit((l) => ({ ...l, to: Number(e.target.value) }))} />
+                  <input type="range" min={0} max={Math.max(BIG, limit.now)} step={50} value={limit.to} aria-label="Daily limit" style={{ '--p': `${(limit.to / Math.max(BIG, limit.now)) * 100}%` } as CSSProperties} onChange={(e) => setLimit((l) => ({ ...l, to: Number(e.target.value) }))} />
                   <b className={p('num')}>${limit.to.toLocaleString()}</b>
                 </span>
               </Prow>
@@ -1015,7 +1032,7 @@ export function Setup({ mode, onDone, onQuit, start = 0, onOpen }: { mode: Mode;
           <div className={p('ob-sc in')} key={step} aria-hidden="true">
             <Scene
               step={step}
-              f={{ lang, region: place, online, who: told.who, name, me: picture, account: way !== 'local' && online, others, pinSet, leaves, local: localName, plans: connected.map((w) => w.name), picks: chosen.map((o) => ({ id: o.id, tile: o.tile(40), agent: o.agent })), lastPick, limit: limit.to }}
+              f={{ lang, region: place, online: online && nets.joining === null, who: told.who, name, me: picture, account: way !== 'local' && online, others, pinSet, leaves, local: localName, plans: connected.map((w) => w.name), picks: chosen.map((o) => ({ id: o.id, tile: o.tile(40), agent: o.agent })), lastPick, limit: limit.to }}
             />
           </div>
           <div className={p('ob-h')}>

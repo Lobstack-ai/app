@@ -130,4 +130,4 @@ export class ScreenLock {
 }
 
 /** What the window may ask while locked: the lock screen's own needs, and turning the computer off. */
-export const LOCKED_ALLOWS: ReadonlySet<string> = new Set(['lock.state', 'lock.unlock', 'lock.forgot', 'machine.state', 'machine.power', 'machine.screenOff', 'machine.people', 'machine.switchPerson']);
+export const LOCKED_ALLOWS: ReadonlySet<string> = new Set(['lock.state', 'lock.unlock', 'lock.forgot', 'machine.state', 'machine.power', 'machine.screenOff', 'machine.people', 'machine.switchPerson', 'machine.openSettings']);

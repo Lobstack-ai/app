@@ -124,10 +124,7 @@ describe('a start that failed', () => {
         <BootFailure kind="unreachable" url="ws://127.0.0.1:8787" onRetry={() => undefined} onReport={() => undefined} />
       </RuntimeProvider>,
     );
-    expect(html).toContain('Lobstack couldn’t start');
-    expect(html).toContain('Your agents and conversations are safe. Restarting usually fixes this.');
-    expect(html).toContain('Copy details');
-    expect(html).toContain('Still stuck? Send a report');
+    for (const said of ['LobstackOS didn’t start', 'Your files, agents and receipts are safe', 'Start Again', 'Copy What Happened', 'Send a Report', 'Try to Start Normally']) expect(html).toContain(said);
     // No jargon on the screen.
     expect(html).not.toMatch(/daemon|ws:\/\/|DIDN/i);
     transport.close();

@@ -4,6 +4,7 @@ import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoSettings } from './fixtures/settings.js';
+import { noPlans } from './fixtures/models.js';
 import { demoFirstRun, firstRunParam } from './fixtures/firstRun.js';
 import { samplePin } from './fixtures/computer.js';
 import { demoMail } from './fixtures/ownMail.js';
@@ -3526,8 +3527,6 @@ function fixtureLedgerRuns(): LedgerRun[] {
 
 let updatedSkill = false;
 
-/* A computer nobody has used: the sample's agents and what they did aren't there yet. */
-if (firstRunParam()) for (const list of [bots, channels, threads, messages, runs, steps, approvals, connectors, routines] as unknown[][]) list.length = 0;
 
 export class FixtureTransport implements Transport {
   readonly url = 'fixtures://';
@@ -3547,6 +3546,12 @@ export class FixtureTransport implements Transport {
   #scene: { scene: TeamScene; channelId: string; played: boolean } | null = null;
 
   constructor() {
+    /* A computer nobody has used: the sample's agents, and what they did, aren't there yet. */
+    if (firstRunParam()) {
+      for (const list of [bots, channels, threads, messages, runs, steps, approvals, connectors, routines] as unknown[][]) list.length = 0;
+      providerState.lobstack.key = '';
+      noPlans();
+    }
     const scene = teamSceneParam();
     if (scene) {
       /* Start it the way "Start a team" does; a demo channel already called that takes another name. */
@@ -4853,6 +4858,10 @@ export class FixtureTransport implements Transport {
           return phoneState;
         /* Not shared. Without this the default `{ ok: true }` became the
            sharing view, and any bot's profile crashed on `items` in the demo. */
+        case 'share.available':
+          return { workspaces: firstRunParam() ? [{ id: 'sw_sample', name: 'Northwind', team: { id: 'team_sample', name: 'Northwind team', slug: 'northwind' }, role: 'admin', createdBy: 'usr_fixture', items: 11 }] : [] };
+        case 'share.add':
+          throw new Error('This is a sample, so nothing was brought here.');
         case 'share.status':
           return fixtureShared ? FIXTURE_SHARED_VIEW : EMPTY_SHARING;
         /* Shared receipts (`?shared=1`): a link kept in memory, as the daemon keeps it in a file. */

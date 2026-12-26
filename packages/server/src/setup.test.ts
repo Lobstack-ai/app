@@ -48,7 +48,7 @@ describe('a PIN', () => {
     expect((await lock.tryPin('482915')).ok).toBe(true);
   });
   it('cannot be gone round while locked', () => {
-    for (const m of ['lock.setPin', 'backup.words', 'move.start', 'setup.state', 'machine.openSettings']) expect(LOCKED_ALLOWS.has(m), m).toBe(false);
+    for (const m of ['lock.setPin', 'backup.words', 'move.start', 'setup.state', 'money.limit']) expect(LOCKED_ALLOWS.has(m), m).toBe(false);
     expect(LOCKED_ALLOWS.has('lock.forgot')).toBe(true);
   });
   it('and the rest of setup are the owner’s alone', async () => {

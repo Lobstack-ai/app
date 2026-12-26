@@ -151,7 +151,7 @@ export function Scene({ step, f }: { step: StepId; f: SceneFacts }): JSX.Element
             <Row left="Write the Acme proposal" right={a ?? q ?? 'Nothing yet'} {...any} />
             <Row left="Fix a failing test" right={c ?? q ?? 'Nothing yet'} {...any} />
           </ul>
-          <p className={p('sc-p')}>{q && a ? 'Lobstack picks the right one for each job' : q ? 'Private and free. A plan helps with harder work' : a ? 'Everything goes to your plan' : 'Agents need one of these to think'}</p>
+          <p>{q && a ? 'Lobstack picks the right one for each job' : q ? 'Private and free. A plan helps with harder work' : a ? 'Everything goes to your plan' : 'Agents need one of these to think'}</p>
         </>
       );
     }
@@ -176,7 +176,7 @@ export function Scene({ step, f }: { step: StepId; f: SceneFacts }): JSX.Element
               </>
             ) : null}
           </div>
-          <p className={p('sc-p')}>{f.picks.length ? `${f.picks.length} to add when you finish` : 'What you pick is here when you finish'}</p>
+          <p>{f.picks.length ? `${f.picks.length} to add when you finish` : 'What you pick is here when you finish'}</p>
         </>
       );
     }

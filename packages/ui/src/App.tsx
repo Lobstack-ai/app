@@ -53,6 +53,8 @@ import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
 import { Desktop } from './desktop/Desktop.js';
 import { LockScreen } from './desktop/shell/LockScreen.js';
+import { PowerScreens } from './desktop/shell/Power.js';
+import { Starting } from './desktop/shell/Starting.js';
 import './desktop/prototype.css';
 import './desktop/os.css';
 import { FirstSetup } from './desktop/setup/Setup.js';
@@ -64,7 +66,6 @@ import { Narrow } from './mobile/Narrow.js';
 import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, regionKeysBlocked, skipToContent, stepAgent } from './lib/keyboardNav.js';
-import { LobstackMark } from './components/LobstackMark.js';
 import './App.css';
 
 /**
@@ -76,26 +77,8 @@ import './App.css';
  * running the user has nothing to start; what they need is the log file, which
  * the shell can name even though nothing else came up.
  */
-/**
- * What the boot screen says while it waits, in the order a start goes
- * through: the window is up and dialling the background service (Starting),
- * it has been a moment and is still dialling (Connecting), or the service
- * answered and the workspace is loading (Opening your workspace). Exported
- * for its test.
- */
-export function bootStage(status: ConnectionStatus, elapsedMs: number): string {
-  if (status === 'open') return 'Opening your workspace';
-  if (status === 'reconnecting') return 'Connecting';
-  return elapsedMs < 1500 ? 'Starting' : 'Connecting';
-}
-
 /** How long a start may take before the screen stops waiting and says so. */
 export const BOOT_GIVE_UP_MS = 15_000;
-
-/** The mark, quiet while it waits. The line under it says what is happening. */
-function BootMark({ resting }: { resting: boolean }): JSX.Element {
-  return <LobstackMark size={64} className={`boot__mark${resting ? ' is-resting' : ''}`} />;
-}
 
 function Booting({
   failed,
@@ -112,99 +95,56 @@ function Booting({
   url: string;
   onRetry: () => void;
 }): JSX.Element {
-  const [slow, setSlow] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
   /*
-   * Fifteen seconds with no answer is not "still connecting": stop waiting,
-   * say so plainly and offer Try again. It used to say "Connecting…"
-   * forever, with a raw ws:// address under it.
+   * Fifteen seconds with no answer is not "still starting": stop waiting, say
+   * so plainly, and offer the ways out.
    */
+  const [slow, setSlow] = useState(false);
   const [gaveUp, setGaveUp] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [report, setReport] = useState<ReportContext | null>(null);
-  const reportDialog = report ? <ReportDialog context={report} onClose={() => setReport(null)} /> : null;
 
   useEffect(() => {
     if (failed || bootError) return undefined;
-    const started = Date.now();
     const handle = globalThis.setTimeout(() => setSlow(true), 4000);
     const late = globalThis.setTimeout(() => setGaveUp(true), BOOT_GIVE_UP_MS);
-    // Once, to move the stage line from Starting to Connecting; nothing else ticks.
-    const stage = globalThis.setTimeout(() => setElapsed(Date.now() - started), 1600);
     return () => {
       globalThis.clearTimeout(handle);
       globalThis.clearTimeout(late);
-      globalThis.clearTimeout(stage);
     };
   }, [failed, bootError, attempt]);
-  const down = failed || gaveUp;
 
   /*
    * Two different failures, and only one of them is "nothing is listening".
-   *
-   * `bootError` means the daemon IS there and told us why it cannot serve a
-   * workspace -- which is now a reachable state, because a workspace that
-   * will not open no longer takes the daemon down with it. Showing "can't
-   * reach the workspace" over the top of a perfectly good socket would be the
-   * same lie this whole change is about, one layer up.
+   * `bootError` means the service IS there and told us why it cannot open a
+   * workspace; saying "isn't answering" over a working connection would be a lie.
    */
-  if (bootError && !failed) {
+  if (bootError || failed || gaveUp) {
     return (
-      <div className="app app--booting">
-        <CornerButtons />
-        <BootFailure kind="workspace" message={bootError} url={url} onRetry={onRetry} onReport={setReport} />
-        <Toasts />
-        {reportDialog}
-      </div>
-    );
-  }
-
-  if (down) {
-    return (
-      <div className="app app--booting">
-        <CornerButtons />
+      <>
         <BootFailure
-          kind="unreachable"
+          kind={bootError && !failed ? 'workspace' : 'unreachable'}
+          message={bootError && !failed ? bootError : null}
           url={url}
           onReport={setReport}
           onRetry={() => {
             setGaveUp(false);
             setSlow(false);
-            setElapsed(0);
             setAttempt((n) => n + 1);
             onRetry();
           }}
-        />
+        >
+          {report ? <ReportDialog context={report} onClose={() => setReport(null)} /> : null}
+        </BootFailure>
         <Toasts />
-        {reportDialog}
-      </div>
+      </>
     );
   }
-
   return (
-    <div className="app app--booting">
-        <CornerButtons />
-      <div className="boot boot--wait">
-        <BootMark resting={false} />
-        {/*
-          * A calm line that moves through the real stages, not a spinner.
-          * Four seconds in, the address it is dialling is one press away:
-          * a spinner that says only "Connecting…" can't be told apart from
-          * a client dialling an address that doesn't exist.
-          */}
-        <p className="boot__stage" role="status" aria-live="polite">
-          {bootStage(status, elapsed)}
-        </p>
-        {slow ? (
-          <details className="boot__details">
-            <summary>Taking longer than usual</summary>
-            <code className="boot__path">{url}</code>
-          </details>
-        ) : null}
-      </div>
+    <>
+      <Starting open={status === 'open'} ready={false} slow={slow ? url : null} />
       <Toasts />
-      {reportDialog}
-    </div>
+    </>
   );
 }
 
@@ -359,7 +299,7 @@ function MobileBar({ onMenu }: { onMenu: () => void }): JSX.Element {
  * answers it nothing until the lock is open (server lock.ts).
  */
 export function App(): JSX.Element {
-  const { locked } = useAppState();
+  const { locked, ready } = useAppState();
   const actions = useActions();
   useEffect(
     () =>
@@ -380,9 +320,18 @@ export function App(): JSX.Element {
             <LockScreen />
           </div>
         </div>
-      ) : null}
+      ) : (
+        <FadeStart ready={ready} />
+      )}
+      <PowerScreens />
     </>
   );
+}
+
+/** The last of the start, off the desktop it opened. Only after a start: not after the lock, and not when the workspace is opened again. */
+function FadeStart({ ready }: { ready: boolean }): JSX.Element | null {
+  const [started] = useState(ready);
+  return started || !ready ? null : <Starting open ready slow={null} />;
 }
 
 function Unlocked(): JSX.Element {

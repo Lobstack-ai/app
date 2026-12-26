@@ -236,7 +236,7 @@ describe('when the daemon is the thing that failed', () => {
 });
 
 describe('the error boundary screen', () => {
-  it('says what broke in plain words and offers Reload, Copy details and a report', () => {
+  it('says what broke in plain words and offers to load it again, copy it or report it', () => {
     const { store, actions, transport } = runtime();
     const html = renderToStaticMarkup(
       <RuntimeProvider runtime={{ store, actions, transport }}>
@@ -244,10 +244,7 @@ describe('the error boundary screen', () => {
       </RuntimeProvider>,
     );
     expect(html).toContain('Something on this screen stopped working');
-    expect(html).toContain('Your agents and conversations are safe.');
-    expect(html).toContain('>Reload<');
-    expect(html).toContain('>Copy details<');
-    expect(html).toContain('>Still stuck? Send a report<');
+    for (const said of ['Your files, agents and receipts are safe', '>Load It Again<', '>Copy What Happened<', '>Send a Report<']) expect(html).toContain(said);
     expect(transport.reportSendCalls).toBe(0);
   });
 });

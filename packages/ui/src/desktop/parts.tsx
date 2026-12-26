@@ -22,8 +22,8 @@ export interface WindowDoes {
 }
 export const WindowScope = createContext<WindowDoes | null>(null);
 
-/** Where popups go: on the stage, over every window. */
-export const stage = (): HTMLElement => document.querySelector<HTMLElement>('.p-stage') ?? document.body;
+/** Where popups go: on the stage, over every window. While the screen is locked, the lock screen's own. */
+export const stage = (): HTMLElement => document.querySelector<HTMLElement>('.os-locked .p-stage') ?? document.querySelector<HTMLElement>('.p-stage') ?? document.body;
 
 /** Close, minimize, and snap or fill. */
 export function WindowKeys(): JSX.Element | null {
