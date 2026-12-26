@@ -69,6 +69,7 @@ import { Readable, Writable } from 'node:stream';
 
 import * as acp from '@agentclientprotocol/sdk';
 import {
+  COMMON_IMAGE_MEDIA_TYPES,
   localFileTarget,
   outsideAgentId,
   outsideAgentModel,
@@ -2631,6 +2632,8 @@ export function createAcpRuntime(options: AcpRuntimeOptions = {}): AgentRuntime 
   return {
     engine: 'acp',
     capabilities,
+    /* The pinned Claude Code and Codex say in `initialize` that they take images; the rest are not asked until they run. */
+    capabilitiesFor: (model) => (model === 'acp:claude-code' || model === 'acp:codex' ? { ...capabilities, images: true, imageMediaTypes: COMMON_IMAGE_MEDIA_TYPES } : capabilities),
     setupAgent,
     async start() {
       // Each session starts its own agent process; what a dead daemon left behind goes first.
