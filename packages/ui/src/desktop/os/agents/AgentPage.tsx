@@ -348,7 +348,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
                 </h3>
                 {adding ? (
                   <div className={p('gl ap-pick')}>
-                    {rest.length === 0 ? <div className={p('gl-r muted')}>It already uses every app you have</div> : null}
+                    {rest.length === 0 ? <div className={p('gl-r muted')}>{bot.connectorIds.length > 0 ? 'It already uses every app you have' : 'You have no apps connected yet'}</div> : null}
                     {rest.map((c) => (
                       <div key={c.id} className={p('gl-r')}>
                         <AppTile kind={c.kind} size={28} />
