@@ -321,7 +321,8 @@ describe('starting one', () => {
   it('stops a program that never finishes', async () => {
     const name = put(`agent Spin {\n uses notify\n fn main() { var n = 0\n while true { n += 1 } }\n}`);
     expect((await run(name)).text).toMatch(/stopped/i);
-  });
+    // It computes flat out until its limit of steps: about 2 s here, and longer on a busy machine.
+  }, 60_000);
 
   it('reads `name: value` lines, or takes the whole message for a single need', () => {
     expect(given('topic: The Euro\nother: x', ['topic', 'n'])).toEqual({ topic: 'The Euro' });
