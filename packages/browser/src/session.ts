@@ -33,10 +33,13 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join as joinPath } from 'node:path';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import type { BrowserContext, ElementHandle, Frame, Locator, Page, Response, Route } from 'playwright-core';
+import type { BrowserContext, Download, ElementHandle, Frame, Locator, Page, Response, Route } from 'playwright-core';
 import { resolveExecutablePath } from './config.js';
 import { canShowWindow, forgetWindow, launchPersistent, launchTargets, markPrefersWindow, prefersWindow, startsInWindow, type LaunchTarget } from './launch.js';
 import { detectChallenge, humanCheckSkipped, type Challenge } from './challenge.js';
+import { loginField } from './loginField.js';
+import type { LoginSpot } from './person.api.js';
+import { downloadAsker } from './agentDownload.js';
 import { NOBODY_TO_ASK, resolveHumanCheck, type HumanCheckAsker, type HumanCheckResult } from './humanCheck.js';
 import { isPrivateAddress, type BrowsedPage } from './web.js';
 import { DomainPolicy } from './policy.js';
@@ -432,8 +435,34 @@ export class BrowserSession {
     return context;
   }
 
+  loginSpot(page: Page): Promise<LoginSpot> {
+    return page.mainFrame().evaluate(loginField);
+  }
+
+  /** What became of the last download, for the agent's next look at the page. */
+  private downloadNote: string | null = null;
+  private readonly askDownload = downloadAsker();
+
+  /** A page's download asks the person first (agentDownload.ts). Unless the person has the page: then it was theirs. */
+  private download(d: Download): void {
+    const name = d.suggestedFilename().replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 180) || 'a file';
+    const person = this.driver === 'person';
+    this.downloadNote = `The page started a download: "${name}". The person was asked whether to save it, and nothing is saved until they say yes. Carry on; browser_current says what they answered.`;
+    void this.askDownload({ name, host: hostOf(d.url()) || hostOf(d.page().url()), person, file: () => d.path() })
+      .then((how) => {
+        this.downloadNote = how === 'saved' ? `"${name}" was saved to the person's Downloads folder.` : how === 'declined' ? `The person did not want "${name}" downloaded. Do not try again.` : `"${name}" did not finish downloading.`;
+      })
+      .finally(() => void d.delete().catch(() => undefined));
+  }
+  private downloadSaid(): string {
+    const note = this.downloadNote;
+    this.downloadNote = null;
+    return note ? `\n\n${note}` : '';
+  }
+
   private instrument(page: Page): void {
     this.generations.set(page, 0);
+    page.on('download', (d) => this.download(d));
     page.on('framenavigated', (frame) => {
       if (frame !== page.mainFrame()) return;
       this.generations.set(page, (this.generations.get(page) ?? 0) + 1);
@@ -1122,7 +1151,7 @@ export class BrowserSession {
       const breach = await this.ensureAllowedPage(page);
       if (breach) return breach;
 
-      return { text: `${page.url()}\nTitle: ${(await page.title()) || '(no title)'}` };
+      return { text: `${page.url()}\nTitle: ${(await page.title()) || '(no title)'}${this.downloadSaid()}` };
     });
   }
 
@@ -1226,17 +1255,20 @@ export class BrowserSession {
    * gets nothing. What comes back never contains the password: it is a
    * sentence, then passed through `mask` like every other result.
    */
-  async fillLogin(login: { site: string; includeSubdomains: boolean; username: string; password: string; submit?: boolean }): Promise<ToolOutcome & { host?: string }> {
+  async fillLogin(login: { site: string; includeSubdomains: boolean; username: string; password: string; submit?: boolean; /** The person has the browser, and pressed Fill themselves. */ person?: boolean }): Promise<ToolOutcome & { host?: string }> {
     const generation = this.controlGeneration;
+    const theirs = login.person === true && this.driver === 'person';
+    /* While the person fills it themselves, handing back is the change that stops it. */
+    const taken = (): ToolOutcome | null => (theirs ? (this.driver === 'person' ? null : { text: 'The browser was handed back.', isError: true }) : this.personHasIt(generation));
     let filledOn: string | undefined;
     const result = await this.guarded('filling the sign-in form', async (): Promise<ToolOutcome> => {
-      const held = this.personHasIt();
+      const held = theirs ? null : this.personHasIt();
       if (held) return held;
       const parsed = parseLoginSite(login.site);
       if (!parsed.ok) return { text: `This login's site cannot be read (${parsed.reason}). Ask the person to fix it in Settings.`, isError: true };
       const page = this.activePage();
       if (!page) return { text: 'Your browser has no page open. Open the sign-in page with browser_navigate, then call fill_login again.', isError: true };
-      const breach = await this.ensureAllowedPage(page);
+      const breach = theirs ? null : await this.ensureAllowedPage(page);
       if (breach) return breach;
 
       const at = (): ReturnType<typeof siteMatchesPage> => siteMatchesPage(parsed.site, login.includeSubdomains, page.mainFrame().url());
@@ -1253,7 +1285,7 @@ export class BrowserSession {
       if (login.password) this.vaultSecrets.add(login.password);
 
       if (userField && login.username) {
-        const changed = this.personHasIt(generation);
+        const changed = taken();
         if (changed) return changed;
         await userField.fill(login.username, { timeout: this.options.actionTimeoutMs });
       }
@@ -1270,7 +1302,7 @@ export class BrowserSession {
       if (!again.ok) return { text: again.reason, isError: true };
       const type = await passField.evaluate((el) => (el as HTMLInputElement).type.toLowerCase()).catch(() => '');
       if (type !== 'password') return { text: 'The password box on this page changed before it could be filled. Run browser_find, then try fill_login again.', isError: true };
-      const changed = this.personHasIt(generation);
+      const changed = taken();
       if (changed) return changed;
       await passField.fill(login.password, { timeout: this.options.actionTimeoutMs });
       this.report('fill_login', 'Filled the sign-in form', page);
@@ -1279,7 +1311,7 @@ export class BrowserSession {
       if (!login.submit) {
         return { text: `Filled the sign-in form on ${again.host}. Press its sign-in button to send it.` };
       }
-      const takenOver = this.personHasIt(generation);
+      const takenOver = taken();
       if (takenOver) return takenOver;
       /* A sign-in usually navigates; give it a moment to, so the answer says where it landed. */
       const navigated = page
@@ -1931,7 +1963,7 @@ export class BrowserSession {
     return {
       text:
         `${prefix}\nNow at ${page.url()} -- ${(await page.title()) || '(no title)'}\n\n` +
-        `${summary || '(no readable text)'}`,
+        `${summary || '(no readable text)'}${this.downloadSaid()}`,
     };
   }
 

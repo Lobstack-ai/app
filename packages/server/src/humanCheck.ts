@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HumanCheckNote, Id } from '@harness/core';
 import type { BrowserHelpDesk, HelpOutcome } from './browserHelp.js';
+import type { AgentDownloads } from './agentDownloads.js';
 import type { EventBus } from './bus.js';
 
 /** The run a bot's browser belongs to, as the orchestrator knows it. */
@@ -93,7 +94,7 @@ export class HumanCheckDesk {
     private readonly bus: Pick<EventBus, 'emit'>,
     private readonly help: BrowserHelpDesk,
     private readonly resolveRun: RunResolver,
-    private readonly opts: { path?: string; token: string; isBot?: (botId: Id) => boolean },
+    private readonly opts: { path?: string; token: string; isBot?: (botId: Id) => boolean; downloads?: AgentDownloads },
   ) {
     this.path = opts.path ?? checkSocketPath();
   }
@@ -144,6 +145,9 @@ export class HumanCheckDesk {
   private accept(socket: Socket): void {
     let hello = false;
     let asked = false;
+    /* A download has one more line to say: where the file is. */
+    let more: ((msg: Record<string, unknown> | null) => void) | null = null;
+    socket.on('close', () => more?.(null));
     let buffer = '';
     socket.setEncoding('utf8');
     socket.on('error', () => undefined);
@@ -163,6 +167,16 @@ export class HumanCheckDesk {
         if (!hello) {
           if (msg.type !== 'hello' || typeof msg.token !== 'string' || !sameToken(msg.token, this.opts.token)) return void socket.destroy();
           hello = true;
+          continue;
+        }
+        if (more) {
+          more(msg);
+          more = null;
+          continue;
+        }
+        if (msg.type === 'download' && !asked && this.opts.downloads) {
+          asked = true;
+          void this.opts.downloads.take(socket, msg, () => new Promise((r) => (socket.destroyed ? r(null) : (more = r))));
           continue;
         }
         /* One check per connection: the browser opens a new one for each. */

@@ -24,7 +24,8 @@
 import { randomUUID } from 'node:crypto';
 import { constants, mkdirSync, readFileSync } from 'node:fs';
 import { chmod, copyFile, link, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { lookup } from 'node:dns/promises';
+import { homedir, networkInterfaces } from 'node:os';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import {
   ErrorCodes,
@@ -35,6 +36,11 @@ import {
   type WebAsk,
   type WebDownload,
   type WebErrorKind,
+  type WebField,
+  type WebPermit,
+  type WebPermitted,
+  type WebProfile,
+  type SavedLogin,
   type WebFrame,
   type WebInput,
   type WebMark,
@@ -53,7 +59,12 @@ import {
   findWords,
   hadMenu,
   iconAddress,
+  LOGIN_EAR,
+  loginField,
   openPersonal,
+  pageMarkLoginFields,
+  parseSearchPage,
+  PERMIT_EAR,
   selectedText,
   watchMenu,
   type AtPoint,
@@ -66,6 +77,7 @@ import {
   type Page,
 } from '@harness/browser/person';
 import { log } from './logger.js';
+import { TRACKERS } from './webTrackers.js';
 
 const HOLD_MS = 20_000;
 /** Nobody has asked for a picture in this long: stop drawing them. */
@@ -78,6 +90,10 @@ const HISTORY_MAX = 5_000;
 const DOWNLOADS_KEPT = 50;
 const CLOSED_KEPT = 25;
 const TABS_MAX = 60;
+/** A login that was typed waits this long for the page that says it worked, then this long for the person. Then it is forgotten. */
+const TYPED_MS = 30_000;
+const KEEP_MS = 3 * 60_000;
+const RESULTS_AT = 'https://html.duckduckgo.com/html/?q=';
 const ICON_MAX = 48 * 1024;
 /** Chromium draws this many pixels for each of the page's, so a sharp screen gets a sharp page. */
 const DRAWN_AT = 2;
@@ -105,11 +121,16 @@ interface Tab {
   guessed: boolean;
   /** The last click or key the person sent it. */
   touched: number;
+  /** When an address was last asked for: a file it turns out to be is one they asked for. */
+  wanted: number;
   /** The next window it opens stays behind: a middle click, or one with Ctrl held. */
   behind: number;
   opening: Promise<Page> | null;
   find: { text: string; at: number; of: number } | null;
   pressed: boolean;
+  results: WebTab['results'];
+  /** What was sent on a log-in form, until it is clear whether it worked. */
+  typed: { origin: string; username: string; password: string; at: number } | null;
 }
 interface Saved {
   tabs: Array<{ url: string; title: string; icon?: string | null }>;
@@ -119,9 +140,29 @@ interface Saved {
   search: WebSearchEngine;
   zooms: Record<string, number>;
   downloads: WebDownload[];
+  stopped?: number;
+  /** Sites whose logins are never offered to be saved. */
+  nevers?: string[];
+  permits?: Record<string, Partial<Record<WebPermit, WebPermitted>>>;
+}
+
+/** The person's saved logins, as their browser may use them. Kept by logins.ts. */
+export interface WebVault {
+  matching: (url: string) => SavedLogin[];
+  /** 'no' when a login for this address can't be kept at all. */
+  known: (url: string, username: string, password: string) => Promise<'same' | 'changed' | 'new' | 'no'>;
+  save: (url: string, username: string, password: string) => Promise<void>;
+  /** The login itself, only for its own site. */
+  open: (loginId: string, url: string) => Promise<{ username: string; password: string }>;
 }
 
 export interface WebBrowserOptions {
+  profile?: WebProfile;
+  vault?: WebVault;
+  /** What an empty browser opens on: a site's own window. */
+  home?: string;
+  /** Where words are searched for. The tests bring their own. */
+  resultsAt?: string;
   /** Where the profile, history, bookmarks and open tabs are kept. */
   dir: string;
   downloadsDir?: string;
@@ -188,9 +229,37 @@ export async function keepFile(from: string, folder: string, wanted: string): Pr
   throw new Error('Downloads already has a thousand files with that name');
 }
 
+/** Whether this computer has a way out at all. */
+async function online(): Promise<boolean> {
+  const out = Object.values(networkInterfaces()).some((all) => all?.some((i) => !i.internal && !i.address.startsWith('fe80')));
+  if (!out) return false;
+  if (process.env.HTTPS_PROXY || process.env.https_proxy) return true;
+  const wait = new Promise<false>((r) => setTimeout(() => r(false), 2_500));
+  return Promise.race([Promise.any(['duckduckgo.com', 'example.com'].map((h) => lookup(h))).then(() => true, () => false), wait]);
+}
+
+/** One slip of the keys apart: a letter more, less, or another, or two the wrong way round. */
+export function nearlySame(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i += 1;
+  if (a.length !== b.length) return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+  return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+}
+
+const certificate = (code: string): string =>
+  /COMMON_NAME/.test(code) ? 'Made out to a different name' : /DATE/.test(code) ? 'Out of date' : /AUTHORITY/.test(code) ? 'Not from anyone this computer trusts' : /REVOKED/.test(code) ? 'Taken back by whoever gave it out' : 'Couldn’t be checked';
+
 const hostOf = (url: string): string => {
   try {
     return new URL(url).host;
+  } catch {
+    return '';
+  }
+};
+const originOf = (url: string): string => {
+  try {
+    return new URL(url).origin;
   } catch {
     return '';
   }
@@ -213,13 +282,27 @@ export class WebBrowser {
   private downloads: WebDownload[] = [];
   private readonly live = new Map<string, Download>();
   private visits: WebVisit[] = [];
-  private asks: Array<{ ask: WebAsk; dialog?: Dialog; chooser?: FileChooser; at?: { x: number; y: number } }> = [];
+  private asks: Array<{ ask: WebAsk; dialog?: Dialog; chooser?: FileChooser; at?: { x: number; y: number }; settle?: (yes: boolean) => void }> = [];
   private held: WebState['held'] = null;
 
-  private rev = 1;
+  private stopped = 0;
+  private nevers: string[] = [];
+  private permits: NonNullable<Saved['permits']> = {};
+  private field: WebField | null = null;
+  /** They are typing in it: nothing is offered over their own words. */
+  private fieldHushed = false;
+  private kept: { id: string; at: number; origin: string; username: string; password: string; changed: boolean } | null = null;
+  private said: WebState['said'] = null;
+  private retried = 0;
+  private readonly found = new Map<string, NonNullable<WebTab['results']>>();
+
+  /** Each browser counts from its own place, so a window that changes browsers never takes one's count for another's. */
+  private static made = 0;
+  private readonly base = (WebBrowser.made += 1) * 1_000_000_000;
+  private rev = this.base + 1;
   private frame: WebFrame | null = null;
   private cast: { tab: Tab; cdp: CDPSession; key: string } | null = null;
-  private frames = 0;
+  private frames = this.base;
   private waiters = new Set<() => void>();
   private view: WebView = { width: 1176, height: 560, scale: 1 };
   private looked = 0;
@@ -239,7 +322,7 @@ export class WebBrowser {
   constructor(private readonly opts: WebBrowserOptions) {
     mkdirSync(opts.dir, { recursive: true, mode: 0o700 });
     this.load();
-    if (!this.tabs.length) this.tabs.push(this.blank());
+    if (!this.tabs.length) this.tabs.push({ ...this.blank(), url: opts.home ?? '' });
     if (!this.tabs.some((t) => t.id === this.active)) this.active = this.tabs[0]!.id;
   }
 
@@ -268,6 +351,9 @@ export class WebBrowser {
       if (s.zooms && typeof s.zooms === 'object') this.zooms = s.zooms;
       // What was still coming down when the app closed did not arrive.
       this.downloads = (s.downloads ?? []).map((d) => (d.state === 'going' ? { ...d, state: 'failed' as const } : d));
+      this.stopped = Number(s.stopped) || 0;
+      if (Array.isArray(s.nevers)) this.nevers = s.nevers.filter((x) => typeof x === 'string');
+      if (s.permits && typeof s.permits === 'object') this.permits = s.permits;
       for (const t of this.tabs) t.zoom = this.zoomFor(t.url);
     }
     const h = read<{ visits: WebVisit[] }>('history.json');
@@ -296,6 +382,9 @@ export class WebBrowser {
       search: this.search,
       zooms: this.zooms,
       downloads: this.downloads,
+      stopped: this.stopped,
+      nevers: this.nevers,
+      permits: this.permits,
     };
     const visits = this.historyDirty ? this.visits : null;
     this.historyDirty = false;
@@ -309,13 +398,17 @@ export class WebBrowser {
   /* ---------------------------- what is shown ---------------------------- */
 
   private blank(): Tab {
-    return { id: randomUUID().slice(0, 8), page: null, cdp: null, mainFrame: '', url: '', title: '', icon: null, loading: false, error: null, zoom: 1, canBack: false, canForward: false, asked: 0, guessed: false, touched: 0, behind: 0, opening: null, find: null, pressed: false };
+    return { id: randomUUID().slice(0, 8), page: null, cdp: null, mainFrame: '', url: '', title: '', icon: null, loading: false, error: null, zoom: 1, canBack: false, canForward: false, asked: 0, guessed: false, touched: 0, wanted: 0, behind: 0, opening: null, find: null, pressed: false, results: null, typed: null };
   }
 
   private changed(save = false): void {
     this.rev += 1;
     if (save) this.save();
     this.wake();
+  }
+  /** Another browser takes this one's place in the window: whoever waits here is let go. */
+  nudgeWaiters(): void {
+    this.changed();
   }
   private wake(): void {
     for (const f of [...this.waiters]) f();
@@ -326,7 +419,7 @@ export class WebBrowser {
       rev: this.rev,
       status: this.status,
       problem: this.problem,
-      tabs: this.tabs.map(({ id, url, title, icon, loading, error, zoom, canBack, canForward }) => ({ id, url, title, icon, loading, error, zoom, canBack, canForward })),
+      tabs: this.tabs.map(({ id, url, title, icon, loading, error, zoom, canBack, canForward, results }) => ({ id, url: results && !this.opts.resultsAt ? `https://duckduckgo.com/?q=${encodeURIComponent(results.q)}` : url, title, icon, loading, error, zoom, canBack, canForward, results })),
       active: this.active,
       closed: this.closedTabs.length,
       marks: this.marks,
@@ -335,6 +428,12 @@ export class WebBrowser {
       ask: this.asks.find((a) => a.ask.tabId === this.active)?.ask ?? null,
       held: this.held,
       search: this.search,
+      profile: this.opts.profile ?? 'Work',
+      stopped: this.stopped,
+      field: this.field?.tabId === this.active ? this.field : null,
+      keep: this.kept ? { id: this.kept.id, site: hostOf(this.kept.origin), username: this.kept.username, changed: this.kept.changed } : null,
+      permits: this.permits[originOf(this.tabs.find((t) => t.id === this.active)?.url ?? '')] ?? {},
+      said: this.said,
     };
   }
 
@@ -384,6 +483,15 @@ export class WebBrowser {
       return;
     }
     const t = this.tabs.find((x) => x.id === this.active);
+    if (this.kept && Date.now() - this.kept.at > KEEP_MS) {
+      this.kept = null;
+      this.changed();
+    }
+    if (t?.error?.kind === 'offline' && Date.now() - this.retried > 4_000) {
+      this.retried = Date.now();
+      if (await online()) void this.goto(t, t.url, false).catch(() => undefined);
+    }
+    if (t?.typed) await this.loggedIn(t);
     if (quiet < CAST_IDLE_MS && t?.page && !t.error && !this.asks.length) {
       const was = `${t.canBack}${t.canForward}`;
       await this.steps(t);
@@ -456,6 +564,9 @@ export class WebBrowser {
           this.asks = [];
           this.changed();
         });
+        await context.exposeBinding('__lobPermit', ({ page }, what: string) => (what === 'camera' || what === 'microphone' || what === 'notifications' ? this.permit(this.tabs.find((t) => t.page === page), what) : false));
+        await context.exposeBinding('__lobSay', ({ page }, raw: string) => this.notice(page, raw));
+        await context.addInitScript(PERMIT_EAR);
         this.context = context;
         this.status = 'ready';
         this.changed();
@@ -551,6 +662,7 @@ export class WebBrowser {
     tab.page = page;
     tab.cdp = cdp;
     await cdp.send('Page.enable');
+    await this.guard(tab, page, cdp).catch((err: unknown) => log().warn('web', 'a tab opened without its guards', { err }));
     tab.mainFrame = (await cdp.send('Page.getFrameTree')).frameTree.frame.id;
     await this.measure(tab);
 
@@ -569,6 +681,7 @@ export class WebBrowser {
       void this.steps(tab)
         .then(() => this.name(tab))
         .then(() => this.dress(tab))
+        .then(() => this.spot(tab))
         .then(() => this.changed());
     });
     cdp.on('Page.screencastFrame', (f) => {
@@ -682,7 +795,8 @@ export class WebBrowser {
     this.castLine = this.castLine
       .then(async () => {
         const tab = this.tabs.find((t) => t.id === this.active);
-        if (!tab || (!tab.url && !tab.page) || tab.error) return this.uncast();
+        if (tab?.results && !tab.page) await this.pageOf(tab, { restore: true });
+        if (!tab || (!tab.url && !tab.page) || tab.error || tab.results) return this.uncast();
         if (!tab.page && this.status === 'stopped') return;
         await this.pageOf(tab, { restore: true });
         const cdp = tab.cdp;
@@ -738,6 +852,10 @@ export class WebBrowser {
     tab.url = url;
     if (moved) tab.icon = this.icons.get(new URL(url).origin) ?? null;
     tab.find = null;
+    this.fieldHushed = false;
+    if (this.field?.tabId === tab.id) this.field = null;
+    this.unask(tab);
+    void this.readResults(tab, url);
     const z = this.zoomFor(url);
     if (z !== tab.zoom) {
       tab.zoom = z;
@@ -814,7 +932,8 @@ export class WebBrowser {
     tab.url = url;
     tab.title = '';
     tab.loading = false;
-    tab.error = explain(code.replace(/^net::/, ''), url);
+    tab.results = null;
+    tab.error = await this.why(code.replace(/^net::/, ''), url);
     await this.steps(tab);
     if (this.active === tab.id) await this.uncast();
     this.changed(true);
@@ -827,6 +946,10 @@ export class WebBrowser {
     tab.loading = true;
     tab.url = url;
     tab.title = '';
+    tab.wanted = Date.now();
+    const words = this.wordsIn(url);
+    tab.results = words === null ? null : (this.found.get(words) ?? { q: words, state: 'looking', found: [] });
+    if (words !== null) tab.title = `${words} · Search`;
     this.changed(true);
     const page = await this.pageOf(tab);
     if (this.active === tab.id) void this.show();
@@ -857,17 +980,18 @@ export class WebBrowser {
 
   async open(url?: string, behind = false): Promise<string> {
     if (this.tabs.length >= TABS_MAX) throw new ProtocolError(ErrorCodes.CONFLICT, `${TABS_MAX} tabs is as many as fit. Close some first`);
-    const at = this.tabs.findIndex((t) => t.id === this.active);
+    const beside = this.tabs.findIndex((t) => t.id === this.active);
     const tab = this.blank();
     if (url !== undefined && url !== '') {
       const to = readAddress(url, this.search);
       if (to.kind === 'no') throw bad(to.why);
-      tab.url = to.url;
-      tab.zoom = this.zoomFor(to.url);
-      this.tabs.splice(at + 1, 0, tab);
+      const at = this.addressOf(to);
+      tab.url = at;
+      tab.zoom = this.zoomFor(at);
+      this.tabs.splice(beside + 1, 0, tab);
       if (!behind) this.active = tab.id;
       this.changed(true);
-      void this.goto(tab, to.url, to.kind === 'open' && to.guessed).catch(() => undefined);
+      void this.goto(tab, at, to.kind === 'open' && to.guessed).catch(() => undefined);
       return tab.id;
     }
     this.tabs.push(tab);
@@ -891,7 +1015,9 @@ export class WebBrowser {
     const i = this.tabs.indexOf(tab);
     if (i < 0) return;
     this.tabs.splice(i, 1);
+    this.unask(tab);
     this.asks = this.asks.filter((a) => a.ask.tabId !== tab.id);
+    if (this.field?.tabId === tab.id) this.field = null;
     if (isWeb(tab.url)) {
       this.closedTabs.push({ url: tab.url, title: tab.title, at: i });
       if (this.closedTabs.length > CLOSED_KEPT) this.closedTabs.shift();
@@ -946,7 +1072,7 @@ export class WebBrowser {
     const tab = this.tab(id);
     const where = readAddress(to, this.search);
     if (where.kind === 'no') throw bad(where.why);
-    void this.goto(tab, where.url, where.kind === 'open' && where.guessed).catch(() => undefined);
+    void this.goto(tab, this.addressOf(where), where.kind === 'open' && where.guessed).catch(() => undefined);
   }
 
   async step(id: string, how: 'back' | 'forward' | 'reload' | 'stop'): Promise<void> {
@@ -1034,6 +1160,7 @@ export class WebBrowser {
     if (!page || tab.error || this.asks.some((a) => a.ask.tabId === tab.id && a.dialog)) return { cursor: null };
     if (e.kind === 'text') {
       tab.touched = Date.now();
+      this.hush();
       await this.hold(page, []);
       await page.keyboard.insertText(e.text);
       return { cursor: null };
@@ -1047,6 +1174,10 @@ export class WebBrowser {
       await this.hold(page, e.modifiers);
       if (e.type === 'up') await page.keyboard.up(e.key);
       else await page.keyboard.down(e.key);
+      if (e.type === 'down' && e.key === 'Tab') {
+        this.fieldHushed = false;
+        this.spotSoon(tab);
+      } else if (e.type === 'down' && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Escape')) this.hush();
       return { cursor: null };
     }
     const x = e.x / tab.zoom;
@@ -1055,6 +1186,7 @@ export class WebBrowser {
     if (e.kind === 'wheel') {
       await page.mouse.move(x, y);
       await page.mouse.wheel(e.dx / tab.zoom, e.dy / tab.zoom);
+      if (this.field) this.spotSoon(tab);
       return { cursor: null };
     }
     const button = e.button ?? 'left';
@@ -1093,6 +1225,8 @@ export class WebBrowser {
     tab.pressed = false;
     await page.mouse.move(x, y);
     await page.mouse.up({ button, clickCount: clamp(e.clicks ?? 1, 1, 3) });
+    this.fieldHushed = false;
+    this.spotSoon(tab);
     return { cursor: null };
   }
 
@@ -1161,11 +1295,18 @@ export class WebBrowser {
   async answer(askId: string, a: { ok: boolean; value?: string; index?: number; paths?: string[]; files?: Array<{ name: string; type: string; base64: string }> }): Promise<void> {
     const i = this.asks.findIndex((x) => x.ask.id === askId);
     if (i < 0) return;
-    const { ask, dialog, chooser, at } = this.asks[i]!;
+    const { ask, dialog, chooser, at, settle } = this.asks[i]!;
     const done = (): void => {
       this.asks = this.asks.filter((x) => x.ask.id !== askId);
       this.changed();
     };
+    if (ask.kind === 'permit') {
+      done();
+      const from = this.tabs.find((t) => t.id === ask.tabId);
+      if (from) await this.allow(from, ask.what, a.ok ? 'allow' : 'block');
+      settle?.(a.ok);
+      return;
+    }
     if (dialog) {
       done();
       if (a.ok) await dialog.accept(ask.kind === 'prompt' ? (a.value ?? '') : undefined).catch(() => undefined);
@@ -1211,6 +1352,13 @@ export class WebBrowser {
   private async bring(download: Download): Promise<void> {
     const url = download.url();
     const name = downloadName(download.suggestedFilename());
+    const page = this.tabs.find((t) => t.page === download.page());
+    // Started by the page, not by a press: it waits for a yes.
+    if (page && Date.now() - Math.max(page.touched, page.wanted) > 3 * CLICKED_MS && !(await this.permit(page, 'downloads', name))) {
+      await download.cancel().catch(() => undefined);
+      await download.delete().catch(() => undefined);
+      return;
+    }
     const at = this.begun.findIndex((b) => b.url === url);
     const guid = at >= 0 ? this.begun.splice(at, 1)[0]!.guid : null;
     const d: WebDownload = { id: randomUUID().slice(0, 8), name, from: isWeb(url) ? hostOf(url) : hostOf(download.page().url()), state: 'going', got: 0, total: null, path: null, at: new Date().toISOString() };
@@ -1246,6 +1394,13 @@ export class WebBrowser {
     d.state = 'cancelled';
     this.changed(true);
     await this.live.get(id)?.cancel().catch(() => undefined);
+  }
+
+  /** One an agent brought. */
+  brought(d: WebDownload): void {
+    this.downloads.unshift(d);
+    this.downloads.length = Math.min(this.downloads.length, DOWNLOADS_KEPT);
+    this.changed(true);
   }
 
   /** Take finished downloads off the list. The files stay where they are. */
@@ -1297,6 +1452,232 @@ export class WebBrowser {
     } finally {
       await rm(tmp, { force: true });
     }
+  }
+
+  /* ---------------------------- searching ---------------------------- */
+
+  private addressOf(to: { kind: 'open' | 'search'; url: string }): string {
+    if (to.kind === 'open' || this.search !== 'duckduckgo') return to.url;
+    return (this.opts.resultsAt ?? RESULTS_AT) + (to.url.split('?q=')[1] ?? '');
+  }
+  private wordsIn(url: string): string | null {
+    const at = this.opts.resultsAt ?? RESULTS_AT;
+    if (!url.startsWith(at)) return null;
+    try {
+      return new URL(url).searchParams.get('q');
+    } catch {
+      return null;
+    }
+  }
+
+  /** The search site's list, read off its own page for our window to draw. When it can't be read, the page itself is shown. */
+  private async readResults(tab: Tab, url: string): Promise<void> {
+    const q = this.wordsIn(url);
+    if (q === null) {
+      if (tab.results) {
+        tab.results = null;
+        this.changed();
+        void this.show();
+      }
+      return;
+    }
+    tab.title = `${q} · Search`;
+    tab.results = this.found.get(q) ?? { q, state: 'looking', found: [] };
+    this.changed();
+    const { page } = tab;
+    await page?.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined);
+    const html = (await page?.content().catch(() => '')) ?? '';
+    if (tab.url !== url || tab.page !== page) return;
+    const found = parseSearchPage(html, url, 10).map((r) => ({ title: r.title, url: r.url, about: r.snippet }));
+    if (found.length || /no-results|No results found/i.test(html)) {
+      tab.results = { q, state: found.length ? 'ok' : 'none', found };
+      this.found.set(q, tab.results);
+      if (this.found.size > 40) this.found.delete(this.found.keys().next().value!);
+    } else tab.results = null;
+    this.changed();
+    void this.show();
+  }
+
+  /** Why a page did not open, with what this browser knows about the address. */
+  private async why(code: string, url: string): Promise<NonNullable<WebTab['error']>> {
+    const nameless = /NAME_NOT_RESOLVED|NAME_RESOLUTION|DNS_|TUNNEL_/.test(code);
+    const error = explain(nameless && !(await online()) ? 'INTERNET_DISCONNECTED' : code, url);
+    error.code = code;
+    const host = hostOf(url);
+    const hosts = [...new Set(this.visits.map((v) => hostOf(v.url)))].filter((h) => h && h !== host && this.wordsIn(`https://${h}/`) === null && !(this.opts.resultsAt ?? RESULTS_AT).includes(h));
+    const close = hosts.filter((h) => nearlySame(h.replace(/^www\./, ''), host.replace(/^www\./, '')));
+    if (error.kind === 'no-site') error.near = [...close, ...hosts.filter((h) => !close.includes(h))].slice(0, 2);
+    if (error.kind === 'unsafe') {
+      const before = this.visits.find((v) => hostOf(v.url) === host);
+      error.facts = [['Address', host], ['First seen', before ? 'You’ve been here before' : 'Today'], ['Certificate', certificate(code)], ...(close[0] ? ([['The one you know', close[0]]] as Array<[string, string]>) : [])];
+      error.near = close.slice(0, 1);
+    }
+    return error;
+  }
+
+  /* ---------------------------- what a site may do ---------------------------- */
+
+  /** Set up on every tab before its first page: trackers stopped, and the ears for log-in forms. */
+  private async guard(tab: Tab, page: Page, cdp: CDPSession): Promise<void> {
+    await cdp.send('Network.enable', { maxTotalBufferSize: 1, maxResourceBufferSize: 1 });
+    await cdp.send('Network.setBlockedURLs', { urls: TRACKERS });
+    cdp.on('Network.loadingFailed', (e) => {
+      if (e.blockedReason !== 'inspector') return;
+      this.stopped += 1;
+      this.save();
+    });
+    await cdp.send('Runtime.enable');
+    await cdp.send('Runtime.addBinding', { name: 'lobHeard', executionContextName: 'lobstack' });
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: LOGIN_EAR, worldName: 'lobstack' });
+    cdp.on('Runtime.bindingCalled', (e) => {
+      if (e.name === 'lobHeard' && tab.page === page) this.heard(tab, e.payload);
+    });
+  }
+
+  /** Ask the person, once per site. Their answer is kept; Chromium is told only yes. */
+  private permit(tab: Tab | undefined, what: WebPermit, file?: string): Promise<boolean> {
+    const origin = originOf(tab?.url ?? '');
+    if (!tab || !origin) return Promise.resolve(false);
+    const said = this.permits[origin]?.[what];
+    if (said === 'allow' || said === 'block') return this.allow(tab, what, said).then(() => said === 'allow');
+    if (this.asks.some((a) => a.ask.tabId === tab.id && a.ask.kind === 'permit' && a.ask.what === what)) return Promise.resolve(false);
+    return new Promise((settle) => {
+      this.asks.push({ settle, ask: { id: randomUUID().slice(0, 8), tabId: tab.id, kind: 'permit', from: hostOf(tab.url), what, ...(file ? { file } : {}) } });
+      this.changed();
+    });
+  }
+  async setPermit(id: string, what: WebPermit, to: WebPermitted): Promise<void> {
+    await this.allow(this.tab(id), what, to);
+    this.changed(true);
+  }
+  private async allow(tab: Tab, what: WebPermit, to: WebPermitted): Promise<void> {
+    const origin = originOf(tab.url);
+    if (!origin) return;
+    const mine = { ...this.permits[origin], [what]: to };
+    if (to === 'ask') delete mine[what];
+    if (Object.keys(mine).length) this.permits[origin] = mine;
+    else delete this.permits[origin];
+    this.save();
+    if (what === 'downloads') return;
+    await tab.cdp
+      ?.send('Browser.setPermission', { permission: { name: what }, setting: to === 'allow' ? 'granted' : to === 'block' ? 'denied' : 'prompt', origin })
+      .catch((err: unknown) => log().warn('web', 'a site’s permission could not be set', { err }));
+  }
+  /** A page that is gone is not asking any more. */
+  private unask(tab: Tab): void {
+    for (const a of this.asks) if (a.ask.tabId === tab.id && a.ask.kind === 'permit') a.settle?.(false);
+    this.asks = this.asks.filter((a) => a.ask.tabId !== tab.id || a.ask.kind !== 'permit');
+  }
+  private notice(page: Page, raw: string): void {
+    const tab = this.tabs.find((t) => t.page === page);
+    if (!tab || this.permits[originOf(tab.url)]?.notifications !== 'allow') return;
+    try {
+      const { title, body } = JSON.parse(raw) as { title?: unknown; body?: unknown };
+      this.said = { n: (this.said?.n ?? 0) + 1, from: hostOf(tab.url), title: String(title ?? '').slice(0, 200), body: String(body ?? '').slice(0, 500) };
+      this.changed();
+    } catch {
+      /* not one of ours */
+    }
+  }
+
+  /* ---------------------------- logins ---------------------------- */
+
+  private spotting: ReturnType<typeof setTimeout> | null = null;
+  private spotSoon(tab: Tab): void {
+    if (this.spotting) clearTimeout(this.spotting);
+    this.spotting = setTimeout(() => {
+      this.spotting = null;
+      void this.spot(tab);
+    }, 60);
+  }
+  private hush(): void {
+    this.fieldHushed = true;
+    if (!this.field) return;
+    this.field = null;
+    this.changed();
+  }
+  /** Whether the person is in a box of a log-in form, and where it is. */
+  private async spot(tab: Tab): Promise<void> {
+    if (!tab.page || tab.error || tab.results || !this.opts.vault || this.fieldHushed) return;
+    const at = await this.quick(tab.page.mainFrame().evaluate(loginField), 400);
+    if (!at) return;
+    const z = tab.zoom;
+    const next: WebField | null = at.kind && at.box && !this.fieldHushed ? { tabId: tab.id, kind: at.kind, box: { x: at.box.x * z, y: at.box.y * z, w: at.box.w * z, h: at.box.h * z } } : null;
+    if (JSON.stringify(next) === JSON.stringify(this.field)) return;
+    this.field = next;
+    this.changed();
+  }
+
+  loginsFor(id: string): SavedLogin[] {
+    const { url } = this.tab(id);
+    return isWeb(url) ? (this.opts.vault?.matching(url) ?? []) : [];
+  }
+
+  /** Type a saved login into the page's own boxes. It is checked against the page's address now, and again before the password. */
+  async fillLogin(id: string, loginId: string): Promise<void> {
+    const tab = this.tab(id);
+    const { page } = tab;
+    const { vault } = this.opts;
+    if (!page || tab.error || !vault) throw bad('There is no page to fill in');
+    const frame = page.mainFrame();
+    const login = await vault.open(loginId, frame.url());
+    const nonce = randomUUID().slice(0, 12);
+    const marks = await frame.evaluate(pageMarkLoginFields, nonce);
+    if (marks.refusal || (!marks.username && !marks.password)) throw bad('This page has no log-in form to fill in');
+    this.hush();
+    if (marks.username) await frame.fill(`[data-lobstack-fill="${nonce}-u"]`, login.username, { timeout: 5_000 });
+    if (!marks.password) return;
+    await vault.open(loginId, frame.url());
+    const box = await frame.$(`[data-lobstack-fill="${nonce}-p"]`);
+    if ((await box?.getAttribute('type'))?.toLowerCase() !== 'password') throw bad('The page changed. Try again');
+    await box!.fill(login.password, { timeout: 5_000 });
+    await box!.focus();
+  }
+
+  private heard(tab: Tab, raw: string): void {
+    const origin = originOf(tab.url);
+    if (!this.opts.vault || !origin || raw.length > 4_000) return;
+    try {
+      const { username, password } = JSON.parse(raw) as { username?: unknown; password?: unknown };
+      if (typeof username !== 'string' || typeof password !== 'string') return;
+      // A form that asks for the name first, and the password on the next page.
+      const name = username || (tab.typed?.origin === origin ? tab.typed.username : '');
+      tab.typed = { origin, username: name, password, at: Date.now() };
+    } catch {
+      /* not one of ours */
+    }
+  }
+
+  /** After a log-in form was sent: when the page has no password box any more, it worked, and the login can be offered. */
+  private async loggedIn(tab: Tab): Promise<void> {
+    const t = tab.typed;
+    if (!t || tab.loading || !tab.page) return;
+    if (!t.password) {
+      if (Date.now() - t.at > KEEP_MS) tab.typed = null;
+      return;
+    }
+    if (tab.error || Date.now() - t.at > TYPED_MS) {
+      tab.typed = null;
+      return;
+    }
+    if (Date.now() - t.at < 700) return;
+    const at = await this.quick(tab.page.mainFrame().evaluate(loginField), 400);
+    if (!at || at.asking || tab.typed !== t) return;
+    tab.typed = null;
+    if (!t.username || this.nevers.includes(t.origin)) return;
+    const how = await this.opts.vault!.known(t.origin, t.username, t.password).catch(() => 'no' as const);
+    if (how === 'same' || how === 'no') return;
+    this.kept = { id: randomUUID().slice(0, 8), at: Date.now(), origin: t.origin, username: t.username, password: t.password, changed: how === 'changed' };
+    this.changed();
+  }
+
+  async keep(id: string, what: 'save' | 'never' | 'close'): Promise<void> {
+    const k = this.kept;
+    if (!k || k.id !== id) return;
+    if (what === 'save') await this.opts.vault?.save(k.origin, k.username, k.password);
+    if (what === 'never') this.nevers = [...this.nevers, k.origin].slice(-1_000);
+    this.kept = null;
+    this.changed(true);
   }
 
   /* ---------------------------- bookmarks, history, settings ---------------------------- */
