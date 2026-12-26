@@ -1155,13 +1155,10 @@ export async function restorePack(deps: PackDeps, pack: Pack): Promise<PackImpor
   const wanted = new Set(pack.items.map((i) => i.id));
   deps.links.save({ ...state, links: state.links.filter((l) => l.localId !== null || !wanted.has(l.itemId)) });
   const again: Pack = { ...pack, items: pack.items.map((i) => ({ ...i, version: Math.max(i.version, version.get(i.id) ?? 0) + 1 })) };
+  /* An agent put away since is still here, with its conversations: it comes back as itself, not as a second one. */
+  for (const l of state.links) if (l.kind === 'bot' && l.localId && wanted.has(l.itemId) && deps.store.bots.get(l.localId)?.archived) deps.store.bots.update(l.localId, { archived: false });
   const asked = await applyPack(deps, again, { dryRun: true });
-  const done = await applyPack(deps, again, { accept: asked.suggestions.map((s) => s.id) });
-  /* An agent put away since is still here, only out of sight. */
-  for (const l of deps.links.load().links) {
-    if (l.kind === 'bot' && l.localId && wanted.has(l.itemId) && deps.store.bots.get(l.localId)?.archived) done.changed.bots.push(deps.store.bots.update(l.localId, { archived: false }));
-  }
-  return done;
+  return applyPack(deps, again, { accept: asked.suggestions.map((s) => s.id) });
 }
 
 /** How many of a pack's agents are different here now, or gone. */

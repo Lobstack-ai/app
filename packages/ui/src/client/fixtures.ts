@@ -2,6 +2,7 @@ import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
 import { demoFiles } from './fixtures/computerFiles.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
+import { demoSettings } from './fixtures/settings.js';
 import { demoMail } from './fixtures/ownMail.js';
 import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
@@ -4418,6 +4419,41 @@ export class FixtureTransport implements Transport {
             working: runs.filter((r) => r.status === 'running').length,
             agents: bots.map((b) => ({ id: b.id, address: fixtureWallets.get(b.id)?.address ?? null })),
           });
+        case 'machine.about':
+        case 'machine.rename':
+        case 'machine.screens':
+        case 'machine.screen':
+        case 'machine.screenMode':
+        case 'machine.audio':
+        case 'machine.setAudio':
+        case 'machine.energy':
+        case 'machine.setEnergy':
+        case 'machine.bluetooth':
+        case 'machine.bluetoothDo':
+        case 'machine.network':
+        case 'machine.networkDo':
+        case 'machine.ping':
+        case 'machine.vpn':
+        case 'machine.printers':
+        case 'machine.printer':
+        case 'machine.findPrinters':
+        case 'machine.addPrinter':
+        case 'machine.scan':
+        case 'machine.saveScan':
+        case 'machine.people':
+        case 'machine.ease':
+        case 'machine.setEase':
+        case 'backup.state':
+        case 'backup.set':
+        case 'backup.now':
+        case 'backup.look':
+        case 'backup.open':
+        case 'backup.put':
+        case 'backup.diff':
+        case 'backup.back':
+        case 'backup.words':
+        case 'backup.adopt':
+          return demoSettings(method, p, (event, data) => this.#emit(event, data));
         case 'privacy.report':
         case 'privacy.set':
           return demoPrivacy(
