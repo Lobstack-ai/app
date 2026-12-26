@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import { ConnectorManager } from './connectors/manager.js';
 import { markdownToDocx } from './docx.js';
 import { expandLocalPath, hideEnvValues, neverReadReason } from './localFiles.js';
 import { Orchestrator } from './orchestrator.js';
+import { versionsIn } from './fileVersions.js';
 import { folderHandlers } from './rpcFolders.js';
 import type { RpcDeps } from './rpc.js';
 import { ensureScratch } from './scratch.js';
@@ -103,6 +104,7 @@ describe('reading files on the computer, end to end', () => {
       workDir,
       home,
       protectedDirs: [join(root, 'data')],
+      fileVersions: versionsIn(join(root, 'data')),
     });
     const bot = store.bots.create({ name: 'Ledger', role: '', systemPrompt: '', approvalPolicy: 'auto' });
     botId = bot.id;
@@ -134,7 +136,7 @@ describe('reading files on the computer, end to end', () => {
   };
   const result = async (runId: Id): Promise<{ ok: boolean | null; out: Record<string, unknown> | null }> => {
     await orchestrator.waitFor(runId);
-    const c = store.toolCalls.listByRun(runId).find((t) => t.tool === 'read_local_file' || t.tool === 'list_local_folder');
+    const c = store.toolCalls.listByRun(runId).find((t) => t.tool === 'read_local_file' || t.tool === 'list_local_folder' || t.tool === 'save_local_file');
     const out = c?.resultJson ? (JSON.parse(c.resultJson) as Record<string, unknown>) : null;
     return { ok: c?.ok ?? null, out };
   };
@@ -175,6 +177,34 @@ describe('reading files on the computer, end to end', () => {
     const denied = await result(third);
     expect(denied.ok).toBe(false);
     expect(JSON.stringify(denied)).not.toContain('second file');
+  });
+
+  it('saves only with a yes, or where the person said Read and Save, and keeps what was there', async () => {
+    const notes = join(realpathSync(home), 'Documents', 'notes.txt');
+    store.folderGrants.set(botId, join(realpathSync(home), 'Documents'), 'read');
+    const first = await run('save_local_file', { path: 'Documents/notes.txt', text: 'mine now' });
+    const card = await pending();
+    expect(card.intention).toBe('Ledger wants to save Documents/notes.txt');
+    expect(JSON.parse(card.detailJson!)).toMatchObject({ canRememberForSession: false });
+    await orchestrator.decideApproval(card.id, 'deny', 'No');
+    expect((await result(first)).ok).toBe(false);
+    expect(readFileSync(notes, 'utf8')).toBe('second file');
+
+    store.folderGrants.set(botId, join(realpathSync(home), 'Documents'), 'save');
+    const saved = await result(await run('save_local_file', { path: 'Documents/notes.txt', text: 'third file', what: 'Added a line' }));
+    expect(store.approvals.listPending()).toEqual([]);
+    expect(saved.out).toMatchObject({ name: 'notes.txt', saved: true, new: false });
+    expect(readFileSync(notes, 'utf8')).toBe('third file');
+    const versions = await versionsIn(join(root, 'data')).list(notes);
+    expect(versions.map((v) => [v.botId, v.what, v.kept])).toEqual([[botId, 'Added a line', false], [null, 'Made this file', true]]);
+
+    /* What the computer runs or reads by itself is never written, whatever was said. */
+    for (const path of ['Documents/run.bat', 'Documents/.env', 'Documents/.git/config', 'Documents/a.docx']) {
+      const no = await result(await run('save_local_file', { path, text: 'x' }));
+      expect(no.ok, path).toBe(false);
+      expect(existsSync(join(home, path)) && path !== 'Documents/.env', path).toBe(false);
+    }
+    expect(readFileSync(join(home, 'Documents', '.env'), 'utf8')).toMatch(/sk_live/);
   });
 
   it('allow once keeps nothing; looking in a folder asks in plain words', async () => {

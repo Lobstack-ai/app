@@ -58,7 +58,7 @@ import type {
 import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
-import type { FolderGrant } from './localFiles.js';
+import type { AccessLevel, FolderGrant } from './localFiles.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
@@ -83,7 +83,7 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
-import type { FilePlace, FilePreview, FolderListing } from './files.js';
+import type { FileDrive, FileEntry, FilePlace, FilePreview, FileVersion, FolderListing } from './files.js';
 import type { ComputerState, LockState, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
@@ -936,9 +936,12 @@ export interface MethodParams {
   /** Take a permission back. The bot asks again from the next call. */
   'autonomy.revoke': { grantId: Id };
   /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
-  'folders.list': { botId?: Id };
+  /** `blocks`: with the files an agent still asks about inside a folder it may read. */
+  'folders.list': { botId?: Id; blocks?: boolean };
   /** Take one back: the agent asks again from its next read there. */
   'folders.revoke': { id: Id };
+  /** What one agent may do with a file or a folder on this computer. Owner only. A folder's covers everything in it. */
+  'folders.set': { botId: Id; path: string; level: AccessLevel };
   /** Every standing yes, across agents (Settings › Permissions › Without asking; standing.ts). */
   'permissions.standing': Record<string, never>;
   /** "Ask again": take one standing yes back. `undo` puts it back, for a short while (ASK_AGAIN_UNDO_MS). */
@@ -1277,7 +1280,30 @@ export interface MethodParams {
   /** Into a folder on the same drive. Refused when the name is taken there. */
   'files.move': { path: string; to: string };
   /** Into LobstackOS's own Trash (server/src/trash.ts), from any drive. Nothing is gone until the Trash is emptied. */
+  /** A copy in that folder, under a free name. */
+  'files.copy': { path: string; to: string };
   'files.trash': { path: string };
+  /** One piece of a file's own bytes, from `offset`: FILE_PIECE at most. */
+  'files.read': { path: string; offset?: number };
+  /** Each as `files.list` gives it, or null when it is not there. */
+  'files.stat': { paths: string[] };
+  /** By name, in a folder and every folder inside it. */
+  'files.find': { path: string; query: string };
+  /** What changed last in the person's own folders. */
+  'files.recent': Record<string, never>;
+  /** Bring a file in, a piece at a time. The first has no `id`; the answer to each has it, and the last says where the file is. */
+  'files.add': { folder: string; name: string; base64: string; id?: string; done: boolean };
+  /** Write a text file. `was`: when it had last changed as this window read it. Changed since, nothing is written and `saved` is false. */
+  'files.save': { path: string; text: string; was: string | null };
+  'files.versions': { path: string };
+  /** The file as it was. What it is now is kept too. */
+  'files.restoreVersion': { path: string; id: string };
+  /** A .zip beside it. */
+  'files.compress': { path: string };
+  /** What is in a .zip, in a new folder beside it. Runs nothing. */
+  'files.extract': { path: string };
+  /** In whatever program this computer opens it with. A program itself only with `run`, which is asked first. */
+  'files.openOutside': { path: string; run?: boolean };
   'trash.list': Record<string, never>;
   /** Back where it was, under another name if that one was taken since. */
   'trash.restore': { ids: string[] };
@@ -2010,6 +2036,7 @@ export interface MethodResults {
   'autonomy.revoke': AutonomyGrant;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
+  'folders.set': FolderGrant[];
   'permissions.standing': StandingGrant[];
   'permissions.askAgain': { removed: StandingGrant; undo: string };
   'permissions.undoAskAgain': StandingGrant;
@@ -2149,13 +2176,25 @@ export interface MethodResults {
   'terminal.close': { ok: true };
   'terminal.list': { available: boolean; terminals: Array<TerminalInfo & { scrollback: string }> };
   'terminal.botHistory': BotShellEntry[];
-  'files.places': { places: FilePlace[] };
+  'files.places': { places: FilePlace[]; drives?: FileDrive[]; /** Bytes free where Home is. */ free?: number | null };
   'files.list': FolderListing;
   'files.preview': FilePreview;
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
+  'files.copy': { path: string };
   'files.trash': { id: string };
+  'files.read': { base64: string; size: number; modifiedAt: string; next: number | null };
+  'files.stat': { entries: Array<FileEntry | null> };
+  'files.find': { entries: FileEntry[]; partial: boolean };
+  'files.recent': { entries: FileEntry[] };
+  'files.add': { id: string; path: string | null };
+  'files.save': { saved: boolean; modifiedAt: string };
+  'files.versions': { versions: FileVersion[] };
+  'files.restoreVersion': { modifiedAt: string };
+  'files.compress': { path: string };
+  'files.extract': { path: string; count: number };
+  'files.openOutside': { ok: true };
   'trash.list': { items: TrashItem[] };
   'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
   'trash.empty': { removed: number };

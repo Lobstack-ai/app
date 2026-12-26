@@ -78,10 +78,11 @@ export const TOOL_FAMILIES: readonly ToolFamily[] = [
   {
     id: 'local-files',
     title: 'Files on the computer',
-    tools: ['read_local_file', 'list_local_folder'],
+    tools: ['read_local_file', 'list_local_folder', 'save_local_file'],
     purpose:
       'Files and folders anywhere on the person\'s computer -- Desktop, Documents, Downloads, a repository -- by path, ' +
-      'Word and PDF included. Inside your own folders it just reads; anywhere else the person is asked first. Places ' +
+      'Word and PDF included. Inside your own folders it just reads; anywhere else the person is asked first. ' +
+      'save_local_file writes a text file there, and what it said before is kept. Places ' +
       'where keys and passwords are kept are never read.',
   },
   {
