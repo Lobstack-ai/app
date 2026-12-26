@@ -11,7 +11,7 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
   const selectOne = db.prepare('SELECT * FROM workspace WHERE id = ?');
   const update = db.prepare(
     `UPDATE workspace SET name = ?, knowledge_md = ?, memory_budget_chars = ?, logo = ?, bill_to = ?,
-                          history_retention_days = ?, route_with_model = ?, labs_desktop = ?, desktop_apps_json = ?, labs_payments = ?, labs_learning = ?,
+                          history_retention_days = ?, astac_runs_days = ?, route_with_model = ?, labs_desktop = ?, desktop_apps_json = ?, labs_payments = ?, labs_learning = ?,
                           labs_learning_improvements = ?, labs_learning_autonomy = ?, routing_json = ?, updated_at = ?
      WHERE id = ? RETURNING *`,
   );
@@ -36,6 +36,7 @@ export function makeWorkspaceRepo(db: Database, workspaceId: string): WorkspaceR
         patch.billTo === undefined ? current.billTo : patch.billTo,
         // `null` is "keep forever" and must reach SQL too.
         patch.historyRetentionDays === undefined ? (current.historyRetentionDays ?? null) : patch.historyRetentionDays,
+        (patch.astacRunsDays === undefined ? current.astacRunsDays : patch.astacRunsDays) ?? -1,
         (patch.routeWithModel ?? current.routeWithModel) ? 1 : 0,
         (patch.labsDesktop ?? current.labsDesktop) ? 1 : 0,
         JSON.stringify(patch.desktopApps ?? current.desktopApps ?? []),

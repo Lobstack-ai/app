@@ -1,5 +1,8 @@
 import type { ConnectorCatalogEntry } from '@harness/core';
 
+/** Stripe's server has a few general tools rather than one per thing (docs.stripe.com/mcp, 2026-12-26). `@stripe/mcp` is a way through to the same server. */
+const STRIPE_TOOLS = ['stripe_api_search', 'stripe_api_details', 'stripe_api_read', 'stripe_api_write', 'get_stripe_account_info'];
+
 /**
  * The built-in connector registry.
  *
@@ -251,17 +254,17 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     fields: [
       {
         key: 'apiKey',
-        label: 'Restricted API key',
+        label: 'Agent API key',
         placeholder: 'rk_live_...',
         secret: true,
         required: true,
         help:
-          'Use a restricted key and give it read permissions only. An agent rarely needs write ' +
-          'access to payments.',
+          'On Stripe’s API keys page, choose Create secret key, then “Giving an AI agent access to operate your account”. ' +
+          'Give it read permissions only. From January 11, 2027, Stripe refuses other keys here.',
         link: { url: 'https://dashboard.stripe.com/apikeys', label: 'Stripe API keys' },
       },
     ],
-    sampleTools: ['list_customers', 'get_customer', 'list_subscriptions', 'list_invoices'],
+    sampleTools: STRIPE_TOOLS,
     category: 'payments',
     auth: 'token',
     status: 'available',
@@ -816,23 +819,24 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
   {
     kind: 'stripe-hosted',
     label: 'Stripe',
-    blurb: 'Customers, payments, invoices and subscriptions, through Stripe’s own server. Sign in, or paste a restricted key.',
+    blurb: 'Customers, payments, invoices and subscriptions, through Stripe’s own server. Sign in, or paste an agent key.',
     transport: 'http',
     url: 'https://mcp.stripe.com',
     fields: [
       {
         key: 'token',
-        label: 'Restricted API key (instead of signing in)',
+        label: 'Agent API key (instead of signing in)',
         placeholder: 'rk_live_...',
         secret: true,
         required: false,
         help:
-          'Only if you would rather not sign in. A restricted key with read permissions is the safest way ' +
-          'to let an agent near payments; when set it is used instead of the sign-in.',
+          'Better than signing in for an agent that runs on its own: Stripe ends a sign-in after 14 days. On Stripe’s API keys page, ' +
+          'choose Create secret key, then “Giving an AI agent access to operate your account”, with read permissions only. ' +
+          'From January 11, 2027, Stripe refuses other keys here.',
         link: { url: 'https://dashboard.stripe.com/apikeys', label: 'Stripe API keys' },
       },
     ],
-    sampleTools: ['list_customers', 'list_invoices', 'list_subscriptions', 'retrieve_balance', 'create_payment_link'],
+    sampleTools: STRIPE_TOOLS,
     category: 'payments',
     auth: 'signin',
     status: 'available',

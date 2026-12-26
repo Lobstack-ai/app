@@ -2,7 +2,7 @@ import { liveToken } from '../liveBrowser.js';
 import { existsSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Connector, ConnectorCheckOutcome, Id, McpServerSpec } from '@harness/core';
+import { PACK_CUSTOM_CONNECTOR_KINDS, type Connector, type ConnectorCheckOutcome, type Id, type McpServerSpec } from '@harness/core';
 import type { Store } from '@harness/store';
 import { vaultUpdate, type SecretVault } from '../vault.js';
 import { catalogEntry, REVIEWED_READS } from './catalog.js';
@@ -1575,7 +1575,8 @@ export class ConnectorManager {
   async appTools(connectorId: Id): Promise<astac.AppTool[]> {
     const kind = this.store.connectors.require(connectorId).kind;
     const reviewed = REVIEWED_READS[kind] ?? [];
-    const known = Boolean(catalogEntry(kind));
+    /* A server the person typed in is in the catalogue as a form to fill, not as something we know. */
+    const known = Boolean(catalogEntry(kind)) && !(PACK_CUSTOM_CONNECTOR_KINDS as readonly string[]).includes(kind);
     return this.withPool(connectorId, async (pool) =>
       pool.tools().map((t) => ({
         server: t.server ?? '',

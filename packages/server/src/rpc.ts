@@ -3,6 +3,7 @@ import {
   cleanRuntime,
   cleanBotRouting,
   cleanConstraints,
+  ASTAC_RUNS_CHOICES,
   HISTORY_RETENTION_CHOICES,
   cleanClientName,
   EMPTY_SHARING,
@@ -2722,7 +2723,12 @@ export const handlers: HandlerMap = {
     if (patch.historyRetentionDays !== undefined && !HISTORY_RETENTION_CHOICES.includes(patch.historyRetentionDays)) {
       throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Keep conversations forever, or for a year, 90 days or 30 days.');
     }
+    if (patch.astacRunsDays !== undefined && !ASTAC_RUNS_CHOICES.includes(patch.astacRunsDays)) {
+      throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'Keep past runs for 30 days, 90 days or a year, until you clear them, or not at all.');
+    }
     const workspace = deps.store.workspace.update(patch);
+    // Gone now, not at the next sweep: the person just said so.
+    if (patch.astacRunsDays !== undefined || patch.historyRetentionDays !== undefined) deps.orchestrator.sweepPastRuns();
     if (patch.historyRetentionDays) {
       // Now, not at the next hourly sweep: the person just chose it and is looking.
       for (const id of deps.store.history.clearOlderThan(patch.historyRetentionDays)) {

@@ -53,6 +53,12 @@ export interface Workspace {
    */
   historyRetentionDays?: number | null;
   /**
+   * How long runs of Astac agents are kept to try new versions on, in days:
+   * 0 for not at all, null until the person clears them. They hold what the
+   * agent read, stay on this computer, and never outlive `historyRetentionDays`.
+   */
+  astacRunsDays?: number | null;
+  /**
    * Let the bot's light model route messages the rules are unsure of (E6).
    * Off by default: it is a model call on every such message.
    */

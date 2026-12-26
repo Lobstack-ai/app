@@ -2262,6 +2262,14 @@ export const MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE folder_grant ADD COLUMN uses INTEGER NOT NULL DEFAULT 0');
     },
   },
+  {
+    version: 63,
+    name: 'astac_runs_days',
+    /* How long an Astac agent's past runs are kept (core history.ts): 30 days unless changed, 0 for none, -1 until cleared. */
+    up: (db) => {
+      db.exec('ALTER TABLE workspace ADD COLUMN astac_runs_days INTEGER NOT NULL DEFAULT 30');
+    },
+  },
 ];
 
 /**

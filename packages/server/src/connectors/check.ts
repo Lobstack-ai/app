@@ -533,6 +533,15 @@ const defaultConnect = async (spec: McpServerSpec, timeoutMs: number): Promise<C
 /* The check                                                           */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Stripe's API still takes an ordinary key after January 11, 2027, but its MCP
+ * server (which both of our Stripe connections use) takes only one made for an
+ * agent. So "refused" has a cause nobody could guess from the status.
+ */
+export const STRIPE_KEY_HINT =
+  'If this key used to work: from January 11, 2027, Stripe accepts only keys made for an AI agent here. ' +
+  'Make one on Stripe’s API keys page (Create secret key, then “Giving an AI agent access to operate your account”), or sign in with Stripe instead.';
+
 export async function checkConnector(
   kind: string,
   config: Record<string, unknown>,
@@ -540,6 +549,8 @@ export async function checkConnector(
   deps: CheckDeps = {},
 ): Promise<CheckResult> {
   const result = await runCheck(kind, config, secrets, deps);
+  const pasted = kind === 'stripe' ? secrets.apiKey : kind === 'stripe-hosted' ? secrets.token : null;
+  if (pasted?.trim() && result.outcome !== 'reachable') result.message = `${result.message} ${STRIPE_KEY_HINT}`;
   return { ...result, message: scrubber(secrets)(result.message) };
 }
 

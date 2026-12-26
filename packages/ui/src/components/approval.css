@@ -99,8 +99,9 @@
   white-space: nowrap;
 }
 
-/* Only when it is true: a yes that cannot be taken back. The danger token,
-   with its hairline, never gold and never a fill. */
+/* Only when it is true: a yes that cannot be taken back. A warning, so the
+   warn (amber) token with its hairline: red is only for errors, and this is
+   not one. Never gold and never a fill. */
 .apr__warn {
   display: inline-flex;
   align-items: center;
@@ -108,11 +109,11 @@
   margin: var(--s-3) 0 0;
   padding: 2px var(--s-2);
   border-radius: var(--r-sm);
-  box-shadow: inset 0 0 0 1px var(--danger-line);
-  background: var(--danger-quiet);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+  background: var(--warn-quiet);
   font-size: var(--t-sm);
   font-weight: var(--w-medium);
-  color: var(--danger);
+  color: var(--warn);
 }
 
 /* Waiting for you: the app's small Lob, eyes up (avatars.tsx). Not amber,
