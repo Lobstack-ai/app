@@ -1057,6 +1057,10 @@
 :where(.lobos) .p-ob-form { display: flex; flex-direction: column; gap: 14px; }
 :where(.lobos) .p-ob-sso { display: flex; gap: 6px; flex-wrap: wrap; }
 :where(.lobos) .p-ob-sso .p-btn { flex: 1 1 0%; }
+:where(.lobos) .p-ob-pin { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+:where(.lobos) .p-ob-dots { display: flex; gap: 12px; margin: 4px 0px 6px; }
+:where(.lobos) .p-ob-dots i { width: 13px; height: 13px; border-radius: 7px; box-shadow: rgba(255, 255, 255, 0.5) 0px 0px 0px 1.5px inset; transition: background-color 0.1s; }
+:where(.lobos) .p-ob-dots i.p-f { background: rgb(255, 255, 255); box-shadow: none; }
 :where(.lobos) .p-ob-pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 10px; }
 :where(.lobos) .p-ob-pad button { height: 52px; border-radius: 26px; background: rgba(255, 255, 255, 0.08); font-size: 20px; color: rgb(255, 255, 255); }
 :where(.lobos) .p-ob-pad button:hover { background: rgba(255, 255, 255, 0.15); }
@@ -1571,7 +1575,7 @@
 :where(.lobos) .p-lk-alt { display: flex; gap: 4px; margin-top: 10px; }
 :where(.lobos) .p-lk-alt button, :where(.lobos) .p-lk-tools button:first-child { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0px 12px; border-radius: 10px; font-size: 13px; color: var(--t1); }
 :where(.lobos) .p-lk-alt button:hover, :where(.lobos) .p-lk-tools button:hover, :where(.lobos) .p-lk-people button:hover { background: var(--hov,rgba(127,127,127,.16)); }
-:where(.lobos) .p-lk-in.p-shake .p-lk-f { animation: p-lkshake .32s var(--ease); }
+:where(.lobos) .p-lk-in.p-shake .p-lk-f, :where(.lobos) .p-ob-dots.p-shake { animation: p-lkshake .32s var(--ease); }
 :where(.lobos) .p-lk-people { position: absolute; left: 24px; bottom: 24px; display: flex; flex-direction: column; gap: 2px; }
 :where(.lobos) .p-lk-people button { display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 8px; border-radius: 12px; text-align: left; min-width: 200px; color: var(--t1); }
 :where(.lobos) .p-lk-people b { font-weight: 500; font-size: 14px; line-height: 18px; }
@@ -1674,6 +1678,10 @@
 :where(.lobos) .p-ob-pinw { display: flex; flex-direction: column; align-items: center; gap: 18px; }
 :where(.lobos) .p-ob-lbl2 { font-size: 15px; line-height: 22px; }
 :where(.lobos) .p-ob-lbl2 .p-bad { color: var(--err); }
+:where(.lobos) .p-ob-dots { gap: 16px; margin: 0px 0px 8px; }
+:where(.lobos) .p-ob-dots i { width: 14px; height: 14px; box-shadow: inset 0 0 0 1.5px var(--t3); }
+:where(.lobos) .p-ob-dots i.p-f { background: var(--t1); box-shadow: none; }
+:where(.lobos) .p-ob-dots.p-ok i { background: rgb(127, 184, 148); }
 :where(.lobos) .p-ob-pad { grid-template-columns: repeat(3, 76px); gap: 12px 16px; }
 :where(.lobos) .p-ob-pad button { display: grid; place-items: center; height: 60px; border-radius: 30px; background: var(--chip); color: var(--t1); font-size: 22px; font-weight: 500; text-align: center; padding: 0px; }
 :where(.lobos) .p-ob-pad button:hover { background: var(--sel); }
@@ -2299,6 +2307,7 @@
 :where(.lobos) #oobe .p-ob-lbl2 { font-size: 20px; line-height: 28px; font-weight: 500; letter-spacing: -0.01em; text-align: center; }
 :where(.lobos) .p-ob-rib { width: 306px; height: 74px; overflow: visible; }
 :where(.lobos) .p-ob-rib path { fill: color-mix(in srgb,var(--t1) 9%,transparent); transition: fill 0.16s ease-out; }
+:where(.lobos) .p-ob-rib .p-f { fill: var(--pri); }
 :where(.lobos) .p-ob-rib.p-shake { animation: p-lkshake .32s var(--ease); }
 :where(.lobos) .p-ob-rib.p-shake path { fill: color-mix(in srgb,var(--err) 45%,transparent); }
 :where(.lobos) #oobe .p-ob-pad { grid-template-columns: repeat(3, 84px); gap: 4px 8px; }

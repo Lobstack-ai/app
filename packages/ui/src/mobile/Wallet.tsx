@@ -1,5 +1,6 @@
-import type { BotWalletView, ChainPayment } from '@harness/core';
-import { useAppState } from '../state/app.js';
+import { useEffect, useState } from 'react';
+import type { BotWalletView, ChainPayment, MyMoneyView } from '@harness/core';
+import { useActions, useAppState } from '../state/app.js';
 import { botById } from '../state/store.js';
 import { formatRelative } from '../lib/format.js';
 import { plainUsd, usd, usdOf, useWallets } from './data.js';
@@ -13,10 +14,27 @@ const STATUS: Record<ChainPayment['status'], string> = { planned: 'Waiting', ref
 const left = (p: ChainPayment): boolean => p.status === 'sent' || p.status === 'verified';
 
 export function Wallet(): JSX.Element {
-  return <WalletView wallets={useWallets()} />;
+  const actions = useActions();
+  const [mine, setMine] = useState<MyMoneyView | null>(null);
+  useEffect(() => {
+    let live = true;
+    /* Your own wallet is only told to you, at your computer. Anywhere else this page is your agents'. */
+    actions.transport.request('money.get', {}).then((v) => live && setMine(v), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [actions]);
+  const freeze = (): void =>
+    void actions.transport.request('money.freeze', { on: true }).then(
+      ({ frozen }) => setMine((v) => (v ? { ...v, frozen } : v)),
+      (err: unknown) => actions.store.toast('warn', err instanceof Error ? err.message : String(err)),
+    );
+  return <WalletView wallets={useWallets()} mine={mine} onFreeze={freeze} />;
 }
 
-export function WalletView({ wallets }: { wallets: BotWalletView[] | null }): JSX.Element {
+const FROST = 'M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9';
+
+export function WalletView({ wallets, mine = null, onFreeze }: { wallets: BotWalletView[] | null; mine?: MyMoneyView | null; onFreeze?: () => void }): JSX.Element {
   const state = useAppState();
   const nav = useNav();
   const { phone } = useExtras();
@@ -43,6 +61,17 @@ export function WalletView({ wallets }: { wallets: BotWalletView[] | null }): JS
           </h1>
           {test ? <p className={m('sub')}>Test money, on a test network</p> : null}
           <Unreachable line="These are the last numbers it sent" />
+          {mine?.frozen ? (
+            <div className={m('limit')} style={{ margin: '14px 0 4px' }}>
+              <Ic d={FROST} s={16} />
+              <span>All payments are frozen. No agent can pay anyone. Unfreeze them in Wallet, in a wider window</span>
+            </div>
+          ) : mine && onFreeze ? (
+            <button type="button" className={m('btn')} style={{ margin: '14px 0 4px' }} onClick={onFreeze}>
+              <Ic d={FROST} s={18} />
+              Freeze All Payments
+            </button>
+          ) : null}
           <Sec title="What Agents Can Spend" />
           <div className={m('card')}>
             {wallets.map((w) => {
@@ -91,7 +120,7 @@ export function WalletView({ wallets }: { wallets: BotWalletView[] | null }): JS
             </>
           ) : null}
           <p className={m('sub')} style={{ margin: '12px 4px' }}>
-            {phone ? 'Add money or move it out on your computer' : 'Add money or move it out on an agent’s page'}
+            {phone ? 'Add money or move it out on your computer' : 'Add money or move it out in Wallet, in a wider window'}
           </p>
         </>
       )}

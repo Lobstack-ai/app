@@ -127,10 +127,10 @@ export function PrivacyReport(): JSX.Element {
         ) : null}
       </div>
 
-      <div className={p('sh')} style={{ marginTop: 18 }}>
+      {r.agents.length > 0 ? <div className={p('sh')} style={{ marginTop: 18 }}>
         <b>Each Agent</b>
         <span className={p('muted sm')}>What it can see, and what it remembers</span>
-      </div>
+      </div> : null}
       <div className={p('prv-ag')}>
         {r.agents.map((a) => (
           <div key={a.botId} className={p('prv-card')}>

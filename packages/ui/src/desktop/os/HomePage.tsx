@@ -144,7 +144,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
         ) : null}
         <div className={p('h1')}>What Do You Need Done?</div>
         {bots.length === 0 ? (
-          <Btn kind="white" onClick={() => actions.setView({ kind: 'first_bot' })}>
+          <Btn kind="white" style={{ margin: '14px 0 22px' }} onClick={() => actions.setView({ kind: 'first_bot' })}>
             Make Your First Agent
           </Btn>
         ) : (

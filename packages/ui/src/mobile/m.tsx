@@ -19,10 +19,10 @@ export function m(...names: Array<string | false | null | undefined>): string {
 }
 
 /** One of the design's line icons. */
-export function Ic({ i, s = 20, w = 1.7 }: { i: Glyph; s?: number; w?: number }): JSX.Element {
+export function Ic({ i, d, s = 20, w = 1.7 }: { i?: Glyph; /** A one-off path, where the design draws its own. */ d?: string; s?: number; w?: number }): JSX.Element {
   return (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d={GLYPHS[i]} />
+      <path d={i ? GLYPHS[i] : (d ?? '')} />
     </svg>
   );
 }

@@ -750,3 +750,8 @@ button.p-prv-row {
   width: 68px;
   white-space: nowrap;
 }
+
+/* Setup moves the keyboard to each new step; the step itself is not a control. */
+#oobe .p-ob-main:focus {
+  outline: none;
+}

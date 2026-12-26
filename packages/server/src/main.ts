@@ -582,6 +582,8 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     return { origin: new URL(at.baseUrl || DEFAULT_LOBSTACK_BASE_URL).origin, apiKey: at.apiKey || null };
   });
   const lock = new ScreenLock(join(config.dataDir, 'lock.json'));
+  /* Starting again is behind the PIN, as turning a computer on is. */
+  if (lock.hasPin) lock.lock();
 
   /* The person's own wallet. A file that can't be read freezes payments rather than forgetting that they were frozen. */
   let money: MyMoney | undefined;
