@@ -52,7 +52,7 @@ export const SKINS: readonly Skin[] = [
     name: 'Lobstack',
     description: 'Quiet ink and paper, in light or dark',
     modes: 'both',
-    preview: { ground: '#0a0a0b', panel: '#1b1b1f', ink: '#f4f4f5', lamp: '#f2f2f3' },
+    preview: { ground: '#151517', panel: '#242428', ink: '#ededef', lamp: '#f2f2f3' },
   },
   {
     id: 'cyber-deck',

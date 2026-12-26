@@ -58,7 +58,7 @@ export async function runMenuCommand(id: string, { actions, onTheme }: MenuDeps)
     if (ws !== state.activeWorkspaceId) await actions.switchWorkspace(ws);
     return;
   }
-  /* Apps & Skills is a window now; the Tools room it replaced still opens it from an older native menu. */
+  /* Store is a window now; the Tools room it replaced still opens it from an older native menu. */
   if (id === 'go.apps' || id === 'go.section.tools') {
     actions.setView({ kind: 'connectors' });
     return;

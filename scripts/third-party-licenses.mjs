@@ -55,6 +55,7 @@ const COPILOT_CLI = /^@github\/copilot(-(linux|linuxmusl|darwin|win32)-(x64|arm6
 
 /** Font file prefix (as in oss-audit.mjs FONTS) → its OFL text, with the font's own copyright line. */
 const FONT_TEXTS = {
+  'familjen-grotesk-': { name: 'Familjen Grotesk', file: 'OFL-1.1-Familjen-Grotesk.txt' },
   'geist-': { name: 'Geist', file: 'OFL-1.1-Geist.txt' },
   'jetbrains-mono-': { name: 'JetBrains Mono', file: 'OFL-1.1-JetBrains-Mono.txt' },
 };

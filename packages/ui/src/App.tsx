@@ -51,6 +51,10 @@ import { railState } from './lib/railState.js';
 import { isTerminalToggle, terminalState } from './lib/terminalState.js';
 import { toggleCanvas } from './lib/codeContext.js';
 import { TerminalPanel } from './components/TerminalPanel.js';
+import { Desktop } from './desktop/Desktop.js';
+import { ReceiptsPage } from './desktop/os/ReceiptsPage.js';
+import { Now } from './desktop/os/WorkApp.js';
+import { useDesktop } from './desktop/useDesktop.js';
 import { Welcome } from './components/Welcome.js';
 import { navHistory, placeKey, type Place } from './lib/navHistory.js';
 import { CONTENT_ID, cycleRegion, navKeyOf, nextNeedingAgent, regionKeysBlocked, skipToContent, stepAgent } from './lib/keyboardNav.js';
@@ -221,7 +225,7 @@ function Centre(): JSX.Element {
    */
   if (needsSignIn(state.auth)) return <NotSignedIn />;
 
-  // Connectors and Skills are the Apps & Skills page now (views/apps). The
+  // Connectors and Skills are the Store now (views/apps). The
   // old Runs, Performance, Background tasks, Events and Tables kinds land on
   // their merged pages in the store (landingFor), so they never get here.
   return page(state);
@@ -249,7 +253,12 @@ function page(state: AppState): JSX.Element {
     case 'tables':
       return <Library />;
     case 'agents':
+    case 'agent':
       return <AgentsPage />;
+    case 'receipts':
+      return <ReceiptsPage />;
+    case 'work':
+      return <Now />;
     case 'teams':
       return <TeamsPage />;
     /* Settings is a dialog over the view (SettingsWindow below); the store
@@ -274,6 +283,9 @@ function page(state: AppState): JSX.Element {
       return <ThreadView />;
   }
 }
+
+/** One element for every window: the page each shows comes from its own place, not from here. */
+const PAGE = <Centre />;
 
 /**
  * What the history and the palette's Recent group call where you are.
@@ -339,6 +351,7 @@ export function App(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [navOpen, setNavOpen] = useState(false);
+  const desktop = useDesktop();
 
   // Global keys. Escape is handled by whichever layer is open, outermost last.
   // Everything but ⌘K and Escape is in lib/shortcuts.ts, which also decides
@@ -568,6 +581,28 @@ export function App(): JSX.Element {
     );
   }
 
+  /* What sits over the page, whichever way it is laid out. */
+  const layers = (
+    <>
+      <Drawer />
+      <Toasts />
+      <ReportHost />
+      <UpdateBanner />
+      <MissedRoutines />
+      <ShareDialogHost />
+      <SharedHistoryHost />
+      <CommandPalette />
+      <ShortcutsSheet />
+    </>
+  );
+  const listeners = (
+    <>
+      <HelpRequests />
+      <LoginRequestsListener />
+      <SecureRequestsListener />
+    </>
+  );
+
   return (
     <div className="shell">
     {/* UX 22: the window's first Tab stop, seen only when it has focus. */}
@@ -581,6 +616,13 @@ export function App(): JSX.Element {
     >
       Skip to content
     </a>
+    {desktop ? (
+      <Desktop page={PAGE}>
+        {layers}
+        {listeners}
+      </Desktop>
+    ) : (
+      <>
     <TitleBar />
     <ComputerBar />
     <div className={`app${navOpen ? ' is-nav-open' : ''}`}>
@@ -597,27 +639,19 @@ export function App(): JSX.Element {
           {/* Where Skip to content and F6 land: the page, so the next Tab is its first control. */}
           <div className="centre__view" id={CONTENT_ID} tabIndex={-1}>
             <SharedBanner />
-            <Centre />
+            {PAGE}
           </div>
           <TerminalPanel />
         </TopBarProvider>
-        <Drawer />
-        <Toasts />
-        <ReportHost />
-        <UpdateBanner />
-        <MissedRoutines />
-        <ShareDialogHost />
-        <SharedHistoryHost />
-        <CommandPalette />
-        <ShortcutsSheet />
+        {layers}
       </main>
       <CanvasHost />
-      <HelpRequests />
-      <LoginRequestsListener />
-      <SecureRequestsListener />
+      {listeners}
     </div>
     <SettingsWindow />
     <AppsHost />
+      </>
+    )}
     </div>
   );
 }

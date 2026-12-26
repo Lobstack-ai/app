@@ -21,6 +21,8 @@ import {
   Gauge,
   Grid,
   Hash,
+  Home,
+  Notebook,
   Inbox,
   Plug,
   Plus,
@@ -37,6 +39,9 @@ import { lobForPresence } from '../lib/liveRuns.js';
 import { unread, useUnread } from '../lib/unread.js';
 import { ContextMenu, Confirm } from './Menu.js';
 import { DaemonWhy } from './DaemonWhy.js';
+import { agentCardLine } from '../views/Agents.js';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
+import { useDelegatedWaiting } from '../lib/delegatedWaiting.js';
 import { Tooltip } from './Tooltip.js';
 import { TipWithKey } from './Kbd.js';
 import { railState, useRail, PANEL_DEFAULT, PANEL_MAX, PANEL_MIN, type NavDest } from '../lib/railState.js';
@@ -92,8 +97,8 @@ export const DEST_LABEL: Record<NavDest, string> = {
   teams: 'Teams',
   library: 'Library',
   automations: 'Automations',
-  spend: 'Spend',
-  apps: 'Apps & Skills',
+  spend: 'Work',
+  apps: 'Store',
 };
 
 function statusLine(state: AppState): { text: string; tone: string } | null {
@@ -152,6 +157,7 @@ function Row({
   trail,
   channelId,
   quiet = false,
+  title,
   children,
 }: {
   active: boolean;
@@ -164,6 +170,8 @@ function Row({
   channelId?: string;
   /** A way to make something: fainter than the things themselves. */
   quiet?: boolean;
+  /** Its name, for when only the face shows (a narrow LobstackOS window). */
+  title?: string;
   children: ReactNode;
 }): JSX.Element {
   /* One active row (A-22): with Settings open, nothing under it looks selected too. */
@@ -172,6 +180,7 @@ function Row({
     <button
       type="button"
       className={`np-row${on ? ' is-active' : ''}${quiet ? ' np-row--quiet' : ''}`}
+      {...(title ? { title } : {})}
       onClick={onClick}
       onContextMenu={onContextMenu}
       aria-current={on ? 'true' : undefined}
@@ -227,8 +236,11 @@ function AgentRow({
   rove,
   onClick,
   onContextMenu,
+  note = null,
 }: {
   bot: Bot;
+  /** What it is doing, under its name. */
+  note?: string | null;
   active: boolean;
   rove: Rove;
   onClick: () => void;
@@ -257,6 +269,7 @@ function AgentRow({
   const isUnread = unreadBots.has(bot.id);
   return (
     <Row
+      title={bot.name}
       active={active}
       rove={rove}
       onClick={onClick}
@@ -302,6 +315,7 @@ function AgentRow({
       <span className={`np-row__name${isUnread ? ' is-unread' : ''}`}>{bot.name}</span>
       {isUnread ? <span className="sr-only">, unread</span> : null}
       {p.state === 'working' && waiting === 0 ? <WorkingDots /> : null}
+      {note ? <small className="np-row__doing">{note}</small> : null}
     </Row>
   );
 }
@@ -351,7 +365,7 @@ function useRecentThreads(): RunSummary[] | null {
  * "Needs you", with a count (agents) beside Home's count (decisions) that
  * looked like it disagreed. Home and Approvals say who needs you now.
  */
-function HomeBody({ rove, go }: BodyProps): JSX.Element {
+function HomeBody({ rove, go, whole = false }: BodyProps & { whole?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const recent = useRecentThreads();
@@ -364,7 +378,7 @@ function HomeBody({ rove, go }: BodyProps): JSX.Element {
         recent.map(({ run, threadTitle }) => (
           <Row
             key={run.threadId}
-            active={openThread === run.threadId}
+            active={!whole && openThread === run.threadId /* In the one list, the agent's or the team's row is the one lit. */}
             rove={rove(`thread:${run.threadId}`)}
             onClick={go(() => void actions.openThread(run.threadId))}
             glyph={<BotSigil id={run.botId} name={state.bots.find((b) => b.id === run.botId)?.name} size={20} />}
@@ -377,7 +391,33 @@ function HomeBody({ rove, go }: BodyProps): JSX.Element {
   );
 }
 
-function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
+/** Home and Approvals, for the one-list sidebar. */
+function PlacesBody({ rove, go }: BodyProps): JSX.Element {
+  const state = useAppState();
+  const actions = useActions();
+  const pending = totalPending(state) + useDelegatedWaiting().length;
+  return (
+    <Section title="Places" bare>
+      <Row active={state.view.kind === 'home'} title="Home" rove={rove('place:home')} onClick={go(() => actions.setView({ kind: 'home' }))} glyph={<Home />}>
+        <span className="np-row__name">Home</span>
+      </Row>
+      <Row
+        active={state.view.kind === 'approvals'}
+        title="Approvals" rove={rove('place:approvals')}
+        onClick={go(() => actions.setView({ kind: 'approvals' }))}
+        glyph={<Inbox />}
+        trail={pending > 0 ? <Count n={pending} title={`${pending} waiting on you`} /> : null}
+      >
+        <span className="np-row__name">Approvals</span>
+      </Row>
+      <Row active={state.view.kind === 'receipts' || state.view.kind === 'run'} title="Receipts" rove={rove('place:receipts')} onClick={go(() => actions.setView({ kind: 'receipts' }))} glyph={<Notebook />}>
+        <span className="np-row__name">Receipts</span>
+      </Row>
+    </Section>
+  );
+}
+
+function AgentsBody({ rove, go, openMenu, titled = false }: BodyProps & { titled?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [query, setQuery] = useState('');
@@ -393,8 +433,8 @@ function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
   const active = inTeam || state.view.kind !== 'thread' ? null : activeBotId(state);
   return (
     <>
-      {/* A box to type in only once the list is long enough to need one. */}
-      {bots.length > 5 ? (
+      {/* A box to type in only once the list is long enough to need one. LobstackOS has one search box, in the dock. */}
+      {bots.length > 5 && !titled ? (
         <label className="np-search">
           <Search size={13} />
           <input
@@ -413,7 +453,7 @@ function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
           />
         </label>
       ) : null}
-      <Section title="Agents" bare>
+      <Section title="Agents" bare={!titled}>
         {bots.length === 0 ? (
           <button type="button" className="np-row np-row--quiet np-row--empty" {...rove('empty:agents')} onClick={go(() => actions.setView({ kind: 'first_bot' }))}>
             <span className="np-row__glyph">
@@ -430,6 +470,7 @@ function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
               bot={bot}
               active={active === bot.id}
               rove={rove(`bot:${bot.id}`)}
+              note={titled ? agentCardLine(state, bot).text.split(' · ')[0]! : null}
               onClick={go(() => void actions.openBot(bot.id))}
               onContextMenu={(e) => openMenu(e, { kind: 'bot', id: bot.id, name: bot.name })}
             />
@@ -437,7 +478,7 @@ function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
         )}
         {bots.length > 0 ? (
           <Row quiet active={state.view.kind === 'first_bot'} rove={rove('add:agents')} onClick={go(() => actions.setView({ kind: 'first_bot' }))} glyph={<Plus />}>
-            <span className="np-row__name">New agent</span>
+            <span className="np-row__name">New Agent</span>
           </Row>
         ) : null}
       </Section>
@@ -445,12 +486,12 @@ function AgentsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
   );
 }
 
-function TeamsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
+function TeamsBody({ rove, go, openMenu, titled = false }: BodyProps & { titled?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const channels = realChannels(state);
   return (
-    <Section title="Teams" bare>
+    <Section title="Teams" bare={!titled}>
       {channels.length === 0 ? (
         <button type="button" className="np-row np-row--quiet np-row--empty" {...rove('empty:teams')} onClick={go(() => actions.setView({ kind: 'new_channel' }))}>
           <span className="np-row__glyph">
@@ -478,7 +519,7 @@ function TeamsBody({ rove, go, openMenu }: BodyProps): JSX.Element {
       )}
       {channels.length > 0 ? (
         <Row quiet active={state.view.kind === 'new_channel'} rove={rove('add:teams')} onClick={go(() => actions.setView({ kind: 'new_channel' }))} glyph={<Plus />}>
-          <span className="np-row__name">Start a team</span>
+          <span className="np-row__name">Start a Team</span>
         </Row>
       ) : null}
     </Section>
@@ -507,9 +548,17 @@ function activeKeyFor(dest: NavDest, state: AppState): string | null {
 export function NavPanel({
   dest,
   peek = false,
+  whole = false,
   onNavigate,
 }: {
   dest: NavDest;
+  /**
+   * LobstackOS: the Lobstack window's one sidebar. Home and Approvals, then
+   * every agent, every team and the recent conversations, instead of a rail
+   * of places with a panel for each. Library, Work, the Store and Settings
+   * have windows of their own, so they are not here.
+   */
+  whole?: boolean;
   /** Shown over the page while the sidebar is collapsed. */
   peek?: boolean;
   /** After anything that changes the page: closes the phone's slide-over and a peek. */
@@ -631,8 +680,8 @@ export function NavPanel({
   };
 
   const addFor: Partial<Record<NavDest, { label: string; run: () => void }>> = {
-    agents: { label: 'New agent', run: () => actions.setView({ kind: 'first_bot' }) },
-    teams: { label: 'Start a team', run: () => actions.setView({ kind: 'new_channel' }) },
+    agents: { label: 'New Agent', run: () => actions.setView({ kind: 'first_bot' }) },
+    teams: { label: 'Start a Team', run: () => actions.setView({ kind: 'new_channel' }) },
   };
   const add = addFor[dest];
   // How many, beside the title, for the two lists that are only that list.
@@ -644,24 +693,24 @@ export function NavPanel({
   return (
     <nav
       ref={ref}
-      className={`navpanel${peek ? ' is-peek' : ''}`}
-      aria-label={DEST_LABEL[dest]}
+      className={`navpanel${peek ? ' is-peek' : ''}${whole ? ' navpanel--whole' : ''}`}
+      aria-label={whole ? 'Lobstack' : DEST_LABEL[dest]}
       style={{ ['--navpanel-w' as string]: `${rail.width}px` }}
       onKeyDown={onKeyDown}
       onFocus={onFocus}
     >
-      <header className="navpanel__head">
-        <h2 className="navpanel__title">{DEST_LABEL[dest]}</h2>
+      <header className={`navpanel__head${whole ? ' win__bar' : ''}`}>
+        {whole ? null : <h2 className="navpanel__title">{DEST_LABEL[dest]}</h2>}
         {/* Also the spacer that pushes the buttons to the end. */}
-        <span className="navpanel__count">{titleCount || null}</span>
-        {add ? (
+        <span className="navpanel__count">{whole ? null : titleCount || null}</span>
+        {add && !whole ? (
           <Tooltip tip={add.label} side="bottom">
             <button type="button" className="navpanel__btn" aria-label={add.label} onClick={go(add.run)}>
               <Plus size={14} />
             </button>
           </Tooltip>
         ) : null}
-        {phone ? null : (
+        {phone || whole ? null : (
           <Tooltip side="bottom" tip={<TipWithKey label={peek ? 'Keep open' : 'Collapse sidebar'} shortcut="rail" />}>
             <button
               type="button"
@@ -689,12 +738,26 @@ export function NavPanel({
       {state.status === 'failed' ? <DaemonWhy compact /> : null}
 
       <div className="navpanel__scroll nav-scroll" ref={scroller}>
-        {dest === 'home' ? <HomeBody {...body} /> : null}
-        {dest === 'agents' ? <AgentsBody {...body} /> : null}
-        {dest === 'teams' ? <TeamsBody {...body} /> : null}
+        {whole ? (
+          <>
+            <PlacesBody {...body} />
+            <AgentsBody {...body} titled />
+            <TeamsBody {...body} titled />
+            <HomeBody {...body} whole />
+          </>
+        ) : null}
+        {!whole && dest === 'home' ? <HomeBody {...body} /> : null}
+        {!whole && dest === 'agents' ? <AgentsBody {...body} /> : null}
+        {!whole && dest === 'teams' ? <TeamsBody {...body} /> : null}
       </div>
 
-      {phone || peek ? null : (
+      {whole ? (
+        <footer className="navpanel__foot">
+          <WorkspaceSwitcher />
+        </footer>
+      ) : null}
+
+      {phone || peek || whole ? null : (
         <div
           className="navpanel__edge"
           role="separator"

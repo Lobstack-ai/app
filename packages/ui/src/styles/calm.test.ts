@@ -179,13 +179,13 @@ describe('the dark theme is calm', () => {
       return (hi + 0.05) / (lo + 0.05);
     };
     expect(ratio('#0b0c0e', '#d9b779')).toBeGreaterThan(4.5); // text on the Approve button
-    expect(ratio('#d9b779', '#0a0a0b')).toBeGreaterThan(4.5); // the Approved stamp on the ground
-    expect(ratio('#82868e', '#0a0a0b')).toBeGreaterThan(4.5); // a removed diff line (ink-3)
+    expect(ratio('#d9b779', '#151517')).toBeGreaterThan(4.5); // the Approved stamp on the ground
+    expect(ratio('#82868e', '#151517')).toBeGreaterThan(4.5); // a removed diff line (ink-3)
     expect(ratio('#a3a6ad', '#1b1b1f')).toBeGreaterThan(4.5); // Deny (ink-2) on a raised card
-    expect(ratio('#e5675e', '#0a0a0b')).toBeGreaterThan(4.5); // an error, Failed, "can't be undone" on the ground
+    expect(ratio('#e5675e', '#151517')).toBeGreaterThan(4.5); // an error, Failed, "can't be undone" on the ground
     expect(ratio('#e5675e', '#1b1b1f')).toBeGreaterThan(4.5); // the same on a raised card
     expect(ratio('#0b0c0e', '#e5675e')).toBeGreaterThan(4.5); // text on a filled delete button
-    expect(ratio('#f0943c', '#0a0a0b')).toBeGreaterThan(4.5); // a warning on the ground
+    expect(ratio('#f0943c', '#151517')).toBeGreaterThan(4.5); // a warning on the ground
     expect(ratio('#f0943c', '#1b1b1f')).toBeGreaterThan(4.5); // the same on a raised card
     expect(ratio('#9a4a00', '#ffffff')).toBeGreaterThan(4.5); // a warning, light
     expect(ratio('#9a4a00', '#f4f4f5')).toBeGreaterThan(4.5); // the same on a raised card, light

@@ -315,7 +315,7 @@ describe('three tabs: About, What it can do, What it knows (app sweep)', () => {
   it('puts one summary line where the Activity tab was, with a way to Spend', () => {
     const html = renderBot();
     expect(html).toContain('class="drawer__summary"');
-    expect(html).toContain('See Spend');
+    expect(html).toContain('See Costs');
     expect(html).not.toContain('Median cost');
   });
 

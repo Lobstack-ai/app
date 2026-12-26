@@ -83,6 +83,7 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
+import type { FilePlace, FilePreview, FolderListing } from './files.js';
 import type { SkillLibraryEntry } from './skill-templates.js';
 import type { PackImportSummary } from './packs.js';
 import type {
@@ -183,11 +184,14 @@ import type {
  * 21: local models (`local.status`, `local.detect`, `local.install`,
  * `local.start`, `local.stop`): the llama-server the local engine runs on.
  *
+ * 22: LobstackOS's Files (`files.places`, `files.list`, `files.preview`,
+ * `files.newFolder`, `files.rename`, `files.move`). See core files.ts.
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1251,6 +1255,16 @@ export interface MethodParams {
   /** The last commands bots ran, with their output, for the Bots tab. */
   'terminal.botHistory': Record<string, never>;
 
+  /* The person's own files, for the Files app. Owner only, like the terminal (server/src/rpcFiles.ts). */
+  'files.places': Record<string, never>;
+  'files.list': { path: string };
+  /** The start of a text file, or a picture. Never the whole of anything big. */
+  'files.preview': { path: string };
+  'files.newFolder': { path: string; name: string };
+  'files.rename': { path: string; name: string };
+  /** Into a folder on the same drive. Refused when the name is taken there. */
+  'files.move': { path: string; to: string };
+
   'routine.list': Record<string, never>;
   /** Write a routine from scratch, without a source thread to distil. */
   'routine.create': {
@@ -1942,6 +1956,12 @@ export interface MethodResults {
   'terminal.close': { ok: true };
   'terminal.list': { available: boolean; terminals: Array<TerminalInfo & { scrollback: string }> };
   'terminal.botHistory': BotShellEntry[];
+  'files.places': { places: FilePlace[] };
+  'files.list': FolderListing;
+  'files.preview': FilePreview;
+  'files.newFolder': { path: string };
+  'files.rename': { path: string };
+  'files.move': { path: string };
 
   'routine.list': Routine[];
   'routine.create': Routine;

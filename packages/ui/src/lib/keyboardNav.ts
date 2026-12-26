@@ -175,7 +175,7 @@ function regionOf(el: Element | null): Region | null {
 export interface OverPage {
   palette: boolean;
   settings: boolean;
-  /** The Apps & Skills window over a view (not the Apps page itself). */
+  /** The Store window over a view (not the Apps page itself). */
   appsOver: boolean;
   shortcutsSheet: boolean;
 }

@@ -51,7 +51,7 @@ import { appsOpenFor, type AppsOpen, type AppsPage, type AppsSheet } from '../li
 export type { SettingsOpen, SettingsSection, SettingsTab } from '../lib/settingsSections.js';
 export type { AppsFilter, AppsOpen, AppsPage, AppsSheet } from '../lib/appsCatalog.js';
 
-/** The old Skills page's two tabs; both open the Apps & Skills window on Skills now. */
+/** The old Skills page's two tabs; both open the Store window on Skills now. */
 export type SkillsTab = 'installed' | 'library';
 
 /** A field of the bot profile a link can open straight to. */
@@ -67,6 +67,12 @@ export type View =
   | { kind: 'library'; tableId?: Id }
   /** Every agent as a card: its face, its job, what it is doing now. The rail's Agents. */
   | { kind: 'agents' }
+  /** One agent's own page: who it is, what it can do, what it knows. */
+  | { kind: 'agent'; botId: Id; focus?: BotFocus }
+  /** Every finished job, by day. */
+  | { kind: 'receipts' }
+  /** What every agent is doing now. */
+  | { kind: 'work' }
   /** Every team as a crew: who is on it, who is working, who waits on you. The rail's Teams. */
   | { kind: 'teams' }
   | { kind: 'thread'; threadId: Id }
@@ -82,7 +88,7 @@ export type View =
   /** The old Events page: lands on Automations (setView). */
   | { kind: 'triggers' }
   /**
-   * Apps & Skills, a page of its own (UX 10): its own breadcrumb, its row in
+   * Store, a page of its own (UX 10): its own breadcrumb, its row in
    * the rail lit. What is open inside it (tab, page, sheet) is `apps`.
    */
   | { kind: 'apps' }
@@ -129,7 +135,7 @@ export type Drawer =
   /** Who is in a channel -- which is who can be @mentioned in it. */
   | { kind: 'channel'; channelId: Id }
   | { kind: 'connector'; connectorId: Id }
-  /** Opens the Apps & Skills window with that app's add sheet: never a drawer now. */
+  /** Opens the Store window with that app's add sheet: never a drawer now. */
   | { kind: 'connector_add'; connectorKind: string }
   | { kind: 'routine'; routineId: Id }
   | { kind: 'routine_new' }
@@ -301,7 +307,7 @@ export interface AppState {
    */
   settings: SettingsOpen | null;
   /**
-   * The Apps & Skills window, when it is open: which chip, what page or sheet
+   * The Store window, when it is open: which chip, what page or sheet
    * inside it. Over the view, like Settings; the two never show together.
    */
   apps: AppsOpen | null;
@@ -856,13 +862,13 @@ export class Store {
     this.set({ settings: { section: 'runtime', anchor: `runtime-${agentId}` }, paletteOpen: false, ...(this.#state.view.kind === 'apps' ? {} : { apps: null }) });
   }
 
-  /** Go to the Apps & Skills page (UX 10), open at a tab, a page or a sheet. */
+  /** Go to the Store (UX 10), open at a tab, a page or a sheet. */
   openApps(open: AppsOpen = { filter: 'all' }): void {
     this.set({ view: { kind: 'apps' }, apps: { ...open }, paletteOpen: false, settings: null });
   }
 
   /**
-   * Add one app without leaving where you are: the Apps & Skills window over
+   * Add one app without leaving where you are: the Store window over
    * the view, opened on its add sheet -- a connect asked for from a
    * conversation, a new agent or its intro. On the Apps page it is the page's
    * own sheet.
@@ -890,7 +896,7 @@ export class Store {
   }
 
   /** The sheet over the grid (null: closed). */
-  /** What is open in Apps & Skills: the window's, or the page's (which is never nothing). */
+  /** What is open in the Store: the window's, or the page's (which is never nothing). */
   #appsOpen(): AppsOpen | null {
     return this.#state.apps ?? (this.#state.view.kind === 'apps' ? { filter: 'all' } : null);
   }
@@ -905,7 +911,7 @@ export class Store {
   }
 
   setDrawer(drawer: Drawer): void {
-    /* Adding an app is the Apps & Skills window's sheet now, wherever it is asked from. */
+    /* Adding an app is the Store window's sheet now, wherever it is asked from. */
     if (drawer?.kind === 'connector_add') {
       this.openAppsOver(appsOpenFor(drawer));
       return;

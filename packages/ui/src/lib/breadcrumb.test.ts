@@ -38,10 +38,10 @@ describe('the breadcrumb', () => {
     const rooms: Array<[View['kind'], string]> = [
       ['routines', 'Automations'],
       ['triggers', 'Automations'],
-      ['runs', 'Spend'],
-      ['performance', 'Spend'],
-      ['jobs', 'Spend'],
-      ['spend', 'Spend'],
+      ['runs', 'Work'],
+      ['performance', 'Work'],
+      ['jobs', 'Work'],
+      ['spend', 'Work'],
       ['tables', 'Library'],
       ['agents', 'Agents'],
       ['teams', 'Teams'],
@@ -53,12 +53,12 @@ describe('the breadcrumb', () => {
     }
   });
 
-  it('names Apps & Skills (a page of its own since UX 10), and Apps in Simple', async () => {
+  it('names Store (a page of its own since UX 10), and Apps in Simple', async () => {
     const { store } = await booted();
     store.set({ simple: false });
     store.setView({ kind: 'library' });
     store.setView({ kind: 'skills' });
-    expect(pageLabel(store.getSnapshot())).toBe('Apps & Skills');
+    expect(pageLabel(store.getSnapshot())).toBe('Store');
     expect(store.getSnapshot().apps).toEqual({ filter: 'skills' });
     store.set({ simple: true });
     expect(pageLabel(store.getSnapshot())).toBe('Apps');

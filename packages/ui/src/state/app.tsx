@@ -2188,7 +2188,7 @@ export class Actions {
    * Distil the thread into a skill a bot reads on every future turn.
    *
    * Mirrors `saveRoutineFromThread` in shape, and differs in destination on
-   * purpose: it opens the new skill in Apps & Skills rather than Routines, and the toast
+   * purpose: it opens the new skill in the Store rather than Routines, and the toast
    * says what a routine's never has to — that the description is empty and
    * the skill will not fire for anyone until it is written, because that
    * line is the one thing distillation cannot infer from a transcript.
@@ -2927,9 +2927,19 @@ export function useSimple(): boolean {
   return useOptionalAppState()?.simple === true || plain;
 }
 
+/**
+ * Where this window is. LobstackOS has several windows open at once, and each
+ * is somewhere of its own, while the store keeps one `view`: the window in
+ * front's. Inside a window, `useAppState()` answers with that window's place.
+ */
+export type Place = Pick<AppState, 'view'> & Partial<Pick<AppState, 'apps' | 'settings'>>;
+export const PlaceScope = createContext<Place | null>(null);
+
 export function useAppState(): AppState {
   const { store } = useRuntime();
-  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const place = useContext(PlaceScope);
+  return useMemo(() => (place ? { ...state, ...place } : state), [state, place]);
 }
 
 export function useActions(): Actions {

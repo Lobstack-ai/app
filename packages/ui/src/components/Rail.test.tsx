@@ -92,7 +92,7 @@ describe('the rail, channels', () => {
     expect(html).toContain('>Teams<');
     expect(html).toContain('No teams yet');
     // The heading's own `+`, named for anything that cannot see a glyph.
-    expect(html).toContain('aria-label="Start a team"');
+    expect(html).toContain('aria-label="Start a Team"');
   });
 
   /*
@@ -108,9 +108,9 @@ describe('the rail, channels', () => {
       channel({ id: 'ch_2', name: 'two' }),
       channel({ id: 'ch_3', name: 'three' }),
     ]);
-    expect(withMany).toContain('aria-label="Start a team"');
+    expect(withMany).toContain('aria-label="Start a Team"');
     // And it sits inside the heading row rather than after the rows.
-    expect(withMany.indexOf('aria-label="Start a team"')).toBeLessThan(withMany.indexOf('>One<'));
+    expect(withMany.indexOf('aria-label="Start a Team"')).toBeLessThan(withMany.indexOf('>One<'));
   });
 
   it('lists a team by its plain name: no hash, a crew face for a glyph', () => {
@@ -401,7 +401,7 @@ describe('the rail', () => {
 
   it('names every place for a screen reader and lights the one the panel shows', () => {
     const html = render([], [bot()], true, {}, 'library');
-    for (const name of ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Spend', 'Apps &amp; Skills', 'Settings']) {
+    for (const name of ['Home', 'Approvals', 'Agents', 'Teams', 'Library', 'Automations', 'Work', 'Store', 'Settings']) {
       expect(html, name).toContain(`aria-label="${name}"`);
     }
     expect(html).toMatch(/class="rail-item is-active"[^>]*aria-label="Library"/);

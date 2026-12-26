@@ -109,7 +109,7 @@ function DocumentsGroup(): JSX.Element {
     <Group id="documents" label="Documents">
       <Row
         name="Bill to"
-        hint={billTo.state === 'idle' ? 'Who your agents’ work is for, on every run and in Spend' : <Saved state={billTo.state} />}
+        hint={billTo.state === 'idle' ? 'Who your agents’ work is for, on every run and in Work' : <Saved state={billTo.state} />}
         control={
           <>
             <input

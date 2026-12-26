@@ -32,9 +32,9 @@ describe('the palette', () => {
       'Agents',
       'Teams',
       'Automations',
-      'Apps & Skills',
+      'Store',
       'Tables',
-      'Spend',
+      'Work',
       'Settings',
     ]);
   });
@@ -68,7 +68,7 @@ describe('the palette', () => {
     expect(views.find((e) => e.label === 'Approvals')!.kbd).toBe('approvals');
   });
 
-  it('opens the Apps & Skills page on the Skills chip for "Browse skills"', async () => {
+  it('opens the Store on the Skills chip for "Browse skills"', async () => {
     const { store, actions, history } = await setup();
     const groups = paletteGroups(store.getSnapshot(), actions, history, wide, 'browse');
     groups.find((g) => g.heading === 'Actions')!.entries[0]!.run();

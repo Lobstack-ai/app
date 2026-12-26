@@ -103,7 +103,11 @@
   min-height: 100dvh;
   padding: var(--s-6) var(--s-4);
   overflow: auto;
-  background: var(--bg);
+  background: var(--bg) url('/desktop/drift-dark.webp') center / cover no-repeat;
+}
+
+[data-theme='light'] .app--booting {
+  background-image: url('/desktop/drift-light.webp');
 }
 
 .boot {

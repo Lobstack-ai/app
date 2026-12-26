@@ -158,6 +158,7 @@ function auditAdapters() {
 
 /** Self-hosted fonts we ship, and their licence. A new font file fails until it is added here. */
 const FONTS = {
+  'familjen-grotesk-': 'OFL-1.1 (Familjen Grotesk, Familjen STHLM)',
   'geist-': 'OFL-1.1 (Geist, Vercel)',
   'jetbrains-mono-': 'OFL-1.1 (JetBrains Mono, JetBrains)',
 };

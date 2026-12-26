@@ -42,15 +42,15 @@ describe('the rail', () => {
     const html = render(<Rail />, true, []);
     expect(html).toContain('Agents');
     expect(html).toContain('>Teams<');
-    expect(html).toContain('aria-label="Start a team"');
+    expect(html).toContain('aria-label="Start a Team"');
     expect(html).not.toContain('Channels');
     // "Apps", not "Connect Apps" with suggested marks: agents ask for an app when a task needs one (UX 10).
-    expect(html).toContain('aria-label="Apps &amp; Skills"');
+    expect(html).toContain('aria-label="Store"');
     expect(html).not.toContain('Connect Apps');
     expect(html).not.toContain('rail-apps');
     expect(html).not.toContain('>Tools<');
     // Automations, Spend and Settings stay.
-    for (const label of ['Automations', 'Spend', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
+    for (const label of ['Automations', 'Work', 'Settings', 'Home', 'Approvals', 'Library']) expect(html, label).toContain(label);
   });
 
   /* A channel is a team with a home (agent channels, step 6): the ones you have are one click away, and the "+" starts another. */
@@ -59,14 +59,14 @@ describe('the rail', () => {
     const html = render(<Rail />, true);
     expect(html).toContain('>Teams<');
     expect(html).toContain('>Eng<');
-    expect(html).toContain('aria-label="Start a team"');
+    expect(html).toContain('aria-label="Start a Team"');
     expect(html).not.toContain('No teams yet');
   });
 
-  it('in advanced mode: Teams, and Apps & Skills where Tools was', () => {
+  it('in advanced mode: Teams, and Store where Tools was', () => {
     const html = render(<Rail />, false);
     expect(html).toContain('>Teams<');
-    expect(html).toContain('aria-label="Apps &amp; Skills"');
+    expect(html).toContain('aria-label="Store"');
     expect(html).not.toContain('>Tools<');
     expect(html).not.toContain('Connect Apps');
   });

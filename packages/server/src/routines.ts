@@ -11,7 +11,7 @@ import {
   type RoutineMiss,
 } from '@harness/core';
 import type { Store } from '@harness/store';
-import parser from 'cron-parser';
+import { CronExpressionParser } from 'cron-parser';
 import { log } from './logger.js';
 import type { EventBus } from './bus.js';
 import type { Orchestrator } from './orchestrator.js';
@@ -116,7 +116,7 @@ export function assertValidCron(expression: string): void {
     );
   }
   try {
-    parser.parseExpression(expression);
+    CronExpressionParser.parse(expression);
   } catch {
     throw new ProtocolError(
       ErrorCodes.BAD_REQUEST,
@@ -220,7 +220,7 @@ export function missedTimes(
   const from = new Date(fromIso);
   if (Number.isNaN(from.getTime()) || from > now) return null;
   try {
-    const it = parser.parseExpression(expression, {
+    const it = CronExpressionParser.parse(expression, {
       currentDate: new Date(from.getTime() - 1),
       endDate: now,
       ...cronOpts(tz),
@@ -251,7 +251,7 @@ export function missedTimes(
  */
 export function nextRunAt(expression: string, from = new Date(), tz?: string | null): string | null {
   try {
-    return parser.parseExpression(expression, { currentDate: from, ...cronOpts(tz) }).next().toISOString();
+    return CronExpressionParser.parse(expression, { currentDate: from, ...cronOpts(tz) }).next().toISOString();
   } catch {
     return null;
   }

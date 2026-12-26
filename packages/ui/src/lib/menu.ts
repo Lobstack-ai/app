@@ -199,7 +199,7 @@ export function buildMenus(ctx: MenuContext): MenuSpec[] {
       item('go.agents', 'Agents'),
       item('go.teams', 'Teams'),
       sep,
-      item('go.apps', 'Apps & Skills', { note: 'Connect apps and add skills' }),
+      item('go.apps', 'Store', { note: 'Connect apps and add skills' }),
       ...sections,
       item('app.settings', 'Settings', { accel: 'Mod+,' }),
       sep,

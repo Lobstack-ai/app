@@ -163,6 +163,7 @@ import type { CredentialVault } from './credentials.js';
 import type { HumanCheckDesk } from './humanCheck.js';
 import type { TerminalHub } from './terminal.js';
 import { terminalHandlers } from './rpcTerminal.js';
+import { filesHandlers } from './rpcFiles.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -686,6 +687,8 @@ export const handlers: HandlerMap = {
   ...workflowHandlers,
   /* The integrated terminal, owner only. See rpcTerminal.ts. */
   ...terminalHandlers,
+  /* The person's own files, owner only. See rpcFiles.ts. */
+  ...filesHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,

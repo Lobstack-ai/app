@@ -424,7 +424,7 @@ export function Spend(): JSX.Element {
   return (
     <div className="page">
       <header className="page__head">
-        <h1 className="page__title">Spend</h1>
+        <h1 className="page__title">Work</h1>
         <p className="page__sub">
           {month ? `What your agents did in ${month}, and what it cost.` : 'What your agents did, and what it cost.'}
         </p>

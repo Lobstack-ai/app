@@ -85,6 +85,7 @@ These files are copied into the repository and served by the app itself:
 
 | Files | Font | Licence |
 |---|---|---|
+| `packages/ui/public/fonts/familjen-grotesk-latin.woff2` | Familjen Grotesk, by Familjen STHLM AB | SIL Open Font License 1.1 |
 | `packages/ui/public/fonts/geist-latin.woff2` | Geist, by Vercel | SIL Open Font License 1.1 |
 | `packages/ui/public/fonts/jetbrains-mono-400.woff2`, `jetbrains-mono-500.woff2` | JetBrains Mono, by JetBrains | SIL Open Font License 1.1 |
 

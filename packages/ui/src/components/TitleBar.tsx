@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useActions, useAppState, readTheme, type ThemeChoice } from '../state/app.js';
 import { accelLabel, buildMenus, type MenuContext, type MenuItemSpec, type MenuSpec, type NativeRole } from '../lib/menu.js';
 import { runMenuCommand } from '../lib/menuCommands.js';
@@ -26,7 +26,10 @@ import './titlebar.css';
  * open one; ↑/↓ move inside it; → opens a sub-menu and ← closes it; Esc closes
  * and gives focus back to where it was.
  */
-export function TitleBar(): JSX.Element | null {
+export function TitleBar({ end }: {
+  /** What LobstackOS keeps at the right: desktops, approvals, the clock. */
+  end?: ReactNode;
+} = {}): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const rail = useRail();
@@ -84,8 +87,16 @@ export function TitleBar(): JSX.Element | null {
     if (kind === 'native' && isDesktopShell()) void setNativeMenu(menus);
   }, [kind, menus]);
 
-  if (kind === null || kind === 'native') return null;
-  return <MenuRow menus={menus} mac={mac} chrome={kind} onRun={run} />;
+  if (kind === null || kind === 'native') {
+    /* A Mac has its menus at the top of the screen; the right-hand end still needs a row. */
+    return end ? (
+      <div className="tbar">
+        <div className="tbar__drag" data-tauri-drag-region="" />
+        {end}
+      </div>
+    ) : null;
+  }
+  return <MenuRow menus={menus} mac={mac} chrome={kind} onRun={run} end={end} />;
 }
 
 /** `?chrome=custom|framed` in a browser tab, for looking at another platform's bar. */
@@ -115,11 +126,13 @@ function MenuRow({
   mac,
   chrome,
   onRun,
+  end,
 }: {
   menus: MenuSpec[];
   mac: boolean;
   chrome: ChromeKind;
   onRun: (id: string) => void;
+  end?: ReactNode;
 }): JSX.Element {
   const [open, setOpen] = useState<number | null>(null);
   const [armed, setArmed] = useState(false);
@@ -253,6 +266,7 @@ function MenuRow({
       </div>
 
       <div className="tbar__drag" data-tauri-drag-region="" />
+      {end}
 
       {chrome === 'custom' ? <WindowButtons /> : null}
     </div>

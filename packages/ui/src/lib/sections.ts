@@ -25,7 +25,7 @@ export interface Section {
 
 export const SECTIONS: readonly Section[] = [
   { id: 'automations', label: 'Automations', holds: 'Schedules and events' },
-  { id: 'spend', label: 'Spend', holds: 'What your agents did and what it cost' },
+  { id: 'spend', label: 'Work', holds: 'What your agents did and what it cost' },
 ];
 
 /** Where a room opens. Takes the old id too: an older native menu still sends `activity`. */

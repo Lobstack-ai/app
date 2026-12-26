@@ -1,0 +1,737 @@
+/*
+ * LobstackOS: the wallpaper, the windows, the dock, Start and the desktops.
+ *
+ * Solid surfaces and hairlines. A window is one sheet: its bar is the page's
+ * own top bar with three buttons in front, not a second strip over it. What is
+ * inside a window is the page as it always was.
+ */
+
+.desk {
+  --dock-room: 84px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg) url('/desktop/drift-dark.webp') center / cover no-repeat;
+}
+
+[data-theme='light'] .desk {
+  background-image: url('/desktop/drift-light.webp');
+}
+
+/* Search, notices and dialogs, over every window and the dock. */
+.desk__layer {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+:where(.desk__layer) > * {
+  pointer-events: auto;
+}
+
+/* Top right, clear of every window's name and buttons. */
+.desk__layer .toasts {
+  top: var(--s-3);
+  right: var(--s-3);
+  left: auto;
+  width: 360px;
+}
+
+/* Where a dragged window will land. */
+.desk__ghost {
+  position: absolute;
+  z-index: 9;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-hover);
+  pointer-events: none;
+}
+
+/* ── What sits on the wallpaper ── */
+
+.deskicons {
+  position: absolute;
+  top: var(--s-3);
+  bottom: var(--dock-room);
+  left: var(--s-3);
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.deskicons button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  width: 88px;
+  height: 104px;
+  padding: var(--s-2) var(--s-1);
+  border-radius: var(--r-md);
+  pointer-events: auto;
+}
+
+.deskicons button:hover {
+  background: var(--desk-hover);
+}
+
+.deskicons button.is-on {
+  background: var(--desk-picked);
+}
+
+.deskicons button > span:last-child {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  font-size: var(--t-sm);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.deskicons img {
+  display: block;
+  border-radius: var(--r-md);
+}
+
+.deskicons__folder {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: var(--accent-key);
+}
+
+.deskicons__file {
+  display: grid;
+  place-items: end center;
+  width: 38px;
+  height: 48px;
+  margin: 0 5px;
+  padding-bottom: 7px;
+  border-radius: var(--r-xs) var(--r-lg) var(--r-xs) var(--r-xs);
+  background: var(--paper);
+  color: var(--page-ink);
+  font-size: var(--t-micro);
+  font-weight: var(--w-semi);
+}
+
+/* ── A window ── */
+
+.win {
+  position: absolute;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-rail);
+  outline: none;
+}
+
+.win[hidden] {
+  display: none;
+}
+
+.win.is-front {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-pop);
+}
+
+.win.is-max {
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+/* While it moves, what is inside does not chase the pointer. */
+.win.is-moving > :not(.win__grab) {
+  pointer-events: none;
+}
+
+.win.is-moving,
+.win.is-moving * {
+  user-select: none;
+}
+
+/* A bar: hold it to move the window. */
+.win__bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 44px;
+  min-width: 0;
+  user-select: none;
+}
+
+.win__grab {
+  position: absolute;
+  top: 0;
+  left: var(--s-2);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.win__keys {
+  display: flex;
+}
+
+.win__keys button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  border-radius: var(--r-md);
+  color: var(--text-faint);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.win.is-front .win__keys button {
+  color: var(--text-muted);
+}
+
+.win__keys button:hover,
+.win.is-front .win__keys button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.win__keys svg {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.win__slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
+/* ── Edges ── */
+
+.win__edge {
+  position: absolute;
+  z-index: 4;
+}
+
+.win__edge--n,
+.win__edge--s {
+  left: 10px;
+  right: 10px;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.win__edge--e,
+.win__edge--w {
+  top: 10px;
+  bottom: 10px;
+  width: 5px;
+  cursor: ew-resize;
+}
+
+.win__edge--n { top: 0; }
+.win__edge--s { bottom: 0; }
+.win__edge--e { right: 0; }
+.win__edge--w { left: 0; }
+
+.win__edge--ne,
+.win__edge--nw,
+.win__edge--se,
+.win__edge--sw {
+  width: 12px;
+  height: 12px;
+}
+
+.win__edge--ne { top: 0; right: 0; cursor: nesw-resize; }
+.win__edge--nw { top: 0; left: 0; cursor: nwse-resize; }
+.win__edge--se { right: 0; bottom: 0; cursor: nwse-resize; }
+.win__edge--sw { left: 0; bottom: 0; cursor: nesw-resize; }
+
+/* ── Every window at once ── */
+
+.desk.is-overview::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--overlay);
+  pointer-events: none;
+}
+
+.desk.is-overview .win {
+  transform-origin: 0 0;
+  border-radius: var(--r-xl);
+}
+
+.win__cover {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: end center;
+  padding: var(--s-6);
+  cursor: pointer;
+}
+
+.win__cover:hover,
+.win__cover:focus-visible {
+  box-shadow: inset 0 0 0 4px var(--edge-focus);
+  border-radius: inherit;
+}
+
+.win__name {
+  padding: var(--s-2) var(--s-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--surface-raised);
+  font-size: var(--t-xl);
+}
+
+.spaces {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  padding: var(--s-6) var(--s-6) 0;
+  pointer-events: none;
+}
+
+.spaces__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spaces__row > * {
+  pointer-events: auto;
+}
+
+.spaces__one {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  min-width: 168px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.spaces__one.is-on {
+  border-color: var(--edge-focus);
+}
+
+.spaces__go {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  height: 100%;
+  align-content: center;
+  padding: 0 var(--s-4);
+  text-align: left;
+  font-size: var(--t-ui);
+}
+
+.spaces__go small {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.spaces__one input {
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--s-4);
+  border-radius: inherit;
+  background: none;
+  font-size: var(--t-ui);
+}
+
+.spaces__acts {
+  display: flex;
+  padding-right: var(--s-2);
+}
+
+.spaces__acts button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+}
+
+.spaces__acts button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.spaces__new {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 56px;
+  padding: 0 var(--s-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+}
+
+.spaces__new:hover {
+  color: var(--text);
+}
+
+.spaces__empty {
+  margin-top: 20vh;
+  color: var(--on-fill-soft);
+  text-align: center;
+}
+
+/* ── The dock ── */
+
+.dock {
+  position: absolute;
+  bottom: var(--s-3);
+  left: 50%;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - var(--s-6));
+  height: 64px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  transform: translateX(-50%);
+}
+
+.dock__btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--r-lg);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.dock__btn img {
+  display: block;
+  border-radius: var(--r-control);
+}
+
+.dock__btn:active {
+  transform: scale(0.96);
+}
+
+.dock__start:hover,
+.dock__start.is-on,
+.dock__agent:hover {
+  background: var(--surface-hover);
+}
+
+/* Open, and in front. */
+.dock__btn.is-open::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--text-faint);
+}
+
+.dock__btn.is-front::after {
+  width: 14px;
+  background: var(--text);
+}
+
+.dock__search {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  width: 224px;
+  height: 36px;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--text-faint);
+  font-size: var(--t-ui);
+  text-align: left;
+}
+
+.dock__search span {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.dock__search kbd {
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-hover);
+  font-family: var(--font-mono);
+  font-size: var(--t-tiny);
+}
+
+.dock__search:hover {
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+}
+
+.dock__line {
+  flex: none;
+  width: 1px;
+  height: 28px;
+  margin: 0 var(--s-1);
+  background: var(--border);
+}
+
+@media (max-width: 1240px) {
+  .dock {
+    gap: 2px;
+  }
+
+  .dock__search {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .dock__search > :not(svg) {
+    display: none;
+  }
+}
+
+/* ── Start ── */
+
+.start {
+  position: absolute;
+  bottom: var(--dock-room);
+  left: 50%;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100% - var(--s-8)));
+  max-height: min(620px, calc(100% - var(--dock-room) - var(--s-4)));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  transform: translateX(-50%);
+}
+
+.start__find {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: none;
+  height: 52px;
+  padding: 0 var(--s-5);
+  border-bottom: 1px solid var(--border-quiet);
+  color: var(--text-faint);
+}
+
+.start__find input {
+  border: none;
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--t-body);
+}
+
+/* The only field in Start, and it has the caret: a ring round it says nothing more. */
+.start__find input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.start__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-4) var(--s-4) var(--s-2);
+}
+
+.start__head {
+  margin: 0 0 var(--s-2);
+  padding: 0 var(--s-2);
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+  font-weight: var(--w-normal);
+}
+
+.start__apps,
+.start__agents {
+  display: grid;
+  margin: 0 0 var(--s-4);
+  padding: 0;
+  list-style: none;
+}
+
+.start__apps {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.start__apps button {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-3) 0 var(--s-2);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+}
+
+.start__apps img {
+  display: block;
+  border-radius: var(--r-md);
+}
+
+.start__agents {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.start__agents button {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-md);
+  text-align: left;
+}
+
+.start__apps button:hover,
+.start__agents button:hover {
+  background: var(--surface-hover);
+}
+
+.start__who {
+  display: grid;
+  min-width: 0;
+  font-size: var(--t-ui);
+}
+
+.start__who > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start__who small {
+  color: var(--text-faint);
+  font-size: var(--t-sm);
+}
+
+.start__none {
+  padding: var(--s-8) 0;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.start__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: none;
+  padding: var(--s-3) var(--s-4) var(--s-3) var(--s-6);
+  border-top: 1px solid var(--border-quiet);
+}
+
+.start__me {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--t-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── The right end of the top bar ── */
+
+.deskbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 0 var(--s-3);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+
+.deskbar__btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-md);
+  color: var(--text-muted);
+}
+
+.deskbar__btn:hover,
+.deskbar__btn.is-on {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.deskbar__btn--waiting {
+  color: var(--text);
+}
+
+.deskbar__btn--warn {
+  color: var(--warn);
+}
+
+.deskbar__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--wait);
+}
+
+.deskbar__name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deskbar__clock {
+  padding-left: var(--s-2);
+  color: var(--text-muted);
+}
+
+.deskbar__btn--waiting,
+.deskbar__btn--waiting:hover {
+  color: var(--warn);
+}
+
+.deskbar__btn--waiting .deskbar__dot {
+  background: var(--warn);
+}

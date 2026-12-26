@@ -68,7 +68,7 @@ describe('old links land on the merged rooms', () => {
     expect(landingFor({ kind: 'home' })).toEqual({ kind: 'home' });
   });
 
-  it('Telegram setup from Settings lands on Apps & Skills › Telegram', () => {
+  it('Telegram setup from Settings lands on the Store › Telegram', () => {
     expect(appsOpenFor({ kind: 'connector_add', connectorKind: 'telegram' })).toEqual({ filter: 'all', page: { kind: 'telegram' } });
     expect(appsOpenFor({ kind: 'connector_add', connectorKind: 'slack' })).toEqual({ filter: 'all', sheet: { kind: 'add', connectorKind: 'slack' } });
   });

@@ -49,7 +49,7 @@ import './home.css';
 
 const HIDE_KEY = 'lob.home.gettingStarted.hidden';
 
-function readHidden(): boolean {
+export function readHidden(): boolean {
   try {
     return globalThis.localStorage?.getItem(HIDE_KEY) === '1';
   } catch {
@@ -57,7 +57,7 @@ function readHidden(): boolean {
   }
 }
 
-function writeHidden(hidden: boolean): void {
+export function writeHidden(hidden: boolean): void {
   try {
     if (hidden) globalThis.localStorage?.setItem(HIDE_KEY, '1');
     else globalThis.localStorage?.removeItem(HIDE_KEY);
@@ -153,7 +153,7 @@ function Step({
  * step three, because "it answered me" is not the same as "it did something",
  * and the second is what makes a person come back.
  */
-function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; onHide: () => void }): JSX.Element | null {
+export function GettingStarted({ first, onHide }: { first: HomeOverview['firstRun']; onHide: () => void }): JSX.Element | null {
   const state = useAppState();
   const actions = useActions();
   const bots = liveBots(state);
@@ -301,7 +301,7 @@ export function blockedTitle(name: string, item: ReadinessItem): string {
   return `${name} can’t do its job`;
 }
 
-function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Element {
+export function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Element {
   const fix = useReadinessFix(bot.id);
   const actions = useActions();
   return (
@@ -331,7 +331,7 @@ function BlockedBot({ bot, item }: { bot: Bot; item: ReadinessItem }): JSX.Eleme
  * nobody was watching. Open it in that agent's own browser, pass the check
  * once, close the window: the agent's later runs reuse the pass.
  */
-function CheckNoteRow({ note, bot }: { note: HumanCheckNote; bot: Bot | undefined }): JSX.Element {
+export function CheckNoteRow({ note, bot }: { note: HumanCheckNote; bot: Bot | undefined }): JSX.Element {
   const actions = useActions();
   const name = bot?.name ?? 'An agent';
   const dismiss = (): void => {
@@ -370,7 +370,7 @@ function CheckNoteRow({ note, bot }: { note: HumanCheckNote; bot: Bot | undefine
 export const HOME_NEEDS_SHOWN = 3;
 
 /** Everything Needs you lists, worked out once for the section and for Home's layout memory. */
-function useNeedsYou(): {
+export function useNeedsYou(): {
   approvals: AppState['pendingApprovals'];
   shown: AppState['pendingApprovals'];
   blocked: { bot: Bot; item: ReadinessItem }[];
