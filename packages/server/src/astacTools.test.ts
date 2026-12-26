@@ -372,6 +372,22 @@ test "t" { expect 1 == 1 }`;
     expect(astac.settingsOf(dir, 'Morning').apps!.slack!.post_message).toMatchObject({ server: 'slack', tool: 'slack_post_message' });
   });
 
+  it('believes “it only reads” from an app in the catalogue, and never from a server somebody typed in', async () => {
+    const m = new ConnectorManager(kit.store, memoryVault(), {
+      connect: async (spec) => ({
+        status: () => [{ name: spec.name, connected: true }],
+        tools: () => [{ wireName: 'x', server: spec.name, tool: 'list_things', description: '', parameters: {}, readOnly: true }],
+        callReadOnly: async () => ({ ok: true, text: '' }),
+        listResources: async () => ({ ok: true, text: '' }),
+        close: async () => undefined,
+      }),
+    });
+    const add = (kind: string, config: Record<string, unknown>) => kit.store.connectors.create({ kind, label: kind, transport: 'http', config } as never).id;
+    expect((await m.appTools(add('http-mcp', { url: 'https://mine.example/mcp' })))[0]!.readOnly).toBe(false);
+    expect((await m.appTools(add('stdio-mcp', { command: 'x' })))[0]!.readOnly).toBe(false);
+    expect((await m.appTools(add('metamask', { addresses: '0x1111111111111111111111111111111111111111' })))[0]!.readOnly).toBe(true);
+  });
+
   it('is refused when the app has no such action', async () => {
     connect('slack', 'Acme');
     appTools = () => slack.slice(0, 1);
