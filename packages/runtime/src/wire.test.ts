@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalToolSpec } from '@harness/core';
-import { irreversibleWord, localToolOutput } from './wire.js';
+import { deniedText, irreversibleWord, localToolOutput } from './wire.js';
 
 const tool = (over: Partial<LocalToolSpec>): LocalToolSpec => ({
   name: 'delete_table',
@@ -10,6 +10,15 @@ const tool = (over: Partial<LocalToolSpec>): LocalToolSpec => ({
   handler: async () => ({}),
   ...over,
 }) as LocalToolSpec;
+
+describe('deniedText: what the model reads after a no', () => {
+  it('says why when there is a reason, and names the person only when a person said a plain no', () => {
+    expect(deniedText({ decision: 'deny', feedback: 'This tool is turned off.' })).toBe('Denied: This tool is turned off.');
+    expect(deniedText({ decision: 'deny' })).toBe('Denied by the user.');
+    expect(deniedText({ decision: 'deny', feedback: '  ' })).toBe('Denied by the user.');
+    expect(deniedText({ decision: 'no_user' })).toBe('Denied: nobody was there to approve this.');
+  });
+});
 
 describe("irreversibleWord: the tool's own word on the ask", () => {
   it('a harness tool always answers; unset means it can be undone', () => {

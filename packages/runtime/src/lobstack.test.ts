@@ -504,6 +504,39 @@ describe('the Lobstack Gateway adapter', () => {
     expect(bodies[1]).toContain('Denied by the user.');
   });
 
+  it.each([
+    /* A setting blocked it: nobody was asked, so "Denied by the user" was untrue. */
+    [{ decision: 'deny', feedback: 'Commands are never run during a scheduled run, with nobody watching.' }, 'Commands are never run during a scheduled run'],
+    /* A person said no and said why. */
+    [{ decision: 'deny', feedback: 'Use the staging table instead.' }, 'Use the staging table instead.'],
+  ] as const)('tells the model why a call was refused: %o', async (decision, reason) => {
+    const tool: LocalToolSpec = {
+      name: 'delete_all',
+      description: 'destroys',
+      parameters: { type: 'object', properties: {} },
+      readOnly: false,
+      handler: async () => 'gone',
+    };
+    const bodies: string[] = [];
+    const rt = createLobstackRuntime({
+      apiKey: 'lsk_live_test',
+      fetchImpl: gateway(async (_url, init) => {
+        bodies.push(String((init as RequestInit).body));
+        return bodies.length === 1
+          ? okResponse(sseBody([toolFrame(0, 'call_d', 'delete_all', '{}'), USAGE]))
+          : okResponse(sseBody([textFrame('understood'), USAGE]));
+      }),
+    });
+    const s = await rt.startSession(SPEC([tool]));
+    s.on((e) => {
+      if (e.type === 'permission') setTimeout(() => s.decide(e.ask.requestId, decision), 0);
+    });
+    await s.send('delete everything');
+
+    expect(bodies[1]).toContain(reason);
+    expect(bodies[1]).not.toContain('Denied by the user');
+  });
+
   it('keeps the Authorization header across the apex redirect', async () => {
     // lobstack.ai 307s to www.lobstack.ai. Node's fetch drops the credential on
     // a cross-host redirect, which is correct in general and fatal here -- the
