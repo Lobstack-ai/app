@@ -140,6 +140,9 @@ const still = (): boolean => document.documentElement.classList.contains(p('nomo
 export const saverClock = (now: Date): readonly [time: string, day: string] => [now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/i, ''), now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })];
 
 /** What a saver shows, whole or in its thumbnail. `live` moves. */
+/* The design has a rule for the ones that move or dim. */
+const LOOK = { work: '', wait: 'is-wait', rest: '', off: 'is-off' } as const;
+
 export function SaverView({ id, w, h, live = false }: { id: SaverId; w: number; h: number; live?: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -224,7 +227,7 @@ export function SaverView({ id, w, h, live = false }: { id: SaverId; w: number; 
       {list.map((r, i) => {
         const [x, y] = pathOf(i, list.length, w, h)[3];
         return (
-          <div key={r.bot.id} className={p('svw-a', r.look === 'work' && 'is-work', r.look === 'wait' && 'is-wait', r.look === 'rest' && 'is-rest', r.look === 'off' && 'is-off')} style={{ left: x + 18, top: y }}>
+          <div key={r.bot.id} className={p('svw-a', LOOK[r.look])} style={{ left: x + 18, top: y }}>
             <BotSigil id={r.bot.id} name={r.bot.name} size={48} />
             <span className={p('two')}>
               <b>{r.bot.name}</b>

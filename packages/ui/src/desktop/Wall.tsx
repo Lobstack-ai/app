@@ -6,6 +6,7 @@ import { useOwnWall, useWall, type Wall } from './wall.js';
 export function Wallpaper(): JSX.Element {
   const wall = useWall();
   const own = useOwnWall();
+  if (wall === 'graphite') return <div className={`os-wall--plain ${p('wt-graphite')}`} aria-hidden="true" />;
   return <div className="os-wall" aria-hidden="true" style={wall === 'own' && own ? { backgroundImage: `url("${own}")` } : undefined} />;
 }
 

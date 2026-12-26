@@ -37,6 +37,7 @@ import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js'
 import { useWall } from './wall.js';
 import { Wallpaper } from './Wall.js';
 import { appPrefs, deskPrefs } from './prefs.js';
+import { Cursors } from './shell/Cursors.js';
 import { Ease } from './shell/Ease.js';
 import { Saver } from './shell/Saver.js';
 import { Widgets } from './shell/Widgets.js';
@@ -364,6 +365,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
         <BringThings />
         <SetupAgain />
         <Ease />
+        <Cursors />
         <Saver actions={actions} />
         <ClipPop />
         <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
