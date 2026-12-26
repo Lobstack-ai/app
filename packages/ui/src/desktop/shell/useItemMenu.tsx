@@ -85,9 +85,11 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
   return { show, sheets };
 }
 
+export const askAbout = (files: readonly string[]): string => `Have a look at ${files.length === 1 ? 'this file' : 'these files'}:\n${files.join('\n')}\n`;
+
 /** Files for an agent: it reads them with what the person gives it, and nothing is copied. */
 export async function giveTo(actions: ReturnType<typeof useActions>, botId: string, paths?: readonly string[]): Promise<void> {
   const files = paths ?? (await pickFiles(true));
   if (files === null) return actions.openBot(botId);
-  if (files.length > 0) await actions.openBotWith(botId, `Have a look at ${files.length === 1 ? 'this file' : 'these files'}:\n${files.join('\n')}\n`);
+  if (files.length > 0) await actions.openBotWith(botId, askAbout(files));
 }

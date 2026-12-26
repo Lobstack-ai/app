@@ -4,7 +4,7 @@ import { toBase64 } from '../../lib/preview/escape.js';
 import { filesChanged } from '../filesAt.js';
 import { openFile } from '../openFile.js';
 
-const nameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+export const nameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 /** The system's own file picker. Nothing is uploaded anywhere: the files are copied into a folder here. */
 export function pickOwn(then: (files: File[]) => void): void {

@@ -1,5 +1,4 @@
 import type { AppId } from './windows.js';
-import { DOCK_APPS } from './apps.js';
 import { kept } from './kept.js';
 
 /** How this LobstackOS looks and behaves, as chosen in Settings. Each is kept on this computer (kept.ts). */
@@ -16,7 +15,6 @@ export const deskPrefs = kept('harness.desktop.look', {
   computer: true,
   home: true,
   trash: true,
-  dock: [...DOCK_APPS] as AppId[],
   dockSize: 'm' as Size,
   dockHide: false,
   dockAgents: true,

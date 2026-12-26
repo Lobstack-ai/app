@@ -58,4 +58,5 @@ const hear = (h: () => void): (() => void) => {
   heard.add(h);
   return () => heard.delete(h);
 };
+export const factsNow = (app: AppId): Facts | undefined => facts[app];
 export const useFacts = (): typeof facts => useSyncExternalStore(hear, () => facts, () => facts);
