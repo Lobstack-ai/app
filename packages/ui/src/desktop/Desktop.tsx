@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { View } from '../state/store.js';
 import { PlaceScope, useActions, useAppState, type Place } from '../state/app.js';
 import { useCanvas } from '../lib/canvasState.js';
 import { terminalState, useTerminalState } from '../lib/terminalState.js';
@@ -13,6 +14,9 @@ import { CodeApp } from './os/CodeApp.js';
 import { FilesApp } from './os/FilesApp.js';
 import { LobstackApp } from './os/LobstackApp.js';
 import { MailApp } from './os/MailApp.js';
+import { MarketsApp } from './os/MarketsApp.js';
+import { NewAgent } from './os/agents/NewAgent.js';
+import { openNewAgent, useNewAgent } from './os/agents/newAgentAt.js';
 import { SettingsApp } from './os/SettingsApp.js';
 import { StoreApp } from './os/StoreApp.js';
 import { TerminalApp } from './os/TerminalApp.js';
@@ -94,12 +98,25 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     if (area) setDesk((d) => openApp(d, app, area));
   }, [area]);
 
+  /* New Agent is a dialog over wherever you are, not a place to go. */
+  const making = useNewAgent();
+  const been = useRef<View>({ kind: 'home' });
+  useLayoutEffect(() => {
+    const { view } = state;
+    if (view.kind !== 'first_bot') been.current = view;
+    else {
+      openNewAgent({ ...(view.job ? { job: view.job } : {}), ...(view.browse ? { template: '' } : {}) });
+      actions.store.set({ view: been.current });
+    }
+  }, [state.view, actions]);
+
   /* Going somewhere opens the window that owns it. */
   const storeApps = state.view.kind === 'apps' ? state.apps : null;
   const ready = area !== null;
   useEffect(() => {
     if (!ready) return;
     const s = actions.store.getSnapshot();
+    if (s.view.kind === 'first_bot') return;
     setPlaces((p) => movePlace(p, s));
     open(ownerOf(s.view));
     // `open` changes with the screen's size, which is not somewhere to go.
@@ -334,6 +351,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           }}
         />
         <PowerAsk />
+        {making ? <NewAgent key={making.seq} from={making} /> : null}
         <SearchPanel onApp={pickApp} />
         {about ? <About onClose={() => setAbout(false)} /> : null}
         <div className="os-layer os-old">{children}</div>
@@ -516,7 +534,7 @@ function WindowFrame({
     <section
       ref={box}
       id={WIN_ID[win.app]}
-      className={p('win', front && 'focus', win.snap === 'max' && 'max')}
+      className={p('win', front && 'focus', win.snap === 'max' && 'max', win.app === 'markets' && 'mk-w')}
       style={style}
       hidden={!shown}
       data-at={at}
@@ -599,6 +617,8 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <CodeApp front={front} />;
     case 'wallet':
       return <WalletApp front={front} />;
+    case 'markets':
+      return <MarketsApp front={front} />;
     case 'settings':
       return <SettingsApp front={front} />;
     case 'terminal':

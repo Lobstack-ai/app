@@ -201,7 +201,7 @@ function NoAgents({ front }: { front: boolean }): JSX.Element {
       <Head title="All Agents">
         <span style={{ marginLeft: 'auto' }} className={p('row g8')} />
       </Head>
-      <Body front={front} className="sx-pg first">
+      <Body front={front} className="sx-pg first">{/* p('sx-pg first'), for the style sheet */}
         <div className={p('sx-in')}>
           <h2>No agents on this computer</h2>
           <p>An agent takes a kind of work off your plate, and asks before it sends, pays or deletes.</p>

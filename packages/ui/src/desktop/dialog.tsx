@@ -4,7 +4,7 @@ import { G, p } from './p.js';
 import { Btn, stage } from './parts.js';
 
 /** The design's dialog over the whole desktop: a title and what it means, what scrolls, and its buttons. */
-export function Dialog({ id = 'nab', title, sub, label = title, className, onClose, foot, children }: { id?: 'nab' | 'trp'; title: string; sub?: string; label?: string; className?: string; onClose: () => void; foot?: ReactNode; children: ReactNode }): JSX.Element {
+export function Dialog({ id = 'nab', title, sub, label = title, className, onClose, foot, children }: { id?: 'nab' | 'trp'; title: string; sub?: string; label?: string; /** Through p(). */ className?: string; onClose: () => void; foot?: ReactNode; children: ReactNode }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -34,7 +34,7 @@ export function Dialog({ id = 'nab', title, sub, label = title, className, onClo
       }}
     >
       <div className={p('nab-bg')} onClick={onClose} />
-      <div ref={box} className={p('nab dg', className)} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
+      <div ref={box} className={`${p('nab dg')} ${className ?? ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
         <header className={p('dg-h')}>
           <span className={p('two grow')}>
             <b>{title}</b>

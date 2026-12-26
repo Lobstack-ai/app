@@ -143,7 +143,7 @@ export function EditAgent({ bot, onClose }: Of): JSX.Element {
     <Dialog
       title={`Edit ${bot.name}`}
       sub={shared ? sharedLine(shared) : 'What it is called, and what it is for'}
-      className="na-dg"
+      className={p('na-dg')}
       onClose={onClose}
       foot={
         <>
