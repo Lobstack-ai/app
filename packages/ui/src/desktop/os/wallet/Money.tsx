@@ -26,6 +26,7 @@ export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => 
   const address = view.address!;
   const code = useMemo(() => qrEncode(address), [address]);
   const net = view.network;
+  const [buy, setBuy] = useState(false);
   return (
     <Sheet
       title="Add Money"
@@ -39,6 +40,17 @@ export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => 
         </>
       }
     >
+      <div className={p('seg')} role="group" aria-label="How">
+        {([true, false] as const).map((b) => (
+          <button key={String(b)} type="button" className={p(buy === b && 'on')} aria-pressed={buy === b} onClick={() => setBuy(b)}>
+            {b ? 'Card or Bank' : 'From Another Wallet'}
+          </button>
+        ))}
+      </div>
+      {buy ? (
+        <p className={p('muted')}>{net.testnet ? `Buying with a card or a bank isn’t here yet. This wallet is on ${net.name}, where money isn’t real, so there is nothing to buy. Get test money for free under From Another Wallet` : 'Buying with a card or a bank isn’t here yet. Send digital dollars from a wallet or an exchange you already use'}</p>
+      ) : (
+        <>
       <p className={p('muted')}>
         {net.testnet
           ? `This wallet is on ${net.name}, so it holds test money only. Get some from these pages, and paste this address there`
@@ -73,6 +85,8 @@ export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => 
         </>
       ) : null}
       <small className={p('muted')}>The key to this wallet is only on this computer. If the computer is lost and you have no backup of LobstackOS, so is what’s in it</small>
+        </>
+      )}
     </Sheet>
   );
 }
