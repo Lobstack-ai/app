@@ -247,7 +247,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
           <div className={p('ag-2')}>
             <div className={p('ag-main')}>
               {asks.length > 0 ? (
-                <section className={p('trk-s')}>
+                <section>
                   <h3 className={p('gl-h')}>
                     Suggested by Lobstack
                     {(suggested.list?.proposed.length ?? 0) > 2 ? <Link onClick={() => setSheet('learned')}>All</Link> : null}

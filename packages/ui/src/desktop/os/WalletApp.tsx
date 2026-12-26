@@ -5,6 +5,7 @@ import { BotSigil } from '../../components/Sigil.js';
 import { formatCents, formatRelative } from '../../lib/format.js';
 import { openUrl } from '../../lib/openUrl.js';
 import { saveBytesAs } from '../../lib/attachmentUrl.js';
+import { useLock } from '../machine.js';
 import { AppIcon, G, p } from '../p.js';
 import { Body, Btn, Cap, Head, Link, Nav, Nothing, Side, Two } from '../parts.js';
 import { AgentWallet } from './wallet/AgentWallet.js';
@@ -32,6 +33,7 @@ export const usdOf = (v: BotWalletView): number | null => {
 export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
+  const lock = useLock();
   const { page: at } = useWalletAt();
   const setAt = walletAt.set;
   const [payees, setPayees] = useState<ApprovedPayee[]>([]);
@@ -246,7 +248,8 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
                   void actions.ask('money.unapprove', { id: x.id }).then((done) => {
                     if (!done) return;
                     setPayees(done.payees);
-                    actions.store.toast('info', `${x.name || x.id} asks first again`);
+                    // Back with one press, unless saying yes takes a PIN here.
+                    actions.store.toast('info', `Agents will ask before paying ${x.name || x.id} again`, lock?.hasPin ? undefined : { label: 'Undo', run: () => void actions.ask('money.approve', { payee: x.id, name: x.name, mostUsd: x.mostUsd }).then((r) => r && setPayees(r.payees)) });
                   })
                 }
               >

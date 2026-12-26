@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { Connector } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { BrandTile, hasBrand } from '../Brand.js';
@@ -92,6 +93,7 @@ export function MarketsApp({ front }: { front: boolean }): JSX.Element {
       ))}
     </div>
   );
+  const works = (c: Connector): boolean => c.status !== 'error';
   const tag = accounts.length > 0 ? `${accounts.map((a) => a.broker.name).join(' and ')}, Read Only` : 'No Prices Yet';
   const rest = BROKERS.filter((b) => !accounts.some((a) => a.broker === b));
 
@@ -99,7 +101,7 @@ export function MarketsApp({ front }: { front: boolean }): JSX.Element {
     <div className={p('wfull ext')}>
       <div className={p('mh ext-h')}>
         <WindowKeys />
-        <span className={p('row g8 mk-tt')}>
+        <span className={p('row g8')}>
           <AppIcon src={deskApp('markets').icon} size={20} />
           <b>Markets</b>
         </span>
@@ -172,7 +174,7 @@ export function MarketsApp({ front }: { front: boolean }): JSX.Element {
                       <Mark b={broker} size={32} />
                       <span className={p('two grow')}>
                         <span>{broker.name}</span>
-                        <small className={p(connector.status !== 'error' ? 'muted' : 'mk-warn')}>{connector.status !== 'error' ? `${broker.what} · Agents you give it to can read balances and prices, and can’t trade` : (connector.statusMessage ?? 'It isn’t answering')}</small>
+                        <small className={p(works(connector) ? 'muted' : 'mk-warn')}>{works(connector) ? `${broker.what} · Agents you give it to can read balances and prices, and can’t trade` : (connector.statusMessage ?? 'It isn’t answering')}</small>
                       </span>
                       <Btn onClick={() => actions.setDrawer({ kind: 'connector', connectorId: connector.id })}>Manage</Btn>
                     </div>
