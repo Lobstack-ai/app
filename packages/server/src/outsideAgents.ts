@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { delimiter, join } from 'node:path';
 import type { AgentRuntime } from '@harness/core';
-import { ConsentStore, OutsideAgentCatalog, agentSearchPath, createAcpRuntime, npmBeside, pathValue, withPath } from '@harness/runtime';
+import { type AcpRuntimeOptions, ConsentStore, OutsideAgentCatalog, agentSearchPath, createAcpRuntime, npmBeside, pathValue, withPath } from '@harness/runtime';
 
 import { bundledNodeDir, npxCommand } from './connectors/manager.js';
 import { log } from './logger.js';
@@ -22,8 +22,18 @@ export function outsideAgentRuntime(
   clientName: string,
   clientVersion: string,
   dataDir: string,
-  guard: { protectedRoots?: readonly string[]; consentKey?: Buffer } = {},
+  guard: { protectedRoots?: readonly string[]; consentKey?: Buffer; onPlanUse?: AcpRuntimeOptions['onPlanUse'] } = {},
 ): AgentRuntime {
+  return outsideAgents(clientName, clientVersion, dataDir, guard).runtime;
+}
+
+/** The same, with the catalogue it runs from: Models and Plans asks the same programs about their plans (models/). */
+export function outsideAgents(
+  clientName: string,
+  clientVersion: string,
+  dataDir: string,
+  guard: { protectedRoots?: readonly string[]; consentKey?: Buffer; onPlanUse?: AcpRuntimeOptions['onPlanUse'] } = {},
+): { runtime: AgentRuntime; catalog: OutsideAgentCatalog; env: NodeJS.ProcessEnv } {
   const node = bundledNodeDir();
   /*
    * Found on, and started with: the app's own Node first, then the person's
@@ -41,7 +51,7 @@ export function outsideAgentRuntime(
     // The app's own npm when it ships one; otherwise whatever is on PATH.
     ...(npx !== 'npx' ? { npm: npmBeside(npx) } : {}),
   });
-  return createAcpRuntime({
+  const runtime = createAcpRuntime({
     env,
     clientName,
     clientVersion,
@@ -58,7 +68,9 @@ export function outsideAgentRuntime(
     protectedRoots: guard.protectedRoots ?? [dataDir],
     // Settings' Install, Sign in and Check again, step by step, in daemon.log.
     log: (level, message, fields) => log()[level]('runtimes.setup', message, fields),
+    ...(guard.onPlanUse ? { onPlanUse: guard.onPlanUse } : {}),
   });
+  return { runtime, catalog, env };
 }
 
 /** Where outside agents' remembered yeses are kept: the engine's file, and the one Settings lists. */

@@ -143,6 +143,8 @@ export interface TriggerEngineDeps {
   store: Store;
   bus: EventBus;
   orchestrator: Pick<Orchestrator, 'startRun'>;
+  /** Every agent paused by the person (pause.ts). */
+  paused?: () => boolean;
   vault: SecretVault;
   limiter?: TriggerLimiter;
   /** For GitHub triggers that receive through an inbox. */
@@ -281,7 +283,10 @@ export class TriggerEngine {
     const bot = store.bots.get(trigger.botId);
     if (!bot || bot.archived) return this.refuse(trigger, event, opts, 'paused', 'The agent for this event was deleted.');
     const presence = store.presence().find((p) => p.botId === bot.id);
+    if (bot.paused) return this.refuse(trigger, event, opts, 'paused', `${bot.name} is paused.`);
     if (presence?.budgetPaused) return this.refuse(trigger, event, opts, 'paused', `${bot.name} is over its monthly budget.`);
+
+    if (!test && this.deps.paused?.()) return this.refuse(trigger, event, opts, 'paused', 'All agents are paused.');
 
     if (!test && store.triggers.seenDelivery(trigger.id, opts.deliveryId)) return { outcome: 'duplicate' };
 

@@ -146,6 +146,11 @@ export class MailDesk {
   }
 
   async list(p: { accountId: string; box: string; unread?: boolean | undefined; query?: string | undefined; before?: string | undefined }): Promise<MailPage> {
+    if (p.box === 'wait' && !p.query?.trim()) {
+      const asks = new Set(Object.keys(this.data.marks).filter((k) => k.startsWith(`${p.accountId}/`) && this.mark(p.accountId, k.slice(p.accountId.length + 1))?.state === 'asks'));
+      if (!asks.size) return { rows: [], next: null };
+      return this.marked(p.accountId, { rows: joined((await this.everything(p.accountId)).map((f) => f.row).filter((r) => asks.has(`${p.accountId}/${r.thread}`))), next: null });
+    }
     if (!p.box.startsWith('rule:') || p.query?.trim()) return this.marked(p.accountId, await this.opts.mail.list(p.query?.trim() && p.box.startsWith('rule:') ? { ...p, box: 'inbox' } : p));
     const rule = this.data.rules.find((r) => r.id === p.box.slice(5));
     if (!rule) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That rule isn’t there any more.');

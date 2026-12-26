@@ -59,3 +59,34 @@ export interface MyMoneyView {
   /** The newest first; plans that were never sent are left out. */
   moves: MoneyMove[];
 }
+
+/** What one euro is in other money, on `date`, and who says so. */
+export interface MoneyRates {
+  date: string;
+  source: string;
+  rates: Record<string, number>;
+}
+
+/** Somebody the person said yes to paying. Agents may pay them again inside their limits; anyone else asks every time. */
+export interface ApprovedPayee {
+  /** A site ("api.example.com") or an address. */
+  id: string;
+  name: string;
+  /** The most the person has approved in one payment. More asks again. */
+  mostUsd: number;
+  approvedAt: string;
+  lastPaidAt: string | null;
+}
+
+/** Something agents can pay for by the call, from the x402 Bazaar. Prices are the seller's own. */
+export interface PaidService {
+  url: string;
+  host: string;
+  description: string;
+  /** "0.01 USDC on Monad". */
+  prices: string[];
+  /** The least of its prices, in dollars, when it names one. */
+  usd: number | null;
+  /** Payable from a wallet here. */
+  payable: boolean;
+}

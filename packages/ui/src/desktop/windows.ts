@@ -6,7 +6,7 @@
  * Positions are kept in pixels of the work area: the screen under the top bar.
  */
 
-export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code'] as const;
+export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code', 'markets'] as const;
 export type AppId = (typeof APP_IDS)[number];
 
 /** Each place a window can snap to, as shares of the room between the bar and the dock: left, top, width, height. */
@@ -89,6 +89,7 @@ const FIRST: Record<AppId, Rect> = {
   settings: { x: 230, y: 60, w: 1080, h: 726 },
   work: { x: 230, y: 84, w: 1100, h: 670 },
   code: { x: 204, y: 44, w: 1222, h: 766 },
+  markets: { x: 140, y: 60, w: 1160, h: 720 },
 };
 /** The bar above every window, and what the bar, the dock and their gaps take of the height. */
 const TOP = 32;
@@ -174,6 +175,16 @@ export function openApp(desk: Desk, app: AppId, area: Area): Desk {
 
 export const closeApp = (desk: Desk, app: AppId): Desk => ({ ...desk, wins: desk.wins.filter((w) => w.app !== app) });
 export const minimizeApp = (desk: Desk, app: AppId): Desk => patch(desk, app, { min: true });
+
+/**
+ * Show Desktop: every window here is tucked away, and pressing it again brings
+ * back the ones it tucked. `tucked` is what it did last time.
+ */
+export function showDesktop(desk: Desk, tucked: readonly AppId[]): [desk: Desk, tucked: AppId[]] {
+  const up = desk.wins.filter((w) => w.space === desk.active && !w.min).map((w) => w.app);
+  const min = (apps: readonly AppId[], on: boolean): Desk => ({ ...desk, wins: desk.wins.map((w) => (w.space === desk.active && apps.includes(w.app) ? { ...w, min: on } : w)) });
+  return up.length > 0 ? [min(up, true), up] : [min(tucked, false), []];
+}
 
 /** The dock's button: open it, bring it forward, or tuck it away if it is already in front. */
 export function pressDock(desk: Desk, app: AppId, area: Area): Desk {

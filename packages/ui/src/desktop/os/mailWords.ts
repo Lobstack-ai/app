@@ -5,7 +5,7 @@ import type { Approval, MailAddress, MailMessage, MailRow } from '@harness/core'
 export const nameOf = (a: MailAddress | undefined): string => a?.name || a?.address || 'Someone';
 export const typed = (a: MailAddress): string => (a.name ? `${/[,;<>"@()]/.test(a.name) ? `"${a.name.replace(/["\\]/g, '')}"` : a.name} <${a.address}>` : a.address);
 
-const clock = (d: Date): string => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+export const clock = (d: Date): string => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const daysAgo = (d: Date, now: Date): number =>
   Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86_400_000);
 
@@ -96,4 +96,19 @@ export function linked(text: string): Array<{ text: string; url: string | null }
 /** The page an email's own HTML is drawn on. It loads nothing: pictures are already in it. */
 export function mailPage(html: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><style>html{color-scheme:light}body{margin:0;padding:16px;font:14px/1.5 system-ui,sans-serif;color:#1d1d1f;background:#fff;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}a[href]{color:#1a56c4}</style></head><body>${html}</body></html>`;
+}
+
+/**
+ * Short answers to press: they go in the box to be read, never straight out.
+ * From what the last email says, and none for one nobody reads answers to.
+ */
+export function chipsFor(m: MailMessage | null): string[] {
+  if (!m || m.mine || m.draft || /^(no-?reply|do-?not-?reply|news|newsletter|notifications?|mailer)/i.test(m.from.address)) return [];
+  const own = apart(m.text).own.replace(/https?:\/\/\S+/g, '');
+  const asked = own.match(/[^.!?\n]*\?/g)?.at(-1)?.trim();
+  if (asked) {
+    const yes = /\b(is|are|was|were|do|does|did|can|could|will|would|should|have|has|shall|may)\b/i.test(asked.split(/\s+/).slice(0, 4).join(' ')) && !/^(what|when|where|who|why|which|how)\b/i.test(asked);
+    return yes ? ['Yes, that works', 'I’ll confirm by Friday'] : ['I’ll find out and tell you'];
+  }
+  return m.attachments.length ? ['Thanks, I’ll look at it'] : ['Thanks'];
 }

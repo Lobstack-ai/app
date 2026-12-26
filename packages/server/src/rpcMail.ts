@@ -44,6 +44,7 @@ export const mailHandlers: { [M in Methods]: Handler<M> } = {
   'mail.send': async (p, deps) => ({ ok: true, waits: !(await mail(deps).send(p.accountId, p.message)) }),
   'mail.draft': async (p, deps) => ({ id: await mail(deps).draft(p.accountId, p.message) }),
   'mail.saveAttachment': async (p, deps) => mail(deps).saveAttachment(p.accountId, p.id, p.part, { dir: p.dir, open: p.open }),
+  'mail.picture': async (p, deps) => mail(deps).picture(p.accountId, p.id, p.part),
   'mail.people': async (_p, deps) => ({ people: await mail(deps).people() }),
   'mail.write': async (p, deps) => ({ text: await desk(deps).write(p) }),
   'mail.rules': async (p, deps) => desk(deps).rules(p.accountId),

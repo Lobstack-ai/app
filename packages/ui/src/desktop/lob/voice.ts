@@ -79,7 +79,7 @@ const mic = createDictation({ record: startRecording, toText: transcribe }, (s: 
 const aloud = (): SpeechSynthesis | undefined => globalThis.speechSynthesis as SpeechSynthesis | undefined;
 
 /** Hear the pause after someone speaks. Resolves nothing when the mic can't be measured: then Hold Space still works. */
-async function untilPause(done: () => void, started: () => void): Promise<{ close: () => void } | null> {
+export async function untilPause(done: () => void, started: () => void): Promise<{ close: () => void } | null> {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const ctx = new AudioContext();

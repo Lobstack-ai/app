@@ -36,6 +36,7 @@ export function jobsNow(working: readonly RunSummary[]): Map<string, string> {
 /** What an agent is doing, in the design's few words, and the dot that goes with it. */
 export function doing(state: AppState, bot: Bot, job?: string | undefined): { words: string; dot: NonNullable<SigilProps['state']> } {
   const now = presenceFor(state, bot.id);
+  if (bot.paused || state.agentsPaused) return { words: 'Paused', dot: 'idle' };
   if (now.budgetPaused) return { words: 'Paused, over its budget', dot: 'waiting' };
   if (waitingCount(state, bot.id) > 0 || now.state === 'needs_you') return { words: 'Needs your approval', dot: 'waiting' };
   if (now.state === 'stuck') return { words: 'Stopped by a problem', dot: 'stuck' };

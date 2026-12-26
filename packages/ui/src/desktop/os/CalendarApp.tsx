@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { Bot, CalendarEvent, CalendarEventInput, CalendarList, Routine } from '@harness/core';
+import type { Approval, Bot, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, Routine } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { sameService } from '../../lib/connector.js';
@@ -10,10 +10,16 @@ import { BotSigil } from '../../components/Sigil.js';
 import { endsAt, startsAt, useCalendarAt } from '../agenda.js';
 import { Face } from '../faces.js';
 import { G, p } from '../p.js';
+import { ApprovalCard } from '../lob/Approval.js';
 import { Btn, Pick, Pop, Side, Sure, WindowKeys } from '../parts.js';
-import { useMinute } from '../shell/Bar.js';
-import { CalendarSheet, EventSheet, dayOptions, endOptions, startOptions, type AddKind, type Draft } from './CalendarSheets.js';
-import { REPEATS, addDays, blocksOf, clockOf, dayStart, dayText, dayWords, firstDay, hourOf, inputOf, lanesOf, monthGrid, monthOf, readSaid, remindWords, sameDay, spanOf, wallText, weekOf, zoneHere, type Block } from './calendarTime.js';
+import { safe, usePrints } from '../printOf.js';
+import { useMinute, useOnline } from '../shell/Bar.js';
+import { useAsked } from '../windowAsk.js';
+import { CalendarSheet, EventSheet, VIDEO, dayOptions, endOptions, startOptions, type AddKind, type Draft } from './CalendarSheets.js';
+import { GuestOnNotes, NotesOnEvent } from './MeetingNotes.js';
+import { Strip, Under } from './states.js';
+import { REPEATS, addDays, asLine, blocksOf, clockOf, dayShort, dayStart, dayText, dayWords, during, firstDay, freeTimes, hourOf, inputOf, lanesOf, longFor, monthGrid, monthOf, proposalIn, readSaid, remindWords, sameDay, spanOf, wallText, weekOf, whoIn, zoneHere, type Block, type Proposal, type Span } from './calendarTime.js';
+import './calendar.css';
 
 /**
  * Calendar: the person's own events, and what their agents are set to do.
@@ -29,7 +35,6 @@ const SHOW = 'lobstack.calendar.automations';
 const PIN = 'M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21zM12 12.8a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z';
 const AGAIN = 'M4 12a8 8 0 0 1 13.5-5.8L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.500 5.8L4 15.5M4 20v-4.5h4.5';
 const BELL = 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4';
-const VIDEO = 'M3.500 7h11v10h-11zM14.500 10.500l6-3v9l-6-3';
 
 type Look = 'Day' | 'Week' | 'Month';
 const LOOKS: readonly Look[] = ['Day', 'Week', 'Month'];
@@ -80,6 +85,8 @@ interface Item {
   event: CalendarEvent | null;
   /** Agents' automations: one, or a few that run around the same time. */
   plans: Planned[];
+  /** An event an agent wants to make. It is not on any calendar until the person says yes. */
+  asks: { approval: Approval; what: Proposal } | null;
 }
 
 interface Quick {
@@ -97,7 +104,14 @@ type Drag =
   | { kind: 'month'; item: Item; x: number; y: number; on: boolean; day: Date | null; dx: number; dy: number }
   | { kind: 'new'; x: number; y: number; on: boolean; day: Date; h0: number; h: number; l: number };
 
-const words = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/\.$/, '');
+const argsOf = (a: Approval): unknown => {
+  try {
+    return (JSON.parse(a.detailJson ?? '{}') as { args?: unknown }).args ?? JSON.parse(a.detail || '{}');
+  } catch {
+    return null;
+  }
+};
 const isLink = (place: string): string | null => (/^https?:\/\/\S+$/i.test(place) ? place : /^[a-z0-9-]+(\.[a-z0-9-]+)+\/\S+$/i.test(place) ? `https://${place}` : null);
 
 /** The calendar measures its own window: seven days when they fit, three when they don't, one on a sliver. */
@@ -121,6 +135,12 @@ function placeOf(i: number, n: number, top: number, bottom: number, col: number,
   };
 }
 
+/** What a guest said: about notes when they were asked, else whether they are coming. */
+function GuestSays({ id, guest }: { id: string; guest: CalendarEvent['guests'][number] }): JSX.Element {
+  const notes = GuestOnNotes({ id, address: guest.address });
+  return notes ?? <small className={p(guest.answer === 'no' ? 'amb' : 'muted')}>{{ yes: 'Going', no: 'Can’t go', maybe: 'Maybe', waiting: 'Hasn’t answered', out: 'Not invited yet' }[guest.answer]}</small>;
+}
+
 export function CalendarApp({ front }: { front: boolean }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
@@ -141,7 +161,13 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     }
   });
   const [pop, setPop] = useState<string | null>(null);
-  const [sure, setSure] = useState(false);
+  /* `del`: how to take it off. `tell`: its time changed, and its guests don't know. */
+  const [sure, setSure] = useState<'del' | 'tell' | null>(null);
+  const [alt, setAlt] = useState(false);
+  const [shared, setShared] = useState<CalendarBusy>({});
+  const [read, setRead] = useState(false);
+  const [trying, setTrying] = useState(false);
+  const online = useOnline();
   const [quick, setQuick] = useState<Quick | null>(null);
   const [edit, setEdit] = useState<Draft | null>(null);
   const [adding, setAdding] = useState<AddKind | null>(null);
@@ -189,7 +215,11 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     );
     // A day either side: an event that began the night before is on this page too.
     ask.request('calendar.events', { from: addDays(from, -1).toISOString(), to: addDays(to, 1).toISOString() }).then(
-      (r) => mine === turn.current && setEvents(r.events),
+      (r) => {
+        if (mine !== turn.current) return;
+        setEvents(r.events);
+        setRead(true);
+      },
       () => undefined,
     );
   }, [ask, from.getTime(), to.getTime()]);
@@ -199,8 +229,13 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
   const calendars = list?.calendars ?? [];
   const colorOf = (id: string): string => calendars.find((c) => c.id === id)?.color ?? AGENTS;
   const bot = (r: Routine): Bot | undefined => botById(state, r.botId);
+  const proposed = state.pendingApprovals.filter((a) => CALENDAR_APPS.some((k) => a.target.startsWith(`${k}.`) || a.target.startsWith(`${k}:`) || a.target.startsWith(`${k}/`)));
   const items = useMemo((): Item[] => {
-    const mine = events.map((e): Item => ({ id: e.id, title: e.title || 'No title', from: startsAt(e), to: endsAt(e), allDay: e.allDay, color: colorOf(e.calendarId), sub: '', event: e, plans: [] }));
+    const mine = events.map((e): Item => ({ id: e.id, title: e.title || 'No title', from: startsAt(e), to: endsAt(e), allDay: e.allDay, color: colorOf(e.calendarId), sub: e.prep?.done ? `${e.prep.name} prepared the agenda` : '', event: e, plans: [], asks: null }));
+    const wanted = proposed.flatMap((approval): Item[] => {
+      const what = proposalIn(argsOf(approval));
+      return what ? [{ id: approval.id, title: what.title, from: what.from, to: what.to, allDay: false, color: calendars.find((c) => !c.readOnly)?.color ?? AGENTS, sub: '', event: null, plans: [], asks: { approval, what } }] : [];
+    });
     const theirs = !plans
       ? []
       : together(plannedIn(state.routines, from, to, 1_000), look === 'Month' ? 1_440 : 30).map((q): Item => ({
@@ -213,28 +248,35 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
           sub: q.length === 1 ? (bot(q[0]!.routine)?.name ?? 'An agent') : '',
           event: null,
           plans: q,
+          asks: null,
         }));
     // The person's own come first wherever there isn't room for everything.
-    return [...mine.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.from.getTime() - b.from.getTime()), ...theirs];
-  }, [events, list, plans, look, state.routines, state.bots, from.getTime(), to.getTime()]);
+    return [...mine.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.from.getTime() - b.from.getTime()), ...wanted, ...theirs];
+  }, [events, list, plans, look, state.routines, state.bots, proposed.map((a) => a.id).join(), from.getTime(), to.getTime()]);
   const timed = useMemo(() => items.filter((i) => !i.allDay).flatMap((i) => blocksOf(i.id, i.from, i.to, days).map((b) => ({ item: i, b }))), [items, days.map(dayText).join()]);
   /* An automation never takes half of the person's own event: where they meet, it is a small tile at the edge. */
   const { lane, edge, beside } = useMemo(() => {
-    const own = timed.filter((x) => x.item.event);
+    const own = timed.filter((x) => x.item.event || x.item.asks);
     const meets = (a: Block, c: Block): boolean => a.day === c.day && a.h < c.h + Math.max(c.l, 0.4) && c.h < a.h + Math.max(a.l, 0.4);
-    const small = timed.filter((x) => !x.item.event && own.some((o) => meets(x.b, o.b)));
+    const small = timed.filter((x) => x.item.plans.length > 0 && own.some((o) => meets(x.b, o.b)));
     const rest = timed.filter((x) => !small.includes(x));
     return { lane: lanesOf(rest.map((x) => x.b)), edge: new Set(small.map((x) => x.b.key)), beside: new Set(own.filter((o) => small.some((x) => meets(x.b, o.b))).map((o) => o.b.key)) };
   }, [timed]);
   const whole = items.filter((i) => i.allDay && i.to > from && i.from < to);
   const opened = items.find((i) => i.id === pop) ?? null;
-  const proposed = state.pendingApprovals.filter((a) => CALENDAR_APPS.some((k) => a.target.startsWith(`${k}.`) || a.target.startsWith(`${k}:`) || a.target.startsWith(`${k}/`)));
 
   const clash = (day: Date, h: number, l: number, not: string | null): string | null => {
     const s = new Date(wallText(day, h));
     const e = new Date(wallText(day, h + l));
     return items.find((i) => i.event && i.id !== not && !i.allDay && i.from < e && s < i.to)?.title ?? null;
   };
+
+  const guestsAsked = (opened?.asks?.what.guests ?? []).join();
+  useEffect(() => {
+    if (!opened?.asks || !guestsAsked) return;
+    const d = dayStart(opened.asks.what.from);
+    ask.request('calendar.busy', { people: guestsAsked.split(',').map((g) => ({ name: g, address: g })), from: d.toISOString(), to: addDays(d, 15).toISOString() }).then((r) => setShared((had) => ({ ...had, ...r.busy })), () => undefined);
+  }, [ask, guestsAsked, opened?.id]);
 
   /* ---------------- where the page is ---------------- */
 
@@ -261,15 +303,29 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     setAt(dayStart(d));
     setMini(null);
   };
+  /** A new event that was typed but not added can be brought back. */
+  const drop = (q: Quick | null): void => {
+    if (q?.raw.trim())
+      actions.store.toast('info', `“${q.raw.trim()}” wasn’t added`, {
+        label: 'Keep Editing',
+        run: () => {
+          setPop(null);
+          setQuick(q);
+        },
+      });
+    setQuick(null);
+  };
   const shut = (): void => {
     setPop(null);
-    setQuick(null);
-    setSure(false);
+    drop(quick);
+    setSure(null);
+    setAlt(false);
   };
   const step = (by: 1 | -1): void => {
     shut();
     go(look === 'Month' ? new Date(at.getFullYear(), at.getMonth() + by, Math.min(at.getDate(), 28)) : addDays(at, by * fit.n));
   };
+  const calendarOf = (id: string): string => calendars.find((c) => c.id === id)?.name ?? 'a calendar';
   const today = (): void => {
     shut();
     go(new Date());
@@ -320,34 +376,38 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     label: 'Undo',
     run: () => void ask.request('calendar.undo', { token }).catch((err: unknown) => actions.store.toast('warn', words(err))),
   });
-  const save = async (input: CalendarEventInput, said: string): Promise<boolean> => {
+  /** Its id now, true when it has none to give, or false when it was not saved. */
+  const save = async (input: CalendarEventInput, said: string, fresh = false): Promise<string | boolean> => {
     try {
-      const { undo: token } = await ask.request('calendar.save', { event: input });
-      actions.store.toast('info', said, undo(token));
+      const { undo: token, told, id } = await ask.request('calendar.save', { event: input });
+      const guests = input.guests ?? [];
+      if (told) actions.store.toast('info', fresh ? `Invite sent to ${whoIn(guests)}` : `New time sent to ${whoIn(guests)}`);
+      else actions.store.toast('info', said, undo(token));
       load();
-      return true;
+      return id ?? true;
     } catch (err) {
       actions.store.toast('warn', words(err));
       load();
       return false;
     }
   };
-  const remove = async (e: CalendarEvent, scope: 'this' | 'all'): Promise<void> => {
+  const remove = async (e: CalendarEvent, scope: 'this' | 'all', tell = false): Promise<void> => {
     shut();
     setEdit(null);
     try {
-      const { undo: token } = await ask.request('calendar.delete', { id: e.id, scope });
-      actions.store.toast('info', scope === 'this' && e.repeats ? `Deleted “${e.title}” on ${dayWords(startsAt(e), now)}` : `Deleted “${e.title}”`, undo(token));
+      const { undo: token, told } = await ask.request('calendar.delete', { id: e.id, scope, ...(tell ? { tell } : {}) });
+      if (told) actions.store.toast('info', `Canceled. ${whoIn(e.guests)} ${e.guests.length > 1 ? 'were' : 'was'} told`);
+      else actions.store.toast('info', scope === 'this' && e.repeats ? `Deleted “${e.title}” on ${dayShort(startsAt(e), now)}` : `Deleted “${e.title}”`, undo(token));
     } catch (err) {
       actions.store.toast('warn', words(err));
     }
     load();
   };
   const askDelete = (e: CalendarEvent): void => {
-    if (e.repeats || e.guests.length > 0) {
+    if (e.repeats || (e.yours && e.guests.some((g) => g.answer !== 'out'))) {
       setEdit(null);
       setPop(e.id);
-      setSure(true);
+      setSure('del');
     } else void remove(e, 'all');
   };
   const move = (item: Item, day: Date, h: number, l: number): void => {
@@ -358,7 +418,13 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     setEvents((had) => had.map((x) => (x.id === e.id ? { ...x, start: new Date(wallText(day, h)).toISOString(), end: new Date(wallText(day, h + l)).toISOString() } : x)));
     setPop(null);
     const len = sameDay(day, item.from) && h === hourOf(item.from);
-    void save(input, len ? `“${e.title}” is now ${spanOf(h, l)}` : `Moved ${e.repeats ? 'just this one' : `“${e.title}”`} to ${day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${clockOf(h)}`);
+    void save(input, len ? `“${e.title}” is now ${longFor(l)}` : `Moved ${e.repeats ? 'just this one' : `“${e.title}”`} to ${day.toLocaleDateString(undefined, { weekday: 'short' })} ${clockOf(h)}`).then((id) => {
+      // Its guests don't know. Ask before telling them.
+      if (!id || !e.yours || !e.guests.some((g) => g.answer !== 'out')) return;
+      setPop(id === true ? e.id : id);
+      setSure('tell');
+      if (look !== 'Month') show(h);
+    });
   };
   const moveDay = (item: Item, day: Date): void => {
     const e = item.event;
@@ -399,6 +465,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     const q = quick;
     setQuick(null);
     await save({ calendarId: writable.id, title, allDay: false, start: wallText(q.day, q.h), end: wallText(q.day, q.h + q.l), zone: zoneHere(), repeat: '', place: '', notes: '', remind: 10 }, `Added “${title}”`);
+    if (look !== 'Month') show(q.h);
   };
   const openEditor = (e: CalendarEvent | null, q?: Quick): void => {
     const s = e ? startsAt(e) : (q?.day ?? dayStart(now));
@@ -415,8 +482,12 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
       place: e?.place ?? '',
       notes: e?.notes ?? '',
       remind: e ? e.remind : 10,
+      guests: e?.guests ?? [],
+      prep: e?.prep ? { botId: e.prep.botId, name: e.prep.name } : null,
     });
-    shut();
+    setPop(null);
+    setQuick(null);
+    setSure(null);
   };
   const calendarCall = (run: Promise<CalendarList>): void => {
     run.then(
@@ -494,13 +565,14 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
 
   const pick = (item: Item): void => {
     if (wasDrag()) return;
-    setQuick(null);
-    setSure(false);
+    drop(quick);
+    setSure(null);
+    setAlt(false);
     setPop(pop === item.id ? null : item.id);
   };
 
   const onKeys = (e: React.KeyboardEvent): void => {
-    if (e.key === 'Escape' && (pop || quick || over)) {
+    if (e.key === 'Escape' && (pop || quick || over || drag)) {
       e.stopPropagation();
       shut();
       setOver(false);
@@ -649,15 +721,33 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
       {problem ? <p className={p('cx-no')}>{problem}</p> : null}
       <div className={p('cx-cap')}>Proposed by Agents</div>
       {proposed.length === 0 ? <p className={p('cx-no')}>Nothing waiting</p> : null}
-      {proposed.map((q) => (
-        <button key={q.id} type="button" className={p('cx-li two-l')} onClick={() => actions.setView({ kind: 'approvals', focus: q.id })}>
+      {proposed.map((q) => {
+        const what = proposalIn(argsOf(q));
+        return (
+        <button
+          key={q.id}
+          type="button"
+          className={p('cx-li two-l')}
+          onClick={() => {
+            if (!what) return actions.setView({ kind: 'approvals', focus: q.id });
+            if (look === 'Month') setLook('Week');
+            setQuick(null);
+            setSure(null);
+            setAlt(false);
+            setOver(false);
+            go(what.from);
+            setPop(q.id);
+            show(hourOf(what.from));
+          }}
+        >
           <BotSigil id={q.botId} name={botById(state, q.botId)?.name} size={28} />
           <span className={p('two')}>
-            <span className={p('clip')}>{q.intention}</span>
-            <small>Waiting for you</small>
+            <span>{what?.title ?? q.intention}</span>
+            <small>{what ? `${say(what.from, { weekday: 'short' })} ${clockOf(hourOf(what.from))} · waiting for you` : 'Waiting for you'}</small>
           </span>
         </button>
-      ))}
+        );
+      })}
     </>
   );
 
@@ -672,6 +762,60 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
       <G i="x" s={14} />
     </button>
   );
+  /** An agent's proposal: its question, who is free then as far as anyone's calendar says, and other times. */
+  const asksFor = (i: Item, { approval, what }: NonNullable<Item['asks']>, style: CSSProperties, free: boolean): JSX.Element => {
+    const l = (what.to.getTime() - what.from.getTime()) / 3_600_000;
+    const known = what.guests.filter((g) => shared[g]);
+    const spans: Span[] = [...items.filter((x) => x.event && !x.allDay), ...known.flatMap((g) => shared[g]!.map((x) => ({ from: new Date(x.start), to: new Date(x.end) })))].map(({ from: a, to: z }) => ({ from: a, to: z }));
+    const others = alt ? freeTimes(what.from, l, spans, items.filter((x) => x.event && x.allDay), now).filter((f) => !(sameDay(f.day, what.from) && f.h === hourOf(what.from))) : [];
+    return (
+      <div className={p('cal-pop cx-pop wide')} role="dialog" aria-label={i.title} style={style} data-pop={free ? 'free' : 'in'} onPointerDown={(ev) => ev.stopPropagation()}>
+        <ApprovalCard approval={approval} onDone={shut} />
+        {what.guests.length ? (
+          <div className={p('cal-att')}>
+            {what.guests.map((g) => {
+              const theirs = shared[g];
+              const busy = theirs && during(theirs.map((x) => ({ from: new Date(x.start), to: new Date(x.end) })), what.from, what.to);
+              return (
+                <span key={g} className={p('row')}>
+                  <span className={p('grow')}>{g}</span>
+                  <small className={p(busy ? 'amb' : 'muted')}>{!theirs ? 'doesn’t share a calendar' : busy ? 'busy then' : 'free then'}</small>
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
+        {alt ? (
+          <div className={p('row g8 cx-alt')}>
+            {others.map((f) => (
+              <Btn
+                key={`${dayText(f.day)}${f.h}`}
+                title="Tells the agent to propose this time instead"
+                onClick={() => {
+                  shut();
+                  const when = `${dayWords(f.day, now)}, ${spanOf(f.h, l)}`;
+                  actions.transport.request('approval.decide', { approvalId: approval.id, decision: 'deny', feedback: `Not then. Propose ${when} instead, and ask me again` }).then(
+                    () => {
+                      void actions.refreshApprovals();
+                      actions.store.toast('info', `${botById(state, approval.botId)?.name ?? 'The agent'} asks again with ${when}`);
+                    },
+                    (err: unknown) => actions.store.toast('warn', words(err)),
+                  );
+                }}
+              >
+                {sameDay(f.day, now) ? 'Today' : `${say(f.day, { weekday: 'short' })} ${f.day.getDate()}`}, {clockOf(f.h)}
+              </Btn>
+            ))}
+            {others.length ? null : <small className={p('muted')}>Nothing free in the next two weeks</small>}
+          </div>
+        ) : (
+          <button type="button" className={p('link')} onClick={() => setAlt(true)}>
+            {known.length === what.guests.length && known.length ? 'See Other Times Everyone Is Free' : 'See Other Times You Are Free'}
+          </button>
+        )}
+      </div>
+    );
+  };
   const about = (i: Item, style: CSSProperties, free: boolean): JSX.Element => {
     const e = i.event;
     const l = (i.to.getTime() - i.from.getTime()) / 3_600_000;
@@ -682,6 +826,8 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
       : sameDay(i.from, i.to) || l <= 24
         ? `${dayWords(i.from, now)}, ${i.plans.length ? (i.plans.length > 1 ? 'around ' : '') + clockOf(hourOf(i.from)) : spanOf(hourOf(i.from), l)}`
         : `${dayWords(i.from, now)}, ${clockOf(hourOf(i.from))} to ${say(i.to, { weekday: 'long', month: 'long', day: 'numeric' })}, ${clockOf(hourOf(i.to))}`;
+    if (i.asks) return asksFor(i, i.asks, style, free);
+    const guestsKnow = e?.yours ? e.guests.some((g) => g.answer !== 'out') : false;
     return (
       <div className={p('cal-pop cx-pop')} role="dialog" aria-label={i.title} style={style} data-pop={free ? 'free' : 'in'} onPointerDown={(ev) => ev.stopPropagation()}>
         <div className={p('cx-ph')}>
@@ -700,7 +846,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
           {shut_}
         </div>
         <p>{when}</p>
-        {e?.repeats ? line(AGAIN, (e.repeat && REPEATS.find(([k]) => k === e.repeat)?.[1]) || e.repeatText || 'Repeats') : null}
+        {e?.repeats ? line(AGAIN, asLine((e.repeat && REPEATS.find(([k]) => k === e.repeat)?.[1]) || e.repeatText || 'Repeats')) : null}
         {e?.place
           ? line(
               link ? VIDEO : PIN,
@@ -713,20 +859,28 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
               ),
             )
           : null}
-        {e && e.remind !== null ? line(BELL, remindWords(e.remind)) : null}
+        {e && e.remind !== null ? line(BELL, asLine(remindWords(e.remind))) : null}
         {e && e.guests.length > 0 ? (
           <div className={p('cx-gs')}>
             {e.guests.slice(0, 8).map((g) => (
               <div key={g.address} className={p('cx-g')}>
                 <Face name={g.name} size={20} />
-                <span className={p('grow clip')}>{g.name}</span>
-                <small className={p(g.answer === 'no' ? 'amb' : 'muted')}>{{ yes: 'Going', no: 'Can’t go', maybe: 'Maybe', waiting: 'Hasn’t answered' }[g.answer]}</small>
+                <span className={p('grow')} title={g.address}>
+                  {g.name}
+                </span>
+                <GuestSays id={e.id} guest={g} />
               </div>
             ))}
             {e.guests.length > 8 ? <small className={p('muted')}>and {e.guests.length - 8} more</small> : null}
           </div>
         ) : null}
         {e?.notes ? <p className={p('cx-note')}>{e.notes.length > 600 ? `${e.notes.slice(0, 600)}…` : e.notes}</p> : null}
+        {e?.prep ? (
+          <p className={p('by')}>
+            <BotSigil id={e.prep.botId} name={e.prep.name} size={20} />
+            <span>{e.prep.done ? `${e.prep.name} prepared the agenda` : `${e.prep.name} puts notes here an hour before`}</span>
+          </p>
+        ) : null}
         {i.plans.length > 0 ? (
           <>
             {i.plans.slice(0, 8).map((q) => (
@@ -739,10 +893,10 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
             <Btn onClick={() => actions.setView({ kind: 'routines' })}>Open Automations</Btn>
           </>
         ) : null}
-        {e?.readOnly ? <small className={p('muted')}>From {calendars.find((c) => c.id === e.calendarId)?.name ?? 'a calendar'}, which is read only here</small> : null}
-        {e && sure ? (
+        {e?.readOnly ? <small className={p('muted')}>From {calendarOf(e.calendarId)}, which is read only here</small> : null}
+        {e && sure === 'del' ? (
           <div className={p('cx-ask')}>
-            <p>{e.repeats ? 'This event repeats.' : 'Other people were invited. Lobstack won’t tell them.'}</p>
+            <p>{e.repeats ? 'This event repeats.' : `${whoIn(e.guests)} ${e.guests.length > 1 ? 'were' : 'was'} invited.`}</p>
             <div className={p('cx-abs')}>
               {e.repeats ? (
                 <>
@@ -750,13 +904,39 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
                   <Btn onClick={() => void remove(e, 'all')}>Delete Every One</Btn>
                 </>
               ) : (
-                <Btn onClick={() => void remove(e, 'all')}>Delete</Btn>
+                <>
+                  <Btn onClick={() => void remove(e, 'all', true)}>Delete and Tell Them</Btn>
+                  <Btn onClick={() => void remove(e, 'all')}>Just Delete</Btn>
+                </>
               )}
-              <Btn kind="ghost" onClick={() => setSure(false)}>
+              <Btn kind="ghost" onClick={() => setSure(null)}>
                 Keep It
               </Btn>
             </div>
           </div>
+        ) : e && sure === 'tell' && guestsKnow ? (
+          <div className={p('cx-ask')}>
+            <p>You changed the time. Send {whoIn(e.guests)} the new one?</p>
+            <div className={p('cx-abs')}>
+              <Btn
+                kind="white"
+                onClick={() => {
+                  setSure(null);
+                  ask.request('calendar.tell', { id: e.id }).then(
+                    () => actions.store.toast('info', `New time sent to ${whoIn(e.guests)}`),
+                    (err: unknown) => actions.store.toast('warn', words(err)),
+                  );
+                }}
+              >
+                Send Update
+              </Btn>
+              <Btn kind="ghost" onClick={() => setSure(null)}>
+                Not Now
+              </Btn>
+            </div>
+          </div>
+        ) : e ? (
+          <NotesOnEvent event={e} now={now} />
         ) : null}
       </div>
     );
@@ -850,9 +1030,9 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
         key={k.key}
         type="button"
         data-item={i.id}
-        className={p('cx-ev', pop === i.id && 'sel', room < 2 && 'one')}
+        className={p('cx-ev', i.asks && 'prop', pop === i.id && 'sel', room < 2 && 'one')}
         style={{ ...(g ? boxOf(gd < 0 ? k.day : gd, h, l) : boxOf(k.day, h, l, where, beside.has(k.key) ? rim : 0)), '--c': i.color, '--tl': lines, ...(g ? { zIndex: 5 } : {}) } as CSSProperties}
-        aria-label={`${i.title}, ${say(days[k.day]!, { weekday: 'long' })}, ${i.plans.length ? clockOf(h) : spanOf(h, l)}`}
+        aria-label={`${i.title}, ${say(days[k.day]!, { weekday: 'long' })}, ${i.plans.length ? clockOf(h) : spanOf(h, l)}${i.asks ? ', waiting for you' : ''}`}
         onPointerDown={(e) => {
           if (e.button || e.pointerType === 'touch' || !can || !(k.starts && k.ends)) return;
           const s = spot(e);
@@ -861,18 +1041,71 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
         onClick={() => pick(i)}
       >
         <b>{i.title}</b>
-        {g ? <small className={p('num')}>{spanOf(h, l)}</small> : room >= 2 ? <small className={p('num')}>{wide > 150 && !i.plans.length ? spanOf(h, l) : wide < 84 ? clockOf(h).replace(/\s?[AP]M/i, '') : clockOf(h)}</small> : wide > 170 ? <small className={p('num')}>{clockOf(h)}</small> : null}
+        {g ? <small className={p('num')}>{spanOf(h, l)}</small> : room >= 2 ? <small className={p('num')}>{i.asks ? 'Waiting for you' : wide > 150 && !i.plans.length ? spanOf(h, l) : wide < 84 ? clockOf(h).replace(/\s?[AP]M/i, '') : clockOf(h)}</small> : wide > 170 ? <small className={p('num')}>{clockOf(h)}</small> : null}
         {i.sub && room >= lines + 2 && wide > 110 ? <small className={p('sub')}>{i.sub}</small> : null}
         {can && k.ends ? <i className={p('cx-rs')} data-end aria-hidden="true" /> : null}
       </button>
     );
   };
 
+  const tallOf = (i: Item): number => 150 + (i.event?.guests.length ? 40 + i.event.guests.length * 26 : 0) + (i.event?.place ? 26 : 0) + (i.event?.notes ? 60 : 0) + (i.event?.repeats ? 26 : 0) + (i.sub ? 30 : 0);
   const now0 = days.findIndex((d) => sameDay(d, now));
   const popAt = opened && !opened.allDay ? timed.find((x) => x.item.id === opened.id)?.b : undefined;
   const quickAt = quick ? days.findIndex((d) => sameDay(d, quick.day)) : -1;
   const slot = drag?.on && drag.kind === 'new' ? { i: days.findIndex((d) => sameDay(d, drag.day)), h: drag.h, l: drag.l } : null;
   const max = 24 * fit.row;
+
+  const late = calendars.filter((c) => c.problem);
+  const again = (): void => {
+    setTrying(true);
+    ask.request('calendar.refresh', {}).then(
+      (l) => {
+        setList(l);
+        load();
+        setTrying(false);
+        actions.store.toast('info', l.calendars.some((c) => c.problem) ? 'Still not answering. It keeps trying by itself' : 'Calendar is up to date');
+      },
+      (err: unknown) => {
+        setTrying(false);
+        actions.store.toast('warn', words(err));
+      },
+    );
+  };
+  const tryAgain = (
+    <Btn kind="sm" disabled={trying} onClick={again}>
+      {trying ? 'Trying…' : 'Try Again'}
+    </Btn>
+  );
+  const synced = late.map((c) => c.syncedAt).find((x) => x !== null);
+  const strip = !online ? (
+    <Strip title="You’re offline." action={tryAgain}>
+      Changes save here now. Invites go out when you’re back
+    </Strip>
+  ) : late.length ? (
+    <Strip title={late.length === 1 ? `${late[0]!.name} isn’t answering.` : `${late.length} calendars aren’t answering.`} action={tryAgain}>
+      {synced ? `Showing it as it was at ${clockOf(hourOf(new Date(synced)))}. ` : ''}Changes you make here are kept
+    </Strip>
+  ) : null;
+  const bare = read && list !== null && events.length === 0 && items.length === 0 && !quick && !edit && calendars.every((c) => c.kind === 'here');
+
+  useAsked('calendar', {
+    new: () => startNew(),
+    today: () => {
+      setLook('Day');
+      today();
+    },
+  });
+  usePrints('calendar', () => ({
+    name: `Calendar, ${title} ${year}`,
+    pages: [
+      `<h1>${safe(`${title} ${year}`)}</h1>${span
+        .map((d) => {
+          const on = items.filter((i) => i.event && (i.allDay ? i.from <= d && i.to > d : sameDay(i.from, d)));
+          return on.length ? `<h2>${safe(say(d, { weekday: 'long', month: 'long', day: 'numeric' }))}</h2><ul>${on.map((i) => `<li><b>${safe(i.allDay ? 'All day' : spanOf(hourOf(i.from), (i.to.getTime() - i.from.getTime()) / 3_600_000))}</b> ${safe(i.title)}${i.event!.place ? `, ${safe(i.event!.place)}` : ''}</li>`).join('')}</ul>` : '';
+        })
+        .join('')}`,
+    ],
+  }));
 
   return (
     <>
@@ -881,6 +1114,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
           {left}
         </Side>
       ) : null}
+      <Under strip={strip}>
       <div ref={main} className={p('wfull cx')} style={{ position: 'relative' }} {...(front ? { id: CONTENT_ID } : {})} tabIndex={-1} onKeyDown={onKeys}>
         <div className={p('cx-head')}>
           {fit.side ? null : (
@@ -975,7 +1209,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
                             key={i.id}
                             type="button"
                             data-item={i.id}
-                            className={p(i.allDay && 'ooo')}
+                            className={p(i.asks && 'prop', i.allDay && 'ooo')}
                             style={{ '--c': i.color, ...(g ? { transform: `translate(${g.dx}px,${g.dy}px)`, pointerEvents: 'none' } : {}) } as CSSProperties}
                             onPointerDown={(e) => {
                               if (e.button || e.pointerType === 'touch' || !i.event || i.event.readOnly) return;
@@ -1040,7 +1274,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
                     const e = days.filter((d) => d < i.to).length;
                     return (
                       <button key={i.id} type="button" data-item={i.id} className={p('cx-ooo')} title={i.title} style={{ gridColumn: `${s + 1} / ${Math.max(s + 2, e + 1)}`, '--c': i.color } as CSSProperties} onClick={() => pick(i)}>
-                        {i.title}
+                        {col > 170 ? i.title : i.title.split(',')[0]}
                       </button>
                     );
                   })}
@@ -1105,17 +1339,38 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
                     <b>{(quick.said ? quick.title : quick.raw) || 'New event'}</b>
                     {quick.l >= 0.75 ? <small className={p('num')}>{col > 150 ? spanOf(quick.h, quick.l) : clockOf(quick.h)}</small> : null}
                   </div>
-                  {adder(placeOf(quickAt, n, quick.h * fit.row, (quick.h + quick.l) * fit.row, col, 320, 230, max), false)}
+                  {adder(placeOf(quickAt, n, quick.h * fit.row, (quick.h + quick.l) * fit.row, col, 320, 210, max), false)}
                 </>
               ) : null}
-              {opened && popAt && !quick ? about(opened, placeOf(popAt.day, n, popAt.h * fit.row, (popAt.h + popAt.l) * fit.row, col, 320, 220, max), false) : null}
+              {opened && popAt && !quick ? about(opened, placeOf(popAt.day, n, popAt.h * fit.row, (popAt.h + popAt.l) * fit.row, col, opened.asks ? 380 : 320, opened.asks ? 380 : tallOf(opened), max), false) : null}
             </div>
           </div>
         )}
         {look === 'Month' && quick ? adder({ width: 320 }, true) : null}
         {opened && !quick && (look === 'Month' || opened.allDay) ? about(opened, { width: 320, left: '50%', marginLeft: -160, top: 84 }, true) : null}
         {!fit.side && over ? <div className={p('cx-ov')}>{left}</div> : null}
+        {bare ? (
+          <div className={p('sx-fl')}>
+            <span className={p('two grow')}>
+              <b>Nothing on your calendar</b>
+              <small className={p('muted')}>Add an event, or bring in a calendar you already use</small>
+            </span>
+            <Btn
+              aria-haspopup="menu"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu({ x: r.left, y: r.bottom + 4, of: null });
+              }}
+            >
+              Add a Calendar
+            </Btn>
+            <Btn kind="white" onClick={() => startNew()}>
+              New Event
+            </Btn>
+          </div>
+        ) : null}
       </div>
+      </Under>
       {menu ? (
         <Pop
           at={menu}
@@ -1145,19 +1400,25 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
         <EventSheet
           draft={edit}
           calendars={calendars}
+          bots={state.bots.filter((b) => !b.archived)}
           now={now}
           clash={clash}
+          taken={async (from_, not) => {
+            const r = await ask.request('calendar.events', { from: from_.toISOString(), to: addDays(from_, 15).toISOString() }).catch(() => ({ events: [] as CalendarEvent[] }));
+            const rest = r.events.filter((e) => e.id !== not).map((e) => ({ allDay: e.allDay, from: startsAt(e), to: endsAt(e) }));
+            return { spans: rest.filter((e) => !e.allDay), whole: rest.filter((e) => e.allDay) };
+          }}
           onClose={() => setEdit(null)}
           onDelete={() => edit.event && askDelete(edit.event)}
           onSave={async (input) => {
-            const ok = await save(input, input.id ? `Saved “${input.title.trim() || 'New event'}”` : `Added “${input.title.trim() || 'New event'}”`);
+            const ok = await save(input, input.id ? `Saved “${input.title.trim() || 'New event'}”` : `Added “${input.title.trim() || 'New event'}”`, edit.guests.length < (input.guests?.length ?? 0) || edit.guests.some((g) => g.answer === 'out'));
             if (ok) {
               setEdit(null);
               const day = new Date(`${input.start.slice(0, 10)}T00:00`);
               if (!span.some((d) => sameDay(d, day))) go(day);
               if (!input.allDay) show(Number(input.start.slice(11, 13)));
             }
-            return ok;
+            return ok !== false;
           }}
         />
       ) : null}

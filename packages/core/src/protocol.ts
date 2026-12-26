@@ -59,7 +59,7 @@ import type {
 import type { AuthStatus, ModelDescriptor, RuntimeSetupAction, RuntimeSetupOutcome } from './runtime.js';
 import type { RunTimeline } from './timeline.js';
 import type { ReceiptShareView, ReceiptSnapshot } from './sync/receipt.js';
-import type { FolderGrant } from './localFiles.js';
+import type { FileLevel, FolderGrant } from './localFiles.js';
 import type { StandingGrant } from './standing.js';
 import type { ChannelOverview } from './channelHome.js';
 import type { EvidenceLink, Improvement } from './improvements.js';
@@ -84,12 +84,15 @@ import type { AutomationRun, BrowserAction, BrowserHelpRequest, HumanCheckNote, 
 import type { MergeResult, PullRequestResult, RepoBranches, RepoFile, RepoGrep, RepoTree, ThreadChanges } from './changes.js';
 import type { OAuthProvider } from './oauth.js';
 import type { BotWalletView, SpendingRules } from './payments.js';
-import type { FilePlace, FilePreview, FolderListing } from './files.js';
-import type { ComputerState, LockState, MachineLoad, MachineStorage, PowerAction, SystemSettingsPage, WifiNetwork } from './thisComputer.js';
+import type { FileDrive, FileEntry, FilePlace, FilePreview, FilesFound, FileVersion, FolderListing } from './files.js';
+import type {
+  AudioDevices, BackupDiff, BackupEvery, BackupLook, BackupState, BluetoothDevices, ComputerAbout, ComputerState, EaseState, EnergyRules, EnergyState, FoundPrinter,
+  LockState, MachineLoad, MachineStorage, NetworkDetails, PersonHere, PowerAction, PowerSpeed, Printers, ScreensState, SystemSettingsPage, WifiNetwork,
+} from './thisComputer.js';
 import type { TrashItem } from './trash.js';
 import type { ModelChoice, ModelsView, PayWay, PlanId, PlanProgress } from './plans.js';
 import type { PrivacyReport, SkillUpdate, StarCounts } from './privacy.js';
-import type { MoneyFrom, MoneyKind, MoneyMove, MoneySpending, MoneyTo, MyMoneyView } from './money.js';
+import type { ApprovedPayee, MoneyFrom, MoneyKind, MoneyMove, MoneyRates, MoneySpending, MoneyTo, MyMoneyView, PaidService } from './money.js';
 import type { MailAccount, MailAccountInput, MailAddress, MailFolders, MailOutgoing, MailPage, MailRow, MailRuleInput, MailRules, MailRuleWhen, MailThread } from './mail.js';
 import type { CalendarAccountInput, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarList, MeetingAct, MeetingNotes } from './calendar.js';
 import type {
@@ -524,6 +527,20 @@ export interface LocalModelsView {
   model: string | null;
 }
 
+/** One model on its way here, through Ollama. */
+export interface LocalPull {
+  model: string;
+  state: 'getting' | 'ready' | 'stopped' | 'failed';
+  received: number;
+  total: number;
+  problem: string | null;
+}
+export interface LocalPullsView {
+  pulls: LocalPull[];
+  /** Bytes, by model, for the ones asked about. Null: the library didn't say. */
+  sizes: Record<string, number | null>;
+}
+
 /** What this computer can run a model on, and an Ollama already running here. Nothing is downloaded to find out. */
 export interface LocalDetectView {
   hardware: {
@@ -946,9 +963,12 @@ export interface MethodParams {
   /** Take a permission back. The bot asks again from the next call. */
   'autonomy.revoke': { grantId: Id };
   /** Folders on the computer agents read without asking ("Allow this folder for <agent>"); one agent's, or all. */
-  'folders.list': { botId?: Id };
+  /** `blocks`: with the files an agent still asks about inside a folder it may read. */
+  'folders.list': { botId?: Id; blocks?: boolean };
   /** Take one back: the agent asks again from its next read there. */
   'folders.revoke': { id: Id };
+  /** What one agent may do with a file or a folder on this computer. Owner only. A folder's covers everything in it. */
+  'folders.set': { botId: Id; path: string; level: FileLevel };
   /** Every standing yes, across agents (Settings › Permissions › Without asking; standing.ts). */
   'permissions.standing': Record<string, never>;
   /** "Ask again": take one standing yes back. `undo` puts it back, for a short while (ASK_AGAIN_UNDO_MS). */
@@ -1282,12 +1302,37 @@ export interface MethodParams {
   'files.list': { path: string };
   /** The start of a text file, or a picture. Never the whole of anything big. */
   'files.preview': { path: string };
+  /** The person's own files by name, and small text ones by what is in them (server findFiles.ts). */
+  'files.search': { query: string; limit?: number };
   'files.newFolder': { path: string; name: string };
   'files.rename': { path: string; name: string };
   /** Into a folder on the same drive. Refused when the name is taken there. */
   'files.move': { path: string; to: string };
   /** Into LobstackOS's own Trash (server/src/trash.ts), from any drive. Nothing is gone until the Trash is emptied. */
+  /** A copy in that folder, under a free name. */
+  'files.copy': { path: string; to: string };
   'files.trash': { path: string };
+  /** One piece of a file's own bytes, from `offset`: FILE_PIECE at most. */
+  'files.read': { path: string; offset?: number };
+  /** Each as `files.list` gives it, or null when it is not there. */
+  'files.stat': { paths: string[] };
+  /** By name, in a folder and every folder inside it. */
+  'files.find': { path: string; query: string };
+  /** What changed last in the person's own folders. */
+  'files.recent': Record<string, never>;
+  /** Bring a file in, a piece at a time. The first has no `id`; the answer to each has it, and the last says where the file is. */
+  'files.add': { folder: string; name: string; base64: string; id?: string; done: boolean };
+  /** Write a text file. `was`: when it had last changed as this window read it. Changed since, nothing is written and `saved` is false. */
+  'files.save': { path: string; text: string; was: string | null };
+  'files.versions': { path: string };
+  /** The file as it was. What it is now is kept too. */
+  'files.restoreVersion': { path: string; id: string };
+  /** A .zip beside it. */
+  'files.compress': { path: string };
+  /** What is in a .zip, in a new folder beside it. Runs nothing. */
+  'files.extract': { path: string };
+  /** In whatever program this computer opens it with. A program itself only with `run`, which is asked first. */
+  'files.openOutside': { path: string; run?: boolean };
   'trash.list': Record<string, never>;
   /** Back where it was, under another name if that one was taken since. */
   'trash.restore': { ids: string[] };
@@ -1308,6 +1353,58 @@ export interface MethodParams {
   'machine.end': { name: string };
   /** Where the space went. Sizes are added up in the background: `counting` says so. */
   'machine.storage': Record<string, never>;
+  'machine.about': Record<string, never>;
+  /** What LobstackOS calls this computer. The system keeps its own name for it. */
+  'machine.rename': { name: string };
+  'machine.screens': Record<string, never>;
+  /** Move a screen, make it the main one, or change how often it redraws. */
+  'machine.screen': { id: string; main?: boolean; x?: number; y?: number; hz?: number };
+  'machine.screenMode': { mode: ScreensState['mode'] };
+  'machine.audio': Record<string, never>;
+  'machine.setAudio': { id: string };
+  'machine.energy': Record<string, never>;
+  'machine.setEnergy': { speed?: PowerSpeed; screenOff?: number; sleep?: number; lid?: 'sleep' | 'work'; low?: EnergyRules['low']; awake?: boolean };
+  /** `look`: also listens for devices nearby, which takes a few seconds. */
+  'machine.bluetooth': { look?: boolean };
+  'machine.bluetoothDo': { id: string; what: 'connect' | 'disconnect' | 'forget' | 'pair' };
+  'machine.network': Record<string, never>;
+  /** Leave the network joined now, or forget one and its password. */
+  'machine.networkDo': { ssid: string; what: 'leave' | 'forget' };
+  /** How long lobstack.ai takes to answer. */
+  'machine.ping': Record<string, never>;
+  'machine.vpn': { what: 'on' | 'off' | 'add' | 'remove'; name: string; server?: string };
+  'machine.printers': Record<string, never>;
+  'machine.printer': { id: string; what: 'main' | 'test' | 'remove' | 'cancel'; job?: string };
+  /** Asks this network which printers are on it. A few seconds. */
+  'machine.findPrinters': Record<string, never>;
+  'machine.addPrinter': FoundPrinter;
+  /** One page from a scanner, as a picture. */
+  'machine.scan': { id: string; color: boolean };
+  /** What was scanned, as one file in a folder. Never over a file that is there. */
+  'machine.saveScan': { pages: string[]; as: 'pdf' | 'photo'; path: string; name: string };
+  'machine.people': Record<string, never>;
+  'machine.ease': Record<string, never>;
+  'machine.setEase': { sticky?: boolean; slow?: boolean; mono?: boolean; balance?: number };
+
+  /* Backups (server/src/backup.ts). Owner only. */
+  'backup.state': Record<string, never>;
+  'backup.set': { on?: boolean; every?: BackupEvery; place?: string };
+  'backup.now': Record<string, never>;
+  'backup.look': { id: string; path?: string };
+  /** One file as it was, beside this data and not in its old place. Answers with its path. */
+  'backup.open': { id: string; path: string };
+  'backup.put': { id: string; paths: string[] };
+  'backup.diff': { id: string };
+  /** Asks for the PIN when there is one. A copy of how things are now is made first. */
+  'backup.back': { id: string; files: boolean; agents: boolean; pin?: string };
+  /** The words that open the backups on another computer. Asks for the PIN when there is one. */
+  'backup.words': { pin?: string };
+  /** Backups made by another computer, opened with its words. */
+  'backup.adopt': { folder: string; words: string };
+  /** Every agent on this computer paused, or not (server/src/pause.ts). */
+  'agents.paused': Record<string, never>;
+  /** Owner only. Paused: no agent begins a step until it is off again. What each was doing waits where it is. */
+  'agents.pause': { on: boolean };
   'lock.state': Record<string, never>;
   'lock.lock': Record<string, never>;
   /** With the PIN, or by the computer's own check (Windows Hello). */
@@ -1321,12 +1418,20 @@ export interface MethodParams {
   /** Every agent's payments refused, or not. Turning it off asks for the PIN, when there is one. */
   'money.freeze': { on: boolean; pin?: string };
   'money.spending': Record<string, never>;
+  /** The European Central Bank's list for the day. Null when it can't be read and never was. */
+  'money.rates': Record<string, never>;
   /** The most every agent together may pay in a day. Raising it takes the PIN, when there is one. */
   'money.limit': { dayUsd: number; pin?: string };
   /** Works out the fee and tries it without sending. Nothing leaves until `money.send` with its id. */
   'money.plan': { from: MoneyFrom; to: MoneyTo; kind: MoneyKind; amount: string };
   /** `pin`: asked for when the money leaves for somebody else's address and there is a PIN. */
   'money.send': { id: Id; pin?: string };
+  /** People and services the person said yes to paying (core money.ts ApprovedPayee). */
+  'money.approved': Record<string, never>;
+  /** Say yes ahead of time. Asks for the PIN, when there is one. */
+  'money.approve': { payee: string; name?: string; mostUsd: number; pin?: string };
+  /** Agents ask again before paying them. */
+  'money.unapprove': { id: string };
 
   /** What agents saw today and what left this computer, from the receipts (server/src/privacy.ts). */
   'privacy.report': Record<string, never>;
@@ -1339,6 +1444,10 @@ export interface MethodParams {
   'store.myRating': { listing: string };
   /** `null` takes it back. */
   'store.rate': { listing: string; stars: number | null };
+  /** Things agents can pay for by the call: a search of the x402 Bazaar. Owner only. */
+  'store.services': { query?: string };
+  /** An agent's program, read by Astac's own checker: whether it is right, what it can do and what it asks about. Changes nothing. */
+  'astac.check': { program: string };
   /** Library skills whose words this version changed. */
   'skill.updates': Record<string, never>;
   /** The library's words, as a new version. The words it had stay in its versions. */
@@ -1366,6 +1475,8 @@ export interface MethodParams {
   'mail.draft': { accountId: string; message: MailOutgoing };
   /** Into the person's Downloads folder, or `dir`, under a name that is safe there. `open`: a copy only to look at, gone when the app closes. */
   'mail.saveAttachment': { accountId: string; id: string; part: string; dir?: string; open?: boolean };
+  /** A picture that came with an email, for its small likeness. Up to 3 MB. */
+  'mail.picture': { accountId: string; id: string; part: string };
   /** Who the person writes with, for the To box and a calendar's guests. */
   'mail.people': Record<string, never>;
   /** An agent writes the words of an email into the box for the person to read. Nothing is sent. */
@@ -1782,6 +1893,13 @@ export interface MethodParams {
   'local.start': { model: string; backend?: LocalBackend; alias?: string };
   /** Turn local models off: the server stops, and is not started with the app again. */
   'local.stop': Record<string, never>;
+  /** Models Ollama is getting, and what the ones asked about weigh. Asks nothing of the internet but sizes. */
+  'local.pulls': { sizes?: string[] };
+  /** Get a model from Ollama's library onto this computer. Returns at once; `local.pulls` says how far it is. */
+  'local.pull': { model: string };
+  'local.pullStop': { model: string };
+  /** Take a model Ollama keeps off this computer. */
+  'local.remove': { model: string };
   /**
    * "Sign in with Lobstack": start a device sign-in against the Gateway's
    * site. The result arrives later as `provider.signInResult`; on success the
@@ -1932,7 +2050,8 @@ export interface MethodParams {
   /** Give a bot its own wallet. The key is made here and stays in the vault. */
   'wallet.create': { botId: Id };
   /** Change what a bot may spend. Only from the app: no bot tool reaches this. */
-  'wallet.setRules': { botId: Id; rules: SpendingRules };
+  /** Letting an agent spend more asks for the PIN, when there is one. Less never does. */
+  'wallet.setRules': { botId: Id; rules: SpendingRules; pin?: string };
 }
 
 export interface MethodResults {
@@ -2058,6 +2177,7 @@ export interface MethodResults {
   'autonomy.revoke': AutonomyGrant;
   'folders.list': FolderGrant[];
   'folders.revoke': FolderGrant;
+  'folders.set': FolderGrant[];
   'permissions.standing': StandingGrant[];
   'permissions.askAgain': { removed: StandingGrant; undo: string };
   'permissions.undoAskAgain': StandingGrant;
@@ -2197,13 +2317,26 @@ export interface MethodResults {
   'terminal.close': { ok: true };
   'terminal.list': { available: boolean; terminals: Array<TerminalInfo & { scrollback: string }> };
   'terminal.botHistory': BotShellEntry[];
-  'files.places': { places: FilePlace[] };
+  'files.places': { places: FilePlace[]; drives?: FileDrive[]; /** Bytes free where Home is. */ free?: number | null };
   'files.list': FolderListing;
   'files.preview': FilePreview;
+  'files.search': FilesFound;
   'files.newFolder': { path: string };
   'files.rename': { path: string };
   'files.move': { path: string };
+  'files.copy': { path: string };
   'files.trash': { id: string };
+  'files.read': { base64: string; size: number; modifiedAt: string; next: number | null };
+  'files.stat': { entries: Array<FileEntry | null> };
+  'files.find': { entries: FileEntry[]; partial: boolean };
+  'files.recent': { entries: FileEntry[] };
+  'files.add': { id: string; path: string | null };
+  'files.save': { saved: boolean; modifiedAt: string };
+  'files.versions': { versions: FileVersion[] };
+  'files.restoreVersion': { modifiedAt: string };
+  'files.compress': { path: string };
+  'files.extract': { path: string; count: number };
+  'files.openOutside': { ok: true };
   'trash.list': { items: TrashItem[] };
   'trash.restore': { restored: { id: string; path: string }[]; failed: { id: string; why: string }[] };
   'trash.empty': { removed: number };
@@ -2216,6 +2349,42 @@ export interface MethodResults {
   'machine.load': MachineLoad;
   'machine.end': { ok: true };
   'machine.storage': MachineStorage;
+  'machine.about': ComputerAbout;
+  'machine.rename': { name: string };
+  'machine.screens': ScreensState;
+  'machine.screen': ScreensState;
+  'machine.screenMode': ScreensState;
+  'machine.audio': AudioDevices;
+  'machine.setAudio': AudioDevices;
+  'machine.energy': EnergyState;
+  'machine.setEnergy': EnergyState;
+  'machine.bluetooth': BluetoothDevices;
+  'machine.bluetoothDo': BluetoothDevices;
+  'machine.network': NetworkDetails;
+  'machine.networkDo': { ok: true };
+  'machine.ping': { ms: number };
+  'machine.vpn': NetworkDetails;
+  'machine.printers': Printers;
+  'machine.printer': Printers;
+  'machine.findPrinters': { found: FoundPrinter[] };
+  'machine.addPrinter': Printers;
+  'machine.scan': { page: string; preview: string };
+  'machine.saveScan': { path: string };
+  'machine.people': { people: PersonHere[] };
+  'machine.ease': EaseState;
+  'machine.setEase': EaseState;
+  'backup.state': BackupState;
+  'backup.set': BackupState;
+  'backup.now': BackupState;
+  'backup.look': BackupLook;
+  'backup.open': { path: string };
+  'backup.put': { put: number; renamed: number };
+  'backup.diff': BackupDiff;
+  'backup.back': { ok: true };
+  'backup.words': { words: string[] };
+  'backup.adopt': BackupState;
+  'agents.paused': { on: boolean };
+  'agents.pause': { on: boolean };
   'lock.state': LockState;
   'lock.lock': LockState;
   'lock.unlock': LockState;
@@ -2224,15 +2393,21 @@ export interface MethodResults {
   'money.create': MyMoneyView;
   'money.freeze': { frozen: boolean };
   'money.spending': MoneySpending;
+  'money.rates': { list: MoneyRates | null };
   'money.limit': MoneySpending;
   'money.plan': MoneyMove;
   'money.send': MoneyMove;
+  'money.approved': { payees: ApprovedPayee[] };
+  'money.approve': { payees: ApprovedPayee[] };
+  'money.unapprove': { payees: ApprovedPayee[] };
   'privacy.report': PrivacyReport;
   'privacy.set': PrivacyReport;
   /** `on` false: lobstack.ai has no ratings to give, or can't be reached. */
   'store.ratings': { on: boolean; ratings: Record<string, StarCounts> };
   'store.myRating': { stars: number | null };
   'store.rate': { stars: number | null };
+  'astac.check': { ok: boolean; problem: string | null; can: string[]; asks: string[] };
+  'store.services': { services: PaidService[] };
   'skill.updates': { updates: SkillUpdate[] };
   'skill.updateFromLibrary': { skill: Skill };
 
@@ -2251,6 +2426,7 @@ export interface MethodResults {
   'mail.send': { ok: true; waits: boolean };
   'mail.draft': { id: string | null };
   'mail.saveAttachment': { path: string; name: string };
+  'mail.picture': { type: string; base64: string };
   'mail.people': { people: MailAddress[] };
   'mail.write': { text: string };
   'mail.rules': MailRules;
@@ -2402,6 +2578,10 @@ export interface MethodResults {
   'local.install': LocalModelsView;
   'local.start': LocalModelsView;
   'local.stop': LocalModelsView;
+  'local.pulls': LocalPullsView;
+  'local.pull': LocalPullsView;
+  'local.pullStop': LocalPullsView;
+  'local.remove': LocalPullsView;
   /** The page to open and the code both screens show. The claim itself never leaves the daemon. */
   'provider.signIn': EngineSignInStarted;
   'provider.signInCancel': { ok: true };
@@ -2941,8 +3121,12 @@ export interface EventPayloads {
   };
 
   'presence.updated': { presence: BotPresence[] };
+  /** Every agent was paused, or let go on. */
+  'agents.paused': { on: boolean };
   /** The lock screen went up or came down, in any window. */
   'lock.changed': { locked: boolean };
+  /** How far a backup is, and when it is done. */
+  'backup.changed': BackupState;
 
   /**
    * The list of workspaces, or what one of them is waiting on, changed.

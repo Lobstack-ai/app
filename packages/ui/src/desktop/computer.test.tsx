@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ComputerState } from '@harness/core';
 import { after } from './machine.js';
-import { pinProblem } from './os/settings/Computer.js';
+import { pinProblem } from './os/settings/Accounts.js';
 import { moneyText, placeName } from './os/wallet/Money.js';
-import { LOCK_AFTER, lockAfter, setLockAfter } from './idle.js';
 
 const now: ComputerState = { platform: 'win32', wifi: { on: true, ssid: 'Home' }, bluetooth: { on: true, connected: ['Mouse'], canSet: true }, sound: { level: 40, muted: false }, brightness: null };
 
@@ -22,12 +21,6 @@ describe('this computer’s controls', () => {
     expect(pinProblem('123456', '123456')).toContain('easy to guess');
     expect(pinProblem('483920', '483921')).toContain('don’t match');
     expect(pinProblem('483920', '483920')).toBeNull();
-  });
-
-  it('never locks by itself until it is asked to', () => {
-    expect(lockAfter()).toBe('0');
-    expect(LOCK_AFTER[0]).toEqual(['0', 'Never']);
-    setLockAfter('5'); // no storage here: nothing breaks
   });
 });
 

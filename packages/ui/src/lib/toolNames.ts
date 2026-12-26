@@ -74,6 +74,7 @@ const WHOLE: Record<string, [ask: string, past: string]> = {
   list_library_files: ['Look through the files', 'Looked through the files'],
   read_library_file: ['Read a file', 'Read a file'],
   read_local_file: ['Read a file on your computer', 'Read a file on your computer'],
+  save_local_file: ['Save a file on your computer', 'Saved a file on your computer'],
   list_local_folder: ['Look in a folder on your computer', 'Looked in a folder on your computer'],
   list_directory: ['List a folder', 'Listed a folder'],
   grep: ['Search the files', 'Searched the files'],
@@ -375,6 +376,7 @@ function localStep(tool: string, argsJson: string | undefined, resultJson: strin
     return where ? `Looked in ${where}` : 'Looked in a folder on your computer';
   }
   const name = typeof r.name === 'string' ? r.name : baseName(asked);
+  if (tool === 'save_local_file') return name ? `Saved “${name}”${place ? ` in ${place}` : ''}` : 'Saved a file on your computer';
   return name ? localReadLabel(name, place) : 'Read a file on your computer';
 }
 
@@ -397,7 +399,7 @@ export function stepLabel(
     }
     if (call.tool === 'update_brief' && OWN.has(call.server.toLowerCase())) return briefStep(call.argsJson);
     if (call.tool === 'read_library_file' && OWN.has(call.server.toLowerCase())) return libraryReadStep(call.argsJson, call.resultJson);
-    if ((call.tool === 'read_local_file' || call.tool === 'list_local_folder') && OWN.has(call.server.toLowerCase())) return localStep(call.tool, call.argsJson, call.resultJson);
+    if ((call.tool === 'read_local_file' || call.tool === 'list_local_folder' || call.tool === 'save_local_file') && OWN.has(call.server.toLowerCase())) return localStep(call.tool, call.argsJson, call.resultJson);
     return humanTool(call.server, call.tool, 'past');
   }
   const id = splitToolId(raw);

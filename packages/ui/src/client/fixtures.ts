@@ -2,9 +2,11 @@ import { demoModels } from './fixtures/models.js';
 import { undoFixture } from './fixtures/undo.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
-import { demoFiles } from './fixtures/computerFiles.js';
+import { demoFiles, setDemoAccess } from './fixtures/computerFiles.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
-import { demoMail } from './fixtures/ownMail.js';
+import { demoSettings } from './fixtures/settings.js';
+import { demoLetters, demoMail, demoMailDecided } from './fixtures/ownMail.js';
+import { demoNotes } from './fixtures/meetingNotes.js';
 import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
@@ -75,6 +77,7 @@ import type {
 } from '@harness/core';
 import {
   irreversibleFor,
+  type FileLevel,
   folderToAllow,
   botTemplate,
   templateAvatar,
@@ -3765,6 +3768,7 @@ export class FixtureTransport implements Transport {
             )
             .slice(0, Math.min(500, Math.max(1, Number(p['limit'] ?? 50))));
         case 'approval.decide':
+          demoMailDecided(String(p['approvalId']), p['decision'] !== 'deny', p['edited'] as { body?: string } | undefined, (accountId) => this.#emit('mail.changed', { accountId }));
           return this.#decide(
             String(p['approvalId']),
             String(p['decision']) as 'approve_once' | 'approve_for_session' | 'deny',
@@ -3902,6 +3906,7 @@ export class FixtureTransport implements Transport {
         case 'bot.update':
           return this.#updateBot(String(p['botId']), p['patch'] as Partial<Bot>);
         case 'bot.archive':
+          this.#updateBot(String(p['botId']), { archived: true });
           return { ok: true };
         case 'channel.create':
           return this.#createChannel(
@@ -4254,7 +4259,12 @@ export class FixtureTransport implements Transport {
           return { live: mine.filter(live), history: mine.filter((g) => !live(g)) };
         }
         case 'folders.list':
-          return fixtureFolderGrants.filter((g) => !p['botId'] || g.botId === p['botId']);
+          return fixtureFolderGrants.filter((g) => (!p['botId'] || g.botId === p['botId']) && (p['blocks'] || g.level !== 'none'));
+        case 'folders.set': {
+          const got = setDemoAccess(String(p['botId']), String(p['path']), p['level'] as FileLevel);
+          this.#emit('folders.updated', { botId: String(p['botId']) });
+          return got;
+        }
         case 'folders.revoke': {
           const i = fixtureFolderGrants.findIndex((g) => g.id === p['id']);
           const [g] = fixtureFolderGrants.splice(i, 1);
@@ -4410,9 +4420,22 @@ export class FixtureTransport implements Transport {
         case 'files.places':
         case 'files.list':
         case 'files.preview':
+        case 'files.search':
         case 'files.newFolder':
         case 'files.rename':
         case 'files.move':
+        case 'files.read':
+        case 'files.stat':
+        case 'files.find':
+        case 'files.recent':
+        case 'files.add':
+        case 'files.copy':
+        case 'files.save':
+        case 'files.versions':
+        case 'files.restoreVersion':
+        case 'files.compress':
+        case 'files.extract':
+        case 'files.openOutside':
         case 'files.trash':
         case 'trash.list':
         case 'trash.restore':
@@ -4439,6 +4462,9 @@ export class FixtureTransport implements Transport {
         case 'machine.load':
         case 'machine.end':
         case 'machine.storage':
+        case 'agents.paused':
+        case 'agents.pause':
+        case 'money.rates':
         case 'lock.state':
         case 'lock.lock':
         case 'lock.unlock':
@@ -4446,6 +4472,16 @@ export class FixtureTransport implements Transport {
         case 'money.get':
         case 'money.create':
         case 'money.freeze':
+        case 'money.approved':
+        case 'money.approve':
+        case 'money.unapprove':
+        case 'store.services':
+        case 'astac.check':
+        case 'local.detect':
+        case 'local.pull':
+        case 'local.pullStop':
+        case 'local.remove':
+        case 'local.pulls':
         case 'money.spending':
         case 'money.limit':
         case 'money.plan':
@@ -4459,6 +4495,41 @@ export class FixtureTransport implements Transport {
             working: runs.filter((r) => r.status === 'running').length,
             agents: bots.map((b) => ({ id: b.id, name: b.name, address: fixtureWallets.get(b.id)?.address ?? null })),
           });
+        case 'machine.about':
+        case 'machine.rename':
+        case 'machine.screens':
+        case 'machine.screen':
+        case 'machine.screenMode':
+        case 'machine.audio':
+        case 'machine.setAudio':
+        case 'machine.energy':
+        case 'machine.setEnergy':
+        case 'machine.bluetooth':
+        case 'machine.bluetoothDo':
+        case 'machine.network':
+        case 'machine.networkDo':
+        case 'machine.ping':
+        case 'machine.vpn':
+        case 'machine.printers':
+        case 'machine.printer':
+        case 'machine.findPrinters':
+        case 'machine.addPrinter':
+        case 'machine.scan':
+        case 'machine.saveScan':
+        case 'machine.people':
+        case 'machine.ease':
+        case 'machine.setEase':
+        case 'backup.state':
+        case 'backup.set':
+        case 'backup.now':
+        case 'backup.look':
+        case 'backup.open':
+        case 'backup.put':
+        case 'backup.diff':
+        case 'backup.back':
+        case 'backup.words':
+        case 'backup.adopt':
+          return demoSettings(method, p, (event, data) => this.#emit(event, data));
         case 'privacy.report':
         case 'privacy.set':
           return demoPrivacy(
@@ -4485,6 +4556,17 @@ export class FixtureTransport implements Transport {
         case 'mail.send':
         case 'mail.draft':
         case 'mail.saveAttachment':
+        case 'mail.picture':
+        case 'mail.people':
+        case 'mail.write':
+        case 'mail.rules':
+        case 'mail.ruleTry':
+        case 'mail.ruleSave':
+        case 'mail.ruleDelete':
+          for (const a of demoLetters()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
           return demoMail(method, p as Record<string, unknown>, (accountId) => this.#emit('mail.changed', { accountId }));
         case 'calendar.list':
         case 'calendar.events':
@@ -4498,7 +4580,24 @@ export class FixtureTransport implements Transport {
         case 'calendar.removeAccount':
         case 'calendar.addLink':
         case 'calendar.refresh':
+        case 'calendar.tell':
+        case 'calendar.busy':
           return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
+        case 'notes.list':
+        case 'notes.tell':
+        case 'notes.answer':
+        case 'notes.act':
+        case 'notes.line':
+        case 'notes.change':
+        case 'notes.save':
+        case 'notes.send': {
+          const got = demoNotes(method, p as Record<string, unknown>, (id) => bots.find((b) => b.id === id)?.name ?? 'An agent', () => this.#emit('calendar.changed', {}));
+          for (const a of demoLetters()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
+          return got;
+        }
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
         case 'code.open':

@@ -1053,6 +1053,14 @@ export class MailService {
     );
   }
 
+  /** A picture that came with an email. Only what its own bytes say is one. */
+  async picture(accountId: string, id: string, part: string): Promise<{ type: string; base64: string }> {
+    const { content } = await this.bytesOf(this.find(accountId), id, part);
+    const type = pictureType(content);
+    if (!type || content.length > 3 * 1024 * 1024) throw bad('That is not a picture that can be shown.');
+    return { type, base64: content.toString('base64') };
+  }
+
   /** True when it has gone; false when it waits here for the internet. */
   async send(accountId: string, m: MailOutgoing, wait = true): Promise<boolean> {
     const a = this.find(accountId);
@@ -1255,6 +1263,8 @@ export class MailService {
   }
 }
 
+const pictureType = (b: Buffer): string | null =>
+  b.subarray(0, 4).toString('hex') === '89504e47' ? 'image/png' : b.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'image/jpeg' : b.subarray(0, 4).toString('latin1') === 'GIF8' ? 'image/gif' : b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : null;
 /** A guest's answer to an invite, when an email carries one. */
 function calendarPart(n: MessageStructureObject | undefined): MessageStructureObject | null {
   if (!n) return null;
