@@ -69,8 +69,13 @@ import {
   type RuntimeImage,
   type RuntimeSession,
   type RuntimeCapabilities,
+  type RouteInfo,
+  type WayStop,
   engineRouteKey,
   engineModel,
+  isOutsideAgentModel,
+  OUT_OF_CREDIT,
+  OWN_CHOICE,
   type Run,
   type RunStatus,
   type TextAttachment,
@@ -139,6 +144,8 @@ import type { SecretVault } from './vault.js';
 import type { MaybePromise } from './serial.js';
 import { redact, redactValue } from './vault.js';
 import { mayMoveMoney, outsideAgentProject, terminalLine } from './outsideAgentGuards.js';
+import type { ModelsService } from './models/service.js';
+import type { Way } from './models/resolver.js';
 import { log } from './logger.js';
 import { actsInDryRun, simulateLocalTools, simulatedResult, withDryRunNote } from './dryRun.js';
 import type { LoginVault } from './logins.js';
@@ -249,6 +256,8 @@ interface LiveSession {
    * session id, or the ids being cleared, starts clean.
    */
   taint: string | null;
+  /** A new engine session that hasn't been sent anything: it knows none of the conversation (`withEarlier`). */
+  fresh: boolean;
 }
 
 /** One spelling for "these tools", so two lists in another order are the same list. */
@@ -383,6 +392,16 @@ interface ActiveRun {
    * OUTSIDE_APP_MODEL). Null for every other run.
    */
   engine: string | null;
+  /**
+   * What runs and pays for this run, chosen from the person's plans as it
+   * started (models/resolver.ts), and the ways still left if this one turns
+   * out to be used up. Null: the plans have no say, and the agent's own
+   * setting is read as it always was.
+   */
+  way: Way | null;
+  waysLeft: Way[];
+  /** The way in force said it can't serve this turn; `execute` takes the next one. */
+  wayStop: { stop: WayStop; message: string } | null;
 }
 
 /**
@@ -927,6 +946,9 @@ export class Orchestrator {
       askedForScreen: !(input.unattended ?? false) && (input.initiator ?? 'person') === 'person' && asksForScreen(input.prompt),
       taint: input.engine ? TAINT_REASONS.outside : initialTaint(input.initiator ?? 'person'),
       engine: input.engine ?? null,
+      way: null,
+      waysLeft: [],
+      wayStop: null,
     };
     this.runs.set(run.id, active);
     /* The clock for time-to-first-token and the run's total starts here, where the person's wait does (core perf.ts). */
@@ -1554,7 +1576,8 @@ export class Orchestrator {
     this.bus.emit('run.updated', { run });
     this.emitPresence();
 
-    const live = await this.ensureSession(thread, bot, active, input.toolAllowlist);
+    await this.chooseWay(active, bot);
+    const live = await this.openOnWay(thread, bot, active, input.toolAllowlist);
     /*
      * Stopped while its session was opening -- by Stop, or by its workspace
      * closing (shutdown). It is already settled; sending its prompt now would
@@ -1591,12 +1614,27 @@ export class Orchestrator {
     const back = toolsBackNote(this.toolsBackFor(thread, bot, live));
     const prompt = back ? `${recalled}\n\n${back}` : recalled;
     /* A program reads the message itself, not the notes put around it for a model. */
-    const { images, prompt: withAttachments } = !active.engine && astacProgram(botRuntime(bot)) ? { images: [], prompt: input.prompt } : this.attachmentsFor(active, input, prompt);
+    const attached = (): { images: RuntimeImage[]; prompt: string } => !active.engine && astacProgram(botRuntime(bot)) ? { images: [], prompt: input.prompt } : this.attachmentsFor(active, input, prompt);
+    const { images, prompt: withAttachments } = attached();
     try {
       /* The thinking dial and the agent's routing limits, once for the whole run (modelRouting.ts). */
-      const turn = active.engine ? undefined : await this.turnOptions(bot, active.effort);
-      await live.session.send(withAttachments, images, turn);
+      let turn = active.engine ? undefined : await this.turnOptions(bot, active);
       let liveNow = live;
+      await live.session.send(this.withEarlier(withAttachments, thread, bot, active, input, live), images, turn);
+      /*
+       * The plan behind it had run out, before anything was done: the next way
+       * to pay takes the same turn. Bounded by the ways there are.
+       */
+      while (active.wayStop && !active.cancelled) {
+        const next = await this.nextWay(active);
+        if (!next) return;
+        liveNow = await this.openOnWay(thread, bot, active, input.toolAllowlist);
+        if (active.cancelled) return;
+        if (liveNow.taint) this.taintRun(active, liveNow.taint);
+        turn = await this.turnOptions(bot, active);
+        const again = attached();
+        await liveNow.session.send(this.withEarlier(again.prompt, thread, bot, active, input, liveNow), again.images, turn);
+      }
       /*
        * A setup card's yes (a repository, connector writes, the screen) changed
        * what this run can do. The session keeps the tools it opened with, so it
@@ -1737,7 +1775,7 @@ export class Orchestrator {
       }
     }
 
-    const canSeeImages = this.capabilitiesOf(this.store.bots.get(active.botId)).images;
+    const canSeeImages = this.capabilitiesOf(this.store.bots.get(active.botId), active).images;
     if (images.length > 0 && !canSeeImages) {
       // In the thread, not only in a log. The person is about to read an answer
       // and needs to know it was written without looking at their picture.
@@ -1768,7 +1806,8 @@ export class Orchestrator {
    * What the thinking dial asks of the engine for one turn. Nothing on an
    * engine that picks its own model (Copilot): the dial is not offered there.
    */
-  private async turnOptions(bot: Bot, effort: Effort): Promise<TurnOptions | undefined> {
+  private async turnOptions(bot: Bot, active: ActiveRun): Promise<TurnOptions | undefined> {
+    const { effort, way } = active;
     /*
      * The routing limits: the workspace's, tightened by the agent's. None at
      * all is today's behaviour, and costs nothing -- the catalogue is only
@@ -1780,17 +1819,19 @@ export class Orchestrator {
         `${bot.name}'s allowed models and the workspace's have nothing in common, so no model may answer. Widen one of them in the agent's settings or in Settings › Advanced › Model routing.`,
       );
     }
-    const engine = this.runtime.engine;
+    const engine = way?.engine ?? this.runtime.engine;
     const route = limits ? callRouteFor(limits, await this.runtime.models().catch(() => []), engine) : null;
-    if (!this.capabilitiesOf(bot).effort) {
+    const model = way ? way.model : engineModel(bot);
+    if (!this.capabilitiesOf(bot, active).effort) {
       /* Copilot: one model per session, the agent's Main. Checked here, because the engine takes no limits of its own. */
-      if (limits && !isAllowed(engineModel(bot), limits)) {
-        throw new Error(`${prettyModelName(engineModel(bot))} is not on ${bot.name}'s allowed list. Pick another model in the agent's settings.`);
+      if (limits && way?.model !== OWN_CHOICE && !isAllowed(model, limits)) {
+        throw new Error(`${prettyModelName(model)} is not on ${bot.name}'s allowed list. Pick another model in the agent's settings.`);
       }
       return undefined;
     }
     return {
-      model: modelForEffort(bot.modelPolicy, effort),
+      /* One pick for everything it does, when the plans chose; the agent's Fast, Main and Thorough otherwise. */
+      model: way ? way.model : modelForEffort(bot.modelPolicy, effort),
       reasoning: wantsReasoning(effort),
       ...(route ? { route } : {}),
     };
@@ -1825,8 +1866,106 @@ export class Orchestrator {
   }
 
   /** What this agent's engine can be handed: an outside agent's, or the daemon's (runtime multiplex.ts). */
-  private capabilitiesOf(bot: Bot | undefined): RuntimeCapabilities {
-    return (bot && this.runtime.capabilitiesFor?.(engineModel(bot))) || this.runtime.capabilities;
+  private capabilitiesOf(bot: Bot | undefined, active: ActiveRun): RuntimeCapabilities {
+    return (bot && this.runtime.capabilitiesFor?.(active.way?.engineModel ?? engineModel(bot))) || this.runtime.capabilities;
+  }
+
+  /* ---------------- which plan pays ---------------- */
+
+  /** The person's plans, when this daemon has them (RuntimeHost.plans). */
+  private get plans(): ModelsService | null {
+    return (this.runtime as { plans?: ModelsService | null }).plans ?? null;
+  }
+
+  /**
+   * What runs this agent now: worked out once, before anything else looks at
+   * the agent, so every later decision (its tools, its project, its approval
+   * cards) is made for the program or engine that will really do the work.
+   */
+  private async chooseWay(active: ActiveRun, bot: Bot): Promise<void> {
+    if (active.engine || !this.plans) return;
+    const found = await this.plans.waysForBot(bot);
+    if (!found) return;
+    const [first, ...rest] = found.ways;
+    if (!first) throw new Error(found.none);
+    active.way = first;
+    active.waysLeft = rest;
+  }
+
+  /** Its session, on the way chosen; a way that can't even be opened (its program gone, its key taken back) gives its place to the next. */
+  private async openOnWay(thread: Thread, bot: Bot, active: ActiveRun, toolAllowlist?: string[]): Promise<LiveSession> {
+    for (;;) {
+      try {
+        return await this.ensureSession(thread, bot, active, toolAllowlist);
+      } catch (err) {
+        const next = active.way && !this.stopping && !active.cancelled ? active.waysLeft.shift() : undefined;
+        if (!next) throw err;
+        log().warn('orchestrator', 'a way to pay could not be opened; taking the next', { runId: active.runId, way: active.way!.key, next: next.key, err });
+        active.way = next;
+      }
+    }
+  }
+
+  /** The agent as this run runs it: its program when a plan's own program does the work, else none. */
+  private asRun(bot: Bot, active: ActiveRun): Bot {
+    const way = active.way;
+    if (!way) return bot;
+    return { ...bot, runtime: isOutsideAgentModel(way.engineModel) ? way.engineModel : null };
+  }
+
+  /** Its engine, for a session's key: a different way is a different session. */
+  private engineKeyOf(bot: Bot, active: ActiveRun): string {
+    if (active.engine) return active.engine;
+    return active.way && this.plans ? this.plans.revision(active.way) : engineRouteKey(engineModel(bot));
+  }
+
+  /**
+   * The way in force can't serve this run. With nothing done yet the next one
+   * takes the turn, and what the first one said is cleared; with work already
+   * done it is never started again from the top, so the run ends saying what
+   * happened and the next message goes the new way.
+   */
+  private async nextWay(active: ActiveRun): Promise<Way | null> {
+    const was = active.way!;
+    const { stop, message } = active.wayStop!;
+    active.wayStop = null;
+    await this.plans?.stopped(was, stop);
+    const next = active.waysLeft.shift();
+    const began = this.store.toolCalls.listByRun(active.runId).length > 0;
+    if (!next || began || active.cancelled) {
+      if (active.cancelled) return null;
+      const say = began ? (this.plans?.sentence(was, stop, next) ?? message) : `${message.replace(/[.\s]*$/, '')}. Nothing else you’ve connected can run this. Add a way to pay in Settings › Models and Plans.`;
+      const step = this.store.steps.create({ runId: active.runId, kind: 'error', summary: firstLine(say) });
+      this.bus.emit('step.created', { step, toolCall: null });
+      this.finishRun(active, 'failed', say);
+      return null;
+    }
+    this.closeThinking(active);
+    if (this.store.messages.get(active.messageId)?.bodyMd) {
+      const cleared = this.store.messages.setBody(active.messageId, '');
+      this.bus.emit('message.updated', { message: cleared });
+    }
+    const step = this.store.steps.create({ runId: active.runId, kind: 'think', summary: `${was.paid.label} ${stop.why === 'ran_out' ? (was.paid.way === 'credits' ? 'have run out' : 'has run out') : stop.why === 'logged_out' ? 'is logged out' : 'doesn’t have this model'}. Using ${next.paid.label.replace(/^Your/, 'your')}` });
+    this.bus.emit('step.created', { step, toolCall: null });
+    active.way = next;
+    return next;
+  }
+
+  /**
+   * A new engine session has none of the conversation, and an agent that
+   * moved to another plan must not forget what was said. So its first turn
+   * carries the recent messages, as a channel's does.
+   */
+  private withEarlier(prompt: string, thread: Thread, bot: Bot, active: ActiveRun, input: StartRunInput, live: LiveSession): string {
+    if (!active.way || !live.fresh) return prompt;
+    live.fresh = false;
+    if (this.store.channels.get(thread.channelId)?.kind === 'channel') return prompt;
+    const skip = new Set([input.trigger?.messageId, active.messageId]);
+    const earlier = this.store.messages
+      .listByThread(thread.id)
+      .filter((m) => !skip.has(m.id) && !m.partOf && m.bodyMd.trim())
+      .map((m) => ({ authorKind: m.authorKind, authorName: m.authorKind === 'bot' ? (this.store.bots.get(m.authorId)?.name ?? null) : null, isSelf: m.authorKind === 'bot' && m.authorId === bot.id, bodyMd: m.bodyMd }));
+    return earlier.length ? `${prompt}\n\n${composeConversationContext(earlier)}` : prompt;
   }
 
   /** End the reasoning block in progress: its first line becomes the step's summary. */
@@ -2229,7 +2368,7 @@ export class Orchestrator {
     /* Skills are in the system prompt, which a session keeps: one added mid-thread (attach_skill's card) reopens it. */
     const skills = [...(current.skillIds ?? [])].sort().join(',');
     /* Moving the agent to or from an outside agent (its runtime, `acp:...`) is a different engine, so a different session. */
-    const engineKey = active.engine ?? engineRouteKey(engineModel(current));
+    const engineKey = this.engineKeyOf(current, active);
     return [repo ? `${repo.id}:${repoState}` : 'none', `engine:${engineKey}`, writes, `conn:${given}`, grant ? `desk:${grant.join('|')}` : active.askedForScreen ? 'desk:asked' : 'desk:no', `off:${off}`, `may:${ACCESS_PLACES.map((x) => cleanAccess(current.access)[x]).join(',')}`, `keys:${keys}`, `skills:${skills}`].join(';');
   }
 
@@ -2813,7 +2952,8 @@ export class Orchestrator {
       botId: bot.id,
       systemPrompt,
       // What its engine is handed: an outside agent's `acp:<id>` routes it there (agentRuntime.ts).
-      model: active.engine ?? engineModel(bot),
+      model: active.engine ?? active.way?.engineModel ?? engineModel(bot),
+      ...(active.way?.agentModel !== undefined ? { agentModel: active.way.agentModel } : {}),
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,
@@ -2831,7 +2971,7 @@ export class Orchestrator {
       /* Secrets out of a file an outside agent reads through the engine, as out of every local tool's result. */
       redact: (text: string) => redact(text),
       /* What an outside agent remembers per project, and its sign-in in the terminal panel (outsideAgentGuards.ts). */
-      ...this.outsideAgentExtras(bot, thread.id, workspaceDir),
+      ...this.outsideAgentExtras(this.asRun(bot, active), thread.id, workspaceDir),
       /*
        * A read the agent's own rules are stricter about is asked about, so the
        * rules decide it (StartSessionSpec.askAboutRead). Read from the store
@@ -2903,6 +3043,7 @@ export class Orchestrator {
       capabilityKey: openedWith,
       /* The same session resumed carries what it read; a new one starts clean. */
       taint: session.sessionId === resumeId ? this.store.history.taintFor(thread.id, bot.id, session.sessionId) : null,
+      fresh: session.sessionId !== resumeId,
     };
     this.liveSessions.set(key, live);
     try {
@@ -2987,7 +3128,7 @@ export class Orchestrator {
       costUsd: cost,
       // Which model answered and why: the engine's account, or just the model
       // from an engine that gives none. The last call's is the reply's.
-      route: u.route ?? (u.model ? { engine: this.runtime.engine, model: u.model } : null),
+      route: this.paidRoute(runId, u),
     });
     // A replay's model calls are the app testing a change, not the bot working:
     // a side call on Spend, and inside the bot's daily learning budget.
@@ -2995,6 +3136,13 @@ export class Orchestrator {
     this.store.usage.record({ source, botId, runId, stepId: step.id, ...ledgerFields({ ...u, costUsd: cost }) });
     this.bus.emit('step.updated', { step: completed, toolCall: null });
     this.bus.emit('run.updated', { run });
+  }
+
+  /** The engine's account of the call, with which way paid when the plans decided it. */
+  private paidRoute(runId: Id, u: UsageDelta): RouteInfo | null {
+    const way = this.runs.get(runId)?.way;
+    const route = u.route ?? (u.model ? { engine: way?.engine ?? this.runtime.engine, model: u.model } : null);
+    return route && way ? { ...route, paid: way.paid } : route;
   }
 
   private onRuntimeEvent(key: string, event: RuntimeEvent): void {
@@ -3268,6 +3416,12 @@ export class Orchestrator {
         // headers included. Redaction happens on write, so this path needs it
         // exactly as much as the happy one does.
         const message = redact(event.message);
+        const stop = event.stop ?? (message.startsWith(OUT_OF_CREDIT) ? { why: 'ran_out' as const, until: null } : undefined);
+        if (stop && active.way) {
+          /* `send` returns next, and `execute` takes the next way to pay. */
+          active.wayStop = { stop, message };
+          return;
+        }
         const step = this.store.steps.create({
           runId: active.runId,
           kind: 'error',

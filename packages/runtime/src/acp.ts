@@ -72,6 +72,7 @@ import {
   localFileTarget,
   outsideAgentId,
   outsideAgentModel,
+  prettyModelName,
   unifiedDiff,
   type AgentRuntime,
   type AuthStatus,
@@ -94,6 +95,7 @@ import {
 import { ConsentStore, fingerprint, networkKey, settingsKey } from './acpConsent.js';
 import { AcpToolHost } from './acpTools.js';
 import { callFingerprint, detailForCall, intentionForCall, targetForCall } from './wire.js';
+import { findOffered, modelOptionOf, offeredModels, rateLimitOf, wayStopOf, WayError, type PlanUse } from './acpPlans.js';
 
 /* ------------------------------------------------------------------ */
 /* Options                                                             */
@@ -246,6 +248,8 @@ export interface AcpRuntimeOptions {
    * Never a token: only ids, method names, program paths and plain messages.
    */
   log?: (level: 'info' | 'warn' | 'error', message: string, fields?: Record<string, unknown>) => void;
+  /** Told what an agent program says about its own plan's limit while it works. */
+  onPlanUse?: (agentId: string, use: PlanUse) => void;
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 60 * 60_000;
@@ -565,7 +569,7 @@ export function reapLeftovers(file: string): number {
 /* ------------------------------------------------------------------ */
 
 /** One agent program and the ACP connection to it. */
-class AgentProcess {
+export class AgentProcess {
   readonly child: ChildProcess;
   private stderrTail = '';
   private exited = false;
@@ -656,7 +660,7 @@ class AgentProcess {
   }
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const t = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${what} took longer than ${Math.round(ms / 1000)}s.`)), ms);
@@ -1197,12 +1201,12 @@ export type AgentHealth = Map<string, { kind: 'sign_in' | 'error'; reason: strin
 type EngineOpts = Required<Pick<AcpRuntimeOptions, 'permissionTimeoutMs' | 'startTimeoutMs'>> & AcpRuntimeOptions & { consent: ConsentStore; health: AgentHealth };
 
 /** The agent asked to be signed in (ACP `auth_required`, -32000). */
-function needsSignIn(err: unknown): boolean {
+export function needsSignIn(err: unknown): boolean {
   return Boolean(err && typeof err === 'object' && (err as { code?: unknown }).code === -32000);
 }
 
 /** One line of an error, for a person: no stack, no stderr. */
-function plain(err: unknown): string {
+export function plain(err: unknown): string {
   const first = describe(err).split('\n')[0]!.trim().replace(/\s+/g, ' ');
   return first.length > 160 ? `${first.slice(0, 159)}…` : first;
 }
@@ -1313,6 +1317,8 @@ class AcpSession implements RuntimeSession {
   /** For a session that started after a card: the id it was handed out under, mapped to the agent's own (acpConsent.ts). */
   private pendingKey: string | null = null;
   private readonly readCounter = { n: 0 };
+  /** What the program last said about its plan's limit. */
+  private rateLimit: PlanUse | null = null;
 
   constructor(
     private readonly launch: AcpAgentLaunch,
@@ -1464,6 +1470,8 @@ class AcpSession implements RuntimeSession {
         throw new Error(`${this.launch.name} stopped as it started.`);
       }),
     ]).catch((err: unknown) => {
+      /* Kept as they are: a caller tells "logged out" and "not this model" from a program that broke. */
+      if (err instanceof WayError || needsSignIn(err)) throw err;
       const tail = proc.stderr ? `\n${proc.stderr.split('\n').slice(-5).join('\n')}` : '';
       throw new Error(`${describe(err)}${tail}`);
     });
@@ -1545,6 +1553,49 @@ class AcpSession implements RuntimeSession {
     }
     if (!this.sessionId) (this as { sessionId: string }).sessionId = `${this.launch.id}:${this.acpId}`;
     await this.holdAskingMode(opened);
+    await this.holdModel(opened);
+  }
+
+  /**
+   * The exact model the person picked, set the way ACP says (a session config
+   * option of category `model`). A program that has no such option, or
+   * refuses the model, never answers with another one: the turn is stopped
+   * and the next way to pay takes it.
+   */
+  private async holdModel(opened: SessionModes): Promise<void> {
+    const wanted = this.spec.agentModel;
+    if (!wanted) return;
+    const option = modelOptionOf(opened);
+    const refused = new WayError(`${runtimeLabelOf(this.launch)} doesn’t offer ${prettyModelName(wanted)}.`, { why: 'not_offered', until: null });
+    if (!option) throw refused;
+    const listed = findOffered(offeredModels(option), wanted);
+    /* Claude Code checks a model it doesn't list with Anthropic itself, so it is asked; the others only run what they list. */
+    if (!listed && this.launch.id !== 'claude-code') throw refused;
+    const value = listed?.value ?? wanted;
+    if (option.currentValue === value) return;
+    try {
+      await withTimeout(this.conn!.agent.request('session/set_config_option', { sessionId: this.acpId, configId: option.id, value }), this.opts.startTimeoutMs, `${this.launch.name} setting its model`);
+    } catch (err) {
+      if (needsSignIn(err)) throw err;
+      this.opts.log?.('warn', 'the agent would not switch to the model picked', { agent: this.launch.id, model: wanted, error: describe(err) });
+      throw refused;
+    }
+  }
+
+  /** Runs through the person's plans, so what stops it is reported for the next way to take over. */
+  private get onPlan(): boolean {
+    return this.spec.agentModel !== undefined;
+  }
+
+  /** True when `err` was reported as this way being unable to serve the turn. */
+  private stopped(err: unknown): boolean {
+    if (!this.onPlan) return false;
+    const stop = err instanceof WayError ? err.stop : (wayStopOf(err, this.rateLimit) ?? (needsSignIn(err) ? ({ why: 'logged_out', until: null } as const) : null));
+    if (!stop) return false;
+    this.opts.log?.('info', 'the plan behind this agent stopped it', { agent: this.launch.id, why: stop.why, until: stop.until });
+    if (stop.why === 'logged_out') this.health('sign_in');
+    this.emit({ type: 'error', message: plain(err), stop });
+    return true;
   }
 
   /**
@@ -1839,6 +1890,7 @@ class AcpSession implements RuntimeSession {
       if (this.startProblem) {
         const was = this.startProblem;
         this.startProblem = null;
+        if (this.stopped(was)) return;
         this.health('error', was);
         this.say(`${this.launch.name} couldn’t start: ${plain(was)} Send your message again to try again.`, was);
         return;
@@ -1856,6 +1908,7 @@ class AcpSession implements RuntimeSession {
       } catch (err) {
         await this.stopAgent();
         if (this.closed) return;
+        if (this.stopped(err)) return;
         if (needsSignIn(err)) {
           this.health('sign_in');
           this.say(`${this.launch.name} needs you to sign in. Open ${this.launch.name} once on this computer and sign in, then send your message again.`, err);
@@ -1887,7 +1940,7 @@ class AcpSession implements RuntimeSession {
         res = await this.conn!.agent.request('session/prompt', { sessionId: this.acpId, prompt: blocks });
       } catch (err) {
         // Signed out, or never signed in: the agent's own sign-in, then the same turn once more.
-        if (!needsSignIn(err) || this.closed) throw err;
+        if (!needsSignIn(err) || this.closed || this.onPlan) throw err;
         if (!(await this.signIn())) {
           this.health('sign_in');
           return;
@@ -1913,6 +1966,10 @@ class AcpSession implements RuntimeSession {
       }
       if (this.interrupted) {
         this.emit({ type: 'idle' });
+        return;
+      }
+      if (this.stopped(err)) {
+        await this.stopAgent();
         return;
       }
       if (needsSignIn(err)) {
@@ -1978,6 +2035,11 @@ class AcpSession implements RuntimeSession {
         return;
       }
       case 'usage_update': {
+        const limit = rateLimitOf(u._meta);
+        if (limit) {
+          this.rateLimit = limit;
+          this.opts.onPlanUse?.(this.launch.id, limit);
+        }
         const cost = u.cost;
         if (cost && cost.currency.toUpperCase() === 'USD' && Number.isFinite(cost.amount)) this.costUsd = cost.amount;
         return;

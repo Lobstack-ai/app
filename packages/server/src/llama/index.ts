@@ -40,6 +40,8 @@ interface SavedState {
   backend: LlamaBackend | null;
   model: string | null;
   alias: string | null;
+  /** The part of this computer the person chose (Settings › Models and Plans). Null: Lobstack picks. */
+  chosen: LlamaBackend | null;
 }
 
 export interface LocalModelsOptions {
@@ -90,9 +92,10 @@ export class LocalModels {
         backend: typeof raw.backend === 'string' ? (raw.backend as LlamaBackend) : null,
         model: typeof raw.model === 'string' ? raw.model : null,
         alias: typeof raw.alias === 'string' ? raw.alias : null,
+        chosen: typeof raw.chosen === 'string' ? (raw.chosen as LlamaBackend) : null,
       };
     } catch {
-      return { enabled: false, backend: null, model: null, alias: null };
+      return { enabled: false, backend: null, model: null, alias: null, chosen: null };
     }
   }
 
@@ -134,7 +137,7 @@ export class LocalModels {
 
   private async backend(asked?: LlamaBackend | null): Promise<LlamaBackend> {
     if (asked) return asked;
-    const saved = this.read().backend;
+    const saved = this.read().chosen ?? this.read().backend;
     if (saved) return saved;
     this.hardware ??= await detectHardware(this.opts.probe ?? systemProbe());
     return this.hardware.backend;
@@ -230,6 +233,27 @@ export class LocalModels {
       const now = sidecar.url();
       if (now && now !== before) this.onUrlChange?.(now);
     });
+    return this.status();
+  }
+
+  /** The model that is on, by the name it is listed under, and what the person chose to run it on. */
+  chosen(): { alias: string | null; backend: LlamaBackend | null } {
+    const s = this.read();
+    return { alias: s.enabled && s.model ? (s.alias ?? aliasFor(s.model)) : null, backend: s.chosen };
+  }
+
+  /** The parts of this computer a model can run on, as this computer has them. */
+  async backends(): Promise<LlamaBackend[]> {
+    this.hardware ??= await detectHardware(this.opts.probe ?? systemProbe());
+    return [this.hardware.backend, ...this.hardware.alternatives];
+  }
+
+  /** Run models on this part from now on (null: Lobstack picks). A model that is on is started again there. */
+  async runOn(backend: LlamaBackend | null): Promise<LocalModelsStatus> {
+    this.write({ chosen: backend, backend });
+    const { enabled, model, alias } = this.read();
+    if (enabled && model) return this.start({ model, backend, ...(alias ? { alias } : {}) });
+    this.changed();
     return this.status();
   }
 
