@@ -28,6 +28,8 @@ export const DESK_APPS: readonly DeskApp[] = [
   { id: 'code', name: 'Lobstack Code', note: 'Projects, branches and changes', icon: icon('lobstack-code') },
   { id: 'markets', name: 'Markets', note: 'Agents that trade at accounts you connect', icon: icon('markets') },
 ];
+/** Windows a file opens in. Not in Start, as in the design: a file opens them. Minimized, one waits in the dock. */
+const VIEWER_APPS: readonly DeskApp[] = (['viewer', 'viewer2', 'viewer3', 'viewer4'] as const).map((id) => ({ id, name: 'Viewer', note: 'Shows a file', icon: icon('files') }));
 export const DOCK_APPS: readonly AppId[] = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings'];
 /** Start's pinned apps, six to a row. */
 export const PINNED: readonly AppId[] = ['lobstack', 'files', 'browser', 'mail', 'calendar', 'store', 'wallet', 'work', 'agents', 'code', 'terminal', 'settings'];
@@ -46,9 +48,19 @@ export const WIN_ID: Record<AppId, string> = {
   work: 'win-work',
   code: 'win-lobapp',
   markets: 'win-ext',
+  viewer: 'win-viewer',
+  viewer2: 'win-viewer-2',
+  viewer3: 'win-viewer-3',
+  viewer4: 'win-viewer-4',
 };
 
-export const deskApp = (id: AppId): DeskApp => DESK_APPS.find((a) => a.id === id)!;
+/** A window called by what is in it: a Viewer has its file's name. */
+const called: Partial<Record<AppId, string>> = {};
+export const nameWindow = (id: AppId, name: string): void => void (called[id] = name);
+export const deskApp = (id: AppId): DeskApp => {
+  const app = [...DESK_APPS, ...VIEWER_APPS].find((a) => a.id === id)!;
+  return called[id] ? { ...app, name: called[id] } : app;
+};
 
 /** Which window a place belongs to. Going there opens that window. */
 export function ownerOf(view: View): AppId {
@@ -95,6 +107,10 @@ export const FIRST_PLACES: Places = {
   calendar: home,
   code: home,
   markets: home,
+  viewer: home,
+  viewer2: home,
+  viewer3: home,
+  viewer4: home,
   wallet: home,
   terminal: home,
   settings: { ...home, settings: null },

@@ -6,7 +6,7 @@
  * Positions are kept in pixels of the work area: the screen under the top bar.
  */
 
-export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code', 'markets'] as const;
+export const APP_IDS = ['lobstack', 'agents', 'files', 'browser', 'store', 'mail', 'calendar', 'wallet', 'terminal', 'settings', 'work', 'code', 'markets', 'viewer', 'viewer2', 'viewer3', 'viewer4'] as const;
 export type AppId = (typeof APP_IDS)[number];
 
 /** Each place a window can snap to, as shares of the room between the bar and the dock: left, top, width, height. */
@@ -90,6 +90,10 @@ const FIRST: Record<AppId, Rect> = {
   work: { x: 230, y: 84, w: 1100, h: 670 },
   code: { x: 204, y: 44, w: 1222, h: 766 },
   markets: { x: 140, y: 60, w: 1160, h: 720 },
+  viewer: { x: 240, y: 56, w: 1040, h: 734 },
+  viewer2: { x: 276, y: 84, w: 1040, h: 734 },
+  viewer3: { x: 312, y: 112, w: 1040, h: 734 },
+  viewer4: { x: 348, y: 140, w: 1040, h: 734 },
 };
 /** The bar above every window, and what the bar, the dock and their gaps take of the height. */
 const TOP = 32;

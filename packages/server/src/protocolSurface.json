@@ -119,6 +119,7 @@
     "files.copy",
     "files.extract",
     "files.find",
+    "files.letter",
     "files.list",
     "files.move",
     "files.newFolder",

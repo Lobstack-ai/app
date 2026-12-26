@@ -70,6 +70,7 @@ file(D('Documents\\Finance\\Payroll December.csv'), 0, 6, 'Name,Role,Hours,Pay d
 file(D('Documents\\Finance\\Tax 2026 checklist.md'), 0, 36, '# Tax 2026 checklist\n\n- [x] Card statements, Jan to Nov\n- [x] Payroll summaries\n- [x] Vendor contracts\n- [ ] December statement\n- [ ] Home office split\n');
 folder(D('Documents\\Fence quotes'), 5);
 folder(D('Documents\\Contracts'), 12);
+file(D('Documents\\Quote 2291.eml'), 0, 5, 'From: Oakline Fencing <quotes@oakline.example>\nTo: you@northwind.example\nSubject: Quote 2291\nDate: Mon, 21 Dec 2026 10:12:00 -0600\n\nHello,\n\nHere is the quote for the Leeds depot: 28 m of cedar fence and one 2.4 m gate.\n\nThe price is good until January 31.\n\nOakline\n');
 file(D('Documents\\Q3 review deck.pptx'), 45_127, 1, { sha: '68b601bccd19b72d370347df19be8da285bbafc77211f603428b61774ede18ee' });
 file(D('Documents\\Board memo.docx'), 46_403, 1.2, { sha: 'f09713276ae4c718a7b6a56e35af52d7cc459652a231a84bf04f09aa8f057e73' });
 file(D('Documents\\Statement August.pdf'), 14_000, 20, { bytes: new TextEncoder().encode('%PDF-1.4 the rest is missing') });
@@ -98,7 +99,7 @@ const locked = (path: string): boolean => path === 'C:\\' || /^C:\\(Windows|Prog
 
 const entry = (p: string): FileEntry => {
   const t = disk.get(p)!;
-  return { name: nameOf(p), path: p, kind: t.size === null ? 'folder' : 'file', size: t.size, modifiedAt: new Date(t.at).toISOString(), hidden: hiddenName(p), ...(t.size === null ? { items: inside(p).filter((x) => !hiddenName(x)).length } : {}), ...(t.by ? { byBot: t.by } : {}) };
+  return { name: nameOf(p), path: p, kind: t.size === null ? 'folder' : 'file', size: t.size, modifiedAt: new Date(t.at).toISOString(), hidden: hiddenName(p), ...(t.size === null ? { items: inside(p).filter((x) => !hiddenName(x)).length, holds: inside(p).some((x) => disk.get(x)!.size === null) } : {}), ...(t.by ? { byBot: t.by } : {}) };
 };
 const gone = (): never => {
   throw new Error('That is not there any more.');
@@ -208,6 +209,11 @@ export function demoFiles(method: string, p: Record<string, string>): unknown {
       delete t.by;
       Object.assign(t, { text: p['text'], size, at: Date.now(), bytes: undefined, sha: undefined });
       return { saved: true, modifiedAt: new Date(t.at).toISOString() };
+    }
+    case 'files.letter': {
+      const [head = '', ...rest] = (thing(path).text ?? '').split('\n\n');
+      const of = (n: string): string => new RegExp(`^${n}: (.*)$`, 'm').exec(head)?.[1] ?? '';
+      return { from: of('From'), to: of('To'), subject: of('Subject'), at: new Date(of('Date')).toISOString(), text: rest.join('\n\n'), files: [] };
     }
     case 'files.versions':
       return { versions: linesOf(thing(path)).map(({ text: _t, ...v }) => v) };
