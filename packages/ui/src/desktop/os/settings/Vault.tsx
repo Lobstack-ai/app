@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { cardBrand, digitsOnly, luhnValid, normalizeSecretName, SECRETS_PROMISE, type SavedBankAccount, type SavedCard, type SavedLogin, type SavedSecret } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { botById } from '../../../state/store.js';
@@ -67,7 +67,7 @@ export function Vault(): JSX.Element {
   };
   return (
     <>
-      <Lead>{SECRETS_PROMISE}</Lead>
+      <Lead>{SECRETS_PROMISE.replace(/\.$/, '')}</Lead>
       <Sh3
         action={
           <Shl
@@ -95,7 +95,7 @@ export function Vault(): JSX.Element {
         ) : null}
         {!saved ? <Quiet>Opening…</Quiet> : items.length === 0 ? <Quiet>Nothing yet. When an agent needs a password or a key, it asks you in the conversation</Quiet> : shown.length === 0 ? <Quiet>Nothing matches that</Quiet> : null}
         {shown.map((i) => (
-          <div key={i.kind + i.id} style={{ display: 'contents' }}>
+          <Fragment key={i.kind + i.id}>
             <Srow
               end={
                 <>
@@ -122,7 +122,7 @@ export function Vault(): JSX.Element {
                 Agents can’t use it any more. It can’t be undone
               </Ask>
             ) : null}
-          </div>
+          </Fragment>
         ))}
       </Scard>
       {editing ? (

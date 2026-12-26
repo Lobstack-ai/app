@@ -141,7 +141,7 @@ export const saverClock = (now: Date): readonly [time: string, day: string] => [
 
 /** What a saver shows, whole or in its thumbnail. `live` moves. */
 /* The design has a rule for the ones that move or dim. */
-const LOOK = { work: '', wait: 'is-wait', rest: '', off: 'is-off' } as const;
+const LOOK = { work: p('svw-a'), wait: p('svw-a is-wait'), rest: p('svw-a is-rest'), off: p('svw-a is-off') } as const;
 
 export function SaverView({ id, w, h, live = false }: { id: SaverId; w: number; h: number; live?: boolean }): JSX.Element {
   const state = useAppState();
@@ -227,7 +227,7 @@ export function SaverView({ id, w, h, live = false }: { id: SaverId; w: number; 
       {list.map((r, i) => {
         const [x, y] = pathOf(i, list.length, w, h)[3];
         return (
-          <div key={r.bot.id} className={p('svw-a', LOOK[r.look])} style={{ left: x + 18, top: y }}>
+          <div key={r.bot.id} className={LOOK[r.look]} style={{ left: x + 18, top: y }}>
             <BotSigil id={r.bot.id} name={r.bot.name} size={48} />
             <span className={p('two')}>
               <b>{r.bot.name}</b>

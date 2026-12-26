@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { cleanDeviceName, platformLabel, qrEncode, qrPath, type DevicesList, type DeviceView, type PhoneWindow } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { formatRelative } from '../../../lib/format.js';
@@ -146,7 +146,7 @@ function List({ go }: { go: (page: 'phone' | 'computer') => void }): JSX.Element
           </>
         ) : null}
         {paired.map((x) => (
-          <div key={x.phoneId} style={{ display: 'contents' }}>
+          <Fragment key={x.phoneId}>
             <Dev i="phone2" name={x.label} notes={['Lobstack on your phone', `paired ${formatRelative(x.pairedAt)}`, push(x.push)].filter(Boolean).join(' · ')} may="Approves everything but payments. Those need this computer" on={null}>
               <Btn kind="ghost" onClick={() => setSure(x.phoneId)}>
                 Remove
@@ -165,7 +165,7 @@ function List({ go }: { go: (page: 'phone' | 'computer') => void }): JSX.Element
                 }}
               />
             ) : null}
-          </div>
+          </Fragment>
         ))}
         {tele?.chat ? (
           <Dev i="chat" name="Telegram" notes={tele.problem ?? `${tele.chat.name} · answered by ${tele.chat.person}`} may="Approves everything but payments. Those need this computer" on={null}>
@@ -175,7 +175,7 @@ function List({ go }: { go: (page: 'phone' | 'computer') => void }): JSX.Element
           </Dev>
         ) : null}
         {devices.map((d) => (
-          <div key={d.id} style={{ display: 'contents' }}>
+          <Fragment key={d.id}>
             <Dev i={ICON[d.kind]} name={d.name} notes={[platformLabel(d.platform), d.lastSeenAt ? `seen ${formatRelative(d.lastSeenAt)}` : ''].filter(Boolean).join(' · ')} may="Logged in to your account. Approves only for its own agents" on={d.lastSeenAt !== null && Date.now() - Date.parse(d.lastSeenAt) < 5 * 60_000}>
               {admin ? (
                 <>
@@ -208,7 +208,7 @@ function List({ go }: { go: (page: 'phone' | 'computer') => void }): JSX.Element
               </form>
             ) : null}
             {sure === d.id ? <Sure title={`Log out ${d.name}?`} note="It has to log in again before it can see your account" yes="Log Out" busy={busy} onNo={() => setSure(null)} onYes={() => void out(d)} /> : null}
-          </div>
+          </Fragment>
         ))}
       </div>
       {list && list.status !== 'ready' ? (

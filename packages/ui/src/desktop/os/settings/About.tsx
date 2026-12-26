@@ -67,7 +67,7 @@ export function About(): JSX.Element {
       </div>
 
       <Sh3>What It Can Do</Sh3>
-      <Scard className="ab-cap">
+      <Scard className={p('ab-cap')}>
         <div className={p('ab-cap-h')}>
           <div className={p('two grow')}>
             <b>Runs {SIZES[at]![2]} models on its own, quickly</b>

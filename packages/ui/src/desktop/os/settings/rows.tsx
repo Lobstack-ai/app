@@ -16,7 +16,7 @@ export const errorText = (err: unknown): string => (err instanceof Error ? err.m
 /** A label with a quieter line, and its control. */
 export function Srow({ children, note, end, className }: { children: ReactNode; note?: ReactNode; end?: ReactNode; className?: string }): JSX.Element {
   return (
-    <div className={p('crow', className)}>
+    <div className={`${p('crow')} ${className ?? ''}`}>
       <span className={p('two grow')}>
         <span>{children}</span>
         {note ? <small>{note}</small> : null}
@@ -54,7 +54,7 @@ export const Shl = ({ children, ...rest }: { children: ReactNode } & Omit<React.
   </button>
 );
 export const Scard = ({ children, className, style, id }: { children: ReactNode; className?: string; style?: CSSProperties; id?: string }): JSX.Element => (
-  <div className={p('scard', className)} style={style} id={id}>
+  <div className={`${p('scard')} ${className ?? ''}`} style={style} id={id}>
     {children}
   </div>
 );
@@ -78,7 +78,7 @@ export const Trow = ({ name, note, on, onChange, disabled = false }: { name: str
 
 export function Seg<T extends string | number>({ value, options, onPick, className, label }: { value: T | null; options: ReadonlyArray<readonly [T, string]>; onPick: (v: T) => void; className?: string; label?: string }): JSX.Element {
   return (
-    <div className={p('seg', className)} role="group" aria-label={label}>
+    <div className={`${p('seg')} ${className ?? ''}`} role="group" aria-label={label}>
       {options.map(([v, name]) => (
         <button key={v} type="button" className={p(value === v && 'on')} aria-pressed={value === v} onClick={() => onPick(v)}>
           {name}
