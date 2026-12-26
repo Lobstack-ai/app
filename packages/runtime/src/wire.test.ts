@@ -12,8 +12,10 @@ const tool = (over: Partial<LocalToolSpec>): LocalToolSpec => ({
 }) as LocalToolSpec;
 
 describe('deniedText: what the model reads after a no', () => {
-  it('says why when there is a reason, and names the person only when a person said a plain no', () => {
+  it('says why when there is a reason, and whose reason it is', () => {
     expect(deniedText({ decision: 'deny', feedback: 'This tool is turned off.' })).toBe('Denied: This tool is turned off.');
+    expect(deniedText({ decision: 'deny', by: 'person', feedback: 'Send it to Ana instead.' })).toBe('Denied by the user, who said: Send it to Ana instead.');
+    expect(deniedText({ decision: 'deny', by: 'person' })).toBe('Denied by the user.');
     expect(deniedText({ decision: 'deny' })).toBe('Denied by the user.');
     expect(deniedText({ decision: 'deny', feedback: '  ' })).toBe('Denied by the user.');
     expect(deniedText({ decision: 'no_user' })).toBe('Denied: nobody was there to approve this.');

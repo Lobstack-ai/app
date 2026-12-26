@@ -508,8 +508,8 @@ describe('the Lobstack Gateway adapter', () => {
     /* A setting blocked it: nobody was asked, so "Denied by the user" was untrue. */
     [{ decision: 'deny', feedback: 'Commands are never run during a scheduled run, with nobody watching.' }, 'Commands are never run during a scheduled run'],
     /* A person said no and said why. */
-    [{ decision: 'deny', feedback: 'Use the staging table instead.' }, 'Use the staging table instead.'],
-  ] as const)('tells the model why a call was refused: %o', async (decision, reason) => {
+    [{ decision: 'deny', by: 'person', feedback: 'Use the staging table instead.' }, 'Denied by the user, who said: Use the staging table instead.'],
+  ] as const)('tells the model why a call was refused, and who refused it: %o', async (decision, reason) => {
     const tool: LocalToolSpec = {
       name: 'delete_all',
       description: 'destroys',
@@ -534,7 +534,7 @@ describe('the Lobstack Gateway adapter', () => {
     await s.send('delete everything');
 
     expect(bodies[1]).toContain(reason);
-    expect(bodies[1]).not.toContain('Denied by the user');
+    expect(bodies[1]?.includes('Denied by the user')).toBe('by' in decision);
   });
 
   it('keeps the Authorization header across the apex redirect', async () => {
