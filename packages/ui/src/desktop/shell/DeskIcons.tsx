@@ -353,10 +353,11 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
     } else if (e.key === 'Escape') setPicked(new Set());
   };
 
+  const [small, large] = [look.size === 's', look.size === 'l'];
   const spot = carried?.from === 'start' && carried.to.on === 'desk' ? spotOf(grid, carried.to.cell) : null;
   return (
     <>
-      <div id="dicons" className={`os-dicons ${p('di-' + look.size, !look.names && 'nonames')}`} ref={box} role="listbox" aria-multiselectable="true" aria-label="Desktop" tabIndex={-1} onPointerDown={onBand} onKeyDown={onKeys}>
+      <div id="dicons" className={`os-dicons ${p(small && 'di-s', large && 'di-l', !look.names && 'nonames')}`} ref={box} role="listbox" aria-multiselectable="true" aria-label="Desktop" tabIndex={-1} onPointerDown={onBand} onKeyDown={onKeys}>
         {(look.icons ? icons : []).map((x, i) => (
           <button
             key={x.id}
@@ -435,8 +436,8 @@ function FileLook({ entry }: { entry: FileEntry }): JSX.Element {
   useEffect(() => {
     if (!picture) return undefined;
     let live = true;
-    actions.transport.request('files.preview', { path: entry.path }).then(
-      (v) => live && v.kind === 'image' && setSrc(`data:${v.mime};base64,${v.base64}`),
+    actions.transport.request('files.read', { path: entry.path }).then(
+      (v) => live && v.next === null && setSrc(`data:image/${(/\.([a-z]+)$/i.exec(entry.name)?.[1] ?? 'png').toLowerCase().replace('jpg', 'jpeg')};base64,${v.base64}`),
       () => undefined,
     );
     return () => {
@@ -452,7 +453,7 @@ function FileLook({ entry }: { entry: FileEntry }): JSX.Element {
   if (src)
     return (
       <span className={p('di-th')}>
-        <img src={src} alt="" draggable={false} />
+        <img src={src} alt="" draggable={false} onError={() => setSrc(null)} />
       </span>
     );
   return (

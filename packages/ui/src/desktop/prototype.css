@@ -1612,6 +1612,10 @@
 :where(.lobos) .p-di-band { position: absolute; border: 1px solid rgb(var(--blue3) / .9); background: rgb(var(--blue3) / .18); border-radius: 2px; pointer-events: none; z-index: 4; }
 :where(.lobos) .p-di-band.p-hidden { display: none; }
 :where(.lobos) #dicons:focus { outline: none; }
+:where(.lobos) #dicons.p-di-s .p-di-app, :where(.lobos) #dicons.p-di-s .p-di-doc { transform: scale(0.8); }
+:where(.lobos) #dicons.p-di-s .p-di-n { font-size: 11px; }
+:where(.lobos) #dicons.p-di-l .p-di-app, :where(.lobos) #dicons.p-di-l .p-di-doc, :where(.lobos) #dicons.p-di-l .p-di-th { transform: scale(1.25); margin: 8px 0px; }
+:where(.lobos) #dicons.p-di-l .p-di-n { font-size: 13px; }
 :where(.lobos) .p-typing::after { content: none !important; animation: auto ease 0s 1 normal none running none !important; }
 :where(.lobos) #start { animation-name: p-riseC; }
 :where(.lobos) #tbmenu, :where(.lobos) #ctxmenu { animation: 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) 0s 1 normal none running p-ddDown; transform-origin: left top; }
@@ -3271,8 +3275,13 @@
 :where(.lobos) .p-dw-r { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--line); }
 :where(.lobos) .p-dw-r > i { width: 3px; height: 18px; border-radius: 2px; flex: 0 0 auto; }
 :where(.lobos) .p-dw-r small { max-width: 130px; white-space: nowrap; }
+:where(.lobos) .p-dw-clock { justify-content: center; gap: 4px; }
 :where(.lobos) .p-dw-t { font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.5px; }
 :where(.lobos) .p-dw-m { font-size: 28px; line-height: 32px; font-weight: 500; }
+:where(.lobos) .p-dw-money .p-pbar { margin: 10px 0px 8px; }
+:where(.lobos) .p-dw-note { padding: 0px; background: rgb(243, 227, 168); }
+:where(.lobos) .p-dw-note textarea { flex: 1 1 0%; resize: none; border: 0px; background: none; padding: 16px; font-family: inherit; color: rgb(43, 36, 15); outline: 0px; cursor: text; }
+:where(.lobos) .p-dw-note textarea::placeholder { color: rgb(122, 107, 60); }
 :where(.lobos) .p-dw-pick { display: grid; grid-template-columns: repeat(2, minmax(0px, 1fr)); gap: 8px; }
 :where(.lobos) .p-dw-pick button { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); text-align: left; }
 :where(.lobos) .p-dw-pick button:hover { background: var(--chip); }

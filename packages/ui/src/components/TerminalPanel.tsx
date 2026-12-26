@@ -1,3 +1,4 @@
+import { useAsked } from '../desktop/windowAsk.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -387,6 +388,7 @@ export function Shell({ info, visible }: { info: TerminalInfo & { scrollback?: s
     [actions, id],
   );
   useFit(visible, host, term, fit, onSize);
+  useAsked('terminal', visible ? { clear: () => term.current?.clear(), help: () => void actions.ask('terminal.input', { terminalId: id, data: 'help\r' }).catch(() => undefined) } : {});
 
   return <div ref={host} className="term__xterm" hidden={!visible} data-terminal={id} />;
 }

@@ -1,0 +1,4 @@
+/* The design makes its own small icons bigger here; an agent's face is already the right size. */
+.p-di-app > .sigil { transform: none; }
+/* The wallpaper takes the press, so a band can start anywhere on it. */
+.lobos #dicons { pointer-events: auto; outline: 0; }

@@ -19,6 +19,7 @@ import { setupAgain } from '../setupAgain.js';
 import { tell } from '../tell.js';
 import { openTool } from '../tools.js';
 import { askWindow, useFacts } from '../windowAsk.js';
+import { addOwn, pickOwn } from './addFiles.js';
 import { addSpace, APP_IDS, closeApp, minimizeApp, sendToSpace, showDesktop, snapApp, stepSpace, toggleFill, winOf, type AppId, type Desk } from '../windows.js';
 import { deskDo } from './DeskIcons.js';
 import { goSettings } from './goSettings.js';
@@ -80,6 +81,20 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
   const onFront = (change: (d: Desk, app: AppId) => Desk): void => {
     if (front) setDesk((d) => change(d, front));
   };
+  /** Into the folder Files shows, or onto the desktop. */
+  const addTo = (here: boolean): void => {
+    const shown = here ? facts.files?.folder : null;
+    pickOwn((files) => {
+      if (shown) return void addOwn(actions, files, shown);
+      void actions.transport.request('files.places', {}).then(
+        ({ places }) => {
+          const to = places.find((x) => x.id === 'desktop') ?? places.find((x) => x.id === 'home');
+          if (to) void addOwn(actions, files, to.path);
+        },
+        (err: unknown) => tell(err instanceof Error ? err.message : String(err), { warn: true }),
+      );
+    });
+  };
   return (cmd) => {
     const [name, rest] = cmd.includes(':') ? [cmd.slice(0, cmd.indexOf(':')), cmd.slice(cmd.indexOf(':') + 1)] : [cmd, ''];
     switch (name) {
@@ -109,7 +124,7 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
           const [x, y] = rest.split(':')[1]?.split(',').map(Number) ?? [];
           return deskDo('newFolder', x !== undefined && y !== undefined ? { x, y } : undefined);
         }
-        return addFiles('desktop');
+        return addTo(false);
       case 'files':
         if (rest === 'trash') {
           filesAt.trash();
@@ -144,7 +159,7 @@ export function useCommands(does: CommandDoes): (cmd: string) => void {
       case 'scan':
         return tool('scan');
       case 'addFiles':
-        return addFiles(front === 'files' ? 'here' : 'desktop');
+        return addTo(front === 'files');
       case 'close':
         return onFront(closeApp);
       case 'lock':
@@ -259,6 +274,4 @@ function selectWindow(app: AppId | null): void {
   s.removeAllRanges();
   s.addRange(r);
 }
-/** From the person's own computer into Files, or onto the desktop. The Files window does the bringing in. */
-const addFiles = (to: 'here' | 'desktop'): void => askWindow('files', 'add', to);
 export const isApp = (id: string): id is AppId => (APP_IDS as readonly string[]).includes(id);

@@ -78,11 +78,12 @@ export function Widgets({ screen, onLobstack }: { screen: { w: number; h: number
     <div id="dwidgets">
       {list.map((it) => {
         const { name, w, h } = WIDGETS[it.id];
+        const [clock, money, note] = [it.id === 'clock', it.id === 'money', it.id === 'note'];
         const at = held?.id === it.id ? held : { x: Math.max(8, Math.min(screen.w - w - 8, it.x)), y: Math.max(40, Math.min(screen.h - h - 8, it.y)) };
         return (
           <section
             key={it.id}
-            className={p('dw', `dw-${it.id}`, held?.id === it.id && 'mv')}
+            className={p('dw', clock && 'dw-clock', money && 'dw-money', note && 'dw-note', held?.id === it.id && 'mv')}
             tabIndex={0}
             aria-label={name}
             style={{ left: at.x, top: at.y, width: w, height: h }}
@@ -224,7 +225,7 @@ function Money(): JSX.Element {
       <div className={p('pbar')}>
         <i style={{ width: `${now.limit > 0 ? Math.min(100, (now.sent / now.limit) * 100) : 0}%` }} />
       </div>
-      <small className={p('muted num')}>{`${formatCents(Math.max(0, now.limit - now.sent))} left of ${formatCents(now.limit)}`}</small>
+      <small className={p('muted num')}>{`${formatCents(Math.max(0, now.limit - now.sent))} left of ${formatCents(now.limit).replace(/\.00$/, '')}`}</small>
     </>
   );
 }

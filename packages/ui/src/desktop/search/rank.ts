@@ -11,6 +11,8 @@ export interface Found {
   group: Group;
   name: string;
   note: string;
+  /** Only its description has the words, not its name. */
+  weak?: boolean;
 }
 
 const SMALL = new Set('a an the and or of to in on for is are do we i my me you what when who how why which this that it with from find show can'.split(' '));
@@ -32,7 +34,10 @@ export const counts = (all: readonly Found[]): Record<Filter, number> => Object.
 /** Under All, the first four of each kind; under one kind, all of it. */
 export function shownOf<T extends Found>(all: readonly T[], filter: Filter): T[] {
   if (filter !== 'All') return all.filter((r) => r.group === filter).slice(0, 50);
-  return ORDER.flatMap((g) => all.filter((r) => r.group === g).slice(0, 4));
+  /* Apps go last when it is only what the Store says about them that matched. */
+  const apps = all.filter((r) => r.group === 'Apps');
+  const order = apps.length > 0 && apps.every((r) => r.weak) ? [...ORDER.filter((g) => g !== 'Apps'), 'Apps' as const] : ORDER;
+  return order.flatMap((g) => all.filter((r) => r.group === g).slice(0, 4));
 }
 
 /** Reads like a job or a question, so asking comes first; a name comes last. */

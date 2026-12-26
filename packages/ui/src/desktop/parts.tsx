@@ -212,7 +212,7 @@ export function Pop({ at, rows, onClose, id = 'tbmenu', quiet = false, onSide }:
       r = el.getBoundingClientRect();
     }
     if (r.right > s.right - 8) el.style.left = `${Math.max(8, s.width - r.width - 8)}px`;
-    if (r.bottom > s.bottom - 8) el.style.top = `${Math.max(36, at.y - r.height)}px`;
+    if (r.bottom > s.bottom - 8) el.style.top = `${Math.max(36, id === 'ctxmenu' ? s.height - r.height - 8 : at.y - r.height)}px`;
     const first = el.querySelector<HTMLButtonElement>('button[data-on]:not(:disabled)') ?? el.querySelector<HTMLButtonElement>('button:not(:disabled)');
     if (quiet) el.focus({ preventScroll: true });
     else {

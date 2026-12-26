@@ -1,3 +1,4 @@
+import { useTellBar } from '../windowAsk.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { FileEntry, FilePlace, FilePreview, FolderGrant, FolderListing } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -165,6 +166,7 @@ export function FilesApp({ front, page }: { front: boolean; /** What agents made
     },
   });
 
+  useTellBar('files', { picked: folder?.entries.find((e) => e.path === picked) ?? null, folder: made || trash ? null : path });
   const q = query.trim().toLowerCase();
   const shown = sorted((folder?.entries ?? []).filter((e) => (hidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q))), sort);
   const one = shown.find((e) => e.path === picked);

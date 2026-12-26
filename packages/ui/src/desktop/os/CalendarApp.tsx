@@ -1,3 +1,4 @@
+import { useAsked } from '../windowAsk.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Bot, CalendarEvent, CalendarEventInput, CalendarList, Routine } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -418,6 +419,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     });
     shut();
   };
+  useAsked('calendar', { new: () => openEditor(null) });
   const calendarCall = (run: Promise<CalendarList>): void => {
     run.then(
       (l) => {

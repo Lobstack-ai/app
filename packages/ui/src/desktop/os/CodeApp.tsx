@@ -1,3 +1,4 @@
+import { useAsked } from '../windowAsk.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { CodePlace } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -37,6 +38,7 @@ export function CodeApp({ front }: { front: boolean }): JSX.Element {
   const place = useMemo((): CodePlace | null => (repo ? { repoId: repo.id, ...(picked?.repoId === repo.id && picked.threadId ? { threadId: picked.threadId } : {}) } : null), [repo?.id, picked]);
   const reveal = asked?.kind === 'code' && asked.repoId === repo?.id ? asked.reveal : null;
 
+  useAsked('code', { open: () => setAdding(true) });
   const projects: MenuRow[] = [
     ...state.repos.map((r) => ({
       label: r.name,

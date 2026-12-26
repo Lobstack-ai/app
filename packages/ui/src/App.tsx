@@ -635,7 +635,7 @@ function Unlocked(): JSX.Element {
       <ShareDialogHost />
       <SharedHistoryHost />
       {desktop ? null : <CommandPalette />}
-      <ShortcutsSheet />
+      {desktop ? null : <ShortcutsSheet />}
     </>
   );
   const listeners = (

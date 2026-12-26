@@ -1,3 +1,4 @@
+import { useAsked } from '../windowAsk.js';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CodeBranch, CodeChanged, CodeEntry, CodePlace, TerminalInfo } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
@@ -275,6 +276,7 @@ export function CodeIde({ place, front, projects, onAdd, onPlace, reveal }: IdeP
     void editor.current?.getAction(id)?.run();
   };
 
+  useAsked('code', { new: () => (setView('files'), lay({ side: true }), setNaming({ kind: 'file', folder: '' })), find: () => act('actions.find') });
   const cmd = (k: string): string => (mac ? `⌘${k.replace('Shift ', '⇧')}` : `Ctrl ${k}`);
   const commands: Array<{ label: string; key?: string; run: () => void; off?: boolean }> = [
     { label: 'Save', key: cmd('S'), off: !file?.dirty, run: () => path && void s.save(path) },
