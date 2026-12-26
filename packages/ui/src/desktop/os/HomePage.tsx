@@ -13,6 +13,7 @@ import { calendarAt, useNext } from '../agenda.js';
 import { doing, jobsNow } from '../agentsNow.js';
 import { agentFor, handTo } from '../ask.js';
 import { G, p } from '../p.js';
+import { briefPrefs } from '../prefs.js';
 import { Btn, Link, Older } from '../parts.js';
 
 /**
@@ -64,6 +65,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
   const [sending, setSending] = useState(false);
   const [guideHidden, setGuideHidden] = useState(readHidden);
   const needs = useNeedsYou();
+  const brief = briefPrefs.use();
   const first = waiting[0];
   const total = waiting.length + useDelegatedWaiting().length;
   const [soon] = useNext(1);
@@ -103,7 +105,7 @@ export function HomePage({ overview }: { overview: HomeOverview | null }): JSX.E
   return (
     <div className={p('h-main')}>
       <div className={p('bf-top')}>
-        {newest && newest !== seen && finished.length > 0 ? (
+        {brief.on && newest && newest !== seen && finished.length > 0 ? (
           <section className={p('bf')}>
             <div className={p('bf-h')}>
               <b>While You Were Away</b>

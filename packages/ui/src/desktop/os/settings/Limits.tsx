@@ -1,6 +1,4 @@
-import { COMPANY_LABEL, companyOf, effectiveConstraints, isAllowed, MODEL_COMPANIES, type ModelCompany, type ModelDescriptor, type RoutingConstraints } from '@harness/core';
-import { cleanConstraints } from '../../../components/RoutingControls.js';
-import { prettyModelName } from '../../../lib/modelNames.js';
+import { cleanConstraints, COMPANY_LABEL, companyOf, effectiveConstraints, isAllowed, MODEL_COMPANIES, prettyModelName, type ModelCompany, type ModelDescriptor, type RoutingConstraints } from '@harness/core';
 import { G, p } from '../../p.js';
 import { Btn, Pick } from '../../parts.js';
 import { Quiet, Scard, Srow, Trow } from './rows.js';
