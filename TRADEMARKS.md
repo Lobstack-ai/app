@@ -9,10 +9,14 @@ practice.
 ## What's covered
 
 - the name **Lobstack**, alone or in other names (Lobstack app, Lob Bot);
-- the **L mark** and the Lobstack wordmark, in any colour or size;
+- the **Lobstack symbol** (three ribbons rising from one base) and the
+  **Lobstack wordmark**, on their own or together, flat or in glass, in any
+  colour or size;
+- the earlier **L mark**, which the app used through version 0.11.32;
 - the app icons and installer art: `apps/desktop/src-tauri/icons/`,
-  `apps/desktop/src-tauri/installer/*.bmp`, `packages/ui/public/brand/`,
-  `docs/readme/lobstack-mark*.png`, and the art `scripts/render-brand-art.mjs`
+  `apps/desktop/src-tauri/installer/`, `apps/mobile/src-tauri/icons/`,
+  `packages/ui/public/icon.png`, `packages/ui/public/brand/`,
+  `docs/readme/banner-*.png`, `packages/ui/public/desktop/drift*`, and the art `scripts/render-brand-art.mjs`
   renders.
 
 These files are in the repository so that the official app builds from it.
@@ -44,7 +48,9 @@ app. Change:
    `tauri.conf.json`.
 3. **The icons and installer art** listed above. Replace the sources in
    `apps/desktop/src-tauri/icons/source/` and run `scripts/gen-app-icons.mjs`
-   to regenerate the icon set from them.
+   to regenerate the icon set from them, then `scripts/render-brand-art.mjs`
+   for the installer. Replace the symbol inside the app too:
+   `packages/ui/public/desktop/drift.svg` and the `drift-*.webp` wallpapers.
 4. **Support and service URLs.** `supportUrl`, `oauthRelay`, `reportUrl` and
    `funnelUrl` in `product.config.json`: point them at your own services, or
    remove them (each field's comment says what removing it does). The app's
@@ -61,7 +67,7 @@ folder.
 
 ## What needs permission
 
-- using the Lobstack name or the L mark as, or in, the name or logo of your
+- using the Lobstack name, symbol or wordmark as, or in, the name or logo of your
   product, company, domain or social account;
 - selling or distributing a build that still carries the Lobstack name or icons;
 - anything that suggests Lobstack made, endorses or supports your product when

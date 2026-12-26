@@ -24,9 +24,8 @@
  *   apps/desktop/src-tauri/installer/src/{sidebar,header}@4x.png   masters
  *   apps/desktop/src-tauri/installer/{sidebar,header}.bmp   what NSIS draws
  *
- * The mark itself is `icons/source/mark.png`, the light Lobstack mark as the
- * website ships it (lobstack/public/brand/lobstack-mark-light.png). The panels
- * are dark, like the app, so the light cut is the right one for both.
+ * The mark is `icons/source/symbol.svg`, the flat white Lobstack symbol from the
+ * logo kit. The panels are dark, like the app, so it is the white one.
  *
  * Needs Playwright's Chromium. Set PLAYWRIGHT_CHROMIUM to a binary, or it
  * tries /opt/pw-browsers/chromium and then Playwright's own download.
@@ -42,7 +41,7 @@ const require = createRequire(import.meta.url);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ICONS = join(ROOT, 'apps/desktop/src-tauri/icons');
 const INSTALLER = join(ROOT, 'apps/desktop/src-tauri/installer');
-const MARK = join(ICONS, 'source/mark.png');
+const MARK = join(ICONS, 'source/symbol.svg');
 const FONT = join(ROOT, 'packages/ui/public/fonts/geist-latin.woff2');
 const MONO = join(ROOT, 'packages/ui/public/fonts/jetbrains-mono-400.woff2');
 
@@ -264,7 +263,7 @@ async function screenshot(page, html, w, h, scale) {
 }
 
 async function main() {
-  const mark = dataUri(MARK, 'image/png');
+  const mark = dataUri(MARK, 'image/svg+xml');
   const chromium = loadChromium();
   const browser = await chromium.launch({ executablePath: executablePath() });
   try {

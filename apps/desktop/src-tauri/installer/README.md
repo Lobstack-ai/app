@@ -48,9 +48,8 @@ is `NAME` at the top of the script.
 Dark, because the app is, and because the wizard's own panel is white -- the
 strip is the only place the brand gets to speak.
 
-- The mark is the Lobstack mark, `../icons/source/mark.png` -- the light cut the
-  website ships as `public/brand/lobstack-mark-light.png` -- in a soft pool of
-  light so it reads as placed rather than pasted.
+- The mark is the flat white Lobstack symbol, `../icons/source/symbol.svg`, in a
+  soft pool of light so it reads as placed rather than pasted.
 - **LOBSTACK**, letter-spaced, and nothing under it. The line that used to
   follow, *BY LOBSTACK*, would now say the name twice.
 - Type is Geist, the product typeface, from `packages/ui/public/fonts`;
