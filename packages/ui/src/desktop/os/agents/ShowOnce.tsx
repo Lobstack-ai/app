@@ -44,7 +44,7 @@ export function ShowOnce({ onClose, onMade }: { onClose: () => void; onMade: (id
   };
   return createPortal(
     <div
-      className={p('sw-sheet')}
+      id="sw-sheet"
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         e.stopPropagation();
@@ -52,7 +52,7 @@ export function ShowOnce({ onClose, onMade }: { onClose: () => void; onMade: (id
       }}
     >
       <div className={p('nab-bg')} onClick={onClose} />
-      <div className={p('pbk-box sw-box')} role="dialog" aria-modal="true" aria-label="Show it once">
+      <div className={p('pbk-box')} role="dialog" aria-modal="true" aria-label="Show it once">
         <div className={p('pbk-h')}>
           <BotSigil id={botId} name={bot?.name} size={36} />
           <span className={p('two grow')}>
