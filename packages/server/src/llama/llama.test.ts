@@ -15,7 +15,7 @@ import { detectHardware, driverAtLeast, type Probe } from './hardware.js';
 import { LocalModels } from './index.js';
 import { backendsFor, LLAMA_BUILDS, LLAMA_RELEASE_TAG, type LlamaBuild } from './manifest.js';
 import { detectOllama } from './ollama.js';
-import { LlamaSidecar, stopOrphan, type SidecarStatus } from './sidecar.js';
+import { LlamaSidecar, stopOrphan, type SidecarStatus, promptCacheMb } from './sidecar.js';
 
 /**
  * The local model server, without a model or a GPU.
@@ -274,8 +274,16 @@ describe('the llama-server sidecar (a fake server binary)', () => {
     expect(starts).toHaveLength(3);
     // Every start on the port the engine was built with.
     for (const line of starts) expect(line).toContain(`--port ${first.url!.split(':').pop()}`);
+    // Without a limit llama-server keeps up to 8 GB of old prompts, on any computer.
+    for (const line of starts) expect(line).toMatch(/--cache-ram \d+/);
     expect(end.restarts).toBe(2);
     expect(end.error).toBeTruthy();
+  });
+
+  it('keeps old prompts in a sixteenth of the memory, and at most 2 GB', () => {
+    expect(promptCacheMb(8 * 1024)).toBe(512);
+    expect(promptCacheMb(16 * 1024)).toBe(1024);
+    expect(promptCacheMb(128 * 1024)).toBe(2048);
   });
 
   it('stops a server a killed daemon left running, and only if it is ours', async () => {
