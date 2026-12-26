@@ -657,3 +657,30 @@ describe('servers whose handshake proves nothing about a key', () => {
     expect(result.message).toMatch(/open: there is nothing to sign in to/);
   });
 });
+
+describe('a Stripe key its server no longer takes', () => {
+  /* The API says yes to it and the MCP server says no: what happens to an ordinary key from January 11, 2027. */
+  const refusing = (error: string): CheckDeps => ({
+    fetch: (async () => new Response(JSON.stringify({ object: 'balance' }), { status: 200 })) as typeof fetch,
+    connect: async (spec) => ({
+      status: () => [{ name: spec.name, connected: false, error }],
+      tools: () => [],
+      callReadOnly: async () => ({ ok: false, text: '' }),
+      listResources: async () => ({ ok: false, text: '' }),
+      close: async () => undefined,
+    }),
+  });
+
+  it('says which key to make, for both kinds of connection, and never shows the key', async () => {
+    for (const [kind, secrets] of [['stripe', { apiKey: 'rk_live_old' }], ['stripe-hosted', { token: 'rk_live_old' }]] as const) {
+      const r = await checkConnector(kind, {}, secrets, refusing('HTTP 401 for rk_live_old'));
+      expect(r.outcome).not.toBe('reachable');
+      expect(r.message).toContain('only keys made for an AI agent');
+      expect(r.message).not.toContain('rk_live_old');
+    }
+  });
+
+  it('says nothing about keys to someone who has not signed in', async () => {
+    expect((await checkConnector('stripe-hosted', {}, {}, refusing('x'))).message).toBe('Not signed in to Stripe yet. Press Sign in.');
+  });
+});
