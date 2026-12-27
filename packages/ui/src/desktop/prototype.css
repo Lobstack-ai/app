@@ -3923,12 +3923,12 @@
 :where(.lobos) .p-bf-f { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
 :where(.lobos) .p-bf-f .p-btn svg { margin-right: 2px; }
 :where(.lobos) .p-card.p-apr.p-bf-at { transition: box-shadow 0.2s; box-shadow: 0 0 0 2px var(--blue) !important; }
-.p-stage .p-ia-send:not(:disabled) { background: var(--pri); color: var(--blueink); }
-.p-stage .p-btn.p-white { background: var(--pri); color: var(--blueink); }
+.p-stage.p-stage.p-stage .p-ia-send:not(:disabled) { background: var(--pri); color: var(--blueink); }
+.p-stage.p-stage.p-stage .p-btn.p-white { background: var(--pri); color: var(--blueink); }
 @media (hover: hover) {
-.p-stage .p-btn.p-white:not(:disabled):hover { background: var(--pri2); }
+.p-stage.p-stage.p-stage .p-btn.p-white:not(:disabled):hover { background: var(--pri2); }
 }
-.p-stage .p-cx-md.p-today span, .p-stage .p-cx-dh.p-today .p-num, .p-stage .p-cx-mn.p-today { background: var(--pri); color: var(--blueink); }
+.p-stage.p-stage.p-stage .p-cx-md.p-today span, .p-stage.p-stage.p-stage .p-cx-dh.p-today .p-num, .p-stage.p-stage.p-stage .p-cx-mn.p-today { background: var(--pri); color: var(--blueink); }
 :where(.lobos) .p-tm-2 { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
 :where(.lobos) .p-tm-p { display: inline-flex; align-items: center; gap: 8px; }
 :where(.lobos) .p-tm-2 > i { width: 22px; height: 1px; background: var(--line2); }
