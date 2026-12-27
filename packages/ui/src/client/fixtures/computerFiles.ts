@@ -192,7 +192,8 @@ export function demoFiles(method: string, p: Record<string, string>): unknown {
       return (text ? { kind: 'text', text, truncated: false } : { kind: 'none', why: 'No preview for this kind of file yet.' }) satisfies FilePreview;
     }
     case 'files.read': {
-      const t = thing(path);
+      const binned = bin.find((b) => b.item.id === p['trash']);
+      const t = binned ? binned.held[0]![1] : thing(path);
       const from = Number(p['offset'] ?? 0);
       return bytesOf(t).then((all) => ({ base64: toBase64(all.subarray(from, from + FILE_PIECE)), size: all.length, modifiedAt: new Date(t.at).toISOString(), next: from + FILE_PIECE < all.length ? from + FILE_PIECE : null }));
     }

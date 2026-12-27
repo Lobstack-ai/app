@@ -25,6 +25,8 @@ export interface DiskFile {
   name: string;
   size: number | null;
   modifiedAt: string | null;
+  /** In the Trash: its id there. */
+  trash?: string;
 }
 /** A file the app keeps: something an agent made, or what came with a message. */
 export type KeptFile = ViewerTarget;

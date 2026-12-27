@@ -1302,8 +1302,8 @@ export interface MethodParams {
   /** A copy in that folder, under a free name. */
   'files.copy': { path: string; to: string };
   'files.trash': { path: string };
-  /** One piece of a file's own bytes, from `offset`: FILE_PIECE at most. */
-  'files.read': { path: string; offset?: number };
+  /** One piece of a file's own bytes, from `offset`: FILE_PIECE at most. `trash` reads a thing in the Trash, by its id, in place of `path`. */
+  'files.read': { path: string; offset?: number; trash?: string };
   /** Each as `files.list` gives it, or null when it is not there. */
   'files.stat': { paths: string[] };
   /** By name, in a folder and every folder inside it. */

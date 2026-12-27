@@ -51,6 +51,14 @@ describe('the Trash', () => {
     expect(readFileSync(join(home, 'keep/safe.txt'), 'utf8')).toBe('safe');
   });
 
+  it('can be looked at while it is in there, and only by its id', async () => {
+    const { home, trash } = setup();
+    writeFileSync(join(home, 'c.txt'), 'c');
+    const id = await trash.put(join(home, 'c.txt'));
+    expect(readFileSync((await trash.whereIs(id))!, 'utf8')).toBe('c');
+    expect(await trash.whereIs('../../c')).toBeNull();
+  });
+
   it('moves between drives by a whole copy first', async () => {
     const { home } = setup();
     mkdirSync(join(home, 'from'));

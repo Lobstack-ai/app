@@ -18,7 +18,7 @@ import { ErrorCodes, FILE_PIECE, isProgram, ProtocolError, type MethodName, type
 import type { RpcDeps } from './rpc.js';
 import { neverReadReason } from './localFiles.js';
 import { bad, changeable, entryOf, owner, plainly, plainName, whole } from './rpcFiles.js';
-import { freeName, within } from './trash.js';
+import { freeName, Trash, within } from './trash.js';
 import { versionsIn, writeWhole } from './fileVersions.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
@@ -146,7 +146,8 @@ function openHere(path: string): Promise<void> {
 export const fileWorkHandlers: { [M in Methods]: Handler<M> } = {
   'files.read': async (p, deps) => {
     owner(deps);
-    const path = whole(p.path);
+    const path = p.trash === undefined ? whole(p.path) : await new Trash(join(deps.config.dataDir, 'trash')).whereIs(p.trash);
+    if (!path) throw bad('That is not in the Trash any more.');
     const from = Number.isSafeInteger(p.offset) && p.offset! > 0 ? p.offset! : 0;
     try {
       const file = await open(path, 'r');
