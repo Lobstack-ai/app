@@ -777,15 +777,6 @@
   background: var(--bg);
 }
 
-.os-locked .os-lk-av {
-  display: grid;
-  place-items: center;
-  width: 88px;
-  height: 88px;
-  font-size: 2rem;
-  background: var(--you);
-}
-
 .os-bare {
   display: grid;
   place-items: center;

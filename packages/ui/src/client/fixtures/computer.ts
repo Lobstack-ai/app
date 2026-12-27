@@ -52,8 +52,9 @@ function load(): MachineLoad {
     programs: now,
   };
 }
-let pin: string | null = null;
 let allPaused = false;
+/* `?pin=273946` starts the sample with one, to see the lock screen as most people do. */
+let pin: string | null = new URLSearchParams(globalThis.location?.search ?? '').get('pin');
 let locked = false;
 let wrong = 0;
 

@@ -214,7 +214,7 @@ export function PowerQuestion({ busy, count }: { /** Empty on the lock screen, w
 type Dark = { why: 'sleep' | 'screen' | 'off'; working: number } | { why: 'restart' | 'shutdown'; working: number };
 let dark: Dark | null = null;
 const heard = new Set<() => void>();
-const setDark = (d: Dark | null): void => {
+export const showDark = (d: Dark | null): void => {
   dark = d;
   heard.forEach((h) => h());
 };
@@ -226,13 +226,13 @@ const running = (actions: ReturnType<typeof useActions>): number => {
 
 /** Asleep, or only the screen off: dark, and locked by the time somebody is back. */
 export async function goDark(actions: ReturnType<typeof useActions>, why: 'sleep' | 'screen'): Promise<void> {
-  setDark({ why, working: running(actions) });
+  showDark({ why, working: running(actions) });
   await lockNow(actions);
   try {
     if (why === 'sleep') await actions.transport.request('machine.power', { action: 'sleep' });
     else await actions.transport.request('machine.screenOff', {});
   } catch (err) {
-    setDark(null);
+    showDark(null);
     actions.store.toast('warn', err instanceof Error ? err.message : String(err));
   }
 }
@@ -240,13 +240,13 @@ async function goPower(actions: ReturnType<typeof useActions>, action: PowerActi
   powerLater(null);
   if (action === 'sleep') return goDark(actions, 'sleep');
   const working = running(actions);
-  setDark({ why: action, working });
+  showDark({ why: action, working });
   await wait(1_500);
   try {
     await actions.transport.request('machine.power', { action });
-    setDark({ why: 'off', working });
+    showDark({ why: 'off', working });
   } catch (err) {
-    setDark(null);
+    showDark(null);
     actions.store.toast('warn', err instanceof Error ? err.message : String(err));
   }
   return undefined;
@@ -270,7 +270,7 @@ export function PowerScreens(): JSX.Element | null {
       if (Date.now() - since < 500 || (e.type === 'pointermove' && now?.why !== 'screen')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      setDark(null);
+      showDark(null);
     };
     const kinds = ['keydown', 'pointerdown', 'pointermove'] as const;
     for (const k of kinds) globalThis.addEventListener(k, wake, true);

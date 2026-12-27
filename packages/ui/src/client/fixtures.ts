@@ -3619,6 +3619,7 @@ export class FixtureTransport implements Transport {
       const { channel } = this.#createTeam({ templateId: scene.templateId } as MethodParams['team.create']);
       this.#scene = { scene, channelId: channel.id, played: false };
     }
+    if (bootParam() === 'slow') return;
     /* `?boot=down`: the background service never answers (the boot screen's failure, for screenshots). */
     if (bootParam() === 'down') {
       setTimeout(() => {
@@ -7979,7 +7980,7 @@ function fixtureLedgerBudget(): number {
   return v === 'room' ? 1000 : v === 'near' ? 480 : 15;
 }
 
-/** `?boot=down` or `?boot=workspace`: a start that fails, for the boot screen's fixtures. */
+/** `?boot=down` or `?boot=workspace`: a start that fails, and `?boot=slow` one that never ends, for the boot screen's fixtures. */
 function bootParam(): string | null {
   return new URLSearchParams(globalThis.location?.search ?? '').get('boot');
 }

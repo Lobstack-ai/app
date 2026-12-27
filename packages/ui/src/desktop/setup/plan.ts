@@ -15,7 +15,7 @@ export interface Facts {
   online: boolean;
   who: Who;
   way: AccountWay;
-  /** They pressed Continue without being logged in, so lobstack.ai is open in their browser. */
+  /** Logging in takes the step in the browser: not logged in yet, or it was done that way. */
   asked: boolean;
   /** Things in their account this computer doesn't have. */
   found: number;

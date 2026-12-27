@@ -136,7 +136,8 @@ function Booting({
         >
           {report ? <ReportDialog context={report} onClose={() => setReport(null)} /> : null}
         </BootFailure>
-        <Toasts />
+        {/* What went wrong opening it is on the screen already. */}
+        {bootError ? null : <Toasts />}
       </>
     );
   }

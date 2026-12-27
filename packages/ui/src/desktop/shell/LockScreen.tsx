@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { PersonHere } from '@harness/core';
 import { RequestError } from '../../client/transport.js';
 import { useActions, useAppState } from '../../state/app.js';
-import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { doing } from '../agentsNow.js';
 import { openSystemSettings, readLock, setLock, useLock, useMachine } from '../machine.js';
@@ -14,7 +13,7 @@ import { Letters } from '../setup/Scene.js';
 import { useWall } from '../wall.js';
 import { Wallpaper } from '../Wall.js';
 import { useMinute } from './Bar.js';
-import { quickEase } from './Ease.js';
+import { quickEase, whoAsks } from './Ease.js';
 import { PowerMenu, PowerQuestion } from './Power.js';
 import '../setup.css';
 
@@ -123,7 +122,7 @@ export function LockScreen(): JSX.Element {
   const hasPin = lock?.hasPin ?? true;
   const { approvals, working } = lock ?? { approvals: 0, working: 0 };
   const wrong = shake > 0 && said !== null;
-  const asking = [...new Set(state.pendingApprovals.map((a) => botById(state, a.botId)?.name).filter(Boolean))];
+  const asking = whoAsks();
   const busyBots = state.bots.filter((b) => !b.archived && doing(state, b).dot === 'working').slice(0, 3);
   const first = (n: string): string => n.split(/\s+/)[0]!;
   const hint = who
