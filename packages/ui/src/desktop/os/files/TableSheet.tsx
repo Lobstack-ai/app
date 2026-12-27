@@ -143,7 +143,7 @@ export function TableSheet({ win, table: kept, front }: { win: ViewerId; table: 
   };
 
   return (
-    <div className={p('wfull vw k-sheet')}>
+    <div className={p('wfull vw')}>
       <div className={p('mh vw-h')}>
         <WindowKeys />
         <span className={p('vw-ti')}>
