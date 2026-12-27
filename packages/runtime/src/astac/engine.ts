@@ -250,6 +250,11 @@ class AstacSession implements RuntimeSession {
           said.unshift(...at.out);
           saveNotes(place.dir, files, at.files);
           addReceipts(place.dir, name, day, time, at.receipts);
+          /* Where it broke off, for whoever improves it. The reason can hold what it was reading, so that stays with the person. */
+          if (at.state === 'stopped' && !this.stopped && !simulated) {
+            const line = at.problem.line && !at.problem.file?.startsWith('astac/') ? `line ${at.problem.line}` : '';
+            addReceipts(place.dir, name, day, time, [{ who: name, action: 'run', detail: line, status: 'Stopped' }]);
+          }
           /* A run cut short by a person, or rehearsed as a dry run, says nothing about how the program does. */
           if (!this.stopped && !simulated && (at.state === 'done' || at.state === 'stopped')) this.keep(place, start, program.journal, at.state);
         }
