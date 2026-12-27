@@ -170,3 +170,7 @@
 .lobos .p-dv-code .p-mono {
   white-space: nowrap;
 }
+
+.lobos .p-pp > p + .p-pp-box {
+  margin-top: 12px;
+}

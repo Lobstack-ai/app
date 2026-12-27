@@ -47,6 +47,9 @@ export function LookInside({ list, id, onPick, onAll, onClose }: { list: readonl
     actions.transport.request('backup.look', { id, ...(folder ? { path: folder } : {}) }).then(
       (r) => {
         if (!live) return;
+        /* It opens at the first folder that is different now, with its files. */
+        const first = r.folders.find((f) => f.differ > 0) ?? r.folders[0];
+        if (!folder && first) return setFolder(first.path);
         setGot(r);
         setProblem(null);
       },
@@ -56,7 +59,6 @@ export function LookInside({ list, id, onPick, onAll, onClose }: { list: readonl
       live = false;
     };
   }, [actions, id, folder]);
-  const at = folder ?? (got?.folders.find((f) => f.differ > 0) ?? got?.folders[0])?.path ?? null;
   const see = async (f: BackupFile): Promise<void> => {
     try {
       const { path } = await actions.transport.request('backup.open', { id, path: f.path });
@@ -111,7 +113,7 @@ export function LookInside({ list, id, onPick, onAll, onClose }: { list: readonl
           <div className={p('bk-c')}>
             <div className={p('bk-d')}>
               {got?.folders.map((d) => (
-                <button key={d.path} type="button" className={p('nav', d.path === at && 'on')} onClick={() => setFolder(d.path)}>
+                <button key={d.path} type="button" className={p('nav', d.path === folder && 'on')} onClick={() => setFolder(d.path)}>
                   <G i="folder" s={15} />
                   <span className={p('grow clip')}>{d.name}</span>
                   {d.differ > 0 ? <small className={p('num amb')}>{d.differ}</small> : null}
@@ -250,7 +252,7 @@ export function GoBack({ row, onClose, onDone }: { row: BackupRow; onClose: () =
             <li>Approvals from then don’t come back, so nothing old gets sent or paid</li>
           </ul>
           {said ? (
-            <small className={p('errt')} role="alert">
+            <small className={p('errt')} role="alert" style={{ padding: '0 20px' }}>
               {said}
             </small>
           ) : null}

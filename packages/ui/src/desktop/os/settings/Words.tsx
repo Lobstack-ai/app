@@ -39,7 +39,10 @@ export function Words({ onClose }: { onClose: () => void }): JSX.Element {
           <p className={p('muted')}>Write them down, in this order, and keep them away from this computer. Anyone who has them can open your backups. Lobstack can’t show them to you if you lose them</p>
           <ol className="os-words" data-secret>
             {words.map((w, i) => (
-              <li key={i}>{w}</li>
+              <li key={i}>
+                <small className={p('muted num')}>{i + 1}</small>
+                {w}
+              </li>
             ))}
           </ol>
         </>

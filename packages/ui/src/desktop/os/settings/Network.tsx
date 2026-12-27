@@ -369,7 +369,7 @@ export function Network(): JSX.Element {
       <Scard>
         <Trow
           name="Block connections from outside"
-          note="Nothing on your network or the internet can reach in, except what you allow here"
+          note={net && net.firewall === null ? 'This computer doesn’t say whether it does. Its own settings do' : 'Nothing on your network or the internet can reach in, except what you allow here'}
           on={net?.firewall === true}
           onChange={() => {
             says('Turning this on or off needs an administrator, so it’s done in the computer’s own settings');
