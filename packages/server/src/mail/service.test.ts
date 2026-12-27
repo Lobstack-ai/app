@@ -88,6 +88,16 @@ describe('reading mail', () => {
     expect(two.next).toBeNull();
   });
 
+  it('shows an email that came while the inbox was open', async () => {
+    const a = await mail.add(input);
+    server.put('INBOX', { id: '<a@x>' });
+    expect((await mail.list({ accountId: a.id, box: 'inbox' })).rows).toHaveLength(1);
+    server.put('INBOX', { id: '<b@x>', subject: 'Just now' });
+    expect((await mail.list({ accountId: a.id, box: 'inbox' })).rows[0]!.subject).toBe('Just now');
+    server.put('INBOX', { id: '<c@x>', subject: 'And now' });
+    expect((await mail.look(a.id, 'inbox', 5)).map((f) => f.row.subject)).toContain('And now');
+  });
+
   it('puts the person’s own answers in the conversation, and leaves out drafts', async () => {
     const a = await mail.add(input);
     server.put('INBOX', { id: '<a@x>' });

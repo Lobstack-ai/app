@@ -417,8 +417,11 @@ export class MailService {
   }
 
   private async inFolder<T>(client: ImapClient, path: string, work: (validity: string) => Promise<T>): Promise<T> {
+    const had = client.mailbox && client.mailbox.path === path;
     const lock = await client.getMailboxLock(path);
     try {
+      // A folder that was open already is shown as it last was, until the server is given a turn to say what came since.
+      if (had) await client.noop();
       const box = client.mailbox;
       return await work(box ? String(box.uidValidity) : '0');
     } finally {
