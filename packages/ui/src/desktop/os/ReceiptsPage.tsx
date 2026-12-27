@@ -72,7 +72,7 @@ const SAID = { yes: 'You approved', no: 'Declined', alone: 'Allowed' } as const;
 const SAID_COLOR = { yes: 'var(--goldtext)', no: 'var(--t2)', alone: 'var(--t2)' } as const;
 
 /** `runId`: the one asked for, from a conversation or a link. It may still be going, or be older than the list. */
-export function ReceiptsPage({ front, runId }: { front: boolean; runId?: string | undefined }): JSX.Element {
+export function ReceiptsPage({ front, runId, botId }: { front: boolean; runId?: string | undefined; /** Opened for one agent: only its receipts. */ botId?: string | undefined }): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const [runs, setRuns] = useState<LedgerRun[] | null>(null);
@@ -81,6 +81,7 @@ export function ReceiptsPage({ front, runId }: { front: boolean; runId?: string 
   const [more, setMore] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [who, setWho] = useState('');
+  useEffect(() => setWho(botId ? `bot:${botId}` : ''), [botId]);
   const [picked, setPicked] = useState<string | null>(runId ?? null);
   const [accountant, setAccountant] = useState(false);
   const { spaces } = useSpaces();
@@ -120,7 +121,7 @@ export function ReceiptsPage({ front, runId }: { front: boolean; runId?: string 
   );
   const id = picked && (shown.some((r) => r.runId === picked) || picked === runId) ? picked : (shown[0]?.runId ?? null);
   const today = (runs ?? []).filter((r) => new Date(r.endedAt ?? r.startedAt).toDateString() === new Date().toDateString()).length;
-  const agents = [...new Map((runs ?? []).map((r) => [r.botId, r.botName])).entries()];
+  const agents = [...new Map([...(botId ? [[botId, state.bots.find((b) => b.id === botId)?.name ?? ''] as const] : []), ...(runs ?? []).map((r) => [r.botId, r.botName] as const)]).entries()];
 
   const says = (r: LedgerRun): string => {
     const what = saidOf(records.get(r.runId));

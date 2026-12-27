@@ -270,7 +270,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
       setAboutNarrow(true);
     },
   });
-  useTellBar('files', { picked: row?.entry?.kind === 'file' ? row.entry : null });
+  useTellBar('files', { picked: row?.entry?.kind === 'file' ? row.entry : null, folder: can ? place : null });
   useEffect(() => {
     const make = (): void => void newFolder();
     globalThis.addEventListener('lobstack:new-folder', make);

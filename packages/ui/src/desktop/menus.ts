@@ -1,5 +1,5 @@
 import type { MenuRow } from './parts.js';
-import type { ItemKey } from './placed.js';
+import { mayKeep, type ItemKey } from './placed.js';
 import { deskApp } from './apps.js';
 import { isViewer } from './openFile.js';
 import { printOf } from './printOf.js';
@@ -27,6 +27,8 @@ export interface BarNow {
   paused: boolean;
   /** A file is picked in the Files window. */
   picked: boolean;
+  /** What is in front can go on paper (`printable`). */
+  prints: boolean;
   /** Lobstack Code has files to save out. */
   changed: boolean;
   loggedIn: boolean;
@@ -65,7 +67,7 @@ export function barMenus(s: BarNow): ReadonlyArray<readonly [string, readonly Ro
         row(make, 'new', key),
         row('Open…', 'search', 'Ctrl Space'),
         null,
-        row('Print…', 'print', 'Ctrl P', !printable(s.front, s.picked)),
+        row('Print…', 'print', 'Ctrl P', !s.prints),
         row('Scan a Document…', 'scan'),
         row('Add Your Own Files…', 'addFiles'),
         null,
@@ -238,6 +240,7 @@ export function itemMenu(it: ItemNow): Row[] {
       null,
       desk,
     ];
+  if (!mayKeep(it.key)) return [row(it.up ? 'Show' : 'Open', 'item:open', 'Enter'), ...(it.up ? [row('Close', 'item:close')] : [])];
   return [
     row(it.up ? 'Show' : 'Open', 'item:open', 'Enter'),
     ...((app && OWN[app]) ?? []),
