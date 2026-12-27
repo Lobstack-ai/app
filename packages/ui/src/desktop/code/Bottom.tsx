@@ -7,10 +7,10 @@ import { Btn, Pick } from '../parts.js';
 import { Shell } from '../term/Shell.js';
 import { useLine } from '../term/LobstackShell.js';
 import { words } from '../term/run.js';
-import { sayInShell } from '../term/shellAt.js';
 import { useShell } from '../term/useShell.js';
 import { plain, type Reply } from '../term/words.js';
 import { BAD, CARE, DOWN } from './parts.js';
+import { askWindow } from '../windowAsk.js';
 import { isAstac, type CodeSession } from './session.js';
 
 /** The panel under the editor: Problems, Output, Terminal and Receipts. */
@@ -276,7 +276,7 @@ function ProjectShell({ session: s, on }: { session: CodeSession; on: boolean })
     (line: string): boolean => {
       const [word = ''] = line.split(/\s+/);
       if (word === 'help') return say.current(line, { pre: HERE }), true;
-      if (word === 'watch') return sayInShell('watch'), true;
+      if (word === 'watch') return askWindow('terminal', 'watch'), true;
       if (MINE.has(word)) return false;
       if (!at || opening.current) return true;
       opening.current = true;
@@ -298,7 +298,7 @@ function ProjectShell({ session: s, on }: { session: CodeSession; on: boolean })
     },
     [actions, at, info, s],
   );
-  const sh = useShell(`code:${s.place?.repoId ?? ''}`, { place: s.place, watch: () => sayInShell('watch'), other });
+  const sh = useShell(`code:${s.place?.repoId ?? ''}`, { place: s.place, watch: () => askWindow('terminal', 'watch'), other });
   say.current = sh.answer;
   const { ghost, text, box, props, submit } = useLine(sh);
   const end = useRef<HTMLFormElement>(null);

@@ -4,7 +4,7 @@ import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { LIBRARY_KINDS, libraryFilter, useLibraryFilter } from '../../lib/libraryFilter.js';
 import { dragged, endDrag, holdsDrag, holdsFiles, startDrag } from '../fileDrag.js';
-import { filesChanged, useFilesAt } from '../filesAt.js';
+import { filesChanged, useFilesAt, useFilesChanged } from '../filesAt.js';
 import { openFile, type Openable } from '../openFile.js';
 import { here, usePerSpace } from '../spaces.js';
 import { openTool } from '../tools.js';
@@ -38,13 +38,14 @@ const NARROW = 860;
 function useWorld(): { world: World | null; problem: string | null } {
   const state = useAppState();
   const actions = useActions();
-  const [got, setGot] = useState<{ places: FilePlace[]; drives: FileDrive[]; free: number | null } | null>(null);
+  const [got, setGot] = useState<{ name: string; places: FilePlace[]; drives: FileDrive[]; free: number | null } | null>(null);
   const [bad, setBad] = useState<string | null>(null);
+  const changed = useFilesChanged();
   useEffect(() => {
     let live = true;
     const load = (): void =>
       void actions.transport.request('files.places', {}).then(
-        (r) => live && setGot({ places: r.places, drives: r.drives ?? [], free: r.free ?? null }),
+        (r) => live && setGot({ name: r.computer || 'This Computer', places: r.places, drives: r.drives ?? [], free: r.free ?? null }),
         (err: unknown) => live && setBad(err instanceof Error ? err.message : String(err)),
       );
     load();
@@ -54,10 +55,9 @@ function useWorld(): { world: World | null; problem: string | null } {
       live = false;
       globalThis.removeEventListener('focus', load);
     };
-  }, [actions]);
-  const name = state.workspace?.name?.trim() || 'This Computer';
+  }, [actions, changed]);
   const bots = useMemo(() => state.bots.filter((b) => !b.archived), [state.bots]);
-  const world = useMemo(() => (got ? { ...got, name, bots } : null), [got, name, bots]);
+  const world = useMemo(() => (got ? { ...got, bots } : null), [got, bots]);
   return { world, problem: bad };
 }
 
@@ -86,7 +86,6 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
   const [system, setSystem] = useState(false);
   const [grid, setGrid] = useState(false);
   const [about, setAbout] = useState(true);
-  const [aboutNarrow, setAboutNarrow] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [typing, setTyping] = useState(false);
   const [naming, setNaming] = useState<string | null>(null);
@@ -162,7 +161,6 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
-  useEffect(() => setAboutNarrow(false), [narrow]);
 
   /* ---- doing things ---- */
   const list = (): Openable[] => rows.flatMap((r): Openable[] => (r.entry ? [r.entry] : r.kept ? [r.kept.artifact] : r.table ? [{ tableId: r.table.id, name: r.table.name }] : []));
@@ -232,7 +230,6 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
   };
   const share = (): void => {
     setAbout(true);
-    setAboutNarrow(true);
     actions.store.toast('info', 'Pick an agent in the details pane');
   };
   const inShell = async (path: string): Promise<void> => {
@@ -267,10 +264,9 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
       go(path.slice(0, Math.max(1, path.length - nameOf(path).length - 1)));
       setPicked(path);
       setAbout(true);
-      setAboutNarrow(true);
     },
   });
-  useTellBar('files', { picked: row?.entry?.kind === 'file' ? row.entry : null });
+  useTellBar('files', { picked: row?.entry?.kind === 'file' ? row.entry : null, folder: can ? place : null });
   useEffect(() => {
     const make = (): void => void newFolder();
     globalThis.addEventListener('lobstack:new-folder', make);
@@ -325,7 +321,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
       { label: 'Sort by Date Changed', on: sort === 'date', run: () => setSort('date') },
       { label: 'Sort by Size', on: sort === 'size', run: () => setSort('size') },
       null,
-      { label: showAbout ? 'Hide Details' : 'Show Details', run: toggleAbout },
+      { label: about ? 'Hide Details' : 'Show Details', run: toggleAbout },
       ...(can && place ? [{ label: 'Open This Folder in Lobstack Shell', run: () => void inShell(place) }] : []),
     ]);
   };
@@ -389,8 +385,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
         };
 
   /* ---- drawing ---- */
-  const showAbout = narrow ? aboutNarrow : about;
-  const toggleAbout = (): void => (narrow ? setAboutNarrow(!aboutNarrow) : setAbout(!about));
+  const toggleAbout = (): void => setAbout(!about);
   const virtual = place === RECENTS || place === SEEN || place === MADE;
   const label = w && place ? labelOf(w, place) : '';
   const steps = w && place ? (virtual ? [] : chainOf(w, place)) : [];
@@ -603,7 +598,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
                   <G i="grid" s={14} />
                 </button>
               </span>
-              <button type="button" className={p('tbtn', showAbout && 'on')} aria-label="Details" aria-pressed={showAbout} onClick={toggleAbout}>
+              <button type="button" className={p('tbtn', about && 'on')} aria-label="Details" aria-pressed={about} onClick={toggleAbout}>
                 <G i="panel" s={16} />
               </button>
             </>
@@ -689,7 +684,7 @@ export function FilesApp({ front }: { front: boolean }): JSX.Element {
             ) : null}
             {shown?.partial ? <p className={p('muted sm pad20')}>There is more here than fits. Search for it by name</p> : null}
           </Body>
-          {row && w && showAbout && shown ? <Details row={row} place={place!} world={w} grants={grants} locked={locked} over={narrow} does={{ open: () => openRow(row), moveTo: () => void moveTo(row), trash: () => void bin(row), putBack: () => void back(row), saveCopy: () => void saveCopy(row) }} /> : null}
+          {row && w && about && shown ? <Details row={row} place={place!} world={w} grants={grants} locked={locked} over={narrow} does={{ open: () => openRow(row), moveTo: () => void moveTo(row), trash: () => void bin(row), putBack: () => void back(row), saveCopy: () => void saveCopy(row) }} /> : null}
         </div>
         <div className={p('fstatus')}>
           <span>{shown ? `${itemsWord(rows.length)}${row ? ` · 1 selected${row.go || !row.size ? '' : ` · ${row.size}`}` : ''}` : ''}</span>

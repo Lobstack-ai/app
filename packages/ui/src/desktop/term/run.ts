@@ -1,11 +1,13 @@
+import { accessAt } from '@harness/core';
 import type { AstacProblem, Bot, CodePlace, FilePlace, LedgerRun } from '@harness/core';
 import type { Actions } from '../../state/app.js';
 import { dmChannelFor, type View } from '../../state/store.js';
 import { appItems, isAdded, searchItems, skillItems } from '../../lib/appsCatalog.js';
 import { formatCents } from '../../lib/format.js';
 import { applyTheme } from '../../skins/appearance.js';
-import { doing, jobsNow, stopEveryone } from '../agentsNow.js';
+import { doing, jobsNow } from '../agentsNow.js';
 import { agentFor } from '../ask.js';
+import { pauseEveryone } from '../pause.js';
 import { goApp } from '../goApp.js';
 import { changeMachine, lockNow, readMachine } from '../machine.js';
 import { changeModels, modelFor, modelOf, paysWith } from '../models.js';
@@ -40,7 +42,7 @@ const HELP: ReadonlyArray<readonly [string, string]> = [
   ['approve 1', 'Say yes to item 1'],
   ['decline 1', 'Say no'],
   ['pay Figma $45.00', 'Ask an agent to pay (it needs your yes)'],
-  ['pause Ledger · pause all', 'Stop what agents are doing'],
+  ['pause Ledger · pause all', 'Pause agents'],
   ['rules · models · use Claude', 'Limits and models'],
   ['open files · theme light · lock', 'The computer'],
   ['wifi · bluetooth off', 'Its connections'],
@@ -63,6 +65,8 @@ const DOTS = { working: 'var(--green)', waiting: 'var(--amber)', stuck: 'var(--e
 export const named = <T extends { name: string }>(all: readonly T[], typed: string | undefined): T | undefined => all.find((x) => x.name.toLowerCase() === (typed ?? '').trim().toLowerCase());
 
 async function giveJob(actions: Actions, bot: Bot, words: string): Promise<void> {
+  if (actions.store.getSnapshot().agentsPaused) throw new Error('All agents are paused. Type resume all, then ask again');
+  if (bot.paused) throw new Error(`${bot.name} is paused. Type resume ${bot.name}, then ask again`);
   const channel = dmChannelFor(actions.store.getSnapshot(), bot.id);
   if (!channel) throw new Error(`${bot.name} isn’t ready yet. Try again in a moment`);
   const thread = await actions.transport.request('thread.create', { channelId: channel.id, botId: bot.id, title: words.slice(0, 80) });
@@ -91,7 +95,7 @@ export async function run(name: string, a: readonly string[], sh: Shell): Promis
           const repo = state.repos.find((r) => r.id === b.repoId)?.name;
           return {
             name: b.name,
-            status: { text: now.dot === 'waiting' ? 'waiting' : now.dot === 'working' ? 'working' : now.dot === 'stuck' ? 'stopped' : 'idle', dot: DOTS[now.dot] },
+            status: { text: now.dot === 'waiting' ? 'waiting' : now.dot === 'working' ? 'working' : now.dot === 'stuck' ? 'stopped' : now.words === 'Paused' ? 'paused' : 'idle', dot: DOTS[now.dot] },
             doing: now.words,
             model: sh.models ? modelOf(sh.models, modelFor(sh.models, b.id)).name : '',
             'can use': [...own, ...(repo ? [repo] : [])].join(', ') || 'files',
@@ -164,21 +168,18 @@ export async function run(name: string, a: readonly string[], sh: Shell): Promis
         return { lines: [{ parts: [{ b: bot.name }, ` will ask for your yes to pay ${to} ${sum}. Nothing is paid before that.`] }, { dim: true, parts: ["The shell can't skip this. Anything that can't be undone asks, like everywhere else."] }] };
       }
 
-      case 'pause': {
+      case 'pause':
+      case 'resume': {
+        const on = name === 'pause';
         if ((a[0] ?? '').toLowerCase() === 'all') {
-          await stopEveryone(actions);
-          return { text: 'Every agent stopped what it was doing. What it did so far is kept.' };
+          await pauseEveryone(actions, on);
+          return actions.store.getSnapshot().agentsPaused === on ? { text: on ? 'All agents paused.' : 'Agents resumed.' } : err('That didn’t go through.');
         }
         const bot = named(bots, a.join(' '));
         if (!bot) return who(a.join(' '));
-        const mine = ((await actions.homeOverview())?.working ?? []).filter((r) => r.run.botId === bot.id);
-        await Promise.all(mine.map((r) => actions.interrupt(r.run.id)));
-        return { text: mine.length ? `${bot.name} stopped. What it did so far is kept.` : `${bot.name} isn’t doing anything right now.` };
-      }
-      case 'resume': {
-        const bot = named(bots, a.join(' '));
-        if (!bot && (a[0] ?? '').toLowerCase() !== 'all') return who(a.join(' '));
-        return { lines: [{ parts: ['Nothing is held back. Open the conversation to go on from where it stopped, or give a new job: ', { kw: `ask ${bot?.name ?? bots[0]?.name ?? 'Ledger'} "…"` }] }] };
+        await actions.updateBot(bot.id, { paused: on });
+        const now = actions.store.getSnapshot().bots.find((b) => b.id === bot.id);
+        return (now?.paused === true) === on ? { text: `${bot.name} ${on ? 'paused' : 'resumed'}.` } : err('That didn’t go through.');
       }
 
       case 'rules': {
@@ -349,7 +350,7 @@ async function files(name: string, a: readonly string[], sh: Shell): Promise<Rep
     return { text: '' };
   }
   const grants = await actions.listFolders();
-  const reach = (path: string): string => bots.filter((b) => grants.some((g) => g.botId === b.id && (path === g.path || /^[\\/]/.test(path.startsWith(g.path) ? path.slice(g.path.length) : '')))).map((b) => b.name).join(', ');
+  const reach = (path: string): string => bots.filter((b) => accessAt(grants.filter((g) => g.botId === b.id), path).level !== 'none').map((b) => b.name).join(', ');
   if (name === 'share') {
     const at = a.lastIndexOf('with');
     const bot = at > 0 ? named(bots, a.slice(at + 1).filter((x) => !x.startsWith('--')).join(' ')) : undefined;
@@ -357,8 +358,9 @@ async function files(name: string, a: readonly string[], sh: Shell): Promise<Rep
     if (!bot) return err(`There's no agent called ${a.slice(at + 1).join(' ')}`);
     const path = resolve(a.slice(0, at).join(' '), sh.cwd, home);
     if (!(await ask('files.list', { path }).catch(() => null))) return err(`There's no folder at ${homely(path, home)}`);
-    if (reach(path).split(', ').includes(bot.name)) return { text: `${bot.name} can already open ${homely(path, home)}.` };
-    return { lines: [{ parts: [{ b: bot.name }, ` asks you the first time it needs ${homely(path, home)}, and one yes covers the folder. Give it the job: `, { kw: `ask ${bot.name} "Read ${homely(path, home)} and …"` }] }] };
+    const level = a.includes('--save') ? 'save' : 'read';
+    await ask('folders.set', { botId: bot.id, path, level });
+    return { text: `${bot.name} can now ${level === 'save' ? 'read and save' : 'read'} what is in ${homely(path, home)}.`, tone: 'ok' };
   }
   const at = resolve(typed.replace(/^-\w+\s*/, ''), sh.cwd, home);
   const list = await ask('files.list', { path: at }).catch(() => null);

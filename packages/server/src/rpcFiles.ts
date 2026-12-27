@@ -12,7 +12,7 @@
 
 import { constants } from 'node:fs';
 import { access, mkdir, open, readdir, realpath, rename, stat, statfs } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, hostname } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, normalize, parse, relative, sep } from 'node:path';
 import {
   ErrorCodes,
@@ -231,7 +231,7 @@ export const filesHandlers: { [M in Methods]: Handler<M> } = {
       { id: 'computer', name: 'This Computer', path: parse(home).root },
     ];
     const real = await Promise.all(all.map((p) => there(p.path)));
-    return { places: all.filter((_, i) => real[i]), drives: await drives(), free: (await room(home)).free };
+    return { computer: deps.names?.name ?? hostname(), places: all.filter((_, i) => real[i]), drives: await drives(), free: (await room(home)).free };
   },
   'files.list': async (p, deps) => {
     owner(deps);

@@ -7,8 +7,8 @@ import { AppIcon, G, p } from '../p.js';
 import { WindowKeys } from '../parts.js';
 import { AgentCommands, Shell } from '../term/Shell.js';
 import { ShellPage } from '../term/LobstackShell.js';
-import { useSaid } from '../term/shellAt.js';
 import { useShell } from '../term/useShell.js';
+import { useAsked } from '../windowAsk.js';
 import { lastProject } from './CodeApp.js';
 
 type Session = TerminalInfo & { scrollback?: string };
@@ -109,14 +109,12 @@ export function TerminalApp({ front = true }: { front?: boolean }): JSX.Element 
   }, [repos, front]);
   useEffect(() => void actions.refreshRepos(), [actions]);
   const sh = useShell('terminal', { place, watch: () => showFeed(true) });
-  const said = useSaid();
-  const heard = useRef(0);
-  useEffect(() => {
-    if (said.seq === heard.current || !said.line) return;
-    heard.current = said.seq;
+  /* What the bar and Lobstack Code ask of this window. */
+  const inShell = (then: () => void) => (): void => {
     terminalState.setActive('lobstack');
-    void sh.run(said.line);
-  }, [said]);
+    then();
+  };
+  useAsked('terminal', { help: inShell(() => void sh.run('help')), clear: inShell(sh.clear), find: inShell(() => document.getElementById('term-in')?.focus()), watch: () => showFeed(true) });
 
   const on = t.active === FEED && feed ? FEED : shells.some((s) => s.terminalId === t.active) ? t.active : 'lobstack';
   const ours = on === 'lobstack';

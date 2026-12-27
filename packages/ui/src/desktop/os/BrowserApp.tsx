@@ -5,6 +5,7 @@ import { useCanvas } from '../../lib/canvasState.js';
 import { CONTENT_ID } from '../../lib/keyboardNav.js';
 import { openUrl } from '../../lib/openUrl.js';
 import { isMacPlatform } from '../../lib/shortcuts.js';
+import { LOOKS } from '../../components/agentLook.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { G, p } from '../p.js';
 import { usePrints } from '../printOf.js';
@@ -338,7 +339,7 @@ function Tabs({ web, agent, agents, onMine, onAgent, onAgentMenu, onLeave, onPro
       </span>
       {web.state ? (
         <button type="button" className={p('bprof')} data-web-profile aria-haspopup="menu" title="Your Browser: profile, history, bookmarks and more" onClick={(e) => onProfile(e.currentTarget)}>
-          <span className={p('av')} style={{ width: 16, height: 16, borderRadius: 8 }} data-me aria-hidden="true">
+          <span className={p('av')} style={{ width: 16, height: 16, borderRadius: 8, background: `linear-gradient(180deg, ${LOOKS.flower.from}, ${LOOKS.flower.to})` }} aria-hidden="true">
             <G i="user" s={9} />
           </span>
           {web.state.profile}
@@ -402,7 +403,7 @@ function Mine({ web, s, page, root, front, bar, agentTabs, menu, setMenu }: { we
       case 'last':
         return near(-1);
       case 'find':
-        return blank || tab.error || tab.results ? undefined : setFinding(true);
+        return blank || tab.error || tab.results ? undefined : (setHistory(false), setFinding(true));
       case 'mark':
         return toggleMark();
       case 'history':

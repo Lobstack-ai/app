@@ -61,8 +61,8 @@ describe('Home', () => {
   it('says what each agent finished, once each, and leaves out what failed', () => {
     const got = finishedBy([run('a', 'Payouts'), run('b', 'Broke', 'failed'), run('a', 'Invoices'), run('c', 'Poster')]);
     expect(got).toEqual([
-      { botId: 'a', job: 'Payouts', more: 1 },
-      { botId: 'c', job: 'Poster', more: 0 },
+      { botId: 'a', job: 'Payouts', more: 1, runId: 'a-Payouts' },
+      { botId: 'c', job: 'Poster', more: 0, runId: 'c-Poster' },
     ]);
   });
 

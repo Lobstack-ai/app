@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import {  type Approval } from '@harness/core';
+import { isAstacInstall, type Approval } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -182,10 +182,13 @@ function VoiceAsk({ approval: a, name }: { approval: Approval; name: string }): 
   const lock = useLock();
   const it = readAsk(a, name);
   const money = it.warn === 'Moves money';
+  /* A yes said out loud is a yes to what was read: more than fits here is read on its card first. */
+  const long = !money && (isAstacInstall(a) || it.code !== null || it.document === true || (it.words?.length ?? 0) > 200);
   const row = (k: string): string | undefined => it.rows.find(([x]) => x === k)?.[1];
   const [busy, setBusy] = useState(false);
   const say = (yes: boolean): void => {
     if (busy) return;
+    if (yes && long) return voice.small(true);
     const send = async (by: { pin?: string; device?: boolean } = {}): Promise<string | null> => {
       setBusy(true);
       const wrong = await answer(actions, { approvalId: a.id, decision: yes ? 'approve_once' : 'deny', ...by });
@@ -217,13 +220,14 @@ function VoiceAsk({ approval: a, name }: { approval: Approval; name: string }): 
         <small className={p('muted')}>{it.words.slice(0, 200)}</small>
       ) : null}
       <div className={p('row g8')}>
-        <button type="button" className={p('btn gold grow')} disabled={busy} onClick={() => say(true)}>
-          Approve
+        <button type="button" className={long ? p('btn white grow') : p('btn gold grow')} disabled={busy} onClick={() => say(true)}>
+          {long ? 'Read It First' : 'Approve'}
         </button>
         <Btn kind="subtle" className="grow" disabled={busy} onClick={() => say(false)}>
           Decline
         </Btn>
       </div>
+      {long ? <small className={p('muted')}>There’s more to it than fits here. Read it on its card, then say yes there</small> : null}
       {money && lock?.hasPin ? <small className={p('muted')}>Saying “approve” isn’t enough for money. You’ll also enter your PIN</small> : null}
     </div>
   );

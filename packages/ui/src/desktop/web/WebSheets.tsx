@@ -38,7 +38,7 @@ export function Sheet({ label, title, children, foot, onClose, onSubmit }: { lab
 
 const Grow = (): JSX.Element => <span className={p('grow')} />;
 
-export function AskSheet({ web, ask, after }: { web: Web; ask: Exclude<WebAsk, { kind: 'choose' }>; after: () => void }): JSX.Element {
+export function AskSheet({ web, ask, after }: { web: Web; ask: Exclude<WebAsk, { kind: 'choose' | 'permit' }>; after: () => void }): JSX.Element {
   const [value, setValue] = useState(ask.kind === 'prompt' ? ask.value : '');
   const [problem, setProblem] = useState<string | null>(null);
   const files = useRef<HTMLInputElement>(null);

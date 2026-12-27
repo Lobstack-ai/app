@@ -6,6 +6,7 @@ import { readPrefs } from '../../lib/notify.js';
 import { G, p } from '../p.js';
 import { Btn, stage } from '../parts.js';
 import { useLock } from '../machine.js';
+import { beingWatched } from '../mirror.js';
 import { mayInterrupt } from '../spaces.js';
 import { agentAsks, askDone, holdAsk, holdLine, letAskGo, letLineGo, lineOff, listen, tell, tellPrefs, useTelling, useTellPrefs, waitWhile } from '../tell.js';
 
@@ -44,6 +45,7 @@ export function TellHost({ showsApproval }: { /** Whether an agent's question is
         const bot = actions.store.getSnapshot().bots.find((b) => b.id === approval.botId);
         const prefs = readPrefs();
         if (!prefs.on || prefs.off.includes(approval.botId)) return;
+        if (beingWatched()) return;
         /* This workspace's own say in who may interrupt. The card is in Approvals either way. */
         if (!mayInterrupt(approval.botId, approval.kind === 'payment' || /\bpa(y|id)\b|\btrade|\bbuy\b|\bsell\b|\$\d/i.test(approval.intention))) return;
         agentAsks({

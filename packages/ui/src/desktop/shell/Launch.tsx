@@ -6,7 +6,7 @@ import { BotSigil } from '../../components/Sigil.js';
 import { DESK_APPS } from '../apps.js';
 import { agentKey, useItems, usePlacing, type Item } from '../items.js';
 import { dockMenu, rowsOf, startMenu } from '../menus.js';
-import { placed, type ItemKey } from '../placed.js';
+import { mayKeep, placed, type ItemKey } from '../placed.js';
 import { deskPrefs } from '../prefs.js';
 import { agentFor } from '../ask.js';
 import { filesAt } from '../filesAt.js';
@@ -72,7 +72,7 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onSpac
         {...(it.kind === 'app' ? {} : { title: it.name })}
         aria-label={win ? `${it.name}, open` : it.name}
         aria-current={front === it.key ? 'true' : undefined}
-        onPointerDown={(e) => carry(e, it.key, 'dock', { drop: drop(it.key, 'dock') })}
+        onPointerDown={(e) => mayKeep(it.key) && carry(e, it.key, 'dock', { drop: drop(it.key, 'dock') })}
         onPointerEnter={(e) => it.kind === 'app' && look.over(it.key as AppId, e.currentTarget)}
         onPointerLeave={look.out}
         onDragStart={(e) => e.preventDefault()}

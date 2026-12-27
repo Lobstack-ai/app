@@ -222,8 +222,12 @@ export async function demoWeb(method: string, p: Record<string, unknown>, agents
       const fresh = (): boolean => p.rev !== s.rev || (p.pictures !== false && Number(p.frame ?? 0) < frames);
       if (!frames) frames = 1;
       if (!fresh()) await new Promise<void>((r) => (waiting.push(r), setTimeout(r, 20_000)));
-      const tab = tabs.find((t) => t.id === s.active);
-      return { state: p.rev !== s.rev ? state() : null, frame: p.pictures !== false && tab && Number(p.frame ?? 0) < frames ? draw(tab) : null };
+      // An app's own window has its own pages: here, the one tab that is at that app.
+      const host = p.in ? new URL(apps.find((a) => `app:${a.id}` === p.in)?.url ?? 'https://none.example').host : null;
+      const own = host ? tabs.filter((t) => t.url.includes(host)).slice(0, 1) : tabs;
+      const tab = own.find((t) => t.id === s.active) ?? own[0];
+      const now = (): WebState => (host && tab ? { ...state(), tabs: own, active: tab.id } : state());
+      return { state: p.rev !== s.rev ? now() : null, frame: p.pictures !== false && tab && Number(p.frame ?? 0) < frames ? draw(tab) : null };
     }
     case 'web.view':
       if (view.width !== p.width || view.height !== p.height) frames += 1;
