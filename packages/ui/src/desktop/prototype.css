@@ -4008,6 +4008,7 @@
 :where(.lobos) .p-sc-l em { font-style: normal; color: var(--t2); white-space: nowrap; }
 :where(.lobos) .p-sc-l em { display: inline-flex; align-items: center; gap: 6px; }
 :where(.lobos) .p-sc-l .p-y em { color: var(--t1); }
+:where(.lobos) .p-sc-l .p-a em { color: var(--goldtext); }
 :where(.lobos) .p-sc-c { width: 320px; max-width: 100%; border-radius: 16px; background: var(--win2); box-shadow: 0 0 0 1px var(--line2),0 24px 48px rgba(4,8,32,.35); padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
 [data-theme="light"] :where(.lobos) .p-sc-c { background: rgb(255, 255, 255); box-shadow: 0 0 0 1px var(--line),0 20px 40px rgba(16,24,64,.16); }
 :where(.lobos) .p-sc-ch { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--t2); }

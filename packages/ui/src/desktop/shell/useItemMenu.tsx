@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { astacProgram, botRuntime } from '@harness/core';
+import { astacProgram, botRuntime, MAX_ATTACHMENTS_PER_MESSAGE, MAX_IMAGE_BYTES, MAX_TEXT_BYTES } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { canvasState } from '../../lib/canvasState.js';
 import { pickFiles } from '../../lib/platform.js';
 import { CodeSheet } from '../os/agents/CodeSheet.js';
 import { inAstac } from '../os/agents/code.js';
+import { giveFiles } from '../lob/giveFiles.js';
+import { readFile } from '../os/files/bytes.js';
+import { kindOfFile, nameOf, type Kind } from '../os/files/look.js';
 import { goApp } from '../goApp.js';
 import { askAbout } from '../lob/dropPaths.js';
 import { idOf, isOutside, useDeskNow, useItems, usePlacing } from '../items.js';
@@ -86,9 +89,31 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
   return { show, sheets };
 }
 
-/** Files for an agent: it reads them with what the person gives it, and nothing is copied. */
+export const askAbout = (files: readonly string[]): string => `Have a look at ${files.length === 1 ? 'this file' : 'these files'}:\n${files.join('\n')}\n`;
+
+const PICTURES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+const WORDS = new Set<Kind>(['txt', 'md', 'code', 'json']);
+/** A file as something to send, or null when it is too big or of a kind a message can't carry: then the agent is told where it is. */
+async function toSend(actions: ReturnType<typeof useActions>, path: string): Promise<File | null> {
+  const name = nameOf(path);
+  const picture = PICTURES[name.split('.').at(-1)!.toLowerCase()];
+  if (!picture && !WORDS.has(kindOfFile(name)) && !/\.(csv|tsv)$/i.test(name)) return null;
+  try {
+    const most = picture ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES;
+    const { bytes } = await readFile(actions, { path, name, size: null, modifiedAt: null }, { most });
+    return bytes.length > 0 ? new File([bytes as BlobPart], name, { type: picture ?? 'text/plain' }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Files for an agent, waiting in its message box: nothing goes until the person sends it. */
 export async function giveTo(actions: ReturnType<typeof useActions>, botId: string, paths?: readonly string[]): Promise<void> {
   const files = paths ?? (await pickFiles(true));
   if (files === null) return actions.openBot(botId);
-  if (files.length > 0) await actions.openBotWith(botId, askAbout(files));
+  if (files.length === 0) return;
+  const got = await Promise.all(files.slice(0, MAX_ATTACHMENTS_PER_MESSAGE).map((f) => toSend(actions, f)));
+  const told = files.filter((_, i) => !got[i]);
+  await actions.openBot(botId);
+  giveFiles(got.filter((f) => f !== null), told.length > 0 ? askAbout(told) : undefined);
 }

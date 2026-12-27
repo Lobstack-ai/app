@@ -2085,8 +2085,9 @@ export class Actions {
    * Home, say. Ready, not sent: the person sees what the bot will be asked.
    */
   async openBotWith(botId: Id, text: string): Promise<void> {
-    queueComposerFill(text);
+    /* After, so the message box that is open now doesn't keep the words for its own conversation. */
     await this.openBot(botId);
+    queueComposerFill(text);
   }
 
   /** A Word file of some Markdown, as bytes and a file name. Null (and a toast) on failure. */

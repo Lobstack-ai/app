@@ -45,6 +45,8 @@ export class FakeClient extends EventEmitter {
   usable = false;
   mailbox: unknown = false;
   private open = 'INBOX';
+  /** An open folder is shown as it was when opened, as real servers do, until a NOOP. */
+  private upTo = 0;
   constructor(private readonly s: FakeMail, private readonly pass: string) {
     super();
   }
@@ -63,9 +65,10 @@ export class FakeClient extends EventEmitter {
   async status(path: string) { const l = this.s.boxes.get(path)!.list; return { messages: l.length, unseen: l.filter((m) => !m.flags.has('\\Seen')).length }; }
   async mailboxCreate(path: string) { this.s.box(path); return { path, created: true }; }
   async mailboxOpen(path: string) { this.open = path; }
-  async getMailboxLock(path: string) { this.open = path; this.mailbox = { uidValidity: BigInt(this.b.validity) }; return { path, release: () => undefined }; }
+  async getMailboxLock(path: string) { if (!this.mailbox || this.open !== path) this.upTo = this.s.boxes.get(path)!.next; this.open = path; this.mailbox = { path, uidValidity: BigInt(this.b.validity) }; return { path, release: () => undefined }; }
   async search(q: { all?: boolean; seen?: boolean; flagged?: boolean; text?: string; header?: Record<string, string>; from?: string; to?: string }) {
     return this.b.list
+      .filter((m) => m.uid < this.upTo)
       .filter((m) => (q.seen === undefined || m.flags.has('\\Seen') === q.seen) && (!q.flagged || m.flags.has('\\Flagged')) && (!q.text || `${m.subject} ${m.text}`.includes(q.text)) && (!q.from || m.from.includes(q.from)) && (!q.to || m.to.includes(q.to)))
       .filter((m) => Object.entries(q.header ?? {}).every(([k, v]) => (k === 'message-id' ? m.id : (m.refs ?? '')).includes(v)))
       .map((m) => m.uid);
@@ -84,6 +87,7 @@ export class FakeClient extends EventEmitter {
       bodyParts: new Map([['1', Buffer.from(m.text)], ...(m.calendar ? [['2', Buffer.from(m.calendar)] as [string, Buffer]] : [])]),
     }));
   }
+  async noop() { this.upTo = this.b.next; }
   async fetchOne(r: string) { return (await this.fetchAll(r))[0] ?? false; }
   async download(r: string) { return { meta: {}, content: Readable.from([Buffer.from(this.pick(r)[0]!.file!.body)]) }; }
   async append(path: string, raw: Buffer, flags: string[]) {
