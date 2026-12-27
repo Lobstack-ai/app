@@ -10,7 +10,7 @@ import { Btn, Pick, stage } from '../parts.js';
 import { record } from '../recording.js';
 import { placeFor, saveAndSay } from '../saveFile.js';
 import { useTool } from '../tools.js';
-import { askAbout, type AskAboutAsk } from './askAbout.js';
+import { askAbout, type AskAboutAsk } from './askAboutThis.js';
 
 /**
  * Ask About This: draw a box around anything on the screen, then ask, hand it

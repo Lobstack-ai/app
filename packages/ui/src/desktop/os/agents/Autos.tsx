@@ -31,7 +31,7 @@ import { autoToOpen, useShownJobs } from '../../showOnce.js';
 import { openTool } from '../../tools.js';
 import { ShownRow } from './ShownRow.js';
 import { Body, Btn, Head, Link, Pick, Toggle } from '../../parts.js';
-import { asksFirst, cronOf, DAYS, EVENTS, firstConfig, keyOf, low1, readCron, readWords, eventWords, routineTitle, soon, sourceOf, TIMES, up1, whenWords, type EventKey } from './autos.js';
+import { asksFirst, cronOf, DAYS, EVENTS, firstConfig, keyOf, low1, readCron, readWords, eventWords, routineTitle, soon, sourceOf, TIMES, up1, whenWords, type EventKey } from './autoWords.js';
 
 /** Automations: work that starts without anybody typing, on a clock or because something happened. */
 

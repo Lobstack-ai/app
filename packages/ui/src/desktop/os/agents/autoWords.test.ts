@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksFirst, cronOf, readCron, readWords, routineTitle, whenWords } from './autos.js';
+import { asksFirst, cronOf, readCron, readWords, routineTitle, whenWords } from './autoWords.js';
 
 describe('automations in words', () => {
   it('reads a whole sentence', () => {

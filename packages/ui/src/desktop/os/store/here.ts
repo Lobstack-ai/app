@@ -3,7 +3,7 @@ import type { ApprovedPayee, LocalDetectView, LocalPull, PaidService, SkillLibra
 import { useActions, useAppState } from '../../../state/app.js';
 import { templateFor } from '../../../lib/appsCatalog.js';
 import { useModels } from '../../models.js';
-import { WALLS } from '../../wall.js';
+import { WALLS } from '../../wallpaper.js';
 import { CODERS, listings, LOCAL, type Listing } from './listings.js';
 
 /** What the Store has to know about this computer. Each part is read when its shelf is first opened, and says so until then. */

@@ -17,7 +17,7 @@ import { useChromeKind } from '../shell/Bar.js';
 import { Ease, sayAloud } from '../shell/Ease.js';
 import { TellHost } from '../shell/Tell.js';
 import { setupAgain, useSetupAgain } from '../setupAgain.js';
-import { smaller } from '../wall.js';
+import { smaller } from '../wallpaper.js';
 import { Wallpaper } from '../Wall.js';
 import { BrandTile } from '../Brand.js';
 import { setupKept } from './kept.js';

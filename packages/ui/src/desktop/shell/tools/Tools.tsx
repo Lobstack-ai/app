@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useActions } from '../../../state/app.js';
-import { askAbout } from '../../lob/askAbout.js';
+import { askAbout } from '../../lob/askAboutThis.js';
 import { Scan } from '../../os/settings/Scan.js';
 import { p } from '../../p.js';
 import { stage } from '../../parts.js';

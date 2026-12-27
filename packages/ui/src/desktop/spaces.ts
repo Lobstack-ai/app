@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { homeSpaceOf, MAIN_SPACE, type Id, type MethodParams, type SpacesState, type SpaceView } from '@harness/core';
 import type { Transport } from '../client/transport.js';
-import { setWall, WALLS, type Wall } from './wall.js';
+import { setWall, WALLS, type Wall } from './wallpaper.js';
 
 /**
  * The desktop's workspaces, one copy for everything that draws them. What a

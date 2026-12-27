@@ -4,7 +4,7 @@ import { G, p } from '../../p.js';
 import { Pick } from '../../parts.js';
 import { autoTheme, cursorPrefs, deskPrefs, type Accent } from '../../prefs.js';
 import { WallThumb } from '../../Wall.js';
-import { ownWall, setWall, useOwnWall, useWall, WALLS } from '../../wall.js';
+import { ownWall, setWall, useOwnWall, useWall, WALLS } from '../../wallpaper.js';
 import { Scard, Sh3, Srow, Trow } from './rows.js';
 
 /** Personalization › Theme and Wallpaper. */

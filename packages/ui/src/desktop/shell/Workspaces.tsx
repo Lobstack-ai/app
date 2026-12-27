@@ -9,7 +9,7 @@ import { deskApp } from '../apps.js';
 import { AppIcon, G, p } from '../p.js';
 import { Btn, Link, Pick, stage, Toggle } from '../parts.js';
 import { dollars, isMain, putSpaces, quietWall, saveSpace, spaceOf, spacesNow, useHere, useSpaces } from '../spaces.js';
-import { useOwnWall, WALLS, type Wall } from '../wall.js';
+import { useOwnWall, WALLS, type Wall } from '../wallpaper.js';
 import { wallPicture, WallThumb } from '../Wall.js';
 import { frameOf, type Area, type Desk } from '../windows.js';
 

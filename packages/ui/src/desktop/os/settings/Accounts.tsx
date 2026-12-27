@@ -8,7 +8,7 @@ import { openSystemSettings, setLock, useLock, lockNow } from '../../machine.js'
 import { G, p } from '../../p.js';
 import { Btn } from '../../parts.js';
 import { mePrefs } from '../../prefs.js';
-import { smaller } from '../../wall.js';
+import { smaller } from '../../wallpaper.js';
 import { lettersOf } from '../../shell/Launch.js';
 import { LogIn } from './LogIn.js';
 import { COLORS, Face, paint, useMe } from './me.js';

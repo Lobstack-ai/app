@@ -8,7 +8,7 @@ import { doing } from '../agentsNow.js';
 import { lockNow, useLock } from '../machine.js';
 import { p } from '../p.js';
 import { saverPrefs, type SaverId } from '../prefs.js';
-import { useWall } from '../wall.js';
+import { useWall } from '../wallpaper.js';
 import { Wallpaper } from '../Wall.js';
 import { useMinute } from './Bar.js';
 

@@ -10,7 +10,7 @@ import { G, p } from '../p.js';
 import { saverPrefs } from '../prefs.js';
 import { Setup } from '../setup/Setup.js';
 import { Letters } from '../setup/Scene.js';
-import { useWall } from '../wall.js';
+import { useWall } from '../wallpaper.js';
 import { Wallpaper } from '../Wall.js';
 import { useMinute } from './Bar.js';
 import { quickEase, whoAsks } from './Ease.js';

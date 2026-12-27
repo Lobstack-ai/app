@@ -13,7 +13,7 @@ import { formatDuration, formatRelative } from '../../lib/format.js';
 import { G, p } from '../p.js';
 import { Btn, stage } from '../parts.js';
 import { StepMark, type StepState } from './Cards.js';
-import { recipe, useRecipe } from './recipe.js';
+import { recipe, useRecipe } from './recipeWords.js';
 import { StepsEditor } from './StepsEditor.js';
 
 /** An automation's own steps, everything it has done, and one run of it as it goes. On the plan's sheet. */

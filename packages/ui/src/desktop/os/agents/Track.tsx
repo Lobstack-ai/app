@@ -3,7 +3,7 @@ import type { Bot } from '@harness/core';
 import { useActions } from '../../../state/app.js';
 import { G, p } from '../../p.js';
 import { Link } from '../../parts.js';
-import { compare, HOW, kept, summary, type Mark, type MarkKind, type Piece } from './track.js';
+import { compare, HOW, kept, summary, type Mark, type MarkKind, type Piece } from './trackMarks.js';
 
 const CALENDAR = 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4';
 const KINDS: ReadonlyArray<readonly [MarkKind, string, JSX.Element]> = [

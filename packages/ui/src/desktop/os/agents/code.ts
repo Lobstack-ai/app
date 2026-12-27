@@ -1,5 +1,5 @@
 import { cleanAccess, type Bot, type Routine } from '@harness/core';
-import { readCron } from './autos.js';
+import { readCron } from './autoWords.js';
 
 /** An agent written out in Astac, from what its page says it may do. The same words the design's own page writes. */
 

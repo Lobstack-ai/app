@@ -12,7 +12,7 @@ import { answer } from './Approval.js';
 import { readAsk } from './asks.js';
 import { pinPad } from './PinPad.js';
 import { useThinksWith } from './thinksWith.js';
-import { hearVoice, voice, voiceNow, wasSpoken, type VoiceNow } from './voice.js';
+import { hearVoice, voice, voiceNow, wasSpoken, type VoiceNow } from './voiceNow.js';
 
 /* Whole names, so the design's rules for each come along (gen.py reads them here). */
 const STAGE = { listen: p('st-listen'), think: p('st-think'), speak: p('st-speak'), wait: p('st-wait') };

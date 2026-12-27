@@ -13,8 +13,8 @@ import { G, p } from '../p.js';
 import { Btn } from '../parts.js';
 import { iconFor, Tile } from './FileTile.js';
 import { hearGiven, takeGiven } from './giveFiles.js';
-import { askAbout } from './askAbout.js';
-import { voice } from './voice.js';
+import { askAbout } from './askAboutThis.js';
+import { voice } from './voiceNow.js';
 
 /** The message box: words, files, who does the work, and your voice. */
 

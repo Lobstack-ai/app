@@ -5,7 +5,7 @@ import { goApp } from '../goApp.js';
 import { startPlan } from '../models.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Nav, Side } from '../parts.js';
-import { setWall, useWall } from '../wall.js';
+import { setWall, useWall } from '../wallpaper.js';
 import { openNewAgent } from './agents/newAgentAt.js';
 import { useHere } from './store/here.js';
 import { ItemPage } from './store/ItemPage.js';

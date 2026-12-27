@@ -5,7 +5,7 @@ import { AppTile } from '../../AppTile.js';
 import { BrandTile } from '../../Brand.js';
 import { AppIcon, G, p } from '../../p.js';
 import { Btn } from '../../parts.js';
-import type { Wall } from '../../wall.js';
+import type { Wall } from '../../wallpaper.js';
 import { WallThumb } from '../../Wall.js';
 import { Rated } from './Ratings.js';
 import type { Listing, Mark } from './listings.js';

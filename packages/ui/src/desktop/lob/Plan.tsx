@@ -6,8 +6,8 @@ import { botById } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { G, p } from '../p.js';
 import { Btn, stage } from '../parts.js';
-import { jobsAt } from './jobs.js';
-import { plan } from './plan.js';
+import { jobsAt } from './jobWords.js';
+import { plan } from './planWords.js';
 import { useThinksWith } from './thinksWith.js';
 import { StepsEditor } from './StepsEditor.js';
 

@@ -12,7 +12,7 @@ import { G, p } from '../../p.js';
 import { Btn, Link } from '../../parts.js';
 import { useOnline } from '../../shell/Bar.js';
 import { WallThumb } from '../../Wall.js';
-import { setWall, useWall, WALLS } from '../../wall.js';
+import { setWall, useWall, WALLS } from '../../wallpaper.js';
 import { BODY, EXT, type PageId } from './pages.js';
 import { useRename } from './Rename.js';
 import { useAsk, useGo } from './rows.js';

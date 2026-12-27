@@ -3,7 +3,7 @@ import type { CalendarEvent, MeetingAct, MeetingNotes } from '@harness/core';
 import type { Actions } from '../state/app.js';
 import { RecordingFailed, startRecording } from '../lib/record.js';
 import { TranscriptionFailed, transcribe } from '../lib/transcribe.js';
-import { untilPause } from './lob/voice.js';
+import { untilPause } from './lob/voiceNow.js';
 
 /**
  * Meeting Notes, for every window that shows them: on the event, in the small

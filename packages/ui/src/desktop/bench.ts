@@ -3,7 +3,7 @@ import type { RunDetail } from '@harness/core';
 import { useActions, type Actions } from '../state/app.js';
 import { canvasState, useCanvas, type CanvasItem } from '../lib/canvasState.js';
 import { openPage } from '../lib/openUrl.js';
-import { recipe } from './lob/recipe.js';
+import { recipe } from './lob/recipeWords.js';
 import { openFile, type KeptFile } from './openFile.js';
 import type { AppId } from './windows.js';
 

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { MAIN_SPACE } from '@harness/core';
 import { useActions, useAppState } from '../state/app.js';
 import { goHere, here, loadSpaces, paintHere, saveSpace, spacesLoaded, spacesNow, useSpaces } from './spaces.js';
-import { useWall } from './wall.js';
+import { useWall } from './wallpaper.js';
 import { withSpaces, type Desk } from './windows.js';
 
 /** Keeps the desk and the service's workspaces saying the same thing: which there are, and each one's wallpaper. */

@@ -6,7 +6,7 @@ import { G, p } from '../p.js';
 import { Btn, Link } from '../parts.js';
 import { ApprovalCard } from './Approval.js';
 import { Bar, StepMark, StepRow } from './Cards.js';
-import { jobsAt, type Laid } from './jobs.js';
+import { jobsAt, type Laid } from './jobWords.js';
 import { PutBack, type Changed } from './PutBack.js';
 
 const clock = (iso: string | null | undefined): string => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '');

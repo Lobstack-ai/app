@@ -25,7 +25,7 @@ import { CodeSheet } from './CodeSheet.js';
 import { AppActions, EditAgent, KeysSheet, LearnedSheet, OutsideSheet, RepoSheet, RulesSheet, SharesSheet, SkillsSheet, suggestion, type SheetName } from './sheets.js';
 import { PastRuns } from './PastRuns.js';
 import { Track } from './Track.js';
-import { marksOf } from './track.js';
+import { marksOf } from './trackMarks.js';
 
 /** One agent's page: what it may do, what it did, and everything about it you can change. */
 

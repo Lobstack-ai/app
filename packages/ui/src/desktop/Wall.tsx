@@ -1,6 +1,6 @@
 import { useAppearance } from '../state/app.js';
 import { p } from './p.js';
-import { useOwnWall, useWall, type Wall } from './wall.js';
+import { useOwnWall, useWall, type Wall } from './wallpaper.js';
 
 /** The wallpaper, behind everything. Its color is `data-wall` on what holds it. */
 export function Wallpaper(): JSX.Element {

@@ -59,7 +59,7 @@ import { calendarAt, useAgenda, useCalendarAt, useReminders } from './agenda.js'
 import { spacesNow } from './spaces.js';
 import { sayQuietly } from './tell.js';
 import { useDeskSpaces } from './useDeskSpaces.js';
-import { useWall } from './wall.js';
+import { useWall } from './wallpaper.js';
 import { Wallpaper } from './Wall.js';
 import { appPrefs, deskPrefs } from './prefs.js';
 import { Cursors } from './shell/Cursors.js';
