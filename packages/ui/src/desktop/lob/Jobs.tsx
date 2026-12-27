@@ -198,7 +198,7 @@ function BackButton({ job }: { job: Laid }): JSX.Element | null {
   };
   useEffect(() => void read(), [job.id, job.relay.state]);
   if (!found) return null;
-  const changed: Changed = { plan: found.plan, gone: [], can: found.plan.files.length, words: '', read };
+  const changed: Changed = { plan: found.plan, gone: [], acted: true, can: found.plan.files.length, words: '', read };
   return (
     <>
       <Btn kind="ghost" onClick={() => setOpen(true)}>

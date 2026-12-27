@@ -297,6 +297,7 @@ function Receipt({ runId }: { runId: string }): JSX.Element | null {
   const said = saidOf(t);
   const title = t.threadTitle?.trim() || (detail.run.prompt.split('\n')[0] ?? '').trim() || `${t.botName}’s job`;
   const team = teamChannelOf(state, t.botId);
+  /* Only you use this computer: then it is always you, whatever the service calls its owner. */
   const you = state.access?.shared ? (state.access.you?.name ?? null) : null;
   const paid = paidLine(approvals);
   const month = paid && bot ? monthAgainstLimit(monthSoFar(state, bot.id), bot.budgetUsd) : null;
@@ -306,7 +307,7 @@ function Receipt({ runId }: { runId: string }): JSX.Element | null {
     ...(spacesNow().spaces.length > 1 ? ([['Workspace', spaceOf(t.threadId ?? null, t.botId).name]] as const) : []),
     ...(team ? ([['Team', displayChannelName(team.name)]] as const) : []),
     ['Agent', parts.length > 0 ? `${t.botName} with ${parts.map((x) => x.botName).join(', ')}` : t.botName],
-    ['Decided by', approvedByLine(approvals, you).replace(/^Approved by (.)/, (_, c: string) => c.toUpperCase()) || 'Nobody was asked'],
+    ['Decided by', approvedByLine(you ? approvals : approvals.map((a) => (a.decidedBy === 'person' ? { ...a, decidedByName: null } : a)), you).replace(/^Approved by (.)/, (_, c: string) => c.toUpperCase()) || 'Nobody was asked'],
     ['Model', detail.run.route?.model ? `${state.models.find((m) => m.id === detail.run.route!.model)?.name ?? detail.run.route.model}` : model],
     ...(paid ? ([['Paid', paid]] as const) : []),
     ['Cost', cost],
