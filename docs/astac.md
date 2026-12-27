@@ -38,7 +38,7 @@ Each thing that happens starts one run. If they come faster than an agent's limi
 
 ## Past runs
 
-Runs that end are kept for 30 days, so a new version of an agent can be tried on work it has already done. The workspace setting `astacRunsDays` changes that: 0 keeps none, null keeps them until they're cleared. They are never kept longer than conversations are. There's no screen for it yet.
+Runs that end are kept for 30 days, so a new version of an agent can be tried on work it has already done. Settings › System › Conversations › Keep past runs changes that: not at all, 30 days, 90 days, a year, or until you clear them. A shorter time clears older ones at once. They are never kept longer than conversations are. The same place clears them all, and an agent's own page lists its runs and clears just those. Receipts stay.
 
 A kept run holds what the agent read, such as emails. It stays on this computer, in the workspace's own folder. Agents can't open one.
 

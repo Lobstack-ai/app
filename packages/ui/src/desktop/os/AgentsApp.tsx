@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { botRuntime, type Approval, type Bot, type BotWalletView, type LedgerRun, type Routine, type SpendingRules } from '@harness/core';
+import { astacProgram, botRuntime, type PastRunsView, type Approval, type Bot, type BotWalletView, type LedgerRun, type Routine, type SpendingRules } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { botById, presenceFor, waitingCount } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -173,6 +173,70 @@ function AgentRow({ bot, job }: { bot: Bot; job: string | undefined }): JSX.Elem
       <span className={p('muted num')}>{autos === 0 ? 'None' : `${autos} on`}</span>
       <G i="chev_r" s={14} />
     </div>
+  );
+}
+
+const PAST_SHOWN = 5;
+
+/** Runs of an agent that is a program, kept to try its new versions on. */
+function PastRuns({ bot }: { bot: Bot }): JSX.Element | null {
+  const actions = useActions();
+  const [past, setPast] = useState<PastRunsView | null>(null);
+  const [all, setAll] = useState(false);
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void actions.ask('pastRuns.list', { botId: bot.id }).then((v) => live && setPast(v ?? null));
+    return () => {
+      live = false;
+    };
+  }, [actions, bot.id]);
+  if (!past) return null;
+  const ended = (r: PastRunsView['runs'][number]): string => (r.declined > 0 ? `You said no to ${r.declined}` : r.end === 'done' ? 'Finished' : r.end === 'stopped' ? 'Stopped early' : '');
+  return (
+    <section>
+      <h3 className={p('gl-h')}>
+        Past Runs
+        {past.kept > PAST_SHOWN ? <Link onClick={() => setAll(!all)}>{all ? 'Show Fewer' : `Show All ${past.kept}`}</Link> : null}
+      </h3>
+      <div className={p('gl')}>
+        {past.runs.length === 0 ? <div className={p('gl-r muted')}>None are kept</div> : null}
+        {past.runs.slice(0, all ? undefined : PAST_SHOWN).map((r) => {
+          const when = new Date(r.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+          return r.runId ? (
+            <button key={r.at} type="button" className={p('gl-r')} onClick={() => actions.setView({ kind: 'run', runId: r.runId! })}>
+              <span className={p('grow')}>{when}</span>
+              <small className={p('muted')}>{ended(r)}</small>
+              <G i="chev_r" s={14} />
+            </button>
+          ) : (
+            <div key={r.at} className={p('gl-r')}>
+              <span className={p('grow')}>{when}</span>
+              <small className={p('muted')}>{ended(r)}</small>
+            </div>
+          );
+        })}
+        {past.kept > 0 ? (
+          <div className={p('gl-r')}>
+            <span className={p('grow muted')}>{sure ? 'This can’t be undone. Receipts stay' : 'New versions are tried on these'}</span>
+            {sure ? <Btn onClick={() => setSure(false)}>Keep Them</Btn> : null}
+            <Btn
+              kind={sure ? '' : 'ghost'}
+              onClick={() => {
+                if (!sure) return setSure(true);
+                void actions.ask('pastRuns.clear', { botId: bot.id }).then((v) => {
+                  if (!v) return;
+                  setSure(false);
+                  setPast(v);
+                });
+              }}
+            >
+              {sure ? 'Clear' : 'Clear Past Runs'}
+            </Btn>
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -366,7 +430,7 @@ function AgentPage({ front, bot, job, edit: startEdit, focus }: { front: boolean
                 <div className={p('gl')}>
                   <div className={p('gl-r')}>
                     <G i="chip" s={18} />
-                    <Two grow note={outside ? 'Another company’s agent, on its own plan' : 'You can change this any time'}>
+                    <Two grow note={astacProgram(botRuntime(bot)) ? 'A program in Astac. It does the same steps every time' : outside ? 'Another company’s agent, on its own plan' : 'You can change this any time'}>
                       Thinks with
                     </Two>
                     <WorkPick bot={bot} />
@@ -436,6 +500,7 @@ function AgentPage({ front, bot, job, edit: startEdit, focus }: { front: boolean
                   ))}
                 </div>
               </section>
+              {astacProgram(botRuntime(bot)) ? <PastRuns bot={bot} /> : null}
             </div>
             <aside className={p('ag-side')}>
               <section>

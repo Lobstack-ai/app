@@ -11,7 +11,7 @@
  * would have gone better or worse, and in what kind of way, never what was in them.
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Entry, StateFile } from './language.js';
 import type { RunStart } from './runFile.js';
@@ -25,6 +25,8 @@ export interface PastRun {
   journal: readonly Entry[];
   /** ISO time it started. */
   at: string;
+  /** How it ended. */
+  end?: 'done' | 'stopped';
 }
 
 /** The newest runs of one agent that are kept, whatever the setting. */
@@ -35,7 +37,7 @@ const MAX_BYTES = 4_000_000;
 export const TRIED = 20;
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const FILE = /^(\d{8}T\d{9}Z)\.[A-Za-z0-9_-]{1,80}\.json$/;
+const FILE = /^(\d{8}T\d{9}Z)\.([A-Za-z0-9_-]{1,80})\.json$/;
 const stamp = (d: Date): string => d.toISOString().replace(/[-:.]/g, '');
 
 function folder(dir: string, name: string): string {
@@ -50,7 +52,7 @@ function filesOf(dir: string, name: string): string[] {
 }
 
 /** Keep a run that has ended. `days`: 0 keeps nothing, null keeps until the person clears it. */
-export function keepRun(dir: string, start: RunStart, journal: readonly Entry[], threadId: string, days: number | null): void {
+export function keepRun(dir: string, start: RunStart, journal: readonly Entry[], threadId: string, days: number | null, end?: 'done' | 'stopped'): void {
   if (days === 0) return;
   const run: PastRun = {
     source: start.source,
@@ -61,6 +63,7 @@ export function keepRun(dir: string, start: RunStart, journal: readonly Entry[],
     files: start.files.filter(([p]) => p.startsWith(`.astac/notes/${start.name}/`)),
     journal,
     at: start.at,
+    ...(end ? { end } : {}),
   };
   const text = JSON.stringify(run);
   if (Buffer.byteLength(text) > MAX_BYTES) return;
@@ -89,6 +92,29 @@ export function countPast(dir: string): Record<string, number> {
   const at = join(dir, 'past');
   if (!existsSync(at)) return {};
   return Object.fromEntries(readdirSync(at).filter((n) => NAME.test(n)).map((n) => [n, filesOf(dir, n).length] as const).filter(([, n]) => n > 0));
+}
+
+/** One agent's kept runs in a line each, newest first. What they read isn't in it. */
+export function listPast(dir: string, name: string): Array<{ at: string; threadId: string; end: 'done' | 'stopped' | null; declined: number }> {
+  return filesOf(dir, name).flatMap((f) => {
+    try {
+      const r = JSON.parse(readFileSync(join(folder(dir, name), f), 'utf8')) as PastRun;
+      return [{ at: r.at, threadId: FILE.exec(f)![2]!, end: r.end ?? null, declined: r.journal.filter((e) => 'denied' in e || ('ask' in e && !e.yes)).length }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** How many are kept and the room they take: one agent's, or everyone's. */
+export function sizePast(dir: string, name?: string): { kept: number; bytes: number } {
+  const files = (name === undefined ? Object.keys(countPast(dir)) : [name]).flatMap((n) => filesOf(dir, n).map((f) => join(folder(dir, n), f)));
+  return { kept: files.length, bytes: files.reduce((sum, f) => sum + statSync(f).size, 0) };
+}
+
+/** Delete one agent's, or everyone's. */
+export function clearPast(dir: string, name?: string): void {
+  rmSync(name === undefined ? join(dir, 'past') : folder(dir, name), { recursive: true, force: true });
 }
 
 /**

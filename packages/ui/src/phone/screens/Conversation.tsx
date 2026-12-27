@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { botRuntime, type Approval, type Bot, type Id, type Run } from '@harness/core';
+import { botRuntime, isAstacInstall, type Approval, type Bot, type Id, type Run } from '@harness/core';
 import { useActions, useAppState, useArtifacts, useMessage } from '../../state/app.js';
 import { botById, teamChannelOf } from '../../state/store.js';
 import { BotSigil } from '../../components/Sigil.js';
@@ -19,6 +19,7 @@ import { createDictation, withTranscript, type DictationState } from '../../lib/
 import { startRecording } from '../../lib/record.js';
 import { transcribe } from '../../lib/transcribe.js';
 import { fileKind, KindGlyph, kindWord } from '../../views/libraryKinds.js';
+import { AstacCardBody } from '../../components/AstacCard.js';
 import { Decide } from '../Decide.js';
 import { BarHeader } from '../parts.js';
 import { go, href } from '../router.js';
@@ -262,7 +263,7 @@ function AskCard({ approval }: { approval: Approval }): JSX.Element {
         <span className="ph-ask__q">{askQuestion(approval)}</span>
         {consequence ? <span className="ph-ask__more"> {consequence}</span> : null}
       </p>
-      {more ? detail : null}
+      {more || isAstacInstall(approval) ? detail : null}
       <Decide approval={approval} />
       {hasDetail(approval) ? (
         <button type="button" className="ph-ask__details" aria-expanded={more} onClick={() => setMore((v) => !v)}>
@@ -303,6 +304,7 @@ export function Detail({ approval }: { approval: Pick<Approval, 'kind' | 'detail
       </div>
     );
   }
+  if (isAstacInstall(approval)) return <AstacCardBody detail={approval.detail} />;
   return approval.target ? <p className="ph-ask__target">{approval.target}</p> : null;
 }
 

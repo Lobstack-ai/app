@@ -1,5 +1,5 @@
 {
-  "version": 22,
+  "version": 23,
   "methods": [
     "account.get",
     "agentRecords.get",
@@ -133,6 +133,8 @@
     "pack.export",
     "pack.import",
     "pack.preview",
+    "pastRuns.clear",
+    "pastRuns.list",
     "people.add",
     "people.list",
     "people.remove",
