@@ -44,9 +44,13 @@ export const WIN_ID: Record<AppId, string> = {
   settings: 'win-settings',
   work: 'win-work',
   code: 'win-lobapp',
+  ext: 'win-ext',
 };
 
-export const deskApp = (id: AppId): DeskApp => DESK_APPS.find((a) => a.id === id)!;
+/** The window for apps from the web goes by the name of the one in it. It is not in Start: its apps are. */
+let ext: DeskApp = { id: 'ext', name: 'App', note: 'A site in a window of its own', icon: icon('browser') };
+export const setExtApp = (app: { name: string; icon: string | null }): void => void (ext = { ...ext, name: app.name, icon: app.icon ?? icon('browser') });
+export const deskApp = (id: AppId): DeskApp => (id === 'ext' ? ext : DESK_APPS.find((a) => a.id === id)!);
 
 /** Which window a place belongs to. Going there opens that window. */
 export function ownerOf(view: View): AppId {
@@ -92,6 +96,7 @@ export const FIRST_PLACES: Places = {
   mail: home,
   calendar: home,
   code: home,
+  ext: home,
   wallet: home,
   terminal: home,
   settings: { ...home, settings: null },

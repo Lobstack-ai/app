@@ -15,7 +15,7 @@ const run = (botId: string, title: string, status = 'done'): RunSummary => ({ ru
 
 describe('one home for each job', () => {
   it('lists every window once, in the dock’s order', () => {
-    expect(DESK_APPS.map((a) => a.id)).toEqual(APP_IDS);
+    expect(DESK_APPS.map((a) => a.id)).toEqual(APP_IDS.filter((id) => id !== 'ext'));
   });
 
   it('opens the window that owns a place', () => {

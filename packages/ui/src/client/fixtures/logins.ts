@@ -202,7 +202,22 @@ let logins: SavedLogin[] = [
     lastUsedAt: null,
   },
 ];
+/** The rest of the sample list, as the design has it. */
+logins.push(
+  ...(
+    [
+      ['oakline', 'portal.oaklinefencing.example', 'dana@northwind.example', 1],
+      ['github', 'github.com', 'dana-northwind', 0.1],
+      ['fly', 'fly.io', 'billing@northwind.example', 6],
+      ['figma', 'figma.com', 'dana@northwind.example', 17],
+      ['notion', 'notion.so', 'dana@northwind.example', 26],
+    ] as const
+  ).map(([k, site, username, used]): SavedLogin => ({ id: `lgn_fx_${k}`, site, includeSubdomains: false, username, allowUnattended: false, agents: [], createdAt: at(60 * DAY), updatedAt: at(60 * DAY), lastUsedAt: at(used * DAY) })),
+);
 const secrets = new Map<string, string>(logins.map((l) => [l.id, 'not-a-real-password']));
+const checked = { weak: ['lgn_fx_fly'], reused: ['lgn_fx_fly', 'lgn_fx_figma'] };
+let deleted: Array<SavedLogin & { deletedAt: string }> = [];
+export const savedLogins = (): readonly SavedLogin[] => logins;
 
 let requests: LoginRequest[] = [
   {
@@ -229,7 +244,11 @@ function save(p: Record<string, unknown>): SavedLogin {
   if (!username) throw new Error('Type the user name or email you sign in with.');
   const password = typeof p['password'] === 'string' ? p['password'] : '';
   if (!before && !password) throw new Error('Type the password.');
-  if (password) secrets.set(id, password);
+  if (password) {
+    secrets.set(id, password);
+    if (before) for (const k of ['weak', 'reused'] as const) checked[k] = checked[k].filter((x) => x !== id);
+    if (checked.reused.length === 1) checked.reused = [];
+  }
   const now = new Date().toISOString();
   const next: SavedLogin = {
     id,
@@ -237,6 +256,7 @@ function save(p: Record<string, unknown>): SavedLogin {
     username,
     includeSubdomains: p['includeSubdomains'] === true,
     allowUnattended: p['allowUnattended'] === true,
+    ...((p['never'] ?? before?.never) ? { never: true } : {}),
     agents: Array.isArray(p['agents']) ? (before?.agents ?? []).filter((a) => (p['agents'] as string[]).includes(a)) : (before?.agents ?? []),
     createdAt: before?.createdAt ?? now,
     updatedAt: now,
@@ -260,9 +280,21 @@ export function loginsFixture(method: string, p: Record<string, unknown>, ctx: C
       ctx.later(0, () => ctx.emit('logins.changed', {}));
       return saved;
     }
+    case 'login.check':
+      return { weak: checked.weak.filter((x) => logins.some((l) => l.id === x)), reused: checked.reused.filter((x) => logins.some((l) => l.id === x)) };
+    case 'login.deleted':
+      return deleted;
+    case 'login.restore': {
+      const back = deleted.find((l) => l.id === p['id']);
+      deleted = deleted.filter((l) => l !== back);
+      if (back) logins = [...logins, back];
+      ctx.later(0, () => ctx.emit('logins.changed', {}));
+      return back;
+    }
     case 'login.remove':
+      if (p['keep']) deleted = [...logins.filter((l) => l.id === p['id']).map((l) => ({ ...l, deletedAt: new Date().toISOString() })), ...deleted];
       logins = logins.filter((l) => l.id !== p['id']);
-      secrets.delete(String(p['id']));
+      if (!p['keep']) secrets.delete(String(p['id']));
       ctx.later(0, () => ctx.emit('logins.changed', {}));
       return { ok: true };
     case 'login.reveal':

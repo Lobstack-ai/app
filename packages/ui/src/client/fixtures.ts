@@ -1,6 +1,7 @@
 import { demoModels } from './fixtures/models.js';
 import { demoCode } from './fixtures/codeEdit.js';
 import { demoWeb } from './fixtures/web.js';
+import { savedLogins } from './fixtures/logins.js';
 import { demoFiles } from './fixtures/computerFiles.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
 import { demoMail } from './fixtures/ownMail.js';
@@ -4521,7 +4522,18 @@ export class FixtureTransport implements Transport {
         case 'web.set':
         case 'web.held':
         case 'web.retry':
-          return demoWeb(method, p, bots.filter((b) => /^ledger$/i.test(b.name)).map((b) => b.id));
+        case 'web.agentDownload':
+        case 'web.permit':
+        case 'web.logins':
+        case 'web.fill':
+        case 'web.keep':
+        case 'web.apps':
+        case 'web.app':
+          return demoWeb(method, p, bots.filter((b) => /^ledger$/i.test(b.name)).map((b) => b.id), savedLogins());
+        case 'browser.field':
+          return { kind: null, asking: false };
+        case 'browser.fill':
+          return { ok: false, text: 'That page has no log-in form for this login' };
         case 'browser.watch': {
           /* A demo browser: the revenue chart, as if a bot had it open. */
           const botId = String(p['botId']);

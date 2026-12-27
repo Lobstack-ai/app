@@ -6,7 +6,7 @@ import { DESK_APPS, deskApp, DOCK_APPS, PINNED } from '../apps.js';
 import { doing } from '../agentsNow.js';
 import { AppIcon, G, Mark, p } from '../p.js';
 import { Btn, Link, Pop } from '../parts.js';
-import { frontOf, winOf, type AppId, type Desk } from '../windows.js';
+import { APP_IDS, frontOf, winOf, type AppId, type Desk } from '../windows.js';
 import { PowerMenu } from './Power.js';
 
 const DOCK_AGENTS = 5;
@@ -17,7 +17,7 @@ export function Dock({ desk, start, overview, onStart, onOverview, onApp, onAgen
   const agents = state.bots.filter((b) => !b.archived).slice(0, DOCK_AGENTS);
   const front = frontOf(desk)?.app;
   /* An app that isn't kept in the dock shows there while it is open. */
-  const shown = [...DOCK_APPS, ...DESK_APPS.map((a) => a.id).filter((id) => !DOCK_APPS.includes(id) && winOf(desk, id))];
+  const shown = [...DOCK_APPS, ...APP_IDS.filter((id) => !DOCK_APPS.includes(id) && winOf(desk, id))];
   return (
     <nav className={p('dock')} aria-label="Dock">
       <button type="button" id="start-btn" className={p('dockbtn startb', start && 'on')} title="Start" aria-label="Start" aria-expanded={start} data-start onClick={onStart}>

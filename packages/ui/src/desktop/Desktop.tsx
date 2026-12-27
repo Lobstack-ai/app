@@ -16,7 +16,10 @@ import { SettingsApp } from './os/SettingsApp.js';
 import { StoreApp } from './os/StoreApp.js';
 import { TerminalApp } from './os/TerminalApp.js';
 import { WalletApp } from './os/WalletApp.js';
+import { WebAppWindow } from './os/WebAppWindow.js';
 import { WorkApp } from './os/WorkApp.js';
+import { useWebApp } from './web/webApp.js';
+import { AgentWants } from './web/AgentWants.js';
 import { Bar } from './shell/Bar.js';
 import { DeskIcons } from './shell/DeskIcons.js';
 import { Dock, Start } from './shell/Launch.js';
@@ -143,6 +146,11 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
   useEffect(() => {
     if (ready && day.seq > 0) open('calendar');
   }, [ready, day, open]);
+
+  const site = useWebApp();
+  useEffect(() => {
+    if (ready && site) open('ext');
+  }, [ready, site, open]);
 
   /* Every way of asking for the terminal opens its window. */
   const terminal = useTerminalState();
@@ -327,6 +335,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
           }}
         />
         <PowerAsk />
+        <AgentWants onBrowser={() => pickApp('browser')} />
         <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
         <SearchPanel onApp={pickApp} />
         {about ? <About onClose={() => setAbout(false)} /> : null}
@@ -591,6 +600,8 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <CalendarApp front={front} />;
     case 'code':
       return <CodeApp front={front} />;
+    case 'ext':
+      return <WebAppWindow front={front} />;
     case 'wallet':
       return <WalletApp front={front} />;
     case 'settings':
