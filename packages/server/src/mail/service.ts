@@ -193,7 +193,12 @@ export class MailService {
   /** Begin listening for new mail in every account. */
   start(): void {
     if (this.opts.watch === false) return;
-    this.flushTimer = setInterval(() => void this.flush(), 60_000);
+    let ticks = 0;
+    this.flushTimer = setInterval(() => {
+      void this.flush();
+      // Not every server says when something comes, and a dropped line says nothing at all.
+      if (++ticks % 5 === 0) for (const a of this.saved) if (this.liveOf(a.id).state === 'on') this.opts.arrived?.(a.id);
+    }, 60_000);
     this.flushTimer.unref();
     void this.flush();
     for (const a of this.saved) void this.listen(a);
