@@ -314,7 +314,7 @@ function OpenSheet({ first, browseNow, current, onClose, onOpen, onConnect }: { 
             {(
               [
                 ['pc', 'This Computer', <G key="i" i="folder" s={16} />],
-                ['gh', 'GitHub', <BrandMark key="i" k="github" size={16} />],
+                ['gh', 'GitHub', <BrandMark key="i" k="github" size={16} color="currentColor" />],
                 ['new', 'New Project', <G key="i" i="plus" s={16} />],
               ] as const
             ).map(([k, label, icon]) => (
@@ -372,7 +372,7 @@ function OpenSheet({ first, browseNow, current, onClose, onOpen, onConnect }: { 
                     <small className={p('muted')}>Open now</small>
                   ) : x.github ? (
                     <span className={p('muted')} style={{ display: 'inline-flex' }}>
-                      <BrandMark k="github" size={14} />
+                      <BrandMark k="github" size={14} color="currentColor" />
                     </span>
                   ) : null}
                 </button>

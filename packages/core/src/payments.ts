@@ -251,7 +251,7 @@ export function evaluateSpend(rules: SpendingRules, req: SpendRequest, spent: Sp
     const who = req.host ?? req.payTo;
     return req.unattended
       ? { verdict: 'refuse', why: `${who} is new, so the person approves it first, and nobody is watching this run.` }
-      : { verdict: 'ask', why: `${who} is new, or asks for more than before, so the person approves it.` };
+      : { verdict: 'ask', why: `${who} is new, or asks for more than before, so it needs a yes.` };
   }
   if (req.unattended) {
     if (rules.unattendedDailyUsd <= 0) return { verdict: 'refuse', why: 'Scheduled runs of this agent may not pay. The person can allow it in the agent’s Wallet settings.' };
@@ -266,7 +266,7 @@ export function evaluateSpend(rules: SpendingRules, req: SpendRequest, spent: Sp
   if (amount <= rules.autoApproveUsd) {
     return { verdict: 'allow', why: `At or under ${usd(rules.autoApproveUsd)}, which goes ahead without asking.` };
   }
-  return { verdict: 'ask', why: `Over ${usd(rules.autoApproveUsd)}, so the person approves it.` };
+  return { verdict: 'ask', why: `Over ${usd(rules.autoApproveUsd)}, so it needs a yes.` };
 }
 
 /* ------------------------------------------------------------------ */
@@ -304,6 +304,8 @@ export interface PaymentPlanDetail {
   gasLimit?: string;
   /** The wallet nonce a transfer was signed with, written when it is sent: how one that can never land is told from one still on its way. */
   nonce?: number;
+  /** What the agent said it is for, on one line. Its words, never a reason to pay. */
+  why?: string;
   /** For x402: the resource and what the seller said it is. */
   resource?: { url: string; description?: string };
   /**

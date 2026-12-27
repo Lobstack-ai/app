@@ -37,6 +37,7 @@ import { EVENT_START_DEPTH } from '../events.js';
 import type { Orchestrator } from '../orchestrator.js';
 import { writeFileAtomic } from '../vault.js';
 import { fits, handOver, heard, type RuleKnows } from './rules.js';
+import { written } from './message.js';
 import { joined, type MailFacts, type MailService } from './service.js';
 
 export interface DeskWorkspace {
@@ -285,7 +286,7 @@ export class MailDesk {
       for (const f of fit) taken.add(f.row.thread);
       if (fit.length) await this.give(accountId, rule, fit);
     }
-    if (taken.size) this.opts.changed(accountId);
+    this.opts.changed(accountId);
   }
 
   private async give(accountId: string, rule: MailRule, list: MailFacts[]): Promise<Array<{ accountId: string; ids: string[]; thread: string }>> {
@@ -339,7 +340,7 @@ export class MailDesk {
     mark.state = 'handled';
     if (run.status === 'done' && reply) {
       const subject = /^re:/i.test(f.row.subject) ? f.row.subject : `Re: ${f.row.subject}`;
-      this.propose(key, mark, { accountId, answers: f.row.id, to: f.row.from.name ? `"${f.row.from.name.replace(/["\\]/g, '')}" <${f.row.from.address}>` : f.row.from.address, subject, body: reply });
+      this.propose(key, mark, { accountId, answers: f.row.id, to: written(f.row.from), subject, body: reply });
     }
     this.save();
     this.opts.changed(accountId);

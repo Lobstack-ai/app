@@ -18,7 +18,7 @@ export interface MailLogin {
 export type ImapClient = Pick<
   ImapFlow,
   | 'connect' | 'logout' | 'close' | 'list' | 'status' | 'search' | 'fetchAll' | 'fetchOne' | 'download' | 'append' | 'mailboxCreate' | 'mailboxOpen'
-  | 'messageFlagsAdd' | 'messageFlagsRemove' | 'messageMove' | 'messageDelete' | 'getMailboxLock' | 'on' | 'usable' | 'mailbox'
+  | 'messageFlagsAdd' | 'messageFlagsRemove' | 'messageMove' | 'messageDelete' | 'getMailboxLock' | 'noop' | 'on' | 'usable' | 'mailbox'
 >;
 
 export interface MailWire {

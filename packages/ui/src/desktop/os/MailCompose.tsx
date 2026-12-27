@@ -129,7 +129,7 @@ export function Compose({ letter, writer, onWrite, onPick, onSend, onClose, onTr
     setProblem(why);
     setBusy(false);
   };
-  const close = (): void => onClose(!busy && (to.trim() || text.trim() || files.length + carry.length + local.length > 0) ? made() : null);
+  const close = (): void => onClose(!busy && (to.trim() || text.trim() || subject.trim() || files.length + carry.length + local.length > 0) ? made() : null);
   const tile = (key: string, name: string, size: number, drop: () => void): JSX.Element => (
     <span key={key} className={p('att')}>
       <span className={p('att-i')}>

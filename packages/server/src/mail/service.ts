@@ -193,7 +193,12 @@ export class MailService {
   /** Begin listening for new mail in every account. */
   start(): void {
     if (this.opts.watch === false) return;
-    this.flushTimer = setInterval(() => void this.flush(), 60_000);
+    let ticks = 0;
+    this.flushTimer = setInterval(() => {
+      void this.flush();
+      // Not every server says when something comes, and a dropped line says nothing at all.
+      if (++ticks % 5 === 0) for (const a of this.saved) if (this.liveOf(a.id).state === 'on') this.opts.arrived?.(a.id);
+    }, 60_000);
     this.flushTimer.unref();
     void this.flush();
     for (const a of this.saved) void this.listen(a);
@@ -417,8 +422,11 @@ export class MailService {
   }
 
   private async inFolder<T>(client: ImapClient, path: string, work: (validity: string) => Promise<T>): Promise<T> {
+    const had = client.mailbox && client.mailbox.path === path;
     const lock = await client.getMailboxLock(path);
     try {
+      // A folder that was open already is shown as it last was, until the server is given a turn to say what came since.
+      if (had) await client.noop();
       const box = client.mailbox;
       return await work(box ? String(box.uidValidity) : '0');
     } finally {

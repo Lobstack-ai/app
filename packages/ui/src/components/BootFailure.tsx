@@ -105,7 +105,7 @@ export function BootFailure({
       ]}
       ways={[
         { name: restarting ? 'Starting Again…' : 'Start Again', note: inShell ? 'Restarts the part that runs your agents. A few seconds' : 'Looks for it once more', i: 'restart', busy: restarting, run: () => void restart() },
-        { name: copied ? 'Copied' : 'Copy What Happened', note: 'To paste to somebody who can help. No keys, names or addresses', i: 'copy', run: () => void copyDetails() },
+        { name: copied ? 'Copied' : 'Copy What Happened', note: 'For somebody who can help. No keys or email', i: 'copy', run: () => void copyDetails() },
         { name: 'Send a Report', note: 'You read it first, and nothing goes until you press Send', i: 'flag', run: () => onReport({ kind: 'daemon', what: kind === 'workspace' ? 'The workspace would not open' : 'The workspace did not start', message: message ?? copy.what }) },
       ]}
       foot={

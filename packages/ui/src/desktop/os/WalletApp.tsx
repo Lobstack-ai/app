@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { explorerTx, type ApprovedPayee, type BotWalletView, type MoneyMove, type MyMoneyView, type SavedBankAccount, type SavedCard } from '@harness/core';
+import { explorerTx, type ApprovedPayee, type BotWalletView, type MoneyMove, type MyMoneyView } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { formatCents, formatRelative } from '../../lib/format.js';
@@ -7,10 +7,9 @@ import { openUrl } from '../../lib/openUrl.js';
 import { saveBytesAs } from '../../lib/attachmentUrl.js';
 import { useLock } from '../machine.js';
 import { AppIcon, G, p } from '../p.js';
-import { Body, Btn, Cap, Head, Link, Nav, Nothing, Side, Two } from '../parts.js';
+import { Body, Btn, Head, Link, Nav, Nothing, Side, Two } from '../parts.js';
 import { AgentWallet } from './wallet/AgentWallet.js';
 import { left, PAID, PaidRow, type Paid } from './wallet/Paid.js';
-import { Saved } from './wallet/Saved.js';
 import { useWalletAt, walletAt } from './wallet/walletAt.js';
 import { AddMoney, MoveMoney, moneyText, placeName, Unfreeze, type Wallets } from './wallet/Money.js';
 
@@ -39,8 +38,6 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const [payees, setPayees] = useState<ApprovedPayee[]>([]);
   const [openMove, setOpenMove] = useState<string | null>(null);
   const [wallets, setWallets] = useState<BotWalletView[] | null>(null);
-  const [cards, setCards] = useState<SavedCard[]>([]);
-  const [banks, setBanks] = useState<SavedBankAccount[]>([]);
   const [only, setOnly] = useState<string | null>(null);
   const [mine, setMine] = useState<MyMoneyView | null>(null);
   const [sheet, setSheet] = useState<'add' | 'move' | 'thaw' | null>(null);
@@ -49,18 +46,14 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
   const ids = bots.map((b) => b.id).join();
 
   const load = useCallback(async (): Promise<void> => {
-    const [all, c, b, m, ok] = await Promise.all([
+    const [all, m, ok] = await Promise.all([
       Promise.all((ids ? ids.split(',') : []).map((botId) => actions.transport.request('wallet.get', { botId }).catch(() => null))),
-      actions.transport.request('card.list', {}).catch(() => []),
-      actions.transport.request('bank.list', {}).catch(() => []),
       actions.transport.request('money.get', {}).catch(() => null),
       actions.transport.request('money.approved', {}).catch(() => null),
     ]);
     setPayees(ok?.payees ?? []);
     setMine(m);
     setWallets(all.filter((w) => w !== null));
-    setCards(c);
-    setBanks(b);
   }, [actions, ids]);
   /* Read again on the way back from an agent's page, where its limits may have changed. */
   const one = typeof at === 'object' ? bots.find((b) => b.id === at.botId) : undefined;
@@ -158,22 +151,9 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
       <Nav d={PEOPLE} on={at === 'approved'} onClick={() => setAt('approved')}>
         Approved
       </Nav>
-      <Nav i="card" on={at === 'cards'} onClick={() => setAt('cards')}>
-        Cards and Accounts
-      </Nav>
       <Nav i="list" on={at === 'activity'} onClick={() => setAt('activity')}>
         Activity
       </Nav>
-      {bots.length > 0 ? (
-        <>
-          <Cap>Agents’ Wallets</Cap>
-          {bots.map((b) => (
-            <Nav key={b.id} className="agent" on={one?.id === b.id} icon={<BotSigil id={b.id} name={b.name} size={24} />} onClick={() => setAt({ botId: b.id })}>
-              {b.name}
-            </Nav>
-          ))}
-        </>
-      ) : null}
       {mine && withMoney.length > 0 ? (
         <>
           <span className={p('grow')} />
@@ -208,7 +188,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
           </div>
         </Body>
         {sheet === 'add' && own ? <AddMoney view={own} onClose={() => (setSheet(null), void load())} /> : null}
-        {sheet === 'move' && mine ? <MoveMoney view={mine} wallets={ways} onClose={() => (setSheet(null), void load())} /> : null}
+        {sheet === 'move' && mine ? <MoveMoney view={mine} wallets={ways} to={one?.id ?? null} onClose={() => (setSheet(null), void load())} /> : null}
         {sheet === 'thaw' ? <Unfreeze onClose={() => (setSheet(null), void load())} /> : null}
       </div>
     </>
@@ -221,8 +201,6 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
     );
   }
   if (wallets === null) return pane('Wallet', <p className={p('muted')}>Reading your wallets…</p>);
-
-  if (at === 'cards') return pane('Cards and Accounts', <Saved cards={cards} banks={banks} onChange={load} />);
 
   if (at === 'approved') {
     return pane(
@@ -370,7 +348,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
           </small>
         </div>
         <div className={p('row g8')}>
-          {ways.mine || ways.agents.length > 0 ? <Btn onClick={() => setSheet('move')}>Move Money</Btn> : null}
+          {ways.mine || ways.agents.length > 0 ? <Btn onClick={() => setSheet('move')}>Move Money Out</Btn> : null}
           {own ? (
             <Btn kind="white" onClick={() => setSheet('add')}>
               Add Money
@@ -405,7 +383,7 @@ export function WalletApp({ front }: { front: boolean }): JSX.Element {
               const used = w.spent.todayUsd;
               const auto = w.wallet!.rules.autoApproveUsd;
               return (
-                <button key={w.botId} type="button" className={p('gl-r')} onClick={() => setAt({ botId: w.botId })}>
+                <button key={w.botId} type="button" className={p('gl-r')} onClick={() => actions.setView({ kind: 'agent', botId: w.botId, focus: 'budget' })}>
                   <BotSigil id={w.botId} name={nameOf(w.botId)} size={32} />
                   <Two grow note={auto > 0 ? `Auto approve: up to ${formatCents(auto)} each` : 'Auto approve: off'}>
                     {nameOf(w.botId)}

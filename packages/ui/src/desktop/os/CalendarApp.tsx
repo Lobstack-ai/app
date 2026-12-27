@@ -283,16 +283,17 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
 
   /* ---------------- where the page is ---------------- */
 
-  const placed = useRef(false);
+  /* The height of an hour when the page was last put somewhere; 0 until it has been. */
+  const placed = useRef(0);
   useLayoutEffect(() => {
-    // The working day, not midnight.
-    if (scroller.current && !placed.current && size.h > 0) {
-      scroller.current.scrollTop = fit.row * 7.6;
-      placed.current = true;
-    }
-  }, [look === 'Month', fit.row]);
+    const b = scroller.current;
+    if (!b || size.h <= 0) return;
+    // The working day first, not midnight; and the same hour stays at the top when the window changes height.
+    b.scrollTop = placed.current ? (b.scrollTop / placed.current) * fit.row : fit.row * 7.6;
+    placed.current = fit.row;
+  }, [look === 'Month', fit.row, size.h > 0]);
   useEffect(() => {
-    if (look === 'Month') placed.current = false;
+    if (look === 'Month') placed.current = 0;
   }, [look]);
   const show = (h: number): void => {
     requestAnimationFrame(() => {
@@ -1105,7 +1106,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
       {synced ? `Showing it as it was at ${clockOf(hourOf(new Date(synced)))}. ` : ''}Changes you make here are kept
     </Strip>
   ) : null;
-  const bare = read && list !== null && events.length === 0 && items.length === 0 && !quick && !edit && calendars.every((c) => c.kind === 'here');
+  const bare = read && list !== null && events.length === 0 && proposed.length === 0 && !quick && !edit && calendars.every((c) => c.kind === 'here');
 
   useAsked('calendar', {
     new: () => startNew(),

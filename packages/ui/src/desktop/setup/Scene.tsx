@@ -52,7 +52,7 @@ const Blank = ({ color, size = 56 }: { color: number; size?: number }): JSX.Elem
   </span>
 );
 const Row = ({ left, right, k }: { left: ReactNode; right: string; k?: 'y' | 'a' }): JSX.Element => (
-  <li className={p(k)}>
+  <li className={p(k === 'a' && 'a', k === 'y' && 'y')}>
     <span>{left}</span>
     <em>
       {k === 'y' ? <G i="check" s={14} w={2} /> : null}

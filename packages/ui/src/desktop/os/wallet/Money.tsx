@@ -94,12 +94,12 @@ export function AddMoney({ view, onClose }: { view: MyMoneyView; onClose: () => 
 type Place = 'me' | 'address' | `agent:${string}`;
 const toPlace = (v: Place): MoneyFrom | null => (v === 'me' ? { who: 'me' } : v.startsWith('agent:') ? { who: 'agent', botId: v.slice(6) } : null);
 
-export function MoveMoney({ view, wallets, onClose }: { view: MyMoneyView; wallets: Wallets; onClose: () => void }): JSX.Element {
+export function MoveMoney({ view, wallets, to: into, onClose }: { view: MyMoneyView; wallets: Wallets; /** The agent it is for. Nobody: it leaves for an address. */ to: string | null; onClose: () => void }): JSX.Element {
   const actions = useActions();
   const lock = useLock();
   const places: Array<readonly [Place, string]> = [...(wallets.mine ? [['me', 'Your Wallet'] as const] : []), ...wallets.agents.map((a) => [`agent:${a.botId}` as const, `${a.name}’s Wallet`] as const)];
   const [from, setFrom] = useState<Place>(places[0]![0]);
-  const [to, setTo] = useState<Place>(places[1]?.[0] ?? 'address');
+  const [to, setTo] = useState<Place>(into && places.some(([x]) => x === `agent:${into}`) ? `agent:${into}` : 'address');
   const [address, setAddress] = useState('');
   const [kind, setKind] = useState<MoneyKind>('usd');
   const [amount, setAmount] = useState('');
@@ -193,7 +193,7 @@ export function MoveMoney({ view, wallets, onClose }: { view: MyMoneyView; walle
   }
   return (
     <Sheet
-      title="Move Money"
+      title={into ? 'Give It Money' : 'Move Money Out'}
       onClose={onClose}
       foot={
         <>

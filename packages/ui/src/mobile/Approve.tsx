@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { approveRefusal, parseCheckoutDetail, parseCheckoutTarget, type Approval } from '@harness/core';
+import { approveRefusal, isAstacInstall, parseCheckoutDetail, parseCheckoutTarget, type Approval } from '@harness/core';
 import { useActions, useAppState, type Actions } from '../state/app.js';
 import { botById } from '../state/store.js';
+import { AstacCardBody } from '../components/AstacCard.js';
 import { monthSoFar } from '../components/SpendLimit.js';
 import { alwaysAsksLine, CANT_UNDO, cantUndo, whyLine } from '../lib/approvalLines.js';
 import { askConsequence, isPayment, limitWords, paymentFacts } from '../phone/words.js';
@@ -41,6 +42,7 @@ export function asksForCode(a: Pick<Approval, 'kind' | 'target' | 'detail'>): bo
 export function Answers({ approval, small = false, code = '', onDone }: { approval: Approval; small?: boolean; /** The card's security code, when it was asked for. */ code?: string; onDone?: () => void }): JSX.Element {
   const actions = useActions();
   const { phone } = useExtras();
+  const nav = useNav();
   const refusal = useRefusal(approval);
   const [busy, setBusy] = useState<PhoneDecision | null>(null);
   const face = phone && isPayment(approval);
@@ -60,6 +62,14 @@ export function Answers({ approval, small = false, code = '', onDone }: { approv
     setBusy(null);
     if (ok) onDone?.();
   };
+  /* What a new agent could do is the whole question: a short card opens it, and never takes a yes to its name alone. */
+  if (small && isAstacInstall(approval)) {
+    return (
+      <button type="button" className={m('btn grow')} onClick={() => nav.open({ name: 'approval', id: approval.id })}>
+        See All of It
+      </button>
+    );
+  }
   return (
     <>
       <button type="button" className={m('btn gold', small && 'grow')} disabled={busy !== null || refusal !== null || (code.length > 0 && code.length < 3)} aria-label={face ? 'Approve with Face ID' : undefined} onClick={() => void answer('approve_once')}>
@@ -97,6 +107,14 @@ export function What({ approval }: { approval: Pick<Approval, 'kind' | 'detail' 
   const detail = approval.detail.trim();
   if (!detail || isPayment(approval)) return null;
   const card = { padding: '14px 16px', marginBottom: 12 };
+  /* All of it, however long: what it can do, how it did on past runs, and its program. */
+  if (isAstacInstall(approval)) {
+    return (
+      <div className={m('card')} style={{ ...card, fontSize: 15, lineHeight: '22px', whiteSpace: 'pre-line' }}>
+        <AstacCardBody detail={approval.detail} />
+      </div>
+    );
+  }
   if (/^(---|\+\+\+|@@)/m.test(detail)) {
     const lines = detail.split('\n').filter((l) => l !== '' && !/^(diff --git|index |--- )/.test(l));
     return (

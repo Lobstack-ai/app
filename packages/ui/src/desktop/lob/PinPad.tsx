@@ -43,8 +43,11 @@ function Pad({ ask: a }: { ask: PinAsk }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const from = useRef(document.activeElement as HTMLElement | null);
+  // A wrong PIN turns the box back on: only then can it take the keyboard again.
   useEffect(() => {
-    field.current?.focus();
+    if (!busy) field.current?.focus();
+  }, [busy]);
+  useEffect(() => {
     return () => from.current?.focus?.({ preventScroll: true });
   }, []);
   const go = async (by: { pin?: string; device?: boolean }): Promise<void> => {
@@ -56,7 +59,6 @@ function Pad({ ask: a }: { ask: PinAsk }): JSX.Element {
     setBusy(false);
     setSaid(wrong);
     setPin('');
-    requestAnimationFrame(() => field.current?.focus());
   };
   return createPortal(
     <div

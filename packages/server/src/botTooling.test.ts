@@ -101,8 +101,10 @@ describe('the tool list and the families the prompt describes', () => {
     const elsewhere = new Set<string>([
       // update_brief only in a channel thread; this world is a DM (harness.test.ts covers it).
       'update_brief',
-      'shell', 'edit_file', 'write_file', 'read_local_file', 'list_local_folder', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control',
+      'shell', 'edit_file', 'write_file', 'read_local_file', 'list_local_folder', 'save_local_file', ...PAYMENT_TOOLS, 'request_repo_binding', 'request_connector_writes', 'request_connector', 'request_computer_control',
       ...(TOOL_FAMILIES.find((f) => f.id === 'vault')?.tools ?? []),
+      // The person's own Mail and Calendar, by the orchestrator when the agent may use them (ownAppTools.test.ts).
+      ...(TOOL_FAMILIES.find((f) => f.tools.includes('read_my_mail'))?.tools ?? []),
     ]);
     const missing = TOOL_FAMILIES.flatMap((f) => f.tools).filter((t) => !names.includes(t) && !elsewhere.has(t));
     expect(missing).toEqual([]);

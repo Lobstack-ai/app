@@ -87,6 +87,8 @@ const CAST_IDLE_MS = 5_000;
 const SLEEP_MS = 15 * 60_000;
 /** A window a page opens this long after a click was asked for by that click. */
 const CLICKED_MS = 2_000;
+/** A page that hasn't closed or asked this long after it was told to go is stuck. */
+const STUCK_MS = 6_000;
 const HISTORY_MAX = 5_000;
 const DOWNLOADS_KEPT = 50;
 const CLOSED_KEPT = 25;
@@ -127,10 +129,14 @@ interface Tab {
   /** The next window it opens stays behind: a middle click, or one with Ctrl held. */
   behind: number;
   opening: Promise<Page> | null;
+  /** Its page has just closed, and whether the tab goes with it is being settled. */
+  ending: Promise<void> | null;
   find: { text: string; at: number; of: number } | null;
   pressed: boolean;
   /** The person's clicks and keys, each after the one before. */
   line: InTurn;
+  /** Where its pointer is. */
+  pointer: { page: Page; x: number; y: number } | null;
   results: WebTab['results'];
   /** What was sent on a log-in form, until it is clear whether it worked. */
   typed: { origin: string; username: string; password: string; at: number } | null;
@@ -400,7 +406,7 @@ export class WebBrowser {
   /* ---------------------------- what is shown ---------------------------- */
 
   private blank(): Tab {
-    return { id: randomUUID().slice(0, 8), page: null, cdp: null, mainFrame: '', url: '', title: '', icon: null, loading: false, error: null, zoom: 1, canBack: false, canForward: false, asked: 0, guessed: false, touched: 0, wanted: 0, behind: 0, opening: null, find: null, pressed: false, line: new InTurn(), results: null, typed: null };
+    return { id: randomUUID().slice(0, 8), page: null, cdp: null, mainFrame: '', url: '', title: '', icon: null, loading: false, error: null, zoom: 1, canBack: false, canForward: false, asked: 0, guessed: false, touched: 0, wanted: 0, behind: 0, opening: null, ending: null, find: null, pressed: false, line: new InTurn(), pointer: null, results: null, typed: null };
   }
 
   private changed(save = false): void {
@@ -596,6 +602,9 @@ export class WebBrowser {
   private pageOf(tab: Tab, opts: { restore?: boolean } = {}): Promise<Page> {
     if (tab.page && !tab.page.isClosed()) return Promise.resolve(tab.page);
     tab.opening ??= (async () => {
+      // A look at a tab in the moment it closes must not open it again.
+      await tab.ending;
+      if (!this.tabs.includes(tab)) throw gone('That tab is closed');
       const context = await this.start();
       const spare = context.pages().find((x) => !this.tabs.some((t) => t.page === x) && x.url() === 'about:blank' && !this.unclaimed.has(x) && !this.adopting.has(x));
       let page = spare;
@@ -615,7 +624,7 @@ export class WebBrowser {
         }
       }
       await this.wire(tab, page);
-      if (opts.restore && isWeb(tab.url)) void this.goto(tab, tab.url, false);
+      if (opts.restore && isWeb(tab.url)) void this.goto(tab, tab.url, false).catch(() => undefined);
       return page;
     })().finally(() => {
       tab.opening = null;
@@ -759,11 +768,16 @@ export class WebBrowser {
       const { context } = this;
       if (!mine() || context === null) return;
       // Chromium going away closes every page a moment before it says so itself. Those tabs stay.
-      setTimeout(() => {
-        if (this.context !== context || !mine()) return;
-        Object.assign(tab, { page: null, cdp: null });
-        this.drop(tab);
-      }, 40);
+      tab.ending = new Promise((done) => {
+        setTimeout(() => {
+          tab.ending = null;
+          if (this.context === context && mine()) {
+            Object.assign(tab, { page: null, cdp: null });
+            this.drop(tab);
+          }
+          done();
+        }, 40);
+      });
     });
   }
 
@@ -1046,11 +1060,16 @@ export class WebBrowser {
       await page?.close().catch(() => undefined);
       return;
     }
+    // One that asks has answered, whatever the person says to it: "Stay" must not be undone by the clock below.
+    let asked = false;
+    const hear = (): void => void (asked = true);
+    page.once('dialog', hear);
     await Promise.race([page.close({ runBeforeUnload: true }).catch(() => undefined), new Promise((r) => setTimeout(r, 1_000))]);
-    // A page too busy to answer is closed anyway, unless it is asking.
+    // A page too stuck to answer is closed anyway. Long enough that a busy computer still gets to ask about unsaved work.
     setTimeout(() => {
-      if (tab.page === page && !page.isClosed() && !this.asks.some((a) => a.ask.tabId === tab.id && a.dialog)) void page.close().catch(() => undefined);
-    }, 700);
+      page.off('dialog', hear);
+      if (!asked && tab.page === page && !page.isClosed()) void page.close().catch(() => undefined);
+    }, STUCK_MS).unref();
   }
 
   move(id: string, to: number): void {
@@ -1158,6 +1177,13 @@ export class WebBrowser {
     this.down = want;
   }
 
+  /** The pointer goes where it isn't yet. A page hears of no move when there was none, and a scroll or a click lands a round trip sooner. */
+  private async to(tab: Tab, page: Page, x: number, y: number): Promise<void> {
+    if (tab.pointer?.page === page && tab.pointer.x === x && tab.pointer.y === y) return;
+    await page.mouse.move(x, y);
+    tab.pointer = { page, x, y };
+  }
+
   private async send(tab: Tab, e: WebInput): Promise<{ cursor: string | null }> {
     const { page } = tab;
     if (!page || tab.error || this.asks.some((a) => a.ask.tabId === tab.id && a.dialog)) return { cursor: null };
@@ -1187,14 +1213,14 @@ export class WebBrowser {
     const y = e.y / tab.zoom;
     await this.hold(page, e.modifiers);
     if (e.kind === 'wheel') {
-      await page.mouse.move(x, y);
+      await this.to(tab, page, x, y);
       await page.mouse.wheel(e.dx / tab.zoom, e.dy / tab.zoom);
       if (this.field) this.spotSoon(tab);
       return { cursor: null };
     }
     const button = e.button ?? 'left';
     if (e.type === 'move') {
-      await page.mouse.move(x, y);
+      await this.to(tab, page, x, y);
       if (tab.pressed) return { cursor: null };
       return { cursor: (await this.quick(this.under(page, x, y), 250))?.at.cursor ?? null };
     }
@@ -1224,13 +1250,13 @@ export class WebBrowser {
         }
       }
       tab.pressed = true;
-      await page.mouse.move(x, y);
+      await this.to(tab, page, x, y);
       await page.mouse.down({ button, clickCount: clamp(e.clicks ?? 1, 1, 3) });
       return { cursor: null };
     }
     if (!tab.pressed) return { cursor: null };
     tab.pressed = false;
-    await page.mouse.move(x, y);
+    await this.to(tab, page, x, y);
     await page.mouse.up({ button, clickCount: clamp(e.clicks ?? 1, 1, 3) });
     // Counted from when it landed: a busy computer can take seconds over it.
     touch();
