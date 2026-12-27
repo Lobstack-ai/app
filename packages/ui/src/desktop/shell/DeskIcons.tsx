@@ -52,6 +52,7 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
   const actions = useActions();
   const [home, setHome] = useState<string | null>(null);
   const [root, setRoot] = useState<string | null>(null);
+  const [called, setCalled] = useState<string | null>(null);
   const [desktop, setDesktop] = useState<{ path: string; entries: FileEntry[] } | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [last, setLast] = useState<string | null>(null);
@@ -74,7 +75,8 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const { places } = await actions.transport.request('files.places', {});
+      const { places, computer } = await actions.transport.request('files.places', {});
+      setCalled(computer || null);
       setHome(places.find((x) => x.id === 'home')?.path ?? null);
       setRoot(places.find((x) => x.id === 'computer')?.path ?? null);
       const path = own ?? places.find((x) => x.id === 'desktop')?.path;
@@ -106,7 +108,7 @@ export function DeskIcons({ screen }: { /** The whole screen, bar and all. */ sc
   );
   const files = desktop?.entries ?? [];
   const icons: Icon[] = [
-    ...(look.computer ? [{ id: 'computer', name: state.workspace?.name?.trim() || 'This Computer', kind: 'fixed' as const, look: pictured('/desktop/computer.webp'), open: () => (root ? filesAt.folder(root) : command('open:files')) }] : []),
+    ...(look.computer ? [{ id: 'computer', name: called || 'This Computer', kind: 'fixed' as const, look: pictured('/desktop/computer.webp'), open: () => (root ? filesAt.folder(root) : command('open:files')) }] : []),
     ...(home && look.home ? [{ id: 'home', name: 'Home', kind: 'fixed' as const, look: pictured('/desktop/home.webp'), open: () => filesAt.folder(home) }] : []),
     ...(trash && look.trash ? [{ id: 'trash', name: 'Trash', kind: 'fixed' as const, look: pictured('/desktop/trash.webp'), open: () => command('files:trash') }] : []),
     ...place.now.desk.flatMap((key): Icon[] => {
