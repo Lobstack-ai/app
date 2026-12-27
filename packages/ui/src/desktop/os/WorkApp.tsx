@@ -609,7 +609,7 @@ function Storage({ front }: { front: boolean }): JSX.Element {
     <Body front={front} className="scroll pad20">
       <div className={p('row')} style={{ marginBottom: 10 }}>
         <span className={p('two grow')}>
-          <b style={{ fontSize: 18, fontWeight: 500 }}>{Math.round(it.total / GB)} GB Disk</b>
+          <b style={{ fontSize: 18, fontWeight: 500 }}>{it.total / GB >= 1000 ? `${Math.round(it.total / GB / 100) / 10} TB` : `${Math.round(it.total / GB)} GB`} Disk</b>
           <small className={p('muted')}>{it.counting ? 'Still adding it up' : 'On this computer'}</small>
         </span>
         <b className={p('num')} style={{ fontSize: 20, fontWeight: 500 }}>
