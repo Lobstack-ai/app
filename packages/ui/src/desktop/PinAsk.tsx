@@ -27,7 +27,10 @@ export function PinAsk({ ask, onClose }: { ask: PinQuestion; onClose: () => void
   useEffect(() => {
     if (!lock) void readLock(actions);
   }, [actions, lock]);
-  useEffect(() => input.current?.focus(), [pinned]);
+  // A wrong PIN turns the box back on: only then can it take the keyboard again.
+  useEffect(() => {
+    if (!busy) input.current?.focus();
+  }, [pinned, busy]);
   const go = async (typed?: string): Promise<void> => {
     setBusy(true);
     setProblem(null);
@@ -38,7 +41,6 @@ export function PinAsk({ ask, onClose }: { ask: PinQuestion; onClose: () => void
       setPin('');
       setProblem(err instanceof Error ? err.message : String(err));
       setBusy(false);
-      setTimeout(() => input.current?.focus(), 0);
     }
   };
   return createPortal(

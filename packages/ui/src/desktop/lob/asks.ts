@@ -52,6 +52,9 @@ function sends(tool: string, to: string | undefined): { icon: Glyph; head: strin
 /** Nothing in the call but what these name, so a page that shows them all has shown it all. */
 export const holdsOnly = (a: Approval, names: RegExp): boolean => Object.keys((parseJsonObject(a.detailJson ?? '')?.['args'] as object | undefined) ?? { '?': 0 }).every((k) => names.test(k));
 
+/** The first line of a wallet payment's plan (server payments/transfer.ts describePlan). */
+const PLAN = /^Plan pay_\S+: pay \S+ USDC to (0x[0-9a-fA-F]+)(?: \(([^)]+)\))? on (.+?), from /;
+
 const FACT = /^([A-Z][A-Za-z ]{1,24}): (.+)$/;
 
 /** Lines like "When: every weekday" are rows; the rest is text. */
@@ -130,6 +133,22 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
       };
     }
     const facts = factsIn(a.detail ?? '');
+    const plan = PLAN.exec(a.detail ?? '');
+    if (plan) {
+      const [, to, host, net] = plan;
+      const fact = (name: string): string | undefined => facts.rows.find(([k]) => k === name)?.[1];
+      const rule = fact('Rules')?.replace(host ?? to!, host ? 'It' : 'This address').replace(/, so it needs a yes\.$|\.$/, '');
+      return {
+        ...base,
+        icon: 'receipt',
+        head: `${bot} wants to pay`,
+        amount: pays ? money(pays.amountUsd) : null,
+        rows: [['To', host ? `${host} · ${to}` : to!], ['From', `${bot}’s wallet, on ${net}`], ...(fact('For') ? ([['For', fact('For')!]] as Array<[string, string]>) : []), ['Why', fact('Why') ?? a.intention]],
+        why: rule ? [rule, ...why] : why,
+        warn: 'Moves money',
+        next: null,
+      };
+    }
     return { ...base, icon: 'receipt', head: `${bot} wants to pay`, amount: pays ? money(pays.amountUsd) : null, rows: [...facts.rows, ['Why', a.intention]], words: facts.rest || null, warn: 'Moves money', next: null };
   }
 
