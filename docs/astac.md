@@ -44,6 +44,8 @@ A kept run holds what the agent read, such as emails. It stays on this computer,
 
 When a version replaces another, its card says how it would have done: how many runs would go the same way, better, worse or differently, and what would change. Nothing real happens while it's worked out. "Better" has a narrow meaning: it no longer asks for something you turned down, or it finishes where it used to stop. What the record can't answer is counted as "can't be told", never guessed.
 
+A run that breaks off is noted on the agent's record with the line it stopped at, so an agent like Coach can fix it. What it was reading stays with you.
+
 An agent that improves others can try a version with `workshop.rehearse`. It hears how many runs went better or worse and in what kind of way, never what was in them. The newest third is held back from it, and the card shows you how the version did on those.
 
 ## Approvals
