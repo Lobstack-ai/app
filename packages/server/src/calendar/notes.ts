@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { ErrorCodes, ProtocolError, wrapEventFacts, type CalendarEvent, type Id, type MeetingAct, type MeetingNotes } from '@harness/core';
 import { log } from '../logger.js';
 import type { DeskWorkspace, MailDesk } from '../mail/desk.js';
-import { safeFileName } from '../mail/message.js';
+import { safeFileName, written } from '../mail/message.js';
 import { consentIn } from '../mail/rules.js';
 import type { MailFacts, MailService } from '../mail/service.js';
 import { writeFileAtomic } from '../vault.js';
@@ -278,7 +278,7 @@ export class MeetingNotesDesk {
     if (!ws || !bot) throw new ProtocolError(ErrorCodes.NOT_FOUND, `${n.botName} isn’t here any more`);
     const thread = ws.store.threads.create({ channelId: ws.store.channels.dmFor(bot.id, bot.name).id, botId: bot.id, title: `Notes from ${n.title}`.slice(0, 120) });
     ws.bus.emit('thread.updated', { thread });
-    const to = n.people.map((p) => (p.name && p.name !== p.address ? `"${p.name.replace(/["\\]/g, '')}" <${p.address}>` : p.address)).join(', ');
+    const to = n.people.map(written).join(', ');
     const waits = ws.orchestrator.proposeSend({
       botId: bot.id,
       threadId: thread.id,

@@ -207,3 +207,6 @@ export function rootOf(headers: { messageId?: string | undefined; inReplyTo?: st
   const ids = headers.references?.match(/<[^<>\s]+>/g);
   return ids?.[0] ?? headers.inReplyTo?.match(/<[^<>\s]+>/)?.[0] ?? headers.messageId?.trim() ?? '';
 }
+
+/** "Priya Nair <priya@acme.example>", with quotes only around a name that needs them. */
+export const written = (a: { name: string; address: string }): string => (a.name && a.name !== a.address ? `${/[^\p{L}\p{N} .'’-]/u.test(a.name) ? `"${a.name.replace(/["\\\r\n]/g, '')}"` : a.name} <${a.address}>` : a.address);
