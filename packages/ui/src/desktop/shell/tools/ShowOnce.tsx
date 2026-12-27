@@ -149,7 +149,7 @@ function Sheet({ now, bots }: { now: Exclude<ShowNow, { k: 'watch' }>; bots: rea
   return (
     <div id="sw-sheet">
       <div className={p('st-scrim')} onClick={close} />
-      <div ref={box} className={p('pbk-box sw-box')} role="dialog" aria-modal="true" aria-label="Show it once">
+      <div ref={box} className={p('pbk-box')} role="dialog" aria-modal="true" aria-label="Show it once">
         {now.k === 'start' ? (
           <>
             {head('Show It Once', 'Do the job yourself. An agent learns it, and does it from then on')}
