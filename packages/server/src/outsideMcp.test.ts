@@ -251,7 +251,7 @@ describe('an outside app using an agent, end to end', () => {
     const refused = client.call('remember', { fact: 'Never ship.' });
     await until(() => store.approvals.listPending().length === 1);
     await orchestrator.decideApproval(store.approvals.listPending()[0]!.id, 'deny', 'not this one');
-    expect(await refused).toEqual({ content: [{ type: 'text', text: 'Denied: not this one' }], isError: true });
+    expect(await refused).toEqual({ content: [{ type: 'text', text: 'Denied by the user, who said: not this one' }], isError: true });
     expect(facts().join('\n')).not.toContain('Never ship.');
 
     // Leaving ends the run; it reads like any run of the agent, labelled with the outside app.

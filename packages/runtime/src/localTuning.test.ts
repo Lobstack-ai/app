@@ -11,6 +11,7 @@ import {
   ALWAYS_OFFERED,
   LOCAL_MAX_TOKENS,
   LOCAL_TOOL_BUDGET_CHARS,
+  agentsOf,
   compactWireTool,
   isLoopbackUrl,
   pickTools,
@@ -100,6 +101,19 @@ describe('which tools a local model is offered', () => {
 
   it('a tool the conversation already used is kept, whatever the turn says', () => {
     expect(offer('Thanks, that is all.', ['create_trigger']).has('create_trigger')).toBe(true);
+  });
+
+  /* The two hand-off tasks of the local-eval kit. Neither says "agent" or "teammate". */
+  it.each([
+    ['Hand the job of reconciling the March invoices over to Ledger. Tell them the total should come to $4,210.', true],
+    ['Ask Copywriter to suggest a tagline for our spring sale, here in this conversation.', true],
+    ['Is ledger free?', true],
+    ['Count the ledgers in the archive folder.', false],
+  ])('naming an agent offers the tools that reach it: %s', (prompt, offered) => {
+    const parameters = { type: 'object', properties: { bot: { type: 'string', enum: ['Ledger', 'Copywriter'] } } };
+    const reach = ['ask_teammate', 'handoff_to_bot'].map((name) => ({ name, description: 'Reach a colleague.', size: 400, agents: agentsOf(parameters) }));
+    const set = pickTools([...CARDS.filter((c) => !reach.some((r) => r.name === c.name)), ...reach], [prompt], new Set(), TOOL_FAMILIES);
+    expect([set.has('ask_teammate'), set.has('handoff_to_bot')]).toEqual([offered, offered]);
   });
 
   it('stays inside the cap and the budget, and cuts a second family short rather than overflowing', () => {

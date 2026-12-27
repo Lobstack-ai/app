@@ -3,6 +3,7 @@ import { HISTORY_RETENTION_CHOICES } from '@harness/core';
 import { useActions, useAppState } from '../../../state/app.js';
 import { saveBytesAs } from '../../../lib/attachmentUrl.js';
 import { Btn, Pick } from '../../parts.js';
+import { KeepPastRuns } from '../agents/PastRuns.js';
 import { Scard, Srow } from './rows.js';
 
 /** System › Conversations: how long they are kept, and taking them with you. */
@@ -28,6 +29,7 @@ export function Conversations(): JSX.Element {
       <Srow note="Their words clear after this long without a message. What they cost and the files they made stay" end={<Pick label="Keep conversations" value={days === null ? 'forever' : String(days)} options={KEEP} onPick={(v) => void actions.updateWorkspace({ historyRetentionDays: v === 'forever' ? null : Number(v) })} />}>
         Keep conversations
       </Srow>
+      <KeepPastRuns />
       <Srow
         note="To read, or for another tool"
         end={

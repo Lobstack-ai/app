@@ -22,9 +22,10 @@ function setup() {
   bus.onAny((e) => events.push(e));
   const ada = store.bots.create({ name: 'Ada', role: '', systemPrompt: '' });
   const dm = store.channels.dmFor(ada.id, ada.name);
-  const deps = { store, bus } as unknown as RpcDeps;
+  const swept: number[] = [];
+  const deps = { store, bus, orchestrator: { sweepPastRuns: () => swept.push(1) } } as unknown as RpcDeps;
   const call = <T,>(m: string, p: unknown = {}) => dispatch(m, p, deps) as Promise<T>;
-  return { store, bus, events, ada, dm, call };
+  return { store, bus, events, ada, dm, call, swept };
 }
 
 function say(store: Store, threadId: string, body: string, kind: 'human' | 'bot' = 'human', id = 'user'): Message {
@@ -121,6 +122,19 @@ describe('history.* protocol', () => {
 
     const adasMd = await call<{ content: string }>('history.export', { botId: ada.id, format: 'markdown' });
     expect(adasMd.content).toMatch(/^# Conversations with Ada/);
+  });
+
+  it('takes how long to keep past runs of Astac agents, and clears at once', async () => {
+    const { store, call, swept } = setup();
+    await expect(call('workspace.update', { patch: { astacRunsDays: 7 } })).rejects.toThrow(/until you clear them, or not at all/);
+    expect(swept).toHaveLength(0);
+    for (const days of [0, 90, 365, null]) {
+      await call('workspace.update', { patch: { astacRunsDays: days } });
+      expect(store.workspace.get().astacRunsDays).toBe(days);
+    }
+    // Conversations kept for less means runs are too.
+    await call('workspace.update', { patch: { historyRetentionDays: 30 } });
+    expect(swept).toHaveLength(5);
   });
 
   it('accepts only the retention choices Settings offers, and clears at once', async () => {

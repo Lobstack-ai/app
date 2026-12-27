@@ -232,6 +232,7 @@ export interface WorkspaceRow {
   bill_to: string | null;
   /** Migration 30. Null keeps conversations forever. */
   history_retention_days?: number | null;
+  astac_runs_days?: number | null;
   /** Migration 34. */
   route_with_model?: number | null;
   /** Migration 36. */
@@ -573,6 +574,8 @@ export function toWorkspace(r: WorkspaceRow): Workspace {
     billTo: nullableStr(r.bill_to) || null,
     historyRetentionDays:
       typeof r.history_retention_days === 'number' && r.history_retention_days > 0 ? r.history_retention_days : null,
+    // Stored as -1 for "until I clear them", so an older row reads as the default.
+    astacRunsDays: typeof r.astac_runs_days === 'number' ? (r.astac_runs_days < 0 ? null : r.astac_runs_days) : ASTAC_RUNS_DEFAULT,
     routeWithModel: r.route_with_model === 1,
     labsDesktop: r.labs_desktop === 1,
     desktopApps: readApps(r.desktop_apps_json ?? null),
@@ -1551,7 +1554,7 @@ export function fromArtifact(a: Artifact): ArtifactRow {
  * throwing, so nothing failed. The list lives beside the type in
  * `@harness/core` now, with a compile-time assertion that the two agree.
  */
-import { cleanAccess, INITIATORS, isEffort, cleanRuntime, normalizeBotRuntime, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome } from '@harness/core';
+import { ASTAC_RUNS_DEFAULT, cleanAccess, INITIATORS, isEffort, cleanRuntime, normalizeBotRuntime, RUN_OUTCOMES, cleanBotRouting, cleanConstraints, cleanRouteInfo, type RunOutcome } from '@harness/core';
 export { INITIATORS };
 
 /** Narrow a stored initiator, defaulting to the interactive case. */

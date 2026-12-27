@@ -67,6 +67,15 @@ at something hostile.
   answer, means it never goes; Settings › Updates shows the choice and can
   change it until it has gone. An older install's figure, worked out from its
   history, is never sent.
+- **What your agents did, only if you turn on "Show agent activity in your
+  Console"** (Settings › Devices; off until you do). For each action: the
+  agent's name, the kind of action from a fixed list ("gmail.send",
+  "command.run"), the time, whether you or a rule said yes or no, this app's
+  own ids for the action, agent and run, and for a wallet payment in real money
+  its amount. Never what was in it: no command, path, website, address or
+  message. It goes to your own Lobstack account and stays there when you turn
+  this off. Records wait on this computer while it is offline, and are thrown
+  away if you turn it off or log out.
 - **Nothing else.** Nothing is sent unless you say yes: no analytics, no
   automatic crash reports, no update check unless the build has a channel.
   Beyond the engine, the sign-in, a paired phone's cards, a report you chose to

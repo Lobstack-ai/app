@@ -60,6 +60,7 @@ import {
   remoteToolOutput,
   targetForCall,
   unknownToolText,
+  deniedText,
 } from './wire.js';
 
 /** What the host needs from the session it serves. */
@@ -266,7 +267,7 @@ export class ToolGate {
       if (decision?.decision !== 'approve_once' && decision?.decision !== 'approve_for_session') {
         emit({ type: 'tool_end', toolCallId: id, ok: false, result: null, error: 'denied', notRun: true });
         const feedback = decision?.decision === 'deny' ? decision.feedback : undefined;
-        return { ...text(feedback ? `Denied: ${feedback}` : 'Denied by the user.', true), denied: feedback ?? '' };
+        return { ...text(deniedText(decision), true), denied: feedback ?? '' };
       }
       const edits = decision.decision === 'approve_once' ? decision.edits : undefined;
       parsed = withEdits(parsed, edits);

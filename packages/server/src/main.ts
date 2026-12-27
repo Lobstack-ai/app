@@ -36,6 +36,7 @@ import { loadConfig, loadProduct, type ServerConfig } from './config.js';
 import { createLogger, log, setLogger } from './logger.js';
 import { recordCrash, setPreviousCrash, takeCrash } from './report.js';
 import { FirstAnswerService, funnelUrl } from './firstAnswer.js';
+import { AgentRecordsService } from './agentRecords.js';
 import { NexShareService } from './nexShare.js';
 import { createHttpServer } from './httpServer.js';
 import { TriggerHub } from './triggers/hub.js';
@@ -781,18 +782,25 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
    * Help make Lobstack cheaper (nexShare.ts): off until the person turns it
    * on in Settings › Memory. Sent with the Lobstack sign-in, read at each send.
    */
-  const nexShare = new NexShareService({
-    file: join(config.dataDir, 'nex-share.json'),
-    gateway: async () => {
-      const { apiKey, baseUrl: base } = await resolveProvider(
-        readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
-      );
-      return apiKey ? { apiKey, baseUrl: base || DEFAULT_LOBSTACK_BASE_URL } : null;
-    },
-    // On a server several people use, only the owner's own runs count.
-    owner: () => ({ name: people.ownerName, shared: people.list().length > 0 }),
-  });
+  const lobstackSignIn = async (): Promise<{ apiKey: string; baseUrl: string } | null> => {
+    const { apiKey, baseUrl: base } = await resolveProvider(
+      readProviderSettings(config.providerFile), vault, 'lobstack', config.lobstackApiKey, config.lobstackBaseUrl,
+    );
+    return apiKey ? { apiKey, baseUrl: base || DEFAULT_LOBSTACK_BASE_URL } : null;
+  };
+  // On a server several people use, only the owner's own runs count.
+  const owner = (): { name: string; shared: boolean } => ({ name: people.ownerName, shared: people.list().length > 0 });
+  const nexShare = new NexShareService({ file: join(config.dataDir, 'nex-share.json'), gateway: lobstackSignIn, owner });
   nexShare.start();
+
+  /* Agent activity in the person's own Console (agentRecords.ts): off until they turn it on in Settings › Devices. */
+  const agentRecords = new AgentRecordsService({
+    file: join(config.dataDir, 'agent-records.json'),
+    gateway: lobstackSignIn,
+    client: gatewayClientId(config.product, DAEMON_VERSION),
+    owner,
+  });
+  agentRecords.start();
 
   const workspaces: WorkspaceManager = new WorkspaceManager({
     // A new workspace starts with no agents, so the job-first first run shows.
@@ -850,6 +858,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       // Every workspace's triggers fire, not only the one on screen.
       const offFirstAnswer = firstAnswer.attach(handle.bus);
       const offNexShare = nexShare.attach(handle.bus, handle.store);
+      const offAgentRecords = agentRecords.attach(handle.bus, handle.store);
       const offTriggers = triggerHub.attach({
         id: handle.id,
         store: handle.store,
@@ -865,6 +874,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         offTriggers();
         offFirstAnswer();
         offNexShare();
+        offAgentRecords();
       };
     },
   });
@@ -1094,6 +1104,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     userMemory,
     firstAnswer,
     nexShare,
+    agentRecords,
     outsideAgentConsents: outsideAgentConsents(config.sessionDir, consentKey),
     outsideDoor,
     localModels,
@@ -1252,7 +1263,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     shown.stop();
     models.service.stop();
     // What is waiting goes on quit, if it is on (a few seconds at most).
-    await nexShare.stop().catch(() => undefined);
+    await Promise.all([nexShare.stop().catch(() => undefined), agentRecords.stop()]);
     await triggerHub.stop();
     // No shell, nor a login or server started in one, outlives the app that opened it, and no agent's sign-in window either.
     await terminal.closeAll();

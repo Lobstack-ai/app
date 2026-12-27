@@ -22,6 +22,7 @@ import { AutoForm, AutoList, useAutos } from './Autos.js';
 import { inAstac } from './code.js';
 import { CodeSheet } from './CodeSheet.js';
 import { AppActions, EditAgent, KeysSheet, LearnedSheet, OutsideSheet, RepoSheet, RulesSheet, SharesSheet, SkillsSheet, suggestion, type SheetName } from './sheets.js';
+import { PastRuns } from './PastRuns.js';
 import { Track } from './Track.js';
 import { marksOf } from './track.js';
 
@@ -333,7 +334,7 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
                 <div className={p('gl')}>
                   <div className={p('gl-r')}>
                     <G i="chip" s={18} />
-                    <Two grow note={thinks ? paysWith(thinks) : 'Reading…'}>
+                    <Two grow note={astacProgram(botRuntime(bot)) ? 'A program in Astac. It does the same steps every time' : thinks ? paysWith(thinks) : 'Reading…'}>
                       Thinks with
                     </Two>
                     <AgentModel bot={bot} />
@@ -516,6 +517,8 @@ export function AgentPage({ front, bot, job, focus }: { front: boolean; bot: Bot
                 ) : null}
                 <AutoList autos={autos} who={false} open={openAuto} onOpen={setOpenAuto} editing={editAuto} onEdit={(id) => (setMaking(false), setEditAuto(id))} empty={`${bot.name} only works when you ask it to`} />
               </section>
+
+              {astacProgram(botRuntime(bot)) ? <PastRuns bot={bot} /> : null}
 
               <section>
                 <h3 className={p('gl-h')}>More About {bot.name}</h3>

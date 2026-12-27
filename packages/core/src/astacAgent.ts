@@ -38,6 +38,62 @@ export interface AstacPlace {
   origin?: () => unknown;
   /** What happened, when an event started the run in hand: what `main` takes. */
   happened?: () => string | null;
+  /** How long runs that ended are kept, in days: 0 for not at all, null until the person clears them. Read as each run ends. */
+  keepDays?: () => number | null;
   /** The app is closing, so a stop now is not the person's: the run is kept to carry on from. */
   closing?: () => boolean;
+}
+
+/** A run that ended and is kept, so a new version of the agent can be tried on it. */
+export interface PastRunView {
+  /** ISO time it started. */
+  at: string;
+  /** `null` for one kept before this was. */
+  end: 'done' | 'stopped' | null;
+  /** How many things the person said no to in it. */
+  declined: number;
+  /** Its receipt, when the run is still in the ledger. */
+  runId: string | null;
+}
+
+export interface PastRunsView {
+  /** Runs kept: this agent's, or everyone's. */
+  kept: number;
+  bytes: number;
+  /** Newest first. Empty unless an agent was asked about. */
+  runs: PastRunView[];
+}
+
+/** The tool an install goes through, and how its card's target starts. */
+export const ASTAC_INSTALL = 'install_astac_program';
+
+export const isAstacInstall = (a: { kind: string; target: string }): boolean => a.kind === 'setup' && a.target.startsWith(`${ASTAC_INSTALL}:`);
+
+const PROGRAM = '\n\nThe program:\n\n';
+const TRIED = /^(Tried on its last |It couldn’t be tried on past runs)/;
+const UNSEEN = ' never saw the newest ';
+
+/** What an install card says, in its parts. The text itself is what the person's yes is held to. */
+export interface AstacCard {
+  about: string[];
+  past: { count: string; unseen: string | null; changes: string[] } | null;
+  program: string;
+}
+
+export function astacCardText(about: readonly string[], past: string | null, program: string): string {
+  return [...about, ...(past ? [past] : [])].join('\n\n') + PROGRAM + program;
+}
+
+export function readAstacCard(detail: string): AstacCard {
+  const at = detail.indexOf(PROGRAM);
+  const parts = (at < 0 ? detail : detail.slice(0, at)).split('\n\n');
+  /* Only the last part can be the count: everything before it holds words an agent chose. */
+  const last = parts.at(-1)!;
+  const tried = parts.length > 1 && TRIED.test(last) ? last.split('\n') : null;
+  const unseen = tried?.[1]?.includes(UNSEEN) ? tried[1] : null;
+  return {
+    about: (tried ? parts.slice(0, -1) : parts).flatMap((x) => x.split('\n')).filter(Boolean),
+    past: tried ? { count: tried[0]!, unseen, changes: tried.slice(unseen ? 2 : 1) } : null,
+    program: at < 0 ? '' : detail.slice(at + PROGRAM.length),
+  };
 }

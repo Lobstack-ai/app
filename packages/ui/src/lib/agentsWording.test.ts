@@ -140,8 +140,8 @@ describe('the UI says agents, not bots', () => {
     expect(files.length).toBeGreaterThan(100);
     const hits = files.flatMap(scanSource);
     expect(hits).toEqual([]);
-    // Reading every source file takes a busy machine more than the usual five seconds.
-  }, 30_000);
+    // It parses every source file: about 5 s on a busy CI machine.
+  }, 60_000);
 
   it('no stylesheet writes it with `content:`', () => {
     const hits: Hit[] = [];

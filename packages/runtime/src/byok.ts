@@ -84,12 +84,13 @@ import {
   DEFAULT_MAX_TOOL_ROUNDS,
   roundsLeftNote,
   WRAP_UP_ROUNDS,
+  deniedText,
   wrapUpNote,
   resolveToolName,
   unknownToolText,
 } from './wire.js';
 import { ToolArgsGate } from './toolArgs.js';
-import { LOCAL_MAX_TOKENS, compactWireTool, isLoopbackUrl, pickTools, recoverTextToolCalls, samplingFor } from './localTuning.js';
+import { LOCAL_MAX_TOKENS, agentsOf, compactWireTool, isLoopbackUrl, pickTools, recoverTextToolCalls, samplingFor } from './localTuning.js';
 import {
   DEFAULT_WINDOW_TOKENS,
   REFUSED_SHARE,
@@ -1094,7 +1095,7 @@ class ByokSession implements RuntimeSession {
         return;
       }
       if (!cleared) {
-        this.pushToolResult(call, 'Denied by the user.');
+        this.pushToolResult(call, deniedText(decision));
         this.emit({ type: 'tool_end', toolCallId: call.id, ok: false, result: null, error: 'denied', notRun: true });
         return;
       }
@@ -1288,7 +1289,7 @@ class ByokSession implements RuntimeSession {
       this.pushToolResult(p.call, decision.result);
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: true, result: decision.result, simulated: true });
     } else if (!cleared || (!local && !remote)) {
-      this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : 'Denied by the user.');
+      this.pushToolResult(p.call, cleared ? 'Tool unavailable.' : deniedText(decision));
       this.emit({ type: 'tool_end', toolCallId: p.call.id, ok: false, result: null, error: 'denied', notRun: true });
     } else {
       // Exactly what the person approved, and only if the tool still takes it (wire.ts `recheckReoffered`).
@@ -1613,7 +1614,13 @@ class ByokSession implements RuntimeSession {
       ...this.spec.localTools.map((t): [string, string] => [t.name, t.description]),
       ...this.mcp.tools().map((t): [string, string] => [t.wireName, `${t.server} ${t.tool}. ${t.description}`]),
     ]);
-    const cards = all.map((t) => ({ name: t.function.name, description: full.get(t.function.name) ?? t.function.description, size: JSON.stringify(t).length }));
+    const agents = new Map(this.spec.localTools.map((t) => [t.name, agentsOf(t.parameters)]));
+    const cards = all.map((t) => ({
+      name: t.function.name,
+      description: full.get(t.function.name) ?? t.function.description,
+      size: JSON.stringify(t).length,
+      agents: agents.get(t.function.name) ?? [],
+    }));
     return pickTools(cards, asked.slice(-3), used, TOOL_FAMILIES);
   }
 

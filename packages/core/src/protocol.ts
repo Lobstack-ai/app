@@ -20,6 +20,7 @@ import type { LobstackBalance } from './lobstackCredit.js';
 import type { BotShellEntry, BotShellEvent, TerminalInfo } from './terminal.js';
 import type { ReportBase, ReportContext, ReportPayload } from './report.js';
 import type { FirstAnswerView } from './firstAnswer.js';
+import type { AgentRecordsView } from './agentRecords.js';
 import type { NexShareView } from './nexShare.js';
 import type { AccountView, DeviceView, DevicesList } from './account.js';
 import type { OutsideAccessView, OutsideAgentConsent } from './outsideAgent.js';
@@ -73,6 +74,7 @@ import type { ColumnType, DataTable, TableAccess, TableAccessMode, TableRow } fr
 import type { ArtifactDetail, HomeOverview, LibraryEntry } from './library.js';
 import type { MemoryEvent, MemoryItem, MemoryKind, MemoryScope } from './memory.js';
 import type { HistoryHit } from './history.js';
+import type { PastRunsView } from './astacAgent.js';
 import type { Effort } from './effort.js';
 import type { Job, JobPlan } from './jobs.js';
 import type { CreateKind, Intent } from './router.js';
@@ -208,11 +210,13 @@ import type {
  * `files.newFolder`, `files.rename`, `files.move`). See core files.ts. And its
  * Mail and Calendar: `mail.*` (core mail.ts) and `calendar.*` (core calendar.ts).
  *
+ * 23: runs of Astac agents that are kept (`pastRuns.list`, `pastRuns.clear`).
+ *
  * Bumping this is a breaking change on purpose. A window and a daemon that
  * disagree here refuse to run together and say why, which is always cheaper
  * than the alternative above.
  */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 /* ------------------------------------------------------------------ */
 /* Envelopes                                                           */
@@ -1765,7 +1769,7 @@ export interface MethodParams {
    */
   'bot.memoryPreview': { botId: Id };
   'workspace.update': {
-    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements' | 'labsLearningAutonomy' | 'modelRouting'>>;
+    patch: Partial<Pick<Workspace, 'name' | 'knowledgeMd' | 'memoryBudgetChars' | 'logo' | 'billTo' | 'historyRetentionDays' | 'astacRunsDays' | 'routeWithModel' | 'labsDesktop' | 'desktopApps' | 'labsPayments' | 'labsLearning' | 'labsLearningImprovements' | 'labsLearningAutonomy' | 'modelRouting'>>;
   };
 
   /** Every workspace on this install, with what each one is waiting on. */
@@ -1939,6 +1943,10 @@ export interface MethodParams {
   'history.search': { query: string; botId?: Id; channelId?: Id; since?: IsoDate; until?: IsoDate; limit?: number };
   /** Every conversation (or one bot's), as JSON (default) or one Markdown file, for the person to save. */
   'history.export': { botId?: Id; format?: 'markdown' | 'json' };
+  /** Runs of Astac agents kept for trying new versions on: one agent's, or how many there are in all. */
+  'pastRuns.list': { botId?: Id };
+  /** Delete them, for one agent or all. They can't be got back. */
+  'pastRuns.clear': { botId?: Id };
   'thread.rename': { threadId: Id; title: string };
   /** One conversation as Markdown (default) or JSON, for the person to save. */
   'thread.export': { threadId: Id; format?: 'markdown' | 'json' };
@@ -2126,6 +2134,11 @@ export interface MethodParams {
   'nexShare.set': { on: boolean };
   /** Stop and delete what was shared: turns it off, asks Lobstack to delete every row, and forgets the local copy. */
   'nexShare.delete': Record<string, never>;
+
+  /** Agent activity in your Console (core agentRecords.ts): the switch, and what is waiting to go. */
+  'agentRecords.get': Record<string, never>;
+  /** On: each action is reported to your own account. Off: nothing more goes, and what was waiting is dropped. */
+  'agentRecords.set': { on: boolean };
 
   /**
    * Outside agents' remembered yeses (runtime acpConsent.ts), for Settings ›
@@ -2838,6 +2851,8 @@ export interface MethodResults {
   'memory.import': { imported: number; skipped: number };
   'history.search': { hits: HistoryHit[] };
   'history.export': { name: string; mediaType: string; content: string; count: number };
+  'pastRuns.list': PastRunsView;
+  'pastRuns.clear': PastRunsView;
   'thread.rename': Thread;
   'thread.export': { name: string; mediaType: string; content: string };
   'message.markDecision': Message;
@@ -2864,6 +2879,8 @@ export interface MethodResults {
   'nexShare.get': NexShareView;
   'nexShare.set': NexShareView;
   'nexShare.delete': NexShareView & { deleted: boolean };
+  'agentRecords.get': AgentRecordsView;
+  'agentRecords.set': AgentRecordsView;
   'outsideAgents.consents.list': OutsideAgentConsent[];
   /** What is still remembered after it. */
   'outsideAgents.consents.forget': OutsideAgentConsent[];

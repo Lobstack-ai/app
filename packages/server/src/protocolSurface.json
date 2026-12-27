@@ -2,6 +2,8 @@
   "version": 22,
   "methods": [
     "account.get",
+    "agentRecords.get",
+    "agentRecords.set",
     "agents.pause",
     "agents.paused",
     "approval.decide",
@@ -322,6 +324,8 @@
     "pack.export",
     "pack.import",
     "pack.preview",
+    "pastRuns.clear",
+    "pastRuns.list",
     "people.add",
     "people.list",
     "people.remove",

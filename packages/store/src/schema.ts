@@ -2264,6 +2264,14 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     version: 63,
+    name: 'astac_runs_days',
+    /* How long an Astac agent's past runs are kept (core history.ts): 30 days unless changed, 0 for none, -1 until cleared. */
+    up: (db) => {
+      db.exec('ALTER TABLE workspace ADD COLUMN astac_runs_days INTEGER NOT NULL DEFAULT 30');
+    },
+  },
+  {
+    version: 64,
     name: 'agent_access_and_pause',
     /* Agents › Access and Pause (core agentAccess.ts). Null reads as what every agent already had. */
     up: (db) => {
@@ -2272,7 +2280,7 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
-    version: 66,
+    version: 65,
     name: 'folder_grant_level',
     /*
      * Files, "Agents who can see it": read, read and save, or a file kept out
@@ -2284,7 +2292,7 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
-    version: 71,
+    version: 66,
     name: 'desktop_spaces',
     /*
      * The desktop's workspaces (core space.ts), and which one a conversation

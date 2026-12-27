@@ -99,8 +99,9 @@
   white-space: nowrap;
 }
 
-/* Only when it is true: a yes that cannot be taken back. The danger token,
-   with its hairline, never gold and never a fill. */
+/* Only when it is true: a yes that cannot be taken back. A warning, so the
+   warn (amber) token with its hairline: red is only for errors, and this is
+   not one. Never gold and never a fill. */
 .apr__warn {
   display: inline-flex;
   align-items: center;
@@ -108,11 +109,11 @@
   margin: var(--s-3) 0 0;
   padding: 2px var(--s-2);
   border-radius: var(--r-sm);
-  box-shadow: inset 0 0 0 1px var(--danger-line);
-  background: var(--danger-quiet);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+  background: var(--warn-quiet);
   font-size: var(--t-sm);
   font-weight: var(--w-medium);
-  color: var(--danger);
+  color: var(--warn);
 }
 
 /* Waiting for you: the app's small Lob, eyes up (avatars.tsx). Not amber,
@@ -778,4 +779,55 @@
   .apr-ask__details {
     display: none;
   }
+}
+
+/* An agent to install (AstacCard.tsx). */
+.apr-astac {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+  overflow-wrap: anywhere;
+}
+
+.apr-astac p {
+  margin: 0;
+}
+
+.apr-astac__past {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-3) 0;
+  border-block: 1px solid var(--border);
+}
+
+.apr-astac__count {
+  font-weight: var(--w-medium);
+}
+
+.apr-astac__lines {
+  white-space: pre-line;
+}
+
+.apr-astac__fold > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 28px;
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.apr-astac__fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.apr-astac__fold > summary:hover {
+  color: var(--text);
+}
+
+.apr-astac__fold[open] > summary > svg {
+  transform: rotate(90deg);
 }

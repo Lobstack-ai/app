@@ -24,7 +24,7 @@ type Handler<M extends MethodName> = (
   deps: RpcDeps,
 ) => Promise<MethodResults[M]> | MethodResults[M];
 
-type Methods = 'history.search' | 'thread.rename' | 'message.markDecision' | 'thread.export' | 'history.export';
+type Methods = 'history.search' | 'thread.rename' | 'message.markDecision' | 'thread.export' | 'history.export' | 'pastRuns.list' | 'pastRuns.clear';
 
 const MAX_TITLE = 120;
 
@@ -148,6 +148,9 @@ export const historyHandlers: { [M in Methods]: Handler<M> } = {
     }
     return { name: `${base}.md`, mediaType: 'text/markdown', content: threadMarkdown(deps.store, thread) };
   },
+
+  'pastRuns.list': (p, deps) => deps.orchestrator.pastRuns(p.botId),
+  'pastRuns.clear': (p, deps) => deps.orchestrator.clearPastRuns(p.botId),
 
   'history.export': (p, deps) => {
     const channels = deps.store.channels.list({ includeArchived: true });

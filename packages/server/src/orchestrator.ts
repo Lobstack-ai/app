@@ -100,7 +100,9 @@ import {
   hardAskOf,
   parseLocalFileTarget,
   countsAsFirstAnswer,
+  type PastRunsView,
   astacProgram,
+  astacRunsDays,
   botRuntime,
   MAIN_SPACE,
   outsideSpace,
@@ -128,6 +130,7 @@ import type { DownloadOptions } from './media.js';
 import { ensureScratch } from './scratch.js';
 import { personTimeZone } from './routines.js';
 import { carryOnRuns, originOf } from './astacRuns.js';
+import { astac } from '@harness/runtime';
 import { astacDir, buildAstacTools } from './astacTools.js';
 import { buildWebSendTool } from './astacWeb.js';
 import type { EventBus } from './bus.js';
@@ -1210,7 +1213,7 @@ export class Orchestrator {
     live.session.decide(
       approval.requestId,
       decision === 'deny'
-        ? { decision: 'deny', ...(feedback ? { feedback } : {}) }
+        ? { decision: 'deny', by: 'person', ...(feedback ? { feedback } : {}) }
         : { decision: 'approve_once', ...(edits ? { edits: edits.args } : {}) },
     );
     this.emitPresence();
@@ -1691,6 +1694,38 @@ export class Orchestrator {
   /** Where this workspace keeps its Astac agents' programs. */
   astacPrograms(): string {
     return astacDir(this.opts.attachmentDir ?? this.opts.workDir);
+  }
+
+  /** Delete past runs of Astac agents that are older than the person keeps them, or whose agent is gone. */
+  sweepPastRuns(now = new Date()): number {
+    const here = new Set(this.store.bots.list().filter((b) => !b.archived).flatMap((b) => astacProgram(botRuntime(b)) ?? []));
+    return astac.prunePast(astacDir(this.opts.attachmentDir ?? this.opts.workDir), astacRunsDays(this.store.workspace.get()), now, here);
+  }
+
+  /** The runs that are kept: one agent's, each with its receipt, or how many there are in all. */
+  pastRuns(botId?: Id): PastRunsView {
+    const dir = astacDir(this.opts.attachmentDir ?? this.opts.workDir);
+    if (botId === undefined) return { ...astac.sizePast(dir), runs: [] };
+    const name = this.programOf(botId);
+    if (!name) return { kept: 0, bytes: 0, runs: [] };
+    const runs = astac.listPast(dir, name).map(({ threadId, ...r }) => {
+      /* The run it was: the conversation's last one that had started by then. A second covers the two clocks reads. */
+      const by = Date.parse(r.at) + 1_000;
+      const its = this.store.runs.listByThread(threadId).filter((x) => x.botId === botId && Date.parse(x.startedAt) <= by);
+      return { ...r, runId: its.sort((a, b) => a.startedAt.localeCompare(b.startedAt)).at(-1)?.id ?? null };
+    });
+    return { ...astac.sizePast(dir, name), runs };
+  }
+
+  clearPastRuns(botId?: Id): PastRunsView {
+    const name = botId === undefined ? undefined : this.programOf(botId);
+    if (name !== null) astac.clearPast(astacDir(this.opts.attachmentDir ?? this.opts.workDir), name);
+    return this.pastRuns(botId);
+  }
+
+  private programOf(botId: Id): string | null {
+    const bot = this.store.bots.get(botId);
+    return bot ? astacProgram(botRuntime(bot)) : null;
   }
 
   /**
@@ -3107,7 +3142,7 @@ export class Orchestrator {
       mcpServers: specs,
       localTools: guarded,
       workingDirectory: workspaceDir,
-      ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light, origin: () => originOf(this.store.runs.require(current().runId), current(), toolAllowlist), happened: () => current().happened, closing: () => this.stopping } } : {}),
+      ...(astacProgram(botRuntime(bot)) ? { astac: { dir: programs, timeZone: personTimeZone, model: () => (this.store.bots.get(bot.id) ?? bot).modelPolicy.light, origin: () => originOf(this.store.runs.require(current().runId), current(), toolAllowlist), happened: () => current().happened, keepDays: () => astacRunsDays(this.store.workspace.get()), closing: () => this.stopping } } : {}),
       // Read per model call: see ActiveRun.client.
       clientTag: () => clientTagFor(current().client),
       // The run each model call belongs to; only the Gateway engine sends it (runFinish.ts).
@@ -3668,6 +3703,8 @@ export class Orchestrator {
         detailJson: JSON.stringify({
           kind: ask.kind,
           server: ask.server ?? null,
+          // So a read the settings let through can be told from a change (core agentRecords.ts).
+          readOnly: ask.readOnly,
           reason,
           fingerprint: ask.fingerprint ?? null,
           ...callLink,

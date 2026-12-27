@@ -47,9 +47,9 @@ const MONO = join(ROOT, 'packages/ui/public/fonts/jetbrains-mono-400.woff2');
 
 /** The name drawn on the panels. The title bar above them says "<name> Setup". */
 const NAME = 'Lobstack';
-/** The sidebar's line under the name: tauri.conf.json's shortDescription, broken in two. */
-const LINE_1 = 'A desktop home';
-const LINE_2 = 'for your AI agents.';
+/** The sidebar's line under the name: the brand's short line, broken in two. */
+const LINE_1 = 'Does the work.';
+const LINE_2 = 'Asks first.';
 const SITE = 'lobstack.ai';
 
 /* Brand tokens, from packages/ui/src/styles/tokens.css (dark theme). */
