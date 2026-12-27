@@ -87,9 +87,14 @@ export interface LoginStanding {
   uses: number | null;
 }
 
+/** Kept in Recently Deleted this long, then gone for good. */
+export const LOGIN_KEEP_MS = 30 * 24 * 60 * 60_000;
+
 interface LoginsFile {
   version: 1;
   logins: StoredLogin[];
+  /** Recently Deleted: nothing signs in with these. */
+  deleted?: Array<StoredLogin & { deletedAt: string }>;
 }
 
 const vaultRef = (id: Id): string => `login:${id}`;
@@ -121,10 +126,23 @@ const view = (l: StoredLogin): SavedLogin => ({
   username: l.username,
   allowUnattended: l.allowUnattended,
   agents: [...l.agents],
+  ...(l.never ? { never: true } : {}),
   createdAt: l.createdAt,
   updatedAt: l.updatedAt,
   lastUsedAt: l.lastUsedAt,
 });
+
+const COMMON = /pass(word|w0rd)|qwert|letmein|welcome|admin|iloveyou|dragon|monkey|football|abc123|12345|1111|0000/i;
+
+/** Easy to guess: short, all of one kind, a word everybody uses, or the site's own name with a year after it. */
+export function easyToGuess(password: string, about: readonly string[] = []): boolean {
+  if (password.length < 10 || new Set(password).size < 6 || COMMON.test(password)) return true;
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((k) => k.test(password)).length;
+  if (kinds < 2 && password.length < 20) return true;
+  const words = about.flatMap((a) => a.toLowerCase().split(/[^a-z]+/)).filter((w) => w.length > 3 && !/^(https?|example|mail|login|gmail)$/.test(w));
+  const rest = words.reduce((left, w) => left.replace(w, ''), password.toLowerCase().replace(/(19|20)\d\d/, ''));
+  return password.length - rest.length > 4 && rest.replace(/[^a-z0-9]/g, '').length < 6;
+}
 
 export class LoginVault {
   readonly file: string;
@@ -266,12 +284,14 @@ export class LoginVault {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       lastUsedAt: existing?.lastUsedAt ?? null,
+      ...((input.never ?? existing?.never) ? { never: true } : {}),
       ...(existing?.agentSince ? { agentSince: existing.agentSince } : {}),
       ...(existing?.agentUses ? { agentUses: existing.agentUses } : {}),
     };
+    if (next.never) next.agents = [];
     /* A login moved to another site is not the login the agents were allowed: they ask again. */
     if (existing && (existing.site !== next.site || existing.includeSubdomains !== next.includeSubdomains || existing.username !== next.username)) next.agents = [];
-    this.cache = { version: 1, logins: [...this.cache.logins.filter((l) => l.id !== id), next] };
+    this.cache = { ...this.cache, logins: [...this.cache.logins.filter((l) => l.id !== id), next] };
     try {
       this.persist();
     } catch (err) {
@@ -282,16 +302,61 @@ export class LoginVault {
     return view(next);
   }
 
-  /** Gone: from the list and from the vault, both. */
-  remove(caller: Caller | null | undefined, id: Id): Promise<boolean> {
+  /** Gone: from the list and from the vault, both. With `keep`, into Recently Deleted instead, where no agent finds it. */
+  remove(caller: Caller | null | undefined, id: Id, keep = false): Promise<boolean> {
     return this.serial(async () => {
       const login = this.mine(caller, id);
-      await this.vault.remove(vaultRef(login.id));
-      this.cache = { version: 1, logins: this.cache.logins.filter((l) => l.id !== login.id) };
+      if (!keep) await this.vault.remove(vaultRef(login.id));
+      this.cache = {
+        ...this.cache,
+        logins: this.cache.logins.filter((l) => l.id !== login.id),
+        ...(keep ? { deleted: [{ ...login, agents: [], deletedAt: nowIso() }, ...(this.cache.deleted ?? [])] } : {}),
+      };
       this.persist();
       log().info('logins', 'a saved login was removed', { site: login.site });
       return true;
     });
+  }
+
+  /** Recently Deleted. Looking also clears out what has been there too long. */
+  deleted(caller: Caller | null | undefined): Promise<Array<SavedLogin & { deletedAt: string }>> {
+    return this.serial(async () => {
+      const all = this.cache.deleted ?? [];
+      const old = all.filter((l) => Date.now() - Date.parse(l.deletedAt) > LOGIN_KEEP_MS);
+      if (old.length) {
+        for (const l of old) await this.vault.remove(vaultRef(l.id));
+        this.cache = { ...this.cache, deleted: all.filter((l) => !old.includes(l)) };
+        this.persist();
+      }
+      const name = this.ownerFor(caller);
+      return (this.cache.deleted ?? []).filter((l) => this.belongs(l, name)).map((l) => ({ ...view(l), deletedAt: l.deletedAt }));
+    });
+  }
+
+  restore(caller: Caller | null | undefined, id: Id): Promise<SavedLogin> {
+    return this.serial(async () => {
+      const name = this.ownerFor(caller);
+      const found = (this.cache.deleted ?? []).find((l) => l.id === id && this.belongs(l, name));
+      if (!found) throw new ProtocolError(ErrorCodes.NOT_FOUND, 'That login is not in Recently Deleted any more.');
+      const { deletedAt: _gone, ...login } = found;
+      this.cache = { ...this.cache, logins: [...this.cache.logins, { ...login, updatedAt: nowIso() }], deleted: this.cache.deleted!.filter((l) => l !== found) };
+      this.persist();
+      return view(login);
+    });
+  }
+
+  /** Which passwords are easy to guess, and which are on more than one login. Read here, and only the ids leave. */
+  async check(caller: Caller | null | undefined): Promise<{ weak: Id[]; reused: Id[] }> {
+    const name = this.ownerFor(caller);
+    const weak: Id[] = [];
+    const uses = new Map<string, Id[]>();
+    for (const l of this.cache.logins.filter((x) => this.belongs(x, name))) {
+      const { password } = await this.vault.get(vaultRef(l.id));
+      if (!password) continue;
+      if (easyToGuess(password, [l.site, l.username])) weak.push(l.id);
+      uses.set(password, [...(uses.get(password) ?? []), l.id]);
+    }
+    return { weak, reused: [...uses.values()].filter((ids) => ids.length > 1).flat() };
   }
 
   /** The password, for its own person's Settings. Never logged. */
@@ -309,7 +374,7 @@ export class LoginVault {
   /** The login, if this run may use it at all. Null: not there, or somebody else's. */
   usable(id: Id, run: Pick<LoginRun, 'startedBy'>): SavedLogin | null {
     const login = this.cache.logins.find((l) => l.id === id);
-    if (!login || !this.belongs(login, run.startedBy)) return null;
+    if (!login || login.never || !this.belongs(login, run.startedBy)) return null;
     return view(login);
   }
 
@@ -323,8 +388,13 @@ export class LoginVault {
   /** The logins a run's agent may use, for `list_logins`. Ids, sites and user names. */
   forRun(run: Pick<LoginRun, 'startedBy'>): Array<Pick<SavedLogin, 'id' | 'site' | 'username' | 'includeSubdomains'>> {
     return this.cache.logins
-      .filter((l) => this.belongs(l, run.startedBy))
+      .filter((l) => !l.never && this.belongs(l, run.startedBy))
       .map((l) => ({ id: l.id, site: l.site, username: l.username, includeSubdomains: l.includeSubdomains }));
+  }
+
+  /** Sites the person said agents never log in to: not offered, and not asked about. */
+  never(site: string, run: Pick<LoginRun, 'startedBy'>): boolean {
+    return this.cache.logins.some((l) => l.never && l.site === site && this.belongs(l, run.startedBy));
   }
 
   /** "Always for this agent", from the approval card. */
@@ -511,11 +581,12 @@ export class LoginVault {
     if (later) p.finish(later);
   }
 
-  skip(caller: Caller | null | undefined, requestId: Id): boolean {
+  /** Not saved: they would rather not, or (`done`) they logged in on the page themselves. */
+  skip(caller: Caller | null | undefined, requestId: Id, done = false): boolean {
     const p = this.pending.get(requestId);
     if (!p) return false;
     this.waiting(caller, requestId);
-    p.finish({ outcome: 'skipped' });
+    p.finish({ outcome: done ? 'logged_in' : 'skipped' });
     return true;
   }
 

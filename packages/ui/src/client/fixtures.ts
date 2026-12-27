@@ -6,8 +6,10 @@ import { demoWeb } from './fixtures/web.js';
 import { demoFiles, setDemoAccess } from './fixtures/computerFiles.js';
 import { demoSpaces, demoSpaceThread } from './fixtures/spaces.js';
 import { demoComputer, demoPrivacy } from './fixtures/computer.js';
-import { demoSettings } from './fixtures/settings.js';
-import { demoMail } from './fixtures/ownMail.js';
+import { demoSettings, prints } from './fixtures/settings.js';
+import { demoPrint } from './fixtures/printing.js';
+import { demoLetters, demoMail, demoMailDecided } from './fixtures/ownMail.js';
+import { demoNotes } from './fixtures/meetingNotes.js';
 import { demoCalendar } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
@@ -2461,6 +2463,24 @@ const approvals: Approval[] = [
     decidedAt: null,
     createdAt: iso(11 * MIN),
   },
+  {
+    id: 'apr_print',
+    runId: 'run_ledger',
+    threadId: 'th_ledger_payout',
+    botId: 'bot_ledger',
+    requestId: 'rq_7b1c55',
+    kind: 'write',
+    intention: 'Print Tax 2026 checklist.md',
+    target: 'print:Office Printer|C:\\Users\\dan\\Documents\\Finance\\Tax 2026 checklist.md',
+    detail: 'Printer: Office Printer\nCopies: 2\nColor: Black and white',
+    detailJson: JSON.stringify({ kind: 'write', server: null, target: 'Office Printer', readOnly: false, canRememberForSession: false }),
+    state: 'pending',
+    initiator: 'person',
+    decidedBy: null,
+    rememberRule: null,
+    decidedAt: null,
+    createdAt: iso(24 * MIN),
+  },
   /*
    * The channel home (agent channels, steps 6-8): Repo Watcher's part of the
    * payday check found Tuesday's export missing and asks to re-run it, so
@@ -3802,6 +3822,7 @@ export class FixtureTransport implements Transport {
             )
             .slice(0, Math.min(500, Math.max(1, Number(p['limit'] ?? 50))));
         case 'approval.decide':
+          demoMailDecided(String(p['approvalId']), p['decision'] !== 'deny', p['edited'] as { body?: string } | undefined, (accountId) => this.#emit('mail.changed', { accountId }));
           return this.#decide(
             String(p['approvalId']),
             String(p['decision']) as 'approve_once' | 'approve_for_session' | 'deny',
@@ -4471,6 +4492,7 @@ export class FixtureTransport implements Transport {
         case 'files.add':
         case 'files.copy':
         case 'files.save':
+        case 'files.letter':
         case 'files.versions':
         case 'files.restoreVersion':
         case 'files.compress':
@@ -4556,6 +4578,7 @@ export class FixtureTransport implements Transport {
         case 'machine.addPrinter':
         case 'machine.scan':
         case 'machine.saveScan':
+        case 'machine.scanPage':
         case 'machine.people':
         case 'machine.ease':
         case 'machine.setEase':
@@ -4570,6 +4593,12 @@ export class FixtureTransport implements Transport {
         case 'backup.words':
         case 'backup.adopt':
           return demoSettings(method, p, (event, data) => this.#emit(event, data));
+        case 'print.make':
+        case 'print.asked':
+        case 'print.side':
+        case 'print.save':
+        case 'print.send':
+          return demoPrint(method, p, prints, approvals);
         case 'privacy.report':
         case 'privacy.set':
           return demoPrivacy(
@@ -4596,6 +4625,17 @@ export class FixtureTransport implements Transport {
         case 'mail.send':
         case 'mail.draft':
         case 'mail.saveAttachment':
+        case 'mail.picture':
+        case 'mail.people':
+        case 'mail.write':
+        case 'mail.rules':
+        case 'mail.ruleTry':
+        case 'mail.ruleSave':
+        case 'mail.ruleDelete':
+          for (const a of demoLetters()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
           return demoMail(method, p as Record<string, unknown>, (accountId) => this.#emit('mail.changed', { accountId }));
         case 'calendar.list':
         case 'calendar.events':
@@ -4609,7 +4649,24 @@ export class FixtureTransport implements Transport {
         case 'calendar.removeAccount':
         case 'calendar.addLink':
         case 'calendar.refresh':
+        case 'calendar.tell':
+        case 'calendar.busy':
           return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
+        case 'notes.list':
+        case 'notes.tell':
+        case 'notes.answer':
+        case 'notes.act':
+        case 'notes.line':
+        case 'notes.change':
+        case 'notes.save':
+        case 'notes.send': {
+          const got = demoNotes(method, p as Record<string, unknown>, (id) => bots.find((b) => b.id === id)?.name ?? 'An agent', () => this.#emit('calendar.changed', {}));
+          for (const a of demoLetters()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
+          return got;
+        }
         case 'terminal.botHistory':
           return FIXTURE_BOT_FEED;
         case 'code.astacCheck':

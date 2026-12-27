@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-
+import type { Bot } from '@harness/core';
 import { useActions, useAppState } from '../../state/app.js';
 import { activeBotId, botById, channelById, realChannels, totalPending } from '../../state/store.js';
 import { displayChannelName } from '../../lib/channel.js';
@@ -14,6 +14,7 @@ import { Chat } from '../lob/Chat.js';
 import { PlanSheet } from '../lob/Plan.js';
 import { NewCompany, NewTeam, TeamPage } from '../lob/Team.js';
 import { VoiceView } from '../lob/Voice.js';
+import { useHere, worksHere } from '../spaces.js';
 import { HomePage, homeLine } from './HomePage.js';
 import { ReceiptsPage } from './ReceiptsPage.js';
 
@@ -25,12 +26,27 @@ export function LobstackApp({ front }: { front: boolean }): JSX.Element {
   const jobs = useMemo(() => jobsNow(overview?.working ?? []), [overview]);
   const view = state.view;
   const bots = state.bots.filter((b) => !b.archived);
+  const space = useHere();
+  const mine = bots.filter((b) => worksHere(space, b.id));
+  const others = bots.filter((b) => !worksHere(space, b.id));
+  const few = space.botIds !== null && mine.length > 0;
   const teams = realChannels(state);
   const pending = totalPending(state) + useDelegatedWaiting().length;
   const channel = view.kind === 'channel' ? channelById(state, view.channelId) : view.kind === 'thread' ? channelById(state, state.thread?.channelId) : undefined;
   const team = channel?.kind === 'channel' ? channel : undefined;
   const talking = view.kind === 'thread' && !team ? botById(state, activeBotId(state) ?? undefined) : undefined;
 
+  const row = (b: Bot): JSX.Element => {
+    const now = doing(state, b, jobs.get(b.id));
+    return (
+      <Nav key={b.id} className="agent" on={talking?.id === b.id} title={`${b.name}: ${now.words}`} icon={<BotSigil id={b.id} name={b.name} size={28} state={now.dot} />} onClick={() => void actions.openBot(b.id)}>
+        <span className={p('two')}>
+          <span className={p('clip')}>{b.name}</span>
+          <small>{now.words}</small>
+        </span>
+      </Nav>
+    );
+  };
   const side = (
     <Side label="Lobstack">
       <Nav i="home" on={view.kind === 'home'} onClick={() => actions.setView({ kind: 'home' })}>
@@ -53,18 +69,15 @@ export function LobstackApp({ front }: { front: boolean }): JSX.Element {
       <Nav i="receipt" on={view.kind === 'receipts' || view.kind === 'run'} onClick={() => actions.setView({ kind: 'receipts' })}>
         Receipts
       </Nav>
-      <Cap>Agents</Cap>
-      {bots.map((b) => {
-        const now = doing(state, b, jobs.get(b.id));
-        return (
-          <Nav key={b.id} className="agent" on={talking?.id === b.id} title={`${b.name}: ${now.words}`} icon={<BotSigil id={b.id} name={b.name} size={28} state={now.dot} />} onClick={() => void actions.openBot(b.id)}>
-            <span className={p('two')}>
-              <span className={p('clip')}>{b.name}</span>
-              <small>{now.words}</small>
-            </span>
-          </Nav>
-        );
-      })}
+      {/* A workspace that picked its agents shows them first, under its own name. */}
+      <Cap>{few ? <span className={p('clip')}>{space.name}</span> : 'Agents'}</Cap>
+      {(few ? mine : bots).map(row)}
+      {few && others.length > 0 ? (
+        <>
+          <Cap>Other Agents</Cap>
+          {others.map(row)}
+        </>
+      ) : null}
       <Nav i="plus" on={view.kind === 'first_bot'} onClick={() => actions.setView({ kind: 'first_bot' })}>
         New Agent
       </Nav>

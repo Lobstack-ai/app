@@ -24,3 +24,15 @@ export declare function watchMenu(): void;
 export declare function hadMenu(): boolean;
 export declare function findWords(ask: [string, number]): number;
 export declare function iconAddress(): string;
+
+export interface LoginSpot {
+  kind: 'username' | 'password' | null;
+  box: { x: number; y: number; w: number; h: number } | null;
+  /** A password box can be seen on the page. */
+  asking: boolean;
+}
+export declare function loginField(): LoginSpot;
+export declare function pageMarkLoginFields(nonce: string): { password: boolean; username: boolean; refusal: string | null };
+export declare function parseSearchPage(html: string, pageUrl: string, count: number): Array<{ title: string; url: string; snippet: string }>;
+export declare const LOGIN_EAR: string;
+export declare const PERMIT_EAR: string;

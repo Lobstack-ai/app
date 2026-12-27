@@ -6,7 +6,7 @@
  * opens the system's own page instead.
  */
 import type {
-  AudioDevices, BluetoothDevices, ComputerAbout, EaseState, EnergyState, FoundPrinter, NetworkDetails, PersonHere, PowerSpeed, Printers, Screen, ScreensState,
+  AudioDevices, BluetoothDevices, ComputerAbout, EaseState, EnergyState, FoundPrinter, NetworkDetails, PaperName, PersonHere, PowerSpeed, Printers, Screen, ScreensState,
 } from '@harness/core';
 
 export interface ScreenChange {
@@ -22,6 +22,14 @@ export interface EnergyChange {
   lid?: 'sleep' | 'work';
 }
 
+export interface PrintHow {
+  name: string;
+  copies: number;
+  color: boolean;
+  duplex: boolean;
+  paper: PaperName;
+  land: boolean;
+}
 export interface ComputerMore {
   about(): Promise<Pick<ComputerAbout, 'os' | 'graphics' | 'npu' | 'wireless' | 'serial' | 'made'> & { cpu: ComputerAbout['cpu'] | null }>;
   screens(): Promise<ScreensState>;
@@ -39,8 +47,10 @@ export interface ComputerMore {
   networkDo(ssid: string, what: 'leave' | 'forget'): Promise<void>;
   vpn(what: 'on' | 'off' | 'add' | 'remove', name: string, server?: string): Promise<void>;
   printers(): Promise<Printers>;
-  printer(id: string, what: 'main' | 'test' | 'remove' | 'cancel', job?: string): Promise<void>;
+  printer(id: string, what: 'main' | 'test' | 'remove' | 'cancel' | 'hold' | 'resume', job?: string): Promise<void>;
   addPrinter(p: FoundPrinter): Promise<void>;
+  /** Put a PDF in the printer's line. */
+  print(id: string, file: string, how: PrintHow): Promise<void>;
   /** One page, saved as a JPEG at `to`. */
   scan(id: string, color: boolean, to: string): Promise<void>;
   people(): Promise<PersonHere[]>;

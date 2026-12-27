@@ -217,61 +217,6 @@
   flex: none;
 }
 
-.lobos .p-frow2,
-.lobos .p-fhead {
-  display: grid;
-  align-items: center;
-  gap: 12px;
-  padding: 0 10px;
-}
-
-.lobos .p-frow2 {
-  cursor: default;
-}
-
-.lobos .p-fpad .p-frow2:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: -2px;
-}
-
-@container (max-width: 560px) {
-  .lobos .p-frow2,
-  .lobos .p-fhead {
-    grid-template-columns: minmax(0, 1fr) 90px !important;
-  }
-
-  .lobos .p-frow2 > span:nth-child(n + 3),
-  .lobos .p-fhead > span:nth-child(n + 3) {
-    display: none;
-  }
-}
-
-.os-look {
-  width: 100%;
-  max-height: 300px;
-  margin: 0;
-  overflow: auto;
-  border-radius: var(--r-md);
-  object-fit: contain;
-}
-
-pre.os-look {
-  height: 140px;
-  padding: 10px;
-  font: var(--t-xs) / 1.5 var(--font-mono);
-  white-space: pre-wrap;
-  color: var(--t2);
-}
-
-.lobos .p-fthumb:has(img) {
-  height: auto;
-}
-
-.lobos .p-fpath {
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-
 .lobos input.os-rename {
   min-width: 0;
   flex: 1;
@@ -281,10 +226,6 @@ pre.os-look {
   background: var(--win);
   color: var(--t1);
   box-shadow: 0 0 0 2px var(--blue);
-}
-
-.os-crumb {
-  color: var(--t3);
 }
 
 .lobos .p-s3-title {
@@ -801,30 +742,6 @@ pre.os-look {
 
 /* ── A small window ── */
 
-.os-scrim,
-.os-mail-small {
-  display: none;
-}
-
-@container win (max-width: 900px) {
-  .lobos #win-mail .p-inner > .p-side[data-open] {
-    transform: none;
-    visibility: visible;
-  }
-
-  .lobos #win-mail .p-inner > .os-scrim {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 11;
-    width: auto;
-    margin: 0;
-    border-radius: inherit;
-    background: var(--dim) !important;
-    box-shadow: none;
-  }
-}
-
 @container win (max-width: 880px) {
   .lobos .p-st-side .p-wcrow {
     padding-left: 0;
@@ -839,12 +756,6 @@ pre.os-look {
   }
 }
 
-@container win (max-width: 720px) {
-  .os-mail-small {
-    display: block;
-    padding: 0 14px;
-  }
-}
 
 /* The mark keeps its size when the dock's icons grow to fill their buttons. */
 .lobos #start-btn > .p-lmark {
@@ -978,115 +889,3 @@ button.p-prv-row {
   box-shadow: 0 -10px 0 var(--side);
 }
 
-/* Mail: an email that came as a web page keeps its own white page, like paper. */
-.os-mail-page {
-  display: block;
-  width: 100%;
-  margin-top: 10px;
-  border: 0;
-  border-radius: var(--o-r-tile);
-}
-
-.os-mail-blocked {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  margin-top: 8px;
-}
-
-.os-mail-note {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 0 14px 10px;
-}
-
-.lobos .os-mail-more {
-  display: block;
-  height: 14px;
-  margin-top: 8px;
-  padding: 0 8px;
-  border-radius: var(--o-r-hair);
-  background: var(--chip);
-  color: var(--t2);
-  line-height: 8px;
-}
-
-.lobos .p-mtext a {
-  color: var(--blue);
-  overflow-wrap: anywhere;
-}
-
-/* Mail in a small window: one page at a time, as the design does. */
-@container win (max-width: 720px) {
-  .lobos #win-mail .p-mlist[data-away] {
-    display: none !important;
-  }
-
-  .lobos #win-mail .p-mlist + .p-wfull[data-reading] {
-    display: flex !important;
-    margin-left: 6px !important;
-  }
-}
-
-/* Calendar: a calendar's row, with its menu there when it is wanted. */
-.os-cal-li {
-  display: flex;
-  align-items: center;
-}
-
-.lobos .os-cal-li > .p-cx-li {
-  flex: 1;
-  min-width: 0;
-}
-
-.lobos .os-cal-li > .p-cx-ib {
-  opacity: 0;
-}
-
-.lobos .os-cal-li:hover > .p-cx-ib,
-.lobos .os-cal-li > .p-cx-ib:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .lobos .os-cal-li > .p-cx-ib {
-    opacity: 1;
-  }
-}
-
-/* An agent's automation, where the person has an event of their own. */
-.lobos .os-cal-edge {
-  position: absolute;
-  z-index: 2;
-  display: grid;
-  height: 20px;
-  padding: 0;
-  border-radius: var(--o-r-tile);
-  background: var(--chip);
-  color: var(--t2);
-  place-items: center;
-}
-
-.lobos .os-cal-edge:hover {
-  background: var(--sel);
-}
-
-.os-swatches {
-  display: flex;
-  gap: 8px;
-}
-
-.lobos .os-swatches > button {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  place-items: center;
-}
-
-.lobos .p-cxe-r3.os-two {
-  grid-template-columns: 1fr 1fr;
-}

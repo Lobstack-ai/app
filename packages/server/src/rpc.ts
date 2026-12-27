@@ -152,6 +152,7 @@ import { replayHandlers } from './rpcReplay.js';
 import { autonomyHandlers } from './rpcAutonomy.js';
 import { folderHandlers } from './rpcFolders.js';
 import { spaceHandlers } from './rpcSpaces.js';
+import { printHandlers } from './rpcPrint.js';
 import { permissionHandlers } from './rpcPermissions.js';
 import { outsideAgentHandlers } from './rpcOutsideAgents.js';
 import { outsideAccessHandlers } from './rpcOutsideAccess.js';
@@ -176,10 +177,12 @@ import { computerHandlers } from './rpcComputer.js';
 import { moneyHandlers, pinFor } from './rpcMoney.js';
 import { reportHandlers } from './rpcPrivacy.js';
 import { mailHandlers } from './rpcMail.js';
-import { calendarHandlers } from './rpcCalendar.js';
+import { shownHandlers } from './rpcShown.js';
+import { calendarHandlers, notesHandlers } from './rpcCalendar.js';
 import { codeHandlers } from './rpcCode.js';
 import { webHandlers } from './rpcWeb.js';
-import type { WebBrowser } from './webBrowser.js';
+import type { WebBrowsers } from './webBrowsers.js';
+import type { AgentDownloads } from './agentDownloads.js';
 import type { DesktopService } from './desktop/service.js';
 import type { TasteService } from './taste.js';
 import type { ImprovementService } from './improvements.js';
@@ -292,7 +295,9 @@ export interface RpcDeps {
   /** The live browser view (E8.1). Absent on a daemon without it. */
   liveBrowser?: LiveBrowserHub;
   /** The person's own browser (webBrowser.ts). Absent on a daemon without it. */
-  webBrowser?: WebBrowser;
+  webBrowser?: WebBrowsers;
+  /** Files agents want to download, waiting for the person (agentDownloads.ts). */
+  agentDownloads?: AgentDownloads;
   /** Saved logins (logins.ts). Absent on a daemon without them. */
   logins?: LoginVault;
   /** Saved keys, cards and bank accounts (credentials.ts). Absent on a daemon without them. */
@@ -309,6 +314,8 @@ export interface RpcDeps {
   computer?: import('./computer/index.js').ComputerDriver | null;
   /** What this computer is running and where its space went (computer/load.ts). */
   machineWatch?: import('./computer/load.js').MachineWatch;
+  /** Pages, and which printers agents may ask to use (print.ts, printAgents.ts). */
+  printing?: import('./printAgents.js').Printing;
   /** What LobstackOS calls this computer. */
   names?: { name: string | null; set(name: string): void };
   /** Agents and the battery (energy.ts). */
@@ -329,6 +336,12 @@ export interface RpcDeps {
   agentPause?: import('./pause.js').AgentPause;
   /** The person's own mail (mail/service.ts) and calendars (calendar/service.ts). Absent on a daemon without them. */
   mail?: import('./mail/service.js').MailService;
+  /** Mail rules and what agents write into the box (mail/desk.ts). */
+  mailDesk?: import('./mail/desk.js').MailDesk;
+  /** Jobs the person showed once (shown.ts). */
+  shown?: import('./shown.js').ShownJobs;
+  /** Meeting Notes (calendar/notes.ts). */
+  meetingNotes?: import('./calendar/notes.js').MeetingNotesDesk;
   calendar?: import('./calendar/service.js').CalendarStore;
   /** Taste (E7): feedback and proposed preferences. Absent on a daemon without it. */
   taste?: TasteService;
@@ -781,13 +794,16 @@ export const handlers: HandlerMap = {
   ...reportHandlers,
   /* The person's own mail and calendars, owner only. See rpcMail.ts and rpcCalendar.ts. */
   ...mailHandlers,
+  ...shownHandlers,
   ...calendarHandlers,
+  ...notesHandlers,
   ...webHandlers,
   ...codeHandlers,
   ...replayHandlers,
   ...autonomyHandlers,
   ...folderHandlers,
   ...spaceHandlers,
+  ...printHandlers,
   ...permissionHandlers,
   /* Outside agents' remembered yeses: see rpcOutsideAgents.ts. */
   ...outsideAgentHandlers,

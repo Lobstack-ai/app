@@ -62,6 +62,8 @@ export function Accounts(): JSX.Element {
         </Ask>
       ) : null}
       {doing === 'me' ? <EditMe onClose={() => setDoing(null)} /> : null}
+      {doing === 'pin' || doing === 'nopin' ? <Pin remove={doing === 'nopin'} onClose={() => setDoing(null)} /> : null}
+      {doing === 'words' ? <Words onClose={() => setDoing(null)} /> : null}
       {login.kind === 'unverified' ? (
         <div className={p('crow')}>
           <span className={p('two grow')}>
@@ -103,8 +105,6 @@ export function Accounts(): JSX.Element {
           Recovery words
         </Srow>
       </Scard>
-      {doing === 'pin' || doing === 'nopin' ? <Pin remove={doing === 'nopin'} onClose={() => setDoing(null)} /> : null}
-      {doing === 'words' ? <Words onClose={() => setDoing(null)} /> : null}
 
       <People />
       <Lead>Each person has their own agents, files, plans and receipts. Nobody can see another person’s approvals</Lead>

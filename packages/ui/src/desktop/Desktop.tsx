@@ -14,7 +14,11 @@ import { CodeApp } from './os/CodeApp.js';
 import { FilesApp } from './os/FilesApp.js';
 import { LobstackApp } from './os/LobstackApp.js';
 import { MailApp } from './os/MailApp.js';
+import { MeetingNotesHost } from './os/MeetingNotes.js';
 import { MarketsApp } from './os/MarketsApp.js';
+import { ViewerApp } from './os/ViewerApp.js';
+import { FileSheets } from './os/files/Sheets.js';
+import { useWindowNames } from './openFile.js';
 import { NewAgent } from './os/agents/NewAgent.js';
 import { openNewAgent, useNewAgent } from './os/agents/newAgentAt.js';
 import { SettingsApp } from './os/SettingsApp.js';
@@ -58,6 +62,7 @@ import { Ease } from './shell/Ease.js';
 import { Saver } from './shell/Saver.js';
 import { Widgets } from './shell/Widgets.js';
 import { ClipPop } from './shell/Clips.js';
+import { Tools } from './shell/tools/Tools.js';
 import {
   closeApp, frameOf, frontOf, goToSpace, minimizeApp, nudgeApp, openApp, placeApp, pressDock,
   putBack, readDesk, resizeRect, sendToSpace, snapApp, snapAt, toggleFill, winOf, withSpaces,
@@ -75,6 +80,7 @@ import './inside.css';
 import './os/lobstack.css';
 import './os/agents.css';
 import './shell/shell.css';
+import './shell/tools.css';
 
 /**
  * LobstackOS: the app, as a desktop.
@@ -203,6 +209,7 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     return review.hear(look);
   }, [ready, open]);
   /* A window asked for by name: Wallet from an agent's page, Lobstack Code for one that writes code. */
+  useWindowNames();
   const wanted = useGoApp();
   useEffect(() => {
     if (ready && wanted.seq > 0 && wanted.app) open(wanted.app);
@@ -355,7 +362,10 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
     };
     const made = (e: Event): void => {
       e.preventDefault();
-      newSpace({ name: (e as CustomEvent<{ name?: string }>).detail.name ?? '' });
+      const { name = '', folder } = (e as CustomEvent<{ name?: string; folder?: string }>).detail;
+      const has = folder ? spacesNow().spaces.find((s) => s.folder === folder) : undefined;
+      if (has) goSpace(has.id);
+      else newSpace({ name, ...(folder ? { folder } : {}) });
     };
     globalThis.addEventListener('lobstack:space', asked);
     globalThis.addEventListener('lobstack:new-workspace', made);
@@ -510,16 +520,19 @@ export function Desktop({ page, children }: { page: ReactNode; /** What sits ove
             void actions.openBot(id);
           }}
         />
+        <FileSheets />
         <PowerAsk />
         <VoicePill onOpen={() => open('lobstack')} />
         <PinPad />
         <RecipeHost />
         <AskAbout onLobstack={() => open('lobstack')} onAside={(away) => (away ? setDesk((d) => minimizeApp(d, 'lobstack')) : open('lobstack'))} />
+        <MeetingNotesHost />
         {making ? <NewAgent key={making.seq} from={making} /> : null}
         <Ease />
         <Cursors />
         <Saver actions={actions} />
         <ClipPop />
+        <Tools front={front} />
         <TellHost showsApproval={(threadId) => front === 'lobstack' && (state.thread?.id === threadId || state.view.kind === 'approvals' || state.view.kind === 'home')} />
         <SearchPanel />
         <Switcher desk={desk} onPick={pickApp} />
@@ -575,7 +588,7 @@ const EDGES: readonly Edge[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 /** What a press on the bar must not drag: anything that does something itself. */
 const CONTROL = 'button, a, input, select, textarea, label, [role="menu"], [role="menuitem"], [role="tab"]';
 /** The parts of a window that hold it: the row with its buttons, and the bar over its page. */
-const HOLDS = ['dragstrip', 'wcrow', 'mh', 'ttabs', 'btabs', 'cx-head', 'mf-top', 'ahead'].map((c) => `.p-${c}`).join(', ');
+const HOLDS = ['dragstrip', 'wcrow', 'mh', 'mlh', 'ttabs', 'btabs', 'cx-head', 'mf-top', 'ahead'].map((c) => `.p-${c}`).join(', ');
 
 /** The whole bar holds the window, except what on it does something itself. */
 const onItsBar = (target: EventTarget): boolean => {
@@ -762,7 +775,7 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
     case 'agents':
       return <AgentsApp front={front} page={page} />;
     case 'files':
-      return <FilesApp front={front} page={page} />;
+      return <FilesApp front={front} />;
     case 'work':
       return <WorkApp front={front} />;
     case 'store':
@@ -781,6 +794,11 @@ function contentOf(app: AppId, front: boolean, page: ReactNode): JSX.Element {
       return <MarketsApp front={front} />;
     case 'settings':
       return <SettingsApp front={front} />;
+    case 'viewer':
+    case 'viewer2':
+    case 'viewer3':
+    case 'viewer4':
+      return <ViewerApp win={app} front={front} />;
     case 'terminal':
       return <TerminalApp />;
     case 'review':

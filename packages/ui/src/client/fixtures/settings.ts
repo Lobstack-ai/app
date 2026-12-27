@@ -1,4 +1,5 @@
 import type { AudioDevices, BackupFile, BackupState, BluetoothDevices, ComputerAbout, EaseState, EnergyState, NetworkDetails, PersonHere, Printers, ScreensState } from '@harness/core';
+import { feed } from './printing.js';
 
 /** The pretend computer's settings, for sample mode. Every name and number is the design's own sample, and nothing here touches a real one. */
 
@@ -54,10 +55,10 @@ const nearby: BluetoothDevices['found'] = [
   { id: 'pixel', name: 'Sam’s Pixel 9', kind: 'phone', on: false, battery: null },
 ];
 const net: NetworkDetails = { ip: '192.168.1.42', router: '192.168.1.1', dns: ['192.168.1.1', '1.1.1.1'], security: 'WPA3 Personal', band: '5 GHz · channel 44', ethernet: { on: false, name: 'Ethernet' }, vpns: [{ name: 'Northwind Office', server: 'vpn.northwind.example', on: false }], canVpn: true, firewall: true, shared: 0 };
-const prints: Printers = {
+export const prints: Printers = {
   printers: [
-    { id: 'office', name: 'Office Printer', where: 'On this network', status: 'Ready', bad: false, main: true, jobs: [] },
-    { id: 'label', name: 'Label Printer', where: 'Plugged in with USB', status: 'Ready', bad: false, main: false, jobs: [] },
+    { id: 'office', name: 'Office Printer', where: 'On this network', status: 'Ready', bad: false, main: true, jobs: [], color: true, duplex: true, agents: true },
+    { id: 'label', name: 'Label Printer', where: 'Plugged in with USB', status: 'Ready', bad: false, main: false, jobs: [], color: false, duplex: false, agents: false },
   ],
   scanners: [{ id: 'office', name: 'Office Printer' }],
 };
@@ -172,11 +173,9 @@ export function demoSettings(method: string, p: Record<string, unknown>, emit: (
       if (p['what'] === 'main') prints.printers.forEach((y) => (y.main = y === x));
       if (p['what'] === 'remove') prints.printers = prints.printers.filter((y) => y !== x);
       if (p['what'] === 'cancel') x.jobs = x.jobs.filter((j) => j.id !== p['job']);
-      if (p['what'] === 'test') {
-        const job = { id: String(Date.now()), name: 'Test page', status: 'Printing' };
-        x.jobs.push(job);
-        setTimeout(() => (x.jobs = x.jobs.filter((j) => j !== job)), 4000);
-      }
+      if (p['what'] === 'test') feed(x, 'Test page');
+      if (p['what'] === 'agents' || p['what'] === 'noAgents') x.agents = p['what'] === 'agents';
+      if (p['what'] === 'hold' || p['what'] === 'resume') for (const j of x.jobs) if (j.id === p['job']) j.status = p['what'] === 'hold' ? 'Paused' : 'Printing';
       return copy(prints);
     }
     case 'machine.findPrinters':
@@ -186,6 +185,8 @@ export function demoSettings(method: string, p: Record<string, unknown>, emit: (
       return copy(prints);
     case 'machine.scan':
       return later(1700, () => ({ page: '0123456789abcdef', preview: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 612 792"><rect width="612" height="792" fill="#fff"/><text x="60" y="90" font-family="sans-serif" font-size="26">Sample page</text><text x="60" y="130" font-family="sans-serif" font-size="14" fill="#666">What your scanner sees shows here</text></svg>')}` }));
+    case 'machine.scanPage':
+      return { page: '0123456789abcdef' };
     case 'machine.saveScan':
       return refuse('This is a sample, so nothing is saved to your computer.');
     case 'machine.people':

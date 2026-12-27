@@ -5,6 +5,8 @@ export interface AskAboutAsk {
   give?: (picture: File) => void;
   /** Start with this already picked, like a window. */
   el?: Element;
+  /** Start on Recording rather than Picture. */
+  record?: boolean;
 }
 let ask: AskAboutAsk | null = null;
 const heard = new Set<() => void>();

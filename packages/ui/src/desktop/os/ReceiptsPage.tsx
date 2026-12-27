@@ -19,7 +19,10 @@ import { PutBack, useChanged, WhatChanged } from '../lob/PutBack.js';
 import { Steps } from '../lob/Steps.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Grow, Head, Pick, Pop } from '../parts.js';
+import { safe, usePrints } from '../printOf.js';
+import { nameOfPath, placeFor, saveAndSay } from '../saveFile.js';
 import { Sheet } from '../sheet.js';
+import { dollars, spaceOf, spacesNow, useSpaces } from '../spaces.js';
 
 /** Lobstack › Receipts: every job that finished, and beside it who said yes, what it ran on, what it changed and what it cost. */
 
@@ -80,12 +83,16 @@ export function ReceiptsPage({ front, runId }: { front: boolean; runId?: string 
   const [who, setWho] = useState('');
   const [picked, setPicked] = useState<string | null>(runId ?? null);
   const [accountant, setAccountant] = useState(false);
+  const { spaces } = useSpaces();
+  const [spaceId, setSpaceId] = useState('');
+  const space = spaces.find((s) => s.id === spaceId);
 
   useEffect(() => {
     if (!runId) return;
     setPicked(runId);
     setFilter('all');
     setWho('');
+    setSpaceId('');
   }, [runId]);
   useEffect(() => {
     let live = true;
@@ -108,13 +115,27 @@ export function ReceiptsPage({ front, runId }: { front: boolean; runId?: string 
   /* What an agent works for: its team. A workspace of one kind of work, in the design's words. */
   const teams = useMemo(() => state.channels.filter((c) => c.kind === 'channel'), [state.channels]);
   const shown = useMemo(
-    () => (runs ?? []).filter((r) => (filter === 'all' || saidOf(records.get(r.runId)) === filter) && (!who || (who.startsWith('bot:') ? r.botId === who.slice(4) : teams.find((t) => t.id === who)?.memberBotIds.includes(r.botId)))),
-    [runs, filter, records, who, teams],
+    () => (runs ?? []).filter((r) => (!space || spaceOf(r.threadId ?? null, r.botId).id === space.id) && (filter === 'all' || saidOf(records.get(r.runId)) === filter) && (!who || (who.startsWith('bot:') ? r.botId === who.slice(4) : teams.find((t) => t.id === who)?.memberBotIds.includes(r.botId)))),
+    [runs, filter, records, who, teams, space],
   );
   const id = picked && (shown.some((r) => r.runId === picked) || picked === runId) ? picked : (shown[0]?.runId ?? null);
   const today = (runs ?? []).filter((r) => new Date(r.endedAt ?? r.startedAt).toDateString() === new Date().toDateString()).length;
   const agents = [...new Map((runs ?? []).map((r) => [r.botId, r.botName])).entries()];
 
+  const says = (r: LedgerRun): string => {
+    const what = saidOf(records.get(r.runId));
+    return what ? SAID[what] : '';
+  };
+  usePrints('lobstack', () => (shown.length === 0 ? null : { name: 'Receipts', pages: [`<h1>Receipts</h1><table><thead><tr><th>Time</th><th>Agent</th><th>What happened</th><th>Decided</th></tr></thead><tbody>${shown.map((r) => `<tr><td>${[new Date(r.endedAt ?? r.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), r.botName, nameOf(r), says(r)].map(safe).join('</td><td>')}</td></tr>`).join('')}</tbody></table>`] }));
+  const csv = async (): Promise<void> => {
+    if (!space) return;
+    const cell = (v: string): string => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : /^[=+@-]/.test(v) ? `'${v}` : v);
+    const rows = [['When', 'Agent', 'What happened', 'Decided', 'Cost in dollars'], ...shown.map((r) => [new Date(r.endedAt ?? r.startedAt).toLocaleString(), r.botName, nameOf(r), says(r), r.costUsd.toFixed(2)])];
+    const to = space.folder ? { path: space.folder, name: nameOfPath(space.folder) } : await placeFor(actions, 'documents').catch(() => null);
+    const month = new Date().toLocaleDateString(undefined, { month: 'long' });
+    await saveAndSay(actions, to, `${space.name} costs ${month}.csv`, new TextEncoder().encode(rows.map((r) => r.map(cell).join(',')).join('\r\n')), 'Show');
+  };
+  const todays = shown.filter((r) => new Date(r.endedAt ?? r.startedAt).toDateString() === new Date().toDateString()).length;
   return (
     <>
       <Head title="Receipts" sub={runs && runs.length > 0 ? `${today} today · kept on this computer` : undefined}>
@@ -132,8 +153,22 @@ export function ReceiptsPage({ front, runId }: { front: boolean; runId?: string 
               </button>
             ))}
             <Grow />
+            {spaces.length > 1 ? <Pick label="Workspace" value={spaceId} options={[['', 'All Workspaces'], ...spaces.map((s) => [s.id, s.name] as const)]} onPick={setSpaceId} /> : null}
             <Pick label="Whose" value={who} options={[['', 'All Agents'], ...teams.map((t) => [t.id, displayChannelName(t.name)] as const), ...agents.map(([b, n]) => [`bot:${b}`, n] as const)]} onPick={setWho} />
           </div>
+          {space ? (
+            <div className={p('ws-sum')}>
+              <span className={p('grow')}>
+                <b className={p('num')}>{dollars(space.spentUsd)}</b>{' '}
+                <span className={p('muted')}>
+                  {space.budgetUsd ? `of ${dollars(space.budgetUsd, 0)} ` : ''}spent · {todays} receipt{todays === 1 ? '' : 's'} today
+                </span>
+              </span>
+              <Btn disabled={shown.length === 0} onClick={() => void csv()}>
+                Save as a Spreadsheet
+              </Btn>
+            </div>
+          ) : null}
           <div className={p('rsplit')}>
             <Body front={front} className="scroll rlist">
               {runs === null ? <p className={p('muted pad20')}>Reading your receipts…</p> : null}
@@ -268,7 +303,8 @@ function Receipt({ runId }: { runId: string }): JSX.Element | null {
   const cost = plan ?? costOf({ costUsd: t.totalUsd, costLabel: t.costLabel === 'unpriced' ? 'estimated' : t.costLabel });
   const model = workName(runtime, state.models, own);
   const facts: Array<readonly [string, string]> = [
-    ...(team ? ([['Workspace', displayChannelName(team.name)]] as const) : []),
+    ...(spacesNow().spaces.length > 1 ? ([['Workspace', spaceOf(t.threadId ?? null, t.botId).name]] as const) : []),
+    ...(team ? ([['Team', displayChannelName(team.name)]] as const) : []),
     ['Agent', parts.length > 0 ? `${t.botName} with ${parts.map((x) => x.botName).join(', ')}` : t.botName],
     ['Decided by', approvedByLine(approvals, you).replace(/^Approved by (.)/, (_, c: string) => c.toUpperCase()) || 'Nobody was asked'],
     ['Model', detail.run.route?.model ? `${state.models.find((m) => m.id === detail.run.route!.model)?.name ?? detail.run.route.model}` : model],

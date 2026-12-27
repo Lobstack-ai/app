@@ -17,14 +17,14 @@ import {
 import { CantDo, type ComputerDriver } from './computer/index.js';
 import type { MachineWatch } from './computer/load.js';
 import { cpus, homedir, hostname, totalmem } from 'node:os';
-import { statfs } from 'node:fs/promises';
+import { statfs, writeFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { ScreenChange } from './computer/more.js';
 import type { EnergyRules, EnergyState } from '@harness/core';
 import { findPrinters } from './findPrinters.js';
 import type { ScreenLock } from './lock.js';
 import { plainName } from './rpcFiles.js';
-import { Scans } from './scans.js';
+import { jpegSize, Scans } from './scans.js';
 import type { RpcDeps } from './rpc.js';
 
 type Handler<M extends MethodName> = (params: MethodParams[M], deps: RpcDeps) => Promise<MethodResults[M]>;
@@ -99,6 +99,11 @@ const minutes = (v: number | undefined): number | undefined => {
 };
 const given = <T extends object>(o: T): { [K in keyof T]?: Exclude<T[K], undefined> } => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as never;
 const scans = new Scans();
+const MAX_PAGE = 30 * 1024 * 1024;
+const printers = async (deps: RpcDeps): Promise<import('@harness/core').Printers> => {
+  const now = await plainly(more(deps).printers());
+  return { ...now, printers: now.printers.map((x) => ({ ...x, agents: deps.printing?.agents.may(x.id) === true })) };
+};
 
 async function energy(deps: RpcDeps): Promise<EnergyState> {
   const rules: EnergyRules = deps.energy?.rules ?? { low: 'go', awake: false };
@@ -245,11 +250,14 @@ export const computerHandlers: { [M in Methods]: Handler<M> } = {
     await plainly(more(deps).vpn(p.what, need(p.name, 'Which VPN?'), server));
     return plainly(more(deps).network());
   },
-  'machine.printers': (_p, deps) => plainly(more(deps).printers()),
+  'machine.printers': (_p, deps) => printers(deps),
   'machine.printer': async (p, deps) => {
-    if (!['main', 'test', 'remove', 'cancel'].includes(p.what)) throw no(ErrorCodes.BAD_REQUEST, 'Do what with it?');
-    await plainly(more(deps).printer(need(p.id, 'Which printer?'), p.what, p.job));
-    return plainly(more(deps).printers());
+    if (!['main', 'test', 'remove', 'cancel', 'hold', 'resume', 'agents', 'noAgents'].includes(p.what)) throw no(ErrorCodes.BAD_REQUEST, 'Do what with it?');
+    if (p.what === 'agents' || p.what === 'noAgents') {
+      owner(deps);
+      deps.printing?.agents.set(need(p.id, 'Which printer?'), p.what === 'agents');
+    } else await plainly(more(deps).printer(need(p.id, 'Which printer?'), p.what, p.job));
+    return printers(deps);
   },
   'machine.findPrinters': async (_p, deps) => {
     owner(deps);
@@ -258,11 +266,17 @@ export const computerHandlers: { [M in Methods]: Handler<M> } = {
   'machine.addPrinter': async (p, deps) => {
     if (!/^ipps?:\/\/[\w.:[\]-]+\/[\w./-]*$/.test(String(p.uri))) throw no(ErrorCodes.BAD_REQUEST, 'That isn’t a printer’s address.');
     await plainly(more(deps).addPrinter({ name: need(p.name, 'What is it called?').replace(/[\\,]/g, ' '), uri: p.uri }));
-    return plainly(more(deps).printers());
+    return printers(deps);
   },
   'machine.scan': (p, deps) => {
     const m = more(deps);
     return plainly(scans.page((to) => m.scan(need(p.id, 'Which scanner?'), p.color === true, to)));
+  },
+  'machine.scanPage': async (p, deps) => {
+    owner(deps);
+    const jpeg = Buffer.from(String(p.jpeg ?? ''), 'base64');
+    if (jpeg.length < 4 || jpeg.length > MAX_PAGE || !jpegSize(jpeg)) throw no(ErrorCodes.BAD_REQUEST, 'That page could not be read.');
+    return { page: (await scans.page((to) => writeFile(to, jpeg, { mode: 0o600 }))).page };
   },
   'machine.saveScan': async (p, deps) => {
     owner(deps);

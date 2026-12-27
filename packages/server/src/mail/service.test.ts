@@ -1,130 +1,29 @@
-import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { MailAccountInput } from '@harness/core';
 import { memoryVault, type SecretVault } from '../vault.js';
 import { mailHandlers } from '../rpcMail.js';
 import type { RpcDeps } from '../rpc.js';
 import { MailService, addressesIn } from './service.js';
-import { checkedServer, type ImapClient, type MailWire } from './wire.js';
-
-/* A mail server in memory: enough IMAP for the service, and what a real one does about folders, numbers and moves. */
-interface Msg {
-  uid: number;
-  flags: Set<string>;
-  id: string;
-  refs?: string;
-  from: string;
-  to: string;
-  subject: string;
-  text: string;
-  at: Date;
-  file?: { name: string; body: string };
-  raw?: string;
-}
-class Server {
-  boxes = new Map<string, { validity: number; next: number; list: Msg[]; use?: string }>();
-  password = 'right-password';
-  logins = 0;
-  constructor() {
-    this.box('INBOX');
-    this.box('Sent', '\\Sent');
-    this.box('Drafts', '\\Drafts');
-  }
-  box(path: string, use?: string): void {
-    this.boxes.set(path, { validity: 7, next: 1, list: [], ...(use ? { use } : {}) });
-  }
-  put(path: string, m: Partial<Msg> & { id: string }): number {
-    const b = this.boxes.get(path)!;
-    b.list.push({ from: 'priya@acme.example', to: 'dana@example.com', subject: 'Hello', text: 'Hi', at: new Date(Date.UTC(2026, 11, 1, b.next)), flags: new Set(), ...m, uid: b.next } as Msg);
-    return b.next++;
-  }
-}
-const at = (s: string): { address: string } => ({ address: s });
-
-class Client extends EventEmitter {
-  usable = false;
-  mailbox: unknown = false;
-  private open = 'INBOX';
-  constructor(private readonly s: Server, private readonly pass: string) {
-    super();
-  }
-  private get b(): NonNullable<ReturnType<Server['boxes']['get']>> {
-    return this.s.boxes.get(this.open)!;
-  }
-  async connect(): Promise<void> {
-    this.s.logins += 1;
-    if (this.pass !== this.s.password) throw Object.assign(new Error('NO'), { authenticationFailed: true });
-    this.usable = true;
-  }
-  async logout(): Promise<void> { this.close(); }
-  close(): void { this.usable = false; this.emit('close'); }
-  async list() { return [...this.s.boxes].map(([path, b]) => ({ path, name: path, flags: new Set<string>(), specialUse: b.use })); }
-  async status(path: string) { const l = this.s.boxes.get(path)!.list; return { messages: l.length, unseen: l.filter((m) => !m.flags.has('\\Seen')).length }; }
-  async mailboxCreate(path: string) { this.s.box(path); return { path, created: true }; }
-  async mailboxOpen(path: string) { this.open = path; }
-  async getMailboxLock(path: string) { this.open = path; this.mailbox = { uidValidity: BigInt(this.b.validity) }; return { path, release: () => undefined }; }
-  async search(q: { all?: boolean; seen?: boolean; flagged?: boolean; text?: string; header?: Record<string, string> }) {
-    return this.b.list
-      .filter((m) => (q.seen === undefined || m.flags.has('\\Seen') === q.seen) && (!q.flagged || m.flags.has('\\Flagged')) && (!q.text || `${m.subject} ${m.text}`.includes(q.text)))
-      .filter((m) => Object.entries(q.header ?? {}).every(([k, v]) => (k === 'message-id' ? m.id : (m.refs ?? '')).includes(v)))
-      .map((m) => m.uid);
-  }
-  private pick(r: string | number[]): Msg[] { const u = Array.isArray(r) ? r : String(r).split(',').map(Number); return this.b.list.filter((m) => u.includes(m.uid)); }
-  async fetchAll(r: string | number[]) {
-    return this.pick(r).map((m) => ({
-      uid: m.uid, seq: m.uid, flags: m.flags, internalDate: m.at,
-      envelope: { date: m.at, subject: m.subject, messageId: m.id, inReplyTo: m.refs?.split(' ').at(-1), from: [at(m.from)], to: [at(m.to)], replyTo: [at(m.from)] },
-      headers: Buffer.from(m.refs ? `References: ${m.refs.split(' ').join('\r\n ')}\r\n` : ''),
-      bodyStructure: m.file
-        ? { type: 'multipart/mixed', childNodes: [{ part: '1', type: 'text/plain' }, { part: '2', type: 'application/pdf', disposition: 'attachment', dispositionParameters: { filename: m.file.name }, size: m.file.body.length }] }
-        : { type: 'text/plain' },
-      bodyParts: new Map([['1', Buffer.from(m.text)]]),
-    }));
-  }
-  async fetchOne(r: string) { return (await this.fetchAll(r))[0] ?? false; }
-  async download(r: string) { return { meta: {}, content: Readable.from([Buffer.from(this.pick(r)[0]!.file!.body)]) }; }
-  async append(path: string, raw: Buffer, flags: string[]) {
-    const text = raw.toString();
-    const h = (n: string): string => new RegExp(`^${n}: (.*)$`, 'im').exec(text.replace(/\r\n[ \t]+/g, ' '))?.[1]?.trim() ?? '';
-    const uid = this.s.put(path, { id: h('Message-ID'), refs: h('References'), from: 'dana@example.com', to: h('To'), subject: h('Subject'), text: text.split('\r\n\r\n').slice(1).join('\n'), flags: new Set(flags), raw: text, at: new Date() });
-    return { path, uid, uidValidity: BigInt(7) };
-  }
-  async messageFlagsAdd(r: number[], f: string[]) { for (const m of this.pick(r)) f.forEach((x) => m.flags.add(x)); return true; }
-  async messageFlagsRemove(r: number[], f: string[]) { for (const m of this.pick(r)) f.forEach((x) => m.flags.delete(x)); return true; }
-  async messageDelete(r: number[]) { const gone = this.pick(r); this.b.list = this.b.list.filter((m) => !gone.includes(m)); return true; }
-  async messageMove(r: number[], to: string) {
-    const uidMap = new Map<number, number>();
-    for (const m of this.pick(r)) uidMap.set(m.uid, this.s.put(to, m));
-    await this.messageDelete(r);
-    return { path: this.open, destination: to, uidValidity: BigInt(7), uidMap };
-  }
-}
+import { FakeMail, fakeWire } from './fakeMail.js';
+import { checkedServer, type MailWire } from './wire.js';
 
 const tls = (host: string, port: number) => ({ host, port, security: 'tls' as const });
 const input: MailAccountInput = { kind: 'other', name: 'Dana Reyes', address: 'dana@example.com', password: 'right-password', imap: tls('imap.example.com', 993), smtp: tls('smtp.example.com', 465) };
 let dir = '';
-let server: Server;
+let server: FakeMail;
 let vault: SecretVault;
 let mail: MailService;
 let sent: Array<{ to: string[]; raw: string }>;
 let wire: MailWire;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'mail-'));
-  server = new Server();
+  server = new FakeMail();
   vault = memoryVault();
   sent = [];
-  wire = {
-    imap: (_s, l) => new Client(server, l.password) as unknown as ImapClient,
-    smtpCheck: async () => undefined,
-    smtpSend: async (_s, _l, e, raw) => {
-      if (e.to.includes('nobody@example.com')) throw Object.assign(new Error('550'), { responseCode: 550, rejected: ['nobody@example.com'] });
-      sent.push({ to: e.to, raw: raw.toString() });
-    },
-  };
+  wire = fakeWire(server, sent);
   mail = new MailService({ file: join(dir, 'mail.json'), vault, changed: () => undefined, wire, downloads: join(dir, 'Downloads'), watch: false });
 });
 afterEach(() => {
@@ -259,5 +158,63 @@ describe('writing mail', () => {
 
   it('reads who it is to the way people type it', () => {
     expect(addressesIn('"Nair, Priya" <priya@acme.example>, tom@acme.example', 'To')).toEqual([{ name: 'Nair, Priya', address: 'priya@acme.example' }, { name: '', address: 'tom@acme.example' }]);
+  });
+});
+
+describe('without the internet', () => {
+  it('keeps what was sent, says it waits, and sends it once when the server answers', async () => {
+    const a = await mail.add(input);
+    server.away = true;
+    const file = join(dir, 'plan.txt');
+    writeFileSync(file, 'the plan');
+    expect(await mail.send(a.id, { to: 'priya@acme.example', subject: 'Later', text: 'Hi', local: [file] })).toBe(false);
+    rmSync(file);
+    expect(sent).toHaveLength(0);
+    // A restart in between loses nothing.
+    mail.stop();
+    mail = new MailService({ file: join(dir, 'mail.json'), vault, changed: () => undefined, wire, downloads: join(dir, 'Downloads'), watch: false });
+    const [row] = (await mail.list({ accountId: a.id, box: 'drafts' })).rows;
+    expect(row).toMatchObject({ subject: 'Later', waits: true, attachments: true });
+    await mail.flush();
+    expect(sent).toHaveLength(0);
+    server.away = false;
+    await mail.flush();
+    await mail.flush();
+    expect(sent.map((s) => s.to)).toEqual([['priya@acme.example']]);
+    expect(sent[0]!.raw).toContain('plan.txt');
+    expect((await mail.list({ accountId: a.id, box: 'drafts' })).rows).toEqual([]);
+    expect((await mail.list({ accountId: a.id, box: 'sent' })).rows).toHaveLength(1);
+  });
+
+  it('puts back in Drafts what the server refuses, and says why', async () => {
+    mail.stop();
+    const back: string[][] = [];
+    mail = new MailService({ file: join(dir, 'mail.json'), vault, changed: () => undefined, wire, downloads: join(dir, 'Downloads'), watch: false, returned: (s, w) => back.push([s, w]) });
+    const a = await mail.add(input);
+    server.away = true;
+    await mail.send(a.id, { to: 'nobody@example.com', subject: 'Hello?', text: 'x' });
+    server.away = false;
+    await mail.flush();
+    expect(back).toEqual([['Hello?', expect.stringContaining('won’t deliver to nobody@example.com')]]);
+    expect(server.boxes.get('Drafts')!.list.map((m) => m.subject)).toEqual(['Hello?']);
+  });
+});
+
+describe('what an email holds', () => {
+  it('shows a picture only when its bytes are one', async () => {
+    const a = await mail.add(input);
+    server.put('INBOX', { id: '<a@x>', file: { name: 'a.png', body: '<script>' } });
+    const { rows } = await mail.list({ accountId: a.id, box: 'inbox' });
+    await expect(mail.picture(a.id, rows[0]!.id, '2')).rejects.toThrow(/not a picture/);
+  });
+
+  it('knows who the person writes with, the ones they write to first, and never the robots', async () => {
+    const a = await mail.add(input);
+    server.put('INBOX', { id: '<a@x>', from: 'marco@x.example' });
+    server.put('INBOX', { id: '<b@x>', from: 'no-reply@shop.example' });
+    server.put('Sent', { id: '<c@x>', from: 'dana@example.com', to: 'priya@acme.example' });
+    expect((await mail.people()).map((p) => p.address)).toEqual(['priya@acme.example', 'marco@x.example']);
+    expect(await mail.knows(a.id, 'priya@acme.example')).toBe(true);
+    expect(await mail.knows(a.id, 'marco@x.example')).toBe(false);
   });
 });

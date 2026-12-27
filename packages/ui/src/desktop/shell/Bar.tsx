@@ -14,6 +14,7 @@ import { easePrefs } from '../prefs.js';
 import { useFacts } from '../windowAsk.js';
 import { TellAsk, TellLine } from './Tell.js';
 import { TimerButton } from './TimerButton.js';
+import { ToolButtons } from './tools/Tools.js';
 import { command } from './command.js';
 import { G, Mark, p } from '../p.js';
 import { Pop } from '../parts.js';
@@ -208,6 +209,7 @@ export function Bar(does: BarDoes): JSX.Element {
           </button>
         ) : null}
         <TellAsk />
+        <ToolButtons />
         <TimerButton />
         <button type="button" id="tb-env" className={p('tbtn envchip')} title={`${does.workspace} on This computer. Change workspace or company`} aria-haspopup="menu" aria-expanded={does.panel === 'env'} data-panel onClick={() => does.onPanel(does.panel === 'env' ? null : 'env')}>
           <G d="M3.5 5.5h17v10h-17zM7 19h10M3.5 9h17" s={14} />

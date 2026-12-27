@@ -107,11 +107,13 @@ import {
   overSpaceBudget,
   paymentOnCard,
   spaceRefusal,
+  parsePrintTarget,
   MAX_EDITED,
   editableWords,
   editedArgs,
   withEdits,
   type Approval,
+  newId,
   type EditedWords,
 } from '@harness/core';
 import { revokeGrant, shapeOfAsk } from './autonomy.js';
@@ -144,6 +146,7 @@ import type { Checkpoints, UndoPlan, UndoResult } from './checkpoints.js';
 import { buildOwnAppTools, type OwnApps } from './ownAppTools.js';
 import { buildLocalFileTools, localFilesDecision } from './localFiles.js';
 import { spaceFor } from './spaces.js';
+import { buildPrintTool, type Printing } from './printAgents.js';
 import type { FileVersions } from './fileVersions.js';
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -680,6 +683,8 @@ export class Orchestrator {
   private shuttingDown: Promise<void> | null = null;
   /** runtime requestId -> our approval id, for the currently suspended asks. */
   private pendingAsks = new Map<string, { approvalId: Id; runId: Id; threadId: Id }>();
+  /** Letters an agent wrote that wait for a yes with no engine behind them, by approval (`proposeSend`). */
+  private letters = new Map<Id, { send: (words: { subject: string; body: string }) => Promise<void>; no?: () => void; busy: boolean }>();
   private stopping = false;
   /**
    * Who decides whether one bot may address another.
@@ -757,6 +762,8 @@ export class Orchestrator {
        * delivery tools post what needs no browser and say so.
        */
       renderer?: Renderer | null;
+      /** This computer's printers. Absent: no way to print, and no tool that says there is. */
+      printing?: Printing;
       /**
        * The live browser view (E8.1). Used here for one thing: a picture of a
        * bot's browser after each step that acted on it, for the timeline.
@@ -1074,6 +1081,25 @@ export class Orchestrator {
     /* A standing yes is for the request as it was asked. Words written by hand are for this one. */
     if (edits && decision === 'approve_for_session') throw new ProtocolError(ErrorCodes.BAD_REQUEST, 'A request you changed is approved once.');
 
+    /*
+     * A letter goes before the yes is written down: if the mail server refuses
+     * it, the card is still there, with the reason, and nothing says it went.
+     */
+    const letter = this.letters.get(approvalId);
+    if (letter) {
+      if (letter.busy) throw new ProtocolError(ErrorCodes.CONFLICT, 'It is on its way.');
+      if (decision !== 'deny') {
+        const args = withEdits(allOfDetail(approval.detailJson).args, edits?.args ?? {}) as { subject?: string; body?: string };
+        letter.busy = true;
+        try {
+          await letter.send({ subject: String(args.subject ?? ''), body: String(args.body ?? '') });
+        } finally {
+          letter.busy = false;
+        }
+      } else letter.no?.();
+      this.letters.delete(approvalId);
+    }
+
     // The approval row records both halves of the pair, which is what lets a
     // decision reach the right session now that a thread can hold several.
     const live = this.liveSessions.get(sessionKey(approval.threadId, approval.botId));
@@ -1119,6 +1145,12 @@ export class Orchestrator {
         ? this.store.approvals.setChoice(approvalId, choice)
         : updated;
     this.bus.emit('approval.resolved', { approval: decided });
+    if (letter) {
+      const run = this.store.runs.finish(approval.runId, 'done', null);
+      this.bus.emit('run.updated', { run });
+      this.emitPresence();
+      return;
+    }
 
     if (rule && live) live.sessionRules.add(rule);
     /* Desktop: "for this session" is this app, for ten minutes (computer.ts). */
@@ -1182,6 +1214,54 @@ export class Orchestrator {
         : { decision: 'approve_once', ...(edits ? { edits: edits.args } : {}) },
     );
     this.emitPresence();
+  }
+
+  /**
+   * A letter an agent wrote, put to the person like any other request to send
+   * as them: the same row, the same card, the same record. No engine waits on
+   * the answer, so `send` is what a yes does.
+   */
+  proposeSend(input: { botId: Id; threadId: Id; said: string; intention: string; to: string; subject: string; body: string; send: (words: { subject: string; body: string }) => Promise<void> }): Approval {
+    const args = { to: input.to, subject: input.subject, body: input.body };
+    return this.propose({ ...input, target: 'send_email', irreversible: true, detail: JSON.stringify(args, null, 2), args, edit: editableWords('send_email', args) }, { send: input.send });
+  }
+  /** The same for a job the person showed once (shown.ts). The service does its steps after a yes, and they can be put back. */
+  proposeJob(input: { botId: Id; threadId: Id; said: string; intention: string; detail: string; yes: () => Promise<void>; no: () => void }): Approval {
+    return this.propose({ ...input, target: 'shown_job', irreversible: false, args: {}, edit: null }, { send: input.yes, no: input.no });
+  }
+  /** Work the service did for an agent, on its record like any other. */
+  noteJob(input: { botId: Id; threadId: Id; prompt: string; said: string; error: string | null }): void {
+    const run = this.saidBy(input.botId, input.threadId, input.said, input.prompt);
+    this.bus.emit('run.updated', { run: this.store.runs.finish(run.id, input.error ? 'failed' : 'done', input.error) });
+    this.emitPresence();
+  }
+  private saidBy(botId: Id, threadId: Id, said: string, prompt: string): Run {
+    const message = this.store.messages.create({ threadId, authorKind: 'bot', authorId: botId, bodyMd: said, parentId: null, triggerDepth: 0 });
+    this.bus.emit('message.created', { message });
+    return this.store.runs.create({ messageId: message.id, threadId, botId, prompt, routineId: null, initiator: 'event' });
+  }
+  private propose(input: { botId: Id; threadId: Id; said: string; intention: string; target: string; irreversible: boolean; detail: string; args: Record<string, unknown>; edit: ReturnType<typeof editableWords> }, then: { send: (words: { subject: string; body: string }) => Promise<void>; no?: () => void }): Approval {
+    const { target, args } = input;
+    const run = this.store.runs.setStatus(this.saidBy(input.botId, input.threadId, input.said, input.intention).id, 'awaiting_approval');
+    this.bus.emit('run.updated', { run });
+    const approval = this.store.approvals.create({
+      runId: run.id,
+      threadId: input.threadId,
+      botId: input.botId,
+      requestId: newId('apr'),
+      initiator: 'event',
+      startedBy: null,
+      irreversible: input.irreversible,
+      kind: 'custom_tool',
+      intention: redact(input.intention),
+      target,
+      detail: redact(input.detail),
+      detailJson: JSON.stringify({ kind: 'custom_tool', server: null, target, readOnly: false, canRememberForSession: false, movesMoney: false, publishes: false, fingerprint: null, args, novelty: null, towardAskingLess: null, edit: input.edit }),
+    });
+    this.letters.set(approval.id, { ...then, busy: false });
+    this.bus.emit('approval.requested', { approval });
+    this.emitPresence();
+    return approval;
   }
 
   /** What the person's words change in the call, or null when they changed nothing. Refuses where the card never offered it. */
@@ -2899,6 +2979,10 @@ export class Orchestrator {
         }),
       );
     }
+    /* Paper (printAgents.ts). Never with nobody there: every print is a card. */
+    if (this.opts.printing && !active.unattended) {
+      localTools.push(buildPrintTool({ botName: bot.name, printing: this.opts.printing, home: this.opts.home ?? homedir(), protectedRoots: this.opts.protectedDirs ?? [], own: () => own }));
+    }
     /* Payments (Labs): plan, act, verify on chain. The policy is PaymentService.policy, through policyFor. */
     const payments = this.payments;
     if (payments?.enabled() && may.money !== 'none') {
@@ -3701,7 +3785,7 @@ export class Orchestrator {
         // Nor when one of the agent's approval rules said to ask: the rule outranks "for this session".
         // Nor a delete, a send as the person or anything that can't be undone: those always ask (core hardAsks.ts).
         canRememberForSession:
-          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
+          (outcome.action === 'ask' && outcome.taint) || hardAskOf(ask, { publishes }) || money || publishes || ask.kind === 'trigger' || parsePrintTarget(ask.target) || (ask.kind === 'files' && !folderToAllow(ask.target)) || ask.kind === 'memory' || ask.kind === 'setup' || outcome.ruleId || this.mustAsk(bot.id, active, ask)
             ? false
             : ask.canRememberForSession,
         movesMoney: money,
@@ -3795,6 +3879,16 @@ export class Orchestrator {
     if (refused) return { action: 'auto_deny', reason: refused };
     const kept = this.keptOut(botId, active, ask);
     if (kept) return { action: 'auto_deny', reason: kept };
+    /* Paper can't be taken back: it asks every time, whatever the agent is set to, and the file has to be one it may read. */
+    const paper = parsePrintTarget(ask.target);
+    if (paper) {
+      const rule = matchApprovalRule(bot.approvalRules, ask);
+      const strict = rule ? strictRuleOutcome(rule, active.unattended, (s) => this.serverLabel(bot, s)) : null;
+      if (strict?.action === 'auto_deny') return strict;
+      if (active.unattended) return { action: 'auto_deny', reason: 'Printing asks the person first, and nobody is here.' };
+      const files = this.filesPolicy(bot.id, active.threadId, `file:${paper.path}`);
+      return files.refused ? { action: 'auto_deny', reason: files.refused } : { action: 'ask' };
+    }
     /* A payment is judged by the bot's spending rules, never by its approval setting (agent-payments.md). */
     const serverLabel = (server: string): string => this.serverLabel(bot, server);
     /*
@@ -3923,7 +4017,7 @@ export class Orchestrator {
   /** Why this file is out of reach in the workspace the run is in, or null (core space.ts). Read from the path the tool resolved. */
   private keptOut(botId: Id, active: ActiveRun, ask: PermissionAsk): string | null {
     if (ask.kind !== 'files' && ask.kind !== 'read' && ask.kind !== 'write') return null;
-    const path = ask.kind === 'files' ? parseLocalFileTarget(ask.target)?.path : isAbsolute(ask.target) ? ask.target : undefined;
+    const path = ask.kind === 'files' ? parseLocalFileTarget(ask.target)?.path : parsePrintTarget(ask.target) ? parsePrintTarget(ask.target)!.path : isAbsolute(ask.target) ? ask.target : undefined;
     if (!path) return null;
     const own = this.attachedFolders.get(`${botId}\u0000${active.threadId}`)?.[0] ?? null;
     return outsideSpace(spaceFor(this.store, active.threadId, botId), path, own);

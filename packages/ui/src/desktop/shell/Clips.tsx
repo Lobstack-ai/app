@@ -4,6 +4,7 @@ import { copyText } from '../../lib/clipboard.js';
 import { clipPrefs, clips, hearCopies, secret, setClips, useClips, type Clip } from '../clips.js';
 import { G, p } from '../p.js';
 import { Btn, Link, stage } from '../parts.js';
+import { useTool } from '../tools.js';
 
 /** Clipboard history, emoji and symbols: Ctrl Shift V, or Ctrl and a full stop. What is picked goes where the person was typing. */
 
@@ -57,6 +58,12 @@ export function ClipPop(): JSX.Element | null {
       document.removeEventListener('pointerdown', away, true);
     };
   }, []);
+  const show = (to: Tab): void => {
+    setQ('');
+    setTab((t) => (t ? null : to));
+  };
+  useTool('clipboard', () => show('clip'));
+  useTool('emoji', () => show('emo'));
   const open = tab !== null && !locked;
   useLayoutEffect(() => {
     if (!open) return;

@@ -104,6 +104,7 @@ export function buildLoginTools(ctx: Ctx): LocalToolSpec[] {
       const reason = redact(typeof a.reason === 'string' ? a.reason.replace(/\s+/g, ' ').trim() : '').slice(0, MAX_REASON);
       if (!reason) return { ok: false, error: 'Say in one sentence why you need to sign in.' };
       const run = ctx.run();
+      if (ctx.logins.never(parsed.label, run)) return { ok: false, error: `The person chose that agents never log in to ${parsed.label}. Carry on without it, or say what you cannot do.` };
       if (run.unattended) return { ok: false, error: UNATTENDED_LOGIN_REQUEST };
 
       const stop = ctx.bus.onAny((event, data) => {
@@ -127,6 +128,8 @@ export function buildLoginTools(ctx: Ctx): LocalToolSpec[] {
             };
           case 'skipped':
             return { ok: false, outcome: 'skipped', result: 'The person chose not to save a login. Carry on without signing in if you can, or say what you cannot do without it.' };
+          case 'logged_in':
+            return { ok: true, outcome: 'logged_in', result: 'The person logged in on the page themselves. No login was saved. Element numbers from before are stale: run browser_find, then carry on.' };
           case 'expired':
             return { ok: false, outcome: 'expired', result: 'Nobody filled in the login form in time. Use ask_human to say which site you need and why, then end your turn.' };
           default:

@@ -1,4 +1,4 @@
-import { isCheckoutTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, type Approval, type CheckoutDetail } from '@harness/core';
+import { isCheckoutTarget, parsePrintTarget, paymentOnCard, parseCheckoutDetail, parseCheckoutTarget, type Approval, type CheckoutDetail } from '@harness/core';
 import { isMessageCall, moneyValue, outputLabel, plainFields, structuredDetail } from '../../components/ApprovalCard.js';
 import { alwaysAsksLine, cantUndo, whyLine } from '../../lib/approvalLines.js';
 import { formatCents, parseJsonObject } from '../../lib/format.js';
@@ -28,6 +28,8 @@ export interface Asked {
   warn: 'Can’t be undone' | 'Moves money' | null;
   edit: { subject?: string; body: string } | null;
   checkout: { detail: CheckoutDetail; kind: 'card' | 'bank' } | null;
+  /** It wants something on paper: the card shows the page. */
+  print?: true;
   /** The whole call, for "Details". */
   raw: string | null;
   /** A yes that can last. Null: this one asks every time. */
@@ -94,6 +96,13 @@ export function readAsk(a: Approval, bot: string, prompt?: string | null): Asked
     yes: 'Approve',
   };
 
+  const paper = parsePrintTarget(a.target);
+  if (paper) {
+    const { rows } = factsIn(a.detail);
+    const fact = (name: string): string => rows.find(([k]) => k === name)?.[1] ?? '';
+    const n = Number(fact('Copies')) || 1;
+    return { ...base, icon: 'print', head: `Print on ${fact('Printer') || paper.printer || 'your printer'}`, title: paper.path.split(/[\\/]/).pop() ?? a.intention, words: `${n === 1 ? '1 copy' : `${n} copies`}, ${(fact('Color') || 'Black and white').toLowerCase()}`, warn: null, next: null, print: true };
+  }
   if (a.kind === 'payment') {
     const at = parseCheckoutTarget(a.target);
     const detail = isCheckoutTarget(a.target) ? parseCheckoutDetail(a.detail) : null;

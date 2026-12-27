@@ -26,6 +26,9 @@
  *                                        submits.
  *                   window {id, on}      the person's "Open in a window" (on)
  *                                        or "Keep it in the canvas" (off)
+ *                   where {id}           who drives, and the page, once
+ *                   field {id}           the log-in box the person is in, while
+ *                                        they have the browser. Never its value.
  *   browser → app   frame {data, w, h, url, title}
  *                   state {control, url, title, running, window, canWindow}
  *                   windowed {id, ok, text}
@@ -65,6 +68,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CDPSession, Page } from 'playwright-core';
+import type { LoginSpot } from './person.api.js';
 
 /** What the channel needs of a session. An interface, so this module carries no page scripts with it. */
 export interface LiveSession {
@@ -80,6 +84,8 @@ export interface LiveSession {
   setActionListener?(listener: ((action: LiveAction) => void) | null): void;
   /** Type a saved login into the current page (session.ts `fillLogin`). Optional: a session without it refuses. */
   fillLogin?(login: LiveLogin): Promise<{ text: string; isError?: boolean; host?: string }>;
+  /** The log-in box the person is in on this page (loginField.ts). Never its value. */
+  loginSpot?(page: Page): Promise<LoginSpot>;
   /** Take any typed vault password out of text the channel sends (an address that carries it). */
   maskText?(text: string): string;
   /** Boxes a still picture paints over: fields filled from the vault, card fields (session.ts). */
@@ -111,6 +117,8 @@ export interface LiveLogin {
   username: string;
   password: string;
   submit?: boolean;
+  /** The person has taken over and filled it themselves. */
+  person?: boolean;
 }
 
 /** Where a profile's live socket is. Short and in the temp dir: macOS caps a socket path at 104 bytes. */
@@ -349,9 +357,20 @@ export class LiveChannel {
           username: login.username,
           password: login.password,
           submit: login.submit === true,
+          person: login.person === true,
         }).catch(() => ({ text: 'The sign-in form could not be filled.', isError: true as const }));
         const text = this.mask(out.text);
         this.send(socket, { type: 'filled', id, ok: out.isError !== true, text, host: 'host' in out ? out.host ?? null : null });
+        return;
+      }
+      case 'where':
+        this.send(socket, { type: 'where', id: msg.id ?? '', ...(await this.stateNow()) });
+        return;
+      case 'field': {
+        /* Only for the person's own hands: an agent has no use for where the password box is. */
+        const page = this.session.control === 'person' ? this.session.activePage() : null;
+        const at = page ? await this.session.loginSpot?.(page).catch(() => null) : null;
+        this.send(socket, { type: 'field', id: msg.id ?? '', url: page?.mainFrame().url() ?? '', ...(at ?? { kind: null, box: null, asking: false }) });
         return;
       }
       case 'inspect': {

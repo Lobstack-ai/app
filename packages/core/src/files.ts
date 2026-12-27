@@ -26,6 +26,8 @@ export interface FileEntry {
   hidden: boolean;
   /** How many things are in a folder. Null when it can't be looked in. */
   items?: number | null;
+  /** There are folders in this folder, so it opens in the side list. */
+  holds?: boolean;
   /** The agent whose save is what is in it now. Absent: a person, or another program. */
   byBot?: string;
 }
@@ -53,6 +55,17 @@ export interface FileVersion {
   at: string;
   /** The file as it was then is kept, and can be put back. */
   kept: boolean;
+}
+
+/** An email kept as a file (.eml), read for looking at. Its pictures and links are not fetched. */
+export interface FileLetter {
+  from: string;
+  to: string;
+  subject: string;
+  /** ISO-8601, or null when it doesn't say. */
+  at: string | null;
+  text: string;
+  files: { name: string; size: number }[];
 }
 
 export type FilePreview =

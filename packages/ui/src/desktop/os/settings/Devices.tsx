@@ -19,16 +19,16 @@ const WAITS: ReadonlyArray<readonly [PhoneWindow, string]> = [
 ];
 
 export function Devices(): JSX.Element {
-  const [page, setPage] = useState<'list' | 'phone' | 'computer'>('list');
   const { phone } = useAppState();
   const actions = useActions();
-  /* A pairing somebody started, here or in another window, is where this page is. */
-  const pairing = phone?.pairing ?? null;
+  const go = useGo();
+  /* A phone that has scanned the code is waiting for this computer to say yes. */
+  const answered = phone?.pairing && phone.pairing.step !== 'waiting' && phone.pairing.step !== 'failed';
   useEffect(() => void actions.phone('phone.status', {}), [actions]);
-  const back = (): void => setPage('list');
-  if (page === 'phone' || pairing) return <AddPhone onBack={back} />;
-  if (page === 'computer') return <AddComputer onBack={back} />;
-  return <List go={setPage} />;
+  useEffect(() => {
+    if (answered) go('phone');
+  }, [answered, go]);
+  return <List go={go} />;
 }
 
 function Dev({ i, name, notes, may, on, tag, children }: { i: Glyph; name: string; notes: string; may: string; on: boolean | null; tag?: string; children?: React.ReactNode }): JSX.Element {
@@ -257,7 +257,7 @@ const Add = ({ i, name, note, onClick }: { i: Glyph; name: string; note: string;
 );
 
 /** Scan, Match, Done. The two screens show the same code before either trusts the other. */
-function AddPhone({ onBack }: { onBack: () => void }): JSX.Element {
+export function AddPhone(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const go = useGo();
@@ -269,6 +269,8 @@ function AddPhone({ onBack }: { onBack: () => void }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const count = phone?.phones.length ?? 0;
   const [before] = useState(count);
+  const onBack = (): void => go('devices');
+  useEffect(() => void actions.phone('phone.status', {}), [actions]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -279,8 +281,8 @@ function AddPhone({ onBack }: { onBack: () => void }): JSX.Element {
       void actions.phone('phone.pair', {});
     }
   }, [phone?.available, pairing, asked, matched, actions]);
-  const cancel = (): void => {
-    if (pairing && 'pairingId' in pairing) void actions.phone('phone.pairCancel', { pairingId: pairing.pairingId });
+  const cancel = async (): Promise<void> => {
+    if (pairing && 'pairingId' in pairing) await actions.phone('phone.pairCancel', { pairingId: pairing.pairingId });
     onBack();
   };
   const url = pairing?.step === 'waiting' ? pairing.url : '';
@@ -362,7 +364,7 @@ function AddPhone({ onBack }: { onBack: () => void }): JSX.Element {
           </div>
           <div className={p('dv-f')}>
             <span className={p('grow')} />
-            <Btn kind="ghost" onClick={cancel}>
+            <Btn kind="ghost" onClick={() => void cancel()}>
               Cancel
             </Btn>
             <Btn kind="white" onClick={() => void actions.phone('phone.pair', {})}>
@@ -389,7 +391,7 @@ function AddPhone({ onBack }: { onBack: () => void }): JSX.Element {
           <div className={p('dv-f')}>
             <small className={p('muted')}>If they differ, someone else may be trying</small>
             <span className={p('grow')} />
-            <Btn kind="ghost" onClick={cancel}>
+            <Btn kind="ghost" onClick={() => void cancel()}>
               They Don’t Match
             </Btn>
             <Btn
@@ -447,7 +449,7 @@ function AddPhone({ onBack }: { onBack: () => void }): JSX.Element {
           {phone.notifications === 'unavailable' ? <small className={p('muted')}>Your phone won’t buzz yet: notifications aren’t switched on at lobstack.ai. Open it on the phone to see what’s waiting</small> : null}
           <div className={p('dv-f')}>
             <span className={p('grow')} />
-            <Btn onClick={cancel}>Cancel</Btn>
+            <Btn onClick={() => void cancel()}>Cancel</Btn>
           </div>
         </>
       )}
@@ -456,7 +458,9 @@ function AddPhone({ onBack }: { onBack: () => void }): JSX.Element {
 }
 
 /** Your agents on another computer that stays on. Nothing is saved until it has answered with the right key. */
-function AddComputer({ onBack }: { onBack: () => void }): JSX.Element {
+export function AddComputer(): JSX.Element {
+  const go = useGo();
+  const onBack = (): void => go('devices');
   const actions = useActions();
   const desktop = isDesktopShell();
   const [url, setUrl] = useState('');

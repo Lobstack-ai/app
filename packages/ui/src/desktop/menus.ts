@@ -1,6 +1,8 @@
 import type { MenuRow } from './parts.js';
 import type { ItemKey } from './placed.js';
 import { deskApp } from './apps.js';
+import { isViewer } from './openFile.js';
+import { printOf } from './printOf.js';
 import type { AppId } from './windows.js';
 
 /**
@@ -48,7 +50,7 @@ const NEW: Partial<Record<AppId, readonly [string, string?]>> = {
   code: ['New Astac File', 'Ctrl N'],
 };
 /** What a window has that can go on paper. */
-export const printable = (front: AppId | null, picked: boolean): boolean => front === 'mail' || front === 'browser' || front === 'calendar' || (front === 'files' && picked);
+export const printable = (front: AppId | null, picked: boolean): boolean => (front === 'files' ? picked : front !== null && (isViewer(front) || printOf(front) !== null));
 
 const moves = (others: BarNow['others']): Row[] => others.slice(0, 5).map((s) => row(`Move to ${s.name}`, `move:${s.id}`));
 
