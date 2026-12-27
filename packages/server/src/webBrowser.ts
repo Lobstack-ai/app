@@ -406,7 +406,7 @@ export class WebBrowser {
   /* ---------------------------- what is shown ---------------------------- */
 
   private blank(): Tab {
-    return { id: randomUUID().slice(0, 8), page: null, cdp: null, mainFrame: '', url: '', title: '', icon: null, loading: false, error: null, zoom: 1, canBack: false, canForward: false, asked: 0, guessed: false, touched: 0, wanted: 0, behind: 0, opening: null, find: null, pressed: false, line: new InTurn(), pointer: null, results: null, typed: null };
+    return { id: randomUUID().slice(0, 8), page: null, cdp: null, mainFrame: '', url: '', title: '', icon: null, loading: false, error: null, zoom: 1, canBack: false, canForward: false, asked: 0, guessed: false, touched: 0, wanted: 0, behind: 0, opening: null, ending: null, find: null, pressed: false, line: new InTurn(), pointer: null, results: null, typed: null };
   }
 
   private changed(save = false): void {
