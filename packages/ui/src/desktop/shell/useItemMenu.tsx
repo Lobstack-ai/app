@@ -67,7 +67,7 @@ export function useItemMenu(shut?: () => void): { show: (key: ItemKey, at: { x: 
           if (isOutside(bot)) return goApp('code');
           return setCode(bot.id);
         case 'agent:receipts':
-          return actions.setView({ kind: 'receipts' });
+          return actions.setView({ kind: 'receipts', botId: bot.id });
         case 'agent:pause':
           return void actions.updateBot(bot.id, { paused: !bot.paused }).then(() => actions.store.toast('info', `${bot.name} ${bot.paused ? 'resumed' : 'paused'}`));
       }

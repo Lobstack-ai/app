@@ -96,7 +96,7 @@ export function LobstackApp({ front }: { front: boolean }): JSX.Element {
 
   const inside = ((): JSX.Element => {
     if (view.kind === 'thread') return <Chat job={talking ? jobs.get(talking.id) : undefined} {...(team ? { onManageTeam: () => actions.openChannelHome(team.id) } : {})} />;
-    if (view.kind === 'receipts' || view.kind === 'run') return <ReceiptsPage front={front} {...(view.kind === 'run' ? { runId: view.runId } : {})} />;
+    if (view.kind === 'receipts' || view.kind === 'run') return <ReceiptsPage front={front} {...(view.kind === 'run' ? { runId: view.runId } : view.botId ? { botId: view.botId } : {})} />;
     if (view.kind === 'approvals') return <Approvals front={front} focus={view.focus} />;
     if (view.kind === 'channel' && team) return <TeamPage key={team.id} channel={team} front={front} />;
     if (view.kind === 'new_channel') return <NewTeam front={front} />;
