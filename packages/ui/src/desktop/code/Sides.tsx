@@ -304,15 +304,14 @@ function NameBox({ value, label, onDone }: { value: string; label: string; onDon
 /* Search                                                            */
 /* ================================================================ */
 
-export function SearchSide({ session: s, focus }: { session: CodeSession; /** Counts each time the person asks for it. */ focus: number }): JSX.Element {
+/** `more`: match case, whole words, a pattern, and only in some files. `swap`: replacing. Both from the side bar's menu. */
+export function SearchSide({ session: s, focus, more, swap }: { session: CodeSession; /** Counts each time the person asks for it. */ focus: number; more: boolean; swap: boolean }): JSX.Element {
   const [q, setQ] = useState<CodeQuery>({ text: '' });
   const [put, setPut] = useState('');
-  const [swap, setSwap] = useState(false);
   const [found, setFound] = useState<CodeFound | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
-  const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => void box.current?.select(), [focus]);
   const seq = useRef(0);
@@ -368,31 +367,33 @@ export function SearchSide({ session: s, focus }: { session: CodeSession; /** Co
     </button>
   );
   return (
-    <div className="os-find">
-      <div className="os-findrow">
-        <button type="button" className={p('vsa')} aria-expanded={swap} title="Replace" aria-label="Show Replace" onClick={() => setSwap(!swap)}>
-          <G d={swap ? DOWN : RIGHT} s={12} />
-        </button>
-        <div>
-          <label className={p('iq')}>
-            <input ref={box} autoFocus value={q.text} placeholder="Search in the project" aria-label="Search in the project" autoComplete="off" spellCheck={false} onChange={(e) => setQ({ ...q, text: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && look(q)} />
+    <>
+      <label className={p('iq')}>
+        <G i="search" s={14} />
+        <input ref={box} id="ide-q" autoFocus value={q.text} placeholder="Search in the project" aria-label="Search in the project" autoComplete="off" spellCheck={false} onChange={(e) => setQ({ ...q, text: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && look(q)} />
+        {more ? (
+          <>
             {option('matchCase', 'Match Case', 'Aa')}
             {option('word', 'Whole Words', 'ab')}
             {option('regex', 'Use a Pattern', '.*')}
-          </label>
-          {swap ? (
-            <label className={p('iq')}>
-              <input value={put} placeholder="Replace" aria-label="Replace with" autoComplete="off" spellCheck={false} onChange={(e) => setPut(e.target.value)} />
-              <button type="button" className="os-qopt" title="Replace All" aria-label="Replace all" disabled={!files.length} onClick={() => setSure(true)}>
-                All
-              </button>
-            </label>
-          ) : null}
-          <label className={p('iq')}>
-            <input value={q.within ?? ''} placeholder="Only in, like src/ or .ts" aria-label="Only in" autoComplete="off" spellCheck={false} onChange={(e) => setQ({ ...q, within: e.target.value })} />
-          </label>
-        </div>
-      </div>
+          </>
+        ) : null}
+      </label>
+      {swap ? (
+        <label className={p('iq')}>
+          <G d="M4 7h12l-3-3M20 17H8l3 3" s={14} />
+          <input value={put} placeholder="Replace with" aria-label="Replace with" autoComplete="off" spellCheck={false} onChange={(e) => setPut(e.target.value)} />
+          <button type="button" className="os-qopt" title="Replace All" aria-label="Replace all" disabled={!files.length} onClick={() => setSure(true)}>
+            All
+          </button>
+        </label>
+      ) : null}
+      {more ? (
+        <label className={p('iq')}>
+          <G i="folder" s={14} />
+          <input value={q.within ?? ''} placeholder="Only in, like src/ or .ts" aria-label="Only in" autoComplete="off" spellCheck={false} onChange={(e) => setQ({ ...q, within: e.target.value })} />
+        </label>
+      ) : null}
       {sure && found ? (
         <div className={p('gt-cn')} role="alertdialog" aria-label="Replace all">
           <span className={p('two')}>
@@ -411,42 +412,37 @@ export function SearchSide({ session: s, focus }: { session: CodeSession; /** Co
           </span>
         </div>
       ) : null}
-      <div role="status" className={p('muted ishint')}>
-        {problem ?? (busy ? 'Searching…' : found ? (found.hits.length ? `${found.hits.length}${found.truncated ? ' or more' : ''} in ${files.length} ${files.length === 1 ? 'file' : 'files'}` : 'Nothing found') : 'Looks in every file git would keep')}
-      </div>
+      <small role="status" className={p('muted ishint')}>
+        {problem ?? (busy && !found ? 'Searching…' : found ? (found.hits.length ? `${found.hits.length}${found.truncated ? ' or more' : ''} ${found.hits.length === 1 ? 'result' : 'results'} in ${files.length} ${files.length === 1 ? 'file' : 'files'}` : 'Nothing found') : '')}
+      </small>
       {files.map((path) => {
         const hits = found!.hits.filter((h) => h.path === path);
-        const folded = shut.has(path);
         return (
-          <div key={path}>
-            <div className="os-hitfile">
-              <button type="button" className={p('itr')} aria-expanded={!folded} title={path} onClick={() => setShut((was) => new Set(folded ? [...was].filter((x) => x !== path) : [...was, path]))}>
-                <G d={folded ? RIGHT : DOWN} s={12} />
-                <FileMark path={path} />
-                <span className={p('clip')}>{baseName(path)}</span>
-                <small className={p('muted clip grow')}>{dirName(path)}</small>
-                <small className={p('muted num')}>{hits.length}</small>
-              </button>
+          <div key={path} className={p('isf')}>
+            <div className={p('isfh')}>
+              <span className={p('idot')} />
+              <b className={p('clip')} title={path}>
+                {path}
+              </b>
+              <small className={p('muted num')}>{hits.length}</small>
               {swap ? (
                 <button type="button" className={p('gt-u')} title="Replace in This File" aria-label={`Replace in ${path}`} onClick={() => void swapIn([path])}>
                   <G i="check" s={13} />
                 </button>
               ) : null}
             </div>
-            {folded
-              ? null
-              : hits.map((h) => (
-                  <button key={`${h.line}:${h.at}`} type="button" className={p('isr')} onClick={() => void s.openFile(path, { line: h.line, col: h.at + 1, length: h.length })}>
-                    <small className={p('muted num')}>{h.line}</small>
-                    <span className={p('clip')}>
-                      <Found text={h.text} at={h.at} length={h.length} />
-                    </span>
-                  </button>
-                ))}
+            {hits.map((h) => (
+              <button key={`${h.line}:${h.at}`} type="button" className={p('isr')} onClick={() => void s.openFile(path, { line: h.line, col: h.at + 1, length: h.length })}>
+                <small className={p('muted num')}>{h.line}</small>
+                <span className={p('clip')}>
+                  <Found text={h.text} at={h.at} length={h.length} />
+                </span>
+              </button>
+            ))}
           </div>
         );
       })}
-    </div>
+    </>
   );
 }
 

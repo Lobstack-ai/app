@@ -142,13 +142,13 @@ export function Customize({ onClose, onKeys }: { onClose: () => void; onKeys: (k
         <div className={p('cz-themes')}>
           {(
             [
-              ['lobstack', 'Lobstack', 'th-lobstack'],
-              ['midnight', 'Midnight', 'th-midnight'],
-              ['paper', 'Paper', 'th-paper'],
-              ['contrast', 'High Contrast', 'th-contrast'],
+              ['lobstack', 'Lobstack', p('cz-th th-lobstack')],
+              ['midnight', 'Midnight', p('cz-th th-midnight')],
+              ['paper', 'Paper', p('cz-th th-paper')],
+              ['contrast', 'High Contrast', p('cz-th th-contrast')],
             ] as const
           ).map(([v, name, c]) => (
-            <button key={v} type="button" className={p('cz-th', c, look.theme === v && 'on')} aria-pressed={look.theme === v} onClick={() => setLook({ theme: v })}>
+            <button key={v} type="button" className={`${c} ${p(look.theme === v && 'on')}`} aria-pressed={look.theme === v} onClick={() => setLook({ theme: v })}>
               <span className={p('cz-prev')}>
                 <i />
                 <i />
@@ -197,6 +197,7 @@ export function Customize({ onClose, onKeys }: { onClose: () => void; onKeys: (k
 export interface WelcomeDoes {
   onNew: () => void;
   onOpen: () => void;
+  onBrowse: () => void;
   onClone: () => void;
   onChat: () => void;
   onProject: (repoId: string) => void;
@@ -210,6 +211,7 @@ export function Welcome({ session: s, cmd, does }: { session: CodeSession; cmd: 
   const start: Array<[string, string, () => void]> = [
     ['New Astac File…', 'M12 5v14M5 12h14', does.onNew],
     ['Open Folder…', 'M4 4h6l2 2h8v13H4z', does.onOpen],
+    ['Open a Folder From Your Computer…', 'M12 16V4M7 9l5-5 5 5M5 20h14', does.onBrowse],
     ['Clone Git Repository…', GIT.branch, does.onClone],
     ['Open Chat', 'M4 5h16v11H8l-4 4z', does.onChat],
   ];
@@ -241,7 +243,7 @@ export function Welcome({ session: s, cmd, does }: { session: CodeSession; cmd: 
               Recent
             </div>
             {recent.length ? (
-              recent.slice(0, 5).map((x) => (
+              [...recent].sort((x, y) => Number(y.repoId === s.place?.repoId) - Number(x.repoId === s.place?.repoId)).slice(0, 5).map((x) => (
                 <button key={x.repoId} type="button" className={p('vwel-r')} onClick={() => does.onProject(x.repoId)}>
                   <span>{x.name}</span>
                   <small className={p('muted')}>{x.path}</small>

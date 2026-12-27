@@ -19,7 +19,7 @@ import { baseName, type CodeSession, type Tab } from './session.js';
 const OK = 'M5 12l5 5L20 7';
 const Grow = (): JSX.Element => <span className={p('grow')} />;
 
-export function Box({ label, head, foot, children, kind, onClose, onSubmit }: { label: string; head: ReactNode; foot?: ReactNode; children?: ReactNode; kind?: string; onClose: () => void; onSubmit?: () => void }): JSX.Element {
+export function Box({ label, head, foot, children, kind, onClose, onSubmit }: { label: string; head: ReactNode; foot?: ReactNode; children?: ReactNode; /** More of the design's classes, already with `p()`. */ kind?: string; onClose: () => void; onSubmit?: () => void }): JSX.Element {
   const box = useRef<HTMLFormElement>(null);
   useEffect(() => {
     const el = box.current!;
@@ -33,7 +33,7 @@ export function Box({ label, head, foot, children, kind, onClose, onSubmit }: { 
       <form
         ref={box}
         tabIndex={-1}
-        className={p('st-sheet gt-sh', kind)}
+        className={`${p('st-sheet gt-sh')} ${kind ?? ''}`.trim()}
         role="dialog"
         aria-modal="true"
         aria-label={label}
@@ -221,7 +221,7 @@ function ConnectSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
 
 export type OpenTab = 'pc' | 'gh' | 'new';
 
-function OpenSheet({ first, current, onClose, onOpen, onConnect }: { first: OpenTab; current: string | null; onClose: () => void; onOpen: (repoId: string, file?: string) => void; onConnect: () => void }): JSX.Element {
+function OpenSheet({ first, browseNow, current, onClose, onOpen, onConnect }: { first: OpenTab; browseNow: boolean; current: string | null; onClose: () => void; onOpen: (repoId: string, file?: string) => void; onConnect: () => void }): JSX.Element {
   const actions = useActions();
   const link = useGitHub();
   const [tab, setTab] = useState<OpenTab>(first);
@@ -280,13 +280,15 @@ function OpenSheet({ first, current, onClose, onOpen, onConnect }: { first: Open
     // No window of the system's own to pick in (a browser): it is typed instead.
     else setTyping((t) => t ?? '');
   };
+  useEffect(() => void (browseNow && browse()), []);
   const copy = (address: string, called: string): void => void doing(called, async () => {
       const repo = await actions.transport.request('code.clone', { url: address });
       onOpen(repo.id);
       actions.store.toast('info', `${repo.name} is open. It’s in ${folder}`);
     });
   const make = (): void => {
-    if (!name.trim() || busy) return;
+    if (!name.trim()) return void document.getElementById('gt-nn')?.focus();
+    if (busy) return;
     void doing('new', async () => {
       const r = await actions.transport.request('code.newProject', { name: name.trim(), kind });
       onOpen(r.repo.id, r.open);
@@ -297,7 +299,7 @@ function OpenSheet({ first, current, onClose, onOpen, onConnect }: { first: Open
   return (
     <Box
       label="Open a project"
-      kind="gt-open"
+      kind={p('gt-open')}
       onClose={onClose}
       onSubmit={() => (tab === 'new' ? make() : tab === 'gh' && url ? copy(asked, 'url') : typing !== null && tab === 'pc' && typing.trim() ? void open(typing.trim()) : undefined)}
       head={
@@ -338,7 +340,7 @@ function OpenSheet({ first, current, onClose, onOpen, onConnect }: { first: Open
         tab === 'new' ? (
           <>
             <Grow />
-            <Btn kind="white" type="submit" disabled={!name.trim() || busy !== ''}>
+            <Btn kind="white" type="submit" disabled={busy !== ''}>
               {busy === 'new' ? 'Creating…' : 'Create'}
             </Btn>
           </>
@@ -349,7 +351,7 @@ function OpenSheet({ first, current, onClose, onOpen, onConnect }: { first: Open
         {tab === 'pc' ? (
           <>
             <div className={p('gt-ls')}>
-              {(here?.projects ?? []).map((x) => (
+              {[...(here?.projects ?? [])].sort((x, y) => Number(y.repoId === current) - Number(x.repoId === current)).map((x) => (
                 <button
                   key={x.repoId}
                   type="button"
@@ -489,7 +491,7 @@ function OpenSheet({ first, current, onClose, onOpen, onConnect }: { first: Open
 /* ---------------------------- every other question ---------------------------- */
 
 export type Asking =
-  | { kind: 'open'; tab: OpenTab }
+  | { kind: 'open'; tab: OpenTab; /** Straight to picking a folder. */ browse?: boolean }
   | { kind: 'gh'; then: 'put' | 'open' | null }
   | { kind: 'ghout' }
   | { kind: 'put' }
@@ -548,7 +550,7 @@ export function Ask({ asking: a, session: s, pr, commits, does }: { asking: NonN
 
   switch (a.kind) {
     case 'open':
-      return <OpenSheet first={a.tab} current={s.place?.repoId ?? null} onClose={close} onOpen={does.open} onConnect={() => does.ask({ kind: 'gh', then: 'open' })} />;
+      return <OpenSheet first={a.tab} browseNow={a.browse ?? false} current={s.place?.repoId ?? null} onClose={close} onOpen={does.open} onConnect={() => does.ask({ kind: 'gh', then: 'open' })} />;
     case 'gh':
       return <ConnectSheet onClose={close} onDone={() => does.ask(a.then === 'open' ? { kind: 'open', tab: 'gh' } : a.then === 'put' ? { kind: 'put' } : null)} />;
     case 'ghout':

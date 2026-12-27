@@ -73,10 +73,9 @@ export const Spinning = ({ on, d, s = 15, w }: { on: boolean; d: string; s?: num
 
 /** The words themselves, marked in the line they were found in. */
 export function Found({ text, at, length }: { text: string; at: number; length: number }): JSX.Element {
-  const from = Math.max(0, at - 12);
+  const from = Math.max(0, at - 18);
   return (
     <>
-      {from > 0 ? '…' : ''}
       {text.slice(from, at).replace(/^\s+/, '')}
       <mark>{text.slice(at, at + length)}</mark>
       {text.slice(at + length, at + length + 120)}

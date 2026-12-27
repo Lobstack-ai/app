@@ -158,6 +158,7 @@ export function Bar(does: BarDoes): JSX.Element {
     [
       'File',
       [
+        ...(app === 'code' ? [{ label: 'Open a Folder From Your Computer…', run: () => void globalThis.dispatchEvent(new CustomEvent('lobstack:open-folder')) }, null] : []),
         making,
         { label: 'Open…', note: 'Ctrl Space', run: () => actions.store.setPalette(true) },
         null,

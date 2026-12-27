@@ -155,7 +155,7 @@ export function TerminalApp({ front = true }: { front?: boolean }): JSX.Element 
       </div>
       <ShellPage sh={sh} on={ours} front={front} model={models ? modelOf(models, models.default).name : ''} space={state.workspaces.find((w) => w.id === state.activeWorkspaceId)?.name ?? ''} />
       <div className={p('tbody', ours && 'hidden')}>
-        <div className="os-term">
+        <div className={`${p('tout')} os-term`}>
           {feed ? <AgentCommands on={on === FEED} /> : null}
           {shells.map((s) => (
             <Shell key={s.terminalId} info={s} on={on === s.terminalId} focus={front} />
