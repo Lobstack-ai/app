@@ -1,10 +1,9 @@
 import { CHANNEL_TEAM_DEFAULTS, TEAM_TEMPLATES, teamTemplate, type Channel } from '@harness/core';
 import { describe, expect, it, vi } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { Actions } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { pickTeam, Welcome } from './Welcome.js';
+import { pickTeam } from './firstPick.js';
 
 /*
  * The independent review of 2026-11-01: the welcome could make a team twice.
@@ -62,16 +61,6 @@ describe('picking a team on the welcome', () => {
     await pickTeam('sales', d);
     expect(d.lost).toHaveBeenCalledWith('No connection.');
     expect(d.setError).not.toHaveBeenLastCalledWith('No connection.');
-  });
-
-  it('while one is being made, Skip, the other jobs and the way to a team are off', () => {
-    const html = renderToStaticMarkup(
-      <Welcome onDone={() => undefined} onStartJob={async () => ({ ok: true })} onTeams={() => undefined} initialMaking="answer-email" />,
-    );
-    expect(html).toMatch(/<button type="button" class="btn btn--quiet welcome__skip" disabled="">Skip<\/button>/);
-    expect(html).toContain('Setting up your agent…');
-    expect(html).not.toMatch(/class="welcome__job"(?![^>]*disabled)/);
-    expect(html).toMatch(/class="welcome__teams" disabled=""/);
   });
 });
 

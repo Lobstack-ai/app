@@ -76,7 +76,19 @@ export function SetupAgain(): JSX.Element | null {
 export function FirstSetup({ onDone }: { onDone: () => void }): JSX.Element | null {
   const actions = useActions();
   const [mode, setMode] = useState<Mode | null>(null);
-  useEffect(() => void actions.transport.request('setup.state', {}).then((s) => setMode(s.before ? 'person' : 'new'), () => setMode('new')), [actions]);
+  const over = useRef(onDone);
+  over.current = onDone;
+  useEffect(() => {
+    let here = true;
+    void actions.transport.request('setup.state', {}).then(
+      /* Done before, though this window has forgotten: never twice. */
+      (s) => here && (s.done ? over.current() : setMode(s.before ? 'person' : 'new')),
+      () => here && setMode('new'),
+    );
+    return () => {
+      here = false;
+    };
+  }, [actions]);
   return (
     <div className="lobos">
       <div className={p('stage')}>
