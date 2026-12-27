@@ -57,7 +57,10 @@ export const Compose = forwardRef<ComposeHandle, { onPicking: (open: boolean) =>
   /* A draft belongs to its conversation, and waits there. */
   useEffect(() => {
     const queued = threadId ? takeQueuedFill() : null;
-    setText(queued ?? (threadId ? (drafts.get(threadId) ?? '') : ''));
+    const next = queued ?? (threadId ? (drafts.get(threadId) ?? '') : '');
+    setText(next);
+    /* Left again before it was drawn, it is still this conversation's draft. */
+    now.current = { text: next, files: [] };
     setBehind(false);
     if (queued) requestAnimationFrame(() => caret(queued.length));
     return () => {
