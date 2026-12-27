@@ -5,6 +5,7 @@
  * passes exactly the ones played correctly and fails exactly the others.
  *
  *   node scripts/local-eval/selftest.mjs
+ *   node scripts/local-eval/selftest.mjs ./my-tasks     only a set of your own, right and then wrong
  *
  * The tasks failed on purpose cover each way an agent goes wrong: a wrong
  * value (03, 09), a missed step (13, 20), a tool call with broken JSON (14),
@@ -62,11 +63,13 @@ async function play(set, fail) {
 
 let code = 1;
 try {
-  const problems = [...(await play('main', FAIL)), ...(await play('hard', [])), ...(await play('hard', ['all']))];
+  const own = process.argv[2];
+  const problems = own ? [] : await play('main', FAIL);
+  for (const fail of [[], ['all']]) problems.push(...(await play(own ?? 'hard', fail)));
   if (problems.length) {
     console.error(`\nSelf-test FAILED:\n  ${problems.join('\n  ')}`);
   } else {
-    console.log('\nSelf-test passed: in both sets, every task played right passed and every task played wrong failed.');
+    console.log('\nSelf-test passed: every task played right passed and every task played wrong failed.');
     code = 0;
   }
 } catch (err) {

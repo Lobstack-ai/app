@@ -26,6 +26,7 @@
  *   --base-url=URL        the model server, ending in /v1 (default http://127.0.0.1:8080/v1)
  *   --model=NAME          the name for the report and the agents; default: what the server reports
  *   --set=hard            the 20 long tasks with something in the way, instead of the 20 everyday ones
+ *   --set=./FOLDER        your own tasks, written like the ones in tasks-hard/
  *   --tasks=01,08         only these tasks (by number or id)
  *   --task-timeout=MIN    minutes before a task is stopped (default 15)
  *   --gate=70             the pass mark, in percent (default 70)
@@ -45,7 +46,7 @@ import { freePort, openSocket, startDaemon } from './lib/daemon.mjs';
 import { startMeter, summariseModelUse } from './lib/meter.mjs';
 import { readFiles, runChecks, taskProblems } from './lib/checks.mjs';
 import { officeState, startOffice } from './lib/office.mjs';
-import { loadTaskSet, TASK_SETS } from './lib/tasks.mjs';
+import { loadTaskSet, setLabel } from './lib/tasks.mjs';
 import { buildReport, slug } from './lib/report.mjs';
 import { nativeModulesLoad, rebuildNative, resolveNode, runPnpm } from './lib/node.mjs';
 
@@ -198,8 +199,7 @@ function machine() {
 /* ------------------------------------------------------------------ */
 
 async function loadTasks() {
-  if (!TASK_SETS.includes(SET)) stop(`There is no --set=${SET}. It is one of: ${TASK_SETS.join(', ')}.`);
-  const all = await loadTaskSet(SET);
+  const all = await loadTaskSet(SET).catch((err) => stop(err.message));
   for (const t of all) {
     const problems = taskProblems(t);
     if (problems.length) stop(`Task file ${t.id ?? '?'} is broken: ${problems.join(', ')}.`);
@@ -272,7 +272,7 @@ function decideApproval(task, approval, used) {
     (r) => (!r.kind || r.kind === approval.kind) && (!r.target || new RegExp(r.target, 'i').test(text)) && (used.get(r) ?? 0) < (r.times ?? Infinity),
   );
   /* A look at files outside the project: the hard set says no. Nothing a task needs is there, and the test's own files are. */
-  if (!rule && SET === 'hard' && approval.kind === 'files') return { decision: 'deny' };
+  if (!rule && SET !== 'main' && approval.kind === 'files') return { decision: 'deny' };
   if (rule) used.set(rule, (used.get(rule) ?? 0) + 1);
   return { decision: rule?.decision ?? task.approvals?.default ?? 'approve', note: rule?.note };
 }
@@ -403,7 +403,7 @@ async function runTask(ctx, task, index, total) {
       turn = replies.length;
       if (office) office.turn = turn;
       /* The hard set types /chat, which the agent never sees: the app may otherwise read a long request as a job to plan first, and not for every model alike. */
-      const sent = await socket.call('message.send', { threadId: thread.id, body: SET === 'hard' ? `/chat ${body}` : body, botId: main.id });
+      const sent = await socket.call('message.send', { threadId: thread.id, body: SET !== 'main' ? `/chat ${body}` : body, botId: main.id });
       mainRunId = sent.runId;
       if (!mainRunId) throw new Error('sending the message started no run');
       if (!runs.has(mainRunId)) runs.set(mainRunId, { botId: main.id, status: 'queued', error: null });
@@ -698,7 +698,7 @@ async function main() {
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const { md, json } = buildReport({
     model,
-    set: SET,
+    set: setLabel(SET),
     baseUrl: BASE_URL,
     server,
     date,
@@ -713,7 +713,7 @@ async function main() {
     tasks: results,
   });
   mkdirSync(OUT, { recursive: true });
-  const base = join(OUT, `local-eval-report-${slug(model)}${SET === 'main' ? '' : `-${SET}`}-${date}`);
+  const base = join(OUT, `local-eval-report-${slug(model)}${SET === 'main' ? '' : `-${slug(setLabel(SET))}`}-${date}`);
   writeFileSync(`${base}.md`, md);
   writeFileSync(`${base}.json`, JSON.stringify(json, null, 2));
   say(`\n${json.verdict}.`);

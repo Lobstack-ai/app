@@ -12,7 +12,7 @@ import { brokenNode, NODE_DOWNLOADS, PINNED_NODE } from '../../../scripts/local-
 // @ts-expect-error -- as above
 import { OFFICE_TOOLS, officeCall, officeState } from '../../../scripts/local-eval/lib/office.mjs';
 // @ts-expect-error -- as above
-import { loadTaskSet } from '../../../scripts/local-eval/lib/tasks.mjs';
+import { loadTaskSet, setLabel } from '../../../scripts/local-eval/lib/tasks.mjs';
 // @ts-expect-error -- as above
 import { summariseModelUse } from '../../../scripts/local-eval/lib/meter.mjs';
 
@@ -61,6 +61,16 @@ describe('the task set', () => {
       const results = runChecks(t.checks, empty());
       expect(results.every((r: { ok: boolean }) => r.ok), t.id).toBe(false);
     }
+  });
+});
+
+describe('a set of your own', () => {
+  it('is a folder, named in the report by that folder, and a wrong name says what the choices are', async () => {
+    const folder = fileURLToPath(new URL('../../../scripts/local-eval/tasks-hard', import.meta.url));
+    expect(await loadTaskSet(folder)).toHaveLength(20);
+    expect(setLabel(folder)).toBe('tasks-hard');
+    expect(setLabel('hard')).toBe('hard');
+    await expect(loadTaskSet('hrad')).rejects.toThrow('main, hard, or a folder');
   });
 });
 

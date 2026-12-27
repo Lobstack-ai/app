@@ -109,6 +109,7 @@ node scripts/local-eval/run.mjs --set=hard --base-url http://127.0.0.1:8080/v1 -
 - Ten of the tasks give the agent a pretend office: mail, a calendar, billing, shared files and to-dos, 23 tools in all. It runs on your computer for that task only. No email is really sent.
 - The hard set does not decide the gate. It is for comparing models, so its report is a separate file with `-hard-` in the name.
 - One run is a small sample. A difference of one or two tasks can be luck. Run each model three times before calling one better.
+- `--set=./FOLDER` runs tasks of your own, written like the ones in `tasks-hard/`. That is also how to use a set you keep private.
 - Never train a model on these tasks, or on anything written to look like them.
 
 ## If something goes wrong
