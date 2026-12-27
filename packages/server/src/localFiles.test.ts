@@ -8,7 +8,7 @@ import { openStore, type Store } from '@harness/store';
 import { EventBus } from './bus.js';
 import { ConnectorManager } from './connectors/manager.js';
 import { markdownToDocx } from './docx.js';
-import { expandLocalPath, hideEnvValues, neverReadReason } from './localFiles.js';
+import { buildLocalFileTools, expandLocalPath, hideEnvValues, neverReadReason } from './localFiles.js';
 import { Orchestrator } from './orchestrator.js';
 import { versionsIn } from './fileVersions.js';
 import { folderHandlers } from './rpcFolders.js';
@@ -140,6 +140,36 @@ describe('reading files on the computer, end to end', () => {
     const out = c?.resultJson ? (JSON.parse(c.resultJson) as Record<string, unknown>) : null;
     return { ok: c?.ok ?? null, out };
   };
+
+  it('a path like "docs/plan.md" is found in the agent’s own folder when the home folder has none', async () => {
+    const own = join(root, 'data', 'mine');
+    mkdirSync(join(own, 'docs'), { recursive: true });
+    writeFileSync(join(own, 'docs', 'plan.md'), 'the plan');
+    writeFileSync(join(root, 'data', 'secret.txt'), 'no');
+    const [read, look] = buildLocalFileTools({ botName: 'Ledger', home, protectedRoots: [join(root, 'data')], attached: () => [own] });
+    const real = realpathSync(join(own, 'docs', 'plan.md'));
+    expect(read!.targetFor!({ path: 'docs/plan.md' }), 'the approval is about the file that is read').toContain(real);
+    expect(JSON.stringify(await read!.handler({ path: 'docs/plan.md' }))).toContain('the plan');
+    expect(JSON.stringify(await look!.handler({ path: 'docs' }))).toContain('plan.md');
+    expect(JSON.stringify(await read!.handler({ path: 'Documents/notes.txt' }))).toContain('second file');
+    await expect((async () => read!.handler({ path: '../secret.txt' }))(), 'not a way out of it').rejects.toThrow(/nothing at/);
+  });
+
+  it('saves the same "docs/plan.md" it read, not one of that name in the home folder', async () => {
+    const own = join(root, 'data', 'mine');
+    mkdirSync(join(own, 'docs'), { recursive: true });
+    mkdirSync(join(home, 'docs'));
+    writeFileSync(join(own, 'docs', 'plan.md'), 'the plan');
+    const tools = buildLocalFileTools({ botName: 'Ledger', home, protectedRoots: [join(root, 'data')], attached: () => [own], saving: { botId, versions: versionsIn(join(root, 'data')) } });
+    const save = tools.find((t) => t.name === 'save_local_file')!;
+    const args = { path: 'docs/plan.md', text: 'a better plan' };
+    const real = realpathSync(join(own, 'docs', 'plan.md'));
+    expect(save.targetFor!(args), 'the yes is about the file that is changed').toContain(real);
+    expect(String(await save.detailFor!(args))).toContain(real);
+    await save.handler(args);
+    expect(readFileSync(real, 'utf8')).toBe('a better plan');
+    expect(existsSync(join(home, 'docs', 'plan.md'))).toBe(false);
+  });
 
   it('reads in its own folder without asking', async () => {
     const own = ensureScratch(join(root, 'data', 'work'), botId, threadId);

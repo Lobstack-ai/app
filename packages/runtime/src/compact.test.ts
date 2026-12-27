@@ -73,6 +73,7 @@ describe('what a provider says when the request is too long', () => {
   it.each([
     ["This model's maximum context length is 128000 tokens. However, your messages resulted in 512000 tokens.", 128_000],
     ['prompt is too long: 215012 tokens > 200000 maximum', 200_000],
+    ['request (38741 tokens) exceeds the available context size (32768 tokens), try increasing it', 32_768], // llama.cpp
     ['The input exceeds the context window of 1,048,576 tokens', 1_048_576],
   ])('%s', (message, window) => {
     expect(isContextRefusal(message)).toBe(true);

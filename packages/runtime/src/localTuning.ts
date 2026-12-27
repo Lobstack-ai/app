@@ -12,8 +12,9 @@
  *
  *   tools      a subset per turn: the built-ins every agent leans on, the
  *              tools this conversation already used, and the families
- *              (core toolFamilies.ts) the turn's words point at, capped by
- *              count and by size (`pickTools`). Descriptions are cut to
+ *              (core toolFamilies.ts) the turn's words point at, then the
+ *              connectors the person gave the agent, capped by count and by
+ *              size (`pickTools`). `find_tools` reaches the rest. Descriptions are cut to
  *              their first sentences (`compactWireTool`). A tool not offered
  *              is still the agent's: a call to it runs exactly as before.
  *   sampling   per model family, from the model's own card (`samplingFor`),
@@ -28,7 +29,7 @@
  * Pure functions; byok.ts decides when they apply.
  */
 
-import { parseJsonLoose } from '@harness/core';
+import { parseJsonLoose, type LocalToolSpec } from '@harness/core';
 
 /* ------------------------------------------------------------------ */
 /* Which endpoints                                                     */
@@ -98,10 +99,12 @@ export const LOCAL_TOOL_BUDGET_CHARS = 15_000;
 
 /**
  * Offered every turn when the agent has them: asking the person, memory,
- * files on this computer, a command in its project, and a document. The rest
+ * files on this computer, a command in its project, a document, and a look at
+ * its tables: "email Alex" doesn't say that Alex's address is in one. The rest
  * of what an agent can do is offered when the turn is about it.
  */
 export const ALWAYS_OFFERED = [
+  'find_tools',
   'ask_human',
   'remember',
   'recall_memory',
@@ -111,6 +114,8 @@ export const ALWAYS_OFFERED = [
   'edit_file',
   'write_file',
   'post_document',
+  'list_tables',
+  'query_table',
 ];
 
 export interface ToolCard {
@@ -120,6 +125,8 @@ export interface ToolCard {
   size?: number;
   /** The agents this tool can reach, by name. Saying one's name in the turn offers the tool. */
   agents?: readonly string[];
+  /** The connector it is on, when the person gave this agent one. Offered whenever there is room. */
+  connector?: string;
 }
 
 /** The agents a tool can reach: the names its `bot` parameter takes (server localTools.ts). */
@@ -167,6 +174,9 @@ const VERBS = new Set(
   ).split(' '),
 );
 
+/* One thing said in different words. "Email Alex" must reach a tool called `mail_send`. */
+const SAME: Record<string, string> = { email: 'mail', inbox: 'mail', gmail: 'mail' };
+
 function stem(word: string): string {
   let w = word;
   if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
@@ -181,7 +191,8 @@ export function terms(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.toLowerCase().split(/[^a-z0-9]+/)) {
     if (raw.length < 3 || STOP.has(raw)) continue;
-    out.push(stem(raw));
+    const word = stem(raw);
+    out.push(SAME[word] ?? word);
   }
   return out;
 }
@@ -203,7 +214,8 @@ const firstSentence = (description: string): string => description.split(/\.\s/,
  *     offer them, and a local model answered in words instead of handing over.
  *  4. Whole groups (`groups`: core toolFamilies.ts, the same grouping
  *     "## Your tools" uses) that the turn's words (`texts`) are about, and any
- *     tool in no group (a connector's, the browser's) that is. A group is
+ *     tool in no group (the browser's) that is. A connector's tools are a group
+ *     too (`connectorGroups`). A group is
  *     offered whole, so the lookup comes with the change and a word the
  *     matching does not know ("move" for update_routine) loses nothing.
  *
@@ -215,10 +227,14 @@ const firstSentence = (description: string): string => description.split(/\.\s/,
  * "signed", must not bring in the logins), and is kept within a third of the
  * best match (half when no name matched).
  *
+ *  5. With room left, the rest of the connectors the person gave this agent
+ *     (`connector`). Being given one is a sign it is needed, whatever words the turn
+ *     uses. Tools that still don't fit are reached with `find_tools`.
+ *
  * Capped at `cap` tools and `budget` characters, filled in that priority; a
  * group goes in in its own order (lookups first), so a second group that does
  * not fit is cut short rather than pushing the request over. Nothing matching
- * leaves just the first three.
+ * leaves the first three and the last.
  */
 export function pickTools(
   tools: readonly ToolCard[],
@@ -248,12 +264,40 @@ export function pickTools(
   for (const t of tools) if (used.has(t.name)) add(t.name);
   for (const t of tools) if (t.agents?.some((a) => texts.some((x) => mentions(x, a)))) add(t.name);
 
+  for (const name of rankTools(tools, texts, groups)) add(name);
+  for (const t of tools) if (t.connector) add(t.name);
+  return chosen;
+}
+
+/** A connector with more tools than this is several groups, not one. */
+const CONNECTOR_GROUP_MAX = 12;
+
+/**
+ * A connector's tools as groups, so that "email Alex" brings the search with
+ * the send, and one connector weighs as much as one built-in family. A big one
+ * is split by the first word of its tools' names: `mail_send`, `mail_read`.
+ */
+function connectorGroups(tools: readonly ToolCard[]): string[][] {
+  const by = (list: readonly ToolCard[], key: (t: ToolCard) => string): ToolCard[][] => {
+    const out = new Map<string, ToolCard[]>();
+    for (const t of list) out.set(key(t), [...(out.get(key(t)) ?? []), t]);
+    return [...out.values()];
+  };
+  const firstWord = (t: ToolCard): string => t.name.slice(t.name.indexOf('__') + 2).split(/[^A-Za-z0-9]/)[0]!.toLowerCase();
+  return by(tools.filter((t) => t.connector), (t) => t.connector!)
+    .flatMap((mine) => (mine.length > CONNECTOR_GROUP_MAX ? by(mine, firstWord) : [mine]))
+    .map((group) => group.map((t) => t.name));
+}
+
+/** The tools these words are about, best first: see `pickTools` for how that is judged. */
+export function rankTools(tools: readonly ToolCard[], texts: readonly string[], groups: readonly ToolGroup[]): string[] {
   const query = new Set(texts.flatMap(terms));
-  if (query.size === 0) return chosen;
+  if (query.size === 0) return [];
+  const have = new Map(tools.map((t) => [t.name, t]));
 
   /* The candidates: each group the agent has some of, and each tool in no group. */
   const grouped = new Set<string>();
-  const units: { members: string[]; names: Set<string>; words: Set<string> }[] = [];
+  const units: { members: string[]; names: Set<string>; words: Set<string>; connector?: boolean }[] = [];
   for (const g of groups) {
     const members = g.tools.filter((t) => have.has(t));
     if (members.length === 0) continue;
@@ -263,6 +307,10 @@ export function pickTools(
       names: new Set([...terms(g.title), ...members.flatMap(nounsOf)].filter((w) => !VERBS.has(w))),
       words: new Set([...terms(g.purpose), ...members.flatMap((m) => terms(firstSentence(have.get(m)!.description)))]),
     });
+  }
+  for (const members of connectorGroups(tools)) {
+    members.forEach((m) => grouped.add(m));
+    units.push({ connector: true, members, names: new Set(members.flatMap(nounsOf)), words: new Set(members.flatMap((m) => terms(firstSentence(have.get(m)!.description)))) });
   }
   for (const t of tools) {
     if (!grouped.has(t.name)) units.push({ members: [t.name], names: new Set(nounsOf(t.name)), words: new Set(terms(firstSentence(t.description))) });
@@ -287,19 +335,58 @@ export function pickTools(
           if (!VERBS.has(w)) hits += 1;
         }
       }
-      return { members: u.members, score, byName, eligible: byName || hits >= 2 };
+      return { members: u.members, score, byName, given: Boolean(u.connector) && byName, eligible: byName || hits >= 2 };
     })
     .filter((s) => s.eligible)
     .sort((a, b) => b.score - a.score);
-  if (scored.length === 0) return chosen;
+  if (scored.length === 0) return [];
 
   const top = scored[0]!.score;
-  for (const s of scored) {
-    if (s.score < top / 3) break;
-    if (!s.byName && s.score < top / 2) continue;
-    s.members.forEach(add);
-  }
-  return chosen;
+  const kept = scored.filter((s) => s.score >= top / (s.byName ? 3 : 2));
+  /* A connector the person gave this agent, named in the turn, goes first: a long request
+     picks up enough stray words ("post", "line") for built-in groups to crowd it out. */
+  return [...kept.filter((s) => s.given), ...kept.filter((s) => !s.given)].flatMap((s) => s.members);
+}
+
+/** At most this many tools from one look. */
+const FOUND_MAX = 12;
+
+/** What `find_tools` finds for a need, best first: never one that is always offered. */
+export function foundTools(tools: readonly ToolCard[], need: string, groups: readonly ToolGroup[]): string[] {
+  return rankTools(tools.filter((t) => !ALWAYS_OFFERED.includes(t.name)), [need], groups).slice(0, FOUND_MAX);
+}
+
+/** The arguments of a `find_tools` call, as text; '' when they don't say. */
+export function needOf(args: unknown): string {
+  const need = (args as { need?: unknown } | null | undefined)?.need;
+  return typeof need === 'string' ? need : '';
+}
+
+/**
+ * The way to a tool that isn't offered. Without it a local model that needed
+ * one had no way to say so: it told the person it couldn't, or that it had.
+ * What it finds is offered from the next step on (byok.ts `offeredTools`).
+ */
+export function findToolsSpec(cards: () => readonly ToolCard[], groups: readonly ToolGroup[]): LocalToolSpec {
+  return {
+    name: 'find_tools',
+    description:
+      'You have more tools than the ones listed. Say what you need to do and the tools for it are added to your list. ' +
+      'Use this before you say you can’t do something.',
+    readOnly: true,
+    parameters: {
+      type: 'object',
+      properties: { need: { type: 'string', description: 'In a few words: "send an email", "change a table row", "add a calendar event".' } },
+      required: ['need'],
+    },
+    handler: async (args) => {
+      const all = cards();
+      const found = foundTools(all, needOf(args), groups);
+      if (found.length === 0) return { found: [], note: 'No tool matches that. Try other words, or tell the person what you can’t do.' };
+      const about = new Map(all.map((t) => [t.name, t.description]));
+      return { found: found.map((name) => ({ name, does: shorten(about.get(name) ?? '', 120) })), note: 'These are in your list now. Call the one you need.' };
+    },
+  };
 }
 
 /* ------------------------------------------------------------------ */

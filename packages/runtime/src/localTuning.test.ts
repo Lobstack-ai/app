@@ -12,6 +12,7 @@ import {
   LOCAL_MAX_TOKENS,
   LOCAL_TOOL_BUDGET_CHARS,
   agentsOf,
+  foundTools,
   compactWireTool,
   isLoopbackUrl,
   pickTools,
@@ -75,7 +76,7 @@ describe('which tools a local model is offered', () => {
   it('a table task gets the whole table family, and the built-ins', () => {
     const set = offer('Acme Corp signed the contract. Mark them as Won in the Leads table.');
     for (const t of ['list_tables', 'query_table', 'add_rows', 'upsert_rows', 'update_rows', 'delete_rows']) expect(set.has(t), t).toBe(true);
-    for (const t of ALWAYS_OFFERED) expect(set.has(t), t).toBe(true);
+    for (const t of ALWAYS_OFFERED.filter((n) => n !== 'find_tools')) expect(set.has(t), t).toBe(true); // added by the engine, so not in this list
     // "signed" is one word of the login tools' descriptions; one stray word does not bring them in.
     expect(set.has('request_login')).toBe(false);
     expect(set.has('save_routine')).toBe(false);
@@ -114,6 +115,37 @@ describe('which tools a local model is offered', () => {
     const reach = ['ask_teammate', 'handoff_to_bot'].map((name) => ({ name, description: 'Reach a colleague.', size: 400, agents: agentsOf(parameters) }));
     const set = pickTools([...CARDS.filter((c) => !reach.some((r) => r.name === c.name)), ...reach], [prompt], new Set(), TOOL_FAMILIES);
     expect([set.has('ask_teammate'), set.has('handoff_to_bot')]).toEqual([offered, offered]);
+  });
+
+  /* A mail connector as the local-eval kit's hard set has it: three tools of many. */
+  const MAIL = ['mail_search', 'mail_send', 'calendar_list_events'].map((n) => ({ name: `office__${n}`, description: `office ${n}.`, size: 500, connector: 'office' }));
+  const withMail = (prompt: string, limits = {}): Set<string> => pickTools([...CARDS, ...MAIL], [prompt], new Set(), TOOL_FAMILIES, limits);
+
+  it('a connector the person gave the agent is offered whatever the words, as long as there is room', () => {
+    for (const prompt of ['Email Alex the address for the team dinner on Thursday.', 'Go through my inbox.', 'Tell Priya it is off.', 'Hi']) {
+      expect(MAIL.every((t) => withMail(prompt).has(t.name)), prompt).toBe(true);
+    }
+  });
+
+  it('what the turn is about comes before the rest of a connector', () => {
+    const set = withMail('Email Alex the address.', { cap: ALWAYS_OFFERED.filter((n) => CARDS.some((c) => c.name === n)).length + 2 });
+    expect(MAIL.map((t) => set.has(t.name))).toEqual([true, true, false]); // a small connector goes in in its own order
+  });
+
+  it('a big connector is judged by the kind of thing its tools are for, against whole families of built-ins', () => {
+    const kinds = { mail: ['search', 'read', 'send', 'reply', 'draft'], calendar: ['list', 'create', 'update', 'delete'], billing: ['list', 'refund', 'void', 'remind'] };
+    const big = Object.entries(kinds).flatMap(([kind, verbs]) => verbs.map((v) => ({ name: `office__${kind}_${v}`, description: `office ${kind}_${v}. Does it.`, size: 400, connector: 'office' })));
+    for (const prompt of ['Now email each of them a short, friendly reminder with the amount they owe.', 'Read my unread mail and post a document titled "Morning mail": one line for each email with who it’s from and what they want.']) {
+      const set = pickTools([...CARDS, ...big], [prompt], new Set(), TOOL_FAMILIES);
+      /* The last ones may be cut for room. */
+      expect(['search', 'read', 'send'].filter((v) => !set.has(`office__mail_${v}`)), prompt).toEqual([]);
+    }
+  });
+
+  it('find_tools finds what a need is about, and says so when nothing is', () => {
+    expect(foundTools([...CARDS, ...MAIL], 'send an email', TOOL_FAMILIES)).toContain('office__mail_send');
+    expect(foundTools(CARDS, 'change a table row', TOOL_FAMILIES)).toContain('update_rows');
+    expect(foundTools(CARDS, 'xyzzy', TOOL_FAMILIES)).toEqual([]);
   });
 
   it('stays inside the cap and the budget, and cuts a second family short rather than overflowing', () => {
@@ -339,6 +371,32 @@ describe('the local engine on the wire', () => {
     expect(toolNames(bodies[0]!)).not.toContain('my_spend');
     expect(ran.map((r) => r.name)).toEqual(['my_spend']);
     expect(toolNames(bodies[1]!)).toContain('my_spend');
+  });
+
+  it('a tool looked for with find_tools is offered from the next step, and the search is hidden when there is nothing to find', async () => {
+    const { bodies, fetchImpl } = server([
+      () => say('<tool_call>{"name": "find_tools", "arguments": {"need": "change a table row"}}</tool_call>'),
+      () => say('Done.'),
+    ]);
+    await turn(createLocalRuntime({ fetchImpl }), spec(appTools([])), 'Hello there.');
+    expect(toolNames(bodies[0]!)).toContain('find_tools');
+    expect(toolNames(bodies[0]!)).not.toContain('update_rows');
+    expect(toolNames(bodies[1]!)).toContain('update_rows');
+    expect(JSON.stringify(bodies[1]!.messages)).toContain('update_rows');
+
+    const few = server([() => say('Hi.')]);
+    await turn(createLocalRuntime({ fetchImpl: few.fetchImpl }), spec(appTools([]).filter((t) => t.name === 'shell')), 'Hello there.');
+    expect(toolNames(few.bodies[0]!)).toEqual(['shell']);
+  });
+
+  it('a conversation too long for the server is trimmed and sent again, by llama.cpp’s own wording', async () => {
+    const { bodies, fetchImpl } = server([
+      () => new Response(JSON.stringify({ error: { code: 400, message: 'request (38741 tokens) exceeds the available context size (32768 tokens), try increasing it' } }), { status: 400 }),
+      () => say('Here.'),
+    ]);
+    const events = await turn(createLocalRuntime({ fetchImpl }), spec(appTools([])), 'Hello there.');
+    expect(bodies).toHaveLength(2);
+    expect(events.some((e) => e.type === 'error')).toBe(false);
   });
 
   it('arguments that do not parse reach the model as an error it can fix, and nothing runs', async () => {

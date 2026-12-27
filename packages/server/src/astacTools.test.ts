@@ -510,6 +510,18 @@ test "t" { expect 1 == 1 }`;
     expect(without.about.at(-1)).toBe(`Ops says why: "${next.why}"`);
   }, 60_000);
 
+  it('one that breaks off is on the agent’s record with the line, and without what it was reading', async () => {
+    const trips = LIST('\n      if f == "Ana.tmp" { print([f][1]) }');
+    await install({ program: trips, why: 'x' });
+    await once(['Ana.tmp'], () => true);
+    const receipts = readFileSync(join(dir, '.astac', 'agents', 'Morning', 'receipts.txt'), 'utf8').trim().split('\n');
+    const stops = receipts.filter((l) => l.endsWith('\tStopped'));
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toMatch(/\tMorning\trun\tline 5\tStopped$/);
+    expect(kit.orchestrator.pastRuns(morning().id).runs.map((r) => r.end)).toEqual(['stopped']);
+    expect(await card({ program: LIST(), why: 'x' })).toContain('Would finish, where it stopped before');
+  }, 60_000);
+
   it('are kept for as long as the person says, or not at all, and never longer than conversations', async () => {
     await install({ program: TELL(''), why: 'x' });
     const run = async (): Promise<void> => once([], () => true);

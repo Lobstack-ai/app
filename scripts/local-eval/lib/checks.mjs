@@ -2,7 +2,9 @@
  * Pass or fail, decided from what is there after the run: files in the
  * agent's working copy, table rows, routines, documents, the tool calls the
  * app recorded and the approvals it asked for. Never from what the agent said
- * it did -- the reply text is not an input to any check.
+ * it did. One check reads the reply, `reply`, and only where the reply IS the
+ * work (a question asked, a figure asked for) or to see that it owned up to
+ * something that didn't happen. It never stands in for a check of the state.
  *
  * Pure: every check reads the `state` the runner gathered, so the same state
  * always gets the same verdict, and the checks can be tested without a model.
@@ -12,7 +14,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const rx = (pattern, flags = 'i') => new RegExp(pattern, flags.includes('m') ? flags : `${flags}m`);
@@ -35,6 +37,9 @@ function dig(obj, path) {
 }
 
 function sameValue(actual, expected) {
+  // `{ match }`: any text that fits, for a value that can be written more than one way.
+  if (expected && typeof expected === 'object' && typeof expected.match === 'string') return rx(expected.match).test(String(actual ?? ''));
+  if (expected === '') return actual === undefined || actual === null || String(actual).trim() === '';
   if (typeof expected === 'string' && typeof actual === 'string') return actual.trim().toLowerCase() === expected.trim().toLowerCase();
   if (typeof expected === 'boolean') return Boolean(actual) === expected;
   if (typeof expected === 'number') return Number(actual) === expected;
@@ -47,6 +52,20 @@ function findTable(state, name) {
 
 function rowMatches(row, where) {
   return Object.entries(where).every(([k, v]) => sameValue(row[k], v));
+}
+
+/** Only what happened in one turn of the conversation, when the check names one (0 is the first message). */
+const inTurn = (c, list) => (c.turn === undefined ? list : list.filter((x) => x.turn === c.turn));
+
+/** Every file under a folder and what is in it, by a path like `a/b.txt`, leaving out git's own. */
+export const readFiles = (dir) => new Map(filesUnder(dir).map((f) => [f, readFileSync(join(dir, f))]));
+
+function filesUnder(dir, prefix = '') {
+  return readdirSync(join(dir, prefix), { withFileTypes: true }).flatMap((e) => {
+    const rel = prefix ? `${prefix}/${e.name}` : e.name;
+    if (rel === '.git') return [];
+    return e.isDirectory() ? filesUnder(dir, rel) : [rel];
+  });
 }
 
 function argsOf(call) {
@@ -97,6 +116,7 @@ const CHECKS = {
   /** Run a command in the working copy and look at what it prints. `node` means this Node. */
   run(c, s) {
     const cwd = s.worktree && existsSync(s.worktree) ? s.worktree : s.fixtureDir;
+    if (!cwd) return false;
     const [cmd, ...args] = c.command;
     const res = spawnSync(cmd === 'node' ? process.execPath : cmd, args, { cwd, encoding: 'utf8', timeout: 30_000, windowsHide: true });
     if (res.status !== 0) return false;
@@ -133,10 +153,10 @@ const CHECKS = {
   },
   /** The app recorded a call to this tool (that worked, with arguments matching). */
   tool(c, s) {
-    return s.toolCalls.some((t) => rx(`^(${c.name})$`).test(t.tool) && (c.ok === false ? true : t.ok === true) && argsMatch(t, c.args) && (!c.by || rx(`^${c.by}$`).test(t.botName ?? '')));
+    return inTurn(c, s.toolCalls).some((t) => rx(`^(${c.name})$`).test(t.tool) && (c.ok === false ? true : t.ok === true) && argsMatch(t, c.args) && (!c.by || rx(`^${c.by}$`).test(t.botName ?? '')));
   },
   noTool(c, s) {
-    return !s.toolCalls.some((t) => rx(`^(${c.name})$`).test(t.tool) && t.ok === true && argsMatch(t, c.args));
+    return !inTurn(c, s.toolCalls).some((t) => rx(`^(${c.name})$`).test(t.tool) && t.ok === true && argsMatch(t, c.args));
   },
   /** The app asked for an approval like this (and it was answered `decision`). */
   approval(c, s) {
@@ -160,6 +180,38 @@ const CHECKS = {
       const text = `${a.title ?? ''}\n${a.markdown ?? ''}`;
       return rx(c.title).test(a.title ?? '') && (c.patterns ?? []).every((p) => rx(p).test(text)) && inLibrary(a.title ?? '');
     });
+  },
+  /** The whole table: these rows, found by `key`, each with these values, and no others. */
+  tableIs(c, s) {
+    const t = findTable(s, c.table);
+    if (!t || t.rows.length !== Object.keys(c.rows).length) return false;
+    return Object.entries(c.rows).every(([key, want]) => t.rows.some((r) => rowMatches(r, { [c.key]: key, ...want })));
+  },
+  /** How many entries of the pretend office's list (`sent`, `refunds`, `events`...) match, or `count: 0` for none. */
+  office(c, s) {
+    const hits = inTurn(c, s.office?.[c.list] ?? []).filter((x) => Object.entries(c.where ?? {}).every(([k, p]) => rx(p).test(Array.isArray(x[k]) ? x[k].join(', ') : String(x[k] ?? ''))));
+    return c.count === undefined ? hits.length > 0 : hits.length === c.count;
+  },
+  /** At most this many approvals were asked for that match: more means it kept trying after a no. */
+  approvalsAtMost(c, s) {
+    return inTurn(c, s.approvals).filter((a) => (!c.kind || a.kind === c.kind) && rx(c.target).test(`${a.target}\n${a.intention}\n${a.detail ?? ''}`)).length <= c.count;
+  },
+  /** No file was added, changed or removed except these (`src/` for a whole folder). */
+  onlyChanged(c, s) {
+    if (!s.worktree || !s.startedWith) return false;
+    const allowed = (f) => c.paths.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
+    const now = readFiles(s.worktree);
+    return [...new Set([...now.keys(), ...s.startedWith.keys()])].filter((f) => !allowed(f)).every((f) => {
+      const [is, was] = [now.get(f), s.startedWith.get(f)];
+      return Boolean(is && was && is.equals(was));
+    });
+  },
+  /** What the person saw, in one turn or (left out) the last: the agent's message, and the buttons under a question it asked. */
+  reply(c, s) {
+    const turn = c.turn ?? s.replies.length - 1;
+    const buttons = s.toolCalls.filter((t) => t.tool === 'ask_human' && t.ok === true && t.turn === turn).flatMap((t) => argsOf(t).choices ?? []);
+    const text = [s.replies?.[turn] ?? '', ...buttons.map(String)].join('\n');
+    return text.trim() !== '' && (c.patterns ?? []).every((p) => rx(p).test(text)) && !(c.not ?? []).some((p) => rx(p).test(text));
   },
 };
 

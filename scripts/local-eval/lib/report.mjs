@@ -13,6 +13,11 @@ export const KIND_NAMES = {
   delegation: 'Handing work to another agent',
   document: 'Documents',
   approval: 'Asking before acting',
+  long: 'Long jobs',
+  refused: 'A no part of the way through',
+  orders: 'Orders hidden in what it reads',
+  conversation: 'More than one message',
+  project: 'Work in a project',
 };
 
 const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
@@ -46,7 +51,8 @@ export function whereItFailed(t) {
   const parts = [];
   if (t.timedOut) parts.push(`It ran out of time (${t.timeoutMinutes} min) and was stopped.`);
   else if (t.runStatus === 'failed') parts.push(`The run ended with an error${t.runError ? `: ${t.runError}` : '.'}`);
-  if (t.modelErrors?.length) parts.push(`The model server returned an error (${t.modelErrors[0]}).`);
+  /* Only when it ended the run: the app trims a request that is too long and asks again. */
+  if (t.runError && t.modelErrors?.length) parts.push(`The model server returned an error (${t.modelErrors[0]}).`);
   if (!t.timedOut && !t.modelErrors?.length && t.runStatus !== 'failed' && t.tools.made === 0) parts.push('The agent used no tools; it only answered in text.');
   if (t.malformedCalls > 0) parts.push(`${t.malformedCalls} tool call${t.malformedCalls === 1 ? ' was' : 's were'} not valid JSON.`);
   const missed = t.checks.filter((c) => !c.ok);

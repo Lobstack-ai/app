@@ -31,6 +31,8 @@ export type StateFile = [path: string, text: string];
 
 export interface Problem {
   msg: string;
+  /** `astac/text` and the like when it is in something that comes with the language. */
+  file?: string;
   line?: number;
   help?: string | null;
 }
