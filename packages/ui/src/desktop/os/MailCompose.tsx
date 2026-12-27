@@ -155,7 +155,7 @@ export function Compose({ letter, writer, onWrite, onPick, onSend, onClose, onTr
     <form
       className={p('mcomp m2c')}
       role="dialog"
-      aria-label={subject || 'New email'}
+      aria-label={letter.subject || 'New email'}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
@@ -171,7 +171,7 @@ export function Compose({ letter, writer, onWrite, onPick, onSend, onClose, onTr
       }}
     >
       <div className={p('row')} style={{ marginBottom: 8 }}>
-        <b className={p('grow')}>{subject || 'New Email'}</b>
+        <b className={p('grow')}>{letter.subject || 'New Email'}</b>
         <button type="button" className={p('tbtn')} aria-label="Close" title="Close and keep in Drafts" onClick={close}>
           <G i="x" s={16} />
         </button>

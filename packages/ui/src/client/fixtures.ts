@@ -10,7 +10,7 @@ import { demoSettings, prints } from './fixtures/settings.js';
 import { demoPrint } from './fixtures/printing.js';
 import { demoLetters, demoMail, demoMailDecided } from './fixtures/ownMail.js';
 import { demoNotes } from './fixtures/meetingNotes.js';
-import { demoCalendar } from './fixtures/ownCalendar.js';
+import { demoCalendar, demoCalendarAsks } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
@@ -4651,6 +4651,10 @@ export class FixtureTransport implements Transport {
         case 'calendar.refresh':
         case 'calendar.tell':
         case 'calendar.busy':
+          for (const a of demoCalendarAsks()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
           return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
         case 'notes.list':
         case 'notes.tell':

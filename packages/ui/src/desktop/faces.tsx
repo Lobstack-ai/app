@@ -7,7 +7,7 @@ const COLORS = ['#6B5A4A', '#4A5A6B', '#5A4A6B', '#4A6B5A', '#6B4A55'] as const;
 
 export function Face({ name, size = 32 }: { name: string; size?: number }): JSX.Element {
   const said = name.trim();
-  const style: CSSProperties = { width: size, height: size, background: COLORS[said.length % COLORS.length], ...(size < 28 ? { fontSize: size / 2 } : {}) };
+  const style: CSSProperties = { width: size, height: size, background: COLORS[said.length % COLORS.length] };
   return (
     <span className={p('minit')} style={style} aria-hidden="true">
       {([...said.replace(/^["'(]+/, '')][0] ?? '?').toUpperCase()}

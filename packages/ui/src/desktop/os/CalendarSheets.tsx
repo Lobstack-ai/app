@@ -218,11 +218,28 @@ export function EventSheet({ draft, calendars, bots, now, taken, clash, onSave, 
           <div className={p('cxe-r3')}>
             <div className={p('fld')}>
               <span>Repeats</span>
-              {only ? <Pick label="Repeats" value="this" options={[['this', 'Just This One']]} onPick={() => undefined} disabled /> : <Pick label="Repeats" value={repeat} options={repeats} onPick={setRepeat} />}
+              {/* How it repeats, and where it is kept, are true of every one of them. */}
+              <Pick
+                label="Repeats"
+                value={repeat}
+                options={repeats}
+                onPick={(v) => {
+                  setRepeat(v);
+                  if (e?.repeats) setAll(true);
+                }}
+              />
             </div>
             <div className={p('fld')}>
               <span>Calendar</span>
-              <Pick label="Calendar" value={x.calendarId} disabled={only} options={calendars.filter((c) => !c.readOnly).map((c) => [c.id, c.name] as const)} onPick={(calendarId) => set({ calendarId })} />
+              <Pick
+                label="Calendar"
+                value={x.calendarId}
+                options={calendars.filter((c) => !c.readOnly).map((c) => [c.id, c.name] as const)}
+                onPick={(calendarId) => {
+                  set({ calendarId });
+                  if (e?.repeats) setAll(true);
+                }}
+              />
             </div>
             <div className={p('fld')}>
               <span>Reminder</span>
@@ -351,7 +368,12 @@ export function EventSheet({ draft, calendars, bots, now, taken, clash, onSave, 
             <span className={p('grow')}>This event repeats</span>
             <span className={p('cx-seg')}>
               {([false, true] as const).map((v) => (
-                <button key={String(v)} type="button" className={p(all === v && 'on')} aria-pressed={all === v} onClick={() => setAll(v)}>
+                <button key={String(v)} type="button" className={p(all === v && 'on')} aria-pressed={all === v} onClick={() => {
+                    setAll(v);
+                    if (v) return;
+                    setRepeat(e.repeat ?? 'keep');
+                    set({ calendarId: draft.calendarId });
+                  }}>
                   {v ? 'Every One' : 'Just This One'}
                 </button>
               ))}

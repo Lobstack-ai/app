@@ -476,6 +476,11 @@
 :where(.lobos) button.p-dd.p-open svg { transform: rotate(180deg); }
 :where(.lobos) .p-fld button.p-dd { display: flex; width: 100%; height: 36px; margin-top: 6px; }
 :where(.lobos) .p-chipsel.p-dd { height: 32px; margin: 0px 4px; vertical-align: middle; }
+:where(.lobos) #ddmenu { position: absolute; z-index: 9996; max-height: 320px; overflow: auto; border-radius: 12px; background: var(--panel); backdrop-filter: blur(40px) saturate(160%); box-shadow: inset 0 0 0 1px var(--line2),0 16px 40px rgba(0,0,0,.4); padding: 5px; animation: 0.14s ease-out 0s 1 normal none running p-rise; }
+:where(.lobos) .p-dd-o { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 6px 10px; border-radius: 8px; text-align: left; color: var(--t1); }
+:where(.lobos) .p-dd-o span { flex: 1 1 0%; }
+:where(.lobos) .p-dd-o:hover, :where(.lobos) .p-dd-o:focus-visible { background: var(--sel); outline: none; }
+:where(.lobos) .p-dd-o.p-on { font-weight: 500; }
 :where(.lobos) .p-wall { position: absolute; inset: 0px; }
 :where(.lobos) .p-wall img { position: absolute; inset: 0px; width: 100%; height: 100%; object-fit: cover; }
 :where(.lobos) .p-wall-k-dusk svg { width: 100%; height: 100%; }
@@ -1177,6 +1182,8 @@
 :where(.lobos) .p-lg-o[lang="zh-TW"] b { font-family: "PingFang TC", "Microsoft JhengHei UI", "Noto Sans CJK TC", "Familjen Grotesk", sans-serif; }
 :where(.lobos) .p-lg-o[lang="hi-IN"] b { font-family: "Nirmala UI", "Noto Sans Devanagari", "Familjen Grotesk", sans-serif; }
 :where(.lobos) .p-topbar:lang(ja) .p-menu, :where(.lobos) .p-topbar:lang(ko) .p-menu, :where(.lobos) .p-topbar:lang(zh-CN) .p-menu, :where(.lobos) .p-topbar:lang(zh-TW) .p-menu { letter-spacing: 0px; }
+:where(.lobos) #ddmenu { animation: 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) 0s 1 normal none running p-ddDown; transform-origin: center top; transition: none; }
+:where(.lobos) #ddmenu.p-up { animation-name: p-ddUp; transform-origin: center bottom; }
 .p-stage { container: scr / size; }
 :where(.lobos) .p-dock { max-width: calc(100% - 16px); }
 @container scr (max-width: 1180px) {

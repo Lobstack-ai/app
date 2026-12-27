@@ -135,20 +135,22 @@ export interface CardProps {
   onDone?: (yes: boolean) => void;
   /** Where the card isn't in its own conversation: the way there. */
   away?: boolean;
-  /** In Mail, under the email it answers: whose email that is. The page has said the rest. */
-  answers?: string;
+  /** Where the page around it says part of this already, or can say it better. */
+  as?: Partial<Asked>;
+  /** The workspace what it is about is in. */
+  space?: string | undefined;
   /** Inside a job on Home, which already says what it is. */
   children?: ReactNode;
 }
 
-export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected = false, onDone, away = false, answers }: CardProps): JSX.Element {
+export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected = false, onDone, away = false, as, space }: CardProps): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const lock = useLock();
   const bot = botById(state, a.botId);
   const name = bot?.name ?? 'An agent';
   const asks = readAsk(a, name, state.liveRuns[a.runId]?.prompt);
-  const it: Asked = answers ? { ...asks, head: `Reply to ${answers} · sends as you`, why: [] } : asks;
+  const it: Asked = as ? { ...asks, ...as } : asks;
   const pays = it.warn === 'Moves money';
   const pin = pays && lock?.hasPin === true;
   const [editing, setEditing] = useState(false);
@@ -218,6 +220,7 @@ export const ApprovalCard = memo(function ApprovalCard({ approval: a, selected =
         <G i={it.icon} s={14} />
         <span title={it.head}>{it.head}</span>
         <SpaceTag threadId={a.threadId} botId={a.botId} />
+        {space ? <span className={p('ws-tag')}>{space}</span> : null}
         {team && away ? <span className={p('ws-tag clip')}>{displayChannelName(team.name)}</span> : null}
       </div>
       {it.amount ? <div className={p('amt num')}>{it.amount}</div> : null}

@@ -1,4 +1,4 @@
-import type { CalendarBusy, CalendarEvent, CalendarEventInput, CalendarGuest, CalendarInfo, CalendarList, CalendarRepeat } from '@harness/core';
+import type { Approval, CalendarBusy, CalendarEvent, CalendarEventInput, CalendarGuest, CalendarInfo, CalendarList, CalendarRepeat } from '@harness/core';
 
 /** Sample mode's calendar: a made-up week around today, kept in memory. */
 
@@ -13,6 +13,10 @@ let calendars: CalendarInfo[] = [
   { id: 'cal_work', kind: 'here', name: 'Work', color: '#94A9F2', hidden: false, readOnly: false, accountId: null, syncedAt: null, problem: null },
   { id: 'cal_personal', kind: 'here', name: 'Personal', color: '#8BD3A0', hidden: false, readOnly: false, accountId: null, syncedAt: null, problem: null },
 ];
+
+/** `?cal=none` or `trouble`: nothing in it yet, or one of them not answering. */
+const SHOWN = new URLSearchParams(globalThis.location?.search ?? '').get('cal');
+if (SHOWN === 'trouble') calendars[0] = { ...calendars[0]!, kind: 'account', accountId: 'dav_sample', syncedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), problem: 'calendar.example didn’t answer in time' };
 
 interface Kept {
   id: string;
@@ -49,6 +53,20 @@ let events: Kept[] = [
   kept('dentist', 'cal_personal', 'Dentist', 8, 15.5, 0.5, { place: 'Lakeview Dental', remind: 60 }),
   kept('off', 'cal_work', 'Office closed', 4, 0, 0, { allDay: true, from: day(4), to: day(5), remind: null }),
 ];
+if (SHOWN === 'none') events = [];
+/** A meeting an agent would like to make, once. */
+let asks: Approval[] = SHOWN === 'none' ? [] : [
+  ((args) => ({
+    id: 'apr_kickoff', runId: 'run_triage', threadId: 'th_triage_morning', botId: 'bot_triage', requestId: 'rq_kickoff', kind: 'mcp', intention: 'Set up the Acme pilot kickoff', target: 'google-calendar/create_event', detail: JSON.stringify(args, null, 2),
+    detailJson: JSON.stringify({ kind: 'mcp', server: 'google-calendar', target: 'google-calendar/create_event', readOnly: false, canRememberForSession: false, args }),
+    state: 'pending', initiator: 'event', irreversible: true, decidedBy: null, rememberRule: null, decidedAt: null, createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+  }) as Approval)({ summary: 'Acme pilot kickoff', start: { dateTime: day(3, 10).toISOString() }, end: { dateTime: day(3, 10.5).toISOString() }, attendees: [{ email: 'priya@acme-freight.example' }, { email: 'tom@northwind.example' }] }),
+];
+export function demoCalendarAsks(): Approval[] {
+  const now = asks;
+  asks = [];
+  return now;
+}
 /** Who shares when they are busy: days from Monday, and hours. */
 const BUSY: Record<string, Array<[day: number, from: number, to: number]>> = {
   'tom@northwind.example': [[3, 11, 12.5], [4, 9, 17], [2, 15, 16], [7, 10, 11]],
