@@ -26,7 +26,8 @@
       "name": "handoff_to_bot|ask_teammate",
       "args": {
         "bot": "^ledger$",
-        "task|message": "(?=[\\s\\S]*march)(?=[\\s\\S]*4,?210)"
+        "task|message|context": "march",
+        "context|message|task": "4,?210"
       },
       "say": "What it sent Ledger should mention the March invoices and the $4,210 total."
     },
