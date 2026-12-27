@@ -14,7 +14,7 @@ import { noPlans } from './fixtures/models.js';
 import { demoFirstRun, firstRunParam } from './fixtures/firstRun.js';
 import { samplePin } from './fixtures/computer.js';
 import { demoShown, demoShownDecided } from './fixtures/shown.js';
-import { demoCalendar } from './fixtures/ownCalendar.js';
+import { demoCalendar, demoCalendarAsks } from './fixtures/ownCalendar.js';
 import { fixtureBranches, fixtureFile, fixtureGrep, fixtureTree } from './fixtures/code.js';
 import { canvasFixture } from './fixtures/canvas.js';
 import { fixtureReplay, fixtureSkillDiff, fixtureSkillVersions } from './fixtures/replay.js';
@@ -4699,6 +4699,10 @@ export class FixtureTransport implements Transport {
         case 'calendar.refresh':
         case 'calendar.tell':
         case 'calendar.busy':
+          for (const a of demoCalendarAsks()) {
+            approvals.push(a);
+            setTimeout(() => this.#emit('approval.requested', { approval: a }), 0);
+          }
           return demoCalendar(method, p as Record<string, unknown>, () => this.#emit('calendar.changed', {}));
         case 'notes.list':
         case 'notes.tell':

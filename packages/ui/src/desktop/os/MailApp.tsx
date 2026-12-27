@@ -11,6 +11,7 @@ import { Me } from '../faces.js';
 import { filesAt, filesChanged } from '../filesAt.js';
 import type { Glyph } from '../glyphs.js';
 import { ApprovalCard } from '../lob/Approval.js';
+import { holdsOnly } from '../lob/asks.js';
 import { openFile } from '../openFile.js';
 import { G, p } from '../p.js';
 import { Body, Btn, Cap, Nav, Pop, Side, Sure, Toggle, WindowKeys, type MenuRow } from '../parts.js';
@@ -653,7 +654,7 @@ export function MailApp({ front }: { front: boolean }): JSX.Element {
           {asked ? (
             <>
               <div style={{ marginTop: 16 }}>
-                <ApprovalCard key={asked.id} approval={asked} {...(answering ? { answers: answering } : {})} />
+                <ApprovalCard key={asked.id} approval={asked} {...(answering ? { as: { head: `Reply to ${answering} · sends as you`, why: [], ...(holdsOnly(asked!, /^(to|subject|body|text|message|from)$/i) ? { raw: null } : {}) }, space: space?.name } : {})} />
               </div>
               {mark && mark.approvalId === asked.id ? (
                 <small className={p('muted')} style={{ display: 'block', marginTop: 8 }}>

@@ -11,6 +11,7 @@ import { endsAt, startsAt, useCalendarAt } from '../agenda.js';
 import { Face } from '../faces.js';
 import { G, p } from '../p.js';
 import { ApprovalCard } from '../lob/Approval.js';
+import { holdsOnly, readAsk, type Asked } from '../lob/asks.js';
 import { Btn, Pick, Pop, Side, Sure, WindowKeys } from '../parts.js';
 import { usePrintable } from '../printing.js';
 import { esc } from '../../lib/preview/escape.js';
@@ -37,6 +38,8 @@ const AGAIN = 'M4 12a8 8 0 0 1 13.5-5.8L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.
 const BELL = 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4';
 
 type Look = 'Day' | 'Week' | 'Month';
+/** What a proposal's own line says, by every name a calendar app gives it. */
+const SAID = /^(summary|title|name|subject|(start|end)[ _]?(date)?[ _]?time|start|end|from|to|attendees|guests|invitees|time[ _]?zone|calendar[ _]?id)$/i;
 const LOOKS: readonly Look[] = ['Day', 'Week', 'Month'];
 
 export interface Planned {
@@ -251,7 +254,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
           asks: null,
         }));
     // The person's own come first wherever there isn't room for everything.
-    return [...mine.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.from.getTime() - b.from.getTime()), ...wanted, ...theirs];
+    return [...[...mine, ...wanted].sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.from.getTime() - b.from.getTime()), ...theirs];
   }, [events, list, plans, look, state.routines, state.bots, proposed.map((a) => a.id).join(), from.getTime(), to.getTime()]);
   const timed = useMemo(() => items.filter((i) => !i.allDay).flatMap((i) => blocksOf(i.id, i.from, i.to, days).map((b) => ({ item: i, b }))), [items, days.map(dayText).join()]);
   /* An automation never takes half of the person's own event: where they meet, it is a small tile at the edge. */
@@ -762,6 +765,22 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
       <G i="x" s={14} />
     </button>
   );
+  /** Somebody on an event here has a name; anyone else is their address. */
+  const named = (address: string): string => events.flatMap((e) => e.guests).find((g) => g.address.toLowerCase() === address.toLowerCase() && g.name)?.name ?? address;
+  /** The same request in a calendar's words. What isn't a time, a title or a guest stays a row, so nothing in it goes unsaid. */
+  const asCard = (approval: Approval, what: Proposal): Partial<Asked> => {
+    const asked = readAsk(approval, botById(state, approval.botId)?.name ?? 'An agent');
+    const who = what.guests.map(named);
+    const l = (what.to.getTime() - what.from.getTime()) / 3_600_000;
+    return {
+      icon: 'mail',
+      head: who.length ? `Calendar invite${who.length > 1 ? 's' : ''} · sends as you` : 'New event',
+      title: `${what.title} · ${say(what.from, { weekday: 'short', month: 'short', day: 'numeric' })} · ${spanOf(hourOf(what.from), l)}`,
+      why: who.length ? [`To ${who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0]}`] : [],
+      rows: asked.rows.filter(([k]) => !SAID.test(k)),
+      raw: holdsOnly(approval, SAID) ? null : asked.raw,
+    };
+  };
   /** An agent's proposal: its question, who is free then as far as anyone's calendar says, and other times. */
   const asksFor = (i: Item, { approval, what }: NonNullable<Item['asks']>, style: CSSProperties, free: boolean): JSX.Element => {
     const l = (what.to.getTime() - what.from.getTime()) / 3_600_000;
@@ -770,7 +789,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
     const others = alt ? freeTimes(what.from, l, spans, items.filter((x) => x.event && x.allDay), now).filter((f) => !(sameDay(f.day, what.from) && f.h === hourOf(what.from))) : [];
     return (
       <div className={p('cal-pop cx-pop wide')} role="dialog" aria-label={i.title} style={style} data-pop={free ? 'free' : 'in'} onPointerDown={(ev) => ev.stopPropagation()}>
-        <ApprovalCard approval={approval} onDone={shut} />
+        <ApprovalCard approval={approval} onDone={shut} as={asCard(approval, what)} />
         {what.guests.length ? (
           <div className={p('cal-att')}>
             {what.guests.map((g) => {
@@ -778,7 +797,7 @@ export function CalendarApp({ front }: { front: boolean }): JSX.Element {
               const busy = theirs && during(theirs.map((x) => ({ from: new Date(x.start), to: new Date(x.end) })), what.from, what.to);
               return (
                 <span key={g} className={p('row')}>
-                  <span className={p('grow')}>{g}</span>
+                  <span className={p('grow')}>{named(g)}</span>
                   <small className={p(busy ? 'amb' : 'muted')}>{!theirs ? 'doesn’t share a calendar' : busy ? 'busy then' : 'free then'}</small>
                 </span>
               );

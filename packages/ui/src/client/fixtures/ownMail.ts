@@ -19,7 +19,9 @@ const SAM = at('Sam Whitfield', 'sam@northwind.example');
 const WEEKLY = at('The Freight Weekly', 'news@freight-weekly.example');
 
 const FIRST: MailAccount = { id: 'mail_sample', kind: 'other', name: 'Dan Reyes', address: DANA.address, state: 'on', message: null };
-let accounts: MailAccount[] = [FIRST];
+/** `?mail=none`, `password` or `empty`: no account yet, a password that stopped working, an inbox that is read. */
+const SHOWN = new URLSearchParams(globalThis.location?.search ?? '').get('mail');
+let accounts: MailAccount[] = SHOWN === 'none' ? [] : [SHOWN === 'password' ? { ...FIRST, state: 'password', message: 'The mail server didn’t take that password' } : FIRST];
 
 type Held = MailMessage & { box: string; thread: string; unread: boolean; flagged: boolean };
 let n = 0;
@@ -61,6 +63,7 @@ const marks = new Map<string, MailMark>([
   ['fly', { ...LEDGER, state: 'handled', approvalId: null, sum: null, read: 1, threadId: null }],
   ['sam', { ...TRIAGE, state: 'sent', approvalId: null, sum: 'Sam asked if the Leeds number is gross or net. You answered: net.', read: 1, threadId: null }],
 ]);
+if (SHOWN === 'empty') held = held.map((m) => (m.box === 'inbox' ? { ...m, box: 'archive' } : m));
 let letters: Approval[] = [];
 export function demoLetter(o: { id: string; botId: string; intention: string; to: string; subject: string; body: string }): void {
   const args = { to: o.to, subject: o.subject, body: o.body };
@@ -145,6 +148,8 @@ export function demoMail(method: string, p: Record<string, unknown>, changed: (a
       return { account };
     }
     case 'mail.password':
+      accounts = accounts.map((a) => (a.id === id ? { ...a, state: 'on', message: null } : a));
+      soon();
       return { account: accounts.find((a) => a.id === id) ?? FIRST };
     case 'mail.remove':
       accounts = accounts.filter((a) => a.id !== id);

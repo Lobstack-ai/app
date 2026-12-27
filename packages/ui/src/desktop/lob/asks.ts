@@ -49,6 +49,9 @@ function sends(tool: string, to: string | undefined): { icon: Glyph; head: strin
   if (/invite|event|calendar/.test(t)) return { icon: 'mail', head: `Calendar invite${who} · sends as you` };
   return { icon: 'chat', head: `Message${who} · sends as you` };
 }
+/** Nothing in the call but what these name, so a page that shows them all has shown it all. */
+export const holdsOnly = (a: Approval, names: RegExp): boolean => Object.keys((parseJsonObject(a.detailJson ?? '')?.['args'] as object | undefined) ?? { '?': 0 }).every((k) => names.test(k));
+
 const FACT = /^([A-Z][A-Za-z ]{1,24}): (.+)$/;
 
 /** Lines like "When: every weekday" are rows; the rest is text. */

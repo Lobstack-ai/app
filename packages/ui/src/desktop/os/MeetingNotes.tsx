@@ -9,7 +9,7 @@ import { openFile } from '../openFile.js';
 import { G, p } from '../p.js';
 import { Btn, Link, Pick, stage } from '../parts.js';
 import { rightMenu } from '../shell/Right.js';
-import { whoIn } from './calendarTime.js';
+import { dayStart, whoIn } from './calendarTime.js';
 
 /** Meeting Notes: on the event, the small bar while a call is on, and what came of it. */
 
@@ -39,7 +39,7 @@ export function NotesOnEvent({ event, now }: { event: CalendarEvent; now: Date }
   const n = notes.find((x) => x.id === event.id);
   if (event.allDay || !event.yours || (!people.length && !n)) return null;
   if (!n)
-    return new Date(event.end) < now ? null : (
+    return new Date(event.end) < dayStart(now) ? null : (
       <Btn className="mn-go" onClick={() => meetings.open({ kind: 'ask', event })}>
         <G i="doc" s={15} />
         Take Notes…
