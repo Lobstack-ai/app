@@ -1530,7 +1530,7 @@ async function phaseShell() {
   record(
     'the app says it is unsigned when the build was not signed',
     /VITE_CODE_SIGNED/.test(readFileSync(join(ROOT, 'packages/ui/src/lib/platform.ts'), 'utf8')) &&
-      /UnsignedNotice/.test(readFileSync(join(ROOT, 'packages/ui/src/views/Settings.tsx'), 'utf8')),
+      /codeSigning\(\) === 'unsigned'/.test(readFileSync(join(ROOT, 'packages/ui/src/desktop/os/settings/Update.tsx'), 'utf8')),
   );
 }
 

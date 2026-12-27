@@ -4,7 +4,7 @@ import { useActions, useAppState } from '../../../state/app.js';
 import { copyText } from '../../../lib/clipboard.js';
 import { searchOrder } from '../../../components/WebSearchKeys.js';
 import { useComputerStatus } from '../../../views/settings/computerStatus.js';
-import { vaultKeyCopy } from '../../../views/settings/Computer.js';
+import { vaultKeyCopy } from '../../../lib/settingsWords.js';
 import { G, p } from '../../p.js';
 import { Btn, Pick } from '../../parts.js';
 import { Limits } from './Limits.js';

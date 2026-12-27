@@ -4876,8 +4876,11 @@ export class FixtureTransport implements Transport {
         }
         /* Web search keys and human-check notes (Settings › Engine, Home › Needs you). Nothing saved in the demo. */
         case 'search.get':
-        case 'search.set':
-          return { brave: { hasKey: false, keyHint: '' }, tavily: { hasKey: false, keyHint: '' }, lobstack: { signedIn: true } };
+        case 'search.set': {
+          if (method === 'search.set') fixtureSearch[p['provider'] as 'brave' | 'tavily'] = String(p['apiKey'] ?? '').slice(-4);
+          const say = (last: string): { hasKey: boolean; keyHint: string } => ({ hasKey: last !== '', keyHint: last && `••••${last}` });
+          return { brave: say(fixtureSearch.brave), tavily: say(fixtureSearch.tavily), lobstack: { signedIn: true } };
+        }
         case 'browser.checkNotes':
           return [];
         case 'browser.dismissCheckNote':
@@ -6613,6 +6616,7 @@ const FIXTURE_TEAM: SharedMembers = {
   ],
   invites: [],
 };
+const fixtureSearch = { brave: '', tavily: '' };
 const fixtureReceiptLinks = new Map<string, ReceiptShareView>();
 
 const fixtureDevicesOffline = new URLSearchParams(globalThis.location?.search ?? '').get('devices') === 'offline';

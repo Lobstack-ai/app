@@ -4,7 +4,7 @@ import { asksUnder, type FirstAnswerView } from '@harness/core';
 import { Actions, RuntimeProvider } from '../state/app.js';
 import { Store } from '../state/store.js';
 import { FixtureTransport } from '../client/fixtures.js';
-import { FirstAnswerRows } from '../views/settings/Updates.js';
+import { Reports } from '../desktop/os/settings/Update.js';
 import { FirstAnswerAsk, asksHere } from './FirstAnswerAsk.js';
 
 /*
@@ -89,9 +89,13 @@ describe('the question under the first answer', () => {
     expect(transport.shares).toEqual([true]);
     const after = store.getSnapshot().firstAnswer!;
     expect(asksUnder(after, 'msg_first')).toBe(false);
-    const settings = renderToStaticMarkup(<FirstAnswerRows view={after} onShare={() => undefined} />);
-    expect(settings).toMatch(/role="switch" aria-checked="true"/);
+    const settings = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <Reports />
+      </RuntimeProvider>,
+    );
     expect(settings).toContain('Sent once, on');
+    expect(settings, 'nothing left to turn off').not.toContain('role="switch"');
     transport.close();
   });
 
@@ -106,7 +110,11 @@ describe('the question under the first answer', () => {
     expect(asksUnder(after, 'msg_first')).toBe(false);
     await actions.refreshFirstAnswer();
     expect(asksUnder(store.getSnapshot().firstAnswer, 'msg_first'), 'never re-asked').toBe(false);
-    const settings = renderToStaticMarkup(<FirstAnswerRows view={after} onShare={() => undefined} />);
+    const settings = renderToStaticMarkup(
+      <RuntimeProvider runtime={{ store, actions, transport }}>
+        <Reports />
+      </RuntimeProvider>,
+    );
     expect(settings).toMatch(/role="switch" aria-checked="false"/);
     expect(settings).toContain('You said no');
     transport.close();

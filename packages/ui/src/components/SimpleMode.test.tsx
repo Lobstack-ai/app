@@ -9,7 +9,7 @@ import { FixtureTransport } from '../client/fixtures.js';
 import { Rail } from './Rail.js';
 import { railState } from '../lib/railState.js';
 import { TopBar, TopBarProvider } from './TopBar.js';
-import { AdvancedSection } from '../views/Settings.js';
+import { Advanced } from '../desktop/os/settings/Advanced.js';
 
 /**
  * What simple mode hides, and that advanced mode hides none of it: the same
@@ -90,8 +90,8 @@ describe('the top bar', () => {
 
 describe('Settings → Show advanced', () => {
   it('is off in simple mode and on in advanced', () => {
-    expect(render(<AdvancedSection />, true)).toContain('aria-checked="false"');
-    expect(render(<AdvancedSection />, false)).toContain('aria-checked="true"');
-    expect(render(<AdvancedSection />, true)).toContain('Show advanced');
+    const first = (html: string): string | undefined => /aria-checked="(\w+)" aria-label="Show advanced"/.exec(html)?.[1];
+    expect(first(render(<Advanced />, true))).toBe('false');
+    expect(first(render(<Advanced />, false))).toBe('true');
   });
 });

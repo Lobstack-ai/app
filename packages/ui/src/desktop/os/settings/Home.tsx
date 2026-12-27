@@ -8,6 +8,7 @@ import type { Glyph } from '../../glyphs.js';
 import { BrandTile } from '../../Brand.js';
 import { useMachine } from '../../machine.js';
 import { modelOf, planWords, usedOf, useModels } from '../../models.js';
+import { askWindow } from '../../windowAsk.js';
 import { G, p } from '../../p.js';
 import { Btn, Link } from '../../parts.js';
 import { useOnline } from '../../shell/Bar.js';
@@ -129,7 +130,7 @@ export function HomePage(): JSX.Element {
             <Row d={BODY} end="Text size, captions, contrast" onClick={() => go('accessibility')}>
               Accessibility
             </Row>
-            <Row i="shield" out onClick={() => go('permissions')}>
+            <Row i="shield" out onClick={() => askWindow('agents', 'access')}>
               What agents can touch
             </Row>
           </div>

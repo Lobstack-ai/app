@@ -174,3 +174,46 @@
 .lobos .p-pp > p + .p-pp-box {
   margin-top: 12px;
 }
+
+/* The same Settings, filling a window too narrow for a desktop. */
+.os-setpage {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: var(--bg);
+}
+
+.lobos.os-setpage > .p-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px;
+}
+
+.lobos.os-setpage #win-settings {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+}
+
+/* Under 600 the design hides a sidebar's lists; Settings' own is how you get anywhere. */
+@container win (max-width: 600px) {
+  .lobos #win-settings .p-s3side > .p-s3-nav {
+    display: flex !important;
+  }
+
+  .lobos #win-settings .p-s3-me {
+    justify-content: center;
+    padding: 0 0 10px;
+  }
+
+  .lobos #win-settings .p-s3-me > :first-child {
+    flex: 0 0 auto;
+    width: 32px !important;
+    height: 32px !important;
+  }
+}

@@ -5,6 +5,7 @@ import { BotSigil } from '../../components/Sigil.js';
 import { doing, jobsNow, useOverview } from '../agentsNow.js';
 import { p } from '../p.js';
 import { Cap, Nav, Side } from '../parts.js';
+import { useAsked } from '../windowAsk.js';
 import { AgentPage } from './agents/AgentPage.js';
 import { AllAgents, type AgentsView } from './agents/AllAgents.js';
 import { AutosPage } from './agents/Autos.js';
@@ -23,6 +24,12 @@ export function AgentsApp({ front }: { front: boolean; page: ReactNode }): JSX.E
   const view = state.view;
   const overview = useOverview();
   const [list, setList] = useState<AgentsView>('list');
+  useAsked('agents', {
+    access: () => {
+      actions.setView({ kind: 'agents' });
+      setList('access');
+    },
+  });
   const jobs = useMemo(() => jobsNow(overview?.working ?? []), [overview]);
   const bots = state.bots.filter((b) => !b.archived);
   const open = view.kind === 'agent' ? botById(state, view.botId) : undefined;

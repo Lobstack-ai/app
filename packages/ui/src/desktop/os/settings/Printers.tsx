@@ -27,6 +27,7 @@ export function Printers(): JSX.Element {
     const t = setInterval(() => void again(), 3_000);
     return () => clearInterval(t);
   }, [busy, again]);
+  const { start, last } = usedPrinter.use();
   if (!got) return <Waiting problem={problem} again={again} />;
   const { printers, scanners } = got;
   const act = async (x: Printer, what: 'main' | 'test' | 'remove' | 'cancel' | 'agents' | 'noAgents', job?: string): Promise<void> => {
@@ -55,7 +56,6 @@ export function Printers(): JSX.Element {
     setFound((l) => l?.filter((x) => x.uri !== f.uri) ?? null);
     setOpen(now.printers.find((x) => x.name === f.name)?.id ?? null);
   };
-  const { start, last } = usedPrinter.use();
   return (
     <>
       <Scard>

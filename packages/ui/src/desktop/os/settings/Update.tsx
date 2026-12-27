@@ -4,7 +4,7 @@ import { useActions, useAppState } from '../../../state/app.js';
 import { updateReport } from '../../../components/ReportDialog.js';
 import { updateNotice, useUpdateNotice } from '../../../components/UpdateBanner.js';
 import { checkForUpdate, codeSigning, isDesktopShell, runUpdate, updateChannel, waitForBridge, type UpdateChannel, type UpdateState } from '../../../lib/platform.js';
-import { LICENSES_HREF, shareHint } from '../../../views/settings/Updates.js';
+import { LICENSES_HREF, shareHint } from '../../../lib/settingsWords.js';
 import { kept } from '../../kept.js';
 import { AppIcon, G, p } from '../../p.js';
 import { Btn, Link, Pick } from '../../parts.js';
@@ -172,7 +172,7 @@ export function Update(): JSX.Element {
 }
 
 /** Nothing is sent unless the person sends it. */
-function Reports(): JSX.Element {
+export function Reports(): JSX.Element {
   const state = useAppState();
   const actions = useActions();
   const crash = state.previousCrash;
@@ -200,15 +200,15 @@ function Reports(): JSX.Element {
         <Srow note="You read it first. Nothing goes until you press Send" end={<Btn onClick={() => actions.store.openReport({ kind: 'other', what: 'A problem reported from Settings', message: '' })}>Send a Report…</Btn>}>
           Tell us about a problem
         </Srow>
-        {f?.share.available && f.share.sentAt === null && f.firstAnswerAt ? <Trow name="Share how long your first answer took" note={shareHint(f).replace(/\.$/, '')} on={f.share.on} onChange={(on) => void actions.answerFirstAnswer(on)} /> : null}
+        {f?.share.sentAt ? <Srow note={shareHint(f).replace(/\.$/, '')}>How long your first answer took</Srow> : f?.share.available && f.firstAnswerAt ? <Trow name="Share how long your first answer took" note={shareHint(f).replace(/\.$/, '')} on={f.share.on} onChange={(on) => void actions.answerFirstAnswer(on)} /> : null}
       </Scard>
     </>
   );
 }
 
-function Speed(): JSX.Element | null {
+export function Speed({ initial = null }: { initial?: PerfSnapshot | null }): JSX.Element | null {
   const actions = useActions();
-  const [snap, setSnap] = useState<PerfSnapshot | null>(null);
+  const [snap, setSnap] = useState(initial);
   useEffect(() => void actions.perfSnapshot().then(setSnap), [actions]);
   const s = snap ? perfSummary(snap) : null;
   if (!s || (!s.startup && !s.memory)) return null;

@@ -28,7 +28,7 @@ import { Spend } from './views/Spend.js';
 import { RunView } from './views/RunView.js';
 import { AgentsPage } from './views/Agents.js';
 import { TeamsPage } from './views/Teams.js';
-import { SettingsWindow } from './views/Settings.js';
+import { SettingsPage } from './desktop/os/SettingsPage.js';
 import { FirstBot, startJobAgent } from './views/FirstBot.js';
 import { starterJob } from './lib/starterJobs.js';
 import { NewChannel } from './views/NewChannel.js';
@@ -621,7 +621,7 @@ function Unlocked(): JSX.Element {
             <CanvasHost />
           </Narrow>
         </TopBarProvider>
-        <SettingsWindow />
+        <SettingsPage />
         <AppsHost />
       </>
     ) : (
@@ -651,7 +651,7 @@ function Unlocked(): JSX.Element {
       <CanvasHost />
       {listeners}
     </div>
-    <SettingsWindow />
+    <SettingsPage />
     <AppsHost />
       </>
     )}

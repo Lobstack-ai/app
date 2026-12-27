@@ -1,5 +1,5 @@
 import { useActions } from '../../../state/app.js';
-import { localeNow } from '../../../lib/region.js';
+import { localeNow, writeFor } from '../../../lib/region.js';
 import { G, p } from '../../p.js';
 import { Pick } from '../../parts.js';
 import { regionPrefs } from '../../prefs.js';
@@ -42,6 +42,12 @@ export function Time(): JSX.Element {
   const actions = useActions();
   const { region, week } = regionPrefs.use();
   const now = useMinute();
+  const pickRegion = (v: string): void => {
+    const to = v === own ? '' : v;
+    // First, so the dates below are already written its way.
+    writeFor(to);
+    regionPrefs.set({ region: to });
+  };
   const usd = (n: number): string => new Intl.NumberFormat(localeNow(), { style: 'currency', currency: 'USD' }).format(n);
   const looks: ReadonlyArray<readonly [string, string]> = [
     ['Date', now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })],
@@ -67,7 +73,7 @@ export function Time(): JSX.Element {
           </button>
         ))}
       </div>
-      <Srow note="Sets dates, times and numbers" end={<Pick label="Region" value={region || own} options={[...new Set([own, ...REGIONS])].map((c) => [c, nameOf('region', c)] as const)} onPick={(v) => regionPrefs.set({ region: v === own ? '' : v })} />}>
+      <Srow note="Sets dates, times and numbers" end={<Pick label="Region" value={region || own} options={[...new Set([own, ...REGIONS])].map((c) => [c, nameOf('region', c)] as const)} onPick={pickRegion} />}>
         Region
       </Srow>
       <Srow

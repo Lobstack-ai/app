@@ -26,7 +26,7 @@ import { ConnectorEditor } from '../../components/Drawer.js';
 import { OverflowMenu } from '../../components/Menu.js';
 import { BotSigil } from '../../components/Sigil.js';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Cross, Page, Refresh, Search, Spinner } from '../../components/Icon.js';
-import { focusables, trapRoot } from '../settings/SettingsDialog.js';
+import { focusables, trapRoot } from '../../lib/focusTrap.js';
 import { AddSkill, SkillDetail } from '../Skills.js';
 import { TelegramApprovals } from '../PhoneApprovals.js';
 import '../settings/settings.css';

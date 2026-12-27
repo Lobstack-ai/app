@@ -5,7 +5,7 @@ import { BotSigil } from '../../../components/Sigil.js';
 import { plain, useTaste } from '../../../components/TastePanel.js';
 import { saveBytesAs } from '../../../lib/attachmentUrl.js';
 import { memoryMatches, memoryOrder, readable, type MemoryFilter } from '../../../views/MemoryList.js';
-import { KNOWLEDGE_PLACEHOLDER, knowledgeCostHint } from '../../../views/settings/MemorySection.js';
+import { KNOWLEDGE_PLACEHOLDER, knowledgeCostHint } from '../../../lib/settingsWords.js';
 import { G, p } from '../../p.js';
 import { Btn, Pick, Pop } from '../../parts.js';
 import { Lead, Quiet, Scard, Sh3, Shl, Srow, Trow, Waiting } from './rows.js';
