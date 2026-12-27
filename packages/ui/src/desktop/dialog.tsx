@@ -14,6 +14,14 @@ export function Dialog({ id = 'nab', title, sub, label = title, className, onClo
     if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>('textarea, input:not([type=file]):not([type=hidden]), select') ?? el).focus({ preventScroll: true });
     return () => before?.focus?.({ preventScroll: true });
   }, []);
+  /* A step that changes can take the focused button with it, and then no key reaches the box. */
+  useEffect(() => {
+    const lost = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !e.defaultPrevented && document.activeElement === document.body) close.current();
+    };
+    window.addEventListener('keydown', lost);
+    return () => window.removeEventListener('keydown', lost);
+  }, []);
   return createPortal(
     <div
       id={id}

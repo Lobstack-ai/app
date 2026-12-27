@@ -67,7 +67,7 @@ export class PaymentService {
     this.network = network;
   }
 
-  /** Settings → Labs. */
+  /** Settings, Advanced: Agent payments. */
   enabled(): boolean {
     return this.store.workspace.get().labsPayments === true;
   }
@@ -211,7 +211,7 @@ export class PaymentService {
    * from planning time.
    */
   policy(botId: Id, ask: PermissionAsk, unattended: boolean): PolicyOutcome {
-    if (!this.enabled()) return { action: 'auto_deny', reason: 'Payments are off. The person turns them on in Settings → Labs.' };
+    if (!this.enabled()) return { action: 'auto_deny', reason: 'Payments are off. The person turns them on in Settings, under Advanced.' };
     const id = PLAN_ID_RE.exec(ask.detail)?.[1];
     if (!id) {
       // paid_fetch on a page that asked for nothing: there is nothing to pay.

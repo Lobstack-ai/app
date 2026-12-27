@@ -28,7 +28,7 @@ function Logos({ apps, max }: { apps: ReturnType<typeof appsOf>; max: number }):
   );
 }
 
-const CELL: Record<AccessLevel, string> = { none: 'p-none', read: 'p-r', save: 'p-rw', ask: 'p-ask' };
+const CELL: Record<AccessLevel, string> = { none: p('pcell p-none'), read: p('pcell p-r'), save: p('pcell p-rw'), ask: p('pcell p-ask') };
 
 /** Every agent, and what each may use. */
 export function AllAgents({ front, jobs, view, onView }: { front: boolean; jobs: ReadonlyMap<string, string>; view: AgentsView; onView: (v: AgentsView) => void }): JSX.Element {
@@ -153,7 +153,7 @@ function Access({ bots }: { bots: readonly Bot[] }): JSX.Element {
                       <td key={x}>
                         <button
                           type="button"
-                          className={p('pcell', CELL[v])}
+                          className={CELL[v]}
                           aria-label={`${b.name}, ${PLACE[x].name}: ${LEVEL[v]}`}
                           onClick={(e) => {
                             const r = e.currentTarget.getBoundingClientRect();

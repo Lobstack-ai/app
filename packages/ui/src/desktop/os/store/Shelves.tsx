@@ -358,7 +358,7 @@ export function Packages({ all, sub, onSub, ...x }: { all: readonly Listing[] } 
 /* ---- windows apps ---- */
 
 type How = 'app' | 'web' | 'run' | 'part' | 'no';
-const HOW: Record<How, readonly [string, 'ok' | 'mid' | 'no']> = { app: ['Has Its Own Version', 'ok'], web: ['Opens on the Web', 'ok'], run: ['Should Run', 'ok'], part: ['Some Parts Won’t Work', 'mid'], no: ['Doesn’t Run', 'no'] };
+const HOW: Record<How, readonly [string, string]> = { app: ['Has Its Own Version', p('wn-s')], web: ['Opens on the Web', p('wn-s')], run: ['Should Run', p('wn-s')], part: ['Some Parts Won’t Work', p('wn-s mid')], no: ['Doesn’t Run', p('wn-s no')] };
 interface WinApp {
   name: string;
   what: string;
@@ -407,7 +407,7 @@ export function WindowsApps({ onOpen, has }: { onOpen: (kind: string) => void; h
       {shown.length > 0 ? (
         <div className={p('gl')}>
           {shown.map((a) => {
-            const [says, tone] = windows ? (['Opens Here', 'ok'] as const) : HOW[a.how];
+            const [says, tone] = windows ? (['Opens Here', p('wn-s')] as const) : HOW[a.how];
             return (
               <div key={a.name} className={p('gl-r')}>
                 {hasBrand(a.brand) ? <BrandTile k={a.brand} size={36} /> : <Face mark={{ k: 'letter', name: a.name, tone: a.name.length % 6 }} size={36} name={a.name} />}
@@ -415,7 +415,7 @@ export function WindowsApps({ onOpen, has }: { onOpen: (kind: string) => void; h
                   <span>{a.name}</span>
                   <small className={p('muted')}>{windows ? 'This computer runs Windows, so it opens as it always has' : a.says}</small>
                 </span>
-                <span className={p('wn-s', tone)}>{says}</span>
+                <span className={tone}>{says}</span>
                 <span className={p('wn-b')}>{a.app && has(a.app) ? <Btn onClick={() => onOpen(a.app!)}>See It</Btn> : a.web ? <Btn onClick={() => void openUrl(a.web!)}>Open on the Web</Btn> : null}</span>
               </div>
             );

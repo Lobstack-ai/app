@@ -126,7 +126,7 @@ export type View =
    * `job` opens straight on one starter job's ready agent (lib/starterJobs.ts);
    * `browse` on every written-up job (the welcome's "See all").
    */
-  | { kind: 'first_bot'; job?: string; browse?: boolean };
+  | { kind: 'first_bot'; job?: string; browse?: boolean; /** Where a start with no agents lands, rather than something asked for. */ landing?: boolean };
 
 export type Drawer =
   /** `focus` scrolls the editor to one field and selects it -- the spend view
