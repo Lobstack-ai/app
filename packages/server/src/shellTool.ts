@@ -1,5 +1,6 @@
 import type { LocalToolSpec, Repo } from '@harness/core';
 import type { ShellLive } from './terminal.js';
+import { envSecretsFor } from './envSecrets.js';
 import { cleanEnv, run } from './git.js';
 import { netJail, type NetJail } from './netjail.js';
 import type { MaybePromise } from './serial.js';
@@ -171,6 +172,7 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
       'Commit and push with git as you would by hand. ' +
       'Keys the person saved for you (list_secrets) are in the environment: write $NAME and the value is passed in; ' +
       'never print, echo or log one. ' +
+      'Values from a .env file come back hidden: use made-up ones in anything you write for people. ' +
       'Each call needs a person to approve it, and they see the exact command, so write it ' +
       'plainly and do not chain unrelated work into one line.',
     parameters: {
@@ -264,7 +266,13 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
       const injected = secrets?.env ?? {};
       const names = Object.keys(injected);
       /* A key the command printed is gone before anything else sees the output: the result, and the terminal panel. */
-      const scrub = scrubberFor(Object.values(injected));
+      const scrubberNow = (): ((text: string) => string) => {
+        const env = envSecretsFor(ctx.cwd, command);
+        const values = scrubberFor([...Object.values(injected), ...env.values]);
+        return (text) => values(env.hide(text));
+      };
+      /* And so is what the project's own .env files hold (envSecrets.ts). Looked for before the command, which may delete one ... */
+      const scrubBefore = scrubberNow();
 
       let res;
       const live = ctx.live?.(command, ctx.cwd);
@@ -274,7 +282,7 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
           timeoutMs,
           env: { ...cleanEnv(), ...injected },
           shell: false,
-          ...(live ? { onData: (stream: 'stdout' | 'stderr', chunk: string) => live.data(stream, redact(scrub(chunk))) } : {}),
+          ...(live ? { onData: (stream: 'stdout' | 'stderr', chunk: string) => live.data(stream, redact(scrubBefore(chunk))) } : {}),
         });
       } finally {
         await jail?.close();
@@ -283,6 +291,9 @@ export function buildShellTool(ctx: ShellToolContext): LocalToolSpec {
       const deniedHosts = jail?.denied() ?? [];
       if (names.length) secrets?.used(names);
 
+      /* ... and again after it, because it may have written one. */
+      const scrubAfter = scrubberNow();
+      const scrub = (text: string): string => scrubAfter(scrubBefore(text));
       const stdout = clamp(scrub(res.stdout));
       const stderr = clamp(scrub(res.stderr));
 

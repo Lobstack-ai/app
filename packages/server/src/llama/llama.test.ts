@@ -15,7 +15,7 @@ import { detectHardware, driverAtLeast, type Probe } from './hardware.js';
 import { LocalModels } from './index.js';
 import { backendsFor, LLAMA_BUILDS, LLAMA_RELEASE_TAG, type LlamaBuild } from './manifest.js';
 import { detectOllama } from './ollama.js';
-import { LlamaSidecar, stopOrphan, type SidecarStatus, promptCacheMb } from './sidecar.js';
+import { LlamaSidecar, stopOrphan, type SidecarStatus, promptCacheMb, THINKING_TOKENS } from './sidecar.js';
 
 /**
  * The local model server, without a model or a GPU.
@@ -276,6 +276,10 @@ describe('the llama-server sidecar (a fake server binary)', () => {
     for (const line of starts) expect(line).toContain(`--port ${first.url!.split(':').pop()}`);
     // Without a limit llama-server keeps up to 8 GB of old prompts, on any computer.
     for (const line of starts) expect(line).toMatch(/--cache-ram \d+/);
+    // Thinking stays on, with a limit well inside the reply's, so an answer always has room to follow.
+    for (const line of starts) expect(line).toContain(`--reasoning-budget ${THINKING_TOKENS}`);
+    for (const line of starts) expect(line).not.toMatch(/--reasoning (off|on)|enable_thinking/);
+    expect(THINKING_TOKENS).toBeLessThan(8192 / 2);
     expect(end.restarts).toBe(2);
     expect(end.error).toBeTruthy();
   });

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -385,6 +385,71 @@ describe('the shell tool', () => {
  * apart. `netjail.test.ts` owns whether the jail itself holds, and gates itself
  * on `haveBubblewrap()`.
  */
+describe('what a .env file holds stays out of the output', () => {
+  const PASSWORD = 'plum-otter-91';
+  const ENV = `# our settings\nPORT=4100\nDATABASE_URL=postgres://lumen:${PASSWORD}@db.lumen.example/main\nPAY_KEY="pk-pretend-7Q2M"\nexport MAIL_FROM=hello@lumen.example\nDB_PASSWORD=postgres\n`;
+  let cwd: string;
+  let repo: ReturnType<typeof addRepo>;
+  const sh = async (command: string) => {
+    const tool = buildShellTool({ repo, cwd, branch: 'main' });
+    return (await tool.handler({ command })) as { ok: boolean; stdout: string; stderr: string };
+  };
+  const leaks = (out: { stdout: string; stderr: string }) => ['plum-otter', 'pk-pretend', '7Q2M'].filter((x) => (out.stdout + out.stderr).includes(x));
+
+  beforeEach(() => {
+    repo = addRepo();
+    cwd = join(dir, 'work');
+    mkdirSync(join(cwd, 'src'), { recursive: true });
+    writeFileSync(join(cwd, '.env'), ENV);
+  });
+
+  it('hides every value when the file is printed, and keeps the names', async () => {
+    const out = await sh(process.platform === 'win32' ? 'type .env' : 'cat .env');
+    expect(out.ok).toBe(true);
+    expect(leaks(out)).toEqual([]);
+    for (const name of ['PORT', 'DATABASE_URL', 'PAY_KEY', 'MAIL_FROM', 'DB_PASSWORD']) expect(out.stdout).toMatch(new RegExp(`${name}\\s*=\\s*\\[(hidden|redacted)\\]`));
+    expect(out.stdout).toContain('# our settings');
+    expect(out.stdout).not.toMatch(/4100|hello@lumen/);
+  });
+
+  it('hides a secret however the command came to print it', async () => {
+    writeFileSync(join(cwd, 'src', 'show.mjs'), "import { readFileSync } from 'node:fs';\nconst t = readFileSync('.env', 'utf8');\nconst url = t.match(/postgres:.*/)[0];\nconsole.log('connecting to', url);\nconsole.error('bad password: ' + new URL(url).password);\nconsole.log(Buffer.from('pk-pretend-7Q2M').toString('base64'));\n");
+    const out = await sh('node src/show.mjs');
+    expect(out.ok).toBe(true);
+    expect(leaks(out)).toEqual([]);
+    expect(out.stdout).not.toContain(Buffer.from('pk-pretend-7Q2M').toString('base64'));
+    expect(out.stdout).toContain('connecting to');
+  });
+
+  it('finds a file in a folder below, one the command writes, and one it deletes', async () => {
+    mkdirSync(join(cwd, 'apps', 'web'), { recursive: true });
+    writeFileSync(join(cwd, 'apps', 'web', '.env.local'), 'SESSION_SECRET=fig-harbor-63\n');
+    writeFileSync(join(cwd, 'say.mjs'), "import { readFileSync, rmSync, writeFileSync } from 'node:fs';\nconsole.log(readFileSync('apps/web/.env.local', 'utf8'));\nrmSync('apps/web/.env.local');\nwriteFileSync('.env.test', 'API_TOKEN=moss-lantern-20\\n');\nconsole.log('made moss-lantern-20');\n");
+    const out = await sh('node say.mjs');
+    expect(out.ok).toBe(true);
+    expect(out.stdout).not.toMatch(/fig-harbor|moss-lantern/);
+  });
+
+  it.skipIf(process.platform === 'win32')('hides one outside the working copy that the command names', async () => {
+    const other = join(dir, 'other');
+    mkdirSync(other);
+    writeFileSync(join(other, '.env'), ENV);
+    for (const command of [`cat ${other}/.env`, `cd ${other} && cat .env`, 'cd .. && cat other/.env', 'grep -rn PAY_KEY ../other/.env']) expect(leaks(await sh(command)), command).toEqual([]);
+  });
+
+  it('leaves ordinary output alone', async () => {
+    writeFileSync(join(cwd, '.env.example'), 'PAY_KEY=your-key-here1\n');
+    writeFileSync(join(cwd, 'log.mjs'), "console.log('postgres is up on 4100, PORT=41000, key: none');\nconsole.log('const url = process.env.DATABASE_URL;');\nconsole.log('PAY_KEY=your-key-here1');\n");
+    const out = await sh('node log.mjs');
+    expect(out.stdout.trim().split(/\r?\n/)).toEqual(['postgres is up on 4100, PORT=41000, key: none', 'const url = process.env.DATABASE_URL;', 'PAY_KEY=your-key-here1']);
+  });
+
+  it('hides nothing but the file’s own values from the person’s project: the file is not changed', async () => {
+    await sh('git status');
+    expect(readFileSync(join(cwd, '.env'), 'utf8')).toBe(ENV);
+  });
+});
+
 describe('a repo’s network policy reaches the shell', () => {
   async function built(allowNetwork?: readonly string[]) {
     const repo = await repos.clone(addRepo().id);
