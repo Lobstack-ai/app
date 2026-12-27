@@ -17,6 +17,13 @@ describe('a request for your yes, on the design’s card', () => {
     expect(a).toMatchObject({ head: 'Ledger wants to pay', amount: '$412.00', warn: 'Moves money', next: null });
     expect(a.rows).toEqual([['To', 'Fly.io'], ['Why', 'Pay for hosting']]);
   });
+  it('says who a wallet pays, from where and why', () => {
+    const to = '0x00000000000000000000000000000000000000b2';
+    const detail = `Plan pay_1: pay 0.75 USDC to ${to} on Monad testnet, from this agent's wallet 0xabc.\nSimulated on Monad testnet: succeeds.\nWhy: Invoice 12\nRules: ${to} is new, or asks for more than before, so it needs a yes.`;
+    const a = readAsk(ask({ kind: 'payment', target: 'pay_1', intention: 'Send a payment', detail }), 'Biller');
+    expect(a.rows).toEqual([['To', to], ['From', 'Biller’s wallet, on Monad testnet'], ['Why', 'Invoice 12']]);
+    expect(a.why[0]).toBe('This address is new, or asks for more than before');
+  });
   it('keeps a command and a change as they are', () => {
     expect(readAsk(ask({ kind: 'shell', detail: '$ npm test' }), 'Codex')).toMatchObject({ words: 'npm test', code: 'command' });
     expect(readAsk(ask({ kind: 'write', target: 'a.ts', detail: '-1\n+2' }), 'Codex')).toMatchObject({ head: 'Codex wants to change a.ts', code: 'change' });

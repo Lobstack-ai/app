@@ -35,6 +35,8 @@ export interface TransferRequest {
   runId: Id | null;
   to: string;
   amountUsdc: string;
+  /** What the agent says it is for. */
+  why?: string;
   unattended: boolean;
 }
 
@@ -52,6 +54,7 @@ export async function planTransfer(payments: PaymentService, store: Store, req: 
   const plan: PaymentPlanDetail = {
     simulated: { ok: false, transfers: [] },
     verdict: { verdict: 'refuse', why: 'not judged yet' },
+    ...(req.why ? { why: oneLine(req.why) } : {}),
   };
   const short = await shortOfUsdc(payments, wallet.address, amount, deps);
   if (short) plan.simulated = { ok: false, error: short, transfers: [] };
@@ -107,6 +110,9 @@ export async function planTransfer(payments: PaymentService, store: Store, req: 
   });
 }
 
+/** An agent's own words on the card: one line, so they can never look like one of the card's facts. */
+export const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, 200);
+
 /** What the card and the bot are shown for a plan. Carries the plan id, which is how the act finds it. */
 export function describePlan(payments: PaymentService, p: ChainPayment): string {
   const net = payments.network;
@@ -123,6 +129,7 @@ export function describePlan(payments: PaymentService, p: ChainPayment): string 
   }
   if (p.plan.gasLimit) lines.push(`Gas limit ${p.plan.gasLimit} (estimate + 15%; Monad charges the limit).`);
   if (p.kind === 'x402') lines.push('Gas: paid by the facilitator. The agent signs a USDC authorization for exactly this amount and payee.');
+  if (p.plan.why) lines.push(`Why: ${oneLine(p.plan.why)}`);
   lines.push(`Rules: ${p.plan.verdict.why}`);
   return lines.join('\n');
 }
