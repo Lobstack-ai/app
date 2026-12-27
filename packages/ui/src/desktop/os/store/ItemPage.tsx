@@ -6,7 +6,7 @@ import { G, p } from '../../p.js';
 import { Btn, Link } from '../../parts.js';
 import { draftFrom } from '../agents/draft.js';
 import { AppAgents, AppTools, Connection } from './AppPart.js';
-import { fits, gb, SHELVES, skillText, useLine, type Listing } from './listings.js';
+import { fits, gb, locked, SHELVES, skillText, useLine, type Listing } from './listings.js';
 import { ActButton, Blk, Card, Face, Sec, type Act } from './parts.js';
 import { canRate, RateIt, useStars } from './Ratings.js';
 import { SkillAgents, SkillVersions, SkillWords } from './SkillPart.js';
@@ -82,7 +82,7 @@ export function ItemPage({
     l.ours ? cell('Check', 'Lobstack', l.shelf === 'apps' ? 'made the connection' : 'made by us') : cell('Comes from', l.maker ?? 'You', l.model ? 'in Ollama’s library' : l.pack ? 'its own registry' : l.service ? 'not Lobstack' : 'its own maker'),
     cell('Asks first', <span className={p('num')}>{asks}</span>, asks === 1 ? 'thing' : 'things', 'touch'),
     cell('Category', l.sub, SHELVES[l.shelf].name),
-    l.model ? cell('This computer', room?.words ?? 'Not known', room ? (room.tight ? 'little room left' : room.ok ? 'room to spare' : `needs ${room.needGb} GB`) : 'until it’s weighed') : l.pack ? cell('Version', <span className={p('num')}>{l.pack.version}</span>, 'pinned') : l.app ? cell('Log-in', entry?.auth === 'none' ? 'None' : entry?.auth === 'signin' ? 'Yours' : 'A key', entry?.auth === 'none' ? 'nothing to type' : 'agents never see it') : l.team ? cell('Agents', <span className={p('num')}>{l.kind.replace(/\D+/g, '')}</span>, 'working together') : null,
+    l.model ? cell('This computer', room?.words ?? 'Not known', room ? (room.tight ? 'little room left' : room.ok ? 'room to spare' : `needs ${room.needGb} GB`) : 'until it’s weighed') : l.pack ? cell('Version', <span className={p('num')}>{l.pack.version}</span>, 'pinned') : l.app ? cell('Log-in', !entry || !locked(entry) ? 'None' : entry.auth === 'signin' ? 'Yours' : 'A key', !entry || !locked(entry) ? 'not needed' : 'agents never see it') : l.team ? cell('Agents', <span className={p('num')}>{l.kind.replace(/\D+/g, '')}</span>, 'working together') : null,
   ];
 
   const warn = l.cannot ?? (connector?.status === 'error' ? `${l.name} isn’t working. ${connector.statusMessage?.split('\n')[0] ?? 'Its log-in may have run out'}` : l.update ? 'New words are ready for it. They wait for your yes' : room && !room.ok ? `Needs about ${room.needGb} GB of memory. This computer has ${room.haveGb}` : room?.tight ? 'Fits on this computer, but leaves little memory for anything else' : null);

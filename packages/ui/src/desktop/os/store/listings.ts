@@ -68,13 +68,16 @@ const low1 = (s: string): string => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLower
 /* ---- apps ---- */
 
 const readOnly = (scopes: readonly string[] | undefined): boolean => !!scopes?.length && scopes.every((s) => s === 'read' || s === 'offline_access' || /(^|[:._-])read(only)?$/i.test(s));
+/** Whether connecting it takes a log-in or a key at all. */
+export const locked = (e: ConnectorCatalogEntry): boolean => (e.auth !== 'none' && e.auth !== 'local') || e.fields.some((f) => f.secret);
 export function appTouch(e: ConnectorCatalogEntry): Touch[] {
   const out: Touch[] = [['yes', `Read what you share from ${e.label}`]];
   if (e.risk === 'reads' || readOnly(e.scopes)) out.push(['no', e.risk === 'money' ? 'Move money, or change anything there' : 'Change anything there']);
   else if (e.risk === 'publishes') out.push(['ask', 'Post or send as you']);
   else if (e.risk === 'money') out.push(['ask', 'Charge, refund or move money']);
   else out.push(['ask', 'Change anything there']);
-  if (e.auth !== 'none' || e.fields.some((f) => f.secret)) out.push(['no', 'See your password or key']);
+  if (e.kind === 'filesystem') out.push(['no', 'Go outside the folder you choose']);
+  if (locked(e)) out.push(['no', 'See your password or key']);
   return out;
 }
 function appListing(a: AppItem, connectors: readonly Connector[]): Listing {
@@ -90,7 +93,8 @@ function appListing(a: AppItem, connectors: readonly Connector[]): Listing {
     about: `${e.blurb}${tools.length > 0 ? ` With it, an agent can ${tools.join(', ')}.` : ''}`,
     kind: e.transport === 'stdio' ? 'Runs here' : 'Online',
     mark: { k: 'app', kind: a.key },
-    maker: e.custom ? null : a.name,
+    // Files is this computer's own folder, nobody's product.
+    maker: e.custom || e.kind === 'filesystem' ? null : a.name,
     ours: !e.custom,
     have: a.connectorId !== null,
     bad: mine?.status === 'error',

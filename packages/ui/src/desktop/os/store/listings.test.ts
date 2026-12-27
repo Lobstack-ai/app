@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConnectorCatalogEntry, LocalDetectView, PaidService } from '@harness/core';
-import { appTouch, find, fits, listings, PACKS, serviceListing, withPack, type World } from './listings.js';
+import { appTouch, find, fits, listings, locked, PACKS, serviceListing, withPack, type World } from './listings.js';
 
 const detect = (models: string[], ramMb = 65536): LocalDetectView => ({ hardware: { platform: 'linux', arch: 'x64', ramMb, gpus: [], vulkan: true, rocm: false, backend: 'vulkan', alternatives: [], reason: '' }, ollama: { running: true, url: '', version: '1', models } });
 const world = (over: Partial<World> = {}): World => ({ catalog: [], connectors: [], library: [], skills: [], updates: [], made: new Set(), coders: new Set(), detect: null, services: [], approved: [], walls: [['sea', 'Drift, Sea']], ...over });
@@ -59,5 +59,15 @@ describe('adding a package to a project', () => {
   });
   it('uses Go’s full name', () => {
     expect(withPack('module a\n', pack('gin'))).toBe('module a\n\nrequire github.com/gin-gonic/gin v1.12.0\n');
+  });
+});
+
+describe('what an app’s page says', () => {
+  const files = { kind: 'filesystem', auth: 'local' } as const;
+  it('asks for a key only where there is one', () => {
+    expect(locked(entry(files))).toBe(false);
+    expect(locked(entry({ auth: 'token' }))).toBe(true);
+    expect(locked(entry({ ...files, fields: [{ key: 'k', label: 'Key', secret: true, required: true }] }))).toBe(true);
+    expect(appTouch(entry(files)).map((t) => t[1])).not.toContain('See your password or key');
   });
 });
