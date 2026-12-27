@@ -13,11 +13,12 @@ import { transcribe } from '../../lib/transcribe.js';
 import { CodingAgentButton, CodingLogo, CODING_AGENTS, ModelButton } from '../ModelPicker.js';
 import { changeModels } from '../models.js';
 import { G, p } from '../p.js';
+import { heldBack } from '../pause.js';
 import { startedIn } from '../spaces.js';
 import { Btn, Pick, Pop } from '../parts.js';
 import { coderId, readyCoder, type Coder } from './coder.js';
 import { diffLines, near, places } from './diff.js';
-import { FileMark, spotOf } from './parts.js';
+import { DiffRows, FileMark, spotOf } from './parts.js';
 import { baseName, isAstac, type CodeSession } from './session.js';
 
 /**
@@ -167,6 +168,7 @@ export function ChatSide({ session: s, coder, mode, setMode, about, ask, onClose
   const send = async (words: string): Promise<void> => {
     if (!words || busy) return busy ? s.note('It’s still working. Stop it first, or wait') : undefined;
     if (!s.place) return s.note('Open a project first');
+    if (heldBack(actions)) return undefined;
     if (s.dirty().length && !(await s.saveAll())) return s.note('Save your files first, so it works on what you see');
     setProblem(null);
     setListing(false);
@@ -529,21 +531,7 @@ function Change({ x, bot, coder, model, said, busy, onYes, onNo }: { x: CodeProp
           <span className={p('grow')}>{baseName(x.path)}</span>
           <small className={p('muted')}>{x.binary ? 'Not text' : `${n} change${n === 1 ? '' : 's'}`}</small>
         </div>
-        <div className={p('idiff')}>
-          {short.slice(0, 400).map((l, i) =>
-            l === null ? (
-              <div key={i} className={p('dg')}>
-                ···
-              </div>
-            ) : (
-              <div key={i} className={p('dl', l.mark === '+' && 'da', l.mark === '-' && 'dr')}>
-                <span>{l.mark === ' ' ? '' : l.mark}</span>
-                {l.text || ' '}
-              </div>
-            ),
-          )}
-          {short.length > 400 ? <div className={p('dg')}>{short.length - 400} more lines</div> : null}
-        </div>
+        <DiffRows rows={short} />
       </div>
       {said ? (
         <small className={said === 'yes' ? p('goldt') : p('muted')}>{said === 'yes' ? `You approved · applied to ${baseName(x.path)}` : 'Declined · nothing changed'}</small>

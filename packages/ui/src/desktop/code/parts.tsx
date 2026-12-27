@@ -1,3 +1,4 @@
+import type { DiffLine } from './diff.js';
 import type { ReactNode } from 'react';
 import type { CodeStatus } from '@harness/core';
 import { G, p } from '../p.js';
@@ -106,3 +107,22 @@ export const spotOf = (e: { clientX: number; clientY: number }): { x: number; y:
   const box = stage().getBoundingClientRect();
   return { x: e.clientX - box.left, y: e.clientY - box.top };
 };
+
+/** What changed, a line at a time. Null is where some that stayed were left out. */
+export const DiffRows = ({ rows, most = 400 }: { rows: ReadonlyArray<DiffLine | null>; most?: number }): JSX.Element => (
+  <div className={p('idiff')}>
+    {rows.slice(0, most).map((l, i) =>
+      l === null ? (
+        <div key={i} className={p('dg')}>
+          ···
+        </div>
+      ) : (
+        <div key={i} className={p('dl', l.mark === '+' && 'da', l.mark === '-' && 'dr')}>
+          <span>{l.mark === ' ' ? '' : l.mark}</span>
+          {l.text || ' '}
+        </div>
+      ),
+    )}
+    {rows.length > most ? <div className={p('dg')}>{rows.length - most} more lines</div> : null}
+  </div>
+);
